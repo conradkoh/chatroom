@@ -65,6 +65,16 @@ const ACCESS_CHECK_PATTERNS = [
 ];
 
 /**
+ * Exported handlers that delegate authorization to an internal function.
+ *
+ * The generic scan accepts a call to one of these as a guard call; `REQUIRED_POLICIES_BY_FUNCTION`
+ * then proves the delegate itself calls `requireChatroomAccess` with the expected policy. The two
+ * message endpoints must not need an allowlist entry, because an allowlist would also hide the
+ * agent policy they enforce.
+ */
+const DELEGATED_ACCESS_CHECKS = ['runHandoffHandler', '_sendMessageHandler'];
+
+/**
  * Files whose endpoints need resource-specific checks instead of the generic
  * "any access check" scan. Every exported mutation/query must appear in
  * REQUIRED_CHECKS_BY_FILE.
@@ -144,8 +154,6 @@ const ALLOWED_WITHOUT_ACCESS_CHECK: Record<string, string[]> = {
   ],
   // guidelines.ts: PRE-EXISTING — chatroom-scoped, no access checks
   'guidelines.ts': ['getGuidelines', 'listGuidelineTypes'],
-  // messages.ts: PRE-EXISTING — chatroom-scoped, agent-facing, no access checks on some endpoints
-  'messages.ts': ['sendMessage', 'handoff'],
   // presentations.ts: PRE-EXISTING — chatroom-scoped, no access checks
   'presentations.ts': [
     'getPresentationState',
@@ -228,6 +236,43 @@ const REQUIRED_CHECKS_BY_USECASE_FILE: Record<string, Record<string, UsecaseChec
       requirements: [['ownerUserId']],
       region: extractChatroomScopeQuery,
     },
+  },
+};
+
+/**
+ * Policy requirements for agent-authored writes.
+ *
+ * A chatroom endpoint is authorized by `requireChatroomAccess`, but the policy decides who may
+ * call it: `'agent'` must come from the room-scoped breakout session inside a breakout room, or
+ * from an ordinary session on a main room. Finding the guard call alone does not prove the policy,
+ * so each agent-authored entry point names the policy literals one of its calls must carry.
+ *
+ * The exported handler often delegates to a shared internal function; `helper` names that function
+ * so the policy is checked where the guard actually runs.
+ *
+ * Keys are paths relative to `services/backend/convex`.
+ */
+interface PolicyCheck {
+  /** Internal function the exported handler delegates to, when the guard lives there. */
+  helper?: string;
+  /** Policies that must each appear in one `requireChatroomAccess(...)` call in the region. */
+  policies: string[];
+}
+
+const REQUIRED_POLICIES_BY_FUNCTION: Record<string, Record<string, PolicyCheck>> = {
+  'messages.ts': {
+    // messages.handoff (and the legacy handoff send path) share runHandoffHandler.
+    handoff: { helper: 'runHandoffHandler', policies: ['agent'] },
+    // The sender picks its policy from the claimed sender role: a user message stays a user
+    // action, every agent role is an agent write.
+    sendMessage: { helper: '_sendMessageHandler', policies: ['user', 'agent'] },
+    notifyUser: { policies: ['agent'] },
+  },
+  'plans.ts': {
+    publish: { policies: ['agent'] },
+  },
+  'groundings.ts': {
+    publish: { policies: ['agent'] },
   },
 };
 
@@ -568,7 +613,9 @@ function matchesRequirement(code: string, pattern: string): boolean {
  */
 function hasAccessCheck(handlerSource: string): boolean {
   const code = toCodeOnly(handlerSource);
-  return ACCESS_CHECK_PATTERNS.some((pattern) => matchesRequirement(code, pattern));
+  return [...ACCESS_CHECK_PATTERNS, ...DELEGATED_ACCESS_CHECKS].some((pattern) =>
+    matchesRequirement(code, pattern)
+  );
 }
 
 /**
@@ -580,6 +627,74 @@ function findMissingRequirements(code: string, requirements: string[][]): string
   return requirements
     .filter((alternatives) => !alternatives.some((pattern) => matchesRequirement(code, pattern)))
     .map((alternatives) => `missing ${alternatives.join(' or ')}`);
+}
+
+/**
+ * Extracts every `<guard>(…)` call expression from comment-free source, by balanced parentheses.
+ *
+ * String literals are kept because the policy is one; the guards in this repository take
+ * identifiers, object literals and policy literals, never free-form text with parentheses.
+ */
+function extractCallExpressions(source: string, guard: string): string[] {
+  const calls: string[] = [];
+  const marker = new RegExp(`\\b${guard}\\s*\\(`, 'g');
+  let match: RegExpExecArray | null;
+  while ((match = marker.exec(source)) !== null) {
+    const open = match.index + match[0].length - 1;
+    let depth = 0;
+    for (let i = open; i < source.length; i += 1) {
+      if (source[i] === '(') depth += 1;
+      if (source[i] === ')') depth -= 1;
+      if (depth === 0) {
+        calls.push(source.slice(match.index, i + 1));
+        break;
+      }
+    }
+  }
+  return calls;
+}
+
+/**
+ * Collects unmet policy requirements for one file. Comments are stripped; strings stay, because
+ * the policy is a quoted literal.
+ */
+function findPolicyViolations(
+  file: string,
+  source: string,
+  exported: ExportedFunction[],
+  checks: Record<string, PolicyCheck>
+): string[] {
+  const violations: string[] = [];
+
+  for (const [fnName, check] of Object.entries(checks)) {
+    const fnDef = exported.find((fn) => fn.name === fnName);
+    if (!fnDef) {
+      violations.push(`${file}:${fnName} — policy check entry does not match an export`);
+      continue;
+    }
+
+    const region = check.helper
+      ? extractDeclaredFunctionBody(source, check.helper)
+      : fnDef.handlerSource;
+    if (region === null) {
+      violations.push(`${file}:${fnName} — could not extract ${check.helper} body`);
+      continue;
+    }
+
+    const calls = extractCallExpressions(stripComments(region), 'requireChatroomAccess');
+    for (const policy of check.policies) {
+      const found = calls.some(
+        (call) => call.includes(`'${policy}'`) || call.includes(`"${policy}"`)
+      );
+      if (!found) {
+        violations.push(
+          `${file}:${fnName} — requireChatroomAccess is not called with the '${policy}' policy`
+        );
+      }
+    }
+  }
+
+  return violations;
 }
 
 /**
@@ -731,6 +846,71 @@ describe('Security: Access Check Enforcement', () => {
           '\n\nRemove from ALLOWED_WITHOUT_ACCESS_CHECK.'
       );
     }
+  });
+
+  it('agent-authored writes pass their required access policy', () => {
+    const violations: string[] = [];
+
+    for (const [file, checks] of Object.entries(REQUIRED_POLICIES_BY_FUNCTION)) {
+      const source = fs.readFileSync(path.join(convexDir, file), 'utf-8');
+      violations.push(
+        ...findPolicyViolations(file, source, extractExportedFunctions(source), checks)
+      );
+    }
+
+    if (violations.length > 0) {
+      throw new Error(
+        `Found ${violations.length} access policy violation(s):\n` +
+          violations.map((v) => `  • ${v}`).join('\n') +
+          '\n\nRestore the policy argument or update REQUIRED_POLICIES_BY_FUNCTION.'
+      );
+    }
+  });
+
+  it('rejects a handoff that drops the agent policy', () => {
+    const source = fs.readFileSync(path.join(convexDir, 'messages.ts'), 'utf-8');
+    const helperBody = extractDeclaredFunctionBody(source, 'runHandoffHandler');
+    if (helperBody === null) throw new Error('missing runHandoffHandler body');
+
+    // Mutate only the handoff guard, not notifyUser's identical-looking call.
+    const mutatedHelper = helperBody.replace(
+      "requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'agent')",
+      'requireChatroomAccess(ctx, args.sessionId, args.chatroomId)'
+    );
+    expect(mutatedHelper).not.toBe(helperBody);
+    const withoutPolicy = source.replace(helperBody, mutatedHelper);
+    expect(withoutPolicy).not.toBe(source);
+
+    expect(
+      findPolicyViolations(
+        'messages.ts',
+        withoutPolicy,
+        extractExportedFunctions(withoutPolicy),
+        REQUIRED_POLICIES_BY_FUNCTION['messages.ts']!
+      )
+    ).toEqual([
+      "messages.ts:handoff — requireChatroomAccess is not called with the 'agent' policy",
+    ]);
+  });
+
+  it('rejects a guard that omits the policy', () => {
+    const fixture = [
+      'export const writeThing = mutation({',
+      '  args: {},',
+      '  handler: async (ctx, args) => {',
+      '    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);',
+      '    return null;',
+      '  },',
+      '});',
+    ].join('\n');
+
+    expect(
+      findPolicyViolations('fixture.ts', fixture, extractExportedFunctions(fixture), {
+        writeThing: { policies: ['agent'] },
+      })
+    ).toEqual([
+      "fixture.ts:writeThing — requireChatroomAccess is not called with the 'agent' policy",
+    ]);
   });
 });
 
