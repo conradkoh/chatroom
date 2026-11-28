@@ -9,7 +9,30 @@ import type { TurnCompletionResult } from '../turn-completion.js';
 const mockCreateAgentSession = vi.fn();
 const mockModelRuntimeCreate = vi.fn();
 
-type FakeModel = { provider: string; id: string };
+type FakeModel = {
+  provider: string;
+  id: string;
+  reasoning?: boolean;
+  thinkingLevelMap?: Record<string, string | null>;
+};
+
+/** The real `opencode-go/deepseek-v4.1-flash` catalog entry shape. */
+const DEEPSEEK_V41_FLASH: FakeModel = {
+  provider: 'opencode-go',
+  id: 'deepseek-v4.1-flash',
+  reasoning: true,
+  thinkingLevelMap: {
+    off: null,
+    minimal: null,
+    low: 'low',
+    medium: null,
+    high: 'high',
+    xhigh: null,
+    max: 'max',
+  },
+};
+
+const BIG_PICKLE: FakeModel = { provider: 'opencode', id: 'big-pickle', reasoning: false };
 
 /** Minimal ModelRuntime stand-in: every model is both available and resolvable. */
 function makeModelRuntime(models: FakeModel[]) {
@@ -65,23 +88,19 @@ describe('PiSdkAgentService', () => {
     mockCreateAgentSession.mockReset();
     mockCreateAgentSession.mockResolvedValue({ session: stubAgentSession() });
     mockModelRuntimeCreate.mockReset();
-    mockModelRuntimeCreate.mockResolvedValue(
-      makeModelRuntime([{ provider: 'opencode', id: 'big-pickle' }])
-    );
+    mockModelRuntimeCreate.mockResolvedValue(makeModelRuntime([BIG_PICKLE]));
     vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
 
-  it('listModels returns provider/id strings from the model runtime', async () => {
-    mockModelRuntimeCreate.mockResolvedValue(
-      makeModelRuntime([
-        { provider: 'opencode-go', id: 'deepseek-v4.1-flash' },
-        { provider: 'opencode', id: 'big-pickle' },
-      ])
-    );
+  it('listModels expands thinking levels per model from the model runtime', async () => {
+    mockModelRuntimeCreate.mockResolvedValue(makeModelRuntime([DEEPSEEK_V41_FLASH, BIG_PICKLE]));
     const service = new PiSdkAgentService();
 
     await expect(service.listModels()).resolves.toEqual([
       'opencode-go/deepseek-v4.1-flash',
+      'opencode-go/deepseek-v4.1-flash[thinking=low]',
+      'opencode-go/deepseek-v4.1-flash[thinking=high]',
+      'opencode-go/deepseek-v4.1-flash[thinking=max]',
       'opencode/big-pickle',
     ]);
   });
@@ -160,7 +179,8 @@ describe('PiSdkAgentService', () => {
     );
   });
 
-  it('ignores invalid thinking=max', async () => {
+  it('forwards thinkingLevel=max from bracket model syntax on spawn', async () => {
+    mockModelRuntimeCreate.mockResolvedValue(makeModelRuntime([DEEPSEEK_V41_FLASH]));
     const spawnFn = vi.fn().mockReturnValue(makeFakeChild());
     const service = new PiSdkAgentService({
       execSync: vi.fn(),
@@ -172,16 +192,19 @@ describe('PiSdkAgentService', () => {
       workingDir: '/tmp',
       systemPrompt: 'sys',
       prompt: createSpawnPrompt('hello'),
-      model: 'opencode/big-pickle[thinking=max]',
+      model: 'opencode-go/deepseek-v4.1-flash[thinking=max]',
       context: { machineId: 'm', chatroomId: 'c', role: 'builder' },
       resolvedConvexUrl: 'http://localhost:3210',
     });
 
-    const call = mockCreateAgentSession.mock.calls[0]?.[0] as Record<string, unknown> | undefined;
-    expect(call).toBeDefined();
-    expect(call).not.toHaveProperty('thinkingLevel');
-    expect(call?.model).toEqual(
-      expect.objectContaining({ provider: 'opencode', id: 'big-pickle' })
+    expect(mockCreateAgentSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: expect.objectContaining({
+          provider: 'opencode-go',
+          id: 'deepseek-v4.1-flash',
+        }),
+        thinkingLevel: 'max',
+      })
     );
   });
 

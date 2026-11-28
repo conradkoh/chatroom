@@ -44,6 +44,16 @@ minimumReleaseAgeExclude:
   - '@opencode/client'
   - '@opencode/schema'
   - '@opencode/protocol'
+  # @earendil-works/pi-* — bundled pi coding-agent SDK; the daemon's pi-sdk harness
+  # loads it at runtime. Published in lockstep (1.7.0, 2026-11-27).
+  - '@earendil-works/pi-coding-agent'
+  - '@earendil-works/pi-ai'
+  - '@earendil-works/pi-agent-core'
+  - '@earendil-works/pi-codemode'
+  - '@earendil-works/pi-mcp'
+  - '@earendil-works/pi-tui'
+  - '@earendil-works/pi-telemetry'
+  - '@earendil-works/pi-schema'
 
 allowBuilds:
   '@google/genai': false

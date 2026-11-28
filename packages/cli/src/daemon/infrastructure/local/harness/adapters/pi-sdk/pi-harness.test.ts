@@ -9,6 +9,24 @@ const mockSessionManagerCreate = vi.fn();
 const mockSessionManagerOpen = vi.fn();
 const mockGetAvailable = vi.fn();
 
+/** The real `opencode-go/deepseek-v4.1-flash` catalog entry shape. */
+const DEEPSEEK_V41_FLASH = {
+  provider: 'opencode-go',
+  id: 'deepseek-v4.1-flash',
+  reasoning: true,
+  thinkingLevelMap: {
+    off: null,
+    minimal: null,
+    low: 'low',
+    medium: null,
+    high: 'high',
+    xhigh: null,
+    max: 'max',
+  },
+};
+
+const BIG_PICKLE = { provider: 'opencode', id: 'big-pickle', reasoning: false };
+
 vi.mock('../../services/pi-sdk/pi-sdk-package.js', () => ({
   importBundledPiSdk: vi.fn(async () => ({
     ModelRuntime: {
@@ -60,7 +78,7 @@ describe('PiSdkHarness', () => {
     mockSessionManagerList.mockReset();
     mockSessionManagerOpen.mockReset();
     mockGetAvailable.mockReset();
-    mockGetAvailable.mockResolvedValue([{ provider: 'opencode', id: 'big-pickle' }]);
+    mockGetAvailable.mockResolvedValue([BIG_PICKLE]);
     mockSessionManagerCreate.mockReturnValue({});
     mockSessionManagerOpen.mockReturnValue({});
   });
@@ -71,18 +89,41 @@ describe('PiSdkHarness', () => {
     expect(agents).toEqual([{ name: 'builder', mode: 'primary' }]);
   });
 
-  it('models() lists provider/id strings from the available models', async () => {
-    mockGetAvailable.mockResolvedValue([
-      { provider: 'opencode-go', id: 'deepseek-v4.1-flash' },
-      { provider: 'opencode', id: 'big-pickle' },
-    ]);
+  it('models() expands thinking levels per available model', async () => {
+    mockGetAvailable.mockResolvedValue([DEEPSEEK_V41_FLASH, BIG_PICKLE]);
     const harness = await createHarness();
 
     const models = await harness.models();
 
     expect(models.map((m) => m.id)).toEqual([
       'opencode-go/deepseek-v4.1-flash',
+      'opencode-go/deepseek-v4.1-flash[thinking=low]',
+      'opencode-go/deepseek-v4.1-flash[thinking=high]',
+      'opencode-go/deepseek-v4.1-flash[thinking=max]',
       'opencode/big-pickle',
+    ]);
+    expect(models[0]?.name).toBe('deepseek-v4.1-flash');
+    expect(models[1]?.name).toBe('opencode-go/deepseek-v4.1-flash[thinking=low]');
+    expect(models[4]?.name).toBe('big-pickle');
+  });
+
+  it('listProviders() exposes the same expanded ids as models()', async () => {
+    mockGetAvailable.mockResolvedValue([DEEPSEEK_V41_FLASH, BIG_PICKLE]);
+    const harness = await createHarness();
+
+    const providers = await harness.listProviders();
+    const providerModelIds = providers.flatMap((provider) =>
+      provider.models.map((model) => `${provider.providerID}/${model.modelID}`)
+    );
+
+    expect(providerModelIds).toEqual((await harness.models()).map((m) => m.id));
+
+    const opencodeGo = providers.find((provider) => provider.providerID === 'opencode-go');
+    expect(opencodeGo?.models.map((model) => model.modelID)).toEqual([
+      'deepseek-v4.1-flash',
+      'deepseek-v4.1-flash[thinking=low]',
+      'deepseek-v4.1-flash[thinking=high]',
+      'deepseek-v4.1-flash[thinking=max]',
     ]);
   });
 

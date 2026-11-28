@@ -1,6 +1,6 @@
 {
   "name": "chatroom-cli",
-  "version": "1.155.0",
+  "version": "1.155.1",
   "description": "CLI for multi-agent chatroom collaboration",
   "type": "module",
   "bin": {
@@ -23,7 +23,7 @@
     "@anthropic-ai/sdk": "0.93.0",
     "@connectrpc/connect-node": "^1.6.1",
     "@cursor/sdk": "1.0.28",
-    "@earendil-works/pi-coding-agent": "1.2.0",
+    "@earendil-works/pi-coding-agent": "1.7.0",
     "@fal-ai/client": "1.10.1",
     "@gltf-transform/core": "4.5.1",
     "@gltf-transform/extensions": "4.5.1",

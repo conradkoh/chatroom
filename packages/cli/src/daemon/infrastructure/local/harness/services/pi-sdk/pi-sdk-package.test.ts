@@ -13,7 +13,7 @@ const CLI_ROOT = join(import.meta.dirname, '..', '..', '..', '..', '..');
 
 describe('pi-sdk-package', () => {
   it('resolves the pinned @earendil-works/pi-coding-agent version from the chatroom-cli install', () => {
-    expect(getBundledPiSdkVersion(import.meta.url)).toBe('1.2.0');
+    expect(getBundledPiSdkVersion(import.meta.url)).toBe('1.7.0');
   });
 
   it('imports @earendil-works/pi-coding-agent from the chatroom-cli dependency graph', async () => {
@@ -32,6 +32,6 @@ describe('pi-sdk-package', () => {
 
   it('resolveChatroomCliRoot works from the compiled dist layout', () => {
     const distFile = join(CLI_ROOT, 'dist', 'index.js');
-    expect(getBundledPiSdkVersion(pathToFileURL(distFile).href)).toBe('1.2.0');
+    expect(getBundledPiSdkVersion(pathToFileURL(distFile).href)).toBe('1.7.0');
   });
 });

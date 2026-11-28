@@ -20,7 +20,11 @@ import type {
 } from '../../../../../domain/entities/machine-capabilities.js';
 import { formatPiSdkLoadError, importBundledPiSdk } from '../../services/pi-sdk/pi-sdk-package.js';
 import { getPiSessionDir } from '../../services/pi-sdk/pi-session-dir.js';
-import { parsePiSpawnModel, resolvePiThinkingLevel } from '../../services/pi-sdk/pure.js';
+import {
+  expandPiModelVariantIds,
+  parsePiSpawnModel,
+  resolvePiThinkingLevel,
+} from '../../services/pi-sdk/pure.js';
 import { requireHarnessModel } from '../../services/require-harness-model.js';
 import { withTimeout } from '../../services/with-timeout.js';
 
@@ -73,11 +77,14 @@ export class PiSdkHarness implements BoundHarness {
   }
 
   async models(): Promise<readonly ModelInfo[]> {
-    return (await this.modelRuntime.getAvailable()).map((entry) => ({
-      id: `${entry.provider}/${entry.id}`,
-      name: entry.id,
-      provider: entry.provider,
-    }));
+    return (await this.modelRuntime.getAvailable()).flatMap((entry) => {
+      const baseId = `${entry.provider}/${entry.id}`;
+      return expandPiModelVariantIds(baseId, entry).map((id) => ({
+        id,
+        name: id === baseId ? entry.id : id,
+        provider: entry.provider,
+      }));
+    });
   }
 
   async listAgents(): Promise<readonly PublishedAgent[]> {
@@ -89,7 +96,9 @@ export class PiSdkHarness implements BoundHarness {
 
     for (const entry of await this.modelRuntime.getAvailable()) {
       const models = byProvider.get(entry.provider) ?? [];
-      models.push({ modelID: entry.id, name: entry.id });
+      for (const modelID of expandPiModelVariantIds(entry.id, entry)) {
+        models.push({ modelID, name: modelID });
+      }
       byProvider.set(entry.provider, models);
     }
 
