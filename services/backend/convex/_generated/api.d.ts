@@ -20,6 +20,7 @@ import type * as appinfo from "../appinfo.js";
 import type * as artifacts from "../artifacts.js";
 import type * as attendance from "../attendance.js";
 import type * as auth from "../auth.js";
+import type * as auth_breakoutSessionFunctions from "../auth/breakoutSessionFunctions.js";
 import type * as auth_chatroomAccess from "../auth/chatroomAccess.js";
 import type * as auth_cli_machineAccess from "../auth/cli/machineAccess.js";
 import type * as auth_cli_workspaceAccess from "../auth/cli/workspaceAccess.js";
@@ -181,6 +182,7 @@ declare const fullApi: ApiFromModules<{
   artifacts: typeof artifacts;
   attendance: typeof attendance;
   auth: typeof auth;
+  "auth/breakoutSessionFunctions": typeof auth_breakoutSessionFunctions;
   "auth/chatroomAccess": typeof auth_chatroomAccess;
   "auth/cli/machineAccess": typeof auth_cli_machineAccess;
   "auth/cli/workspaceAccess": typeof auth_cli_workspaceAccess;

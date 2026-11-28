@@ -18,7 +18,7 @@ export interface ValidatedSession {
   sessionId: string;
   userId: Id<'users'>;
   userName?: string | undefined;
-  sessionType: 'cli' | 'web';
+  sessionType: 'cli' | 'web' | 'breakout';
 }
 
 export interface ValidationError {
@@ -59,6 +59,13 @@ function buildCheckSessionDeps(ctx: QueryCtx | MutationCtx): CheckSessionDeps {
   };
 }
 
+/**
+ * IMPORTANT — fail-closed invariant: this function (and `requireSession`, `getSession`,
+ * `requireMachineOwner`) must never read `chatroom_breakoutSessions`. A breakout session is
+ * honoured only by `requireChatroomAccess` under an explicit `'shared'` or `'agent'` policy.
+ * Every other endpoint therefore rejects it, which is what keeps a room-scoped credential from
+ * reaching machine, user or cross-room surfaces.
+ */
 /** Validates a session, trying CLI session first then web session. */
 export async function validateSession(
   ctx: QueryCtx | MutationCtx,
