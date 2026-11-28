@@ -2,7 +2,7 @@ import { ConvexError, v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
 import { mutation, query } from './_generated/server';
-import { requireChatroomAccess } from './auth/chatroomAccess';
+import { rejectBreakoutSession, requireChatroomAccess } from './auth/chatroomAccess';
 import { requireMachineOwner } from './auth/cli/machineAccess';
 import { getSession, requireSession } from './auth/session';
 import { isActiveParticipant, toParticipantPresence } from '../src/domain/entities/participant';
@@ -49,6 +49,8 @@ export const create = mutation({
     teamEntryPoint: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    // A room-scoped breakout credential must never create a chatroom.
+    await rejectBreakoutSession(ctx, args.sessionId);
     // Validate session
     const auth = await requireSession(ctx, args.sessionId);
 
@@ -118,7 +120,12 @@ export const get = query({
   },
   handler: async (ctx, args) => {
     // Validate session and check chatroom access - returns chatroom directly
-    const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    const { chatroom } = await requireChatroomAccess(
+      ctx,
+      args.sessionId,
+      args.chatroomId,
+      'shared'
+    );
     return chatroom;
   },
 });

@@ -7,7 +7,7 @@ import { SessionIdArg } from 'convex-helpers/server/sessions';
 import type { Doc, Id } from './_generated/dataModel';
 import type { MutationCtx, QueryCtx } from './_generated/server';
 import { mutation, query } from './_generated/server';
-import { requireChatroomAccess } from './auth/chatroomAccess';
+import { rejectBreakoutSession, requireChatroomAccess } from './auth/chatroomAccess';
 import { getSession, requireSession } from './auth/session';
 import { str } from './utils/types';
 import {
@@ -360,6 +360,8 @@ export const refreshCapabilities = mutation({
     availableModels: v.optional(v.record(v.string(), v.array(v.string()))),
   },
   handler: async (ctx, args) => {
+    // A room-scoped breakout credential must never refresh machine capabilities.
+    await rejectBreakoutSession(ctx, args.sessionId);
     const auth = await getSession(ctx, args.sessionId);
     if (!auth) {
       throw new Error('Authentication required');
