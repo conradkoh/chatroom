@@ -34,7 +34,7 @@ import { buildAgentLogPrefix, formatAgentLogLine } from '../agent-log-format.js'
 import { BaseCLIAgentService, type CLIAgentServiceDeps } from '../base-cli-agent-service.js';
 import { DetectionResult } from '../detection-result.js';
 import { getPiSessionDir } from './pi-session-dir.js';
-import { parsePiSpawnModel, resolvePiThinkingLevel } from './pure.js';
+import { expandPiModelVariantIds, parsePiSpawnModel, resolvePiThinkingLevel } from './pure.js';
 import type {
   SpawnContext,
   SpawnOptions,
@@ -196,7 +196,9 @@ export class PiSdkAgentService extends BaseCLIAgentService {
   async listModels(): Promise<string[]> {
     try {
       const modelRuntime = await createModelRuntime();
-      return (await modelRuntime.getAvailable()).map((entry) => `${entry.provider}/${entry.id}`);
+      return (await modelRuntime.getAvailable()).flatMap((entry) =>
+        expandPiModelVariantIds(`${entry.provider}/${entry.id}`, entry)
+      );
     } catch (err) {
       console.warn(`[pi-sdk] listModels failed:`, err instanceof Error ? err.message : err);
       return [];
