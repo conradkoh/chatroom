@@ -2,8 +2,8 @@ import { ConvexError, v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
 import type { Doc, Id } from './_generated/dataModel';
-import { mutation, query, type MutationCtx } from './_generated/server';
-import { requireChatroomAccess } from './auth/chatroomAccess';
+import { mutation, query, type MutationCtx, type QueryCtx } from './_generated/server';
+import { requireBacklogScope } from './auth/chatroomAccess';
 import { closeBacklogItem as closeBacklogItemUseCase } from '../src/domain/usecase/backlog/close-backlog-item';
 import { completeAllPendingReviewBacklogItems as completeAllPendingReviewBacklogItemsUseCase } from '../src/domain/usecase/backlog/complete-all-pending-review-backlog-items';
 import { completeBacklogItem as completeBacklogItemUseCase } from '../src/domain/usecase/backlog/complete-backlog-item';
@@ -17,20 +17,24 @@ import { reopenBacklogItem as reopenBacklogItemUseCase } from '../src/domain/use
 import { sendBacklogItemBackForRework as sendBacklogItemBackForReworkUseCase } from '../src/domain/usecase/backlog/send-backlog-item-back-for-rework';
 import { updateBacklogItem as updateBacklogItemUseCase } from '../src/domain/usecase/backlog/update-backlog-item';
 
-/** Ensures the session can access the chatroom and the backlog item lives in that chatroom. */
-async function requireBacklogItemForChatroom(
+/**
+ * Ensures the session can act in the addressed room and the item lives in its backlog.
+ * A breakout room shares its parent's backlog, so the item must belong to the parent.
+ */
+async function requireBacklogItem(
   ctx: MutationCtx,
   sessionId: string,
   chatroomId: Id<'chatroom_rooms'>,
   item: Doc<'chatroom_backlog'>
-): Promise<void> {
-  await requireChatroomAccess(ctx, sessionId, chatroomId);
-  if (item.chatroomId !== chatroomId) {
+): Promise<{ backlogChatroomId: Id<'chatroom_rooms'> }> {
+  const { backlogChatroomId } = await requireBacklogScope(ctx, sessionId, chatroomId);
+  if (item.chatroomId !== backlogChatroomId) {
     throw new ConvexError({
       code: 'BACKLOG_ITEM_WRONG_CHATROOM',
       message: 'Backlog item does not belong to this chatroom',
     });
   }
+  return { backlogChatroomId };
 }
 
 /** Lists backlog items for a chatroom. statusFilter defaults to 'backlog' (excludes pending_user_review). */
@@ -51,9 +55,9 @@ export const listBacklogItems = query({
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    const { backlogChatroomId } = await requireBacklogScope(ctx, args.sessionId, args.chatroomId);
     return await listBacklogItemsUseCase(ctx, {
-      chatroomId: args.chatroomId,
+      chatroomId: backlogChatroomId,
       statusFilter: args.statusFilter,
       sort: args.sort,
       filter: args.filter,
@@ -74,9 +78,9 @@ export const createBacklogItem = mutation({
     value: v.optional(v.union(v.literal('low'), v.literal('medium'), v.literal('high'))),
   },
   handler: async (ctx, args) => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    const { backlogChatroomId } = await requireBacklogScope(ctx, args.sessionId, args.chatroomId);
     const { itemId } = await createBacklogItemUseCase(ctx, {
-      chatroomId: args.chatroomId,
+      chatroomId: backlogChatroomId,
       createdBy: args.createdBy,
       content: args.content,
       priority: args.priority,
@@ -103,7 +107,7 @@ export const closeBacklogItem = mutation({
     if (reason.length === 0) {
       throw new ConvexError({ code: 'REASON_EMPTY', message: 'Reason cannot be empty' });
     }
-    await requireBacklogItemForChatroom(ctx, args.sessionId, args.chatroomId, item);
+    await requireBacklogItem(ctx, args.sessionId, args.chatroomId, item);
     await closeBacklogItemUseCase(ctx, item, { reason });
     return { success: true };
   },
@@ -120,7 +124,7 @@ export const deleteBacklogItem = mutation({
     const item = await ctx.db.get('chatroom_backlog', args.itemId);
     if (!item)
       throw new ConvexError({ code: 'BACKLOG_ITEM_NOT_FOUND', message: 'Backlog item not found' });
-    await requireBacklogItemForChatroom(ctx, args.sessionId, args.chatroomId, item);
+    await requireBacklogItem(ctx, args.sessionId, args.chatroomId, item);
     await deleteBacklogItemUseCase(ctx, item);
     return { success: true };
   },
@@ -137,7 +141,7 @@ export const completeBacklogItem = mutation({
     const item = await ctx.db.get('chatroom_backlog', args.itemId);
     if (!item)
       throw new ConvexError({ code: 'BACKLOG_ITEM_NOT_FOUND', message: 'Backlog item not found' });
-    await requireBacklogItemForChatroom(ctx, args.sessionId, args.chatroomId, item);
+    await requireBacklogItem(ctx, args.sessionId, args.chatroomId, item);
     await completeBacklogItemUseCase(ctx, args.itemId);
     return { success: true };
   },
@@ -150,8 +154,8 @@ export const completeAllPendingReviewBacklogItems = mutation({
     chatroomId: v.id('chatroom_rooms'),
   },
   handler: async (ctx, args) => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
-    const completed = await completeAllPendingReviewBacklogItemsUseCase(ctx, args.chatroomId);
+    const { backlogChatroomId } = await requireBacklogScope(ctx, args.sessionId, args.chatroomId);
+    const completed = await completeAllPendingReviewBacklogItemsUseCase(ctx, backlogChatroomId);
     return { completed };
   },
 });
@@ -167,7 +171,7 @@ export const reopenBacklogItem = mutation({
     const item = await ctx.db.get('chatroom_backlog', args.itemId);
     if (!item)
       throw new ConvexError({ code: 'BACKLOG_ITEM_NOT_FOUND', message: 'Backlog item not found' });
-    await requireBacklogItemForChatroom(ctx, args.sessionId, args.chatroomId, item);
+    await requireBacklogItem(ctx, args.sessionId, args.chatroomId, item);
     await reopenBacklogItemUseCase(ctx, args.itemId);
     return { success: true };
   },
@@ -184,7 +188,7 @@ export const markBacklogItemForReview = mutation({
     const item = await ctx.db.get('chatroom_backlog', args.itemId);
     if (!item)
       throw new ConvexError({ code: 'BACKLOG_ITEM_NOT_FOUND', message: 'Backlog item not found' });
-    await requireBacklogItemForChatroom(ctx, args.sessionId, args.chatroomId, item);
+    await requireBacklogItem(ctx, args.sessionId, args.chatroomId, item);
     await markBacklogItemForReviewUseCase(ctx, args.itemId);
     return { success: true };
   },
@@ -201,7 +205,7 @@ export const sendBacklogItemBackForRework = mutation({
     const item = await ctx.db.get('chatroom_backlog', args.itemId);
     if (!item)
       throw new ConvexError({ code: 'BACKLOG_ITEM_NOT_FOUND', message: 'Backlog item not found' });
-    await requireBacklogItemForChatroom(ctx, args.sessionId, args.chatroomId, item);
+    await requireBacklogItem(ctx, args.sessionId, args.chatroomId, item);
     await sendBacklogItemBackForReworkUseCase(ctx, args.itemId);
     return { success: true };
   },
@@ -219,24 +223,46 @@ export const updateBacklogItem = mutation({
     const item = await ctx.db.get('chatroom_backlog', args.itemId);
     if (!item)
       throw new ConvexError({ code: 'BACKLOG_ITEM_NOT_FOUND', message: 'Backlog item not found' });
-    await requireBacklogItemForChatroom(ctx, args.sessionId, args.chatroomId, item);
+    await requireBacklogItem(ctx, args.sessionId, args.chatroomId, item);
     await updateBacklogItemUseCase(ctx, { itemId: args.itemId, content: args.content });
     return { success: true };
   },
 });
+
+/** Fetches items from the addressed room's backlog; every item must belong to that backlog. */
+async function getBacklogItemsForChatroom(
+  ctx: QueryCtx,
+  sessionId: string,
+  chatroomId: Id<'chatroom_rooms'>,
+  itemIds: Id<'chatroom_backlog'>[]
+): Promise<Doc<'chatroom_backlog'>[]> {
+  const { backlogChatroomId } = await requireBacklogScope(ctx, sessionId, chatroomId);
+  const items = await getBacklogItemsByIdsUseCase(ctx, itemIds);
+  if (items.some((item) => item.chatroomId !== backlogChatroomId)) {
+    throw new ConvexError({
+      code: 'BACKLOG_ITEM_WRONG_CHATROOM',
+      message: 'Backlog item does not belong to this chatroom',
+    });
+  }
+  return items;
+}
 
 /** Fetches multiple backlog items by their IDs. Returns only items the session has access to. */
 export const getBacklogItemsByIds = query({
   args: {
     ...SessionIdArg,
     itemIds: v.array(v.id('chatroom_backlog')),
+    chatroomId: v.optional(v.id('chatroom_rooms')),
   },
   handler: async (ctx, args) => {
     if (args.itemIds.length === 0) return [];
+    if (args.chatroomId !== undefined) {
+      return getBacklogItemsForChatroom(ctx, args.sessionId, args.chatroomId, args.itemIds);
+    }
     const items = await getBacklogItemsByIdsUseCase(ctx, args.itemIds);
     const firstItem = items[0];
     if (firstItem) {
-      await requireChatroomAccess(ctx, args.sessionId, firstItem.chatroomId);
+      await requireBacklogScope(ctx, args.sessionId, firstItem.chatroomId);
     }
     return items;
   },
@@ -256,7 +282,7 @@ export const patchBacklogItem = mutation({
     const item = await ctx.db.get('chatroom_backlog', args.itemId);
     if (!item)
       throw new ConvexError({ code: 'BACKLOG_ITEM_NOT_FOUND', message: 'Backlog item not found' });
-    await requireBacklogItemForChatroom(ctx, args.sessionId, args.chatroomId, item);
+    await requireBacklogItem(ctx, args.sessionId, args.chatroomId, item);
     await patchBacklogItemUseCase(ctx, {
       itemId: args.itemId,
       priority: args.priority,
