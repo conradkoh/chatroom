@@ -18,7 +18,10 @@ import { insertChatroomWithTeam } from '../src/domain/usecase/chatroom/create-ch
 import { t } from '../test.setup';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
-import { BREAKOUT_SESSION_FUNCTIONS } from './auth/breakoutSessionFunctions';
+import {
+  BREAKOUT_AGENT_POLICY_FUNCTIONS,
+  BREAKOUT_SESSION_FUNCTIONS,
+} from './auth/breakoutSessionFunctions';
 import {
   createDuoTeamChatroom,
   createTestSession,
@@ -368,6 +371,21 @@ async function revokeBreakoutSession(sessionId: SessionId): Promise<void> {
       .first();
     if (!row) throw new Error(`missing breakout session ${sessionId}`);
     await ctx.db.patch('chatroom_breakoutSessions', row._id, { revokedAt: Date.now() });
+  });
+}
+
+/** Patches the room's lifecycle row, leaving the room row and its breakout session valid. */
+async function setRoomLifecycle(
+  chatroomId: Id<'chatroom_rooms'>,
+  patch: { lifecycle: 'retired' | 'running'; isActive: boolean }
+): Promise<void> {
+  await t.run(async (ctx) => {
+    const row = await ctx.db
+      .query('chatroom_breakoutRooms')
+      .withIndex('by_chatroomId', (q) => q.eq('chatroomId', chatroomId))
+      .first();
+    if (!row) throw new Error(`missing breakout room row for ${chatroomId}`);
+    await ctx.db.patch('chatroom_breakoutRooms', row._id, patch);
   });
 }
 
@@ -984,6 +1002,89 @@ describe('BREAKOUT_SESSION_FUNCTIONS', () => {
     test('rejects a breakout session on another room with ACCESS_DENIED', async () => {
       await expectCode(BREAKOUT_CALLS[name]!(f.A, f.B), 'ACCESS_DENIED');
     });
+  });
+});
+
+describe('BREAKOUT_AGENT_POLICY_FUNCTIONS', () => {
+  type CliCall = (fixture: Fixture) => Promise<unknown>;
+
+  /** One call per agent-policy function, made with the owner's ordinary CLI session. */
+  const CLI_CALLS: Record<string, CliCall> = {
+    'messages.handoff': (f) =>
+      t.mutation(api.messages.handoff, {
+        sessionId: f.ownerCli,
+        chatroomId: f.A.chatroomId,
+        senderRole: 'builder',
+        content: 'done',
+        targetRole: 'user',
+      }),
+    'messages.notifyUser': (f) =>
+      t.mutation(api.messages.notifyUser, {
+        sessionId: f.ownerCli,
+        chatroomId: f.A.chatroomId,
+        senderRole: 'builder',
+        content: 'note',
+      }),
+    'plans.publish': (f) =>
+      t.mutation(api.plans.publish, {
+        sessionId: f.ownerCli,
+        chatroomId: f.A.chatroomId,
+        senderRole: 'planner',
+        content: PLAN_MARKDOWN,
+      }),
+    'groundings.publish': (f) =>
+      t.mutation(api.groundings.publish, {
+        sessionId: f.ownerCli,
+        chatroomId: f.A.chatroomId,
+        senderRole: 'planner',
+        content: GROUNDING_MARKDOWN,
+      }),
+  };
+
+  test('the call table covers the exported list exactly', () => {
+    expect(Object.keys(CLI_CALLS).sort()).toEqual([...BREAKOUT_AGENT_POLICY_FUNCTIONS].sort());
+  });
+
+  describe.each(Object.keys(CLI_CALLS))('%s', (name) => {
+    let f: Fixture;
+    beforeEach(async () => {
+      f = await seedFixture();
+    });
+
+    test('refuses a CLI session on a breakout room with BREAKOUT_COMMANDS_REQUIRED', async () => {
+      await expectCode(CLI_CALLS[name]!(f), 'BREAKOUT_COMMANDS_REQUIRED');
+    });
+  });
+});
+
+describe('retired breakout room', () => {
+  let f: Fixture;
+  beforeEach(async () => {
+    f = await seedFixture();
+  });
+
+  test('a valid breakout session is denied on a retired room', async () => {
+    await setRoomLifecycle(f.A.chatroomId, { lifecycle: 'retired', isActive: false });
+
+    await expectCode(
+      t.query(api.backlog.listBacklogItems, {
+        sessionId: f.A.breakoutSession,
+        chatroomId: f.A.chatroomId,
+      }),
+      'ACCESS_DENIED'
+    );
+  });
+
+  test('a valid breakout session is denied when the room row is not active', async () => {
+    await setRoomLifecycle(f.A.chatroomId, { lifecycle: 'running', isActive: false });
+
+    await expectCode(
+      t.query(api.artifacts.listByChatroom, {
+        sessionId: f.A.breakoutSession,
+        chatroomId: f.A.chatroomId,
+      }),
+      'ACCESS_DENIED'
+    );
   });
 });
 
