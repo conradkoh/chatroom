@@ -71,6 +71,9 @@ export const MACHINE_SCOPED_EXEMPTIONS: Record<string, string> = {
   chatroom_participants: 'Chatroom-owned optional reference; chatrooms are preserved.',
   chatroom_commandRunTailsV2:
     'No machine index; deleted through the chatroom_commandRunsV2 deleteRow (per run).',
+  chatroom_breakoutRooms:
+    'Breakout room rows are retired with their room and kept with the room history; the purge never deletes them.',
+  chatroom_breakoutAttention: 'Chatroom-owned review state; deactivated with its room.',
 };
 
 interface IndexRangeBuilder {
@@ -200,6 +203,9 @@ export const MACHINE_SCOPED_TABLES: readonly MachineScopedTable[] = [
   byMachine('chatroom_machineStatus', 'by_machineId'),
   byMachine('chatroom_machineLiveness', 'by_machineId'),
   byMachine('chatroom_machineCapabilities', 'by_machineId'),
+  // Breakout credentials (room-scoped sessions) and the per-machine Docker/credential report.
+  byMachine('chatroom_breakoutSessions', 'by_machineId'),
+  byMachine('chatroom_machineBreakoutCapabilities', 'by_machineId'),
   byMachine('chatroom_machineAvailableModels', 'by_machineId'),
   byMachine('chatroom_machineModelFilters', 'by_machine_harness'),
   byMachine('chatroom_machineCommandInbox', 'by_machine_status_deadline'),

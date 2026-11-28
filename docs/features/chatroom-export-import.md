@@ -275,6 +275,7 @@ rebuilt decisions into `omitted`, using these exact reasons:
 - `agentic_query_history` — User search and ask history is not carried in this PR (disclosed gap).
 - `attachedWorkflows` — Deprecated workflow attachments are not carried.
 - `backlogDeleted` — Backlog rows with status deleted are filtered out and counted.
+- `breakout_rooms` — Breakout rooms are not included in exports yet; they stay in this deployment.
 - `chatroomWorkspaceAgentConfigInbox` — Machine inbox events are runtime delivery state.
 - `chatroomWorkspaceTaskInbox` — Machine inbox events are runtime delivery state.
 - `chatroom_activeTaskHeaders` — Active task headers are derived from imported task state.
@@ -320,8 +321,9 @@ rebuilt decisions into `omitted`, using these exact reasons:
 Three registry decisions are not tables:
 
 - **Families with one decision.** `workspace_caches` (rebuilt by the target daemon),
-  `workspace_requests` (in-flight source-daemon requests), `command_runner` (machine-local state)
-  and `agentic_query_history` (the disclosed search/ask gap) group tables that share one reason.
+  `workspace_requests` (in-flight source-daemon requests), `command_runner` (machine-local state),
+  `breakout_rooms` (breakout rooms excluded in PR 1) and `agentic_query_history` (the disclosed
+  search/ask gap) group tables that share one reason.
 - **Counted row filters.** `workspaceRemovals`, `backlogDeleted`, `launchRequestsOtherTeam` and
   `launchRequestsSuperseded` are rows the build drops and counts; their `omitted` entry carries the
   count instead of `null`.
