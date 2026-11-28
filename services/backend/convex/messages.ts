@@ -40,6 +40,8 @@ import {
 import { getTeamEntryPoint } from '../src/domain/entities/team';
 import { getAgentConfig } from '../src/domain/usecase/agent/get-agent-config';
 import { getLastSentLaunchRequestForRole } from '../src/domain/usecase/agent/get-last-sent-launch-request';
+import { touchBreakoutAttention } from '../src/domain/usecase/breakout/breakout-attention';
+import { isBreakoutMachineOnline } from '../src/domain/usecase/breakout/breakout-read-model';
 import { enqueueUserMessageAtFront } from '../src/domain/usecase/chatroom/enqueue-user-message-at-front';
 import { getTeamRolesFromChatroom } from '../src/domain/usecase/chatroom/get-team-roles';
 import { reorderQueuedMessage as reorderQueuedMessageUsecase } from '../src/domain/usecase/chatroom/reorder-queued-message';
@@ -84,6 +86,52 @@ interface TaskDeliveryPromptResponse {
 // SHARED HANDLERS - Internal functions that contain the actual logic
 // =============================================================================
 
+/**
+ * Gate for a user message into a breakout room. Refusal order: commands-required, retired,
+ * parent-archived, machine-offline. A user message during `provisioning` is accepted and queued,
+ * exactly as it is for a stopped or failed room.
+ */
+async function assertBreakoutUserSendAllowed(
+  ctx: MutationCtx,
+  input: {
+    chatroomId: Id<'chatroom_rooms'>;
+    parentChatroomId: Id<'chatroom_rooms'>;
+    sessionType: 'cli' | 'web' | 'breakout';
+  }
+): Promise<void> {
+  // A user writing into a breakout room is a browser action; a CLI user session would be the
+  // same user's host credential leaking into the room, so it is refused with the CLI hint.
+  if (input.sessionType !== 'web') {
+    throw new ConvexError({
+      code: 'BREAKOUT_COMMANDS_REQUIRED',
+      message: 'User messages to a breakout room must be sent from the web app.',
+    });
+  }
+  const breakoutRoom = await ctx.db
+    .query('chatroom_breakoutRooms')
+    .withIndex('by_chatroomId', (q) => q.eq('chatroomId', input.chatroomId))
+    .first();
+  if (!breakoutRoom || breakoutRoom.lifecycle === 'retired' || breakoutRoom.isActive === false) {
+    throw new ConvexError({
+      code: 'BREAKOUT_ROOM_RETIRED',
+      message: 'This breakout room is retired and read-only.',
+    });
+  }
+  const parent = await ctx.db.get('chatroom_rooms', input.parentChatroomId);
+  if (!parent || parent.status !== 'active') {
+    throw new ConvexError({
+      code: 'BREAKOUT_PARENT_ARCHIVED',
+      message: 'The parent chatroom is archived; this breakout room is read-only.',
+    });
+  }
+  if (!(await isBreakoutMachineOnline(ctx, breakoutRoom.machineId))) {
+    throw new ConvexError({
+      code: 'BREAKOUT_MACHINE_OFFLINE',
+      message: `Machine ${breakoutRoom.machineId} is offline; messages will not be delivered until it reconnects.`,
+    });
+  }
+}
+
 /** Internal handler for sending a message. */
 async function _sendMessageHandler(
   ctx: MutationCtx,
@@ -112,15 +160,12 @@ async function _sendMessageHandler(
     isUserSender ? 'user' : 'agent'
   );
 
-  // A user writing into a breakout room is a browser action; a CLI user session would be the
-  // same user's host credential leaking into the room, so it is refused with the CLI hint.
   if (isUserSender && authorizedChatroom.breakoutParentId !== undefined) {
-    if (session.sessionType !== 'web') {
-      throw new ConvexError({
-        code: 'BREAKOUT_COMMANDS_REQUIRED',
-        message: 'User messages to a breakout room must be sent from the web app.',
-      });
-    }
+    await assertBreakoutUserSendAllowed(ctx, {
+      chatroomId: authorizedChatroom._id,
+      parentChatroomId: authorizedChatroom.breakoutParentId,
+      sessionType: session.sessionType,
+    });
   }
 
   const chatroom = await withActiveTeamStructure(ctx, authorizedChatroom);
@@ -851,6 +896,15 @@ export async function runHandoffHandler(
   await ctx.db.patch('chatroom_rooms', args.chatroomId, {
     lastActivityAt: now,
   });
+
+  // A handoff to the user is one of the three review triggers; the room is not seen yet.
+  if (isHandoffToUser && chatroom.breakoutParentId !== undefined) {
+    await touchBreakoutAttention(ctx, {
+      chatroomId: args.chatroomId,
+      trigger: 'handoff_to_user',
+      now,
+    });
+  }
 
   // Promote queued user messages only on handoff-to-user, after the handoff
   // message is inserted so conversation slice ordering stays correct (handoff

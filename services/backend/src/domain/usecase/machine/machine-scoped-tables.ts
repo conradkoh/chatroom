@@ -29,6 +29,7 @@
 
 import type { Id, TableNames } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
+import { retireBreakoutRoomsForMachine } from '../breakout/retire-breakout-room';
 
 /**
  * Document-work budget for one purge batch (about 300 units per Convex mutation).
@@ -73,7 +74,8 @@ export const MACHINE_SCOPED_EXEMPTIONS: Record<string, string> = {
     'No machine index; deleted through the chatroom_commandRunsV2 deleteRow (per run).',
   chatroom_breakoutRooms:
     'Breakout room rows are retired with their room and kept with the room history; the purge never deletes them.',
-  chatroom_breakoutAttention: 'Chatroom-owned review state; deactivated with its room.',
+  chatroom_breakoutAttention:
+    'Chatroom-owned review state, not machine-owned data. The purge deactivates it by retiring its room (retireBreakoutRoomsForMachine); deleting it with the machine would destroy the room history the retirement keeps.',
 };
 
 interface IndexRangeBuilder {
@@ -441,12 +443,18 @@ export async function purgeMachineBatch(
     key.machineId,
     Math.floor(budget / WORKSPACE_DETACH_COST)
   );
-  const remaining = budget - detach.detached * WORKSPACE_DETACH_COST;
+  let remaining = budget - detach.detached * WORKSPACE_DETACH_COST;
+
+  // Retire before the registry walk so any agent.stop rows the retirement enqueues are
+  // purged by the inbox descriptor in this same batch.
+  const retired = await retireBreakoutRoomsForMachine(ctx, key, remaining);
+  remaining -= retired.cost;
+
   const tables = await purgeRegisteredTables(ctx, key, remaining);
 
   return {
     deleted: tables.deleted,
     detached: detach.detached,
-    drained: detach.drained && tables.drained,
+    drained: detach.drained && retired.drained && tables.drained,
   };
 }

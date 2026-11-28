@@ -16,6 +16,7 @@ import { patchBacklogItem as patchBacklogItemUseCase } from '../src/domain/useca
 import { reopenBacklogItem as reopenBacklogItemUseCase } from '../src/domain/usecase/backlog/reopen-backlog-item';
 import { sendBacklogItemBackForRework as sendBacklogItemBackForReworkUseCase } from '../src/domain/usecase/backlog/send-backlog-item-back-for-rework';
 import { updateBacklogItem as updateBacklogItemUseCase } from '../src/domain/usecase/backlog/update-backlog-item';
+import { touchBreakoutAttention } from '../src/domain/usecase/breakout/breakout-attention';
 
 /**
  * Ensures the session can act in the addressed room and the item lives in its backlog.
@@ -26,15 +27,15 @@ async function requireBacklogItem(
   sessionId: string,
   chatroomId: Id<'chatroom_rooms'>,
   item: Doc<'chatroom_backlog'>
-): Promise<{ backlogChatroomId: Id<'chatroom_rooms'> }> {
-  const { backlogChatroomId } = await requireBacklogScope(ctx, sessionId, chatroomId);
-  if (item.chatroomId !== backlogChatroomId) {
+): Promise<Awaited<ReturnType<typeof requireBacklogScope>>> {
+  const scope = await requireBacklogScope(ctx, sessionId, chatroomId);
+  if (item.chatroomId !== scope.backlogChatroomId) {
     throw new ConvexError({
       code: 'BACKLOG_ITEM_WRONG_CHATROOM',
       message: 'Backlog item does not belong to this chatroom',
     });
   }
-  return { backlogChatroomId };
+  return scope;
 }
 
 /** Lists backlog items for a chatroom. statusFilter defaults to 'backlog' (excludes pending_user_review). */
@@ -188,8 +189,21 @@ export const markBacklogItemForReview = mutation({
     const item = await ctx.db.get('chatroom_backlog', args.itemId);
     if (!item)
       throw new ConvexError({ code: 'BACKLOG_ITEM_NOT_FOUND', message: 'Backlog item not found' });
-    await requireBacklogItem(ctx, args.sessionId, args.chatroomId, item);
+    const { actingChatroomId, chatroom } = await requireBacklogItem(
+      ctx,
+      args.sessionId,
+      args.chatroomId,
+      item
+    );
     await markBacklogItemForReviewUseCase(ctx, args.itemId);
+    // Moving an item to pending_user_review from inside a breakout room is a review trigger.
+    if (chatroom.breakoutParentId !== undefined) {
+      await touchBreakoutAttention(ctx, {
+        chatroomId: actingChatroomId,
+        trigger: 'backlog_review',
+        now: Date.now(),
+      });
+    }
     return { success: true };
   },
 });
