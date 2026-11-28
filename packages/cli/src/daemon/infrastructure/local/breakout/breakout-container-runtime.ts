@@ -314,3 +314,140 @@ async function inspectContainer(
   if (result.exitCode !== 0 || !result.stdout.trim()) return ABSENT;
   return parseInspection(result.stdout, containerName);
 }
+
+/** Kills every exec child of the container that is still running. Best effort: a stopped container has none. */
+async function killBreakoutExecChildren(docker: DockerCli, containerName: string): Promise<void> {
+  await docker.run(['exec', containerName, '/usr/local/bin/chatroom-exec-kill', '--all'], {
+    timeoutMs: DOCKER_TIMEOUT_MS.oneShot,
+  });
+}
+
+/**
+ * Kill any exec child left behind, then stop. Never removes the container.
+ * A stop that does not succeed throws, so the caller reports it instead of assuming the room is down.
+ */
+export async function stopBreakoutContainer(
+  docker: DockerCli,
+  containerName: string
+): Promise<void> {
+  await killBreakoutExecChildren(docker, containerName);
+  const stopped = await docker.run(['stop', '-t', '10', containerName], {
+    timeoutMs: DOCKER_TIMEOUT_MS.stop,
+  });
+  if (stopped.exitCode !== 0) {
+    throw new Error(`Cannot stop ${containerName}: ${failureText(stopped, 'stop failed')}`);
+  }
+}
+
+export interface ManagedBreakoutContainer {
+  chatroomId: string;
+  containerName: string;
+  running: boolean;
+}
+
+/** Every container this daemon created, read back from labels. A failed listing is "none". */
+export async function listManagedBreakoutContainers(
+  docker: DockerCli
+): Promise<ManagedBreakoutContainer[]> {
+  const result = await docker.run(
+    [
+      'ps',
+      '-a',
+      '--filter',
+      `label=${MANAGED_LABEL}=true`,
+      '--format',
+      `{{.Names}}\t{{.Label "${CHATROOM_ID_LABEL}"}}\t{{.State}}`,
+    ],
+    { timeoutMs: DOCKER_TIMEOUT_MS.ps }
+  );
+  if (result.exitCode !== 0) return [];
+  return result.stdout
+    .split('\n')
+    .map((line) => line.trim().split('\t'))
+    .flatMap(([containerName = '', chatroomId = '', state = '']) =>
+      containerName && chatroomId
+        ? [{ chatroomId, containerName, running: state === 'running' }]
+        : []
+    );
+}
+
+interface BreakoutRoomState {
+  chatroomId: string;
+  lifecycle: string;
+  generation: number;
+}
+
+export interface ReconcileBreakoutContainersDeps {
+  docker: DockerCli;
+  listRoomStates(chatroomIds: string[]): Promise<BreakoutRoomState[]>;
+  log?: ((message: string) => void) | undefined;
+}
+
+export interface ReconcileBreakoutContainersOptions {
+  /**
+   * Clear exec children of live, running containers. Only safe at daemon startup: during a refresh a
+   * live room's Claude turn may be in flight, and killing its exec would abort that turn.
+   */
+  clearStrayExecs: boolean;
+}
+
+/** Lifecycles whose container must not outlive the room. A room the backend does not know is not live. */
+const ENDED_LIFECYCLES: ReadonlySet<string> = new Set(['retired', 'stopped']);
+
+function isLiveLifecycle(lifecycle: string | undefined): boolean {
+  return lifecycle !== undefined && !ENDED_LIFECYCLES.has(lifecycle);
+}
+
+/**
+ * Stops the container of every room the backend no longer considers live (retired, stopped, or
+ * unknown to the backend), so a container never outlives its room. Never throws: a reconcile
+ * failure must not break the capability refresh or daemon start.
+ */
+export async function reconcileBreakoutContainers(
+  deps: ReconcileBreakoutContainersDeps,
+  options: ReconcileBreakoutContainersOptions
+): Promise<void> {
+  const log = deps.log ?? ((message: string) => console.warn(message));
+  try {
+    await settleManagedContainers(deps, options, log);
+  } catch (error) {
+    log(`[breakout] reconcile failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+async function settleManagedContainers(
+  deps: ReconcileBreakoutContainersDeps,
+  options: ReconcileBreakoutContainersOptions,
+  log: (message: string) => void
+): Promise<void> {
+  const containers = await listManagedBreakoutContainers(deps.docker);
+  // Nothing of ours exists: return before any backend call (keeps refresh tests hermetic).
+  if (containers.length === 0) return;
+
+  const states = await deps.listRoomStates(containers.map((container) => container.chatroomId));
+  const lifecycleByRoom = new Map(states.map((state) => [state.chatroomId, state.lifecycle]));
+  for (const container of containers) {
+    const live = isLiveLifecycle(lifecycleByRoom.get(container.chatroomId));
+    await settleContainer(deps.docker, container, live, options, log);
+  }
+}
+
+/** Stops a container whose room is not live; otherwise clears its strays when the caller asked. */
+async function settleContainer(
+  docker: DockerCli,
+  container: ManagedBreakoutContainer,
+  live: boolean,
+  options: ReconcileBreakoutContainersOptions,
+  log: (message: string) => void
+): Promise<void> {
+  if (!live) {
+    log(
+      `[breakout] stopping ${container.containerName} (room ${container.chatroomId} is not live)`
+    );
+    await stopBreakoutContainer(docker, container.containerName);
+    return;
+  }
+  if (options.clearStrayExecs && container.running) {
+    await killBreakoutExecChildren(docker, container.containerName);
+  }
+}

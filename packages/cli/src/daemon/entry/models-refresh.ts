@@ -9,7 +9,7 @@ import type { ConvexHttpClient } from 'convex/browser';
 import type { FunctionReference } from 'convex/server';
 import { Effect, Ref } from 'effect';
 
-import { getDaemonDockerCli } from './breakout-runtime.js';
+import { getDaemonDockerCli, reconcileManagedBreakoutContainers } from './breakout-runtime.js';
 import { harnessCapabilitiesFingerprint } from './capabilities-snapshot.js';
 import { DaemonMutableStateService, DaemonSessionService } from './daemon-services.js';
 import { formatTimestamp } from './daemon-utils.js';
@@ -321,7 +321,7 @@ const pushModelsSnapshotIfChangedEffect = (
       return { kind: 'skipped_no_changes' } satisfies PushModelsSnapshotOutcome;
     }
 
-    return yield* pushModelsSnapshotMutationEffect(
+    const outcome = yield* pushModelsSnapshotMutationEffect(
       models,
       modelDiff,
       nextHarnessFingerprint,
@@ -329,6 +329,14 @@ const pushModelsSnapshotIfChangedEffect = (
       breakout,
       options
     );
+    if (outcome.kind === 'pushed') {
+      // Settles containers whose room ended while this machine was unreachable. Never throws.
+      // It does not kill live execs: a refresh can land mid-turn.
+      yield* Effect.promise(() =>
+        reconcileManagedBreakoutContainers(session, { clearStrayExecs: false })
+      );
+    }
+    return outcome;
   }).pipe(
     Effect.catch((error) =>
       Effect.sync(() => {
