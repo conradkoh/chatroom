@@ -29,3 +29,11 @@ export class BreakoutRuntimeError extends Error {
     this.name = 'BreakoutRuntimeError';
   }
 }
+
+/** Narrows an unknown throwable to its breakout code, or a safe default. */
+export function breakoutErrorCode(
+  error: unknown,
+  fallback: BreakoutRuntimeErrorCode
+): BreakoutRuntimeErrorCode {
+  return error instanceof BreakoutRuntimeError ? error.code : fallback;
+}
