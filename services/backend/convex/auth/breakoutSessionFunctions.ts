@@ -57,10 +57,14 @@ export const BREAKOUT_SESSION_FUNCTIONS: readonly string[] = [
   'conversation.listPages',
   'conversation.listPageMessages',
   'messages.sendMessage',
-  // artifact
+  // artifact (create / view name their room; update / history / validation resolve it from the row)
   'artifacts.create',
   'artifacts.get',
   'artifacts.getMany',
+  'artifacts.update',
+  'artifacts.listByChatroom',
+  'artifacts.getVersions',
+  'artifacts.validateArtifactIds',
 ];
 
 /** The subset that uses the `'agent'` policy rather than `'shared'`. */

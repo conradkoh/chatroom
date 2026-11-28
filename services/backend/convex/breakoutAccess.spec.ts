@@ -137,6 +137,8 @@ interface BreakoutRoomFixture {
   taskId: Id<'chatroom_tasks'>;
   messageId: Id<'chatroom_messages'>;
   artifactId: Id<'chatroom_artifacts'>;
+  /** The version group of the room's seeded artifact. */
+  artifactGroupId: string;
   backlogItemId: Id<'chatroom_backlog'>;
   workingDir: string;
 }
@@ -149,6 +151,8 @@ interface Fixture {
   ownerId: Id<'users'>;
   parentId: Id<'chatroom_rooms'>;
   machineId: string;
+  /** An artifact in the parent room, reachable by id from a breakout session via the shared backlog. */
+  parentArtifact: { artifactId: Id<'chatroom_artifacts'>; artifactGroupId: string };
   A: BreakoutRoomFixture;
   B: BreakoutRoomFixture;
 }
@@ -271,6 +275,8 @@ async function buildRoomFixture(
     content: 'a backlog item',
     createdBy: 'user',
   });
+  const artifactRow = await t.run((ctx) => ctx.db.get('chatroom_artifacts', artifactId));
+  if (!artifactRow) throw new Error('room artifact missing');
   return {
     chatroomId: room.chatroomId,
     workspaceId: room.workspaceId,
@@ -278,6 +284,7 @@ async function buildRoomFixture(
     taskId: taskCreated.taskId,
     messageId: sent,
     artifactId,
+    artifactGroupId: artifactRow.artifactGroupId,
     backlogItemId,
     workingDir,
   };
@@ -306,6 +313,17 @@ async function seedFixture(): Promise<Fixture> {
   const ownerId = parentRoom.ownerId;
   const ownerCli = await seedCliSession(ownerId, suffix);
 
+  const parentArtifactId = await t.mutation(api.artifacts.create, {
+    sessionId: ownerCli,
+    chatroomId: parentId,
+    filename: 'parent-notes.md',
+    content: 'parent notes',
+  });
+  const parentArtifactRow = await t.run((ctx) =>
+    ctx.db.get('chatroom_artifacts', parentArtifactId)
+  );
+  if (!parentArtifactRow) throw new Error('parent artifact missing');
+
   const roomA = await seedBreakoutRoom({
     parentChatroomId: parentId,
     ownerId,
@@ -332,6 +350,10 @@ async function seedFixture(): Promise<Fixture> {
     ownerId,
     parentId,
     machineId,
+    parentArtifact: {
+      artifactId: parentArtifactId,
+      artifactGroupId: parentArtifactRow.artifactGroupId,
+    },
     A,
     B,
   };
@@ -416,6 +438,40 @@ describe('breakout session inside its own room', () => {
     });
     expect(listed.map((item) => item._id)).toContain(itemId);
   });
+
+  test('updates, lists, versions and validates its own room’s artifacts', async () => {
+    const newVersionId = await t.mutation(api.artifacts.update, {
+      sessionId: f.A.breakoutSession,
+      artifactId: f.A.artifactId,
+      content: 'notes v2',
+    });
+
+    const latest = await t.query(api.artifacts.get, {
+      sessionId: f.A.breakoutSession,
+      artifactId: newVersionId,
+    });
+    expect(latest?.content).toBe('notes v2');
+    expect(latest?.version).toBe(2);
+
+    const versions = await t.query(api.artifacts.getVersions, {
+      sessionId: f.A.breakoutSession,
+      artifactGroupId: f.A.artifactGroupId,
+    });
+    expect(versions.map((version) => version.version)).toEqual([2, 1]);
+
+    await expect(
+      t.query(api.artifacts.validateArtifactIds, {
+        sessionId: f.A.breakoutSession,
+        artifactIds: [f.A.artifactId, newVersionId],
+      })
+    ).resolves.toBe(true);
+
+    const listed = await t.query(api.artifacts.listByChatroom, {
+      sessionId: f.A.breakoutSession,
+      chatroomId: f.A.chatroomId,
+    });
+    expect(listed.map((row) => row._id)).toEqual([newVersionId]);
+  });
 });
 
 describe('breakout session outside its room', () => {
@@ -466,6 +522,58 @@ describe('breakout session outside its room', () => {
         senderRole: 'builder',
         content: 'done',
         targetRole: 'user',
+      }),
+      'ACCESS_DENIED'
+    );
+  });
+
+  test('artifacts.update on a parent artifact is ACCESS_DENIED', async () => {
+    await expectCode(
+      t.mutation(api.artifacts.update, {
+        sessionId: f.A.breakoutSession,
+        artifactId: f.parentArtifact.artifactId,
+        content: 'hijacked',
+      }),
+      'ACCESS_DENIED'
+    );
+
+    // The parent artifact is untouched: still exactly one version, same content.
+    const parentVersions = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_artifacts')
+        .withIndex('by_group_latest', (q) =>
+          q.eq('artifactGroupId', f.parentArtifact.artifactGroupId)
+        )
+        .collect()
+    );
+    expect(parentVersions.map((row) => row.content)).toEqual(['parent notes']);
+  });
+
+  test('artifacts.listByChatroom on the parent is ACCESS_DENIED', async () => {
+    await expectCode(
+      t.query(api.artifacts.listByChatroom, {
+        sessionId: f.A.breakoutSession,
+        chatroomId: f.parentId,
+      }),
+      'ACCESS_DENIED'
+    );
+  });
+
+  test('artifacts.getVersions on a parent artifact group is ACCESS_DENIED', async () => {
+    await expectCode(
+      t.query(api.artifacts.getVersions, {
+        sessionId: f.A.breakoutSession,
+        artifactGroupId: f.parentArtifact.artifactGroupId,
+      }),
+      'ACCESS_DENIED'
+    );
+  });
+
+  test('artifacts.validateArtifactIds on a parent artifact is ACCESS_DENIED', async () => {
+    await expectCode(
+      t.query(api.artifacts.validateArtifactIds, {
+        sessionId: f.A.breakoutSession,
+        artifactIds: [f.parentArtifact.artifactId],
       }),
       'ACCESS_DENIED'
     );
@@ -833,6 +941,27 @@ describe('BREAKOUT_SESSION_FUNCTIONS', () => {
       t.query(api.artifacts.get, { sessionId: a.breakoutSession, artifactId: x.artifactId }),
     'artifacts.getMany': (a, x) =>
       t.query(api.artifacts.getMany, {
+        sessionId: a.breakoutSession,
+        artifactIds: [x.artifactId],
+      }),
+    'artifacts.update': (a, x) =>
+      t.mutation(api.artifacts.update, {
+        sessionId: a.breakoutSession,
+        artifactId: x.artifactId,
+        content: 'notes v2',
+      }),
+    'artifacts.listByChatroom': (a, x) =>
+      t.query(api.artifacts.listByChatroom, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+      }),
+    'artifacts.getVersions': (a, x) =>
+      t.query(api.artifacts.getVersions, {
+        sessionId: a.breakoutSession,
+        artifactGroupId: x.artifactGroupId,
+      }),
+    'artifacts.validateArtifactIds': (a, x) =>
+      t.query(api.artifacts.validateArtifactIds, {
         sessionId: a.breakoutSession,
         artifactIds: [x.artifactId],
       }),

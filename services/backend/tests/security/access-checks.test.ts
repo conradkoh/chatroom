@@ -114,8 +114,6 @@ const ALLOWED_WITHOUT_ACCESS_CHECK: Record<string, string[]> = {
     'revokeAllOtherSessions', // PRE-EXISTING: uses internal session lookup
     'updateSessionActivity', // PRE-EXISTING: uses internal session lookup
   ],
-  // artifacts.ts: PRE-EXISTING — chatroom-scoped, no access checks on these endpoints yet
-  'artifacts.ts': ['update', 'listByChatroom', 'getVersions', 'validateArtifactIds'],
   // attendance.ts: PRE-EXISTING — chatroom-scoped, no access checks
   'attendance.ts': ['recordAttendance', 'deleteAttendanceRecord', 'getAttendanceData'],
   // checklists.ts: PRE-EXISTING — chatroom-scoped, no access checks
