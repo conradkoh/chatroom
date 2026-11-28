@@ -263,6 +263,8 @@ export const handoffEffect = (
           nextRole,
           chatroomId,
           convexUrl,
+          // P5 replaces this with the command binding's surface.
+          commandSurface: 'main',
           supportsNativeIntegration: result.supportsNativeIntegration,
         })
       );

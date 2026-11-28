@@ -3,11 +3,20 @@
 import { v } from 'convex/values';
 
 import { generateAgentPrompt } from '../../prompts/base/webapp/init/generator';
+import type { CommandSurface } from '../../prompts/cli/command-surface';
 import { composeRoleGuidance } from '../../prompts/role-guidance';
+import { resolveCommandSurface } from '../../src/domain/entities/breakout-room';
 import { DEVELOPMENT_WORKFLOW_CUSTOMIZATION_TYPE } from '../../src/domain/types/skills';
 import { getAgentConfig } from '../../src/domain/usecase/agent/get-agent-config';
 import type { Id } from '../_generated/dataModel';
 import { query } from '../_generated/server';
+
+/** The surface a webapp render targets: the chatroom's own surface, or main when the room is unknown. */
+function resolveWebappCommandSurface(
+  chatroom: { breakoutParentId?: unknown } | null
+): CommandSurface {
+  return chatroom ? resolveCommandSurface(chatroom) : 'main';
+}
 
 const rolePromptQueryArgs = {
   chatroomId: v.string(),
@@ -51,6 +60,7 @@ export const getAgentPrompt = query({
       teamRoles: args.teamRoles,
       teamEntryPoint: args.teamEntryPoint,
       convexUrl: args.convexUrl,
+      commandSurface: resolveWebappCommandSurface(chatroom),
     });
 
     if (customization && customization.isEnabled) {
@@ -66,6 +76,7 @@ export const getRoleGuidance = query({
   args: rolePromptQueryArgs,
   handler: async (ctx, args) => {
     const chatroomId = args.chatroomId as Id<'chatroom_rooms'>;
+    const chatroom = await ctx.db.get('chatroom_rooms', chatroomId);
     const agentConfigResult = await getAgentConfig(ctx, {
       chatroomId,
       role: args.role,
@@ -79,6 +90,7 @@ export const getRoleGuidance = query({
       teamRoles: args.teamRoles,
       teamEntryPoint: args.teamEntryPoint,
       convexUrl: args.convexUrl ?? '',
+      commandSurface: resolveWebappCommandSurface(chatroom),
       agentType: agentConfigResult.found
         ? (agentConfigResult.config.type as 'remote' | 'custom' | 'unset')
         : 'unset',

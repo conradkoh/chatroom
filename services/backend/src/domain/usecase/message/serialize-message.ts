@@ -8,11 +8,17 @@ export interface SerializeMessageOptions {
   profile: MessageSerializationProfile;
   chatroomId?: string | undefined;
   role?: string | undefined;
+  /** Invocation for backlog command examples (default `chatroom`). */
+  cli?: string | undefined;
   indent?: string | undefined;
 }
 
 function attachmentContext(options: SerializeMessageOptions) {
-  return { chatroomId: options.chatroomId ?? '', role: options.role ?? '' };
+  return {
+    chatroomId: options.chatroomId ?? '',
+    role: options.role ?? '',
+    cli: options.cli ?? 'chatroom',
+  };
 }
 
 /**

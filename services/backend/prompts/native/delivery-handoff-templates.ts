@@ -12,6 +12,7 @@
 
 import type { ConversationMode } from '@workspace/shared/domain/conversation-mode';
 
+import type { CommandSurface } from '../cli/command-surface';
 import {
   listHandoffTemplatePairs,
   renderHandoffTemplate,
@@ -39,7 +40,8 @@ export function formatDeliveredHandoffTemplateHeading(pair: HandoffTemplatePair)
 function renderNativeDeliveryTemplateBlock(
   params: {
     chatroomId?: string | undefined;
-    cliEnvPrefix?: string | undefined;
+    cli?: string | undefined;
+    commandSurface?: CommandSurface | undefined;
     conversationMode?: ConversationMode | undefined;
   },
   pair: HandoffTemplatePair
@@ -47,7 +49,8 @@ function renderNativeDeliveryTemplateBlock(
   const template = renderHandoffTemplate(pair, {
     nativeIntegration: true,
     chatroomId: params.chatroomId,
-    cliEnvPrefix: params.cliEnvPrefix,
+    cli: params.cli,
+    commandSurface: params.commandSurface,
     conversationMode: params.conversationMode,
   });
   if (!template) return null;
@@ -60,7 +63,8 @@ export function appendNativeDeliveryHandoffTemplates(
     teamId?: string | undefined;
     role: string;
     chatroomId?: string | undefined;
-    cliEnvPrefix?: string | undefined;
+    cli?: string | undefined;
+    commandSurface?: CommandSurface | undefined;
     conversationMode?: ConversationMode | undefined;
     isEntryPoint?: boolean | undefined;
     senderRole?: string | undefined;
@@ -72,7 +76,8 @@ export function appendNativeDeliveryHandoffTemplates(
       renderNativeDeliveryTemplateBlock(
         {
           chatroomId: params.chatroomId,
-          cliEnvPrefix: params.cliEnvPrefix,
+          cli: params.cli,
+          commandSurface: params.commandSurface,
           conversationMode: params.conversationMode,
         },
         pair

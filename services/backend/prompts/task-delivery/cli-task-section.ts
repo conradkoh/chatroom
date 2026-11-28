@@ -5,6 +5,7 @@
 import { renderTaskEnvelopeLines } from './render-task-envelope.js';
 import type { PrimaryDeliveryAttachments } from '../../src/domain/entities/message-attachments.js';
 import { getTokenActivityInProgressNote } from '../base/shared/token-activity-note';
+import type { CommandSurface } from '../cli/command-surface';
 import { getCompactionRecoveryOneLiner, getNextTaskReminder } from '../cli/get-next-task/reminder';
 
 const SEP_EQUAL = '='.repeat(60);
@@ -12,7 +13,9 @@ const SEP_EQUAL = '='.repeat(60);
 export interface CliTaskSectionParams {
   chatroomId: string;
   role: string;
-  cliEnvPrefix: string;
+  /** Resolved invocation for real commands; may carry the local Convex env prefix. */
+  cli: string;
+  commandSurface: CommandSurface;
   isEntryPoint: boolean;
   task: { _id: string; content: string };
   message: { _id: string; senderRole: string } | null;
@@ -33,9 +36,9 @@ export function appendCliTaskSection(lines: string[], params: CliTaskSectionPara
 
 export function appendCliTaskDeliveryFooter(
   lines: string[],
-  params: Pick<CliTaskSectionParams, 'chatroomId' | 'role' | 'cliEnvPrefix'>
+  params: Pick<CliTaskSectionParams, 'chatroomId' | 'role' | 'cli'>
 ): void {
-  const { chatroomId, role, cliEnvPrefix } = params;
+  const { chatroomId, role, cli } = params;
   lines.push('', SEP_EQUAL, getNextTaskReminder());
-  lines.push(getCompactionRecoveryOneLiner({ cliEnvPrefix, chatroomId, role }), SEP_EQUAL);
+  lines.push(getCompactionRecoveryOneLiner({ cli, chatroomId, role }), SEP_EQUAL);
 }

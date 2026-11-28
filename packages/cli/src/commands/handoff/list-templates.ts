@@ -10,7 +10,7 @@ import { listHandoffTemplatesCommand } from '@workspace/backend/prompts/cli/hand
 import type { HandoffTemplatePairInput } from '@workspace/backend/prompts/cli/handoff-templates/pair.js';
 
 export interface ListTemplatesOptions extends HandoffTemplatePairInput {
-  cliEnvPrefix?: string | undefined;
+  cli?: string | undefined;
 }
 
 export function printHandoffListTemplates(options: ListTemplatesOptions): void {

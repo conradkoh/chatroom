@@ -4,6 +4,6 @@
 
 import { viewPlanTemplate } from '@workspace/backend/prompts/cli/plan/view-template.js';
 
-export function printPlanViewTemplate(options: { cliEnvPrefix?: string | undefined } = {}): void {
-  console.log(viewPlanTemplate({ nativeIntegration: true, cliEnvPrefix: options.cliEnvPrefix }));
+export function printPlanViewTemplate(options: { cli?: string | undefined } = {}): void {
+  console.log(viewPlanTemplate({ nativeIntegration: true, cli: options.cli }));
 }

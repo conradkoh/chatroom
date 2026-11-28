@@ -84,6 +84,11 @@ export const DELIVERY_ATTACHMENT_FIELD_MAP = {
 export interface DeliveryAttachmentRenderContext {
   chatroomId: string;
   role: string;
+  /**
+   * Invocation for the backlog command examples. These are placeholder-style
+   * prose, so the caller passes the invocation without the env prefix.
+   */
+  cli: string;
   /** 'cli' | 'native' reserved for future format differences; unused in Phase 1 */
   mode?: 'cli' | 'native' | 'task-read' | undefined;
 }

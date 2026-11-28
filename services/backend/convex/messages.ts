@@ -29,6 +29,7 @@ import {
 import type { BackendErrorCode } from '../config/errorCodes';
 import { getEnforcedHandoffTargets } from '../prompts/cli/handoff-templates';
 import { getConfig } from '../prompts/config/index';
+import { resolveCommandSurface } from '../src/domain/entities/breakout-room';
 import { isNativeHarness } from '../src/domain/entities/harness/types';
 import type { Message } from '../src/domain/entities/message';
 import { isActiveParticipant } from '../src/domain/entities/participant';
@@ -1393,6 +1394,7 @@ export const getInitPrompt = query({
       teamRoles: chatroom.teamRoles || [],
       teamEntryPoint: chatroom.teamEntryPoint,
       convexUrl: config.getConvexURLWithFallback(args.convexUrl),
+      commandSurface: resolveCommandSurface(chatroom),
       agentType: (existingAgentRequest?.agentType ?? 'unset') as 'remote' | 'custom' | 'unset',
       agentHarness: existingAgentRequest?.agentHarness,
       activatedSkills,
@@ -1434,7 +1436,12 @@ export const getTaskDeliveryPrompt = query({
   },
   handler: async (ctx, args): Promise<TaskDeliveryPromptResponse> => {
     // Validate session and check chatroom access
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
+    const { chatroom } = await requireChatroomAccess(
+      ctx,
+      args.sessionId,
+      args.chatroomId,
+      'shared'
+    );
 
     return buildTaskDeliveryPrompt(ctx, {
       chatroomId: args.chatroomId,
@@ -1442,6 +1449,7 @@ export const getTaskDeliveryPrompt = query({
       taskId: args.taskId,
       messageId: args.messageId,
       convexUrl: args.convexUrl,
+      commandSurface: resolveCommandSurface(chatroom),
     });
   },
 });

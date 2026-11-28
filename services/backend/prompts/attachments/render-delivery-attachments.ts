@@ -12,6 +12,7 @@ import type {
   DeliveryTaskItem,
   MessageAttachmentKind,
 } from '../../src/domain/entities/message-attachments.js';
+import { cliCommand } from '../cli/command-surface';
 
 /** Per-kind renderer signature */
 export type AttachmentRenderer<K extends MessageAttachmentKind> = (
@@ -73,11 +74,11 @@ function renderBacklogAttachments(
         [
           {
             type: 'command',
-            text: `Once this task is complete (implemented, verified end-to-end, PR raised for user review), run: chatroom backlog mark-for-review --chatroom-id="${chatroomId}" --role="${role}" --backlog-item-id=${id} — this moves the task to pending review. Do not use complete.`,
+            text: `Once this task is complete (implemented, verified end-to-end, PR raised for user review), run: ${cliCommand(ctx.cli, 'backlog', `mark-for-review --chatroom-id="${chatroomId}" --role="${role}" --backlog-item-id=${id}`)} — this moves the task to pending review. Do not use complete.`,
           },
           {
             type: 'command',
-            text: `For any other backlog action, activate the backlog skill for the full command reference and lifecycle rules: chatroom skill activate backlog --chatroom-id="${chatroomId}" --role="${role}"`,
+            text: `For any other backlog action, activate the backlog skill for the full command reference and lifecycle rules: ${cliCommand(ctx.cli, 'skill', `activate backlog --chatroom-id="${chatroomId}" --role="${role}"`)}`,
           },
         ],
         '    '
