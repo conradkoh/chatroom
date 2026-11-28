@@ -8,6 +8,7 @@
 
 import { AGENT_ROLE_DEFINITIONS } from '@workspace/shared/domain/agent-role';
 
+import type { CommandSurface } from '../cli/command-surface';
 import { composeInitPrompt, generateRolePrompt } from '../generator';
 
 export const CHARACTERISATION_CHATROOM_ID = 'characterisation-chatroom';
@@ -31,7 +32,11 @@ export function rolesUnderCharacterisation(team: CharacterisationTeam): string[]
 }
 
 /** Per-message role prompt, as rendered by `generateRolePrompt`. */
-export function renderRolePrompt(team: CharacterisationTeam, role: string): string {
+export function renderRolePrompt(
+  team: CharacterisationTeam,
+  role: string,
+  commandSurface: CommandSurface = 'main'
+): string {
   return generateRolePrompt({
     chatroomId: CHARACTERISATION_CHATROOM_ID,
     role,
@@ -40,6 +45,7 @@ export function renderRolePrompt(team: CharacterisationTeam, role: string): stri
     teamRoles: [...team.teamRoles],
     availableHandoffRoles: [...team.teamRoles.filter((member) => member !== role), 'user'],
     convexUrl: CHARACTERISATION_CONVEX_URL,
+    commandSurface,
   });
 }
 
@@ -47,7 +53,8 @@ export function renderRolePrompt(team: CharacterisationTeam, role: string): stri
 export function renderInitSystemPrompt(
   team: CharacterisationTeam,
   role: string,
-  agentHarness?: 'claude-sdk'
+  agentHarness?: 'claude-sdk',
+  commandSurface: CommandSurface = 'main'
 ): string {
   return composeInitPrompt({
     chatroomId: CHARACTERISATION_CHATROOM_ID,
@@ -56,6 +63,7 @@ export function renderInitSystemPrompt(
     teamName: team.teamName,
     teamRoles: [...team.teamRoles],
     convexUrl: CHARACTERISATION_CONVEX_URL,
+    commandSurface,
     agentType: 'unset',
     agentHarness,
   }).systemPrompt;

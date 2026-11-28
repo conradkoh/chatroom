@@ -1,3 +1,5 @@
+import { cliCommand } from '../cli/command-surface';
+
 export interface RenderAgenticQuerySystemPromptParams {
   convexUrl: string;
   chatroomId: string;
@@ -7,7 +9,7 @@ export interface RenderAgenticQuerySystemPromptParams {
 export function renderAgenticQuerySystemPrompt(
   params: RenderAgenticQuerySystemPromptParams
 ): string {
-  const completeCmd = `chatroom agentic-query complete --chatroom-id=${params.chatroomId} --query-id=${params.queryId} << 'CHATROOM_AGENTIC_QUERY_END'
+  const completeCmd = `${cliCommand('chatroom', 'agentic-query', `complete --chatroom-id=${params.chatroomId} --query-id=${params.queryId}`)} << 'CHATROOM_AGENTIC_QUERY_END'
 ## Summary
 ...
 

@@ -8,6 +8,7 @@
  */
 
 import type { NotifyUserParams } from '../../types/cli';
+import { cliCommand } from '../command-surface';
 import {
   formatStdinHeredocCommand,
   HANDOFF_MESSAGE_MARKER,
@@ -20,7 +21,7 @@ import {
  *
  * @example
  * // Command with placeholders
- * notifyUserCommand({ cliEnvPrefix: '' })
+ * notifyUserCommand({ cli: 'chatroom' })
  * // → "chatroom notify-user --chatroom-id="<chatroom-id>" --role="<role>" << 'CHATROOM_NOTIFY_END'\n---MESSAGE---\n[Your update for the user]\nCHATROOM_NOTIFY_END"
  *
  * @example
@@ -30,12 +31,15 @@ import {
  */
 // fallow-ignore-next-line complexity
 export function notifyUserCommand(params: NotifyUserParams): string {
-  const prefix = params.cliEnvPrefix || '';
   const chatroomId = params.chatroomId || '<chatroom-id>';
   const role = params.role || '<role>';
   const placeholder = params.messagePlaceholder ?? '[Your update for the user]';
 
-  const commandPrefix = `${prefix}chatroom notify-user --chatroom-id="${chatroomId}" --role="${role}"`;
+  const commandPrefix = cliCommand(
+    params.cli,
+    'notify-user',
+    `--chatroom-id="${chatroomId}" --role="${role}"`
+  );
   return formatStdinHeredocCommand(commandPrefix, NOTIFY_USER_STDIN_DELIMITER, placeholder, {
     messageMarker: HANDOFF_MESSAGE_MARKER,
   });

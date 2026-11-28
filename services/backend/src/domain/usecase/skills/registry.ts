@@ -14,10 +14,14 @@ import { gameAsset2dAiSkill } from './modules/game-asset-2d-ai/index';
 import { gameAsset3dAiSkill } from './modules/game-asset-3d-ai/index';
 import { gameAsset3dProceduralSkill } from './modules/game-asset-3d-procedural/index';
 import { userCentricitySkill } from './modules/user-centricity/index';
+import type { CommandSurface } from '../../../../prompts/cli/command-surface';
 import type { SkillId } from '../../types/skills';
 
 export interface SkillPromptContext {
-  cliEnvPrefix: string;
+  /** Resolved invocation for real commands; may carry the local Convex env prefix. */
+  cli: string;
+  /** Surface the placeholder examples resolve from (default `main`); examples never carry the env prefix. */
+  commandSurface?: CommandSurface | undefined;
   chatroomId?: string | undefined;
   role?: string | undefined;
 }

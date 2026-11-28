@@ -11,6 +11,7 @@
  * Team composition and workflow sections use teamRoles configuration.
  */
 
+import { getCliInvocation } from '../../../cli/command-surface';
 import { getGroundingPublishGuidance } from '../../../cli/grounding/guidance';
 import { getPlannerGuidanceContext } from '../../../cli/roles/planner-guidance-context';
 import {
@@ -30,8 +31,10 @@ import { getEntryPointCoordinationGates } from '../../entry-point-coordination-g
 const DUO_TEAM_CONFIG = { hasBuilder: true } as const;
 
 export function getPlannerGuidance(ctx: PlannerGuidanceParams): string {
-  const { nativeIntegration, members, cliEnvPrefix, chatroomId, role } =
+  const { nativeIntegration, members, cli, chatroomId, role, commandSurface } =
     getPlannerGuidanceContext(ctx);
+  // Placeholder examples never carry the env prefix; real commands use `cli`.
+  const exampleCli = getCliInvocation({ surface: commandSurface, convexUrl: undefined });
 
   const operatingModelGuidance = getPlannerPlusBuilderOperatingModel(nativeIntegration);
 
@@ -45,28 +48,28 @@ You are the team coordinator and the **single point of contact** for the user.
 - You are the entry point — you communicate directly with the user
 - You coordinate with the builder for implementation tasks
 - You are ultimately accountable for all work quality
-${getEntryPointCoordinationGates({ entryPointRole: 'planner', implementationRole: 'builder' })}
+${getEntryPointCoordinationGates({ entryPointRole: 'planner', implementationRole: 'builder', commandSurface })}
 - **Only you can hand off to \`user\`**
 
 ${getTeamCompositionSection(members)}
 
 ${operatingModelGuidance}
 
-${getCoreResponsibilitiesSection(DUO_TEAM_CONFIG, { role, teamId: 'duo', nativeIntegration })}
+${getCoreResponsibilitiesSection(DUO_TEAM_CONFIG, { role, teamId: 'duo', nativeIntegration, commandSurface })}
 
 ${getDelegationAndDecompositionSection(DUO_TEAM_CONFIG)}
 
 ${getDelegationGuidelinesSection(DUO_TEAM_CONFIG, {
-  cliEnvPrefix,
+  cli,
   chatroomId,
   role,
 })}
 
-${getGroundingPublishGuidance({ cliEnvPrefix, chatroomId, role })}
+${getGroundingPublishGuidance({ cli, chatroomId, role, commandSurface })}
 
-${getHandoffRulesSection(DUO_TEAM_CONFIG, nativeIntegration)}
+${getHandoffRulesSection(DUO_TEAM_CONFIG, exampleCli, nativeIntegration)}
 
 ${getWhenWorkComesBackSection(DUO_TEAM_CONFIG)}
 
-${getProofOfVerificationSection({ chatroomId, role, cliEnvPrefix })}`;
+${getProofOfVerificationSection({ chatroomId, role, cli })}`;
 }

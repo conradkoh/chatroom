@@ -1,14 +1,14 @@
 import type { PlannerGuidanceParams } from '../../types/cli';
-import { getCliEnvPrefix } from '../../utils/env';
+import { getCliInvocation } from '../command-surface';
 
 export function getPlannerGuidanceContext(ctx: PlannerGuidanceParams) {
   const { convexUrl, teamRoles, chatroomId, role } = ctx;
-  const cliEnvPrefix = getCliEnvPrefix(convexUrl);
+  const cli = getCliInvocation({ surface: ctx.commandSurface, convexUrl });
   const members = teamRoles;
 
   return {
     ...ctx,
-    cliEnvPrefix,
+    cli,
     members,
     chatroomId,
     role,

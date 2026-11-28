@@ -7,6 +7,7 @@
  */
 
 import type { HandoffParams } from '../../types/cli';
+import { cliCommand } from '../command-surface';
 import {
   formatStdinHeredocCommand,
   HANDOFF_MESSAGE_MARKER,
@@ -19,7 +20,7 @@ import {
  *
  * @example
  * // Command with placeholders
- * handoffCommand({ cliEnvPrefix: '' })
+ * handoffCommand({ cli: 'chatroom' })
  * // → "chatroom handoff ... << 'CHATROOM_HANDOFF_END'\n---MESSAGE---\n[Your message here]\nCHATROOM_HANDOFF_END"
  *
  * @example
@@ -32,13 +33,16 @@ import {
  * // → "chatroom handoff --chatroom-id=abc123 --role=builder --next-role=planner << 'CHATROOM_HANDOFF_END'\n[Your message here]\nCHATROOM_HANDOFF_END"
  */
 export function handoffCommand(params: HandoffParams): string {
-  const prefix = params.cliEnvPrefix || '';
   const chatroomId = params.chatroomId || '<chatroom-id>';
   const role = params.role || '<role>';
   const nextRole = params.nextRole || '<target>';
   const placeholder = params.messagePlaceholder ?? '[Your message here]';
 
-  const commandPrefix = `${prefix}chatroom handoff --chatroom-id="${chatroomId}" --role="${role}" --next-role="${nextRole}"`;
+  const commandPrefix = cliCommand(
+    params.cli,
+    'handoff',
+    `--chatroom-id="${chatroomId}" --role="${role}" --next-role="${nextRole}"`
+  );
   return formatStdinHeredocCommand(commandPrefix, HANDOFF_STDIN_DELIMITER, placeholder, {
     messageMarker: HANDOFF_MESSAGE_MARKER,
   });

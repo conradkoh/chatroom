@@ -1,3 +1,4 @@
+import { getCliInvocation } from '../cli/command-surface';
 import { handoffCommand } from '../cli/handoff/command';
 import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
 import { getFileReferenceGuidanceComment } from '../utils/file-reference-guidance';
@@ -21,6 +22,10 @@ function getUiuxEngineerRequirements(): string {
 
 /** Body for the entry role delegating design work to the UI/UX engineer. */
 export function getEntryPointToUiuxEngineerHandoffTemplate(query: HandoffTemplateQuery): string {
+  const exampleCli = getCliInvocation({
+    surface: query.commandSurface ?? 'main',
+    convexUrl: undefined,
+  });
   const entryPoint = query.fromRole;
 
   return `The automatically injected \`<user-message>\` is the authoritative request. Add only concise context that the UI/UX Engineer needs to design within the existing repository and team scope.
@@ -34,13 +39,17 @@ ${handoffCommand({
   chatroomId: '<chatroom-id>',
   role: 'uiux-engineer',
   nextRole: entryPoint,
-  cliEnvPrefix: '',
+  cli: exampleCli,
 })}
 \`\`\``;
 }
 
 /** Body for the UI/UX engineer returning one recommended design to the entry role. */
 export function getUiuxEngineerToEntryPointHandoffTemplate(query: HandoffTemplateQuery): string {
+  const exampleCli = getCliInvocation({
+    surface: query.commandSurface ?? 'main',
+    convexUrl: undefined,
+  });
   const entryPoint = query.toRole;
   const sharedContractsHeading = `## Shared contracts (${entryPoint}-owned)`;
 
@@ -131,7 +140,7 @@ ${handoffCommand({
   chatroomId: '<chatroom-id>',
   role: 'uiux-engineer',
   nextRole: entryPoint,
-  cliEnvPrefix: '',
+  cli: exampleCli,
 })}
 \`\`\``;
 }

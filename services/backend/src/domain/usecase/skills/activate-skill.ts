@@ -1,7 +1,7 @@
 /**
  * activate-skill use case
  *
- * Looks up skill from registry, renders the chatroom id, role and cliEnvPrefix
+ * Looks up skill from registry, renders the chatroom id, role and cli
  * into the prompt, checks for skill customizations, and returns the activation
  * prompt to the caller.
  */
@@ -11,13 +11,16 @@ import { ConvexError } from 'convex/values';
 import { getSkill } from './get-skill';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
+import type { CommandSurface } from '../../../../prompts/cli/command-surface';
 import { getSkillCustomizationType } from '../../types/skills';
 
 export interface ActivateSkillArgs {
   chatroomId: Id<'chatroom_rooms'>;
   skillId: string;
   role: string;
-  cliEnvPrefix: string;
+  /** Resolved invocation for real commands; may carry the local Convex env prefix. */
+  cli: string;
+  commandSurface: CommandSurface;
 }
 
 export interface ActivateSkillResult {
@@ -37,7 +40,8 @@ export async function activateSkill(
   args: ActivateSkillArgs
 ): Promise<ActivateSkillResult> {
   const skill = getSkill(args.skillId, {
-    cliEnvPrefix: args.cliEnvPrefix,
+    cli: args.cli,
+    commandSurface: args.commandSurface,
     chatroomId: args.chatroomId,
     role: args.role,
   });

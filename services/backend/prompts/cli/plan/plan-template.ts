@@ -12,6 +12,7 @@
  * publishes through the CLI.
  */
 
+import type { CommandSurface } from '../command-surface';
 import { planPublishCommand, planReadCommand } from './command';
 import {
   PLAN_HEADINGS,
@@ -29,7 +30,10 @@ import {
 
 export interface PlanTemplateParams {
   nativeIntegration?: boolean | undefined;
-  cliEnvPrefix?: string | undefined;
+  /** Resolved invocation for the real commands (`chatroom` by default). */
+  cli?: string | undefined;
+  /** Surface for placeholder examples, which never carry the env prefix (default `main`). */
+  commandSurface?: CommandSurface | undefined;
 }
 
 function phaseListEntry(id: string, title: string): string {
@@ -109,19 +113,20 @@ function requiredPhaseSectionsSummary(): string {
 }
 
 export function getPlanTemplate(params: PlanTemplateParams = {}): string {
-  const cliEnvPrefix = params.cliEnvPrefix ?? '';
+  const cli = params.cli ?? 'chatroom';
+  const commandSurface = params.commandSurface ?? 'main';
 
   return [
     'Instructions (not part of the message): fill in every <placeholder> and keep the heading order below.',
     'Publish the fenced markdown as the plan body with:',
     '',
-    planPublishCommand({ cliEnvPrefix }),
+    planPublishCommand({ cli, commandSurface }),
     '',
     'Read the whole plan back with:',
-    planReadCommand({ cliEnvPrefix }),
+    planReadCommand({ cli }),
     '',
     'Read one phase back with:',
-    planReadCommand({ cliEnvPrefix, phase: 'P2' }),
+    planReadCommand({ cli, phase: 'P2' }),
     '',
     `Every phase needs ${requiredPhaseSectionsSummary()}. "${PLAN_NONE_TOKEN}" is allowed only for: ${noneAllowedSummary()}.`,
     'Phases are referenced as <planId>#Pn — report the plan id the publish command returns.',

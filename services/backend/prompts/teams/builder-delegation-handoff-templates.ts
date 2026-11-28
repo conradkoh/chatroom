@@ -1,3 +1,4 @@
+import { cliCommand, type CommandSurface, getCliInvocation } from '../cli/command-surface';
 import { getFileReferenceGuidanceComment } from '../utils/file-reference-guidance';
 import { getDelegationBriefIntro } from '../utils/handoff-section-guidance';
 import { VERIFICATION_KINDS, type VerificationKind } from '../utils/verification-kinds';
@@ -14,6 +15,8 @@ export interface BuilderDelegationBriefOptions {
    * `focused | round-final`. Default false keeps duo output byte-identical.
    */
   singlePass?: boolean;
+  /** Surface for the placeholder skill example, which never carries the env prefix (default `main`). */
+  commandSurface?: CommandSurface | undefined;
 }
 
 interface BriefVariantFragments {
@@ -89,7 +92,8 @@ function getBriefVariantFragments(
 
 /** Returns the markdown delegation-brief template body. */
 export function getBuilderDelegationBriefTemplate(options: BuilderDelegationBriefOptions): string {
-  const { delegatorRole, gatesOwner, singlePass = false } = options;
+  const { delegatorRole, gatesOwner, singlePass = false, commandSurface = 'main' } = options;
+  const exampleCli = getCliInvocation({ surface: commandSurface, convexUrl: undefined });
 
   /** Trio's single pass must not imply multiple slices; duo keeps "slice". */
   const unit = singlePass ? 'work package' : 'slice';
@@ -184,7 +188,7 @@ ${verificationFlagsSection}## What to avoid
 - <e.g. "Do not add new abstractions", "Do not refactor unrelated files", "Do not change existing public APIs">
 
 ## Skills to activate
-- e.g. \`chatroom skill activate code-review --chatroom-id=<id> --role=builder\`
+- e.g. \`${cliCommand(exampleCli, 'skill', 'activate code-review --chatroom-id=<id> --role=builder')}\`
 
 ## Out of scope
 - <files or areas the builder must NOT touch in this ${unit}>

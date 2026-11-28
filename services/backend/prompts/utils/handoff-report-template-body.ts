@@ -6,11 +6,17 @@ import { getHandoffSeverityGuidanceBlock } from './handoff-severity-guidance';
 import { getEntryPointProofOfCompletionVerificationBlock } from './proof-of-verification';
 import { getRoleGuidanceDisclosureBlock } from './role-guidance-disclosure';
 import { getUnresolvedDecisionsSectionBlock } from './unresolved-decisions';
+import { cliCommand, getCliInvocation } from '../cli/command-surface';
 import type { RoleGuidanceCommandParams } from '../cli/role-guidance/command';
 
 export function getHandoffReportTemplateBody(
   roleGuidanceContext?: RoleGuidanceCommandParams
 ): string {
+  // Placeholder example for the backlog command; it never carries the env prefix.
+  const exampleCli = getCliInvocation({
+    surface: roleGuidanceContext?.commandSurface ?? 'main',
+    convexUrl: undefined,
+  });
   return `<handoff-overview>
 <!-- When the task is informational (summaries, feedback, Q&amp;A with no code changes): put the complete primary answer in Summary and What changed. Do not rely on earlier \`notify-user\` notices or session text. -->
 ## Summary
@@ -47,7 +53,7 @@ ${getHandoffNotApplicableSectionComment('List backlog items addressed if none we
 
 ## Backlog Pending User Review Confirmation
 ${getHandoffNotApplicableSectionComment('Complete the attestation if no backlog items apply')}
-- [ ] I confirm that every backlog item implemented in this work has been moved to \`pending_user_review\` via \`chatroom backlog mark-for-review\` after the feature was verified end-to-end and a PR was raised for user review
+- [ ] I confirm that every backlog item implemented in this work has been moved to \`pending_user_review\` via \`${cliCommand(exampleCli, 'backlog', 'mark-for-review')}\` after the feature was verified end-to-end and a PR was raised for user review
 - PR URL(s): <link to PR(s)>
 
 ## Code Change Verification

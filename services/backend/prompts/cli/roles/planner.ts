@@ -13,7 +13,7 @@
 
 import { getSessionContinuityLine } from '../../native/session-continuity';
 import type { PlannerGuidanceParams } from '../../types/cli';
-import { getCliEnvPrefix } from '../../utils/env';
+import { getCliInvocation } from '../command-surface';
 import {
   getCoreResponsibilitiesSection,
   getDelegationAndDecompositionSection,
@@ -33,8 +33,10 @@ import {
  * `../sections/` directly with their hardcoded team config.
  */
 export function getPlannerGuidance(params: PlannerGuidanceParams): string {
-  const { convexUrl, teamRoles, chatroomId, role, nativeIntegration } = params;
-  const cliEnvPrefix = getCliEnvPrefix(convexUrl);
+  const { convexUrl, teamRoles, chatroomId, role, nativeIntegration, commandSurface } = params;
+  // Real commands (with the room id) carry the env prefix; placeholder examples do not.
+  const cli = getCliInvocation({ surface: commandSurface, convexUrl });
+  const exampleCli = getCliInvocation({ surface: commandSurface, convexUrl: undefined });
 
   // teamRoles is configured composition — not live agent presence
   const members = teamRoles;
@@ -52,13 +54,13 @@ ${getTeamCompositionSection(members)}
 
 ${getOperatingModelSection(teamConfig, nativeIntegration)}
 
-${getCoreResponsibilitiesSection(teamConfig, { role, teamId: guidanceTeamId, nativeIntegration })}
+${getCoreResponsibilitiesSection(teamConfig, { role, teamId: guidanceTeamId, nativeIntegration, commandSurface })}
 
 ${getDelegationAndDecompositionSection(teamConfig)}
 
-${getDelegationGuidelinesSection(teamConfig, { cliEnvPrefix, chatroomId, role })}
+${getDelegationGuidelinesSection(teamConfig, { cli, chatroomId, role })}
 
-${getHandoffRulesSection(teamConfig, nativeIntegration)}
+${getHandoffRulesSection(teamConfig, exampleCli, nativeIntegration)}
 
 ${getWhenWorkComesBackSection(teamConfig)}`;
 }

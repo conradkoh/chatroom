@@ -15,13 +15,14 @@
  * before delivering to the user. This too lives inside Proof of Completion.
  */
 
+import { cliCommand } from '../cli/command-surface';
 import { VERIFIER_VERDICTS } from '../teams/verifier-handoff-templates';
 
 export interface ProofOfVerificationParams {
   chatroomId?: string | undefined;
   role?: string | undefined;
-  /** CLI environment prefix for non-production environments (empty string for production) */
-  cliEnvPrefix?: string | undefined;
+  /** Resolved invocation for real commands (`chatroom` by default). */
+  cli?: string | undefined;
 }
 
 export interface ProofOfVerificationDownloadParams extends ProofOfVerificationParams {
@@ -35,16 +36,16 @@ export interface ProofOfVerificationDownloadParams extends ProofOfVerificationPa
 
 /** Generate the `messages pages` command string. */
 export function messagesPagesCommand(params: ProofOfVerificationParams = {}): string {
-  const prefix = params.cliEnvPrefix ?? '';
+  const cli = params.cli ?? 'chatroom';
   const chatroomId = params.chatroomId ?? '<chatroom-id>';
   const role = params.role ?? '<role>';
-  return `${prefix}chatroom messages pages --chatroom-id="${chatroomId}" --role="${role}"`;
+  return cliCommand(cli, 'messages', `pages --chatroom-id="${chatroomId}" --role="${role}"`);
 }
 
 /** Generate the `messages download` command string (latest page by default). */
 // fallow-ignore-next-line complexity
 export function messagesDownloadCommand(params: ProofOfVerificationDownloadParams = {}): string {
-  const prefix = params.cliEnvPrefix ?? '';
+  const cli = params.cli ?? 'chatroom';
   const chatroomId = params.chatroomId ?? '<chatroom-id>';
   const role = params.role ?? '<role>';
   const flags = [
@@ -54,7 +55,7 @@ export function messagesDownloadCommand(params: ProofOfVerificationDownloadParam
     ...(params.before !== undefined ? [`--before=${params.before}`] : []),
     ...(params.after !== undefined ? [`--after=${params.after}`] : []),
   ];
-  return `${prefix}chatroom messages download ${flags.join(' ')}`;
+  return cliCommand(cli, 'messages', `download ${flags.join(' ')}`);
 }
 
 const PROOF_OF_VERIFICATION_CHECKBOX =
@@ -68,10 +69,14 @@ const VERIFIER_REVIEW_VALUES = `${VERIFIER_VERDICTS.join(' | ')} | UNAVAILABLE (
 
 /** Command prefix for the verifier request, matching the `handoff` command shape. */
 function verifierRequestCommand(params: ProofOfVerificationParams = {}): string {
-  const prefix = params.cliEnvPrefix ?? '';
+  const cli = params.cli ?? 'chatroom';
   const chatroomId = params.chatroomId ?? '<chatroom-id>';
   const role = params.role ?? '<role>';
-  return `${prefix}chatroom handoff --chatroom-id="${chatroomId}" --role="${role}" --next-role="verifier"`;
+  return cliCommand(
+    cli,
+    'handoff',
+    `--chatroom-id="${chatroomId}" --role="${role}" --next-role="verifier"`
+  );
 }
 
 /**

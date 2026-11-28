@@ -10,6 +10,7 @@
 import { isEphemeralAgentRole } from '@workspace/shared/domain/agent-role';
 
 import { getTrioSharedThreadLine } from './shared-thread';
+import { getCliInvocation } from '../../../cli/command-surface';
 import { getGroundingPublishGuidance } from '../../../cli/grounding/guidance';
 import { getPlannerGuidanceContext } from '../../../cli/roles/planner-guidance-context';
 import {
@@ -73,12 +74,11 @@ flowchart TD
 function getCoordinatorDelegationGuidelines(params: {
   role: string;
   chatroomId?: string | undefined;
-  cliEnvPrefix: string;
+  cli: string;
 }): string {
-  const cliEnvPrefix = params.cliEnvPrefix;
   const chatroomIdArg = params.chatroomId ? `"${params.chatroomId}"` : '<id>';
   const roleArg = params.role ? `"${params.role}"` : '<role>';
-  const cmd = buildCmdHelper(cliEnvPrefix, chatroomIdArg, roleArg);
+  const cmd = buildCmdHelper(params.cli, chatroomIdArg, roleArg);
 
   return `**Delegation Guidelines:**
 - **Any repository change goes to \`specifier\`; asset files and asset-integration edits go to \`game-asset-designer\`.**
@@ -92,8 +92,10 @@ function getCoordinatorDelegationGuidelines(params: {
 }
 
 export function getCoordinatorGuidance(ctx: PlannerGuidanceParams): string {
-  const { nativeIntegration, members, cliEnvPrefix, chatroomId, role } =
+  const { nativeIntegration, members, cli, chatroomId, role, commandSurface } =
     getPlannerGuidanceContext(ctx);
+  // Placeholder examples never carry the env prefix; real commands use `cli`.
+  const exampleCli = getCliInvocation({ surface: commandSurface, convexUrl: undefined });
 
   return `## Coordinator Operating Model
 
@@ -106,8 +108,8 @@ You are the team coordinator and the **single point of contact** for the user an
 - **All coordination goes through you.** Only \`specifier\` ↔ \`builder\` hand off to each other directly; every other handoff starts or ends with you.
 - **Never hand off to \`builder\`.** Send implementation to \`specifier\` as a work package (the \`coordinator\` → \`specifier\` template): outcomes, constraints, acceptance criteria, and the specialist decisions to adopt. The specifier writes the one file-level builder brief and runs ONE builder pass per package.
 - **Session model:** every work package and every rework package starts the specifier in a fresh session (\`coordinator\` → \`specifier\` is always a new session), so put the prior findings the rework needs into \`## Rework findings (prior delivery)\` in the rework package. Within a package only the builder's one hand-back keeps the specifier's memory; the report ends that session, so the next package starts the specifier fresh and carries \`## Prior deliveries\`. Every builder brief starts the builder fresh.
-${getTrioSharedThreadLine({ chatroomId, role, cliEnvPrefix })}
-${getEntryPointCoordinationGates({ entryPointRole: 'coordinator', implementationRole: 'specifier' })}
+${getTrioSharedThreadLine({ chatroomId, role, cli })}
+${getEntryPointCoordinationGates({ entryPointRole: 'coordinator', implementationRole: 'specifier', commandSurface })}
 - **Only you can hand off to \`user\`**
 
 ${getTrioTeamCompositionLine(members)}
@@ -116,15 +118,15 @@ ${AGENT_PRESENCE_NOTE}
 
 ${getCoordinatorOperatingModel(nativeIntegration)}
 
-${getCoreResponsibilitiesSection(TRIO_TEAM_CONFIG, { role, teamId: 'trio', nativeIntegration })}
+${getCoreResponsibilitiesSection(TRIO_TEAM_CONFIG, { role, teamId: 'trio', nativeIntegration, commandSurface })}
 
-${getCoordinatorDelegationGuidelines({ role, chatroomId, cliEnvPrefix })}
+${getCoordinatorDelegationGuidelines({ role, chatroomId, cli })}
 
-${getGroundingPublishGuidance({ cliEnvPrefix, chatroomId, role })}
+${getGroundingPublishGuidance({ cli, chatroomId, role, commandSurface })}
 
-${getHandoffRulesSection({ hasBuilder: true, implementationRole: 'specifier' }, nativeIntegration)}
+${getHandoffRulesSection({ hasBuilder: true, implementationRole: 'specifier' }, exampleCli, nativeIntegration)}
 
 ${getWhenWorkComesBackSection({ hasBuilder: true, implementationRole: 'specifier' })}
 
-${getProofOfVerificationSection({ chatroomId, role, cliEnvPrefix })}`;
+${getProofOfVerificationSection({ chatroomId, role, cli })}`;
 }

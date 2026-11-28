@@ -9,14 +9,10 @@ import type { TeamCompositionConfig } from './team-composition';
 
 type CmdHelper = (subcommand: string) => string;
 
-/** Build a `chatroom <subcommand>` command string with the current room/role context. */
-export function buildCmdHelper(
-  cliEnvPrefix: string,
-  chatroomIdArg: string,
-  roleArg: string
-): CmdHelper {
+/** Build a `<cli> <subcommand>` command string with the current room/role context. */
+export function buildCmdHelper(cli: string, chatroomIdArg: string, roleArg: string): CmdHelper {
   return (subcommand: string) =>
-    `\`${cliEnvPrefix}chatroom ${subcommand} --chatroom-id=${chatroomIdArg} --role=${roleArg}\``;
+    `\`${cli} ${subcommand} --chatroom-id=${chatroomIdArg} --role=${roleArg}\``;
 }
 
 function getDelegationBriefReference(): string {
@@ -100,7 +96,7 @@ ${getSliceHeuristicsBlock()}
 export function getDelegationGuidelinesSection(
   config: Pick<TeamCompositionConfig, 'hasBuilder'>,
   options?: {
-    cliEnvPrefix?: string | undefined;
+    cli?: string | undefined;
     chatroomId?: string | undefined;
     role?: string | undefined;
   }
@@ -109,10 +105,10 @@ export function getDelegationGuidelinesSection(
     ? 'Feed slices to the builder incrementally — one at a time, not all at once'
     : 'When implementing yourself, tackle one layer at a time — avoid large monolithic changes';
 
-  const cliEnvPrefix = options?.cliEnvPrefix ?? '';
+  const cli = options?.cli ?? 'chatroom';
   const chatroomIdArg = options?.chatroomId ? `"${options.chatroomId}"` : '<id>';
   const roleArg = options?.role ? `"${options.role}"` : '<role>';
-  const cmd = buildCmdHelper(cliEnvPrefix, chatroomIdArg, roleArg);
+  const cmd = buildCmdHelper(cli, chatroomIdArg, roleArg);
 
   if (!config.hasBuilder) {
     return getSoloImplementationGuidelines(cmd, feedingNote);

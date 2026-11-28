@@ -32,7 +32,7 @@ export { getContextGainingGuidance } from '../base/shared/getting-started-conten
 interface CliCommandContext {
   chatroomId: string;
   role: string;
-  cliEnvPrefix: string;
+  cli: string;
 }
 
 /**

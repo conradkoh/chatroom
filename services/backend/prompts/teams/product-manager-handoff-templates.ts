@@ -3,6 +3,7 @@ import {
   getPlanRequestParagraph,
   type PlanPublishingOptions,
 } from './plan-authoring-guidance';
+import { getCliInvocation } from '../cli/command-surface';
 import { handoffCommand } from '../cli/handoff/command';
 import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
 
@@ -11,6 +12,10 @@ export function getEntryPointToProductManagerHandoffTemplate(
   query: HandoffTemplateQuery,
   options: PlanPublishingOptions = {}
 ): string {
+  const exampleCli = getCliInvocation({
+    surface: query.commandSurface ?? 'main',
+    convexUrl: undefined,
+  });
   const entryPoint = query.fromRole;
   const planParagraph = options.planPublishing
     ? `\n\n${getPlanRequestParagraph('specification')}`
@@ -27,7 +32,7 @@ ${handoffCommand({
   chatroomId: '<chatroom-id>',
   role: entryPoint,
   nextRole: 'product-manager',
-  cliEnvPrefix: '',
+  cli: exampleCli,
 })}
 \`\`\``;
 }
@@ -37,6 +42,10 @@ export function getProductManagerToEntryPointHandoffTemplate(
   query: HandoffTemplateQuery,
   options: PlanPublishingOptions = {}
 ): string {
+  const exampleCli = getCliInvocation({
+    surface: query.commandSurface ?? 'main',
+    convexUrl: undefined,
+  });
   const entryPoint = query.toRole;
   const planInstruction = options.planPublishing
     ? `\n\n${getPlanAuthoringInstruction('product-manager', query)}`
@@ -78,7 +87,7 @@ ${handoffCommand({
   chatroomId: '<chatroom-id>',
   role: 'product-manager',
   nextRole: entryPoint,
-  cliEnvPrefix: '',
+  cli: exampleCli,
 })}
 \`\`\``;
 }

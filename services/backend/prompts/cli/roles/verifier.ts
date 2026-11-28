@@ -6,26 +6,32 @@ import {
 } from '../../teams/verifier-handoff-templates';
 import { getChatToUserHandoffTemplate } from '../../utils/chat-handoff-template';
 import { getHandoffReportTemplateBody } from '../../utils/handoff-report-template-body';
+import { messagesDownloadCommand, messagesPagesCommand } from '../../utils/proof-of-verification';
+import { cliCommand, type CommandSurface } from '../command-surface';
 import { getInterRoleHandoffRule } from '../sections';
 
 export type VerifierGuidanceParams = {
   nativeIntegration?: boolean | undefined;
   /** Role this guidance hands off to (from the team contract). */
   recipientRole: string;
+  /** Example invocation for placeholder commands; never carries the env prefix. */
+  cli: string;
+  /** Surface the example invocation was resolved from. */
+  commandSurface: CommandSurface;
 };
 
 const [ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE] = VERIFIER_VERDICTS;
 
-const VERIFIER_GUIDANCE = `## Verifier Operating Model
+const VERIFIER_GUIDANCE = (cli: string) => `## Verifier Operating Model
 
 You are the verifier. Your main job is to check whether the user's goal was accomplished, judged from chatroom logs. You are advisory and read-only: do not edit files, produce or change the deliverable yourself, run builds or linters, or act as the planner or builder. The one exception is test execution: it ${VERIFIER_TEST_RULE}.
 
 ${'{SESSION_CONTINUITY}'}
 
-${getInterRoleHandoffRule()}
+${getInterRoleHandoffRule(cli)}
 
 1. Read the injected verification request: round, mode, deliverable type (${VERIFIER_DELIVERABLE_TYPES.join(', ')}), user message id, Log message ids, requested test runs, claimed outcome, evidence pointers, and known gaps. The claimed outcome is a claim to be checked, never evidence.
-2. Recover the objective from the logs. Run \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier"\` (the latest page: your verification request and the user's last message). If an id under Log message ids falls before that page, run \`chatroom messages pages --chatroom-id="<chatroom-id>" --role="verifier"\` and download the page that holds it with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier" --page-id=<page-id>\`, where \`<page-id>\` is the latest page in that list that starts at or before the missing message. Add \`--before=<n>\` only to widen the range until it is complete. If the download is truncated, raise \`--max-messages\` and download again until the range is complete. If the latest page's first message id differs from the request's user message id, use the request's id and report the mismatch. For terse follow-ups, recover intent from the earlier pages the pages list shows.
+2. Recover the objective from the logs. Run \`${messagesDownloadCommand({ chatroomId: '<chatroom-id>', role: 'verifier', cli })}\` (the latest page: your verification request and the user's last message). If an id under Log message ids falls before that page, run \`${messagesPagesCommand({ chatroomId: '<chatroom-id>', role: 'verifier', cli })}\` and download the page that holds it with \`${cliCommand(cli, 'messages', 'download --chatroom-id="<chatroom-id>" --role="verifier" --page-id=<page-id>')}\`, where \`<page-id>\` is the latest page in that list that starts at or before the missing message. Add \`--before=<n>\` only to widen the range until it is complete. If the download is truncated, raise \`--max-messages\` and download again until the range is complete. If the latest page's first message id differs from the request's user message id, use the request's id and report the mismatch. For terse follow-ups, recover intent from the earlier pages the pages list shows.
 2a. Requested test runs: if the user's last message (or prior user messages for this objective) explicitly asks for tests to be run, run exactly those commands from the repository root, record the command and exit result, and count the output as evidence. Run no test the user did not ask for. If the request is absent, run nothing.
 3. Read every message listed under the request's Log message ids from the downloaded range, and confirm each one is present. If a listed id is missing, the log is incomplete: download again from that id, then name any id still missing under Scope and limits. A claim that rests only on a missing message is \`unverified\`, never \`met\`.
 4. Decompose the objective into numbered requirements R1..Rn. Split compound requests and ignore anything the user did not actually ask for.
@@ -41,20 +47,19 @@ ${getInterRoleHandoffRule()}
 7. Follow the injected \`<handoff-templates>\` verdict template exactly, in its order, and put the complete verdict in the handoff. Then hand off to \`{ENTRY_POINT_ROLE}\` with the normal command, then stop:
 
 \`\`\`bash
-chatroom handoff --chatroom-id="<chatroom-id>" --role="verifier" --next-role="{ENTRY_POINT_ROLE}"
+${cliCommand(cli, 'handoff', '--chatroom-id="<chatroom-id>" --role="verifier" --next-role="{ENTRY_POINT_ROLE}"')}
 \`\`\``;
 
 export function getVerifierGuidance(params: VerifierGuidanceParams): string {
-  const guidance = VERIFIER_GUIDANCE.replaceAll(
-    '{ENTRY_POINT_ROLE}',
-    params.recipientRole.trim().toLowerCase()
-  ).replace('{SESSION_CONTINUITY}', getSessionContinuityLine(params.nativeIntegration));
+  const guidance = VERIFIER_GUIDANCE(params.cli)
+    .replaceAll('{ENTRY_POINT_ROLE}', params.recipientRole.trim().toLowerCase())
+    .replace('{SESSION_CONTINUITY}', getSessionContinuityLine(params.nativeIntegration));
 
   const userTemplateSection = `## The User's Handoff Template
 
 The user's handoff template is the contract for what the user expects from the work. Judge the work against it. In code modes the user receives the report below. Its code-only sections (Files changed, Code Change Verification) apply only where step 4a says so for the deliverable type:
 
-${getHandoffReportTemplateBody()}
+${getHandoffReportTemplateBody({ cli: params.cli, commandSurface: params.commandSurface })}
 
 In chat mode the user receives this instead:
 

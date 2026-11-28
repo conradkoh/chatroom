@@ -10,6 +10,7 @@
  */
 
 import { getTrioSharedThreadLine } from './shared-thread';
+import { cliCommand, getCliInvocation } from '../../../cli/command-surface';
 import { planReadCommand } from '../../../cli/plan/command';
 import { getPlannerGuidanceContext } from '../../../cli/roles/planner-guidance-context';
 import { buildCmdHelper, getHandoffTemplateDiscoveryGuidance } from '../../../cli/sections';
@@ -35,9 +36,11 @@ flowchart TD
 \`\`\``;
 }
 
-function getSpecifierHandoffRules(nativeIntegration?: boolean): string {
+function getSpecifierHandoffRules(cli: string, nativeIntegration?: boolean): string {
   const continuityRule = getHandoffContinuityRule(nativeIntegration, { includeUser: false });
   const continuityBlock = continuityRule ? `${continuityRule}\n\n` : '';
+  const handoffCmd = cliCommand(cli, 'handoff', '--next-role=<other role>');
+  const notifyCmd = cliCommand(cli, 'notify-user');
 
   return `**Handoff Rules:**
 
@@ -45,8 +48,8 @@ ${continuityBlock}- **To deliver a work package** → Hand off to \`builder\` wi
 - **There is no second builder pass.** After the builder hands back, never hand off to \`builder\` again: not for a missed requirement, not for a failed check, not to answer a builder question.
 - **When the builder has handed back** → Hand off to \`coordinator\` with the \`specifier\` → \`coordinator\` report, whatever the status. Report \`delivered\` only when every acceptance criterion is met and the verification the brief flagged passed. Otherwise report \`partial\` or \`blocked\`, stating what is not met (the file, the line where known, and the failing requirement), what verification did not run and why, and what you recommend the coordinator re-package. No partial delivery presented as complete.
 - **Before building (open question, missing gate or design, a cited plan reference that fails, or a package one brief cannot carry)** → Hand off to \`coordinator\` at once with the question or a proposed split. Never split a package yourself.
-- **Your handoff targets are \`builder\` and \`coordinator\` only.** To reach any other role, including \`user\` and every specialist, hand back to \`coordinator\` with the request. Never run \`chatroom handoff --next-role=<other role>\`. Do not use \`chatroom message(s) send\` — it persists \`senderRole=user\` and bypasses the enforced handoff graph.
-- **When you need to give the user an interim update and you still have work left on your current task** → Run \`chatroom notify-user\`. It posts a notice to the user and does not complete, reassign, or transition your task. Run it before you run \`handoff\`; after \`handoff\` it fails with \`NO_ACTIVE_TASK\`.`;
+- **Your handoff targets are \`builder\` and \`coordinator\` only.** To reach any other role, including \`user\` and every specialist, hand back to \`coordinator\` with the request. Never run \`${handoffCmd}\`. Do not use \`chatroom message(s) send\` — it persists \`senderRole=user\` and bypasses the enforced handoff graph.
+- **When you need to give the user an interim update and you still have work left on your current task** → Run \`${notifyCmd}\`. It posts a notice to the user and does not complete, reassign, or transition your task. Run it before you run \`handoff\`; after \`handoff\` it fails with \`NO_ACTIVE_TASK\`.`;
 }
 
 /**
@@ -65,19 +68,19 @@ function getSpecifierBriefGuidelines(): string {
 
 /** Read-only plan-phase guidance. Plans are authored by specialists, never by the specifier. */
 function getSpecifierPlanPhases(params: {
-  cliEnvPrefix: string;
+  cli: string;
   chatroomId?: string | undefined;
   role?: string | undefined;
 }): string {
-  const { cliEnvPrefix, chatroomId, role } = params;
+  const { cli, chatroomId, role } = params;
   const readPhaseCommand = planReadCommand({
-    cliEnvPrefix,
+    cli,
     chatroomId,
     role,
     planId: '<planId>',
     phase: '<Pn>',
   });
-  const readPlanCommand = planReadCommand({ cliEnvPrefix, chatroomId, role, planId: '<planId>' });
+  const readPlanCommand = planReadCommand({ cli, chatroomId, role, planId: '<planId>' });
 
   return `**Plan phases (read-only):** plans are authored by the \`architect\` (default) or \`product-manager\` and cited by the coordinator under \`## Plan phases\`; you do not publish, revise, or supersede a plan.
 
@@ -87,9 +90,12 @@ function getSpecifierPlanPhases(params: {
 }
 
 export function getSpecifierGuidance(ctx: PlannerGuidanceParams): string {
-  const { nativeIntegration, cliEnvPrefix, chatroomId, role } = getPlannerGuidanceContext(ctx);
+  const { nativeIntegration, cli, chatroomId, role, commandSurface } =
+    getPlannerGuidanceContext(ctx);
+  // Placeholder examples never carry the env prefix; real commands use `cli`.
+  const exampleCli = getCliInvocation({ surface: commandSurface, convexUrl: undefined });
   const cmd = buildCmdHelper(
-    cliEnvPrefix,
+    cli,
     chatroomId ? `"${chatroomId}"` : '<id>',
     role ? `"${role}"` : '<role>'
   );
@@ -106,19 +112,19 @@ You are the specifier: you turn the coordinator's work package into ONE complete
 - Every brief you send starts the builder in a fresh session: each brief must stand alone.
 - **Scope gaps go to \`coordinator\`; you never activate \`product-manager\`.** Only the coordinator can contact it. When the work package leaves the scope undecided, or feature completeness depends on existing behavior you cannot settle from the code, do not guess the scope and do not try to contact \`product-manager\`: name the gap in your package report to \`coordinator\` (or hand back with the open question before you build) and let it decide.
 - **No UI implementation of a new UI feature without a named design.** A new UI feature adds a screen, panel, flow, interaction, or visible state. Start its UI work only when the work package names a design by message id in its inputs; copy that design's target markup, classes, and styles into the builder brief. If the design is missing, do not guess the UI and do not try to contact a specialist: report the gap to \`coordinator\` (hand back before you build) and let it decide. This does not apply to changes to an existing UI that add no new surface.
-${getTrioSharedThreadLine({ chatroomId, role, cliEnvPrefix })}
+${getTrioSharedThreadLine({ chatroomId, role, cli })}
 
 ${getSpecifierOperatingModel()}
 
-${getSpecifierHandoffRules(nativeIntegration)}
+${getSpecifierHandoffRules(exampleCli, nativeIntegration)}
 
-${getHandoffTemplateDiscoveryGuidance({ teamId: 'trio', role, nativeIntegration })}
+${getHandoffTemplateDiscoveryGuidance({ teamId: 'trio', role, nativeIntegration, commandSurface })}
 
 **Brief Guidelines:**
 
 ${getSpecifierBriefGuidelines()}
 
-${getSpecifierPlanPhases({ cliEnvPrefix, chatroomId, role })}
+${getSpecifierPlanPhases({ cli, chatroomId, role })}
 
 **Code review:** Review the builder's single hand-back with the code-review skill (${cmd('skill activate code-review')}) before you report the package to \`coordinator\`.
 

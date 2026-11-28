@@ -24,6 +24,7 @@ function toTrioBuilderParams(
     teamRoles: ctx.teamRoles,
     isEntryPoint: ctx.isEntryPoint,
     convexUrl: ctx.convexUrl,
+    commandSurface: ctx.commandSurface,
     chatroomId: ctx.chatroomId,
     nativeIntegration: ctx.nativeIntegration,
   };
@@ -35,6 +36,7 @@ function toTrioRoleParams(ctx: SelectorContext): PlannerGuidanceParams {
     teamRoles: ctx.teamRoles,
     isEntryPoint: ctx.isEntryPoint,
     convexUrl: ctx.convexUrl,
+    commandSurface: ctx.commandSurface,
     chatroomId: ctx.chatroomId,
     nativeIntegration: ctx.nativeIntegration,
   };

@@ -16,6 +16,8 @@ import {
 } from '@workspace/shared/domain/conversation-mode';
 import { TEAM_PRESET_IDS, type TeamPresetId } from '@workspace/shared/domain/team-kind';
 
+import { cliCommand } from '../command-surface';
+
 /** One addressed handoff template: a sender and recipient within a team. */
 export interface HandoffTemplatePair {
   teamId: TeamPresetId;
@@ -133,11 +135,15 @@ export interface HandoffTemplateCommandTarget {
 export function formatHandoffTemplateCommand(
   command: HandoffTemplateCommandName,
   pair: HandoffTemplateCommandTarget,
-  cliEnvPrefix = '',
+  cli = 'chatroom',
   modeArg?: string
 ): string {
   const modeFlag = modeArg === undefined ? '' : ` --mode="${modeArg}"`;
-  return `${cliEnvPrefix}chatroom handoff ${command} --from="${pair.fromRole}" --to="${pair.toRole}"${modeFlag} --team-id="${pair.teamId}"`;
+  return cliCommand(
+    cli,
+    'handoff',
+    `${command} --from="${pair.fromRole}" --to="${pair.toRole}"${modeFlag} --team-id="${pair.teamId}"`
+  );
 }
 
 type MissingFlags = '--from, --to' | '--from' | '--to';
@@ -149,7 +155,7 @@ export function missingPairMessage(
 ): string {
   return [
     `handoff ${command} requires both --from and --to (missing: ${missing}). Handoff templates are keyed by the (sender, recipient) pair.`,
-    `Example: chatroom handoff ${command} --from="planner" --to="builder" --mode="code" --team-id="duo"`,
+    `Example: ${cliCommand('chatroom', 'handoff', `${command} --from="planner" --to="builder" --mode="code" --team-id="duo"`)}`,
   ].join('\n');
 }
 
@@ -157,7 +163,7 @@ export function missingPairMessage(
 export function missingModeMessage(command: HandoffTemplateCommandName): string {
   return [
     `handoff ${command} requires --mode (missing: --mode). Handoff templates are keyed by the (sender, recipient) pair and the conversation mode.`,
-    `Example: chatroom handoff ${command} --from="planner" --to="user" --mode="chat" --team-id="duo"`,
+    `Example: ${cliCommand('chatroom', 'handoff', `${command} --from="planner" --to="user" --mode="chat" --team-id="duo"`)}`,
   ].join('\n');
 }
 
@@ -195,7 +201,7 @@ export function legacyRoleFlagsMessage(
           fromRole: input.legacyRole,
           toRole: input.legacyNextRole,
         },
-        '',
+        'chatroom',
         modeArg
       )}`,
     ].join('\n');
@@ -206,7 +212,7 @@ export function legacyRoleFlagsMessage(
       header,
       `Pairs from "${input.legacyRole}" in team "${input.teamId}":`,
       ...input.rolePairs.map(
-        (pair) => `  ${formatHandoffTemplateCommand(command, pair, '', modeArg)}`
+        (pair) => `  ${formatHandoffTemplateCommand(command, pair, 'chatroom', modeArg)}`
       ),
     ].join('\n');
   }
@@ -214,7 +220,7 @@ export function legacyRoleFlagsMessage(
   const to = input.legacyNextRole ?? '<recipient-role>';
   return [
     header,
-    `Use: chatroom handoff ${command} --from="<your-role>" --to="${to}" --mode="${modeArg}" --team-id="${input.teamId}"`,
+    `Use: ${cliCommand('chatroom', 'handoff', `${command} --from="<your-role>" --to="${to}" --mode="${modeArg}" --team-id="${input.teamId}"`)}`,
   ].join('\n');
 }
 

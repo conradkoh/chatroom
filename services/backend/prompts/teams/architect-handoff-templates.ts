@@ -3,6 +3,7 @@ import {
   getPlanRequestParagraph,
   type PlanPublishingOptions,
 } from './plan-authoring-guidance';
+import { getCliInvocation } from '../cli/command-surface';
 import { handoffCommand } from '../cli/handoff/command';
 import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
 import { getFileReferenceGuidanceComment } from '../utils/file-reference-guidance';
@@ -28,6 +29,10 @@ export function getEntryPointToArchitectHandoffTemplate(
   query: HandoffTemplateQuery,
   options: PlanPublishingOptions = {}
 ): string {
+  const exampleCli = getCliInvocation({
+    surface: query.commandSurface ?? 'main',
+    convexUrl: undefined,
+  });
   const entryPoint = query.fromRole;
   const planParagraph = options.planPublishing ? `\n\n${getPlanRequestParagraph()}` : '';
 
@@ -44,7 +49,7 @@ ${handoffCommand({
   chatroomId: '<chatroom-id>',
   role: 'architect',
   nextRole: entryPoint,
-  cliEnvPrefix: '',
+  cli: exampleCli,
 })}
 \`\`\``;
 }
@@ -54,6 +59,10 @@ export function getArchitectToEntryPointHandoffTemplate(
   query: HandoffTemplateQuery,
   options: PlanPublishingOptions = {}
 ): string {
+  const exampleCli = getCliInvocation({
+    surface: query.commandSurface ?? 'main',
+    convexUrl: undefined,
+  });
   const entryPoint = query.toRole;
   const sharedContractsHeading = `## Shared contracts (${entryPoint}-owned)`;
   const planInstruction = options.planPublishing
@@ -135,7 +144,7 @@ ${handoffCommand({
   chatroomId: '<chatroom-id>',
   role: 'architect',
   nextRole: entryPoint,
-  cliEnvPrefix: '',
+  cli: exampleCli,
 })}
 \`\`\``;
 }

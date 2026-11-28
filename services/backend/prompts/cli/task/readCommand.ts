@@ -5,6 +5,7 @@
  */
 
 import type { CommandContext } from '../../types/cli';
+import { cliCommand } from '../command-surface';
 
 export interface TaskReadParams extends CommandContext {
   chatroomId?: string | undefined;
@@ -17,7 +18,7 @@ export interface TaskReadParams extends CommandContext {
  *
  * @example
  * // Command with placeholders
- * taskReadCommand({ cliEnvPrefix: '' })
+ * taskReadCommand({ cli: 'chatroom' })
  * // → "chatroom task read --chatroom-id=<chatroom-id> --role=<role> --task-id=<task-id>"
  *
  * @example
@@ -30,10 +31,13 @@ export interface TaskReadParams extends CommandContext {
  * // → "chatroom task read --chatroom-id=abc123 --role=builder --task-id=task456"
  */
 export function taskReadCommand(params: TaskReadParams): string {
-  const prefix = params.cliEnvPrefix || '';
   const chatroomId = params.chatroomId || '<chatroom-id>';
   const role = params.role || '<role>';
   const taskId = params.taskId || '<task-id>';
 
-  return `${prefix}chatroom task read --chatroom-id="${chatroomId}" --role="${role}" --task-id="${taskId}"`;
+  return cliCommand(
+    params.cli,
+    'task',
+    `read --chatroom-id="${chatroomId}" --role="${role}" --task-id="${taskId}"`
+  );
 }

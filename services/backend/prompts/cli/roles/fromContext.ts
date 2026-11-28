@@ -16,6 +16,7 @@ import { getVerifierGuidance } from './verifier';
 import { getSoloGuidanceFromContext } from '../../teams/solo/prompts/fromContext';
 import type { BuilderGuidanceParams, PlannerGuidanceParams } from '../../types/cli';
 import type { SelectorContext } from '../../types/sections';
+import { getCliInvocation } from '../command-surface';
 import { listHandoffTemplatePairs } from '../handoff-templates';
 
 export function toBuilderParams(ctx: SelectorContext): BuilderGuidanceParams {
@@ -24,6 +25,7 @@ export function toBuilderParams(ctx: SelectorContext): BuilderGuidanceParams {
     teamRoles: ctx.teamRoles,
     isEntryPoint: ctx.isEntryPoint,
     convexUrl: ctx.convexUrl,
+    commandSurface: ctx.commandSurface,
     nativeIntegration: ctx.nativeIntegration,
     // Contract recipient, e.g. `planner` for the duo builder.
     codeChangesTarget: resolveSpecialistRecipientRole(ctx),
@@ -36,6 +38,7 @@ export function toPlannerParams(ctx: SelectorContext): PlannerGuidanceParams {
     teamRoles: ctx.teamRoles,
     isEntryPoint: ctx.isEntryPoint,
     convexUrl: ctx.convexUrl,
+    commandSurface: ctx.commandSurface,
     chatroomId: ctx.chatroomId,
     nativeIntegration: ctx.nativeIntegration,
   };
@@ -68,6 +71,14 @@ function resolveSpecialistRecipientRole(ctx: SelectorContext): string {
 }
 
 /**
+ * Example invocation for a specialist's placeholder commands: no env prefix, and
+ * the surface's token (`chatroom` or `chatroom breakout`).
+ */
+function specialistExampleCli(ctx: SelectorContext): string {
+  return getCliInvocation({ surface: ctx.commandSurface, convexUrl: undefined });
+}
+
+/**
  * Base role guidance dispatch, keyed by lowercase role. Roles without base
  * guidance (or handled by team-specific dispatchers) resolve to undefined.
  */
@@ -79,46 +90,56 @@ const BASE_ROLE_GUIDANCE_BY_ROLE: Record<string, ((ctx: SelectorContext) => stri
     getArchitectGuidance({
       nativeIntegration: ctx.nativeIntegration,
       recipientRole: resolveSpecialistRecipientRole(ctx),
+      cli: specialistExampleCli(ctx),
     }),
   researcher: (ctx) =>
     getResearcherGuidance({
       nativeIntegration: ctx.nativeIntegration,
       recipientRole: resolveSpecialistRecipientRole(ctx),
+      cli: specialistExampleCli(ctx),
     }),
   'prompt-engineer': (ctx) =>
     getPromptEngineerGuidance({
       nativeIntegration: ctx.nativeIntegration,
       recipientRole: resolveSpecialistRecipientRole(ctx),
+      cli: specialistExampleCli(ctx),
     }),
   'product-manager': (ctx) =>
     getProductManagerGuidance({
       nativeIntegration: ctx.nativeIntegration,
       recipientRole: resolveSpecialistRecipientRole(ctx),
+      cli: specialistExampleCli(ctx),
     }),
   reviewer: (ctx) =>
     getReviewerGuidance({
       nativeIntegration: ctx.nativeIntegration,
       recipientRole: resolveSpecialistRecipientRole(ctx),
+      cli: specialistExampleCli(ctx),
     }),
   'game-asset-designer': (ctx) =>
     getGameAssetDesignerGuidance({
       nativeIntegration: ctx.nativeIntegration,
       recipientRole: resolveSpecialistRecipientRole(ctx),
+      cli: specialistExampleCli(ctx),
     }),
   triage: (ctx) =>
     getTriageGuidance({
       nativeIntegration: ctx.nativeIntegration,
       recipientRole: resolveSpecialistRecipientRole(ctx),
+      cli: specialistExampleCli(ctx),
     }),
   verifier: (ctx) =>
     getVerifierGuidance({
       nativeIntegration: ctx.nativeIntegration,
       recipientRole: resolveSpecialistRecipientRole(ctx),
+      cli: specialistExampleCli(ctx),
+      commandSurface: ctx.commandSurface,
     }),
   'uiux-engineer': (ctx) =>
     getUiuxEngineerGuidance({
       nativeIntegration: ctx.nativeIntegration,
       recipientRole: resolveSpecialistRecipientRole(ctx),
+      cli: specialistExampleCli(ctx),
     }),
 };
 
