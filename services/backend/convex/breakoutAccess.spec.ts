@@ -374,6 +374,32 @@ async function revokeBreakoutSession(sessionId: SessionId): Promise<void> {
   });
 }
 
+/** Number of messages in a room, read straight from the table. */
+async function countRoomMessages(chatroomId: Id<'chatroom_rooms'>): Promise<number> {
+  return t.run(
+    async (ctx) =>
+      (
+        await ctx.db
+          .query('chatroom_messages')
+          .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+          .collect()
+      ).length
+  );
+}
+
+/** Number of tasks in a room, read straight from the table. */
+async function countRoomTasks(chatroomId: Id<'chatroom_rooms'>): Promise<number> {
+  return t.run(
+    async (ctx) =>
+      (
+        await ctx.db
+          .query('chatroom_tasks')
+          .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+          .collect()
+      ).length
+  );
+}
+
 /** Patches the room's lifecycle row, leaving the room row and its breakout session valid. */
 async function setRoomLifecycle(
   chatroomId: Id<'chatroom_rooms'>,
@@ -490,6 +516,22 @@ describe('breakout session inside its own room', () => {
     });
     expect(listed.map((row) => row._id)).toEqual([newVersionId]);
   });
+
+  test('a handoff attaching its own room’s artifact succeeds', async () => {
+    const handoff = await t.mutation(api.messages.handoff, {
+      sessionId: f.A.breakoutSession,
+      chatroomId: f.A.chatroomId,
+      senderRole: 'planner',
+      content: 'done',
+      targetRole: 'user',
+      attachedArtifactIds: [f.A.artifactId],
+    });
+
+    expect(handoff.success).toBe(true);
+    expect(handoff.messageId).not.toBeNull();
+    const row = await t.run((ctx) => ctx.db.get('chatroom_messages', handoff.messageId!));
+    expect(row?.attachedArtifactIds).toEqual([f.A.artifactId]);
+  });
 });
 
 describe('breakout session outside its room', () => {
@@ -595,6 +637,26 @@ describe('breakout session outside its room', () => {
       }),
       'ACCESS_DENIED'
     );
+  });
+
+  test('messages.handoff attaching a parent artifact is ACCESS_DENIED and writes nothing', async () => {
+    const messagesBefore = await countRoomMessages(f.A.chatroomId);
+    const tasksBefore = await countRoomTasks(f.A.chatroomId);
+
+    await expectCode(
+      t.mutation(api.messages.handoff, {
+        sessionId: f.A.breakoutSession,
+        chatroomId: f.A.chatroomId,
+        senderRole: 'planner',
+        content: 'done',
+        targetRole: 'user',
+        attachedArtifactIds: [f.parentArtifact.artifactId],
+      }),
+      'ACCESS_DENIED'
+    );
+
+    expect(await countRoomMessages(f.A.chatroomId)).toBe(messagesBefore);
+    expect(await countRoomTasks(f.A.chatroomId)).toBe(tasksBefore);
   });
 });
 

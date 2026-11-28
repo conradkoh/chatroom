@@ -498,6 +498,40 @@ function enforcedHandoffRejection(
   };
 }
 
+/**
+ * Refuses a handoff that references an artifact owned by another room.
+ *
+ * The invariant is room-scoped, not session-scoped: a message may reference only the artifacts of
+ * the chatroom it is written to, so a breakout session cannot carry a parent (or sibling) artifact
+ * id into its own room. Authorization, so it throws rather than returning a `HandoffResult`, and it
+ * runs before any write, leaving tasks, messages, attachments and usage untouched.
+ *
+ * A missing row is not judged here: `artifacts.validateArtifactIds` reports existence, and there is
+ * no owning room to compare.
+ */
+async function assertAttachedArtifactsInRoom(
+  ctx: MutationCtx,
+  input: {
+    chatroomId: Id<'chatroom_rooms'>;
+    artifactIds: Id<'chatroom_artifacts'>[] | undefined;
+  }
+): Promise<void> {
+  if (!input.artifactIds || input.artifactIds.length === 0) return;
+
+  const rows = await Promise.all(
+    input.artifactIds.map((artifactId) => ctx.db.get('chatroom_artifacts', artifactId))
+  );
+
+  for (const row of rows) {
+    if (row && row.chatroomId !== input.chatroomId) {
+      throw new ConvexError({
+        code: 'ACCESS_DENIED',
+        message: 'Access denied: an attached artifact belongs to another chatroom',
+      });
+    }
+  }
+}
+
 /** @internal Shared handoff implementation for messages.handoff and legacy enqueueHandoff. */
 export async function runHandoffHandler(
   ctx: MutationCtx,
@@ -542,6 +576,12 @@ export async function runHandoffHandler(
       attachmentsDiscarded: false,
     };
   }
+
+  // A handoff may reference only the room's own artifacts. Refused before any write.
+  await assertAttachedArtifactsInRoom(ctx, {
+    chatroomId: args.chatroomId,
+    artifactIds: args.attachedArtifactIds,
+  });
 
   // Validate senderRole
   const normalizedSenderRole = args.senderRole.toLowerCase();
