@@ -561,6 +561,83 @@ harnessCommand
     await harnessStatus();
   });
 
+// ----------------------------------------------------------------------------
+// Breakout credential: local store, no session required (see the help text).
+// ----------------------------------------------------------------------------
+
+const breakoutCredentialCommand = machineCommand
+  .command('breakout-credential')
+  .description('Store or remove the Claude credential used by breakout room containers');
+
+const BREAKOUT_CREDENTIAL_HELP = `
+The secret is read from piped stdin, or from a hidden prompt in a terminal. It is
+never accepted as a command-line option and is never printed.
+
+  claude setup-token | chatroom machine breakout-credential set
+  chatroom machine breakout-credential set --api-key   # ANTHROPIC_API_KEY instead
+  chatroom machine breakout-credential status
+  chatroom machine breakout-credential remove
+
+It is stored only on this machine (~/.chatroom/breakout/claude-credential.json,
+mode 0600) for the current Convex environment. The chatroom backend records only
+whether a credential is configured and its kind.
+
+Compliance: Anthropic documents that Agent SDK products should authenticate with
+API keys. The OAuth token path is the default because it needs no API key; use
+--api-key where your organisation requires API-key authentication.
+`;
+
+/** Runs a credential action. A refusal prints its message and exits 1. */
+async function runBreakoutCredentialCommand(run: () => Promise<void>): Promise<void> {
+  try {
+    await run();
+  } catch (error) {
+    const { BreakoutCredentialCommandError } =
+      await import('./commands/machine/breakout-credential.js');
+    if (error instanceof BreakoutCredentialCommandError) {
+      console.error(`❌ ${error.message}`);
+      process.exit(1);
+    }
+    throw error;
+  }
+}
+
+breakoutCredentialCommand
+  .command('set')
+  .description(
+    'Store the Claude credential for breakout room containers (reads the secret from stdin)'
+  )
+  .option('--api-key', 'Store an Anthropic API key instead of a Claude setup token')
+  .addHelpText('after', BREAKOUT_CREDENTIAL_HELP)
+  .action(async (options: { apiKey?: boolean | undefined }) =>
+    runBreakoutCredentialCommand(async () => {
+      const { breakoutCredentialSet } = await import('./commands/machine/breakout-credential.js');
+      await breakoutCredentialSet({ apiKey: options.apiKey === true });
+    })
+  );
+
+breakoutCredentialCommand
+  .command('remove')
+  .description('Remove the stored Claude credential for breakout room containers')
+  .action(async () =>
+    runBreakoutCredentialCommand(async () => {
+      const { breakoutCredentialRemove } =
+        await import('./commands/machine/breakout-credential.js');
+      await breakoutCredentialRemove();
+    })
+  );
+
+breakoutCredentialCommand
+  .command('status')
+  .description('Report whether a Claude credential is stored for breakout room containers')
+  .action(async () =>
+    runBreakoutCredentialCommand(async () => {
+      const { breakoutCredentialStatus } =
+        await import('./commands/machine/breakout-credential.js');
+      await breakoutCredentialStatus();
+    })
+  );
+
 // Centralized lifecycle heartbeat — fires before every chatroom-aware command.
 // This replaces the per-handler sendLifecycleHeartbeat calls and also covers
 // commands like `messages pages`, `messages download` and `backlog` that previously had no coverage.

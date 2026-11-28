@@ -18,7 +18,6 @@ import * as fs from 'node:fs/promises';
 import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
 
-import { detectAvailableHarnesses, detectHarnessVersions } from './detection.js';
 import type {
   MachineConfig,
   MachineConfigFile,
@@ -149,6 +148,9 @@ export async function _resetMachineConfigSaveChainForTests(): Promise<void> {
  * Create a new machine endpoint configuration with generated UUID
  */
 async function createNewEndpointConfig(): Promise<MachineEndpointConfig> {
+  // Detection is loaded lazily: it pulls in the harness registry, and callers that
+  // only read the machine id (for example breakout-credential) must not load it.
+  const { detectAvailableHarnesses, detectHarnessVersions } = await import('./detection.js');
   const now = new Date().toISOString();
   const availableHarnesses = await detectAvailableHarnesses();
 
@@ -197,6 +199,7 @@ export async function ensureMachineRegistered(
     await saveMachineConfig(config);
   } else {
     // Refresh harness detection, versions, and update lastSyncedAt
+    const { detectAvailableHarnesses, detectHarnessVersions } = await import('./detection.js');
     const now = new Date().toISOString();
     config.availableHarnesses = await detectAvailableHarnesses();
     config.harnessVersions = await detectHarnessVersions(config.availableHarnesses);

@@ -7,7 +7,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -117,6 +117,78 @@ describe('breakout command surface (spawned CLI)', () => {
 
       expect(result.status).toBe(1);
       expect(result.stderr).toMatch(/unknown command/i);
+    },
+    CLI_TIMEOUT_MS
+  );
+});
+
+describe('machine breakout-credential round trip (spawned CLI)', () => {
+  const SECRET = 'sk-ant-oat-e2e-secret';
+  let home: string;
+
+  beforeAll(() => {
+    home = mkdtempSync(join(tmpdir(), 'chatroom-credential-e2e-'));
+  });
+
+  afterAll(() => {
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  it(
+    'stores the piped credential without echoing it, with a 0600 file',
+    () => {
+      const result = runCli(home, ['machine', 'breakout-credential', 'set'], {}, `${SECRET}\n`);
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain(
+        '✅ Claude credential stored for breakout rooms (kind: oauth_token)'
+      );
+      expect(`${result.stdout}${result.stderr}`).not.toContain(SECRET);
+
+      const storePath = join(home, '.chatroom', 'breakout', 'claude-credential.json');
+      expect(statSync(storePath).mode & 0o777).toBe(0o600);
+      const store = JSON.parse(readFileSync(storePath, 'utf8')) as {
+        version: number;
+        entries: Record<string, { kind: string; secret: string }>;
+      };
+      expect(store.version).toBe(1);
+      const entries = Object.values(store.entries);
+      expect(entries).toHaveLength(1);
+      expect(entries[0]).toMatchObject({ kind: 'oauth_token', secret: SECRET });
+    },
+    CLI_TIMEOUT_MS
+  );
+
+  it(
+    'reports the stored kind from status',
+    () => {
+      const result = runCli(home, ['machine', 'breakout-credential', 'status']);
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain('configured: yes, kind: oauth_token');
+      expect(`${result.stdout}${result.stderr}`).not.toContain(SECRET);
+    },
+    CLI_TIMEOUT_MS
+  );
+
+  it(
+    'removes the entry and reports it',
+    () => {
+      const result = runCli(home, ['machine', 'breakout-credential', 'remove']);
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain('configured: false');
+    },
+    CLI_TIMEOUT_MS
+  );
+
+  it(
+    'reports no credential after removal',
+    () => {
+      const result = runCli(home, ['machine', 'breakout-credential', 'status']);
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain('configured: no');
     },
     CLI_TIMEOUT_MS
   );
