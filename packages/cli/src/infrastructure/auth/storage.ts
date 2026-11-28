@@ -11,6 +11,7 @@ import { join } from 'node:path';
 
 import type { SessionId } from 'convex-helpers/server/sessions';
 
+import { getSessionOverride } from './session-override.js';
 import { getConvexUrl } from '../convex/client.js';
 
 const CHATROOM_DIR = join(homedir(), '.chatroom');
@@ -248,14 +249,17 @@ ${JSON.stringify(rawData, null, 2)}
  * Check if CLI is authenticated
  */
 export async function isAuthenticated(): Promise<boolean> {
+  if (getSessionOverride()) return true;
   const data = await loadAuthData();
   return data !== null && !!data.sessionId;
 }
 
 /**
- * Get the current session ID
+ * Get the current session ID (the breakout override wins when installed)
  */
 export async function getSessionId(): Promise<SessionId | null> {
+  const override = getSessionOverride();
+  if (override) return override as SessionId;
   const data = await loadAuthData();
   return data?.sessionId ?? null;
 }

@@ -1,3 +1,4 @@
+// fallow-ignore-file code-duplication
 /**
  * Publish a validated phased plan (`chatroom plan publish`).
  *
@@ -25,10 +26,12 @@ import {
   type ConvexErrorData,
 } from '../convex-command.js';
 
+/** `cliInvocation` is the CLI prefix printed in hints (default `chatroom`). */
 export interface PublishPlanOptions {
   role: string;
   content: string;
   supersedesPlanId?: string | undefined;
+  cliInvocation?: string | undefined;
 }
 
 interface PublishErrorData extends ConvexErrorData {
@@ -69,14 +72,14 @@ function printPlanErrors(errors: readonly PlanParseError[]): void {
   }
 }
 
-function printTemplateHint(): void {
-  console.error('\n💡 Run `chatroom plan view-template` to see the expected structure.');
+function printTemplateHint(invocation: string): void {
+  console.error(`\n💡 Run \`${invocation} plan view-template\` to see the expected structure.`);
 }
 
-function printInvalidPlan(errors: readonly PlanParseError[]): void {
+function printInvalidPlan(errors: readonly PlanParseError[], invocation: string): void {
   console.error('\n❌ Plan not published');
   printPlanErrors(errors);
-  printTemplateHint();
+  printTemplateHint(invocation);
 }
 
 function publishFailureMessage(err: PublishFailure): string {
@@ -89,9 +92,9 @@ function publishFailureErrors(err: PublishFailure): readonly PlanParseError[] {
   return err.errorData.errors ?? [];
 }
 
-function printPublishFailure(err: PublishFailure): void {
+function printPublishFailure(err: PublishFailure, invocation: string): void {
   const code = err.errorData?.code;
-  if (code === 'INVALID_PLAN') return printInvalidPlan(publishFailureErrors(err));
+  if (code === 'INVALID_PLAN') return printInvalidPlan(publishFailureErrors(err), invocation);
 
   console.error('\n❌ Plan not published');
   console.error(`\n${publishFailureMessage(err)}`);
@@ -100,15 +103,15 @@ function printPublishFailure(err: PublishFailure): void {
   }
 }
 
-function printPublishError(err: PublishPlanError): void {
+function printPublishError(err: PublishPlanError, invocation: string): void {
   if (isSessionFailure(err)) return printSessionFailure(err);
-  if (err._tag === 'InvalidPlan') return printInvalidPlan(err.errors);
-  printPublishFailure(err);
+  if (err._tag === 'InvalidPlan') return printInvalidPlan(err.errors, invocation);
+  printPublishFailure(err, invocation);
 }
 
-function handlePublishError(err: PublishPlanError): Effect.Effect<void> {
+function handlePublishError(err: PublishPlanError, invocation: string): Effect.Effect<void> {
   return Effect.sync(() => {
-    printPublishError(err);
+    printPublishError(err, invocation);
     process.exit(1);
   });
 }
@@ -157,5 +160,8 @@ export async function publishPlan(
   options: PublishPlanOptions,
   deps?: ConvexCommandDeps
 ): Promise<void> {
-  await runConvexCommand(deps, publishPlanEffect(chatroomId, options), handlePublishError);
+  const invocation = options.cliInvocation ?? 'chatroom';
+  await runConvexCommand(deps, publishPlanEffect(chatroomId, options), (err) =>
+    handlePublishError(err, invocation)
+  );
 }

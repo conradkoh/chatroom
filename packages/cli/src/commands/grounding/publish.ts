@@ -18,6 +18,8 @@ import * as runtime from '../convex-command.js';
 export interface PublishGroundingOptions {
   role: string;
   content: string;
+  /** CLI invocation printed in hints (default `chatroom`). */
+  cliInvocation?: string | undefined;
 }
 
 interface PublishErrorData extends runtime.ConvexErrorData {
@@ -57,10 +59,12 @@ function printGroundingErrors(errors: readonly GroundingError[]): void {
   }
 }
 
-function printInvalidGrounding(errors: readonly GroundingError[]): void {
+function printInvalidGrounding(errors: readonly GroundingError[], invocation: string): void {
   console.error('\n❌ Grounding not published');
   printGroundingErrors(errors);
-  console.error('\n💡 Run `chatroom grounding view-template` to see the expected structure.');
+  console.error(
+    `\n💡 Run \`${invocation} grounding view-template\` to see the expected structure.`
+  );
 }
 
 function errorCode(err: PublishFailure): string | undefined {
@@ -76,24 +80,24 @@ function printNoActiveTaskHint(code: string | undefined): void {
   console.error('\n💡 `grounding publish` only works while you are working on a task.');
 }
 
-function printPublishFailure(err: PublishFailure): void {
+function printPublishFailure(err: PublishFailure, invocation: string): void {
   if (errorCode(err) === 'INVALID_GROUNDING') {
-    return printInvalidGrounding(err.errorData?.errors ?? []);
+    return printInvalidGrounding(err.errorData?.errors ?? [], invocation);
   }
   console.error('\n❌ Grounding not published');
   console.error(`\n${publishFailureMessage(err)}`);
   printNoActiveTaskHint(errorCode(err));
 }
 
-function printPublishError(err: PublishGroundingError): void {
+function printPublishError(err: PublishGroundingError, invocation: string): void {
   if (runtime.isSessionFailure(err)) return runtime.printSessionFailure(err);
-  if (err._tag === 'InvalidGrounding') return printInvalidGrounding(err.errors);
-  printPublishFailure(err);
+  if (err._tag === 'InvalidGrounding') return printInvalidGrounding(err.errors, invocation);
+  printPublishFailure(err, invocation);
 }
 
-function handlePublishError(err: PublishGroundingError): Effect.Effect<void> {
+function handlePublishError(err: PublishGroundingError, invocation: string): Effect.Effect<void> {
   return Effect.sync(() => {
-    printPublishError(err);
+    printPublishError(err, invocation);
     process.exit(1);
   });
 }
@@ -143,9 +147,8 @@ export async function publishGrounding(
   options: PublishGroundingOptions,
   deps?: ConvexCommandDeps
 ): Promise<void> {
-  await runtime.runConvexCommand(
-    deps,
-    publishGroundingEffect(chatroomId, options),
-    handlePublishError
+  const invocation = options.cliInvocation ?? 'chatroom';
+  await runtime.runConvexCommand(deps, publishGroundingEffect(chatroomId, options), (err) =>
+    handlePublishError(err, invocation)
   );
 }

@@ -38,6 +38,7 @@ import {
   SessionService,
 } from '../../infrastructure/services/index.js';
 import { formatAuthError, formatChatroomIdError } from '../../utils/error-formatting.js';
+import type { CommandSurface } from '../agent-command-surface/command-binding.js';
 
 // ─── Re-exports for testing ────────────────────────────────────────────────
 
@@ -51,6 +52,10 @@ export interface HandoffOptions {
   nextRole: string;
   /** Local paths to attach; only valid when `nextRole` is `user`. */
   attachFiles?: string[] | undefined;
+  /** CLI invocation printed in failure hints (default `chatroom`). */
+  cliInvocation?: string | undefined;
+  /** Surface the follow-up prompt is rendered for (default `main`). */
+  commandSurface?: CommandSurface | undefined;
 }
 
 // ─── Domain errors ─────────────────────────────────────────────────────────
@@ -222,7 +227,7 @@ export const handoffEffect = (
   Effect.gen(function* () {
     const session = yield* SessionService;
     const gateway = yield* CliGatewayService;
-    const { role, message, nextRole, attachFiles = [] } = options;
+    const { role, message, nextRole, attachFiles = [], commandSurface = 'main' } = options;
 
     const sessionId = yield* requireSessionForChatroomEffect({ chatroomId });
     const attachedFileIds = yield* uploadHandoffFiles(attachmentUploader, {
@@ -263,8 +268,7 @@ export const handoffEffect = (
           nextRole,
           chatroomId,
           convexUrl,
-          // P5 replaces this with the command binding's surface.
-          commandSurface: 'main',
+          commandSurface,
           supportsNativeIntegration: result.supportsNativeIntegration,
         })
       );
@@ -316,7 +320,7 @@ function printHandoffFailureHint(code: string | undefined): void {
   }
 }
 
-function printHandoffFailed(err: HandoffFailedError): void {
+function printHandoffFailed(err: HandoffFailedError, invocation: string): void {
   console.error(`\n❌ ERROR: Handoff failed`);
 
   if (err.errorData) {
@@ -329,7 +333,7 @@ function printHandoffFailed(err: HandoffFailedError): void {
   }
 
   console.error('\n📚 Need help? Check the docs or run:');
-  console.error(`   chatroom handoff --help`);
+  console.error(`   ${invocation} handoff --help`);
 }
 
 function printSuggestedTargets(targets: readonly string[]): void {
@@ -340,20 +344,20 @@ function printSuggestedTargets(targets: readonly string[]): void {
   console.error(`\n💡 Check your team's handoff rules in the system prompt for valid paths.`);
 }
 
-function printSuggestedTarget(target: string): void {
+function printSuggestedTarget(target: string, invocation: string): void {
   console.error(`\n💡 Try this instead:`);
   console.error('```');
-  console.error(`   chatroom handoff --next-role=${target} ...`);
+  console.error(`   ${invocation} handoff --next-role=${target} ...`);
   console.error('```');
 }
 
-function printHandoffRejected(err: HandoffRejectedError): void {
+function printHandoffRejected(err: HandoffRejectedError, invocation: string): void {
   console.error(`\n❌ ERROR: ${err.error.message}`);
 
   if (err.error.code === 'INVALID_TARGET_ROLE' && err.error.suggestedTargets) {
     printSuggestedTargets(err.error.suggestedTargets);
   } else if (err.error.suggestedTarget) {
-    printSuggestedTarget(err.error.suggestedTarget);
+    printSuggestedTarget(err.error.suggestedTarget, invocation);
   }
 }
 
@@ -397,7 +401,7 @@ function printAttachmentFailure(err: AttachmentFailure): void {
  * Maps typed errors to console.error + process.exit(1) effects.
  * This is the ONLY place process.exit is called in the Effect pipeline.
  */
-function handleHandoffError(err: HandoffError): Effect.Effect<void> {
+function handleHandoffError(err: HandoffError, invocation: string): Effect.Effect<void> {
   return Effect.sync(() => {
     if (handleSessionError(err)) {
       process.exit(1);
@@ -406,10 +410,10 @@ function handleHandoffError(err: HandoffError): Effect.Effect<void> {
 
     switch (err._tag) {
       case 'HandoffFailed':
-        printHandoffFailed(err);
+        printHandoffFailed(err, invocation);
         break;
       case 'HandoffRejected':
-        printHandoffRejected(err);
+        printHandoffRejected(err, invocation);
         break;
       default:
         printAttachmentFailure(err);
@@ -432,10 +436,11 @@ export async function handoff(
 ): Promise<void> {
   const d = deps ?? (await createDefaultDeps());
   const layer = commandServicesLayerFromDeps(d);
+  const invocation = options.cliInvocation ?? 'chatroom';
 
   await Effect.runPromise(
     handoffEffect(chatroomId, options, d.attachmentUploader).pipe(
-      Effect.catch((err) => handleHandoffError(err)),
+      Effect.catch((err) => handleHandoffError(err, invocation)),
       Effect.provide(layer)
     )
   );

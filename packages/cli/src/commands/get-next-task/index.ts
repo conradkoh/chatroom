@@ -6,7 +6,10 @@
  * Phase 11: Migrated to Effect-TS with typed errors and injected session service.
  */
 
-import { getCliInvocation } from '@workspace/backend/prompts/cli/command-surface.js';
+import {
+  getCliInvocation,
+  type CommandSurface,
+} from '@workspace/backend/prompts/cli/command-surface.js';
 import { getNextTaskGuidance, getNextTaskReminder } from '@workspace/backend/prompts/cli/index.js';
 import { Effect, Layer } from 'effect';
 
@@ -42,6 +45,8 @@ export { GetNextTaskSessionService } from './get-next-task-session-service.js';
 interface GetNextTaskOptions {
   role: string;
   silent?: boolean | undefined;
+  /** Command surface the CLI was invoked on (default `main`). */
+  surface?: CommandSurface | undefined;
 }
 
 // ─── Domain errors ─────────────────────────────────────────────────────────
@@ -107,9 +112,9 @@ export const getNextTaskEffect = (
       return yield* Effect.fail<GetNextTaskError>({ _tag: 'NotAuthenticated' });
     }
 
-    // 2. Get Convex URL and the CLI invocation (main surface)
+    // 2. Get Convex URL and the CLI invocation for the surface this ran on
     const convexUrl = yield* sessionService.getConvexUrl();
-    const cli = getCliInvocation({ surface: 'main', convexUrl });
+    const cli = getCliInvocation({ surface: options.surface ?? 'main', convexUrl });
 
     // 3. Validate chatroom ID format
     if (
