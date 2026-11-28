@@ -2,6 +2,17 @@ import { v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
 import { mutation, query } from './_generated/server';
+import { rejectBreakoutSession } from './auth/chatroomAccess';
+
+/**
+ * Discussions are a standalone test-page utility keyed by a caller-supplied `key`. The tables
+ * (`discussionState`, `discussionMessages`) have no `chatroomId` column or index, so there is
+ * nothing to authorize per room.
+ *
+ * They therefore fail closed: a breakout session is refused outright with
+ * `BREAKOUT_SESSION_NOT_PERMITTED` before any read or write (`rejectBreakoutSession`). Ordinary CLI
+ * and web sessions behave exactly as before.
+ */
 
 // Get the current state of a discussion
 export const getDiscussionState = query({
@@ -10,6 +21,7 @@ export const getDiscussionState = query({
     ...SessionIdArg,
   },
   handler: async (ctx, args) => {
+    await rejectBreakoutSession(ctx, args.sessionId);
     // Look up the discussion state by key
     const state = await ctx.db
       .query('discussionState')
@@ -39,6 +51,7 @@ export const getDiscussionMessages = query({
     ...SessionIdArg,
   },
   handler: async (ctx, args) => {
+    await rejectBreakoutSession(ctx, args.sessionId);
     // Look up messages for this discussion
     const messages = await ctx.db
       .query('discussionMessages')
@@ -58,6 +71,7 @@ export const getDiscussionConclusion = query({
     ...SessionIdArg,
   },
   handler: async (ctx, args) => {
+    await rejectBreakoutSession(ctx, args.sessionId);
     // Look up the discussion state by key
     const discussion = await ctx.db
       .query('discussionState')
@@ -87,6 +101,7 @@ export const createDiscussion = mutation({
     ...SessionIdArg,
   },
   handler: async (ctx, args) => {
+    await rejectBreakoutSession(ctx, args.sessionId);
     // Check if a discussion with this key already exists
     const existingDiscussion = await ctx.db
       .query('discussionState')
@@ -117,6 +132,7 @@ export const addDiscussionMessage = mutation({
     ...SessionIdArg,
   },
   handler: async (ctx, args) => {
+    await rejectBreakoutSession(ctx, args.sessionId);
     // Check if the discussion exists and is active
     const discussion = await ctx.db
       .query('discussionState')
@@ -155,6 +171,7 @@ export const concludeDiscussion = mutation({
     ...SessionIdArg,
   },
   handler: async (ctx, args) => {
+    await rejectBreakoutSession(ctx, args.sessionId);
     // Check if the discussion exists
     const discussion = await ctx.db
       .query('discussionState')
@@ -181,7 +198,8 @@ export const getDiscussionsForPresentation = query({
     presentationKey: v.string(),
     ...SessionIdArg,
   },
-  handler: async (_ctx, _args) => {
+  handler: async (ctx, args) => {
+    await rejectBreakoutSession(ctx, args.sessionId);
     // This query is now deprecated
     return [];
   },
@@ -194,6 +212,7 @@ export const reopenDiscussion = mutation({
     ...SessionIdArg,
   },
   handler: async (ctx, args) => {
+    await rejectBreakoutSession(ctx, args.sessionId);
     // Check if the discussion exists
     const discussion = await ctx.db
       .query('discussionState')
@@ -223,6 +242,7 @@ export const deleteDiscussionMessage = mutation({
     ...SessionIdArg,
   },
   handler: async (ctx, args) => {
+    await rejectBreakoutSession(ctx, args.sessionId);
     // Get the message
     const message = await ctx.db.get('discussionMessages', args.messageId);
 
@@ -264,6 +284,7 @@ export const updateConclusions = mutation({
     ...SessionIdArg,
   },
   handler: async (ctx, args) => {
+    await rejectBreakoutSession(ctx, args.sessionId);
     // Check if the discussion exists
     const discussion = await ctx.db
       .query('discussionState')

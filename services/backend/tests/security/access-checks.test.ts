@@ -43,6 +43,10 @@ const ACCESS_CHECK_PATTERNS = [
   // chatroomAccess.ts helpers
   'requireChatroomAccess',
   'getChatroomAccess',
+  // chatroomAccess.ts — fail closed for entry points that carry no chatroom id. The standalone
+  // test-page utilities (attendance, checklists, discussions, presentations) have no chatroom
+  // binding, so a breakout session is refused outright there.
+  'rejectBreakoutSession',
   'authorizeUserMessageOrTaskAccess',
   // agentWorkspaces.ts — local wrapper that resolves the workspace's chatroom,
   // then delegates to requireChatroomAccess
@@ -124,43 +128,9 @@ const ALLOWED_WITHOUT_ACCESS_CHECK: Record<string, string[]> = {
     'revokeAllOtherSessions', // PRE-EXISTING: uses internal session lookup
     'updateSessionActivity', // PRE-EXISTING: uses internal session lookup
   ],
-  // attendance.ts: PRE-EXISTING — chatroom-scoped, no access checks
-  'attendance.ts': ['recordAttendance', 'deleteAttendanceRecord', 'getAttendanceData'],
-  // checklists.ts: PRE-EXISTING — chatroom-scoped, no access checks
-  'checklists.ts': [
-    'getChecklistState',
-    'getChecklistItems',
-    'createChecklist',
-    'addChecklistItem',
-    'toggleChecklistItem',
-    'deleteChecklistItem',
-    'concludeChecklist',
-    'reopenChecklist',
-    'clearCompletedItems',
-    'reorderChecklistItems',
-  ],
-  // discussions.ts: PRE-EXISTING — chatroom-scoped, no access checks
-  'discussions.ts': [
-    'getDiscussionState',
-    'getDiscussionMessages',
-    'getDiscussionConclusion',
-    'getDiscussionsForPresentation',
-    'createDiscussion',
-    'addDiscussionMessage',
-    'concludeDiscussion',
-    'reopenDiscussion',
-    'deleteDiscussionMessage',
-    'updateConclusions',
-  ],
-  // guidelines.ts: PRE-EXISTING — chatroom-scoped, no access checks
+  // guidelines.ts: static prompt content — no session argument, no DB access and no chatroom data,
+  // so there is nothing to authorize and nothing for a breakout session to reach
   'guidelines.ts': ['getGuidelines', 'listGuidelineTypes'],
-  // presentations.ts: PRE-EXISTING — chatroom-scoped, no access checks
-  'presentations.ts': [
-    'getPresentationState',
-    'setCurrentSlide',
-    'startPresenting',
-    'stopPresenting',
-  ],
   // tasks.ts: PRE-EXISTING — getTaskLimits is a public config query
   'tasks.ts': ['getTaskLimits'],
   // workspaceFiles.ts: deprecated v1 mutations — throw immediately, no data written

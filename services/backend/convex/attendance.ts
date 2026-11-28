@@ -3,8 +3,18 @@ import { SessionIdArg } from 'convex-helpers/server/sessions';
 
 import type { Id } from './_generated/dataModel';
 import { mutation, query } from './_generated/server';
+import { rejectBreakoutSession } from './auth/chatroomAccess';
 import { omitUndefined } from './lib/omitUndefined';
 import { getAuthUser } from '../modules/auth/session';
+
+/**
+ * Attendance is a standalone test-page utility keyed by a caller-supplied `attendanceKey`. The
+ * table has no `chatroomId` column or index, so there is nothing to authorize per room.
+ *
+ * It therefore fails closed: a breakout session is refused outright with
+ * `BREAKOUT_SESSION_NOT_PERMITTED` before any read or write (`rejectBreakoutSession`). Ordinary CLI
+ * and web sessions behave exactly as before.
+ */
 
 // Hardcoded attendance key
 const ATTENDANCE_KEY = 'default-attendance';
@@ -22,6 +32,7 @@ export const recordAttendance = mutation({
     ...SessionIdArg,
   },
   handler: async (ctx, args) => {
+    await rejectBreakoutSession(ctx, args.sessionId);
     let attendanceUserId: Id<'users'> | undefined; //the user id associated with the attendance record
     const name = args.name;
     const attendanceKey = args.attendanceKey || ATTENDANCE_KEY;
@@ -93,6 +104,7 @@ export const deleteAttendanceRecord = mutation({
     ...SessionIdArg,
   },
   handler: async (ctx, args) => {
+    await rejectBreakoutSession(ctx, args.sessionId);
     // Get the record to check permissions
     const record = await ctx.db.get('attendanceRecords', args.recordId);
     if (!record) {
@@ -128,6 +140,7 @@ export const getAttendanceData = query({
     ...SessionIdArg,
   },
   handler: async (ctx, args) => {
+    await rejectBreakoutSession(ctx, args.sessionId);
     // Get all attendance records for this key
     const records = await ctx.db
       .query('attendanceRecords')

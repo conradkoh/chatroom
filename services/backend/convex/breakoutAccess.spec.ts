@@ -11,7 +11,7 @@
  */
 
 import type { SessionId } from 'convex-helpers/server/sessions';
-import { beforeEach, describe, expect, test } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
 import { startAgent } from '../src/domain/usecase/agent/start-agent';
 import { insertChatroomWithTeam } from '../src/domain/usecase/chatroom/create-chatroom';
@@ -1054,6 +1054,276 @@ describe('BREAKOUT_AGENT_POLICY_FUNCTIONS', () => {
     test('refuses a CLI session on a breakout room with BREAKOUT_COMMANDS_REQUIRED', async () => {
       await expectCode(CLI_CALLS[name]!(f), 'BREAKOUT_COMMANDS_REQUIRED');
     });
+  });
+});
+
+/**
+ * Standalone test-page utilities carry no chatroom binding, so there is nothing to authorize per
+ * room: a breakout session is refused outright. This table is the behavioural proof of that
+ * decision and must list every exported handler in the four modules (3 + 10 + 10 + 4 = 27).
+ */
+describe('global chatroom utilities fail closed for a breakout session', () => {
+  const UTILITY_KEY = 'breakout-utility-key';
+
+  interface UtilityIds {
+    attendanceRecordId: Id<'attendanceRecords'>;
+    checklistItemId: Id<'checklistItems'>;
+    discussionMessageId: Id<'discussionMessages'>;
+  }
+
+  type UtilityCall = (session: SessionId, ids: UtilityIds) => Promise<unknown>;
+
+  const GLOBAL_UTILITY_CALLS: Record<string, UtilityCall> = {
+    'attendance.recordAttendance': (session) =>
+      t.mutation(api.attendance.recordAttendance, {
+        sessionId: session,
+        name: 'Breakout attendee',
+        status: 'attending',
+        isManuallyJoined: false,
+      }),
+    'attendance.deleteAttendanceRecord': (session, ids) =>
+      t.mutation(api.attendance.deleteAttendanceRecord, {
+        sessionId: session,
+        recordId: ids.attendanceRecordId,
+      }),
+    'attendance.getAttendanceData': (session) =>
+      t.query(api.attendance.getAttendanceData, {
+        sessionId: session,
+        attendanceKey: UTILITY_KEY,
+      }),
+    'checklists.getChecklistState': (session) =>
+      t.query(api.checklists.getChecklistState, { sessionId: session, key: UTILITY_KEY }),
+    'checklists.getChecklistItems': (session) =>
+      t.query(api.checklists.getChecklistItems, { sessionId: session, key: UTILITY_KEY }),
+    'checklists.createChecklist': (session) =>
+      t.mutation(api.checklists.createChecklist, {
+        sessionId: session,
+        key: UTILITY_KEY,
+        title: 'Checklist',
+      }),
+    'checklists.addChecklistItem': (session) =>
+      t.mutation(api.checklists.addChecklistItem, {
+        sessionId: session,
+        checklistKey: UTILITY_KEY,
+        text: 'item',
+      }),
+    'checklists.toggleChecklistItem': (session, ids) =>
+      t.mutation(api.checklists.toggleChecklistItem, {
+        sessionId: session,
+        itemId: ids.checklistItemId,
+      }),
+    'checklists.deleteChecklistItem': (session, ids) =>
+      t.mutation(api.checklists.deleteChecklistItem, {
+        sessionId: session,
+        itemId: ids.checklistItemId,
+      }),
+    'checklists.concludeChecklist': (session) =>
+      t.mutation(api.checklists.concludeChecklist, {
+        sessionId: session,
+        checklistKey: UTILITY_KEY,
+      }),
+    'checklists.reopenChecklist': (session) =>
+      t.mutation(api.checklists.reopenChecklist, {
+        sessionId: session,
+        checklistKey: UTILITY_KEY,
+      }),
+    'checklists.clearCompletedItems': (session) =>
+      t.mutation(api.checklists.clearCompletedItems, {
+        sessionId: session,
+        checklistKey: UTILITY_KEY,
+      }),
+    'checklists.reorderChecklistItems': (session, ids) =>
+      t.mutation(api.checklists.reorderChecklistItems, {
+        sessionId: session,
+        checklistKey: UTILITY_KEY,
+        itemOrders: [{ itemId: ids.checklistItemId, newOrder: 1 }],
+      }),
+    'discussions.getDiscussionState': (session) =>
+      t.query(api.discussions.getDiscussionState, { sessionId: session, key: UTILITY_KEY }),
+    'discussions.getDiscussionMessages': (session) =>
+      t.query(api.discussions.getDiscussionMessages, { sessionId: session, key: UTILITY_KEY }),
+    'discussions.getDiscussionConclusion': (session) =>
+      t.query(api.discussions.getDiscussionConclusion, { sessionId: session, key: UTILITY_KEY }),
+    'discussions.getDiscussionsForPresentation': (session) =>
+      t.query(api.discussions.getDiscussionsForPresentation, {
+        sessionId: session,
+        presentationKey: UTILITY_KEY,
+      }),
+    'discussions.createDiscussion': (session) =>
+      t.mutation(api.discussions.createDiscussion, {
+        sessionId: session,
+        key: UTILITY_KEY,
+        title: 'Discussion',
+      }),
+    'discussions.addDiscussionMessage': (session) =>
+      t.mutation(api.discussions.addDiscussionMessage, {
+        sessionId: session,
+        discussionKey: UTILITY_KEY,
+        name: 'Breakout',
+        message: 'hello',
+      }),
+    'discussions.concludeDiscussion': (session) =>
+      t.mutation(api.discussions.concludeDiscussion, {
+        sessionId: session,
+        discussionKey: UTILITY_KEY,
+        conclusions: [{ text: 'done', tags: [] }],
+      }),
+    'discussions.reopenDiscussion': (session) =>
+      t.mutation(api.discussions.reopenDiscussion, {
+        sessionId: session,
+        discussionKey: UTILITY_KEY,
+      }),
+    'discussions.deleteDiscussionMessage': (session, ids) =>
+      t.mutation(api.discussions.deleteDiscussionMessage, {
+        sessionId: session,
+        messageId: ids.discussionMessageId,
+      }),
+    'discussions.updateConclusions': (session) =>
+      t.mutation(api.discussions.updateConclusions, {
+        sessionId: session,
+        discussionKey: UTILITY_KEY,
+        conclusions: [{ text: 'done', tags: [] }],
+      }),
+    'presentations.getPresentationState': (session) =>
+      t.query(api.presentations.getPresentationState, { sessionId: session, key: UTILITY_KEY }),
+    'presentations.setCurrentSlide': (session) =>
+      t.mutation(api.presentations.setCurrentSlide, {
+        sessionId: session,
+        key: UTILITY_KEY,
+        slide: 1,
+      }),
+    'presentations.startPresenting': (session) =>
+      t.mutation(api.presentations.startPresenting, { sessionId: session, key: UTILITY_KEY }),
+    'presentations.stopPresenting': (session) =>
+      t.mutation(api.presentations.stopPresenting, { sessionId: session, key: UTILITY_KEY }),
+  };
+
+  /** Alphabetical, because `Object.keys` order is a fixture detail and this list is the contract. */
+  const GLOBAL_UTILITY_FUNCTION_NAMES = [
+    'attendance.deleteAttendanceRecord',
+    'attendance.getAttendanceData',
+    'attendance.recordAttendance',
+    'checklists.addChecklistItem',
+    'checklists.clearCompletedItems',
+    'checklists.concludeChecklist',
+    'checklists.createChecklist',
+    'checklists.deleteChecklistItem',
+    'checklists.getChecklistItems',
+    'checklists.getChecklistState',
+    'checklists.reopenChecklist',
+    'checklists.reorderChecklistItems',
+    'checklists.toggleChecklistItem',
+    'discussions.addDiscussionMessage',
+    'discussions.concludeDiscussion',
+    'discussions.createDiscussion',
+    'discussions.deleteDiscussionMessage',
+    'discussions.getDiscussionConclusion',
+    'discussions.getDiscussionMessages',
+    'discussions.getDiscussionState',
+    'discussions.getDiscussionsForPresentation',
+    'discussions.reopenDiscussion',
+    'discussions.updateConclusions',
+    'presentations.getPresentationState',
+    'presentations.setCurrentSlide',
+    'presentations.startPresenting',
+    'presentations.stopPresenting',
+  ];
+
+  /** Row counts for the six tables these modules own, so a refusal can be proven write-free. */
+  async function countGlobalUtilityRows(): Promise<number[]> {
+    return t.run(async (ctx) => [
+      (await ctx.db.query('attendanceRecords').collect()).length,
+      (await ctx.db.query('checklistState').collect()).length,
+      (await ctx.db.query('checklistItems').collect()).length,
+      (await ctx.db.query('discussionState').collect()).length,
+      (await ctx.db.query('discussionMessages').collect()).length,
+      (await ctx.db.query('presentationState').collect()).length,
+    ]);
+  }
+
+  /** Asserts `call` rejects with `BREAKOUT_SESSION_NOT_PERMITTED`, naming the function on failure. */
+  async function expectRefused(name: string, call: Promise<unknown>): Promise<void> {
+    const error = await call.then(
+      () => null,
+      (caught: unknown) => caught
+    );
+    expect(error, `${name} was not refused`).not.toBeNull();
+    expect((error as { data?: ConvexErrorData }).data?.code, name).toBe(
+      'BREAKOUT_SESSION_NOT_PERMITTED'
+    );
+  }
+
+  let f: Fixture;
+  let ids: UtilityIds;
+
+  beforeAll(async () => {
+    f = await seedFixture();
+
+    // Seed one row per keyed table through the public mutations, so every id argument is real
+    // (a malformed id would be rejected by the argument validator before the handler runs).
+    const attendanceRecordId = await t.mutation(api.attendance.recordAttendance, {
+      sessionId: f.ownerCli,
+      name: 'Ada',
+      status: 'attending',
+      isManuallyJoined: false,
+    });
+    await t.mutation(api.checklists.createChecklist, {
+      sessionId: f.ownerCli,
+      key: UTILITY_KEY,
+      title: 'Checklist',
+    });
+    const checklistItemId = await t.mutation(api.checklists.addChecklistItem, {
+      sessionId: f.ownerCli,
+      checklistKey: UTILITY_KEY,
+      text: 'item',
+    });
+    await t.mutation(api.discussions.createDiscussion, {
+      sessionId: f.ownerCli,
+      key: UTILITY_KEY,
+      title: 'Discussion',
+    });
+    const discussionMessageId = await t.mutation(api.discussions.addDiscussionMessage, {
+      sessionId: f.ownerCli,
+      discussionKey: UTILITY_KEY,
+      name: 'Ada',
+      message: 'hello',
+    });
+
+    ids = { attendanceRecordId, checklistItemId, discussionMessageId };
+  });
+
+  test('the table covers every exported handler', () => {
+    expect(Object.keys(GLOBAL_UTILITY_CALLS).sort()).toEqual(GLOBAL_UTILITY_FUNCTION_NAMES);
+  });
+
+  test('refuses a breakout session on every handler and writes no row', async () => {
+    const before = await countGlobalUtilityRows();
+
+    for (const [name, call] of Object.entries(GLOBAL_UTILITY_CALLS)) {
+      await expectRefused(name, call(f.A.breakoutSession, ids));
+    }
+
+    expect(await countGlobalUtilityRows()).toEqual(before);
+  });
+
+  test('an ordinary CLI session still reaches the same utilities', async () => {
+    // Proves the guard is breakout-only: the same calls with a non-breakout session are not refused
+    // with an access code (they may still fail on state, which is irrelevant here).
+    await expectAccepted(
+      t.query(api.checklists.getChecklistState, { sessionId: f.ownerCli, key: UTILITY_KEY })
+    );
+    await expectAccepted(
+      t.query(api.discussions.getDiscussionMessages, { sessionId: f.ownerCli, key: UTILITY_KEY })
+    );
+    await expectAccepted(
+      t.query(api.presentations.getPresentationState, { sessionId: f.ownerCli, key: UTILITY_KEY })
+    );
+    await expectAccepted(
+      t.query(api.attendance.getAttendanceData, {
+        sessionId: f.ownerCli,
+        attendanceKey: UTILITY_KEY,
+      })
+    );
   });
 });
 
