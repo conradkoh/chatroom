@@ -25,9 +25,15 @@ import {
   createHarnessActivityEmitter,
   type HarnessActivityEmitter,
 } from '../../../../../services/service-interfaces.js';
+import type { DockerCli } from '../../../breakout/docker-cli.js';
 import { buildAgentLogPrefix, formatAgentLogLine } from '../agent-log-format.js';
 import { BaseCLIAgentService, type CLIAgentServiceDeps } from '../base-cli-agent-service.js';
 import { decodeClaudeVariant } from './claude-models.js';
+import { createDockerCli } from '../../../breakout/docker-cli.js';
+import {
+  createDockerExecClaudeSpawner,
+  type BreakoutExecTarget,
+} from '../../../breakout/docker-exec-claude-launcher.js';
 import { DetectionResult } from '../detection-result.js';
 import type {
   SpawnContext,
@@ -77,7 +83,28 @@ async function loadSdk(): Promise<LoadedClaudeSdk> {
   }
 }
 
-export type ClaudeSdkAgentServiceDeps = CLIAgentServiceDeps;
+/** The only surface the SDK service needs from the breakout runtime registry. */
+export interface BreakoutExecTargetResolver {
+  resolve(chatroomId: string, workingDir: string): Promise<BreakoutExecTarget | null>;
+}
+
+/**
+ * Process-wide breakout resolver, installed by the daemon composition root. Machine registration
+ * initialises the harness registry before the daemon session exists, so the resolver cannot be
+ * passed at construction; this slot is read on every spawn.
+ */
+let installedBreakoutTargets: BreakoutExecTargetResolver | undefined;
+
+export function installClaudeBreakoutTargets(resolver: BreakoutExecTargetResolver | null): void {
+  installedBreakoutTargets = resolver ?? undefined;
+}
+
+export type ClaudeSdkAgentServiceDeps = CLIAgentServiceDeps & {
+  /** Present only in the daemon composition root; tests pass a fake resolver. */
+  breakoutTargets?: BreakoutExecTargetResolver | undefined;
+  /** Docker port for `spawnClaudeCodeProcess`; defaults to the real adapter. */
+  breakoutDocker?: DockerCli | undefined;
+};
 
 let cachedSdkPackageVersion: string | undefined;
 
@@ -97,6 +124,8 @@ interface SdkSession {
   resumeResolve?: ((prompt: string) => void) | undefined;
   abortResolve?: (() => void) | undefined;
   pendingResumePrompt?: string | undefined;
+  /** Set for a breakout room: the Claude child runs inside its container. */
+  breakoutTarget?: BreakoutExecTarget | null | undefined;
 }
 
 function waitForResumeOrAbort(session: SdkSession): Promise<string | null> {
@@ -169,9 +198,28 @@ export class ClaudeSdkAgentService extends BaseCLIAgentService {
   readonly command = CLAUDE_SDK_COMMAND;
 
   private readonly sessions = new Map<number, SdkSession>();
+  private readonly breakoutTargets: BreakoutExecTargetResolver | undefined;
+  private breakoutDocker: DockerCli | undefined;
 
   constructor(deps?: Partial<ClaudeSdkAgentServiceDeps>) {
     super(deps);
+    this.breakoutTargets = deps?.breakoutTargets;
+    this.breakoutDocker = deps?.breakoutDocker;
+  }
+
+  private getBreakoutDocker(): DockerCli {
+    this.breakoutDocker ??= createDockerCli();
+    return this.breakoutDocker;
+  }
+
+  /** Host rooms resolve to null before any I/O (a path check), so their spawn path is unchanged. */
+  private async resolveBreakoutTarget(
+    chatroomId: string,
+    workingDir: string
+  ): Promise<BreakoutExecTarget | null> {
+    const resolver = this.breakoutTargets ?? installedBreakoutTargets;
+    if (!resolver) return null;
+    return resolver.resolve(chatroomId, workingDir);
   }
 
   async isInstalled(): Promise<boolean> {
@@ -279,6 +327,7 @@ export class ClaudeSdkAgentService extends BaseCLIAgentService {
     storedSystemPrompt?: string | undefined;
     executablePath: string;
     resumedProviderSessionId?: string | undefined;
+    breakoutTarget?: BreakoutExecTarget | null | undefined;
   }): SpawnResult {
     const {
       pid,
@@ -292,6 +341,7 @@ export class ClaudeSdkAgentService extends BaseCLIAgentService {
       storedSystemPrompt,
       executablePath,
       resumedProviderSessionId,
+      breakoutTarget,
     } = args;
 
     const entry = this.registerProcess(pid, context);
@@ -302,6 +352,7 @@ export class ClaudeSdkAgentService extends BaseCLIAgentService {
       keeper,
       aborted: false,
       storedSystemPrompt,
+      breakoutTarget,
       ...(resumedProviderSessionId
         ? { sessionId: resumedProviderSessionId, resumeOnFirstQuery: true }
         : {}),
@@ -560,6 +611,14 @@ export class ClaudeSdkAgentService extends BaseCLIAgentService {
             Boolean(sdkSession.sessionId) &&
             (!isFirstQuery || sdkSession.resumeOnFirstQuery === true);
 
+          if (sdkSession.breakoutTarget) {
+            // The container may have been stopped while the session was idle (machine restart, retire).
+            await sdkSession.breakoutTarget.ensureRunning();
+          }
+          const spawnClaudeCodeProcess = sdkSession.breakoutTarget
+            ? createDockerExecClaudeSpawner(this.getBreakoutDocker(), sdkSession.breakoutTarget)
+            : undefined;
+
           const queryInstance = query({
             prompt: nextPrompt,
             options: {
@@ -581,6 +640,7 @@ export class ClaudeSdkAgentService extends BaseCLIAgentService {
               allowDangerouslySkipPermissions: true,
               effort: effort ?? DEFAULT_EFFORT,
               canUseTool: async (_toolName, input) => ({ behavior: 'allow', updatedInput: input }),
+              ...(spawnClaudeCodeProcess ? { spawnClaudeCodeProcess } : {}),
             },
           });
           sdkSession.activeQuery = queryInstance;
@@ -654,6 +714,10 @@ export class ClaudeSdkAgentService extends BaseCLIAgentService {
     const resolvedModel = requireHarnessModel(options.model, 'claude-sdk spawn');
     const { model, effort } = decodeClaudeSdkModel(resolvedModel);
     const deferInitialTurn = options.deferInitialTurn ?? false;
+    const breakoutTarget = await this.resolveBreakoutTarget(
+      options.context.chatroomId,
+      options.workingDir
+    );
     const keeper = this.spawnKeeper(options.workingDir);
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- spawnKeeper validates pid
     const pid = keeper.pid!;
@@ -681,6 +745,7 @@ export class ClaudeSdkAgentService extends BaseCLIAgentService {
       deferInitialTurn,
       storedSystemPrompt: options.systemPrompt,
       executablePath,
+      breakoutTarget,
     });
   }
 }

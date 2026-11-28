@@ -572,6 +572,7 @@ export class PiSdkAgentService extends BaseCLIAgentService {
   }
 
   async spawn(options: SpawnOptions): Promise<SpawnResult> {
+    this.assertNotBreakoutWorkingDir(options.workingDir);
     const deferInitialTurn = options.deferInitialTurn ?? false;
     const model = requireHarnessModel(options.model, 'pi-sdk spawn');
     const keeper = this.spawnKeeper(options.workingDir);

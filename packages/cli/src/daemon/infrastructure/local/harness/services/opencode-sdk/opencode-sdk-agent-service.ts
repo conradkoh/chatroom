@@ -616,6 +616,7 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
   }
 
   async spawn(options: SpawnOptions): Promise<SpawnResult> {
+    this.assertNotBreakoutWorkingDir(options.workingDir);
     const { prompt, systemPrompt, context } = options;
     const model = requireHarnessModel(options.model, 'opencode-sdk spawn');
     const deferInitialTurn = options.deferInitialTurn ?? false;

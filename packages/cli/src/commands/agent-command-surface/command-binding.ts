@@ -10,7 +10,8 @@
 
 export type CommandSurface = 'main' | 'breakout';
 
-const BREAKOUT_ENV = {
+/** Env names the container carries to bind a `chatroom breakout` shell to its room. */
+export const BREAKOUT_ENV = {
   session: 'CHATROOM_BREAKOUT_SESSION',
   chatroomId: 'CHATROOM_BREAKOUT_CHATROOM_ID',
 } as const;

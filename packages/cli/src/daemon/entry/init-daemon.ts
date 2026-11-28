@@ -12,6 +12,7 @@ import {
   createAgentLifecycleOutboxForSession,
   enqueueAgentLifecycleFact,
 } from './agent-lifecycle-outbox-runtime.js';
+import { getBreakoutRuntimeRegistry } from './breakout-runtime.js';
 import { harnessCapabilitiesFingerprint } from './capabilities-snapshot.js';
 import type { DaemonDeps } from './daemon-deps.js';
 import { daemonSessionToLayers } from './daemon-layers.js';
@@ -55,7 +56,10 @@ import {
 import { formatAuthLoginCommand } from '../../utils/cli-command-formatting.js';
 import { getErrorMessage } from '../../utils/convex-error.js';
 import { isNetworkError, formatConnectivityError } from '../../utils/error-formatting.js';
-import { initHarnessRegistry } from '../infrastructure/local/harness/registry.js';
+import {
+  configureBreakoutTargets,
+  initHarnessRegistry,
+} from '../infrastructure/local/harness/registry.js';
 import { getAllHarnesses } from '../infrastructure/local/harness/services/index.js';
 import type { RemoteAgentService } from '../infrastructure/local/harness/services/remote-agent-service.js';
 import {
@@ -519,6 +523,16 @@ function assembleDaemonSessionInit(args: {
     backend: deps.backend,
     agentProcessManager: deps.agentProcessManager,
   });
+
+  // The harness registry may already be warm (machine registration detects harnesses first), so the
+  // breakout resolver is installed on the live Claude service rather than passed at init.
+  const breakoutRegistry = getBreakoutRuntimeRegistry({
+    machineId,
+    sessionId: typedSessionId,
+    convexUrl,
+    backend: deps.backend,
+  });
+  configureBreakoutTargets({ resolve: breakoutRegistry.resolve });
 
   return {
     client,

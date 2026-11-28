@@ -591,6 +591,7 @@ export class CursorSdkAgentService extends BaseCLIAgentService {
   }
 
   async spawn(options: SpawnOptions): Promise<SpawnResult> {
+    this.assertNotBreakoutWorkingDir(options.workingDir);
     const apiKey = process.env.CURSOR_API_KEY?.trim();
     if (!apiKey) {
       throw new Error('CURSOR_API_KEY is not set');
