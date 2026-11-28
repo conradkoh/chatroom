@@ -8,12 +8,16 @@
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { QueryCtx } from '../../../../convex/_generated/server';
 
-/** All chatrooms owned by the user, in index order. */
+/**
+ * All chatrooms owned by the user, in index order. Breakout rooms are omitted: they are
+ * reached through their parent chatroom's breakout list, never as an ordinary chatroom.
+ */
 export async function listOwnedChatrooms(ctx: QueryCtx, ownerId: Id<'users'>) {
-  return ctx.db
+  const rows = await ctx.db
     .query('chatroom_rooms')
     .withIndex('by_ownerId', (q) => q.eq('ownerId', ownerId))
     .collect();
+  return rows.filter((room) => room.breakoutParentId === undefined);
 }
 
 /**

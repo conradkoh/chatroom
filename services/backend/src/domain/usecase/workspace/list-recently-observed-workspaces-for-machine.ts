@@ -12,6 +12,7 @@
 import { OBSERVATION_TTL_MS } from '../../../../config/reliability';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { QueryCtx } from '../../../../convex/_generated/server';
+import { isBreakoutWorkspace, reservedBreakoutWorkingDirs } from '../../entities/breakout-room';
 import { isActiveWorkspace } from '../../entities/workspace';
 
 export interface WorkspaceForMachineView {
@@ -39,7 +40,8 @@ interface ActiveWorkspaceWithObservation {
  * Loads the machine's active workspaces, each paired with its chatroom's last observation.
  *
  * Observations are read by point lookup on `by_chatroomId`, once per distinct chatroom,
- * so the read set is bounded by the number of chatrooms on this machine.
+ * so the read set is bounded by the number of chatrooms on this machine. Breakout workspaces,
+ * and any row that claims a dir a breakout workspace owns, are excluded: they run in containers.
  */
 async function loadActiveWorkspacesWithObservation(
   ctx: QueryCtx,
@@ -50,7 +52,15 @@ async function loadActiveWorkspacesWithObservation(
     .withIndex('by_machine', (q) => q.eq('machineId', machineId))
     .collect();
 
-  const activeWorkspaces = workspaces.filter((ws) => isActiveWorkspace(ws.removedAt));
+  // Breakout rooms run in their own containers. Their workspaces, and any other row that
+  // claims a dir a breakout workspace owns, stay out of the daemon's workspace list.
+  const reservedDirs = reservedBreakoutWorkingDirs(workspaces);
+  const activeWorkspaces = workspaces.filter(
+    (ws) =>
+      isActiveWorkspace(ws.removedAt) &&
+      !isBreakoutWorkspace(ws) &&
+      !reservedDirs.has(ws.workingDir)
+  );
   if (activeWorkspaces.length === 0) return [];
 
   const chatroomIds = [...new Set(activeWorkspaces.map((ws) => ws.chatroomId))];
