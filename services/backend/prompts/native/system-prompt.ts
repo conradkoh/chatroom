@@ -8,7 +8,16 @@ import { composeSections } from '../types/sections';
 
 /** Slim init for native harnesses: title, glossary, role guidance, commands + recovery. */
 export function composeNativeSystemPrompt(input: InitPromptInput): string {
-  const { chatroomId, role, teamId, teamName, teamRoles, teamEntryPoint, convexUrl } = input;
+  const {
+    chatroomId,
+    role,
+    teamId,
+    teamName,
+    teamRoles,
+    teamEntryPoint,
+    convexUrl,
+    commandSurface,
+  } = input;
 
   const selectorCtx = buildSelectorContext({
     role,
@@ -17,6 +26,7 @@ export function composeNativeSystemPrompt(input: InitPromptInput): string {
     teamName,
     teamEntryPoint,
     convexUrl,
+    commandSurface,
     chatroomId,
     agentType: input.agentType,
     nativeIntegration: true,
@@ -26,11 +36,17 @@ export function composeNativeSystemPrompt(input: InitPromptInput): string {
     getRoleTitleSection(selectorCtx),
     getRoleDescriptionSection(selectorCtx),
     ...getGeneralKnowledgeSections(
-      { convexUrl, chatroomId, role, nativeIntegration: true, compactSkills: true },
+      {
+        cli: selectorCtx.cli,
+        chatroomId,
+        role,
+        nativeIntegration: true,
+        compactSkills: true,
+      },
       { includeHistory: false }
     ),
     getRoleGuidanceSection(selectorCtx),
-    getNativeCommandsReferenceSection({ chatroomId, role, convexUrl }),
+    getNativeCommandsReferenceSection({ chatroomId, role, cli: selectorCtx.cli }),
   ];
 
   return composeSections(sections);

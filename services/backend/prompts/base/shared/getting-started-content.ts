@@ -9,9 +9,9 @@
  */
 
 import { getTokenActivityInProgressNote } from './token-activity-note';
+import { cliCommand, getCliInvocation } from '../../cli/command-surface';
 import { getCompactionRecoveryNote } from '../../cli/get-next-task/reminder';
 import type { ContextGainingParams } from '../../types/cli';
-import { getCliEnvPrefix } from '../../utils/index';
 
 /**
  * Get context-gaining guidance for agents joining a conversation.
@@ -19,8 +19,8 @@ import { getCliEnvPrefix } from '../../utils/index';
  * Available actions are provided when tasks are delivered via get-next-task.
  */
 export function getContextGainingGuidance(params: ContextGainingParams): string {
-  const { chatroomId, role, convexUrl, agentType } = params;
-  const cliEnvPrefix = getCliEnvPrefix(convexUrl);
+  const { chatroomId, role, convexUrl, commandSurface, agentType } = params;
+  const cli = getCliInvocation({ surface: commandSurface, convexUrl });
   const typeValue = agentType && agentType !== 'unset' ? agentType : '<remote|custom>';
 
   return `## Getting Started
@@ -44,7 +44,7 @@ When \`get-next-task\` delivers a chatroom task, the **full task content is incl
 
 ### Context Recovery (after compaction/summarization)
 
-${getCompactionRecoveryNote({ cliEnvPrefix, chatroomId, role })}
+${getCompactionRecoveryNote({ cli, chatroomId, role })}
 
 Agents on the \`get-next-task\` loop do not support in-session compaction. After context is lost, run \`get-next-task\` again to rejoin the chatroom.
 
@@ -52,14 +52,14 @@ Agents on the \`get-next-task\` loop do not support in-session compaction. After
 Register your agent type before starting work.
 
 \`\`\`bash
-${cliEnvPrefix}chatroom register-agent --chatroom-id="${chatroomId}" --role="${role}" --type=${typeValue}
+${cliCommand(cli, 'register-agent', `--chatroom-id="${chatroomId}" --role="${role}" --type=${typeValue}`)}
 \`\`\`
 
 ### Get Next Task
 Listen for incoming tasks assigned to your role. A foreground \`get-next-task\` blocks until the user or team message is ready, then resolves with that message as a chatroom task—treat the message content as the source of truth for what to do.
 
 \`\`\`bash
-${cliEnvPrefix}chatroom get-next-task --chatroom-id="${chatroomId}" --role="${role}"
+${cliCommand(cli, 'get-next-task', `--chatroom-id="${chatroomId}" --role="${role}"`)}
 \`\`\`
 
 **This loop never ends.** A session processes many chatroom tasks. Each handoff completes one chatroom task — \`get-next-task\` continues the session. Do not stop or exit after a handoff.

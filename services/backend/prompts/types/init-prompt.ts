@@ -1,4 +1,5 @@
 import type { AgentHarness } from '../../src/domain/entities/agent';
+import type { CommandSurface } from '../cli/command-surface';
 
 export interface ActivatedSkillSnapshot {
   skillId: string;
@@ -15,6 +16,8 @@ export interface InitPromptInput {
   teamRoles: string[];
   teamEntryPoint?: string | undefined;
   convexUrl: string;
+  /** Which CLI surface this render targets (`main` or `breakout`). */
+  commandSurface: CommandSurface;
   /** Agent type for register-agent command — 'unset' produces `<remote|custom>` placeholder */
   agentType?: 'remote' | 'custom' | 'unset' | undefined;
   /** Remote agent harness — determines native vs CLI init prompt sections */

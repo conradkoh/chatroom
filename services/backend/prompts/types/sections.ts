@@ -7,6 +7,7 @@
 
 import type { Team } from '../../src/domain/entities/team';
 import type { TeamKind } from '../../src/domain/entities/team-kind';
+import type { CommandSurface } from '../cli/command-surface';
 
 /**
  * The three-dimensional context that determines which prompt sections to include.
@@ -33,6 +34,10 @@ export interface SelectorContext {
   isEntryPoint: boolean;
   /** Convex URL for CLI command generation */
   convexUrl: string;
+  /** Which CLI surface this render targets. */
+  commandSurface: CommandSurface;
+  /** Resolved CLI invocation for this render (`chatroom` or `chatroom breakout`). */
+  cli: string;
   /** Chatroom ID for CLI command generation */
   chatroomId?: string | undefined;
   /** Agent type for register-agent command — 'unset' produces `<remote|custom>` placeholder */

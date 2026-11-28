@@ -7,6 +7,8 @@
 
 import type { TeamPresetId } from '@workspace/shared/domain/team-kind';
 
+import type { CommandSurface } from '../cli/command-surface';
+
 /**
  * Base interface for all prompt parameters that involve CLI command generation.
  * Ensures convexUrl is always provided for proper environment variable prefix handling.
@@ -14,15 +16,17 @@ import type { TeamPresetId } from '@workspace/shared/domain/team-kind';
 export interface BasePromptParams {
   /** Required Convex URL for generating correct environment variable prefix */
   convexUrl: string;
+  /** Which CLI surface this render targets (`main` or `breakout`) */
+  commandSurface: CommandSurface;
 }
 
 /**
  * Base context shared by all command params.
- * cliEnvPrefix is required to ensure commands work correctly in all environments.
+ * cli is required so every command is built from the surface resolved at the composition boundary.
  */
 export interface CommandContext {
-  /** CLI environment prefix for non-production environments (empty string for production) */
-  cliEnvPrefix: string;
+  /** Resolved CLI invocation: `chatroom` or `chatroom breakout` (may carry the env prefix) */
+  cli: string;
 }
 
 // ============================================================================
@@ -55,6 +59,8 @@ export interface NotifyUserParams extends CommandContext {
 export interface PlanPublishParams extends CommandContext {
   chatroomId?: string | undefined;
   role?: string | undefined;
+  /** Surface for the placeholder example in the body, which never carries the env prefix (default `main`). */
+  commandSurface?: CommandSurface | undefined;
 }
 
 export interface PlanReadParams extends CommandContext {
@@ -72,6 +78,8 @@ export interface PlanReadParams extends CommandContext {
 export interface GroundingPublishParams extends CommandContext {
   chatroomId?: string | undefined;
   role?: string | undefined;
+  /** Surface for the placeholder example in the body, which never carries the env prefix (default `main`). */
+  commandSurface?: CommandSurface | undefined;
 }
 
 export interface GroundingReadParams extends CommandContext {
