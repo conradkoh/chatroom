@@ -58,7 +58,8 @@ export const join = mutation({
     const { chatroom: authorizedChatroom } = await requireChatroomAccess(
       ctx,
       args.sessionId,
-      args.chatroomId
+      args.chatroomId,
+      'shared'
     );
     const chatroom = await withActiveTeamStructure(ctx, authorizedChatroom);
 
@@ -191,7 +192,7 @@ export const leave = mutation({
   },
   handler: async (ctx, args) => {
     // Validate session and check chatroom access
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
 
     // Find the participant
     const participant = await getParticipantByChatroomRole(ctx, args.chatroomId, args.role);

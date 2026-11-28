@@ -57,7 +57,7 @@ export const confirmConnectionClosed = mutation({
     connectionId: v.string(),
   },
   handler: async (ctx, args) => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
 
     const rows = await ctx.db
       .query('chatroom_connectionCloseRequests')

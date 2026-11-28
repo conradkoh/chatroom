@@ -1,7 +1,9 @@
 import { v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
+import type { Id } from './_generated/dataModel';
 import { mutation, query } from './_generated/server';
+import { requireChatroomAccess } from './auth/chatroomAccess';
 
 // Generate a UUID for artifact group IDs
 function generateArtifactGroupId(): string {
@@ -25,6 +27,7 @@ export const create = mutation({
     mimeType: v.optional(v.string()), // Defaults to 'text/markdown'
   },
   handler: async (ctx, args) => {
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
     const artifactGroupId = generateArtifactGroupId();
 
     const artifactId = await ctx.db.insert('chatroom_artifacts', {
@@ -94,6 +97,7 @@ export const get = query({
     if (!artifact) {
       return null;
     }
+    await requireChatroomAccess(ctx, args.sessionId, artifact.chatroomId, 'shared');
 
     // If this isn't the latest version, get the latest one
     if (!artifact.isLatest) {
@@ -119,6 +123,15 @@ export const getMany = query({
     artifactIds: v.array(v.id('chatroom_artifacts')),
   },
   handler: async (ctx, args) => {
+    // Authorise each distinct room once. Missing ids are skipped, as the mapping below does.
+    const authorizedRooms = new Set<Id<'chatroom_rooms'>>();
+    for (const id of args.artifactIds) {
+      const row = await ctx.db.get('chatroom_artifacts', id);
+      if (!row || authorizedRooms.has(row.chatroomId)) continue;
+      await requireChatroomAccess(ctx, args.sessionId, row.chatroomId, 'shared');
+      authorizedRooms.add(row.chatroomId);
+    }
+
     const artifacts = await Promise.all(
       args.artifactIds.map(async (id) => {
         const artifact = await ctx.db.get('chatroom_artifacts', id);

@@ -104,11 +104,25 @@ async function _sendMessageHandler(
     taskEnvelope?: TaskEnvelopeV1 | undefined;
   }
 ) {
+  const isUserSender = args.senderRole.toLowerCase() === 'user';
   const { chatroom: authorizedChatroom, session } = await requireChatroomAccess(
     ctx,
     args.sessionId,
-    args.chatroomId
+    args.chatroomId,
+    isUserSender ? 'user' : 'agent'
   );
+
+  // A user writing into a breakout room is a browser action; a CLI user session would be the
+  // same user's host credential leaking into the room, so it is refused with the CLI hint.
+  if (isUserSender && authorizedChatroom.breakoutParentId !== undefined) {
+    if (session.sessionType !== 'web') {
+      throw new ConvexError({
+        code: 'BREAKOUT_COMMANDS_REQUIRED',
+        message: 'User messages to a breakout room must be sent from the web app.',
+      });
+    }
+  }
+
   const chatroom = await withActiveTeamStructure(ctx, authorizedChatroom);
 
   // Validate attached tasks if provided
@@ -147,7 +161,8 @@ async function _sendMessageHandler(
             'One or more attached backlog items no longer exist. Please refresh and try again.',
         });
       }
-      if (item.chatroomId !== args.chatroomId) {
+      const backlogChatroomId = authorizedChatroom.breakoutParentId ?? authorizedChatroom._id;
+      if (item.chatroomId !== backlogChatroomId) {
         throw new ConvexError({
           code: 'INVALID_ITEM',
           message: 'Invalid backlog item reference: item belongs to different chatroom.',
@@ -503,9 +518,15 @@ export async function runHandoffHandler(
   let chatroom;
 
   try {
-    const result = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    const result = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'agent');
     chatroom = await withActiveTeamStructure(ctx, result.chatroom);
   } catch (error) {
+    // Session/ownership failures keep the historical AUTH_FAILED *result* shape. Breakout scope
+    // errors must reach the caller as thrown ConvexErrors so the CLI can print the right hint.
+    if (error instanceof ConvexError) {
+      const code = (error.data as { code?: string } | undefined)?.code;
+      if (code !== undefined && code !== 'AUTH_FAILED') throw error;
+    }
     // Convert generic Error to structured error response
     return {
       success: false,
@@ -920,7 +941,7 @@ export const notifyUser = mutation({
     content: v.string(),
   },
   handler: async (ctx, args) => {
-    const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'agent');
     const teamChatroom = await withActiveTeamStructure(ctx, chatroom);
     return notifyUserUsecase(ctx, {
       chatroom: teamChatroom,
@@ -1227,7 +1248,7 @@ export const claimMessage = mutation({
     }
 
     // Validate session and check chatroom access (chatroom not needed)
-    await requireChatroomAccess(ctx, args.sessionId, message.chatroomId);
+    await requireChatroomAccess(ctx, args.sessionId, message.chatroomId, 'shared');
 
     // Already claimed by someone else
     if (message.claimedByRole && message.claimedByRole !== args.role) {
@@ -1258,7 +1279,8 @@ export const getInitPrompt = query({
     const { chatroom: authorizedChatroom } = await requireChatroomAccess(
       ctx,
       args.sessionId,
-      args.chatroomId
+      args.chatroomId,
+      'shared'
     );
     const chatroom = await withActiveTeamStructure(ctx, authorizedChatroom);
 
@@ -1318,7 +1340,7 @@ export const getTaskDeliveryPrompt = query({
   },
   handler: async (ctx, args): Promise<TaskDeliveryPromptResponse> => {
     // Validate session and check chatroom access
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
 
     return buildTaskDeliveryPrompt(ctx, {
       chatroomId: args.chatroomId,
@@ -1342,7 +1364,8 @@ export const getContextForRole = query({
     const { chatroom: authorizedChatroom } = await requireChatroomAccess(
       ctx,
       args.sessionId,
-      args.chatroomId
+      args.chatroomId,
+      'shared'
     );
     const chatroom = await withActiveTeamStructure(ctx, authorizedChatroom);
 

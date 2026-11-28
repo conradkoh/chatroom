@@ -25,7 +25,7 @@ export const listPages = query({
     after: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
     return resolvePageWindow(ctx, {
       chatroomId: args.chatroomId,
       pageId: args.pageId,
@@ -45,7 +45,7 @@ export const listPageMessages = query({
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
     const start = await getPageStartOrNull(ctx, args.chatroomId, args.pageId);
     if (!start) return { page: [], isDone: true, continueCursor: '' };
     const end = args.endExclusive ?? null;

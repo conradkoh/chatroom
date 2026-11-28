@@ -208,7 +208,7 @@ export const claimTask = mutation({
   },
   handler: async (ctx, args) => {
     // Validate session and check chatroom access (chatroom not needed)
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
 
     const rawChatroom = await ctx.db.get('chatroom_rooms', args.chatroomId);
     if (!rawChatroom) {
@@ -288,7 +288,7 @@ export const claimTask = mutation({
 export const readTask = mutation({
   args: singleTaskMutationArgs,
   handler: async (ctx, args) => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
     return readTaskUsecase(ctx, {
       chatroomId: args.chatroomId,
       role: args.role,
@@ -804,7 +804,8 @@ export const getPendingTasksForRole = query({
       const { chatroom: authorizedChatroom } = await requireChatroomAccess(
         ctx,
         args.sessionId,
-        args.chatroomId
+        args.chatroomId,
+        'shared'
       );
       const chatroom = await withActiveTeamStructure(ctx, authorizedChatroom);
 
@@ -937,6 +938,14 @@ export const getPendingTasksForRole = query({
     } catch (error) {
       if (error instanceof ConvexError) {
         const data = error.data as BackendError;
+        // Scope/auth refusals must reach the caller as thrown errors, not as a soft result.
+        if (
+          data.code === 'ACCESS_DENIED' ||
+          data.code === 'AUTH_FAILED' ||
+          data.code === 'BREAKOUT_SESSION_NOT_PERMITTED'
+        ) {
+          throw error;
+        }
         const isFatal = !NON_FATAL_ERROR_CODES.includes(data.code);
         return {
           type: 'error' as const,
@@ -1053,7 +1062,7 @@ export const listHistoricalTasks = query({
   },
   handler: async (ctx, args) => {
     // Validate session
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
 
     const now = Date.now();
     const fromMs = args.from ?? now - 30 * 24 * 60 * 60 * 1000; // 30 days ago
