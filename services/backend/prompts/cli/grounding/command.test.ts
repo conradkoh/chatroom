@@ -9,7 +9,7 @@ import {
 
 describe('groundingPublishCommand', () => {
   test('uses placeholders and a namespaced heredoc', () => {
-    const command = groundingPublishCommand({ cliEnvPrefix: '' });
+    const command = groundingPublishCommand({ cli: 'chatroom' });
 
     expect(command).toContain(
       'chatroom grounding publish --chatroom-id="<chatroom-id>" --role="<role>"'
@@ -21,8 +21,8 @@ describe('groundingPublishCommand', () => {
     expect(command).not.toContain("<< 'EOF'");
   });
 
-  test('applies cliEnvPrefix', () => {
-    const command = groundingPublishCommand({ cliEnvPrefix: 'CHATROOM_CONVEX_URL=http://x ' });
+  test('applies the cli invocation', () => {
+    const command = groundingPublishCommand({ cli: 'CHATROOM_CONVEX_URL=http://x chatroom' });
 
     expect(command).toContain('CHATROOM_CONVEX_URL=http://x chatroom grounding publish');
   });
@@ -30,7 +30,7 @@ describe('groundingPublishCommand', () => {
 
 describe('groundingReadCommand', () => {
   test('renders the read command without a heredoc', () => {
-    const command = groundingReadCommand({ cliEnvPrefix: '' });
+    const command = groundingReadCommand({ cli: 'chatroom' });
 
     expect(command).toBe(
       'chatroom grounding read --chatroom-id="<chatroom-id>" --role="<role>" --grounding-id="<grounding-id>"'

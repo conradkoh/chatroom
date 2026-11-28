@@ -32,6 +32,7 @@ function getGuidance(role: string, nativeIntegration: boolean): string {
       teamName: 'Trio',
       teamId: 'trio',
       convexUrl: CONVEX_URL,
+      commandSurface: 'main' as const,
       chatroomId: CHATROOM_ID,
       nativeIntegration,
     })

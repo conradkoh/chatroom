@@ -9,6 +9,7 @@ import { getProductManagerGuidance } from '../cli/roles/product-manager';
 
 const BASE = {
   convexUrl: 'http://127.0.0.1:3210',
+  commandSurface: 'main' as const,
   chatroomId: 'test-chatroom-id',
   nativeIntegration: false,
   isEntryPoint: true,
@@ -243,6 +244,7 @@ describe('product manager UI and UX review reminder', () => {
     const guidance = getProductManagerGuidance({
       nativeIntegration: false,
       recipientRole: 'coordinator',
+      cli: 'chatroom',
     });
     expect(guidance).toContain('`## UI and UX review` section');
     expect(guidance).toContain(

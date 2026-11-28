@@ -11,14 +11,14 @@ import { generateFullCliOutput } from '../../../prompts/cli/get-next-task/fullOu
 
 const CHATROOM_ID = 'test-chatroom-id';
 const ROLE = 'planner';
-const CLI_ENV_PREFIX = 'CHATROOM_CONVEX_URL=http://127.0.0.1:3210 ';
 
 /** Minimal valid params for generateFullCliOutput */
 function baseParams() {
   return {
     chatroomId: CHATROOM_ID,
     role: ROLE,
-    cliEnvPrefix: CLI_ENV_PREFIX,
+    convexUrl: 'http://127.0.0.1:3210',
+    commandSurface: 'main' as const,
     task: {
       _id: 'task-id-123',
       content: 'Can you work on this item',

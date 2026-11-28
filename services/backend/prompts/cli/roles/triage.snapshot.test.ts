@@ -7,8 +7,8 @@ import type { SelectorContext } from '../../types/sections';
 
 describe('triage guidance snapshots', () => {
   test.each([
-    ['CLI planner', { nativeIntegration: false, recipientRole: 'planner' }],
-    ['native planner', { nativeIntegration: true, recipientRole: 'planner' }],
+    ['CLI planner', { nativeIntegration: false, recipientRole: 'planner', cli: 'chatroom' }],
+    ['native planner', { nativeIntegration: true, recipientRole: 'planner', cli: 'chatroom' }],
   ] as const)('%s renders the complete operating model', (_variant, params) => {
     const guidance = getTriageGuidance(params);
 
@@ -16,7 +16,11 @@ describe('triage guidance snapshots', () => {
   });
 
   test('is advisory and hands off to the concrete recipient', () => {
-    const guidance = getTriageGuidance({ nativeIntegration: false, recipientRole: 'Planner' });
+    const guidance = getTriageGuidance({
+      nativeIntegration: false,
+      recipientRole: 'Planner',
+      cli: 'chatroom',
+    });
 
     expect(guidance).toContain('advisory only');
     expect(guidance).toContain('do not edit implementation files');
@@ -47,6 +51,8 @@ describe('triage guidance snapshots', () => {
       teamRoles: ['solo'],
       isEntryPoint: false,
       convexUrl: 'http://127.0.0.1:3210',
+      cli: 'chatroom',
+      commandSurface: 'main' as const,
       agentType: 'unset',
     };
 

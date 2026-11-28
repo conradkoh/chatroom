@@ -4,10 +4,10 @@ import { getArchitectGuidance } from './architect';
 
 describe('architect guidance snapshots', () => {
   test.each([
-    ['CLI planner', { nativeIntegration: false, recipientRole: 'planner' }],
-    ['native planner', { nativeIntegration: true, recipientRole: 'planner' }],
-    ['CLI solo', { nativeIntegration: false, recipientRole: 'solo' }],
-    ['native solo', { nativeIntegration: true, recipientRole: 'solo' }],
+    ['CLI planner', { nativeIntegration: false, recipientRole: 'planner', cli: 'chatroom' }],
+    ['native planner', { nativeIntegration: true, recipientRole: 'planner', cli: 'chatroom' }],
+    ['CLI solo', { nativeIntegration: false, recipientRole: 'solo', cli: 'chatroom' }],
+    ['native solo', { nativeIntegration: true, recipientRole: 'solo', cli: 'chatroom' }],
   ] as const)('%s renders the complete operating model', (_variant, params) => {
     const guidance = getArchitectGuidance(params);
 
@@ -15,7 +15,11 @@ describe('architect guidance snapshots', () => {
   });
 
   test('decides technical decisions itself and escalates only by criteria', () => {
-    const guidance = getArchitectGuidance({ nativeIntegration: false, recipientRole: 'planner' });
+    const guidance = getArchitectGuidance({
+      nativeIntegration: false,
+      recipientRole: 'planner',
+      cli: 'chatroom',
+    });
 
     expect(guidance).toContain('Decide every open technical decision');
     expect(guidance).toContain('(approach, design, contracts, schema, libraries, trade-offs)');

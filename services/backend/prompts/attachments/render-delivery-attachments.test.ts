@@ -23,7 +23,7 @@ test('snippet XML matches task-read convention', () => {
         },
       ],
     },
-    { chatroomId: 'room', role: 'builder' }
+    { chatroomId: 'room', role: 'builder', cli: 'chatroom' }
   );
   const block = lines.join('\n');
   expect(block).toContain('<attachment type="snippet" reference="attachment-reference-001">');
@@ -33,7 +33,9 @@ test('snippet XML matches task-read convention', () => {
 });
 
 test('returns empty array when no attachments', () => {
-  expect(renderDeliveryAttachmentsBlock({}, { chatroomId: 'r', role: 'b' })).toEqual([]);
+  expect(
+    renderDeliveryAttachmentsBlock({}, { chatroomId: 'r', role: 'b', cli: 'chatroom' })
+  ).toEqual([]);
 });
 
 describe('backlog attachment hint', () => {
@@ -42,7 +44,7 @@ describe('backlog attachment hint', () => {
       {
         attachedBacklogItems: [{ _id: 'item-111', content: 'Add login page', status: 'pending' }],
       },
-      { chatroomId: 'test-chatroom-456', role: 'planner' }
+      { chatroomId: 'test-chatroom-456', role: 'planner', cli: 'chatroom' }
     );
     const block = lines.join('\n');
     const hintSection = block.slice(block.indexOf('<attachment'), block.indexOf('</attachment>'));
@@ -54,7 +56,7 @@ describe('backlog attachment hint', () => {
       {
         attachedBacklogItems: [{ _id: 'item-111', content: 'Add login page', status: 'pending' }],
       },
-      { chatroomId: 'test-chatroom-456', role: 'planner' }
+      { chatroomId: 'test-chatroom-456', role: 'planner', cli: 'chatroom' }
     );
     const block = lines.join('\n');
     expect(block).toContain('type="backlog" backlog-item-id="item-111"');
@@ -71,7 +73,7 @@ describe('backlog attachment hint', () => {
       {
         attachedBacklogItems: [{ _id: 'item-111', content: 'foo & bar <baz>', status: 'pending' }],
       },
-      { chatroomId: 'test-chatroom-456', role: 'planner' }
+      { chatroomId: 'test-chatroom-456', role: 'planner', cli: 'chatroom' }
     );
     const block = lines.join('\n');
     expect(block).toContain('<content>foo &amp; bar &lt;baz&gt;</content>');
@@ -82,7 +84,7 @@ describe('backlog attachment hint', () => {
       {
         attachedBacklogItems: [{ _id: 'item-111', content: 'Add login page', status: 'pending' }],
       },
-      { chatroomId: 'test-chatroom-456', role: 'planner' }
+      { chatroomId: 'test-chatroom-456', role: 'planner', cli: 'chatroom' }
     );
     const block = lines.join('\n');
     expect(block).toContain('<interactions>');
@@ -100,7 +102,7 @@ describe('backlog attachment hint', () => {
       {
         attachedBacklogItems: [{ _id: 'item-111', content: 'Add login page', status: 'pending' }],
       },
-      { chatroomId: 'test-chatroom-456', role: 'planner' }
+      { chatroomId: 'test-chatroom-456', role: 'planner', cli: 'chatroom' }
     );
     const block = lines.join('\n');
     const markForReviewIndex = block.indexOf('chatroom backlog mark-for-review');
@@ -117,7 +119,7 @@ describe('backlog attachment hint', () => {
       {
         attachedBacklogItems: [{ _id: 'item-111', content: 'Add login page', status: 'pending' }],
       },
-      { chatroomId: 'test-chatroom-456', role: 'planner' }
+      { chatroomId: 'test-chatroom-456', role: 'planner', cli: 'chatroom' }
     );
     const block = lines.join('\n');
     expect(block.match(/<interaction type="command">/g)).toHaveLength(2);
@@ -128,7 +130,7 @@ describe('backlog attachment hint', () => {
       {
         attachedBacklogItems: [{ _id: 'item-111', content: 'foo & bar <baz>', status: 'pending' }],
       },
-      { chatroomId: 'test-chatroom-456', role: 'planner' }
+      { chatroomId: 'test-chatroom-456', role: 'planner', cli: 'chatroom' }
     );
     const block = lines.join('\n');
     expect(block).toContain('<content>foo &amp; bar &lt;baz&gt;</content>');
@@ -152,7 +154,7 @@ describe('snippet attachments', () => {
           },
         ],
       },
-      { chatroomId: 'test-chatroom-000', role: 'builder' }
+      { chatroomId: 'test-chatroom-000', role: 'builder', cli: 'chatroom' }
     );
     const block = lines.join('\n');
     expect(block).toContain('<attachments>');
@@ -174,7 +176,7 @@ describe('snippet attachments', () => {
           },
         ],
       },
-      { chatroomId: 'test-chatroom-000', role: 'builder' }
+      { chatroomId: 'test-chatroom-000', role: 'builder', cli: 'chatroom' }
     );
     const block = lines.join('\n');
     expect(block).toContain('<attachments>');
@@ -192,7 +194,7 @@ describe('task attachments', () => {
       {
         attachedTasks: [{ _id: 'task-abc123', content: 'Fix login redirect', status: 'backlog' }],
       },
-      { chatroomId: 'test-chatroom-000', role: 'builder' }
+      { chatroomId: 'test-chatroom-000', role: 'builder', cli: 'chatroom' }
     );
     const block = lines.join('\n');
     expect(block).toContain('<attachments>');
@@ -211,7 +213,7 @@ describe('message attachments', () => {
           { _id: 'msg-abc123', content: 'Some context message', senderRole: 'builder' },
         ],
       },
-      { chatroomId: 'test-chatroom-000', role: 'builder' }
+      { chatroomId: 'test-chatroom-000', role: 'builder', cli: 'chatroom' }
     );
     const block = lines.join('\n');
     expect(block).toContain('<attachments>');
@@ -235,7 +237,7 @@ describe('message attachments', () => {
           },
         ],
       },
-      { chatroomId: 'test-chatroom-000', role: 'builder' }
+      { chatroomId: 'test-chatroom-000', role: 'builder', cli: 'chatroom' }
     );
     const block = lines.join('\n');
     expect(block).toContain('type="backlog" backlog-item-id="item-111"');

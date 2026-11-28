@@ -46,7 +46,7 @@ describe('getPlanTemplate', () => {
   });
 
   test('names the publish command, the read commands and the citation token', () => {
-    const template = getPlanTemplate({ cliEnvPrefix: '' });
+    const template = getPlanTemplate({ cli: 'chatroom' });
     expect(template).toContain('chatroom plan publish');
     expect(template).toContain('chatroom plan read');
     expect(template).toContain('<planId>#Pn');

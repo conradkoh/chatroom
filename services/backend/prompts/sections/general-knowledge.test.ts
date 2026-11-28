@@ -4,7 +4,11 @@ import { getGeneralKnowledgeSections } from './general-knowledge';
 
 describe('general knowledge sections', () => {
   it('composes glossary, history, commands, and recovery guidance', () => {
-    const text = getGeneralKnowledgeSections({ chatroomId: 'room', role: 'builder', convexUrl: '' })
+    const text = getGeneralKnowledgeSections({
+      chatroomId: 'room',
+      role: 'builder',
+      cli: 'chatroom',
+    })
       .map((section) => section.content)
       .join('\n');
     expect(text).toContain('# Glossary');
@@ -20,7 +24,7 @@ describe('general knowledge sections', () => {
   });
   it('renders the same reference text for the verifier and other roles', () => {
     const render = (role: string) =>
-      getGeneralKnowledgeSections({ chatroomId: 'room', role, convexUrl: '' })
+      getGeneralKnowledgeSections({ chatroomId: 'room', role, cli: 'chatroom' })
         .map((section) => section.content)
         .join('\n');
     expect(render('builder').replaceAll('builder', '<role>')).toBe(
@@ -31,7 +35,7 @@ describe('general knowledge sections', () => {
     const text = getGeneralKnowledgeSections({
       chatroomId: 'room',
       role: 'verifier',
-      convexUrl: '',
+      cli: 'chatroom',
     })
       .map((section) => section.content)
       .join('\n');
@@ -44,7 +48,7 @@ describe('general knowledge sections', () => {
     const text = getGeneralKnowledgeSections({
       chatroomId: 'room',
       role: 'verifier',
-      convexUrl: '',
+      cli: 'chatroom',
     })
       .map((section) => section.content)
       .join('\n');
@@ -54,7 +58,7 @@ describe('general knowledge sections', () => {
   it('can omit history for wrappers', () => {
     expect(
       getGeneralKnowledgeSections(
-        { chatroomId: 'room', role: 'enhancer', convexUrl: '' },
+        { chatroomId: 'room', role: 'enhancer', cli: 'chatroom' },
         { includeHistory: false }
       ).map((s) => s.id)
     ).not.toContain('history-retrieval');

@@ -13,6 +13,7 @@ const duoPlanner = buildSelectorContext({
   teamName: 'Duo',
   teamEntryPoint: 'planner',
   convexUrl: CONVEX_URL,
+  commandSurface: 'main' as const,
 });
 const duoArchitect = buildSelectorContext({
   role: 'architect',
@@ -20,6 +21,7 @@ const duoArchitect = buildSelectorContext({
   teamName: 'Duo',
   teamEntryPoint: 'planner',
   convexUrl: CONVEX_URL,
+  commandSurface: 'main' as const,
 });
 const soloSolo = buildSelectorContext({
   role: 'solo',
@@ -27,6 +29,7 @@ const soloSolo = buildSelectorContext({
   teamName: 'Solo',
   teamEntryPoint: 'solo',
   convexUrl: CONVEX_URL,
+  commandSurface: 'main' as const,
 });
 const trioCoordinator = buildSelectorContext({
   role: 'coordinator',
@@ -34,12 +37,14 @@ const trioCoordinator = buildSelectorContext({
   teamName: 'Trio',
   teamEntryPoint: 'coordinator',
   convexUrl: CONVEX_URL,
+  commandSurface: 'main' as const,
 });
 const unknownBuilder = buildSelectorContext({
   role: 'builder',
   teamRoles: ['builder', 'custom-role'],
   teamName: 'Custom',
   convexUrl: CONVEX_URL,
+  commandSurface: 'main' as const,
 });
 
 afterEach(() => {

@@ -7,8 +7,8 @@ import type { SelectorContext } from '../../types/sections';
 
 describe('product-manager guidance snapshots', () => {
   test.each([
-    ['CLI planner', { nativeIntegration: false, recipientRole: 'planner' }],
-    ['native planner', { nativeIntegration: true, recipientRole: 'planner' }],
+    ['CLI planner', { nativeIntegration: false, recipientRole: 'planner', cli: 'chatroom' }],
+    ['native planner', { nativeIntegration: true, recipientRole: 'planner', cli: 'chatroom' }],
   ] as const)('%s renders the complete operating model', (_variant, params) => {
     const guidance = getProductManagerGuidance(params);
 
@@ -19,6 +19,7 @@ describe('product-manager guidance snapshots', () => {
     const guidance = getProductManagerGuidance({
       nativeIntegration: false,
       recipientRole: 'Planner',
+      cli: 'chatroom',
     });
 
     expect(guidance).toContain('advisory and read-only');
@@ -36,6 +37,7 @@ describe('product-manager guidance snapshots', () => {
     const guidance = getProductManagerGuidance({
       nativeIntegration: false,
       recipientRole: 'planner',
+      cli: 'chatroom',
     });
 
     expect(guidance).toContain('Decide each development-scope product decision yourself');
@@ -76,6 +78,8 @@ describe('product-manager guidance snapshots', () => {
       teamRoles: ['solo'],
       isEntryPoint: false,
       convexUrl: 'http://127.0.0.1:3210',
+      cli: 'chatroom',
+      commandSurface: 'main' as const,
       agentType: 'unset',
     };
 

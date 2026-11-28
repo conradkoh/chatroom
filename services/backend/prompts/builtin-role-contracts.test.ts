@@ -88,7 +88,7 @@ describe('builtin role capability contracts', () => {
             expect(pair.fromRole).toBe(role);
             const renderOptions = {
               chatroomId: 'contract-test-room',
-              cliEnvPrefix: 'CHATROOM',
+              cli: 'CHATROOMchatroom',
               nativeIntegration: false,
               conversationMode,
             } as const;

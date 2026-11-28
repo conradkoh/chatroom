@@ -114,7 +114,7 @@ describe('verifier request deliverable contract', () => {
 describe('coordinator gate deliverable contract', () => {
   const gate = (() => {
     const lines: string[] = [];
-    appendVerifierGateGuidance(lines, { reworkRole: 'builder' });
+    appendVerifierGateGuidance(lines, { reworkRole: 'builder', cli: 'chatroom' });
     return lines.join('\n');
   })();
 
@@ -148,7 +148,12 @@ describe('coordinator gate deliverable contract', () => {
 });
 
 describe('verifier guidance deliverable contract', () => {
-  const guidance = getVerifierGuidance({ nativeIntegration: false, recipientRole: 'planner' });
+  const guidance = getVerifierGuidance({
+    nativeIntegration: false,
+    recipientRole: 'planner',
+    cli: 'chatroom',
+    commandSurface: 'main',
+  });
 
   test('step 4a states the chat-mode exclusion before the deliverable-type rules', () => {
     const chatRule = guidance.indexOf("when the request's `## Mode` is `chat`");

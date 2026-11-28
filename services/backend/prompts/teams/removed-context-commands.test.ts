@@ -75,7 +75,8 @@ function renderEntryPointSurfaces(entry: (typeof ENTRY_POINTS)[number]): Record<
     generateNativeTaskDeliveryOutput({
       chatroomId: CHATROOM_ID,
       role,
-      cliEnvPrefix: '',
+      cli: 'chatroom',
+      commandSurface: 'main' as const,
       teamId,
       task,
       message,
@@ -87,7 +88,8 @@ function renderEntryPointSurfaces(entry: (typeof ENTRY_POINTS)[number]): Record<
   appendTaskDeliveryHandoffSections(coreLines, {
     chatroomId: CHATROOM_ID,
     role,
-    cliEnvPrefix: '',
+    cli: 'chatroom',
+    commandSurface: 'main' as const,
     teamId,
     message,
     availableHandoffTargets: handoffTargets,
@@ -121,7 +123,7 @@ describe.each(ENTRY_POINTS)('entry-point surfaces for $teamId', (entry) => {
 /** The CLI task-delivery footer every `get-next-task` delivery ends with. */
 function renderTaskFooter(role: string): string {
   const lines: string[] = [];
-  appendCliTaskDeliveryFooter(lines, { chatroomId: CHATROOM_ID, role, cliEnvPrefix: '' });
+  appendCliTaskDeliveryFooter(lines, { chatroomId: CHATROOM_ID, role, cli: 'chatroom' });
   return lines.join('\n');
 }
 

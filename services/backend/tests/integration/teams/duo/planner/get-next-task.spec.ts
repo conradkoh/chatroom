@@ -16,7 +16,7 @@ const BASE_PARAMS = {
   chatroomId: 'test-chatroom-id',
   role: 'planner',
   teamId: 'duo',
-  cliEnvPrefix: 'CHATROOM_CONVEX_URL=http://127.0.0.1:3210 ',
+  cli: 'CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom',
   task: {
     _id: 'test-task-id',
     content: 'Implement the feature as described',

@@ -13,7 +13,7 @@ describe('role-guidance command', () => {
   test('includes cli env prefix and real ids when provided', () => {
     expect(
       roleGuidanceCommand({
-        cliEnvPrefix: 'CHATROOM_CONVEX_URL=http://127.0.0.1:3210 ',
+        cli: 'CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom',
         chatroomId: 'room-123',
         role: 'planner',
       })

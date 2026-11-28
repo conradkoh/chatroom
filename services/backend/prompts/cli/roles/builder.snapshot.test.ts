@@ -14,6 +14,7 @@ describe('builder guidance snapshots', () => {
       teamRoles: ['planner', 'builder'],
       isEntryPoint: false,
       convexUrl: CONVEX_URL,
+      commandSurface: 'main' as const,
       codeChangesTarget: 'planner',
       questionTarget: 'planner',
       nativeIntegration: params.nativeIntegration,

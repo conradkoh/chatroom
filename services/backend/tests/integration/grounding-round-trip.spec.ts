@@ -115,7 +115,7 @@ describe('grounding round trip', () => {
 
     const rendered = renderHandoffTemplate(
       { teamId: 'trio', fromRole: 'coordinator', toRole: 'architect' },
-      { chatroomId, cliEnvPrefix: '', conversationMode: 'code' }
+      { chatroomId, cli: 'chatroom', conversationMode: 'code' }
     );
     expect(rendered).not.toBeNull();
     expect(rendered).toContain('## Grounding');

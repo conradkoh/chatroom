@@ -67,6 +67,7 @@ describe('duo planner guidance', () => {
       teamRoles: DUO_TEAM_ROLES,
       isEntryPoint: true,
       convexUrl: CONVEX_URL,
+      commandSurface: 'main' as const,
       chatroomId: CHATROOM_ID,
       nativeIntegration,
     });
@@ -82,6 +83,7 @@ describe('duo builder guidance', () => {
       teamRoles: DUO_TEAM_ROLES,
       isEntryPoint: false,
       convexUrl: CONVEX_URL,
+      commandSurface: 'main' as const,
       nativeIntegration,
     });
 
@@ -98,6 +100,7 @@ describe('duo specialist guidance', () => {
         teamName: 'Duo',
         teamId: 'duo',
         convexUrl: CONVEX_URL,
+        commandSurface: 'main' as const,
       })
     );
 

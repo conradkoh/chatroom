@@ -5,7 +5,7 @@ import { getCompactionRecoveryNote, getCompactionRecoveryOneLiner } from './remi
 const CONTEXT_REFERENCE = /chatroom context|context read/i;
 
 const PARAMS = {
-  cliEnvPrefix: '',
+  cli: 'chatroom',
   chatroomId: 'chat-1',
 } as const;
 

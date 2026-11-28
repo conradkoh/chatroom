@@ -77,7 +77,7 @@ describe('shouldIncludeVerifierGate', () => {
 describe('appendVerifierGateGuidance', () => {
   function renderGate(reworkRole: string | null | undefined = 'builder'): string {
     const lines: string[] = ['existing line'];
-    appendVerifierGateGuidance(lines, { reworkRole: reworkRole ?? null });
+    appendVerifierGateGuidance(lines, { reworkRole: reworkRole ?? null, cli: 'chatroom' });
     return lines.join('\n');
   }
 

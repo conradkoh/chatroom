@@ -96,16 +96,18 @@ describe('formatHandoffTemplateCommand', () => {
   });
 
   test('prefixes the command with a CLI env prefix when given', () => {
-    expect(formatHandoffTemplateCommand('list-templates', pair, 'CHATROOM_CONVEX_URL=x ')).toBe(
+    expect(
+      formatHandoffTemplateCommand('list-templates', pair, 'CHATROOM_CONVEX_URL=x chatroom')
+    ).toBe(
       'CHATROOM_CONVEX_URL=x chatroom handoff list-templates --from="planner" --to="builder" --team-id="duo"'
     );
   });
 
   test('writes the mode argument verbatim before --team-id when given', () => {
-    expect(formatHandoffTemplateCommand('view-template', pair, '', 'chat')).toBe(
+    expect(formatHandoffTemplateCommand('view-template', pair, 'chatroom', 'chat')).toBe(
       'chatroom handoff view-template --from="planner" --to="builder" --mode="chat" --team-id="duo"'
     );
-    expect(formatHandoffTemplateCommand('view-template', pair, '', '<chat|code>')).toBe(
+    expect(formatHandoffTemplateCommand('view-template', pair, 'chatroom', '<chat|code>')).toBe(
       'chatroom handoff view-template --from="planner" --to="builder" --mode="<chat|code>" --team-id="duo"'
     );
   });

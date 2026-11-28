@@ -330,8 +330,8 @@ describe('skills.get', () => {
   });
 });
 
-describe('skills.activate — cliEnvPrefix injection', () => {
-  test('activate injects cliEnvPrefix into backlog skill prompt for local convexUrl', async () => {
+describe('skills.activate — cli injection', () => {
+  test('activate injects the cli invocation into backlog skill prompt for local convexUrl', async () => {
     const { sessionId } = await createTestSession('skills-activate-prefix-1');
     const chatroomId = await createChatroom(sessionId);
 

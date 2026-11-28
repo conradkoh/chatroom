@@ -18,7 +18,7 @@ describe('SKILLS_REGISTRY', () => {
   test.each(SKILLS_REGISTRY.map((s) => [s.skillId, s] as const))(
     '%s prompt opens with its activation header',
     (skillId, skill) => {
-      expect(skill.getPrompt({ cliEnvPrefix: '' })).toMatch(
+      expect(skill.getPrompt({ cli: 'chatroom' })).toMatch(
         new RegExp(`^You have been activated with the "${skillId}" skill\\.`)
       );
     }

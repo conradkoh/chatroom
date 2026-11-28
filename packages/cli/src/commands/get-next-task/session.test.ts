@@ -25,8 +25,8 @@ vi.mock('../../infrastructure/convex/client.js', () => ({
 
 // Mock getNextTaskCommand to return a predictable string
 vi.mock('@workspace/backend/prompts/cli/get-next-task/command.js', () => ({
-  getNextTaskCommand: (opts: { chatroomId: string; role: string; cliEnvPrefix: string }) =>
-    `${opts.cliEnvPrefix}chatroom get-next-task --chatroom-id=${opts.chatroomId} --role=${opts.role}`,
+  getNextTaskCommand: (opts: { chatroomId: string; role: string; cli: string }) =>
+    `${opts.cli} get-next-task --chatroom-id=${opts.chatroomId} --role=${opts.role}`,
 }));
 
 // ---------------------------------------------------------------------------
@@ -60,7 +60,7 @@ function createSessionParams(
     silent: false,
     sessionId: 'test-session-id' as unknown as SessionParams['sessionId'],
     connectionId: 'test-connection-id',
-    cliEnvPrefix: 'CHATROOM_CONVEX_URL=http://test:3210 ',
+    cli: 'CHATROOM_CONVEX_URL=http://test:3210 chatroom',
     client: client as unknown as SessionParams['client'],
     ...overrides,
   } as SessionParams & { client: ReturnType<typeof createMockClient> };
@@ -331,7 +331,8 @@ describe('GetNextTaskSession', () => {
       // Verify get-next-task:stopped is emitted before exit (markListeningStopped)
       const stoppedCalls = params.client.mutation.mock.calls.filter(
         (call: unknown[]) =>
-          (call[1] as { action?: string | undefined } | undefined)?.action === 'get-next-task:stopped'
+          (call[1] as { action?: string | undefined } | undefined)?.action ===
+          'get-next-task:stopped'
       );
       expect(stoppedCalls.length).toBeGreaterThanOrEqual(1);
 

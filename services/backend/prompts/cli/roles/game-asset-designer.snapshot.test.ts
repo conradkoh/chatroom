@@ -4,8 +4,8 @@ import { getGameAssetDesignerGuidance } from './game-asset-designer';
 
 describe('game asset designer guidance snapshots', () => {
   test.each([
-    ['CLI planner', { nativeIntegration: false, recipientRole: 'planner' }],
-    ['native planner', { nativeIntegration: true, recipientRole: 'planner' }],
+    ['CLI planner', { nativeIntegration: false, recipientRole: 'planner', cli: 'chatroom' }],
+    ['native planner', { nativeIntegration: true, recipientRole: 'planner', cli: 'chatroom' }],
   ] as const)('%s renders the complete operating model', (_variant, params) => {
     const guidance = getGameAssetDesignerGuidance(params);
 
@@ -16,6 +16,7 @@ describe('game asset designer guidance snapshots', () => {
     const guidance = getGameAssetDesignerGuidance({
       nativeIntegration: false,
       recipientRole: 'Planner',
+      cli: 'chatroom',
     });
 
     expect(guidance).toContain('--role="game-asset-designer" --next-role="planner"');
@@ -31,6 +32,7 @@ describe('game asset designer guidance snapshots', () => {
     const guidance = getGameAssetDesignerGuidance({
       nativeIntegration: false,
       recipientRole: 'planner',
+      cli: 'chatroom',
     });
 
     expect(guidance).toContain('### RULES');

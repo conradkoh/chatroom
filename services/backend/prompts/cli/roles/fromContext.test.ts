@@ -19,6 +19,8 @@ function architectContext(
     teamRoles: roles,
     isEntryPoint: false,
     convexUrl: 'http://127.0.0.1:3210',
+    commandSurface: 'main' as const,
+    cli: 'chatroom',
     agentType: 'unset',
   };
 }
@@ -62,6 +64,8 @@ describe('base role guidance recipient resolution', () => {
       teamRoles: ['planner', 'builder'],
       isEntryPoint: false,
       convexUrl: 'http://127.0.0.1:3210',
+      commandSurface: 'main' as const,
+      cli: 'chatroom',
       agentType: 'unset',
     });
 

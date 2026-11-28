@@ -7,7 +7,7 @@ describe('getHistoryRetrievalGuidance', () => {
     const text = getHistoryRetrievalGuidance({
       chatroomId: 'room-1',
       role: 'planner',
-      cliEnvPrefix: '',
+      cli: 'chatroom',
     });
     expect(text).not.toMatch(/chatroom context|context read/i);
     expect(text).toContain('messages download');
@@ -19,7 +19,7 @@ describe('getHistoryRetrievalGuidance', () => {
     const text = getHistoryRetrievalGuidance({
       chatroomId: 'room-1',
       role: 'planner',
-      cliEnvPrefix: '',
+      cli: 'chatroom',
     });
     expect(text).toContain('**Pages:**');
     expect(text).toContain('a page is one user message and everything after it');
@@ -31,7 +31,7 @@ describe('getHistoryRetrievalGuidance', () => {
     const text = getHistoryRetrievalGuidance({
       chatroomId: 'room-1',
       role: 'planner',
-      cliEnvPrefix: '',
+      cli: 'chatroom',
     });
     expect(text).toContain('chatroom messages pages --chatroom-id="room-1" --role="planner"');
     expect(text).toContain('chatroom messages download --chatroom-id="room-1" --role="planner"');
@@ -43,7 +43,7 @@ describe('getHistoryRetrievalGuidance', () => {
     const text = getHistoryRetrievalGuidance({
       chatroomId: 'room-1',
       role: 'planner',
-      cliEnvPrefix: '',
+      cli: 'chatroom',
     });
     for (const forbidden of [
       'messages anchor',
@@ -59,7 +59,7 @@ describe('getHistoryRetrievalGuidance', () => {
 
   test('renders the same source bullets for the verifier and other roles', () => {
     const render = (role: string) =>
-      getHistoryRetrievalGuidance({ chatroomId: 'room-1', role, cliEnvPrefix: '' });
+      getHistoryRetrievalGuidance({ chatroomId: 'room-1', role, cli: 'chatroom' });
     expect(render('builder').replaceAll('builder', '<role>')).toBe(
       render('verifier').replaceAll('verifier', '<role>')
     );
@@ -69,7 +69,7 @@ describe('getHistoryRetrievalGuidance', () => {
     const text = getHistoryRetrievalGuidance({
       chatroomId: 'room-1',
       role: 'verifier',
-      cliEnvPrefix: '',
+      cli: 'chatroom',
     });
     expect(text).not.toMatch(/chatroom context|context read/i);
     expect(text).toContain('messages download');

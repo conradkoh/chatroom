@@ -17,11 +17,11 @@ export const HANDOFF_TEMPLATE_FIXTURE_CLI_ENV_PREFIX = 'CHATROOM_CONVEX_URL=http
 /** Params passed when templates are inlined on task delivery. */
 export function handoffTemplateDeliveryParams(
   role: string
-): Pick<HandoffTemplateQuery, 'chatroomId' | 'role' | 'cliEnvPrefix'> {
+): Pick<HandoffTemplateQuery, 'chatroomId' | 'role' | 'cli'> {
   return {
     chatroomId: HANDOFF_TEMPLATE_FIXTURE_CHATROOM_ID,
     role,
-    cliEnvPrefix: HANDOFF_TEMPLATE_FIXTURE_CLI_ENV_PREFIX,
+    cli: `${HANDOFF_TEMPLATE_FIXTURE_CLI_ENV_PREFIX}chatroom`,
   };
 }
 
