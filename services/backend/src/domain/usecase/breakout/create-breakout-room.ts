@@ -1,0 +1,423 @@
+/**
+ * Breakout room creation: the single create gate and the create use case.
+ *
+ * `resolveBreakoutAvailability` is the one derivation of "can a breakout room be created or
+ * restarted here, and if not, why". The availability query shows its `blockedReason`;
+ * `assertBreakoutAvailable` refuses with the matching error code from the same value. The UI's
+ * blocked reason and the thrown error therefore cannot disagree, and the messages live in one place.
+ */
+import { ConvexError } from 'convex/values';
+
+import { loadBreakoutMachineView } from './breakout-read-model';
+import { BACKEND_ERROR_CODES, type BackendError } from '../../../../config/errorCodes';
+import type { Id } from '../../../../convex/_generated/dataModel';
+import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
+import {
+  BREAKOUT_ACTIVE_CAP_PER_PARENT,
+  BREAKOUT_RUNNING_CAP_PER_MACHINE,
+  type BreakoutDockerState,
+  breakoutContainerName,
+} from '../../entities/breakout-room';
+import { DEFAULT_TEAM_PRESET_ID, getTeamStructure } from '../../entities/team-presets';
+import { insertChatroomWithTeam } from '../chatroom/create-chatroom';
+import { enqueueMachineCommand } from '../machine/enqueue-machine-command';
+import { getActiveTeamStructure } from '../team/active-team-structure';
+
+type DbCtx = QueryCtx | MutationCtx;
+
+export type BreakoutAvailabilityBlockedReason =
+  | 'parent_no_primary_workspace'
+  | 'parent_archived'
+  | 'machine_offline'
+  | 'docker_not_installed'
+  | 'docker_engine_down'
+  | 'docker_unknown'
+  | 'claude_credential_missing'
+  | 'running_cap_reached'
+  | 'active_cap_reached';
+
+const BREAKOUT_CREDENTIAL_COMMAND = 'chatroom machine breakout-credential set' as const;
+
+export interface BreakoutAvailability {
+  parentChatroomId: Id<'chatroom_rooms'>;
+  machineId: string | null;
+  machineName: string | null;
+  dockerState: BreakoutDockerState;
+  dockerOperatingSystem?: string;
+  claudeCredentialConfigured: boolean;
+  machineOnline: boolean;
+  runningCount: number;
+  runningCap: number;
+  runningRoomNames: string[];
+  activeCount: number;
+  activeCap: number;
+  canCreate: boolean;
+  blockedReason?: BreakoutAvailabilityBlockedReason;
+  credentialCommand: typeof BREAKOUT_CREDENTIAL_COMMAND;
+}
+
+const DEFAULT_BREAKOUT_ROOM_NAME = 'Breakout room';
+const MAX_BREAKOUT_ROOM_NAME_LENGTH = 100;
+
+/** The single create gate: the availability query and create/restart refusals both read this. */
+// fallow-ignore-next-line complexity
+export async function resolveBreakoutAvailability(
+  ctx: DbCtx,
+  input: { parentChatroomId: Id<'chatroom_rooms'>; ownerId: Id<'users'> }
+): Promise<BreakoutAvailability> {
+  const parent = await ctx.db.get('chatroom_rooms', input.parentChatroomId);
+  if (!parent || parent.ownerId !== input.ownerId) {
+    throw breakoutError(BACKEND_ERROR_CODES.CHATROOM_NOT_FOUND, 'Chatroom not found');
+  }
+
+  const activeCount = (
+    await ctx.db
+      .query('chatroom_breakoutRooms')
+      .withIndex('by_parent_active', (q) =>
+        q.eq('parentChatroomId', input.parentChatroomId).eq('isActive', true)
+      )
+      .take(BREAKOUT_ACTIVE_CAP_PER_PARENT + 1)
+  ).length;
+
+  const base = {
+    parentChatroomId: input.parentChatroomId,
+    activeCount,
+    activeCap: BREAKOUT_ACTIVE_CAP_PER_PARENT,
+    runningCap: BREAKOUT_RUNNING_CAP_PER_MACHINE,
+    credentialCommand: BREAKOUT_CREDENTIAL_COMMAND,
+  } as const;
+
+  const seed = await loadSeedWorkspace(ctx, input.parentChatroomId);
+  if (!seed) {
+    return {
+      ...base,
+      machineId: null,
+      machineName: null,
+      dockerState: 'unknown',
+      claudeCredentialConfigured: false,
+      machineOnline: false,
+      runningCount: 0,
+      runningRoomNames: [],
+      canCreate: false,
+      blockedReason: parent.status !== 'active' ? 'parent_archived' : 'parent_no_primary_workspace',
+    };
+  }
+
+  const machine = await loadBreakoutMachineView(ctx, seed.machineId);
+  const capability = await ctx.db
+    .query('chatroom_machineBreakoutCapabilities')
+    .withIndex('by_machineId', (q) => q.eq('machineId', seed.machineId))
+    .first();
+  const dockerState: BreakoutDockerState = capability?.docker.state ?? 'unknown';
+  const dockerOperatingSystem = capability?.docker.operatingSystem;
+  const claudeCredentialConfigured = capability?.claudeCredential.configured ?? false;
+  const runningRoomNames = await listRunningRoomNamesOnMachine(ctx, seed.machineId);
+
+  const blockedReason = firstBlockedReason({
+    parentActive: parent.status === 'active',
+    machineOnline: machine.machineOnline,
+    dockerState,
+    claudeCredentialConfigured,
+    runningCount: runningRoomNames.length,
+    activeCount,
+  });
+
+  return {
+    ...base,
+    machineId: seed.machineId,
+    machineName: machine.machineName,
+    dockerState,
+    ...(dockerOperatingSystem ? { dockerOperatingSystem } : {}),
+    claudeCredentialConfigured,
+    machineOnline: machine.machineOnline,
+    runningCount: runningRoomNames.length,
+    runningRoomNames,
+    canCreate: blockedReason === undefined,
+    ...(blockedReason ? { blockedReason } : {}),
+  };
+}
+
+/** Ordered like the refusals: parent, machine, docker, credential, then the two caps. */
+// fallow-ignore-next-line complexity
+function firstBlockedReason(state: {
+  parentActive: boolean;
+  machineOnline: boolean;
+  dockerState: BreakoutDockerState;
+  claudeCredentialConfigured: boolean;
+  runningCount: number;
+  activeCount: number;
+}): BreakoutAvailabilityBlockedReason | undefined {
+  if (!state.parentActive) return 'parent_archived';
+  if (!state.machineOnline) return 'machine_offline';
+  if (state.dockerState === 'not_installed') return 'docker_not_installed';
+  if (state.dockerState === 'engine_down') return 'docker_engine_down';
+  if (state.dockerState === 'unknown') return 'docker_unknown';
+  if (!state.claudeCredentialConfigured) return 'claude_credential_missing';
+  if (state.runningCount >= BREAKOUT_RUNNING_CAP_PER_MACHINE) return 'running_cap_reached';
+  if (state.activeCount >= BREAKOUT_ACTIVE_CAP_PER_PARENT) return 'active_cap_reached';
+  return undefined;
+}
+
+/** The parent's primary workspace, when it is still active. Null means no seed machine. */
+async function loadSeedWorkspace(
+  ctx: DbCtx,
+  parentChatroomId: Id<'chatroom_rooms'>
+): Promise<{ workspaceId: Id<'chatroom_workspaces'>; machineId: string } | null> {
+  const primary = await ctx.db
+    .query('chatroom_primaryWorkspaces')
+    .withIndex('by_chatroom', (q) => q.eq('chatroomId', parentChatroomId))
+    .first();
+  if (!primary) return null;
+  const workspace = await ctx.db.get('chatroom_workspaces', primary.workspaceId);
+  if (!workspace || workspace.removedAt !== undefined) return null;
+  return { workspaceId: workspace._id, machineId: workspace.machineId };
+}
+
+/** Names of rooms in `provisioning` or `running` on the machine, at most the cap per lifecycle. */
+// fallow-ignore-next-line complexity
+async function listRunningRoomNamesOnMachine(ctx: DbCtx, machineId: string): Promise<string[]> {
+  const names: string[] = [];
+  for (const lifecycle of ['provisioning', 'running'] as const) {
+    const rows = await ctx.db
+      .query('chatroom_breakoutRooms')
+      .withIndex('by_machine_lifecycle', (q) =>
+        q.eq('machineId', machineId).eq('lifecycle', lifecycle)
+      )
+      .take(BREAKOUT_RUNNING_CAP_PER_MACHINE);
+    for (const row of rows) {
+      const room = await ctx.db.get('chatroom_rooms', row.chatroomId);
+      names.push(room?.name ?? DEFAULT_BREAKOUT_ROOM_NAME);
+    }
+  }
+  return names;
+}
+
+export interface BreakoutGateOptions {
+  /**
+   * `create` adds a room, so the active cap applies. `restart` re-provisions a room that is
+   * already active and counted, so that cap does not apply to it.
+   */
+  intent: 'create' | 'restart';
+  /**
+   * Must be the seed machine when given. A create names it explicitly; a restart passes the
+   * room's own machine, because its clone and container cannot move.
+   */
+  requestedMachineId?: string | undefined;
+}
+
+/**
+ * Refuse with the code that matches the availability `blockedReason`. Shared by create and
+ * restart so both give the same refusal for the same state.
+ */
+// fallow-ignore-next-line complexity
+export function assertBreakoutAvailable(
+  availability: BreakoutAvailability,
+  options: BreakoutGateOptions
+): void {
+  const reason = availability.blockedReason;
+  const requestedMachineId = options.requestedMachineId;
+  if (reason === 'parent_no_primary_workspace') {
+    throw breakoutError(
+      BACKEND_ERROR_CODES.BREAKOUT_PARENT_NO_PRIMARY_WORKSPACE,
+      'Select a primary workspace for this chatroom before creating a breakout room.'
+    );
+  }
+  if (requestedMachineId !== undefined && requestedMachineId !== availability.machineId) {
+    throw breakoutError(
+      BACKEND_ERROR_CODES.BREAKOUT_MACHINE_NOT_SEED_MACHINE,
+      'A breakout room runs on the primary workspace machine of its parent chatroom.'
+    );
+  }
+  if (reason === 'machine_offline') {
+    throw breakoutError(
+      BACKEND_ERROR_CODES.BREAKOUT_MACHINE_OFFLINE,
+      `Machine ${availability.machineId ?? 'unknown'} is offline.`
+    );
+  }
+  if (
+    reason === 'docker_not_installed' ||
+    reason === 'docker_engine_down' ||
+    reason === 'docker_unknown'
+  ) {
+    throw new ConvexError<BackendError>({
+      code: BACKEND_ERROR_CODES.BREAKOUT_DOCKER_NOT_READY,
+      message: `Docker is not ready on this machine (state: ${availability.dockerState}).`,
+      fields: [availability.dockerState],
+    });
+  }
+  if (reason === 'claude_credential_missing') {
+    throw breakoutError(
+      BACKEND_ERROR_CODES.BREAKOUT_CLAUDE_CREDENTIAL_MISSING,
+      `No Claude credential is stored on this machine. Run \`${availability.credentialCommand}\`.`
+    );
+  }
+  if (reason === 'running_cap_reached') {
+    throw new ConvexError<BackendError>({
+      code: BACKEND_ERROR_CODES.BREAKOUT_RUNNING_CAP_REACHED,
+      message: `A machine can run at most ${BREAKOUT_RUNNING_CAP_PER_MACHINE} breakout rooms at once. Running: ${availability.runningRoomNames.join(', ')}.`,
+      fields: availability.runningRoomNames,
+    });
+  }
+  if (reason === 'active_cap_reached' && options.intent === 'create') {
+    throw breakoutError(
+      BACKEND_ERROR_CODES.BREAKOUT_ACTIVE_CAP_REACHED,
+      `A chatroom can have at most ${BREAKOUT_ACTIVE_CAP_PER_PARENT} active breakout rooms. Retire one to create another.`
+    );
+  }
+}
+
+export interface CreateBreakoutRoomInput {
+  userId: Id<'users'>;
+  parentChatroomId: Id<'chatroom_rooms'>;
+  clientRequestId: string;
+  name?: string | undefined;
+  teamStructureId?: string | undefined;
+  /** PR 2 seam: seedBacklogItemId is reserved and not part of PR 1. */
+  machineId?: string | undefined;
+}
+
+// fallow-ignore-next-line complexity
+export async function createBreakoutRoom(
+  ctx: MutationCtx,
+  input: CreateBreakoutRoomInput
+): Promise<{ chatroomId: Id<'chatroom_rooms'>; created: boolean }> {
+  const { clientRequestId, name } = parseCreateInput(input);
+
+  // A duplicate click returns the room it already made, before any gate can refuse it.
+  const existing = await ctx.db
+    .query('chatroom_breakoutRooms')
+    .withIndex('by_parent_clientRequestId', (q) =>
+      q.eq('parentChatroomId', input.parentChatroomId).eq('clientRequestId', clientRequestId)
+    )
+    .first();
+  if (existing) return { chatroomId: existing.chatroomId, created: false };
+
+  await assertCreatableParent(ctx, input);
+  const availability = await resolveBreakoutAvailability(ctx, {
+    parentChatroomId: input.parentChatroomId,
+    ownerId: input.userId,
+  });
+  assertBreakoutAvailable(availability, {
+    intent: 'create',
+    requestedMachineId: input.machineId,
+  });
+  const seed = await loadSeedWorkspace(ctx, input.parentChatroomId);
+  if (!seed || availability.machineId === null) {
+    // Unreachable after the gate above; kept so the write path never guesses a workspace.
+    throw breakoutError(
+      BACKEND_ERROR_CODES.BREAKOUT_PARENT_NO_PRIMARY_WORKSPACE,
+      'Select a primary workspace for this chatroom before creating a breakout room.'
+    );
+  }
+
+  const parentTeam = await getActiveTeamStructure(ctx, input.parentChatroomId);
+  const structure = getTeamStructure({
+    teamId: input.teamStructureId ?? parentTeam?.teamStructureId ?? DEFAULT_TEAM_PRESET_ID,
+  });
+  const chatroomId = await insertChatroomWithTeam(ctx, {
+    ownerId: input.userId,
+    teamStructureId: structure.teamStructureId,
+    name: name && name.length > 0 ? name : `Breakout ${availability.activeCount + 1}`,
+    breakoutParentId: input.parentChatroomId,
+  });
+  await writeNewRoomRows(ctx, {
+    chatroomId,
+    parentChatroomId: input.parentChatroomId,
+    userId: input.userId,
+    machineId: availability.machineId,
+    clientRequestId,
+    seedWorkspaceId: seed.workspaceId,
+  });
+  return { chatroomId, created: true };
+}
+
+/** Trims and checks the create input before any read or write. */
+// fallow-ignore-next-line complexity
+function parseCreateInput(input: CreateBreakoutRoomInput): {
+  clientRequestId: string;
+  name?: string;
+} {
+  const clientRequestId = input.clientRequestId.trim();
+  if (clientRequestId.length === 0) {
+    throw breakoutError(BACKEND_ERROR_CODES.VALIDATION_ERROR, 'clientRequestId is required');
+  }
+  const name = input.name?.trim();
+  if (name !== undefined && name.length > MAX_BREAKOUT_ROOM_NAME_LENGTH) {
+    throw breakoutError(
+      BACKEND_ERROR_CODES.VALIDATION_ERROR,
+      `Breakout room names are at most ${MAX_BREAKOUT_ROOM_NAME_LENGTH} characters.`
+    );
+  }
+  return name === undefined ? { clientRequestId } : { clientRequestId, name };
+}
+
+/** The parent must exist, belong to the caller, be a main room, and be active. */
+// fallow-ignore-next-line complexity
+async function assertCreatableParent(
+  ctx: MutationCtx,
+  input: CreateBreakoutRoomInput
+): Promise<void> {
+  const parent = await ctx.db.get('chatroom_rooms', input.parentChatroomId);
+  if (!parent || parent.ownerId !== input.userId) {
+    throw breakoutError(BACKEND_ERROR_CODES.CHATROOM_NOT_FOUND, 'Chatroom not found');
+  }
+  if (parent.breakoutParentId !== undefined) {
+    throw breakoutError(
+      BACKEND_ERROR_CODES.BREAKOUT_NESTED_NOT_ALLOWED,
+      'A breakout room cannot be created inside another breakout room.'
+    );
+  }
+  if (parent.status !== 'active') {
+    throw breakoutError(
+      BACKEND_ERROR_CODES.BREAKOUT_PARENT_ARCHIVED,
+      'The parent chatroom is archived; breakout rooms cannot be created.'
+    );
+  }
+}
+
+/** The lifecycle row, attention row and first ensure command for a new room. */
+async function writeNewRoomRows(
+  ctx: MutationCtx,
+  input: {
+    chatroomId: Id<'chatroom_rooms'>;
+    parentChatroomId: Id<'chatroom_rooms'>;
+    userId: Id<'users'>;
+    machineId: string;
+    clientRequestId: string;
+    seedWorkspaceId: Id<'chatroom_workspaces'>;
+  }
+): Promise<void> {
+  const now = Date.now();
+  await ctx.db.insert('chatroom_breakoutRooms', {
+    chatroomId: input.chatroomId,
+    parentChatroomId: input.parentChatroomId,
+    ownerId: input.userId,
+    machineId: input.machineId,
+    clientRequestId: input.clientRequestId,
+    seedWorkspaceId: input.seedWorkspaceId,
+    containerName: breakoutContainerName(input.chatroomId),
+    lifecycle: 'provisioning',
+    isActive: true,
+    runtimeGeneration: 1,
+    createdAt: now,
+    lifecycleUpdatedAt: now,
+  });
+  await ctx.db.insert('chatroom_breakoutAttention', {
+    chatroomId: input.chatroomId,
+    parentChatroomId: input.parentChatroomId,
+    isActive: true,
+  });
+  await enqueueMachineCommand(ctx, {
+    machineId: input.machineId,
+    now,
+    command: {
+      type: 'daemon.breakoutEnsure',
+      breakoutChatroomId: input.chatroomId,
+      generation: 1,
+    },
+  });
+}
+
+function breakoutError(code: BackendError['code'], message: string): ConvexError<BackendError> {
+  return new ConvexError<BackendError>({ code, message });
+}

@@ -29,6 +29,7 @@ import type * as auth_session from "../auth/session.js";
 import type * as auth_sessionValidation from "../auth/sessionValidation.js";
 import type * as auth_webSession from "../auth/webSession.js";
 import type * as backlog from "../backlog.js";
+import type * as breakoutRooms from "../breakoutRooms.js";
 import type * as capabilitiesRefreshCron from "../capabilitiesRefreshCron.js";
 import type * as chatroomCleanup from "../chatroomCleanup.js";
 import type * as chatroomExport from "../chatroomExport.js";
@@ -191,6 +192,7 @@ declare const fullApi: ApiFromModules<{
   "auth/sessionValidation": typeof auth_sessionValidation;
   "auth/webSession": typeof auth_webSession;
   backlog: typeof backlog;
+  breakoutRooms: typeof breakoutRooms;
   capabilitiesRefreshCron: typeof capabilitiesRefreshCron;
   chatroomCleanup: typeof chatroomCleanup;
   chatroomExport: typeof chatroomExport;
