@@ -1,4 +1,4 @@
-import { homedir } from 'node:os';
+import type * as NodeOs from 'node:os';
 import { join } from 'node:path';
 
 import { describe, expect, it, vi, afterEach } from 'vitest';
@@ -759,7 +759,14 @@ class BreakoutGuardProbe extends BaseCLIAgentService {
   }
 }
 
-const BREAKOUT_DIR = join(homedir(), '.chatroom', 'breakout', 'rooms', 'room1', 'workspace');
+// The guard resolves the breakout root from the OS home. Pin that home so the test never reads the real one.
+const FAKE_HOME = '/home/room-tester';
+vi.mock('node:os', async (importOriginal) => ({
+  ...(await importOriginal<typeof NodeOs>()),
+  homedir: () => FAKE_HOME,
+}));
+
+const BREAKOUT_DIR = join(FAKE_HOME, '.chatroom', 'breakout', 'rooms', 'room1', 'workspace');
 
 function breakoutSpawnOptions(workingDir: string): SpawnOptions {
   return {
