@@ -1,0 +1,1019 @@
+/**
+ * Breakout rooms — P2 room-scoped breakout sessions and the access policy.
+ *
+ * Real DB (`services/backend/test.setup.ts`). Breakout rows are seeded through `t.run` because
+ * room creation lands in P3; every assertion goes through a public Convex function (or
+ * `startAgent`, the use case the agent start path calls, through `t.run`).
+ *
+ * Fixture shape: one parent room with two sibling breakout rooms, A and B. Each breakout room
+ * has its own room-scoped breakout session token. The owner's web session and CLI session act
+ * for the parent's owner.
+ */
+
+import type { SessionId } from 'convex-helpers/server/sessions';
+import { beforeEach, describe, expect, test } from 'vitest';
+
+import { startAgent } from '../src/domain/usecase/agent/start-agent';
+import { insertChatroomWithTeam } from '../src/domain/usecase/chatroom/create-chatroom';
+import { t } from '../test.setup';
+import { api } from './_generated/api';
+import type { Id } from './_generated/dataModel';
+import { BREAKOUT_SESSION_FUNCTIONS } from './auth/breakoutSessionFunctions';
+import {
+  createDuoTeamChatroom,
+  createTestSession,
+  registerMachineWithDaemon,
+} from '../tests/helpers/integration';
+
+/** A valid plan document, in the shape `plans.publish` parses. */
+const PLAN_MARKDOWN = [
+  '# Breakout plan',
+  '',
+  '## Sources',
+  '- test-source',
+  '',
+  '## Requirements',
+  '- Requirement one.',
+  '',
+  '## Constraints',
+  '- None.',
+  '',
+  '## Phases',
+  '- P1 — Phase 1',
+  '',
+  '## Phase details',
+  '',
+  '### P1 — Phase 1',
+  '',
+  '#### Requirements',
+  '- Phase 1 requirement.',
+  '',
+  '#### Constraints',
+  '- None.',
+  '',
+  '#### Acceptance criteria',
+  '- Phase 1 acceptance.',
+  '',
+  '## Remarks',
+  'Test plan.',
+].join('\n');
+
+/** A valid grounding document, in the shape `groundings.publish` parses. */
+const GROUNDING_MARKDOWN = [
+  '# Grounding: breakout access',
+  '',
+  '## Request',
+  '- Verify the breakout access matrix. (source: test)',
+  '',
+  '## Relevant files',
+  '- `services/backend/convex/auth/chatroomAccess.ts` — the access matrix, as observed.',
+  '',
+  '## Entry points',
+  '- `requireChatroomAccess` — the single access chokepoint, as observed.',
+  '',
+  '## Flow',
+  '```mermaid',
+  'sequenceDiagram',
+  '  Agent->>chatrooms: call',
+  '```',
+  '',
+  '## Prior records',
+  '- None observed.',
+  '',
+  '## Not inspected',
+  '- None observed.',
+].join('\n');
+
+interface ConvexErrorData {
+  code?: string;
+  message?: string;
+}
+
+/** Assert the call rejects with `code` and return its payload. */
+async function expectCode(promise: Promise<unknown>, code: string): Promise<ConvexErrorData> {
+  try {
+    await promise;
+  } catch (error) {
+    const data = (error as { data?: ConvexErrorData }).data;
+    expect(data?.code).toBe(code);
+    return data ?? {};
+  }
+  throw new Error(`Expected ${code}, but the call succeeded`);
+}
+
+/** Codes that mean the access check refused the call (as opposed to a state error after it). */
+const ACCESS_CODES = new Set([
+  'ACCESS_DENIED',
+  'AUTH_FAILED',
+  'NOT_AUTHENTICATED',
+  'BREAKOUT_SESSION_NOT_PERMITTED',
+  'BREAKOUT_COMMANDS_REQUIRED',
+]);
+
+/**
+ * Accepts success or any non-access failure, so a state error still proves the access check
+ * passed. A resolved result that carries an access code (for example `handoff`, which reports
+ * auth failures as a result rather than a throw) counts as a refusal.
+ */
+async function expectAccepted(promise: Promise<unknown>): Promise<void> {
+  try {
+    const result = await promise;
+    const resultCode = (result as { error?: { code?: string } } | null)?.error?.code;
+    expect(
+      ACCESS_CODES.has(resultCode ?? ''),
+      `resolved with access code ${String(resultCode)}`
+    ).toBe(false);
+  } catch (error) {
+    const code = (error as { data?: ConvexErrorData }).data?.code;
+    expect(ACCESS_CODES.has(code ?? ''), `rejected with access code ${String(code)}`).toBe(false);
+  }
+}
+
+interface BreakoutRoomFixture {
+  chatroomId: Id<'chatroom_rooms'>;
+  workspaceId: Id<'chatroom_workspaces'>;
+  /** The room-scoped breakout session token. */
+  breakoutSession: SessionId;
+  taskId: Id<'chatroom_tasks'>;
+  messageId: Id<'chatroom_messages'>;
+  artifactId: Id<'chatroom_artifacts'>;
+  backlogItemId: Id<'chatroom_backlog'>;
+  workingDir: string;
+}
+
+interface Fixture {
+  /** The parent room owner's web session (browser surface). */
+  ownerWeb: SessionId;
+  /** The parent room owner's CLI session (`chatroom` command on the host). */
+  ownerCli: SessionId;
+  ownerId: Id<'users'>;
+  parentId: Id<'chatroom_rooms'>;
+  machineId: string;
+  A: BreakoutRoomFixture;
+  B: BreakoutRoomFixture;
+}
+
+let sequence = 0;
+
+/** Creates a CLI session row for `userId`. The CLI session carries only the user id. */
+async function seedCliSession(userId: Id<'users'>, suffix: string): Promise<SessionId> {
+  const sessionId = `breakout-cli-${suffix}`;
+  await t.run((ctx) =>
+    ctx.db.insert('cliSessions', {
+      sessionId,
+      userId,
+      isActive: true,
+      createdAt: Date.now(),
+    })
+  );
+  return sessionId as SessionId;
+}
+
+/**
+ * Seeds one breakout room: the room row (through the single chatroom writer, so its team
+ * structure is real), its `scope: 'breakout'` workspace, the primary pointer, the lifecycle row
+ * and the room-scoped breakout session.
+ */
+async function seedBreakoutRoom(input: {
+  parentChatroomId: Id<'chatroom_rooms'>;
+  ownerId: Id<'users'>;
+  machineId: string;
+  workingDir: string;
+  seedWorkspaceId: Id<'chatroom_workspaces'>;
+  suffix: string;
+}): Promise<{
+  chatroomId: Id<'chatroom_rooms'>;
+  workspaceId: Id<'chatroom_workspaces'>;
+  breakoutSession: SessionId;
+}> {
+  const breakoutSession = `breakout-session-${input.suffix}` as SessionId;
+  return t.run(async (ctx) => {
+    const now = Date.now();
+    const chatroomId = await insertChatroomWithTeam(ctx, {
+      ownerId: input.ownerId,
+      teamStructureId: 'duo',
+      name: `Breakout ${input.suffix}`,
+      breakoutParentId: input.parentChatroomId,
+    });
+    const workspaceId = await ctx.db.insert('chatroom_workspaces', {
+      chatroomId,
+      machineId: input.machineId,
+      workingDir: input.workingDir,
+      hostname: 'test-host',
+      registeredAt: now,
+      registeredBy: 'breakout-runtime',
+      scope: 'breakout',
+    });
+    await ctx.db.insert('chatroom_primaryWorkspaces', { chatroomId, workspaceId, updatedAt: now });
+    await ctx.db.insert('chatroom_breakoutRooms', {
+      chatroomId,
+      parentChatroomId: input.parentChatroomId,
+      ownerId: input.ownerId,
+      machineId: input.machineId,
+      clientRequestId: `req-${input.suffix}`,
+      seedWorkspaceId: input.seedWorkspaceId,
+      containerName: `chatroom-breakout-${chatroomId}`,
+      lifecycle: 'running',
+      isActive: true,
+      runtimeGeneration: 1,
+      workingDir: input.workingDir,
+      workspaceId,
+      createdAt: now,
+      lifecycleUpdatedAt: now,
+    });
+    await ctx.db.insert('chatroom_breakoutSessions', {
+      sessionId: breakoutSession,
+      chatroomId,
+      userId: input.ownerId,
+      machineId: input.machineId,
+      createdAt: now,
+    });
+    return { chatroomId, workspaceId, breakoutSession };
+  });
+}
+
+/**
+ * Builds the per-room fixture through the public API with the owner's sessions: a user message
+ * (web session, the only user-message path into a breakout room), a task, an artifact and a
+ * backlog item (CLI session). The backlog item lands on the shared parent backlog.
+ */
+async function buildRoomFixture(
+  fixture: { ownerWeb: SessionId; ownerCli: SessionId },
+  room: {
+    chatroomId: Id<'chatroom_rooms'>;
+    workspaceId: Id<'chatroom_workspaces'>;
+    breakoutSession: SessionId;
+  },
+  workingDir: string
+): Promise<BreakoutRoomFixture> {
+  const sent = await t.mutation(api.messages.sendMessage, {
+    sessionId: fixture.ownerWeb,
+    chatroomId: room.chatroomId,
+    senderRole: 'user',
+    content: 'start the work',
+    type: 'message',
+  });
+  const taskCreated = await t.mutation(api.tasks.createTask, {
+    sessionId: fixture.ownerCli,
+    chatroomId: room.chatroomId,
+    content: 'a task',
+    createdBy: 'user',
+  });
+  const artifactId = await t.mutation(api.artifacts.create, {
+    sessionId: fixture.ownerCli,
+    chatroomId: room.chatroomId,
+    filename: 'notes.md',
+    content: 'notes',
+  });
+  const backlogItemId = await t.mutation(api.backlog.createBacklogItem, {
+    sessionId: fixture.ownerCli,
+    chatroomId: room.chatroomId,
+    content: 'a backlog item',
+    createdBy: 'user',
+  });
+  return {
+    chatroomId: room.chatroomId,
+    workspaceId: room.workspaceId,
+    breakoutSession: room.breakoutSession,
+    taskId: taskCreated.taskId,
+    messageId: sent,
+    artifactId,
+    backlogItemId,
+    workingDir,
+  };
+}
+
+/** A parent with an owner, a machine, a primary workspace, and breakout rooms A and B. */
+async function seedFixture(): Promise<Fixture> {
+  sequence += 1;
+  const suffix = `${sequence}-${Date.now().toString(36)}`;
+  const machineId = `machine-breakout-${suffix}`;
+  const parentWorkingDir = `/work/parent-${suffix}`;
+
+  const { sessionId: ownerWeb } = await createTestSession(`breakout-web-${suffix}`);
+  await registerMachineWithDaemon(ownerWeb, machineId);
+  const parentId = await createDuoTeamChatroom(ownerWeb);
+  const seedWorkspaceId = await t.mutation(api.workspaces.registerWorkspace, {
+    sessionId: ownerWeb,
+    chatroomId: parentId,
+    machineId,
+    workingDir: parentWorkingDir,
+    hostname: 'test-host',
+    registeredBy: 'user',
+  });
+  const parentRoom = await t.run((ctx) => ctx.db.get('chatroom_rooms', parentId));
+  if (!parentRoom) throw new Error('parent room missing');
+  const ownerId = parentRoom.ownerId;
+  const ownerCli = await seedCliSession(ownerId, suffix);
+
+  const roomA = await seedBreakoutRoom({
+    parentChatroomId: parentId,
+    ownerId,
+    machineId,
+    workingDir: `/work/breakout-a-${suffix}`,
+    seedWorkspaceId,
+    suffix: `a-${suffix}`,
+  });
+  const roomB = await seedBreakoutRoom({
+    parentChatroomId: parentId,
+    ownerId,
+    machineId,
+    workingDir: `/work/breakout-b-${suffix}`,
+    seedWorkspaceId,
+    suffix: `b-${suffix}`,
+  });
+
+  const A = await buildRoomFixture({ ownerWeb, ownerCli }, roomA, `/work/breakout-a-${suffix}`);
+  const B = await buildRoomFixture({ ownerWeb, ownerCli }, roomB, `/work/breakout-b-${suffix}`);
+
+  return {
+    ownerWeb,
+    ownerCli,
+    ownerId,
+    parentId,
+    machineId,
+    A,
+    B,
+  };
+}
+
+/** Marks a breakout session revoked; the row stays so the token is still known but refused. */
+async function revokeBreakoutSession(sessionId: SessionId): Promise<void> {
+  await t.run(async (ctx) => {
+    const row = await ctx.db
+      .query('chatroom_breakoutSessions')
+      .withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId))
+      .first();
+    if (!row) throw new Error(`missing breakout session ${sessionId}`);
+    await ctx.db.patch('chatroom_breakoutSessions', row._id, { revokedAt: Date.now() });
+  });
+}
+
+describe('breakout session inside its own room', () => {
+  let f: Fixture;
+  beforeEach(async () => {
+    f = await seedFixture();
+  });
+
+  test('notifyUser, plan, grounding and handoff succeed on its own room', async () => {
+    // The duo preset's entry point is `planner`, so the planner holds the room's task. notify-user
+    // only works while the sending role is working a task, so it claims the task first.
+    await t.mutation(api.tasks.claimTask, {
+      sessionId: f.A.breakoutSession,
+      chatroomId: f.A.chatroomId,
+      role: 'planner',
+      taskId: f.A.taskId,
+    });
+
+    const notice = await t.mutation(api.messages.notifyUser, {
+      sessionId: f.A.breakoutSession,
+      chatroomId: f.A.chatroomId,
+      senderRole: 'planner',
+      content: 'a note',
+    });
+    expect(notice.messageId).toBeDefined();
+
+    const plan = await t.mutation(api.plans.publish, {
+      sessionId: f.A.breakoutSession,
+      chatroomId: f.A.chatroomId,
+      senderRole: 'planner',
+      content: PLAN_MARKDOWN,
+    });
+    expect(plan.messageId).toBeDefined();
+
+    const grounding = await t.mutation(api.groundings.publish, {
+      sessionId: f.A.breakoutSession,
+      chatroomId: f.A.chatroomId,
+      senderRole: 'planner',
+      content: GROUNDING_MARKDOWN,
+    });
+    expect(grounding.messageId).toBeDefined();
+
+    const handoff = await t.mutation(api.messages.handoff, {
+      sessionId: f.A.breakoutSession,
+      chatroomId: f.A.chatroomId,
+      senderRole: 'planner',
+      content: 'done',
+      targetRole: 'user',
+    });
+    expect(handoff.success).toBe(true);
+  });
+
+  test('a backlog item created from a breakout room lands on the parent backlog', async () => {
+    const itemId = await t.mutation(api.backlog.createBacklogItem, {
+      sessionId: f.A.breakoutSession,
+      chatroomId: f.A.chatroomId,
+      content: 'from the breakout',
+      createdBy: 'builder',
+    });
+
+    const row = await t.run((ctx) => ctx.db.get('chatroom_backlog', itemId));
+    expect(row?.chatroomId).toBe(f.parentId);
+
+    const listed = await t.query(api.backlog.listBacklogItems, {
+      sessionId: f.A.breakoutSession,
+      chatroomId: f.A.chatroomId,
+    });
+    expect(listed.map((item) => item._id)).toContain(itemId);
+  });
+});
+
+describe('breakout session outside its room', () => {
+  let f: Fixture;
+  beforeEach(async () => {
+    f = await seedFixture();
+  });
+
+  test('messages.handoff on the parent is ACCESS_DENIED', async () => {
+    await expectCode(
+      t.mutation(api.messages.handoff, {
+        sessionId: f.A.breakoutSession,
+        chatroomId: f.parentId,
+        senderRole: 'builder',
+        content: 'done',
+        targetRole: 'user',
+      }),
+      'ACCESS_DENIED'
+    );
+  });
+
+  test('backlog.listBacklogItems on the parent is ACCESS_DENIED', async () => {
+    await expectCode(
+      t.query(api.backlog.listBacklogItems, {
+        sessionId: f.A.breakoutSession,
+        chatroomId: f.parentId,
+      }),
+      'ACCESS_DENIED'
+    );
+  });
+
+  test('chatrooms.updateTeam on the parent is ACCESS_DENIED, not a policy refusal', async () => {
+    await expectCode(
+      t.mutation(api.chatrooms.updateTeam, {
+        sessionId: f.A.breakoutSession,
+        chatroomId: f.parentId,
+        teamStructureId: 'duo',
+      }),
+      'ACCESS_DENIED'
+    );
+  });
+
+  test('messages.handoff on a sibling breakout room is ACCESS_DENIED', async () => {
+    await expectCode(
+      t.mutation(api.messages.handoff, {
+        sessionId: f.A.breakoutSession,
+        chatroomId: f.B.chatroomId,
+        senderRole: 'builder',
+        content: 'done',
+        targetRole: 'user',
+      }),
+      'ACCESS_DENIED'
+    );
+  });
+});
+
+describe('user-only surfaces', () => {
+  let f: Fixture;
+  beforeEach(async () => {
+    f = await seedFixture();
+  });
+
+  test('chatrooms.create refuses a breakout session before the session is read', async () => {
+    await expectCode(
+      t.mutation(api.chatrooms.create, { sessionId: f.A.breakoutSession, teamId: 'duo' }),
+      'BREAKOUT_SESSION_NOT_PERMITTED'
+    );
+  });
+
+  test('machines.refreshCapabilities refuses a breakout session', async () => {
+    await expectCode(
+      t.mutation(api.machines.refreshCapabilities, {
+        sessionId: f.A.breakoutSession,
+        machineId: f.machineId,
+        availableHarnesses: ['claude-sdk'],
+      }),
+      'BREAKOUT_SESSION_NOT_PERMITTED'
+    );
+  });
+});
+
+describe('plain CLI and web sessions on a breakout room', () => {
+  let f: Fixture;
+  beforeEach(async () => {
+    f = await seedFixture();
+  });
+
+  test('a CLI session cannot hand off from a breakout room', async () => {
+    await expectCode(
+      t.mutation(api.messages.handoff, {
+        sessionId: f.ownerCli,
+        chatroomId: f.A.chatroomId,
+        senderRole: 'builder',
+        content: 'done',
+        targetRole: 'user',
+      }),
+      'BREAKOUT_COMMANDS_REQUIRED'
+    );
+  });
+
+  test('a CLI user message to a breakout room is BREAKOUT_COMMANDS_REQUIRED', async () => {
+    await expectCode(
+      t.mutation(api.messages.sendMessage, {
+        sessionId: f.ownerCli,
+        chatroomId: f.A.chatroomId,
+        senderRole: 'user',
+        content: 'hi',
+        type: 'message',
+      }),
+      'BREAKOUT_COMMANDS_REQUIRED'
+    );
+  });
+
+  test('the same user message from the web app succeeds', async () => {
+    const messageId = await t.mutation(api.messages.sendMessage, {
+      sessionId: f.ownerWeb,
+      chatroomId: f.A.chatroomId,
+      senderRole: 'user',
+      content: 'hi',
+      type: 'message',
+    });
+    expect(typeof messageId).toBe('string');
+  });
+});
+
+describe('revoked breakout session', () => {
+  let f: Fixture;
+  beforeEach(async () => {
+    f = await seedFixture();
+    await revokeBreakoutSession(f.A.breakoutSession);
+  });
+
+  test('messages.handoff reports AUTH_FAILED in its result', async () => {
+    const result = await t.mutation(api.messages.handoff, {
+      sessionId: f.A.breakoutSession,
+      chatroomId: f.A.chatroomId,
+      senderRole: 'builder',
+      content: 'done',
+      targetRole: 'user',
+    });
+    expect(result.success).toBe(false);
+    expect(result.error.code).toBe('AUTH_FAILED');
+  });
+
+  test('backlog.listBacklogItems fails with AUTH_FAILED', async () => {
+    await expectCode(
+      t.query(api.backlog.listBacklogItems, {
+        sessionId: f.A.breakoutSession,
+        chatroomId: f.A.chatroomId,
+      }),
+      'AUTH_FAILED'
+    );
+  });
+
+  test('messages.getInitPrompt fails with AUTH_FAILED', async () => {
+    await expectCode(
+      t.query(api.messages.getInitPrompt, {
+        sessionId: f.A.breakoutSession,
+        chatroomId: f.A.chatroomId,
+        role: 'builder',
+      }),
+      'AUTH_FAILED'
+    );
+  });
+
+  test('messages.sendMessage fails with AUTH_FAILED', async () => {
+    await expectCode(
+      t.mutation(api.messages.sendMessage, {
+        sessionId: f.A.breakoutSession,
+        chatroomId: f.A.chatroomId,
+        senderRole: 'builder',
+        content: 'hi',
+        type: 'message',
+      }),
+      'AUTH_FAILED'
+    );
+  });
+});
+
+describe('BREAKOUT_SESSION_FUNCTIONS', () => {
+  type Actor = BreakoutRoomFixture;
+  type Call = (actor: Actor, target: BreakoutRoomFixture) => Promise<unknown>;
+
+  /**
+   * One call per listed function. The token comes from `actor`; the room and every id argument
+   * come from `target`, so `(A, A)` is the own-room case and `(A, B)` the sibling case.
+   */
+  const BREAKOUT_CALLS: Record<string, Call> = {
+    'agents.getLastSentLaunchRequest': (a, x) =>
+      t.query(api.agents.getLastSentLaunchRequest, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        role: 'builder',
+      }),
+    'chatrooms.get': (a, x) =>
+      t.query(api.chatrooms.get, { sessionId: a.breakoutSession, chatroomId: x.chatroomId }),
+    'connections.confirmConnectionClosed': (a, x) =>
+      t.mutation(api.connections.confirmConnectionClosed, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        role: 'builder',
+        connectionId: 'conn-1',
+      }),
+    'messages.claimMessage': (a, x) =>
+      t.mutation(api.messages.claimMessage, {
+        sessionId: a.breakoutSession,
+        messageId: x.messageId,
+        role: 'builder',
+      }),
+    'messages.getInitPrompt': (a, x) =>
+      t.query(api.messages.getInitPrompt, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        role: 'builder',
+      }),
+    'messages.getTaskDeliveryPrompt': (a, x) =>
+      t.query(api.messages.getTaskDeliveryPrompt, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        role: 'builder',
+        taskId: x.taskId,
+      }),
+    'messages.getContextForRole': (a, x) =>
+      t.query(api.messages.getContextForRole, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        role: 'builder',
+      }),
+    'participants.join': (a, x) =>
+      t.mutation(api.participants.join, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        role: 'builder',
+      }),
+    'participants.leave': (a, x) =>
+      t.mutation(api.participants.leave, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        role: 'builder',
+      }),
+    'taskDeliveryReceipts.record': (a, x) =>
+      t.mutation(api.taskDeliveryReceipts.record, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        taskId: x.taskId,
+        role: 'builder',
+        deliveryKind: 'cli_get_next_task',
+      }),
+    'tasks.claimTask': (a, x) =>
+      t.mutation(api.tasks.claimTask, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        role: 'builder',
+      }),
+    'tasks.getPendingTasksForRole': (a, x) =>
+      t.query(api.tasks.getPendingTasksForRole, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        role: 'builder',
+      }),
+    'tasks.readTask': (a, x) =>
+      t.mutation(api.tasks.readTask, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        role: 'builder',
+        taskId: x.taskId,
+      }),
+    'tasks.listHistoricalTasks': (a, x) =>
+      t.query(api.tasks.listHistoricalTasks, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+      }),
+    'messages.handoff': (a, x) =>
+      t.mutation(api.messages.handoff, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        senderRole: 'builder',
+        content: 'done',
+        targetRole: 'user',
+      }),
+    'messages.notifyUser': (a, x) =>
+      t.mutation(api.messages.notifyUser, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        senderRole: 'builder',
+        content: 'note',
+      }),
+    'plans.get': (a, x) =>
+      t.query(api.plans.get, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        planId: 'missing-plan',
+      }),
+    'plans.publish': (a, x) =>
+      t.mutation(api.plans.publish, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        senderRole: 'builder',
+        content: PLAN_MARKDOWN,
+      }),
+    'groundings.get': (a, x) =>
+      t.query(api.groundings.get, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        groundingId: 'missing-grounding',
+      }),
+    'groundings.publish': (a, x) =>
+      t.mutation(api.groundings.publish, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        senderRole: 'builder',
+        content: GROUNDING_MARKDOWN,
+      }),
+    'backlog.listBacklogItems': (a, x) =>
+      t.query(api.backlog.listBacklogItems, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+      }),
+    'backlog.createBacklogItem': (a, x) =>
+      t.mutation(api.backlog.createBacklogItem, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        content: 'item',
+        createdBy: 'builder',
+      }),
+    'backlog.updateBacklogItem': (a, x) =>
+      t.mutation(api.backlog.updateBacklogItem, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        itemId: x.backlogItemId,
+        content: 'item v2',
+      }),
+    'backlog.patchBacklogItem': (a, x) =>
+      t.mutation(api.backlog.patchBacklogItem, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        itemId: x.backlogItemId,
+        priority: 1,
+      }),
+    'backlog.closeBacklogItem': (a, x) =>
+      t.mutation(api.backlog.closeBacklogItem, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        itemId: x.backlogItemId,
+        reason: 'done',
+      }),
+    'backlog.deleteBacklogItem': (a, x) =>
+      t.mutation(api.backlog.deleteBacklogItem, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        itemId: x.backlogItemId,
+      }),
+    'backlog.completeBacklogItem': (a, x) =>
+      t.mutation(api.backlog.completeBacklogItem, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        itemId: x.backlogItemId,
+      }),
+    'backlog.reopenBacklogItem': (a, x) =>
+      t.mutation(api.backlog.reopenBacklogItem, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        itemId: x.backlogItemId,
+      }),
+    'backlog.markBacklogItemForReview': (a, x) =>
+      t.mutation(api.backlog.markBacklogItemForReview, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        itemId: x.backlogItemId,
+      }),
+    'backlog.getBacklogItemsByIds': (a, x) =>
+      t.query(api.backlog.getBacklogItemsByIds, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        itemIds: [x.backlogItemId],
+      }),
+    'skills.list': (a, x) =>
+      t.query(api.skills.list, { sessionId: a.breakoutSession, chatroomId: x.chatroomId }),
+    'skills.activate': (a, x) =>
+      t.mutation(api.skills.activate, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        skillId: 'code-review',
+        role: 'builder',
+      }),
+    'conversation.listPages': (a, x) =>
+      t.query(api.conversation.listPages, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+      }),
+    'conversation.listPageMessages': (a, x) =>
+      t.query(api.conversation.listPageMessages, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        pageId: x.messageId,
+        paginationOpts: { numItems: 10, cursor: null },
+      }),
+    'messages.sendMessage': (a, x) =>
+      t.mutation(api.messages.sendMessage, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        senderRole: 'builder',
+        content: 'hi',
+        targetRole: 'planner',
+        type: 'message',
+      }),
+    'artifacts.create': (a, x) =>
+      t.mutation(api.artifacts.create, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        filename: 'a.md',
+        content: 'x',
+      }),
+    'artifacts.get': (a, x) =>
+      t.query(api.artifacts.get, { sessionId: a.breakoutSession, artifactId: x.artifactId }),
+    'artifacts.getMany': (a, x) =>
+      t.query(api.artifacts.getMany, {
+        sessionId: a.breakoutSession,
+        artifactIds: [x.artifactId],
+      }),
+  };
+
+  test('the call table covers the exported list exactly', () => {
+    expect(Object.keys(BREAKOUT_CALLS).sort()).toEqual([...BREAKOUT_SESSION_FUNCTIONS].sort());
+  });
+
+  describe.each(Object.keys(BREAKOUT_CALLS))('%s', (name) => {
+    let f: Fixture;
+    beforeEach(async () => {
+      f = await seedFixture();
+    });
+
+    test('accepts a breakout session on its own room', async () => {
+      await expectAccepted(BREAKOUT_CALLS[name]!(f.A, f.A));
+    });
+
+    test('rejects a breakout session on another room with ACCESS_DENIED', async () => {
+      await expectCode(BREAKOUT_CALLS[name]!(f.A, f.B), 'ACCESS_DENIED');
+    });
+  });
+});
+
+describe('agent start guard for breakout rooms', () => {
+  let f: Fixture;
+  beforeEach(async () => {
+    f = await seedFixture();
+  });
+
+  test('applyConfig rejects an unsupported harness with BREAKOUT_HARNESS_UNSUPPORTED', async () => {
+    await expectCode(
+      t.mutation(api.agents.applyConfig, {
+        sessionId: f.ownerCli,
+        chatroomId: f.A.chatroomId,
+        role: 'builder',
+        agentHarness: 'opencode-sdk',
+        model: 'anthropic/claude-sonnet-4',
+      }),
+      'BREAKOUT_HARNESS_UNSUPPORTED'
+    );
+  });
+
+  test('applyConfig rejects a retired breakout room with BREAKOUT_ROOM_RETIRED', async () => {
+    await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query('chatroom_breakoutRooms')
+        .withIndex('by_chatroomId', (q) => q.eq('chatroomId', f.A.chatroomId))
+        .first();
+      if (!row) throw new Error('missing breakout room row');
+      await ctx.db.patch('chatroom_breakoutRooms', row._id, {
+        lifecycle: 'retired',
+        isActive: false,
+      });
+    });
+    await expectCode(
+      t.mutation(api.agents.applyConfig, {
+        sessionId: f.ownerCli,
+        chatroomId: f.A.chatroomId,
+        role: 'builder',
+        agentHarness: 'claude-sdk',
+        model: 'anthropic/claude-sonnet-4',
+      }),
+      'BREAKOUT_ROOM_RETIRED'
+    );
+  });
+
+  test('applyConfig rejects a wrong machine with BREAKOUT_MACHINE_MISMATCH', async () => {
+    await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query('chatroom_breakoutRooms')
+        .withIndex('by_chatroomId', (q) => q.eq('chatroomId', f.A.chatroomId))
+        .first();
+      if (!row) throw new Error('missing breakout room row');
+      await ctx.db.patch('chatroom_breakoutRooms', row._id, { machineId: 'some-other-machine' });
+    });
+    await expectCode(
+      t.mutation(api.agents.applyConfig, {
+        sessionId: f.ownerCli,
+        chatroomId: f.A.chatroomId,
+        role: 'builder',
+        agentHarness: 'claude-sdk',
+        model: 'anthropic/claude-sonnet-4',
+      }),
+      'BREAKOUT_MACHINE_MISMATCH'
+    );
+  });
+
+  test('startAgent applies the same guards, first, before the capability lookup', async () => {
+    const machine = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_machines')
+        .withIndex('by_machineId', (q) => q.eq('machineId', f.machineId))
+        .first()
+    );
+    if (!machine) throw new Error('missing machine');
+    await expectCode(
+      t.run((ctx) =>
+        startAgent(
+          ctx,
+          {
+            machineId: f.machineId,
+            chatroomId: f.A.chatroomId,
+            role: 'builder',
+            userId: f.ownerId,
+            model: 'anthropic/claude-sonnet-4',
+            agentHarness: 'opencode-sdk',
+            workingDir: f.A.workingDir,
+            reason: 'user.start',
+          },
+          machine
+        )
+      ),
+      'BREAKOUT_HARNESS_UNSUPPORTED'
+    );
+  });
+});
+
+describe('host-execution guard for breakout rooms', () => {
+  let f: Fixture;
+  beforeEach(async () => {
+    f = await seedFixture();
+  });
+
+  test('commands.runCommand refuses a breakout workspace before the command lookup', async () => {
+    await expectCode(
+      t.mutation(api.commands.runCommand, {
+        sessionId: f.ownerCli,
+        machineId: f.machineId,
+        workingDir: f.A.workingDir,
+        commandName: 'dev',
+        script: 'vite',
+      }),
+      'BREAKOUT_FEATURE_UNAVAILABLE'
+    );
+  });
+
+  test('agentic query submit refuses a breakout workspace', async () => {
+    const queryId = await t.run((ctx) =>
+      ctx.db.insert('chatroom_agenticQueries', {
+        workspaceId: f.A.workspaceId,
+        status: 'draft',
+        mode: 'ask',
+        title: 'q',
+        createdBy: f.ownerId,
+        createdAt: Date.now(),
+        lastActiveAt: Date.now(),
+      })
+    );
+    await expectCode(
+      t.mutation(api.web.agenticQuery.mutations.submit, {
+        sessionId: f.ownerCli,
+        queryId,
+        message: 'hi',
+        harnessName: 'claude-sdk',
+      }),
+      'BREAKOUT_FEATURE_UNAVAILABLE'
+    );
+  });
+
+  test('agentic query submitFollowUp refuses a breakout workspace', async () => {
+    const queryId = await t.run((ctx) =>
+      ctx.db.insert('chatroom_agenticQueries', {
+        workspaceId: f.A.workspaceId,
+        status: 'complete',
+        mode: 'ask',
+        title: 'q',
+        createdBy: f.ownerId,
+        createdAt: Date.now(),
+        lastActiveAt: Date.now(),
+      })
+    );
+    await expectCode(
+      t.mutation(api.web.agenticQuery.mutations.submitFollowUp, {
+        sessionId: f.ownerCli,
+        queryId,
+        message: 'and then?',
+        harnessName: 'claude-sdk',
+      }),
+      'BREAKOUT_FEATURE_UNAVAILABLE'
+    );
+  });
+});
