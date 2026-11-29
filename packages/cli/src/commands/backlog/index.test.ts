@@ -122,6 +122,35 @@ describe('listBacklog', () => {
     expect(output).toContain('Test backlog item');
   });
 
+  it('prints the breakout claim once on the created line and keeps the BACKLOG status token', async () => {
+    const deps = createMockDeps();
+    const mockItems = [
+      {
+        _id: 'item1',
+        content: 'Claimed item',
+        status: 'backlog',
+        createdAt: Date.now(),
+        assignedTo: null,
+        breakoutClaim: { chatroomId: 'room-9', roomName: 'Breakout 3' },
+      },
+      {
+        _id: 'item2',
+        content: 'Open item',
+        status: 'backlog',
+        createdAt: Date.now(),
+        assignedTo: null,
+      },
+    ];
+    (deps.backend.query as ReturnType<typeof vi.fn>).mockResolvedValueOnce(mockItems);
+
+    await listBacklog(TEST_CHATROOM_ID, { role: 'planner' }, deps);
+
+    const output = getAllLogOutput();
+    expect(output).toContain('[⚪ BACKLOG] Claimed item');
+    expect(output).toContain('[⚪ BACKLOG] Open item');
+    expect(output.match(/In breakout: Breakout 3/g)).toHaveLength(1);
+  });
+
   it('exits with code 1 when query fails', async () => {
     const deps = createMockDeps();
     (deps.backend.query as ReturnType<typeof vi.fn>).mockRejectedValue(

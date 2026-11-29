@@ -315,8 +315,10 @@ export const listBacklogEffect = (
             `#${itemIndex} [${statusEmoji} ${String(item.status).toUpperCase()}] ${item.content}`
           );
           console.log(`   ID: ${item._id}`);
+          const claim = item.breakoutClaim as { roomName?: unknown } | undefined;
           console.log(
-            `   Created: ${date}${item.assignedTo ? ` | Assigned: ${item.assignedTo}` : ''}`
+            `   Created: ${date}${item.assignedTo ? ` | Assigned: ${item.assignedTo}` : ''}` +
+              (claim?.roomName ? ` | In breakout: ${String(claim.roomName)}` : '')
           );
           if (
             item.complexity !== undefined ||
