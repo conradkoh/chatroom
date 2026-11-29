@@ -91,6 +91,33 @@ async function reportSafely(
   }
 }
 
+/** The `running` report is the write that leaves `provisioning`; a transient failure retries once. */
+const RUNNING_REPORT_ATTEMPTS = 2;
+
+/**
+ * Writes one report, retrying on a thrown write. `reportSafely` swallows a transport error into
+ * `not_found`, and a room whose `running` report is lost stays `provisioning` until the next
+ * ensure, so this one report gets a bounded retry. A persistent outage is still logged and
+ * returns `not_found` (unchanged behaviour).
+ */
+async function reportWithRetry(
+  deps: ReportPort,
+  report: BreakoutRuntimeReport,
+  attempts: number
+): Promise<BreakoutRuntimeReportResult> {
+  for (let attempt = 1; attempt < attempts; attempt += 1) {
+    try {
+      return await deps.writeReport(report);
+    } catch (error) {
+      deps.log?.(
+        `[breakout] report ${report.kind} failed (attempt ${attempt}/${attempts}): ${describeError(error)}`
+      );
+    }
+  }
+  // The final attempt is `reportSafely`: its failure is logged and becomes `not_found`.
+  return reportSafely(deps, report);
+}
+
 /** Runs one teardown step; a failure is logged so the remaining steps still run. */
 async function attempt(
   deps: { log?(message: string): void },
@@ -212,11 +239,15 @@ async function reportRunning(
   deps: BreakoutEnsureDeps,
   provisioned: { workingDir: string; containerName: string }
 ): Promise<void> {
-  const report = await reportSafely(deps, {
-    kind: 'running',
-    workingDir: provisioned.workingDir,
-    imageRef: deps.imageRef,
-  });
+  const report = await reportWithRetry(
+    deps,
+    {
+      kind: 'running',
+      workingDir: provisioned.workingDir,
+      imageRef: deps.imageRef,
+    },
+    RUNNING_REPORT_ATTEMPTS
+  );
   if (report.ignored && report.reason === 'retired') {
     await deps.stopContainer(provisioned.containerName);
   }

@@ -242,6 +242,38 @@ describe('handleBreakoutEnsure', () => {
     expect(effects.stopContainer).toHaveBeenCalledWith('chatroom-breakout-room1');
   });
 
+  it('retries the running report once after a transient failure', async () => {
+    const { deps, reports } = ensureDeps();
+    let runningFailures = 0;
+    deps.writeReport = vi.fn(async (report: BreakoutRuntimeReport) => {
+      if (report.kind === 'running' && runningFailures === 0) {
+        runningFailures += 1;
+        throw new Error('network down');
+      }
+      reports.push(report);
+      return { ignored: false as const };
+    });
+
+    await handleBreakoutEnsure(deps, ENSURE);
+
+    const runningAttempts = vi
+      .mocked(deps.writeReport)
+      .mock.calls.filter(([report]) => report.kind === 'running');
+    expect(runningAttempts).toHaveLength(2);
+    expect(reports.at(-1)).toEqual({ kind: 'running', workingDir: WORKSPACE, imageRef: IMAGE });
+  });
+
+  it('writes the running report once when it succeeds', async () => {
+    const { deps } = ensureDeps();
+
+    await handleBreakoutEnsure(deps, ENSURE);
+
+    const runningAttempts = vi
+      .mocked(deps.writeReport)
+      .mock.calls.filter(([report]) => report.kind === 'running');
+    expect(runningAttempts).toHaveLength(1);
+  });
+
   it('never throws when a report cannot be written', async () => {
     const { deps } = ensureDeps({
       writeReport: vi.fn(async () => Promise.reject(new Error('convex down'))),
