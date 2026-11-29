@@ -73,13 +73,25 @@ async function seedReadyParent(
   };
 }
 
-/** A brand-new chatroom opens the setup checklist over the dashboard. */
-async function dismissSetupChecklist(page: Page): Promise<void> {
+/**
+ * Closes the setup checklist when the dashboard opens it. `expectOpen` waits for it instead of
+ * tolerating its absence: a room with no messages always opens it (setup mode is
+ * `!allMembersJoined && !hasHistory`), and a tolerant probe can return before a late render
+ * lands the dialog over the composer it must not cover.
+ */
+async function dismissSetupChecklist(
+  page: Page,
+  { expectOpen = false }: { expectOpen?: boolean } = {}
+): Promise<void> {
   const dialog = page.getByRole('dialog');
-  await dialog
-    .first()
-    .waitFor({ state: 'visible', timeout: 5_000 })
-    .catch(() => undefined);
+  if (expectOpen) {
+    await expect(dialog.first()).toBeVisible({ timeout: 30_000 });
+  } else {
+    await dialog
+      .first()
+      .waitFor({ state: 'visible', timeout: 5_000 })
+      .catch(() => undefined);
+  }
   const close = dialog.getByRole('button', { name: 'Close', exact: true });
   if ((await close.count()) > 0) await close.first().click();
   await expect(dialog).toHaveCount(0);
@@ -292,8 +304,12 @@ test.describe('Breakout rooms', { tag: [TAG_DOWNSTREAM] }, () => {
     // message lands in the room's own timeline, and it never appears in the parent's conversation.
 
     await page.goto(`/app/chatroom?id=${roomId}`);
+    // The room has no messages yet, so its dashboard is in setup mode and opens Setup Workspace
+    // over the composer once the agent view loads; that backdrop intercepts the Send click.
+    await dismissSetupChecklist(page, { expectOpen: true });
     await expect(page.getByTestId('breakout-composer-notice')).toHaveCount(0);
     const composer = page.getByPlaceholder('Type a message...');
+    await expect(composer).toBeVisible();
     await composer.fill(roomMessage);
     await page.getByRole('button', { name: 'Send message' }).click();
     await expect(page.getByTestId('timeline-user-message').getByText(roomMessage)).toBeVisible();
@@ -303,5 +319,95 @@ test.describe('Breakout rooms', { tag: [TAG_DOWNSTREAM] }, () => {
     await activityBar(page).getByRole('button', { name: 'Messages', exact: true }).click();
     await expect(page.getByTestId('timeline-user-message').getByText(parentMessage)).toBeVisible();
     await expect(page.getByText(roomMessage)).toHaveCount(0);
+  });
+
+  test('deploys a backlog item, claims it and releases the claim on retire', async ({
+    authenticatedPage: page,
+  }) => {
+    const sessionId = await readSessionId(page);
+    const client = new ConvexHttpClient(getConvexUrl());
+    const { parentChatroomId } = await seedReadyParent(client, sessionId);
+
+    // One plain line: the item's display title (and so the room-name prefill) is the whole content.
+    const itemContent = `deploy-me-${crypto.randomUUID()}`;
+    const itemId = await client.mutation(api.backlog.createBacklogItem, {
+      sessionId,
+      chatroomId: parentChatroomId,
+      content: itemContent,
+      createdBy: 'user',
+    });
+
+    await page.goto(`/app/chatroom?id=${parentChatroomId}`);
+    await dismissSetupChecklist(page);
+
+    // The parent's backlog row opens the item detail; deploy sits in its footer.
+    await page.getByTestId('agent-sidebar').getByText(itemContent, { exact: true }).click();
+    await expect(page.getByTestId('backlog-detail-deploy')).toBeVisible();
+    await page.getByTestId('backlog-detail-deploy').click();
+
+    const dialog = page.getByTestId('create-breakout-room-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('heading')).toContainText('Deploy to a breakout room');
+    await expect(dialog.getByTestId('create-breakout-room-seed')).toContainText(itemContent);
+    await expect(dialog.getByLabel('Name')).toHaveValue(itemContent);
+
+    await dialog.getByTestId('create-breakout-room-submit').click();
+
+    // Success closes the dialog and then the detail, without navigating.
+    await expect(dialog).toHaveCount(0, { timeout: CREATE_TIMEOUT_MS });
+    await expect(page.getByTestId('backlog-detail-view-body')).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`[?&]id=${parentChatroomId}`));
+
+    // The room was named after the item, and the parent row carries the claim literal.
+    const rooms = await client.query(api.breakoutRooms.listBreakoutRooms, {
+      sessionId,
+      parentChatroomId,
+    });
+    const room = rooms.find((row) => row.name === itemContent);
+    expect(room, 'deploy creates one room named after the item').toBeDefined();
+    const claimRoomName = room!.name;
+    await expect(page.getByTestId('backlog-compact-breakout-claim')).toHaveText(
+      `In breakout: ${claimRoomName}`
+    );
+
+    // Reopening the item shows the claim strip and no deploy action. The room is named after the
+    // item, so the claim label also contains its text: match the title exactly.
+    await page.getByTestId('agent-sidebar').getByText(itemContent, { exact: true }).click();
+    await expect(page.getByTestId('backlog-detail-breakout-claim')).toHaveText(
+      `In breakout: ${claimRoomName}`
+    );
+    await expect(page.getByTestId('backlog-detail-deploy')).toHaveCount(0);
+
+    // The room's first user message is the item's content, so it starts without a second prompt.
+    await page.goto(`/app/chatroom?id=${room!.chatroomId}`);
+    await expect(page.getByTestId('breakout-room-name')).toHaveText(claimRoomName);
+    await expect(page.getByTestId('timeline-user-message').getByText(itemContent)).toBeVisible();
+
+    // Retire the room from its header; the same mutation releases the claim.
+    await activityBar(page).getByRole('button', { name: 'Messages', exact: true }).click();
+    await page.getByTestId('breakout-header-actions').click();
+    await page.getByTestId('breakout-header-retire').click();
+    const retireDialog = page.getByTestId('retire-breakout-room-dialog');
+    await expect(retireDialog).toBeVisible();
+    await retireDialog.getByTestId('retire-breakout-room-confirm').click();
+    await expect(page.getByTestId('breakout-room-status')).toHaveText('Retired');
+
+    // Back in the parent, the claim is gone and deploy is available again.
+    await page.getByTestId('breakout-back-to-parent').click();
+    await page.waitForURL((url) => url.searchParams.get('id') === parentChatroomId);
+    await expect(page.getByTestId('backlog-compact-breakout-claim')).toHaveCount(0);
+    await page.getByTestId('agent-sidebar').getByText(itemContent, { exact: true }).click();
+    await expect(page.getByTestId('backlog-detail-breakout-claim')).toHaveCount(0);
+    await expect(page.getByTestId('backlog-detail-deploy')).toBeVisible();
+
+    // The item itself never changed status while claimed.
+    const items = await client.query(api.backlog.listBacklogItems, {
+      sessionId,
+      chatroomId: parentChatroomId,
+    });
+    const released = items.find((row) => row._id === itemId);
+    expect(released).toBeDefined();
+    expect(released!.status).toBe('backlog');
+    expect('breakoutClaim' in released!).toBe(false);
   });
 });

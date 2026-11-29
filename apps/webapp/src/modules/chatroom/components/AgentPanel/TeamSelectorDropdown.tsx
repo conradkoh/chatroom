@@ -20,7 +20,7 @@ export interface TeamSelectorDropdownProps {
   teamId: string | undefined;
   defaultTeamId: string;
   teams: readonly TeamConfigEntry[];
-  onTeamChange: (team: TeamConfigEntry) => Promise<void>;
+  onTeamChange: (team: TeamConfigEntry) => void | Promise<void>;
 }
 
 /** Team picker — lives in its own row below the Agents header. Styled like AgentControls selects. */

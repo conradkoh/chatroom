@@ -1,3 +1,4 @@
+import { breakoutClaimLabel } from '../../../features/breakout-rooms/lib/breakoutCopy';
 import { type BacklogItem, getScoringBadge } from '../../backlog';
 import { formatRelativeTime } from '../utils';
 import { WorkQueuePreviewText } from '../WorkQueuePreviewText';
@@ -57,6 +58,15 @@ export function PendingReviewBacklogModalItem({
       )}
 
       <WorkQueuePreviewText content={item.content} className="flex-1 min-w-0" />
+
+      {item.breakoutClaim ? (
+        <span
+          data-testid="backlog-pending-review-modal-breakout-claim"
+          className="max-w-[35%] shrink-0 truncate text-[10px] text-chatroom-text-secondary"
+        >
+          {breakoutClaimLabel(item.breakoutClaim.roomName)}
+        </span>
+      ) : null}
 
       {/* Relative Time */}
       <span className="flex-shrink-0 text-[10px] text-chatroom-text-muted">{relativeTime}</span>

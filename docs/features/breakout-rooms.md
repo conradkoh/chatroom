@@ -1,7 +1,7 @@
 # Feature: Breakout rooms
 
 **Status:** Implemented for Claude SDK: backend, CLI, daemon, runtime image and the webapp panel.
-**Last Updated:** 2026-11-29 (starting rooms accept and queue messages; breakout handoff gateway, local web token and threat model)
+**Last Updated:** 2026-11-30 (backlog deploy into a breakout room and its claim lifecycle)
 
 ---
 
@@ -100,6 +100,32 @@ Creation is refused, with nothing written, when:
 The machine is always the machine of the parent's primary workspace; a room cannot be created on
 another machine.
 
+## Deploy a backlog item
+
+Deploy a parent backlog item into a new room from the item's detail in the parent work queue. The
+footer's `Deploy to breakout` action opens the create dialog seeded from the item: the name is
+prefilled with the item's first plain-text line and the team defaults to the parent's team.
+Confirming creates the room, claims the item and writes the item's content as the room's first user
+message, with the item attached to that message, so the room starts without a second prompt. The
+claim never changes the item's `status`.
+
+A deployed item reads `In breakout: <room name>` in the parent backlog, in the item's detail and in
+the work queue rows, and it has no deploy action. A second deploy is refused, and a duplicate submit
+of the same dialog returns the room already created. The claim is presentation only: the item can
+still be edited, marked for review, completed, closed or deleted.
+
+Deploy is refused, with nothing written, when:
+
+- the item does not exist, belongs to another chatroom, is not `backlog`, or is already claimed;
+- the item has no content to send as the room's first message;
+- a room cannot be created for any reason listed under "Create a room".
+
+Retiring the room releases its claim, and so does deleting the machine that hosts it. The item keeps
+the status it has, so it is back in the backlog unless its status is `pending_user_review`, `closed`
+or `deleted`; the claim never changes status. A room that fails, is restarted or is stopped keeps
+the claim, and archiving the parent only stops its rooms, so the claim survives that too: only the
+terminal retire releases it.
+
 ## Workspace and source control
 
 The room's workspace is a fresh local `git clone` of the parent's primary workspace at its current
@@ -137,6 +163,10 @@ parent or another room fail.
 
 The room's task queue, conversation and team are its own. The backlog is the parent's: `backlog
 add` creates the item on the parent, and backlog attachments are checked against the parent.
+
+An item deployed into a room stays on the parent. `chatroom backlog list` (and `chatroom breakout
+backlog list` inside the room) marks it with `| In breakout: <room name>` on the item's `Created:`
+line. Its status is unchanged, and the claim is released when the room is retired.
 
 ## How a room reaches the daemon
 
@@ -205,6 +235,7 @@ Retire from the breakout rooms panel. Retirement:
 - stops the room's agents and stops its container (the container and its volume are kept);
 - marks the room `completed` and read-only, and revokes its room sessions;
 - keeps its messages, workspace, volume and audit rows.
+- releases every parent backlog claim the room holds, leaving each item's `status` unchanged.
 
 Retire is idempotent. A room is never hard-deleted, and a retired room cannot be reopened. Rooms
 can be restarted from `failed` or `stopped`.

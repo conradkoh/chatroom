@@ -5,6 +5,7 @@
  */
 import { ConvexError } from 'convex/values';
 
+import { releaseBreakoutClaims } from './backlog-claim';
 import { BACKEND_ERROR_CODES, type BackendError } from '../../../../config/errorCodes';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
@@ -23,9 +24,6 @@ export interface RetireBreakoutRoomInput {
 }
 
 export type RetireBreakoutRoomStatus = 'retired' | 'already_retired';
-
-/** PR 2 seam: claims/releases arrive with one-click backlog deploy. No-op in PR 1. */
-function releaseBreakoutClaims(_ctx: MutationCtx, _chatroomId: Id<'chatroom_rooms'>): void {}
 
 /**
  * Revoke every un-revoked room-scoped session for a room. Idempotent: an already revoked
@@ -104,7 +102,7 @@ export async function retireBreakoutRoom(
     chatroomId: input.chatroomId,
     finalizeChatroom: true,
   });
-  releaseBreakoutClaims(ctx, input.chatroomId);
+  await releaseBreakoutClaims(ctx, input.chatroomId);
 
   if (input.enqueueStop) {
     await enqueueMachineCommand(ctx, {

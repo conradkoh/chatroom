@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   blockedReasonCopy,
+  breakoutClaimLabel,
   breakoutErrorCode,
   cannotSendCopy,
   CHECKING_AVAILABILITY_REASON,
@@ -274,6 +275,27 @@ describe('retiredReasonCopy and featureNoticeCopy', () => {
     );
     expect(featureNoticeCopy('agentic')).toBe(
       "Agentic queries aren't available in breakout rooms."
+    );
+  });
+});
+
+describe('deploy claim copy', () => {
+  it('builds the parent backlog claim label from the stored room name', () => {
+    expect(breakoutClaimLabel('Breakout 1')).toBe('In breakout: Breakout 1');
+  });
+
+  it('maps the deploy refusal codes', () => {
+    expect(createErrorCopy('BACKLOG_ITEM_ALREADY_CLAIMED')).toBe(
+      'This backlog item is already deployed in a breakout room.'
+    );
+    expect(createErrorCopy('INVALID_ITEM_STATUS')).toBe(
+      'Only an item in the backlog can be deployed.'
+    );
+    expect(createErrorCopy('CONTENT_EMPTY')).toBe(
+      'This backlog item has no content to send to the room.'
+    );
+    expect(createErrorCopy('CHATROOM_NOT_ACTIVE')).toBe(
+      'The room is not active, so the backlog item could not be sent.'
     );
   });
 });

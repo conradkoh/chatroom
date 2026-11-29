@@ -4,7 +4,7 @@ import { ConvexError } from 'convex/values';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CreateBreakoutRoomDialog } from './CreateBreakoutRoomDialog';
-import type { BreakoutAvailability } from '../lib/breakoutCopy';
+import type { BreakoutAvailability, BreakoutRoomSeed } from '../lib/breakoutCopy';
 
 // jsdom does not provide matchMedia (used by the team picker's responsive shell).
 Object.defineProperty(window, 'matchMedia', {
@@ -59,6 +59,9 @@ function renderDialog(
     availability?: BreakoutAvailability | undefined;
     onOpenChange?: (open: boolean) => void;
     onCreated?: (chatroomId: string) => void;
+    seed?: BreakoutRoomSeed;
+    parentTeamId?: string | undefined;
+    parentTeamName?: string;
   } = {}
 ) {
   const onOpenChange = options.onOpenChange ?? vi.fn();
@@ -69,8 +72,9 @@ function renderDialog(
       onOpenChange={onOpenChange}
       parentChatroomId={'parent-1' as never}
       availability={'availability' in options ? options.availability : availability()}
-      parentTeamId="duo"
-      parentTeamName="Duo"
+      parentTeamId={'parentTeamId' in options ? options.parentTeamId : 'duo'}
+      parentTeamName={options.parentTeamName ?? 'Duo'}
+      seed={options.seed}
       onCreated={onCreated}
     />
   );
@@ -247,5 +251,203 @@ describe('CreateBreakoutRoomDialog', () => {
 
     await waitFor(() => expect(mocks.createRoom).toHaveBeenCalledTimes(1));
     expect(mocks.createRoom.mock.calls[0][0].name).toBe('Hotfix');
+  });
+});
+
+describe('CreateBreakoutRoomDialog deploy seed', () => {
+  const seed: BreakoutRoomSeed = {
+    backlogItemId: 'bl-1' as never,
+    title: 'Fix the flaky upload retry',
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.createRoom.mockResolvedValue({ chatroomId: 'room-9' });
+  });
+
+  it('renders the deploy copy, seed block and prefilled name', () => {
+    renderDialog({ seed });
+
+    expect(screen.getByText('Deploy to a breakout room')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Creates a room and sends this item's content as its first message. The item stays in the backlog, marked In breakout."
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('create-breakout-room-seed')).toHaveTextContent(
+      'Fix the flaky upload retry'
+    );
+    expect(screen.getByLabelText('Name')).toHaveValue('Fix the flaky upload retry');
+    expect(screen.getByTestId('create-breakout-room-submit')).toHaveTextContent('Deploy room');
+  });
+
+  it('sends backlogItemId only when seeded', async () => {
+    const user = userEvent.setup();
+    renderDialog({ seed });
+
+    await user.click(screen.getByTestId('create-breakout-room-submit'));
+
+    await waitFor(() => expect(mocks.createRoom).toHaveBeenCalledTimes(1));
+    expect(mocks.createRoom.mock.calls[0][0]).toEqual({
+      parentChatroomId: 'parent-1',
+      clientRequestId: expect.any(String),
+      name: 'Fix the flaky upload retry',
+      teamStructureId: 'duo',
+      backlogItemId: 'bl-1',
+    });
+  });
+
+  it('shows Deploying… and hides the close button while submitting', async () => {
+    const user = userEvent.setup();
+    mocks.createRoom.mockReturnValue(new Promise(() => {}));
+    renderDialog({ seed });
+
+    await user.click(screen.getByTestId('create-breakout-room-submit'));
+
+    const submit = screen.getByTestId('create-breakout-room-submit');
+    expect(submit).toHaveTextContent('Deploying…');
+    expect(submit).toHaveAttribute('aria-busy', 'true');
+    expect(submit).toBeDisabled();
+    expect(screen.getByLabelText('Name')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+  });
+
+  it('ignores Escape while submitting', async () => {
+    const user = userEvent.setup();
+    mocks.createRoom.mockReturnValue(new Promise(() => {}));
+    const { onOpenChange } = renderDialog({ seed });
+
+    await user.click(screen.getByTestId('create-breakout-room-submit'));
+    await waitFor(() =>
+      expect(screen.getByTestId('create-breakout-room-submit')).toHaveAttribute('aria-busy', 'true')
+    );
+    await user.keyboard('{Escape}');
+
+    expect(closedCalls(onOpenChange)).toBe(0);
+    expect(screen.getByTestId('create-breakout-room-dialog')).toBeInTheDocument();
+  });
+
+  it('reports the in-flight state through onSubmittingChange', async () => {
+    const user = userEvent.setup();
+    const onSubmittingChange = vi.fn();
+    let resolveCreate: (value: { chatroomId: string }) => void = () => {};
+    mocks.createRoom.mockReturnValue(
+      new Promise((resolve) => {
+        resolveCreate = resolve;
+      })
+    );
+    render(
+      <CreateBreakoutRoomDialog
+        open
+        onOpenChange={vi.fn()}
+        parentChatroomId={'parent-1' as never}
+        availability={availability()}
+        parentTeamId="duo"
+        parentTeamName="Duo"
+        seed={seed}
+        onSubmittingChange={onSubmittingChange}
+        onCreated={vi.fn()}
+      />
+    );
+
+    await user.click(screen.getByTestId('create-breakout-room-submit'));
+    expect(onSubmittingChange).toHaveBeenLastCalledWith(true);
+
+    resolveCreate({ chatroomId: 'room-9' });
+    await waitFor(() => expect(onSubmittingChange).toHaveBeenLastCalledWith(false));
+  });
+
+  it('reports idle before onCreated so success never reports after the host unmounts', async () => {
+    const user = userEvent.setup();
+    const order: string[] = [];
+    const onSubmittingChange = vi.fn((value: boolean) => {
+      order.push(`submitting:${value}`);
+    });
+    const onCreated = vi.fn(() => {
+      order.push('created');
+    });
+    render(
+      <CreateBreakoutRoomDialog
+        open
+        onOpenChange={vi.fn()}
+        parentChatroomId={'parent-1' as never}
+        availability={availability()}
+        parentTeamId="duo"
+        parentTeamName="Duo"
+        seed={seed}
+        onSubmittingChange={onSubmittingChange}
+        onCreated={onCreated}
+      />
+    );
+
+    await user.click(screen.getByTestId('create-breakout-room-submit'));
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+    expect(order).toEqual(['submitting:true', 'submitting:false', 'created']);
+  });
+
+  it('closes through the raw open handler on success and reports the created room', async () => {
+    const user = userEvent.setup();
+    const onCreated = vi.fn();
+    const { onOpenChange } = renderDialog({ seed, onCreated });
+
+    await user.click(screen.getByTestId('create-breakout-room-submit'));
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith('room-9'));
+    expect(closedCalls(onOpenChange)).toBe(1);
+  });
+
+  it('renders a seeded claim refusal inline and re-enables Deploy room', async () => {
+    const user = userEvent.setup();
+    mocks.createRoom.mockRejectedValue(
+      new ConvexError({ code: 'BACKLOG_ITEM_ALREADY_CLAIMED', message: 'x' })
+    );
+    const { onOpenChange } = renderDialog({ seed });
+
+    await user.click(screen.getByTestId('create-breakout-room-submit'));
+
+    const error = await screen.findByTestId('create-breakout-room-error');
+    expect(error).toHaveAttribute('role', 'alert');
+    expect(error).toHaveTextContent('This backlog item is already deployed in a breakout room.');
+    expect(closedCalls(onOpenChange)).toBe(0);
+    const submit = screen.getByTestId('create-breakout-room-submit');
+    expect(submit).toHaveTextContent('Deploy room');
+    expect(submit).toBeEnabled();
+  });
+});
+
+describe('CreateBreakoutRoomDialog team default', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.createRoom.mockResolvedValue({ chatroomId: 'room-9' });
+  });
+
+  it('keeps a manual team pick when the parent team arrives later', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    const onCreated = vi.fn();
+    const props = {
+      open: true,
+      onOpenChange,
+      parentChatroomId: 'parent-1' as never,
+      availability: availability(),
+      seed: { backlogItemId: 'bl-1' as never, title: 'Fix the flaky upload retry' },
+      onCreated,
+    };
+    const { rerender } = render(
+      <CreateBreakoutRoomDialog {...props} parentTeamId={undefined} parentTeamName="" />
+    );
+
+    await user.click(screen.getByTitle('Switch team'));
+    await user.click(await screen.findByRole('option', { name: /Solo/ }));
+    expect(screen.getByText('Solo')).toBeInTheDocument();
+
+    rerender(<CreateBreakoutRoomDialog {...props} parentTeamId="duo" parentTeamName="Duo" />);
+    expect(screen.getByText('Solo')).toBeInTheDocument();
+
+    await user.click(screen.getByTestId('create-breakout-room-submit'));
+    await waitFor(() => expect(mocks.createRoom).toHaveBeenCalledTimes(1));
+    expect(mocks.createRoom.mock.calls[0][0].teamStructureId).toBe('solo');
   });
 });

@@ -3,9 +3,10 @@
  *
  * Lists backlog items for a chatroom with optional status filtering and limit.
  */
-import type { Id } from '../../../../convex/_generated/dataModel';
+import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { QueryCtx } from '../../../../convex/_generated/server';
 import { withMarkdownContent } from '../../entities/markdown-content';
+import { loadBreakoutClaimRoomNames, readBreakoutClaim } from '../breakout/backlog-claim';
 
 export type BacklogStatusFilter = 'backlog' | 'pending_user_review' | 'closed' | 'active';
 export type BacklogSortOrder = 'date:desc' | 'priority:desc';
@@ -19,7 +20,19 @@ export interface ListBacklogItemsArgs {
   limit?: number | undefined;
 }
 
-export async function listBacklogItems(ctx: QueryCtx, args: ListBacklogItemsArgs) {
+/**
+ * Each row carries `breakoutClaim` only when it is claimed and the claiming room still exists.
+ * The row type is spelled inline (not a named export) so Convex's declaration emit can name it
+ * from `convex/backlog.ts`.
+ */
+export async function listBacklogItems(
+  ctx: QueryCtx,
+  args: ListBacklogItemsArgs
+): Promise<
+  (Doc<'chatroom_backlog'> & {
+    breakoutClaim?: { chatroomId: Id<'chatroom_rooms'>; roomName: string };
+  })[]
+> {
   let items;
 
   // Use by_chatroom_status index for direct status-filtered queries
@@ -83,5 +96,15 @@ export async function listBacklogItems(ctx: QueryCtx, args: ListBacklogItemsArgs
   }
 
   const limit = Math.min(args.limit ?? 100, 100);
-  return items.slice(0, limit).map(withMarkdownContent);
+  const page = items.slice(0, limit);
+  const roomNames = await loadBreakoutClaimRoomNames(ctx, page);
+
+  return page.map((item) => {
+    const base = withMarkdownContent(item);
+    const claim = readBreakoutClaim(item);
+    const roomName = claim ? roomNames.get(claim.chatroomId) : undefined;
+    return claim && roomName
+      ? { ...base, breakoutClaim: { chatroomId: claim.chatroomId, roomName } }
+      : base;
+  });
 }

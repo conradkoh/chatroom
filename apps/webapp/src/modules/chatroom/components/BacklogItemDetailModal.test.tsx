@@ -6,11 +6,92 @@
  */
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ConvexError } from 'convex/values';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BacklogItem } from './backlog';
 import { BacklogItemDetailModal } from './BacklogItemDetailModal';
+import { resetOverlayDismissStackForTests } from './shared/overlayDismissStack';
+
+// jsdom does not provide matchMedia (used by the team picker's responsive shell).
+Object.defineProperty(window, 'matchMedia', {
+  writable: true,
+  value: vi.fn().mockImplementation((query: string) => ({
+    matches: true,
+    media: query,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  })),
+});
+
+const mocks = vi.hoisted(() => ({ createRoom: vi.fn() }));
+
+vi.mock('../features/breakout-rooms/hooks/useBreakoutRoomActions', () => ({
+  useBreakoutRoomActions: () => ({
+    createRoom: mocks.createRoom,
+    retireRoom: vi.fn(),
+    restartRoom: vi.fn(),
+    markSeen: vi.fn(),
+  }),
+}));
+
+vi.mock('../features/breakout-rooms/hooks/useBreakoutRooms', () => ({
+  useBreakoutAvailability: () => ({
+    parentChatroomId: 'room-1',
+    machineId: 'machine-1',
+    machineName: 'laptop-m2',
+    dockerState: 'ready',
+    claudeCredentialConfigured: true,
+    machineOnline: true,
+    runningCount: 0,
+    runningCap: 3,
+    runningRoomNames: [],
+    activeCount: 0,
+    activeCap: 20,
+    canCreate: true,
+    credentialCommand: 'chatroom machine breakout-credential set',
+  }),
+}));
+
+interface ChatroomTeamMock {
+  structure:
+    { teamId: string; teamName: string; roles: { role: string }[]; entryPoint: string } | undefined;
+  teamId: string | undefined;
+  teamName: string | undefined;
+  teamRoles: string[];
+  entryPoint: string | undefined;
+  isLoading: boolean;
+}
+
+// The parent team is mutable so a test can resolve it after the deploy dialog has mounted.
+const teamState = vi.hoisted(() => ({
+  current: null as ChatroomTeamMock | null,
+}));
+
+vi.mock('../hooks/useChatroomTeam', () => ({
+  useChatroomTeam: () => teamState.current,
+}));
+
+function duoTeam(): ChatroomTeamMock {
+  return {
+    structure: { teamId: 'duo', teamName: 'Duo', roles: [], entryPoint: 'planner' },
+    teamId: 'duo',
+    teamName: 'Duo',
+    teamRoles: ['planner', 'builder'],
+    entryPoint: 'planner',
+    isLoading: false,
+  };
+}
+
+beforeEach(() => {
+  teamState.current = duoTeam();
+});
 
 const mockDeleteBacklogItem = vi.fn().mockResolvedValue({ success: true });
 
@@ -313,5 +394,188 @@ describe('BacklogItemDetailModal delete action', () => {
 
     fireEvent.click(screen.getByText('Actions'));
     expect(screen.getAllByText('Delete').length).toBeGreaterThan(0);
+  });
+});
+
+describe('BacklogItemDetailModal deploy to breakout', () => {
+  beforeEach(() => {
+    resetOverlayDismissStackForTests();
+    mocks.createRoom.mockReset();
+    mocks.createRoom.mockResolvedValue({ chatroomId: 'room-9' });
+    teamState.current = duoTeam();
+  });
+
+  afterEach(() => {
+    resetOverlayDismissStackForTests();
+  });
+
+  it('offers Deploy to breakout for an unclaimed backlog item', () => {
+    render(<BacklogItemDetailModal isOpen item={makeBacklogItem('backlog')} onClose={vi.fn()} />);
+
+    expect(screen.getByTestId('backlog-detail-deploy')).toHaveTextContent('Deploy to breakout');
+    expect(screen.queryByTestId('backlog-detail-breakout-claim')).toBeNull();
+  });
+
+  it('shows the claim literal and no deploy action for a claimed item', () => {
+    const item = {
+      ...makeBacklogItem('backlog'),
+      breakoutClaim: { chatroomId: 'room-9' as Id<'chatroom_rooms'>, roomName: 'Breakout 3' },
+    };
+    render(<BacklogItemDetailModal isOpen item={item} onClose={vi.fn()} />);
+
+    expect(screen.getByTestId('backlog-detail-breakout-claim')).toHaveTextContent(
+      'In breakout: Breakout 3'
+    );
+    expect(screen.queryByTestId('backlog-detail-deploy')).toBeNull();
+    expect(screen.getByText('Actions')).toBeInTheDocument();
+  });
+
+  it.each(['pending_user_review', 'closed'] as const)(
+    'does not offer Deploy for %s items',
+    (status) => {
+      render(<BacklogItemDetailModal isOpen item={makeBacklogItem(status)} onClose={vi.fn()} />);
+
+      expect(screen.queryByTestId('backlog-detail-deploy')).toBeNull();
+    }
+  );
+
+  it('opens the seeded dialog with the parent team and the item title', async () => {
+    const user = userEvent.setup();
+    render(<BacklogItemDetailModal isOpen item={makeBacklogItem('backlog')} onClose={vi.fn()} />);
+
+    await user.click(screen.getByTestId('backlog-detail-deploy'));
+
+    const dialog = await screen.findByTestId('create-breakout-room-dialog');
+    expect(within(dialog).getByText('Deploy to a breakout room')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Name')).toHaveValue('Test backlog item');
+    expect(within(dialog).getByTestId('create-breakout-room-seed')).toHaveTextContent(
+      'Test backlog item'
+    );
+    expect(within(dialog).getByText('Duo')).toBeInTheDocument();
+  });
+
+  it('submits the parent team when it resolves after the deploy dialog opens', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    teamState.current = {
+      structure: undefined,
+      teamId: undefined,
+      teamName: undefined,
+      teamRoles: [],
+      entryPoint: undefined,
+      isLoading: true,
+    };
+    const { rerender } = render(
+      <BacklogItemDetailModal isOpen item={makeBacklogItem('backlog')} onClose={onClose} />
+    );
+
+    await user.click(screen.getByTestId('backlog-detail-deploy'));
+    // The dialog mounted before the parent team arrived: the global default (Trio) is shown.
+    expect(await screen.findByText('Trio')).toBeInTheDocument();
+
+    teamState.current = duoTeam();
+    rerender(<BacklogItemDetailModal isOpen item={makeBacklogItem('backlog')} onClose={onClose} />);
+
+    expect(await screen.findByText('Duo')).toBeInTheDocument();
+    await user.click(screen.getByTestId('create-breakout-room-submit'));
+
+    await waitFor(() => expect(mocks.createRoom).toHaveBeenCalledTimes(1));
+    expect(mocks.createRoom.mock.calls[0][0].teamStructureId).toBe('duo');
+  });
+
+  it('closes the dialog and the detail after a successful deploy', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<BacklogItemDetailModal isOpen item={makeBacklogItem('backlog')} onClose={onClose} />);
+
+    await user.click(screen.getByTestId('backlog-detail-deploy'));
+    await user.click(screen.getByTestId('create-breakout-room-submit'));
+
+    await waitFor(() => expect(mocks.createRoom).toHaveBeenCalledTimes(1));
+    expect(mocks.createRoom.mock.calls[0][0]).toEqual({
+      parentChatroomId: 'room-1',
+      clientRequestId: expect.any(String),
+      name: 'Test backlog item',
+      teamStructureId: 'duo',
+      backlogItemId: 'bl-1',
+    });
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('create-breakout-room-dialog')).not.toBeInTheDocument();
+  });
+
+  it('keeps both open and shows the mapped refusal', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    mocks.createRoom.mockRejectedValue(
+      new ConvexError({ code: 'INVALID_ITEM_STATUS', message: 'x' })
+    );
+    render(<BacklogItemDetailModal isOpen item={makeBacklogItem('backlog')} onClose={onClose} />);
+
+    await user.click(screen.getByTestId('backlog-detail-deploy'));
+    await user.click(screen.getByTestId('create-breakout-room-submit'));
+
+    expect(await screen.findByTestId('create-breakout-room-error')).toHaveTextContent(
+      'Only an item in the backlog can be deployed.'
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('backlog-detail-view-body')).toBeInTheDocument();
+  });
+
+  it('Escape with the deploy dialog open closes only the dialog', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<BacklogItemDetailModal isOpen item={makeBacklogItem('backlog')} onClose={onClose} />);
+
+    await user.click(screen.getByTestId('backlog-detail-deploy'));
+    await screen.findByTestId('create-breakout-room-dialog');
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    await waitFor(() =>
+      expect(screen.queryByTestId('create-breakout-room-dialog')).not.toBeInTheDocument()
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('backlog-detail-deploy')).toBeInTheDocument();
+  });
+
+  it('does not reopen the deploy dialog after a claim release while the detail is open', async () => {
+    const user = userEvent.setup();
+    const item = makeBacklogItem('backlog');
+    const claimed = {
+      ...item,
+      breakoutClaim: { chatroomId: 'room-9' as Id<'chatroom_rooms'>, roomName: 'Breakout 3' },
+    };
+    const { rerender } = render(<BacklogItemDetailModal isOpen item={item} onClose={vi.fn()} />);
+
+    await user.click(screen.getByTestId('backlog-detail-deploy'));
+    await screen.findByTestId('create-breakout-room-dialog');
+
+    rerender(<BacklogItemDetailModal isOpen item={claimed} onClose={vi.fn()} />);
+    await waitFor(() =>
+      expect(screen.queryByTestId('create-breakout-room-dialog')).not.toBeInTheDocument()
+    );
+    expect(screen.getByTestId('backlog-detail-breakout-claim')).toBeInTheDocument();
+
+    rerender(<BacklogItemDetailModal isOpen item={item} onClose={vi.fn()} />);
+    expect(screen.getByTestId('backlog-detail-deploy')).toBeInTheDocument();
+    expect(screen.queryByTestId('create-breakout-room-dialog')).not.toBeInTheDocument();
+  });
+
+  it('ignores Escape while the deploy is submitting', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    mocks.createRoom.mockReturnValue(new Promise(() => {}));
+    render(<BacklogItemDetailModal isOpen item={makeBacklogItem('backlog')} onClose={onClose} />);
+
+    await user.click(screen.getByTestId('backlog-detail-deploy'));
+    await user.click(screen.getByTestId('create-breakout-room-submit'));
+    await waitFor(() =>
+      expect(screen.getByTestId('create-breakout-room-submit')).toHaveAttribute('aria-busy', 'true')
+    );
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    expect(screen.getByTestId('create-breakout-room-dialog')).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

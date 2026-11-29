@@ -12,6 +12,7 @@
  * Every mapping below is a closed switch over a backend vocabulary, so a new code cannot be
  * added without this module failing to compile; the complexity is the vocabulary itself.
  */
+import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import {
   BREAKOUT_ACTIVE_CAP_PER_PARENT,
   type BreakoutDockerState,
@@ -31,6 +32,18 @@ export type BreakoutBlockedReason = NonNullable<BreakoutAvailability['blockedRea
 export type BreakoutCannotSendReason = NonNullable<BreakoutRoomContext['cannotSendReason']>;
 export type BreakoutProvisioningStep = NonNullable<BreakoutRoomRow['provisioningStep']>;
 export type BreakoutFeatureNoticeKind = 'processes' | 'agentic';
+
+/** Deploy seed: the parent backlog item a new room is created from. */
+export interface BreakoutRoomSeed {
+  backlogItemId: Id<'chatroom_backlog'>;
+  /** Plain text, 1–100 chars: prefills the name field and heads the seed block. */
+  title: string;
+}
+
+/** The parent backlog's claim label (product spec story 13). One literal, three surfaces. */
+export function breakoutClaimLabel(roomName: string): string {
+  return `In breakout: ${roomName}`;
+}
 
 /** The one fallback for a create refusal with no recognised code. */
 export const CREATE_ERROR_FALLBACK = 'Could not create this room. Try again.';
@@ -213,6 +226,14 @@ export function createErrorCopy(code: string | undefined): string {
       return 'The machine is offline. Try again when it reconnects.';
     case 'BREAKOUT_PARENT_ARCHIVED':
       return 'This chatroom is archived, so new breakout rooms cannot be created.';
+    case 'BACKLOG_ITEM_ALREADY_CLAIMED':
+      return 'This backlog item is already deployed in a breakout room.';
+    case 'INVALID_ITEM_STATUS':
+      return 'Only an item in the backlog can be deployed.';
+    case 'CONTENT_EMPTY':
+      return 'This backlog item has no content to send to the room.';
+    case 'CHATROOM_NOT_ACTIVE':
+      return 'The room is not active, so the backlog item could not be sent.';
     default:
       return CREATE_ERROR_FALLBACK;
   }

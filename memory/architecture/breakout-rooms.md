@@ -67,6 +67,16 @@ machine reports Docker `ready` and a stored Claude credential; there is no featu
    less trusted than the host and can reach only its own handoff. On Linux, other containers on the
    Docker default bridge can reach the listener, but they still need a valid room session for a room
    this daemon owns.
+7. **A deploy claim is two optional fields on the item, plus one sparse index.** `chatroom_backlog`
+   gains `breakoutClaimChatroomId` and `breakoutClaimedAt`; both present is a claim, and the sparse
+   `by_breakout_claim` index lists only claimed rows. The item row is the aggregate root — one
+   field pair cannot hold two claims — so there is no claim table, no backfill and no claim
+   history: the room keeps the history. The claim is orthogonal to `status`, which no claim path
+   rewrites. `createBreakoutRoom` is the only claiming writer: it checks the deploy precondition,
+   claims the item and writes the item's content as the room's first user message in one
+   serializable mutation, so a refusal writes nothing and a duplicate submit returns the same room.
+   `retireBreakoutRoom` is the only release path. A claim is presentation only in the parent UI: it
+   never blocks a lifecycle action.
 
 ## Lifecycle
 
@@ -77,7 +87,13 @@ prompts, stops its agents and stops (never removes) its container. Messages, the
 and the home volume are kept, so the room becomes a read-only history. Retire is idempotent; a
 late `running` report after retire is ignored and the daemon then stops the container. Archiving
 the parent moves its `provisioning`/`running` rooms to `stopped`; deleting a machine retires its
-rooms with `retiredReason: 'machine_deleted'`. Nothing is ever hard-deleted.
+rooms with `retiredReason: 'machine_deleted'`. Nothing is ever hard-deleted. Retiring a room is also
+the single release owner for its backlog claims: `releaseBreakoutClaims` clears every claim the room
+holds and leaves each item's `status` alone, so a released item returns to the backlog unless it is
+already `pending_user_review` or `closed`. A `failed` or restarted (`provisioning`) room keeps its
+claim, and archiving the parent only moves its rooms to `stopped`, so the claim survives an archive
+too; only the terminal `retired` exit releases it, including the retire that machine deletion
+performs.
 
 ## Access policies
 
@@ -111,12 +127,13 @@ not copied, and nothing syncs back. The container mounts only `/workspace` (the 
 volume at `/home/node`; it gets the room's Claude credential per exec, never the host CLI session
 or `~/.claude`, `~/.ssh`, `~/.config/gh`.
 
-## PR 2 / PR 3 seams
+## PR 3 seam
 
-- PR 2 (backlog deploy / claims): the no-op `releaseBreakoutClaims` call in
-  `retire-breakout-room.ts` and the reserved `seedBacklogItemId` input on the create use case.
 - PR 3 (OpenCode / Pi): `BREAKOUT_SUPPORTED_HARNESSES`, `BREAKOUT_CREDENTIAL_KINDS`, and the
   harness spawn guard in `base-cli-agent-service.ts`.
+- The PR 2 seams are consumed: `createBreakoutRoom` takes `backlogItemId` and claims and seeds in
+  the same mutation, and `retireBreakoutRoom` releases the room's claims through
+  `releaseBreakoutClaims` (decision 7). Nothing in PR 2 is still reserved or a no-op.
 
 ## Compliance caveat
 
