@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { WorkspaceBottomBarShell, useWorkspaceBottomBarKeyboardLiftPx } from './WorkspaceBottomBar';
 
+import { getKeyboardInsetLayoutStyle } from '@/hooks/getKeyboardInsetLayoutStyle';
+
 vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => false }));
 
 const LAYOUT_HEIGHT_PX = 800;
@@ -127,6 +129,42 @@ describe('useWorkspaceBottomBarKeyboardLiftPx', () => {
     const composer = installComposer();
     const { result } = lift(false);
     act(() => composer.focus());
+    act(() => vi.advanceTimersByTime(SETTLE_MS));
+    expect(result.current).toBe(0);
+  });
+
+  it('returns 0 under pinch-zoom with a non-zero offsetTop instead of reserving the fake occlusion', () => {
+    const composer = installComposer();
+    // 800px layout pinched to 2x reads as 400px visible; panned 60px leaves 340px "occlusion".
+    viewport.scale = 2;
+    viewport.height = LAYOUT_HEIGHT_PX / 2;
+    viewport.offsetTop = 60;
+    const { result } = lift();
+    act(() => composer.focus());
+    act(() => vi.advanceTimersByTime(SETTLE_MS));
+    expect(result.current).toBe(0);
+    // The chatroom root maps 0 to no padding, so the column cannot reflow.
+    expect(getKeyboardInsetLayoutStyle(result.current)).toEqual({});
+  });
+
+  it('keeps the lift at scale 1.01 and drops it once the scale exceeds the threshold', () => {
+    const composer = installComposer();
+    const { result } = lift();
+    act(() => composer.focus());
+    act(() => vi.advanceTimersByTime(SETTLE_MS));
+    expect(result.current).toBe(300);
+
+    act(() => {
+      viewport.scale = 1.01;
+      viewport.dispatchEvent(new Event('resize'));
+    });
+    act(() => vi.advanceTimersByTime(SETTLE_MS));
+    expect(result.current).toBe(300);
+
+    act(() => {
+      viewport.scale = 1.02;
+      viewport.dispatchEvent(new Event('resize'));
+    });
     act(() => vi.advanceTimersByTime(SETTLE_MS));
     expect(result.current).toBe(0);
   });

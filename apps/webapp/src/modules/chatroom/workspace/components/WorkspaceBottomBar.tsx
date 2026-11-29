@@ -1010,9 +1010,17 @@ export const WORKSPACE_BOTTOM_BAR_MOBILE_BREAKPOINT_PX = 640;
  * Apply it to that layout as bottom padding (`getKeyboardInsetLayoutStyle`) and keep the bar
  * itself in flow: a translated bar is painted over the composer because a translate does not
  * change layout.
+ *
+ * Pinch-zoom shrinks visualViewport, which reads as a keyboard occlusion. Reserving that
+ * bogus value as layout padding reflows the whole column, so the lift is 0 while zoomed —
+ * the same `WORKSPACE_BOTTOM_BAR_MAX_KEYBOARD_VIEWPORT_SCALE` policy the safe-area
+ * suppression already uses.
  */
 export function useWorkspaceBottomBarKeyboardLiftPx(mobile: boolean): number {
-  return useMainChatComposerKeyboardInset(mobile);
+  const viewportScale = useVisualViewportScale(mobile);
+  const composerLiftPx = useMainChatComposerKeyboardInset(mobile);
+  if (viewportScale > WORKSPACE_BOTTOM_BAR_MAX_KEYBOARD_VIEWPORT_SCALE) return 0;
+  return composerLiftPx;
 }
 
 export function getWorkspaceBottomBarShellStyle(
