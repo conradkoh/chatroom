@@ -10,6 +10,7 @@
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { seedMessageRefusal } from '../src/domain/usecase/breakout/create-breakout-room';
 import { insertChatroomWithTeam } from '../src/domain/usecase/chatroom/create-chatroom';
 import { runMachinePurgeBatch } from '../src/domain/usecase/machine/delete-machine';
 import { t } from '../test.setup';
@@ -425,6 +426,41 @@ describe('deploy', () => {
     expect(await messagesFor(first)).toHaveLength(1);
     expect((await itemRow(itemId)).breakoutClaimChatroomId).toBe(first);
   });
+
+  test('a repeated clientRequestId returns the room only when it holds that item claim', async () => {
+    const { sessionId } = await createTestSession('deploy-dedupe');
+    const { parentId } = await seedReadyParent({ sessionId, suffix: 'deploy-dedupe' });
+    const firstItem = await createItem(sessionId, parentId, 'The first item');
+    const secondItem = await createItem(sessionId, parentId, 'A different item');
+    const roomId = await deploy({
+      sessionId,
+      parentChatroomId: parentId,
+      clientRequestId: 'req-dedupe',
+      backlogItemId: firstItem,
+    });
+
+    const duplicate = await t.mutation(api.breakoutRooms.createBreakoutRoom, {
+      sessionId,
+      parentChatroomId: parentId,
+      clientRequestId: 'req-dedupe',
+      backlogItemId: firstItem,
+    });
+    expect(duplicate.chatroomId).toBe(roomId);
+
+    const before = await snapshotWrites();
+    const data = await expectCode(
+      t.mutation(api.breakoutRooms.createBreakoutRoom, {
+        sessionId,
+        parentChatroomId: parentId,
+        clientRequestId: 'req-dedupe',
+        backlogItemId: secondItem,
+      }),
+      'VALIDATION_ERROR'
+    );
+    expect(data.fields).toBeUndefined();
+    expect(await snapshotWrites()).toEqual(before);
+    expect((await itemRow(secondItem)).breakoutClaimChatroomId).toBeUndefined();
+  });
 });
 
 // ─── Second deploy ───────────────────────────────────────────────────────────
@@ -553,15 +589,16 @@ describe('refusals', () => {
     const itemId = await createItem(session.sessionId, parentId, 'Belongs to the first room');
     const before = await snapshotWrites();
 
-    await expectCode(
+    const data = await expectCode(
       deploy({
         sessionId: session.sessionId,
         parentChatroomId: otherParentId,
         clientRequestId: 'req-wrong-parent',
         backlogItemId: itemId,
       }),
-      'BACKLOG_ITEM_WRONG_CHATROOM'
+      'BACKLOG_ITEM_NOT_FOUND'
     );
+    expect(data.fields).toBeUndefined();
     expect(await snapshotWrites()).toEqual(before);
     expect((await itemRow(itemId)).breakoutClaimChatroomId).toBeUndefined();
   });
@@ -575,7 +612,7 @@ describe('refusals', () => {
     await t.run((ctx) => ctx.db.delete('chatroom_backlog', itemId));
     const before = await snapshotWrites();
 
-    await expectCode(
+    const data = await expectCode(
       deploy({
         sessionId: session.sessionId,
         parentChatroomId: parentId,
@@ -584,6 +621,7 @@ describe('refusals', () => {
       }),
       'BACKLOG_ITEM_NOT_FOUND'
     );
+    expect(data.fields).toBeUndefined();
     expect(await snapshotWrites()).toEqual(before);
   });
 
@@ -738,6 +776,91 @@ describe('refusals', () => {
     );
     expect(await snapshotWrites()).toEqual(before);
     expect((await itemRow(itemId)).breakoutClaimChatroomId).toBeUndefined();
+  });
+
+  test('a non-owner cannot deploy into another owner parent', async () => {
+    const owner = await createTestSession('deploy-owner');
+    const other = await createTestSession('deploy-other-user');
+    const { parentId } = await seedReadyParent({
+      sessionId: owner.sessionId,
+      suffix: 'deploy-owner',
+    });
+    const itemId = await createItem(owner.sessionId, parentId, 'Not yours');
+    const before = await snapshotWrites();
+
+    const data = await expectCode(
+      deploy({
+        sessionId: other.sessionId,
+        parentChatroomId: parentId,
+        clientRequestId: 'req-not-owner',
+        backlogItemId: itemId,
+      }),
+      'ACCESS_DENIED'
+    );
+    expect(data.fields).toBeUndefined();
+    expect(await snapshotWrites()).toEqual(before);
+    expect((await itemRow(itemId)).breakoutClaimChatroomId).toBeUndefined();
+  });
+});
+
+describe('claim lifetime', () => {
+  test('completing, closing or deleting a claimed item keeps the claim', async () => {
+    const { sessionId } = await createTestSession('claim-survives-status');
+    const { parentId } = await seedReadyParent({ sessionId, suffix: 'claim-survives-status' });
+    const completeItem = await createItem(sessionId, parentId, 'Complete me');
+    const closeItem = await createItem(sessionId, parentId, 'Close me');
+    const deleteItem = await createItem(sessionId, parentId, 'Delete me');
+    const completeRoom = await deploy({
+      sessionId,
+      parentChatroomId: parentId,
+      clientRequestId: 'req-survive-complete',
+      backlogItemId: completeItem,
+    });
+    const closeRoom = await deploy({
+      sessionId,
+      parentChatroomId: parentId,
+      clientRequestId: 'req-survive-close',
+      backlogItemId: closeItem,
+    });
+    const deleteRoom = await deploy({
+      sessionId,
+      parentChatroomId: parentId,
+      clientRequestId: 'req-survive-delete',
+      backlogItemId: deleteItem,
+    });
+
+    await t.mutation(api.backlog.completeBacklogItem, {
+      sessionId,
+      chatroomId: parentId,
+      itemId: completeItem,
+    });
+    await t.mutation(api.backlog.closeBacklogItem, {
+      sessionId,
+      chatroomId: parentId,
+      itemId: closeItem,
+      reason: 'done',
+    });
+    await t.mutation(api.backlog.deleteBacklogItem, {
+      sessionId,
+      chatroomId: parentId,
+      itemId: deleteItem,
+    });
+
+    expect(await itemRow(completeItem)).toMatchObject({
+      status: 'closed',
+      breakoutClaimChatroomId: completeRoom,
+      breakoutClaimedAt: expect.any(Number),
+    });
+    expect(await itemRow(closeItem)).toMatchObject({
+      status: 'closed',
+      breakoutClaimChatroomId: closeRoom,
+      breakoutClaimedAt: expect.any(Number),
+    });
+    expect(await itemRow(deleteItem)).toMatchObject({
+      status: 'deleted',
+      breakoutClaimChatroomId: deleteRoom,
+      breakoutClaimedAt: expect.any(Number),
+    });
   });
 });
 
@@ -1024,5 +1147,16 @@ describe('listBacklogItems claim projection', () => {
     const item = items.find((candidate) => candidate._id === itemId);
     expect(item).toBeDefined();
     expect(item !== undefined && 'breakoutClaim' in item).toBe(false);
+  });
+});
+
+// ─── Seed refusal ────────────────────────────────────────────────────────────
+
+describe('seed refusal', () => {
+  test('maps an inactive room to CHATROOM_NOT_ACTIVE, not CONTENT_EMPTY', () => {
+    expect(seedMessageRefusal('chatroom_not_active').data).toMatchObject({
+      code: 'CHATROOM_NOT_ACTIVE',
+    });
+    expect(seedMessageRefusal('empty_content').data).toMatchObject({ code: 'CONTENT_EMPTY' });
   });
 });

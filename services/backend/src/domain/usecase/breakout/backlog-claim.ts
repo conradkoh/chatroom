@@ -62,9 +62,18 @@ function alreadyClaimed(chatroomId: Id<'chatroom_rooms'>): ConvexError<BackendEr
   });
 }
 
+/** The one refusal for an item this parent cannot reach: no fields, so a caller cannot probe
+ * whether an id exists or which chatroom owns it. */
+function unreachableItem(): ConvexError<BackendError> {
+  return new ConvexError<BackendError>({
+    code: BACKEND_ERROR_CODES.BACKLOG_ITEM_NOT_FOUND,
+    message: 'Backlog item not found.',
+  });
+}
+
 /**
  * The deploy precondition, checked before any room write.
- * Refusal order: not found -> wrong parent -> not `backlog` -> already claimed.
+ * Refusal order: unreachable item -> not `backlog` -> already claimed.
  */
 // fallow-ignore-next-line complexity
 export async function assertDeployableBacklogItem(
@@ -72,20 +81,8 @@ export async function assertDeployableBacklogItem(
   input: { backlogItemId: Id<'chatroom_backlog'>; parentChatroomId: Id<'chatroom_rooms'> }
 ): Promise<Doc<'chatroom_backlog'>> {
   const item = await ctx.db.get('chatroom_backlog', input.backlogItemId);
-  if (!item) {
-    throw new ConvexError<BackendError>({
-      code: BACKEND_ERROR_CODES.BACKLOG_ITEM_NOT_FOUND,
-      message: 'Backlog item not found.',
-      fields: [input.backlogItemId],
-    });
-  }
-  if (item.chatroomId !== input.parentChatroomId) {
-    throw new ConvexError<BackendError>({
-      code: BACKEND_ERROR_CODES.BACKLOG_ITEM_WRONG_CHATROOM,
-      message: 'This backlog item belongs to another chatroom.',
-      fields: [item.chatroomId],
-    });
-  }
+  if (!item) throw unreachableItem();
+  if (item.chatroomId !== input.parentChatroomId) throw unreachableItem();
   if (item.status !== 'backlog') {
     throw new ConvexError<BackendError>({
       code: BACKEND_ERROR_CODES.INVALID_ITEM_STATUS,
@@ -107,13 +104,7 @@ export async function claimBacklogItem(
   input: { item: Doc<'chatroom_backlog'>; chatroomId: Id<'chatroom_rooms'>; now: number }
 ): Promise<void> {
   const current = await ctx.db.get('chatroom_backlog', input.item._id);
-  if (!current) {
-    throw new ConvexError<BackendError>({
-      code: BACKEND_ERROR_CODES.BACKLOG_ITEM_NOT_FOUND,
-      message: 'Backlog item not found.',
-      fields: [input.item._id],
-    });
-  }
+  if (!current) throw unreachableItem();
   const existing = readBreakoutClaim(current);
   if (existing) throw alreadyClaimed(existing.chatroomId);
   await ctx.db.patch('chatroom_backlog', current._id, {

@@ -8,7 +8,7 @@
  */
 import { ConvexError } from 'convex/values';
 
-import { assertDeployableBacklogItem, claimBacklogItem } from './backlog-claim';
+import { assertDeployableBacklogItem, claimBacklogItem, readBreakoutClaim } from './backlog-claim';
 import { loadBreakoutMachineView } from './breakout-read-model';
 import { BACKEND_ERROR_CODES, type BackendError } from '../../../../config/errorCodes';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
@@ -293,14 +293,27 @@ export async function createBreakoutRoom(
 ): Promise<{ chatroomId: Id<'chatroom_rooms'>; created: boolean }> {
   const { clientRequestId, name } = parseCreateInput(input);
 
-  // 1. A duplicate click returns the room it already made, before any gate can refuse it.
+  // 1. A duplicate click returns the room it already made, before any gate can refuse it. For a
+  // deploy the retry must name the item that room holds; any other item is refused, unwritten.
   const existing = await ctx.db
     .query('chatroom_breakoutRooms')
     .withIndex('by_parent_clientRequestId', (q) =>
       q.eq('parentChatroomId', input.parentChatroomId).eq('clientRequestId', clientRequestId)
     )
     .first();
-  if (existing) return { chatroomId: existing.chatroomId, created: false };
+  if (existing) {
+    if (input.backlogItemId) {
+      const claimed = await ctx.db.get('chatroom_backlog', input.backlogItemId);
+      const claim = claimed ? readBreakoutClaim(claimed) : null;
+      if (claim?.chatroomId !== existing.chatroomId) {
+        throw breakoutError(
+          BACKEND_ERROR_CODES.VALIDATION_ERROR,
+          'This clientRequestId already created a room for a different backlog item.'
+        );
+      }
+    }
+    return { chatroomId: existing.chatroomId, created: false };
+  }
 
   // 2. Parent shape and owner.
   await assertCreatableParent(ctx, input);
@@ -404,6 +417,25 @@ async function assertCreatableParent(
   }
 }
 
+/** The seed failure's own refusal. The new room is active on this path, so
+ * `chatroom_not_active` is a defensive branch, but it must not read as "empty content". */
+// fallow-ignore-next-line unused-export
+export function seedMessageRefusal(
+  reason: 'chatroom_not_active' | 'empty_content'
+): ConvexError<BackendError> {
+  if (reason === 'chatroom_not_active') {
+    return new ConvexError<BackendError>({
+      code: BACKEND_ERROR_CODES.CHATROOM_NOT_ACTIVE,
+      message:
+        'The new room is not active, so the backlog item could not be sent as its first message.',
+    });
+  }
+  return new ConvexError<BackendError>({
+    code: BACKEND_ERROR_CODES.CONTENT_EMPTY,
+    message: 'The backlog item is empty and cannot seed a room.',
+  });
+}
+
 /**
  * Deploy: claims the item and writes its content as the room's first user message. It runs in the
  * create mutation, so a refusal here also rolls back the room insert.
@@ -420,13 +452,8 @@ async function claimAndSeedRoom(
     startInNewSession: undefined,
     attachedBacklogItemIds: [input.item._id],
   });
-  if (!sent.ok) {
-    // A seeded room without its first message would break the deploy contract.
-    throw new ConvexError<BackendError>({
-      code: BACKEND_ERROR_CODES.CONTENT_EMPTY,
-      message: 'The backlog item is empty and cannot seed a room.',
-    });
-  }
+  // A seeded room without its first message would break the deploy contract.
+  if (!sent.ok) throw seedMessageRefusal(sent.reason);
 }
 
 /** The lifecycle row, attention row and first ensure command for a new room. */
