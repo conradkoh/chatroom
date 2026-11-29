@@ -11,8 +11,11 @@ import { readSessionId, seedConnectedMachine } from '../../support/wizard-seed';
 
 /** Creating a room is a round trip plus the reactive row; keeps the suite well under its timeout. */
 const CREATE_TIMEOUT_MS = 20_000;
-/** A real Docker host needs a few minutes to pull the image and start the container. */
-const RUNNING_TIMEOUT_MS = 180_000;
+/**
+ * The suite budget. No test waits for a container — a `provisioning` room accepts and queues user
+ * messages — so the only long steps are the create round trip and the dashboard page loads.
+ */
+const SUITE_TIMEOUT_MS = 180_000;
 
 type ParentSeed = {
   parentChatroomId: Id<'chatroom_rooms'>;
@@ -120,24 +123,6 @@ async function createBreakoutRoom(
   return { roomId: roomId as Id<'chatroom_rooms'>, roomName: created!.name };
 }
 
-/** Polls the room context until it accepts messages; false means no container runtime here. */
-async function waitUntilSendable(
-  client: ConvexHttpClient,
-  sessionId: SessionId,
-  chatroomId: Id<'chatroom_rooms'>
-): Promise<boolean> {
-  const deadline = Date.now() + RUNNING_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    const context = await client.query(api.breakoutRooms.getBreakoutRoomContext, {
-      sessionId,
-      chatroomId,
-    });
-    if (context?.canSend === true) return true;
-    await new Promise((resolve) => setTimeout(resolve, 2_000));
-  }
-  return false;
-}
-
 /**
  * `pnpm dev` (Playwright's webServer) answers on the Next port before the local Convex
  * deployment finishes booting its functions. Without this wait, the first `/app` query can sit
@@ -156,9 +141,10 @@ async function waitForBackend(url: string): Promise<void> {
 }
 
 test.describe('Breakout rooms', { tag: [TAG_DOWNSTREAM] }, () => {
-  // Both tests seed a parent, create a room and drive the dashboard; the Docker-dependent test
-  // polls for up to RUNNING_TIMEOUT_MS, so the default 30s per-test budget is far too small.
-  test.describe.configure({ timeout: RUNNING_TIMEOUT_MS + 120_000 });
+  // Both tests seed a parent, create a room and drive the dashboard. Neither needs a container
+  // (a provisioning room accepts and queues messages), but the create round trip and two full
+  // dashboard flows need more than the default 30s per-test budget.
+  test.describe.configure({ timeout: SUITE_TIMEOUT_MS });
   // The agent sidebar (team label) is a desktop surface.
   test.use({ viewport: { width: 1440, height: 1000 } });
 
@@ -286,11 +272,10 @@ test.describe('Breakout rooms', { tag: [TAG_DOWNSTREAM] }, () => {
     await openBreakoutList(page);
     const { roomId } = await createBreakoutRoom(page, client, sessionId, parentChatroomId);
 
-    const sendable = await waitUntilSendable(client, sessionId, roomId);
-    test.skip(
-      !sendable,
-      'Docker runtime unavailable: the room never reached a sendable state in this environment, so the in-room composer path was not exercised. The deterministic list/create/open/retire flow is covered by the previous test.'
-    );
+    // A room accepts and queues user messages while it is `provisioning` (`canSend` is true for
+    // every lifecycle state except retired, archived parent and offline machine), so this test
+    // sends through the in-room composer without a container: it proves the composer renders, the
+    // message lands in the room's own timeline, and it never appears in the parent's conversation.
 
     await page.goto(`/app/chatroom?id=${roomId}`);
     await expect(page.getByTestId('breakout-composer-notice')).toHaveCount(0);
