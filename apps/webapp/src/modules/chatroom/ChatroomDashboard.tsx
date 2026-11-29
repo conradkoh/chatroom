@@ -78,7 +78,11 @@ import { RetireBreakoutRoomDialog } from './features/breakout-rooms/components/R
 import { useBreakoutRoomActions } from './features/breakout-rooms/hooks/useBreakoutRoomActions';
 import { useBreakoutRoomContext } from './features/breakout-rooms/hooks/useBreakoutRooms';
 import { useClearBreakoutAttentionOnOpen } from './features/breakout-rooms/hooks/useClearBreakoutAttentionOnOpen';
-import { breakoutErrorCode, restartErrorCopy } from './features/breakout-rooms/lib/breakoutCopy';
+import {
+  breakoutErrorCode,
+  restartErrorCopy,
+  type BreakoutRoomContext,
+} from './features/breakout-rooms/lib/breakoutCopy';
 import { StartWithFavoritesDialog } from './features/machine-config/components/StartWithFavoritesDialog';
 import { useExplorerSidebarVisible } from './hooks/persistence/useExplorerSidebarVisible';
 import { useExplorerSidebarWidth } from './hooks/persistence/useExplorerSidebarWidth';
@@ -733,6 +737,17 @@ function useIsSmallScreen(): boolean | undefined {
   return mounted ? isSmall : undefined;
 }
 
+/**
+ * `undefined` while the room context loads, `null` for a main chatroom. One predicate for every
+ * "is this dashboard a breakout room?" decision, so the loading state and a main room can never
+ * drift apart. As a type guard it also narrows the context where the room object is needed.
+ */
+function isBreakoutRoomContext(
+  context: BreakoutRoomContext | null | undefined
+): context is BreakoutRoomContext {
+  return context !== null && context !== undefined;
+}
+
 export function ChatroomDashboard(props: ChatroomDashboardProps) {
   return (
     <ChatroomWorkspaceProvider chatroomId={props.chatroomId as Id<'chatroom_rooms'>}>
@@ -769,6 +784,8 @@ function ChatroomDashboardContent({
   // A breakout room is the same dashboard keyed on the room's chatroom id.
   // `undefined` while the context loads, `null` for a main chatroom.
   const breakoutRoomContext = useBreakoutRoomContext(chatroomId as Id<'chatroom_rooms'>);
+  // One predicate for every room decision in this component.
+  const isBreakoutRoom = isBreakoutRoomContext(breakoutRoomContext);
   const breakoutParentId = (breakoutRoomContext?.parentChatroomId ??
     (chatroomId as Id<'chatroom_rooms'>)) as Id<'chatroom_rooms'>;
   const openBreakoutParent = useCallback(() => {
@@ -865,9 +882,9 @@ function ChatroomDashboardContent({
 
   const handleOpenAgenticQuery = useCallback(() => {
     // Commands and agentic queries are host-only (backend BREAKOUT_FEATURE_UNAVAILABLE).
-    if (breakoutRoomContext) return;
+    if (isBreakoutRoom) return;
     void openTab();
-  }, [openTab, breakoutRoomContext]);
+  }, [isBreakoutRoom, openTab]);
 
   useAgenticSearchShortcut({ onOpen: handleOpenAgenticQuery });
   useExplorerTabCloseShortcut({
@@ -1694,7 +1711,7 @@ function ChatroomDashboardContent({
           fileExplorerPanelRef.current?.refresh();
         }
       : null,
-    onOpenAgenticSearch: activeWorkspace && !breakoutRoomContext ? handleOpenAgenticQuery : null,
+    onOpenAgenticSearch: activeWorkspace && !isBreakoutRoom ? handleOpenAgenticQuery : null,
     onShowMessages: () => setActivityView('messages'),
     onToggleChatSplitPanel:
       activeView === 'explorer'
@@ -1830,8 +1847,8 @@ function ChatroomDashboardContent({
         hideAppTitle: true,
         hideUserMenu: true,
         // A breakout room's header owns the left slot (the parent link) and the centre.
-        left: breakoutRoomContext ? null : <ChatroomHeaderBackButton onBack={onBack} />,
-        center: breakoutRoomContext ? (
+        left: isBreakoutRoom ? null : <ChatroomHeaderBackButton onBack={onBack} />,
+        center: isBreakoutRoom ? (
           <BreakoutRoomHeader
             context={breakoutRoomContext}
             roomName={displayName}
@@ -1901,6 +1918,7 @@ function ChatroomDashboardContent({
     handleShowAgentsSidebar,
     isSmallScreen,
     activeWorkspace,
+    isBreakoutRoom,
     breakoutRoomContext?.displayStatus,
     breakoutRoomContext?.isReadOnly,
     breakoutRoomContext?.parentName,
@@ -2046,13 +2064,11 @@ function ChatroomDashboardContent({
                                 agenticFocusToken={agenticFocusToken}
                                 fileMenuHandlers={dashboardFileMenuHandlers}
                                 noWorkspaceCopy={
-                                  breakoutRoomContext && !activeWorkspace
+                                  isBreakoutRoom && !activeWorkspace
                                     ? 'Workspace appears when the room starts.'
                                     : undefined
                                 }
-                                agenticUnavailable={
-                                  breakoutRoomContext !== null && breakoutRoomContext !== undefined
-                                }
+                                agenticUnavailable={isBreakoutRoom}
                               />
                             ) : (
                               sourceControlPanel
@@ -2119,7 +2135,7 @@ function ChatroomDashboardContent({
                         /* Breakout Rooms — the parent's rooms replace the whole workspace area */
                         <BreakoutRoomsView
                           parentChatroomId={breakoutParentId}
-                          currentRoomId={breakoutRoomContext ? chatroomId : undefined}
+                          currentRoomId={isBreakoutRoom ? chatroomId : undefined}
                           onOpenRoom={(id) => router.push(`/app/chatroom?id=${id}`)}
                           onOpenWorkspaceSettings={() => handleCmdOpenSettings('workspaces')}
                         />
@@ -2131,7 +2147,7 @@ function ChatroomDashboardContent({
                         />
                       ) : activeView === 'processes' ? (
                         /* Processes — host-only; a breakout room shows the notice instead */
-                        breakoutRoomContext ? (
+                        isBreakoutRoom ? (
                           <BreakoutFeatureNotice
                             kind="processes"
                             onOpenParent={openBreakoutParent}
@@ -2165,13 +2181,11 @@ function ChatroomDashboardContent({
                           agenticFocusToken={agenticFocusToken}
                           fileMenuHandlers={dashboardFileMenuHandlers}
                           noWorkspaceCopy={
-                            breakoutRoomContext && !activeWorkspace
+                            isBreakoutRoom && !activeWorkspace
                               ? 'Workspace appears when the room starts.'
                               : undefined
                           }
-                          agenticUnavailable={
-                            breakoutRoomContext !== null && breakoutRoomContext !== undefined
-                          }
+                          agenticUnavailable={isBreakoutRoom}
                         />
                       )}
                     </div>
@@ -2231,8 +2245,8 @@ function ChatroomDashboardContent({
                         chatroomId={chatroomId as Id<'chatroom_rooms'>}
                         lifecycle={lifecycle}
                         onRegisterActions={handleRegisterWorkQueueActions}
-                        hideBacklog={Boolean(breakoutRoomContext)}
-                        onOpenParent={breakoutRoomContext ? openBreakoutParent : undefined}
+                        hideBacklog={isBreakoutRoom}
+                        onOpenParent={isBreakoutRoom ? openBreakoutParent : undefined}
                       />
                     </div>
                   </div>
@@ -2309,7 +2323,7 @@ function ChatroomDashboardContent({
                   onRenameChatroom={handleRenameChatroom}
                 />
 
-                {breakoutRoomContext ? (
+                {isBreakoutRoom ? (
                   <RetireBreakoutRoomDialog
                     open={breakoutRetireOpen}
                     onOpenChange={setBreakoutRetireOpen}

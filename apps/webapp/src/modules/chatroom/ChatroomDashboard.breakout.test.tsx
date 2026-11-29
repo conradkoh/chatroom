@@ -5,7 +5,6 @@ import { ExplorerContent } from './ChatroomDashboard';
 import type { EditorTab, UseFileTabsReturn } from './workspace/hooks/useFileTabs';
 
 const idleMutation = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
-const mockGitState = vi.hoisted(() => ({ value: { status: 'loading' } as { status: string } }));
 const mockOpenExternalUrl = vi.hoisted(() => vi.fn());
 
 vi.mock('convex-helpers/react/sessions', () => ({
@@ -120,7 +119,6 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockGitState.value = { status: 'loading' };
   mockOpenExternalUrl.mockReset();
 });
 
