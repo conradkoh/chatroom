@@ -73,13 +73,25 @@ async function seedReadyParent(
   };
 }
 
-/** A brand-new chatroom opens the setup checklist over the dashboard. */
-async function dismissSetupChecklist(page: Page): Promise<void> {
+/**
+ * Closes the setup checklist when the dashboard opens it. `expectOpen` waits for it instead of
+ * tolerating its absence: a room with no messages always opens it (setup mode is
+ * `!allMembersJoined && !hasHistory`), and a tolerant probe can return before a late render
+ * lands the dialog over the composer it must not cover.
+ */
+async function dismissSetupChecklist(
+  page: Page,
+  { expectOpen = false }: { expectOpen?: boolean } = {}
+): Promise<void> {
   const dialog = page.getByRole('dialog');
-  await dialog
-    .first()
-    .waitFor({ state: 'visible', timeout: 5_000 })
-    .catch(() => undefined);
+  if (expectOpen) {
+    await expect(dialog.first()).toBeVisible({ timeout: 30_000 });
+  } else {
+    await dialog
+      .first()
+      .waitFor({ state: 'visible', timeout: 5_000 })
+      .catch(() => undefined);
+  }
   const close = dialog.getByRole('button', { name: 'Close', exact: true });
   if ((await close.count()) > 0) await close.first().click();
   await expect(dialog).toHaveCount(0);
@@ -292,8 +304,12 @@ test.describe('Breakout rooms', { tag: [TAG_DOWNSTREAM] }, () => {
     // message lands in the room's own timeline, and it never appears in the parent's conversation.
 
     await page.goto(`/app/chatroom?id=${roomId}`);
+    // The room has no messages yet, so its dashboard is in setup mode and opens Setup Workspace
+    // over the composer once the agent view loads; that backdrop intercepts the Send click.
+    await dismissSetupChecklist(page, { expectOpen: true });
     await expect(page.getByTestId('breakout-composer-notice')).toHaveCount(0);
     const composer = page.getByPlaceholder('Type a message...');
+    await expect(composer).toBeVisible();
     await composer.fill(roomMessage);
     await page.getByRole('button', { name: 'Send message' }).click();
     await expect(page.getByTestId('timeline-user-message').getByText(roomMessage)).toBeVisible();
