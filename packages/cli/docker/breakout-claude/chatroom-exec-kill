@@ -15,6 +15,9 @@ fi
 
 target=$1
 signal=${2:-TERM}
+# The daemon sends Node signal names (`SIGTERM`, `SIGKILL`); dash's kill only accepts `TERM`,
+# `KILL` and numbers, so drop the prefix it rejects.
+signal=${signal#SIG}
 pid_dir=/tmp/chatroom-exec
 
 kill_pid_file() {

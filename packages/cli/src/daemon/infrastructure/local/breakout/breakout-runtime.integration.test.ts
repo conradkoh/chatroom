@@ -105,6 +105,133 @@ describe.skipIf(!enabled)('breakout container (Docker)', () => {
     expect(inspect.stdout).not.toMatch(/ANTHROPIC_|CLAUDE_CODE_OAUTH_TOKEN/);
   });
 
+  describe('chatroom-exec-kill', () => {
+    beforeAll(async () => {
+      // Independent of the earlier cases: `ensure` is idempotent and leaves a running room alone.
+      await expect(ensureBreakoutContainer(docker, spec, () => undefined)).resolves.toEqual({
+        ok: true,
+      });
+    });
+
+    /** Reads the pid the exec wrapper recorded, waiting for the container process to start. */
+    async function waitForPidFile(execId: string): Promise<string> {
+      for (let attempt = 0; attempt < 50; attempt += 1) {
+        const read = await docker.run(
+          ['exec', CONTAINER, 'cat', `/tmp/chatroom-exec/${execId}.pid`],
+          { timeoutMs: DOCKER_TIMEOUT_MS.oneShot }
+        );
+        const pid = read.stdout.trim();
+        if (read.exitCode === 0 && /^\d+$/.test(pid)) return pid;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      throw new Error(`exec ${execId} never recorded a pid file`);
+    }
+
+    /** True while the pid is a live process in the container. */
+    async function isAlive(pid: string): Promise<boolean> {
+      const probe = await docker.run(['exec', CONTAINER, 'sh', '-c', `kill -0 ${pid}`], {
+        timeoutMs: DOCKER_TIMEOUT_MS.oneShot,
+      });
+      return probe.exitCode === 0;
+    }
+
+    /** Polls `kill -0` for up to 5s; a signal is delivered asynchronously. */
+    async function waitUntilDead(pid: string): Promise<boolean> {
+      for (let attempt = 0; attempt < 50; attempt += 1) {
+        if (!(await isAlive(pid))) return true;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      return false;
+    }
+
+    /** Starts a detached turn the way the launcher does, then returns its recorded pid. */
+    async function startDetachedExec(execId: string): Promise<string> {
+      const started = await docker.run(
+        [
+          'exec',
+          '-d',
+          CONTAINER,
+          '/usr/local/bin/chatroom-claude-exec',
+          execId,
+          '--',
+          'sleep',
+          '30',
+        ],
+        { timeoutMs: DOCKER_TIMEOUT_MS.oneShot }
+      );
+      expect(started.exitCode).toBe(0);
+      return await waitForPidFile(execId);
+    }
+
+    async function killExec(args: readonly string[]): Promise<number | null> {
+      const result = await docker.run(
+        ['exec', CONTAINER, '/usr/local/bin/chatroom-exec-kill', ...args],
+        { timeoutMs: DOCKER_TIMEOUT_MS.oneShot }
+      );
+      return result.exitCode;
+    }
+
+    it.each(['SIGTERM', 'SIGKILL', 'TERM'])(
+      'terminates the in-container process on %s',
+      async (signal) => {
+        const execId = `kill-${signal.toLowerCase()}`;
+        const pid = await startDetachedExec(execId);
+        expect(await isAlive(pid)).toBe(true);
+
+        expect(await killExec([execId, signal])).toBe(0);
+
+        expect(await waitUntilDead(pid)).toBe(true);
+        const leftover = await docker.run(
+          ['exec', CONTAINER, 'sh', '-c', `test -f /tmp/chatroom-exec/${execId}.pid`],
+          { timeoutMs: DOCKER_TIMEOUT_MS.oneShot }
+        );
+        expect(leftover.exitCode).not.toBe(0);
+      }
+    );
+
+    it('terminates every recorded exec on --all', async () => {
+      const first = await startDetachedExec('all-first');
+      const second = await startDetachedExec('all-second');
+      expect(await isAlive(first)).toBe(true);
+      expect(await isAlive(second)).toBe(true);
+
+      expect(await killExec(['--all'])).toBe(0);
+
+      expect(await waitUntilDead(first)).toBe(true);
+      expect(await waitUntilDead(second)).toBe(true);
+      const leftover = await docker.run(
+        ['exec', CONTAINER, 'sh', '-c', 'ls /tmp/chatroom-exec/*.pid 2>/dev/null | wc -l'],
+        { timeoutMs: DOCKER_TIMEOUT_MS.oneShot }
+      );
+      expect(leftover.stdout.trim()).toBe('0');
+    });
+
+    it('ignores a non-numeric pid file', async () => {
+      await docker.run(
+        [
+          'exec',
+          CONTAINER,
+          'sh',
+          '-c',
+          'mkdir -p /tmp/chatroom-exec && printf "not-a-pid\\n" > /tmp/chatroom-exec/junk.pid',
+        ],
+        { timeoutMs: DOCKER_TIMEOUT_MS.oneShot }
+      );
+
+      expect(await killExec(['junk', 'SIGTERM'])).toBe(0);
+
+      const leftover = await docker.run(
+        ['exec', CONTAINER, 'sh', '-c', 'test -f /tmp/chatroom-exec/junk.pid'],
+        { timeoutMs: DOCKER_TIMEOUT_MS.oneShot }
+      );
+      expect(leftover.exitCode).not.toBe(0);
+    });
+
+    it('rejects an invalid exec id', async () => {
+      expect(await killExec(['../escape'])).toBe(64);
+    });
+  });
+
   it('stops without removing the container', async () => {
     const stop = await docker.run(['stop', '-t', '5', CONTAINER], {
       timeoutMs: DOCKER_TIMEOUT_MS.stop,
