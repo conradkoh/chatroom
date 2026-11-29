@@ -747,7 +747,11 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
     .action(async (options: { chatroomId: string; role: string; taskId: string }) => {
       await prepare(options.chatroomId, 'task read');
       const { taskRead } = await import('../task/read/index.js');
-      await taskRead(options.chatroomId, { role: options.role, taskId: options.taskId });
+      await taskRead(options.chatroomId, {
+        role: options.role,
+        taskId: options.taskId,
+        cli: invocation,
+      });
     });
 
   // ============================================================================

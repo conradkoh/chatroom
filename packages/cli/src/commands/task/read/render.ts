@@ -17,6 +17,8 @@ export interface RenderTaskPromptInput {
   content: string;
   chatroomId: string;
   role: string;
+  /** Command invocation the caller ran under: `chatroom` or `chatroom breakout`. */
+  cli: string;
   attachedBacklogItems?: { _id: string; content: string; status: string }[] | undefined;
   // fallow-ignore-next-line code-duplication
   attachedSnippets?:
@@ -37,8 +39,8 @@ function renderAttachments(
       attachedTasks: input.attachedTasks,
       attachedMessages: input.attachedMessages,
     },
-    // Backlog examples name the main surface and never carry the env prefix.
-    { chatroomId, role, cli: 'chatroom', mode: 'task-read' }
+    // Backlog examples name the surface the command was run under.
+    { chatroomId, role, cli: input.cli, mode: 'task-read' }
   );
 }
 

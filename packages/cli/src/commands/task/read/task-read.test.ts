@@ -88,6 +88,51 @@ describe('taskReadEffect', () => {
     expect(console.log).toHaveBeenCalled();
   });
 
+  test('prints the invocation it was registered under', async () => {
+    const mockResult = {
+      taskId: validTaskId,
+      status: 'in_progress',
+      content: 'Test task content',
+      attachedBacklogItems: [{ _id: 'item-1', content: 'Backlog', status: 'pending' }],
+    };
+
+    const testLayer = Layer.mergeAll(
+      makeTestBackend({ mutationResponse: mockResult }),
+      makeTestSession({ sessionId: 'test-session' })
+    );
+
+    await Effect.runPromise(
+      taskReadEffect(validChatroomId, { ...validOptions, cli: 'chatroom breakout' }).pipe(
+        Effect.provide(testLayer)
+      )
+    );
+
+    const printed = (console.log as unknown as { mock: { calls: unknown[][] } }).mock.calls[0]?.[0];
+    expect(printed).toContain('chatroom breakout backlog mark-for-review');
+    expect(printed).not.toContain(' chatroom backlog');
+  });
+
+  test('defaults to the main invocation', async () => {
+    const mockResult = {
+      taskId: validTaskId,
+      status: 'in_progress',
+      content: 'Test task content',
+      attachedBacklogItems: [{ _id: 'item-1', content: 'Backlog', status: 'pending' }],
+    };
+
+    const testLayer = Layer.mergeAll(
+      makeTestBackend({ mutationResponse: mockResult }),
+      makeTestSession({ sessionId: 'test-session' })
+    );
+
+    await Effect.runPromise(
+      taskReadEffect(validChatroomId, validOptions).pipe(Effect.provide(testLayer))
+    );
+
+    const printed = (console.log as unknown as { mock: { calls: unknown[][] } }).mock.calls[0]?.[0];
+    expect(printed).toContain('chatroom backlog mark-for-review');
+  });
+
   test('fails with NotAuthenticated when session ID is null', async () => {
     const testLayer = Layer.mergeAll(
       makeTestBackend({}),
