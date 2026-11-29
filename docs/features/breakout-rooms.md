@@ -1,7 +1,7 @@
 # Feature: Breakout rooms
 
 **Status:** Backend and CLI implemented (Claude SDK only); the breakout rooms webapp panel ships separately.
-**Last Updated:** 2026-11-29 (breakout handoff gateway and local web token)
+**Last Updated:** 2026-11-29 (breakout handoff gateway, local web token and threat model)
 
 ---
 
@@ -147,6 +147,12 @@ host's local web API. The daemon therefore exposes exactly one route to rooms.
 - Each `docker exec` receives `CHATROOM_BREAKOUT_GATEWAY_URL`. It never receives the host's local
   web port or token.
 
+A room is less trusted than the host. It can reach only its own handoff, and only with its own
+session: the gateway has one route, the daemon compares the bearer against the session it minted for
+that room, and the backend checks it again when the handoff is written. On Linux, other containers
+on the Docker default bridge can reach the listener too, but they still need a valid room session
+for a room this daemon owns.
+
 If the daemon is down, or the gateway cannot be reached, `chatroom breakout handoff` exits `1` with
 `BREAKOUT_GATEWAY_UNAVAILABLE` and says the handoff was not recorded. Nothing falls back to a direct
 backend call: the daemon owns the lifecycle.
@@ -164,8 +170,9 @@ handoff. Because `host.docker.internal` reaches host loopback, that API is token
   `~/.chatroom/daemon/<machine-id>/local-web.token` (file mode `0600`, directory `0700`). `~/.chatroom`
   is never mounted into a container, so only host processes can read it.
 - Every Socket.IO handshake must present the token; a browser gets it from the URL the daemon prints
-  at startup (`http://127.0.0.1:<port>/#token=<token>`). `chatroom logs`, `chatroom debug` and the
-  daemon's own `open-daemon-logs` action read it from the file.
+  at startup (`http://127.0.0.1:<port>/#token=<token>`). `chatroom debug` and the daemon's
+  `open-daemon-logs` action read it from the file; `chatroom logs` does not use the local web API —
+  it reads the daemon's SQLite log database directly.
 - `/api/*` and `/events/*` require `Authorization: Bearer <token>`, or `?token=<token>` for
   `EventSource`, which cannot set headers. Static assets and `GET /health` stay open so the UI can
   load.

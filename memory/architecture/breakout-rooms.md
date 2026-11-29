@@ -63,7 +63,10 @@ machine reports Docker `ready` and a stored Claude credential; there is no featu
    Socket.IO handshake and every `/api/*` and `/events/*` request requires the per-start token in
    `~/.chatroom/daemon/<machineId>/local-web.token` (0600). A room shell with no gateway URL, an
    unreachable daemon, or a failed Linux bridge lookup reports `BREAKOUT_GATEWAY_UNAVAILABLE` and
-   records nothing; there is no direct-to-Convex fallback.
+   records nothing; there is no direct-to-Convex fallback. The threat model is asymmetric: a room is
+   less trusted than the host and can reach only its own handoff. On Linux, other containers on the
+   Docker default bridge can reach the listener, but they still need a valid room session for a room
+   this daemon owns.
 
 ## Lifecycle
 
@@ -151,4 +154,11 @@ refused with `BREAKOUT_ROOM_EXPORT_UNSUPPORTED`.
 - Daemon runtime: `packages/cli/src/daemon/infrastructure/local/breakout/*` (container lifecycle,
   exec env, and the `breakout-gateway-server.ts` / `breakout-gateway-runtime.ts` handoff gateway).
 - Local web token: `packages/cli/src/daemon/local-web/server/local-web-token.ts`.
+- Gateway and token tests:
+  `packages/cli/src/daemon/infrastructure/local/breakout/breakout-gateway-server.test.ts`,
+  `breakout-gateway-runtime.test.ts`, `breakout-runtime-registry.test.ts`, `breakout-exec-env.test.ts`;
+  `packages/cli/src/infrastructure/cli-gateway/breakout-handoff-gateway.test.ts`,
+  `handoff-gateway.test.ts`; `packages/cli/src/daemon/local-web/server/local-web-token.test.ts`,
+  `create-local-web-server.test.ts`, `routes.test.ts`;
+  `packages/cli/src/commands/diagnostics/local-daemon.test.ts`.
 - Prompt surface: `services/backend/prompts/cli/command-surface.ts`.
