@@ -10,9 +10,9 @@ interface ActivityBarItemProps {
   isActive: boolean;
   onClick: () => void;
   /** Count shown as an amber square at the top-right. Omitted or 0 hides it. */
-  badge?: { count: number; ariaLabel: string };
+  badge?: { count: number };
   /** Small square at the top-left for a non-blocking state (Docker not ready). */
-  indicator?: { tone: 'error' | 'warning'; ariaLabel: string } | null;
+  indicator?: { tone: 'error' | 'warning' } | null;
 }
 
 /**

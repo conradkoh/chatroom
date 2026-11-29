@@ -41,16 +41,8 @@ export function BreakoutRoomsActivityBarItem({
       label={label}
       isActive={isActive}
       onClick={onClick}
-      badge={
-        count !== undefined && count > 0
-          ? { count, ariaLabel: `Breakout Rooms, ${count} need you` }
-          : undefined
-      }
-      indicator={
-        dockerReason
-          ? { tone: 'error', ariaLabel: `Breakout Rooms, Docker not ready: ${dockerReason}` }
-          : null
-      }
+      badge={count !== undefined && count > 0 ? { count } : undefined}
+      indicator={dockerReason ? { tone: 'error' } : null}
     />
   );
 }
