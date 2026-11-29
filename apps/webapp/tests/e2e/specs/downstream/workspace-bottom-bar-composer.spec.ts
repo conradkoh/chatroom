@@ -18,6 +18,10 @@ type KeyboardTestWindow = Window & {
 const KEYBOARD_INSET_PX = 300;
 const WORKING_DIR = '/e2e/workspace-bottom-bar';
 const COMPOSER_PLACEHOLDER = 'Type a message...';
+/** The explorer split toggle is `hidden md:flex`, so it is only clickable at a desktop width. */
+const SPLIT_TOGGLE_VIEWPORT_WIDTH = 800;
+/** Wide enough for the split's narrow right panel to keep room for the composer. */
+const EXPLORER_SPLIT_VIEWPORT = { width: 500, height: 1000 };
 
 type Geometry = {
   composerBottom: number;
@@ -185,6 +189,55 @@ test.describe('Workspace bottom bar and chat composer geometry', { tag: [TAG_DOW
       });
       await settleLayout(page);
       await expectBarBelowComposer(page, 0);
+    });
+
+    test('bar stays below the composer in the explorer-split messages panel', async ({
+      authenticatedPage: page,
+    }) => {
+      test.setTimeout(120_000);
+      await openChatroom(page, KEYBOARD_INSET_PX);
+
+      await page
+        .getByTestId('activity-bar')
+        .getByRole('button', { name: 'Explorer', exact: true })
+        .click();
+
+      // The split toggle is desktop-only. Widen to reveal it, enable the split, then return to a
+      // mobile width so the keyboard lift stays active; the persisted split flag keeps it open.
+      await page.setViewportSize({ width: SPLIT_TOGGLE_VIEWPORT_WIDTH, height: 1000 });
+      const splitToggle = page.getByTitle('Show messages panel');
+      await expect(splitToggle).toBeVisible({ timeout: 15_000 });
+      await splitToggle.click();
+      await expect(page.getByTestId('right-split-panel')).toBeVisible({ timeout: 15_000 });
+      await page.setViewportSize(EXPLORER_SPLIT_VIEWPORT);
+
+      const split = page.getByTestId('right-split-panel');
+      await expect(split).toBeVisible({ timeout: 15_000 });
+      const composer = split.getByPlaceholder(COMPOSER_PLACEHOLDER);
+      await expect(composer).toBeVisible({ timeout: 15_000 });
+      await composer.click();
+      await expect(composer).toBeFocused();
+
+      // The dashboard root owns the reservation; prove it is applied before measuring.
+      // Scope to the root that contains the bar: the sidebar also carries `.chatroom-root`.
+      const dashboardRoot = page
+        .locator('.chatroom-root')
+        .filter({ has: page.getByTestId('workspace-bottom-bar') });
+      await expect
+        .poll(() => dashboardRoot.evaluate((el) => (el as HTMLElement).style.paddingBottom))
+        .toBe(`${KEYBOARD_INSET_PX}px`);
+
+      await expectBarBelowComposer(page, KEYBOARD_INSET_PX);
+
+      await composer.fill('One line.');
+      await settleLayout(page);
+      await expectBarBelowComposer(page, KEYBOARD_INSET_PX);
+
+      await composer.fill(
+        'First paragraph.\n\nSecond paragraph.\n\nThird paragraph.\n\nFourth paragraph.'
+      );
+      await settleLayout(page);
+      await expectBarBelowComposer(page, KEYBOARD_INSET_PX);
     });
   });
 
