@@ -232,6 +232,8 @@ export function createErrorCopy(code: string | undefined): string {
       return 'Only an item in the backlog can be deployed.';
     case 'CONTENT_EMPTY':
       return 'This backlog item has no content to send to the room.';
+    case 'CHATROOM_NOT_ACTIVE':
+      return 'The room is not active, so the backlog item could not be sent.';
     default:
       return CREATE_ERROR_FALLBACK;
   }

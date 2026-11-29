@@ -294,5 +294,8 @@ describe('deploy claim copy', () => {
     expect(createErrorCopy('CONTENT_EMPTY')).toBe(
       'This backlog item has no content to send to the room.'
     );
+    expect(createErrorCopy('CHATROOM_NOT_ACTIVE')).toBe(
+      'The room is not active, so the backlog item could not be sent.'
+    );
   });
 });
