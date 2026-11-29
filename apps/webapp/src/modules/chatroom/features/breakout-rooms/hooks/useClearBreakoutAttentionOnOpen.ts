@@ -1,8 +1,5 @@
 'use client';
 
-// fallow-ignore-file unused-file
-// Kept for UI-3: the dashboard room mount calls this hook.
-
 /**
  * Clears the parent's breakout review indicator when the user opens a room.
  *

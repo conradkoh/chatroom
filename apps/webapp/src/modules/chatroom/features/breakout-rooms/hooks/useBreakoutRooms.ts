@@ -1,8 +1,5 @@
 'use client';
 
-// fallow-ignore-file unused-export
-// `useBreakoutRoomContext` is consumed by UI-3 (dashboard room mount).
-
 /**
  * Breakout rooms read hooks. Thin wrappers over the Convex breakout queries: the parent's
  * active list, the always-mounted attention count, the create/restart availability gate,

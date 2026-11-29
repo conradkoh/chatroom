@@ -64,7 +64,10 @@ export const ActivityBar = memo(function ActivityBar({
   );
 
   return (
-    <div className="shrink-0 w-12 bg-chatroom-bg-surface border-r-2 border-chatroom-border-strong flex flex-col items-center pt-1">
+    <div
+      data-testid="activity-bar"
+      className="shrink-0 w-12 bg-chatroom-bg-surface border-r-2 border-chatroom-border-strong flex flex-col items-center pt-1"
+    >
       <ActivityBarItem
         icon={<Files size={20} />}
         label="Explorer"

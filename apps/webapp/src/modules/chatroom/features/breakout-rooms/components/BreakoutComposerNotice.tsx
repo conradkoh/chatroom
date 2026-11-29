@@ -1,8 +1,5 @@
 'use client';
 
-// fallow-ignore-file unused-file
-// Kept for UI-3: the room composer override mounts this notice.
-
 import { AlertTriangle, Info, type LucideIcon } from 'lucide-react';
 
 import { cannotSendCopy, type BreakoutCannotSendReason } from '../lib/breakoutCopy';

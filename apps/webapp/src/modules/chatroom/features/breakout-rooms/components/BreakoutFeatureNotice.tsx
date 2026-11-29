@@ -1,8 +1,5 @@
 'use client';
 
-// fallow-ignore-file unused-file
-// Kept for UI-3: the Processes and agentic notices mount this component.
-
 import { Info } from 'lucide-react';
 
 import { featureNoticeCopy, type BreakoutFeatureNoticeKind } from '../lib/breakoutCopy';

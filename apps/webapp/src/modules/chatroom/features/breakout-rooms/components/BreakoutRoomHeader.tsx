@@ -1,8 +1,5 @@
 'use client';
 
-// fallow-ignore-file unused-file
-// Kept for UI-3: the dashboard room-mode header mounts this component.
-
 import { ArrowLeft, RotateCw } from 'lucide-react';
 
 import { BREAKOUT_ROOM_ACTION_CLASS, BreakoutRoomActionsMenu } from './BreakoutRoomActionsMenu';
@@ -98,7 +95,7 @@ export function BreakoutRoomHeader({
           </span>
         ) : null}
 
-        {restartError ? (
+        {canRestart && restartError ? (
           <span
             role="alert"
             data-testid="breakout-room-restart-error"
