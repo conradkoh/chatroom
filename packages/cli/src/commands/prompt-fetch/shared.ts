@@ -2,8 +2,8 @@
  * Shared Effect pipeline for chatroom prompt fetch commands (get-system-prompt, get-role-guidance).
  */
 
-import { Effect, Layer } from 'effect';
 import type { SessionId } from 'convex-helpers/server/sessions';
+import { Effect, Layer } from 'effect';
 
 import { api, type Id } from '../../api.js';
 import { getSessionId, getOtherSessionUrls } from '../../infrastructure/auth/storage.js';

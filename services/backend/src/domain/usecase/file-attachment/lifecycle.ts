@@ -34,7 +34,10 @@ import type { BackendErrorCode } from '../../../../config/errorCodes';
 import { internal } from '../../../../convex/_generated/api';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
-import { getChatroomAccess, requireChatroomAccess } from '../../../../convex/auth/chatroomAccess';
+import {
+  requireChatroomAccess,
+  type getChatroomAccess,
+} from '../../../../convex/auth/chatroomAccess';
 import type { ResolvedChatroom } from '../../../../convex/lib/chatroomTeam';
 import { PENDING_UPLOAD_TTL_MS, UPLOADED_UNATTACHED_TTL_MS } from '../../entities/file-attachment';
 import { getTeamRolesFromChatroom } from '../chatroom/get-team-roles';
