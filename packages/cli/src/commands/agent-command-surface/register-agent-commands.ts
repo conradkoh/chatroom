@@ -782,9 +782,14 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
   // MESSAGES COMMANDS (auth required)
   // ============================================================================
 
+  // Only the main surface registers `send`, so only its description may advertise user ingress.
   const messagesCommand = parent
     .command('messages')
-    .description('Read chatroom history by page, and send user messages');
+    .description(
+      binding.surface === 'main'
+        ? 'Read chatroom history by page, and send user messages'
+        : 'Read chatroom history by page'
+    );
 
   const withPageSelector = (cmd: Command, defaultBefore: number): Command =>
     cmd

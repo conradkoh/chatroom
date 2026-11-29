@@ -65,6 +65,13 @@ describe('registerAgentCommands', () => {
     }
   });
 
+  it('does not advertise user ingress on the breakout messages group', () => {
+    expect(findCommand(main, 'messages').description()).toBe(
+      'Read chatroom history by page, and send user messages'
+    );
+    expect(findCommand(breakout, 'messages').description()).toBe('Read chatroom history by page');
+  });
+
   it('gives messages read commands on both surfaces and user ingress only on main', () => {
     const mainMessages = subcommandNames(findCommand(main, 'messages'));
     const breakoutMessages = subcommandNames(findCommand(breakout, 'messages'));
