@@ -3,7 +3,8 @@
  *
  * Verifies:
  * - Returns null when no queued messages.
- * - Renders the LAST message content (most recently queued).
+ * - Renders the OLDEST (front-of-queue) message content — `api.messages.listQueued`
+ *   returns ascending by `queuePosition`, so index 0 is the front of the queue.
  * - Shows (+N more) badge when more than one message is queued.
  * - Does NOT show (+N more) when exactly 1 message is queued.
  * - Clicking with 1 message opens the detail modal; 2+ opens the list modal.
@@ -98,14 +99,15 @@ describe('QueuedMessagesIndicator', () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it('renders the last (most recently queued) message content', () => {
+  it('renders the oldest (front-of-queue) message content', () => {
     mockQueuedMessages = [
       makeMessage('msg-1', 'first message', 1000),
       makeMessage('msg-2', 'second message', 2000),
       makeMessage('msg-3', 'last message content here', 3000),
     ];
     renderIndicator();
-    expect(screen.getByText('last message content here')).toBeInTheDocument();
+    expect(screen.getByText('first message')).toBeInTheDocument();
+    expect(screen.queryByText('last message content here')).not.toBeInTheDocument();
   });
 
   it('does NOT show (+N more) when exactly 1 message is queued', () => {
@@ -132,7 +134,25 @@ describe('QueuedMessagesIndicator', () => {
     ];
     renderIndicator();
     expect(screen.getByText('(+3 more)')).toBeInTheDocument();
-    expect(screen.getByText('last msg')).toBeInTheDocument();
+    expect(screen.getByText('msg 1')).toBeInTheDocument();
+    expect(screen.queryByText('last msg')).not.toBeInTheDocument();
+  });
+
+  it('REGRESSION: previews the oldest (front-of-queue) message, not the newest', () => {
+    // listQueued returns ascending by queuePosition: index 0 is the front of the
+    // queue, i.e. the message the backend promotes next.
+    mockQueuedMessages = [
+      makeMessage('msg-1', 'front of queue', 1000),
+      makeMessage('msg-2', 'middle message', 2000),
+      makeMessage('msg-3', 'newest message', 3000),
+    ];
+
+    renderIndicator();
+
+    expect(screen.getByText('front of queue')).toBeInTheDocument();
+    expect(screen.queryByText('newest message')).not.toBeInTheDocument();
+    expect(screen.queryByText('middle message')).not.toBeInTheDocument();
+    expect(screen.getByText('(+2 more)')).toBeInTheDocument();
   });
 
   it('clicking the indicator opens the list modal when multiple messages are queued', () => {

@@ -26,7 +26,9 @@ interface QueuedMessagesIndicatorProps {
  * Design:
  * - ~24-28 px tall — a thin strip, not a full card.
  * - Minimum 36 px touch target on mobile (`min-h-9`).
- * - Shows the LAST (most recently queued) message truncated to one line.
+ * - Shows the OLDEST (front-of-queue) message truncated to one line.
+ *   `api.messages.listQueued` returns ascending by `queuePosition`, so index 0
+ *   is the front of the queue — the message the backend promotes next.
  * - Shows `(+N more)` badge when more than one message is queued.
  * - Clicking opens the detail modal when exactly 1 message is queued, or the
  *   list modal when 2+ messages are queued.
@@ -48,9 +50,10 @@ export const QueuedMessagesIndicator = memo(function QueuedMessagesIndicator({
   // Return null when there are no queued messages — no indicator shown.
   if (queuedMessages.length === 0) return null;
 
-  // listQueued returns ascending order — last item is the most recently queued.
-  const lastMessage = queuedMessages.at(-1);
-  if (!lastMessage) return null;
+  // listQueued returns ascending order (oldest first) — index 0 is the front of
+  // the queue, matching the message the backend promotes next.
+  const frontMessage = queuedMessages[0];
+  if (!frontMessage) return null;
   const extraCount = queuedMessages.length - 1;
 
   const handleOpen = () => {
@@ -84,9 +87,9 @@ export const QueuedMessagesIndicator = memo(function QueuedMessagesIndicator({
           Queued
         </span>
 
-        {/* Last message content — truncated to 1 line */}
+        {/* Front-of-queue message content — truncated to 1 line */}
         <span className="text-xs text-chatroom-text-muted line-clamp-1 min-w-0 flex-1">
-          {lastMessage.content}
+          {frontMessage.content}
         </span>
 
         {/* "+N more" badge */}
@@ -106,10 +109,10 @@ export const QueuedMessagesIndicator = memo(function QueuedMessagesIndicator({
         />
       )}
 
-      {/* Detail modal for the last queued message (single-message tap) */}
+      {/* Detail modal for the front-of-queue message (single-message tap) */}
       <QueuedMessageDetailModal
         chatroomId={chatroomId}
-        message={lastMessage}
+        message={frontMessage}
         isOpen={isDetailModalOpen}
         onClose={() => setIsDetailModalOpen(false)}
         onDelete={handleDelete}
