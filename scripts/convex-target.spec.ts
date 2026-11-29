@@ -7,6 +7,7 @@ import {
   readEnvValue,
   resolveConvexTarget,
   resolveDevTarget,
+  setEnvValue,
   unrunnableReason,
 } from './convex-target';
 
@@ -262,5 +263,40 @@ describe('describeConvexTarget', () => {
 
   it('labels a local deployment as LOCAL', () => {
     expect(describeConvexTarget(resolveConvexTarget({ envFile: localEnvFile }))).toContain('LOCAL');
+  });
+});
+
+describe('setEnvValue', () => {
+  it('replaces an existing assignment in place and keeps the other lines', () => {
+    const envFile = [
+      '# Convex local deployment',
+      'CONVEX_DEPLOYMENT=local:local-acme-demo',
+      'OTHER=1',
+      '',
+    ].join('\n');
+    expect(setEnvValue(envFile, 'CONVEX_DEPLOYMENT', 'local:local-other')).toBe(
+      ['# Convex local deployment', 'CONVEX_DEPLOYMENT=local:local-other', 'OTHER=1', ''].join('\n')
+    );
+  });
+
+  it('appends a missing assignment and keeps the trailing-newline state', () => {
+    expect(setEnvValue('A=1\n', 'B', '2')).toBe('A=1\nB=2\n');
+    expect(setEnvValue('A=1', 'B', '2')).toBe('A=1\nB=2');
+  });
+
+  it('writes a lone assignment into an empty file', () => {
+    expect(setEnvValue('', 'B', '2')).toBe('B=2\n');
+  });
+
+  it('keeps exactly one assignment when the name appears twice', () => {
+    expect(setEnvValue('B=1\nA=1\nB=2\n', 'B', '3')).toBe('B=3\nA=1\n');
+  });
+
+  it('keeps the file line-ending convention', () => {
+    expect(setEnvValue('A=1\r\n', 'B', '2')).toBe('A=1\r\nB=2\r\n');
+  });
+
+  it('does not treat a commented assignment as the assignment', () => {
+    expect(setEnvValue('# B=1\nA=1\n', 'B', '2')).toBe('# B=1\nA=1\nB=2\n');
   });
 });

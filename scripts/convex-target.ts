@@ -80,6 +80,35 @@ function stripInlineComment(value: string): string | undefined {
   return value.replace(/(^|\s)#.*$/, '').trim() || undefined;
 }
 
+/**
+ * Set `name` in dotenv-style text, in place.
+ *
+ * - Rewrites the first assignment of `name` to `NAME=value` and drops every later duplicate, so
+ *   the result has exactly one assignment (`readEnvValue` keeps the first, dotenv the last).
+ * - Appends `NAME=value` when no assignment exists.
+ * - Leaves every other line untouched and keeps the file's `\n` or `\r\n` convention.
+ */
+export function setEnvValue(envFile: string, name: string, value: string): string {
+  const lines = envFile.split(/\r?\n/);
+  const newline = envFile.includes('\r\n') ? '\r\n' : '\n';
+  return replaceEnvAssignment(lines, name, `${name}=${value}`).join(newline);
+}
+
+/** First assignment of `name` replaced, later duplicates dropped, appended when absent. */
+function replaceEnvAssignment(lines: string[], name: string, assignment: string): string[] {
+  const index = lines.findIndex((line) => ENV_ASSIGNMENT.exec(line)?.[1] === name);
+  if (index === -1) return appendEnvAssignment(lines, assignment);
+  const rest = lines.slice(index + 1).filter((line) => ENV_ASSIGNMENT.exec(line)?.[1] !== name);
+  return [...lines.slice(0, index), assignment, ...rest];
+}
+
+/** Appends before the empty last line a trailing newline leaves behind, if there is one. */
+function appendEnvAssignment(lines: string[], assignment: string): string[] {
+  const insertAt =
+    lines.length > 0 && lines[lines.length - 1] === '' ? lines.length - 1 : lines.length;
+  return [...lines.slice(0, insertAt), assignment, ...lines.slice(insertAt)];
+}
+
 /** Hostnames that only a local Convex deployment exposes its endpoint on. */
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]', '0.0.0.0']);
 
