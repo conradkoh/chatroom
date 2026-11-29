@@ -310,6 +310,6 @@ line and exit 0.
 ## 8. Breakout rooms
 
 Inside a breakout room container, the group is `chatroom breakout messages` and it offers
-`pages`, `download` and `grep`. `chatroom breakout messages send` does not exist: user messages to a
+`pages` and `download`. `chatroom breakout messages send` does not exist: user messages to a
 breakout room are sent from the webapp, and the main `chatroom messages` command refuses in a
 breakout shell. See [breakout-rooms.md](./breakout-rooms.md).
