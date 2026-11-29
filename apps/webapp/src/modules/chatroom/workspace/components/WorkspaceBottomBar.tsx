@@ -61,7 +61,6 @@ import {
   FixedModalBody,
 } from '@/components/ui/fixed-modal';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { getMobileStickyFooterOffsetStyle } from '@/hooks/getMobileStickyFooterOffsetStyle';
 import { useDaemonConnected } from '@/hooks/useDaemonConnected';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
 import {
@@ -1004,22 +1003,36 @@ export function shouldSuppressWorkspaceBottomBarSafeArea(
   return keyboardOccludedPx >= WORKSPACE_BOTTOM_BAR_KEYBOARD_SUPPRESS_THRESHOLD_PX;
 }
 
+export const WORKSPACE_BOTTOM_BAR_MOBILE_BREAKPOINT_PX = 640;
+
+/**
+ * Keyboard lift height for the layout that owns the chat composer and this bar.
+ * Apply it to that layout as bottom padding (`getKeyboardInsetLayoutStyle`) and keep the bar
+ * itself in flow: a translated bar is painted over the composer because a translate does not
+ * change layout.
+ *
+ * Pinch-zoom shrinks visualViewport, which reads as a keyboard occlusion. Reserving that
+ * bogus value as layout padding reflows the whole column, so the lift is 0 while zoomed —
+ * the same `WORKSPACE_BOTTOM_BAR_MAX_KEYBOARD_VIEWPORT_SCALE` policy the safe-area
+ * suppression already uses.
+ */
+export function useWorkspaceBottomBarKeyboardLiftPx(mobile: boolean): number {
+  const viewportScale = useVisualViewportScale(mobile);
+  const composerLiftPx = useMainChatComposerKeyboardInset(mobile);
+  if (viewportScale > WORKSPACE_BOTTOM_BAR_MAX_KEYBOARD_VIEWPORT_SCALE) return 0;
+  return composerLiftPx;
+}
+
 export function getWorkspaceBottomBarShellStyle(
   mobile: boolean,
-  keyboardInsetPx: number,
   suppressBottomInset: boolean
 ): CSSProperties {
-  return {
-    ...getChatroomMobileFooterSafeAreaStyle(mobile, { suppressBottomInset }),
-    ...getMobileStickyFooterOffsetStyle(keyboardInsetPx),
-  };
+  return getChatroomMobileFooterSafeAreaStyle(mobile, { suppressBottomInset });
 }
 
 export function WorkspaceBottomBarShell({ children }: { children: ReactNode }) {
-  const isDesktop = useIsDesktop(640);
+  const isDesktop = useIsDesktop(WORKSPACE_BOTTOM_BAR_MOBILE_BREAKPOINT_PX);
   const mobile = !isDesktop;
-  // Lift: unchanged, composer-focus gated.
-  const keyboardInsetPx = useMainChatComposerKeyboardInset(mobile);
   // Suppression: keyboard geometry only, never focus, and never while pinch-zoomed.
   const visualViewportInsetPx = useVisualViewportKeyboardInset(mobile); // Android: keyboard height
   const visualViewportOffsetTopPx = useVisualViewportOffsetTop(mobile); // iOS: keyboard height via layout scroll
@@ -1045,7 +1058,7 @@ export function WorkspaceBottomBarShell({ children }: { children: ReactNode }) {
   );
 
   // A tap on the bar must not blur the main composer. A blur between mousedown and click
-  // moves the bar (lift and padding) and drops the tap.
+  // removes the layout's keyboard reservation and drops the tap.
   const handleMouseDown = useCallback(
     (e: ReactMouseEvent<HTMLDivElement>) => {
       if (mobile && isMainChatComposerFocused()) e.preventDefault();
@@ -1059,7 +1072,7 @@ export function WorkspaceBottomBarShell({ children }: { children: ReactNode }) {
       data-bottom-inset={mobile && suppressBottomInset ? 'suppressed' : 'present'}
       onMouseDown={handleMouseDown}
       className="shrink-0 border-t-2 border-chatroom-border-strong bg-chatroom-bg-primary select-none"
-      style={getWorkspaceBottomBarShellStyle(mobile, keyboardInsetPx, suppressBottomInset)}
+      style={getWorkspaceBottomBarShellStyle(mobile, suppressBottomInset)}
     >
       <div
         data-testid="workspace-bottom-bar-content"
@@ -1087,7 +1100,7 @@ export const WorkspaceBottomBar = memo(function WorkspaceBottomBar({
   const [switchOpen, setSwitchOpen] = useState(false);
   const desktopTriggerRef = useRef<HTMLButtonElement>(null);
   const mobileTriggerRef = useRef<HTMLButtonElement>(null);
-  const isDesktop = useIsDesktop(640);
+  const isDesktop = useIsDesktop(WORKSPACE_BOTTOM_BAR_MOBILE_BREAKPOINT_PX);
 
   const openSwitch = useCallback(() => {
     setMobileModalOpen(false);

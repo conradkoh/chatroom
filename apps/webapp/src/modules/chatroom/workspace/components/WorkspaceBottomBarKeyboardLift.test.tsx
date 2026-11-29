@@ -1,7 +1,9 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { WorkspaceBottomBarShell } from './WorkspaceBottomBar';
+import { WorkspaceBottomBarShell, useWorkspaceBottomBarKeyboardLiftPx } from './WorkspaceBottomBar';
+
+import { getKeyboardInsetLayoutStyle } from '@/hooks/getKeyboardInsetLayoutStyle';
 
 vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => false }));
 
@@ -35,59 +37,55 @@ afterEach(() => {
   delete (document.documentElement as { clientHeight?: number }).clientHeight;
 });
 
-function renderShellWithComposer() {
-  const view = render(
-    <>
-      <div data-main-chat-composer="">
-        <textarea data-testid="composer" />
-      </div>
-      <WorkspaceBottomBarShell>
-        <span>content</span>
-      </WorkspaceBottomBarShell>
-    </>
-  );
-  return { ...view, composer: screen.getByTestId('composer') as HTMLTextAreaElement };
+function installComposer(): HTMLTextAreaElement {
+  const root = document.createElement('div');
+  root.setAttribute('data-main-chat-composer', '');
+  const textarea = document.createElement('textarea');
+  root.appendChild(textarea);
+  document.body.appendChild(root);
+  return textarea;
 }
 
-const transform = () => screen.getByTestId('workspace-bottom-bar').style.transform;
-const bottomInset = () =>
-  screen.getByTestId('workspace-bottom-bar').getAttribute('data-bottom-inset');
+const lift = (mobile = true) => renderHook(() => useWorkspaceBottomBarKeyboardLiftPx(mobile));
 
-describe('WorkspaceBottomBarShell lift with a browser visualViewport', () => {
-  it('lifts by the keyboard height once the composer is focused and the keyboard settles', () => {
-    const { composer } = renderShellWithComposer();
+describe('useWorkspaceBottomBarKeyboardLiftPx', () => {
+  it('returns the keyboard height once the composer is focused and the keyboard settles', () => {
+    const composer = installComposer();
+    const { result } = lift();
     act(() => composer.focus());
     act(() => vi.advanceTimersByTime(SETTLE_MS));
-    expect(transform()).toBe('translateY(-300px)');
+    expect(result.current).toBe(300);
   });
 
   it('keeps the lift when the browser pans the viewport after the keyboard settles', () => {
-    const { composer } = renderShellWithComposer();
+    const composer = installComposer();
+    const { result } = lift();
     act(() => composer.focus());
     act(() => vi.advanceTimersByTime(1000)); // well past the follow window
-    expect(bottomInset()).toBe('suppressed');
+    expect(result.current).toBe(300);
     act(() => {
       viewport.offsetTop = 120; // user pans the page up to reveal the header
       viewport.dispatchEvent(new Event('scroll'));
     });
     act(() => vi.advanceTimersByTime(SETTLE_MS));
-    expect(transform()).toBe('translateY(-300px)');
-    expect(bottomInset()).toBe('suppressed');
+    expect(result.current).toBe(300);
   });
 
   it('still follows a scroll that lands while the keyboard is settling (iOS scroll-into-view)', () => {
-    const { composer } = renderShellWithComposer();
+    const composer = installComposer();
+    const { result } = lift();
     act(() => composer.focus());
     act(() => {
       viewport.offsetTop = 40;
       viewport.dispatchEvent(new Event('scroll'));
     });
     act(() => vi.advanceTimersByTime(SETTLE_MS));
-    expect(transform()).toBe('translateY(-260px)');
+    expect(result.current).toBe(260);
   });
 
   it('does not follow a pan that lands after the follow window, even one trailing an in-window scroll', () => {
-    const { composer } = renderShellWithComposer();
+    const composer = installComposer();
+    const { result } = lift();
     act(() => composer.focus()); // window armed at t=0, closes at 600 ms
     act(() => vi.advanceTimersByTime(590));
     act(() => {
@@ -100,11 +98,12 @@ describe('WorkspaceBottomBarShell lift with a browser visualViewport', () => {
       viewport.dispatchEvent(new Event('scroll'));
     });
     act(() => vi.advanceTimersByTime(1000));
-    expect(transform()).toBe('translateY(-180px)');
+    expect(result.current).toBe(180);
   });
 
   it('re-lifts when the keyboard height changes', () => {
-    const { composer } = renderShellWithComposer();
+    const composer = installComposer();
+    const { result } = lift();
     act(() => composer.focus());
     act(() => vi.advanceTimersByTime(1000));
     act(() => {
@@ -113,15 +112,76 @@ describe('WorkspaceBottomBarShell lift with a browser visualViewport', () => {
       viewport.dispatchEvent(new Event('resize'));
     });
     act(() => vi.advanceTimersByTime(SETTLE_MS));
-    expect(transform()).toBe('translateY(-230px)');
+    expect(result.current).toBe(230);
   });
 
   it('clears the lift when the composer loses focus', () => {
-    const { composer } = renderShellWithComposer();
+    const composer = installComposer();
+    const { result } = lift();
     act(() => composer.focus());
     act(() => vi.advanceTimersByTime(SETTLE_MS));
     act(() => composer.blur());
     act(() => vi.advanceTimersByTime(SETTLE_MS));
-    expect(transform()).toBe('');
+    expect(result.current).toBe(0);
+  });
+
+  it('returns 0 on desktop even when the composer is focused', () => {
+    const composer = installComposer();
+    const { result } = lift(false);
+    act(() => composer.focus());
+    act(() => vi.advanceTimersByTime(SETTLE_MS));
+    expect(result.current).toBe(0);
+  });
+
+  it('returns 0 under pinch-zoom with a non-zero offsetTop instead of reserving the fake occlusion', () => {
+    const composer = installComposer();
+    // 800px layout pinched to 2x reads as 400px visible; panned 60px leaves 340px "occlusion".
+    viewport.scale = 2;
+    viewport.height = LAYOUT_HEIGHT_PX / 2;
+    viewport.offsetTop = 60;
+    const { result } = lift();
+    act(() => composer.focus());
+    act(() => vi.advanceTimersByTime(SETTLE_MS));
+    expect(result.current).toBe(0);
+    // The chatroom root maps 0 to no padding, so the column cannot reflow.
+    expect(getKeyboardInsetLayoutStyle(result.current)).toEqual({});
+  });
+
+  it('keeps the lift at scale 1.01 and drops it once the scale exceeds the threshold', () => {
+    const composer = installComposer();
+    const { result } = lift();
+    act(() => composer.focus());
+    act(() => vi.advanceTimersByTime(SETTLE_MS));
+    expect(result.current).toBe(300);
+
+    act(() => {
+      viewport.scale = 1.01;
+      viewport.dispatchEvent(new Event('resize'));
+    });
+    act(() => vi.advanceTimersByTime(SETTLE_MS));
+    expect(result.current).toBe(300);
+
+    act(() => {
+      viewport.scale = 1.02;
+      viewport.dispatchEvent(new Event('resize'));
+    });
+    act(() => vi.advanceTimersByTime(SETTLE_MS));
+    expect(result.current).toBe(0);
+  });
+});
+
+describe('WorkspaceBottomBarShell with a browser visualViewport', () => {
+  it('never translates the bar itself and still suppresses the safe-area inset', () => {
+    const composer = installComposer();
+    render(
+      <WorkspaceBottomBarShell>
+        <span>content</span>
+      </WorkspaceBottomBarShell>
+    );
+    act(() => composer.focus());
+    act(() => vi.advanceTimersByTime(SETTLE_MS));
+    const bar = screen.getByTestId('workspace-bottom-bar');
+    expect(bar.style.transform).toBe('');
+    expect(bar.getAttribute('data-bottom-inset')).toBe('suppressed');
   });
 });

@@ -244,7 +244,7 @@ test.describe('Mobile picker harness', { tag: [TAG_DOWNSTREAM] }, () => {
     await expect.poll(() => barTransform(page)).toBe('');
   });
 
-  test('bottom bar suppresses inset and lifts under Android-style keyboard inset', async ({
+  test('bottom bar suppresses inset and leaves the keyboard lift to the layout', async ({
     page,
   }) => {
     await setHarnessKeyboardInset(page, 300);
@@ -254,7 +254,7 @@ test.describe('Mobile picker harness', { tag: [TAG_DOWNSTREAM] }, () => {
       'suppressed'
     );
     await expect.poll(() => barPaddingBottom(page)).toBe('');
-    await expect.poll(() => barTransform(page)).toBe('translateY(-300px)');
+    await expect.poll(() => barTransform(page)).toBe('');
   });
 
   test('bottom bar suppresses inset without lifting under iOS-style viewport offset', async ({
@@ -276,7 +276,13 @@ test.describe('Mobile picker harness', { tag: [TAG_DOWNSTREAM] }, () => {
     await setHarnessKeyboardInset(page, 300);
     const composer = page.getByTestId('bar-harness-composer');
     await composer.focus();
-    await expect.poll(() => barTransform(page)).toBe('translateY(-300px)');
+    await expect
+      .poll(() =>
+        page
+          .getByTestId('bar-harness-chatroom-root')
+          .evaluate((el) => (el as HTMLElement).style.paddingBottom)
+      )
+      .toBe('300px');
     const button = page.getByTestId('bar-harness-button');
     await button.scrollIntoViewIfNeeded();
     const barBefore = await page.getByTestId('workspace-bottom-bar').boundingBox();
@@ -284,6 +290,49 @@ test.describe('Mobile picker harness', { tag: [TAG_DOWNSTREAM] }, () => {
     await expect(page.getByTestId('bar-harness-taps')).toHaveText('1');
     await expect(composer).toBeFocused();
     expect(await page.getByTestId('workspace-bottom-bar').boundingBox()).toEqual(barBefore);
+  });
+
+  test('bottom bar stays in flow below the composer while the keyboard lift is active', async ({
+    page,
+  }) => {
+    await setHarnessKeyboardInset(page, 300);
+    const composer = page.getByTestId('bar-harness-composer');
+    await composer.scrollIntoViewIfNeeded();
+    await composer.focus();
+    const root = page.getByTestId('bar-harness-chatroom-root');
+    await expect
+      .poll(() => root.evaluate((el) => (el as HTMLElement).style.paddingBottom))
+      .toBe('300px');
+    await expect.poll(() => barTransform(page)).toBe('');
+
+    const geometry = await page.evaluate(() => {
+      const composerRoot = document.querySelector(
+        '[data-main-chat-composer]'
+      ) as HTMLElement | null;
+      const bar = document.querySelector(
+        '[data-testid="workspace-bottom-bar"]'
+      ) as HTMLElement | null;
+      const harnessRoot = document.querySelector(
+        '[data-testid="bar-harness-chatroom-root"]'
+      ) as HTMLElement | null;
+      if (!composerRoot || !bar || !harnessRoot) throw new Error('missing harness geometry nodes');
+      const c = composerRoot.getBoundingClientRect();
+      const b = bar.getBoundingClientRect();
+      const r = harnessRoot.getBoundingClientRect();
+      return {
+        composerBottom: c.bottom,
+        barTop: b.top,
+        barBottom: b.bottom,
+        rootBottom: r.bottom,
+      };
+    });
+
+    // No overlap: the bar's top is at (or below) the composer's bottom.
+    expect(geometry.barTop).toBeGreaterThanOrEqual(geometry.composerBottom - 0.5);
+    // Directly below: the bar does not float away from the composer.
+    expect(geometry.barTop).toBeLessThanOrEqual(geometry.composerBottom + 0.5);
+    // The bar content sits above the reserved keyboard strip.
+    expect(geometry.barBottom).toBeLessThanOrEqual(geometry.rootBottom - 300 + 0.5);
   });
 
   test('bottom bar stays suppressed after composer blur while keyboard still covers it', async ({

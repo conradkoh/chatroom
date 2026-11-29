@@ -122,7 +122,11 @@ import { FileTabBar } from './workspace/components/FileTabBar';
 import { MarkdownFileEditorPane } from './workspace/components/MarkdownFileEditorPane';
 import { MarkdownPreviewPane } from './workspace/components/MarkdownPreviewPane';
 import { SourceControlPanel } from './workspace/components/panels/SourceControlPanel';
-import { WorkspaceBottomBar } from './workspace/components/WorkspaceBottomBar';
+import {
+  WORKSPACE_BOTTOM_BAR_MOBILE_BREAKPOINT_PX,
+  WorkspaceBottomBar,
+  useWorkspaceBottomBarKeyboardLiftPx,
+} from './workspace/components/WorkspaceBottomBar';
 import { WorkspaceHeaderRow } from './workspace/components/WorkspaceTabBar';
 import { isMarkdownFile, shouldOpenInEditableExplorerPane } from './workspace/file-renderers';
 import { useMultiWorkspaceFileSync } from './workspace/files';
@@ -148,8 +152,10 @@ import { InlineFeedback } from '@/components/inline-feedback';
 import { ChatroomLoader } from '@/components/ui/chatroom-loader';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { PromptsProvider } from '@/contexts/PromptsContext';
+import { getKeyboardInsetLayoutStyle } from '@/hooks/getKeyboardInsetLayoutStyle';
 import { useCopyOwnedFeedback } from '@/hooks/useCopyOwnedFeedback';
 import { useFeedback } from '@/hooks/useFeedback';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { useSendLocalAction } from '@/hooks/useSendLocalAction';
 import { getAppTitle } from '@/lib/environment';
 import { exhaustive } from '@/lib/exhaustive';
@@ -853,6 +859,10 @@ function ChatroomDashboardContent({
 
   // Sidebar visibility state - persisted per chatroom; forced hidden on small screens
   const isSmallScreen = useIsSmallScreen();
+  // The keyboard lift belongs to the layout, not the bar: reserving the inset here keeps the
+  // composer and the bottom bar in flow, so the bar can never be painted over the composer.
+  const isMobileBottomBar = !useIsDesktop(WORKSPACE_BOTTOM_BAR_MOBILE_BREAKPOINT_PX);
+  const keyboardLiftPx = useWorkspaceBottomBarKeyboardLiftPx(isMobileBottomBar);
   const { visible: sidebarVisible, setVisible: setSidebarVisible } =
     useAgentSidebarOpen(isSmallScreen);
 
@@ -1971,7 +1981,10 @@ function ChatroomDashboardContent({
           >
             <WorkspaceFileLinkProvider onOpenFile={handleWorkspaceFileLinkClick}>
               <>
-                <div className="chatroom-root flex flex-col h-full overflow-hidden bg-chatroom-bg-primary text-chatroom-text-primary font-sans">
+                <div
+                  className="chatroom-root flex flex-col h-full overflow-hidden bg-chatroom-bg-primary text-chatroom-text-primary font-sans"
+                  style={getKeyboardInsetLayoutStyle(keyboardLiftPx)}
+                >
                   <div className="flex flex-1 overflow-hidden relative min-h-0">
                     {/* Activity Bar — VSCode-style icon sidebar (always render, even before workspace loads) */}
                     <ActivityBar

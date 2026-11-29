@@ -13,7 +13,6 @@ const mockUseIsDesktop = vi.fn();
 const mockUseKeyboardInset = vi.fn(); // raw visualViewport inset (Android)
 const mockUseViewportOffsetTop = vi.fn(); // raw visualViewport offsetTop (iOS)
 const mockUseViewportScale = vi.fn(); // visualViewport.scale (pinch-zoom factor)
-const mockUseMainChatComposerFocused = vi.fn();
 const mockUseChatroomWorkspace = vi.fn();
 
 function serializeShellHierarchy(outer: HTMLElement) {
@@ -64,8 +63,6 @@ vi.mock('@/hooks/useMobileKeyboard', async (importOriginal) => {
     useVisualViewportKeyboardInset: (enabled?: boolean) => (enabled ? mockUseKeyboardInset() : 0),
     useVisualViewportOffsetTop: (enabled?: boolean) => (enabled ? mockUseViewportOffsetTop() : 0),
     useVisualViewportScale: (enabled?: boolean) => (enabled ? mockUseViewportScale() : 1),
-    useMainChatComposerKeyboardInset: (enabled?: boolean) =>
-      enabled && mockUseMainChatComposerFocused() ? mockUseKeyboardInset() : 0,
   };
 });
 
@@ -75,7 +72,6 @@ describe('WorkspaceBottomBarShell', () => {
     mockUseKeyboardInset.mockReturnValue(0);
     mockUseViewportOffsetTop.mockReturnValue(0);
     mockUseViewportScale.mockReturnValue(1);
-    mockUseMainChatComposerFocused.mockReturnValue(false);
   });
 
   const bar = () => screen.getByTestId('workspace-bottom-bar');
@@ -98,9 +94,8 @@ describe('WorkspaceBottomBarShell', () => {
     expect(bar()).toBeInTheDocument();
   });
 
-  it('keeps bottom inset present when composer is focused and no keyboard is present', () => {
+  it('keeps bottom inset present with no keyboard present', () => {
     vi.useFakeTimers();
-    mockUseMainChatComposerFocused.mockReturnValue(true);
     renderShell();
     act(() => vi.advanceTimersByTime(300)); // settle window
     expect(bar().getAttribute('data-bottom-inset')).toBe('present');
@@ -108,21 +103,19 @@ describe('WorkspaceBottomBarShell', () => {
     vi.useRealTimers();
   });
 
-  it('suppresses bottom inset and lifts with Android-style visualViewport inset (composer focused)', () => {
+  it('suppresses bottom inset with an Android-style visualViewport inset and never transforms the bar', () => {
     vi.useFakeTimers();
     mockUseKeyboardInset.mockReturnValue(300);
-    mockUseMainChatComposerFocused.mockReturnValue(true);
     renderShell();
     act(() => vi.advanceTimersByTime(300)); // settle window
     expect(bar().getAttribute('data-bottom-inset')).toBe('suppressed');
-    expect(bar().style.transform).toBe('translateY(-300px)');
+    expect(bar().style.transform).toBe('');
     vi.useRealTimers();
   });
 
-  it('suppresses bottom inset without lifting with iOS-style offsetTop (composer focused)', () => {
+  it('suppresses bottom inset without lifting with iOS-style offsetTop', () => {
     vi.useFakeTimers();
     mockUseViewportOffsetTop.mockReturnValue(300);
-    mockUseMainChatComposerFocused.mockReturnValue(true);
     renderShell();
     act(() => vi.advanceTimersByTime(300)); // settle window
     expect(bar().getAttribute('data-bottom-inset')).toBe('suppressed');
@@ -143,7 +136,6 @@ describe('WorkspaceBottomBarShell', () => {
   it('restores bottom inset once the keyboard closes', () => {
     vi.useFakeTimers();
     mockUseKeyboardInset.mockReturnValue(300);
-    mockUseMainChatComposerFocused.mockReturnValue(true);
     const { rerender } = renderShell();
     act(() => vi.advanceTimersByTime(300)); // settle window
     expect(bar().getAttribute('data-bottom-inset')).toBe('suppressed');
@@ -172,7 +164,6 @@ describe('WorkspaceBottomBarShell', () => {
     mockUseIsDesktop.mockReturnValue(true);
     mockUseKeyboardInset.mockReturnValue(300);
     mockUseViewportOffsetTop.mockReturnValue(300);
-    mockUseMainChatComposerFocused.mockReturnValue(true);
     renderShell();
     act(() => vi.advanceTimersByTime(300)); // settle window
     expect(bar().getAttribute('data-bottom-inset')).toBe('present');
@@ -185,7 +176,7 @@ describe('WorkspaceBottomBarShell', () => {
     expect(bar().className).not.toMatch(/transition/);
   });
 
-  it('does not lift when inset is present but composer not focused', () => {
+  it('never translates the bar when a keyboard inset is present', () => {
     mockUseKeyboardInset.mockReturnValue(300);
     vi.useFakeTimers();
     renderShell();
@@ -206,25 +197,24 @@ describe('WorkspaceBottomBarShell', () => {
     expect(inner.className).toContain('min-h-[32px]');
   });
 
-  it('composes mobile shell safe-area and keyboard transform styles', () => {
-    expect(getWorkspaceBottomBarShellStyle(true, 300, true).transform).toBe('translateY(-300px)');
-    expect(getWorkspaceBottomBarShellStyle(false, 300, true).transform).toBe('translateY(-300px)');
+  it('composes mobile shell safe-area styles without a keyboard transform', () => {
+    expect(getWorkspaceBottomBarShellStyle(true, true).transform).toBeUndefined();
+    expect(getWorkspaceBottomBarShellStyle(false, true).transform).toBeUndefined();
   });
 
   it('keeps env() bottom padding when not suppressed, drops it when suppressed (mobile)', () => {
-    expect(getWorkspaceBottomBarShellStyle(true, 0, false).paddingBottom).toBe(
+    expect(getWorkspaceBottomBarShellStyle(true, false).paddingBottom).toBe(
       'env(safe-area-inset-bottom, 0px)'
     );
-    expect(getWorkspaceBottomBarShellStyle(true, 0, true).paddingBottom).toBeUndefined();
+    expect(getWorkspaceBottomBarShellStyle(true, true).paddingBottom).toBeUndefined();
   });
 
-  it('lifts footer when composer focused with keyboard inset', () => {
+  it('never translates the bar when the keyboard inset is active', () => {
     vi.useFakeTimers();
     mockUseKeyboardInset.mockReturnValue(300);
-    mockUseMainChatComposerFocused.mockReturnValue(true);
     renderShell();
     act(() => vi.advanceTimersByTime(300)); // settle window
-    expect(screen.getByTestId('workspace-bottom-bar').style.transform).toBe('translateY(-300px)');
+    expect(screen.getByTestId('workspace-bottom-bar').style.transform).toBe('');
     vi.useRealTimers();
   });
 
@@ -280,7 +270,6 @@ describe('WorkspaceBottomBarShell tap guard', () => {
     mockUseKeyboardInset.mockReturnValue(0);
     mockUseViewportOffsetTop.mockReturnValue(0);
     mockUseViewportScale.mockReturnValue(1);
-    mockUseMainChatComposerFocused.mockReturnValue(false);
   });
 
   const renderWithComposer = (onChildClick: () => void = () => {}) =>
@@ -337,7 +326,6 @@ describe('runtime hierarchy snapshots', () => {
     mockUseKeyboardInset.mockReturnValue(0);
     mockUseViewportOffsetTop.mockReturnValue(0);
     mockUseViewportScale.mockReturnValue(1);
-    mockUseMainChatComposerFocused.mockReturnValue(false);
   });
   const renderSnapshot = () =>
     render(
@@ -368,15 +356,11 @@ describe('runtime hierarchy snapshots', () => {
   `);
     vi.useRealTimers();
   });
-  it('mobile — keyboard open, composer focused (lifted)', () => {
+  it('mobile — keyboard open, bar never translates', () => {
     vi.useFakeTimers();
     mockUseKeyboardInset.mockReturnValue(300);
-    mockUseMainChatComposerFocused.mockReturnValue(true);
     renderSnapshot();
     act(() => vi.advanceTimersByTime(300));
-    expect(screen.getByTestId('workspace-bottom-bar').style.transform).toContain(
-      'translateY(-300px)'
-    );
     expect(snapshot()).toMatchInlineSnapshot(`
     {
       "inner": {
@@ -389,7 +373,7 @@ describe('runtime hierarchy snapshots', () => {
         "paddingLeft": "",
         "paddingRight": "",
         "testId": "workspace-bottom-bar",
-        "transform": "translateY(-300px)",
+        "transform": "",
       },
     }
   `);
@@ -419,9 +403,8 @@ describe('runtime hierarchy snapshots', () => {
   `);
     vi.useRealTimers();
   });
-  it('mobile — composer focused, no inset (iOS fallback)', () => {
+  it('mobile — no keyboard inset (iOS fallback)', () => {
     vi.useFakeTimers();
-    mockUseMainChatComposerFocused.mockReturnValue(true);
     renderSnapshot();
     act(() => vi.advanceTimersByTime(300));
     expect(screen.getByTestId('workspace-bottom-bar').style.transform).toBe('');
@@ -447,7 +430,6 @@ describe('runtime hierarchy snapshots', () => {
     vi.useFakeTimers();
     mockUseIsDesktop.mockReturnValue(true);
     mockUseKeyboardInset.mockReturnValue(300);
-    mockUseMainChatComposerFocused.mockReturnValue(true);
     renderSnapshot();
     act(() => vi.advanceTimersByTime(300));
     expect(screen.getByTestId('workspace-bottom-bar').style.cssText).toBe('');
@@ -486,7 +468,6 @@ describe('WorkspaceBottomBar workspace-path copy', () => {
     mockUseKeyboardInset.mockReturnValue(0);
     mockUseViewportOffsetTop.mockReturnValue(0);
     mockUseViewportScale.mockReturnValue(1);
-    mockUseMainChatComposerFocused.mockReturnValue(false);
     mockUseChatroomWorkspace.mockReturnValue({
       chatroomId: 'chatroom-1',
       workspaces: [workspace],
@@ -535,7 +516,6 @@ describe('WorkspaceBottomBar switch-workspace entry points', () => {
     mockUseKeyboardInset.mockReturnValue(0);
     mockUseViewportOffsetTop.mockReturnValue(0);
     mockUseViewportScale.mockReturnValue(1);
-    mockUseMainChatComposerFocused.mockReturnValue(false);
     mockUseChatroomWorkspace.mockReturnValue({
       chatroomId: 'chatroom-1',
       workspaces: [workspace],
