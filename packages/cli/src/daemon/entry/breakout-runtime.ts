@@ -57,6 +57,8 @@ export function configureBreakoutGatewayHandoff(handoff: CliGateway['handoff']):
 function breakoutGatewayFor(context: BreakoutRuntimeContext): BreakoutGatewayRuntime {
   gatewayRuntime ??= createBreakoutGatewayRuntime({
     docker: getDaemonDockerCli(),
+    // Startup visibility for the one port a room container may dial.
+    log: (message) => console.log(`[BreakoutGateway] ${message}`),
     handoff: async (args) => {
       if (!breakoutHandoff) {
         throw new BreakoutRuntimeError(

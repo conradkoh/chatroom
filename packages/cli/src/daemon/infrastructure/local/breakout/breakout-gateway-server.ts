@@ -250,7 +250,8 @@ export async function startBreakoutGatewayServer(
   });
 
   const port = await listenOn(server, deps.bindHost);
-  (deps.log ?? (() => undefined))(`BreakoutGateway listening on ${deps.bindHost}:${port}`);
+  // The channel prefix is added by the daemon (`[BreakoutGateway] ...`); never log the token.
+  (deps.log ?? (() => undefined))(`listening on ${deps.bindHost}:${port}`);
 
   return {
     port,
