@@ -49,7 +49,12 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { useFeedback } from '@/hooks/useFeedback';
 
-export function WorkQueue({ chatroomId, onRegisterActions }: WorkQueueProps) {
+export function WorkQueue({
+  chatroomId,
+  onRegisterActions,
+  hideBacklog = false,
+  onOpenParent,
+}: WorkQueueProps) {
   const [isBacklogCreateModalOpen, setIsBacklogCreateModalOpen] = useState(false);
   const [isQueueFrontModalOpen, setIsQueueFrontModalOpen] = useState(false);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
@@ -487,31 +492,51 @@ export function WorkQueue({ chatroomId, onRegisterActions }: WorkQueueProps) {
           ))}
         </SidebarSection.Root>
 
-        <SidebarSection.Root
-          title="Backlog"
-          count={categorizedTasks.backlog.length}
-          icon={List}
-          emptyMessage="No backlog items"
-          viewMoreCount={Math.max(0, categorizedTasks.backlog.length - SIDEBAR_PREVIEW_LIMIT)}
-          onViewMore={() => setIsBacklogQueueModalOpen(true)}
-          action={
-            <button
-              onClick={() => setIsBacklogCreateModalOpen(true)}
-              className="text-chatroom-accent hover:text-chatroom-text-primary transition-colors"
-              title="Add to backlog"
-            >
-              <Plus size={14} />
-            </button>
-          }
-        >
-          {categorizedTasks.backlog.slice(0, SIDEBAR_PREVIEW_LIMIT).map((item) => (
-            <CompactBacklogItem
-              key={item._id}
-              item={item}
-              onClick={() => setSelectedBacklogItemId(item._id)}
-            />
-          ))}
-        </SidebarSection.Root>
+        {hideBacklog ? (
+          <div
+            data-testid="work-queue-backlog-parent"
+            className="border-b-2 border-chatroom-border-strong px-3 py-2"
+          >
+            <p className="text-[10px] text-chatroom-text-muted">
+              Backlog is in the parent chatroom.
+            </p>
+            {onOpenParent ? (
+              <button
+                type="button"
+                onClick={onOpenParent}
+                className="mt-1 text-[10px] font-bold uppercase tracking-wider text-chatroom-accent hover:text-chatroom-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chatroom-accent"
+              >
+                Open parent
+              </button>
+            ) : null}
+          </div>
+        ) : (
+          <SidebarSection.Root
+            title="Backlog"
+            count={categorizedTasks.backlog.length}
+            icon={List}
+            emptyMessage="No backlog items"
+            viewMoreCount={Math.max(0, categorizedTasks.backlog.length - SIDEBAR_PREVIEW_LIMIT)}
+            onViewMore={() => setIsBacklogQueueModalOpen(true)}
+            action={
+              <button
+                onClick={() => setIsBacklogCreateModalOpen(true)}
+                className="text-chatroom-accent hover:text-chatroom-text-primary transition-colors"
+                title="Add to backlog"
+              >
+                <Plus size={14} />
+              </button>
+            }
+          >
+            {categorizedTasks.backlog.slice(0, SIDEBAR_PREVIEW_LIMIT).map((item) => (
+              <CompactBacklogItem
+                key={item._id}
+                item={item}
+                onClick={() => setSelectedBacklogItemId(item._id)}
+              />
+            ))}
+          </SidebarSection.Root>
+        )}
         {/* End of Backlog Tasks */}
       </div>
 

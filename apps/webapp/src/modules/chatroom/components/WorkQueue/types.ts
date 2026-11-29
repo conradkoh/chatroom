@@ -56,4 +56,8 @@ export interface WorkQueueProps {
     openPendingReview: () => void;
     openBacklogCreate: () => void;
   }) => void;
+  /** Room mode: the backlog lives in the parent, so hide the section and point at it. */
+  hideBacklog?: boolean;
+  /** Opens the parent chatroom; rendered by the hidden-backlog note. */
+  onOpenParent?: () => void;
 }

@@ -269,8 +269,9 @@ export const AgentPanel = memo(function AgentPanel({
         iconClassName="text-chatroom-accent"
       />
 
-      {/* Team selector — own row below the Agents header */}
-      {teams && defaultTeamId && onTeamChange && (
+      {/* Team selector — own row below the Agents header. Without a change handler the
+          team is read-only (a breakout room does not inherit a selector). */}
+      {onTeamChange && teams && defaultTeamId ? (
         <>
           <SidebarSection.Toolbar>
             <div className="flex-1 min-w-0">
@@ -304,7 +305,17 @@ export const AgentPanel = memo(function AgentPanel({
           </SidebarSection.Toolbar>
           <ApplyTopFavoritesFeedbackLine feedback={applyFeedback} className="px-3 py-1.5" />
         </>
-      )}
+      ) : teamName ? (
+        <SidebarSection.Toolbar>
+          <div
+            data-testid="agent-team-read-only"
+            aria-label={`Team ${teamName} (read-only)`}
+            className="w-full bg-chatroom-bg-tertiary border border-chatroom-border text-[10px] font-bold uppercase tracking-wider text-chatroom-text-secondary px-2 py-1.5 flex items-center justify-between"
+          >
+            <span className="truncate">{teamName}</span>
+          </div>
+        </SidebarSection.Toolbar>
+      ) : null}
       <CommandQueuePanel machineId={machineId} />
       {/* Agent rows — the right sidebar container scrolls, not this wrapper */}
       <div>

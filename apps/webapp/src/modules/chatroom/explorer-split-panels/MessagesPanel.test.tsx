@@ -1,4 +1,5 @@
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MessagesPanel } from './MessagesPanel';
@@ -12,9 +13,9 @@ vi.mock('../components/MessageInput', () => ({
 }));
 
 vi.mock('../components/timeline/ChatroomMessagesPanel', () => ({
-  ChatroomMessagesPanel: (props: unknown) => {
+  ChatroomMessagesPanel: (props: { footer?: ReactNode }) => {
     mockChatroomMessagesPanel(props);
-    return <div data-testid="chatroom-messages-panel" />;
+    return <div data-testid="chatroom-messages-panel">{props.footer}</div>;
   },
 }));
 
@@ -30,5 +31,21 @@ describe('MessagesPanel', () => {
     expect(mockChatroomMessagesPanel).toHaveBeenCalledWith(
       expect.objectContaining({ onRequestComposerFocus })
     );
+  });
+
+  it('renders MessageInput when no composer override is given', () => {
+    render(<MessagesPanel chatroomId="room-1" />);
+    expect(screen.getByTestId('message-input')).toBeInTheDocument();
+  });
+
+  it('renders the composer override instead of MessageInput', () => {
+    render(
+      <MessagesPanel
+        chatroomId="room-1"
+        composerOverride={<div data-testid="composer-override" />}
+      />
+    );
+    expect(screen.getByTestId('composer-override')).toBeInTheDocument();
+    expect(screen.queryByTestId('message-input')).toBeNull();
   });
 });

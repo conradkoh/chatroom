@@ -305,3 +305,34 @@ describe('WorkQueue queued section', () => {
     ).not.toBeInTheDocument();
   });
 });
+
+describe('WorkQueue in a breakout room', () => {
+  beforeEach(() => {
+    mocks.counts = { ...eligibleCounts, queued: 0 };
+    mocks.tasks = [];
+    mocks.pendingReview = [];
+    mocks.queued = [];
+    mocks.promote = vi.fn().mockResolvedValue({ reason: 'success' });
+    mocks.otherMutation = vi.fn().mockResolvedValue(undefined);
+  });
+
+  it('replaces the backlog section with a pointer to the parent chatroom', () => {
+    const onOpenParent = vi.fn();
+    render(<WorkQueue chatroomId={chatroomId} hideBacklog onOpenParent={onOpenParent} />);
+
+    expect(screen.getByTestId('work-queue-backlog-parent')).toHaveTextContent(
+      'Backlog is in the parent chatroom.'
+    );
+    expect(screen.queryByTitle('Add to backlog')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open parent' }));
+    expect(onOpenParent).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the backlog section when hideBacklog is not set', () => {
+    render(<WorkQueue chatroomId={chatroomId} />);
+
+    expect(screen.getByTitle('Add to backlog')).toBeInTheDocument();
+    expect(screen.queryByTestId('work-queue-backlog-parent')).not.toBeInTheDocument();
+  });
+});
