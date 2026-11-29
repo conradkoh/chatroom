@@ -25,6 +25,7 @@ import { createLogRepository } from '../infrastructure/repository/log-repository
 import { ingestChatroomEvent } from '../local-web/client/lib/socket.js';
 import { startLocalWebServer } from '../local-web/server/create-local-web-server.js';
 import { createEventStreamHub } from '../local-web/server/event-stream-hub.js';
+import { rotateLocalWebToken } from '../local-web/server/local-web-token.js';
 import { createLogStreamHub } from '../local-web/server/log-stream-hub.js';
 import {
   createCliGatewayService,
@@ -43,18 +44,23 @@ export async function startDaemon(): Promise<void> {
     onWrite: (entry) => logStreamHub.publish(entry),
   });
   let init: Awaited<ReturnType<typeof initDaemon>>;
+  // Rotated once per daemon start, before any event can be ingested or any client can connect.
+  let localWebToken = '';
   try {
     init = await initDaemon({
       logSink: logServer,
       logEvent: async (event) => {
         const port = await localWebPortReady;
-        return ingestChatroomEvent(event, port);
+        return ingestChatroomEvent(event, port, localWebToken);
       },
     });
   } catch (error) {
     logServer.close();
     throw error;
   }
+  // `localWebPortReady` only resolves once the server is listening, which is after this line, so
+  // the first `ingestChatroomEvent` always sees the rotated token.
+  localWebToken = await rotateLocalWebToken(init.machineId);
   const wsClient = await getConvexWsClient();
   let nativeDelivery: AgentWorkManager | null = null;
 
@@ -152,6 +158,7 @@ export async function startDaemon(): Promise<void> {
   const localWeb = await startLocalWebServer(
     { host: '127.0.0.1', port: localWebPort },
     {
+      token: localWebToken,
       persistence,
       streamHub: daemonDeps.streamHub,
       logRepo: createLogRepository(logServer.db),
@@ -194,7 +201,8 @@ export async function startDaemon(): Promise<void> {
     },
   });
 
-  console.log(`[daemon] Local web UI: http://127.0.0.1:${localWeb.port}/`);
+  // The token is the only credential the UI has; it is printed to the host terminal and never logged.
+  console.log(`[daemon] Local web UI: http://127.0.0.1:${localWeb.port}/#token=${localWebToken}`);
 
   const layers = daemonSessionToLayers(init);
   init.agentProcessManagerService.startProcessing();

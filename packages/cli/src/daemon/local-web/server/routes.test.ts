@@ -2,10 +2,16 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { handleHealth, handleHarnessHistory } from './routes.js';
+import { handleHealth, handleHarnessHistory, routeRequest } from './routes.js';
+import type { StreamHub } from './stream-hub.js';
 import type { PersistenceStore } from '../../infrastructure/persistence/index.js';
 
-function mockResponse(): ServerResponse & { statusCode?: number | undefined; body?: string | undefined } {
+const TOKEN = 'routes-test-token';
+
+function mockResponse(): ServerResponse & {
+  statusCode?: number | undefined;
+  body?: string | undefined;
+} {
   const res = {
     statusCode: undefined as number | undefined,
     body: undefined as string | undefined,
@@ -17,7 +23,22 @@ function mockResponse(): ServerResponse & { statusCode?: number | undefined; bod
     },
     write: vi.fn(),
   };
-  return res as unknown as ServerResponse & { statusCode?: number | undefined; body?: string | undefined };
+  return res as unknown as ServerResponse & {
+    statusCode?: number | undefined;
+    body?: string | undefined;
+  };
+}
+
+function mockRequest(url: string, authorization?: string): IncomingMessage {
+  return {
+    method: 'GET',
+    url,
+    headers: authorization ? { authorization } : {},
+  } as IncomingMessage;
+}
+
+function streamHub(): StreamHub {
+  return { publish: vi.fn(), subscribe: vi.fn() } as unknown as StreamHub;
 }
 
 describe('handleHealth', () => {
@@ -58,5 +79,60 @@ describe('handleHarnessHistory', () => {
       limit: 10,
     });
     expect(JSON.parse(res.body!)).toEqual({ lines: [line] });
+  });
+});
+
+describe('routeRequest', () => {
+  it('serves /health without a token', () => {
+    const res = mockResponse();
+    routeRequest(mockRequest('/health'), res, { streamHub: streamHub(), token: TOKEN });
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body!)).toEqual({ status: 'ok', service: 'v2-local-web' });
+  });
+
+  it('refuses /api/* without the token', () => {
+    const res = mockResponse();
+    routeRequest(mockRequest('/api/harness/history'), res, {
+      streamHub: streamHub(),
+      token: TOKEN,
+    });
+    expect(res.statusCode).toBe(401);
+    expect(JSON.parse(res.body!)).toEqual({ error: 'unauthorized' });
+  });
+
+  it('refuses /api/* with a wrong bearer token', () => {
+    const res = mockResponse();
+    routeRequest(mockRequest('/api/harness/history', 'Bearer nope'), res, {
+      streamHub: streamHub(),
+      token: TOKEN,
+    });
+    expect(res.statusCode).toBe(401);
+  });
+
+  it('serves /api/* with the bearer token', () => {
+    const res = mockResponse();
+    routeRequest(mockRequest('/api/harness/history', `Bearer ${TOKEN}`), res, {
+      streamHub: streamHub(),
+      token: TOKEN,
+    });
+    expect(res.statusCode).toBe(200);
+  });
+
+  it('refuses /events/* without the token and never subscribes', () => {
+    const hub = streamHub();
+    const res = mockResponse();
+    routeRequest(mockRequest('/events/harness-stream'), res, { streamHub: hub, token: TOKEN });
+    expect(res.statusCode).toBe(401);
+    expect(hub.subscribe).not.toHaveBeenCalled();
+  });
+
+  it('returns 404 for an unknown path even with the token', () => {
+    const res = mockResponse();
+    routeRequest(mockRequest('/nope', `Bearer ${TOKEN}`), res, {
+      streamHub: streamHub(),
+      token: TOKEN,
+    });
+    expect(res.statusCode).toBe(404);
+    expect(JSON.parse(res.body!)).toEqual({ error: 'not_found' });
   });
 });

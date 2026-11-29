@@ -8,6 +8,7 @@ const {
   initDaemon,
   startAllSubscribers,
   startLocalWebServer,
+  rotateLocalWebToken,
   createPersistenceStore,
   createDaemonDeps,
   runFork,
@@ -18,6 +19,7 @@ const {
   initDaemon: vi.fn(),
   startAllSubscribers: vi.fn(),
   startLocalWebServer: vi.fn(),
+  rotateLocalWebToken: vi.fn(async () => 'test-token'),
   createPersistenceStore: vi.fn(),
   createDaemonDeps: vi.fn(),
   runFork: vi.fn(),
@@ -65,6 +67,10 @@ vi.mock('./subscriber-registry.js', () => ({
 
 vi.mock('../local-web/server/create-local-web-server.js', () => ({
   startLocalWebServer,
+}));
+
+vi.mock('../local-web/server/local-web-token.js', () => ({
+  rotateLocalWebToken,
 }));
 
 vi.mock('../infrastructure/persistence/index.js', () => ({
@@ -199,6 +205,16 @@ describe('startDaemon', () => {
     expect(startLocalWebServer).toHaveBeenCalledWith(
       { host: '127.0.0.1', port: 12345 },
       expect.any(Object)
+    );
+  });
+
+  it('rotates a local web token and passes it to the server', async () => {
+    await startDaemon();
+
+    expect(rotateLocalWebToken).toHaveBeenCalledWith('machine-1');
+    expect(startLocalWebServer).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ token: 'test-token' })
     );
   });
 });
