@@ -1,0 +1,116 @@
+# Build and publish the breakout room Claude runtime image to GHCR on every merge to master.
+#
+# The CLI resolves ghcr.io/conradkoh/chatroom-breakout-claude:<cliVersion> at runtime
+# (packages/cli/src/daemon/infrastructure/local/breakout/breakout-container-runtime.ts), so the
+# `<cliVersion>` tag is the one that matters; `latest` and `sha-<short>` are for humans and
+# rollbacks. CHATROOM_BREAKOUT_IMAGE overrides the image for local development.
+#
+# Never push this image from a workstation: only this workflow publishes to GHCR.
+name: Publish breakout image
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+concurrency:
+  group: publish-breakout-image
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/conradkoh/chatroom-breakout-claude
+  LOCAL_IMAGE: chatroom-breakout-claude:ci
+
+jobs:
+  publish:
+    name: Build, smoke-test and push
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # pnpm must be on PATH before setup-node so its `cache: pnpm` lookup can resolve
+      # the pnpm store directory (same ordering as ci.yml).
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build CLI
+        run: pnpm turbo run build --filter=chatroom-cli
+
+      - name: Read CLI version
+        id: version
+        run: echo "version=$(node -p "require('./packages/cli/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      # Staging is the exact npm tarball users get, so the image bundles the same CLI.
+      - name: Prepare npm publish staging
+        run: pnpm --filter chatroom-cli publish:prepare
+
+      - name: Copy tarball into the build context
+        run: cp packages/cli/.npm-publish/chatroom-cli-*.tgz packages/cli/docker/breakout-claude/chatroom-cli.tgz
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # Fail here, before pushing, if the image is not runnable or leaks a credential.
+      - name: Smoke test the image
+        run: |
+          docker buildx build \
+            --platform linux/amd64 \
+            --load \
+            --tag "$LOCAL_IMAGE" \
+            packages/cli/docker/breakout-claude
+          docker run --rm "$LOCAL_IMAGE" sh -c 'test "$(id -u)" != 0'
+          docker run --rm "$LOCAL_IMAGE" sh -c 'claude --version && chatroom --version'
+          docker run --rm "$LOCAL_IMAGE" sh -c 'test -d /workspace -a -w /workspace'
+          docker run --rm "$LOCAL_IMAGE" sh -c 'test -z "$ANTHROPIC_API_KEY" && test -z "$CLAUDE_CODE_OAUTH_TOKEN"'
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=${{ steps.version.outputs.version }}
+            type=sha,prefix=sha-
+            type=raw,value=latest
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: packages/cli/docker/breakout-claude
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
