@@ -1,0 +1,92 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { UsePaginatedQueryResult } from 'convex/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { BreakoutRetiredSection } from './BreakoutRetiredSection';
+import type { BreakoutRoomSummary } from '../lib/breakoutCopy';
+
+const mocks = vi.hoisted(() => ({ paginated: vi.fn() }));
+
+vi.mock('convex-helpers/react/sessions', () => ({
+  useSessionPaginatedQuery: (query: unknown, args: unknown, options: unknown) =>
+    mocks.paginated(query, args, options),
+  useSessionQuery: () => undefined,
+}));
+
+const RETIRED: BreakoutRoomSummary = {
+  chatroomId: 'room-0' as never,
+  name: 'Breakout 0',
+  teamName: 'duo',
+  machineName: 'laptop-m2',
+  retiredAt: Date.now() - 2 * 86_400_000,
+  retiredReason: 'user',
+};
+
+function page(
+  status: 'LoadingFirstPage' | 'CanLoadMore' | 'Exhausted',
+  results: BreakoutRoomSummary[]
+): UsePaginatedQueryResult<BreakoutRoomSummary> {
+  const loadMore = vi.fn();
+  if (status === 'LoadingFirstPage') return { results, status, isLoading: true, loadMore };
+  return { results, status, isLoading: false, loadMore };
+}
+
+describe('BreakoutRetiredSection', () => {
+  beforeEach(() => {
+    mocks.paginated.mockReset();
+    mocks.paginated.mockReturnValue(undefined);
+  });
+
+  it('skips the query while collapsed', () => {
+    render(<BreakoutRetiredSection parentChatroomId={'parent-1' as never} onOpenRoom={vi.fn()} />);
+    expect(mocks.paginated).toHaveBeenLastCalledWith(expect.anything(), 'skip', {
+      initialNumItems: 20,
+    });
+    expect(screen.getByTestId('breakout-retired-trigger')).toHaveTextContent('Retired');
+  });
+
+  it('loads the first page when opened and opens a retired room', async () => {
+    const user = userEvent.setup();
+    const onOpenRoom = vi.fn();
+    render(
+      <BreakoutRetiredSection parentChatroomId={'parent-1' as never} onOpenRoom={onOpenRoom} />
+    );
+
+    mocks.paginated.mockReturnValue(page('Exhausted', [RETIRED]));
+    await user.click(screen.getByTestId('breakout-retired-trigger'));
+
+    expect(mocks.paginated).toHaveBeenLastCalledWith(
+      expect.anything(),
+      { parentChatroomId: 'parent-1' },
+      { initialNumItems: 20 }
+    );
+    expect(screen.getByTestId('breakout-retired-trigger')).toHaveTextContent('Retired (1)');
+    expect(screen.getByTestId('breakout-retired-row')).toHaveTextContent(
+      'duo · laptop-m2 · retired'
+    );
+
+    await user.click(screen.getByTestId('breakout-retired-row'));
+    expect(onOpenRoom).toHaveBeenCalledWith('room-0');
+  });
+
+  it('shows Load more only while more pages exist, and loads the next page', async () => {
+    const user = userEvent.setup();
+    const paged = page('CanLoadMore', [RETIRED]);
+    mocks.paginated.mockReturnValue(paged);
+    render(<BreakoutRetiredSection parentChatroomId={'parent-1' as never} onOpenRoom={vi.fn()} />);
+
+    await user.click(screen.getByTestId('breakout-retired-trigger'));
+    await user.click(screen.getByTestId('breakout-retired-load-more'));
+
+    expect(paged.loadMore).toHaveBeenCalledWith(20);
+  });
+
+  it('shows the empty copy when the opened section has no retired rooms', async () => {
+    const user = userEvent.setup();
+    mocks.paginated.mockReturnValue(page('Exhausted', []));
+    render(<BreakoutRetiredSection parentChatroomId={'parent-1' as never} onOpenRoom={vi.fn()} />);
+    await user.click(screen.getByTestId('breakout-retired-trigger'));
+    expect(screen.getByTestId('breakout-retired-empty')).toHaveTextContent('No retired rooms.');
+  });
+});
