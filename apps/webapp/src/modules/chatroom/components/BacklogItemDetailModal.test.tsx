@@ -59,16 +59,39 @@ vi.mock('../features/breakout-rooms/hooks/useBreakoutRooms', () => ({
   }),
 }));
 
+interface ChatroomTeamMock {
+  structure:
+    { teamId: string; teamName: string; roles: { role: string }[]; entryPoint: string } | undefined;
+  teamId: string | undefined;
+  teamName: string | undefined;
+  teamRoles: string[];
+  entryPoint: string | undefined;
+  isLoading: boolean;
+}
+
+// The parent team is mutable so a test can resolve it after the deploy dialog has mounted.
+const teamState = vi.hoisted(() => ({
+  current: null as ChatroomTeamMock | null,
+}));
+
 vi.mock('../hooks/useChatroomTeam', () => ({
-  useChatroomTeam: () => ({
+  useChatroomTeam: () => teamState.current,
+}));
+
+function duoTeam(): ChatroomTeamMock {
+  return {
     structure: { teamId: 'duo', teamName: 'Duo', roles: [], entryPoint: 'planner' },
     teamId: 'duo',
     teamName: 'Duo',
-    teamRoles: [],
+    teamRoles: ['planner', 'builder'],
     entryPoint: 'planner',
     isLoading: false,
-  }),
-}));
+  };
+}
+
+beforeEach(() => {
+  teamState.current = duoTeam();
+});
 
 const mockDeleteBacklogItem = vi.fn().mockResolvedValue({ success: true });
 
@@ -379,6 +402,7 @@ describe('BacklogItemDetailModal deploy to breakout', () => {
     resetOverlayDismissStackForTests();
     mocks.createRoom.mockReset();
     mocks.createRoom.mockResolvedValue({ chatroomId: 'room-9' });
+    teamState.current = duoTeam();
   });
 
   afterEach(() => {
@@ -428,6 +452,35 @@ describe('BacklogItemDetailModal deploy to breakout', () => {
       'Test backlog item'
     );
     expect(within(dialog).getByText('Duo')).toBeInTheDocument();
+  });
+
+  it('submits the parent team when it resolves after the deploy dialog opens', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    teamState.current = {
+      structure: undefined,
+      teamId: undefined,
+      teamName: undefined,
+      teamRoles: [],
+      entryPoint: undefined,
+      isLoading: true,
+    };
+    const { rerender } = render(
+      <BacklogItemDetailModal isOpen item={makeBacklogItem('backlog')} onClose={onClose} />
+    );
+
+    await user.click(screen.getByTestId('backlog-detail-deploy'));
+    // The dialog mounted before the parent team arrived: the global default (Trio) is shown.
+    expect(await screen.findByText('Trio')).toBeInTheDocument();
+
+    teamState.current = duoTeam();
+    rerender(<BacklogItemDetailModal isOpen item={makeBacklogItem('backlog')} onClose={onClose} />);
+
+    expect(await screen.findByText('Duo')).toBeInTheDocument();
+    await user.click(screen.getByTestId('create-breakout-room-submit'));
+
+    await waitFor(() => expect(mocks.createRoom).toHaveBeenCalledTimes(1));
+    expect(mocks.createRoom.mock.calls[0][0].teamStructureId).toBe('duo');
   });
 
   it('closes the dialog and the detail after a successful deploy', async () => {

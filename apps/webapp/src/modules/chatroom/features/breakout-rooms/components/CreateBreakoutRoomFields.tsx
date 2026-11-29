@@ -13,7 +13,7 @@ export interface CreateBreakoutRoomFieldsProps {
   teamId: string | undefined;
   defaultTeamId: string;
   teams: readonly TeamConfigEntry[];
-  onTeamChange: (team: TeamConfigEntry) => Promise<void>;
+  onTeamChange: (team: TeamConfigEntry) => void | Promise<void>;
   machineName: string;
 }
 

@@ -60,6 +60,8 @@ function renderDialog(
     onOpenChange?: (open: boolean) => void;
     onCreated?: (chatroomId: string) => void;
     seed?: BreakoutRoomSeed;
+    parentTeamId?: string | undefined;
+    parentTeamName?: string;
   } = {}
 ) {
   const onOpenChange = options.onOpenChange ?? vi.fn();
@@ -70,8 +72,8 @@ function renderDialog(
       onOpenChange={onOpenChange}
       parentChatroomId={'parent-1' as never}
       availability={'availability' in options ? options.availability : availability()}
-      parentTeamId="duo"
-      parentTeamName="Duo"
+      parentTeamId={'parentTeamId' in options ? options.parentTeamId : 'duo'}
+      parentTeamName={options.parentTeamName ?? 'Duo'}
       seed={options.seed}
       onCreated={onCreated}
     />
@@ -412,5 +414,40 @@ describe('CreateBreakoutRoomDialog deploy seed', () => {
     const submit = screen.getByTestId('create-breakout-room-submit');
     expect(submit).toHaveTextContent('Deploy room');
     expect(submit).toBeEnabled();
+  });
+});
+
+describe('CreateBreakoutRoomDialog team default', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.createRoom.mockResolvedValue({ chatroomId: 'room-9' });
+  });
+
+  it('keeps a manual team pick when the parent team arrives later', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    const onCreated = vi.fn();
+    const props = {
+      open: true,
+      onOpenChange,
+      parentChatroomId: 'parent-1' as never,
+      availability: availability(),
+      seed: { backlogItemId: 'bl-1' as never, title: 'Fix the flaky upload retry' },
+      onCreated,
+    };
+    const { rerender } = render(
+      <CreateBreakoutRoomDialog {...props} parentTeamId={undefined} parentTeamName="" />
+    );
+
+    await user.click(screen.getByTitle('Switch team'));
+    await user.click(await screen.findByRole('option', { name: /Solo/ }));
+    expect(screen.getByText('Solo')).toBeInTheDocument();
+
+    rerender(<CreateBreakoutRoomDialog {...props} parentTeamId="duo" parentTeamName="Duo" />);
+    expect(screen.getByText('Solo')).toBeInTheDocument();
+
+    await user.click(screen.getByTestId('create-breakout-room-submit'));
+    await waitFor(() => expect(mocks.createRoom).toHaveBeenCalledTimes(1));
+    expect(mocks.createRoom.mock.calls[0][0].teamStructureId).toBe('solo');
   });
 });

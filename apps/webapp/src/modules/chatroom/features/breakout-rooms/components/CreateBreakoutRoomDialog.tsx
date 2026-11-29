@@ -101,24 +101,23 @@ export function CreateBreakoutRoomDialog({
   const { createRoom } = useBreakoutRoomActions();
 
   const [name, setName] = useState('');
-  const [teamId, setTeamId] = useState<string | undefined>(() =>
-    resolveDefaultTeamId(parentTeamId, fallbackTeamId)
-  );
+  // Only the user's pick is state. The effective team derives from the props on every render, so a
+  // parent team that resolves after this dialog mounts still applies.
+  const [pickedTeamId, setPickedTeamId] = useState<string | undefined>(undefined);
   const [clientRequestId, setClientRequestId] = useState(() => crypto.randomUUID());
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const wasOpen = useRef(false);
   const { backlogItemId: seedBacklogItemId, title: seedTitle } = seedParts(seed);
   const copy = seed ? DIALOG_COPY.deploy : DIALOG_COPY.plain;
-  const defaultTeamId = resolveDefaultTeamId(parentTeamId, fallbackTeamId);
 
   const resetForm = useCallback(() => {
     setName(seedTitle ?? '');
-    setTeamId(resolveDefaultTeamId(parentTeamId, fallbackTeamId));
+    setPickedTeamId(undefined);
     setClientRequestId(crypto.randomUUID());
     setSubmitError(null);
     setSubmitting(false);
-  }, [seedTitle, parentTeamId, fallbackTeamId]);
+  }, [seedTitle]);
 
   // One request id per open: a duplicate click maps to the same backend room.
   useEffect(() => {
@@ -132,12 +131,17 @@ export function CreateBreakoutRoomDialog({
     onOpenChange(nextOpen);
   };
 
+  // The parent's team can resolve after this dialog mounts. A manual pick wins; otherwise the
+  // effective team follows the props on every render.
+  const defaultTeamId = resolveDefaultTeamId(parentTeamId, fallbackTeamId);
+  const teamId = pickedTeamId ?? defaultTeamId;
+
   const canCreate = isCreateAllowed(availability, submitting);
   const reasonLine = createReasonLine(availability);
   const teamLabel = selectedTeamLabel(teams, teamId, parentTeamName);
 
-  const handleTeamChange = async (team: TeamConfigEntry) => {
-    if (!submitting) setTeamId(team.id);
+  const handleTeamChange = (team: TeamConfigEntry) => {
+    if (!submitting) setPickedTeamId(team.id);
   };
 
   const submitForm = async () => {
