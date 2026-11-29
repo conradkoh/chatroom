@@ -84,9 +84,11 @@ rooms with `retiredReason: 'machine_deleted'`. Nothing is ever hard-deleted.
 `requireChatroomAccess` takes `'user' | 'shared' | 'agent'` and defaults to `'user'`. `'shared'`
 covers surfaces an agent and a user both use inside the room (task claim/read, participants,
 skills, plans, groundings, backlog). `'agent'` covers agent-authored writes (handoff, notify,
-plan/grounding publish). Web sessions send user messages to a running room; a CLI session on a
-breakout room is refused with `BREAKOUT_COMMANDS_REQUIRED`. A breakout room's backlog resolves to
-the parent through one scope helper; the task queue and conversation stay per room. Agent
+plan/grounding publish). Web sessions send user messages to a breakout room in every lifecycle
+state except `retired`: `provisioning`, `running`, `stopped` and `failed` all accept and store the
+message, and a `provisioning`/`stopped`/`failed` room delivers it when its agents run. A CLI session
+on a breakout room is refused with `BREAKOUT_COMMANDS_REQUIRED`. A breakout room's backlog resolves
+to the parent through one scope helper; the task queue and conversation stay per room. Agent
 configuration accepts only `BREAKOUT_SUPPORTED_HARNESSES` (`claude-sdk`) on the room's own machine
 and working directory; host command runs and agentic queries are refused with
 `BREAKOUT_FEATURE_UNAVAILABLE`.
@@ -136,6 +138,14 @@ only `{configured, kind}`. The caveat is documented in the user guide and does n
   `host.docker.internal:host-gateway` mapping. The daemon does not recreate containers, so such a
   room reports `BREAKOUT_GATEWAY_UNAVAILABLE` until it is re-provisioned; documented in the user
   guide rather than repaired automatically.
+- A user message is accepted and stored while a room is `provisioning`, `stopped` or `failed`, not
+  only while it is `running`. This is deliberate backend behaviour: `cannotSendReasonFor` reports
+  only `retired`, `parent_archived` and `machine_offline`, and `assertBreakoutUserSendAllowed`
+  accepts a web user message in every other state. The UI design's "This room is starting. You can
+  send messages once it is running." composer notice is implemented and tested but unreachable,
+  because no backend path returns `starting`; the downstream e2e asserts the composer is present in
+  a starting room. PR 1 keeps the shipped behaviour and the tested notice rather than changing the
+  read model to match the design.
 - The local web token is rotated per daemon start and only ever printed in the daemon's startup
   URL. A browser tab from a previous start is unauthenticated until it is reopened from the new
   link; the daemon does not add a second auth bypass for it.

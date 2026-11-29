@@ -105,6 +105,9 @@ export function cannotSendCopy(
       return 'The parent chatroom is archived. This room is read-only.';
     case 'machine_offline':
       return `${machineName ?? 'This machine'} is offline. Messages can be sent when it reconnects.`;
+    // Dormant support: no backend path returns `starting`. A provisioning room accepts and queues
+    // user messages (see memory/architecture/breakout-rooms.md, Accepted deviations), so this
+    // tested notice stays for a read-model change that one day reports it; the copy is exact.
     case 'starting':
       return 'This room is starting. You can send messages once it is running.';
   }

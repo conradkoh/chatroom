@@ -1,7 +1,7 @@
 # Feature: Breakout rooms
 
-**Status:** Backend and CLI implemented (Claude SDK only); the breakout rooms webapp panel ships separately.
-**Last Updated:** 2026-11-29 (breakout handoff gateway, local web token and threat model)
+**Status:** Implemented for Claude SDK: backend, CLI, daemon, runtime image and the webapp panel.
+**Last Updated:** 2026-11-29 (starting rooms accept and queue messages; breakout handoff gateway, local web token and threat model)
 
 ---
 
@@ -78,6 +78,15 @@ authentication.
 Create a room from the parent chatroom's breakout rooms panel. The room starts in `provisioning`
 and becomes `running` once its container is up, its workspace has been cloned, and its runtime
 session exists.
+
+A room accepts user messages before it finishes starting. The webapp composer stays available
+while the room is `provisioning`: the message is stored in the room's conversation and delivered
+when its agents run, exactly as a message to a `stopped` or `failed` room is. Only a retired room,
+an archived parent or an offline machine refuse a user message.
+
+This is a deliberate deviation from the UI design, which replaces the composer with a "starting"
+notice. That notice is implemented and covered by tests, but it is unreachable: the backend never
+reports `starting` as a cannot-send reason.
 
 Creation is refused, with nothing written, when:
 
