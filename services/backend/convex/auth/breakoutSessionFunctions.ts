@@ -4,7 +4,7 @@
  * Derived by tracing the agent command implementations (`packages/cli/src/commands/*`) that
  * `registerAgentCommands` exposes: get-next-task, handoff, notify-user, plan, grounding,
  * backlog, task, skill, messages pages/download/send, get-system-prompt, get-role-guidance,
- * artifact.
+ * artifact, and handoff file attachments.
  *
  * Every entry here must accept a breakout session on its own room and reject one on any other
  * room. `messages.handoff`, `messages.notifyUser`, `plans.publish` and `groundings.publish` use
@@ -31,6 +31,8 @@ export const BREAKOUT_SESSION_FUNCTIONS: readonly string[] = [
   // handoff / notify-user (policy: 'agent')
   'messages.handoff',
   'messages.notifyUser',
+  // handoff --attach-file (upload reservation; the upload POST is authorized against the row's room)
+  'fileAttachments.beginUpload',
   // plan / grounding
   'plans.get',
   'plans.publish',

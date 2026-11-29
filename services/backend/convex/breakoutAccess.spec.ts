@@ -10,8 +10,9 @@
  * for the parent's owner.
  */
 
+import { FILE_ATTACHMENT_UPLOAD_PATH } from '@workspace/shared/domain/file-attachment';
 import type { SessionId } from 'convex-helpers/server/sessions';
-import { beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { startAgent } from '../src/domain/usecase/agent/start-agent';
 import { insertChatroomWithTeam } from '../src/domain/usecase/chatroom/create-chatroom';
@@ -27,6 +28,30 @@ import {
   createTestSession,
   registerMachineWithDaemon,
 } from '../tests/helpers/integration';
+
+const UPLOAD_SITE_URL = 'https://test.site';
+const ATTACHMENT_HEADER = 'X-Chatroom-Attachment-Id';
+
+// `beginUpload` returns a site URL; stub it for every case in this file.
+beforeEach(() => {
+  vi.stubEnv('CONVEX_SITE_URL', UPLOAD_SITE_URL);
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+/** POSTs bytes to the real upload HTTP action for `attachmentId`. */
+async function postBytes(sessionId: SessionId, attachmentId: string, bytes: Uint8Array) {
+  return await t.fetch(FILE_ATTACHMENT_UPLOAD_PATH, {
+    method: 'POST',
+    headers: {
+      'Content-Length': String(bytes.byteLength),
+      Authorization: `Bearer ${sessionId}`,
+      [ATTACHMENT_HEADER]: attachmentId,
+    },
+    body: bytes,
+  });
+}
 
 /** A valid plan document, in the shape `plans.publish` parses. */
 const PLAN_MARKDOWN = [
@@ -534,6 +559,79 @@ describe('breakout session inside its own room', () => {
   });
 });
 
+describe('breakout handoff file attachments', () => {
+  let f: Fixture;
+  beforeEach(async () => {
+    f = await seedFixture();
+  });
+
+  test('a breakout handoff with an attached file uploads and binds it in its own room', async () => {
+    const bytes = new TextEncoder().encode('hello');
+    const begun = await t.mutation(api.fileAttachments.beginUpload, {
+      sessionId: f.A.breakoutSession,
+      chatroomId: f.A.chatroomId,
+      senderRole: 'planner',
+      filename: 'notes.txt',
+      sizeBytes: bytes.byteLength,
+    });
+    expect(begun.uploadUrl.startsWith(UPLOAD_SITE_URL)).toBe(true);
+
+    const posted = await postBytes(f.A.breakoutSession, begun.attachmentId, bytes);
+    expect(posted.status).toBe(200);
+
+    const handoff = await t.mutation(api.messages.handoff, {
+      sessionId: f.A.breakoutSession,
+      chatroomId: f.A.chatroomId,
+      senderRole: 'planner',
+      content: 'here is the file',
+      targetRole: 'user',
+      attachedFileIds: [begun.attachmentId],
+    });
+    expect(handoff.success).toBe(true);
+
+    const message = await t.run((ctx) => ctx.db.get('chatroom_messages', handoff.messageId!));
+    expect(message?.attachedFileIds).toEqual([begun.attachmentId]);
+    const row = await t.run((ctx) => ctx.db.get('chatroom_fileAttachments', begun.attachmentId));
+    expect(row?.status).toBe('attached');
+    expect(row?.messageId).toBe(handoff.messageId);
+  });
+
+  test('a breakout session cannot reserve an upload for the parent or a sibling room', async () => {
+    for (const chatroomId of [f.parentId, f.B.chatroomId]) {
+      await expectCode(
+        t.mutation(api.fileAttachments.beginUpload, {
+          sessionId: f.A.breakoutSession,
+          chatroomId,
+          senderRole: 'planner',
+          filename: 'notes.txt',
+          sizeBytes: 5,
+        }),
+        'ACCESS_DENIED'
+      );
+    }
+  });
+
+  test('the upload POST refuses a breakout session on a parent ticket', async () => {
+    const reserved = await t.mutation(api.fileAttachments.beginUpload, {
+      sessionId: f.ownerCli,
+      chatroomId: f.parentId,
+      senderRole: 'planner',
+      filename: 'notes.txt',
+      sizeBytes: 5,
+    });
+
+    const response = await postBytes(
+      f.A.breakoutSession,
+      reserved.attachmentId,
+      new TextEncoder().encode('hello')
+    );
+    expect(response.status).toBe(403);
+
+    const row = await t.run((ctx) => ctx.db.get('chatroom_fileAttachments', reserved.attachmentId));
+    expect(row?.status).toBe('pending_upload');
+  });
+});
+
 describe('breakout session outside its room', () => {
   let f: Fixture;
   beforeEach(async () => {
@@ -890,6 +988,14 @@ describe('BREAKOUT_SESSION_FUNCTIONS', () => {
         chatroomId: x.chatroomId,
         senderRole: 'builder',
         content: 'note',
+      }),
+    'fileAttachments.beginUpload': (a, x) =>
+      t.mutation(api.fileAttachments.beginUpload, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        senderRole: 'planner',
+        filename: 'notes.txt',
+        sizeBytes: 5,
       }),
     'plans.get': (a, x) =>
       t.query(api.plans.get, {

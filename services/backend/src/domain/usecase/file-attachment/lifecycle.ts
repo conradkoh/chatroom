@@ -34,8 +34,7 @@ import type { BackendErrorCode } from '../../../../config/errorCodes';
 import { internal } from '../../../../convex/_generated/api';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
-import { getChatroomAccess } from '../../../../convex/auth/chatroomAccess';
-import { validateSession } from '../../../../convex/auth/sessionValidation';
+import { getChatroomAccess, requireChatroomAccess } from '../../../../convex/auth/chatroomAccess';
 import type { ResolvedChatroom } from '../../../../convex/lib/chatroomTeam';
 import { PENDING_UPLOAD_TTL_MS, UPLOADED_UNATTACHED_TTL_MS } from '../../entities/file-attachment';
 import { getTeamRolesFromChatroom } from '../chatroom/get-team-roles';
@@ -267,28 +266,59 @@ async function resolveAuthorizedRow(
   return await resolveAuthorizedAttachment(ctx, sessionId, attachmentId);
 }
 
-/** Validates the session and requires the caller to own the attachment. */
+/**
+ * Resolves the attachment row, then authorizes the caller against the row's own room under the
+ * `'shared'` policy. The room comes from the row (as `artifacts` does), so a breakout session can
+ * act only on a file in its own breakout room.
+ *
+ * Failures are HTTP-shaped results rather than throws: this runs inside the upload action's
+ * internal query, which maps `status`/`code` onto the POST response.
+ */
 async function resolveAuthorizedAttachment(
   ctx: QueryCtx,
   sessionId: string,
   attachmentId: Id<'chatroom_fileAttachments'>
 ): Promise<{ ok: true; row: Doc<'chatroom_fileAttachments'> } | AuthorizeUploadFailure> {
-  const session = await validateSession(ctx, sessionId);
-  if (!session.ok) {
-    return errorResult(401, 'AUTH_FAILED', `Authentication failed: ${session.reason}`);
-  }
-
   const row = await ctx.db.get('chatroom_fileAttachments', attachmentId);
   if (!row) {
     return errorResult(404, 'FILE_ATTACHMENT_NOT_FOUND', 'Attachment not found');
   }
 
-  const access = await getChatroomAccess(ctx, sessionId, row.chatroomId);
-  if (!ownsAttachment(access, session.userId, row)) {
+  const resolved = await resolveAttachmentAccess(ctx, sessionId, row.chatroomId);
+  if (!resolved.ok) return resolved.failure;
+
+  if (!ownsAttachment(resolved.access, resolved.access.userId, row)) {
     return errorResult(403, 'ACCESS_DENIED', 'You do not have access to this attachment');
   }
 
   return { ok: true, row };
+}
+
+/** Access to the attachment's owning room, reported as an upload failure instead of a throw. */
+async function resolveAttachmentAccess(
+  ctx: QueryCtx,
+  sessionId: string,
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<
+  | { ok: true; access: { userId: Id<'users'>; chatroom: Doc<'chatroom_rooms'> } }
+  | { ok: false; failure: AuthorizeUploadFailure }
+> {
+  try {
+    const { session, chatroom } = await requireChatroomAccess(ctx, sessionId, chatroomId, 'shared');
+    return { ok: true, access: { userId: session.userId, chatroom } };
+  } catch (error) {
+    const code =
+      error instanceof ConvexError
+        ? (error.data as { code?: unknown } | undefined)?.code
+        : undefined;
+    if (code === 'AUTH_FAILED' || code === 'UNAUTHORIZED') {
+      return { ok: false, failure: errorResult(401, 'AUTH_FAILED', 'Authentication failed') };
+    }
+    return {
+      ok: false,
+      failure: errorResult(403, 'ACCESS_DENIED', 'You do not have access to this attachment'),
+    };
+  }
 }
 
 /** True when the caller has chatroom access and owns the attachment row. */
