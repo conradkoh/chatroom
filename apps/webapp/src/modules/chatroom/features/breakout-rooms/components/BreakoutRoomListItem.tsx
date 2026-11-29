@@ -4,6 +4,7 @@ import { ChevronRight, RotateCw } from 'lucide-react';
 
 import { BREAKOUT_ROOM_ACTION_CLASS, BreakoutRoomActionsMenu } from './BreakoutRoomActionsMenu';
 import type { BreakoutRoomRow } from '../lib/breakoutCopy';
+import { BREAKOUT_ROW_BOX_CLASS, BREAKOUT_ROW_DIVIDER_CLASS } from '../lib/breakoutRowClasses';
 import { breakoutDotClass, breakoutStatusLabel } from '../lib/breakoutStatusDisplay';
 
 export interface BreakoutRoomListItemProps {
@@ -33,7 +34,7 @@ export function BreakoutRoomListItem({
   const canRestart = room.lifecycle === 'stopped' || room.lifecycle === 'failed';
 
   return (
-    <li className="border-b border-chatroom-border">
+    <li className={BREAKOUT_ROW_DIVIDER_CLASS}>
       <div
         className={
           isCurrent ? 'group flex items-stretch bg-chatroom-bg-hover' : 'group flex items-stretch'
@@ -48,7 +49,7 @@ export function BreakoutRoomListItem({
           onFocus={onFocus}
           tabIndex={tabIndex}
           aria-current={isCurrent ? 'true' : undefined}
-          className="flex min-h-12 min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left transition-colors duration-100 hover:bg-chatroom-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-chatroom-accent"
+          className={`${BREAKOUT_ROW_BOX_CLASS} text-left transition-colors duration-100 hover:bg-chatroom-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-chatroom-accent`}
         >
           <span aria-hidden className={breakoutDotClass(room.displayStatus)} />
           <span className="min-w-0 flex-1">
