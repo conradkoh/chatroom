@@ -171,6 +171,20 @@ test.describe('Breakout rooms', { tag: [TAG_DOWNSTREAM] }, () => {
       parentChatroomId
     );
 
+    // The loading placeholder derives its box from this row (`BREAKOUT_ROW_BOX_CLASS`), so the 49px
+    // parity is only real if the loaded row measures 49px in a browser — jsdom has no layout. A
+    // fresh room is `provisioning`, so it carries no `Restart room` button and the actions column
+    // cannot inflate the row.
+    await expect(page.getByTestId('breakout-room-restart')).toHaveCount(0);
+    const loadedRowHeight = await page
+      .getByTestId('breakout-room-row')
+      .first()
+      .evaluate((element) => element.closest('li')?.getBoundingClientRect().height ?? -1);
+    expect(
+      loadedRowHeight,
+      'the loaded row keeps the 49px box the loading row mirrors'
+    ).toBeCloseTo(49, 1);
+
     // A provisioning room accepts and queues a user message, so the isolation check does not
     // depend on a container runtime.
     await client.mutation(api.messages.sendMessage, {

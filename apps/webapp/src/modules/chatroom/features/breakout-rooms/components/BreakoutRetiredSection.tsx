@@ -15,6 +15,16 @@ import {
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Skeleton } from '@/components/ui/skeleton';
 
+/**
+ * Two placeholder rows: the section is an on-demand expand of a paged list, so it mirrors its own
+ * first page rather than the panel's three primary rows. Widths and the pulse step live in the row
+ * entry; the second row starts one step late.
+ */
+const RETIRED_LOADING_ROWS = [
+  { name: 'w-2/5 max-w-32', meta: 'w-3/5 max-w-44', delay: BREAKOUT_SKELETON_ROW_DELAY[0] },
+  { name: 'w-2/5 max-w-32', meta: 'w-3/5 max-w-44', delay: BREAKOUT_SKELETON_ROW_DELAY[1] },
+] as const;
+
 export interface BreakoutRetiredSectionProps {
   parentChatroomId: Id<'chatroom_rooms'>;
   onOpenRoom: (chatroomId: string) => void;
@@ -58,25 +68,28 @@ export function BreakoutRetiredSection({
             aria-label="Loading retired rooms"
             className="border-t border-chatroom-border"
           >
-            {[0, 1].map((index) => {
-              const delay = index === 1 ? (BREAKOUT_SKELETON_ROW_DELAY[1] ?? '') : '';
-              return (
-                <div
-                  key={index}
-                  aria-hidden="true"
-                  className="flex min-h-12 flex-col justify-center gap-1 border-b border-chatroom-border px-3 py-2"
-                >
-                  <Skeleton
-                    data-part="name"
-                    className={`h-2.5 w-2/5 max-w-32 ${BREAKOUT_SKELETON_BLOCK} ${delay}`}
-                  />
-                  <Skeleton
-                    data-part="meta"
-                    className={`h-2 w-3/5 max-w-44 ${BREAKOUT_SKELETON_BLOCK} ${delay}`}
-                  />
-                </div>
-              );
-            })}
+            {/* Geometry matches the loaded retired button (`flex w-full min-w-0 flex-col items-start
+                gap-0.5 px-3 py-2`): same direction, gap and padding, and no per-row divider — the
+                wrapper's `border-t` is the section rule in both states. `min-h-12` holds the row at
+                the loaded row's 48px because the two bars total 20px against that row's two 15px
+                text lines. */}
+            {RETIRED_LOADING_ROWS.map((row, index) => (
+              <div
+                key={index}
+                data-testid="breakout-retired-loading-row"
+                aria-hidden="true"
+                className="flex w-full min-h-12 flex-col items-start justify-center gap-0.5 px-3 py-2"
+              >
+                <Skeleton
+                  data-part="name"
+                  className={`h-2.5 ${row.name} ${BREAKOUT_SKELETON_BLOCK} ${row.delay}`}
+                />
+                <Skeleton
+                  data-part="meta"
+                  className={`h-2 ${row.meta} ${BREAKOUT_SKELETON_BLOCK} ${row.delay}`}
+                />
+              </div>
+            ))}
           </div>
         ) : null}
 

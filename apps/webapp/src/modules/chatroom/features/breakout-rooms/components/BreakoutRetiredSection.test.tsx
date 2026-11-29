@@ -82,7 +82,7 @@ describe('BreakoutRetiredSection', () => {
     expect(paged.loadMore).toHaveBeenCalledWith(20);
   });
 
-  it('shows a labelled busy placeholder that matches its own row shape', async () => {
+  it('renders a labelled busy placeholder region with two two-bar rows', async () => {
     const user = userEvent.setup();
     mocks.paginated.mockReturnValue(undefined);
     render(<BreakoutRetiredSection parentChatroomId={'parent-1' as never} onOpenRoom={vi.fn()} />);
@@ -99,7 +99,8 @@ describe('BreakoutRetiredSection', () => {
     expect(rows).toHaveLength(2);
     for (const row of rows) {
       expect(row).toHaveAttribute('aria-hidden', 'true');
-      expect(row).toHaveClass('min-h-12', 'border-b', 'border-chatroom-border', 'px-3', 'py-2');
+      expect(row).toHaveClass('min-h-12', 'gap-0.5', 'px-3', 'py-2');
+      expect(row).not.toHaveClass('border-b');
     }
 
     expect(region.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(4);
@@ -119,6 +120,49 @@ describe('BreakoutRetiredSection', () => {
     expect(
       secondRowBlocks.every((block) => block.className.includes('[animation-delay:150ms]'))
     ).toBe(true);
+  });
+
+  it('matches the loaded retired row geometry instead of its own literals', async () => {
+    const user = userEvent.setup();
+
+    // The loaded row is the contract: same direction, gap and padding, and no per-row divider.
+    mocks.paginated.mockReturnValue(page('Exhausted', [RETIRED]));
+    const loaded = render(
+      <BreakoutRetiredSection parentChatroomId={'parent-1' as never} onOpenRoom={vi.fn()} />
+    );
+    await user.click(screen.getByTestId('breakout-retired-trigger'));
+    const loadedRow = screen.getByTestId('breakout-retired-row');
+    loaded.unmount();
+
+    mocks.paginated.mockReturnValue(undefined);
+    render(<BreakoutRetiredSection parentChatroomId={'parent-1' as never} onOpenRoom={vi.fn()} />);
+    await user.click(screen.getByTestId('breakout-retired-trigger'));
+
+    const region = screen.getByTestId('breakout-retired-loading');
+    expect(region).toHaveClass('border-t', 'border-chatroom-border');
+
+    const rows = screen.getAllByTestId('breakout-retired-loading-row');
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      for (const token of [
+        'flex',
+        'w-full',
+        'flex-col',
+        'items-start',
+        'gap-0.5',
+        'px-3',
+        'py-2',
+      ]) {
+        expect(loadedRow).toHaveClass(token);
+        expect(row).toHaveClass(token);
+      }
+      // The loaded row has no per-row divider; neither does its placeholder.
+      expect(row).not.toHaveClass('border-b');
+      // The loaded row's 48px comes from its two 15px text lines. The bars total 20px, so
+      // `min-h-12` (the same 48px) is what keeps the placeholder from collapsing to 36px.
+      expect(loadedRow).not.toHaveClass('min-h-12');
+      expect(row).toHaveClass('min-h-12');
+    }
   });
 
   it('shows the empty copy when the opened section has no retired rooms', async () => {

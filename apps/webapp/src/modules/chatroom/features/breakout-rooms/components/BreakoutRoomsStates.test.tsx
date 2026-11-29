@@ -10,15 +10,25 @@ import { BreakoutRoomsLoadingState } from './BreakoutRoomsLoadingState';
 const ROW_DELAY_CLASSES = ['', '[animation-delay:150ms]', '[animation-delay:300ms]'] as const;
 
 describe('BreakoutRoomsLoadingState', () => {
-  it('renders a labelled busy status region with three rows', () => {
+  it('renders a labelled busy status region wrapping a decorative list of three rows', () => {
     render(<BreakoutRoomsLoadingState />);
     const region = screen.getByLabelText('Loading breakout rooms');
 
+    expect(region.tagName).toBe('DIV');
     expect(region).toHaveAttribute('role', 'status');
     expect(region).toHaveAttribute('aria-busy', 'true');
     expect(region).toHaveAttribute('data-testid', 'breakout-rooms-loading');
     expect(region).toHaveClass('border-t-2', 'border-chatroom-border');
+
+    // `role="status"` is not a permitted role on a list, so the region is the wrapper and the list
+    // inside it stays a real list: decorative, hidden from assistive tech, with no orphaned items.
+    const list = region.querySelector('ul');
+    expect(list).not.toBeNull();
+    expect(list).toHaveAttribute('aria-hidden', 'true');
+    expect(list).not.toHaveAttribute('role');
+    expect(list?.querySelectorAll('li')).toHaveLength(3);
     expect(screen.getAllByTestId('breakout-rooms-loading-row')).toHaveLength(3);
+    expect(region.querySelectorAll('button, a, [tabindex]')).toHaveLength(0);
   });
 
   it('gives each row the loaded row box model and the same five columns', () => {

@@ -1,8 +1,10 @@
 // fallow-ignore-file unused-export
-// `BREAKOUT_STATUS_DISPLAY` and `BREAKOUT_STATUS_DOT_BASE` are consumed inside this file, but
-// fallow's `ignoreExportsUsedInFile` covers type/interface exports only, so in-file consts need
-// this exemption too. `breakoutStatusEntry` and `breakoutStatusDescription` are the public
-// vocabulary accessors; the room header consumes `breakoutStatusLabel` and `breakoutDotClass`.
+// `BREAKOUT_STATUS_DISPLAY` is consumed inside this file and `BREAKOUT_STATUS_DOT_BASE` is consumed
+// inside this file plus `BreakoutRoomsLoadingState` (the skeleton dot must stay the same size as
+// the real one), but fallow's `ignoreExportsUsedInFile` covers type/interface exports only, so
+// in-file consts need this exemption too. `breakoutStatusEntry` and `breakoutStatusDescription`
+// are the public vocabulary accessors; the room header consumes `breakoutStatusLabel` and
+// `breakoutDotClass`.
 /**
  * The single breakout status vocabulary: one label, dot class and description per
  * `BreakoutDisplayStatus`. Colour is never the only signal — every dot renders beside its
