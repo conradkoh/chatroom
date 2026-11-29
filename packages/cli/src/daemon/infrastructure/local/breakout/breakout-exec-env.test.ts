@@ -24,6 +24,7 @@ function input(overrides: Partial<BreakoutExecEnvInput> = {}): BreakoutExecEnvIn
     credential: { kind: 'oauth_token', secret: 'sk-ant-oat-SECRET', updatedAt: 1 },
     breakoutSessionId: 'session-abc',
     chatroomId: 'room1',
+    gatewayUrl: 'http://host.docker.internal:41000',
     containerConvexUrl: 'http://host.docker.internal:3210',
     ...overrides,
   };
@@ -81,6 +82,30 @@ describe('buildBreakoutExecEnv', () => {
     expect(env.values[BREAKOUT_ENV.chatroomId]).toBe('room1');
     expect(env.names).toContain(BREAKOUT_ENV.session);
     expect(env.names).toContain(BREAKOUT_ENV.chatroomId);
+  });
+
+  it('carries the daemon gateway URL under its shared env name', () => {
+    const env = buildBreakoutExecEnv(input());
+
+    expect(BREAKOUT_ENV.gatewayUrl).toBe('CHATROOM_BREAKOUT_GATEWAY_URL');
+    expect(env.names).toContain('CHATROOM_BREAKOUT_GATEWAY_URL');
+    expect(env.values.CHATROOM_BREAKOUT_GATEWAY_URL).toBe('http://host.docker.internal:41000');
+  });
+
+  it('never forwards a CHATROOM_LOCAL_WEB_* key or its value', () => {
+    const env = buildBreakoutExecEnv(
+      input({
+        sdkEnv: {
+          CHATROOM_LOCAL_WEB_PORT: '28766',
+          CHATROOM_LOCAL_WEB_TOKEN: 'local-web-SECRET',
+        },
+      })
+    );
+
+    expect(env.names.some((name) => name.startsWith('CHATROOM_LOCAL_WEB_'))).toBe(false);
+    expect(Object.values(env.values).some((value) => value.includes('local-web-SECRET'))).toBe(
+      false
+    );
   });
 
   it('sets CHATROOM_CONVEX_URL only when a container URL is given (never for production)', () => {

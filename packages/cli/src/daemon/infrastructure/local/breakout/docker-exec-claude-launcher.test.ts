@@ -18,6 +18,7 @@ function target(overrides: Partial<BreakoutExecTarget> = {}): BreakoutExecTarget
     credential: { kind: 'oauth_token', secret: SECRET, updatedAt: 1 },
     breakoutSessionId: 'session-abc',
     containerConvexUrl: 'http://host.docker.internal:3210',
+    gatewayUrl: 'http://host.docker.internal:41000',
     ...overrides,
   };
 }
@@ -48,6 +49,8 @@ describe('createDockerExecClaudeSpawner', () => {
     expect(argv.every((arg) => !arg.startsWith('ANTHROPIC_API_KEY='))).toBe(true);
     expect(argv.some((arg) => arg.includes('sk-ant-'))).toBe(false);
     expect(argv).not.toContain('ANTHROPIC_API_KEY');
+    expect(argv).toContain('CHATROOM_BREAKOUT_GATEWAY_URL');
+    expect(argv.every((arg) => !arg.startsWith('CHATROOM_BREAKOUT_GATEWAY_URL='))).toBe(true);
   });
 
   it('places the container, the exec helper, a uuid, the separator, the claude binary and the SDK args in order', () => {
@@ -79,6 +82,7 @@ describe('createDockerExecClaudeSpawner', () => {
     expect(clientEnv.CLAUDE_CODE_OAUTH_TOKEN).toBe(SECRET);
     expect(clientEnv).not.toHaveProperty('ANTHROPIC_API_KEY');
     expect(clientEnv.CHATROOM_BREAKOUT_SESSION).toBe('session-abc');
+    expect(clientEnv.CHATROOM_BREAKOUT_GATEWAY_URL).toBe('http://host.docker.internal:41000');
   });
 
   it('maps the SDK cwd under /workspace', () => {

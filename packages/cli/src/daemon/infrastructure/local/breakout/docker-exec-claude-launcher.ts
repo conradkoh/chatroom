@@ -24,6 +24,8 @@ export interface BreakoutExecTarget {
   credential: BreakoutCredential;
   breakoutSessionId: string;
   containerConvexUrl: string | null;
+  /** Container-reachable daemon gateway (`http://host.docker.internal:<port>`). */
+  gatewayUrl: string;
 }
 
 /** Docker client env keys worth keeping; everything else (provider secrets) is dropped. */
@@ -74,6 +76,7 @@ export function createDockerExecClaudeSpawner(
       credential: target.credential,
       breakoutSessionId: target.breakoutSessionId,
       chatroomId: target.chatroomId,
+      gatewayUrl: target.gatewayUrl,
       containerConvexUrl: target.containerConvexUrl,
     });
 

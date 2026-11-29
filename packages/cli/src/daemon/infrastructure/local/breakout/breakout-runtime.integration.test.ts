@@ -73,6 +73,7 @@ describe.skipIf(!enabled)('breakout container (Docker)', () => {
       credential: { kind: 'oauth_token', secret: SECRET, updatedAt: 1 },
       breakoutSessionId: 'session-it',
       chatroomId: CHATROOM_ID,
+      gatewayUrl: 'http://host.docker.internal:41000',
       containerConvexUrl: null,
     });
 
@@ -84,16 +85,17 @@ describe.skipIf(!enabled)('breakout container (Docker)', () => {
         CONTAINER,
         'sh',
         '-c',
-        'printf "%s\\n" "${ANTHROPIC_API_KEY-unset}" "${CLAUDE_CODE_OAUTH_TOKEN-unset}" "${CHATROOM_BREAKOUT_SESSION-unset}"',
+        'printf "%s\\n" "${ANTHROPIC_API_KEY-unset}" "${CLAUDE_CODE_OAUTH_TOKEN-unset}" "${CHATROOM_BREAKOUT_SESSION-unset}" "${CHATROOM_BREAKOUT_GATEWAY_URL-unset}"',
       ],
       { timeoutMs: DOCKER_TIMEOUT_MS.oneShot, env: { ...process.env, ...env.values } }
     );
 
     expect(probe.exitCode).toBe(0);
-    const [apiKey, oauth, session] = probe.stdout.trim().split('\n');
+    const [apiKey, oauth, session, gatewayUrl] = probe.stdout.trim().split('\n');
     expect(apiKey).toBe('unset');
     expect(oauth).toBe(SECRET);
     expect(session).toBe('session-it');
+    expect(gatewayUrl).toBe('http://host.docker.internal:41000');
   });
 
   it('keeps the secret out of the container configuration', async () => {

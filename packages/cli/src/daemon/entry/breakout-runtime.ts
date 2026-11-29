@@ -14,11 +14,17 @@ import {
   reconcileBreakoutContainers,
   type ReconcileBreakoutContainersOptions,
 } from '../infrastructure/local/breakout/breakout-container-runtime.js';
+import { BreakoutRuntimeError } from '../infrastructure/local/breakout/breakout-errors.js';
+import {
+  createBreakoutGatewayRuntime,
+  type BreakoutGatewayRuntime,
+} from '../infrastructure/local/breakout/breakout-gateway-runtime.js';
 import {
   createBreakoutRuntimeRegistry,
   type BreakoutRuntimeRegistry,
 } from '../infrastructure/local/breakout/breakout-runtime-registry.js';
 import { createDockerCli, type DockerCli } from '../infrastructure/local/breakout/docker-cli.js';
+import type { CliGatewayService as CliGateway } from '../services/cli-gateway-service/index.js';
 
 let dockerCli: DockerCli | null = null;
 
@@ -36,6 +42,48 @@ export interface BreakoutRuntimeContext {
 }
 
 let registry: BreakoutRuntimeRegistry | null = null;
+let gatewayRuntime: BreakoutGatewayRuntime | null = null;
+let breakoutHandoff: CliGateway['handoff'] | null = null;
+
+/**
+ * Installs the daemon's handoff before the first room turn can start. The gateway holds no backend
+ * dependency of its own: it calls this exact function, so the durable task record and the
+ * task-inbox sync happen before the room's CLI call returns.
+ */
+export function configureBreakoutGatewayHandoff(handoff: CliGateway['handoff']): void {
+  breakoutHandoff = handoff;
+}
+
+function breakoutGatewayFor(context: BreakoutRuntimeContext): BreakoutGatewayRuntime {
+  gatewayRuntime ??= createBreakoutGatewayRuntime({
+    docker: getDaemonDockerCli(),
+    handoff: async (args) => {
+      if (!breakoutHandoff) {
+        throw new BreakoutRuntimeError(
+          'BREAKOUT_GATEWAY_UNAVAILABLE',
+          'The daemon handoff gateway is not ready yet; retry after the daemon starts.'
+        );
+      }
+      return breakoutHandoff(args);
+    },
+    verifySession: (chatroomId, sessionId) =>
+      getBreakoutRuntimeRegistry(context).matchesRecordedSession(chatroomId, sessionId),
+  });
+  return gatewayRuntime;
+}
+
+/** Best effort: a failed gateway stop must not skip the rest of daemon shutdown. */
+export async function stopBreakoutGatewayRuntime(): Promise<void> {
+  const runtime = gatewayRuntime;
+  gatewayRuntime = null;
+  breakoutHandoff = null;
+  if (!runtime) return;
+  try {
+    await runtime.stop();
+  } catch {
+    // shutdown continues
+  }
+}
 
 export function getBreakoutRuntimeRegistry(
   context: BreakoutRuntimeContext
@@ -47,6 +95,7 @@ export function getBreakoutRuntimeRegistry(
     backend: context.backend,
     docker: getDaemonDockerCli(),
     cliVersion: getVersion(),
+    gateway: { ensureStarted: () => breakoutGatewayFor(context).ensureStarted() },
   });
   return registry;
 }

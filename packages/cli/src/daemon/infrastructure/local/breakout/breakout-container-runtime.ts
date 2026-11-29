@@ -156,7 +156,6 @@ async function chownHomeVolume(
 }
 
 function createArgs(spec: BreakoutContainerSpec): string[] {
-  const { addHost } = toContainerConvexUrl(spec.convexUrl);
   return [
     'create',
     '--name',
@@ -183,7 +182,11 @@ function createArgs(spec: BreakoutContainerSpec): string[] {
     'HOME=/home/node',
     '-e',
     'CLAUDE_CONFIG_DIR=/home/node/.claude',
-    ...(addHost ? ['--add-host', 'host.docker.internal:host-gateway'] : []),
+    // Always: Linux needs the host-gateway mapping to resolve the daemon gateway; macOS
+    // resolves host.docker.internal itself. Containers created before P8a on Linux must be
+    // re-provisioned.
+    '--add-host',
+    'host.docker.internal:host-gateway',
     spec.imageRef,
     // The container must outlive its create: `exec` runs turns inside it, so it idles here.
     KEEPALIVE_COMMAND[0],

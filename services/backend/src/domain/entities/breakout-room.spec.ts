@@ -175,12 +175,13 @@ describe('breakout constants', () => {
     expect([...BREAKOUT_SUPPORTED_HARNESSES]).toEqual(['claude-sdk']);
   });
 
-  test('daemon-only lifecycle failure codes are exactly the four documented ones', () => {
+  test('daemon-only lifecycle failure codes are exactly the five documented ones', () => {
     expect([...BREAKOUT_LIFECYCLE_ERROR_CODES]).toEqual([
       'BREAKOUT_SEED_FAILED',
       'BREAKOUT_IMAGE_UNAVAILABLE',
       'BREAKOUT_CONTAINER_START_FAILED',
       'BREAKOUT_CONTAINER_NAME_CONFLICT',
+      'BREAKOUT_GATEWAY_UNAVAILABLE',
     ]);
   });
 });

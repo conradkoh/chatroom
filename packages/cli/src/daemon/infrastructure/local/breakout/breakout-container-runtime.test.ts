@@ -97,8 +97,27 @@ describe('ensureBreakoutContainer', () => {
     expect(create).toEqual(expect.arrayContaining(['-w', '/workspace']));
     expect(create).toEqual(expect.arrayContaining(['-e', 'HOME=/home/node']));
     expect(create).toEqual(expect.arrayContaining(['-e', 'CLAUDE_CONFIG_DIR=/home/node/.claude']));
+    // Always: Linux resolves the daemon gateway through this mapping; macOS has the name built in.
+    expect(create).toEqual(
+      expect.arrayContaining(['--add-host', 'host.docker.internal:host-gateway'])
+    );
     // The keep-alive command comes after the image, so the container outlives the create.
     expect(create.slice(-3)).toEqual([SPEC.imageRef, 'sleep', 'infinity']);
+  });
+
+  it('passes the host-gateway mapping even when the Convex URL is remote', async () => {
+    const docker = createFakeDockerCli({ respond: engine({}) });
+
+    await ensureBreakoutContainer(
+      docker,
+      { ...SPEC, convexUrl: 'https://chatroom-cloud.duskfare.com' },
+      () => undefined
+    );
+
+    const create = docker.calls.find((call) => call.args[0] === 'create')!.args;
+    expect(create).toEqual(
+      expect.arrayContaining(['--add-host', 'host.docker.internal:host-gateway'])
+    );
   });
 
   it('puts no credential into the create argv or the create env', async () => {

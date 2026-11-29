@@ -14,6 +14,7 @@ export type CommandSurface = 'main' | 'breakout';
 export const BREAKOUT_ENV = {
   session: 'CHATROOM_BREAKOUT_SESSION',
   chatroomId: 'CHATROOM_BREAKOUT_CHATROOM_ID',
+  gatewayUrl: 'CHATROOM_BREAKOUT_GATEWAY_URL',
 } as const;
 
 export type CommandBindingErrorCode =

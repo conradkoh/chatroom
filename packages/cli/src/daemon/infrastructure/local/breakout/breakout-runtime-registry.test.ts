@@ -41,6 +41,7 @@ interface Harness {
   registry: ReturnType<typeof createBreakoutRuntimeRegistry>;
   query: ReturnType<typeof vi.fn>;
   mutation: ReturnType<typeof vi.fn>;
+  ensureGatewayStarted: ReturnType<typeof vi.fn>;
 }
 
 function setup(options: {
@@ -48,6 +49,7 @@ function setup(options: {
   credential?: typeof CREDENTIAL | null;
   convexUrl?: string;
   sessionIds?: string[];
+  ensureGatewayStarted?: () => Promise<{ containerUrl: string }>;
 }): Harness {
   const spec = options.spec === undefined ? liveSpec() : options.spec;
   const sessionIds = [...(options.sessionIds ?? ['session-1'])];
@@ -55,6 +57,10 @@ function setup(options: {
     getFunctionName(endpoint as never) === 'breakoutRooms:getBreakoutRuntimeSpec' ? spec : null
   );
   const mutation = vi.fn(async () => ({ sessionId: sessionIds.shift() ?? 'session-x' }));
+  const ensureGatewayStarted = vi.fn(
+    options.ensureGatewayStarted ??
+      (async () => ({ containerUrl: 'http://host.docker.internal:41000' }))
+  );
   const registry = createBreakoutRuntimeRegistry({
     machineId: 'machine-1',
     sessionId: asConvexSessionId('daemon-session'),
@@ -62,6 +68,7 @@ function setup(options: {
     backend: { query, mutation } as never,
     docker: createFakeDockerCli(),
     cliVersion: '1.2.3',
+    gateway: { ensureStarted: ensureGatewayStarted },
     env: {},
     homeDir: home,
     hostUid: 501,
@@ -69,7 +76,7 @@ function setup(options: {
     readCredential: async () =>
       options.credential === undefined ? CREDENTIAL : options.credential,
   });
-  return { registry, query, mutation };
+  return { registry, query, mutation, ensureGatewayStarted };
 }
 
 describe('breakout runtime registry', () => {
@@ -138,6 +145,7 @@ describe('breakout runtime registry', () => {
       hostWorkspaceDir: workspace,
       breakoutSessionId: 'session-1',
       containerConvexUrl: 'http://host.docker.internal:3210',
+      gatewayUrl: 'http://host.docker.internal:41000',
       credential: CREDENTIAL,
     });
     expect(mutation).toHaveBeenCalledTimes(1);
@@ -181,6 +189,9 @@ describe('breakout runtime registry', () => {
       backend: { query, mutation } as never,
       docker: createFakeDockerCli(),
       cliVersion: '1.2.3',
+      gateway: {
+        ensureStarted: async () => ({ containerUrl: 'http://host.docker.internal:41000' }),
+      },
       env: {},
       homeDir: home,
       readCredential: async () => CREDENTIAL,
@@ -253,6 +264,9 @@ describe('breakout runtime registry', () => {
       backend: { query, mutation } as never,
       docker,
       cliVersion: '1.2.3',
+      gateway: {
+        ensureStarted: async () => ({ containerUrl: 'http://host.docker.internal:41000' }),
+      },
       env: {},
       homeDir: home,
       readCredential: async () => CREDENTIAL,
@@ -267,5 +281,51 @@ describe('breakout runtime registry', () => {
       code: 'BREAKOUT_CONTAINER_START_FAILED',
     });
     expect(docker.calls).toHaveLength(0);
+  });
+
+  it('matches only the session it recorded for the room', async () => {
+    const { registry } = setup({});
+    await registry.ensureSession('room1');
+
+    await expect(registry.matchesRecordedSession('room1', 'session-1')).resolves.toBe(true);
+    await expect(registry.matchesRecordedSession('room1', 'session-2')).resolves.toBe(false);
+    await expect(registry.matchesRecordedSession('room1', '')).resolves.toBe(false);
+  });
+
+  it('matches no session for another room', async () => {
+    const { registry } = setup({});
+    await registry.ensureSession('room1');
+
+    await expect(registry.matchesRecordedSession('room2', 'session-1')).resolves.toBe(false);
+  });
+
+  it('matches no session when no record was ever written', async () => {
+    const { registry } = setup({});
+
+    await expect(registry.matchesRecordedSession('room1', 'session-1')).resolves.toBe(false);
+  });
+
+  it('starts the gateway and refuses a target when it cannot start', async () => {
+    const { registry } = setup({
+      ensureGatewayStarted: async () => {
+        throw new BreakoutRuntimeError(
+          'BREAKOUT_GATEWAY_UNAVAILABLE',
+          'Cannot resolve the Docker bridge gateway'
+        );
+      },
+    });
+    const workspace = join(home, '.chatroom', 'breakout', 'rooms', 'room1', 'workspace');
+
+    await expect(registry.resolve('room1', workspace)).rejects.toMatchObject({
+      code: 'BREAKOUT_GATEWAY_UNAVAILABLE',
+    });
+  });
+
+  it('does not try to start the gateway for a host directory', async () => {
+    const { registry, ensureGatewayStarted } = setup({});
+
+    await expect(registry.resolve('room1', '/tmp/not-a-room')).resolves.toBeNull();
+
+    expect(ensureGatewayStarted).not.toHaveBeenCalled();
   });
 });

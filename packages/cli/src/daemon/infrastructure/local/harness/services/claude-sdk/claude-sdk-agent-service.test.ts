@@ -552,6 +552,7 @@ describe('ClaudeSdkAgentService breakout room targets', () => {
       credential: { kind: 'oauth_token' as const, secret: 'sk-ant-oat-x', updatedAt: 0 },
       breakoutSessionId: 'session-1',
       containerConvexUrl: null,
+      gatewayUrl: 'http://host.docker.internal:41000',
       ...overrides,
     };
   }

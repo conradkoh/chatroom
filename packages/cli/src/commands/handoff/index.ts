@@ -28,7 +28,7 @@ import type {
   HandoffResult,
 } from './deps.js';
 import { LocalDaemonServerError } from '../../commands/diagnostics/local-daemon.js';
-import { createLocalHandoffGateway } from '../../infrastructure/cli-gateway/local-handoff-gateway.js';
+import { resolveHandoffGateway } from '../../infrastructure/cli-gateway/handoff-gateway.js';
 import { createConvexCommandDeps } from '../../infrastructure/deps/create-convex-command-deps.js';
 import { createConvexFileAttachmentUploader } from '../../infrastructure/file-attachments/convex-file-attachment-uploader.js';
 import {
@@ -101,7 +101,7 @@ async function createDefaultDeps(): Promise<HandoffDeps> {
   const deps = await createConvexCommandDeps();
   return {
     backend: deps.backend,
-    gateway: createLocalHandoffGateway(),
+    gateway: resolveHandoffGateway(),
     session: deps.session,
     attachmentUploader: createConvexFileAttachmentUploader(deps.backend),
   };

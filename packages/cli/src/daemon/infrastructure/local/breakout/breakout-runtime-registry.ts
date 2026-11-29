@@ -6,7 +6,7 @@
  * host spawn path is byte-for-byte unchanged for main rooms.
  */
 
-import { randomBytes } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 
 import { isProductionConvexUrl } from '@workspace/backend/prompts/utils/env.js';
@@ -19,6 +19,7 @@ import {
   toContainerConvexUrl,
 } from './breakout-container-runtime.js';
 import { BreakoutRuntimeError } from './breakout-errors.js';
+import type { BreakoutGatewayRuntime } from './breakout-gateway-runtime.js';
 import {
   getBreakoutRoomDir,
   getBreakoutRuntimePath,
@@ -58,6 +59,8 @@ export interface BreakoutRuntimeRegistry {
   /** Reuses the recorded room session, or mints and records a fresh one for this generation. */
   ensureSession(chatroomId: string): Promise<{ sessionId: string; generation: number }>;
   clearSession(chatroomId: string): Promise<void>;
+  /** True when the presented session is the one this daemon minted for the room. */
+  matchesRecordedSession(chatroomId: string, sessionId: string): Promise<boolean>;
 }
 
 export interface BreakoutRuntimeRegistryDeps {
@@ -67,6 +70,8 @@ export interface BreakoutRuntimeRegistryDeps {
   backend: Pick<BackendOps, 'query' | 'mutation'>;
   docker: DockerCli;
   cliVersion: string;
+  /** The daemon's breakout gateway; `resolve` starts it so the room gets a URL to dial. */
+  gateway: Pick<BreakoutGatewayRuntime, 'ensureStarted'>;
   env?: NodeJS.ProcessEnv | undefined;
   homeDir?: string | undefined;
   hostUid?: number | undefined;
@@ -186,6 +191,21 @@ export function createBreakoutRuntimeRegistry(
     await fs.rm(getBreakoutRuntimePath(chatroomId, home), { force: true });
   };
 
+  /**
+   * True when the presented session is the record this daemon wrote for the room. A missing or
+   * unreadable record is false: the gateway never authenticates against anything but disk truth.
+   */
+  const matchesRecordedSession = async (
+    chatroomId: string,
+    sessionId: string
+  ): Promise<boolean> => {
+    const record = await readRecord(chatroomId);
+    if (!record) return false;
+    const presented = Buffer.from(sessionId);
+    const recorded = Buffer.from(record.sessionId);
+    return presented.length === recorded.length && timingSafeEqual(presented, recorded);
+  };
+
   const ensureSession = async (chatroomId: string) => {
     const spec = await requireLiveSpec(chatroomId);
     const existing = await readRecord(chatroomId);
@@ -223,6 +243,8 @@ export function createBreakoutRuntimeRegistry(
     }
     const session = await ensureSession(chatroomId);
     const workspaceDir = getBreakoutWorkspaceDir(spec.chatroomId, home);
+    // Starts the gateway before the turn can run, so the room's `chatroom breakout handoff` has a URL.
+    const gateway = await deps.gateway.ensureStarted();
 
     return {
       chatroomId: spec.chatroomId,
@@ -232,6 +254,7 @@ export function createBreakoutRuntimeRegistry(
       credential,
       breakoutSessionId: session.sessionId,
       containerConvexUrl: containerConvexUrlFor(deps.convexUrl),
+      gatewayUrl: gateway.containerUrl,
     };
   };
 
@@ -241,5 +264,6 @@ export function createBreakoutRuntimeRegistry(
     getRoomSpec,
     ensureSession,
     clearSession,
+    matchesRecordedSession,
   };
 }
