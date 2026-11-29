@@ -12,7 +12,7 @@ import { ConvexError } from 'convex/values';
 
 import { BACKEND_ERROR_CODES, type BackendError } from '../../../../config/errorCodes';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
-import type { MutationCtx } from '../../../../convex/_generated/server';
+import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
 
 export interface BacklogBreakoutClaim {
   chatroomId: Id<'chatroom_rooms'>;
@@ -20,13 +20,38 @@ export interface BacklogBreakoutClaim {
 }
 
 /** The claim on an item document; null unless both fields are present (a partial pair is no claim). */
-// The claim's public reader for the backlog read model; the deploy path reads it in this module.
-// fallow-ignore-next-line unused-export
 export function readBreakoutClaim(item: Doc<'chatroom_backlog'>): BacklogBreakoutClaim | null {
   const chatroomId = item.breakoutClaimChatroomId;
   const claimedAt = item.breakoutClaimedAt;
   if (chatroomId === undefined || claimedAt === undefined) return null;
   return { chatroomId, claimedAt };
+}
+
+/**
+ * Display names for the distinct claiming rooms of one returned page. At most one
+ * `chatroom_rooms` read per distinct room; a missing room row is simply absent from the map.
+ */
+export async function loadBreakoutClaimRoomNames(
+  ctx: QueryCtx,
+  items: readonly Doc<'chatroom_backlog'>[]
+): Promise<ReadonlyMap<Id<'chatroom_rooms'>, string>> {
+  const names = new Map<Id<'chatroom_rooms'>, string>();
+  for (const roomId of distinctClaimRoomIds(items)) {
+    const room = await ctx.db.get('chatroom_rooms', roomId);
+    if (room?.name) names.set(roomId, room.name);
+  }
+  return names;
+}
+
+function distinctClaimRoomIds(
+  items: readonly Doc<'chatroom_backlog'>[]
+): Set<Id<'chatroom_rooms'>> {
+  const roomIds = new Set<Id<'chatroom_rooms'>>();
+  for (const item of items) {
+    const claim = readBreakoutClaim(item);
+    if (claim) roomIds.add(claim.chatroomId);
+  }
+  return roomIds;
 }
 
 function alreadyClaimed(chatroomId: Id<'chatroom_rooms'>): ConvexError<BackendError> {

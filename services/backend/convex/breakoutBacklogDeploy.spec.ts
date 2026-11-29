@@ -972,3 +972,57 @@ describe('starts without a second prompt', () => {
     }
   });
 });
+
+// ─── Read model ──────────────────────────────────────────────────────────────
+
+describe('listBacklogItems claim projection', () => {
+  test('returns the claiming room name for a claimed item and omits the key when unclaimed', async () => {
+    const { sessionId } = await createTestSession('read-claim');
+    const { parentId } = await seedReadyParent({ sessionId, suffix: 'read-claim' });
+    const unclaimedId = await createItem(sessionId, parentId, 'Still open');
+    const claimedId = await createItem(sessionId, parentId, 'In a room');
+    const roomId = await deploy({
+      sessionId,
+      parentChatroomId: parentId,
+      clientRequestId: 'req-read-claim',
+      backlogItemId: claimedId,
+    });
+
+    const items = await t.query(api.backlog.listBacklogItems, {
+      sessionId,
+      chatroomId: parentId,
+      statusFilter: 'backlog',
+    });
+
+    const claimed = items.find((item) => item._id === claimedId);
+    const unclaimed = items.find((item) => item._id === unclaimedId);
+    expect(claimed?.breakoutClaim).toEqual({ chatroomId: roomId, roomName: 'Breakout 1' });
+    expect(unclaimed).toBeDefined();
+    expect(unclaimed !== undefined && 'breakoutClaim' in unclaimed).toBe(false);
+  });
+
+  test('omits breakoutClaim when the claiming room row is gone', async () => {
+    const { sessionId } = await createTestSession('read-claim-missing-room');
+    const { parentId } = await seedReadyParent({
+      sessionId,
+      suffix: 'read-claim-missing-room',
+    });
+    const itemId = await createItem(sessionId, parentId, 'Room is gone');
+    const roomId = await deploy({
+      sessionId,
+      parentChatroomId: parentId,
+      clientRequestId: 'req-read-claim-missing',
+      backlogItemId: itemId,
+    });
+    await t.run((ctx) => ctx.db.delete('chatroom_rooms', roomId));
+
+    const items = await t.query(api.backlog.listBacklogItems, {
+      sessionId,
+      chatroomId: parentId,
+      statusFilter: 'backlog',
+    });
+    const item = items.find((candidate) => candidate._id === itemId);
+    expect(item).toBeDefined();
+    expect(item !== undefined && 'breakoutClaim' in item).toBe(false);
+  });
+});
