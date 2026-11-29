@@ -244,7 +244,7 @@ test.describe('Mobile picker harness', { tag: [TAG_DOWNSTREAM] }, () => {
     await expect.poll(() => barTransform(page)).toBe('');
   });
 
-  test('bottom bar suppresses inset and lifts under Android-style keyboard inset', async ({
+  test('bottom bar suppresses inset and leaves the keyboard lift to the layout', async ({
     page,
   }) => {
     await setHarnessKeyboardInset(page, 300);
@@ -254,7 +254,7 @@ test.describe('Mobile picker harness', { tag: [TAG_DOWNSTREAM] }, () => {
       'suppressed'
     );
     await expect.poll(() => barPaddingBottom(page)).toBe('');
-    await expect.poll(() => barTransform(page)).toBe('translateY(-300px)');
+    await expect.poll(() => barTransform(page)).toBe('');
   });
 
   test('bottom bar suppresses inset without lifting under iOS-style viewport offset', async ({
@@ -276,7 +276,13 @@ test.describe('Mobile picker harness', { tag: [TAG_DOWNSTREAM] }, () => {
     await setHarnessKeyboardInset(page, 300);
     const composer = page.getByTestId('bar-harness-composer');
     await composer.focus();
-    await expect.poll(() => barTransform(page)).toBe('translateY(-300px)');
+    await expect
+      .poll(() =>
+        page
+          .getByTestId('bar-harness-chatroom-root')
+          .evaluate((el) => (el as HTMLElement).style.paddingBottom)
+      )
+      .toBe('300px');
     const button = page.getByTestId('bar-harness-button');
     await button.scrollIntoViewIfNeeded();
     const barBefore = await page.getByTestId('workspace-bottom-bar').boundingBox();
