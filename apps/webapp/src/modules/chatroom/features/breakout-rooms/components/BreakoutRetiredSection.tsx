@@ -7,6 +7,10 @@ import { useState } from 'react';
 import { formatRelativeTime } from '../../../workspace/components/shared';
 import { BREAKOUT_RETIRED_PAGE_SIZE, useBreakoutRetiredRooms } from '../hooks/useBreakoutRooms';
 import { retiredReasonCopy, type BreakoutRoomSummary } from '../lib/breakoutCopy';
+import {
+  BREAKOUT_SKELETON_BLOCK,
+  BREAKOUT_SKELETON_ROW_DELAY,
+} from '../lib/breakoutSkeletonClasses';
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -47,9 +51,32 @@ export function BreakoutRetiredSection({
       </CollapsibleTrigger>
       <CollapsibleContent>
         {loading ? (
-          <div className="space-y-1 px-3 py-2">
-            <Skeleton className="h-10 w-full rounded-none" />
-            <Skeleton className="h-10 w-full rounded-none" />
+          <div
+            data-testid="breakout-retired-loading"
+            role="status"
+            aria-busy="true"
+            aria-label="Loading retired rooms"
+            className="border-t border-chatroom-border"
+          >
+            {[0, 1].map((index) => {
+              const delay = index === 1 ? (BREAKOUT_SKELETON_ROW_DELAY[1] ?? '') : '';
+              return (
+                <div
+                  key={index}
+                  aria-hidden="true"
+                  className="flex min-h-12 flex-col justify-center gap-1 border-b border-chatroom-border px-3 py-2"
+                >
+                  <Skeleton
+                    data-part="name"
+                    className={`h-2.5 w-2/5 max-w-32 ${BREAKOUT_SKELETON_BLOCK} ${delay}`}
+                  />
+                  <Skeleton
+                    data-part="meta"
+                    className={`h-2 w-3/5 max-w-44 ${BREAKOUT_SKELETON_BLOCK} ${delay}`}
+                  />
+                </div>
+              );
+            })}
           </div>
         ) : null}
 

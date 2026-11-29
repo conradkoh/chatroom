@@ -309,16 +309,29 @@ Enforced by the `local/no-toast` ESLint rule (`eslint-rules/no-toast.mjs`): toas
 
 ### Border Weight
 
-- Standard dividers: 2px (border-b-2)
-- Surface borders: 1px (border)
-- Reduced opacity: 10% (border-opacity-10)
+- Section dividers: 2px (`border-b-2`) — section headers, list top rules, action bars, collapsed-section triggers
+- Row dividers: 1px (`border-b border-chatroom-border`) — compact list rows (chatroom sidebar, breakout rooms, retired rooms)
+- Surface borders: 1px (`border`)
+- Reduced opacity: 10% (`border-opacity-10`)
 
 ### Usage
 
 - Section headers: thick bottom border
-- Table rows: thick bottom border
+- Table rows: 2px bottom border for data tables; compact list rows use the 1px row tier
 - Cards: thin border with low opacity
 - Action bar: thick top border
+
+## Loading States
+
+Placeholders are the loaded content's structural twin, not a grey box.
+
+- **Row skeletons mirror the row.** Copy the loaded row's box model exactly (`min-h-12`, `px-3 py-2`, the same `border-b`) and the same columns: status dot, name bar, meta bar, status bar, chevron slot. One block per row is a defect — it reads as a slab.
+- **Fill:** `bg-chatroom-text-muted/30` on `bg-chatroom-bg-primary`. Never `bg-muted` on the chatroom panel: it is `#f5f5f5` on `#f5f5f5` in light mode and a flat `#262626` slab in dark mode. Surface tokens (`bg-tertiary`, `bg-hover`) are too weak on the panel to be legible.
+- **Variation:** give consecutive rows different bar widths so the placeholder reads as rows, not a table; never render a count, a status colour, a chip or an action in a placeholder.
+- **Dividers:** the placeholder uses the same tier as the rows it stands in for — 1px `border-b border-chatroom-border`. Keep the section's 2px rule above it.
+- **Motion:** one `animate-pulse` per block with a per-row `[animation-delay:…]` cascade (150ms steps, as in `WorkingIndicator`), plus `motion-reduce:animate-none`. Never animate a whole row as one element.
+- **Shared classes:** the breakout placeholders own theirs in `apps/webapp/src/modules/chatroom/features/breakout-rooms/lib/breakoutSkeletonClasses.ts`; import them rather than re-deriving the strings.
+- **Region:** container is `role="status"` + `aria-label="Loading <thing>"` + `aria-busy="true"`, every visual child `aria-hidden="true"`, and no focusable descendant. Reference implementations: `ChatroomSidebarSkeleton.tsx`, `BreakoutRoomsLoadingState.tsx`.
 
 ## Interactive States
 
@@ -505,7 +518,7 @@ const typography = {
 4. Don't use color for decoration
 5. Don't add unnecessary spacing
 6. Don't use circles (use squares)
-7. Don't soften borders below 2px for dividers
+7. Don't go below the divider tier: 2px for sections, 1px for compact list rows
 8. Don't use toasts, snackbars, or popups for feedback (see Feedback & Notifications)
 
 ## Overlay stacking

@@ -82,6 +82,45 @@ describe('BreakoutRetiredSection', () => {
     expect(paged.loadMore).toHaveBeenCalledWith(20);
   });
 
+  it('shows a labelled busy placeholder that matches its own row shape', async () => {
+    const user = userEvent.setup();
+    mocks.paginated.mockReturnValue(undefined);
+    render(<BreakoutRetiredSection parentChatroomId={'parent-1' as never} onOpenRoom={vi.fn()} />);
+
+    await user.click(screen.getByTestId('breakout-retired-trigger'));
+
+    const region = screen.getByTestId('breakout-retired-loading');
+    expect(region).toHaveAttribute('role', 'status');
+    expect(region).toHaveAttribute('aria-busy', 'true');
+    expect(region).toHaveAttribute('aria-label', 'Loading retired rooms');
+    expect(region).toHaveClass('border-t', 'border-chatroom-border');
+
+    const rows = Array.from(region.children) as HTMLElement[];
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row).toHaveAttribute('aria-hidden', 'true');
+      expect(row).toHaveClass('min-h-12', 'border-b', 'border-chatroom-border', 'px-3', 'py-2');
+    }
+
+    expect(region.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(4);
+    expect(
+      Array.from(region.querySelectorAll('[data-part]')).map((el) => el.getAttribute('data-part'))
+    ).toEqual(['name', 'meta', 'name', 'meta']);
+
+    const firstRowBlocks = Array.from(
+      rows[0].querySelectorAll<HTMLElement>('[data-slot="skeleton"]')
+    );
+    const secondRowBlocks = Array.from(
+      rows[1].querySelectorAll<HTMLElement>('[data-slot="skeleton"]')
+    );
+    expect(firstRowBlocks.every((block) => !block.className.includes('animation-delay'))).toBe(
+      true
+    );
+    expect(
+      secondRowBlocks.every((block) => block.className.includes('[animation-delay:150ms]'))
+    ).toBe(true);
+  });
+
   it('shows the empty copy when the opened section has no retired rooms', async () => {
     const user = userEvent.setup();
     mocks.paginated.mockReturnValue(page('Exhausted', []));
