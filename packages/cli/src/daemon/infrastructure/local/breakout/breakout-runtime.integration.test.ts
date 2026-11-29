@@ -1,8 +1,9 @@
 /**
  * Opt-in: proves a room container runs as a non-root user and carries no leaked credential.
  *
- * Requires a local Docker engine. The image defaults to the P7 breakout image; override it with
- * CHATROOM_BREAKOUT_IMAGE (e.g. a stock image for mechanics-only runs).
+ * Requires a local Docker engine and the `chatroom-breakout-claude:dev` image
+ * (`pnpm --filter chatroom-cli breakout-image:build`). Override both with CHATROOM_BREAKOUT_IMAGE
+ * (e.g. a stock image for mechanics-only runs).
  * Run: CHATROOM_DOCKER_IT=1 pnpm --filter chatroom-cli test:integration
  */
 

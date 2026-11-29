@@ -1,0 +1,51 @@
+#!/bin/sh
+# Chatroom breakout exec killer.
+#
+# `docker exec` cannot signal the process it started inside the container, so the host daemon
+# calls this instead:
+#   docker exec CONTAINER chatroom-exec-kill EXEC_ID SIGNAL
+#   docker exec CONTAINER chatroom-exec-kill --all
+# It is fire-and-forget: a missing, empty or stale pid file is never an error.
+set -eu
+
+if [ "$#" -lt 1 ]; then
+  echo 'usage: chatroom-exec-kill EXEC_ID|--all [SIGNAL]' >&2
+  exit 64
+fi
+
+target=$1
+signal=${2:-TERM}
+pid_dir=/tmp/chatroom-exec
+
+kill_pid_file() {
+  pid_file=$1
+  pid=''
+  if [ -f "$pid_file" ]; then
+    pid=$(cat "$pid_file" 2>/dev/null || true)
+  fi
+  case "$pid" in
+    '' | *[!0-9]*) : ;;
+    *) kill -s "$signal" "$pid" 2>/dev/null || true ;;
+  esac
+  rm -f "$pid_file"
+}
+
+case "$target" in
+  --all)
+    if [ -d "$pid_dir" ]; then
+      for pid_file in "$pid_dir"/*.pid; do
+        [ -f "$pid_file" ] || continue
+        kill_pid_file "$pid_file"
+      done
+    fi
+    ;;
+  *[!A-Za-z0-9_-]*)
+    echo "chatroom-exec-kill: invalid exec id: $target" >&2
+    exit 64
+    ;;
+  *)
+    kill_pid_file "$pid_dir/$target.pid"
+    ;;
+esac
+
+exit 0

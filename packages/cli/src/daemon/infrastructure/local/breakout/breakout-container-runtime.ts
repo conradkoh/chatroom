@@ -40,7 +40,13 @@ export function breakoutHomeVolumeName(chatroomId: string): string {
   return `chatroom-breakout-${chatroomId}-home`;
 }
 
-/** `CHATROOM_BREAKOUT_IMAGE` overrides the published image (local development / air-gapped hosts). */
+/**
+ * `CHATROOM_BREAKOUT_IMAGE` overrides the published image (local development / air-gapped hosts).
+ * Without it, rooms pull `ghcr.io/conradkoh/chatroom-breakout-claude:<cliVersion>`, published by
+ * `.github/workflows/publish-breakout-image.yml` on every merge to master.
+ * `pnpm --filter chatroom-cli breakout-image:build` builds the same image locally as
+ * `chatroom-breakout-claude:dev`.
+ */
 export function resolveBreakoutImageRef(env: NodeJS.ProcessEnv, cliVersion: string): string {
   const override = env.CHATROOM_BREAKOUT_IMAGE?.trim();
   return override && override.length > 0
@@ -67,7 +73,7 @@ export function toContainerConvexUrl(url: string): { url: string; addHost: boole
 }
 
 const IMAGE_HINT =
-  'Set CHATROOM_BREAKOUT_IMAGE or build the local image with `pnpm --filter chatroom-cli breakout-image:build` (P7).';
+  'Set CHATROOM_BREAKOUT_IMAGE to a pullable image, or build the local image with `pnpm --filter chatroom-cli breakout-image:build` (tag `chatroom-breakout-claude:dev`).';
 
 function failureText(result: { stderr: string; stdout: string }, fallback: string): string {
   return (result.stderr || result.stdout).trim() || fallback;
