@@ -56,20 +56,19 @@ export function resolveBreakoutImageRef(env: NodeJS.ProcessEnv, cliVersion: stri
 
 /**
  * A container cannot reach the host through 127.0.0.1. Rewrite loopback URLs to
- * host.docker.internal and ask for the host-gateway mapping.
+ * host.docker.internal. The host-gateway mapping itself (`--add-host`) is added unconditionally by
+ * `createArgs`, so this helper only rewrites the URL.
  */
-export function toContainerConvexUrl(url: string): { url: string; addHost: boolean } {
+export function toContainerConvexUrl(url: string): { url: string } {
   let parsed: URL;
   try {
     parsed = new URL(url);
   } catch {
-    return { url, addHost: false };
+    return { url };
   }
-  if (parsed.hostname !== '127.0.0.1' && parsed.hostname !== 'localhost') {
-    return { url, addHost: false };
-  }
+  if (parsed.hostname !== '127.0.0.1' && parsed.hostname !== 'localhost') return { url };
   parsed.hostname = 'host.docker.internal';
-  return { url: parsed.toString().replace(/\/$/, ''), addHost: true };
+  return { url: parsed.toString().replace(/\/$/, '') };
 }
 
 const IMAGE_HINT =

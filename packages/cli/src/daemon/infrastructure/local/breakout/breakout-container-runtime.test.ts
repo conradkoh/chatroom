@@ -193,21 +193,18 @@ describe('ensureBreakoutContainer', () => {
 });
 
 describe('toContainerConvexUrl', () => {
-  it('rewrites a loopback URL to the host gateway name and asks for the host mapping', () => {
+  it('rewrites a loopback URL to the host gateway name', () => {
     expect(toContainerConvexUrl('http://127.0.0.1:3210')).toEqual({
       url: 'http://host.docker.internal:3210',
-      addHost: true,
     });
     expect(toContainerConvexUrl('http://localhost:3210')).toEqual({
       url: 'http://host.docker.internal:3210',
-      addHost: true,
     });
   });
 
   it('leaves a remote URL unchanged', () => {
     expect(toContainerConvexUrl('https://prod.convex.cloud')).toEqual({
       url: 'https://prod.convex.cloud',
-      addHost: false,
     });
   });
 });

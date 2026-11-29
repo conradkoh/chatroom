@@ -150,6 +150,33 @@ describe('startBreakoutGatewayServer', () => {
     }
   });
 
+  it('logs an unexpected error on its channel without the bearer or body, then answers 500', async () => {
+    const log = vi.fn();
+    const { handle } = await start({
+      log,
+      verifySession: async () => {
+        throw new Error('kaboom');
+      },
+    });
+    try {
+      const reply = await call(handle.port, {
+        body: body({ content: 'secret handoff content' }),
+        authorization: `Bearer ${SESSION}`,
+      });
+
+      expect(reply.status).toBe(500);
+      expect(JSON.parse(reply.body)).toEqual({ ok: false, error: { code: 'internal_error' } });
+
+      const lines = log.mock.calls.map(([message]) => String(message));
+      expect(lines.some((line) => line.includes('kaboom'))).toBe(true);
+      const logged = lines.join('\n');
+      expect(logged).not.toContain(SESSION);
+      expect(logged).not.toContain('secret handoff content');
+    } finally {
+      await handle.stop();
+    }
+  });
+
   it('is not a second local web API: every other route is a 404', async () => {
     const { handle } = await start();
     try {

@@ -238,20 +238,30 @@ function closeServer(server: ReturnType<typeof createServer>): Promise<void> {
   });
 }
 
+/** A short message for the log line: never the request body, the bearer or the handoff content. */
+function unexpectedErrorText(error: unknown): string {
+  return error instanceof Error ? error.message : 'non-error thrown';
+}
+
 export async function startBreakoutGatewayServer(
   deps: BreakoutGatewayServerDeps
 ): Promise<BreakoutGatewayServerHandle> {
   assertNotWildcard(deps.bindHost);
   const maxBodyBytes = deps.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
+  const log = deps.log ?? (() => undefined);
   const server = createServer((req, res) => {
-    void handleRequest(req, res, deps, maxBodyBytes).catch(() => {
+    void handleRequest(req, res, deps, maxBodyBytes).catch((error: unknown) => {
+      // Unexpected (for example a throwing `verifySession`). Log the message only: never the
+      // bearer, the request body or the handoff content.
+      const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
+      log(`unexpected error on ${req.method ?? '?'} ${pathname}: ${unexpectedErrorText(error)}`);
       if (!res.headersSent) sendJson(res, 500, { ok: false, error: { code: 'internal_error' } });
     });
   });
 
   const port = await listenOn(server, deps.bindHost);
   // The channel prefix is added by the daemon (`[BreakoutGateway] ...`); never log the token.
-  (deps.log ?? (() => undefined))(`listening on ${deps.bindHost}:${port}`);
+  log(`listening on ${deps.bindHost}:${port}`);
 
   return {
     port,
