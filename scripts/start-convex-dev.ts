@@ -387,16 +387,32 @@ function defaultDeps(): StartConvexDevDeps {
   };
 }
 
-async function main(): Promise<number> {
-  applyConvexDevEnvDefaults();
+/** Dependencies for the top-level CLI error mapping, so a returned exit code is testable. */
+export type RunCliDeps = {
+  start: () => Promise<number>;
+  error: (message: string) => void;
+};
+
+/** Run `start`, mapping a thrown error to exit code 1. */
+export async function runCli(
+  deps: RunCliDeps = {
+    start: () => startConvexDev(defaultDeps()),
+    error: (message) => console.error(message),
+  }
+): Promise<number> {
   try {
-    return await startConvexDev(defaultDeps());
+    return await deps.start();
   } catch (error) {
-    console.error(`❌ ${error instanceof Error ? error.message : String(error)}`);
+    deps.error(`❌ ${error instanceof Error ? error.message : String(error)}`);
     const cause = error instanceof Error ? error.cause : undefined;
-    if (cause instanceof Error) console.error(`   Cause: ${cause.message}`);
+    if (cause instanceof Error) deps.error(`   Cause: ${cause.message}`);
     return 1;
   }
+}
+
+async function main(): Promise<number> {
+  applyConvexDevEnvDefaults();
+  return runCli();
 }
 
 if (import.meta.main) {

@@ -10,6 +10,7 @@ import {
   convexDevSpawnOptions,
   readBackendVersion,
   resolveBackendVersion,
+  runCli,
   startConvexDev,
   writeFileAtomically,
   type BackendVersionResolution,
@@ -821,5 +822,26 @@ describe('startConvexDev', () => {
       ['pnpm', 'exec', 'convex', 'dev', '--local-backend-version', recordedVersion],
     ]);
     expect(migrations).toEqual([]);
+  });
+});
+
+describe('runCli', () => {
+  it('returns the start exit code when it succeeds', async () => {
+    expect(await runCli({ start: async () => 7, error: () => {} })).toBe(7);
+  });
+
+  it('maps a thrown error to exit code 1 and prints its cause', async () => {
+    const messages: string[] = [];
+    const error = new Error('boom', { cause: new Error('inner') });
+
+    const exitCode = await runCli({
+      start: async () => {
+        throw error;
+      },
+      error: (message) => messages.push(message),
+    });
+
+    expect(exitCode).toBe(1);
+    expect(messages).toEqual(['❌ boom', '   Cause: inner']);
   });
 });
