@@ -2,9 +2,9 @@
 
 import { ChevronRight, RotateCw } from 'lucide-react';
 
+import { BREAKOUT_ROOM_ACTION_CLASS, BreakoutRoomActionsMenu } from './BreakoutRoomActionsMenu';
 import type { BreakoutRoomRow } from '../lib/breakoutCopy';
 import { breakoutDotClass, breakoutStatusLabel } from '../lib/breakoutStatusDisplay';
-import { BREAKOUT_ROOM_ACTION_CLASS, BreakoutRoomActionsMenu } from './BreakoutRoomActionsMenu';
 
 export interface BreakoutRoomListItemProps {
   room: BreakoutRoomRow;

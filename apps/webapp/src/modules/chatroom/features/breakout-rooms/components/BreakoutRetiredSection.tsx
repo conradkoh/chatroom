@@ -1,8 +1,5 @@
 'use client';
 
-// Nothing imports this package until UI-2 composes it (see the breakout rooms UI-1 brief).
-// fallow-ignore-file unused-file
-
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { ChevronRight } from 'lucide-react';
 import { useState } from 'react';

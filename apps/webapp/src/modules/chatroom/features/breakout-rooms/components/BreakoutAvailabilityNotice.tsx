@@ -1,8 +1,5 @@
 'use client';
 
-// Nothing imports this package until UI-2 composes it (see the breakout rooms UI-1 brief).
-// fallow-ignore-file unused-file
-
 import { CopyButton } from '../../../components/CopyButton';
 import { MachineCapabilitiesRefreshButton } from '../../../components/MachineCapabilitiesRefreshButton';
 import {

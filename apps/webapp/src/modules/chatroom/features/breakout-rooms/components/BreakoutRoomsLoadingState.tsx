@@ -1,8 +1,5 @@
 'use client';
 
-// Nothing imports this package until UI-2 composes it (see the breakout rooms UI-1 brief).
-// fallow-ignore-file unused-file
-
 import { Skeleton } from '@/components/ui/skeleton';
 
 /** Initial list load: three row-shaped skeletons. */

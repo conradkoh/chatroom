@@ -1,5 +1,6 @@
-// Nothing imports this package until UI-2 composes it (see the breakout rooms UI-1 brief).
-// fallow-ignore-file unused-file unused-export unused-type
+// fallow-ignore-file unused-export
+// `cannotSendCopy`, `featureNoticeCopy`, `lifecycleErrorCopy` and `provisioningStepCopy`
+// are consumed by UI-3 (composer, Processes/agentic notices, room header).
 /**
  * Every user-facing string the breakout rooms UI renders, plus the code → copy mapping.
  *
@@ -38,6 +39,9 @@ export const RESTART_ERROR_FALLBACK = 'Could not restart this room. Try again.';
 
 /** The one fallback for a lifecycle failure with no recognised code. */
 export const LIFECYCLE_ERROR_FALLBACK = 'The room failed to start. Restart the room to try again.';
+
+/** Shown while the availability query has not answered yet (list header and create dialog). */
+export const CHECKING_AVAILABILITY_REASON = 'Checking Docker and credentials…';
 
 const RUNNING_CAP_REACHED_GENERIC =
   'This machine already runs the maximum number of breakout rooms. Stop or retire one to create another.';

@@ -1,5 +1,7 @@
-// Nothing imports this package until UI-2 composes it (see the breakout rooms UI-1 brief).
-// fallow-ignore-file unused-file unused-export
+// fallow-ignore-file unused-export
+// Exported for UI-3: `BREAKOUT_STATUS_DISPLAY`, `breakoutStatusDescription` and
+// `breakoutStatusEntry` feed the room header status detail; `BREAKOUT_STATUS_DOT_BASE`
+// is the dot base `breakoutDotClass` composes.
 /**
  * The single breakout status vocabulary: one label, dot class and description per
  * `BreakoutDisplayStatus`. Colour is never the only signal — every dot renders beside its

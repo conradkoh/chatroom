@@ -1,14 +1,14 @@
 'use client';
 
-// Nothing imports this package until UI-2 composes it (see the breakout rooms UI-1 brief).
 // fallow-ignore-file unused-file
+// Kept for UI-3: the dashboard room-mode header mounts this component.
 
 import { ArrowLeft, RotateCw } from 'lucide-react';
 
+import { BREAKOUT_ROOM_ACTION_CLASS, BreakoutRoomActionsMenu } from './BreakoutRoomActionsMenu';
 import { formatRelativeTime } from '../../../workspace/components/shared';
 import type { BreakoutRoomContext } from '../lib/breakoutCopy';
 import { breakoutDotClass, breakoutStatusLabel } from '../lib/breakoutStatusDisplay';
-import { BREAKOUT_ROOM_ACTION_CLASS, BreakoutRoomActionsMenu } from './BreakoutRoomActionsMenu';
 
 export interface BreakoutRoomHeaderProps {
   context: BreakoutRoomContext;

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ActivityBar } from './ActivityBar';
@@ -18,6 +19,13 @@ vi.mock('../context/ChatroomWorkspaceContext', () => ({
 vi.mock('../context/commandPaletteController', () => ({
   subscribeCommandPaletteOpen: () => () => {},
   getCommandPaletteOpen: () => false,
+}));
+
+// The breakout rooms item owns two always-mounted Convex subscriptions.
+vi.mock('convex-helpers/react/sessions', () => ({
+  useSessionQuery: () => undefined,
+  useSessionMutation: () => vi.fn(),
+  useSessionPaginatedQuery: () => undefined,
 }));
 
 function renderActivityBar() {
@@ -43,5 +51,25 @@ describe('ActivityBar bottom button (Command Palette)', () => {
     fireEvent.click(screen.getByTitle('Command Palette'));
 
     expect(toggleCommandPaletteMock).toHaveBeenCalled();
+  });
+});
+
+describe('ActivityBar breakout rooms item', () => {
+  it('places Breakout Rooms between Scheduled prompts and Source Control', () => {
+    render(<ActivityBar activeView="explorer" onViewChange={() => {}} />);
+    const titles = screen.getAllByRole('button').map((button) => button.getAttribute('title'));
+    expect(titles.indexOf('Breakout Rooms')).toBe(titles.indexOf('Scheduled prompts') + 1);
+    expect(titles.indexOf('Source Control')).toBe(titles.indexOf('Breakout Rooms') + 1);
+  });
+
+  it('selects the breakout rooms view and is keyboard-reachable with a focus ring', async () => {
+    const user = userEvent.setup();
+    const onViewChange = vi.fn();
+    render(<ActivityBar activeView="explorer" onViewChange={onViewChange} />);
+    const item = screen.getByRole('button', { name: 'Breakout Rooms' });
+    expect(item.className).toContain('focus-visible:ring-2');
+    expect(item).toHaveAttribute('title', 'Breakout Rooms');
+    await user.click(item);
+    expect(onViewChange).toHaveBeenCalledWith('breakout-rooms');
   });
 });

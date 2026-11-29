@@ -1,7 +1,7 @@
 'use client';
 
-// Nothing imports this package until UI-2 composes it (see the breakout rooms UI-1 brief).
-// fallow-ignore-file unused-file unused-export
+// fallow-ignore-file unused-export
+// `useBreakoutRoomContext` is consumed by UI-3 (dashboard room mount).
 
 /**
  * Breakout rooms read hooks. Thin wrappers over the Convex breakout queries: the parent's

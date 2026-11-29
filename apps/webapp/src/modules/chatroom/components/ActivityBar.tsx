@@ -1,16 +1,19 @@
 'use client';
 
+import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { Command, Files, MessagesSquare, Terminal } from 'lucide-react';
 import { memo, useSyncExternalStore } from 'react';
 import { SiGithub } from 'react-icons/si';
 import { VscSourceControl } from 'react-icons/vsc';
 
+import { ActivityBarItem } from './ActivityBarItem';
 import { useChatroomWorkspace } from '../context/ChatroomWorkspaceContext';
 import { useCommandDialogActions } from '../context/CommandDialogContext';
 import {
   getCommandPaletteOpen,
   subscribeCommandPaletteOpen,
 } from '../context/commandPaletteController';
+import { BreakoutRoomsActivityBarItem } from '../features/breakout-rooms/components/BreakoutRoomsActivityBarItem';
 import { ScheduledPromptsActivityBarItem } from '../features/scheduled-prompts/components/ScheduledPromptsActivityBarItem';
 
 import { cn } from '@/lib/utils';
@@ -18,49 +21,16 @@ import { cn } from '@/lib/utils';
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export type ActivityView =
-  'explorer' | 'messages' | 'source-control' | 'pull-requests' | 'processes';
+  'explorer' | 'messages' | 'source-control' | 'pull-requests' | 'processes' | 'breakout-rooms';
 
 interface ActivityBarProps {
   /** Currently active view */
   activeView: ActivityView;
   /** Called when a view icon is clicked */
   onViewChange: (view: ActivityView) => void;
+  /** Resolved parent whose rooms the breakout item counts; defaults to this chatroom. */
+  parentChatroomId?: Id<'chatroom_rooms'>;
 }
-
-interface ActivityBarItemProps {
-  icon: React.ReactNode;
-  label: string;
-  isActive: boolean;
-  onClick: () => void;
-}
-
-// ─── ActivityBarItem ──────────────────────────────────────────────────────────
-
-const ActivityBarItem = memo(function ActivityBarItem({
-  icon,
-  label,
-  isActive,
-  onClick,
-}: ActivityBarItemProps) {
-  return (
-    <button
-      className={cn(
-        'relative w-full h-12 flex items-center justify-center cursor-pointer transition-colors duration-100',
-        isActive
-          ? 'text-chatroom-text-primary'
-          : 'text-chatroom-text-muted hover:text-chatroom-text-primary'
-      )}
-      onClick={onClick}
-      title={label}
-    >
-      {/* Active indicator — left border accent */}
-      {isActive && (
-        <div className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-6 bg-chatroom-accent" />
-      )}
-      {icon}
-    </button>
-  );
-});
 
 // ─── ActivityBar ──────────────────────────────────────────────────────────────
 
@@ -71,9 +41,10 @@ const ActivityBarItem = memo(function ActivityBarItem({
  * 1. Explorer   — file browser
  * 2. Messages   — chatroom messages
  * 3. Scheduled Prompts — scheduled prompts (Clock)
- * 4. Source Control — git diff + history
- * 5. Pull Requests  — GitHub PR list
- * 6. Processes  — command launcher / process manager
+ * 4. Breakout Rooms — the parent's rooms, with attention/Docker state
+ * 5. Source Control — git diff + history
+ * 6. Pull Requests  — GitHub PR list
+ * 7. Processes  — command launcher / process manager
  *
  * On mobile (hidden via CSS):
  * - Shows a command palette trigger at the bottom (Cmd+Shift+P equivalent)
@@ -82,6 +53,7 @@ const ActivityBarItem = memo(function ActivityBarItem({
 export const ActivityBar = memo(function ActivityBar({
   activeView,
   onViewChange,
+  parentChatroomId,
 }: ActivityBarProps) {
   const { chatroomId } = useChatroomWorkspace();
   const { toggleCommandPalette } = useCommandDialogActions();
@@ -106,6 +78,11 @@ export const ActivityBar = memo(function ActivityBar({
         onClick={() => onViewChange('messages')}
       />
       <ScheduledPromptsActivityBarItem chatroomId={chatroomId} />
+      <BreakoutRoomsActivityBarItem
+        parentChatroomId={parentChatroomId ?? (chatroomId as Id<'chatroom_rooms'>)}
+        isActive={activeView === 'breakout-rooms'}
+        onClick={() => onViewChange('breakout-rooms')}
+      />
       <ActivityBarItem
         icon={<VscSourceControl size={20} />}
         label="Source Control"

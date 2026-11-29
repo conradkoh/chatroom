@@ -1,8 +1,5 @@
 'use client';
 
-// Nothing imports this package until UI-2 composes it (see the breakout rooms UI-1 brief).
-// fallow-ignore-file unused-file unused-export
-
 /**
  * Breakout rooms write hooks. Thin wrappers over the four user mutations, typed so the
  * dialogs and rows never import `api` themselves. Errors are rethrown unchanged; callers
@@ -13,14 +10,14 @@ import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useSessionMutation } from 'convex-helpers/react/sessions';
 import { useCallback } from 'react';
 
-export interface CreateBreakoutRoomArgs {
+interface CreateBreakoutRoomArgs {
   parentChatroomId: Id<'chatroom_rooms'>;
   clientRequestId: string;
   name?: string;
   teamStructureId?: string;
 }
 
-export interface BreakoutRoomActions {
+interface BreakoutRoomActions {
   createRoom(args: CreateBreakoutRoomArgs): Promise<{ chatroomId: Id<'chatroom_rooms'> }>;
   retireRoom(chatroomId: Id<'chatroom_rooms'>): Promise<void>;
   restartRoom(chatroomId: Id<'chatroom_rooms'>): Promise<void>;

@@ -1,7 +1,6 @@
 'use client';
 
-// Nothing imports this package until UI-2 composes it (see the breakout rooms UI-1 brief).
-// fallow-ignore-file unused-file code-duplication
+// fallow-ignore-file code-duplication
 
 import { AlertTriangle } from 'lucide-react';
 

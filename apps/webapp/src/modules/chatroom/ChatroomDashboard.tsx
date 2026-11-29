@@ -67,6 +67,7 @@ import {
 import { PendingFileHighlightProvider } from './context/PendingFileHighlightContext';
 import { WorkspaceFileLinkProvider } from './context/WorkspaceFileLinkContext';
 import { RightSplitPanel } from './explorer-split-panels/RightSplitPanel';
+import { BreakoutRoomsView } from './features/breakout-rooms/components/BreakoutRoomsView';
 import { StartWithFavoritesDialog } from './features/machine-config/components/StartWithFavoritesDialog';
 import { useExplorerSidebarVisible } from './hooks/persistence/useExplorerSidebarVisible';
 import { useExplorerSidebarWidth } from './hooks/persistence/useExplorerSidebarWidth';
@@ -2014,6 +2015,13 @@ function ChatroomDashboardContent({
                         />
                       ) : activeView === 'source-control' ? (
                         sourceControlPanel
+                      ) : activeView === 'breakout-rooms' ? (
+                        /* Breakout Rooms — the parent's rooms replace the whole workspace area */
+                        <BreakoutRoomsView
+                          parentChatroomId={chatroomId as Id<'chatroom_rooms'>}
+                          onOpenRoom={(id) => router.push(`/app/chatroom?id=${id}`)}
+                          onOpenWorkspaceSettings={() => handleCmdOpenSettings('workspaces')}
+                        />
                       ) : activeView === 'pull-requests' ? (
                         /* Pull Requests — replaces the entire workspace area */
                         <PullRequestsPanel
