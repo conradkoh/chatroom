@@ -1,10 +1,16 @@
-import { describe, expect, it } from 'bun:test';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, describe, expect, it } from 'bun:test';
 
 import {
   buildConvexRunArgs,
   deployKeySource,
   describeConvexTarget,
+  readBackendEnvFile,
   readEnvValue,
+  readLocalBackendConfig,
   resolveConvexTarget,
   resolveDevTarget,
   setEnvValue,
@@ -30,6 +36,10 @@ const prodEnvFile = [
 ].join('\n');
 
 describe('readEnvValue', () => {
+  it('reads an export-prefixed assignment', () => {
+    expect(readEnvValue('export A=1\n', 'A')).toBe('1');
+  });
+
   it('returns undefined for an empty value instead of the next line', () => {
     const envFile = 'CONVEX_DEPLOYMENT=\nVITE_CONVEX_URL=https://happy-animal-123.convex.cloud\n';
     expect(readEnvValue(envFile, 'CONVEX_DEPLOYMENT')).toBeUndefined();
@@ -292,11 +302,56 @@ describe('setEnvValue', () => {
     expect(setEnvValue('B=1\nA=1\nB=2\n', 'B', '3')).toBe('B=3\nA=1\n');
   });
 
+  it('collapses a duplicate whose first occurrence already has the wanted value', () => {
+    expect(setEnvValue('B=3\nA=1\nB=2\n', 'B', '3')).toBe('B=3\nA=1\n');
+  });
+
+  it('rewrites an export-prefixed assignment without the prefix', () => {
+    expect(setEnvValue('export B=1\nA=1\n', 'B', '2')).toBe('B=2\nA=1\n');
+  });
+
   it('keeps the file line-ending convention', () => {
     expect(setEnvValue('A=1\r\n', 'B', '2')).toBe('A=1\r\nB=2\r\n');
   });
 
   it('does not treat a commented assignment as the assignment', () => {
     expect(setEnvValue('# B=1\nA=1\n', 'B', '2')).toBe('# B=1\nA=1\nB=2\n');
+  });
+});
+
+describe('readBackendEnvFile and readLocalBackendConfig', () => {
+  const dirs: string[] = [];
+
+  afterEach(async () => {
+    await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  });
+
+  async function tempDir(): Promise<string> {
+    const dir = await mkdtemp(join(tmpdir(), 'convex-target-'));
+    dirs.push(dir);
+    return dir;
+  }
+
+  it('returns the text of an existing file', async () => {
+    const dir = await tempDir();
+    const envPath = join(dir, '.env.local');
+    await writeFile(envPath, 'A=1\n', 'utf8');
+
+    expect(await readBackendEnvFile(envPath)).toBe('A=1\n');
+    expect(await readLocalBackendConfig(envPath)).toBe('A=1\n');
+  });
+
+  it('treats only a missing file as empty', async () => {
+    const dir = await tempDir();
+
+    expect(await readBackendEnvFile(join(dir, 'missing'))).toBe('');
+    expect(await readLocalBackendConfig(join(dir, 'missing'))).toBeUndefined();
+  });
+
+  it('propagates a read error instead of reporting the file as empty', async () => {
+    const dir = await tempDir();
+
+    await expect(readBackendEnvFile(dir)).rejects.toThrow(/EISDIR/);
+    await expect(readLocalBackendConfig(dir)).rejects.toThrow(/EISDIR/);
   });
 });
