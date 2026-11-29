@@ -49,6 +49,21 @@ machine reports Docker `ready` and a stored Claude credential; there is no featu
    written by `machines.refreshCapabilities`; the large `chatroom_machineCapabilities` row is not
    rewritten. `checkedAt` is patched only when the state changes or it is more than ten minutes
    old, so `getBreakoutAvailability` does not re-run on every heartbeat.
+6. **A room reaches the host through one authenticated gateway route, and the local web API is
+   token-gated.** `127.0.0.1` inside a container is the container, and on macOS
+   `host.docker.internal` reaches host loopback, so the local web API (which exposes every room's
+   harness output, logs, daemon state and `cli.handoff`) was both unreachable for the wrong reason
+   and reachable for the wrong caller. The daemon therefore runs a second, single-route listener:
+   `POST /v1/handoff`, authenticated with the room's own `CHATROOM_BREAKOUT_SESSION` compared in
+   constant time against `runtime.json`, forming the session from the bearer and ignoring any body
+   `sessionId`/`senderAgent`. It calls the unchanged `CliGatewayService.handoff`, so the daemon
+   stays the lifecycle owner and the durable record completes before the room's CLI returns. It
+   binds `127.0.0.1` on darwin/win32 and the Docker bridge gateway on Linux, never a wildcard, and
+   containers always get `--add-host host.docker.internal:host-gateway`. Separately every local web
+   Socket.IO handshake and every `/api/*` and `/events/*` request requires the per-start token in
+   `~/.chatroom/daemon/<machineId>/local-web.token` (0600). A room shell with no gateway URL, an
+   unreachable daemon, or a failed Linux bridge lookup reports `BREAKOUT_GATEWAY_UNAVAILABLE` and
+   records nothing; there is no direct-to-Convex fallback.
 
 ## Lifecycle
 
@@ -114,6 +129,13 @@ only `{configured, kind}`. The caveat is documented in the user guide and does n
 - A transient failure of the post-start `running` report is retried once. If both attempts fail,
   the room stays `provisioning` while its container runs until the next ensure or restart; that
   residual is accepted for PR 1.
+- Linux containers created before the breakout gateway existed lack the
+  `host.docker.internal:host-gateway` mapping. The daemon does not recreate containers, so such a
+  room reports `BREAKOUT_GATEWAY_UNAVAILABLE` until it is re-provisioned; documented in the user
+  guide rather than repaired automatically.
+- The local web token is rotated per daemon start and only ever printed in the daemon's startup
+  URL. A browser tab from a previous start is unauthenticated until it is reopened from the new
+  link; the daemon does not add a second auth bypass for it.
 
 ## Export disclosure (spec D12)
 
@@ -126,5 +148,7 @@ refused with `BREAKOUT_ROOM_EXPORT_UNSUPPORTED`.
 - User guide: [docs/features/breakout-rooms.md](../../docs/features/breakout-rooms.md).
 - Backend: `services/backend/convex/breakoutRooms.ts`,
   `services/backend/src/domain/usecase/breakout/*`, `services/backend/src/domain/entities/breakout-room.ts`.
-- Daemon runtime: `packages/cli/src/daemon/infrastructure/local/breakout/*`.
+- Daemon runtime: `packages/cli/src/daemon/infrastructure/local/breakout/*` (container lifecycle,
+  exec env, and the `breakout-gateway-server.ts` / `breakout-gateway-runtime.ts` handoff gateway).
+- Local web token: `packages/cli/src/daemon/local-web/server/local-web-token.ts`.
 - Prompt surface: `services/backend/prompts/cli/command-surface.ts`.

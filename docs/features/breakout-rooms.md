@@ -1,7 +1,7 @@
 # Feature: Breakout rooms
 
 **Status:** Backend and CLI implemented (Claude SDK only); the breakout rooms webapp panel ships separately.
-**Last Updated:** 2026-11-29
+**Last Updated:** 2026-11-29 (breakout handoff gateway and local web token)
 
 ---
 
@@ -129,6 +129,48 @@ parent or another room fail.
 The room's task queue, conversation and team are its own. The backlog is the parent's: `backlog
 add` creates the item on the parent, and backlog attachments are checked against the parent.
 
+## How a room reaches the daemon
+
+A room container cannot reach the host through `127.0.0.1`, and it must not be able to reach the
+host's local web API. The daemon therefore exposes exactly one route to rooms.
+
+- The daemon starts a breakout gateway on an ephemeral port. It listens on `127.0.0.1` on macOS and
+  Windows (containers reach that as `host.docker.internal`) and on the Docker bridge gateway IP on
+  Linux. It never binds `0.0.0.0`.
+- The gateway serves `POST /v1/handoff` only. Every other path, including `/socket.io` and
+  `/api/*`, answers `404`.
+- The request carries the room's own `CHATROOM_BREAKOUT_SESSION` as a bearer token. The daemon
+  compares it in constant time against the session it recorded for that room and ignores any
+  session or sender the body claims. A wrong or missing token is `401`; a body over 2 MiB is `413`.
+- The gateway calls the same daemon handoff used by the host CLI, so the durable task record and the
+  task-inbox sync complete before `chatroom breakout handoff` prints its result.
+- Each `docker exec` receives `CHATROOM_BREAKOUT_GATEWAY_URL`. It never receives the host's local
+  web port or token.
+
+If the daemon is down, or the gateway cannot be reached, `chatroom breakout handoff` exits `1` with
+`BREAKOUT_GATEWAY_UNAVAILABLE` and says the handoff was not recorded. Nothing falls back to a direct
+backend call: the daemon owns the lifecycle.
+
+Linux containers created before this gateway existed have no
+`host.docker.internal:host-gateway` mapping. Restart or re-provision such a room so its container is
+recreated with the mapping; macOS and Windows need nothing.
+
+## Local web API token
+
+The daemon's local web API exposes every room's harness output, logs, daemon state and the host
+handoff. Because `host.docker.internal` reaches host loopback, that API is token-gated:
+
+- On every start the daemon writes a fresh token to
+  `~/.chatroom/daemon/<machine-id>/local-web.token` (file mode `0600`, directory `0700`). `~/.chatroom`
+  is never mounted into a container, so only host processes can read it.
+- Every Socket.IO handshake must present the token; a browser gets it from the URL the daemon prints
+  at startup (`http://127.0.0.1:<port>/#token=<token>`). `chatroom logs`, `chatroom debug` and the
+  daemon's own `open-daemon-logs` action read it from the file.
+- `/api/*` and `/events/*` require `Authorization: Bearer <token>`, or `?token=<token>` for
+  `EventSource`, which cannot set headers. Static assets and `GET /health` stay open so the UI can
+  load.
+- A token from a previous daemon start no longer works. Reload the UI from a fresh daemon URL.
+
 ## Review indicator
 
 The parent's breakout list marks a room as needing you when an agent in it:
@@ -162,11 +204,13 @@ A parent's export omits its breakout rooms and lists `breakout_rooms` in the exp
 
 ## Troubleshooting
 
-| Symptom                                                             | Cause                                      | Fix                                                                                                |
-| ------------------------------------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------- |
-| Create is disabled with "Docker not installed"                      | `docker` is not on `PATH` for the daemon   | Install Docker Desktop or OrbStack, then refresh capabilities                                      |
-| Create is disabled with "Docker engine down"                        | Docker is installed but not running        | Start the engine; `docker info` must succeed                                                       |
-| Create is disabled with "credential missing"                        | No credential for this Convex environment  | Run `claude setup-token \| chatroom machine breakout-credential set`                               |
-| Room fails with `BREAKOUT_IMAGE_UNAVAILABLE`                        | The image is not local and the pull failed | Set `CHATROOM_BREAKOUT_IMAGE`, or run `pnpm --filter chatroom-cli breakout-image:build`            |
-| Room is stuck in `provisioning`                                     | Seeding or container start failed          | Read the room's lifecycle error, then restart the room; a transient report failure is retried once |
-| Room refuses user messages with `cannotSendReason: machine_offline` | The daemon is not connected                | Start it with `chatroom machine daemon start`                                                      |
+| Symptom                                                               | Cause                                                                              | Fix                                                                                                |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Create is disabled with "Docker not installed"                        | `docker` is not on `PATH` for the daemon                                           | Install Docker Desktop or OrbStack, then refresh capabilities                                      |
+| Create is disabled with "Docker engine down"                          | Docker is installed but not running                                                | Start the engine; `docker info` must succeed                                                       |
+| Create is disabled with "credential missing"                          | No credential for this Convex environment                                          | Run `claude setup-token \| chatroom machine breakout-credential set`                               |
+| Room fails with `BREAKOUT_IMAGE_UNAVAILABLE`                          | The image is not local and the pull failed                                         | Set `CHATROOM_BREAKOUT_IMAGE`, or run `pnpm --filter chatroom-cli breakout-image:build`            |
+| Room is stuck in `provisioning`                                       | Seeding or container start failed                                                  | Read the room's lifecycle error, then restart the room; a transient report failure is retried once |
+| Room refuses user messages with `cannotSendReason: machine_offline`   | The daemon is not connected                                                        | Start it with `chatroom machine daemon start`                                                      |
+| `chatroom breakout handoff` fails with `BREAKOUT_GATEWAY_UNAVAILABLE` | The daemon is stopped, or an old Linux container has no host-gateway mapping       | Start the daemon and retry; on Linux, re-provision the room so its container is recreated          |
+| Daemon UI says "unauthorized"                                         | The token was rotated by a daemon restart, or the page was opened without the link | Open the UI from the `#token=` URL the daemon prints at startup                                    |
