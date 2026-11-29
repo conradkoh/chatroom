@@ -27,7 +27,12 @@
 import { describeConvexTarget, unrunnableReason } from './convex-target';
 import { describeMigrationError, resolveMigrationTarget, runMigrations } from './migrate-lib';
 
-const target = await resolveMigrationTarget();
+const target = await resolveMigrationTarget().catch((error: unknown) => {
+  console.error(
+    `\n❌ Could not resolve the migration target:\n   ${error instanceof Error ? error.message : String(error)}\n`
+  );
+  process.exit(1);
+});
 
 console.log(`🎯 Migration target: ${describeConvexTarget(target)}`);
 

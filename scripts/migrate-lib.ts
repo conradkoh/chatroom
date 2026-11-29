@@ -5,6 +5,7 @@ import { $ } from 'bun';
 
 import { buildConvexDevEnv } from './convex-dev-env';
 import {
+  backendEnvPath,
   buildConvexRunArgs,
   type ConvexTarget,
   readBackendEnvFile,
@@ -23,13 +24,40 @@ type MigrationStatus = {
   error?: string;
 };
 
-/** Resolve the target for this run: production iff CONVEX_DEPLOY_KEY is set, else the dev deployment. */
-export async function resolveMigrationTarget(): Promise<ConvexTarget> {
-  return resolveConvexTarget({
-    deployKey: process.env.CONVEX_DEPLOY_KEY,
-    env: process.env,
-    envFile: await readBackendEnvFile(),
-  });
+/** Inputs for `resolveMigrationTarget`. Production passes the process environment and real reader. */
+export type MigrationTargetDeps = {
+  env?: Record<string, string | undefined>;
+  readEnvFile?: () => Promise<string>;
+};
+
+/** Actionable text for an unreadable `.env.local`, matching the dev wrapper's wording. */
+function backendEnvReadError(error: unknown): string {
+  const code = String((error as { code?: unknown } | null)?.code ?? 'unknown error');
+  if (code === 'ENOENT') {
+    return `Could not read ${backendEnvPath} (ENOENT: the file does not exist). Recreate it, then run \`pnpm migrate\` again.`;
+  }
+  return `Could not read ${backendEnvPath} (${code}). Fix the file's permissions, then run \`pnpm migrate\` again.`;
+}
+
+/**
+ * Resolve the target for this run: production iff CONVEX_DEPLOY_KEY is set, else the dev deployment
+ * read from services/backend/.env.local. A deploy key short-circuits before the file read, so an
+ * unreadable dev file cannot block a production migration.
+ */
+export async function resolveMigrationTarget({
+  env = process.env,
+  readEnvFile = readBackendEnvFile,
+}: MigrationTargetDeps = {}): Promise<ConvexTarget> {
+  if (env.CONVEX_DEPLOY_KEY) return { kind: 'production' };
+
+  let envFile: string;
+  try {
+    envFile = await readEnvFile();
+  } catch (error) {
+    throw new Error(backendEnvReadError(error), { cause: error });
+  }
+
+  return resolveConvexTarget({ env, envFile });
 }
 
 // Exported for scripts/migrate-lib.spec.ts; spec files are not fallow analysis entries.
