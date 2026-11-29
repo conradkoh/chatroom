@@ -3,9 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BreakoutRoomList } from './BreakoutRoomList';
-import type {
-  BreakoutAvailability,
+import {
   MACHINE_NOT_SEED_MACHINE_REASON,
+  type BreakoutAvailability,
   type BreakoutRoomRow,
 } from '../lib/breakoutCopy';
 

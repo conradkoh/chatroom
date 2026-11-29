@@ -3,6 +3,7 @@
  */
 
 import { Effect, Layer } from 'effect';
+import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { api, type Id } from '../../api.js';
 import { getSessionId, getOtherSessionUrls } from '../../infrastructure/auth/storage.js';
@@ -37,6 +38,13 @@ export interface ChatroomTeamInfo {
   teamEntryPoint: string;
 }
 
+/** The authenticated room context every prompt-fetch command passes to its query. */
+export interface ChatroomTeamContext {
+  convexUrl: string | null;
+  sessionId: SessionId;
+  chatroom: ChatroomTeamInfo;
+}
+
 async function createPromptFetchDeps(): Promise<PromptFetchDeps> {
   // fallow-ignore-next-line code-duplication
   const client = await getConvexClient();
@@ -61,11 +69,7 @@ function promptFetchLayerFromDeps(
 
 function loadChatroomTeamContextEffect(
   chatroomId: string
-): Effect.Effect<
-  { convexUrl: string | null; chatroom: ChatroomTeamInfo },
-  PromptFetchError,
-  BackendService | SessionService
-> {
+): Effect.Effect<ChatroomTeamContext, PromptFetchError, BackendService | SessionService> {
   // fallow-ignore-next-line complexity
   return Effect.gen(function* () {
     if (!chatroomId || chatroomId.trim() === '') {
@@ -97,17 +101,13 @@ function loadChatroomTeamContextEffect(
       });
     }
 
-    return { convexUrl, chatroom };
+    return { convexUrl, sessionId, chatroom };
   });
 }
 
 export function loadChatroomTeamContext(
   chatroomId: string
-): Effect.Effect<
-  { convexUrl: string | null; chatroom: ChatroomTeamInfo },
-  PromptFetchError,
-  BackendService | SessionService
-> {
+): Effect.Effect<ChatroomTeamContext, PromptFetchError, BackendService | SessionService> {
   return loadChatroomTeamContextEffect(chatroomId);
 }
 

@@ -10,9 +10,6 @@
  * room. `messages.handoff`, `messages.notifyUser`, `plans.publish` and `groundings.publish` use
  * the stricter `'agent'` policy (they are agent-authored writes and must not come from a plain
  * CLI session on a breakout room); the rest use `'shared'`.
- *
- * Not listed: `prompts.webapp.getAgentPrompt` / `getRoleGuidance` take no session id and are
- * reached only after `chatrooms.get` has authorised the room.
  */
 export const BREAKOUT_SESSION_FUNCTIONS: readonly string[] = [
   // get-next-task
@@ -33,6 +30,9 @@ export const BREAKOUT_SESSION_FUNCTIONS: readonly string[] = [
   'messages.notifyUser',
   // handoff --attach-file (upload reservation; the upload POST is authorized against the row's room)
   'fileAttachments.beginUpload',
+  // prompt fetch (read the room's prompt and skill customization)
+  'prompts.webapp.getAgentPrompt',
+  'prompts.webapp.getRoleGuidance',
   // plan / grounding
   'plans.get',
   'plans.publish',

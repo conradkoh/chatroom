@@ -881,6 +881,75 @@ describe('revoked breakout session', () => {
   });
 });
 
+describe('prompt reads are room-scoped', () => {
+  let f: Fixture;
+  beforeEach(async () => {
+    f = await seedFixture();
+  });
+
+  test('prompt reads never leak the parent customization to a breakout session or an unknown session', async () => {
+    await t.run((ctx) =>
+      ctx.db.insert('chatroom_skillCustomizations', {
+        type: 'development_workflow',
+        chatroomId: f.parentId,
+        ownerId: f.ownerId,
+        name: 'Parent workflow',
+        content: 'secret customization',
+        isEnabled: true,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      })
+    );
+    const parentPromptArgs = {
+      chatroomId: f.parentId as string,
+      role: 'builder',
+      teamName: 'duo',
+      teamRoles: ['planner', 'builder'],
+      teamEntryPoint: 'planner',
+    };
+    await expectCode(
+      t.query(api.prompts.webapp.getAgentPrompt, {
+        ...parentPromptArgs,
+        sessionId: f.A.breakoutSession,
+      }),
+      'ACCESS_DENIED'
+    );
+    await expectCode(
+      t.query(api.prompts.webapp.getAgentPrompt, {
+        ...parentPromptArgs,
+        sessionId: 'no-such-session',
+      }),
+      'AUTH_FAILED'
+    );
+  });
+
+  test('the room owner still reads the parent customization', async () => {
+    await t.run((ctx) =>
+      ctx.db.insert('chatroom_skillCustomizations', {
+        type: 'development_workflow',
+        chatroomId: f.parentId,
+        ownerId: f.ownerId,
+        name: 'Parent workflow',
+        content: 'secret customization',
+        isEnabled: true,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      })
+    );
+
+    await expect(
+      t.query(api.prompts.webapp.getAgentPrompt, {
+        sessionId: f.ownerCli,
+        chatroomId: f.parentId as string,
+        role: 'builder',
+        teamName: 'duo',
+        teamRoles: ['planner', 'builder'],
+        teamEntryPoint: 'planner',
+      })
+    ).resolves.toBe('secret customization');
+  });
+});
+
 describe('BREAKOUT_SESSION_FUNCTIONS', () => {
   type Actor = BreakoutRoomFixture;
   type Call = (actor: Actor, target: BreakoutRoomFixture) => Promise<unknown>;
@@ -1150,6 +1219,26 @@ describe('BREAKOUT_SESSION_FUNCTIONS', () => {
       t.query(api.artifacts.validateArtifactIds, {
         sessionId: a.breakoutSession,
         artifactIds: [x.artifactId],
+      }),
+    'prompts.webapp.getAgentPrompt': (a, x) =>
+      t.query(api.prompts.webapp.getAgentPrompt, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        role: 'builder',
+        teamId: 'duo',
+        teamName: 'duo',
+        teamRoles: ['planner', 'builder'],
+        teamEntryPoint: 'planner',
+      }),
+    'prompts.webapp.getRoleGuidance': (a, x) =>
+      t.query(api.prompts.webapp.getRoleGuidance, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        role: 'builder',
+        teamId: 'duo',
+        teamName: 'duo',
+        teamRoles: ['planner', 'builder'],
+        teamEntryPoint: 'planner',
       }),
   };
 
