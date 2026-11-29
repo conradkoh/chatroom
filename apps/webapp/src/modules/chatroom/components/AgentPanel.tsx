@@ -15,7 +15,6 @@ import {
   ApplyTopFavoritesFeedbackLine,
 } from '../features/machine-config/components/ApplyTopFavoriteModelsButton';
 import type { ApplyTopFavoritesFeedback } from '../features/machine-config/lib/topFavoriteModels';
-import { useEphemeralAgentsExpanded } from '../hooks/persistence/useEphemeralAgentsExpanded';
 import type { TeamConfigEntry } from '../hooks/use-team-configs';
 import type { AgentRoleStatusReadModel } from '../hooks/useAgentPanelData';
 import { useAgentStatuses } from '../hooks/useAgentStatuses';
@@ -225,7 +224,14 @@ export const AgentPanel = memo(function AgentPanel({
     statusReadModel
   );
 
-  const [ephemeralExpanded, setEphemeralExpanded] = useEphemeralAgentsExpanded(chatroomId);
+  // Expansion is session-only. Every load, remount, and chatroom switch starts the
+  // ephemeral group collapsed; nothing is persisted to storage.
+  const [ephemeralExpanded, setEphemeralExpanded] = useState(false);
+  const [ephemeralStateChatroomId, setEphemeralStateChatroomId] = useState(chatroomId);
+  if (ephemeralStateChatroomId !== chatroomId) {
+    setEphemeralStateChatroomId(chatroomId);
+    setEphemeralExpanded(false);
+  }
   const ephemeralGroups = useMemo(
     () => deriveEphemeralAgentGroups(ephemeralRoles, agentStatuses, isLoadingStatuses),
     [ephemeralRoles, agentStatuses, isLoadingStatuses]

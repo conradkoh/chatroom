@@ -549,24 +549,65 @@ describe('AgentPanel', () => {
     expect(ephemeralToggle()).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('persists expansion per chatroom', () => {
-    const roomOneProps = {
+  it('keeps ephemeral group expansion in session and never writes it to storage', () => {
+    const roomProps = {
       ...panelProps,
       chatroomId: 'room-1' as Id<'chatroom_rooms'>,
       teamStructure: duoStructure,
     };
-    const first = render(<AgentPanel {...roomOneProps} />);
+    const ephemeralStorageKeys = () =>
+      Object.keys(localStorage).filter((key) => key.includes('ephemeralAgentsExpanded'));
+
+    const first = render(<AgentPanel {...roomProps} />);
+    expect(ephemeralToggle()).toHaveAttribute('aria-expanded', 'false');
 
     fireEvent.click(ephemeralToggle());
 
-    expect(localStorage.getItem('chatroom:room-1:ephemeralAgentsExpanded')).toBe('true');
+    expect(ephemeralToggle()).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('ephemeral-agent-group-body')).toBeInTheDocument();
+    expect(ephemeralStorageKeys()).toEqual([]);
     first.unmount();
 
-    const second = render(<AgentPanel {...roomOneProps} />);
-    expect(ephemeralToggle()).toHaveAttribute('aria-expanded', 'true');
-    second.unmount();
+    // A remount starts collapsed again and still wrote nothing.
+    render(<AgentPanel {...roomProps} />);
+    expect(ephemeralToggle()).toHaveAttribute('aria-expanded', 'false');
+    expect(ephemeralStorageKeys()).toEqual([]);
+  });
 
-    render(<AgentPanel {...roomOneProps} chatroomId={'room-2' as Id<'chatroom_rooms'>} />);
+  it('ignores a legacy persisted expansion value', () => {
+    localStorage.setItem('chatroom:room-3:ephemeralAgentsExpanded', 'true');
+
+    render(
+      <AgentPanel
+        {...panelProps}
+        chatroomId={'room-3' as Id<'chatroom_rooms'>}
+        teamStructure={duoStructure}
+      />
+    );
+
+    expect(ephemeralToggle()).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('starts collapsed when the chatroom changes', () => {
+    const { rerender } = render(
+      <AgentPanel
+        {...panelProps}
+        chatroomId={'room-1' as Id<'chatroom_rooms'>}
+        teamStructure={duoStructure}
+      />
+    );
+
+    fireEvent.click(ephemeralToggle());
+    expect(ephemeralToggle()).toHaveAttribute('aria-expanded', 'true');
+
+    rerender(
+      <AgentPanel
+        {...panelProps}
+        chatroomId={'room-2' as Id<'chatroom_rooms'>}
+        teamStructure={duoStructure}
+      />
+    );
+
     expect(ephemeralToggle()).toHaveAttribute('aria-expanded', 'false');
   });
 

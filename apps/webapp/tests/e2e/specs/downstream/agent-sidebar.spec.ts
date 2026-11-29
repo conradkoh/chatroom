@@ -329,8 +329,15 @@ test.describe('Builtin agent sidebar', { tag: [TAG_DOWNSTREAM] }, () => {
       await dismissSetupWorkspace(page);
       await assertSidebarRoles(page, team);
 
-      // Ephemeral agents are collapsed by default; expanding reveals them in team order.
+      // Ephemeral agents are collapsed on a fresh load; expanding reveals them in team order.
       await expandEphemeralGroup(agentsSection(page), team);
+
+      // Expansion is in-session only: toggling writes no browser storage key.
+      expect(
+        await page.evaluate(() =>
+          Object.keys(localStorage).filter((key) => key.includes('ephemeralAgentsExpanded'))
+        )
+      ).toEqual([]);
 
       await page.getByTestId('agent-sidebar-row-triage').click();
       const configModal = page.getByTestId('agent-config-modal');
@@ -343,20 +350,14 @@ test.describe('Builtin agent sidebar', { tag: [TAG_DOWNSTREAM] }, () => {
         await client.query(api.agents.listLastSentLaunchRequests, { sessionId, chatroomId })
       ).toEqual([]);
 
-      // Expansion persists per chatroom across a reload.
-      await page.reload();
-      await dismissSetupWorkspace(page);
-      await expect(ephemeralGroupToggle(agentsSection(page))).toHaveAttribute(
-        'aria-expanded',
-        'true'
-      );
-      await assertExpandedRoleOrder(agentsSection(page), team);
-
-      // Collapsing persists too: the group comes back collapsed after another reload.
-      await collapseEphemeralGroup(agentsSection(page));
+      // Expansion never survives a reload: the group comes back collapsed.
       await page.reload();
       await dismissSetupWorkspace(page);
       await assertSidebarRoles(page, team);
+
+      // The toggle still expands and collapses in-session after the reload.
+      await expandEphemeralGroup(agentsSection(page), team);
+      await collapseEphemeralGroup(agentsSection(page));
 
       await verifyBackendStructure(client, sessionId, chatroomId, team);
       expect(
