@@ -178,7 +178,7 @@ function BreakoutRoomsViewContent({
         <BreakoutRoomList
           rooms={rooms}
           currentRoomId={currentRoomId}
-          restartDisabledReason={availabilityReason}
+          availability={availability}
           onOpenRoom={onOpenRoom}
           onRestart={handleRestart}
           onRetire={setRetireTarget}

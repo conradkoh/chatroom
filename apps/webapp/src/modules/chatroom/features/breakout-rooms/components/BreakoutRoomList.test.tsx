@@ -3,7 +3,11 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BreakoutRoomList } from './BreakoutRoomList';
-import type { BreakoutRoomRow } from '../lib/breakoutCopy';
+import type {
+  BreakoutAvailability,
+  MACHINE_NOT_SEED_MACHINE_REASON,
+  type BreakoutRoomRow,
+} from '../lib/breakoutCopy';
 
 function room(id: string, name: string): BreakoutRoomRow {
   return {
@@ -23,6 +27,30 @@ function room(id: string, name: string): BreakoutRoomRow {
   };
 }
 
+/** A stopped room on `machineId`; the row only renders Restart for stopped/failed rooms. */
+function stoppedRoom(id: string, name: string, machineId: string): BreakoutRoomRow {
+  return { ...room(id, name), lifecycle: 'stopped', displayStatus: 'stopped', machineId };
+}
+
+function available(overrides: Partial<BreakoutAvailability> = {}): BreakoutAvailability {
+  return {
+    parentChatroomId: 'parent-1' as never,
+    machineId: 'machine-1',
+    machineName: 'laptop-m2',
+    dockerState: 'ready',
+    claudeCredentialConfigured: true,
+    machineOnline: true,
+    runningCount: 0,
+    runningCap: 3,
+    runningRoomNames: [],
+    activeCount: 0,
+    activeCap: 20,
+    canCreate: true,
+    credentialCommand: 'chatroom machine breakout-credential set',
+    ...overrides,
+  };
+}
+
 const ROOMS = [
   room('room-1', 'Breakout 1'),
   room('room-2', 'Breakout 2'),
@@ -33,7 +61,7 @@ function renderList() {
   render(
     <BreakoutRoomList
       rooms={ROOMS}
-      restartDisabledReason={null}
+      availability={available()}
       onOpenRoom={vi.fn()}
       onRestart={vi.fn()}
       onRetire={vi.fn()}
@@ -79,7 +107,7 @@ describe('BreakoutRoomList', () => {
     render(
       <BreakoutRoomList
         rooms={ROOMS}
-        restartDisabledReason={null}
+        availability={available()}
         onOpenRoom={onOpenRoom}
         onRestart={vi.fn()}
         onRetire={vi.fn()}
@@ -87,5 +115,25 @@ describe('BreakoutRoomList', () => {
     );
     await user.click(screen.getAllByTestId('breakout-room-row')[1]);
     expect(onOpenRoom).toHaveBeenCalledWith('room-2');
+  });
+
+  it('disables restart only on the row whose machine is not the parent seed machine', () => {
+    render(
+      <BreakoutRoomList
+        rooms={[
+          stoppedRoom('room-1', 'Breakout 1', 'machine-1'),
+          stoppedRoom('room-2', 'Breakout 2', 'machine-2'),
+        ]}
+        availability={available()}
+        onOpenRoom={vi.fn()}
+        onRestart={vi.fn()}
+        onRetire={vi.fn()}
+      />
+    );
+
+    const restarts = screen.getAllByTestId('breakout-room-restart');
+    expect(restarts[0]).toBeEnabled();
+    expect(restarts[1]).toBeDisabled();
+    expect(restarts[1]).toHaveAttribute('title', MACHINE_NOT_SEED_MACHINE_REASON);
   });
 });

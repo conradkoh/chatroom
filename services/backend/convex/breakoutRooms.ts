@@ -297,6 +297,13 @@ export const createBreakoutRuntimeSession = mutation({
   handler: async (ctx, args) => {
     const auth = await requireMachineOwner(ctx, args.sessionId, args.machineId);
     const row = await loadLifecycleRow(ctx, args.chatroomId);
+    // A machine re-authorised to another user must not drive the previous owner's room.
+    if (row.ownerId !== auth.userId) {
+      throw breakoutError(
+        BACKEND_ERROR_CODES.ACCESS_DENIED,
+        'Access denied: this breakout room belongs to another user.'
+      );
+    }
     if (row.machineId !== args.machineId) {
       throw breakoutError(
         BACKEND_ERROR_CODES.BREAKOUT_MACHINE_MISMATCH,
@@ -337,8 +344,9 @@ export const writeBreakoutRuntimeReport = mutation({
     report: breakoutRuntimeReportValidator,
   },
   handler: async (ctx, args) => {
-    await requireMachineOwner(ctx, args.sessionId, args.machineId);
+    const auth = await requireMachineOwner(ctx, args.sessionId, args.machineId);
     return await writeBreakoutRuntimeReportUseCase(ctx, {
+      ownerId: auth.userId,
       machineId: args.machineId,
       chatroomId: args.chatroomId,
       generation: args.generation,

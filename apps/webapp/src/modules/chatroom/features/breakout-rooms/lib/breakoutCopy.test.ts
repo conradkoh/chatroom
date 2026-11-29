@@ -5,6 +5,7 @@ import {
   blockedReasonCopy,
   breakoutErrorCode,
   cannotSendCopy,
+  CHECKING_AVAILABILITY_REASON,
   createDisabledReason,
   createErrorCopy,
   CREATE_ERROR_FALLBACK,
@@ -12,12 +13,14 @@ import {
   featureNoticeCopy,
   lifecycleErrorCopy,
   LIFECYCLE_ERROR_FALLBACK,
+  MACHINE_NOT_SEED_MACHINE_REASON,
   provisioningStepCopy,
+  restartDisabledReason,
   restartErrorCopy,
   RESTART_ERROR_FALLBACK,
   retiredReasonCopy,
 } from './breakoutCopy';
-import type { BreakoutAvailability } from './breakoutCopy';
+import type { BreakoutAvailability, BreakoutRoomRow } from './breakoutCopy';
 
 const MACHINE = 'laptop-m2';
 const CAP_INPUT = {
@@ -95,6 +98,58 @@ describe('createDisabledReason', () => {
   });
 });
 
+function roomRow(machineId = MACHINE): BreakoutRoomRow {
+  return {
+    chatroomId: 'room-1' as never,
+    name: 'Breakout 1',
+    teamStructureId: 'duo',
+    teamName: 'duo',
+    machineId,
+    machineName: 'laptop-m2',
+    machineOnline: true,
+    lifecycle: 'stopped',
+    displayStatus: 'stopped',
+    needsUser: false,
+    attentionReasons: [],
+    createdAt: 1,
+    lifecycleUpdatedAt: 1,
+  };
+}
+
+describe('restartDisabledReason', () => {
+  it('refuses a room whose machine is not the parent seed machine', () => {
+    expect(restartDisabledReason(roomRow('machine-2'), availability())).toBe(
+      MACHINE_NOT_SEED_MACHINE_REASON
+    );
+  });
+
+  it('allows a room on the seed machine when the parent is ready', () => {
+    expect(restartDisabledReason(roomRow(), availability())).toBeNull();
+  });
+
+  it('keeps the parent-level reason for every other blocker', () => {
+    expect(
+      restartDisabledReason(
+        roomRow(),
+        availability({ canCreate: false, blockedReason: 'machine_offline' })
+      )
+    ).toBe('laptop-m2 is offline. Rooms can be created when it reconnects.');
+  });
+
+  it('does not disable a restart at the active cap, which gates creation only', () => {
+    expect(
+      restartDisabledReason(
+        roomRow(),
+        availability({ canCreate: false, blockedReason: 'active_cap_reached' })
+      )
+    ).toBeNull();
+  });
+
+  it('waits for availability', () => {
+    expect(restartDisabledReason(roomRow(), undefined)).toBe(CHECKING_AVAILABILITY_REASON);
+  });
+});
+
 describe('cannotSendCopy', () => {
   it('renders the exact copy for each reason', () => {
     expect(cannotSendCopy('retired', null)).toBe(
@@ -166,6 +221,9 @@ describe('restartErrorCopy', () => {
     );
     expect(restartErrorCopy('BREAKOUT_ROOM_RETIRED')).toBe(RESTART_ERROR_FALLBACK);
     expect(restartErrorCopy(undefined)).toBe(RESTART_ERROR_FALLBACK);
+    expect(restartErrorCopy('BREAKOUT_MACHINE_NOT_SEED_MACHINE')).toBe(
+      MACHINE_NOT_SEED_MACHINE_REASON
+    );
   });
 });
 

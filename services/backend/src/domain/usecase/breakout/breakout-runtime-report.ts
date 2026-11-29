@@ -1,11 +1,15 @@
 /**
  * Daemon runtime reports for a breakout room (progress, running, stopped, failed).
  *
- * A report is accepted only when it is for this room's machine, the room is not retired, and
- * its generation is not older than the stored one. Generations only move forward, so a late
- * report from a superseded container can never overwrite the current lifecycle.
+ * A report is accepted only when its machine owns the room, it is for this room's machine, the
+ * room is not retired, and its generation is not older than the stored one. Generations only move
+ * forward, so a late report from a superseded container can never overwrite the current
+ * lifecycle.
  */
+import { ConvexError } from 'convex/values';
+
 import type { BreakoutProvisioningStep } from './breakout-read-model';
+import { BACKEND_ERROR_CODES, type BackendError } from '../../../../config/errorCodes';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 
@@ -23,6 +27,8 @@ export type WriteBreakoutRuntimeReportResult =
 export async function writeBreakoutRuntimeReport(
   ctx: MutationCtx,
   input: {
+    /** Owner the machine session acts for; a room may only be reported on by its own owner. */
+    ownerId: Id<'users'>;
     machineId: string;
     chatroomId: Id<'chatroom_rooms'>;
     generation: number;
@@ -35,6 +41,14 @@ export async function writeBreakoutRuntimeReport(
     .withIndex('by_chatroomId', (q) => q.eq('chatroomId', input.chatroomId))
     .first();
   if (!row) return { ignored: true, reason: 'not_found' };
+  // Defence in depth over `requireMachineOwner`: a re-authorised machine must not report on the
+  // previous owner's room.
+  if (row.ownerId !== input.ownerId) {
+    throw new ConvexError<BackendError>({
+      code: BACKEND_ERROR_CODES.ACCESS_DENIED,
+      message: 'Access denied: this breakout room belongs to another user.',
+    });
+  }
   if (row.machineId !== input.machineId) return { ignored: true, reason: 'wrong_machine' };
 
   if (row.lifecycle === 'retired' || row.isActive === false) {

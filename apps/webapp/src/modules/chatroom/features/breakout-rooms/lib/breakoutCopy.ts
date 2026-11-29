@@ -12,7 +12,10 @@
  * Every mapping below is a closed switch over a backend vocabulary, so a new code cannot be
  * added without this module failing to compile; the complexity is the vocabulary itself.
  */
-import type { BreakoutDockerState } from '@workspace/backend/src/domain/entities/breakout-room';
+import {
+  BREAKOUT_ACTIVE_CAP_PER_PARENT,
+  type BreakoutDockerState,
+} from '@workspace/backend/src/domain/entities/breakout-room';
 import type {
   BreakoutRoomContext,
   BreakoutRoomRow,
@@ -29,9 +32,6 @@ export type BreakoutCannotSendReason = NonNullable<BreakoutRoomContext['cannotSe
 export type BreakoutProvisioningStep = NonNullable<BreakoutRoomRow['provisioningStep']>;
 export type BreakoutFeatureNoticeKind = 'processes' | 'agentic';
 
-/** The active-room cap per parent: mirrors `BREAKOUT_ACTIVE_CAP_PER_PARENT` (backend, 20). */
-const ACTIVE_CAP = 20;
-
 /** The one fallback for a create refusal with no recognised code. */
 export const CREATE_ERROR_FALLBACK = 'Could not create this room. Try again.';
 
@@ -43,6 +43,10 @@ export const LIFECYCLE_ERROR_FALLBACK = 'The room failed to start. Restart the r
 
 /** Shown while the availability query has not answered yet (list header and create dialog). */
 export const CHECKING_AVAILABILITY_REASON = 'Checking Docker and credentials…';
+
+/** Shown when a stopped room's machine is no longer the parent's seed machine. */
+export const MACHINE_NOT_SEED_MACHINE_REASON =
+  "This room runs on a different machine. Restart it from that machine's chatroom.";
 
 const RUNNING_CAP_REACHED_GENERIC =
   'This machine already runs the maximum number of breakout rooms. Stop or retire one to create another.';
@@ -76,7 +80,7 @@ export function blockedReasonCopy(
     case 'running_cap_reached':
       return `${machineAtStart} already runs ${input.runningCap} breakout rooms: ${input.runningRoomNames.join(', ')}. Stop or retire one to create another.`;
     case 'active_cap_reached':
-      return `This chatroom already has ${ACTIVE_CAP} active breakout rooms. Retire one to create another.`;
+      return `This chatroom already has ${BREAKOUT_ACTIVE_CAP_PER_PARENT} active breakout rooms. Retire one to create another.`;
   }
 }
 
@@ -91,6 +95,28 @@ export function createDisabledReason(availability: BreakoutAvailability): string
     });
   }
   return CREATE_ERROR_FALLBACK;
+}
+
+/**
+ * Why this row's Restart is disabled, or null when it can restart.
+ *
+ * Mirrors the backend gate: the create/restart parent reasons come first (`active_cap_reached`
+ * gates creation only, so it does not disable a restart), then the room must still be on the
+ * parent's seed machine because its clone and container cannot move.
+ */
+// fallow-ignore-next-line complexity
+export function restartDisabledReason(
+  room: BreakoutRoomRow,
+  availability: BreakoutAvailability | undefined
+): string | null {
+  if (availability === undefined) return CHECKING_AVAILABILITY_REASON;
+
+  if (availability.blockedReason !== 'active_cap_reached') {
+    const parentReason = createDisabledReason(availability);
+    if (parentReason !== null) return parentReason;
+  }
+
+  return room.machineId === availability.machineId ? null : MACHINE_NOT_SEED_MACHINE_REASON;
 }
 
 // fallow-ignore-next-line complexity
@@ -163,6 +189,8 @@ export function restartErrorCopy(code: string | undefined): string {
       return 'No Claude token is stored on this machine. Run `chatroom machine breakout-credential set` on that machine, then restart.';
     case 'BREAKOUT_RUNNING_CAP_REACHED':
       return RUNNING_CAP_REACHED_GENERIC;
+    case 'BREAKOUT_MACHINE_NOT_SEED_MACHINE':
+      return MACHINE_NOT_SEED_MACHINE_REASON;
     default:
       return RESTART_ERROR_FALLBACK;
   }
@@ -178,7 +206,7 @@ export function createErrorCopy(code: string | undefined): string {
     case 'BREAKOUT_RUNNING_CAP_REACHED':
       return RUNNING_CAP_REACHED_GENERIC;
     case 'BREAKOUT_ACTIVE_CAP_REACHED':
-      return `This chatroom already has ${ACTIVE_CAP} active breakout rooms. Retire one to create another.`;
+      return `This chatroom already has ${BREAKOUT_ACTIVE_CAP_PER_PARENT} active breakout rooms. Retire one to create another.`;
     case 'BREAKOUT_PARENT_NO_PRIMARY_WORKSPACE':
       return 'This chatroom has no primary workspace. Select a workspace first.';
     case 'BREAKOUT_MACHINE_OFFLINE':

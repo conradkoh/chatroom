@@ -4,6 +4,7 @@ import { ConvexError } from 'convex/values';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BreakoutRoomsView } from './BreakoutRoomsView';
+import { MACHINE_NOT_SEED_MACHINE_REASON } from '../lib/breakoutCopy';
 import type {
   BreakoutAvailability,
   BreakoutRoomRow,
@@ -271,5 +272,20 @@ describe('BreakoutRoomsView', () => {
     expect(await screen.findByTestId('breakout-restart-error')).toHaveTextContent(
       'This machine already runs the maximum number of breakout rooms. Stop or retire one to create another.'
     );
+  });
+
+  it('disables restart for a stopped room on another machine and still explains create', () => {
+    mocks.rooms = [
+      room({ lifecycle: 'stopped', displayStatus: 'stopped', machineId: 'machine-2' }),
+    ];
+    mocks.availability = available();
+    renderView();
+
+    expect(screen.getByTestId('breakout-room-restart')).toBeDisabled();
+    expect(screen.getByTestId('breakout-room-restart')).toHaveAttribute(
+      'title',
+      MACHINE_NOT_SEED_MACHINE_REASON
+    );
+    expect(screen.getByTestId('breakout-rooms-new')).toBeEnabled();
   });
 });

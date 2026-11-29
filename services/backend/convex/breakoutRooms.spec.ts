@@ -626,6 +626,73 @@ describe('runtime report races', () => {
   });
 });
 
+describe('daemon room ownership', () => {
+  test('a machine owner who does not own the room cannot drive it', async () => {
+    const { sessionId } = await createTestSession('bk-owner-a');
+    const { parentId, machineId } = await seedReadyParent({ sessionId, suffix: 'owner-a' });
+    const chatroomId = await createRoom(sessionId, parentId, 'req-owner-a');
+    const ownerA = await ownerOf(parentId);
+
+    // Simulate the machine being re-authorised to another user.
+    const other = await createTestSession('bk-owner-b');
+    const otherUserId = await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query('sessions')
+        .withIndex('by_sessionId', (q) => q.eq('sessionId', other.sessionId))
+        .unique();
+      if (!row?.userId) throw new Error('missing session user');
+      return row.userId;
+    });
+    await t.run(async (ctx) => {
+      const machine = await ctx.db
+        .query('chatroom_machines')
+        .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
+        .first();
+      if (!machine) throw new Error('missing machine');
+      await ctx.db.patch('chatroom_machines', machine._id, { userId: otherUserId });
+    });
+
+    await expectCode(
+      t.mutation(api.breakoutRooms.createBreakoutRuntimeSession, {
+        sessionId: other.sessionId,
+        machineId,
+        chatroomId,
+        generation: 1,
+      }),
+      'ACCESS_DENIED'
+    );
+    await expectCode(
+      t.mutation(api.breakoutRooms.writeBreakoutRuntimeReport, {
+        sessionId: other.sessionId,
+        machineId,
+        chatroomId,
+        generation: 1,
+        report: { kind: 'progress', step: 'seeding' },
+      }),
+      'ACCESS_DENIED'
+    );
+
+    // Restore the real owner: the room still reports normally.
+    await t.run(async (ctx) => {
+      const machine = await ctx.db
+        .query('chatroom_machines')
+        .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
+        .first();
+      if (!machine) throw new Error('missing machine');
+      await ctx.db.patch('chatroom_machines', machine._id, { userId: ownerA });
+    });
+    await expect(
+      t.mutation(api.breakoutRooms.writeBreakoutRuntimeReport, {
+        sessionId,
+        machineId,
+        chatroomId,
+        generation: 1,
+        report: { kind: 'progress', step: 'seeding' },
+      })
+    ).resolves.toEqual({ ignored: false });
+  });
+});
+
 describe('restart', () => {
   test('a stopped room restarts under a bumped generation with a new ensure', async () => {
     const { sessionId } = await createTestSession('bk-restart');

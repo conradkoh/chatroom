@@ -295,6 +295,7 @@ async function resolveAuthorizedAttachment(
 }
 
 /** Access to the attachment's owning room, reported as an upload failure instead of a throw. */
+// fallow-ignore-next-line complexity
 async function resolveAttachmentAccess(
   ctx: QueryCtx,
   sessionId: string,

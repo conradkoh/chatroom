@@ -4,12 +4,16 @@ import { useCallback, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 
 import { BreakoutRoomListItem } from './BreakoutRoomListItem';
-import type { BreakoutRoomRow } from '../lib/breakoutCopy';
+import {
+  restartDisabledReason,
+  type BreakoutAvailability,
+  type BreakoutRoomRow,
+} from '../lib/breakoutCopy';
 
 export interface BreakoutRoomListProps {
   rooms: readonly BreakoutRoomRow[];
   currentRoomId?: string;
-  restartDisabledReason: string | null;
+  availability: BreakoutAvailability | undefined;
   onOpenRoom: (chatroomId: string) => void;
   onRestart: (chatroomId: string) => void;
   onRetire: (room: BreakoutRoomRow) => void;
@@ -19,12 +23,14 @@ export interface BreakoutRoomListProps {
  * The parent's active rooms, already newest-first from the backend. One row button keeps
  * a roving tabindex; ArrowUp/ArrowDown move it and Home/End jump to the ends. Enter and
  * Space activate natively because the row is a `button`.
+ *
+ * Restart eligibility is per row: each room is only restartable on the parent's seed machine.
  */
 // fallow-ignore-next-line complexity
 export function BreakoutRoomList({
   rooms,
   currentRoomId,
-  restartDisabledReason,
+  availability,
   onOpenRoom,
   onRestart,
   onRetire,
@@ -72,7 +78,7 @@ export function BreakoutRoomList({
           key={room.chatroomId}
           room={room}
           isCurrent={room.chatroomId === currentRoomId}
-          restartDisabledReason={restartDisabledReason}
+          restartDisabledReason={restartDisabledReason(room, availability)}
           tabIndex={index === active ? 0 : -1}
           onFocus={() => setActiveIndex(index)}
           onOpen={() => onOpenRoom(room.chatroomId)}

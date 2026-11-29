@@ -216,6 +216,12 @@ export function assertBreakoutAvailable(
 ): void {
   const reason = availability.blockedReason;
   const requestedMachineId = options.requestedMachineId;
+  if (reason === 'parent_archived') {
+    throw breakoutError(
+      BACKEND_ERROR_CODES.BREAKOUT_PARENT_ARCHIVED,
+      'The parent chatroom is archived; breakout rooms cannot be created or restarted. Existing rooms stay readable.'
+    );
+  }
   if (reason === 'parent_no_primary_workspace') {
     throw breakoutError(
       BACKEND_ERROR_CODES.BREAKOUT_PARENT_NO_PRIMARY_WORKSPACE,
