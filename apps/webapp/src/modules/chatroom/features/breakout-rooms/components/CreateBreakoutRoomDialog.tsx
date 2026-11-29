@@ -1,24 +1,36 @@
 'use client';
 
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 
-import { BreakoutAvailabilityNotice } from './BreakoutAvailabilityNotice';
-import { TeamSelectorDropdown } from '../../../components/AgentPanel/TeamSelectorDropdown';
+import { CreateBreakoutRoomFields } from './CreateBreakoutRoomFields';
+import {
+  BreakoutAvailabilitySection,
+  BreakoutCreateReasonSection,
+  BreakoutCredentialSection,
+  BreakoutSeedSection,
+  BreakoutSubmitErrorSection,
+} from './CreateBreakoutRoomSections';
 import {
   chatroomIndustrialButtonPrimaryClassName,
   chatroomIndustrialButtonSecondaryClassName,
 } from '../../../components/shared/industrialDialogStyles';
 import { useTeamConfigs, type TeamConfigEntry } from '../../../hooks/use-team-configs';
 import { useBreakoutRoomActions } from '../hooks/useBreakoutRoomActions';
+import type { BreakoutAvailability, BreakoutRoomSeed } from '../lib/breakoutCopy';
 import {
-  breakoutErrorCode,
-  CHECKING_AVAILABILITY_REASON,
-  createDisabledReason,
-  createErrorCopy,
-  type BreakoutAvailability,
-} from '../lib/breakoutCopy';
+  busyAttribute,
+  createReasonLine,
+  credentialMachine,
+  isCreateAllowed,
+  machineLine,
+  reportSubmitting,
+  requestCreateRoom,
+  resolveDefaultTeamId,
+  seedParts,
+  selectedTeamLabel,
+} from '../lib/createRoomDialog';
 
 import {
   Dialog,
@@ -28,7 +40,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 
 export interface CreateBreakoutRoomDialogProps {
   open: boolean;
@@ -38,13 +49,41 @@ export interface CreateBreakoutRoomDialogProps {
   availability: BreakoutAvailability | undefined;
   parentTeamId: string | undefined;
   parentTeamName: string;
+  /** Deploy: seed the room from this parent backlog item. Absent for a plain create. */
+  seed?: BreakoutRoomSeed;
+  /** Deploy: reports the in-flight state so the host can guard its Escape layer. */
+  onSubmittingChange?: (submitting: boolean) => void;
   onCreated: (chatroomId: string) => void;
   onOpenWorkspaceSettings?: () => void;
 }
 
+/** Copy for the two modes of this dialog: a plain create and a backlog deploy. */
+const DIALOG_COPY = {
+  plain: {
+    title: 'New breakout room',
+    description:
+      'Runs in its own Docker container, with its own workspace copy, conversation and team.',
+    submitIdle: 'Create room',
+    submitBusy: 'Creating…',
+  },
+  deploy: {
+    title: 'Deploy to a breakout room',
+    description:
+      "Creates a room and sends this item's content as its first message. The item stays in the backlog, marked In breakout.",
+    submitIdle: 'Deploy room',
+    submitBusy: 'Deploying…',
+  },
+} as const;
+
 /**
  * Create a breakout room under the parent. The mutation returns only the id: the room name
  * (including the auto-name) arrives on the reactive list row, so the caller owns the status line.
+ *
+ * With `seed`, the same dialog deploys a backlog item: the item becomes the room's first message
+ * and the server claims the item. Light dismiss is ignored while a create is in flight.
+ *
+ * The form body lives in `CreateBreakoutRoomFields` / `CreateBreakoutRoomSections`; this component
+ * owns only state, the submit lifecycle and the dialog shell.
  */
 export function CreateBreakoutRoomDialog({
   open,
@@ -53,6 +92,8 @@ export function CreateBreakoutRoomDialog({
   availability,
   parentTeamId,
   parentTeamName,
+  seed,
+  onSubmittingChange,
   onCreated,
   onOpenWorkspaceSettings,
 }: CreateBreakoutRoomDialogProps) {
@@ -60,148 +101,103 @@ export function CreateBreakoutRoomDialog({
   const { createRoom } = useBreakoutRoomActions();
 
   const [name, setName] = useState('');
-  const [teamId, setTeamId] = useState<string | undefined>(parentTeamId ?? fallbackTeamId);
+  const [teamId, setTeamId] = useState<string | undefined>(() =>
+    resolveDefaultTeamId(parentTeamId, fallbackTeamId)
+  );
   const [clientRequestId, setClientRequestId] = useState(() => crypto.randomUUID());
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const wasOpen = useRef(false);
+  const { backlogItemId: seedBacklogItemId, title: seedTitle } = seedParts(seed);
+  const copy = seed ? DIALOG_COPY.deploy : DIALOG_COPY.plain;
+  const defaultTeamId = resolveDefaultTeamId(parentTeamId, fallbackTeamId);
+
+  const resetForm = useCallback(() => {
+    setName(seedTitle ?? '');
+    setTeamId(resolveDefaultTeamId(parentTeamId, fallbackTeamId));
+    setClientRequestId(crypto.randomUUID());
+    setSubmitError(null);
+    setSubmitting(false);
+  }, [seedTitle, parentTeamId, fallbackTeamId]);
 
   // One request id per open: a duplicate click maps to the same backend room.
   useEffect(() => {
-    if (open && !wasOpen.current) {
-      setName('');
-      setTeamId(parentTeamId ?? fallbackTeamId);
-      setClientRequestId(crypto.randomUUID());
-      setSubmitError(null);
-      setSubmitting(false);
-    }
+    if (open && !wasOpen.current) resetForm();
     wasOpen.current = open;
-  }, [open, parentTeamId, fallbackTeamId]);
+  }, [open, resetForm]);
 
-  const blockedReason =
-    availability === undefined ? CHECKING_AVAILABILITY_REASON : createDisabledReason(availability);
-  const canCreate = availability !== undefined && availability.canCreate && !submitting;
-  const selectedTeam = teams.find((team) => team.id === teamId);
-  const selectedTeamName = selectedTeam?.name ?? (parentTeamName || 'Select team');
+  // Light dismiss (Escape / backdrop / X) cannot cancel a create that is already in flight.
+  const handleLightDismiss = (nextOpen: boolean) => {
+    if (!nextOpen && submitting) return;
+    onOpenChange(nextOpen);
+  };
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  const canCreate = isCreateAllowed(availability, submitting);
+  const reasonLine = createReasonLine(availability);
+  const teamLabel = selectedTeamLabel(teams, teamId, parentTeamName);
+
+  const handleTeamChange = async (team: TeamConfigEntry) => {
+    if (!submitting) setTeamId(team.id);
+  };
+
+  const submitForm = async () => {
+    setSubmitting(true);
+    reportSubmitting(onSubmittingChange, true);
+    setSubmitError(null);
+    const result = await requestCreateRoom(createRoom, {
+      parentChatroomId,
+      clientRequestId,
+      name,
+      teamId,
+      backlogItemId: seedBacklogItemId,
+    });
+    if (!result.ok) {
+      setSubmitError(result.copy);
+      setSubmitting(false);
+      reportSubmitting(onSubmittingChange, false);
+      return;
+    }
+    // Report idle before the host can close/unmount this dialog (the host guards its Escape layer).
+    setSubmitting(false);
+    reportSubmitting(onSubmittingChange, false);
+    onOpenChange(false); // raw prop on purpose: the guarded handler would block the success close
+    onCreated(result.chatroomId);
+  };
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!canCreate) return;
-    setSubmitting(true);
-    setSubmitError(null);
-    try {
-      const trimmed = name.trim();
-      const result = await createRoom({
-        parentChatroomId,
-        clientRequestId,
-        ...(trimmed ? { name: trimmed } : {}),
-        teamStructureId: teamId,
-      });
-      onOpenChange(false);
-      onCreated(result.chatroomId);
-    } catch (error) {
-      setSubmitError(createErrorCopy(breakoutErrorCode(error)));
-    } finally {
-      setSubmitting(false);
-    }
+    void submitForm();
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-testid="create-breakout-room-dialog">
+    <Dialog open={open} onOpenChange={handleLightDismiss}>
+      <DialogContent data-testid="create-breakout-room-dialog" showCloseButton={!submitting}>
         <DialogHeader>
-          <DialogTitle>New breakout room</DialogTitle>
-          <DialogDescription>
-            Runs in its own Docker container, with its own workspace copy, conversation and team.
-          </DialogDescription>
+          <DialogTitle>{copy.title}</DialogTitle>
+          <DialogDescription>{copy.description}</DialogDescription>
         </DialogHeader>
 
         <form className="space-y-4" onSubmit={handleSubmit}>
-          <div className="space-y-1">
-            <label
-              htmlFor="breakout-room-name"
-              className="block text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted"
-            >
-              Name
-            </label>
-            <Input
-              id="breakout-room-name"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              placeholder="Leave blank to auto-name"
-              maxLength={100}
-              disabled={submitting}
-              aria-describedby="breakout-room-name-help"
-            />
-            <p id="breakout-room-name-help" className="text-[10px] text-chatroom-text-muted">
-              Leave blank to auto-name
-            </p>
-          </div>
-
-          <div className="space-y-1">
-            <span className="block text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted">
-              Team
-            </span>
-            <TeamSelectorDropdown
-              teamName={selectedTeamName}
-              teamId={teamId}
-              defaultTeamId={parentTeamId ?? fallbackTeamId}
-              teams={teams}
-              onTeamChange={async (team: TeamConfigEntry) => {
-                if (!submitting) setTeamId(team.id);
-              }}
-            />
-            <p className="text-[10px] text-chatroom-text-muted">
-              Defaults to the parent&apos;s team. Change it for this room only.
-            </p>
-          </div>
-
-          <div className="space-y-1">
-            <span className="block text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted">
-              Machine
-            </span>
-            <p className="text-xs text-chatroom-text-primary">
-              {availability?.machineName ?? 'This machine'} · parent&apos;s primary workspace
-            </p>
-            <p className="text-[10px] text-chatroom-text-muted">
-              Rooms run on the machine of the parent&apos;s primary workspace.
-            </p>
-          </div>
-
-          {availability?.claudeCredentialConfigured && availability.machineName ? (
-            <p className="text-[10px] text-chatroom-text-muted">
-              Claude token: stored on {availability.machineName}
-            </p>
-          ) : null}
-
-          {availability ? (
-            <BreakoutAvailabilityNotice
-              availability={availability}
-              variant="dialog"
-              onOpenWorkspaceSettings={onOpenWorkspaceSettings}
-            />
-          ) : null}
-
-          {submitError ? (
-            <p
-              role="alert"
-              data-testid="create-breakout-room-error"
-              className="text-xs text-chatroom-status-error"
-            >
-              {submitError}
-            </p>
-          ) : null}
-
-          {blockedReason && !availability?.blockedReason ? (
-            <p
-              id="create-reason"
-              role="status"
-              data-testid="create-breakout-room-reason"
-              className="text-xs text-chatroom-status-warning"
-            >
-              {blockedReason}
-            </p>
-          ) : null}
+          <BreakoutSeedSection title={seedTitle} />
+          <CreateBreakoutRoomFields
+            name={name}
+            onNameChange={setName}
+            submitting={submitting}
+            teamName={teamLabel}
+            teamId={teamId}
+            defaultTeamId={defaultTeamId}
+            teams={teams}
+            onTeamChange={handleTeamChange}
+            machineName={machineLine(availability)}
+          />
+          <BreakoutCredentialSection machineName={credentialMachine(availability)} />
+          <BreakoutAvailabilitySection
+            availability={availability}
+            onOpenWorkspaceSettings={onOpenWorkspaceSettings}
+          />
+          <BreakoutSubmitErrorSection message={submitError} />
+          <BreakoutCreateReasonSection reason={reasonLine} />
 
           <DialogFooter>
             <button
@@ -216,10 +212,10 @@ export function CreateBreakoutRoomDialog({
               type="submit"
               data-testid="create-breakout-room-submit"
               disabled={!canCreate}
-              aria-busy={submitting || undefined}
+              aria-busy={busyAttribute(submitting)}
               className={`${chatroomIndustrialButtonPrimaryClassName} disabled:cursor-not-allowed disabled:opacity-50`}
             >
-              {submitting ? 'Creating…' : 'Create room'}
+              {submitting ? copy.submitBusy : copy.submitIdle}
             </button>
           </DialogFooter>
         </form>

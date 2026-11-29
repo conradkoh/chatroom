@@ -15,6 +15,8 @@ interface CreateBreakoutRoomArgs {
   clientRequestId: string;
   name?: string;
   teamStructureId?: string;
+  /** Deploy: seeds the new room from this parent backlog item and claims it. */
+  backlogItemId?: Id<'chatroom_backlog'>;
 }
 
 interface BreakoutRoomActions {

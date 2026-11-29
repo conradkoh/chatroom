@@ -5,6 +5,7 @@ import { useSessionMutation } from 'convex-helpers/react/sessions';
 import {
   Check,
   CornerUpLeft,
+  GitFork,
   Paperclip,
   ListChecks,
   MoreHorizontal,
@@ -12,7 +13,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import React, { useState, useCallback } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Markdown from 'react-markdown';
 
 import { type BacklogItem, getBacklogStatusBadge, getScoringBadge } from './backlog';
@@ -24,6 +25,8 @@ import {
 import { RichTextEditor, isInteractiveClickTarget } from './detail-modal-shared';
 import { modalMarkdownComponents } from './markdown-utils';
 import { useAttachments } from '../attachments';
+import { DeployBacklogItemDialog } from '../features/breakout-rooms/components/DeployBacklogItemDialog';
+import { breakoutClaimLabel } from '../features/breakout-rooms/lib/breakoutCopy';
 
 import { reserializeMarkdownBlankLines } from '@/components/markdown-editor/utils/reserializeMarkdownBlankLines';
 import {
@@ -83,6 +86,14 @@ function BacklogItemDetailForm({
     top: number;
   } | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deployOpen, setDeployOpen] = useState(false);
+  // A claimed item has no Deploy action at all (absent, not disabled).
+  const canDeploy = item.status === 'backlog' && !item.breakoutClaim;
+  // A claim or status change removes the Deploy action; drop the open deploy layer with it so a
+  // later claim release cannot remount the host and reopen the dialog without a click.
+  useEffect(() => {
+    if (!canDeploy) setDeployOpen(false);
+  }, [canDeploy]);
 
   const { add, isAttached } = useAttachments();
 
@@ -200,6 +211,17 @@ function BacklogItemDetailForm({
           </div>
         </FixedModalHeader>
 
+        {item.breakoutClaim ? (
+          // Presentation only: the claim never changes status or blocks a lifecycle action.
+          <div
+            data-testid="backlog-detail-breakout-claim"
+            className="flex items-center gap-2 border-b border-chatroom-border bg-chatroom-bg-tertiary/40 px-4 py-2 text-[10px] text-chatroom-text-secondary"
+          >
+            <GitFork size={12} aria-hidden className="shrink-0 text-chatroom-text-muted" />
+            <span className="truncate">{breakoutClaimLabel(item.breakoutClaim.roomName)}</span>
+          </div>
+        ) : null}
+
         <FixedModalBody className="flex flex-col min-h-0 p-0">
           <div className="flex-1 overflow-hidden min-h-0 flex flex-col">
             {isEditing ? (
@@ -252,7 +274,7 @@ function BacklogItemDetailForm({
         </FixedModalBody>
 
         {/* Footer Actions */}
-        <div className="border-t-2 border-chatroom-border-strong bg-chatroom-bg-surface flex items-center gap-2 p-4 flex-shrink-0">
+        <div className="border-t-2 border-chatroom-border-strong bg-chatroom-bg-surface flex flex-wrap items-center gap-2 p-4 flex-shrink-0">
           {isEditing ? (
             // Edit mode: Save + Cancel
             <>
@@ -279,12 +301,26 @@ function BacklogItemDetailForm({
             // View mode: Primary action(s) + spacer + Actions dropdown
             <>
               {/* Primary actions — depend on current status */}
+              {canDeploy && (
+                <button
+                  type="button"
+                  data-testid="backlog-detail-deploy"
+                  onClick={() => setDeployOpen(true)}
+                  disabled={isLoading}
+                  className="flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide border-2 border-transparent bg-chatroom-accent text-chatroom-bg-primary transition-all duration-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <GitFork size={12} aria-hidden />
+                  <span className="hidden sm:inline">Deploy to breakout</span>
+                  <span className="sm:hidden">Deploy</span>
+                </button>
+              )}
+
               {item.status === 'backlog' && (
                 <button
                   type="button"
                   onClick={handleAttach}
                   disabled={isAttachedToContext || isLoading}
-                  className="flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide border-2 border-transparent bg-chatroom-accent text-chatroom-bg-primary transition-all duration-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide border-2 border-chatroom-border text-chatroom-text-secondary hover:bg-chatroom-bg-hover hover:border-chatroom-border-strong hover:text-chatroom-text-primary transition-all duration-100 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {isAttachedToContext ? <Check size={12} /> : <Paperclip size={12} />}
                   {isAttachedToContext ? 'Attached ✓' : 'Attach to Context'}
@@ -324,118 +360,117 @@ function BacklogItemDetailForm({
                 </button>
               )}
 
-              {/* Spacer */}
-              <div className="flex-1" />
-
-              {/* Actions dropdown */}
-              <DropdownMenu modal={false}>
-                <DropdownMenuTrigger
-                  disabled={isLoading}
-                  className="flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide border-2 border-chatroom-border text-chatroom-text-secondary hover:bg-chatroom-bg-hover hover:border-chatroom-border-strong hover:text-chatroom-text-primary transition-all duration-100 disabled:opacity-50 disabled:cursor-not-allowed"
-                  title="More actions"
-                >
-                  <MoreHorizontal size={14} />
-                  Actions
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="min-w-[160px]">
-                  {item.status === 'backlog' && (
-                    <DropdownMenuItem
-                      onClick={() => enterEdit(null)}
-                      className="flex items-center gap-2 cursor-pointer"
-                    >
-                      <Pencil size={14} />
-                      Edit
-                    </DropdownMenuItem>
-                  )}
-                  {/* Mark for Review — only for backlog status */}
-                  {item.status === 'backlog' && (
-                    <DropdownMenuItem
-                      onClick={() =>
-                        handleMutation(() =>
-                          markForReview({ chatroomId: item.chatroomId, itemId: item._id })
-                        )
-                      }
-                      disabled={isLoading}
-                      className="flex items-center gap-2 cursor-pointer text-violet-500 dark:text-violet-400"
-                    >
-                      <Check size={14} />
-                      Mark for Review
-                    </DropdownMenuItem>
-                  )}
-
-                  {/* Attach to Context */}
-                  <DropdownMenuItem
-                    onClick={handleAttach}
-                    disabled={isAttachedToContext}
-                    className="flex items-center gap-2 cursor-pointer"
+              {/* Actions cluster: pushed right; the footer wraps on narrow widths */}
+              <div className="ml-auto flex items-center gap-2">
+                <DropdownMenu modal={false}>
+                  <DropdownMenuTrigger
+                    disabled={isLoading}
+                    className="flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide border-2 border-chatroom-border text-chatroom-text-secondary hover:bg-chatroom-bg-hover hover:border-chatroom-border-strong hover:text-chatroom-text-primary transition-all duration-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                    title="More actions"
                   >
-                    {isAttachedToContext ? <Check size={14} /> : <Paperclip size={14} />}
-                    {isAttachedToContext ? 'Attached' : 'Attach to Context'}
-                  </DropdownMenuItem>
-
-                  {/* Return to Backlog — only for pending_user_review */}
-                  {item.status === 'pending_user_review' && (
-                    <DropdownMenuItem
-                      onClick={() =>
-                        handleMutation(() =>
-                          sendBackForRework({ chatroomId: item.chatroomId, itemId: item._id })
-                        )
-                      }
-                      disabled={isLoading}
-                      className="flex items-center gap-2 cursor-pointer"
-                    >
-                      <CornerUpLeft size={14} />
-                      Return to Backlog
-                    </DropdownMenuItem>
-                  )}
-
-                  {/* Mark as Complete + Mark as Closed — only for non-closed statuses */}
-                  {item.status !== 'closed' && (
-                    <>
-                      <DropdownMenuSeparator />
+                    <MoreHorizontal size={14} />
+                    Actions
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="min-w-[160px]">
+                    {item.status === 'backlog' && (
+                      <DropdownMenuItem
+                        onClick={() => enterEdit(null)}
+                        className="flex items-center gap-2 cursor-pointer"
+                      >
+                        <Pencil size={14} />
+                        Edit
+                      </DropdownMenuItem>
+                    )}
+                    {/* Mark for Review — only for backlog status */}
+                    {item.status === 'backlog' && (
                       <DropdownMenuItem
                         onClick={() =>
                           handleMutation(() =>
-                            completeItem({ chatroomId: item.chatroomId, itemId: item._id })
+                            markForReview({ chatroomId: item.chatroomId, itemId: item._id })
                           )
                         }
                         disabled={isLoading}
-                        className="flex items-center gap-2 cursor-pointer text-chatroom-status-success"
+                        className="flex items-center gap-2 cursor-pointer text-violet-500 dark:text-violet-400"
                       >
                         <Check size={14} />
-                        Mark as Complete
+                        Mark for Review
                       </DropdownMenuItem>
+                    )}
+
+                    {/* Attach to Context */}
+                    <DropdownMenuItem
+                      onClick={handleAttach}
+                      disabled={isAttachedToContext}
+                      className="flex items-center gap-2 cursor-pointer"
+                    >
+                      {isAttachedToContext ? <Check size={14} /> : <Paperclip size={14} />}
+                      {isAttachedToContext ? 'Attached' : 'Attach to Context'}
+                    </DropdownMenuItem>
+
+                    {/* Return to Backlog — only for pending_user_review */}
+                    {item.status === 'pending_user_review' && (
                       <DropdownMenuItem
                         onClick={() =>
                           handleMutation(() =>
-                            closeItem({
-                              chatroomId: item.chatroomId,
-                              itemId: item._id,
-                              reason: 'Closed by user from UI',
-                            })
+                            sendBackForRework({ chatroomId: item.chatroomId, itemId: item._id })
                           )
                         }
                         disabled={isLoading}
-                        className="flex items-center gap-2 cursor-pointer text-chatroom-status-error"
+                        className="flex items-center gap-2 cursor-pointer"
                       >
-                        <X size={14} />
-                        Mark as Closed
+                        <CornerUpLeft size={14} />
+                        Return to Backlog
                       </DropdownMenuItem>
-                    </>
-                  )}
+                    )}
 
-                  {/* Permanently delete — available for all statuses */}
-                  {item.status === 'closed' && <DropdownMenuSeparator />}
-                  <DropdownMenuItem
-                    onClick={() => setDeleteDialogOpen(true)}
-                    disabled={isLoading}
-                    className="flex items-center gap-2 cursor-pointer text-chatroom-status-error"
-                  >
-                    <Trash2 size={14} />
-                    Delete
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+                    {/* Mark as Complete + Mark as Closed — only for non-closed statuses */}
+                    {item.status !== 'closed' && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          onClick={() =>
+                            handleMutation(() =>
+                              completeItem({ chatroomId: item.chatroomId, itemId: item._id })
+                            )
+                          }
+                          disabled={isLoading}
+                          className="flex items-center gap-2 cursor-pointer text-chatroom-status-success"
+                        >
+                          <Check size={14} />
+                          Mark as Complete
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() =>
+                            handleMutation(() =>
+                              closeItem({
+                                chatroomId: item.chatroomId,
+                                itemId: item._id,
+                                reason: 'Closed by user from UI',
+                              })
+                            )
+                          }
+                          disabled={isLoading}
+                          className="flex items-center gap-2 cursor-pointer text-chatroom-status-error"
+                        >
+                          <X size={14} />
+                          Mark as Closed
+                        </DropdownMenuItem>
+                      </>
+                    )}
+
+                    {/* Permanently delete — available for all statuses */}
+                    {item.status === 'closed' && <DropdownMenuSeparator />}
+                    <DropdownMenuItem
+                      onClick={() => setDeleteDialogOpen(true)}
+                      disabled={isLoading}
+                      className="flex items-center gap-2 cursor-pointer text-chatroom-status-error"
+                    >
+                      <Trash2 size={14} />
+                      Delete
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
             </>
           )}
         </div>
@@ -454,6 +489,17 @@ function BacklogItemDetailForm({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {deployOpen && canDeploy ? (
+        <DeployBacklogItemDialog
+          item={item}
+          onOpenChange={setDeployOpen}
+          onDeployed={() => {
+            setDeployOpen(false);
+            onClose();
+          }}
+        />
+      ) : null}
     </FixedModal>
   );
 }
