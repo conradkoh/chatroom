@@ -3,18 +3,18 @@ import { messagesDownloadCommand, messagesPagesCommand } from '../../utils/proof
 export interface HistoryRetrievalGuidanceParams {
   chatroomId?: string | undefined;
   role: string;
-  cliEnvPrefix: string;
+  cli: string;
 }
 
 export function getHistoryRetrievalGuidance(params: HistoryRetrievalGuidanceParams): string {
-  const { chatroomId, role, cliEnvPrefix } = params;
-  const pagesCmd = messagesPagesCommand({ chatroomId, role, cliEnvPrefix });
-  const latestCmd = messagesDownloadCommand({ chatroomId, role, cliEnvPrefix });
-  const earlierCmd = messagesDownloadCommand({ chatroomId, role, cliEnvPrefix, before: 1 });
+  const { chatroomId, role, cli } = params;
+  const pagesCmd = messagesPagesCommand({ chatroomId, role, cli });
+  const latestCmd = messagesDownloadCommand({ chatroomId, role, cli });
+  const earlierCmd = messagesDownloadCommand({ chatroomId, role, cli, before: 1 });
   const selectedCmd = messagesDownloadCommand({
     chatroomId,
     role,
-    cliEnvPrefix,
+    cli,
     pageId: '<page-id>',
     after: 1,
   });

@@ -5,7 +5,7 @@ import { renderTaskEnvelopeLines } from './render-task-envelope';
 const BASE_PARAMS = {
   chatroomId: 'room-id',
   role: 'builder',
-  cliEnvPrefix: 'CHATROOM_CONVEX_URL=http://127.0.0.1:3210 ',
+  commandSurface: 'main' as const,
   isEntryPoint: false,
   deliveryMode: 'cli' as const,
 };

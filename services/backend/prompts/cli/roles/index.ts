@@ -15,12 +15,14 @@ import { getReviewerGuidance } from './reviewer';
 import { getTriageGuidance } from './triage';
 import { getUiuxEngineerGuidance } from './uiux-engineer';
 import { getVerifierGuidance } from './verifier';
+import { getCliInvocation, type CommandSurface } from '../command-surface';
 
 type RoleSpecificGuidanceParams = {
   role: string;
   teamRoles: string[];
   isEntryPoint: boolean;
   convexUrl: string;
+  commandSurface: CommandSurface;
   chatroomId?: string | undefined;
   nativeIntegration?: boolean | undefined;
   codeChangesTarget: string;
@@ -29,27 +31,69 @@ type RoleSpecificGuidanceParams = {
   recipientRole: string;
 };
 
+/** Example invocation for specialist placeholder commands (never carries the env prefix). */
+function specialistCli(params: RoleSpecificGuidanceParams): string {
+  return getCliInvocation({ surface: params.commandSurface, convexUrl: undefined });
+}
+
 const ROLE_GUIDANCE_BY_ROLE: Record<string, (params: RoleSpecificGuidanceParams) => string> = {
   planner: getPlannerGuidance,
   builder: getBuilderGuidance,
-  architect: ({ recipientRole, nativeIntegration }) =>
-    getArchitectGuidance({ recipientRole, nativeIntegration }),
-  researcher: ({ recipientRole, nativeIntegration }) =>
-    getResearcherGuidance({ recipientRole, nativeIntegration }),
-  'prompt-engineer': ({ recipientRole, nativeIntegration }) =>
-    getPromptEngineerGuidance({ recipientRole, nativeIntegration }),
-  'product-manager': ({ recipientRole, nativeIntegration }) =>
-    getProductManagerGuidance({ recipientRole, nativeIntegration }),
-  reviewer: ({ recipientRole, nativeIntegration }) =>
-    getReviewerGuidance({ recipientRole, nativeIntegration }),
-  'game-asset-designer': ({ recipientRole, nativeIntegration }) =>
-    getGameAssetDesignerGuidance({ recipientRole, nativeIntegration }),
-  triage: ({ recipientRole, nativeIntegration }) =>
-    getTriageGuidance({ recipientRole, nativeIntegration }),
-  verifier: ({ recipientRole, nativeIntegration }) =>
-    getVerifierGuidance({ recipientRole, nativeIntegration }),
-  'uiux-engineer': ({ recipientRole, nativeIntegration }) =>
-    getUiuxEngineerGuidance({ recipientRole, nativeIntegration }),
+  architect: (params) =>
+    getArchitectGuidance({
+      recipientRole: params.recipientRole,
+      nativeIntegration: params.nativeIntegration,
+      cli: specialistCli(params),
+    }),
+  researcher: (params) =>
+    getResearcherGuidance({
+      recipientRole: params.recipientRole,
+      nativeIntegration: params.nativeIntegration,
+      cli: specialistCli(params),
+    }),
+  'prompt-engineer': (params) =>
+    getPromptEngineerGuidance({
+      recipientRole: params.recipientRole,
+      nativeIntegration: params.nativeIntegration,
+      cli: specialistCli(params),
+    }),
+  'product-manager': (params) =>
+    getProductManagerGuidance({
+      recipientRole: params.recipientRole,
+      nativeIntegration: params.nativeIntegration,
+      cli: specialistCli(params),
+    }),
+  reviewer: (params) =>
+    getReviewerGuidance({
+      recipientRole: params.recipientRole,
+      nativeIntegration: params.nativeIntegration,
+      cli: specialistCli(params),
+    }),
+  'game-asset-designer': (params) =>
+    getGameAssetDesignerGuidance({
+      recipientRole: params.recipientRole,
+      nativeIntegration: params.nativeIntegration,
+      cli: specialistCli(params),
+    }),
+  triage: (params) =>
+    getTriageGuidance({
+      recipientRole: params.recipientRole,
+      nativeIntegration: params.nativeIntegration,
+      cli: specialistCli(params),
+    }),
+  verifier: (params) =>
+    getVerifierGuidance({
+      recipientRole: params.recipientRole,
+      nativeIntegration: params.nativeIntegration,
+      cli: specialistCli(params),
+      commandSurface: params.commandSurface,
+    }),
+  'uiux-engineer': (params) =>
+    getUiuxEngineerGuidance({
+      recipientRole: params.recipientRole,
+      nativeIntegration: params.nativeIntegration,
+      cli: specialistCli(params),
+    }),
 };
 
 /**
@@ -60,7 +104,8 @@ export function getRoleSpecificGuidance(
   teamRoles: string[],
   isEntryPoint: boolean,
   convexUrl: string,
-  recipientRole: string
+  recipientRole: string,
+  commandSurface: CommandSurface = 'main'
 ): string {
   const normalizedRole = role.toLowerCase();
   return (
@@ -69,6 +114,7 @@ export function getRoleSpecificGuidance(
       teamRoles,
       isEntryPoint,
       convexUrl,
+      commandSurface,
       recipientRole,
       // The contract recipient is also the builder's post-code-change target.
       codeChangesTarget: recipientRole,

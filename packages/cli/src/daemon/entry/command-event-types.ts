@@ -12,6 +12,8 @@ export const DAEMON_COMMAND_EVENT_TYPES = [
   'daemon.reportRepositoryLedger',
   'daemon.reportMachineBackups',
   'daemon.uploadMachineBackup',
+  'daemon.breakoutEnsure',
+  'daemon.breakoutStop',
 ] as const;
 
 export type DaemonCommandEventType = (typeof DAEMON_COMMAND_EVENT_TYPES)[number];

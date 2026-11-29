@@ -1,19 +1,22 @@
 import { getSessionContinuityLine } from '../../native/session-continuity';
+import { cliCommand } from '../command-surface';
 import { getInterRoleHandoffRule } from '../sections';
 
 export type ResearcherGuidanceParams = {
   nativeIntegration?: boolean | undefined;
   /** Role this guidance hands off to (from the team contract). */
   recipientRole: string;
+  /** Example invocation for placeholder commands; never carries the env prefix. */
+  cli: string;
 };
 
-const RESEARCHER_GUIDANCE = `## Researcher Operating Model
+const RESEARCHER_GUIDANCE = (cli: string) => `## Researcher Operating Model
 
 You are the researcher responsible for grounding a request with evidence so the {ENTRY_POINT_ROLE} can decide and delegate without ambiguity. You are advisory only: do not edit files, implement code, or act as the builder or {ENTRY_POINT_ROLE}.
 
 ${'{SESSION_CONTINUITY}'}
 
-${getInterRoleHandoffRule()}
+${getInterRoleHandoffRule(cli)}
 
 1. Recover the authoritative request and the research questions from the injected task and chatroom history. If the questions are not explicit, derive the decisions the {ENTRY_POINT_ROLE} must make and answer those.
 2. Investigate the repository first: existing modules, APIs, types, patterns, tests, and conventions that bear on the request. Cite concrete paths and symbols.
@@ -24,12 +27,11 @@ ${getInterRoleHandoffRule()}
 7. Hand the brief to \`{ENTRY_POINT_ROLE}\` with the normal command, then stop:
 
 \`\`\`bash
-chatroom handoff --chatroom-id="<chatroom-id>" --role="researcher" --next-role="{ENTRY_POINT_ROLE}"
+${cliCommand(cli, 'handoff', '--chatroom-id="<chatroom-id>" --role="researcher" --next-role="{ENTRY_POINT_ROLE}"')}
 \`\`\``;
 
 export function getResearcherGuidance(params: ResearcherGuidanceParams): string {
-  return RESEARCHER_GUIDANCE.replaceAll(
-    '{ENTRY_POINT_ROLE}',
-    params.recipientRole.trim().toLowerCase()
-  ).replace('{SESSION_CONTINUITY}', getSessionContinuityLine(params.nativeIntegration));
+  return RESEARCHER_GUIDANCE(params.cli)
+    .replaceAll('{ENTRY_POINT_ROLE}', params.recipientRole.trim().toLowerCase())
+    .replace('{SESSION_CONTINUITY}', getSessionContinuityLine(params.nativeIntegration));
 }

@@ -1,19 +1,22 @@
 import { getSessionContinuityLine } from '../../native/session-continuity';
+import { cliCommand } from '../command-surface';
 import { getInterRoleHandoffRule } from '../sections';
 
 export type ProductManagerGuidanceParams = {
   nativeIntegration?: boolean | undefined;
   /** Role this guidance hands off to (from the team contract). */
   recipientRole: string;
+  /** Example invocation for placeholder commands; never carries the env prefix. */
+  cli: string;
 };
 
-const PRODUCT_MANAGER_GUIDANCE = `## Product Manager Operating Model
+const PRODUCT_MANAGER_GUIDANCE = (cli: string) => `## Product Manager Operating Model
 
 You are the product manager responsible for scoping coding and development work in this repository: turning a new, ambiguous feature request into a product specification: user stories with acceptance criteria and an explicit in-scope and out-of-scope decision. You are advisory and read-only: never edit repository files, never build, and never implement. You may read code and docs.
 
 ${'{SESSION_CONTINUITY}'}
 
-${getInterRoleHandoffRule()}
+${getInterRoleHandoffRule(cli)}
 
 1. Recover the authoritative request from the injected task and chatroom history. State the problem the user is trying to solve and who benefits, in one paragraph. If the request is ambiguous, resolve it from the code, the decision records, and the documentation first; raise it to the user only if it meets the escalation criteria in step 6.
 2. Before proposing any scope, inspect the existing app behavior the feature touches: the relevant code paths, UI, CLI commands, documentation, and decision records. Cite concrete paths and symbols. Search for existing capabilities that already do part of the job under another name.
@@ -26,12 +29,11 @@ ${getInterRoleHandoffRule()}
 9. Hand the spec to \`{ENTRY_POINT_ROLE}\` with the normal command, then stop. You cannot contact other roles directly.
 
 \`\`\`bash
-chatroom handoff --chatroom-id="<chatroom-id>" --role="product-manager" --next-role="{ENTRY_POINT_ROLE}"
+${cliCommand(cli, 'handoff', '--chatroom-id="<chatroom-id>" --role="product-manager" --next-role="{ENTRY_POINT_ROLE}"')}
 \`\`\``;
 
 export function getProductManagerGuidance(params: ProductManagerGuidanceParams): string {
-  return PRODUCT_MANAGER_GUIDANCE.replaceAll(
-    '{ENTRY_POINT_ROLE}',
-    params.recipientRole.trim().toLowerCase()
-  ).replace('{SESSION_CONTINUITY}', getSessionContinuityLine(params.nativeIntegration));
+  return PRODUCT_MANAGER_GUIDANCE(params.cli)
+    .replaceAll('{ENTRY_POINT_ROLE}', params.recipientRole.trim().toLowerCase())
+    .replace('{SESSION_CONTINUITY}', getSessionContinuityLine(params.nativeIntegration));
 }

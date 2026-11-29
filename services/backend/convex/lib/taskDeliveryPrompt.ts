@@ -12,9 +12,9 @@ import type { ConversationMode } from '@workspace/shared/domain/conversation-mod
 import { withActiveTeamStructure } from './chatroomTeam';
 import { buildAvailableHandoffRoles } from './handoffRoles';
 import { normalizePersistedTaskEnvelope } from './taskEnvelope';
+import type { CommandSurface } from '../../prompts/cli/command-surface';
 import { generateFullCliOutput } from '../../prompts/cli/get-next-task/fullOutput';
 import { getConfig } from '../../prompts/config/index';
-import { getCliEnvPrefix } from '../../prompts/utils/index';
 import {
   assemblePrimaryDeliveryAttachments,
   resolvePrimaryDeliveryAssemblyInput,
@@ -126,6 +126,8 @@ export interface BuildTaskDeliveryPromptArgs {
   /** Explicit source message (CLI get-next-task); defaults to task.sourceMessageId. */
   messageId?: Id<'chatroom_messages'> | Id<'chatroom_messageQueue'> | undefined;
   convexUrl?: string | undefined;
+  /** Surface the delivery renders for (`main` or `breakout`). */
+  commandSurface: CommandSurface;
   /**
    * Entry-point override for delivery paths whose caller owns the entry point.
    * Defaults to the chatroom's configured team entry point.
@@ -288,13 +290,14 @@ export async function buildTaskDeliveryPrompt(
   const sourceAttachments = await resolveSourceAttachmentsForDelivery(ctx, message);
   const { isEntryPoint } = resolveEntryPointStatus(chatroom, args.role, args.entryPointRole);
   const nativeIntegration = await isNativeIntegrationDelivery(ctx, args.chatroomId, args.role);
-  const cliEnvPrefix = getCliEnvPrefix(config.getConvexURLWithFallback(args.convexUrl));
+  const convexUrl = config.getConvexURLWithFallback(args.convexUrl);
 
   // Generate the complete CLI output (backend-generated, CLI just prints it)
   const fullCliOutput = generateFullCliOutput({
     chatroomId: args.chatroomId,
     role: args.role,
-    cliEnvPrefix,
+    convexUrl,
+    commandSurface: args.commandSurface,
     teamId: resolveDeliveryTeamId(chatroom),
     task: { _id: task._id, content: task.content },
     message: toDeliveryMessageRef(message),

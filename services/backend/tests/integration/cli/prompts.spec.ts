@@ -152,7 +152,7 @@ describe('Command Generators - Stdin Consistency', () => {
         chatroomId: 'test-123',
         role: 'builder',
         nextRole: 'planner',
-        cliEnvPrefix: '',
+        cli: 'chatroom',
       });
 
       expect(command).toContain("<< 'CHATROOM_HANDOFF_END'");

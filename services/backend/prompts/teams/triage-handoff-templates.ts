@@ -1,8 +1,13 @@
+import { getCliInvocation } from '../cli/command-surface';
 import { handoffCommand } from '../cli/handoff/command';
 import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
 
 /** Body for a planner or solo agent delegating a bug investigation to triage. */
 export function getEntryPointToTriageHandoffTemplate(query: HandoffTemplateQuery): string {
+  const exampleCli = getCliInvocation({
+    surface: query.commandSurface ?? 'main',
+    convexUrl: undefined,
+  });
   const entryPoint = query.fromRole;
 
   return `The automatically injected \`<user-message>\` is the authoritative request. Pass the reported bug, observed and expected behavior with the source of the expectation (the reporter's words, a spec, or a documented decision), reproduction details and commands, relevant constraints, and the files or symbols already suspected. State the observable success condition: what the fixed behavior looks like to the reporter, so triage can build a loop that goes red on this bug and green once it is fixed. Ask triage to investigate and report only. Triage may inspect code and attempt a focused automated regression test as evidence, but must not edit implementation files or implement a fix.
@@ -16,13 +21,17 @@ ${handoffCommand({
   chatroomId: '<chatroom-id>',
   role: entryPoint,
   nextRole: 'triage',
-  cliEnvPrefix: '',
+  cli: exampleCli,
 })}
 \`\`\``;
 }
 
 /** Body for triage returning its investigation report to the entry role. */
 export function getTriageToEntryPointHandoffTemplate(query: HandoffTemplateQuery): string {
+  const exampleCli = getCliInvocation({
+    surface: query.commandSurface ?? 'main',
+    convexUrl: undefined,
+  });
   const entryPoint = query.toRole;
 
   return `Instructions (not part of the message): Return a complete, evidence-backed investigation of the authoritative reported bug. Triage is advisory: do not edit implementation files or implement the proposed fix. Begin with the \`## Summary\` section, then use the remaining sections below in order. Use \`###\` for sub-items within a section. Cite concrete repository paths and symbols, observed behavior, commands, and test output. Distinguish confirmed findings from hypotheses; never claim a test proved behavior unless its failing assertion demonstrates the report. Redact every secret in quoted output as \`<REDACTED>\`, and quote only the lines that carry the signal.
@@ -55,7 +64,7 @@ ${handoffCommand({
   chatroomId: '<chatroom-id>',
   role: 'triage',
   nextRole: entryPoint,
-  cliEnvPrefix: '',
+  cli: exampleCli,
 })}
 \`\`\``;
 }

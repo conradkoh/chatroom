@@ -1,5 +1,5 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
-import { get } from 'node:http';
+import { get, type IncomingHttpHeaders } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -9,6 +9,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { startLocalWebServer } from './create-local-web-server.js';
 import { createPersistenceStore } from '../../infrastructure/persistence/index.js';
+
+const TOKEN = 'test-local-web-token';
 
 function tempDbPath(): string {
   const dir = mkdtempSync(join(tmpdir(), 'v2-local-web-'));
@@ -21,9 +23,12 @@ function tempClientDistDir(): string {
   return dir;
 }
 
-function httpGet(url: string): Promise<{ status: number; body: string }> {
+function httpGet(
+  url: string,
+  headers: IncomingHttpHeaders = {}
+): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
-    get(url, (res) => {
+    get(url, { headers }, (res) => {
       const chunks: Buffer[] = [];
       res.on('data', (chunk) => chunks.push(chunk));
       res.on('end', () => {
@@ -48,11 +53,23 @@ function connectSocket(client: ReturnType<typeof ioClient>, timeoutMs = 5_000): 
   ]);
 }
 
+function connectError(client: ReturnType<typeof ioClient>, timeoutMs = 5_000): Promise<string> {
+  return Promise.race([
+    new Promise<string>((resolve, reject) => {
+      client.on('connect', () => reject(new Error('expected the handshake to be rejected')));
+      client.on('connect_error', (error: Error) => resolve(error.message));
+    }),
+    new Promise<string>((_, reject) =>
+      setTimeout(() => reject(new Error('Socket.IO connect timed out')), timeoutMs)
+    ),
+  ]);
+}
+
 describe('startLocalWebServer', () => {
-  it('serves the SPA at GET /', async () => {
+  it('serves the SPA at GET / without a token', async () => {
     const server = await startLocalWebServer(
       { host: '127.0.0.1' },
-      { clientDistDir: tempClientDistDir() }
+      { token: TOKEN, clientDistDir: tempClientDistDir() }
     );
     try {
       const { status, body } = await httpGet(`http://127.0.0.1:${server.port}/`);
@@ -64,8 +81,8 @@ describe('startLocalWebServer', () => {
     }
   });
 
-  it('binds 127.0.0.1 and serves /health', async () => {
-    const server = await startLocalWebServer({ host: '127.0.0.1' });
+  it('binds 127.0.0.1 and serves /health without a token', async () => {
+    const server = await startLocalWebServer({ host: '127.0.0.1' }, { token: TOKEN });
     try {
       const { status, body } = await httpGet(`http://127.0.0.1:${server.port}/health`);
       expect(status).toBe(200);
@@ -76,12 +93,12 @@ describe('startLocalWebServer', () => {
   });
 
   it('releases the bound port after stop so the same port can be reused', async () => {
-    const first = await startLocalWebServer({ host: '127.0.0.1', port: 0 });
+    const first = await startLocalWebServer({ host: '127.0.0.1', port: 0 }, { token: TOKEN });
     const { port } = first;
 
     await expect(first.stop()).resolves.toBeUndefined();
 
-    const second = await startLocalWebServer({ host: '127.0.0.1', port });
+    const second = await startLocalWebServer({ host: '127.0.0.1', port }, { token: TOKEN });
     try {
       expect(second.port).toBe(port);
       const { status } = await httpGet(`http://127.0.0.1:${port}/health`);
@@ -92,12 +109,12 @@ describe('startLocalWebServer', () => {
   });
 
   it('rejects non-localhost host', async () => {
-    await expect(startLocalWebServer({ host: '0.0.0.0' as '127.0.0.1' })).rejects.toThrow(
-      'local-web must bind to 127.0.0.1 only'
-    );
+    await expect(
+      startLocalWebServer({ host: '0.0.0.0' as '127.0.0.1' }, { token: TOKEN })
+    ).rejects.toThrow('local-web must bind to 127.0.0.1 only');
   });
 
-  it('serves harness history from persistence', async () => {
+  it('serves harness history from persistence with a token', async () => {
     const store = createPersistenceStore(tempDbPath());
     const line = {
       type: 'harness.stream' as const,
@@ -108,10 +125,14 @@ describe('startLocalWebServer', () => {
     };
     store.append(line);
 
-    const server = await startLocalWebServer({ host: '127.0.0.1' }, { persistence: store });
+    const server = await startLocalWebServer(
+      { host: '127.0.0.1' },
+      { token: TOKEN, persistence: store }
+    );
     try {
       const { status, body } = await httpGet(
-        `http://127.0.0.1:${server.port}/api/harness/history?harness=h1`
+        `http://127.0.0.1:${server.port}/api/harness/history?harness=h1`,
+        { authorization: `Bearer ${TOKEN}` }
       );
       expect(status).toBe(200);
       expect(JSON.parse(body)).toEqual({ lines: [line] });
@@ -121,8 +142,39 @@ describe('startLocalWebServer', () => {
     }
   });
 
-  it('delivers harness.stream events over SSE', async () => {
-    const server = await startLocalWebServer({ host: '127.0.0.1' });
+  it('refuses /api/harness/history without a token or with a wrong one', async () => {
+    const server = await startLocalWebServer({ host: '127.0.0.1' }, { token: TOKEN });
+    try {
+      const base = `http://127.0.0.1:${server.port}/api/harness/history`;
+      await expect(httpGet(base)).resolves.toEqual({
+        status: 401,
+        body: '{"error":"unauthorized"}',
+      });
+      await expect(httpGet(base, { authorization: 'Bearer wrong' })).resolves.toMatchObject({
+        status: 401,
+      });
+      await expect(httpGet(`${base}?token=wrong`)).resolves.toMatchObject({ status: 401 });
+      await expect(httpGet(`${base}?token=${TOKEN}`)).resolves.toMatchObject({ status: 200 });
+      await expect(httpGet(base, { authorization: `Bearer ${TOKEN}` })).resolves.toMatchObject({
+        status: 200,
+      });
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it('refuses /events/harness-stream without a token', async () => {
+    const server = await startLocalWebServer({ host: '127.0.0.1' }, { token: TOKEN });
+    try {
+      const { status } = await httpGet(`http://127.0.0.1:${server.port}/events/harness-stream`);
+      expect(status).toBe(401);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it('delivers harness.stream events over SSE with a token', async () => {
+    const server = await startLocalWebServer({ host: '127.0.0.1' }, { token: TOKEN });
     const event = {
       type: 'harness.stream' as const,
       harness: 'h1',
@@ -132,22 +184,25 @@ describe('startLocalWebServer', () => {
     };
 
     const received = await new Promise<string>((resolve, reject) => {
-      const req = get(`http://127.0.0.1:${server.port}/events/harness-stream`, (res) => {
-        let data = '';
-        let published = false;
-        res.on('data', (chunk) => {
-          data += chunk.toString('utf8');
-          if (!published) {
-            published = true;
-            server.streamHub.publish(event);
-          }
-          if (data.includes('data: ')) {
-            req.destroy();
-            resolve(data);
-          }
-        });
-        res.on('error', reject);
-      });
+      const req = get(
+        `http://127.0.0.1:${server.port}/events/harness-stream?token=${TOKEN}`,
+        (res) => {
+          let data = '';
+          let published = false;
+          res.on('data', (chunk) => {
+            data += chunk.toString('utf8');
+            if (!published) {
+              published = true;
+              server.streamHub.publish(event);
+            }
+            if (data.includes('data: ')) {
+              req.destroy();
+              resolve(data);
+            }
+          });
+          res.on('error', reject);
+        }
+      );
       req.on('error', reject);
     });
 
@@ -156,10 +211,11 @@ describe('startLocalWebServer', () => {
     expect(received).toContain(`data: ${JSON.stringify(event)}`);
   }, 10_000);
 
-  it('responds to health.get over socket.io', async () => {
-    const server = await startLocalWebServer({ host: '127.0.0.1' });
+  it('responds to health.get over socket.io with the token', async () => {
+    const server = await startLocalWebServer({ host: '127.0.0.1' }, { token: TOKEN });
     const client = ioClient(`http://127.0.0.1:${server.port}`, {
       transports: ['websocket'],
+      auth: { token: TOKEN },
     });
     try {
       await connectSocket(client);
@@ -174,6 +230,23 @@ describe('startLocalWebServer', () => {
     }
   });
 
+  it('rejects a socket handshake with no token or a wrong token', async () => {
+    const server = await startLocalWebServer({ host: '127.0.0.1' }, { token: TOKEN });
+    const none = ioClient(`http://127.0.0.1:${server.port}`, { transports: ['websocket'] });
+    const wrong = ioClient(`http://127.0.0.1:${server.port}`, {
+      transports: ['websocket'],
+      auth: { token: 'wrong' },
+    });
+    try {
+      await expect(connectError(none)).resolves.toBe('LOCAL_WEB_UNAUTHORIZED');
+      await expect(connectError(wrong)).resolves.toBe('LOCAL_WEB_UNAUTHORIZED');
+    } finally {
+      none.close();
+      wrong.close();
+      await server.stop();
+    }
+  });
+
   it('routes cli handoff and includes gateway debug state over Socket.IO', async () => {
     const gateway = {
       handoff: vi.fn(async (args: unknown) => ({ success: true, args })),
@@ -182,11 +255,15 @@ describe('startLocalWebServer', () => {
     const server = await startLocalWebServer(
       { host: '127.0.0.1', port: 0 },
       {
+        token: TOKEN,
         debugState: async (chatroomId) => ({ chatroomId, state: 'diagnostic' }),
         cliGateway: gateway,
       }
     );
-    const client = ioClient(`http://127.0.0.1:${server.port}`, { transports: ['websocket'] });
+    const client = ioClient(`http://127.0.0.1:${server.port}`, {
+      transports: ['websocket'],
+      auth: { token: TOKEN },
+    });
     const payload = {
       sessionId: 'session-1',
       chatroomId: 'room-1',
@@ -226,9 +303,12 @@ describe('startLocalWebServer', () => {
     };
     const server = await startLocalWebServer(
       { host: '127.0.0.1', port: 0 },
-      { cliGateway: gateway }
+      { token: TOKEN, cliGateway: gateway }
     );
-    const client = ioClient(`http://127.0.0.1:${server.port}`, { transports: ['websocket'] });
+    const client = ioClient(`http://127.0.0.1:${server.port}`, {
+      transports: ['websocket'],
+      auth: { token: TOKEN },
+    });
     try {
       await connectSocket(client);
       await expect(
@@ -251,11 +331,13 @@ describe('startLocalWebServer', () => {
     const server = await startLocalWebServer(
       { host: '127.0.0.1' },
       {
+        token: TOKEN,
         debugState: async (chatroomId) => ({ chatroomId, state: 'diagnostic' }),
       }
     );
     const client = ioClient(`http://127.0.0.1:${server.port}`, {
       transports: ['websocket'],
+      auth: { token: TOKEN },
     });
     try {
       await connectSocket(client);
@@ -273,9 +355,10 @@ describe('startLocalWebServer', () => {
   });
 
   it('stop resolves while a Socket.IO client is connected', async () => {
-    const server = await startLocalWebServer({ host: '127.0.0.1', port: 0 });
+    const server = await startLocalWebServer({ host: '127.0.0.1', port: 0 }, { token: TOKEN });
     const client = ioClient(`http://127.0.0.1:${server.port}`, {
       transports: ['websocket'],
+      auth: { token: TOKEN },
     });
     try {
       await connectSocket(client);

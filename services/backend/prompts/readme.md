@@ -44,12 +44,17 @@ Each CLI command has a `command.ts` file that generates command strings. This en
 ```typescript
 import { handoffCommand } from './cli/handoff/command.js';
 import { getNextTaskCommand } from './cli/get-next-task/command.js';
+import { getCliInvocation } from './cli/command-surface.js';
+
+// Resolve the invocation once per render from the command surface:
+//   main → `chatroom` (plus the local env prefix), breakout → `chatroom breakout`.
+const cli = getCliInvocation({ surface: 'main', convexUrl: undefined }); // 'chatroom'
 
 // Examples with placeholders (for documentation)
-handoffCommand({ cliEnvPrefix: '' });
+handoffCommand({ cli });
 // → "chatroom handoff --chatroom-id=\"<chatroom-id>\" --role=\"<role>\" --next-role=\"<target>\" << 'CHATROOM_HANDOFF_END' ..."
 
-getNextTaskCommand({ cliEnvPrefix: '' });
+getNextTaskCommand({ cli });
 // → "chatroom get-next-task --chatroom-id=\"<chatroom-id>\" --role=\"<role>\""
 
 // Commands with real values (for actual prompts)
@@ -57,14 +62,14 @@ handoffCommand({
   chatroomId: 'abc123',
   role: 'builder',
   nextRole: 'planner',
-  cliEnvPrefix: '',
+  cli,
 });
 // → "chatroom handoff --chatroom-id=\"abc123\" --role=\"builder\" --next-role=\"planner\" << 'CHATROOM_HANDOFF_END' ..."
 ```
 
 ## Guidelines
 
-1. **All CLI commands in prompts must use command generators** - Never hardcode command strings
+1. **All CLI commands in prompts must use command generators** - Never hardcode command strings; build every command with `cliCommand(cli, group, rest)` so breakout renders differ only in the invocation token
 2. **Colocate command.ts with its command folder** - `cli/<command-name>/command.ts`
 3. **Types go in prompts/types/** - Shared across all command generators
 4. **Use command generators for actual prompts** - Uses real values from context

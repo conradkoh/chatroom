@@ -1,5 +1,8 @@
 import { io } from 'socket.io-client';
 
+import { readLocalWebTokenSync } from '../../daemon/local-web/server/local-web-token.js';
+import { getMachineId } from '../../infrastructure/machine/storage.js';
+
 type SocketError = {
   message?: string | undefined;
   code?: string | undefined;
@@ -19,16 +22,38 @@ export class LocalDaemonServerError extends Error {
   }
 }
 
+export interface LocalDaemonRequestOptions {
+  /** Explicit token (tests). */
+  token?: string | null | undefined;
+  /** Machine id used to find the token file; defaults to the current machine. */
+  machineId?: string | null | undefined;
+  /** Overrides `~/.chatroom` (tests). */
+  homeDir?: string | undefined;
+}
+
+/** The token the daemon rotated at startup, or null when it cannot be read. */
+// fallow-ignore-next-line unused-export
+export async function resolveLocalDaemonToken(
+  options: LocalDaemonRequestOptions = {}
+): Promise<string | null> {
+  if (options.token !== undefined) return options.token;
+  const machineId = options.machineId ?? (await getMachineId());
+  return machineId ? readLocalWebTokenSync(machineId, options.homeDir) : null;
+}
+
 /** Request a diagnostic payload from the daemon's loopback-only local web API. */
 export async function requestLocalDaemon<T>(
   port: number,
   event: string,
-  payload?: unknown
+  payload?: unknown,
+  options: LocalDaemonRequestOptions = {}
 ): Promise<T> {
+  const token = await resolveLocalDaemonToken(options);
   const socket = io(`http://127.0.0.1:${port}`, {
     transports: ['websocket'],
     autoConnect: false,
     timeout: 2_000,
+    auth: { token: token ?? undefined },
   });
 
   try {

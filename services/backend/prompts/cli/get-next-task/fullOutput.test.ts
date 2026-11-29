@@ -5,7 +5,8 @@ import { generateFullCliOutput } from './fullOutput';
 const BASE_PARAMS = {
   chatroomId: 'test-chatroom-id',
   role: 'builder',
-  cliEnvPrefix: 'CHATROOM_CONVEX_URL=http://127.0.0.1:3210 ',
+  convexUrl: 'http://127.0.0.1:3210',
+  commandSurface: 'main' as const,
   task: { _id: 'test-task-id', content: 'Implement the feature' },
   message: { _id: 'test-message-id', senderRole: 'planner', content: 'Please implement' },
   isEntryPoint: false,

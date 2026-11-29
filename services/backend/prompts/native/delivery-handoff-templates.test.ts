@@ -29,7 +29,7 @@ function render(teamId: string | undefined, role: string): string {
     teamId,
     role,
     chatroomId: 'room-id',
-    cliEnvPrefix: '',
+    cli: 'chatroom',
   });
   return lines.join('\n');
 }

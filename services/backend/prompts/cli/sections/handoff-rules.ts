@@ -6,7 +6,7 @@ import { getInterRoleHandoffRule, getUserHandoffVisibilityNote } from './inter-r
 import type { TeamCompositionConfig } from './team-composition';
 import { getHandoffContinuityRule } from '../../native/session-continuity';
 
-function buildHandoffRuleLines(config: TeamCompositionConfig): string {
+function buildHandoffRuleLines(config: TeamCompositionConfig, cli: string): string {
   const target = config.implementationRole ?? 'builder';
   const lines: string[] = [];
   if (config.hasBuilder) {
@@ -22,7 +22,7 @@ function buildHandoffRuleLines(config: TeamCompositionConfig): string {
     );
     lines.push('- **For rework** → Revise your implementation directly and re-validate');
   }
-  lines.push(getInterRoleHandoffRule());
+  lines.push(getInterRoleHandoffRule(cli));
   lines.push(
     `- **When the work is complete and ready for the user** → Hand off to \`user\` with a complete, standalone summary\n  ⚠️ ${getUserHandoffVisibilityNote()}`
   );
@@ -34,11 +34,12 @@ function buildHandoffRuleLines(config: TeamCompositionConfig): string {
  */
 export function getHandoffRulesSection(
   config: TeamCompositionConfig,
+  cli: string,
   nativeIntegration?: boolean
 ): string {
   const continuityRule = getHandoffContinuityRule(nativeIntegration);
   const continuityBlock = continuityRule ? `${continuityRule}\n\n` : '';
   return `**Handoff Rules:**
 
-${continuityBlock}${buildHandoffRuleLines(config)}`;
+${continuityBlock}${buildHandoffRuleLines(config, cli)}`;
 }

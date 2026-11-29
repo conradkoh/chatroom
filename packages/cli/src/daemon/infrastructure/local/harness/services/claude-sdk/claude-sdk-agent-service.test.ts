@@ -4,11 +4,13 @@ import { describe, expect, it, vi, beforeEach, afterEach, type MockInstance } fr
 
 import {
   ClaudeSdkAgentService,
+  installClaudeBreakoutTargets,
   resetClaudeSdkModuleCacheForTests,
   type ClaudeSdkAgentServiceDeps,
 } from './claude-sdk-agent-service.js';
 import { TEST_MODEL_CLAUDE } from '../../../../../../testing/test-models.js';
 import type { HarnessActivitySignal } from '../../../../../services/agent-process-service/index.js';
+import { createFakeDockerCli } from '../../../breakout/testing/fake-docker-cli.js';
 import { createSpawnPrompt } from '../spawn-prompt.js';
 
 const mockQueryFn = vi.fn();
@@ -535,5 +537,149 @@ describe('ClaudeSdkAgentService', () => {
       await vi.waitFor(() => expect(onExit).toHaveBeenCalledTimes(1));
       expect(child.kill).toHaveBeenCalled();
     }, 10_000);
+  });
+});
+
+describe('ClaudeSdkAgentService breakout room targets', () => {
+  const ROOM_WORKSPACE = '/home/u/.chatroom/breakout/rooms/c1/workspace';
+
+  function roomTarget(overrides: Record<string, unknown> = {}) {
+    return {
+      chatroomId: 'c1',
+      containerName: 'chatroom-breakout-c1',
+      hostWorkspaceDir: ROOM_WORKSPACE,
+      ensureRunning: vi.fn(async () => undefined),
+      credential: { kind: 'oauth_token' as const, secret: 'sk-ant-oat-x', updatedAt: 0 },
+      breakoutSessionId: 'session-1',
+      containerConvexUrl: null,
+      gatewayUrl: 'http://host.docker.internal:41000',
+      ...overrides,
+    };
+  }
+
+  function spawnInput(workingDir: string) {
+    return {
+      workingDir,
+      prompt: createSpawnPrompt('do work'),
+      systemPrompt: 'you are helpful',
+      model: TEST_MODEL_CLAUDE,
+      context: SPAWN_CONTEXT,
+      resolvedConvexUrl: 'http://test:3210',
+    };
+  }
+
+  beforeEach(() => {
+    resetClaudeSdkModuleCacheForTests();
+    mockQueryFn.mockReset();
+    mockInterruptFn.mockReset();
+  });
+
+  it('installs no container spawn hook for a host room', async () => {
+    stubQuery([{ type: 'result', subtype: 'success', session_id: 'sess-1', is_error: false }]);
+    const resolve = vi.fn(async () => null);
+    const service = new ClaudeSdkAgentService(
+      createMockDeps({
+        spawn: vi.fn().mockReturnValue(makeFakeChild()),
+        breakoutTargets: { resolve },
+      })
+    );
+
+    await service.spawn(spawnInput('/tmp/work'));
+
+    await vi.waitFor(() => expect(mockQueryFn).toHaveBeenCalledTimes(1));
+    expect(resolve).toHaveBeenCalledWith('c1', '/tmp/work');
+    expect(mockQueryFn.mock.calls[0]![0].options).not.toHaveProperty('spawnClaudeCodeProcess');
+  });
+
+  it('consults the installed resolver when none was injected', async () => {
+    stubQuery([{ type: 'result', subtype: 'success', session_id: 'sess-1', is_error: false }]);
+    const target = roomTarget();
+    const service = new ClaudeSdkAgentService(
+      createMockDeps({ spawn: vi.fn().mockReturnValue(makeFakeChild()) })
+    );
+    installClaudeBreakoutTargets({ resolve: async () => target });
+
+    try {
+      await service.spawn(spawnInput(ROOM_WORKSPACE));
+    } finally {
+      installClaudeBreakoutTargets(null);
+    }
+
+    await vi.waitFor(() => expect(mockQueryFn).toHaveBeenCalledTimes(1));
+    expect(target.ensureRunning).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs the turn through docker exec after ensuring the room container is running', async () => {
+    stubQuery([{ type: 'result', subtype: 'success', session_id: 'sess-1', is_error: false }]);
+    const target = roomTarget();
+    const docker = createFakeDockerCli({ binaryPath: null });
+    const service = new ClaudeSdkAgentService(
+      createMockDeps({
+        spawn: vi.fn().mockReturnValue(makeFakeChild()),
+        breakoutTargets: { resolve: async () => target },
+        breakoutDocker: docker,
+      })
+    );
+
+    await service.spawn(spawnInput(ROOM_WORKSPACE));
+
+    await vi.waitFor(() => expect(mockQueryFn).toHaveBeenCalledTimes(1));
+    expect(target.ensureRunning).toHaveBeenCalledTimes(1);
+    const options = mockQueryFn.mock.calls[0]![0].options;
+    expect(typeof options.spawnClaudeCodeProcess).toBe('function');
+
+    options.spawnClaudeCodeProcess({
+      command: '/tmp/claude',
+      args: [],
+      cwd: ROOM_WORKSPACE,
+      env: {},
+      signal: new AbortController().signal,
+    });
+    expect(docker.spawns).toHaveLength(1);
+    expect(docker.spawns[0]!.args).toContain('chatroom-breakout-c1');
+  });
+
+  it('fails the turn without querying when the room container cannot be ensured', async () => {
+    const target = roomTarget({
+      ensureRunning: vi.fn(async () => {
+        throw new Error('docker unavailable');
+      }),
+    });
+    const service = new ClaudeSdkAgentService(
+      createMockDeps({
+        spawn: vi.fn().mockReturnValue(makeFakeChild()),
+        breakoutTargets: { resolve: async () => target },
+        breakoutDocker: createFakeDockerCli({ binaryPath: null }),
+      })
+    );
+    const onTurnResult = vi.fn();
+
+    const result = await service.spawn(spawnInput(ROOM_WORKSPACE));
+    result.onTurnResult?.(onTurnResult);
+
+    await vi.waitFor(() =>
+      expect(onTurnResult).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed' }))
+    );
+    expect(target.ensureRunning).toHaveBeenCalledTimes(1);
+    expect(mockQueryFn).not.toHaveBeenCalled();
+  });
+
+  it('restores the host spawn path once the installed breakout resolver is cleared', async () => {
+    stubQuery([{ type: 'result', subtype: 'success', session_id: 'sess-1', is_error: false }]);
+    const target = roomTarget();
+    const service = new ClaudeSdkAgentService(
+      createMockDeps({
+        spawn: vi.fn().mockReturnValue(makeFakeChild()),
+        breakoutDocker: createFakeDockerCli({ binaryPath: null }),
+      })
+    );
+
+    installClaudeBreakoutTargets({ resolve: async () => target });
+    installClaudeBreakoutTargets(null);
+    await service.spawn(spawnInput(ROOM_WORKSPACE));
+
+    await vi.waitFor(() => expect(mockQueryFn).toHaveBeenCalledTimes(1));
+    expect(target.ensureRunning).not.toHaveBeenCalled();
+    expect(mockQueryFn.mock.calls[0]![0].options).not.toHaveProperty('spawnClaudeCodeProcess');
   });
 });

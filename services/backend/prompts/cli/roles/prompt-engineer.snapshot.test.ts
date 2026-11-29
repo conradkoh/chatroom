@@ -7,9 +7,12 @@ import type { SelectorContext } from '../../types/sections';
 
 describe('prompt-engineer guidance snapshots', () => {
   test.each([
-    ['CLI planner', { nativeIntegration: false, recipientRole: 'planner' }],
-    ['native planner', { nativeIntegration: true, recipientRole: 'planner' }],
-    ['native coordinator', { nativeIntegration: true, recipientRole: 'coordinator' }],
+    ['CLI planner', { nativeIntegration: false, recipientRole: 'planner', cli: 'chatroom' }],
+    ['native planner', { nativeIntegration: true, recipientRole: 'planner', cli: 'chatroom' }],
+    [
+      'native coordinator',
+      { nativeIntegration: true, recipientRole: 'coordinator', cli: 'chatroom' },
+    ],
   ] as const)('%s renders the complete operating model', (_variant, params) => {
     const guidance = getPromptEngineerGuidance(params);
 
@@ -20,6 +23,7 @@ describe('prompt-engineer guidance snapshots', () => {
     const guidance = getPromptEngineerGuidance({
       nativeIntegration: false,
       recipientRole: 'Planner',
+      cli: 'chatroom',
     });
 
     expect(guidance).toContain('advisory only');
@@ -35,6 +39,7 @@ describe('prompt-engineer guidance snapshots', () => {
     const rendered = getPromptEngineerGuidance({
       nativeIntegration: false,
       recipientRole: 'planner',
+      cli: 'chatroom',
     });
     const guidance = rendered.toLowerCase();
 
@@ -79,6 +84,8 @@ describe('prompt-engineer guidance snapshots', () => {
       teamRoles: ['solo'],
       isEntryPoint: false,
       convexUrl: 'http://127.0.0.1:3210',
+      cli: 'chatroom',
+      commandSurface: 'main' as const,
       agentType: 'unset',
     };
 

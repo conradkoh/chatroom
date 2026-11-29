@@ -2,6 +2,7 @@ import {
   backlogAddCommand,
   backlogUpdateCommand,
 } from '../../../../../../prompts/cli/backlog/command';
+import { cliCommand } from '../../../../../../prompts/cli/command-surface';
 import type { SkillModule } from '../../registry';
 import { resolveSkillPromptRefs } from '../../shared/prompt-context';
 
@@ -11,14 +12,14 @@ export const backlogSkill: SkillModule = {
   description:
     'Use when asked to list, add, update, score, mark for review, complete, close, export or import backlog items, or when a task includes an attached backlog item.',
   getPrompt: (ctx) => {
-    const { cliEnvPrefix, chatroomId, role } = resolveSkillPromptRefs(ctx);
+    const { cli, exampleCli, chatroomId, role } = resolveSkillPromptRefs(ctx);
     return `You have been activated with the "backlog" skill.
 
 ## Command Reference
 
 ### List
 \`\`\`
-${cliEnvPrefix}chatroom backlog list --chatroom-id=${chatroomId} --role=${role}
+${cliCommand(cli, 'backlog', `list --chatroom-id=${chatroomId} --role=${role}`)}
 \`\`\`
 Options: \`--limit=<n>\`, \`--sort=date:desc|priority:desc\`, \`--filter=unscored\` (only items without a priority score)
 
@@ -26,7 +27,7 @@ The list output shows scoring info (complexity, value, priority) for each item i
 
 ### History
 \`\`\`
-${cliEnvPrefix}chatroom backlog history --chatroom-id=${chatroomId} --role=${role}
+${cliCommand(cli, 'backlog', `history --chatroom-id=${chatroomId} --role=${role}`)}
 \`\`\`
 Options: \`--from=YYYY-MM-DD\`, \`--to=YYYY-MM-DD\`, \`--limit=<n>\`
 
@@ -38,22 +39,22 @@ Use \`history\` for finished work; use \`list\` for active backlog items.
 Content via **stdin / heredoc** or \`--content-file\`:
 
 \`\`\`
-${backlogAddCommand({ cliEnvPrefix, chatroomId, role })}
+${backlogAddCommand({ cli, chatroomId, role })}
 \`\`\`
 
 \`\`\`
-${cliEnvPrefix}chatroom backlog add --chatroom-id=${chatroomId} --role=${role} --content-file=./task.md
+${cliCommand(cli, 'backlog', `add --chatroom-id=${chatroomId} --role=${role} --content-file=./task.md`)}
 \`\`\`
 
 ### Update
 Replace the **text content** of an existing item. Allowed only while the item is in \`backlog\` status. Same input pattern as **add** (stdin/heredoc or \`--content-file\`).
 
 \`\`\`
-${backlogUpdateCommand({ cliEnvPrefix, chatroomId, role, backlogItemId: '<item-id>' })}
+${backlogUpdateCommand({ cli, chatroomId, role, backlogItemId: '<item-id>' })}
 \`\`\`
 
 \`\`\`
-${cliEnvPrefix}chatroom backlog update --chatroom-id=${chatroomId} --role=${role} --backlog-item-id=<item-id> --content-file=./revised.md
+${cliCommand(cli, 'backlog', `update --chatroom-id=${chatroomId} --role=${role} --backlog-item-id=<item-id> --content-file=./revised.md`)}
 \`\`\`
 
 Use **update** to revise a description in place instead of adding a superseding item.
@@ -62,7 +63,7 @@ Use **update** to revise a description in place instead of adding a superseding 
 **Requires at least one** of \`--complexity\`, \`--value\`, or \`--priority\` (you can combine multiple).
 
 \`\`\`
-${cliEnvPrefix}chatroom backlog score --chatroom-id=${chatroomId} --role=${role} --backlog-item-id=<item-id> \\
+${cliCommand(cli, 'backlog', `score --chatroom-id=${chatroomId} --role=${role} --backlog-item-id=<item-id> \\`)}
   [--complexity=<low|medium|high>] \\
   [--value=<low|medium|high>] \\
   [--priority=<n>]
@@ -75,24 +76,24 @@ Check the list output — items showing "Score: ..." are already scored. Skip th
 
 ### Complete
 \`\`\`
-${cliEnvPrefix}chatroom backlog complete --chatroom-id=${chatroomId} --role=${role} --backlog-item-id=<item-id>
+${cliCommand(cli, 'backlog', `complete --chatroom-id=${chatroomId} --role=${role} --backlog-item-id=<item-id>`)}
 \`\`\`
 
 \`complete\` takes only \`--chatroom-id\`, \`--role\`, and \`--backlog-item-id\`. Do not pass any force or override option: the server does not apply one, so \`complete\` behaves the same either way. Use it only under the rules in Lifecycle below.
 
 ### Reopen
 \`\`\`
-${cliEnvPrefix}chatroom backlog reopen --chatroom-id=${chatroomId} --role=${role} --backlog-item-id=<item-id>
+${cliCommand(cli, 'backlog', `reopen --chatroom-id=${chatroomId} --role=${role} --backlog-item-id=<item-id>`)}
 \`\`\`
 
 ### Mark for Review
 \`\`\`
-${cliEnvPrefix}chatroom backlog mark-for-review --chatroom-id=${chatroomId} --role=${role} --backlog-item-id=<item-id>
+${cliCommand(cli, 'backlog', `mark-for-review --chatroom-id=${chatroomId} --role=${role} --backlog-item-id=<item-id>`)}
 \`\`\`
 
 ### Export
 \`\`\`
-${cliEnvPrefix}chatroom backlog export --chatroom-id=${chatroomId} --role=${role} [--path=<directory>]
+${cliCommand(cli, 'backlog', `export --chatroom-id=${chatroomId} --role=${role} [--path=<directory>]`)}
 \`\`\`
 Exports all backlog items (status=\`backlog\`) to a \`backlog-export.json\` file in the specified directory.
 Creates the directory if it doesn't exist.
@@ -100,7 +101,7 @@ Default path (if \`--path\` is omitted): \`<cwd>/.chatroom/exports/\`
 
 ### Import
 \`\`\`
-${cliEnvPrefix}chatroom backlog import --chatroom-id=${chatroomId} --role=${role} [--path=<directory>]
+${cliCommand(cli, 'backlog', `import --chatroom-id=${chatroomId} --role=${role} [--path=<directory>]`)}
 \`\`\`
 Imports backlog items from a \`backlog-export.json\` file in the specified directory.
 - **Idempotent**: skips items whose content already exists (matched by SHA-256 content hash)
@@ -111,7 +112,7 @@ Default path (if \`--path\` is omitted): \`<cwd>/.chatroom/exports/\`
 Retires an item as stale, superseded, or duplicate. **\`--reason\` is required** (audit trail).
 
 \`\`\`
-${cliEnvPrefix}chatroom backlog close --chatroom-id=${chatroomId} --role=${role} --backlog-item-id=<item-id> --reason="duplicate of XYZ"
+${cliCommand(cli, 'backlog', `close --chatroom-id=${chatroomId} --role=${role} --backlog-item-id=<item-id> --reason="duplicate of XYZ"`)}
 \`\`\`
 
 ⚠️ **RESTRICTED: Only use when the user explicitly asks you to close an item.**
@@ -124,7 +125,7 @@ Soft-deletes an item from any status (backlog / pending_user_review / closed). T
 referential integrity, excluded from normal backlog lists, and cannot be reopened.
 
 \`\`\`
-${cliEnvPrefix}chatroom backlog delete --chatroom-id=${chatroomId} --role=${role} --backlog-item-id=<item-id>
+${cliCommand(cli, 'backlog', `delete --chatroom-id=${chatroomId} --role=${role} --backlog-item-id=<item-id>`)}
 \`\`\`
 
 ⚠️ **RESTRICTED: Only use when the user explicitly asks you to delete an item.**
@@ -227,7 +228,7 @@ Follow these steps to clean up the backlog by identifying and closing stale item
 
 1. List all backlog items:
    \`\`\`
-   ${cliEnvPrefix}chatroom backlog list --chatroom-id=${chatroomId} --role=${role}
+   ${cliCommand(cli, 'backlog', `list --chatroom-id=${chatroomId} --role=${role}`)}
    \`\`\`
 
 2. For each item, assess staleness:
@@ -238,7 +239,7 @@ Follow these steps to clean up the backlog by identifying and closing stale item
 
 3. For stale items, mark for review:
    \`\`\`
-   ${cliEnvPrefix}chatroom backlog mark-for-review --chatroom-id=${chatroomId} --role=${role} --backlog-item-id=<item-id>
+   ${cliCommand(cli, 'backlog', `mark-for-review --chatroom-id=${chatroomId} --role=${role} --backlog-item-id=<item-id>`)}
    \`\`\`
    **Important:** Always mark for review — do NOT close directly. Let the user confirm.
 
@@ -253,7 +254,7 @@ Default path: \`<cwd>/.chatroom/exports/\` — omit \`--path\` to use this.
 \`\`\`mermaid
 flowchart TD
   A([Start]) --> B["Export backlog"]
-  B --> C["chatroom backlog export\\n(writes to <cwd>/.chatroom/exports/ by default)"]
+  B --> C["${cliCommand(exampleCli, 'backlog', 'export')}\\n(writes to <cwd>/.chatroom/exports/ by default)"]
   C --> D["File written: backlog-export.json"]
   D --> E([Done — report file path to user])
 \`\`\`
@@ -262,7 +263,7 @@ flowchart TD
 \`\`\`mermaid
 flowchart TD
   A([Start]) --> B["Import backlog"]
-  B --> C["chatroom backlog import\\n(reads from <cwd>/.chatroom/exports/ by default)"]
+  B --> C["${cliCommand(exampleCli, 'backlog', 'import')}\\n(reads from <cwd>/.chatroom/exports/ by default)"]
   C --> D{Staleness warning?}
   D -->|Yes — export > 7 days old| E["Warn user: export may be stale"]
   D -->|No| F["Import items (skip duplicates)"]

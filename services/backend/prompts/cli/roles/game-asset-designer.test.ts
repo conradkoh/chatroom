@@ -10,7 +10,7 @@ import { getGameAssetDesignerGuidance } from './game-asset-designer';
  * the generalizable process, evidence labels, audio checklist, and handoff.
  */
 function guidance(): string {
-  return getGameAssetDesignerGuidance({ recipientRole: 'planner' });
+  return getGameAssetDesignerGuidance({ recipientRole: 'planner', cli: 'chatroom' });
 }
 
 const SKILLS = ['game-asset-3d-ai', 'game-asset-2d-ai', 'game-asset-3d-procedural'] as const;

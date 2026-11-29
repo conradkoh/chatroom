@@ -6,6 +6,7 @@
 
 import { getTeamPresetId } from '@workspace/shared/domain/team-presets';
 
+import { getCliInvocation, type CommandSurface } from './cli/command-surface';
 import { getBaseRoleGuidanceFromContext } from './cli/roles/fromContext';
 import { isPresetTeam, TEAM_PROMPT_MODULES } from './teams/registry';
 import type { SelectorContext } from './types/sections';
@@ -66,6 +67,7 @@ export function buildSelectorContext(params: {
   teamId?: string | undefined;
   teamEntryPoint?: string | undefined;
   convexUrl: string;
+  commandSurface: CommandSurface;
   chatroomId?: string | undefined;
   agentType?: 'remote' | 'custom' | 'unset' | undefined;
   nativeIntegration?: boolean | undefined;
@@ -87,6 +89,8 @@ export function buildSelectorContext(params: {
     teamRoles: params.teamRoles,
     isEntryPoint: params.role.toLowerCase() === entryPoint.toLowerCase(),
     convexUrl: params.convexUrl,
+    commandSurface: params.commandSurface,
+    cli: getCliInvocation({ surface: params.commandSurface, convexUrl: params.convexUrl }),
     chatroomId: params.chatroomId,
     agentType: params.agentType ?? 'unset',
     nativeIntegration: params.nativeIntegration,

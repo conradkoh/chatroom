@@ -1,3 +1,4 @@
+import { getCliInvocation } from '../../../../../prompts/cli/command-surface';
 import type { SkillPromptContext } from '../registry';
 
 /** Ids and roles are inlined into shell commands, so only plain tokens of at most 128 characters are accepted. */
@@ -5,7 +6,10 @@ const SAFE_REF = /^[A-Za-z0-9_-]{1,128}$/;
 const HAS_ALPHANUMERIC = /[A-Za-z0-9]/;
 
 export interface ResolvedSkillPromptRefs {
-  cliEnvPrefix: string;
+  /** Resolved invocation for real commands (may carry the env prefix). */
+  cli: string;
+  /** Placeholder-example invocation (never carries the env prefix). */
+  exampleCli: string;
   chatroomId: string;
   role: string;
 }
@@ -21,7 +25,8 @@ function safeRef(value: string | undefined): string | undefined {
  */
 export function resolveSkillPromptRefs(ctx: SkillPromptContext): ResolvedSkillPromptRefs {
   return {
-    cliEnvPrefix: ctx.cliEnvPrefix,
+    cli: ctx.cli,
+    exampleCli: getCliInvocation({ surface: ctx.commandSurface ?? 'main', convexUrl: undefined }),
     chatroomId: safeRef(ctx.chatroomId) ?? '<id>',
     role: safeRef(ctx.role) ?? '<role>',
   };

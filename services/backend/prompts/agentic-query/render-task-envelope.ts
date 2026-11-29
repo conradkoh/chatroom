@@ -1,4 +1,5 @@
 import { escapeXmlAttribute, escapeXmlText } from '../attachments/xml.js';
+import { cliCommand } from '../cli/command-surface';
 
 export interface AgenticQueryTurnContext {
   seq: number;
@@ -59,7 +60,7 @@ function renderAgenticQueryEnvelopeLines(params: RenderAgenticQueryEnvelopeParam
     ...modeRequirements(),
     '</requirements>',
     '<complete>',
-    'Submit via: chatroom agentic-query complete --chatroom-id=<id> --query-id=<id>',
+    `Submit via: ${cliCommand('chatroom', 'agentic-query', 'complete --chatroom-id=<id> --query-id=<id>')}`,
     'Body: markdown only with ## Summary, ## Results, optional ## Grounding, ## Files -- no protocol markers.',
     '</complete>',
     '<cli-complete-command>',

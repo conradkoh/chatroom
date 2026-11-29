@@ -25,7 +25,7 @@ describe('Native task delivery — no Session Augmentation in brief', () => {
       chatroomId: 'room-id',
       role: 'planner',
       teamId: 'duo',
-      cliEnvPrefix: 'PREFIX ',
+      cli: 'PREFIX chatroom',
       task: { _id: 't1', content: 'Plan feature X' },
       message: { _id: 'm1', senderRole: 'user' },
       availableHandoffTargets: ['builder', 'user'],

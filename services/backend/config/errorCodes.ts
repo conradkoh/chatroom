@@ -51,6 +51,26 @@ export type BackendErrorCode =
   | 'TEAM_REQUIRED'
   | 'CONFIGURATION_ERROR'
 
+  // ── Breakout rooms ────────────────────────────────────────────────────
+  | 'BREAKOUT_SESSION_NOT_PERMITTED'
+  | 'BREAKOUT_COMMANDS_REQUIRED'
+  | 'BREAKOUT_DOCKER_NOT_READY'
+  | 'BREAKOUT_CLAUDE_CREDENTIAL_MISSING'
+  | 'BREAKOUT_MACHINE_OFFLINE'
+  | 'BREAKOUT_RUNNING_CAP_REACHED'
+  | 'BREAKOUT_ACTIVE_CAP_REACHED'
+  | 'BREAKOUT_PARENT_NO_PRIMARY_WORKSPACE'
+  | 'BREAKOUT_PARENT_ARCHIVED'
+  | 'BREAKOUT_NESTED_NOT_ALLOWED'
+  | 'BREAKOUT_MACHINE_NOT_SEED_MACHINE'
+  | 'BREAKOUT_HARNESS_UNSUPPORTED'
+  | 'BREAKOUT_ROOM_RETIRED'
+  | 'BREAKOUT_MACHINE_MISMATCH'
+  | 'BREAKOUT_WORKSPACE_RESERVED'
+  | 'BREAKOUT_FEATURE_UNAVAILABLE'
+  | 'BREAKOUT_ROOM_EXPORT_UNSUPPORTED'
+  | 'BREAKOUT_ROOM_NOT_FOUND'
+
   // ── Participants ───────────────────────────────────────────────────────
   | 'PARTICIPANT_NOT_FOUND'
 
@@ -322,6 +342,44 @@ export const BACKEND_ERROR_CODES = {
   TEAM_REQUIRED: 'TEAM_REQUIRED',
   /** Chatroom configuration error (e.g. missing teamId) */
   CONFIGURATION_ERROR: 'CONFIGURATION_ERROR',
+
+  // ── Breakout rooms ────────────────────────────────────────────────────
+  /** A breakout session cannot call this function (it requires a user session) */
+  BREAKOUT_SESSION_NOT_PERMITTED: 'BREAKOUT_SESSION_NOT_PERMITTED',
+  /** A CLI session cannot run agent commands in a breakout room; use `chatroom breakout` */
+  BREAKOUT_COMMANDS_REQUIRED: 'BREAKOUT_COMMANDS_REQUIRED',
+  /** Docker is not ready on the room's machine */
+  BREAKOUT_DOCKER_NOT_READY: 'BREAKOUT_DOCKER_NOT_READY',
+  /** No Claude credential is stored on the room's machine */
+  BREAKOUT_CLAUDE_CREDENTIAL_MISSING: 'BREAKOUT_CLAUDE_CREDENTIAL_MISSING',
+  /** The room's machine is offline */
+  BREAKOUT_MACHINE_OFFLINE: 'BREAKOUT_MACHINE_OFFLINE',
+  /** The machine already runs the maximum number of breakout rooms */
+  BREAKOUT_RUNNING_CAP_REACHED: 'BREAKOUT_RUNNING_CAP_REACHED',
+  /** The parent chatroom already has the maximum number of breakout rooms */
+  BREAKOUT_ACTIVE_CAP_REACHED: 'BREAKOUT_ACTIVE_CAP_REACHED',
+  /** The parent has no active primary workspace to seed a room from */
+  BREAKOUT_PARENT_NO_PRIMARY_WORKSPACE: 'BREAKOUT_PARENT_NO_PRIMARY_WORKSPACE',
+  /** The parent chatroom is archived */
+  BREAKOUT_PARENT_ARCHIVED: 'BREAKOUT_PARENT_ARCHIVED',
+  /** A breakout room cannot itself have breakout children */
+  BREAKOUT_NESTED_NOT_ALLOWED: 'BREAKOUT_NESTED_NOT_ALLOWED',
+  /** The requested machine is not the parent primary workspace's machine */
+  BREAKOUT_MACHINE_NOT_SEED_MACHINE: 'BREAKOUT_MACHINE_NOT_SEED_MACHINE',
+  /** The configured harness is not supported inside a breakout room */
+  BREAKOUT_HARNESS_UNSUPPORTED: 'BREAKOUT_HARNESS_UNSUPPORTED',
+  /** The breakout room is retired */
+  BREAKOUT_ROOM_RETIRED: 'BREAKOUT_ROOM_RETIRED',
+  /** The agent target machine or working dir does not match the room's container */
+  BREAKOUT_MACHINE_MISMATCH: 'BREAKOUT_MACHINE_MISMATCH',
+  /** The working dir belongs to a breakout room and is reserved for it */
+  BREAKOUT_WORKSPACE_RESERVED: 'BREAKOUT_WORKSPACE_RESERVED',
+  /** Host processes cannot run in a breakout room */
+  BREAKOUT_FEATURE_UNAVAILABLE: 'BREAKOUT_FEATURE_UNAVAILABLE',
+  /** Breakout rooms are not exportable yet */
+  BREAKOUT_ROOM_EXPORT_UNSUPPORTED: 'BREAKOUT_ROOM_EXPORT_UNSUPPORTED',
+  /** The breakout room does not exist */
+  BREAKOUT_ROOM_NOT_FOUND: 'BREAKOUT_ROOM_NOT_FOUND',
 
   // ── Participants ───────────────────────────────────────────────────────
   /** Participant not found in chatroom */
@@ -764,6 +822,18 @@ export const FATAL_ERROR_CODES: readonly BackendErrorCode[] = [
   BACKEND_ERROR_CODES.FEATURE_DISABLED,
   // Sign-up is closed. No input changes that until an admin reopens it.
   BACKEND_ERROR_CODES.SIGNUP_DISABLED,
+
+  // Breakout rooms
+  BACKEND_ERROR_CODES.BREAKOUT_SESSION_NOT_PERMITTED,
+  BACKEND_ERROR_CODES.BREAKOUT_COMMANDS_REQUIRED,
+  BACKEND_ERROR_CODES.BREAKOUT_NESTED_NOT_ALLOWED,
+  BACKEND_ERROR_CODES.BREAKOUT_HARNESS_UNSUPPORTED,
+  BACKEND_ERROR_CODES.BREAKOUT_ROOM_RETIRED,
+  BACKEND_ERROR_CODES.BREAKOUT_MACHINE_MISMATCH,
+  BACKEND_ERROR_CODES.BREAKOUT_WORKSPACE_RESERVED,
+  BACKEND_ERROR_CODES.BREAKOUT_FEATURE_UNAVAILABLE,
+  BACKEND_ERROR_CODES.BREAKOUT_ROOM_EXPORT_UNSUPPORTED,
+  BACKEND_ERROR_CODES.BREAKOUT_ROOM_NOT_FOUND,
 ] as const;
 
 /**
@@ -986,6 +1056,16 @@ export const NON_FATAL_ERROR_CODES: readonly BackendErrorCode[] = [
   BACKEND_ERROR_CODES.BACKUP_TOO_LARGE,
   BACKEND_ERROR_CODES.BACKUP_NOT_READY,
   BACKEND_ERROR_CODES.BACKUP_SIZE_MISMATCH,
+
+  // Breakout rooms
+  BACKEND_ERROR_CODES.BREAKOUT_DOCKER_NOT_READY,
+  BACKEND_ERROR_CODES.BREAKOUT_CLAUDE_CREDENTIAL_MISSING,
+  BACKEND_ERROR_CODES.BREAKOUT_MACHINE_OFFLINE,
+  BACKEND_ERROR_CODES.BREAKOUT_RUNNING_CAP_REACHED,
+  BACKEND_ERROR_CODES.BREAKOUT_ACTIVE_CAP_REACHED,
+  BACKEND_ERROR_CODES.BREAKOUT_PARENT_NO_PRIMARY_WORKSPACE,
+  BACKEND_ERROR_CODES.BREAKOUT_PARENT_ARCHIVED,
+  BACKEND_ERROR_CODES.BREAKOUT_MACHINE_NOT_SEED_MACHINE,
 ] as const;
 
 /**

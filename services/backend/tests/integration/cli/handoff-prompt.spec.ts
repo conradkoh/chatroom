@@ -7,9 +7,9 @@
 
 import { describe, expect, test } from 'vitest';
 
+import { getCliInvocation } from '../../../prompts/cli/command-surface';
 import { handoffCommand } from '../../../prompts/cli/handoff/command';
 import { HANDOFF_STDIN_DELIMITER } from '../../../prompts/cli/stdin-heredoc';
-import { getConfig } from '../../../prompts/config/index';
 
 // Test URLs for different environments
 const TEST_LOCAL_CONVEX_URL = 'http://127.0.0.1:3210';
@@ -18,8 +18,8 @@ const TEST_PRODUCTION_CONVEX_URL = 'https://chatroom-cloud.duskfare.com';
 describe('Handoff Command', () => {
   test('generates handoff command with placeholders when minimal params provided', () => {
     // Use production URL which returns empty prefix
-    const cliEnvPrefix = getConfig().getCliEnvPrefix(TEST_PRODUCTION_CONVEX_URL);
-    const command = handoffCommand({ cliEnvPrefix });
+    const cli = getCliInvocation({ surface: 'main', convexUrl: TEST_PRODUCTION_CONVEX_URL });
+    const command = handoffCommand({ cli });
 
     // Should use placeholder values
     expect(command).toContain('<chatroom-id>');
@@ -35,12 +35,12 @@ describe('Handoff Command', () => {
 
   test('generates handoff command with injected values', () => {
     // Use local URL which returns the env prefix
-    const cliEnvPrefix = getConfig().getCliEnvPrefix(TEST_LOCAL_CONVEX_URL);
+    const cli = getCliInvocation({ surface: 'main', convexUrl: TEST_LOCAL_CONVEX_URL });
     const command = handoffCommand({
       chatroomId: 'my-chatroom-456',
       role: 'builder',
       nextRole: 'planner',
-      cliEnvPrefix,
+      cli,
     });
 
     // Should inject CHATROOM_CONVEX_URL prefix
@@ -61,12 +61,12 @@ describe('Handoff Command', () => {
 
   test('uses stdin HERE document format (not file-based)', () => {
     // Use production URL which returns empty prefix
-    const cliEnvPrefix = getConfig().getCliEnvPrefix(TEST_PRODUCTION_CONVEX_URL);
+    const cli = getCliInvocation({ surface: 'main', convexUrl: TEST_PRODUCTION_CONVEX_URL });
     const command = handoffCommand({
       chatroomId: 'test-123',
       role: 'planner',
       nextRole: 'user',
-      cliEnvPrefix,
+      cli,
     });
 
     // Should use HERE document, not file path

@@ -1,8 +1,13 @@
+import { getCliInvocation } from '../cli/command-surface';
 import { handoffCommand } from '../cli/handoff/command';
 import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
 
 /** Body for a planner delegating a code review to the reviewer. */
 export function getEntryPointToReviewerHandoffTemplate(query: HandoffTemplateQuery): string {
+  const exampleCli = getCliInvocation({
+    surface: query.commandSurface ?? 'main',
+    convexUrl: undefined,
+  });
   const entryPoint = query.fromRole;
 
   return `Pass the review target and the review focus. State the exact commit range, branch, pull request, or file list to inspect, the focus areas (for example security, correctness, or test quality), and any known context or constraints. Name the spec the change must satisfy (the user's request, an issue, or a specification document in the repository), or write \`no spec available\` when there is none. Ask the reviewer for a report only: do not edit files, run builds or tests, or implement fixes.
@@ -23,13 +28,17 @@ ${handoffCommand({
   chatroomId: '<chatroom-id>',
   role: entryPoint,
   nextRole: 'reviewer',
-  cliEnvPrefix: '',
+  cli: exampleCli,
 })}
 \`\`\``;
 }
 
 /** Body for the reviewer returning its issue report to the entry role. */
 export function getReviewerToEntryPointHandoffTemplate(query: HandoffTemplateQuery): string {
+  const exampleCli = getCliInvocation({
+    surface: query.commandSurface ?? 'main',
+    convexUrl: undefined,
+  });
   const entryPoint = query.toRole;
 
   return `Instructions (not part of the message): Return a complete review report for the target the \`${entryPoint}\` named. The reviewer is advisory: do not edit files, implement fixes, run builds or tests, or propose architecture rewrites beyond each issue's suggested fix.
@@ -72,7 +81,7 @@ ${handoffCommand({
   chatroomId: '<chatroom-id>',
   role: 'reviewer',
   nextRole: entryPoint,
-  cliEnvPrefix: '',
+  cli: exampleCli,
 })}
 \`\`\``;
 }

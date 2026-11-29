@@ -45,13 +45,7 @@ function appendNativeTaskIntake(
   lines: string[],
   params: Pick<
     NativeTaskDeliveryParams,
-    | 'chatroomId'
-    | 'role'
-    | 'cliEnvPrefix'
-    | 'teamId'
-    | 'isEntryPoint'
-    | 'message'
-    | 'conversationMode'
+    'chatroomId' | 'role' | 'cli' | 'teamId' | 'isEntryPoint' | 'message' | 'conversationMode'
   >
 ): void {
   lines.push('', '<task-intake>', resolveNativeTaskIntakeContent(params), '</task-intake>');
@@ -63,7 +57,7 @@ function appendNativeTaskSection(
     NativeTaskDeliveryParams,
     | 'chatroomId'
     | 'role'
-    | 'cliEnvPrefix'
+    | 'commandSurface'
     | 'task'
     | 'message'
     | 'isEntryPoint'
@@ -86,7 +80,8 @@ export function generateNativeTaskDeliveryOutput(params: NativeTaskDeliveryParam
   const {
     chatroomId,
     role,
-    cliEnvPrefix,
+    cli,
+    commandSurface,
     teamId,
     task,
     message,
@@ -101,7 +96,7 @@ export function generateNativeTaskDeliveryOutput(params: NativeTaskDeliveryParam
   appendNativeTaskSection(lines, {
     chatroomId,
     role,
-    cliEnvPrefix,
+    commandSurface,
     task,
     message,
     isEntryPoint,
@@ -111,7 +106,7 @@ export function generateNativeTaskDeliveryOutput(params: NativeTaskDeliveryParam
   appendNativeTaskIntake(lines, {
     chatroomId,
     role,
-    cliEnvPrefix,
+    cli,
     teamId,
     isEntryPoint,
     message,
@@ -120,7 +115,8 @@ export function generateNativeTaskDeliveryOutput(params: NativeTaskDeliveryParam
   appendTaskDeliveryHandoffSections(lines, {
     chatroomId,
     role,
-    cliEnvPrefix,
+    cli,
+    commandSurface,
     teamId,
     message,
     availableHandoffTargets,

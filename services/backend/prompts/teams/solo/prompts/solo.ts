@@ -7,6 +7,7 @@
  * entry point for all interactions.
  */
 
+import { getCliInvocation } from '../../../cli/command-surface';
 import { getGroundingPublishGuidance } from '../../../cli/grounding/guidance';
 import { getPlannerGuidanceContext } from '../../../cli/roles/planner-guidance-context';
 import {
@@ -29,7 +30,9 @@ const SOLO_TEAM_CONFIG = { hasBuilder: false } as const;
 
 export function getSoloGuidance(ctx: PlannerGuidanceParams): string {
   const { teamRoles, nativeIntegration } = ctx;
-  const { chatroomId, role, cliEnvPrefix } = getPlannerGuidanceContext(ctx);
+  const { chatroomId, role, cli, commandSurface } = getPlannerGuidanceContext(ctx);
+  // Placeholder examples never carry the env prefix; real commands use `cli`.
+  const exampleCli = getCliInvocation({ surface: commandSurface, convexUrl: undefined });
 
   return `## Solo Operating Model
 
@@ -50,9 +53,9 @@ ${getTeamCompositionSection(teamRoles)}
 
 ${getPlannerSoloOperatingModel(nativeIntegration)}
 
-${getCoreResponsibilitiesSection(SOLO_TEAM_CONFIG, { role: 'solo', teamId: 'solo', nativeIntegration })}
+${getCoreResponsibilitiesSection(SOLO_TEAM_CONFIG, { role: 'solo', teamId: 'solo', nativeIntegration, commandSurface })}
 
-${getGroundingPublishGuidance({ cliEnvPrefix, chatroomId, role: 'solo' })}
+${getGroundingPublishGuidance({ cli, chatroomId, role: 'solo', commandSurface })}
 
 **Implementation Guidelines:**
 - For UI/UX work, request the design from the UI/UX engineer, who owns the UI/UX decisions and provides the target markup, classes, and styles.
@@ -64,9 +67,9 @@ ${getGroundingPublishGuidance({ cliEnvPrefix, chatroomId, role: 'solo' })}
 - **Verify before delivering:** when task delivery includes a \`<verifier-gate>\` block, follow it before handing off to \`user\`. The \`verifier\` handoff template defines the request.
 - Commit work with descriptive, atomic commit messages
 
-${getHandoffRulesSection(SOLO_TEAM_CONFIG, nativeIntegration)}
+${getHandoffRulesSection(SOLO_TEAM_CONFIG, exampleCli, nativeIntegration)}
 
 ${getWhenWorkComesBackSection(SOLO_TEAM_CONFIG)}
 
-${getProofOfVerificationSection({ chatroomId, role, cliEnvPrefix })}`;
+${getProofOfVerificationSection({ chatroomId, role, cli })}`;
 }

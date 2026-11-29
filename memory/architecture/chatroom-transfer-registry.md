@@ -47,6 +47,11 @@ Families group tables that share one decision and one `omittedManifest` key:
 A fourth family, `agentic_query_history`, is keyed by `parent-id` and records the disclosed gap
 that user search/ask history is not carried.
 
+A fifth family, `breakout_rooms`, groups the lifecycle, review state and room-scoped sessions of a
+breakout room (`chatroom_breakoutRooms`, `chatroom_breakoutAttention`,
+`chatroom_breakoutSessions`). It is `excluded`: a room is not independent of its parent, so the
+parent export lists it in `omittedManifest` and refuses to export the room itself.
+
 ## Failure messages
 
 The spec names the decision that is missing, so the fix is local to the registry:

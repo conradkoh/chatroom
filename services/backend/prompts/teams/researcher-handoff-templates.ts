@@ -1,8 +1,13 @@
+import { getCliInvocation } from '../cli/command-surface';
 import { handoffCommand } from '../cli/handoff/command';
 import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
 
 /** Body for a planner or solo agent delegating grounded research before planning. */
 export function getEntryPointToResearcherHandoffTemplate(query: HandoffTemplateQuery): string {
+  const exampleCli = getCliInvocation({
+    surface: query.commandSurface ?? 'main',
+    convexUrl: undefined,
+  });
   const entryPoint = query.fromRole;
 
   return `The automatically injected \`<user-message>\` is the authoritative request. Pass the decisions the research must ground, the specific research questions, known constraints, and the files or areas already suspected. List the domain nouns the research must check for existing equivalents in the repository, and any source the researcher must prefer or avoid. Ask the researcher for a report only: do not edit files, implement code, or design alternative architectures.
@@ -24,13 +29,17 @@ ${handoffCommand({
   chatroomId: '<chatroom-id>',
   role: entryPoint,
   nextRole: 'researcher',
-  cliEnvPrefix: '',
+  cli: exampleCli,
 })}
 \`\`\``;
 }
 
 /** Body for the researcher returning its grounded research brief to the entry role. */
 export function getResearcherToEntryPointHandoffTemplate(query: HandoffTemplateQuery): string {
+  const exampleCli = getCliInvocation({
+    surface: query.commandSurface ?? 'main',
+    convexUrl: undefined,
+  });
   const entryPoint = query.toRole;
 
   return `Instructions (not part of the message): Return a complete, evidence-backed research brief for the authoritative request. The researcher is advisory: do not edit files, implement code, or present alternative architectures beyond what grounds the decision. Answer only the questions asked. Separate every finding into confirmed (with evidence), inferred (with reasoning), or unknown. Never present a guess as fact. External claims must cite the source URL together with the version or date checked. Prefer official documentation and primary sources (the package's own source or changelog, the platform's release notes) over blog posts and summaries; if only a secondary source was found, label the claim as resting on it. Use the exact sections below, in this order.
@@ -69,7 +78,7 @@ ${handoffCommand({
   chatroomId: '<chatroom-id>',
   role: 'researcher',
   nextRole: entryPoint,
-  cliEnvPrefix: '',
+  cli: exampleCli,
 })}
 \`\`\``;
 }

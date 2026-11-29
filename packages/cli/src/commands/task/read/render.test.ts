@@ -21,6 +21,7 @@ const ATTACHED_INPUT: RenderTaskPromptInput = {
   content: 'Implement the login feature',
   chatroomId: 'test-chatroom-456',
   role: 'planner',
+  cli: 'chatroom',
   attachedBacklogItems: [
     { _id: 'item-111', content: 'Add login page', status: 'pending' },
     { _id: 'item-333', content: 'Add logout', status: 'pending' },
@@ -34,6 +35,7 @@ const MINIMAL_INPUT: RenderTaskPromptInput = {
   content: 'Fix the bug',
   chatroomId: 'test-chatroom-000',
   role: 'builder',
+  cli: 'chatroom',
 };
 
 // =========================================================================
@@ -68,6 +70,7 @@ describe('pinned context', () => {
       content: 'Do the thing',
       chatroomId: 'room-1',
       role: 'builder',
+      cli: 'chatroom',
     });
     expect(output).not.toContain('Background context');
     expect(output).not.toContain('<context>');
@@ -183,5 +186,24 @@ describe('task and message attachments', () => {
     expect(output).toContain('type="snippet"');
     expect(output).toContain('type="task"');
     expect(output).toContain('type="message"');
+  });
+});
+
+describe('attachment command surface', () => {
+  const BACKLOG_INPUT = {
+    ...MINIMAL_INPUT,
+    attachedBacklogItems: [{ _id: 'item-1', content: 'Backlog', status: 'pending' }],
+  };
+
+  it('names the main surface when the command ran under `chatroom`', () => {
+    const output = renderTaskPrompt({ ...BACKLOG_INPUT, cli: 'chatroom' });
+    expect(output).toContain('chatroom backlog mark-for-review');
+    expect(output).not.toContain('chatroom breakout');
+  });
+
+  it('names the breakout surface when the command ran under `chatroom breakout`', () => {
+    const output = renderTaskPrompt({ ...BACKLOG_INPUT, cli: 'chatroom breakout' });
+    expect(output).toContain('chatroom breakout backlog mark-for-review');
+    expect(output).toContain('chatroom breakout skill activate backlog');
   });
 });

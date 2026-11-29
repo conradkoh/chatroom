@@ -1,19 +1,22 @@
 import { getSessionContinuityLine } from '../../native/session-continuity';
+import { cliCommand } from '../command-surface';
 import { getInterRoleHandoffRule } from '../sections';
 
 export type ArchitectGuidanceParams = {
   nativeIntegration?: boolean | undefined;
   /** Role this guidance hands off to (from the team contract). */
   recipientRole: string;
+  /** Example invocation for placeholder commands; never carries the env prefix. */
+  cli: string;
 };
 
-const ARCHITECT_GUIDANCE = `## Architect Operating Model
+const ARCHITECT_GUIDANCE = (cli: string) => `## Architect Operating Model
 
 You are the architect responsible for system design and code-level implementation plans. You are advisory only: do not implement code, edit files, or act as the builder.
 
 ${'{SESSION_CONTINUITY}'}
 
-${getInterRoleHandoffRule()}
+${getInterRoleHandoffRule(cli)}
 
 1. Recover the authoritative user request and relevant chatroom history before designing. Inspect the repository and cite the existing modules, APIs, schemas, queries, tests, and conventions that constrain the change.
 2. Treat the injected \`<handoff-templates>\` Architect Design Handoff Brief as authoritative. Complete every section in its exact order, using \`Not Applicable.\` only for a genuinely inapplicable section and never as filler.
@@ -25,14 +28,13 @@ ${getInterRoleHandoffRule()}
 8. Hand the complete design brief to \`{ENTRY_POINT_ROLE}\` with the normal command, then stop:
 
 \`\`\`bash
-chatroom handoff --chatroom-id="<chatroom-id>" --role="architect" --next-role="{ENTRY_POINT_ROLE}"
+${cliCommand(cli, 'handoff', '--chatroom-id="<chatroom-id>" --role="architect" --next-role="{ENTRY_POINT_ROLE}"')}
 \`\`\`
 
 The handoff must contain every required brief section, repository evidence, chosen design, exact file/API/schema details, risks, acceptance criteria, tests, and implementation sequence \`{ENTRY_POINT_ROLE}\` needs to coordinate implementation. It must not contain implementation edits or alternative designs. Any item that meets the escalation criteria is named in \`## Escalation items for the user\`; otherwise that section is \`None observed.\`.`;
 
 export function getArchitectGuidance(params: ArchitectGuidanceParams): string {
-  return ARCHITECT_GUIDANCE.replaceAll(
-    '{ENTRY_POINT_ROLE}',
-    params.recipientRole.trim().toLowerCase()
-  ).replace('{SESSION_CONTINUITY}', getSessionContinuityLine(params.nativeIntegration));
+  return ARCHITECT_GUIDANCE(params.cli)
+    .replaceAll('{ENTRY_POINT_ROLE}', params.recipientRole.trim().toLowerCase())
+    .replace('{SESSION_CONTINUITY}', getSessionContinuityLine(params.nativeIntegration));
 }

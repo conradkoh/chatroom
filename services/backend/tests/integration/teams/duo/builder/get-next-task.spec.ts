@@ -15,7 +15,8 @@ import { generateFullCliOutput } from '../../../../../prompts/cli/get-next-task/
 const BASE_PARAMS = {
   chatroomId: 'test-chatroom-id',
   role: 'builder',
-  cliEnvPrefix: 'CHATROOM_CONVEX_URL=http://127.0.0.1:3210 ',
+  convexUrl: 'http://127.0.0.1:3210',
+  commandSurface: 'main' as const,
   task: {
     _id: 'test-task-id',
     content: 'Implement the feature as described',
@@ -38,6 +39,8 @@ describe('Duo Team > Builder > Get Next Task', () => {
     expect(output).toBeDefined();
     expect(output).toContain('<task task-id=');
     expect(output).toContain('<next-steps>');
+    // The real-command invocation is derived from the params, not passed in as text.
+    expect(output).toContain('CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom handoff');
     // Non-entry point should NOT have context creation step
     expect(output).not.toContain('Set a new context per user message');
     expect(output).toContain('<handoffs>');

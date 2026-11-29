@@ -1,0 +1,174 @@
+---
+type: decision-log
+title: Breakout rooms
+description: Child chatrooms that run Claude inside Docker containers, share the parent's backlog, and keep one chatroom orchestration and message model.
+tags: [breakout, docker, containers, cli, access-control, attention]
+status: active
+---
+
+# Breakout rooms
+
+Related: [Daemon request lifecycle](/architecture/daemon-request-lifecycle.md),
+[Chatroom transfer registry invariants](/architecture/chatroom-transfer-registry.md),
+[Machine management invariants](/architecture/machine-management.md),
+[Trio team coordination](/architecture/trio-team-coordination.md).
+
+## Context
+
+A main chatroom is blocked while its agents work in one conversation. Breakout rooms let a user
+run other work concurrently. Each room needs its own conversation, task queue, team and working
+directory, and must not fight the parent's workspace or credentials. The feature is inert until a
+machine reports Docker `ready` and a stored Claude credential; there is no feature flag.
+
+## Decisions
+
+1. **A room is an ordinary chatroom row plus a link.** `chatroom_rooms` gains an immutable
+   `breakoutParentId`, and `chatroom_breakoutRooms` holds the room's machine, container identity
+   and lifecycle. Messages, tasks, team structures, workspaces, participants and the message page
+   model stay in the existing chatroom-keyed tables. That is what keeps orchestration and message
+   viewing shared: a room is a chatroom, not a second stack.
+2. **Only the Claude process runs in the container; the daemon stays on the host.** The daemon
+   keeps the command inbox, status, restarts, native delivery and git panels. The Claude SDK's
+   `spawnClaudeCodeProcess` hook is routed through `docker exec`, so every Bash command and file
+   edit of an agent turn happens inside the room's container. The keeper process and the turn
+   loop are unchanged.
+3. **The room is a real access boundary.** A CLI session carries only `userId`, so handing it to a
+   container would let a room write anywhere. The container instead gets a room-scoped session in
+   `chatroom_breakoutSessions`. Only `requireChatroomAccess` reads that table, and only under the
+   explicit `'shared'` or `'agent'` policy; `validateSession`, `requireSession`, `getSession` and
+   `requireMachineOwner` never read it. A breakout session works for its own room only, and fails
+   with `BREAKOUT_COMMANDS_REQUIRED` on parent-room user/agent surfaces.
+4. **Prompts differ only in the CLI invocation token.** One `CommandSurface` (`main` | `breakout`)
+   renders every prompt command site through `cliCommand(cli, group, rest)`: `chatroom` on the
+   host, `chatroom breakout` in the container. The breakout commands keep `--chatroom-id`, which
+   the CLI verifies against the bound room. A two-render parity test proves that the main and
+   breakout renders of every role and template differ only on those command lines; no
+   breakout-specific prose exists.
+5. **Breakout capability rides the existing refresh path in its own small table.**
+   `chatroom_machineBreakoutCapabilities` holds the Docker state and `{configured, kind}` and is
+   written by `machines.refreshCapabilities`; the large `chatroom_machineCapabilities` row is not
+   rewritten. `checkedAt` is patched only when the state changes or it is more than ten minutes
+   old, so `getBreakoutAvailability` does not re-run on every heartbeat.
+6. **A room reaches the host through one authenticated gateway route, and the local web API is
+   token-gated.** `127.0.0.1` inside a container is the container, and on macOS
+   `host.docker.internal` reaches host loopback, so the local web API (which exposes every room's
+   harness output, logs, daemon state and `cli.handoff`) was both unreachable for the wrong reason
+   and reachable for the wrong caller. The daemon therefore runs a second, single-route listener:
+   `POST /v1/handoff`, authenticated with the room's own `CHATROOM_BREAKOUT_SESSION` compared in
+   constant time against `runtime.json`, forming the session from the bearer and ignoring any body
+   `sessionId`/`senderAgent`. It calls the unchanged `CliGatewayService.handoff`, so the daemon
+   stays the lifecycle owner and the durable record completes before the room's CLI returns. It
+   binds `127.0.0.1` on darwin/win32 and the Docker bridge gateway on Linux, never a wildcard, and
+   containers always get `--add-host host.docker.internal:host-gateway`. Separately every local web
+   Socket.IO handshake and every `/api/*` and `/events/*` request requires the per-start token in
+   `~/.chatroom/daemon/<machineId>/local-web.token` (0600). A room shell with no gateway URL, an
+   unreachable daemon, or a failed Linux bridge lookup reports `BREAKOUT_GATEWAY_UNAVAILABLE` and
+   records nothing; there is no direct-to-Convex fallback. The threat model is asymmetric: a room is
+   less trusted than the host and can reach only its own handoff. On Linux, other containers on the
+   Docker default bridge can reach the listener, but they still need a valid room session for a room
+   this daemon owns.
+
+## Lifecycle
+
+`provisioning → running | failed`; `running ↔ stopped`; `failed`/`stopped → provisioning`
+(restart); any state → `retired`, which is terminal. `retired` sets
+`chatroom_rooms.status = 'completed'`, revokes the room's sessions, disables its scheduled
+prompts, stops its agents and stops (never removes) its container. Messages, the host workspace
+and the home volume are kept, so the room becomes a read-only history. Retire is idempotent; a
+late `running` report after retire is ignored and the daemon then stops the container. Archiving
+the parent moves its `provisioning`/`running` rooms to `stopped`; deleting a machine retires its
+rooms with `retiredReason: 'machine_deleted'`. Nothing is ever hard-deleted.
+
+## Access policies
+
+`requireChatroomAccess` takes `'user' | 'shared' | 'agent'` and defaults to `'user'`. `'shared'`
+covers surfaces an agent and a user both use inside the room (task claim/read, participants,
+skills, plans, groundings, backlog). `'agent'` covers agent-authored writes (handoff, notify,
+plan/grounding publish). Web sessions send user messages to a breakout room in every lifecycle
+state except `retired`: `provisioning`, `running`, `stopped` and `failed` all accept and store the
+message, and a `provisioning`/`stopped`/`failed` room delivers it when its agents run. A CLI session
+on a breakout room is refused with `BREAKOUT_COMMANDS_REQUIRED`. A breakout room's backlog resolves
+to the parent through one scope helper; the task queue and conversation stay per room. Agent
+configuration accepts only `BREAKOUT_SUPPORTED_HARNESSES` (`claude-sdk`) on the room's own machine
+and working directory; host command runs and agentic queries are refused with
+`BREAKOUT_FEATURE_UNAVAILABLE`.
+
+## Review indicator
+
+`chatroom_breakoutAttention` holds one row per room with a timestamp per trigger
+(`handoffToUserAt`, `backlogReviewAt`, `agentErrorAt`) and `seenAt`. Triggers are
+`max(existing, now)`, so a trigger that commits after a seen write re-raises the indicator.
+`getBreakoutAttentionCount` counts rooms whose latest trigger is later than `seenAt`;
+`updateBreakoutAttentionSeen` clears it. Retired rooms never count.
+
+## Caps and seeding
+
+Three `provisioning`/`running` rooms per machine and twenty non-retired rooms per parent. The
+create mutation checks both before any write. A room's workspace is a fresh `git clone` of the
+parent's primary workspace at its current HEAD on branch `breakout/<chatroomId[0..8]>` (a clone,
+not a worktree: a worktree's `.git` points outside the bind mount). Uncommitted parent changes are
+not copied, and nothing syncs back. The container mounts only `/workspace` (the clone) and a named
+volume at `/home/node`; it gets the room's Claude credential per exec, never the host CLI session
+or `~/.claude`, `~/.ssh`, `~/.config/gh`.
+
+## PR 2 / PR 3 seams
+
+- PR 2 (backlog deploy / claims): the no-op `releaseBreakoutClaims` call in
+  `retire-breakout-room.ts` and the reserved `seedBacklogItemId` input on the create use case.
+- PR 3 (OpenCode / Pi): `BREAKOUT_SUPPORTED_HARNESSES`, `BREAKOUT_CREDENTIAL_KINDS`, and the
+  harness spawn guard in `base-cli-agent-service.ts`.
+
+## Compliance caveat
+
+Anthropic's Agent SDK documentation recommends API-key authentication. The user chose the OAuth
+`setup-token` flow for iteration 1, so it is the default; `chatroom machine breakout-credential
+set --api-key` stores an `ANTHROPIC_API_KEY` instead. The credential lives only on the machine
+(`~/.chatroom/breakout/claude-credential.json`, 0600, keyed by Convex URL); the backend records
+only `{configured, kind}`. The caveat is documented in the user guide and does not block.
+
+## Accepted deviations
+
+- Reconcile clears stray exec children only at daemon startup, not on the capability refresh. A
+  refresh can land while a turn is in flight, and `chatroom-exec-kill --all` would abort that
+  turn; one daemon per machine (pid lock) means strays can only be left by a previous process.
+- A transient failure of the post-start `running` report is retried once. If both attempts fail,
+  the room stays `provisioning` while its container runs until the next ensure or restart; that
+  residual is accepted for PR 1.
+- Linux containers created before the breakout gateway existed lack the
+  `host.docker.internal:host-gateway` mapping. The daemon does not recreate containers, so such a
+  room reports `BREAKOUT_GATEWAY_UNAVAILABLE` until it is re-provisioned; documented in the user
+  guide rather than repaired automatically.
+- A user message is accepted and stored while a room is `provisioning`, `stopped` or `failed`, not
+  only while it is `running`. This is deliberate backend behaviour: `cannotSendReasonFor` reports
+  only `retired`, `parent_archived` and `machine_offline`, and `assertBreakoutUserSendAllowed`
+  accepts a web user message in every other state. The UI design's "This room is starting. You can
+  send messages once it is running." composer notice is implemented and tested but unreachable,
+  because no backend path returns `starting`; the downstream e2e asserts the composer is present in
+  a starting room. PR 1 keeps the shipped behaviour and the tested notice rather than changing the
+  read model to match the design.
+- The local web token is rotated per daemon start and only ever printed in the daemon's startup
+  URL. A browser tab from a previous start is unauthenticated until it is reopened from the new
+  link; the daemon does not add a second auth bypass for it.
+
+## Export disclosure (spec D12)
+
+`breakout_rooms` is a `CHATROOM_SCOPED_FAMILIES` entry classified `excluded`. The parent export
+omits rooms and lists the family in `omittedManifest`; exporting a breakout room directly is
+refused with `BREAKOUT_ROOM_EXPORT_UNSUPPORTED`.
+
+## References
+
+- User guide: [docs/features/breakout-rooms.md](../../docs/features/breakout-rooms.md).
+- Backend: `services/backend/convex/breakoutRooms.ts`,
+  `services/backend/src/domain/usecase/breakout/*`, `services/backend/src/domain/entities/breakout-room.ts`.
+- Daemon runtime: `packages/cli/src/daemon/infrastructure/local/breakout/*` (container lifecycle,
+  exec env, and the `breakout-gateway-server.ts` / `breakout-gateway-runtime.ts` handoff gateway).
+- Local web token: `packages/cli/src/daemon/local-web/server/local-web-token.ts`.
+- Gateway and token tests:
+  `packages/cli/src/daemon/infrastructure/local/breakout/breakout-gateway-server.test.ts`,
+  `breakout-gateway-runtime.test.ts`, `breakout-runtime-registry.test.ts`, `breakout-exec-env.test.ts`;
+  `packages/cli/src/infrastructure/cli-gateway/breakout-handoff-gateway.test.ts`,
+  `handoff-gateway.test.ts`; `packages/cli/src/daemon/local-web/server/local-web-token.test.ts`,
+  `create-local-web-server.test.ts`, `routes.test.ts`;
+  `packages/cli/src/commands/diagnostics/local-daemon.test.ts`.
+- Prompt surface: `services/backend/prompts/cli/command-surface.ts`.

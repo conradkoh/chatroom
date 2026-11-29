@@ -5,6 +5,7 @@ import {
   GAME_ASSET_RESULT_RULE,
 } from './game-asset-designer-evidence';
 import { GAME_ASSET_RULES, formatProofOfPrinciples } from './game-asset-designer-workflow';
+import { cliCommand, getCliInvocation } from '../cli/command-surface';
 import { handoffCommand } from '../cli/handoff/command';
 import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
 
@@ -12,6 +13,10 @@ import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
 export function getEntryPointToGameAssetDesignerHandoffTemplate(
   query: HandoffTemplateQuery
 ): string {
+  const exampleCli = getCliInvocation({
+    surface: query.commandSurface ?? 'main',
+    convexUrl: undefined,
+  });
   const entryPoint = query.fromRole;
 
   return `Instructions (not part of the message): Pass the asset request as a brief the designer can act on without guessing. Provide every field below; write \`Not specified.\` for a field you cannot fill and the designer will ask or apply a stated default, except \`## Lighting contract\`, which is required for a brief with any 3D asset and may be \`Not applicable.\` only when the brief has only 2D or audio assets. Pass goals and constraints as an open problem: do not author prompts, material treatment, style, or lighting art direction; the designer proposes the palette, lighting anchor, and prompts. Give each asset a stable ID (\`A01\`, \`A02\`…). Use \`spec only\` only when you want a specification with no files; the default is \`spec and generate\`. In \`## Allowed tools\`, keep the fixed line for each domain the brief contains and delete the others; name no other tool or generator. See the matching skill for how each tool is used. For a 3D model generated with AI also fill \`## Output paths\`; a procedural asset uses \`## Output location\` and the brief's allowed edit paths instead. Before generating anything, the designer evaluates each \`## Free asset candidates\` entry and records a \`use\`, \`adapt\`, or \`reject\` decision; it generates only the assets that no candidate covers. For a verification-only lighting brief, name the existing generated asset paths and the asset-in-rig render under \`## Existing assets\`; the designer applies only the lighting checklist item and does not generate, slice, or package.
@@ -38,7 +43,7 @@ export function getEntryPointToGameAssetDesignerHandoffTemplate(
 <one camera perspective shared by every asset in the set, for example \`orthographic front view\`, \`orthographic isometric\`, \`dimetric 2:1\`, or \`side view\`; optionally \`reference: <repository path>\` of an existing asset to match. A reference constrains \`## Model\` to a reference-edit model, and every asset is then generated individually; the matching skill states which. \`Not Applicable.\` for 3D models and audio; or \`Not specified.\`>
 
 ## Model
-<for a 2D asset: \`fal-ai/flux-2/flash\` (FLUX 2 Flash), passed as --model; \`fal-ai/flux-2/flash/edit\` only when \`## Perspective\` names a reference asset. For a 3D asset generated with AI: one fal 3D model id; \`chatroom generate-3d --help\` lists the known ids and the flags each takes. For a procedural 3D asset: \`procedural: <generator script path>\`. For a mixed brief, give one line per domain prefixed \`AI 2D:\` / \`AI 3D:\` / \`Procedural 3D:\`, matching the Allowed tools prefixes.>
+<for a 2D asset: \`fal-ai/flux-2/flash\` (FLUX 2 Flash), passed as --model; \`fal-ai/flux-2/flash/edit\` only when \`## Perspective\` names a reference asset. For a 3D asset generated with AI: one fal 3D model id; \`${cliCommand(exampleCli, 'generate-3d', '--help')}\` lists the known ids and the flags each takes. For a procedural 3D asset: \`procedural: <generator script path>\`. For a mixed brief, give one line per domain prefixed \`AI 2D:\` / \`AI 3D:\` / \`Procedural 3D:\`, matching the Allowed tools prefixes.>
 
 ## Model parameters
 <a JSON object of model parameters, one object for every call of a set; its keys must pass the model's parameter check. For a mixed brief, give one line per domain prefixed \`AI 2D:\` / \`AI 3D:\` / \`Procedural 3D:\`, matching the Allowed tools prefixes. \`Not specified.\` if none. \`Not applicable.\` for a procedural asset (its parameters live in the config file named in \`## Allowed edit paths\`).>
@@ -63,8 +68,8 @@ export function getEntryPointToGameAssetDesignerHandoffTemplate(
 
 ## Allowed tools
 <keep the line for each domain the brief contains and delete the others; \`None.\` for \`spec only\`.
-AI 2D: \`chatroom generate-image --platform=fal --model <Model> (dry run first), chatroom slice-image, chatroom remove-image-background\`
-AI 3D: \`chatroom generate-3d --platform=fal --model <Model> (dry run first), gltf-transform inspect\`
+AI 2D: \`${cliCommand(exampleCli, 'generate-image', '--platform=fal --model <Model> (dry run first)')}, ${cliCommand(exampleCli, 'slice-image')}, ${cliCommand(exampleCli, 'remove-image-background')}\`
+AI 3D: \`${cliCommand(exampleCli, 'generate-3d', '--platform=fal --model <Model> (dry run first)')}, gltf-transform inspect\`
 Procedural 3D: \`<generator script path> <run command>, git rev-parse HEAD, gltf-transform inspect\`>
 
 ## Allowed edit paths
@@ -101,7 +106,7 @@ ${handoffCommand({
   chatroomId: '<chatroom-id>',
   role: entryPoint,
   nextRole: 'game-asset-designer',
-  cliEnvPrefix: '',
+  cli: exampleCli,
 })}
 \`\`\``;
 }
@@ -115,6 +120,10 @@ const PROOF_OF_PRINCIPLES_REPORT = GAME_ASSET_RULES.map(
 export function getGameAssetDesignerToEntryPointHandoffTemplate(
   query: HandoffTemplateQuery
 ): string {
+  const exampleCli = getCliInvocation({
+    surface: query.commandSurface ?? 'main',
+    convexUrl: undefined,
+  });
   const entryPoint = query.toRole;
 
   return `Instructions (not part of the message): Return a complete asset delivery report for the request the ${entryPoint} named. Label every checked property with one evidence label: ${GAME_ASSET_EVIDENCE_LABEL_LIST}. Definitions: ${GAME_ASSET_EVIDENCE_DEFINITIONS} ${GAME_ASSET_NEVER_CLAIM_RULE} ${GAME_ASSET_RESULT_RULE} Write only under the named output location and the named edit paths. In \`spec only\` you write no files. If you are blocked, send the same sections with Summary starting \`Blocked:\` and every section you could not reach written as \`Not started.\`
@@ -183,7 +192,7 @@ ${handoffCommand({
   chatroomId: '<chatroom-id>',
   role: 'game-asset-designer',
   nextRole: entryPoint,
-  cliEnvPrefix: '',
+  cli: exampleCli,
 })}
 \`\`\``;
 }

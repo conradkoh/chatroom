@@ -159,6 +159,10 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
       standingInstructions: { rule: 'copy' },
       standingInstructionsEnabled: { rule: 'copy' },
       standingInstructionsTitle: { rule: 'copy' },
+      breakoutParentId: {
+        rule: 'drop',
+        reason: 'Breakout rooms are excluded from export; a breakout parent link is never carried.',
+      },
       ownerId: { rule: 'system', note: 'Assigned to the importing user.' },
       teamId: dropDeprecated('Deprecated; team structure moved to chatroom_activeTeamStructures.'),
       teamName: dropDeprecated(
@@ -203,6 +207,10 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
     fields: {
       workingDir: { rule: 'copy' },
       fileTreeSyncEnabled: { rule: 'copy' },
+      scope: {
+        rule: 'drop',
+        reason: 'Breakout workspaces are runtime-owned and never exported.',
+      },
       machineId: {
         rule: 'rebind',
         note: 'Rebound to the target machine; the file keeps sourceMachineId.',
@@ -755,6 +763,12 @@ export const CHATROOM_SCOPED_FAMILIES: Readonly<Record<string, TransferFamily>> 
     keyedBy: 'machine+workingDir',
     reason: 'Command runner state is machine-local.',
     members: ['chatroom_runnableCommands', 'chatroom_commandRunsV2'],
+  },
+  breakout_rooms: {
+    classification: 'excluded',
+    keyedBy: 'chatroomId',
+    reason: 'Breakout rooms are not included in exports yet; they stay in this deployment.',
+    members: ['chatroom_breakoutRooms', 'chatroom_breakoutAttention', 'chatroom_breakoutSessions'],
   },
   agentic_query_history: {
     classification: 'excluded',

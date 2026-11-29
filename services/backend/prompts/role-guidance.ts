@@ -8,7 +8,16 @@ import { isNativeHarness } from '../src/domain/entities/harness/types';
 
 /** Compose role-specific operating-model guidance for the given harness context. */
 export function composeRoleGuidance(input: InitPromptInput): string {
-  const { chatroomId, role, teamId, teamName, teamRoles, teamEntryPoint, convexUrl } = input;
+  const {
+    chatroomId,
+    role,
+    teamId,
+    teamName,
+    teamRoles,
+    teamEntryPoint,
+    convexUrl,
+    commandSurface,
+  } = input;
   const nativeIntegration = isNativeHarness(input.agentHarness);
 
   const selectorCtx = buildSelectorContext({
@@ -18,6 +27,7 @@ export function composeRoleGuidance(input: InitPromptInput): string {
     teamName,
     teamEntryPoint,
     convexUrl,
+    commandSurface,
     chatroomId,
     agentType: input.agentType,
     nativeIntegration,

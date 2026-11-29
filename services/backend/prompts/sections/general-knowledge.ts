@@ -1,34 +1,34 @@
 import { getActivatedSkillsSection } from './activated-skills';
 import { getGlossarySection } from './glossary';
+import { cliCommand } from '../cli/command-surface';
 import { getHistoryRetrievalGuidance } from '../cli/history-retrieval/guidance';
 import { roleGuidanceCommand } from '../cli/role-guidance/command';
 import type { ActivatedSkillSnapshot } from '../types/init-prompt';
 import type { PromptSection } from '../types/sections';
 import { createSection } from '../types/sections';
-import { getCliEnvPrefix } from '../utils/index';
 import { messagesDownloadCommand, messagesPagesCommand } from '../utils/proof-of-verification';
 
 export interface GeneralKnowledgeParams {
   chatroomId: string;
   role: string;
-  convexUrl: string;
+  /** Resolved CLI invocation for every real command in this section. */
+  cli: string;
   compactSkills?: boolean | undefined;
   nativeIntegration?: boolean | undefined;
   activatedSkills?: ActivatedSkillSnapshot[] | undefined;
 }
 export function getGeneralCommandsReferenceContent(params: GeneralKnowledgeParams): string {
-  const cliEnvPrefix = getCliEnvPrefix(params.convexUrl);
-  const { chatroomId, role } = params;
+  const { chatroomId, role, cli } = params;
   return `### Reference commands
-- Download the latest page of message history: \`${messagesDownloadCommand({ chatroomId, role, cliEnvPrefix })}\`
-- List pages: \`${messagesPagesCommand({ chatroomId, role, cliEnvPrefix })}\`
+- Download the latest page of message history: \`${messagesDownloadCommand({ chatroomId, role, cli })}\`
+- List pages: \`${messagesPagesCommand({ chatroomId, role, cli })}\`
 - Git log: \`git log --oneline -10\`
 
 **Recovery commands** (only needed after compaction/restart):
-- Reload system prompt: \`${cliEnvPrefix}chatroom get-system-prompt --chatroom-id="${chatroomId}" --role="${role}"\`
-- Reload role guidance: \`${roleGuidanceCommand({ chatroomId, role, cliEnvPrefix })}\`
+- Reload system prompt: \`${cliCommand(cli, 'get-system-prompt', `--chatroom-id="${chatroomId}" --role="${role}"`)}\`
+- Reload role guidance: \`${roleGuidanceCommand({ chatroomId, role, cli })}\`
 
-**History retrieval:** Run \`${messagesDownloadCommand({ chatroomId, role, cliEnvPrefix })}\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.`;
+**History retrieval:** Run \`${messagesDownloadCommand({ chatroomId, role, cli })}\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.`;
 }
 export function getGeneralKnowledgeSections(
   params: GeneralKnowledgeParams,
@@ -36,7 +36,7 @@ export function getGeneralKnowledgeSections(
 ): PromptSection[] {
   const sections: PromptSection[] = [
     getGlossarySection({
-      convexUrl: params.convexUrl,
+      cli: params.cli,
       chatroomId: params.chatroomId,
       role: params.role,
       nativeIntegration: params.nativeIntegration,
@@ -53,7 +53,7 @@ export function getGeneralKnowledgeSections(
         getHistoryRetrievalGuidance({
           chatroomId: params.chatroomId,
           role: params.role,
-          cliEnvPrefix: getCliEnvPrefix(params.convexUrl),
+          cli: params.cli,
         })
       )
     );

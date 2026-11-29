@@ -59,7 +59,7 @@ export function getBuilderHandbackTemplate(query: HandoffTemplateQuery): string 
     {
       chatroomId: query.chatroomId,
       role: query.role,
-      cliEnvPrefix: query.cliEnvPrefix,
+      cli: query.cli,
     },
     recipientRole
   );

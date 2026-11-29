@@ -2,6 +2,17 @@ import { v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
 import { type MutationCtx, mutation, type QueryCtx, query } from './_generated/server';
+import { rejectBreakoutSession } from './auth/chatroomAccess';
+
+/**
+ * Checklists are a standalone test-page utility keyed by a caller-supplied `key`. The tables
+ * (`checklistState`, `checklistItems`) have no `chatroomId` column or index, so there is nothing to
+ * authorize per room.
+ *
+ * They therefore fail closed: a breakout session is refused outright with
+ * `BREAKOUT_SESSION_NOT_PERMITTED` before any read or write (`rejectBreakoutSession`). Ordinary CLI
+ * and web sessions behave exactly as before.
+ */
 
 /**
  * Internal type for checklist update data when toggling completion status.
@@ -24,6 +35,7 @@ export const getChecklistState = query({
     ...SessionIdArg,
   },
   handler: async (ctx, args) => {
+    await rejectBreakoutSession(ctx, args.sessionId);
     // Look up the checklist state by key
     const state = await ctx.db
       .query('checklistState')
@@ -57,6 +69,7 @@ export const getChecklistItems = query({
     ...SessionIdArg,
   },
   handler: async (ctx, args) => {
+    await rejectBreakoutSession(ctx, args.sessionId);
     // Look up items for this checklist, ordered by order field
     const items = await ctx.db
       .query('checklistItems')
@@ -82,6 +95,7 @@ export const createChecklist = mutation({
     ...SessionIdArg,
   },
   handler: async (ctx, args) => {
+    await rejectBreakoutSession(ctx, args.sessionId);
     // Check if a checklist with this key already exists
     const existingChecklist = await ctx.db
       .query('checklistState')
@@ -117,6 +131,7 @@ export const addChecklistItem = mutation({
     ...SessionIdArg,
   },
   handler: async (ctx, args) => {
+    await rejectBreakoutSession(ctx, args.sessionId);
     // Check if the checklist exists and is active
     const checklist = await ctx.db
       .query('checklistState')
@@ -163,6 +178,7 @@ export const toggleChecklistItem = mutation({
     ...SessionIdArg,
   },
   handler: async (ctx, args) => {
+    await rejectBreakoutSession(ctx, args.sessionId);
     // Get the item
     const item = await ctx.db.get('checklistItems', args.itemId);
     if (!item) {
@@ -190,6 +206,7 @@ export const deleteChecklistItem = mutation({
     ...SessionIdArg,
   },
   handler: async (ctx, args) => {
+    await rejectBreakoutSession(ctx, args.sessionId);
     // Get the item
     const item = await ctx.db.get('checklistItems', args.itemId);
     if (!item) {
@@ -217,6 +234,7 @@ export const concludeChecklist = mutation({
     ...SessionIdArg,
   },
   handler: async (ctx, args) => {
+    await rejectBreakoutSession(ctx, args.sessionId);
     // Check if the checklist exists
     const checklist = await _getChecklistByKey(ctx, args.checklistKey);
 
@@ -241,6 +259,7 @@ export const reopenChecklist = mutation({
     ...SessionIdArg,
   },
   handler: async (ctx, args) => {
+    await rejectBreakoutSession(ctx, args.sessionId);
     // Check if the checklist exists
     const checklist = await _getChecklistByKey(ctx, args.checklistKey);
 
@@ -264,6 +283,7 @@ export const clearCompletedItems = mutation({
     ...SessionIdArg,
   },
   handler: async (ctx, args) => {
+    await rejectBreakoutSession(ctx, args.sessionId);
     // Check if the checklist exists and is active
     await _getActiveChecklist(ctx, args.checklistKey);
 
@@ -299,6 +319,7 @@ export const reorderChecklistItems = mutation({
     ...SessionIdArg,
   },
   handler: async (ctx, args) => {
+    await rejectBreakoutSession(ctx, args.sessionId);
     // Check if the checklist exists and is active
     await _getActiveChecklist(ctx, args.checklistKey);
 

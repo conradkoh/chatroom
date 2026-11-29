@@ -1,4 +1,5 @@
 // fallow-ignore-file unused-type
+import { cliCommand, getCliInvocation } from '../cli/command-surface';
 import { handoffCommand } from '../cli/handoff/command';
 import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
 
@@ -57,16 +58,21 @@ export function getVerifierDeliverableEvidenceList(): string {
  * that can only follow the verdict is listed under Known gaps, and the verifier
  * does not judge it.
  */
-export const VERIFIER_BOOKKEEPING_RULE =
-  'Finish every other user-required step first (for example a push, or a PR the user asked for), and record its command and result in a message listed under Log message ids. A step that can only follow the verdict, such as backlog `chatroom backlog mark-for-review` for an attached backlog item, goes under Known gaps as `pending after verdict: <step>`; the verifier does not count it as unmet or unverified.';
+export function getVerifierBookkeepingRule(cli: string): string {
+  return `Finish every other user-required step first (for example a push, or a PR the user asked for), and record its command and result in a message listed under Log message ids. A step that can only follow the verdict, such as backlog \`${cliCommand(cli, 'backlog', 'mark-for-review')}\` for an attached backlog item, goes under Known gaps as \`pending after verdict: <step>\`; the verifier does not count it as unmet or unverified.`;
+}
 
 const [ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE] = VERIFIER_VERDICTS;
 
 /** Body for a planner requesting a verdict on whether its claimed outcome was achieved. */
 export function getEntryPointToVerifierHandoffTemplate(query: HandoffTemplateQuery): string {
+  const exampleCli = getCliInvocation({
+    surface: query.commandSurface ?? 'main',
+    convexUrl: undefined,
+  });
   const entryPoint = query.fromRole;
 
-  return `Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It ${VERIFIER_TEST_RULE}; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence: the verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. Request this review whenever the task produced a deliverable (code, docs, review, research, or asset), in any conversation mode; skip it only for pure conversation with no deliverable. ${VERIFIER_BOOKKEEPING_RULE}
+  return `Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It ${VERIFIER_TEST_RULE}; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence: the verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. Request this review whenever the task produced a deliverable (code, docs, review, research, or asset), in any conversation mode; skip it only for pure conversation with no deliverable. ${getVerifierBookkeepingRule(exampleCli)}
 
 Evidence to record for each deliverable type you name, in a message before you send this request, and list that message under Log message ids:
 ${getVerifierDeliverableEvidenceList()}
@@ -83,7 +89,7 @@ The verdict returns to \`${entryPoint}\`.
 <${VERIFIER_DELIVERABLE_TYPES.join(' | ')}; comma-separated when the work produced more than one>
 
 ## User message id
-<id of the user's last message: the origin message id of the user task, or from the \`[latest]\` row of \`chatroom messages pages\`>
+<id of the user's last message: the origin message id of the user task, or from the \`[latest]\` row of \`${cliCommand(exampleCli, 'messages', 'pages')}\`>
 
 ## Log message ids
 <one per line as \`<message id> — <sender role> — <what it shows>\`: every message that carries the claimed work, in order: builder and specialist handoff reports, the reviewer report, and the evidence messages for each deliverable type; or exactly \`None beyond the user message.\`>
@@ -107,13 +113,17 @@ ${handoffCommand({
   chatroomId: '<chatroom-id>',
   role: entryPoint,
   nextRole: 'verifier',
-  cliEnvPrefix: '',
+  cli: exampleCli,
 })}
 \`\`\``;
 }
 
 /** Body for the verifier returning its advisory verdict to the entry role. */
 export function getVerifierToEntryPointHandoffTemplate(query: HandoffTemplateQuery): string {
+  const exampleCli = getCliInvocation({
+    surface: query.commandSurface ?? 'main',
+    convexUrl: undefined,
+  });
   const entryPoint = query.toRole;
 
   return `Instructions (not part of the message): Return one advisory verdict for the authoritative request. This review is non-binding: it uses chatroom logs, plus the requested test runs listed in the request, if any, deciding every requirement from the evidence those logs and runs actually contain. It also checks the work against the user's expectations (\`## User Expectations\`) under the same logs-only, claim-is-not-evidence rule. It ${VERIFIER_TEST_RULE}. Never accept the claimed outcome as proof. Use the exact sections below, in this order.
@@ -146,7 +156,7 @@ ${handoffCommand({
   chatroomId: '<chatroom-id>',
   role: 'verifier',
   nextRole: entryPoint,
-  cliEnvPrefix: '',
+  cli: exampleCli,
 })}
 \`\`\``;
 }

@@ -17,9 +17,12 @@ export interface RenderTaskPromptInput {
   content: string;
   chatroomId: string;
   role: string;
+  /** Command invocation the caller ran under: `chatroom` or `chatroom breakout`. */
+  cli: string;
   attachedBacklogItems?: { _id: string; content: string; status: string }[] | undefined;
   // fallow-ignore-next-line code-duplication
-  attachedSnippets?: { reference: string; fileSource: string; selectedContent: string }[] | undefined;
+  attachedSnippets?:
+    { reference: string; fileSource: string; selectedContent: string }[] | undefined;
   attachedTasks?: { _id: string; content: string; status: string }[] | undefined;
   attachedMessages?: { _id: string; content: string; senderRole: string }[] | undefined;
 }
@@ -36,7 +39,8 @@ function renderAttachments(
       attachedTasks: input.attachedTasks,
       attachedMessages: input.attachedMessages,
     },
-    { chatroomId, role, mode: 'task-read' }
+    // Backlog examples name the surface the command was run under.
+    { chatroomId, role, cli: input.cli, mode: 'task-read' }
   );
 }
 

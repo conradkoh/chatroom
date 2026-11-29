@@ -39,7 +39,7 @@ export function getSpecifierCoordinatorCodeTemplate(query: HandoffTemplateQuery)
 ${getRoleGuidanceDisclosureBlock({
   chatroomId: query.chatroomId,
   role: query.role,
-  cliEnvPrefix: query.cliEnvPrefix,
+  cli: query.cli,
 })}
 
 ## What exists today

@@ -7,10 +7,11 @@
 
 import { messagesDownloadCommand } from '../../utils/proof-of-verification';
 import { isVerifierRole } from '../../utils/verifier-role';
+import { cliCommand } from '../command-surface';
 
 /** Identity values every compaction reminder names. */
 export interface CompactionRecoveryParams {
-  cliEnvPrefix: string;
+  cli: string;
   chatroomId: string;
   role: string;
 }
@@ -58,13 +59,17 @@ function latestPageDownloadCommand(params: CompactionRecoveryParams): string {
   return messagesDownloadCommand({
     chatroomId: params.chatroomId,
     role: params.role,
-    cliEnvPrefix: params.cliEnvPrefix,
+    cli: params.cli,
   });
 }
 
 /** The `get-system-prompt` clause both reminders share. */
 function reloadPromptCommand(params: CompactionRecoveryParams): string {
-  return `${params.cliEnvPrefix}chatroom get-system-prompt --chatroom-id="${params.chatroomId}" --role="${params.role}"`;
+  return cliCommand(
+    params.cli,
+    'get-system-prompt',
+    `--chatroom-id="${params.chatroomId}" --role="${params.role}"`
+  );
 }
 
 /**
@@ -77,7 +82,7 @@ function reloadPromptCommand(params: CompactionRecoveryParams): string {
  * or the current task for every other role. The verifier's request is a
  * handoff, not a user message, so it sits inside the latest page too.
  *
- * @param params - Contains real values for cliEnvPrefix, chatroomId, and role
+ * @param params - Contains the resolved cli, chatroomId, and role
  */
 export function getCompactionRecoveryNote(params: CompactionRecoveryParams): string {
   const reload = reloadPromptCommand(params);
@@ -96,7 +101,7 @@ to reload your full system and role prompt. Then download the latest page, which
  * Every role, the verifier included, reloads its prompt and re-reads the
  * latest page.
  *
- * @param params - Contains real values for cliEnvPrefix, chatroomId, and role
+ * @param params - Contains the resolved cli, chatroomId, and role
  */
 export function getCompactionRecoveryOneLiner(params: CompactionRecoveryParams): string {
   const reload = reloadPromptCommand(params);

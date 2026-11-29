@@ -19,6 +19,7 @@ import {
   unrenderablePairMessage,
   type HandoffTemplatePairInput,
 } from './pair';
+import { type CommandSurface } from '../command-surface';
 import { handoffCommand } from '../handoff/command';
 
 /**
@@ -28,13 +29,18 @@ import { handoffCommand } from '../handoff/command';
  * so the CLI can report a clear nonzero error.
  */
 export function listHandoffTemplatesCommand(
-  params: HandoffTemplatePairInput & { cliEnvPrefix?: string | undefined }
+  params: HandoffTemplatePairInput & {
+    cli?: string | undefined;
+    commandSurface?: CommandSurface | undefined;
+  }
 ): string {
+  const cli = params.cli ?? 'chatroom';
   const { pair, mode } = resolveHandoffTemplateSelection(params, 'list-templates');
   const reply = getReplyHandoffTemplatePair(pair);
   const template = renderHandoffTemplate(pair, {
     nativeIntegration: true,
-    cliEnvPrefix: params.cliEnvPrefix,
+    cli,
+    commandSurface: params.commandSurface,
     conversationMode: mode,
   });
   if (!template) {
@@ -45,14 +51,14 @@ export function listHandoffTemplatesCommand(
     chatroomId: '<chatroom-id>',
     role: pair.fromRole,
     nextRole: pair.toRole,
-    cliEnvPrefix: params.cliEnvPrefix ?? '',
+    cli,
   }).split('\n')[0];
 
   return [
     `Handoff template ${formatHandoffPairLabel(pair)} (team: \`${pair.teamId}\`, mode: \`${mode}\`, key: \`${formatHandoffTemplateKey({ pair, mode })}\`)`,
     `Send with: ${sendCommand}`,
     reply
-      ? `Reply pair: ${formatHandoffPairLabel(reply)} (view: ${formatHandoffTemplateCommand('view-template', reply, params.cliEnvPrefix, mode)})`
+      ? `Reply pair: ${formatHandoffPairLabel(reply)} (view: ${formatHandoffTemplateCommand('view-template', reply, cli, mode)})`
       : `Reply pair: none (\`${pair.toRole}\` replies free-form)`,
     '',
     template,

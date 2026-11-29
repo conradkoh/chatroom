@@ -1,4 +1,8 @@
 import { installDaemonFatalErrorGuard } from '../fatal-error-guard.js';
+import {
+  installClaudeBreakoutTargets,
+  type BreakoutExecTargetResolver,
+} from './services/claude-sdk/claude-sdk-agent-service.js';
 import { ClaudeSdkAgentService } from './services/claude-sdk/index.js';
 import { CodexSdkAgentService } from './services/codex-sdk/index.js';
 import { CursorSdkAgentService } from './services/cursor-sdk/index.js';
@@ -18,4 +22,15 @@ export function initHarnessRegistry(): void {
   registerHarness(new ClaudeSdkAgentService());
   registerHarness(new CodexSdkAgentService());
   initialized = true;
+}
+
+/**
+ * Install (or clear) the breakout target resolver the Claude service consults on every spawn.
+ *
+ * A late slot rather than an init option: machine registration initialises the registry before the
+ * daemon session exists, so the Claude service instance is already constructed by then.
+ */
+export function configureBreakoutTargets(resolver: BreakoutExecTargetResolver | null): void {
+  initHarnessRegistry();
+  installClaudeBreakoutTargets(resolver);
 }

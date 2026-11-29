@@ -8,6 +8,7 @@ import { BACKEND_ERROR_CODES, type BackendError } from '../../../../config/error
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { AgentStartReasonCode, type AgentHarness } from '../../entities/agent';
+import { assertBreakoutAgentTarget } from '../breakout/assert-breakout-agent-target';
 import { getMachineAvailableModels } from '../machine/machine-available-models';
 
 export interface ApplyAgentConfigInput {
@@ -52,6 +53,13 @@ export async function applyAgentConfig(
   input: ApplyAgentConfigInput
 ): Promise<ApplyAgentConfigResult> {
   const { target } = input;
+  // Breakout guard first: the capability check below would otherwise mask an unsupported harness.
+  await assertBreakoutAgentTarget(ctx, {
+    chatroomId: input.chatroomId,
+    machineId: target.machineId,
+    agentHarness: input.agentHarness,
+    workingDir: target.workingDir,
+  });
   const model = input.model.trim();
   await assertAvailableOnMachine(ctx, input.machine.machineId, input.agentHarness, model);
   const harness = input.agentHarness as AgentHarness; // validated against the machine list above

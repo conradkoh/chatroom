@@ -10,6 +10,7 @@ import { ConvexError, v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
 import { mutation, query } from './_generated/server';
+import { assertBreakoutFeatureAvailable } from './auth/chatroomAccess';
 import { checkAccess, requireAccess } from '../modules/auth/accessCheck';
 import { requireMachineOwner } from './auth/cli/machineAccess';
 import { getSession, requireSession } from './auth/session';
@@ -97,6 +98,18 @@ export const runCommand = mutation({
       resource: { type: 'machine', id: args.machineId },
       permission: 'write-access',
     });
+
+    // Host processes must not run in a breakout workspace: the container owns that directory.
+    const workspace = await ctx.db
+      .query('chatroom_workspaces')
+      .withIndex('by_machine_workingDir', (q) =>
+        q.eq('machineId', args.machineId).eq('workingDir', args.workingDir)
+      )
+      .first();
+    if (workspace) {
+      const room = await ctx.db.get('chatroom_rooms', workspace.chatroomId);
+      if (room) assertBreakoutFeatureAvailable(room);
+    }
 
     const existingCmd = await ctx.db
       .query('chatroom_runnableCommands')

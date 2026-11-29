@@ -32,7 +32,7 @@ export const publish = mutation({
     supersedesPlanId: v.optional(v.id('chatroom_messages')),
   },
   handler: async (ctx, args) => {
-    const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'agent');
     const teamChatroom = await withActiveTeamStructure(ctx, chatroom);
     const { messageId, phaseIds } = await publishPlan(ctx, {
       chatroom: teamChatroom,
@@ -85,7 +85,7 @@ async function findSupersedingPlan(
 export const get = query({
   args: { ...SessionIdArg, chatroomId: v.id('chatroom_rooms'), planId: v.string() },
   handler: async (ctx, args) => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
     const row = await requirePlanRow(ctx, args.chatroomId, args.planId);
     const successor = await findSupersedingPlan(ctx, row);
     return {

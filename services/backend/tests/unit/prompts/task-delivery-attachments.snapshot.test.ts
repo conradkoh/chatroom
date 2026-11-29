@@ -11,7 +11,6 @@ import { generateFullCliOutput } from '../../../prompts/cli/get-next-task/fullOu
 
 const CHATROOM_ID = 'snapshot-chatroom-id';
 const ROLE = 'builder';
-const CLI_ENV_PREFIX = 'CHATROOM_CONVEX_URL=http://127.0.0.1:3210 ';
 
 function extractTaskEnvelope(output: string): string {
   const start = output.indexOf('<task');
@@ -25,7 +24,8 @@ function extractTaskEnvelope(output: string): string {
 const BASE_PARAMS = {
   chatroomId: CHATROOM_ID,
   role: ROLE,
-  cliEnvPrefix: CLI_ENV_PREFIX,
+  convexUrl: 'http://127.0.0.1:3210',
+  commandSurface: 'main' as const,
   task: {
     _id: 'task-snapshot-001',
     content: 'Can you work on this item',

@@ -15,8 +15,9 @@ import { generateFullCliOutput } from '../../../../../prompts/cli/get-next-task/
 const BASE_PARAMS = {
   chatroomId: 'test-chatroom-id',
   role: 'planner',
+  convexUrl: 'http://127.0.0.1:3210',
+  commandSurface: 'main' as const,
   teamId: 'duo',
-  cliEnvPrefix: 'CHATROOM_CONVEX_URL=http://127.0.0.1:3210 ',
   task: {
     _id: 'test-task-id',
     content: 'Implement the feature as described',
@@ -39,6 +40,8 @@ describe('Duo Team > Planner > Get Next Task', () => {
     expect(output).toBeDefined();
     expect(output).toContain('<task task-id=');
     expect(output).toContain('<next-steps>');
+    // The real-command invocation is derived from the params, not passed in as text.
+    expect(output).toContain('CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom handoff');
     // User message should include inline task content and work-first next steps
     expect(output).toContain('Work on the task above');
     expect(output).toContain('Implement the feature as described');

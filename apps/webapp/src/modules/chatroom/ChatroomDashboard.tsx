@@ -67,6 +67,22 @@ import {
 import { PendingFileHighlightProvider } from './context/PendingFileHighlightContext';
 import { WorkspaceFileLinkProvider } from './context/WorkspaceFileLinkContext';
 import { RightSplitPanel } from './explorer-split-panels/RightSplitPanel';
+import {
+  BreakoutComposerSlot,
+  breakoutComposerNoticeReason,
+} from './features/breakout-rooms/components/BreakoutComposerSlot';
+import { BreakoutFeatureNotice } from './features/breakout-rooms/components/BreakoutFeatureNotice';
+import { BreakoutRoomHeader } from './features/breakout-rooms/components/BreakoutRoomHeader';
+import { BreakoutRoomsView } from './features/breakout-rooms/components/BreakoutRoomsView';
+import { RetireBreakoutRoomDialog } from './features/breakout-rooms/components/RetireBreakoutRoomDialog';
+import { useBreakoutRoomActions } from './features/breakout-rooms/hooks/useBreakoutRoomActions';
+import { useBreakoutRoomContext } from './features/breakout-rooms/hooks/useBreakoutRooms';
+import { useClearBreakoutAttentionOnOpen } from './features/breakout-rooms/hooks/useClearBreakoutAttentionOnOpen';
+import {
+  breakoutErrorCode,
+  restartErrorCopy,
+  type BreakoutRoomContext,
+} from './features/breakout-rooms/lib/breakoutCopy';
 import { StartWithFavoritesDialog } from './features/machine-config/components/StartWithFavoritesDialog';
 import { useExplorerSidebarVisible } from './hooks/persistence/useExplorerSidebarVisible';
 import { useExplorerSidebarWidth } from './hooks/persistence/useExplorerSidebarWidth';
@@ -248,6 +264,8 @@ interface ExplorerEditorTabContentProps {
   onOpenTableView: (filePath: string) => void;
   onSendSelectionToComposer?: (payload: { filePath: string; selectedText: string }) => void;
   onOpenSelectionOnRemote: (filePath: string, selectedText: string) => void;
+  /** Room mode: breakout rooms cannot run agentic queries. */
+  agenticUnavailable?: boolean;
 }
 
 // fallow-ignore-next-line complexity
@@ -270,6 +288,7 @@ function areExplorerEditorTabContentPropsEqual(
     prev.agenticFocusToken === next.agenticFocusToken &&
     prev.onAgenticMetaChange === next.onAgenticMetaChange &&
     prev.onAgenticUnavailable === next.onAgenticUnavailable &&
+    prev.agenticUnavailable === next.agenticUnavailable &&
     prev.onOpenPreview === next.onOpenPreview &&
     prev.onOpenTableView === next.onOpenTableView &&
     prev.onSendSelectionToComposer === next.onSendSelectionToComposer &&
@@ -294,8 +313,12 @@ const ExplorerEditorTabContent = memo(function ExplorerEditorTabContent({
   onOpenTableView,
   onSendSelectionToComposer,
   onOpenSelectionOnRemote,
+  agenticUnavailable,
 }: ExplorerEditorTabContentProps) {
   if (tab.kind === 'agentic-query') {
+    if (agenticUnavailable) {
+      return <BreakoutFeatureNotice kind="agentic" />;
+    }
     return (
       <AgenticQueryPanel
         key={editorTabKey(tab)}
@@ -396,6 +419,10 @@ interface ExplorerContentProps {
     onDownloadStart: () => void;
     onDownloadError: (message: string) => void;
   };
+  /** Room mode: replaces the empty state until the room's runtime creates its workspace. */
+  noWorkspaceCopy?: string;
+  /** Room mode: breakout rooms cannot run agentic queries. */
+  agenticUnavailable?: boolean;
 }
 
 // fallow-ignore-next-line complexity
@@ -412,7 +439,9 @@ function areExplorerContentStaticPropsEqual(
     prev.onOpenTableView === next.onOpenTableView &&
     prev.onSendSelectionToComposer === next.onSendSelectionToComposer &&
     prev.agenticFocusToken === next.agenticFocusToken &&
-    prev.fileMenuHandlers === next.fileMenuHandlers
+    prev.fileMenuHandlers === next.fileMenuHandlers &&
+    prev.noWorkspaceCopy === next.noWorkspaceCopy &&
+    prev.agenticUnavailable === next.agenticUnavailable
   );
 }
 
@@ -448,6 +477,8 @@ export const ExplorerContent = memo(function ExplorerContent({
   onSendSelectionToComposer,
   agenticFocusToken,
   fileMenuHandlers,
+  noWorkspaceCopy,
+  agenticUnavailable,
 }: ExplorerContentProps) {
   const machineId = activeWorkspace?.machineId ?? '';
   const workingDir = activeWorkspace?.workingDir ?? '';
@@ -567,6 +598,7 @@ export const ExplorerContent = memo(function ExplorerContent({
     onOpenTableView,
     onSendSelectionToComposer,
     onOpenSelectionOnRemote: handleOpenFileOnRemote,
+    agenticUnavailable,
   };
 
   const hasMachineAndDir = activeWorkspace?.machineId && activeWorkspace?.workingDir;
@@ -649,6 +681,14 @@ export const ExplorerContent = memo(function ExplorerContent({
             ) : null}
           </EditorSplitDropOverlay>
         </div>
+      ) : noWorkspaceCopy ? (
+        /* Room mode — the room's workspace row appears after the first running report */
+        <div className="flex-1 flex items-center justify-center text-chatroom-text-muted text-sm">
+          <div className="text-center">
+            <Files size={32} className="mx-auto mb-2 opacity-40" />
+            <p>{noWorkspaceCopy}</p>
+          </div>
+        </div>
       ) : (
         /* Empty state — no files open in explorer view */
         <div className="flex-1 flex items-center justify-center text-chatroom-text-muted text-sm">
@@ -697,6 +737,17 @@ function useIsSmallScreen(): boolean | undefined {
   return mounted ? isSmall : undefined;
 }
 
+/**
+ * `undefined` while the room context loads, `null` for a main chatroom. One predicate for every
+ * "is this dashboard a breakout room?" decision, so the loading state and a main room can never
+ * drift apart. As a type guard it also narrows the context where the room object is needed.
+ */
+function isBreakoutRoomContext(
+  context: BreakoutRoomContext | null | undefined
+): context is BreakoutRoomContext {
+  return context !== null && context !== undefined;
+}
+
 export function ChatroomDashboard(props: ChatroomDashboardProps) {
   return (
     <ChatroomWorkspaceProvider chatroomId={props.chatroomId as Id<'chatroom_rooms'>}>
@@ -728,6 +779,19 @@ function ChatroomDashboardContent({
     explorerSyncEnabled,
     setExplorerSyncEnabled,
   } = chatroomLifecycle;
+
+  // ─── Breakout room mode ───────────────────────────────────────────────────
+  // A breakout room is the same dashboard keyed on the room's chatroom id.
+  // `undefined` while the context loads, `null` for a main chatroom.
+  const breakoutRoomContext = useBreakoutRoomContext(chatroomId as Id<'chatroom_rooms'>);
+  // One predicate for every room decision in this component.
+  const isBreakoutRoom = isBreakoutRoomContext(breakoutRoomContext);
+  const breakoutParentId = (breakoutRoomContext?.parentChatroomId ??
+    (chatroomId as Id<'chatroom_rooms'>)) as Id<'chatroom_rooms'>;
+  const openBreakoutParent = useCallback(() => {
+    router.push(`/app/chatroom?id=${breakoutParentId}`);
+  }, [router, breakoutParentId]);
+  useClearBreakoutAttentionOnOpen(chatroomId as Id<'chatroom_rooms'>, breakoutRoomContext);
 
   const [explorerSplitSizes, setExplorerSplitSizes] = useExplorerSplitPanelSizes(
     chatroomId as Id<'chatroom_rooms'>
@@ -817,8 +881,10 @@ function ChatroomDashboardContent({
   );
 
   const handleOpenAgenticQuery = useCallback(() => {
+    // Commands and agentic queries are host-only (backend BREAKOUT_FEATURE_UNAVAILABLE).
+    if (isBreakoutRoom) return;
     void openTab();
-  }, [openTab]);
+  }, [isBreakoutRoom, openTab]);
 
   useAgenticSearchShortcut({ onOpen: handleOpenAgenticQuery });
   useExplorerTabCloseShortcut({
@@ -1645,7 +1711,7 @@ function ChatroomDashboardContent({
           fileExplorerPanelRef.current?.refresh();
         }
       : null,
-    onOpenAgenticSearch: activeWorkspace ? handleOpenAgenticQuery : null,
+    onOpenAgenticSearch: activeWorkspace && !isBreakoutRoom ? handleOpenAgenticQuery : null,
     onShowMessages: () => setActivityView('messages'),
     onToggleChatSplitPanel:
       activeView === 'explorer'
@@ -1747,6 +1813,20 @@ function ChatroomDashboardContent({
   // Derive display name
   const displayName = chatroom?.name || teamName || 'Chatroom';
 
+  // Room header actions. Restart failures land inline in the header; retire is confirmed.
+  const { restartRoom: restartBreakoutRoom } = useBreakoutRoomActions();
+  const [breakoutRestartError, setBreakoutRestartError] = useState<string | null>(null);
+  const [breakoutRetireOpen, setBreakoutRetireOpen] = useState(false);
+
+  const handleBreakoutRestart = useCallback(async () => {
+    setBreakoutRestartError(null);
+    try {
+      await restartBreakoutRoom(chatroomId as Id<'chatroom_rooms'>);
+    } catch (error) {
+      setBreakoutRestartError(restartErrorCopy(breakoutErrorCode(error)));
+    }
+  }, [restartBreakoutRoom, chatroomId]);
+
   // Update browser tab title with chatroom name
   useEffect(() => {
     if (chatroom) {
@@ -1766,8 +1846,19 @@ function ChatroomDashboardContent({
         // Hide app title and user menu for immersive chatroom experience
         hideAppTitle: true,
         hideUserMenu: true,
-        left: <ChatroomHeaderBackButton onBack={onBack} />,
-        center: (
+        // A breakout room's header owns the left slot (the parent link) and the centre.
+        left: isBreakoutRoom ? null : <ChatroomHeaderBackButton onBack={onBack} />,
+        center: isBreakoutRoom ? (
+          <BreakoutRoomHeader
+            context={breakoutRoomContext}
+            roomName={displayName}
+            restartDisabledReason={null}
+            restartError={breakoutRestartError}
+            onOpenParent={openBreakoutParent}
+            onRestart={handleBreakoutRestart}
+            onRetire={() => setBreakoutRetireOpen(true)}
+          />
+        ) : (
           <ChatroomHeaderCenter
             displayName={displayName}
             chatroomId={chatroomId}
@@ -1827,6 +1918,15 @@ function ChatroomDashboardContent({
     handleShowAgentsSidebar,
     isSmallScreen,
     activeWorkspace,
+    isBreakoutRoom,
+    breakoutRoomContext?.displayStatus,
+    breakoutRoomContext?.isReadOnly,
+    breakoutRoomContext?.parentName,
+    breakoutRoomContext?.canSend,
+    breakoutParentId,
+    breakoutRestartError,
+    handleBreakoutRestart,
+    openBreakoutParent,
   ]);
 
   // Wait for all required data and hydration before rendering to prevent flickering
@@ -1874,7 +1974,11 @@ function ChatroomDashboardContent({
                 <div className="chatroom-root flex flex-col h-full overflow-hidden bg-chatroom-bg-primary text-chatroom-text-primary font-sans">
                   <div className="flex flex-1 overflow-hidden relative min-h-0">
                     {/* Activity Bar — VSCode-style icon sidebar (always render, even before workspace loads) */}
-                    <ActivityBar activeView={activeView} onViewChange={handleActivityViewChange} />
+                    <ActivityBar
+                      activeView={activeView}
+                      onViewChange={handleActivityViewChange}
+                      parentChatroomId={breakoutParentId}
+                    />
 
                     {/* File Explorer Left Sidebar — shown in explorer view */}
                     {activeView === 'explorer' && activeWorkspace && explorerSidebarVisible && (
@@ -1959,6 +2063,12 @@ function ChatroomDashboardContent({
                                 onSendSelectionToComposer={handleExplorerSelectionToComposer}
                                 agenticFocusToken={agenticFocusToken}
                                 fileMenuHandlers={dashboardFileMenuHandlers}
+                                noWorkspaceCopy={
+                                  isBreakoutRoom && !activeWorkspace
+                                    ? 'Workspace appears when the room starts.'
+                                    : undefined
+                                }
+                                agenticUnavailable={isBreakoutRoom}
                               />
                             ) : (
                               sourceControlPanel
@@ -1985,6 +2095,11 @@ function ChatroomDashboardContent({
                                 machineId: activeWorkspace?.machineId ?? null,
                                 workingDir: activeWorkspace?.workingDir ?? null,
                                 onUploadComplete: handleAtTriggerActivate,
+                                composerOverride: breakoutComposerNoticeReason(
+                                  breakoutRoomContext
+                                ) ? (
+                                  <BreakoutComposerSlot context={breakoutRoomContext} />
+                                ) : undefined,
                               }}
                             />
                           </ResizablePanel>
@@ -1996,24 +2111,34 @@ function ChatroomDashboardContent({
                           onRegisterConversationNavigation={handleRegisterConversationNavigation}
                           onRequestComposerFocus={handleRequestComposerFocus}
                           footer={
-                            <div className="shrink-0 border-t-2 border-chatroom-border-strong">
-                              <MessageInput
-                                key={chatroomId}
-                                chatroomId={chatroomId}
-                                onRegisterFocus={handleRegisterSendFormFocus}
-                                onMessageSent={handleConversationMessageSent}
-                                files={autocompleteFiles}
-                                hasAutocompleteWorkspace={hasAutocompleteWorkspace}
-                                onAtTriggerActivate={handleAtTriggerActivate}
-                                machineId={activeWorkspace?.machineId ?? null}
-                                workingDir={activeWorkspace?.workingDir ?? null}
-                                onUploadComplete={handleAtTriggerActivate}
-                              />
-                            </div>
+                            <BreakoutComposerSlot context={breakoutRoomContext}>
+                              <div className="shrink-0 border-t-2 border-chatroom-border-strong">
+                                <MessageInput
+                                  key={chatroomId}
+                                  chatroomId={chatroomId}
+                                  onRegisterFocus={handleRegisterSendFormFocus}
+                                  onMessageSent={handleConversationMessageSent}
+                                  files={autocompleteFiles}
+                                  hasAutocompleteWorkspace={hasAutocompleteWorkspace}
+                                  onAtTriggerActivate={handleAtTriggerActivate}
+                                  machineId={activeWorkspace?.machineId ?? null}
+                                  workingDir={activeWorkspace?.workingDir ?? null}
+                                  onUploadComplete={handleAtTriggerActivate}
+                                />
+                              </div>
+                            </BreakoutComposerSlot>
                           }
                         />
                       ) : activeView === 'source-control' ? (
                         sourceControlPanel
+                      ) : activeView === 'breakout-rooms' ? (
+                        /* Breakout Rooms — the parent's rooms replace the whole workspace area */
+                        <BreakoutRoomsView
+                          parentChatroomId={breakoutParentId}
+                          currentRoomId={isBreakoutRoom ? chatroomId : undefined}
+                          onOpenRoom={(id) => router.push(`/app/chatroom?id=${id}`)}
+                          onOpenWorkspaceSettings={() => handleCmdOpenSettings('workspaces')}
+                        />
                       ) : activeView === 'pull-requests' ? (
                         /* Pull Requests — replaces the entire workspace area */
                         <PullRequestsPanel
@@ -2021,20 +2146,27 @@ function ChatroomDashboardContent({
                           workingDir={activeWorkspace?.workingDir ?? ''}
                         />
                       ) : activeView === 'processes' ? (
-                        /* Processes — command launcher / process manager */
-                        <ProcessesPanel
-                          machineId={activeWorkspace?.machineId}
-                          workingDir={activeWorkspace?.workingDir}
-                          commands={commandRunner.commands}
-                          runs={commandRunner.runs}
-                          activeRunOutput={activeRunOutput}
-                          onRunCommand={handleRunFromProcessesPanel}
-                          onStopCommand={(runId) => commandRunner.stopCommand(runId)}
-                          onSelectRun={(runId) => commandRunner.setActiveRunId(runId)}
-                          onClearRun={() => commandRunner.setActiveRunId(null)}
-                          initialSelectedCommand={processesInitialCommand}
-                          onConsumedInitialCommand={() => setProcessesInitialCommand(null)}
-                        />
+                        /* Processes — host-only; a breakout room shows the notice instead */
+                        isBreakoutRoom ? (
+                          <BreakoutFeatureNotice
+                            kind="processes"
+                            onOpenParent={openBreakoutParent}
+                          />
+                        ) : (
+                          <ProcessesPanel
+                            machineId={activeWorkspace?.machineId}
+                            workingDir={activeWorkspace?.workingDir}
+                            commands={commandRunner.commands}
+                            runs={commandRunner.runs}
+                            activeRunOutput={activeRunOutput}
+                            onRunCommand={handleRunFromProcessesPanel}
+                            onStopCommand={(runId) => commandRunner.stopCommand(runId)}
+                            onSelectRun={(runId) => commandRunner.setActiveRunId(runId)}
+                            onClearRun={() => commandRunner.setActiveRunId(null)}
+                            initialSelectedCommand={processesInitialCommand}
+                            onConsumedInitialCommand={() => setProcessesInitialCommand(null)}
+                          />
+                        )
                       ) : (
                         /* Explorer view — file tabs + content or empty state (no split) */
                         <ExplorerContent
@@ -2048,6 +2180,12 @@ function ChatroomDashboardContent({
                           onSendSelectionToComposer={handleExplorerSelectionToComposer}
                           agenticFocusToken={agenticFocusToken}
                           fileMenuHandlers={dashboardFileMenuHandlers}
+                          noWorkspaceCopy={
+                            isBreakoutRoom && !activeWorkspace
+                              ? 'Workspace appears when the room starts.'
+                              : undefined
+                          }
+                          agenticUnavailable={isBreakoutRoom}
                         />
                       )}
                     </div>
@@ -2086,7 +2224,9 @@ function ChatroomDashboardContent({
                         teamId={agentPanelData.team.teamId}
                         defaultTeamId={defaultTeamId}
                         teams={teams}
-                        onTeamChange={handleTeamChange}
+                        onTeamChange={
+                          breakoutRoomContext?.isReadOnly ? undefined : handleTeamChange
+                        }
                         agentConfigs={agentPanelData.machineConfigs}
                         onOpenAgent={handleOpenAgent}
                         onOpenAgents={handleOpenAgents}
@@ -2105,6 +2245,8 @@ function ChatroomDashboardContent({
                         chatroomId={chatroomId as Id<'chatroom_rooms'>}
                         lifecycle={lifecycle}
                         onRegisterActions={handleRegisterWorkQueueActions}
+                        hideBacklog={isBreakoutRoom}
+                        onOpenParent={isBreakoutRoom ? openBreakoutParent : undefined}
                       />
                     </div>
                   </div>
@@ -2180,6 +2322,15 @@ function ChatroomDashboardContent({
                   chatroomName={displayName}
                   onRenameChatroom={handleRenameChatroom}
                 />
+
+                {isBreakoutRoom ? (
+                  <RetireBreakoutRoomDialog
+                    open={breakoutRetireOpen}
+                    onOpenChange={setBreakoutRetireOpen}
+                    room={{ chatroomId, name: displayName }}
+                    onRetired={() => setBreakoutRetireOpen(false)}
+                  />
+                ) : null}
 
                 {/* Saved Command Modal */}
                 <SavedCommandModal

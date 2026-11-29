@@ -32,6 +32,8 @@ export type { TaskReadDeps } from './deps.js';
 export interface TaskReadOptions {
   role: string;
   taskId: string;
+  /** Invocation the command was registered under. Defaults to the main surface. */
+  cli?: string | undefined;
 }
 
 // ─── Domain errors ─────────────────────────────────────────────────────────
@@ -82,7 +84,8 @@ type TaskReadMutationResult = {
 function buildTaskPromptFromReadResult(
   result: TaskReadMutationResult,
   chatroomId: string,
-  role: string
+  role: string,
+  cli: string
 ) {
   return renderTaskPrompt({
     taskId: result.taskId,
@@ -90,6 +93,7 @@ function buildTaskPromptFromReadResult(
     content: result.content,
     chatroomId,
     role,
+    cli,
     attachedBacklogItems: Array.isArray(result.attachedBacklogItems)
       ? (result.attachedBacklogItems as { _id: string; content: string; status: string }[])
       : undefined,
@@ -143,7 +147,13 @@ export const taskReadEffect = (
       .pipe(Effect.mapError((cause): TaskReadError => ({ _tag: 'MutationFailed', cause })));
 
     yield* Effect.sync(() => {
-      console.log(buildTaskPromptFromReadResult(result, chatroomId, role));
+      const printChatroom = buildTaskPromptFromReadResult(
+        result,
+        chatroomId,
+        role,
+        options.cli ?? 'chatroom'
+      );
+      console.log(printChatroom);
     });
   });
 

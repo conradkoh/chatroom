@@ -5,7 +5,7 @@ import { BACKLOG_STDIN_DELIMITER } from '../stdin-heredoc';
 
 describe('backlogAddCommand', () => {
   test('uses namespaced heredoc delimiter', () => {
-    const command = backlogAddCommand({ cliEnvPrefix: '' });
+    const command = backlogAddCommand({ cli: 'chatroom' });
     expect(command).toContain(`<< '${BACKLOG_STDIN_DELIMITER}'`);
     expect(command).toContain(BACKLOG_STDIN_DELIMITER);
     expect(command).not.toContain("<< 'EOF'");
@@ -14,7 +14,7 @@ describe('backlogAddCommand', () => {
 
 describe('backlogUpdateCommand', () => {
   test('uses namespaced heredoc delimiter', () => {
-    const command = backlogUpdateCommand({ cliEnvPrefix: 'PREFIX=' });
+    const command = backlogUpdateCommand({ cli: 'PREFIX=chatroom' });
     expect(command).toContain('PREFIX=');
     expect(command).toContain('--backlog-item-id=<id>');
     expect(command).toContain(BACKLOG_STDIN_DELIMITER);

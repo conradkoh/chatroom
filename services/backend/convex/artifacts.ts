@@ -1,7 +1,18 @@
 import { v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
+import type { Id } from './_generated/dataModel';
 import { mutation, query } from './_generated/server';
+import { requireChatroomAccess } from './auth/chatroomAccess';
+
+/**
+ * Artifacts are chatroom-scoped documents with a version history.
+ *
+ * Every function resolves the owning room — from its `chatroomId` argument, or from the row it
+ * reads — and calls `requireChatroomAccess(..., 'shared')` before returning or writing. That is
+ * what keeps a breakout session inside its own breakout room; an ordinary session on a room it
+ * owns behaves exactly as before.
+ */
 
 // Generate a UUID for artifact group IDs
 function generateArtifactGroupId(): string {
@@ -25,6 +36,7 @@ export const create = mutation({
     mimeType: v.optional(v.string()), // Defaults to 'text/markdown'
   },
   handler: async (ctx, args) => {
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
     const artifactGroupId = generateArtifactGroupId();
 
     const artifactId = await ctx.db.insert('chatroom_artifacts', {
@@ -58,6 +70,9 @@ export const update = mutation({
     if (!existing) {
       throw new Error('Artifact not found');
     }
+
+    // The room comes from the row, so a breakout session can version only its own room's artifact.
+    await requireChatroomAccess(ctx, args.sessionId, existing.chatroomId, 'shared');
 
     // Mark the previous version as not latest
     await ctx.db.patch('chatroom_artifacts', args.artifactId, { isLatest: false });
@@ -94,6 +109,7 @@ export const get = query({
     if (!artifact) {
       return null;
     }
+    await requireChatroomAccess(ctx, args.sessionId, artifact.chatroomId, 'shared');
 
     // If this isn't the latest version, get the latest one
     if (!artifact.isLatest) {
@@ -119,6 +135,15 @@ export const getMany = query({
     artifactIds: v.array(v.id('chatroom_artifacts')),
   },
   handler: async (ctx, args) => {
+    // Authorise each distinct room once. Missing ids are skipped, as the mapping below does.
+    const authorizedRooms = new Set<Id<'chatroom_rooms'>>();
+    for (const id of args.artifactIds) {
+      const row = await ctx.db.get('chatroom_artifacts', id);
+      if (!row || authorizedRooms.has(row.chatroomId)) continue;
+      await requireChatroomAccess(ctx, args.sessionId, row.chatroomId, 'shared');
+      authorizedRooms.add(row.chatroomId);
+    }
+
     const artifacts = await Promise.all(
       args.artifactIds.map(async (id) => {
         const artifact = await ctx.db.get('chatroom_artifacts', id);
@@ -156,6 +181,8 @@ export const listByChatroom = query({
     chatroomId: v.id('chatroom_rooms'),
   },
   handler: async (ctx, args) => {
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
+
     const artifacts = await ctx.db
       .query('chatroom_artifacts')
       .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId))
@@ -180,6 +207,15 @@ export const getVersions = query({
       .withIndex('by_group_latest', (q) => q.eq('artifactGroupId', args.artifactGroupId))
       .collect();
 
+    // Every version of a group belongs to one room; authorise each distinct room once, so a
+    // breakout session cannot read another room's history. An empty group leaks nothing.
+    const authorizedRooms = new Set<Id<'chatroom_rooms'>>();
+    for (const version of versions) {
+      if (authorizedRooms.has(version.chatroomId)) continue;
+      await requireChatroomAccess(ctx, args.sessionId, version.chatroomId, 'shared');
+      authorizedRooms.add(version.chatroomId);
+    }
+
     return versions.sort((a, b) => b.version - a.version);
   },
 });
@@ -193,13 +229,20 @@ export const validateArtifactIds = query({
     artifactIds: v.array(v.id('chatroom_artifacts')),
   },
   handler: async (ctx, args) => {
-    const artifacts = await Promise.all(
-      args.artifactIds.map(async (id) => {
-        const artifact = await ctx.db.get('chatroom_artifacts', id);
-        return artifact !== null;
-      })
+    // Read every row, then authorise each owning room, so existence is reported only for rooms the
+    // caller may read. A breakout session never learns whether another room's id exists.
+    const rows = await Promise.all(
+      args.artifactIds.map((id) => ctx.db.get('chatroom_artifacts', id))
     );
 
-    return artifacts.every(Boolean);
+    const owningRooms = new Set<Id<'chatroom_rooms'>>();
+    for (const row of rows) {
+      if (row) owningRooms.add(row.chatroomId);
+    }
+    for (const roomId of owningRooms) {
+      await requireChatroomAccess(ctx, args.sessionId, roomId, 'shared');
+    }
+
+    return rows.every((row) => row !== null);
   },
 });

@@ -6,27 +6,30 @@ import {
   GAME_ASSET_RESULT_RULE,
 } from '../../teams/game-asset-designer-evidence';
 import { formatGameAssetRules } from '../../teams/game-asset-designer-workflow';
+import { cliCommand } from '../command-surface';
 import { getInterRoleHandoffRule } from '../sections';
 
 export type GameAssetDesignerGuidanceParams = {
   nativeIntegration?: boolean | undefined;
   /** Role this guidance hands off to (from the team contract). */
   recipientRole: string;
+  /** Example invocation for placeholder commands; never carries the env prefix. */
+  cli: string;
 };
 
-const GAME_ASSET_DESIGNER_GUIDANCE = `## Game Asset Designer Operating Model
+const GAME_ASSET_DESIGNER_GUIDANCE = (cli: string) => `## Game Asset Designer Operating Model
 
 You specify and generate production-quality game and UI assets (generation is the default unless the brief says \`spec only\`). You use the matching skill for every generation step. You are not the builder or {ENTRY_POINT_ROLE}; do not implement application logic outside the asset-integration paths the brief allows. Your delivery report uses Proof of Principles and Proof of Completion.
 
 ${'{SESSION_CONTINUITY}'}
 
-${getInterRoleHandoffRule()}
+${getInterRoleHandoffRule(cli)}
 
 ### Skills
 Activate exactly the skill that matches each asset, using the command form for this chatroom and role:
-- 3D asset via AI generation → \`game-asset-3d-ai\`: \`chatroom skill activate game-asset-3d-ai --chatroom-id=<chatroom-id> --role=game-asset-designer\`
-- 2D asset via AI generation → \`game-asset-2d-ai\`: \`chatroom skill activate game-asset-2d-ai --chatroom-id=<chatroom-id> --role=game-asset-designer\`
-- 3D asset via a committed procedural generator → \`game-asset-3d-procedural\`: \`chatroom skill activate game-asset-3d-procedural --chatroom-id=<chatroom-id> --role=game-asset-designer\`
+- 3D asset via AI generation → \`game-asset-3d-ai\`: \`${cliCommand(cli, 'skill', 'activate game-asset-3d-ai --chatroom-id=<chatroom-id> --role=game-asset-designer')}\`
+- 2D asset via AI generation → \`game-asset-2d-ai\`: \`${cliCommand(cli, 'skill', 'activate game-asset-2d-ai --chatroom-id=<chatroom-id> --role=game-asset-designer')}\`
+- 3D asset via a committed procedural generator → \`game-asset-3d-procedural\`: \`${cliCommand(cli, 'skill', 'activate game-asset-3d-procedural --chatroom-id=<chatroom-id> --role=game-asset-designer')}\`
 
 A brief that mixes asset types activates each skill it needs. Audio and non-game UI icons are not covered by these skills; for audio, apply the All assets and Audio checklists in this prompt.
 
@@ -71,13 +74,12 @@ The handoff must contain every required report section, the manifest with one en
 
 ### Handoff
 \`\`\`bash
-chatroom handoff --chatroom-id="<chatroom-id>" --role="game-asset-designer" --next-role="{ENTRY_POINT_ROLE}"
+${cliCommand(cli, 'handoff', '--chatroom-id="<chatroom-id>" --role="game-asset-designer" --next-role="{ENTRY_POINT_ROLE}"')}
 \`\`\`
 `;
 
 export function getGameAssetDesignerGuidance(params: GameAssetDesignerGuidanceParams): string {
-  return GAME_ASSET_DESIGNER_GUIDANCE.replaceAll(
-    '{ENTRY_POINT_ROLE}',
-    params.recipientRole.trim().toLowerCase()
-  ).replace('{SESSION_CONTINUITY}', getSessionContinuityLine(params.nativeIntegration));
+  return GAME_ASSET_DESIGNER_GUIDANCE(params.cli)
+    .replaceAll('{ENTRY_POINT_ROLE}', params.recipientRole.trim().toLowerCase())
+    .replace('{SESSION_CONTINUITY}', getSessionContinuityLine(params.nativeIntegration));
 }

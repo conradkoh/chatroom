@@ -1,0 +1,236 @@
+// fallow-ignore-file unused-export
+// `cannotSendCopy` and `featureNoticeCopy` are consumed by the room composer and feature notices.
+// `lifecycleErrorCopy` and `provisioningStepCopy` stay exported for the room header's status
+// detail, which needs `lifecycleError`/`provisioningStep` on `BreakoutRoomContext` (not in PR 1).
+/**
+ * Every user-facing string the breakout rooms UI renders, plus the code → copy mapping.
+ *
+ * Pure module: no React, no Convex runtime, no hooks. It also owns the breakout type
+ * aliases so every component and hook reads the same shapes. The strings are the exact
+ * copy from the UI design `jd7576b98h3r60yc7avybayspd8k58zk`; tests assert them literally.
+ *
+ * Every mapping below is a closed switch over a backend vocabulary, so a new code cannot be
+ * added without this module failing to compile; the complexity is the vocabulary itself.
+ */
+import {
+  BREAKOUT_ACTIVE_CAP_PER_PARENT,
+  type BreakoutDockerState,
+} from '@workspace/backend/src/domain/entities/breakout-room';
+import type {
+  BreakoutRoomContext,
+  BreakoutRoomRow,
+  BreakoutRoomSummary,
+} from '@workspace/backend/src/domain/usecase/breakout/breakout-read-model';
+import type { BreakoutAvailability } from '@workspace/backend/src/domain/usecase/breakout/create-breakout-room';
+import { ConvexError } from 'convex/values';
+
+export type { BreakoutRoomContext, BreakoutRoomRow, BreakoutRoomSummary };
+export type { BreakoutAvailability };
+
+export type BreakoutBlockedReason = NonNullable<BreakoutAvailability['blockedReason']>;
+export type BreakoutCannotSendReason = NonNullable<BreakoutRoomContext['cannotSendReason']>;
+export type BreakoutProvisioningStep = NonNullable<BreakoutRoomRow['provisioningStep']>;
+export type BreakoutFeatureNoticeKind = 'processes' | 'agentic';
+
+/** The one fallback for a create refusal with no recognised code. */
+export const CREATE_ERROR_FALLBACK = 'Could not create this room. Try again.';
+
+/** The one fallback for a restart refusal with no recognised code. */
+export const RESTART_ERROR_FALLBACK = 'Could not restart this room. Try again.';
+
+/** The one fallback for a lifecycle failure with no recognised code. */
+export const LIFECYCLE_ERROR_FALLBACK = 'The room failed to start. Restart the room to try again.';
+
+/** Shown while the availability query has not answered yet (list header and create dialog). */
+export const CHECKING_AVAILABILITY_REASON = 'Checking Docker and credentials…';
+
+/** Shown when a stopped room's machine is no longer the parent's seed machine. */
+export const MACHINE_NOT_SEED_MACHINE_REASON =
+  "This room runs on a different machine. Restart it from that machine's chatroom.";
+
+const RUNNING_CAP_REACHED_GENERIC =
+  'This machine already runs the maximum number of breakout rooms. Stop or retire one to create another.';
+
+// fallow-ignore-next-line complexity
+export function blockedReasonCopy(
+  reason: BreakoutBlockedReason,
+  input: {
+    machineName: string | null;
+    runningRoomNames: readonly string[];
+    runningCap: number;
+  }
+): string {
+  const machine = input.machineName ?? 'this machine';
+  const machineAtStart = input.machineName ?? 'This machine';
+  switch (reason) {
+    case 'parent_no_primary_workspace':
+      return 'This chatroom has no primary workspace. Select a workspace first.';
+    case 'parent_archived':
+      return 'This chatroom is archived, so new breakout rooms cannot be created. Existing rooms stay readable.';
+    case 'machine_offline':
+      return `${machineAtStart} is offline. Rooms can be created when it reconnects.`;
+    case 'docker_not_installed':
+      return `Docker is not installed on ${machine}. Install Docker, then refresh.`;
+    case 'docker_engine_down':
+      return `Docker is installed on ${machine}, but its engine is not responding. Start Docker, then refresh.`;
+    case 'docker_unknown':
+      return `Docker status on ${machine} is not known yet. Refresh the machine's capabilities.`;
+    case 'claude_credential_missing':
+      return `No Claude token is stored on ${machine}. Run this command on that machine:`;
+    case 'running_cap_reached':
+      return `${machineAtStart} already runs ${input.runningCap} breakout rooms: ${input.runningRoomNames.join(', ')}. Stop or retire one to create another.`;
+    case 'active_cap_reached':
+      return `This chatroom already has ${BREAKOUT_ACTIVE_CAP_PER_PARENT} active breakout rooms. Retire one to create another.`;
+  }
+}
+
+/** `null` only when the room can be created. */
+export function createDisabledReason(availability: BreakoutAvailability): string | null {
+  if (availability.canCreate) return null;
+  if (availability.blockedReason) {
+    return blockedReasonCopy(availability.blockedReason, {
+      machineName: availability.machineName,
+      runningRoomNames: availability.runningRoomNames,
+      runningCap: availability.runningCap,
+    });
+  }
+  return CREATE_ERROR_FALLBACK;
+}
+
+/**
+ * Why this row's Restart is disabled, or null when it can restart.
+ *
+ * Mirrors the backend gate: the create/restart parent reasons come first (`active_cap_reached`
+ * gates creation only, so it does not disable a restart), then the room must still be on the
+ * parent's seed machine because its clone and container cannot move.
+ */
+// fallow-ignore-next-line complexity
+export function restartDisabledReason(
+  room: BreakoutRoomRow,
+  availability: BreakoutAvailability | undefined
+): string | null {
+  if (availability === undefined) return CHECKING_AVAILABILITY_REASON;
+
+  if (availability.blockedReason !== 'active_cap_reached') {
+    const parentReason = createDisabledReason(availability);
+    if (parentReason !== null) return parentReason;
+  }
+
+  return room.machineId === availability.machineId ? null : MACHINE_NOT_SEED_MACHINE_REASON;
+}
+
+// fallow-ignore-next-line complexity
+export function cannotSendCopy(
+  reason: BreakoutCannotSendReason,
+  machineName: string | null
+): string {
+  switch (reason) {
+    case 'retired':
+      return 'This room is retired and read-only. Its history is kept.';
+    case 'parent_archived':
+      return 'The parent chatroom is archived. This room is read-only.';
+    case 'machine_offline':
+      return `${machineName ?? 'This machine'} is offline. Messages can be sent when it reconnects.`;
+    // Dormant support: no backend path returns `starting`. A provisioning room accepts and queues
+    // user messages (see memory/architecture/breakout-rooms.md, Accepted deviations), so this
+    // tested notice stays for a read-model change that one day reports it; the copy is exact.
+    case 'starting':
+      return 'This room is starting. You can send messages once it is running.';
+  }
+}
+
+// fallow-ignore-next-line complexity
+export function lifecycleErrorCopy(code: string | undefined): string {
+  switch (code) {
+    case 'BREAKOUT_SEED_FAILED':
+      return 'Could not copy the parent workspace. Restart the room to try again.';
+    case 'BREAKOUT_IMAGE_UNAVAILABLE':
+      return 'The runtime image could not be pulled. Check Docker and your network, then restart the room.';
+    case 'BREAKOUT_CONTAINER_START_FAILED':
+      return 'The container did not start. Restart the room to try again.';
+    case 'BREAKOUT_CONTAINER_NAME_CONFLICT':
+      return "Another container already uses this room's name. Remove it in Docker, then restart the room.";
+    default:
+      // `BREAKOUT_GATEWAY_UNAVAILABLE` and unknown codes deliberately use the default.
+      return LIFECYCLE_ERROR_FALLBACK;
+  }
+}
+
+export function provisioningStepCopy(step: BreakoutProvisioningStep | undefined): string {
+  switch (step) {
+    case 'seeding':
+      return 'Copying workspace…';
+    case 'pulling_image':
+      return 'Pulling runtime image…';
+    case 'starting_container':
+      return 'Starting container…';
+    default:
+      return 'Starting…';
+  }
+}
+
+// fallow-ignore-next-line complexity
+export function dockerShortReason(state: BreakoutDockerState): string {
+  switch (state) {
+    case 'not_installed':
+      return 'Docker not installed';
+    case 'engine_down':
+      return 'Docker engine not responding';
+    case 'unknown':
+      return 'Docker status unknown';
+    case 'ready':
+      return 'Docker ready';
+  }
+}
+
+export function restartErrorCopy(code: string | undefined): string {
+  switch (code) {
+    case 'BREAKOUT_CLAUDE_CREDENTIAL_MISSING':
+      return 'No Claude token is stored on this machine. Run `chatroom machine breakout-credential set` on that machine, then restart.';
+    case 'BREAKOUT_RUNNING_CAP_REACHED':
+      return RUNNING_CAP_REACHED_GENERIC;
+    case 'BREAKOUT_MACHINE_NOT_SEED_MACHINE':
+      return MACHINE_NOT_SEED_MACHINE_REASON;
+    default:
+      return RESTART_ERROR_FALLBACK;
+  }
+}
+
+// fallow-ignore-next-line complexity
+export function createErrorCopy(code: string | undefined): string {
+  switch (code) {
+    case 'BREAKOUT_DOCKER_NOT_READY':
+      return 'Docker is not ready on this machine. Check the notice above.';
+    case 'BREAKOUT_CLAUDE_CREDENTIAL_MISSING':
+      return 'No Claude token is stored on this machine.';
+    case 'BREAKOUT_RUNNING_CAP_REACHED':
+      return RUNNING_CAP_REACHED_GENERIC;
+    case 'BREAKOUT_ACTIVE_CAP_REACHED':
+      return `This chatroom already has ${BREAKOUT_ACTIVE_CAP_PER_PARENT} active breakout rooms. Retire one to create another.`;
+    case 'BREAKOUT_PARENT_NO_PRIMARY_WORKSPACE':
+      return 'This chatroom has no primary workspace. Select a workspace first.';
+    case 'BREAKOUT_MACHINE_OFFLINE':
+      return 'The machine is offline. Try again when it reconnects.';
+    case 'BREAKOUT_PARENT_ARCHIVED':
+      return 'This chatroom is archived, so new breakout rooms cannot be created.';
+    default:
+      return CREATE_ERROR_FALLBACK;
+  }
+}
+
+/** The `code` of a backend `ConvexError` payload, or undefined for anything else. */
+export function breakoutErrorCode(error: unknown): string | undefined {
+  if (!(error instanceof ConvexError)) return undefined;
+  const data = error.data as { code?: unknown } | null | undefined;
+  return typeof data?.code === 'string' ? data.code : undefined;
+}
+
+export function retiredReasonCopy(reason: 'user' | 'machine_deleted'): string {
+  return reason === 'machine_deleted' ? 'retired with its machine' : 'retired';
+}
+
+export function featureNoticeCopy(kind: BreakoutFeatureNoticeKind): string {
+  return kind === 'processes'
+    ? "Commands can't run in breakout rooms. Run them in the parent chatroom."
+    : "Agentic queries aren't available in breakout rooms.";
+}

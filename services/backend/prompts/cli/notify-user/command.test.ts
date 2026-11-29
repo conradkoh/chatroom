@@ -5,7 +5,7 @@ import { HANDOFF_MESSAGE_MARKER, NOTIFY_USER_STDIN_DELIMITER } from '../stdin-he
 
 describe('notifyUserCommand', () => {
   test('uses placeholders when values are omitted', () => {
-    const command = notifyUserCommand({ cliEnvPrefix: '' });
+    const command = notifyUserCommand({ cli: 'chatroom' });
 
     expect(command).toContain('chatroom notify-user');
     expect(command).toContain('--chatroom-id="<chatroom-id>"');
@@ -15,7 +15,7 @@ describe('notifyUserCommand', () => {
 
   test('uses real values when provided', () => {
     const command = notifyUserCommand({
-      cliEnvPrefix: '',
+      cli: 'chatroom',
       chatroomId: 'abc123',
       role: 'builder',
     });
@@ -26,14 +26,14 @@ describe('notifyUserCommand', () => {
     expect(command).not.toContain('<role>');
   });
 
-  test('applies cliEnvPrefix', () => {
-    const command = notifyUserCommand({ cliEnvPrefix: 'CHATROOM_CONVEX_URL=http://x ' });
+  test('applies the cli invocation', () => {
+    const command = notifyUserCommand({ cli: 'CHATROOM_CONVEX_URL=http://x chatroom' });
 
     expect(command).toContain('CHATROOM_CONVEX_URL=http://x chatroom notify-user');
   });
 
   test('closes with the namespaced delimiter, not EOF', () => {
-    const command = notifyUserCommand({ cliEnvPrefix: '' });
+    const command = notifyUserCommand({ cli: 'chatroom' });
 
     expect(command).toContain(`<< '${NOTIFY_USER_STDIN_DELIMITER}'`);
     expect(command.endsWith(`\n${NOTIFY_USER_STDIN_DELIMITER}`)).toBe(true);
@@ -42,14 +42,14 @@ describe('notifyUserCommand', () => {
   });
 
   test('includes the message marker before the body', () => {
-    const command = notifyUserCommand({ cliEnvPrefix: '' });
+    const command = notifyUserCommand({ cli: 'chatroom' });
 
     expect(command).toContain(`\n${HANDOFF_MESSAGE_MARKER}\n`);
   });
 
   test('accepts a custom message placeholder', () => {
     const command = notifyUserCommand({
-      cliEnvPrefix: '',
+      cli: 'chatroom',
       messagePlaceholder: 'Working on it',
     });
 

@@ -4,6 +4,7 @@
 
 import { getSessionContinuityLine } from '../../native/session-continuity';
 import type { BuilderGuidanceParams } from '../../types/cli';
+import { getCliInvocation } from '../command-surface';
 import {
   getHandoffTemplateDiscoveryGuidance,
   getInterRoleHandoffRule,
@@ -43,7 +44,10 @@ export function getBuilderGuidance(params: BuilderGuidanceParams): string {
     teamId: params.teamId ?? 'duo',
     role: 'builder',
     nativeIntegration,
+    commandSurface: params.commandSurface,
   });
+  // The rule names only placeholder commands, so it never carries the env prefix.
+  const exampleCli = getCliInvocation({ surface: params.commandSurface, convexUrl: undefined });
 
   return `
 ## Builder Operating Model
@@ -62,7 +66,7 @@ ${getBuilderFlowMermaid(nativeIntegration, codeChangesTarget, questionTarget)}
 - **After code changes** → Hand off to \`${codeChangesTarget}\`
 - **When the task needs no code changes (a question or information request)** → Hand off directly to \`${questionTarget}\`
   ⚠️ When \`${questionTarget}\` is the user: ${getUserHandoffVisibilityNote()}
-${getInterRoleHandoffRule()}
+${getInterRoleHandoffRule(exampleCli)}
 
 ${discoveryGuidance ? `${discoveryGuidance}\n\n` : ''}**Implementation Guidelines:**
 - For UI implementation, first write a snapshot test that renders the component with the UI/UX engineer's target markup, classes, and styles as the expected output. Run it and confirm it fails, then implement the components until it passes. Do not update the expected snapshot to accept different markup.

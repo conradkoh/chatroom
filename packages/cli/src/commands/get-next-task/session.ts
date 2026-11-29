@@ -48,7 +48,8 @@ export interface SessionParams {
   silent: boolean;
   sessionId: SessionId;
   connectionId: string;
-  cliEnvPrefix: string;
+  /** Resolved CLI invocation for this session's real commands. */
+  cli: string;
   client: Awaited<ReturnType<typeof getConvexClient>>;
 }
 
@@ -76,7 +77,7 @@ export class GetNextTaskSession {
   private readonly silent: boolean;
   private readonly sessionId: SessionId;
   private readonly connectionId: string;
-  private readonly cliEnvPrefix: string;
+  private readonly cli: string;
   private readonly client: SessionParams['client'];
 
   constructor(params: SessionParams) {
@@ -85,7 +86,7 @@ export class GetNextTaskSession {
     this.silent = params.silent;
     this.sessionId = params.sessionId;
     this.connectionId = params.connectionId;
-    this.cliEnvPrefix = params.cliEnvPrefix;
+    this.cli = params.cli;
     this.client = params.client;
   }
 
@@ -132,7 +133,7 @@ export class GetNextTaskSession {
       getNextTaskCommand({
         chatroomId: this.chatroomId,
         role: this.role,
-        cliEnvPrefix: this.cliEnvPrefix,
+        cli: this.cli,
       })
     );
     console.log(`${'─'.repeat(50)}`);
@@ -494,7 +495,7 @@ export class GetNextTaskSession {
         `Task ID: ${task._id}\n` +
           `The task has been claimed for your role.\n` +
           `Use messages download to see your current task:\n\n` +
-          `   ${this.cliEnvPrefix} chatroom messages download --chatroom-id=${this.chatroomId} --role=${this.role}`
+          `   ${this.cli} messages download --chatroom-id=${this.chatroomId} --role=${this.role}`
       );
     }
   }

@@ -72,7 +72,7 @@ describe('listHandoffTemplatesCommand', () => {
       to: 'builder',
       mode: 'code',
       teamId: 'duo',
-      cliEnvPrefix: 'CHATROOM_CONVEX_URL=x ',
+      cli: 'CHATROOM_CONVEX_URL=x chatroom',
     });
 
     expect(output).toContain(

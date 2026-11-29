@@ -20,7 +20,7 @@ describe('attachments-guide-content', () => {
       {
         attachedBacklogItems: [{ _id: 'item-111', content: 'Add login page', status: 'backlog' }],
       },
-      { chatroomId: '...', role: '...' }
+      { chatroomId: '...', role: '...', cli: 'chatroom' }
     );
     const interactionLines = lines.filter((line) => line.includes('<interaction '));
     expect(interactionLines).toHaveLength(2);

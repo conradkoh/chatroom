@@ -31,12 +31,11 @@ export function pairCarriesGroundingReference(pair: GroundingReferencePair): boo
 export function getGroundingReferenceBlock(q: {
   chatroomId?: string | undefined;
   toRole: string;
-  cliEnvPrefix?: string | undefined;
+  cli?: string | undefined;
 }): string {
   const chatroomId = q.chatroomId ?? '<chatroom-id>';
-  const prefix = q.cliEnvPrefix ?? '';
   const readCommand = groundingReadCommand({
-    cliEnvPrefix: prefix,
+    cli: q.cli ?? 'chatroom',
     chatroomId,
     role: q.toRole,
     groundingId: '<groundingId>',

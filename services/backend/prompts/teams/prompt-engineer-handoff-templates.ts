@@ -1,8 +1,13 @@
+import { getCliInvocation } from '../cli/command-surface';
 import { handoffCommand } from '../cli/handoff/command';
 import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
 
 /** Body for an entry point delegating a prompt-text design to the prompt engineer. */
 export function getEntryPointToPromptEngineerHandoffTemplate(query: HandoffTemplateQuery): string {
+  const exampleCli = getCliInvocation({
+    surface: query.commandSurface ?? 'main',
+    convexUrl: undefined,
+  });
   const entryPoint = query.fromRole;
 
   return `The automatically injected \`<user-message>\` is the authoritative request. Pass the agent behavior the prompt must produce, stop producing, or hand off differently; the roles and teams affected, with the responsibility each role owns and the context each role receives through its handoff; observed agent output that motivates the change (quote only the lines that carry the signal and redact secrets as \`<REDACTED>\`); the prompt files or symbols already suspected; and constraints (prior decisions, the specialist decisions already accepted). Ask the prompt engineer for a prompt-change brief only: do not edit files, run builds, tests, or snapshot updates, or publish plans.
@@ -23,13 +28,17 @@ ${handoffCommand({
   chatroomId: '<chatroom-id>',
   role: entryPoint,
   nextRole: 'prompt-engineer',
-  cliEnvPrefix: '',
+  cli: exampleCli,
 })}
 \`\`\``;
 }
 
 /** Body for the prompt engineer returning its prompt-change brief to the entry role. */
 export function getPromptEngineerToEntryPointHandoffTemplate(query: HandoffTemplateQuery): string {
+  const exampleCli = getCliInvocation({
+    surface: query.commandSurface ?? 'main',
+    convexUrl: undefined,
+  });
   const entryPoint = query.toRole;
 
   return `Instructions (not part of the message): Return one complete prompt-change brief for the authoritative request. The prompt engineer is advisory: do not edit files, run builds, tests, or snapshot updates, or publish plans. Decide the wording yourself; do not hand \`${entryPoint}\` alternative drafts. Cite concrete paths and symbols. If nothing should change, or the requested change would make a prompt contradict itself or another rule, say so in \`## Summary\`, write exactly \`No change proposed.\` under \`## Proposed text\`, and explain why. Use the exact sections below, in this order.
@@ -80,7 +89,7 @@ ${handoffCommand({
   chatroomId: '<chatroom-id>',
   role: 'prompt-engineer',
   nextRole: entryPoint,
-  cliEnvPrefix: '',
+  cli: exampleCli,
 })}
 \`\`\``;
 }

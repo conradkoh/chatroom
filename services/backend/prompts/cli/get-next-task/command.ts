@@ -5,6 +5,7 @@
  */
 
 import type { GetNextTaskParams } from '../../types/cli';
+import { cliCommand } from '../command-surface';
 
 /**
  * Generate a get-next-task command string.
@@ -12,7 +13,7 @@ import type { GetNextTaskParams } from '../../types/cli';
  *
  * @example
  * // Command with placeholders
- * getNextTaskCommand({ cliEnvPrefix: '' })
+ * getNextTaskCommand({ cli: 'chatroom' })
  * // → "chatroom get-next-task --chatroom-id=<chatroom-id> --role=<role>"
  *
  * @example
@@ -24,11 +25,10 @@ import type { GetNextTaskParams } from '../../types/cli';
  * // → "chatroom get-next-task --chatroom-id=abc123 --role=builder"
  */
 export function getNextTaskCommand(params: GetNextTaskParams): string {
-  const prefix = params.cliEnvPrefix || '';
   const chatroomId = params.chatroomId || '<chatroom-id>';
   const role = params.role || '<role>';
 
-  return `${prefix}chatroom get-next-task --chatroom-id="${chatroomId}" --role="${role}"`;
+  return cliCommand(params.cli, 'get-next-task', `--chatroom-id="${chatroomId}" --role="${role}"`);
 }
 
 /**

@@ -289,7 +289,7 @@ function collectTemplates(teamId: TeamPresetId): RenderedHandoffTemplate[] {
       text:
         renderHandoffTemplate(pair, {
           chatroomId: CHARACTERISATION_CHATROOM_ID,
-          cliEnvPrefix: 'CHATROOM',
+          cli: 'CHATROOMchatroom',
           conversationMode: mode,
         }) ?? '',
     }))

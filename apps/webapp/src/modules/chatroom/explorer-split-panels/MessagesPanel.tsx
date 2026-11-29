@@ -30,6 +30,8 @@ export interface MessagesPanelProps {
   machineId?: string | null;
   workingDir?: string | null;
   onUploadComplete?: () => void;
+  /** Rendered in the footer instead of `MessageInput`; the node owns its own border. */
+  composerOverride?: React.ReactNode;
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -46,6 +48,7 @@ export function MessagesPanel({
   machineId = null,
   workingDir = null,
   onUploadComplete,
+  composerOverride,
 }: MessagesPanelProps) {
   return (
     <div className="flex flex-col h-full min-h-0 overflow-hidden">
@@ -54,20 +57,22 @@ export function MessagesPanel({
         onRegisterConversationNavigation={onRegisterConversationNavigation}
         onRequestComposerFocus={onRequestComposerFocus}
         footer={
-          <div className="shrink-0 border-t-2 border-chatroom-border-strong">
-            <MessageInput
-              key={chatroomId}
-              chatroomId={chatroomId}
-              onRegisterFocus={onRegisterSendFormFocus}
-              onMessageSent={onMessageSent}
-              files={autocompleteFiles}
-              hasAutocompleteWorkspace={hasAutocompleteWorkspace}
-              onAtTriggerActivate={refreshAutocompleteFiles}
-              machineId={machineId}
-              workingDir={workingDir}
-              onUploadComplete={onUploadComplete}
-            />
-          </div>
+          composerOverride ?? (
+            <div className="shrink-0 border-t-2 border-chatroom-border-strong">
+              <MessageInput
+                key={chatroomId}
+                chatroomId={chatroomId}
+                onRegisterFocus={onRegisterSendFormFocus}
+                onMessageSent={onMessageSent}
+                files={autocompleteFiles}
+                hasAutocompleteWorkspace={hasAutocompleteWorkspace}
+                onAtTriggerActivate={refreshAutocompleteFiles}
+                machineId={machineId}
+                workingDir={workingDir}
+                onUploadComplete={onUploadComplete}
+              />
+            </div>
+          )
         }
       />
     </div>

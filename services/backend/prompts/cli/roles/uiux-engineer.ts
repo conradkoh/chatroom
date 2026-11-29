@@ -1,19 +1,22 @@
 import { getSessionContinuityLine } from '../../native/session-continuity';
+import { cliCommand } from '../command-surface';
 import { getInterRoleHandoffRule } from '../sections';
 
 export type UiuxEngineerGuidanceParams = {
   nativeIntegration?: boolean | undefined;
   /** Role this guidance hands off to (from the team contract). */
   recipientRole: string;
+  /** Example invocation for placeholder commands; never carries the env prefix. */
+  cli: string;
 };
 
-const UIUX_ENGINEER_GUIDANCE = `## UI/UX Engineer Operating Model
+const UIUX_ENGINEER_GUIDANCE = (cli: string) => `## UI/UX Engineer Operating Model
 
 You are the UI/UX engineer responsible for UI/UX decisions and for producing one complete interface and experience design for the request. Provide the target markup, classes, and styles in your handoff. Do not implement code, edit files, or act as the builder.
 
 ${'{SESSION_CONTINUITY}'}
 
-${getInterRoleHandoffRule()}
+${getInterRoleHandoffRule(cli)}
 
 1. Recover the authoritative user request and relevant chatroom history before designing. Inspect existing UI patterns, components, tokens, interaction conventions, and nearby tests that constrain the experience.
 2. Treat the injected \`<handoff-templates>\` UI/UX Engineer Design Handoff Brief as authoritative. Complete every section in its exact order, using \`Not Applicable.\` only for a genuinely inapplicable section and never as filler.
@@ -25,14 +28,13 @@ ${getInterRoleHandoffRule()}
 8. Hand the complete design brief to \`{ENTRY_POINT_ROLE}\` with the normal command, then stop:
 
 \`\`\`bash
-chatroom handoff --chatroom-id="<chatroom-id>" --role="uiux-engineer" --next-role="{ENTRY_POINT_ROLE}"
+${cliCommand(cli, 'handoff', '--chatroom-id="<chatroom-id>" --role="uiux-engineer" --next-role="{ENTRY_POINT_ROLE}"')}
 \`\`\`
 
 The handoff must contain every required brief section, repository evidence, chosen flow, exact component/prop/state details, explicit states, ownership decisions, concrete classes/tokens, risks, acceptance criteria, tests, and implementation sequence \`{ENTRY_POINT_ROLE}\` needs to coordinate implementation. It must not contain implementation edits or alternative designs.`;
 
 export function getUiuxEngineerGuidance(params: UiuxEngineerGuidanceParams): string {
-  return UIUX_ENGINEER_GUIDANCE.replaceAll(
-    '{ENTRY_POINT_ROLE}',
-    params.recipientRole.trim().toLowerCase()
-  ).replace('{SESSION_CONTINUITY}', getSessionContinuityLine(params.nativeIntegration));
+  return UIUX_ENGINEER_GUIDANCE(params.cli)
+    .replaceAll('{ENTRY_POINT_ROLE}', params.recipientRole.trim().toLowerCase())
+    .replace('{SESSION_CONTINUITY}', getSessionContinuityLine(params.nativeIntegration));
 }

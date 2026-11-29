@@ -4,8 +4,24 @@ import { getVerifierGuidance } from './verifier';
 
 describe('verifier guidance snapshots', () => {
   test.each([
-    ['CLI planner', { nativeIntegration: false, recipientRole: 'planner' }],
-    ['native planner', { nativeIntegration: true, recipientRole: 'planner' }],
+    [
+      'CLI planner',
+      {
+        nativeIntegration: false,
+        recipientRole: 'planner',
+        cli: 'chatroom',
+        commandSurface: 'main',
+      },
+    ],
+    [
+      'native planner',
+      {
+        nativeIntegration: true,
+        recipientRole: 'planner',
+        cli: 'chatroom',
+        commandSurface: 'main',
+      },
+    ],
   ] as const)('%s renders the complete operating model', (_variant, params) => {
     const guidance = getVerifierGuidance(params);
 
@@ -13,7 +29,12 @@ describe('verifier guidance snapshots', () => {
   });
 
   test('is advisory and hands off to the concrete recipient', () => {
-    const guidance = getVerifierGuidance({ nativeIntegration: false, recipientRole: 'Planner' });
+    const guidance = getVerifierGuidance({
+      nativeIntegration: false,
+      recipientRole: 'Planner',
+      cli: 'chatroom',
+      commandSurface: 'main',
+    });
 
     expect(guidance).toContain("main job is to check whether the user's goal was accomplished");
     expect(guidance).toContain('judged from chatroom logs');
@@ -29,7 +50,12 @@ describe('verifier guidance snapshots', () => {
   });
 
   test('carries the user handoff template and the step 4a expectation rule', () => {
-    const guidance = getVerifierGuidance({ nativeIntegration: false, recipientRole: 'planner' });
+    const guidance = getVerifierGuidance({
+      nativeIntegration: false,
+      recipientRole: 'planner',
+      cli: 'chatroom',
+      commandSurface: 'main',
+    });
 
     expect(guidance).toContain("## The User's Handoff Template");
     expect(guidance).toContain('Code Change Verification');
@@ -39,7 +65,12 @@ describe('verifier guidance snapshots', () => {
   });
 
   test('step 4a puts the chat-mode exclusion first and keys expectations on deliverable type', () => {
-    const guidance = getVerifierGuidance({ nativeIntegration: false, recipientRole: 'planner' });
+    const guidance = getVerifierGuidance({
+      nativeIntegration: false,
+      recipientRole: 'planner',
+      cli: 'chatroom',
+      commandSurface: 'main',
+    });
 
     expect(guidance).toContain('Chat mode comes first');
     expect(guidance).toContain('Apply the expectations for each deliverable type');

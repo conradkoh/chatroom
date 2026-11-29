@@ -1,3 +1,8 @@
+import {
+  configureBreakoutGatewayHandoff,
+  reconcileManagedBreakoutContainers,
+  stopBreakoutGatewayRuntime,
+} from './breakout-runtime.js';
 import { createStartBackgroundCapabilitiesDiscoveryDeps } from './bridge/capabilities-bridge.js';
 import { daemonSessionToLayers } from './daemon-layers.js';
 import { createDaemonRuntime } from './daemon-runtime.js';
@@ -24,6 +29,7 @@ import { createLogRepository } from '../infrastructure/repository/log-repository
 import { ingestChatroomEvent } from '../local-web/client/lib/socket.js';
 import { startLocalWebServer } from '../local-web/server/create-local-web-server.js';
 import { createEventStreamHub } from '../local-web/server/event-stream-hub.js';
+import { rotateLocalWebToken } from '../local-web/server/local-web-token.js';
 import { createLogStreamHub } from '../local-web/server/log-stream-hub.js';
 import {
   createCliGatewayService,
@@ -42,18 +48,23 @@ export async function startDaemon(): Promise<void> {
     onWrite: (entry) => logStreamHub.publish(entry),
   });
   let init: Awaited<ReturnType<typeof initDaemon>>;
+  // Rotated once per daemon start, before any event can be ingested or any client can connect.
+  let localWebToken = '';
   try {
     init = await initDaemon({
       logSink: logServer,
       logEvent: async (event) => {
         const port = await localWebPortReady;
-        return ingestChatroomEvent(event, port);
+        return ingestChatroomEvent(event, port, localWebToken);
       },
     });
   } catch (error) {
     logServer.close();
     throw error;
   }
+  // `localWebPortReady` only resolves once the server is listening, which is after this line, so
+  // the first `ingestChatroomEvent` always sees the rotated token.
+  localWebToken = await rotateLocalWebToken(init.machineId);
   const wsClient = await getConvexWsClient();
   let nativeDelivery: AgentWorkManager | null = null;
 
@@ -78,6 +89,9 @@ export async function startDaemon(): Promise<void> {
     resolveSenderAgent: (chatroomId, role) =>
       snapshotSenderAgent(init.agentProcessManager.getSlot(chatroomId, role)),
   });
+  // The breakout gateway only reaches the backend through this handoff; install it before the
+  // first room turn can start so the durable record completes before the room's CLI returns.
+  configureBreakoutGatewayHandoff(cliGateway.handoff);
   // fallow-ignore-next-line complexity
   const debugState = async (chatroomId: string) => {
     const persisted = await loadDaemonState(init.machineId);
@@ -151,6 +165,7 @@ export async function startDaemon(): Promise<void> {
   const localWeb = await startLocalWebServer(
     { host: '127.0.0.1', port: localWebPort },
     {
+      token: localWebToken,
       persistence,
       streamHub: daemonDeps.streamHub,
       logRepo: createLogRepository(logServer.db),
@@ -193,13 +208,17 @@ export async function startDaemon(): Promise<void> {
     },
   });
 
-  console.log(`[daemon] Local web UI: http://127.0.0.1:${localWeb.port}/`);
+  // The token is the only credential the UI has; it is printed to the host terminal and never logged.
+  console.log(`[daemon] Local web UI: http://127.0.0.1:${localWeb.port}/#token=${localWebToken}`);
 
   const layers = daemonSessionToLayers(init);
   init.agentProcessManagerService.startProcessing();
   startBackgroundMachineCapabilitiesDiscovery(
     createStartBackgroundCapabilitiesDiscoveryDeps(layers)
   );
+  // At startup no turn of this process is in flight, so stray execs of live rooms are cleared.
+  // Best effort: reconcile never throws and never blocks start.
+  void reconcileManagedBreakoutContainers(init, { clearStrayExecs: true });
   // Pin the Claude SDK native binary now, while the install it came from is still in place.
   // Optional: a failure only means the claude-sdk harness is unavailable.
   resolvePathToClaudeCodeExecutable().catch((err: unknown) => {
@@ -225,6 +244,7 @@ export async function startDaemon(): Promise<void> {
     await runtime.shutdown();
     await subscribers.stopAll();
     await localWeb.stop();
+    await stopBreakoutGatewayRuntime();
     persistence.close();
     logServer.flush();
     logServer.close();

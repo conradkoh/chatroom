@@ -8,10 +8,11 @@ import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contra
 import { getBuilderDelegationBriefTemplate } from '../../builder-delegation-handoff-templates';
 
 /** Code-bucket getter for the trio `specifier` → `builder` handoff. */
-export function getSpecifierBuilderCodeTemplate(_query: HandoffTemplateQuery): string {
+export function getSpecifierBuilderCodeTemplate(query: HandoffTemplateQuery): string {
   return getBuilderDelegationBriefTemplate({
     delegatorRole: 'specifier',
     gatesOwner: 'coordinator',
     singlePass: true,
+    commandSurface: query.commandSurface,
   });
 }

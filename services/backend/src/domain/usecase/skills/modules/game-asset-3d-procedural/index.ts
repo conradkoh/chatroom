@@ -1,12 +1,15 @@
+import { cliCommand } from '../../../../../../prompts/cli/command-surface';
 import type { SkillModule } from '../../registry';
 import { format3dModelChecklist } from '../../shared/game-asset-3d-checklist';
+import { resolveSkillPromptRefs } from '../../shared/prompt-context';
 
 export const gameAsset3dProceduralSkill: SkillModule = {
   skillId: 'game-asset-3d-procedural',
   name: '3D Game Asset Design (Procedural Generation)',
-  description:
-    'Use when a task needs a 3D asset produced by a parametric generator script committed to the repository, with versioned parameters, a fixed seed, and a measured glTF 2.0/GLB export. (game-asset-designer only)',
-  getPrompt: () => `You have been activated with the "game-asset-3d-procedural" skill.
+  description: `Use when a task needs a 3D asset produced by a parametric generator script committed to the repository, with versioned parameters, a fixed seed, and a measured glTF 2.0/GLB export. (game-asset-designer only)`,
+  getPrompt: (ctx) => {
+    const { exampleCli } = resolveSkillPromptRefs(ctx);
+    return `You have been activated with the "game-asset-3d-procedural" skill.
 
 # 3D Game Asset Design — Procedural Generation
 
@@ -17,7 +20,7 @@ The shared rules in your role prompt apply, including its evidence labels; this 
 ## Rules
 
 - The generator script and its run command are named in the brief's \`## Allowed tools\`, and the script, config, and output directory are named in \`## Allowed edit paths\`. If either is missing, stop and ask; do not choose a generator yourself.
-- This domain makes no fal call and no remote service call: no \`chatroom generate-3d\`, no \`generate-image\`, and no network access.
+- This domain makes no fal call and no remote service call: no \`${cliCommand(exampleCli, 'generate-3d')}\`, no \`generate-image\`, and no network access.
 - Keep parameters in a versioned config file under the allowed paths, committed only when \`## Commit\` names it; do not hide magic numbers in one-off commands.
 - Record a fixed seed or the full parameter set for every exported file, so a rerun reproduces the result.
 - Export glTF 2.0 / GLB unless the brief names another format.
@@ -89,5 +92,6 @@ Append these lines to the report's Proof of Principles when this skill is used:
 - A fixed seed or the full parameter set for every exported file, so a rerun reproduces the result.
 - \`gltf-transform inspect <file>\` for every numeric claim, quoting the command's output.
 - No fal call, no remote service, and no network access.
-`,
+`;
+  },
 };

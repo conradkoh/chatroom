@@ -26,6 +26,8 @@ import { formatAuthError, formatChatroomIdError } from '../../utils/error-format
 export interface NotifyUserOptions {
   role: string;
   message: string;
+  /** CLI invocation printed in failure hints (default `chatroom`). */
+  cliInvocation?: string | undefined;
 }
 
 // ─── Domain errors ─────────────────────────────────────────────────────────
@@ -84,7 +86,7 @@ export const notifyUserEffect = (
  * This is the ONLY place process.exit is called in the Effect pipeline.
  */
 // fallow-ignore-next-line complexity code-duplication
-function handleNotifyUserError(err: NotifyUserError): Effect.Effect<void> {
+function handleNotifyUserError(err: NotifyUserError, invocation: string): Effect.Effect<void> {
   // fallow-ignore-next-line complexity
   return Effect.sync(() => {
     if (err._tag === 'NotAuthenticated') {
@@ -118,7 +120,7 @@ function handleNotifyUserError(err: NotifyUserError): Effect.Effect<void> {
       }
 
       console.error('\n📚 Need help? Check the docs or run:');
-      console.error(`   chatroom notify-user --help`);
+      console.error(`   ${invocation} notify-user --help`);
       process.exit(1);
     }
   });
@@ -136,10 +138,11 @@ export async function notifyUser(
   deps?: ConvexCommandDeps
 ): Promise<void> {
   const d = deps ?? (await createConvexCommandDeps());
+  const invocation = options.cliInvocation ?? 'chatroom';
 
   await Effect.runPromise(
     notifyUserEffect(chatroomId, options).pipe(
-      Effect.catch((err) => handleNotifyUserError(err)),
+      Effect.catch((err) => handleNotifyUserError(err, invocation)),
       Effect.provide(commandServicesLayerFromDeps(d))
     )
   );

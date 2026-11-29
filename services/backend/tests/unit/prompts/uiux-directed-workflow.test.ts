@@ -20,7 +20,7 @@ function delivery(role: string, teamId: 'duo' | 'solo', nativeIntegration: boole
   const params = {
     chatroomId: 'room-id',
     role,
-    cliEnvPrefix: '',
+    cli: 'chatroom',
     teamId,
     task: { _id: 'task-id', content: 'Implement the requested UI.' },
     message: null,

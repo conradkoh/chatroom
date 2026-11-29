@@ -63,9 +63,24 @@ status: stable
 - A new machine-keyed table must be added to `MACHINE_SCOPED_TABLES` (or `MACHINE_SCOPED_EXEMPTIONS` with a reason); the coverage spec fails otherwise.
 - The spec is `services/backend/src/domain/usecase/machine/machine-scoped-tables.spec.ts`; it also proves every `(table, index)` descriptor pair exists at runtime.
 - Registry cost is `1` for small rows and `15` for rows that can be hundreds of KB (blobs, shards, diffs, file content, command runs). The batch stops before the budget is exhausted and reschedules.
-- Workspaces are soft-detached (`removedAt`), never hard-deleted, and are the one deliberate exemption that keeps rows carrying a deleted `machineId`. Chatrooms, messages and participants are preserved.
+- Workspaces are soft-detached (`removedAt`), never hard-deleted. Chatrooms, messages, participants and breakout rooms are preserved.
+- Breakout rooms are retired, never deleted: `chatroom_breakoutRooms` and
+  `chatroom_breakoutAttention` are `MACHINE_SCOPED_EXEMPTIONS`, while the room-scoped sessions
+  (`chatroom_breakoutSessions`) and the Docker/credential report
+  (`chatroom_machineBreakoutCapabilities`) are plain `byMachine` descriptors on `by_machineId`.
 - See [chatroom transfer registry](./chatroom-transfer-registry.md).
 - The 90-day path is the same path: there is no second machine-cascade implementation.
+
+## Breakout rooms on machine deletion
+
+- The purge batch calls `retireBreakoutRoomsForMachine` next to `detachActiveWorkspaces`
+  (`machine-scoped-tables.ts`). It walks `by_machine_lifecycle` over non-retired lifecycles within
+  the remaining budget and retires each room with `enqueueStop: false` (the machine row is already
+  gone, so there is no daemon to stop the container).
+- Retirement keeps the room row, its messages, its attention row, its host workspace and its home
+  volume. `retiredReason` is `machine_deleted`. The room becomes read-only history.
+- The detached workspaces rule still applies: the room's `scope: 'breakout'` workspace row is
+  soft-detached and never deleted.
 
 ## Project roots and the repository ledger are lazy
 

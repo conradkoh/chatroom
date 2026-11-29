@@ -4,6 +4,7 @@
  * the recipient callout and the title line.
  */
 
+import { cliCommand, getCliInvocation } from '../../../cli/command-surface';
 import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 import { planReadCommand } from '../../../cli/plan/command';
 import { getFileReferenceGuidanceComment } from '../../../utils/file-reference-guidance';
@@ -17,15 +18,19 @@ import { getDelegationBriefIntro } from '../../../utils/handoff-section-guidance
  * only the plan phases this package carries.
  */
 export function getCoordinatorSpecifierCodeTemplate(query: HandoffTemplateQuery): string {
+  const exampleCli = getCliInvocation({
+    surface: query.commandSurface ?? 'main',
+    convexUrl: undefined,
+  });
   const readPhaseCommand = planReadCommand({
-    cliEnvPrefix: query.cliEnvPrefix ?? '',
+    cli: query.cli ?? 'chatroom',
     chatroomId: query.chatroomId,
     role: 'specifier',
     planId: '<planId>',
     phase: '<Pn>',
   });
 
-  return `Instructions (not part of the message): Delegate one work package to the \`specifier\`. A package is a group of requirements one builder pass can deliver and verify: the specifier writes ONE builder brief, makes one builder handoff, reviews, and reports. It cannot run more passes or plan phases; you own grouping, sequencing and rework. State the outcome, the grouped requirements, specialist decisions, delivery expectations and what earlier packages delivered. Builder passes are slow — it may be a while before you hear back. Do not size passes or write file-level code instructions. Clear every required gate first (researcher, triage, architect, uiux-engineer, game-asset-designer) and include the decisions from their briefs, citing message ids — the specifier cannot contact those roles. Each package starts the specifier in a fresh session: include everything it needs, or name the message ids it must read with \`chatroom messages download\`.
+  return `Instructions (not part of the message): Delegate one work package to the \`specifier\`. A package is a group of requirements one builder pass can deliver and verify: the specifier writes ONE builder brief, makes one builder handoff, reviews, and reports. It cannot run more passes or plan phases; you own grouping, sequencing and rework. State the outcome, the grouped requirements, specialist decisions, delivery expectations and what earlier packages delivered. Builder passes are slow — it may be a while before you hear back. Do not size passes or write file-level code instructions. Clear every required gate first (researcher, triage, architect, uiux-engineer, game-asset-designer) and include the decisions from their briefs, citing message ids — the specifier cannot contact those roles. Each package starts the specifier in a fresh session: include everything it needs, or name the message ids it must read with \`${cliCommand(exampleCli, 'messages', 'download')}\`.
 
 ${getDelegationBriefIntro()}
 
@@ -65,6 +70,6 @@ Read a cited phase: \`${readPhaseCommand}\`
 <commit, branch, push, and PR expectations from the user; or \`None stated.\`>
 
 ## History pointers
-<message ids or a \`--page-id\` the specifier should download (page ids come from \`chatroom messages pages\`), including the latest package report when this package continues a task; or \`None.\`>
+<message ids or a \`--page-id\` the specifier should download (page ids come from \`${cliCommand(exampleCli, 'messages', 'pages')}\`), including the latest package report when this package continues a task; or \`None.\`>
 \`\`\``;
 }

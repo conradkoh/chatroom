@@ -7,6 +7,7 @@
  */
 
 import type { QueryCtx } from '../../../../convex/_generated/server';
+import { isBreakoutWorkspace, reservedBreakoutWorkingDirs } from '../../entities/breakout-room';
 import { isActiveWorkspace } from '../../entities/workspace';
 
 export interface ListRegisteredWorkingDirsForMachineInput {
@@ -16,7 +17,8 @@ export interface ListRegisteredWorkingDirsForMachineInput {
 /**
  * Distinct workingDirs of the machine's active workspaces, sorted ascending by code unit.
  *
- * Two chatrooms that share a workingDir produce one entry. Removed rows are excluded.
+ * Two chatrooms that share a workingDir produce one entry. Removed rows are excluded, and so
+ * are breakout workspaces plus any dir a breakout workspace owns: those run in containers.
  */
 export async function listRegisteredWorkingDirsForMachine(
   ctx: QueryCtx,
@@ -27,8 +29,16 @@ export async function listRegisteredWorkingDirsForMachine(
     .withIndex('by_machine', (q) => q.eq('machineId', input.machineId))
     .collect();
 
+  const reservedDirs = reservedBreakoutWorkingDirs(workspaces);
   const workingDirs = new Set(
-    workspaces.filter((ws) => isActiveWorkspace(ws.removedAt)).map((ws) => ws.workingDir)
+    workspaces
+      .filter(
+        (ws) =>
+          isActiveWorkspace(ws.removedAt) &&
+          !isBreakoutWorkspace(ws) &&
+          !reservedDirs.has(ws.workingDir)
+      )
+      .map((ws) => ws.workingDir)
   );
   return [...workingDirs].sort();
 }

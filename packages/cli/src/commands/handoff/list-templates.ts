@@ -9,8 +9,13 @@
 import { listHandoffTemplatesCommand } from '@workspace/backend/prompts/cli/handoff-templates/list-templates.js';
 import type { HandoffTemplatePairInput } from '@workspace/backend/prompts/cli/handoff-templates/pair.js';
 
+import type { CommandSurface } from '../agent-command-surface/command-binding.js';
+
 export interface ListTemplatesOptions extends HandoffTemplatePairInput {
-  cliEnvPrefix?: string | undefined;
+  /** CLI invocation embedded in the template commands (default `chatroom`). */
+  cli?: string | undefined;
+  /** Surface the template is rendered for (default `main`). */
+  commandSurface?: CommandSurface | undefined;
 }
 
 export function printHandoffListTemplates(options: ListTemplatesOptions): void {

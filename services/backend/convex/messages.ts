@@ -29,6 +29,7 @@ import {
 import type { BackendErrorCode } from '../config/errorCodes';
 import { getEnforcedHandoffTargets } from '../prompts/cli/handoff-templates';
 import { getConfig } from '../prompts/config/index';
+import { resolveCommandSurface } from '../src/domain/entities/breakout-room';
 import { isNativeHarness } from '../src/domain/entities/harness/types';
 import type { Message } from '../src/domain/entities/message';
 import { isActiveParticipant } from '../src/domain/entities/participant';
@@ -40,6 +41,8 @@ import {
 import { getTeamEntryPoint } from '../src/domain/entities/team';
 import { getAgentConfig } from '../src/domain/usecase/agent/get-agent-config';
 import { getLastSentLaunchRequestForRole } from '../src/domain/usecase/agent/get-last-sent-launch-request';
+import { touchBreakoutAttention } from '../src/domain/usecase/breakout/breakout-attention';
+import { isBreakoutMachineOnline } from '../src/domain/usecase/breakout/breakout-read-model';
 import { enqueueUserMessageAtFront } from '../src/domain/usecase/chatroom/enqueue-user-message-at-front';
 import { getTeamRolesFromChatroom } from '../src/domain/usecase/chatroom/get-team-roles';
 import { reorderQueuedMessage as reorderQueuedMessageUsecase } from '../src/domain/usecase/chatroom/reorder-queued-message';
@@ -84,6 +87,52 @@ interface TaskDeliveryPromptResponse {
 // SHARED HANDLERS - Internal functions that contain the actual logic
 // =============================================================================
 
+/**
+ * Gate for a user message into a breakout room. Refusal order: commands-required, retired,
+ * parent-archived, machine-offline. A user message during `provisioning` is accepted and queued,
+ * exactly as it is for a stopped or failed room.
+ */
+async function assertBreakoutUserSendAllowed(
+  ctx: MutationCtx,
+  input: {
+    chatroomId: Id<'chatroom_rooms'>;
+    parentChatroomId: Id<'chatroom_rooms'>;
+    sessionType: 'cli' | 'web' | 'breakout';
+  }
+): Promise<void> {
+  // A user writing into a breakout room is a browser action; a CLI user session would be the
+  // same user's host credential leaking into the room, so it is refused with the CLI hint.
+  if (input.sessionType !== 'web') {
+    throw new ConvexError({
+      code: 'BREAKOUT_COMMANDS_REQUIRED',
+      message: 'User messages to a breakout room must be sent from the web app.',
+    });
+  }
+  const breakoutRoom = await ctx.db
+    .query('chatroom_breakoutRooms')
+    .withIndex('by_chatroomId', (q) => q.eq('chatroomId', input.chatroomId))
+    .first();
+  if (!breakoutRoom || breakoutRoom.lifecycle === 'retired' || breakoutRoom.isActive === false) {
+    throw new ConvexError({
+      code: 'BREAKOUT_ROOM_RETIRED',
+      message: 'This breakout room is retired and read-only.',
+    });
+  }
+  const parent = await ctx.db.get('chatroom_rooms', input.parentChatroomId);
+  if (!parent || parent.status !== 'active') {
+    throw new ConvexError({
+      code: 'BREAKOUT_PARENT_ARCHIVED',
+      message: 'The parent chatroom is archived; this breakout room is read-only.',
+    });
+  }
+  if (!(await isBreakoutMachineOnline(ctx, breakoutRoom.machineId))) {
+    throw new ConvexError({
+      code: 'BREAKOUT_MACHINE_OFFLINE',
+      message: `Machine ${breakoutRoom.machineId} is offline; messages will not be delivered until it reconnects.`,
+    });
+  }
+}
+
 /** Internal handler for sending a message. */
 async function _sendMessageHandler(
   ctx: MutationCtx,
@@ -104,11 +153,22 @@ async function _sendMessageHandler(
     taskEnvelope?: TaskEnvelopeV1 | undefined;
   }
 ) {
+  const isUserSender = args.senderRole.toLowerCase() === 'user';
   const { chatroom: authorizedChatroom, session } = await requireChatroomAccess(
     ctx,
     args.sessionId,
-    args.chatroomId
+    args.chatroomId,
+    isUserSender ? 'user' : 'agent'
   );
+
+  if (isUserSender && authorizedChatroom.breakoutParentId !== undefined) {
+    await assertBreakoutUserSendAllowed(ctx, {
+      chatroomId: authorizedChatroom._id,
+      parentChatroomId: authorizedChatroom.breakoutParentId,
+      sessionType: session.sessionType,
+    });
+  }
+
   const chatroom = await withActiveTeamStructure(ctx, authorizedChatroom);
 
   // Validate attached tasks if provided
@@ -147,7 +207,8 @@ async function _sendMessageHandler(
             'One or more attached backlog items no longer exist. Please refresh and try again.',
         });
       }
-      if (item.chatroomId !== args.chatroomId) {
+      const backlogChatroomId = authorizedChatroom.breakoutParentId ?? authorizedChatroom._id;
+      if (item.chatroomId !== backlogChatroomId) {
         throw new ConvexError({
           code: 'INVALID_ITEM',
           message: 'Invalid backlog item reference: item belongs to different chatroom.',
@@ -483,6 +544,40 @@ function enforcedHandoffRejection(
   };
 }
 
+/**
+ * Refuses a handoff that references an artifact owned by another room.
+ *
+ * The invariant is room-scoped, not session-scoped: a message may reference only the artifacts of
+ * the chatroom it is written to, so a breakout session cannot carry a parent (or sibling) artifact
+ * id into its own room. Authorization, so it throws rather than returning a `HandoffResult`, and it
+ * runs before any write, leaving tasks, messages, attachments and usage untouched.
+ *
+ * A missing row is not judged here: `artifacts.validateArtifactIds` reports existence, and there is
+ * no owning room to compare.
+ */
+async function assertAttachedArtifactsInRoom(
+  ctx: MutationCtx,
+  input: {
+    chatroomId: Id<'chatroom_rooms'>;
+    artifactIds: Id<'chatroom_artifacts'>[] | undefined;
+  }
+): Promise<void> {
+  if (!input.artifactIds || input.artifactIds.length === 0) return;
+
+  const rows = await Promise.all(
+    input.artifactIds.map((artifactId) => ctx.db.get('chatroom_artifacts', artifactId))
+  );
+
+  for (const row of rows) {
+    if (row && row.chatroomId !== input.chatroomId) {
+      throw new ConvexError({
+        code: 'ACCESS_DENIED',
+        message: 'Access denied: an attached artifact belongs to another chatroom',
+      });
+    }
+  }
+}
+
 /** @internal Shared handoff implementation for messages.handoff and legacy enqueueHandoff. */
 export async function runHandoffHandler(
   ctx: MutationCtx,
@@ -503,9 +598,15 @@ export async function runHandoffHandler(
   let chatroom;
 
   try {
-    const result = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    const result = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'agent');
     chatroom = await withActiveTeamStructure(ctx, result.chatroom);
   } catch (error) {
+    // Session/ownership failures keep the historical AUTH_FAILED *result* shape. Breakout scope
+    // errors must reach the caller as thrown ConvexErrors so the CLI can print the right hint.
+    if (error instanceof ConvexError) {
+      const code = (error.data as { code?: string } | undefined)?.code;
+      if (code !== undefined && code !== 'AUTH_FAILED') throw error;
+    }
     // Convert generic Error to structured error response
     return {
       success: false,
@@ -521,6 +622,12 @@ export async function runHandoffHandler(
       attachmentsDiscarded: false,
     };
   }
+
+  // A handoff may reference only the room's own artifacts. Refused before any write.
+  await assertAttachedArtifactsInRoom(ctx, {
+    chatroomId: args.chatroomId,
+    artifactIds: args.attachedArtifactIds,
+  });
 
   // Validate senderRole
   const normalizedSenderRole = args.senderRole.toLowerCase();
@@ -791,6 +898,15 @@ export async function runHandoffHandler(
     lastActivityAt: now,
   });
 
+  // A handoff to the user is one of the three review triggers; the room is not seen yet.
+  if (isHandoffToUser && chatroom.breakoutParentId !== undefined) {
+    await touchBreakoutAttention(ctx, {
+      chatroomId: args.chatroomId,
+      trigger: 'handoff_to_user',
+      now,
+    });
+  }
+
   // Promote queued user messages only on handoff-to-user, after the handoff
   // message is inserted so conversation slice ordering stays correct (handoff
   // must precede the promoted user anchor chronologically).
@@ -920,7 +1036,7 @@ export const notifyUser = mutation({
     content: v.string(),
   },
   handler: async (ctx, args) => {
-    const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'agent');
     const teamChatroom = await withActiveTeamStructure(ctx, chatroom);
     return notifyUserUsecase(ctx, {
       chatroom: teamChatroom,
@@ -1227,7 +1343,7 @@ export const claimMessage = mutation({
     }
 
     // Validate session and check chatroom access (chatroom not needed)
-    await requireChatroomAccess(ctx, args.sessionId, message.chatroomId);
+    await requireChatroomAccess(ctx, args.sessionId, message.chatroomId, 'shared');
 
     // Already claimed by someone else
     if (message.claimedByRole && message.claimedByRole !== args.role) {
@@ -1258,7 +1374,8 @@ export const getInitPrompt = query({
     const { chatroom: authorizedChatroom } = await requireChatroomAccess(
       ctx,
       args.sessionId,
-      args.chatroomId
+      args.chatroomId,
+      'shared'
     );
     const chatroom = await withActiveTeamStructure(ctx, authorizedChatroom);
 
@@ -1277,6 +1394,7 @@ export const getInitPrompt = query({
       teamRoles: chatroom.teamRoles || [],
       teamEntryPoint: chatroom.teamEntryPoint,
       convexUrl: config.getConvexURLWithFallback(args.convexUrl),
+      commandSurface: resolveCommandSurface(chatroom),
       agentType: (existingAgentRequest?.agentType ?? 'unset') as 'remote' | 'custom' | 'unset',
       agentHarness: existingAgentRequest?.agentHarness,
       activatedSkills,
@@ -1318,7 +1436,12 @@ export const getTaskDeliveryPrompt = query({
   },
   handler: async (ctx, args): Promise<TaskDeliveryPromptResponse> => {
     // Validate session and check chatroom access
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    const { chatroom } = await requireChatroomAccess(
+      ctx,
+      args.sessionId,
+      args.chatroomId,
+      'shared'
+    );
 
     return buildTaskDeliveryPrompt(ctx, {
       chatroomId: args.chatroomId,
@@ -1326,6 +1449,7 @@ export const getTaskDeliveryPrompt = query({
       taskId: args.taskId,
       messageId: args.messageId,
       convexUrl: args.convexUrl,
+      commandSurface: resolveCommandSurface(chatroom),
     });
   },
 });
@@ -1342,7 +1466,8 @@ export const getContextForRole = query({
     const { chatroom: authorizedChatroom } = await requireChatroomAccess(
       ctx,
       args.sessionId,
-      args.chatroomId
+      args.chatroomId,
+      'shared'
     );
     const chatroom = await withActiveTeamStructure(ctx, authorizedChatroom);
 

@@ -37,6 +37,31 @@ Additional events: `logs.history` accepts `chatroomId`, `role`, and `harness` fi
 | `GET`  | `/api/harness/history?harness=&limit=` | Historical `harness.stream` lines from `PersistenceStore` |
 | `GET`  | `/events/harness-stream`               | SSE live stream (EventSource-compatible)                  |
 
+## Authentication
+
+Every request except static assets and `GET /health` needs the daemon's local web token.
+
+- **Token file:** `~/.chatroom/daemon/<machineId>/local-web.token` (file mode `0600`, directory
+  `0700`). The daemon writes a fresh 32-byte token on every start (atomic write + rename), so a
+  token from a previous daemon start no longer works. `~/.chatroom` is never mounted into a
+  breakout container, so a room cannot read it.
+- **Socket.IO:** every handshake must send the token in `auth`, i.e. `io({ auth: { token } })`.
+  A missing or wrong token fails the connection with `LOCAL_WEB_UNAUTHORIZED`.
+- **HTTP:** `/api/*` and `/events/*` require `Authorization: Bearer <token>`, or `?token=<token>`
+  for `EventSource`, which cannot set headers. Without either they answer
+  `401 { error: 'unauthorized' }`.
+- **Open surface:** static assets and `GET /health` stay open so the SPA can load before it
+  presents its token. They hold no secrets.
+- **Getting the token:** the daemon prints the UI URL with the token in the fragment at startup —
+  `Local web UI: http://127.0.0.1:<port>/#token=<token>`. The client stores it in
+  `sessionStorage` and removes the fragment from the address bar. Host-side readers
+  (`chatroom debug`, the `open-daemon-logs` action) read the token file above; `chatroom logs`
+  reads the SQLite log database directly and does not use this server.
+
+The token exists because a breakout container can reach host loopback as `host.docker.internal` on
+macOS. A room never receives this port, this token or any `CHATROOM_LOCAL_WEB_*` environment key;
+it gets its own single-route gateway instead (see `docs/features/breakout-rooms.md`).
+
 ## Does not belong here
 
 | Kind             | Home instead                                        |

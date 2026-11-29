@@ -227,7 +227,7 @@ export function renderHandoffTemplate(
   const grounding = pairCarriesGroundingReference(pair)
     ? getGroundingReferenceBlock({
         chatroomId: options?.chatroomId,
-        cliEnvPrefix: options?.cliEnvPrefix,
+        cli: options?.cli,
         toRole: pair.toRole,
       })
     : null;
@@ -273,7 +273,8 @@ export function getHandoffTemplate(query: HandoffTemplateQuery): string | null {
   return renderHandoffTemplate(pair, {
     nativeIntegration: query.nativeIntegration,
     chatroomId: query.chatroomId,
-    cliEnvPrefix: query.cliEnvPrefix,
+    cli: query.cli,
+    commandSurface: query.commandSurface,
     conversationMode: query.conversationMode,
   });
 }

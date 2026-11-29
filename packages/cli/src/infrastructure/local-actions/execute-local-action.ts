@@ -18,6 +18,8 @@ import {
   gitPush,
   gitSync,
 } from '../../daemon/infrastructure/git/index.js';
+import { readLocalWebTokenSync } from '../../daemon/local-web/server/local-web-token.js';
+import { getMachineId } from '../machine/storage.js';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -143,14 +145,29 @@ async function openGithubDesktop(workingDir: string): Promise<LocalActionResult>
   execFireAndForget(`github ${escapeShellArg(workingDir)}`, 'open-github-desktop');
   return { success: true };
 }
+/** `?chatroomId=<id>` for the daemon UI, or an empty string. */
+function daemonLogsQuery(chatroomId: string | undefined): string {
+  return chatroomId ? `?${new URLSearchParams({ chatroomId }).toString()}` : '';
+}
+
+/**
+ * The `#token=` fragment the UI reads at startup, or an empty string when no token is on disk.
+ * The daemon opens this same form itself, so the link always works on the host.
+ */
+async function daemonLogsHash(): Promise<string> {
+  const machineId = await getMachineId();
+  if (!machineId) return '';
+  const token = readLocalWebTokenSync(machineId);
+  return token ? `#token=${encodeURIComponent(token)}` : '';
+}
+
 async function openDaemonLogs(
   _workingDir: string,
   options?: LocalActionOptions
 ): Promise<LocalActionResult> {
-  const params = new URLSearchParams();
-  if (options?.chatroomId) params.set('chatroomId', options.chatroomId);
-  const qs = params.toString();
-  const url = `http://127.0.0.1:${resolveLocalWebPort()}/${qs ? `?${qs}` : ''}`;
+  const url = `http://127.0.0.1:${resolveLocalWebPort()}/${daemonLogsQuery(
+    options?.chatroomId
+  )}${await daemonLogsHash()}`;
   execFireAndForget(
     `${resolveOpenUrlCommand(process.platform)} ${escapeShellArg(url)}`,
     'open-daemon-logs'

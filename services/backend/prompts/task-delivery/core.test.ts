@@ -5,7 +5,8 @@ import { appendTaskDeliveryHandoffSections, type TaskDeliveryParams } from './co
 const BASE_PARAMS: TaskDeliveryParams = {
   chatroomId: 'room-id',
   role: 'planner',
-  cliEnvPrefix: 'CHATROOM_CONVEX_URL=http://127.0.0.1:3210 ',
+  cli: 'CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom',
+  commandSurface: 'main' as const,
   teamId: 'duo',
   task: { _id: 'task-id', content: 'Task body' },
   message: { _id: 'msg-id', senderRole: 'user' },
@@ -123,7 +124,8 @@ describe('appendTaskDeliveryHandoffSections — chat→code template instruction
     const output = renderHandoffSections({
       role: 'solo',
       teamId: 'solo',
-      cliEnvPrefix: 'SOLO_PREFIX ',
+      cli: 'SOLO_PREFIX chatroom',
+      commandSurface: 'main' as const,
       conversationMode: 'chat',
       availableHandoffTargets: ['user'],
     });

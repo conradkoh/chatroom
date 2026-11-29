@@ -29,11 +29,12 @@ export const getRoleGuidanceEffect = (
 ): Effect.Effect<void, GetRoleGuidanceError, BackendService | SessionService> =>
   Effect.gen(function* () {
     const { role } = options;
-    const { convexUrl, chatroom } = yield* loadChatroomTeamContext(chatroomId);
+    const { convexUrl, sessionId, chatroom } = yield* loadChatroomTeamContext(chatroomId);
     const backend = yield* BackendService;
 
     const guidance = yield* backend
       .query<string>(api.prompts.webapp.getRoleGuidance, {
+        sessionId,
         chatroomId,
         role,
         teamId: chatroom.teamId,

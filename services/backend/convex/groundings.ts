@@ -25,7 +25,7 @@ export const publish = mutation({
     content: v.string(),
   },
   handler: async (ctx, args) => {
-    const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'agent');
     const teamChatroom = await withActiveTeamStructure(ctx, chatroom);
     const { messageId } = await publishGrounding(ctx, {
       chatroom: teamChatroom,
@@ -39,7 +39,7 @@ export const publish = mutation({
 export const get = query({
   args: { ...SessionIdArg, chatroomId: v.id('chatroom_rooms'), groundingId: v.string() },
   handler: async (ctx, args) => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
     const id = ctx.db.normalizeId('chatroom_messages', args.groundingId);
     const row = id === null ? null : await ctx.db.get('chatroom_messages', id);
     if (!isGroundingInChatroom(row, args.chatroomId)) {

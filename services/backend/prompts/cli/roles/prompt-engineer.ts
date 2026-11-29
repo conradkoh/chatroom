@@ -1,19 +1,22 @@
 import { getSessionContinuityLine } from '../../native/session-continuity';
+import { cliCommand } from '../command-surface';
 import { getInterRoleHandoffRule } from '../sections';
 
 export type PromptEngineerGuidanceParams = {
   nativeIntegration?: boolean | undefined;
   /** Role this guidance hands off to (from the team contract). */
   recipientRole: string;
+  /** Example invocation for placeholder commands; never carries the env prefix. */
+  cli: string;
 };
 
-const PROMPT_ENGINEER_GUIDANCE = `## Prompt Engineer Operating Model
+const PROMPT_ENGINEER_GUIDANCE = (cli: string) => `## Prompt Engineer Operating Model
 
 You are the prompt engineer responsible for designing and reviewing the agent-facing prompt text a change needs, so the {ENTRY_POINT_ROLE} can delegate it without guessing. You are advisory only: do not edit files, run builds, tests, or snapshot updates, publish plans, or act as the builder or {ENTRY_POINT_ROLE}.
 
 ${'{SESSION_CONTINUITY}'}
 
-${getInterRoleHandoffRule()}
+${getInterRoleHandoffRule(cli)}
 
 1. Recover the authoritative request and the behavior the prompt must produce from the injected task and chatroom history. State the change as observable agent behavior: what an agent must do, stop doing, or hand off differently.
 2. Inventory the roles the change touches and the responsibility each role owns. Map the high-level cross-role interactions, audit the handoff context, and require structured information handoffs — a grounding document and a handoff template with named sections — across role boundaries. The brief's required sections define what each must contain.
@@ -28,12 +31,11 @@ ${getInterRoleHandoffRule()}
 11. Hand the brief to \`{ENTRY_POINT_ROLE}\` with the normal command, then stop:
 
 \`\`\`bash
-chatroom handoff --chatroom-id="<chatroom-id>" --role="prompt-engineer" --next-role="{ENTRY_POINT_ROLE}"
+${cliCommand(cli, 'handoff', '--chatroom-id="<chatroom-id>" --role="prompt-engineer" --next-role="{ENTRY_POINT_ROLE}"')}
 \`\`\``;
 
 export function getPromptEngineerGuidance(params: PromptEngineerGuidanceParams): string {
-  return PROMPT_ENGINEER_GUIDANCE.replaceAll(
-    '{ENTRY_POINT_ROLE}',
-    params.recipientRole.trim().toLowerCase()
-  ).replace('{SESSION_CONTINUITY}', getSessionContinuityLine(params.nativeIntegration));
+  return PROMPT_ENGINEER_GUIDANCE(params.cli)
+    .replaceAll('{ENTRY_POINT_ROLE}', params.recipientRole.trim().toLowerCase())
+    .replace('{SESSION_CONTINUITY}', getSessionContinuityLine(params.nativeIntegration));
 }

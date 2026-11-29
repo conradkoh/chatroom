@@ -23,6 +23,7 @@ import type { MutationCtx } from '../../../../convex/_generated/server';
 import type { AgentHarness, AgentStartReason } from '../../entities/agent';
 import type { MachineCommandPayload } from '../../entities/machine-command';
 import { getTeamStructure } from '../../entities/team-presets';
+import { assertBreakoutAgentTarget } from '../breakout/assert-breakout-agent-target';
 import { enqueueMachineCommand } from '../machine/enqueue-machine-command';
 import { getActiveTeamStructure } from '../team/active-team-structure';
 
@@ -147,6 +148,13 @@ export async function startAgent(
     reason,
     wantResume,
   } = input;
+
+  await assertBreakoutAgentTarget(ctx, {
+    chatroomId,
+    machineId,
+    agentHarness,
+    workingDir,
+  });
 
   if (!model.trim() || !workingDir.trim()) {
     throw new Error('Agent model and working directory are required');

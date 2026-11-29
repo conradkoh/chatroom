@@ -4,8 +4,8 @@ import { getReviewerGuidance } from './reviewer';
 
 describe('reviewer guidance snapshots', () => {
   test.each([
-    ['CLI planner', { nativeIntegration: false, recipientRole: 'planner' }],
-    ['native planner', { nativeIntegration: true, recipientRole: 'planner' }],
+    ['CLI planner', { nativeIntegration: false, recipientRole: 'planner', cli: 'chatroom' }],
+    ['native planner', { nativeIntegration: true, recipientRole: 'planner', cli: 'chatroom' }],
   ] as const)('%s renders the complete operating model', (_variant, params) => {
     const guidance = getReviewerGuidance(params);
 
@@ -13,7 +13,11 @@ describe('reviewer guidance snapshots', () => {
   });
 
   test('is advisory and hands off to the concrete recipient', () => {
-    const guidance = getReviewerGuidance({ nativeIntegration: false, recipientRole: 'Planner' });
+    const guidance = getReviewerGuidance({
+      nativeIntegration: false,
+      recipientRole: 'Planner',
+      cli: 'chatroom',
+    });
 
     expect(guidance).toContain('advisory only');
     expect(guidance).toContain('do not edit files, implement fixes');
@@ -23,7 +27,11 @@ describe('reviewer guidance snapshots', () => {
   });
 
   test('audits authentication and authorization for backend endpoints', () => {
-    const guidance = getReviewerGuidance({ nativeIntegration: false, recipientRole: 'planner' });
+    const guidance = getReviewerGuidance({
+      nativeIntegration: false,
+      recipientRole: 'planner',
+      cli: 'chatroom',
+    });
 
     expect(guidance).toContain('Audit authentication and authorization for every backend endpoint');
     expect(guidance).toContain('**Authorization:**');
@@ -31,7 +39,11 @@ describe('reviewer guidance snapshots', () => {
   });
 
   test('assesses readability and comment quality in every review', () => {
-    const guidance = getReviewerGuidance({ nativeIntegration: false, recipientRole: 'planner' });
+    const guidance = getReviewerGuidance({
+      nativeIntegration: false,
+      recipientRole: 'planner',
+      cli: 'chatroom',
+    });
 
     expect(guidance).toContain('Assess readability and comment quality in every review');
     expect(guidance).toContain('`standards` axis');

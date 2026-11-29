@@ -7,12 +7,13 @@
  */
 
 import { SKILLS_REGISTRY } from '../../src/domain/usecase/skills/registry';
+import { cliCommand } from '../cli/command-surface';
 import type { PromptSection } from '../types/sections';
 import { createSection } from '../types/sections';
-import { getCliEnvPrefix } from '../utils/index';
 
 export interface GlossarySectionParams {
-  convexUrl: string;
+  /** Resolved CLI invocation for the skill commands. */
+  cli: string;
   chatroomId?: string | undefined;
   role?: string | undefined;
   nativeIntegration?: boolean | undefined;
@@ -120,10 +121,10 @@ function formatGlossaryEntry(entry: GlossaryTerm): string[] {
   return [`- \`${entry.term}\`${skillNote}`, `    - ${entry.definition}`, ''];
 }
 
-function buildSkillsSection(cliEnvPrefix: string): string[] {
+function buildSkillsSection(cli: string): string[] {
   const lines = ['# Skills', ''];
   lines.push(
-    `Run \`${cliEnvPrefix}chatroom skill list --chatroom-id=<id> --role=<role>\` to list all available skills.`
+    `Run \`${cliCommand(cli, 'skill', 'list --chatroom-id=<id> --role=<role>')}\` to list all available skills.`
   );
   lines.push('');
   lines.push('## When to Activate Skills');
@@ -145,7 +146,7 @@ function buildSkillsSection(cliEnvPrefix: string): string[] {
  * followed by a Skills discovery line.
  */
 export function getGlossarySection(params: GlossarySectionParams): PromptSection {
-  const cliEnvPrefix = getCliEnvPrefix(params.convexUrl);
+  const { cli } = params;
   const lines: string[] = ['# Glossary', ''];
   const terms = params.nativeIntegration ? NATIVE_GLOSSARY_TERMS : GLOSSARY_TERMS;
 
@@ -156,10 +157,10 @@ export function getGlossarySection(params: GlossarySectionParams): PromptSection
   if (params.compactSkills) {
     lines.push('# Skills', '');
     lines.push(
-      `Run \`${cliEnvPrefix}chatroom skill list --chatroom-id=<id> --role=<role>\` to list available skills. Activate skills proactively when your task matches their purpose.`
+      `Run \`${cliCommand(cli, 'skill', 'list --chatroom-id=<id> --role=<role>')}\` to list available skills. Activate skills proactively when your task matches their purpose.`
     );
   } else {
-    lines.push(...buildSkillsSection(cliEnvPrefix));
+    lines.push(...buildSkillsSection(cli));
   }
 
   return createSection('glossary', 'knowledge', lines.join('\n'));

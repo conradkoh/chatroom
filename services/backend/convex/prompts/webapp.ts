@@ -1,15 +1,27 @@
 /** Convex queries for serving agent prompts to the CLI. */
 
 import { v } from 'convex/values';
+import { SessionIdArg } from 'convex-helpers/server/sessions';
 
 import { generateAgentPrompt } from '../../prompts/base/webapp/init/generator';
+import type { CommandSurface } from '../../prompts/cli/command-surface';
 import { composeRoleGuidance } from '../../prompts/role-guidance';
+import { resolveCommandSurface } from '../../src/domain/entities/breakout-room';
 import { DEVELOPMENT_WORKFLOW_CUSTOMIZATION_TYPE } from '../../src/domain/types/skills';
 import { getAgentConfig } from '../../src/domain/usecase/agent/get-agent-config';
 import type { Id } from '../_generated/dataModel';
 import { query } from '../_generated/server';
+import { requireChatroomAccess } from '../auth/chatroomAccess';
+
+/** The surface a webapp render targets: the chatroom's own surface, or main when the room is unknown. */
+function resolveWebappCommandSurface(
+  chatroom: { breakoutParentId?: unknown } | null
+): CommandSurface {
+  return chatroom ? resolveCommandSurface(chatroom) : 'main';
+}
 
 const rolePromptQueryArgs = {
+  ...SessionIdArg,
   chatroomId: v.string(),
   role: v.string(),
   teamId: v.optional(v.string()),
@@ -23,25 +35,19 @@ const rolePromptQueryArgs = {
 export const getAgentPrompt = query({
   args: rolePromptQueryArgs,
   handler: async (ctx, args) => {
-    // Resolve chatroom for customization lookup. If the ID is malformed or
-    // doesn't exist, fall back to the default prompt and log so it's debuggable.
     const chatroomId = args.chatroomId as Id<'chatroom_rooms'>;
-    const chatroom = await ctx.db.get('chatroom_rooms', chatroomId);
-    if (!chatroom) {
-      console.warn(
-        `[getAgentPrompt] Chatroom not found for ID "${args.chatroomId}" — using default prompt.`
-      );
-    }
+    // The prompt carries this room's skill customization, so the caller must act in the room.
+    // `shared` accepts an ordinary CLI/web session and the room's own breakout session; every
+    // other room is refused. The CLI resolves the room with `chatrooms.get` first.
+    const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, chatroomId, 'shared');
 
     // Check for a skill customization for this chatroom
-    const customization = chatroom
-      ? await ctx.db
-          .query('chatroom_skillCustomizations')
-          .withIndex('by_chatroomId_type', (q) =>
-            q.eq('chatroomId', chatroomId).eq('type', DEVELOPMENT_WORKFLOW_CUSTOMIZATION_TYPE)
-          )
-          .first()
-      : null;
+    const customization = await ctx.db
+      .query('chatroom_skillCustomizations')
+      .withIndex('by_chatroomId_type', (q) =>
+        q.eq('chatroomId', chatroomId).eq('type', DEVELOPMENT_WORKFLOW_CUSTOMIZATION_TYPE)
+      )
+      .first();
 
     const basePrompt = generateAgentPrompt({
       chatroomId: args.chatroomId,
@@ -51,6 +57,7 @@ export const getAgentPrompt = query({
       teamRoles: args.teamRoles,
       teamEntryPoint: args.teamEntryPoint,
       convexUrl: args.convexUrl,
+      commandSurface: resolveWebappCommandSurface(chatroom),
     });
 
     if (customization && customization.isEnabled) {
@@ -66,6 +73,7 @@ export const getRoleGuidance = query({
   args: rolePromptQueryArgs,
   handler: async (ctx, args) => {
     const chatroomId = args.chatroomId as Id<'chatroom_rooms'>;
+    const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, chatroomId, 'shared');
     const agentConfigResult = await getAgentConfig(ctx, {
       chatroomId,
       role: args.role,
@@ -79,6 +87,7 @@ export const getRoleGuidance = query({
       teamRoles: args.teamRoles,
       teamEntryPoint: args.teamEntryPoint,
       convexUrl: args.convexUrl ?? '',
+      commandSurface: resolveWebappCommandSurface(chatroom),
       agentType: agentConfigResult.found
         ? (agentConfigResult.config.type as 'remote' | 'custom' | 'unset')
         : 'unset',

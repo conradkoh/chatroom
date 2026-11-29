@@ -6,7 +6,7 @@ import { renderAgenticQuerySystemPrompt } from '../../agentic-query/system-promp
 describe('getGroundingPublishGuidance', () => {
   test('explains the grounding document and prints the real publish command', () => {
     const guidance = getGroundingPublishGuidance({
-      cliEnvPrefix: '',
+      cli: 'chatroom',
       chatroomId: 'chat-1',
       role: 'coordinator',
     });

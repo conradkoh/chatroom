@@ -138,6 +138,16 @@ describe('AgentPanel', () => {
     expect(screen.getByText('No team configured')).toBeInTheDocument();
   });
 
+  it('shows the read-only team label when no team change handler is supplied', () => {
+    render(<AgentPanel {...panelProps} teamStructure={duoStructure} teamName="Duo" />);
+    expect(screen.getByTestId('agent-team-read-only')).toHaveTextContent('Duo');
+    expect(screen.getByTestId('agent-team-read-only')).toHaveAttribute(
+      'aria-label',
+      'Team Duo (read-only)'
+    );
+    expect(screen.queryByTestId('team-selector')).toBeNull();
+  });
+
   it('groups the apply-top-favourites button with the quick actions in the team toolbar', () => {
     render(
       <AgentPanel
