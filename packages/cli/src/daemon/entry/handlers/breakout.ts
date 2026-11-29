@@ -8,6 +8,10 @@
  */
 
 import { breakoutContainerName } from '@workspace/backend/src/domain/entities/breakout-room.js';
+import type {
+  BreakoutRuntimeReport,
+  WriteBreakoutRuntimeReportResult,
+} from '@workspace/backend/src/domain/usecase/breakout/breakout-runtime-report.js';
 
 import type { BreakoutCredential } from '../../../infrastructure/breakout/claude-credential-store.js';
 import type {
@@ -24,15 +28,8 @@ import type { BreakoutRuntimeSpec } from '../../infrastructure/local/breakout/br
 import type { DockerDetection } from '../../infrastructure/local/breakout/docker-detection.js';
 import type { SeedBreakoutWorkspaceResult } from '../../infrastructure/local/breakout/workspace-seeder.js';
 
-export type BreakoutRuntimeReport =
-  | { kind: 'progress'; step: BreakoutProvisioningStep }
-  | { kind: 'running'; workingDir: string; imageRef: string }
-  | { kind: 'stopped' }
-  | { kind: 'failed'; code: string; message: string };
-
-export type BreakoutRuntimeReportResult =
-  | { ignored: false }
-  | { ignored: true; reason: 'retired' | 'stale_generation' | 'not_found' | 'wrong_machine' };
+export type { BreakoutRuntimeReport };
+export type BreakoutRuntimeReportResult = WriteBreakoutRuntimeReportResult;
 
 export interface BreakoutEnsureDeps {
   getRoomSpec(chatroomId: string): Promise<BreakoutRuntimeSpec | null>;
