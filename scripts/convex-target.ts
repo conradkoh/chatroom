@@ -62,6 +62,18 @@ export function readEnvValue(envFile: string, name: string): string | undefined 
   return undefined;
 }
 
+/**
+ * Number of assignments of `name` in dotenv-style text. An `export ` prefix and a trailing inline
+ * comment still count; a commented-out line does not.
+ */
+export function countEnvAssignments(envFile: string, name: string): number {
+  let count = 0;
+  for (const line of envFile.split(/\r?\n/)) {
+    if (ENV_ASSIGNMENT.exec(line)?.[1] === name) count += 1;
+  }
+  return count;
+}
+
 /** Quoted: text between matching quotes (rest ignored). Unquoted: text before an inline ` #` comment. */
 function parseEnvValue(rawValue: string): string | undefined {
   const value = rawValue.trim();
