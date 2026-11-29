@@ -40,6 +40,11 @@ type TaskStatus =
 
 type BacklogItemStatus = 'backlog' | 'pending_user_review' | 'closed';
 
+/** A backend backlog list row; `breakoutClaim` mirrors the resolved read model. */
+type BacklogListRow = Record<string, unknown> & {
+  breakoutClaim?: { chatroomId: string; roomName: string };
+};
+
 export interface ListBacklogOptions {
   role: string;
   limit?: number | undefined;
@@ -272,7 +277,7 @@ export const listBacklogEffect = (
     const limit = options.limit ?? 100;
 
     const backlogItems = yield* backend
-      .query<Record<string, unknown>[]>(api.backlog.listBacklogItems, {
+      .query<BacklogListRow[]>(api.backlog.listBacklogItems, {
         sessionId,
         chatroomId: chatroomId as Id<'chatroom_rooms'>,
         statusFilter: 'backlog',
@@ -315,10 +320,10 @@ export const listBacklogEffect = (
             `#${itemIndex} [${statusEmoji} ${String(item.status).toUpperCase()}] ${item.content}`
           );
           console.log(`   ID: ${item._id}`);
-          const claim = item.breakoutClaim as { roomName?: unknown } | undefined;
+          const claim = item.breakoutClaim;
           console.log(
             `   Created: ${date}${item.assignedTo ? ` | Assigned: ${item.assignedTo}` : ''}` +
-              (claim?.roomName ? ` | In breakout: ${String(claim.roomName)}` : '')
+              (claim?.roomName ? ` | In breakout: ${claim.roomName}` : '')
           );
           if (
             item.complexity !== undefined ||
