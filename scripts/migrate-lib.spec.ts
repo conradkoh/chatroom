@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 
-import { type ConvexTarget } from './convex-target';
-import { convexRunEnv, describeMigrationError } from './migrate-lib';
+import { backendEnvPath, type ConvexTarget } from './convex-target';
+import { convexRunEnv, describeMigrationError, resolveMigrationTarget } from './migrate-lib';
 
 describe('describeMigrationError', () => {
   it('prefers the trimmed stderr of a failed convex run', () => {
@@ -52,5 +52,59 @@ describe('convexRunEnv', () => {
   it('does not mutate the base env', () => {
     convexRunEnv({ kind: 'local', deployment: 'local:x' }, env);
     expect(env.TZ).toBe('Asia/Singapore');
+  });
+});
+
+describe('resolveMigrationTarget', () => {
+  it('does not read .env.local when a deploy key selects production', async () => {
+    let reads = 0;
+
+    const target = await resolveMigrationTarget({
+      env: { CONVEX_DEPLOY_KEY: 'secret-key' },
+      readEnvFile: async () => {
+        reads += 1;
+        return 'CONVEX_DEPLOYMENT=dev:happy-animal-123\n';
+      },
+    });
+
+    expect(target).toEqual({ kind: 'production' });
+    expect(reads).toBe(0);
+  });
+
+  it('reports an unreadable .env.local with an actionable message and its cause', async () => {
+    const readError = Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+
+    const error = await resolveMigrationTarget({
+      env: {},
+      readEnvFile: async () => {
+        throw readError;
+      },
+    }).catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(Error);
+    const message = (error as Error).message;
+    expect(message).toContain(backendEnvPath);
+    expect(message).toContain('(EACCES)');
+    expect(message).toContain('permissions');
+    expect(message).toContain('pnpm migrate');
+    expect((error as Error).cause).toBe(readError);
+  });
+
+  it('reads .env.local for a development target when no deploy key is set', async () => {
+    const target = await resolveMigrationTarget({
+      env: {},
+      readEnvFile: async () => 'CONVEX_DEPLOYMENT=local:local-acme-demo\n',
+    });
+
+    expect(target).toEqual({ kind: 'local', deployment: 'local:local-acme-demo' });
+  });
+
+  it('still refuses a deploy key found only in .env.local', async () => {
+    const target = await resolveMigrationTarget({
+      env: {},
+      readEnvFile: async () => 'CONVEX_DEPLOY_KEY=file-key\n',
+    });
+
+    expect(target).toEqual({ kind: 'deploy-key-in-file' });
   });
 });

@@ -18,6 +18,7 @@ import { dirname, resolve } from 'node:path';
 import { applyConvexDevEnvDefaults, buildConvexDevEnv } from './convex-dev-env';
 import {
   backendEnvPath,
+  countEnvAssignments,
   type ConvexTarget,
   deployKeySource,
   describeConvexTarget,
@@ -51,12 +52,23 @@ export function buildConvexDevArgs(
 }
 
 /**
+ * How `.env.local` differs from the text the wrapper must persist. `none` means the file is
+ * already correct and must not be written.
+ */
+export type PinChange =
+  | { kind: 'none' }
+  | { kind: 'added'; duplicatesCollapsed: boolean }
+  | { kind: 'updated'; previousPin: string; duplicatesCollapsed: boolean }
+  | { kind: 'deduplicated' };
+
+/**
  * The local backend version to start, resolved from the deployment's recorded version and the
- * `.env.local` pin. `envFile` is the text `.env.local` must hold afterwards, if it differs.
+ * `.env.local` pin. `envFile` is the text `.env.local` must hold afterwards; `change` says how it
+ * differs from the input.
  */
 export type BackendVersionResolution =
-  /** config.json names the version; `envFile` is the pin corrected to match. */
-  | { kind: 'recorded'; version: string; envFile: string; previousPin?: string }
+  /** config.json names the version; `envFile` is the pin text to persist. */
+  | { kind: 'recorded'; version: string; envFile: string; change: PinChange }
   /** No config.json yet: the existing pin is the only source of truth. */
   | { kind: 'pinned'; version: string }
   /** No config.json yet and no pin. */
@@ -72,6 +84,9 @@ export type BackendVersionResolution =
  * and data written by the newer backend cannot be read by the older one. The pin is a fallback
  * only when config.json does not exist yet. A config.json that exists but is unusable fails
  * closed, because nothing proves the pin still matches the deployment.
+ *
+ * A single matching pin is left byte-identical, including an inline comment or an `export `
+ * prefix. Canonicalisation happens only when the pin is missing, stale, or duplicated.
  */
 export function resolveBackendVersion(input: {
   /** Raw text of services/backend/.env.local. */
@@ -97,26 +112,65 @@ export function resolveBackendVersion(input: {
     return { kind: 'unreadable', reason: 'missing-backend-version' };
   }
 
-  // Always canonicalise: this rewrites a stale pin, and also collapses a duplicate pin whose first
-  // occurrence already matches (`readEnvValue` keeps the first, dotenv the last).
+  const duplicatesCollapsed = countEnvAssignments(input.envFile, backendVersionEnvName) > 1;
+
+  if (pin === recorded && !duplicatesCollapsed) {
+    return {
+      kind: 'recorded',
+      version: recorded,
+      envFile: input.envFile,
+      change: { kind: 'none' },
+    };
+  }
+
   const canonicalEnvFile = setEnvValue(input.envFile, backendVersionEnvName, recorded);
   if (canonicalEnvFile === input.envFile) {
-    return { kind: 'recorded', version: recorded, envFile: input.envFile };
+    return {
+      kind: 'recorded',
+      version: recorded,
+      envFile: input.envFile,
+      change: { kind: 'none' },
+    };
   }
-  return pin === undefined || pin === recorded
-    ? { kind: 'recorded', version: recorded, envFile: canonicalEnvFile }
-    : { kind: 'recorded', version: recorded, envFile: canonicalEnvFile, previousPin: pin };
+
+  let change: PinChange;
+  if (pin === undefined) {
+    change = { kind: 'added', duplicatesCollapsed };
+  } else if (pin === recorded) {
+    change = { kind: 'deduplicated' };
+  } else {
+    change = { kind: 'updated', previousPin: pin, duplicatesCollapsed };
+  }
+
+  return { kind: 'recorded', version: recorded, envFile: canonicalEnvFile, change };
 }
 
 /**
- * Replace `filePath` atomically: write a sibling temp file, then rename it over `filePath`. The
- * temp file inherits `filePath`'s permission bits, and is removed if either step fails.
+ * Replace `filePath` atomically: write a sibling temp file, then rename it over `filePath`.
+ *
+ * A missing target is created with mode 0o600. An existing target keeps its permission bits, and
+ * a target with no write bit is refused instead of being silently replaced: `rename` needs only
+ * directory write permission, so it would otherwise succeed where an in-place write fails. The
+ * temp file is removed if either step fails.
  */
 export async function writeFileAtomically(filePath: string, text: string): Promise<void> {
-  const { mode } = await stat(filePath);
+  const existing = await stat(filePath).catch((error: unknown) => {
+    if (errorCode(error) === 'ENOENT') return undefined;
+    throw error;
+  });
+
+  if (existing && (existing.mode & 0o222) === 0) {
+    throw Object.assign(new Error(`${filePath} is read-only; refusing to replace it`), {
+      code: 'EACCES',
+    });
+  }
+
   const tempPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
   try {
-    await writeFile(tempPath, text, { encoding: 'utf8', mode: mode & 0o777 });
+    await writeFile(tempPath, text, {
+      encoding: 'utf8',
+      mode: existing ? existing.mode & 0o777 : 0o600,
+    });
     await rename(tempPath, filePath);
   } catch (error) {
     await rm(tempPath, { force: true });
@@ -124,12 +178,22 @@ export async function writeFileAtomically(filePath: string, text: string): Promi
   }
 }
 
-/** Actionable message for a file the wrapper needed but could not read or replace. */
+/** The `code` of a Node filesystem error, or `unknown error` when the value carries none. */
+function errorCode(error: unknown): string {
+  return typeof error === 'object' && error !== null && 'code' in error
+    ? String(error.code)
+    : 'unknown error';
+}
+
+/**
+ * Actionable message for a file the wrapper needed but could not read or replace. A missing file
+ * is described as missing, not as a permissions problem.
+ */
 function fileOperationError(action: 'read' | 'update', filePath: string, error: unknown): string {
-  const code =
-    typeof error === 'object' && error !== null && 'code' in error
-      ? String(error.code)
-      : 'unknown error';
+  const code = errorCode(error);
+  if (code === 'ENOENT') {
+    return `Could not ${action} ${filePath} (ENOENT: the file or a parent directory does not exist). Create it, then run \`pnpm dev\` again.`;
+  }
   return `Could not ${action} ${filePath} (${code}). Fix the file's permissions, then run \`pnpm dev\` again.`;
 }
 
@@ -160,6 +224,18 @@ export type BackendVersionDeps = {
   log: (message: string) => void;
 };
 
+/** Progress line for the pin change that was written. */
+function pinChangeMessage(change: Exclude<PinChange, { kind: 'none' }>, version: string): string {
+  switch (change.kind) {
+    case 'added':
+      return `Saved ${backendVersionEnvName} to ${backendEnvPath}${change.duplicatesCollapsed ? ' (duplicate lines removed)' : ''}`;
+    case 'updated':
+      return `Updated ${backendVersionEnvName} in ${backendEnvPath} from ${change.previousPin} to ${version} (the local deployment's recorded version)${change.duplicatesCollapsed ? '; duplicate lines removed' : ''}`;
+    case 'deduplicated':
+      return `Removed duplicate ${backendVersionEnvName} lines from ${backendEnvPath}, keeping ${version}`;
+  }
+}
+
 /**
  * Resolve the local backend version and persist the pin. Throws, before anything starts, when the
  * recorded version cannot be established or the pin cannot be written.
@@ -184,17 +260,14 @@ export async function readBackendVersion(deps: BackendVersionDeps): Promise<stri
     case 'unreadable':
       throw unreadableConfigError(resolution);
     case 'recorded': {
-      if (resolution.envFile !== deps.envFile) {
+      const change = resolution.change;
+      if (change.kind !== 'none') {
         try {
           await deps.writeEnvFile(resolution.envFile);
         } catch (error) {
           throw new Error(fileOperationError('update', backendEnvPath, error), { cause: error });
         }
-        deps.log(
-          resolution.previousPin === undefined
-            ? `Saved ${backendVersionEnvName} to ${backendEnvPath}`
-            : `Updated ${backendVersionEnvName} in ${backendEnvPath} from ${resolution.previousPin} to ${resolution.version} (the local deployment's recorded version)`
-        );
+        deps.log(pinChangeMessage(change, resolution.version));
       }
       return resolution.version;
     }
@@ -314,16 +387,32 @@ function defaultDeps(): StartConvexDevDeps {
   };
 }
 
-async function main(): Promise<number> {
-  applyConvexDevEnvDefaults();
+/** Dependencies for the top-level CLI error mapping, so a returned exit code is testable. */
+export type RunCliDeps = {
+  start: () => Promise<number>;
+  error: (message: string) => void;
+};
+
+/** Run `start`, mapping a thrown error to exit code 1. */
+export async function runCli(
+  deps: RunCliDeps = {
+    start: () => startConvexDev(defaultDeps()),
+    error: (message) => console.error(message),
+  }
+): Promise<number> {
   try {
-    return await startConvexDev(defaultDeps());
+    return await deps.start();
   } catch (error) {
-    console.error(`❌ ${error instanceof Error ? error.message : String(error)}`);
+    deps.error(`❌ ${error instanceof Error ? error.message : String(error)}`);
     const cause = error instanceof Error ? error.cause : undefined;
-    if (cause instanceof Error) console.error(`   Cause: ${cause.message}`);
+    if (cause instanceof Error) deps.error(`   Cause: ${cause.message}`);
     return 1;
   }
+}
+
+async function main(): Promise<number> {
+  applyConvexDevEnvDefaults();
+  return runCli();
 }
 
 if (import.meta.main) {

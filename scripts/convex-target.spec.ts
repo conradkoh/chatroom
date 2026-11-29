@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 
 import {
   buildConvexRunArgs,
+  countEnvAssignments,
   deployKeySource,
   describeConvexTarget,
   readBackendEnvFile,
@@ -353,5 +354,15 @@ describe('readBackendEnvFile and readLocalBackendConfig', () => {
 
     await expect(readBackendEnvFile(dir)).rejects.toThrow(/EISDIR/);
     await expect(readLocalBackendConfig(dir)).rejects.toThrow(/EISDIR/);
+  });
+});
+
+describe('countEnvAssignments', () => {
+  it('counts active assignments, including export prefixes and inline comments', () => {
+    expect(countEnvAssignments('A=1\nexport A=2 # note\n# A=3\n', 'A')).toBe(2);
+  });
+
+  it('does not count a commented-out assignment', () => {
+    expect(countEnvAssignments('# A=1\n', 'A')).toBe(0);
   });
 });

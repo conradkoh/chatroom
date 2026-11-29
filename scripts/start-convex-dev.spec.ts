@@ -10,6 +10,7 @@ import {
   convexDevSpawnOptions,
   readBackendVersion,
   resolveBackendVersion,
+  runCli,
   startConvexDev,
   writeFileAtomically,
   type BackendVersionResolution,
@@ -127,7 +128,11 @@ describe('resolveBackendVersion', () => {
     );
 
     expect(resolution.version).toBe(recordedVersion);
-    expect(resolution.previousPin).toBe(staleVersion);
+    expect(resolution.change).toEqual({
+      kind: 'updated',
+      previousPin: staleVersion,
+      duplicatesCollapsed: false,
+    });
     expect(resolution.envFile).toBe(envWithPin(recordedVersion));
     expect(pinLines(resolution.envFile)).toEqual([
       `CONVEX_LOCAL_BACKEND_VERSION=${recordedVersion}`,
@@ -159,7 +164,7 @@ describe('resolveBackendVersion', () => {
     );
 
     expect(resolution.version).toBe(recordedVersion);
-    expect(resolution.previousPin).toBeUndefined();
+    expect(resolution.change).toEqual({ kind: 'added', duplicatesCollapsed: false });
     expect(resolution.envFile).toBe(`${envFile}CONVEX_LOCAL_BACKEND_VERSION=${recordedVersion}\n`);
     expect(pinLines(resolution.envFile)).toHaveLength(1);
   });
@@ -171,8 +176,48 @@ describe('resolveBackendVersion', () => {
     );
 
     expect(resolution.version).toBe(recordedVersion);
+    expect(resolution.change).toEqual({ kind: 'none' });
     expect(resolution.envFile).toBe(envFile);
     expect(pinLines(resolution.envFile)).toHaveLength(1);
+  });
+
+  it('leaves a matching export-prefixed pin with an inline comment byte-identical', () => {
+    const envFile = [
+      'CONVEX_DEPLOYMENT=local:local-acme-demo',
+      `export CONVEX_LOCAL_BACKEND_VERSION=${recordedVersion} # pinned by hand`,
+      '',
+    ].join('\n');
+
+    const resolution = expectRecorded(
+      resolveBackendVersion({ envFile, configText: localConfig(recordedVersion) })
+    );
+
+    expect(resolution.version).toBe(recordedVersion);
+    expect(resolution.change).toEqual({ kind: 'none' });
+    expect(resolution.envFile).toBe(envFile);
+  });
+
+  it('collapses a stale duplicate pin and reports the update once', () => {
+    const envFile = [
+      'CONVEX_DEPLOYMENT=local:local-acme-demo',
+      `CONVEX_LOCAL_BACKEND_VERSION=${staleVersion}`,
+      `CONVEX_LOCAL_BACKEND_VERSION=${recordedVersion}`,
+      '',
+    ].join('\n');
+
+    const resolution = expectRecorded(
+      resolveBackendVersion({ envFile, configText: localConfig(recordedVersion) })
+    );
+
+    expect(resolution.version).toBe(recordedVersion);
+    expect(resolution.change).toEqual({
+      kind: 'updated',
+      previousPin: staleVersion,
+      duplicatesCollapsed: true,
+    });
+    expect(pinLines(resolution.envFile)).toEqual([
+      `CONVEX_LOCAL_BACKEND_VERSION=${recordedVersion}`,
+    ]);
   });
 
   it('uses the pin when there is no config.json yet', () => {
@@ -247,7 +292,7 @@ describe('resolveBackendVersion', () => {
     );
 
     expect(resolution.version).toBe(recordedVersion);
-    expect(resolution.previousPin).toBeUndefined();
+    expect(resolution.change).toEqual({ kind: 'deduplicated' });
     expect(resolution.envFile).not.toBe(envFile);
     expect(pinLines(resolution.envFile)).toEqual([
       `CONVEX_LOCAL_BACKEND_VERSION=${recordedVersion}`,
@@ -301,6 +346,75 @@ describe('readBackendVersion', () => {
 
     expect(version).toBe(recordedVersion);
     expect(written).toEqual([]);
+  });
+
+  it('does not write or log for a matching pin with an export prefix and inline comment', async () => {
+    const envFile = `export CONVEX_LOCAL_BACKEND_VERSION=${recordedVersion} # pinned by hand\n`;
+    const written: string[] = [];
+    const logs: string[] = [];
+
+    const version = await readBackendVersion({
+      envFile,
+      readConfigText: async () => localConfig(recordedVersion),
+      writeEnvFile: async (text) => {
+        written.push(text);
+      },
+      log: (message) => logs.push(message),
+    });
+
+    expect(version).toBe(recordedVersion);
+    expect(written).toEqual([]);
+    expect(logs).toEqual([]);
+  });
+
+  it('reports a collapsed duplicate separately from a saved or updated pin', async () => {
+    const envFile = [
+      'CONVEX_DEPLOYMENT=local:local-acme-demo',
+      `CONVEX_LOCAL_BACKEND_VERSION=${recordedVersion}`,
+      `CONVEX_LOCAL_BACKEND_VERSION=${staleVersion}`,
+      '',
+    ].join('\n');
+    const written: string[] = [];
+    const logs: string[] = [];
+
+    const version = await readBackendVersion({
+      envFile,
+      readConfigText: async () => localConfig(recordedVersion),
+      writeEnvFile: async (text) => {
+        written.push(text);
+      },
+      log: (message) => logs.push(message),
+    });
+
+    expect(version).toBe(recordedVersion);
+    expect(written).toHaveLength(1);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toContain('Removed duplicate');
+    expect(logs[0]).toContain(recordedVersion);
+    expect(logs[0]).not.toContain('Saved');
+    expect(logs[0]).not.toContain('Updated');
+  });
+
+  it('describes a missing file as missing instead of a permissions problem', async () => {
+    const missing = Object.assign(new Error('ENOENT: no such file or directory'), {
+      code: 'ENOENT',
+    });
+
+    const error = await rejection(
+      readBackendVersion({
+        envFile: envWithPin(staleVersion),
+        readConfigText: async () => localConfig(recordedVersion),
+        writeEnvFile: async () => {
+          throw missing;
+        },
+        log: () => {},
+      })
+    );
+
+    expect(error.message).toContain('Could not update');
+    expect(error.message).toContain('ENOENT');
+    expect(error.message).toContain('does not exist');
+    expect(error.message).not.toContain('permissions');
   });
 
   it('uses the pin when config.json does not exist', async () => {
@@ -386,6 +500,30 @@ describe('writeFileAtomically', () => {
 
     expect(await readFile(envPath, 'utf8')).toBe('new\n');
     expect((await stat(envPath)).mode & 0o777).toBe(0o600);
+    expect(await readdir(dir)).toEqual(['env.local']);
+  });
+
+  it('creates a missing target with mode 0o600 and leaves no temp file behind', async () => {
+    const dir = await tempDir();
+    const envPath = join(dir, 'missing.env.local');
+
+    await writeFileAtomically(envPath, 'new\n');
+
+    expect(await readFile(envPath, 'utf8')).toBe('new\n');
+    expect((await stat(envPath)).mode & 0o777).toBe(0o600);
+    expect(await readdir(dir)).toEqual(['missing.env.local']);
+  });
+
+  it('refuses to replace a read-only target and leaves it untouched', async () => {
+    const dir = await tempDir();
+    const envPath = join(dir, 'env.local');
+    await writeFile(envPath, 'old\n', 'utf8');
+    await chmod(envPath, 0o444);
+
+    const error = await rejection(writeFileAtomically(envPath, 'new\n'));
+
+    expect(error.message).toContain('read-only');
+    expect(await readFile(envPath, 'utf8')).toBe('old\n');
     expect(await readdir(dir)).toEqual(['env.local']);
   });
 
@@ -513,6 +651,74 @@ describe('startConvexDev', () => {
     expect(written).toEqual([]);
   });
 
+  it('creates a missing .env.local with the recorded pin and no temp file', async () => {
+    const dir = await tempDir();
+    const envPath = join(dir, '.env.local');
+    const spawnCalls: SpawnCall[] = [];
+
+    const exitCode = await startConvexDev({
+      env: { CONVEX_DEPLOYMENT: 'local:local-acme-demo' },
+      extraArgs: [],
+      readEnvFile: async () => '',
+      readConfigText: async () => localConfig(recordedVersion),
+      writeEnvFile: (text) => writeFileAtomically(envPath, text),
+      spawn: (args, isLocalDeployment) => {
+        spawnCalls.push({ args, isLocalDeployment });
+        return { exited: Promise.resolve(0) };
+      },
+      runMigrations: () => {},
+      log: () => {},
+      warn: () => {},
+      error: () => {},
+    });
+
+    expect(exitCode).toBe(0);
+    expect(await readFile(envPath, 'utf8')).toBe(
+      `CONVEX_LOCAL_BACKEND_VERSION=${recordedVersion}\n`
+    );
+    expect((await stat(envPath)).mode & 0o777).toBe(0o600);
+    expect(await readdir(dir)).toEqual(['.env.local']);
+    expect(spawnCalls.map((call) => call.args)).toEqual([
+      ['pnpm', 'exec', 'convex', 'dev', '--local-backend-version', recordedVersion, '--once'],
+      ['pnpm', 'exec', 'convex', 'dev', '--local-backend-version', recordedVersion],
+    ]);
+  });
+
+  it('aborts without replacing a read-only .env.local', async () => {
+    const dir = await tempDir();
+    const envPath = join(dir, '.env.local');
+    const original = envWithPin(staleVersion);
+    await writeFile(envPath, original, 'utf8');
+    await chmod(envPath, 0o444);
+    const spawnCalls: SpawnCall[] = [];
+
+    const error = await rejection(
+      startConvexDev({
+        env: {},
+        extraArgs: [],
+        readEnvFile: () => readFile(envPath, 'utf8'),
+        readConfigText: async () => localConfig(recordedVersion),
+        writeEnvFile: (text) => writeFileAtomically(envPath, text),
+        spawn: (args, isLocalDeployment) => {
+          spawnCalls.push({ args, isLocalDeployment });
+          return { exited: Promise.resolve(0) };
+        },
+        runMigrations: () => {},
+        log: () => {},
+        warn: () => {},
+        error: () => {},
+      })
+    );
+
+    expect(error.message).toContain('Could not update');
+    expect(error.message).toContain('(EACCES)');
+    expect(error.message).toContain('permissions');
+    expect((error.cause as Error).message).toContain('read-only');
+    expect(await readFile(envPath, 'utf8')).toBe(original);
+    expect(spawnCalls).toEqual([]);
+    expect(await readdir(dir)).toEqual(['.env.local']);
+  });
+
   it('starts nothing when config.json records no backendVersion, even with a pin', async () => {
     const { deps, spawnCalls, written } = fakeDeps({
       readConfigText: async () => '{"ports":{"cloud":3210}}',
@@ -616,5 +822,26 @@ describe('startConvexDev', () => {
       ['pnpm', 'exec', 'convex', 'dev', '--local-backend-version', recordedVersion],
     ]);
     expect(migrations).toEqual([]);
+  });
+});
+
+describe('runCli', () => {
+  it('returns the start exit code when it succeeds', async () => {
+    expect(await runCli({ start: async () => 7, error: () => {} })).toBe(7);
+  });
+
+  it('maps a thrown error to exit code 1 and prints its cause', async () => {
+    const messages: string[] = [];
+    const error = new Error('boom', { cause: new Error('inner') });
+
+    const exitCode = await runCli({
+      start: async () => {
+        throw error;
+      },
+      error: (message) => messages.push(message),
+    });
+
+    expect(exitCode).toBe(1);
+    expect(messages).toEqual(['❌ boom', '   Cause: inner']);
   });
 });
