@@ -1,6 +1,7 @@
 // fallow-ignore-file unused-export
-// `cannotSendCopy`, `featureNoticeCopy`, `lifecycleErrorCopy` and `provisioningStepCopy`
-// are consumed by UI-3 (composer, Processes/agentic notices, room header).
+// `cannotSendCopy` and `featureNoticeCopy` are consumed by the room composer and feature notices.
+// `lifecycleErrorCopy` and `provisioningStepCopy` stay exported for the room header's status
+// detail, which needs `lifecycleError`/`provisioningStep` on `BreakoutRoomContext` (not in PR 1).
 /**
  * Every user-facing string the breakout rooms UI renders, plus the code → copy mapping.
  *

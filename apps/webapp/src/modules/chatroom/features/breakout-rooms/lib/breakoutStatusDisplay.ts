@@ -1,7 +1,8 @@
 // fallow-ignore-file unused-export
-// Exported for UI-3: `BREAKOUT_STATUS_DISPLAY`, `breakoutStatusDescription` and
-// `breakoutStatusEntry` feed the room header status detail; `BREAKOUT_STATUS_DOT_BASE`
-// is the dot base `breakoutDotClass` composes.
+// `BREAKOUT_STATUS_DISPLAY` and `BREAKOUT_STATUS_DOT_BASE` are consumed inside this file, but
+// fallow's `ignoreExportsUsedInFile` covers type/interface exports only, so in-file consts need
+// this exemption too. `breakoutStatusEntry` and `breakoutStatusDescription` are the public
+// vocabulary accessors; the room header consumes `breakoutStatusLabel` and `breakoutDotClass`.
 /**
  * The single breakout status vocabulary: one label, dot class and description per
  * `BreakoutDisplayStatus`. Colour is never the only signal — every dot renders beside its
