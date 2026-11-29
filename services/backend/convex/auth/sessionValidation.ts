@@ -60,13 +60,14 @@ function buildCheckSessionDeps(ctx: QueryCtx | MutationCtx): CheckSessionDeps {
 }
 
 /**
+ * Validates a session, trying CLI session first then web session.
+ *
  * IMPORTANT — fail-closed invariant: this function (and `requireSession`, `getSession`,
  * `requireMachineOwner`) must never read `chatroom_breakoutSessions`. A breakout session is
  * honoured only by `requireChatroomAccess` under an explicit `'shared'` or `'agent'` policy.
  * Every other endpoint therefore rejects it, which is what keeps a room-scoped credential from
  * reaching machine, user or cross-room surfaces.
  */
-/** Validates a session, trying CLI session first then web session. */
 export async function validateSession(
   ctx: QueryCtx | MutationCtx,
   sessionId: string

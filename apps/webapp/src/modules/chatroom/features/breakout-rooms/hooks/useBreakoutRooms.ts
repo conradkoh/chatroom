@@ -5,9 +5,10 @@
  * active list, the always-mounted attention count, the create/restart availability gate,
  * the current room's context, and the paginated retired history.
  *
- * Mounting rules (see the UI design): the count is the only always-mounted breakout
- * subscription; the list and availability mount only in the breakout view; the retired
- * page is skipped until its section is open.
+ * Mounting rules (see the UI design): the attention count and the availability gate are the
+ * always-mounted breakout subscriptions — the activity-bar item reads availability for its Docker
+ * warning — so availability is read by both the activity item and the breakout view. The list
+ * mounts only in the breakout view; the retired page is skipped until its section is open.
  */
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
