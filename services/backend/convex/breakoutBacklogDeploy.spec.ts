@@ -8,9 +8,10 @@
  */
 
 import type { SessionId } from 'convex-helpers/server/sessions';
-import { beforeEach, describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { insertChatroomWithTeam } from '../src/domain/usecase/chatroom/create-chatroom';
+import { runMachinePurgeBatch } from '../src/domain/usecase/machine/delete-machine';
 import { t } from '../test.setup';
 import { api } from './_generated/api';
 import type { Doc, Id, TableNames } from './_generated/dataModel';
@@ -20,6 +21,10 @@ import {
   getCommandEvents,
   registerMachineWithDaemon,
 } from '../tests/helpers/integration';
+import { getInboxCommandsForMachine } from '../tests/helpers/machine-command-inbox';
+
+/** A daemon-only lifecycle failure code. It is stored on the room, never thrown. */
+const daemonFailureCode = 'BREAKOUT_IMAGE_UNAVAILABLE';
 
 interface ConvexErrorData {
   code?: string;
@@ -242,6 +247,54 @@ async function provisionRunningRoom(input: {
     chatroomId: input.chatroomId,
     generation: 1,
     report: { kind: 'running', workingDir: input.workingDir, imageRef: 'img:1' },
+  });
+}
+
+async function reportRuntime(input: {
+  sessionId: SessionId;
+  machineId: string;
+  chatroomId: Id<'chatroom_rooms'>;
+  report:
+    | { kind: 'running'; workingDir: string; imageRef: string }
+    | { kind: 'failed'; code: string; message: string };
+}): Promise<void> {
+  await t.mutation(api.breakoutRooms.writeBreakoutRuntimeReport, {
+    sessionId: input.sessionId,
+    machineId: input.machineId,
+    chatroomId: input.chatroomId,
+    generation: 1,
+    report: input.report,
+  });
+}
+
+/**
+ * The launch snapshot the wake resolves for the duo planner of one room. Without it the wake has
+ * nothing to restart, so the test isolates the pending-task condition.
+ */
+async function insertPlannerLaunchSnapshot(input: {
+  chatroomId: Id<'chatroom_rooms'>;
+  machineId: string;
+  requestedBy: Id<'users'>;
+  workingDir: string;
+}): Promise<void> {
+  await t.run(async (ctx) => {
+    await ctx.db.insert('chatroom_agentLastSentLaunchRequests', {
+      requestKey: `${input.chatroomId}:duo@1:planner`,
+      requestId: crypto.randomUUID(),
+      commandId: crypto.randomUUID(),
+      chatroomId: input.chatroomId,
+      teamStructureId: 'duo@1',
+      role: 'planner',
+      agentType: 'remote',
+      machineId: input.machineId,
+      agentHarness: 'claude-sdk',
+      model: 'claude-sonnet-4-20250514',
+      workingDir: input.workingDir,
+      reason: 'test-seed',
+      wantResume: false,
+      requestedBy: input.requestedBy,
+      requestedAt: Date.now(),
+    });
   });
 }
 
@@ -685,5 +738,237 @@ describe('refusals', () => {
     );
     expect(await snapshotWrites()).toEqual(before);
     expect((await itemRow(itemId)).breakoutClaimChatroomId).toBeUndefined();
+  });
+});
+
+// ─── Release ─────────────────────────────────────────────────────────────────
+
+/** The claim pair must be cleared together: a partial pair would read as a live claim. */
+function expectNoClaim(item: Doc<'chatroom_backlog'>): void {
+  expect(item.breakoutClaimChatroomId).toBeUndefined();
+  expect(item.breakoutClaimedAt).toBeUndefined();
+}
+
+describe('release on retire', () => {
+  test('a user retire clears the claim, and the item can be deployed again', async () => {
+    const { sessionId } = await createTestSession('release-retire');
+    const { parentId } = await seedReadyParent({ sessionId, suffix: 'release-retire' });
+    const itemId = await createItem(sessionId, parentId, 'Release me on retire');
+    const roomId = await deploy({
+      sessionId,
+      parentChatroomId: parentId,
+      clientRequestId: 'req-release-retire',
+      backlogItemId: itemId,
+    });
+
+    await t.mutation(api.breakoutRooms.updateBreakoutRoomRetire, { sessionId, chatroomId: roomId });
+
+    const item = await itemRow(itemId);
+    expectNoClaim(item);
+    expect(item.status).toBe('backlog');
+
+    const redeployed = await deploy({
+      sessionId,
+      parentChatroomId: parentId,
+      clientRequestId: 'req-release-redeploy',
+      backlogItemId: itemId,
+    });
+    expect(redeployed).not.toBe(roomId);
+    expect((await itemRow(itemId)).breakoutClaimChatroomId).toBe(redeployed);
+  });
+
+  test('retiring keeps the item status untouched', async () => {
+    const { sessionId } = await createTestSession('release-status');
+    const { parentId } = await seedReadyParent({ sessionId, suffix: 'release-status' });
+    const itemId = await createItem(sessionId, parentId, 'Waiting for review');
+    const roomId = await deploy({
+      sessionId,
+      parentChatroomId: parentId,
+      clientRequestId: 'req-release-status',
+      backlogItemId: itemId,
+    });
+    await t.mutation(api.backlog.markBacklogItemForReview, {
+      sessionId,
+      chatroomId: parentId,
+      itemId,
+    });
+
+    await t.mutation(api.breakoutRooms.updateBreakoutRoomRetire, { sessionId, chatroomId: roomId });
+
+    const item = await itemRow(itemId);
+    expectNoClaim(item);
+    expect(item.status).toBe('pending_user_review');
+  });
+});
+
+describe('release on machine deletion', () => {
+  test('deleting the machine clears the claim and leaves the item in the backlog', async () => {
+    const { sessionId } = await createTestSession('release-purge');
+    const { parentId, machineId } = await seedReadyParent({ sessionId, suffix: 'release-purge' });
+    const itemId = await createItem(sessionId, parentId, 'Purge releases the claim');
+    await deploy({
+      sessionId,
+      parentChatroomId: parentId,
+      clientRequestId: 'req-release-purge',
+      backlogItemId: itemId,
+    });
+
+    await t.mutation(api.machines.markDaemonOffline, { sessionId, machineId });
+    await t.mutation(api.machines.deleteMachine, { sessionId, machineId });
+    let done = false;
+    for (let i = 0; i < 5 && !done; i += 1) {
+      const result = await t.run((ctx) => runMachinePurgeBatch(ctx, machineId));
+      done = result.done;
+    }
+    expect(done).toBe(true);
+
+    const item = await itemRow(itemId);
+    expectNoClaim(item);
+    expect(item.status).toBe('backlog');
+  });
+});
+
+// ─── No release on a non-terminal exit ───────────────────────────────────────
+
+describe('no release', () => {
+  test('a failed runtime report keeps the claim', async () => {
+    const { sessionId } = await createTestSession('keep-failed');
+    const { parentId, machineId } = await seedReadyParent({ sessionId, suffix: 'keep-failed' });
+    const itemId = await createItem(sessionId, parentId, 'Failure is not terminal');
+    const roomId = await deploy({
+      sessionId,
+      parentChatroomId: parentId,
+      clientRequestId: 'req-keep-failed',
+      backlogItemId: itemId,
+    });
+
+    await reportRuntime({
+      sessionId,
+      machineId,
+      chatroomId: roomId,
+      report: { kind: 'failed', code: daemonFailureCode, message: 'boom' },
+    });
+
+    expect((await breakoutRowFor(roomId)).lifecycle).toBe('failed');
+    expect((await itemRow(itemId)).breakoutClaimChatroomId).toBe(roomId);
+    expect((await itemRow(itemId)).status).toBe('backlog');
+  });
+
+  test('a restart after a failure keeps the claim', async () => {
+    const { sessionId } = await createTestSession('keep-restart');
+    const { parentId, machineId } = await seedReadyParent({ sessionId, suffix: 'keep-restart' });
+    const itemId = await createItem(sessionId, parentId, 'Restart keeps the claim');
+    const roomId = await deploy({
+      sessionId,
+      parentChatroomId: parentId,
+      clientRequestId: 'req-keep-restart',
+      backlogItemId: itemId,
+    });
+    await reportRuntime({
+      sessionId,
+      machineId,
+      chatroomId: roomId,
+      report: { kind: 'failed', code: daemonFailureCode, message: 'boom' },
+    });
+
+    await t.mutation(api.breakoutRooms.updateBreakoutRoomRestart, {
+      sessionId,
+      chatroomId: roomId,
+    });
+
+    expect((await breakoutRowFor(roomId)).lifecycle).toBe('provisioning');
+    expect((await itemRow(itemId)).breakoutClaimChatroomId).toBe(roomId);
+  });
+
+  test('archiving the parent keeps the room active and the claim in place', async () => {
+    const { sessionId } = await createTestSession('keep-archive');
+    const { parentId } = await seedReadyParent({ sessionId, suffix: 'keep-archive' });
+    const itemId = await createItem(sessionId, parentId, 'Parent archive is not terminal');
+    const roomId = await deploy({
+      sessionId,
+      parentChatroomId: parentId,
+      clientRequestId: 'req-keep-archive',
+      backlogItemId: itemId,
+    });
+
+    await t.mutation(api.chatrooms.archive, { sessionId, chatroomId: parentId });
+
+    expect(await breakoutRowFor(roomId)).toMatchObject({ lifecycle: 'stopped', isActive: true });
+    expect((await itemRow(itemId)).breakoutClaimChatroomId).toBe(roomId);
+  });
+});
+
+// ─── Wake on running ─────────────────────────────────────────────────────────
+
+describe('starts without a second prompt', () => {
+  test('a seeded room wakes its planner when the container reports running', async () => {
+    vi.useFakeTimers();
+    try {
+      const { sessionId } = await createTestSession('wake-seed');
+      const { parentId, machineId } = await seedReadyParent({ sessionId, suffix: 'wake-seed' });
+      const itemId = await createItem(sessionId, parentId, 'Wake the planner');
+      const roomId = await deploy({
+        sessionId,
+        parentChatroomId: parentId,
+        clientRequestId: 'req-wake-seed',
+        backlogItemId: itemId,
+      });
+      await insertPlannerLaunchSnapshot({
+        chatroomId: roomId,
+        machineId,
+        requestedBy: await ownerOf(parentId),
+        workingDir: '/work/wake-seed',
+      });
+
+      await reportRuntime({
+        sessionId,
+        machineId,
+        chatroomId: roomId,
+        report: { kind: 'running', workingDir: '/work/wake-seed', imageRef: 'img:1' },
+      });
+      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+
+      const starts = (await getInboxCommandsForMachine(machineId, 'agent.requestStart')).filter(
+        (row) => row.command.chatroomId === roomId
+      );
+      expect(starts).toHaveLength(1);
+      expect(starts[0]?.command).toMatchObject({ chatroomId: roomId, role: 'planner' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('an unseeded room does not wake when its container reports running', async () => {
+    vi.useFakeTimers();
+    try {
+      const { sessionId } = await createTestSession('wake-plain');
+      const { parentId, machineId } = await seedReadyParent({ sessionId, suffix: 'wake-plain' });
+      const { chatroomId: roomId } = await t.mutation(api.breakoutRooms.createBreakoutRoom, {
+        sessionId,
+        parentChatroomId: parentId,
+        clientRequestId: 'req-wake-plain',
+      });
+      await insertPlannerLaunchSnapshot({
+        chatroomId: roomId,
+        machineId,
+        requestedBy: await ownerOf(parentId),
+        workingDir: '/work/wake-plain',
+      });
+
+      await reportRuntime({
+        sessionId,
+        machineId,
+        chatroomId: roomId,
+        report: { kind: 'running', workingDir: '/work/wake-plain', imageRef: 'img:1' },
+      });
+      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+
+      const starts = (await getInboxCommandsForMachine(machineId, 'agent.requestStart')).filter(
+        (row) => row.command.chatroomId === roomId
+      );
+      expect(starts).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

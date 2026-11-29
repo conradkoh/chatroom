@@ -9,6 +9,7 @@ import { paginationOptsValidator } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
+import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { mutation, query, type MutationCtx } from './_generated/server';
 import { getChatroomAccess, requireChatroomAccess } from './auth/chatroomAccess';
@@ -348,7 +349,7 @@ export const writeBreakoutRuntimeReport = mutation({
   },
   handler: async (ctx, args) => {
     const auth = await requireMachineOwner(ctx, args.sessionId, args.machineId);
-    return await writeBreakoutRuntimeReportUseCase(ctx, {
+    const result = await writeBreakoutRuntimeReportUseCase(ctx, {
       ownerId: auth.userId,
       machineId: args.machineId,
       chatroomId: args.chatroomId,
@@ -356,6 +357,23 @@ export const writeBreakoutRuntimeReport = mutation({
       report: args.report,
       now: Date.now(),
     });
+    // `running` creates the room's primary workspace, so it is the first moment the room can start
+    // an agent. Wake the team only when work is already waiting: that is a seeded deploy, and an
+    // ordinary empty-room restart is left alone.
+    if (!result.ignored && args.report.kind === 'running') {
+      const pending = await ctx.db
+        .query('chatroom_tasks')
+        .withIndex('by_chatroom_status', (q) =>
+          q.eq('chatroomId', args.chatroomId).eq('status', 'pending')
+        )
+        .first();
+      if (pending) {
+        await ctx.scheduler.runAfter(0, internal.agents.startNonRunningAgentsForChatroom, {
+          chatroomId: args.chatroomId,
+        });
+      }
+    }
+    return result;
   },
 });
 

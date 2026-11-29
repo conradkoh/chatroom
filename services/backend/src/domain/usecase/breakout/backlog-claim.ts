@@ -96,3 +96,24 @@ export async function claimBacklogItem(
     breakoutClaimedAt: input.now,
   });
 }
+
+/**
+ * Clears every claim held by one room, via the sparse `by_breakout_claim` index. Only the
+ * terminal exit calls this (see `retireBreakoutRoom`). Idempotent; returns how many rows changed.
+ */
+export async function releaseBreakoutClaims(
+  ctx: MutationCtx,
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<number> {
+  const items = await ctx.db
+    .query('chatroom_backlog')
+    .withIndex('by_breakout_claim', (q) => q.eq('breakoutClaimChatroomId', chatroomId))
+    .collect();
+  for (const item of items) {
+    await ctx.db.patch('chatroom_backlog', item._id, {
+      breakoutClaimChatroomId: undefined,
+      breakoutClaimedAt: undefined,
+    });
+  }
+  return items.length;
+}
