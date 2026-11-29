@@ -84,7 +84,9 @@ function stripInlineComment(value: string): string | undefined {
  * Set `name` in dotenv-style text, in place.
  *
  * - Rewrites the first assignment of `name` to `NAME=value` and drops every later duplicate, so
- *   the result has exactly one assignment (`readEnvValue` keeps the first, dotenv the last).
+ *   the result has exactly one assignment (`readEnvValue` keeps the first, dotenv the last). An
+ *   `export ` prefix on the rewritten line is dropped, so a rewritten line is canonical
+ *   `NAME=value`.
  * - Appends `NAME=value` when no assignment exists.
  * - Leaves every other line untouched and keeps the file's `\n` or `\r\n` convention.
  */
@@ -168,8 +170,39 @@ export function resolveDevTarget({ env = {}, envFile = '' }: EnvInput = {}): Dev
   return { kind: 'unconfigured' };
 }
 
-export async function readBackendEnvFile(): Promise<string> {
-  return readFile(backendEnvPath, 'utf8').catch(() => '');
+/** True only for ENOENT: the file does not exist. Every other filesystem error is a real failure. */
+function isNotFoundError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null || !('code' in error)) return false;
+  return (error as { code?: unknown }).code === 'ENOENT';
+}
+
+/**
+ * Raw text of services/backend/.env.local. A missing file is `''`; any other read error (EACCES,
+ * EISDIR, I/O) is thrown, so a caller never mistakes an unreadable file for an empty one.
+ */
+export async function readBackendEnvFile(path: string = backendEnvPath): Promise<string> {
+  try {
+    return await readFile(path, 'utf8');
+  } catch (error) {
+    if (isNotFoundError(error)) return '';
+    throw error;
+  }
+}
+
+/**
+ * Raw text of services/backend/.convex/local/default/config.json, or undefined when the file does
+ * not exist. A file that exists but cannot be read throws, so absence is never inferred from a
+ * read error.
+ */
+export async function readLocalBackendConfig(
+  path: string = localBackendConfigPath
+): Promise<string | undefined> {
+  try {
+    return await readFile(path, 'utf8');
+  } catch (error) {
+    if (isNotFoundError(error)) return undefined;
+    throw error;
+  }
 }
 
 /** Where CONVEX_DEPLOY_KEY is set for dev, or undefined. An empty value counts as unset. */

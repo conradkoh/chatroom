@@ -57,7 +57,7 @@ pnpm dev
 
 `pnpm dev` runs pending Convex data migrations for you, against the development deployment it uses (see [Running the Project](AGENTS.md#running-the-project)).
 
-Local Convex dev pins the backend version recorded in `services/backend/.convex/local/default/config.json`. If `services/backend/.env.local` still names a different version, the wrapper rewrites that pin before starting, so an in-place backend upgrade is never undone. Running `convex dev` (or `npx convex dev`) directly in `services/backend` bypasses the wrapper and can upgrade the backend without updating the pin; run `pnpm dev` instead.
+Local Convex dev pins the backend version recorded in `services/backend/.convex/local/default/config.json`. If `services/backend/.env.local` still names a different version, the wrapper rewrites that pin before starting, so an in-place backend upgrade is never undone. If the recorded version cannot be established — the config is unreadable or names no version, or `.env.local` cannot be read — `pnpm dev` stops with an actionable error instead of starting a possibly older backend. Running `convex dev` (or `npx convex dev`) directly in `services/backend` bypasses the wrapper: it can upgrade the backend without updating the pin, and it skips the wrapper's refusal to run against production or against a deployment selected by `CONVEX_DEPLOY_KEY` in the process environment or `.env.local`. Run `pnpm dev` instead.
 
 ### 4. Quality checks (optional)
 
