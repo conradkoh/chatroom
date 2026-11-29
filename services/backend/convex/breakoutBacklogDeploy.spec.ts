@@ -1,0 +1,689 @@
+/**
+ * Breakout backlog deploy: one `createBreakoutRoom` call that claims a parent backlog item and
+ * seeds the new room's first message.
+ *
+ * Real DB (`services/backend/test.setup.ts`). Everything is driven through public Convex
+ * functions except the machine purge, which runs `runMachinePurgeBatch` (the scheduled batch's
+ * body).
+ */
+
+import type { SessionId } from 'convex-helpers/server/sessions';
+import { beforeEach, describe, expect, test } from 'vitest';
+
+import { insertChatroomWithTeam } from '../src/domain/usecase/chatroom/create-chatroom';
+import { t } from '../test.setup';
+import { api } from './_generated/api';
+import type { Doc, Id, TableNames } from './_generated/dataModel';
+import {
+  createDuoTeamChatroom,
+  createTestSession,
+  getCommandEvents,
+  registerMachineWithDaemon,
+} from '../tests/helpers/integration';
+
+interface ConvexErrorData {
+  code?: string;
+  message?: string;
+  fields?: string[];
+}
+
+type DockerState = 'not_installed' | 'engine_down' | 'ready' | 'unknown';
+
+/** Assert the call rejects with `code` and return its payload. */
+async function expectCode(promise: Promise<unknown>, code: string): Promise<ConvexErrorData> {
+  try {
+    await promise;
+  } catch (error) {
+    const data = (error as { data?: ConvexErrorData }).data;
+    expect(data?.code).toBe(code);
+    return data ?? {};
+  }
+  throw new Error(`Expected ${code}, but the call succeeded`);
+}
+
+/** Row counts for every table a deploy or a refused deploy could write to. */
+const WRITE_TABLES: TableNames[] = [
+  'chatroom_rooms',
+  'chatroom_breakoutRooms',
+  'chatroom_breakoutAttention',
+  'chatroom_activeTeamStructures',
+  'chatroom_machineCommandInbox',
+  'chatroom_messages',
+  'chatroom_tasks',
+  'chatroom_taskCounts',
+  'chatroom_backlog',
+];
+
+async function snapshotWrites(): Promise<Record<string, number>> {
+  return t.run(async (ctx) => {
+    const counts: Record<string, number> = {};
+    for (const table of WRITE_TABLES) {
+      counts[table] = (await ctx.db.query(table).collect()).length;
+    }
+    return counts;
+  });
+}
+
+interface ReadyParent {
+  parentId: Id<'chatroom_rooms'>;
+  machineId: string;
+  workspaceId: Id<'chatroom_workspaces'>;
+}
+
+/**
+ * Parent with one registered machine and its primary workspace. The machine is online and its
+ * breakout capability is reported as `ready` with a stored credential unless overridden.
+ */
+async function seedReadyParent(input: {
+  sessionId: SessionId;
+  suffix: string;
+  dockerState?: DockerState;
+  credentialConfigured?: boolean;
+}): Promise<ReadyParent> {
+  const { sessionId, suffix } = input;
+  const machineId = `machine-bd-${suffix}`;
+  await registerMachineWithDaemon(sessionId, machineId);
+  const parentId = await createDuoTeamChatroom(sessionId);
+  await t.mutation(api.workspaces.registerWorkspace, {
+    sessionId,
+    chatroomId: parentId,
+    machineId,
+    workingDir: `/work/${suffix}`,
+    hostname: 'test-host',
+    registeredBy: 'user',
+  });
+  const workspaceId = await t.run(async (ctx) => {
+    const row = await ctx.db
+      .query('chatroom_workspaces')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', parentId))
+      .first();
+    if (!row) throw new Error('parent workspace not registered');
+    return row._id;
+  });
+  await t.mutation(api.workspaces.setPrimaryWorkspaceForChatroom, {
+    sessionId,
+    chatroomId: parentId,
+    workspaceId,
+  });
+  await t.mutation(api.machines.refreshCapabilities, {
+    sessionId,
+    machineId,
+    availableHarnesses: ['claude-sdk'],
+    breakout: {
+      docker: { state: input.dockerState ?? 'ready' },
+      claudeCredential: { configured: input.credentialConfigured ?? true },
+    },
+  });
+  return { parentId, machineId, workspaceId };
+}
+
+async function createItem(
+  sessionId: SessionId,
+  chatroomId: Id<'chatroom_rooms'>,
+  content: string
+): Promise<Id<'chatroom_backlog'>> {
+  return await t.mutation(api.backlog.createBacklogItem, {
+    sessionId,
+    chatroomId,
+    content,
+    createdBy: 'user',
+  });
+}
+
+async function deploy(input: {
+  sessionId: SessionId;
+  parentChatroomId: Id<'chatroom_rooms'>;
+  clientRequestId: string;
+  backlogItemId: Id<'chatroom_backlog'>;
+  teamStructureId?: string;
+}): Promise<Id<'chatroom_rooms'>> {
+  const { chatroomId } = await t.mutation(api.breakoutRooms.createBreakoutRoom, {
+    sessionId: input.sessionId,
+    parentChatroomId: input.parentChatroomId,
+    clientRequestId: input.clientRequestId,
+    backlogItemId: input.backlogItemId,
+    ...(input.teamStructureId !== undefined ? { teamStructureId: input.teamStructureId } : {}),
+  });
+  return chatroomId;
+}
+
+async function itemRow(itemId: Id<'chatroom_backlog'>): Promise<Doc<'chatroom_backlog'>> {
+  const row = await t.run((ctx) => ctx.db.get('chatroom_backlog', itemId));
+  if (!row) throw new Error(`missing backlog item ${itemId}`);
+  return row;
+}
+
+async function breakoutRowsFor(
+  parentChatroomId: Id<'chatroom_rooms'>
+): Promise<Doc<'chatroom_breakoutRooms'>[]> {
+  return t.run((ctx) =>
+    ctx.db
+      .query('chatroom_breakoutRooms')
+      .withIndex('by_parent_active', (q) => q.eq('parentChatroomId', parentChatroomId))
+      .collect()
+  );
+}
+
+async function breakoutRowFor(
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<Doc<'chatroom_breakoutRooms'>> {
+  const row = await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_breakoutRooms')
+      .withIndex('by_chatroomId', (q) => q.eq('chatroomId', chatroomId))
+      .first()
+  );
+  if (!row) throw new Error(`missing breakout row for ${chatroomId}`);
+  return row;
+}
+
+async function attentionRowFor(
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<Doc<'chatroom_breakoutAttention'> | null> {
+  return t.run((ctx) =>
+    ctx.db
+      .query('chatroom_breakoutAttention')
+      .withIndex('by_chatroomId', (q) => q.eq('chatroomId', chatroomId))
+      .first()
+  );
+}
+
+async function messagesFor(chatroomId: Id<'chatroom_rooms'>): Promise<Doc<'chatroom_messages'>[]> {
+  return t.run((ctx) =>
+    ctx.db
+      .query('chatroom_messages')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+      .collect()
+  );
+}
+
+async function tasksFor(chatroomId: Id<'chatroom_rooms'>): Promise<Doc<'chatroom_tasks'>[]> {
+  return t.run((ctx) =>
+    ctx.db
+      .query('chatroom_tasks')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+      .collect()
+  );
+}
+
+/** Daemon inbox rows of one type. The helper ignores its session argument, so none is passed. */
+async function commandsOfType(machineId: string, type: string) {
+  const events = await getCommandEvents('' as SessionId, machineId);
+  return events.filter((event) => event.type === type);
+}
+
+async function activeTeamFor(chatroomId: Id<'chatroom_rooms'>) {
+  const team = await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_activeTeamStructures')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+      .first()
+  );
+  if (!team) throw new Error(`missing active team for ${chatroomId}`);
+  return team;
+}
+
+async function ownerOf(chatroomId: Id<'chatroom_rooms'>): Promise<Id<'users'>> {
+  const room = await t.run((ctx) => ctx.db.get('chatroom_rooms', chatroomId));
+  if (!room) throw new Error(`missing chatroom ${chatroomId}`);
+  return room.ownerId;
+}
+
+/** A breakout room that is running: the running report creates its workspace and generation. */
+async function provisionRunningRoom(input: {
+  sessionId: SessionId;
+  machineId: string;
+  chatroomId: Id<'chatroom_rooms'>;
+  workingDir: string;
+}): Promise<void> {
+  await t.mutation(api.breakoutRooms.writeBreakoutRuntimeReport, {
+    sessionId: input.sessionId,
+    machineId: input.machineId,
+    chatroomId: input.chatroomId,
+    generation: 1,
+    report: { kind: 'running', workingDir: input.workingDir, imageRef: 'img:1' },
+  });
+}
+
+// ─── Deploy ──────────────────────────────────────────────────────────────────
+
+describe('deploy', () => {
+  test('one call creates the room, claims the item and seeds its first message and task', async () => {
+    const { sessionId } = await createTestSession('deploy-ok');
+    const { parentId, machineId, workspaceId } = await seedReadyParent({
+      sessionId,
+      suffix: 'deploy-ok',
+    });
+    const itemId = await createItem(sessionId, parentId, 'Ship the deploy flow');
+    const itemBefore = await itemRow(itemId);
+
+    const chatroomId = await deploy({
+      sessionId,
+      parentChatroomId: parentId,
+      clientRequestId: 'req-deploy',
+      backlogItemId: itemId,
+    });
+
+    const room = await t.run((ctx) => ctx.db.get('chatroom_rooms', chatroomId));
+    expect(room).toMatchObject({
+      breakoutParentId: parentId,
+      name: 'Breakout 1',
+      status: 'active',
+    });
+
+    const rows = await breakoutRowsFor(parentId);
+    expect(rows).toHaveLength(1);
+    expect(await breakoutRowFor(chatroomId)).toMatchObject({
+      lifecycle: 'provisioning',
+      isActive: true,
+      runtimeGeneration: 1,
+      machineId,
+      seedWorkspaceId: workspaceId,
+    });
+
+    const attention = await attentionRowFor(chatroomId);
+    expect(attention).toMatchObject({ isActive: true, parentChatroomId: parentId });
+    expect(attention?.handoffToUserAt).toBeUndefined();
+    expect(attention?.backlogReviewAt).toBeUndefined();
+    expect(attention?.agentErrorAt).toBeUndefined();
+
+    const ensures = (await commandsOfType(machineId, 'daemon.breakoutEnsure')).filter(
+      (event) => event.breakoutChatroomId === chatroomId
+    );
+    expect(ensures).toHaveLength(1);
+
+    const messages = await messagesFor(chatroomId);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatchObject({
+      senderRole: 'user',
+      type: 'message',
+      content: 'Ship the deploy flow',
+      targetRole: 'planner',
+      attachedBacklogItemIds: [itemId],
+    });
+
+    const tasks = await tasksFor(chatroomId);
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]).toMatchObject({
+      status: 'pending',
+      assignedTo: 'planner',
+      content: 'Ship the deploy flow',
+      sourceMessageId: messages[0]?._id,
+    });
+
+    const itemAfter = await itemRow(itemId);
+    expect(itemAfter).toMatchObject({
+      status: 'backlog',
+      breakoutClaimChatroomId: chatroomId,
+      updatedAt: itemBefore.updatedAt,
+    });
+    expect(typeof itemAfter.breakoutClaimedAt).toBe('number');
+  });
+
+  test('without a team the room inherits the parent team; an explicit team overrides it', async () => {
+    const { sessionId } = await createTestSession('deploy-team');
+    const { parentId } = await seedReadyParent({ sessionId, suffix: 'deploy-team' });
+    const inheritedItem = await createItem(sessionId, parentId, 'Inherit the team');
+    const inheritedRoom = await deploy({
+      sessionId,
+      parentChatroomId: parentId,
+      clientRequestId: 'req-inherit',
+      backlogItemId: inheritedItem,
+    });
+    expect((await activeTeamFor(inheritedRoom)).teamStructureId).toBe('duo@1');
+
+    const second = await seedReadyParent({ sessionId, suffix: 'deploy-solo' });
+    const overrideItem = await createItem(sessionId, second.parentId, 'Override the team');
+    const overrideRoom = await deploy({
+      sessionId,
+      parentChatroomId: second.parentId,
+      clientRequestId: 'req-override',
+      backlogItemId: overrideItem,
+      teamStructureId: 'solo',
+    });
+    expect((await activeTeamFor(overrideRoom)).teamStructureId).toBe('solo@1');
+    const overrideTasks = await tasksFor(overrideRoom);
+    expect(overrideTasks).toHaveLength(1);
+    expect(overrideTasks[0]?.assignedTo).toBe('solo');
+  });
+
+  test('a duplicate click with the same clientRequestId returns the same room and writes nothing new', async () => {
+    const { sessionId } = await createTestSession('deploy-dup');
+    const { parentId } = await seedReadyParent({ sessionId, suffix: 'deploy-dup' });
+    const itemId = await createItem(sessionId, parentId, 'Dedupe me');
+
+    const first = await deploy({
+      sessionId,
+      parentChatroomId: parentId,
+      clientRequestId: 'req-dup-deploy',
+      backlogItemId: itemId,
+    });
+    const before = await snapshotWrites();
+    const second = await deploy({
+      sessionId,
+      parentChatroomId: parentId,
+      clientRequestId: 'req-dup-deploy',
+      backlogItemId: itemId,
+    });
+
+    expect(second).toBe(first);
+    expect(await snapshotWrites()).toEqual(before);
+    expect(await breakoutRowsFor(parentId)).toHaveLength(1);
+    expect(await messagesFor(first)).toHaveLength(1);
+    expect((await itemRow(itemId)).breakoutClaimChatroomId).toBe(first);
+  });
+});
+
+// ─── Second deploy ───────────────────────────────────────────────────────────
+
+describe('second deploy', () => {
+  test('a fresh clientRequestId for a claimed item refuses with no writes', async () => {
+    const { sessionId } = await createTestSession('deploy-second');
+    const { parentId } = await seedReadyParent({ sessionId, suffix: 'deploy-second' });
+    const itemId = await createItem(sessionId, parentId, 'Only one room');
+    const firstRoomId = await deploy({
+      sessionId,
+      parentChatroomId: parentId,
+      clientRequestId: 'req-first',
+      backlogItemId: itemId,
+    });
+    const before = await snapshotWrites();
+
+    const data = await expectCode(
+      deploy({
+        sessionId,
+        parentChatroomId: parentId,
+        clientRequestId: 'req-second',
+        backlogItemId: itemId,
+      }),
+      'BACKLOG_ITEM_ALREADY_CLAIMED'
+    );
+    expect(data.fields).toEqual([firstRoomId]);
+    expect(await snapshotWrites()).toEqual(before);
+    expect((await itemRow(itemId)).breakoutClaimChatroomId).toBe(firstRoomId);
+  });
+});
+
+// ─── Refusals ────────────────────────────────────────────────────────────────
+
+describe('refusals', () => {
+  let session: { sessionId: SessionId };
+  beforeEach(async () => {
+    session = await createTestSession(`deploy-refuse-${Math.random().toString(36).slice(2)}`);
+  });
+
+  test('an item in pending_user_review is refused with no writes', async () => {
+    const { parentId } = await seedReadyParent({
+      sessionId: session.sessionId,
+      suffix: `review-${Math.random().toString(36).slice(2)}`,
+    });
+    const itemId = await createItem(session.sessionId, parentId, 'Under review');
+    await t.mutation(api.backlog.markBacklogItemForReview, {
+      sessionId: session.sessionId,
+      chatroomId: parentId,
+      itemId,
+    });
+    const before = await snapshotWrites();
+
+    const data = await expectCode(
+      deploy({
+        sessionId: session.sessionId,
+        parentChatroomId: parentId,
+        clientRequestId: 'req-review',
+        backlogItemId: itemId,
+      }),
+      'INVALID_ITEM_STATUS'
+    );
+    expect(data.fields).toEqual(['pending_user_review']);
+    expect(await snapshotWrites()).toEqual(before);
+    expect((await itemRow(itemId)).breakoutClaimChatroomId).toBeUndefined();
+  });
+
+  test('a closed item is refused with no writes', async () => {
+    const { parentId } = await seedReadyParent({
+      sessionId: session.sessionId,
+      suffix: `closed-${Math.random().toString(36).slice(2)}`,
+    });
+    const itemId = await createItem(session.sessionId, parentId, 'Already done');
+    await t.mutation(api.backlog.completeBacklogItem, {
+      sessionId: session.sessionId,
+      chatroomId: parentId,
+      itemId,
+    });
+    const before = await snapshotWrites();
+
+    await expectCode(
+      deploy({
+        sessionId: session.sessionId,
+        parentChatroomId: parentId,
+        clientRequestId: 'req-closed',
+        backlogItemId: itemId,
+      }),
+      'INVALID_ITEM_STATUS'
+    );
+    expect(await snapshotWrites()).toEqual(before);
+    expect((await itemRow(itemId)).breakoutClaimChatroomId).toBeUndefined();
+  });
+
+  test('a deleted item is refused with no writes', async () => {
+    const { parentId } = await seedReadyParent({
+      sessionId: session.sessionId,
+      suffix: `deleted-${Math.random().toString(36).slice(2)}`,
+    });
+    const itemId = await createItem(session.sessionId, parentId, 'Removed');
+    await t.mutation(api.backlog.deleteBacklogItem, {
+      sessionId: session.sessionId,
+      chatroomId: parentId,
+      itemId,
+    });
+    const before = await snapshotWrites();
+
+    await expectCode(
+      deploy({
+        sessionId: session.sessionId,
+        parentChatroomId: parentId,
+        clientRequestId: 'req-deleted',
+        backlogItemId: itemId,
+      }),
+      'INVALID_ITEM_STATUS'
+    );
+    expect(await snapshotWrites()).toEqual(before);
+    expect((await itemRow(itemId)).breakoutClaimChatroomId).toBeUndefined();
+  });
+
+  test('an item from another chatroom is refused with no writes', async () => {
+    const { parentId } = await seedReadyParent({
+      sessionId: session.sessionId,
+      suffix: `wrong-${Math.random().toString(36).slice(2)}`,
+    });
+    const otherParentId = await createDuoTeamChatroom(session.sessionId);
+    const itemId = await createItem(session.sessionId, parentId, 'Belongs to the first room');
+    const before = await snapshotWrites();
+
+    await expectCode(
+      deploy({
+        sessionId: session.sessionId,
+        parentChatroomId: otherParentId,
+        clientRequestId: 'req-wrong-parent',
+        backlogItemId: itemId,
+      }),
+      'BACKLOG_ITEM_WRONG_CHATROOM'
+    );
+    expect(await snapshotWrites()).toEqual(before);
+    expect((await itemRow(itemId)).breakoutClaimChatroomId).toBeUndefined();
+  });
+
+  test('an unknown item is refused with no writes', async () => {
+    const { parentId } = await seedReadyParent({
+      sessionId: session.sessionId,
+      suffix: `unknown-${Math.random().toString(36).slice(2)}`,
+    });
+    const itemId = await createItem(session.sessionId, parentId, 'Hard deleted');
+    await t.run((ctx) => ctx.db.delete('chatroom_backlog', itemId));
+    const before = await snapshotWrites();
+
+    await expectCode(
+      deploy({
+        sessionId: session.sessionId,
+        parentChatroomId: parentId,
+        clientRequestId: 'req-unknown',
+        backlogItemId: itemId,
+      }),
+      'BACKLOG_ITEM_NOT_FOUND'
+    );
+    expect(await snapshotWrites()).toEqual(before);
+  });
+
+  test('an archived parent is refused with no writes', async () => {
+    const { parentId } = await seedReadyParent({
+      sessionId: session.sessionId,
+      suffix: `archived-${Math.random().toString(36).slice(2)}`,
+    });
+    const itemId = await createItem(session.sessionId, parentId, 'Parent is gone');
+    await t.mutation(api.chatrooms.archive, { sessionId: session.sessionId, chatroomId: parentId });
+    const before = await snapshotWrites();
+
+    await expectCode(
+      deploy({
+        sessionId: session.sessionId,
+        parentChatroomId: parentId,
+        clientRequestId: 'req-archived',
+        backlogItemId: itemId,
+      }),
+      'BREAKOUT_PARENT_ARCHIVED'
+    );
+    expect(await snapshotWrites()).toEqual(before);
+    expect((await itemRow(itemId)).breakoutClaimChatroomId).toBeUndefined();
+  });
+
+  test('Docker not ready is refused with no writes', async () => {
+    const { parentId } = await seedReadyParent({
+      sessionId: session.sessionId,
+      suffix: `docker-${Math.random().toString(36).slice(2)}`,
+      dockerState: 'engine_down',
+    });
+    const itemId = await createItem(session.sessionId, parentId, 'Docker is down');
+    const before = await snapshotWrites();
+
+    const data = await expectCode(
+      deploy({
+        sessionId: session.sessionId,
+        parentChatroomId: parentId,
+        clientRequestId: 'req-docker',
+        backlogItemId: itemId,
+      }),
+      'BREAKOUT_DOCKER_NOT_READY'
+    );
+    expect(data.fields).toEqual(['engine_down']);
+    expect(await snapshotWrites()).toEqual(before);
+    expect((await itemRow(itemId)).breakoutClaimChatroomId).toBeUndefined();
+  });
+
+  test('a missing Claude credential is refused with no writes', async () => {
+    const { parentId } = await seedReadyParent({
+      sessionId: session.sessionId,
+      suffix: `cred-${Math.random().toString(36).slice(2)}`,
+      credentialConfigured: false,
+    });
+    const itemId = await createItem(session.sessionId, parentId, 'No credential');
+    const before = await snapshotWrites();
+
+    await expectCode(
+      deploy({
+        sessionId: session.sessionId,
+        parentChatroomId: parentId,
+        clientRequestId: 'req-cred',
+        backlogItemId: itemId,
+      }),
+      'BREAKOUT_CLAUDE_CREDENTIAL_MISSING'
+    );
+    expect(await snapshotWrites()).toEqual(before);
+    expect((await itemRow(itemId)).breakoutClaimChatroomId).toBeUndefined();
+  });
+
+  test('the running cap refuses the deploy with no writes', async () => {
+    const { parentId, machineId } = await seedReadyParent({
+      sessionId: session.sessionId,
+      suffix: `running-${Math.random().toString(36).slice(2)}`,
+    });
+    for (let i = 0; i < 3; i += 1) {
+      const { chatroomId } = await t.mutation(api.breakoutRooms.createBreakoutRoom, {
+        sessionId: session.sessionId,
+        parentChatroomId: parentId,
+        clientRequestId: `req-running-${i}`,
+      });
+      await provisionRunningRoom({
+        sessionId: session.sessionId,
+        machineId,
+        chatroomId,
+        workingDir: `/work/running-${i}`,
+      });
+    }
+    const itemId = await createItem(session.sessionId, parentId, 'Machine is full');
+    const before = await snapshotWrites();
+
+    await expectCode(
+      deploy({
+        sessionId: session.sessionId,
+        parentChatroomId: parentId,
+        clientRequestId: 'req-running-cap',
+        backlogItemId: itemId,
+      }),
+      'BREAKOUT_RUNNING_CAP_REACHED'
+    );
+    expect(await snapshotWrites()).toEqual(before);
+    expect((await itemRow(itemId)).breakoutClaimChatroomId).toBeUndefined();
+  });
+
+  test('the active cap refuses the deploy with no writes', async () => {
+    const { parentId, machineId, workspaceId } = await seedReadyParent({
+      sessionId: session.sessionId,
+      suffix: `active-${Math.random().toString(36).slice(2)}`,
+    });
+    const ownerId = await ownerOf(parentId);
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      for (let i = 0; i < 20; i += 1) {
+        const chatroomId = await insertChatroomWithTeam(ctx, {
+          ownerId,
+          teamStructureId: 'duo',
+          name: `Stopped ${i}`,
+          breakoutParentId: parentId,
+        });
+        await ctx.db.insert('chatroom_breakoutRooms', {
+          chatroomId,
+          parentChatroomId: parentId,
+          ownerId,
+          machineId,
+          clientRequestId: `deploy-seed-${i}`,
+          seedWorkspaceId: workspaceId,
+          containerName: `chatroom-breakout-${chatroomId}`,
+          lifecycle: 'stopped',
+          isActive: true,
+          runtimeGeneration: 1,
+          createdAt: now,
+          lifecycleUpdatedAt: now,
+        });
+        await ctx.db.insert('chatroom_breakoutAttention', {
+          chatroomId,
+          parentChatroomId: parentId,
+          isActive: true,
+        });
+      }
+    });
+    const itemId = await createItem(session.sessionId, parentId, 'Too many rooms');
+    const before = await snapshotWrites();
+
+    await expectCode(
+      deploy({
+        sessionId: session.sessionId,
+        parentChatroomId: parentId,
+        clientRequestId: 'req-active-cap',
+        backlogItemId: itemId,
+      }),
+      'BREAKOUT_ACTIVE_CAP_REACHED'
+    );
+    expect(await snapshotWrites()).toEqual(before);
+    expect((await itemRow(itemId)).breakoutClaimChatroomId).toBeUndefined();
+  });
+});

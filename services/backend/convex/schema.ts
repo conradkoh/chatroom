@@ -871,6 +871,7 @@ export default defineSchema({
    * Lifecycle: backlog → pending_user_review → closed (or deleted)
    *
    * Items are promoted to chatroom_tasks when the user decides to execute them.
+   * A breakout deploy claim (PR 2) is orthogonal: it never changes `status`.
    */
   chatroom_backlog: defineTable({
     chatroomId: v.id('chatroom_rooms'),
@@ -910,11 +911,22 @@ export default defineSchema({
     // Used to remap attachedTaskIds/parentTaskIds in messages and tasks
     /** @deprecated Migration reference from the backlog split; removable after the reference cleanup migration. */
     legacyTaskId: v.optional(v.id('chatroom_tasks')),
+
+    /**
+     * Breakout deploy claim (PR 2). Set by `createBreakoutRoom` when a parent backlog item is
+     * deployed; cleared only when the owning room is retired. `status` stays the item's own
+     * lifecycle and is never rewritten by a claim.
+     * Invariant: both fields are present together, and `chatroom_rooms` for the id is non-retired.
+     */
+    breakoutClaimChatroomId: v.optional(v.id('chatroom_rooms')),
+    breakoutClaimedAt: v.optional(v.number()),
   })
     .index('by_chatroom', ['chatroomId'])
     .index('by_chatroom_status', ['chatroomId', 'status'])
     .index('by_chatroom_priority', ['chatroomId', 'priority'])
-    .index('by_legacy_task_id', ['legacyTaskId']),
+    .index('by_legacy_task_id', ['legacyTaskId'])
+    // Sparse: Convex omits rows whose indexed field is undefined, so this lists only claimed items.
+    .index('by_breakout_claim', ['breakoutClaimChatroomId']),
 
   // ============================================================================
   // CLI AUTHENTICATION TABLES

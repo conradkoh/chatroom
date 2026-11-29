@@ -8,9 +8,10 @@
  */
 import { ConvexError } from 'convex/values';
 
+import { assertDeployableBacklogItem, claimBacklogItem } from './backlog-claim';
 import { loadBreakoutMachineView } from './breakout-read-model';
 import { BACKEND_ERROR_CODES, type BackendError } from '../../../../config/errorCodes';
-import type { Id } from '../../../../convex/_generated/dataModel';
+import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
 import {
   BREAKOUT_ACTIVE_CAP_PER_PARENT,
@@ -20,6 +21,7 @@ import {
 } from '../../entities/breakout-room';
 import { DEFAULT_TEAM_PRESET_ID, getTeamStructure } from '../../entities/team-presets';
 import { insertChatroomWithTeam } from '../chatroom/create-chatroom';
+import { sendAutomatedUserMessage } from '../chatroom/send-automated-user-message';
 import { enqueueMachineCommand } from '../machine/enqueue-machine-command';
 import { getActiveTeamStructure } from '../team/active-team-structure';
 
@@ -278,10 +280,12 @@ export interface CreateBreakoutRoomInput {
   clientRequestId: string;
   name?: string | undefined;
   teamStructureId?: string | undefined;
-  /** PR 2 seam: seedBacklogItemId is reserved and not part of PR 1. */
   machineId?: string | undefined;
+  /** Deploy: the parent backlog item this room is created for. Claims it in the same transaction. */
+  backlogItemId?: Id<'chatroom_backlog'> | undefined;
 }
 
+// Refusal order is binding: dedupe -> parent -> backlog item -> availability gate -> room insert.
 // fallow-ignore-next-line complexity
 export async function createBreakoutRoom(
   ctx: MutationCtx,
@@ -289,7 +293,7 @@ export async function createBreakoutRoom(
 ): Promise<{ chatroomId: Id<'chatroom_rooms'>; created: boolean }> {
   const { clientRequestId, name } = parseCreateInput(input);
 
-  // A duplicate click returns the room it already made, before any gate can refuse it.
+  // 1. A duplicate click returns the room it already made, before any gate can refuse it.
   const existing = await ctx.db
     .query('chatroom_breakoutRooms')
     .withIndex('by_parent_clientRequestId', (q) =>
@@ -298,7 +302,18 @@ export async function createBreakoutRoom(
     .first();
   if (existing) return { chatroomId: existing.chatroomId, created: false };
 
+  // 2. Parent shape and owner.
   await assertCreatableParent(ctx, input);
+
+  // 3. Deploy precondition, before the availability gate so a stale item never reports Docker.
+  const seedItem = input.backlogItemId
+    ? await assertDeployableBacklogItem(ctx, {
+        backlogItemId: input.backlogItemId,
+        parentChatroomId: input.parentChatroomId,
+      })
+    : null;
+
+  // 4. Availability gate.
   const availability = await resolveBreakoutAvailability(ctx, {
     parentChatroomId: input.parentChatroomId,
     ownerId: input.userId,
@@ -316,6 +331,7 @@ export async function createBreakoutRoom(
     );
   }
 
+  // 5. Room selection and insert.
   const parentTeam = await getActiveTeamStructure(ctx, input.parentChatroomId);
   const structure = getTeamStructure({
     teamId: input.teamStructureId ?? parentTeam?.teamStructureId ?? DEFAULT_TEAM_PRESET_ID,
@@ -326,6 +342,13 @@ export async function createBreakoutRoom(
     name: name && name.length > 0 ? name : `Breakout ${availability.activeCount + 1}`,
     breakoutParentId: input.parentChatroomId,
   });
+
+  // 6. Claim, then the item's content as the room's first user message.
+  if (seedItem) {
+    await claimAndSeedRoom(ctx, { item: seedItem, chatroomId, userId: input.userId });
+  }
+
+  // 7. Lifecycle row, attention row and the ensure command.
   await writeNewRoomRows(ctx, {
     chatroomId,
     parentChatroomId: input.parentChatroomId,
@@ -378,6 +401,31 @@ async function assertCreatableParent(
       BACKEND_ERROR_CODES.BREAKOUT_PARENT_ARCHIVED,
       'The parent chatroom is archived; breakout rooms cannot be created.'
     );
+  }
+}
+
+/**
+ * Deploy: claims the item and writes its content as the room's first user message. It runs in the
+ * create mutation, so a refusal here also rolls back the room insert.
+ */
+async function claimAndSeedRoom(
+  ctx: MutationCtx,
+  input: { item: Doc<'chatroom_backlog'>; chatroomId: Id<'chatroom_rooms'>; userId: Id<'users'> }
+): Promise<void> {
+  await claimBacklogItem(ctx, { item: input.item, chatroomId: input.chatroomId, now: Date.now() });
+  const sent = await sendAutomatedUserMessage(ctx, {
+    chatroomId: input.chatroomId,
+    content: input.item.content,
+    userId: input.userId,
+    startInNewSession: undefined,
+    attachedBacklogItemIds: [input.item._id],
+  });
+  if (!sent.ok) {
+    // A seeded room without its first message would break the deploy contract.
+    throw new ConvexError<BackendError>({
+      code: BACKEND_ERROR_CODES.CONTENT_EMPTY,
+      message: 'The backlog item is empty and cannot seed a room.',
+    });
   }
 }
 

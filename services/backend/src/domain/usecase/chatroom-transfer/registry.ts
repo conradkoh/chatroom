@@ -411,6 +411,12 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
       priority: { rule: 'copy' },
       closeReason: { rule: 'copy' },
       assignedTo: dropDeprecated('D9: backlog items are unassigned in the target room.'),
+      breakoutClaimChatroomId: dropDeprecated(
+        'Breakout rooms are excluded from export; a deploy claim is never carried.'
+      ),
+      breakoutClaimedAt: dropDeprecated(
+        'Breakout rooms are excluded from export; a deploy claim is never carried.'
+      ),
       legacyTaskId: dropDeprecated('Deprecated legacy task link.'),
       chatroomId: { rule: 'system', note: 'Assigned to the imported chatroom.' },
     },

@@ -84,6 +84,8 @@ export const createBreakoutRoom = mutation({
     name: v.optional(v.string()),
     teamStructureId: v.optional(v.string()),
     machineId: v.optional(v.string()),
+    /** Deploy one parent backlog item into the new room. */
+    backlogItemId: v.optional(v.id('chatroom_backlog')),
   },
   handler: async (ctx, args) => {
     const { session } = await requireChatroomAccess(ctx, args.sessionId, args.parentChatroomId);
@@ -94,6 +96,7 @@ export const createBreakoutRoom = mutation({
       ...(args.name !== undefined ? { name: args.name } : {}),
       ...(args.teamStructureId !== undefined ? { teamStructureId: args.teamStructureId } : {}),
       ...(args.machineId !== undefined ? { machineId: args.machineId } : {}),
+      backlogItemId: args.backlogItemId,
     });
     return { chatroomId };
   },

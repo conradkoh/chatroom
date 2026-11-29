@@ -59,6 +59,10 @@ const WRITE_TABLES: TableNames[] = [
   'chatroom_breakoutAttention',
   'chatroom_activeTeamStructures',
   'chatroom_machineCommandInbox',
+  'chatroom_messages',
+  'chatroom_tasks',
+  'chatroom_taskCounts',
+  'chatroom_backlog',
 ];
 
 async function snapshotWrites(): Promise<Record<string, number>> {
@@ -340,6 +344,37 @@ describe('create refusals', () => {
       'BREAKOUT_PARENT_ARCHIVED'
     );
     expect(await snapshotWrites()).toEqual(before);
+  });
+
+  test('a seeded deploy refused on Docker writes nothing and claims nothing', async () => {
+    const { sessionId } = await createTestSession(
+      `bk-seeded-${Math.random().toString(36).slice(2)}`
+    );
+    const { parentId } = await seedReadyParent({
+      sessionId,
+      suffix: `seeded-${Math.random().toString(36).slice(2)}`,
+      dockerState: 'engine_down',
+    });
+    const itemId = await t.mutation(api.backlog.createBacklogItem, {
+      sessionId,
+      chatroomId: parentId,
+      content: 'Seeded but Docker is down',
+      createdBy: 'user',
+    });
+    const before = await snapshotWrites();
+
+    await expectCode(
+      t.mutation(api.breakoutRooms.createBreakoutRoom, {
+        sessionId,
+        parentChatroomId: parentId,
+        clientRequestId: 'req-seeded-docker',
+        backlogItemId: itemId,
+      }),
+      'BREAKOUT_DOCKER_NOT_READY'
+    );
+    expect(await snapshotWrites()).toEqual(before);
+    const item = await t.run((ctx) => ctx.db.get('chatroom_backlog', itemId));
+    expect(item?.breakoutClaimChatroomId).toBeUndefined();
   });
 
   test('BREAKOUT_NESTED_NOT_ALLOWED when the parent is itself a breakout room', async () => {
