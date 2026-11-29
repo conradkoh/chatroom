@@ -121,9 +121,10 @@ Deploy is refused, with nothing written, when:
 - a room cannot be created for any reason listed under "Create a room".
 
 Retiring the room releases its claim, and so does deleting the machine that hosts it. The item keeps
-the status it has, so it is back in the backlog unless it is already in review or closed. A room
-that fails, is restarted or is stopped keeps the claim, and archiving the parent only stops its
-rooms, so the claim survives that too: only the terminal retire releases it.
+the status it has, so it is back in the backlog unless its status is `pending_user_review`, `closed`
+or `deleted`; the claim never changes status. A room that fails, is restarted or is stopped keeps
+the claim, and archiving the parent only stops its rooms, so the claim survives that too: only the
+terminal retire releases it.
 
 ## Workspace and source control
 
