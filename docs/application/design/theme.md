@@ -215,7 +215,7 @@ Tight spacing:         0.5rem (gap-2)
 
 - Row padding: 0.5rem vertical (py-2)
 - Column gap: 0.75-1rem (gap-3/gap-4)
-- Border: 2px bottom (border-b-2)
+- Row divider: 1px bottom (`border-b border-chatroom-border`); the 2px section rule sits above the list, never on its rows
 
 ## Components
 
@@ -260,7 +260,7 @@ Tight spacing:         0.5rem (gap-2)
 
 **Row Structure:**
 
-- 2px bottom border
+- 2px bottom border for data tables (the section tier); compact list rows use the 1px row divider
 - Hover state with subtle background
 - Negative margin expansion on hover
 
@@ -277,7 +277,7 @@ Tight spacing:         0.5rem (gap-2)
 - Small colored label (INFO/WARN/ERROR)
 - Message text
 - Timestamp in muted text
-- 2px bottom border separator
+- 1px bottom row divider (`border-b border-chatroom-border`)
 
 ### Feedback & Notifications
 
@@ -310,7 +310,7 @@ Enforced by the `local/no-toast` ESLint rule (`eslint-rules/no-toast.mjs`): toas
 ### Border Weight
 
 - Section dividers: 2px (`border-b-2`) — section headers, list top rules, action bars, collapsed-section triggers
-- Row dividers: 1px (`border-b border-chatroom-border`) — compact list rows (chatroom sidebar, breakout rooms, retired rooms)
+- Row dividers: 1px (`border-b border-chatroom-border`) — compact list rows (chatroom sidebar, breakout rooms); retired breakout rows carry no per-row divider (their list keeps a 1px top rule)
 - Surface borders: 1px (`border`)
 - Reduced opacity: 10% (`border-opacity-10`)
 
@@ -326,12 +326,12 @@ Enforced by the `local/no-toast` ESLint rule (`eslint-rules/no-toast.mjs`): toas
 Placeholders are the loaded content's structural twin, not a grey box.
 
 - **Row skeletons mirror the row.** Copy the loaded row's box model exactly (`min-h-12`, `px-3 py-2`, the same `border-b`) and the same columns: status dot, name bar, meta bar, status bar, chevron slot. One block per row is a defect — it reads as a slab.
-- **Fill:** `bg-chatroom-text-muted/30` on `bg-chatroom-bg-primary`. Never `bg-muted` on the chatroom panel: it is `#f5f5f5` on `#f5f5f5` in light mode and a flat `#262626` slab in dark mode. Surface tokens (`bg-tertiary`, `bg-hover`) are too weak on the panel to be legible.
+- **Fill:** `bg-chatroom-text-muted/30` on `bg-chatroom-bg-primary`. Never `bg-muted` on the chatroom panel: it is `#f5f5f5` on `#f5f5f5` in light mode and a flat `#262626` slab in dark mode. Surface tokens (`bg-tertiary`, `bg-hover`) are too weak on the panel to be legible. These are peak values: `animate-pulse` drives opacity to 0.5 at the trough, where the same fill reads ≈1.19:1 light / ≈1.13:1 dark — enough to hold the row shape, not text-level contrast.
 - **Variation:** give consecutive rows different bar widths so the placeholder reads as rows, not a table; never render a count, a status colour, a chip or an action in a placeholder.
-- **Dividers:** the placeholder uses the same tier as the rows it stands in for — 1px `border-b border-chatroom-border`. Keep the section's 2px rule above it.
+- **Dividers:** the placeholder uses the same tier as the rows it stands in for — 1px `border-b border-chatroom-border` on active rows, none on retired rows (whose loaded rows carry none either). Keep the section's 2px or 1px rule above it.
 - **Motion:** one `animate-pulse` per block with a per-row `[animation-delay:…]` cascade (150ms steps, as in `WorkingIndicator`), plus `motion-reduce:animate-none`. Never animate a whole row as one element.
-- **Shared classes:** the breakout placeholders own theirs in `apps/webapp/src/modules/chatroom/features/breakout-rooms/lib/breakoutSkeletonClasses.ts`; import them rather than re-deriving the strings.
-- **Region:** container is `role="status"` + `aria-label="Loading <thing>"` + `aria-busy="true"`, every visual child `aria-hidden="true"`, and no focusable descendant. Reference implementations: `ChatroomSidebarSkeleton.tsx`, `BreakoutRoomsLoadingState.tsx`.
+- **Shared classes:** the breakout placeholders own their fill and pulse steps in `apps/webapp/src/modules/chatroom/features/breakout-rooms/lib/breakoutSkeletonClasses.ts`, and the loaded row box they mirror lives in `apps/webapp/src/modules/chatroom/features/breakout-rooms/lib/breakoutRowClasses.ts`; import both rather than re-deriving the strings.
+- **Region:** the `role="status"` + `aria-label="Loading <thing>"` + `aria-busy="true"` wrapper is a plain element (`<div>`); the visual list inside it is `aria-hidden="true"` and no descendant is focusable. Never put `role="status"` on a `<ul>` — that role is not permitted there and it orphans the `listitem` children. Reference implementations: `ChatroomSidebarSkeleton.tsx`, `BreakoutRoomsLoadingState.tsx`.
 
 ## Interactive States
 
