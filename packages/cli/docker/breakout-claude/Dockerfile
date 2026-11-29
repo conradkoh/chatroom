@@ -12,10 +12,11 @@ FROM node:24-bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates tini procps openssh-client ripgrep \
  && rm -rf /var/lib/apt/lists/*
 
-# `npm install -g` resolves the SDK's platform-native Claude Code binary for the build arch, so
-# this one Dockerfile serves linux/amd64 and linux/arm64. Do not pass --omit=optional.
+# `npm install -g` fetches the SDK's ~113 MB platform-native package; a transient ECONNRESET
+# otherwise fails the whole image build, so let npm retry instead of restarting the build.
+# Do not pass --omit=optional.
 COPY chatroom-cli.tgz /tmp/chatroom-cli.tgz
-RUN npm install -g /tmp/chatroom-cli.tgz && rm /tmp/chatroom-cli.tgz \
+RUN npm install -g --fetch-retries=5 --fetch-retry-mintimeout=20000 /tmp/chatroom-cli.tgz && rm /tmp/chatroom-cli.tgz \
  && ln -s "$(node -e "const p=require('path');const a=process.arch==='arm64'?'arm64':'x64';console.log(p.join(p.dirname(require.resolve('@anthropic-ai/claude-agent-sdk-linux-'+a+'/package.json',{paths:['/usr/local/lib/node_modules/chatroom-cli']})),'claude'))")" /usr/local/bin/claude
 
 COPY chatroom-claude-exec chatroom-exec-kill /usr/local/bin/
