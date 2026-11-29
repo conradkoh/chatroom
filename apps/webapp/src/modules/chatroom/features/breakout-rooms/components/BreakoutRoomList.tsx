@@ -42,9 +42,7 @@ export function BreakoutRoomList({
   // fallow-ignore-next-line complexity
   const handleKeyDown = useCallback((event: KeyboardEvent<HTMLUListElement>) => {
     const rows = Array.from(
-      event.currentTarget.querySelectorAll<HTMLButtonElement>(
-        'button[data-testid="breakout-room-row"]'
-      )
+      event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-slot="breakout-room-row"]')
     );
     const index = rows.indexOf(event.target as HTMLButtonElement);
     if (index < 0) return;

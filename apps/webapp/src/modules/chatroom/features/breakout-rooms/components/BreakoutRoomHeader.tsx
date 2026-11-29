@@ -3,18 +3,12 @@
 // Nothing imports this package until UI-2 composes it (see the breakout rooms UI-1 brief).
 // fallow-ignore-file unused-file
 
-import { ArrowLeft, MoreHorizontal, RotateCw } from 'lucide-react';
+import { ArrowLeft, RotateCw } from 'lucide-react';
 
 import { formatRelativeTime } from '../../../workspace/components/shared';
 import type { BreakoutRoomContext } from '../lib/breakoutCopy';
 import { breakoutDotClass, breakoutStatusLabel } from '../lib/breakoutStatusDisplay';
-
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
+import { BREAKOUT_ROOM_ACTION_CLASS, BreakoutRoomActionsMenu } from './BreakoutRoomActionsMenu';
 
 export interface BreakoutRoomHeaderProps {
   context: BreakoutRoomContext;
@@ -123,7 +117,7 @@ export function BreakoutRoomHeader({
             onClick={onRestart}
             disabled={restartDisabledReason !== null}
             title={restartDisabledReason ?? 'Restart room'}
-            className="inline-flex h-8 items-center gap-1 border border-chatroom-border px-2 text-[10px] font-bold uppercase tracking-wider text-chatroom-text-primary hover:bg-chatroom-bg-hover disabled:cursor-not-allowed disabled:opacity-50"
+            className={BREAKOUT_ROOM_ACTION_CLASS}
           >
             <RotateCw size={12} aria-hidden />
             Restart room
@@ -131,24 +125,12 @@ export function BreakoutRoomHeader({
         ) : null}
 
         {context.isReadOnly ? null : (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              data-testid="breakout-header-actions"
-              aria-label="Room actions"
-              className="flex h-8 w-8 items-center justify-center text-chatroom-text-muted hover:bg-chatroom-bg-hover hover:text-chatroom-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chatroom-accent"
-            >
-              <MoreHorizontal size={14} aria-hidden />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem
-                data-testid="breakout-header-retire"
-                onSelect={onRetire}
-                className="text-chatroom-status-error"
-              >
-                Retire room
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <BreakoutRoomActionsMenu
+            ariaLabel="Room actions"
+            triggerTestId="breakout-header-actions"
+            retireTestId="breakout-header-retire"
+            onRetire={onRetire}
+          />
         )}
       </div>
     </div>

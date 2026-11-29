@@ -1,22 +1,10 @@
 'use client';
 
-// Nothing imports this package until UI-2 composes it (see the breakout rooms UI-1 brief).
-// fallow-ignore-file unused-file unused-export
-
-import { ChevronRight, MoreHorizontal, RotateCw } from 'lucide-react';
+import { ChevronRight, RotateCw } from 'lucide-react';
 
 import type { BreakoutRoomRow } from '../lib/breakoutCopy';
 import { breakoutDotClass, breakoutStatusLabel } from '../lib/breakoutStatusDisplay';
-
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-
-const ROW_ACTION_CLASS =
-  'inline-flex h-8 items-center gap-1 border border-chatroom-border px-2 text-[10px] font-bold uppercase tracking-wider text-chatroom-text-primary hover:bg-chatroom-bg-hover disabled:cursor-not-allowed disabled:opacity-50';
+import { BREAKOUT_ROOM_ACTION_CLASS, BreakoutRoomActionsMenu } from './BreakoutRoomActionsMenu';
 
 export interface BreakoutRoomListItemProps {
   room: BreakoutRoomRow;
@@ -53,6 +41,7 @@ export function BreakoutRoomListItem({
       >
         <button
           type="button"
+          data-slot="breakout-room-row"
           data-testid="breakout-room-row"
           data-chatroom-id={room.chatroomId}
           onClick={onOpen}
@@ -99,30 +88,18 @@ export function BreakoutRoomListItem({
               onClick={onRestart}
               disabled={restartDisabledReason !== null}
               title={restartDisabledReason ?? 'Restart room'}
-              className={ROW_ACTION_CLASS}
+              className={BREAKOUT_ROOM_ACTION_CLASS}
             >
               <RotateCw size={12} aria-hidden />
               Restart room
             </button>
           ) : null}
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              data-testid="breakout-room-actions"
-              aria-label={`Room actions for ${room.name}`}
-              className="flex h-8 w-8 items-center justify-center text-chatroom-text-muted hover:bg-chatroom-bg-hover hover:text-chatroom-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chatroom-accent"
-            >
-              <MoreHorizontal size={14} aria-hidden />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem
-                data-testid="breakout-room-retire"
-                onSelect={onRetire}
-                className="text-chatroom-status-error"
-              >
-                Retire room
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <BreakoutRoomActionsMenu
+            ariaLabel={`Room actions for ${room.name}`}
+            triggerTestId="breakout-room-actions"
+            retireTestId="breakout-room-retire"
+            onRetire={onRetire}
+          />
         </div>
       </div>
     </li>

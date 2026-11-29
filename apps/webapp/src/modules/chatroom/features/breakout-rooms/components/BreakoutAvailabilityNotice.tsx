@@ -67,12 +67,6 @@ export function BreakoutAvailabilityNotice({
 
       {isDockerReason(reason) && availability.machineId ? (
         <div className="flex items-center justify-end gap-2">
-          <span
-            aria-hidden
-            className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted"
-          >
-            Refresh capabilities
-          </span>
           <MachineCapabilitiesRefreshButton
             chatroomId={availability.parentChatroomId}
             machineId={availability.machineId}
