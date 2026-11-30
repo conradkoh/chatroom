@@ -15,7 +15,10 @@ const AVAILABILITY: BreakoutAvailability = {
   machineId: 'machine-1',
   machineName: 'laptop-m2',
   dockerState: 'ready',
-  claudeCredentialConfigured: true,
+  credentials: {
+    anthropic: { configured: true },
+    opencode: { configured: false },
+  },
   machineOnline: true,
   runningCount: 0,
   runningCap: 3,
@@ -24,7 +27,10 @@ const AVAILABILITY: BreakoutAvailability = {
   activeCap: 20,
   canCreate: false,
   blockedReason: 'parent_archived',
-  credentialCommand: 'chatroom machine breakout-credential set',
+  credentialCommands: {
+    anthropic: 'chatroom machine breakout-credential set',
+    opencode: 'chatroom machine breakout-credential set --provider opencode',
+  },
 };
 
 describe('assertBreakoutAvailable', () => {

@@ -1,9 +1,11 @@
 /**
  * Agent-target guard for breakout rooms.
  *
- * PR 1 runs only Claude-SDK harnesses, in the room's own container, on the room's own machine and
- * workspace. Any other target would run an unsupported harness against a workspace the room does
- * not own, so it is refused before a config is written or a command is enqueued.
+ * A breakout room runs one of three container harnesses (claude-sdk, opencode-sdk, pi-sdk), in the
+ * room's own container, on the room's own machine and workspace. Each needs its provider's
+ * credential stored on that machine. Any other target would run an unsupported harness against a
+ * workspace the room does not own, so it is refused before a config is written or a command is
+ * enqueued.
  *
  * No-op for a main room and for a missing chatroom (the callers own those errors).
  */
@@ -13,7 +15,12 @@ import { ConvexError } from 'convex/values';
 import { BACKEND_ERROR_CODES, type BackendError } from '../../../../config/errorCodes';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
-import { BREAKOUT_SUPPORTED_HARNESSES } from '../../entities/breakout-room';
+import {
+  BREAKOUT_CREDENTIAL_COMMANDS,
+  BREAKOUT_PROVIDER_FOR_HARNESS,
+  BREAKOUT_SUPPORTED_HARNESSES,
+  type BreakoutSupportedHarness,
+} from '../../entities/breakout-room';
 
 export interface AssertBreakoutAgentTargetInput {
   chatroomId: Id<'chatroom_rooms'>;
@@ -34,6 +41,34 @@ export async function assertBreakoutAgentTarget(
   const room = await loadProvisionedRoom(ctx, input.chatroomId);
   assertSameMachine(room, input.machineId);
   assertSameWorkingDir(room, input.workingDir);
+  await assertHarnessCredential(ctx, room.machineId, input.agentHarness);
+}
+
+/**
+ * The room's machine must hold the credential the chosen harness needs. Presence only: the secret
+ * never reaches the backend.
+ */
+async function assertHarnessCredential(
+  ctx: MutationCtx,
+  machineId: string,
+  agentHarness: string
+): Promise<void> {
+  // assertSupportedHarness has already proven membership.
+  const provider = BREAKOUT_PROVIDER_FOR_HARNESS[agentHarness as BreakoutSupportedHarness];
+  const capability = await ctx.db
+    .query('chatroom_machineBreakoutCapabilities')
+    .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
+    .first();
+  const configured =
+    provider === 'anthropic'
+      ? capability?.claudeCredential.configured === true
+      : capability?.opencodeCredential?.configured === true;
+  if (configured) return;
+  throw new ConvexError<BackendError>({
+    code: BACKEND_ERROR_CODES.BREAKOUT_HARNESS_CREDENTIAL_MISSING,
+    message: `No ${provider} credential is stored on machine ${machineId}. Run \`${BREAKOUT_CREDENTIAL_COMMANDS[provider]}\` on that machine.`,
+    fields: [provider],
+  });
 }
 
 function assertSupportedHarness(agentHarness: string): void {
