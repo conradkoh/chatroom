@@ -31,5 +31,5 @@ The handoff message was the only carrier of specialist substance. A specialist w
 
 - Prompts render kind literals from the entity and never restate the author matrix (see [Per-team prompt isolation](/architecture/team-prompt-isolation.md)).
 - The coordinator's package body carries citations, not decisions; the specifier reads each cited document before it briefs.
-- The four `artifacts.*` reads remain for the webapp path; the `artifact` CLI group is gone.
+- The webapp reads documents through `documents.list`/`documents.get` for the body and `artifacts.getVersions` for a version chain; the `artifact` CLI group is gone. `artifacts.get`, `getMany` and `listByChatroom` have no webapp caller any more (`ArtifactRenderer.tsx`, their only consumer, was unreachable and is deleted), and they remain only for the reserved `attachedArtifactIds` path, which still has no renderer.
 - A document version leaves one timeline row; the body is still read only through `documents.get`, and no migration backfills rows for documents published earlier.

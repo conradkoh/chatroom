@@ -123,8 +123,6 @@
     "apps/webapp/src/modules/chatroom/components/AgentControls.tsx:shouldDeferInitUntilWorkspacesLoad",
     "apps/webapp/src/modules/chatroom/components/AgentPanel/InlineAgentCard.tsx:formatLastSeen",
     "apps/webapp/src/modules/chatroom/components/AgentPanel/InlineAgentCard.tsx:resolveMachineHostname",
-    "apps/webapp/src/modules/chatroom/components/ArtifactRenderer.tsx:ArtifactChip",
-    "apps/webapp/src/modules/chatroom/components/ArtifactRenderer.tsx:AttachedArtifacts",
     "apps/webapp/src/modules/chatroom/components/CommandPalette/commandPaletteRows.ts:filterCommandsForSearchWithBlacklist",
     "apps/webapp/src/modules/chatroom/components/CommandPalette/index.ts:CommandOutputPanel",
     "apps/webapp/src/modules/chatroom/components/ErrorBoundary.tsx:ErrorBoundary",
