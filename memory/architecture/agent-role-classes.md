@@ -52,6 +52,23 @@ permission that lives only in prose drifts silently the moment a role file is ed
    resolver. Appending in the resolver was rejected because four dispatch assertions and two guidance
    snapshots pin its identity and exact output, so the change would force `toContain` weakenings for a
    rendering concern.
+10. **One authored source per rule; a role states only its stance.** The duplicated file-edit
+    prohibitions were removed from the seven advisory role bodies, the thirteen identity descriptions
+    across the four per-team `role-identity.ts` catalogues, and
+    `services/backend/prompts/teams/trio/prompts/specifier.ts`. Each role keeps the stance only it can
+    state — the architect hands back one design and does not implement it, the verifier produces no
+    deliverable and runs no builds or linters — and the class sentence is the only authored source of
+    the file-edit rule. Auditing the two copies together instead was rejected: two sources may
+    disagree, and identical copies invite drift.
+11. **The `triage` regression-test grant is an accepted exception, recorded rather than violated or
+    removed.** `triage` is class `exploration`, whose rule forbids editing repository files, yet
+    `services/backend/prompts/cli/roles/triage.ts` step 3 keeps "A focused regression test may be
+    written as evidence. Do not edit implementation files." The test it may write is the evidence its
+    research document reports for the diagnosis, and the same sentence excludes implementation files,
+    so the grant is narrower than an edit. Removing it would drop a diagnostic capability, and
+    reclassifying `triage` as `work` would widen everything else that class permits; the exception is
+    therefore documented in `docs/conventions/agent-role-classes.md` and pinned by
+    `services/backend/prompts/cli/roles/role-edit-stance.test.ts`.
 
 ## Consequences
 
@@ -61,8 +78,15 @@ permission that lives only in prose drifts silently the moment a role file is ed
 - The class sentence is one line in each rendered role prompt and one line per role in the
   characterisation snapshots.
 - The sidebar grouping derives from `groupAgentRolesByClass` with no new data plumbing.
-- Duplicated file-edit prohibitions in the eight specialist role bodies are still present until the
-  prompt-engineer package removes them; the class sentence is the only audited source.
+- The duplicated file-edit prohibitions were removed from the seven advisory role bodies (`architect`,
+  `product-manager`, `researcher`, `reviewer`, `triage`, `verifier`, `uiux-engineer`) and from the
+  thirteen identity descriptions across the four per-team `role-identity.ts` catalogues; the class
+  sentence is the only authored source.
+- `services/backend/prompts/cli/roles/role-edit-stance.test.ts` pins each role's surviving stance and
+  fails when a forbidden-class role loses its class sentence or regrows a removed phrase.
+  `prompt-engineer` and `game-asset-designer` are the two `work`-class roles whose own guidance is
+  deliberately stricter, so the guard asserts the permissive class rule and the stricter stance on
+  both sides.
 
 ## Related
 
