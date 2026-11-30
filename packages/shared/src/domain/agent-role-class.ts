@@ -29,9 +29,6 @@ export const AGENT_ROLE_CLASSES = [
   AgentRoleClass.Work,
 ] as const;
 
-/** Group key for custom, retired and unknown roles; never a class. */
-export const UNCLASSIFIED_AGENT_ROLE_CLASS = 'unclassified' as const;
-
 /** Label for the unclassified group. */
 export const UNCLASSIFIED_AGENT_ROLE_CLASS_LABEL = 'Unclassified';
 
