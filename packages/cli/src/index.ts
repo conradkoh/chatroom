@@ -567,7 +567,7 @@ harnessCommand
 
 const breakoutCredentialCommand = machineCommand
   .command('breakout-credential')
-  .description('Store or remove the Claude credential used by breakout room containers');
+  .description('Store or remove a provider credential used by breakout room containers');
 
 const BREAKOUT_CREDENTIAL_HELP = `
 The secret is read from piped stdin, or from a hidden prompt in a terminal. It is
@@ -575,12 +575,17 @@ never accepted as a command-line option and is never printed.
 
   claude setup-token | chatroom machine breakout-credential set
   chatroom machine breakout-credential set --api-key   # ANTHROPIC_API_KEY instead
+  printenv OPENCODE_API_KEY | chatroom machine breakout-credential set --provider opencode
   chatroom machine breakout-credential status
-  chatroom machine breakout-credential remove
+  chatroom machine breakout-credential remove [--provider opencode]
 
-It is stored only on this machine (~/.chatroom/breakout/claude-credential.json,
-mode 0600) for the current Convex environment. The chatroom backend records only
-whether a credential is configured and its kind.
+Providers: anthropic (default) stores a Claude setup token or API key; opencode
+stores an OpenCode API key (OPENCODE_API_KEY), used by the OpenCode and Pi agents.
+
+It is stored only on this machine (~/.chatroom/breakout/credentials.json, mode
+0600) for the current Convex environment. A legacy claude-credential.json is still
+read for anthropic. The chatroom backend records only whether a credential is
+configured and its kind.
 
 Compliance: Anthropic documents that Agent SDK products should authenticate with
 API keys. The OAuth token path is the default because it needs no API key; use
@@ -604,32 +609,38 @@ async function runBreakoutCredentialCommand(run: () => Promise<void>): Promise<v
 
 breakoutCredentialCommand
   .command('set')
-  .description(
-    'Store the Claude credential for breakout room containers (reads the secret from stdin)'
+  .description('Store a breakout provider credential (reads the secret from stdin)')
+  .option('--provider <provider>', 'Credential provider: anthropic (default) or opencode')
+  .option(
+    '--api-key',
+    'Store an Anthropic API key instead of a Claude setup token (anthropic only)'
   )
-  .option('--api-key', 'Store an Anthropic API key instead of a Claude setup token')
   .addHelpText('after', BREAKOUT_CREDENTIAL_HELP)
-  .action(async (options: { apiKey?: boolean | undefined }) =>
+  .action(async (options: { apiKey?: boolean | undefined; provider?: string | undefined }) =>
     runBreakoutCredentialCommand(async () => {
       const { breakoutCredentialSet } = await import('./commands/machine/breakout-credential.js');
-      await breakoutCredentialSet({ apiKey: options.apiKey === true });
+      await breakoutCredentialSet({
+        apiKey: options.apiKey === true,
+        provider: options.provider,
+      });
     })
   );
 
 breakoutCredentialCommand
   .command('remove')
-  .description('Remove the stored Claude credential for breakout room containers')
-  .action(async () =>
+  .description('Remove a stored breakout provider credential')
+  .option('--provider <provider>', 'Credential provider: anthropic (default) or opencode')
+  .action(async (options: { provider?: string | undefined }) =>
     runBreakoutCredentialCommand(async () => {
       const { breakoutCredentialRemove } =
         await import('./commands/machine/breakout-credential.js');
-      await breakoutCredentialRemove();
+      await breakoutCredentialRemove({ provider: options.provider });
     })
   );
 
 breakoutCredentialCommand
   .command('status')
-  .description('Report whether a Claude credential is stored for breakout room containers')
+  .description('Report the stored credential for every breakout provider')
   .action(async () =>
     runBreakoutCredentialCommand(async () => {
       const { breakoutCredentialStatus } =

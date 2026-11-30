@@ -22,7 +22,7 @@ import type { BreakoutAvailability, BreakoutRoomSeed } from '../lib/breakoutCopy
 import {
   busyAttribute,
   createReasonLine,
-  credentialMachine,
+  credentialLinesOf,
   isCreateAllowed,
   machineLine,
   reportSubmitting,
@@ -195,7 +195,7 @@ export function CreateBreakoutRoomDialog({
             onTeamChange={handleTeamChange}
             machineName={machineLine(availability)}
           />
-          <BreakoutCredentialSection machineName={credentialMachine(availability)} />
+          <BreakoutCredentialSection lines={credentialLinesOf(availability)} />
           <BreakoutAvailabilitySection
             availability={availability}
             onOpenWorkspaceSettings={onOpenWorkspaceSettings}

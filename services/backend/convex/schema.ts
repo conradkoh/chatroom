@@ -5,9 +5,9 @@ import { storedFileTreeDeltaOperationValidator } from './lib/fileTreeDeltaOps';
 import { taskEnvelopeV1Validator } from './lib/taskEnvelope';
 import { agentHarnessValidator, agentTypeValidator } from '../src/domain/entities/agent';
 import {
-  breakoutCredentialKindValidator,
   breakoutDockerCapabilityValidator,
   breakoutLifecycleValidator,
+  breakoutProviderCredentialValidator,
 } from '../src/domain/entities/breakout-room';
 import { workspaceAgentConfigInboxEventValidator } from '../src/domain/entities/chatroom-workspace-agent-config-inbox';
 import { workspaceTaskInboxEventValidator } from '../src/domain/entities/chatroom-workspace-task-inbox';
@@ -2366,14 +2366,13 @@ export default defineSchema({
     .index('by_chatroomId', ['chatroomId'])
     .index('by_machineId', ['machineId']),
 
-  /** One row per machine: Docker readiness plus whether a Claude credential is stored locally. */
+  /** One row per machine: Docker readiness plus which provider credentials are stored locally. */
   chatroom_machineBreakoutCapabilities: defineTable({
     machineId: v.string(),
     docker: breakoutDockerCapabilityValidator,
-    claudeCredential: v.object({
-      configured: v.boolean(),
-      kind: v.optional(breakoutCredentialKindValidator),
-    }),
+    claudeCredential: breakoutProviderCredentialValidator,
+    /** Absent for rows written before PR 3; read as `{ configured: false }`. */
+    opencodeCredential: v.optional(breakoutProviderCredentialValidator),
     checkedAt: v.number(),
     updatedAt: v.number(),
   }).index('by_machineId', ['machineId']),

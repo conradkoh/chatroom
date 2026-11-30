@@ -41,7 +41,6 @@ function availability(overrides: Partial<BreakoutAvailability> = {}): BreakoutAv
     machineId: 'machine-1',
     machineName: 'laptop-m2',
     dockerState: 'ready',
-    claudeCredentialConfigured: true,
     machineOnline: true,
     runningCount: 0,
     runningCap: 3,
@@ -49,7 +48,14 @@ function availability(overrides: Partial<BreakoutAvailability> = {}): BreakoutAv
     activeCount: 0,
     activeCap: 20,
     canCreate: true,
-    credentialCommand: 'chatroom machine breakout-credential set',
+    credentials: {
+      anthropic: { configured: true },
+      opencode: { configured: false },
+    },
+    credentialCommands: {
+      anthropic: 'chatroom machine breakout-credential set',
+      opencode: 'chatroom machine breakout-credential set --provider opencode',
+    },
     ...overrides,
   };
 }
@@ -115,6 +121,80 @@ describe('CreateBreakoutRoomDialog', () => {
     expect(screen.getByText('Claude token: stored on laptop-m2')).toBeInTheDocument();
   });
 
+  it('lists every stored provider credential', () => {
+    renderDialog({
+      availability: availability({
+        credentials: {
+          anthropic: { configured: true, kind: 'oauth_token' },
+          opencode: { configured: true, kind: 'api_key' },
+        },
+      }),
+    });
+    expect(screen.getByText('Claude token: stored on laptop-m2')).toBeInTheDocument();
+    expect(screen.getByText('OpenCode key: stored on laptop-m2')).toBeInTheDocument();
+  });
+
+  it('shows only the OpenCode line on an OpenCode-only machine', () => {
+    renderDialog({
+      availability: availability({
+        credentials: {
+          anthropic: { configured: false },
+          opencode: { configured: true, kind: 'api_key' },
+        },
+      }),
+    });
+    expect(screen.queryByText('Claude token: stored on laptop-m2')).toBeNull();
+    expect(screen.getByText('OpenCode key: stored on laptop-m2')).toBeInTheDocument();
+  });
+
+  it('renders the reason and one command per provider when no breakout credential is stored', () => {
+    renderDialog({
+      availability: availability({
+        canCreate: false,
+        blockedReason: 'no_breakout_credential',
+        credentials: {
+          anthropic: { configured: false },
+          opencode: { configured: false },
+        },
+      }),
+    });
+
+    expect(screen.getByTestId('breakout-availability-notice')).toHaveTextContent(
+      'No breakout credential is stored on laptop-m2. Store a Claude token or an OpenCode key.'
+    );
+    expect(screen.getByTestId('breakout-credential-command-anthropic')).toHaveTextContent(
+      'chatroom machine breakout-credential set'
+    );
+    expect(screen.getByTestId('breakout-credential-command-opencode')).toHaveTextContent(
+      'chatroom machine breakout-credential set --provider opencode'
+    );
+    expect(screen.getByTestId('create-breakout-room-submit')).toBeDisabled();
+  });
+
+  it('creates on an OpenCode-only machine: the stored line, no notice, submit enabled', async () => {
+    const user = userEvent.setup();
+    const { onCreated } = renderDialog({
+      availability: availability({
+        canCreate: true,
+        credentials: {
+          anthropic: { configured: false },
+          opencode: { configured: true, kind: 'api_key' },
+        },
+      }),
+    });
+
+    expect(screen.getByText('OpenCode key: stored on laptop-m2')).toBeInTheDocument();
+    expect(screen.queryByText('Claude token: stored on laptop-m2')).toBeNull();
+    expect(screen.queryByTestId('breakout-availability-notice')).toBeNull();
+    expect(screen.queryByTestId('breakout-credential-command-opencode')).toBeNull();
+    expect(screen.getByTestId('create-breakout-room-submit')).not.toBeDisabled();
+
+    await user.click(screen.getByTestId('create-breakout-room-submit'));
+
+    await waitFor(() => expect(mocks.createRoom).toHaveBeenCalledTimes(1));
+    expect(onCreated).toHaveBeenCalledWith('room-9');
+  });
+
   it('creates with the parent team and no name key when the name is blank', async () => {
     const user = userEvent.setup();
     const { onOpenChange, onCreated } = renderDialog();
@@ -165,8 +245,8 @@ describe('CreateBreakoutRoomDialog', () => {
       "Docker status on laptop-m2 is not known yet. Refresh the machine's capabilities.",
     ],
     [
-      'claude_credential_missing',
-      'No Claude token is stored on laptop-m2. Run this command on that machine:',
+      'no_breakout_credential',
+      'No breakout credential is stored on laptop-m2. Store a Claude token or an OpenCode key.',
     ],
     [
       'running_cap_reached',

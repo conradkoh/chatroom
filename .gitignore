@@ -29,6 +29,6 @@ packages/cli/src/daemon/local-web/client/build/
 packages/cli/.npm-publish/
 
 # Breakout image build context (packed by `pnpm --filter chatroom-cli breakout-image:build`)
-packages/cli/docker/breakout-claude/chatroom-cli.tgz
+packages/cli/docker/breakout/chatroom-cli.tgz
 .vercel
 .env*

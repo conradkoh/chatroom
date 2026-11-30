@@ -1,4 +1,5 @@
 import { renderHook } from '@testing-library/react';
+import { BREAKOUT_SUPPORTED_HARNESSES } from '@workspace/backend/src/domain/entities/breakout-room';
 import type { FunctionReference } from 'convex/server';
 import { getFunctionName } from 'convex/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -36,7 +37,7 @@ function context(overrides: Partial<BreakoutRoomContext> = {}): BreakoutRoomCont
     displayStatus: 'running',
     isReadOnly: false,
     canSend: true,
-    supportedHarnesses: ['claude-sdk'] as const,
+    supportedHarnesses: BREAKOUT_SUPPORTED_HARNESSES,
     ...overrides,
   };
 }

@@ -21,7 +21,6 @@ function availability(overrides: Partial<BreakoutAvailability> = {}): BreakoutAv
     machineId: 'machine-1',
     machineName: 'laptop-m2',
     dockerState: 'ready',
-    claudeCredentialConfigured: true,
     machineOnline: true,
     runningCount: 0,
     runningCap: 3,
@@ -29,7 +28,14 @@ function availability(overrides: Partial<BreakoutAvailability> = {}): BreakoutAv
     activeCount: 0,
     activeCap: 20,
     canCreate: true,
-    credentialCommand: 'chatroom machine breakout-credential set',
+    credentials: {
+      anthropic: { configured: true },
+      opencode: { configured: false },
+    },
+    credentialCommands: {
+      anthropic: 'chatroom machine breakout-credential set',
+      opencode: 'chatroom machine breakout-credential set --provider opencode',
+    },
     ...overrides,
   };
 }

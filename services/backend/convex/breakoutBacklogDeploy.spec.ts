@@ -670,7 +670,7 @@ describe('refusals', () => {
     expect((await itemRow(itemId)).breakoutClaimChatroomId).toBeUndefined();
   });
 
-  test('a missing Claude credential is refused with no writes', async () => {
+  test('a missing breakout credential is refused with no writes', async () => {
     const { parentId } = await seedReadyParent({
       sessionId: session.sessionId,
       suffix: `cred-${Math.random().toString(36).slice(2)}`,
@@ -686,7 +686,7 @@ describe('refusals', () => {
         clientRequestId: 'req-cred',
         backlogItemId: itemId,
       }),
-      'BREAKOUT_CLAUDE_CREDENTIAL_MISSING'
+      'BREAKOUT_HARNESS_CREDENTIAL_MISSING'
     );
     expect(await snapshotWrites()).toEqual(before);
     expect((await itemRow(itemId)).breakoutClaimChatroomId).toBeUndefined();

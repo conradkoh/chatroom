@@ -7,7 +7,7 @@ import type { BreakoutRuntimeSpec } from '../../infrastructure/local/breakout/br
 
 const CHATROOM = 'room1';
 const WORKSPACE = '/home/u/.chatroom/breakout/rooms/room1/workspace';
-const IMAGE = 'ghcr.io/conradkoh/chatroom-breakout-claude:1.2.3';
+const IMAGE = 'ghcr.io/conradkoh/chatroom-breakout:1.2.3';
 
 function liveSpec(overrides: Partial<BreakoutRuntimeSpec> = {}): BreakoutRuntimeSpec {
   return {
@@ -40,10 +40,8 @@ function ensureDeps(overrides: Partial<BreakoutEnsureDeps> = {}) {
       serverVersion: '29.4.0',
       operatingSystem: 'OrbStack',
     })),
-    getCredential: vi.fn(async () => ({
-      kind: 'oauth_token' as const,
-      secret: 'sk-ant-oat-x',
-      updatedAt: 1,
+    getCredentials: vi.fn(async () => ({
+      anthropic: { kind: 'oauth_token' as const, secret: 'sk-ant-oat-x', updatedAt: 1 },
     })),
     seedWorkspace: effects.seedWorkspace,
     ensureContainer: effects.ensureContainer,
@@ -164,18 +162,34 @@ describe('handleBreakoutEnsure', () => {
       expect(reports).toEqual([
         expect.objectContaining({ kind: 'failed', code: 'BREAKOUT_DOCKER_NOT_READY' }),
       ]);
-      expect(deps.getCredential).not.toHaveBeenCalled();
+      expect(deps.getCredentials).not.toHaveBeenCalled();
       expect(effects.seedWorkspace).not.toHaveBeenCalled();
     }
   );
 
-  it('reports BREAKOUT_CLAUDE_CREDENTIAL_MISSING without seeding', async () => {
-    const { deps, reports, effects } = ensureDeps({ getCredential: vi.fn(async () => null) });
+  it('admits a machine holding only the OpenCode credential', async () => {
+    const { deps, reports } = ensureDeps({
+      getCredentials: vi.fn(async () => ({
+        opencode: { kind: 'api_key' as const, secret: 'sk-oc-x', updatedAt: 1 },
+      })),
+    });
 
     await handleBreakoutEnsure(deps, ENSURE);
 
     expect(reports).toEqual([
-      expect.objectContaining({ kind: 'failed', code: 'BREAKOUT_CLAUDE_CREDENTIAL_MISSING' }),
+      { kind: 'progress', step: 'seeding' },
+      { kind: 'progress', step: 'pulling_image' },
+      { kind: 'running', workingDir: WORKSPACE, imageRef: IMAGE },
+    ]);
+  });
+
+  it('reports BREAKOUT_HARNESS_CREDENTIAL_MISSING without seeding when no provider credential is stored', async () => {
+    const { deps, reports, effects } = ensureDeps({ getCredentials: vi.fn(async () => ({})) });
+
+    await handleBreakoutEnsure(deps, ENSURE);
+
+    expect(reports).toEqual([
+      expect.objectContaining({ kind: 'failed', code: 'BREAKOUT_HARNESS_CREDENTIAL_MISSING' }),
     ]);
     expect(effects.seedWorkspace).not.toHaveBeenCalled();
   });

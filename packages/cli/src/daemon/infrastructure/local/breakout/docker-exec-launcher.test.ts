@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  createDockerExecClaudeSpawner,
-  type BreakoutExecTarget,
-} from './docker-exec-claude-launcher.js';
+import type { BreakoutExecTarget } from './breakout-exec-target.js';
+import { createDockerExecClaudeSpawner, createDockerExecSpawner } from './docker-exec-launcher.js';
 import { createFakeDockerCli } from './testing/fake-docker-cli.js';
 
 const WORKSPACE = '/home/u/.chatroom/breakout/rooms/room1/workspace';
 const SECRET = 'sk-ant-oat-SECRET';
+const OPENCODE_SECRET = 'sk-opencode-SECRET';
 
 function target(overrides: Partial<BreakoutExecTarget> = {}): BreakoutExecTarget {
   return {
@@ -15,10 +14,11 @@ function target(overrides: Partial<BreakoutExecTarget> = {}): BreakoutExecTarget
     containerName: 'chatroom-breakout-room1',
     hostWorkspaceDir: WORKSPACE,
     ensureRunning: async () => undefined,
-    credential: { kind: 'oauth_token', secret: SECRET, updatedAt: 1 },
+    credentials: { anthropic: { kind: 'oauth_token', secret: SECRET, updatedAt: 1 } },
     breakoutSessionId: 'session-abc',
     containerConvexUrl: 'http://host.docker.internal:3210',
     gatewayUrl: 'http://host.docker.internal:41000',
+    opencodeHostPort: async () => 54321,
     ...overrides,
   };
 }
@@ -62,7 +62,7 @@ describe('createDockerExecClaudeSpawner', () => {
     const argv = docker.spawns[0]!.args;
     const tail = argv.slice(argv.indexOf('chatroom-breakout-room1'));
     expect(tail[0]).toBe('chatroom-breakout-room1');
-    expect(tail[1]).toBe('/usr/local/bin/chatroom-claude-exec');
+    expect(tail[1]).toBe('/usr/local/bin/chatroom-exec');
     expect(tail[2]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
     expect(tail.slice(3)).toEqual([
       '--',
@@ -119,7 +119,7 @@ describe('createDockerExecClaudeSpawner', () => {
     child.kill('SIGTERM');
 
     const argv = docker.spawns[0]!.args;
-    const execId = argv[argv.indexOf('/usr/local/bin/chatroom-claude-exec') + 1];
+    const execId = argv[argv.indexOf('/usr/local/bin/chatroom-exec') + 1];
     const killCall = docker.calls.find(
       (call) => call.args[0] === 'exec' && call.args.includes('/usr/local/bin/chatroom-exec-kill')
     );
@@ -129,6 +129,52 @@ describe('createDockerExecClaudeSpawner', () => {
       '/usr/local/bin/chatroom-exec-kill',
       execId,
       'SIGTERM',
+    ]);
+  });
+
+  it('runs an opencode-sdk turn whose only provider variable is OPENCODE_API_KEY', () => {
+    const docker = createFakeDockerCli();
+    createDockerExecSpawner(
+      docker,
+      target({
+        credentials: {
+          anthropic: { kind: 'api_key', secret: SECRET, updatedAt: 1 },
+          opencode: { kind: 'api_key', secret: OPENCODE_SECRET, updatedAt: 2 },
+        },
+      }),
+      {
+        harness: 'opencode-sdk',
+        argv: ['opencode', 'serve', '--hostname', '0.0.0.0', '--port', '4096'],
+      }
+    );
+
+    const call = docker.spawns[0]!;
+    const providerNames = call.args.filter((arg) =>
+      [
+        'OPENCODE_API_KEY',
+        'OPENCODE_GO_API_KEY',
+        'PI_API_KEY',
+        'ANTHROPIC_API_KEY',
+        'CLAUDE_CODE_OAUTH_TOKEN',
+      ].includes(arg)
+    );
+    expect(providerNames).toEqual(['OPENCODE_API_KEY']);
+    expect(call.args.some((arg) => arg.includes(OPENCODE_SECRET))).toBe(false);
+    expect(call.args.some((arg) => arg.includes(SECRET))).toBe(false);
+    expect(call.env!.OPENCODE_API_KEY).toBe(OPENCODE_SECRET);
+    expect(call.env).not.toHaveProperty('ANTHROPIC_API_KEY');
+    expect(call.env).not.toHaveProperty('CLAUDE_CODE_OAUTH_TOKEN');
+
+    const tail = call.args.slice(call.args.indexOf('chatroom-breakout-room1'));
+    expect(tail[1]).toBe('/usr/local/bin/chatroom-exec');
+    expect(tail.slice(3)).toEqual([
+      '--',
+      'opencode',
+      'serve',
+      '--hostname',
+      '0.0.0.0',
+      '--port',
+      '4096',
     ]);
   });
 });

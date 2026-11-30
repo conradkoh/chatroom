@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import {
   BREAKOUT_ACTIVE_CAP_PER_PARENT,
   BREAKOUT_LIFECYCLE_ERROR_CODES,
+  BREAKOUT_PROVIDER_FOR_HARNESS,
   BREAKOUT_RUNNING_CAP_PER_MACHINE,
   BREAKOUT_SUPPORTED_HARNESSES,
   breakoutContainerName,
@@ -171,8 +172,13 @@ describe('breakout constants', () => {
     expect(BREAKOUT_ACTIVE_CAP_PER_PARENT).toBe(20);
   });
 
-  test('PR 1 supports the Claude SDK only', () => {
-    expect([...BREAKOUT_SUPPORTED_HARNESSES]).toEqual(['claude-sdk']);
+  test('the room image runs the three container harnesses and maps each to its provider', () => {
+    expect([...BREAKOUT_SUPPORTED_HARNESSES]).toEqual(['claude-sdk', 'opencode-sdk', 'pi-sdk']);
+    expect(BREAKOUT_PROVIDER_FOR_HARNESS).toEqual({
+      'claude-sdk': 'anthropic',
+      'opencode-sdk': 'opencode',
+      'pi-sdk': 'opencode',
+    });
   });
 
   test('daemon-only lifecycle failure codes are exactly the five documented ones', () => {

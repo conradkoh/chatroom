@@ -10,10 +10,12 @@ import {
   createBreakoutRuntimeRegistry,
   type BreakoutRuntimeSpec,
 } from './breakout-runtime-registry.js';
-import { createFakeDockerCli } from './testing/fake-docker-cli.js';
+import { createFakeDockerCli, type FakeDockerCli } from './testing/fake-docker-cli.js';
+import type { BreakoutCredentials } from '../../../../infrastructure/breakout/breakout-credential-store.js';
 import { asConvexSessionId } from '../../../entry/daemon-types.js';
 
 const CREDENTIAL = { kind: 'oauth_token' as const, secret: 'sk-ant-oat-SECRET', updatedAt: 1 };
+const OPENCODE = { kind: 'api_key' as const, secret: 'sk-opencode-SECRET', updatedAt: 2 };
 
 let home: string;
 
@@ -42,15 +44,19 @@ interface Harness {
   query: ReturnType<typeof vi.fn>;
   mutation: ReturnType<typeof vi.fn>;
   ensureGatewayStarted: ReturnType<typeof vi.fn>;
+  docker: FakeDockerCli;
 }
 
 function setup(options: {
   spec?: BreakoutRuntimeSpec | null;
-  credential?: typeof CREDENTIAL | null;
+  credentials?: BreakoutCredentials;
   convexUrl?: string;
   sessionIds?: string[];
   ensureGatewayStarted?: () => Promise<{ containerUrl: string }>;
+  docker?: FakeDockerCli;
 }): Harness {
+  const docker = options.docker ?? createFakeDockerCli();
+  const credentials = options.credentials ?? { anthropic: CREDENTIAL };
   const spec = options.spec === undefined ? liveSpec() : options.spec;
   const sessionIds = [...(options.sessionIds ?? ['session-1'])];
   const query = vi.fn(async (endpoint: unknown) =>
@@ -66,17 +72,16 @@ function setup(options: {
     sessionId: asConvexSessionId('daemon-session'),
     convexUrl: options.convexUrl ?? 'http://127.0.0.1:3210',
     backend: { query, mutation } as never,
-    docker: createFakeDockerCli(),
+    docker,
     cliVersion: '1.2.3',
     gateway: { ensureStarted: ensureGatewayStarted },
     env: {},
     homeDir: home,
     hostUid: 501,
     hostGid: 20,
-    readCredential: async () =>
-      options.credential === undefined ? CREDENTIAL : options.credential,
+    readCredentials: async () => credentials,
   });
-  return { registry, query, mutation, ensureGatewayStarted };
+  return { registry, query, mutation, ensureGatewayStarted, docker };
 }
 
 describe('breakout runtime registry', () => {
@@ -123,14 +128,28 @@ describe('breakout runtime registry', () => {
     });
   });
 
-  it('refuses to run without a stored Claude credential', async () => {
-    const { registry } = setup({ credential: null });
+  it('resolves with whatever provider credentials the machine has', async () => {
+    const { registry, mutation } = setup({ credentials: { opencode: OPENCODE } });
 
-    await expect(
-      registry.resolve('room1', join(home, '.chatroom/breakout/rooms/room1/workspace'))
-    ).rejects.toMatchObject({
-      code: 'BREAKOUT_CLAUDE_CREDENTIAL_MISSING',
-    });
+    const target = await registry.resolve(
+      'room1',
+      join(home, '.chatroom/breakout/rooms/room1/workspace')
+    );
+
+    expect(target?.credentials).toEqual({ opencode: OPENCODE });
+    expect(mutation).toHaveBeenCalledTimes(1);
+  });
+
+  it('resolves a room target even with no credentials; the harness refuses at exec time', async () => {
+    const { registry } = setup({ credentials: {} });
+
+    const target = await registry.resolve(
+      'room1',
+      join(home, '.chatroom/breakout/rooms/room1/workspace')
+    );
+
+    expect(target).not.toBeNull();
+    expect(target?.credentials).toEqual({});
   });
 
   it('returns the room target with a mint-once session recorded at mode 0600', async () => {
@@ -146,7 +165,7 @@ describe('breakout runtime registry', () => {
       breakoutSessionId: 'session-1',
       containerConvexUrl: 'http://host.docker.internal:3210',
       gatewayUrl: 'http://host.docker.internal:41000',
-      credential: CREDENTIAL,
+      credentials: { anthropic: CREDENTIAL },
     });
     expect(mutation).toHaveBeenCalledTimes(1);
 
@@ -194,7 +213,7 @@ describe('breakout runtime registry', () => {
       },
       env: {},
       homeDir: home,
-      readCredential: async () => CREDENTIAL,
+      readCredentials: async () => ({ anthropic: CREDENTIAL }),
     });
     const workspace = join(home, '.chatroom', 'breakout', 'rooms', 'room1', 'workspace');
 
@@ -269,7 +288,7 @@ describe('breakout runtime registry', () => {
       },
       env: {},
       homeDir: home,
-      readCredential: async () => CREDENTIAL,
+      readCredentials: async () => ({ anthropic: CREDENTIAL }),
     });
 
     const target = await registry.resolve(
@@ -303,6 +322,37 @@ describe('breakout runtime registry', () => {
     const { registry } = setup({});
 
     await expect(registry.matchesRecordedSession('room1', 'session-1')).resolves.toBe(false);
+  });
+
+  describe('opencodeHostPort', () => {
+    const workspace = () => join(home, '.chatroom', 'breakout', 'rooms', 'room1', 'workspace');
+
+    it('returns the published loopback port and memoises it per target', async () => {
+      const docker = createFakeDockerCli({
+        respond: (args) => (args[0] === 'port' ? { stdout: '127.0.0.1:54321\n' } : undefined),
+      });
+      const { registry } = setup({ docker });
+      const target = await registry.resolve('room1', workspace());
+
+      await expect(target!.opencodeHostPort()).resolves.toBe(54321);
+      await expect(target!.opencodeHostPort()).resolves.toBe(54321);
+
+      expect(docker.calls.filter((call) => call.args[0] === 'port')).toHaveLength(1);
+    });
+
+    it('refuses with a re-provision message when the container publishes no OpenCode port', async () => {
+      const docker = createFakeDockerCli({
+        respond: (args) => (args[0] === 'port' ? { stdout: '' } : undefined),
+      });
+      const { registry } = setup({ docker });
+      const target = await registry.resolve('room1', workspace());
+
+      const failure = target!.opencodeHostPort();
+      await expect(failure).rejects.toBeInstanceOf(BreakoutRuntimeError);
+      await expect(failure).rejects.toMatchObject({ code: 'BREAKOUT_CONTAINER_START_FAILED' });
+      await expect(failure).rejects.toThrow(/publishes no OpenCode port/);
+      await expect(failure).rejects.toThrow(/create it again/);
+    });
   });
 
   it('starts the gateway and refuses a target when it cannot start', async () => {

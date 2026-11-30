@@ -1,7 +1,7 @@
 ---
 type: decision-log
 title: Breakout rooms
-description: Child chatrooms that run Claude inside Docker containers, share the parent's backlog, and keep one chatroom orchestration and message model.
+description: Child chatrooms that run agent harnesses inside Docker containers, share the parent's backlog, and keep one chatroom orchestration and message model.
 tags: [breakout, docker, containers, cli, access-control, attention]
 status: active
 ---
@@ -17,8 +17,7 @@ Related: [Daemon request lifecycle](/architecture/daemon-request-lifecycle.md),
 
 A main chatroom is blocked while its agents work in one conversation. Breakout rooms let a user
 run other work concurrently. Each room needs its own conversation, task queue, team and working
-directory, and must not fight the parent's workspace or credentials. The feature is inert until a
-machine reports Docker `ready` and a stored Claude credential; there is no feature flag.
+directory, and must not fight the parent's workspace or credentials. The feature is inert until a machine reports Docker `ready` and holds at least one provider credential (Claude or OpenCode); there is no feature flag.
 
 ## Decisions
 
@@ -27,11 +26,13 @@ machine reports Docker `ready` and a stored Claude credential; there is no featu
    and lifecycle. Messages, tasks, team structures, workspaces, participants and the message page
    model stay in the existing chatroom-keyed tables. That is what keeps orchestration and message
    viewing shared: a room is a chatroom, not a second stack.
-2. **Only the Claude process runs in the container; the daemon stays on the host.** The daemon
-   keeps the command inbox, status, restarts, native delivery and git panels. The Claude SDK's
-   `spawnClaudeCodeProcess` hook is routed through `docker exec`, so every Bash command and file
-   edit of an agent turn happens inside the room's container. The keeper process and the turn
-   loop are unchanged.
+2. **Every harness runs in the container; the daemon stays on the host.** The daemon keeps the
+   command inbox, status, restarts, native delivery and git panels. All three container harnesses
+   are routed into the room's container: `claude-sdk` through the Claude SDK's
+   `spawnClaudeCodeProcess` hook, `opencode-sdk` through `opencode serve` inside the container
+   reached over a published loopback port, and `pi-sdk` through `pi --mode rpc` over
+   `docker exec -i` (decision 9). Every Bash command and file edit of an agent turn happens inside
+   the room's container, and the keeper process and the turn loop are unchanged.
 3. **The room is a real access boundary.** A CLI session carries only `userId`, so handing it to a
    container would let a room write anywhere. The container instead gets a room-scoped session in
    `chatroom_breakoutSessions`. Only `requireChatroomAccess` reads that table, and only under the
@@ -78,6 +79,34 @@ machine reports Docker `ready` and a stored Claude credential; there is no featu
    `retireBreakoutRoom` is the only release path. A claim is presentation only in the parent UI: it
    never blocks a lifecycle action.
 
+8. **Credentials are per provider in a v2 machine store; the backend sees presence only.**
+   `~/.chatroom/breakout/credentials.json` (`version: 2`, dir 0700, file 0600, keyed by Convex URL)
+   holds `{ anthropic?, opencode? }`, each `{ kind, secret, updatedAt }`, written atomically. A
+   legacy `claude-credential.json` is still read for `anthropic` when the v2 store has no anthropic
+   entry, and is never written, migrated or deleted, so a downgraded CLI keeps working. The backend
+   records only `{ provider, configured, kind }` in `chatroom_machineBreakoutCapabilities`
+   (`claudeCredential`, `opencodeCredential`); the secret never crosses. `set` reads the secret from
+   piped stdin or a hidden prompt, never from argv. Each turn forwards exactly the one credential
+   its harness needs (`OPENCODE_API_KEY` for `opencode-sdk`/`pi-sdk`, `CLAUDE_CODE_OAUTH_TOKEN` or
+   `ANTHROPIC_API_KEY` for `claude-sdk`) as `-e NAME`, with the value in the docker client's own
+   environment; `CLAUDE_CODE_*` and `CLAUDE_AGENT_SDK_*` names cross into a `claude-sdk` room only.
+9. **Two container transports, one per process model.** OpenCode already exposes an HTTP server, so
+   a room runs `opencode serve` inside its container on port 4096 while the container publishes
+   `127.0.0.1::4096` (ephemeral loopback host port); the daemon resolves that port, rewrites the
+   listening URL to the host, and drives it with the same `@opencode/client` a main room uses, using
+   the Basic-auth password the server prints once at startup. Pi's tools must run in Pi's own
+   process and Pi documents a strict-JSONL RPC, so a room runs `pi --mode rpc --no-session` as a
+   `docker exec -i` child and speaks that RPC on its stdin/stdout, with the model, thinking level
+   and role system prompt in argv and never the credential. Claude keeps its SDK hook over
+   `docker exec`.
+10. **The room image is the harness authority.** In a room the harness list is
+    `BREAKOUT_SUPPORTED_HARNESSES` (`claude-sdk`, `opencode-sdk`, `pi-sdk`) — the image contract —
+    whatever the host reports; every other chatroom uses the host capability report. So a machine
+    advertises `opencode-sdk` and `pi-sdk` even without the host `opencode` CLI or a signed-in Pi
+    provider, because a room can run them. The consequence is documented rather than hidden: in a
+    main room that harness's model catalog can be empty and the turn refuses naming the remedy,
+    while the panel says the harness runs in breakout rooms; in a room the same harness runs from the image and that hint does not apply.
+
 ## Lifecycle
 
 `provisioning → running | failed`; `running ↔ stopped`; `failed`/`stopped → provisioning`
@@ -104,9 +133,7 @@ plan/grounding publish). Web sessions send user messages to a breakout room in e
 state except `retired`: `provisioning`, `running`, `stopped` and `failed` all accept and store the
 message, and a `provisioning`/`stopped`/`failed` room delivers it when its agents run. A CLI session
 on a breakout room is refused with `BREAKOUT_COMMANDS_REQUIRED`. A breakout room's backlog resolves
-to the parent through one scope helper; the task queue and conversation stay per room. Agent
-configuration accepts only `BREAKOUT_SUPPORTED_HARNESSES` (`claude-sdk`) on the room's own machine
-and working directory; host command runs and agentic queries are refused with
+to the parent through one scope helper; the task queue and conversation stay per room. Agent configuration accepts only `BREAKOUT_SUPPORTED_HARNESSES` (`claude-sdk`, `opencode-sdk`, `pi-sdk`) on the room's own machine and working directory, and refuses a harness whose provider credential that machine has not stored (`BREAKOUT_HARNESS_CREDENTIAL_MISSING`); host command runs and agentic queries are refused with
 `BREAKOUT_FEATURE_UNAVAILABLE`.
 
 ## Review indicator
@@ -124,24 +151,14 @@ create mutation checks both before any write. A room's workspace is a fresh `git
 parent's primary workspace at its current HEAD on branch `breakout/<chatroomId[0..8]>` (a clone,
 not a worktree: a worktree's `.git` points outside the bind mount). Uncommitted parent changes are
 not copied, and nothing syncs back. The container mounts only `/workspace` (the clone) and a named
-volume at `/home/node`; it gets the room's Claude credential per exec, never the host CLI session
-or `~/.claude`, `~/.ssh`, `~/.config/gh`.
-
-## PR 3 seam
-
-- PR 3 (OpenCode / Pi): `BREAKOUT_SUPPORTED_HARNESSES`, `BREAKOUT_CREDENTIAL_KINDS`, and the
-  harness spawn guard in `base-cli-agent-service.ts`.
-- The PR 2 seams are consumed: `createBreakoutRoom` takes `backlogItemId` and claims and seeds in
-  the same mutation, and `retireBreakoutRoom` releases the room's claims through
-  `releaseBreakoutClaims` (decision 7). Nothing in PR 2 is still reserved or a no-op.
+volume at `/home/node`; it gets exactly the one credential its harness needs per exec, never the host CLI session or `~/.claude`, `~/.ssh`, `~/.config/gh`.
 
 ## Compliance caveat
 
 Anthropic's Agent SDK documentation recommends API-key authentication. The user chose the OAuth
 `setup-token` flow for iteration 1, so it is the default; `chatroom machine breakout-credential
 set --api-key` stores an `ANTHROPIC_API_KEY` instead. The credential lives only on the machine
-(`~/.chatroom/breakout/claude-credential.json`, 0600, keyed by Convex URL); the backend records
-only `{configured, kind}`. The caveat is documented in the user guide and does not block.
+(`~/.chatroom/breakout/credentials.json`, 0600, keyed by Convex URL; a legacy `claude-credential.json` is still read for anthropic); the backend records only `{configured, kind}` per provider. The caveat is documented in the user guide and does not block.
 
 ## Accepted deviations
 
@@ -166,6 +183,11 @@ only `{configured, kind}`. The caveat is documented in the user guide and does n
 - The local web token is rotated per daemon start and only ever printed in the daemon's startup
   URL. A browser tab from a previous start is unauthenticated until it is reopened from the new
   link; the daemon does not add a second auth bypass for it.
+- Room containers are never recreated, so the image and the container configuration are fixed at
+  create time. A room created before OpenCode/Pi support keeps its old container: it has no
+  published OpenCode port (`opencodeHostPort()` refuses with "publishes no OpenCode port … Retire
+  the room and create it again") and it keeps running the old image. The fix is retire-and-create,
+  documented in the user guide; the daemon does not recreate containers.
 
 ## Export disclosure (spec D12)
 
@@ -189,3 +211,14 @@ refused with `BREAKOUT_ROOM_EXPORT_UNSUPPORTED`.
   `create-local-web-server.test.ts`, `routes.test.ts`;
   `packages/cli/src/commands/diagnostics/local-daemon.test.ts`.
 - Prompt surface: `services/backend/prompts/cli/command-surface.ts`.
+- Container harness transports: `packages/cli/src/daemon/infrastructure/local/harness/services/opencode-sdk/opencode-room-serve.ts`,
+  `packages/cli/src/daemon/infrastructure/local/harness/services/pi-sdk/pi-room-rpc.ts`, and the
+  per-exec env in `packages/cli/src/daemon/infrastructure/local/breakout/breakout-exec-env.ts`.
+- Credential store and command: `packages/cli/src/infrastructure/breakout/breakout-credential-store.ts`,
+  `packages/cli/src/commands/machine/breakout-credential.ts`.
+- Harness authority: `services/backend/src/domain/usecase/agent/assert-agent-harness-available.ts`,
+  `services/backend/src/domain/usecase/breakout/assert-breakout-agent-target.ts`,
+  `apps/webapp/src/modules/chatroom/components/agent-controls/harnessSource.ts`.
+- Container tests: `opencode-container.integration.test.ts`, `pi-container.integration.test.ts`,
+  `opencode-live-container.integration.test.ts` (all under
+  `packages/cli/src/daemon/infrastructure/local/harness/services/`).

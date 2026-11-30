@@ -30,6 +30,11 @@ vi.mock('convex-helpers/react/sessions', () => ({
   useSessionQuery: () => undefined,
 }));
 
+// The machine's catalog has settled and is empty, so the model field reads "No models available".
+vi.mock('../../../hooks/useMachineModels', () => ({
+  useMachineModels: () => ({ availableModels: {}, isLoading: false }),
+}));
+
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
   api: {
     agents: {
@@ -83,6 +88,7 @@ function RunningModelFilterHarness({
 }) {
   const machines = [mkMachine('a', 'host-a')];
   const controls = useAgentControls({
+    roomSupportedHarnesses: null,
     role: 'builder',
     chatroomId: 'jd7testchatroom0000000000000001' as Id<'chatroom_rooms'>,
     connectedMachines: machines,

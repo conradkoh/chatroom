@@ -59,22 +59,55 @@ export const breakoutCredentialKindValidator = v.union(
   ...BREAKOUT_CREDENTIAL_KINDS.map((kind) => v.literal(kind))
 );
 
+/** Credential providers a breakout room may receive one key for. */
+export const BREAKOUT_PROVIDERS = ['anthropic', 'opencode'] as const;
+export type BreakoutProvider = (typeof BREAKOUT_PROVIDERS)[number];
+
+export const breakoutProviderValidator = v.union(
+  ...BREAKOUT_PROVIDERS.map((provider) => v.literal(provider))
+);
+
+/** What a machine reports about one provider; the secret never leaves the host. */
+export const breakoutProviderCredentialValidator = v.object({
+  configured: v.boolean(),
+  kind: v.optional(breakoutCredentialKindValidator),
+});
+
+export type BreakoutProviderCredential = {
+  configured: boolean;
+  kind?: BreakoutCredentialKind | undefined;
+};
+
 /** What a machine reports about breakout readiness. The secret never leaves the host. */
 export const breakoutCapabilityReportValidator = v.object({
   docker: breakoutDockerCapabilityValidator,
-  claudeCredential: v.object({
-    configured: v.boolean(),
-    kind: v.optional(breakoutCredentialKindValidator),
-  }),
+  claudeCredential: breakoutProviderCredentialValidator,
+  /** Absent on rows and reports written before PR 3: read it as not configured. */
+  opencodeCredential: v.optional(breakoutProviderCredentialValidator),
 });
 
 export type BreakoutCapabilityReport = {
   docker: BreakoutDockerCapability;
-  claudeCredential: { configured: boolean; kind?: BreakoutCredentialKind | undefined };
+  claudeCredential: BreakoutProviderCredential;
+  opencodeCredential?: BreakoutProviderCredential | undefined;
 };
 
-/** Harnesses a breakout room may run. PR 3 widens this; PR 1 is Claude-only. */
-export const BREAKOUT_SUPPORTED_HARNESSES = ['claude-sdk'] as const;
+/** Harnesses a breakout room image runs. Cursor and Codex remain unsupported. */
+export const BREAKOUT_SUPPORTED_HARNESSES = ['claude-sdk', 'opencode-sdk', 'pi-sdk'] as const;
+export type BreakoutSupportedHarness = (typeof BREAKOUT_SUPPORTED_HARNESSES)[number];
+
+/** Which provider credential each supported harness needs. */
+export const BREAKOUT_PROVIDER_FOR_HARNESS: Record<BreakoutSupportedHarness, BreakoutProvider> = {
+  'claude-sdk': 'anthropic',
+  'opencode-sdk': 'opencode',
+  'pi-sdk': 'opencode',
+};
+
+/** The command that stores one provider's credential (shown in UI and errors). */
+export const BREAKOUT_CREDENTIAL_COMMANDS: Record<BreakoutProvider, string> = {
+  anthropic: 'chatroom machine breakout-credential set',
+  opencode: 'chatroom machine breakout-credential set --provider opencode',
+};
 
 /** D7: rooms in `provisioning` or `running` per machine. */
 export const BREAKOUT_RUNNING_CAP_PER_MACHINE = 3;

@@ -1,3 +1,4 @@
+import { assertAgentHarnessAvailable } from './assert-agent-harness-available';
 import { recordLastSentLaunchRequest } from './record-last-sent-launch-request';
 import { normalizeWorkingDir } from './workspace-match';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
@@ -90,7 +91,7 @@ function isWorkspaceForConfig(
   );
 }
 
-/** The machine must exist and report the requested harness. */
+/** The machine must exist and the target must offer the requested harness. */
 async function assertHarnessAvailable(ctx: MutationCtx, a: SaveAgentConfigInput): Promise<void> {
   const machine = await ctx.db
     .query('chatroom_machines')
@@ -98,11 +99,9 @@ async function assertHarnessAvailable(ctx: MutationCtx, a: SaveAgentConfigInput)
     .first();
   if (!machine) throw new Error('Machine not found');
 
-  const capabilities = await ctx.db
-    .query('chatroom_machineCapabilities')
-    .withIndex('by_machineId', (q) => q.eq('machineId', a.machineId))
-    .first();
-  if (!capabilities?.availableHarnesses?.includes(a.agentHarness)) {
-    throw new Error(`Agent harness '${a.agentHarness}' is not available on this machine`);
-  }
+  await assertAgentHarnessAvailable(ctx, {
+    chatroomId: a.chatroomId,
+    machineId: a.machineId,
+    harness: a.agentHarness,
+  });
 }

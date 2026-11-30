@@ -22,7 +22,8 @@ export type BreakoutLifecycleFailureCode =
 export type BreakoutRuntimeErrorCode =
   | BreakoutLifecycleFailureCode
   | 'BREAKOUT_ROOM_RETIRED'
-  | 'BREAKOUT_CLAUDE_CREDENTIAL_MISSING'
+  /** The harness's provider has no stored credential; raised before provisioning and per exec. */
+  | 'BREAKOUT_HARNESS_CREDENTIAL_MISSING'
   | 'BREAKOUT_HARNESS_UNSUPPORTED'
   | 'BREAKOUT_DOCKER_NOT_READY'
   | 'BREAKOUT_RUNNING_CAP_REACHED';

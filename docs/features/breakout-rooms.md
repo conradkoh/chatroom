@@ -1,16 +1,18 @@
 # Feature: Breakout rooms
 
-**Status:** Implemented for Claude SDK: backend, CLI, daemon, runtime image and the webapp panel.
-**Last Updated:** 2026-11-30 (backlog deploy into a breakout room and its claim lifecycle)
+**Status:** Implemented for the `claude-sdk`, `opencode-sdk` and `pi-sdk` harnesses: backend, CLI, daemon, runtime image and the webapp panel.
+**Last Updated:** 2026-11-30 (OpenCode and Pi run inside the room container)
 
 ---
 
 ## Overview
 
 A breakout room is a child chatroom for running work concurrently with the main conversation.
-Each room has its own messages, task queue, team structure and workspace, and runs its Claude
-Code turn inside a Docker container on the machine that hosts the parent chatroom's primary
-workspace. Rooms share the parent's backlog; everything else stays per room.
+Each room has its own messages, task queue, team structure and workspace, and runs its agent turns
+inside a Docker container on the machine that hosts the parent chatroom's primary workspace. A room
+runs one of three harnesses — `claude-sdk`, `opencode-sdk` or `pi-sdk` — and every one of them runs
+in the room's container, never on the host. Rooms share the parent's backlog; everything else stays
+per room.
 
 A room is an ordinary chatroom with an immutable parent link, so orchestration, task claiming,
 message pages and the agent daemon behave exactly as they do in a main room. The main-room
@@ -22,39 +24,89 @@ experience is unchanged.
   chatroom's primary workspace. `docker info` must succeed. OrbStack is the supported host on
   macOS; detection accepts the OrbStack operating system string.
 - The room runtime image. By default the CLI pulls
-  `ghcr.io/conradkoh/chatroom-breakout-claude:<cli-version>`. To use a locally built image:
+  `ghcr.io/conradkoh/chatroom-breakout:<cli-version>`. The image ships the `claude`, `opencode` and
+  `pi` CLIs plus this repo's `chatroom` CLI, and carries no credential. To use a locally built
+  image:
 
   ```bash
   pnpm --filter chatroom-cli breakout-image:build
-  export CHATROOM_BREAKOUT_IMAGE=chatroom-breakout-claude:dev
+  export CHATROOM_BREAKOUT_IMAGE=chatroom-breakout:dev
   ```
 
   `CHATROOM_BREAKOUT_IMAGE` must be set in the environment of the daemon process.
 
-- A Claude credential stored on the machine (next section).
+- A provider credential stored on the machine (next sections). A room runs one harness, so the
+  credential it needs is that harness's provider: `anthropic` for `claude-sdk`, `opencode` for
+  `opencode-sdk` and `pi-sdk`.
 
-The machine reports Docker as `not_installed`, `engine_down`, `ready` or `unknown`. Creating a
-room is refused unless the machine reports `ready` and a credential is configured.
+The machine reports Docker as `not_installed`, `engine_down`, `ready` or `unknown`. Creating a room
+is refused unless the machine reports `ready` and at least one provider credential is configured.
 
-## Store the Claude credential
+## Harnesses in a room
 
-Breakout containers authenticate with a Claude Code credential stored on the machine. The chatroom
-backend never receives the secret; it records only whether one is configured and its kind.
+A room runs one of three harnesses, and every one of them runs inside the room's container:
+
+| Harness        | Provider credential | How the turn runs                                                  |
+| -------------- | ------------------- | ------------------------------------------------------------------ |
+| `claude-sdk`   | `anthropic`         | The Claude SDK spawns its process through `docker exec`.           |
+| `opencode-sdk` | `opencode`          | `opencode serve` runs inside the container; the daemon talks HTTP. |
+| `pi-sdk`       | `opencode`          | `pi --mode rpc` runs as a `docker exec -i` child speaking JSONL.   |
+
+**The room image is the harness authority.** Inside a room the agent panel offers exactly those
+three harnesses — the image contract — whatever the host machine reports. Every other chatroom
+offers the host machine's own report. Starting an agent is refused with
+`BREAKOUT_HARNESS_CREDENTIAL_MISSING` when the room's machine has not stored the chosen harness's
+provider credential; the message names the command to run. A harness the image does not ship is
+refused with `BREAKOUT_HARNESS_UNSUPPORTED`.
+
+**Model-catalog consequence.** A machine advertises `opencode-sdk` and `pi-sdk` whenever a room
+could run them, even when this machine has no `opencode` CLI and no Pi provider signed in. In a
+**main room** that harness can therefore have an empty model catalog, and the turn refuses naming
+the remedy (install OpenCode, or `pi auth login <provider>`); the agent panel shows one line under
+the model row saying the harness runs in breakout rooms, with that remedy. Inside a **room** the
+harness runs from the image and the line is absent.
+
+## Store a breakout credential
+
+Breakout containers authenticate with a provider credential stored on the machine. The chatroom
+backend never receives the secret; it records only whether one is configured and its kind. One
+command group, one provider per invocation:
 
 ```bash
 claude setup-token | chatroom machine breakout-credential set
+printf '%s' "$ANTHROPIC_API_KEY" | chatroom machine breakout-credential set --api-key
+printenv OPENCODE_API_KEY | chatroom machine breakout-credential set --provider opencode
+chatroom machine breakout-credential status
+chatroom machine breakout-credential remove [--provider opencode]
 ```
 
 `claude setup-token` is interactive: it opens a browser and prints a token. Piping its output to
 `set` keeps the secret out of your shell history and out of the process arguments. `set` reads the
 secret from piped stdin, or from a hidden prompt in a terminal; it never accepts the secret as an
-option and never prints it.
+option and never prints it. `--provider` defaults to `anthropic`. An OpenCode key is always an API
+key, so `--api-key` applies to `anthropic` only.
 
-- The credential is stored per machine and per Convex environment in
-  `~/.chatroom/breakout/claude-credential.json` (file mode `0600`, directory `0700`).
-- `chatroom machine breakout-credential status` prints `configured: yes, kind: oauth_token`
-  (or `api_key`) or `configured: no`; it never prints the value.
-- `chatroom machine breakout-credential remove` deletes the entry and clears the backend flag.
+- Credentials are stored per machine, per Convex environment and per provider in
+  `~/.chatroom/breakout/credentials.json` (version 2, file mode `0600`, directory `0700`).
+- A legacy `~/.chatroom/breakout/claude-credential.json` written by an earlier CLI is still read for
+  `anthropic` when the new store has no Anthropic entry. It is never written, migrated or deleted,
+  so a downgraded CLI keeps working; delete the file to retire it.
+- `chatroom machine breakout-credential status` prints one line per provider — `anthropic:
+configured, kind: oauth_token` (or `api_key`), or `anthropic: not configured` — and the same for
+  `opencode`. It never prints a value.
+- `chatroom machine breakout-credential remove` deletes that provider's entry and clears the
+  backend flag. On a machine that still holds the legacy file it warns that anthropic keeps using
+  it.
+
+### One credential per room
+
+A turn receives exactly the one credential its harness needs, as an environment variable on the
+`docker exec` call: `OPENCODE_API_KEY` for `opencode-sdk` and `pi-sdk`, `CLAUDE_CODE_OAUTH_TOKEN` or
+`ANTHROPIC_API_KEY` for `claude-sdk`. The value travels in the docker client's own environment,
+never in the process arguments, and is never baked into the image or written into the container.
+Claude's session variables (`CLAUDE_CODE_*`, `CLAUDE_AGENT_SDK_*`) cross into a `claude-sdk` room
+only; the host's own `CLAUDE_CODE_OAUTH_TOKEN`, `OPENCODE_*`, `PI_*`, `ANTHROPIC_*` and
+cloud-provider names are never forwarded.
 
 ### API-key alternative
 
@@ -93,12 +145,27 @@ Creation is refused, with nothing written, when:
 - the parent has no active primary workspace, is archived, or is itself a breakout room;
 - the machine is offline;
 - Docker is `not_installed`, `engine_down` or `unknown`;
-- no Claude credential is configured;
+- no provider credential is configured (Claude or OpenCode);
 - the machine already has 3 rooms `provisioning` or `running` (the message names them);
 - the parent already has 20 non-retired rooms.
 
 The machine is always the machine of the parent's primary workspace; a room cannot be created on
 another machine.
+
+## Upgrade note: recreate existing rooms
+
+The daemon never recreates a room container: the image and the container configuration are fixed
+when the container is created. A room created before OpenCode and Pi support therefore keeps its
+old container, and it has no published loopback port for the OpenCode server. Retire such a room
+and create it again after upgrading:
+
+- an `opencode-sdk` turn refuses with "Room container … publishes no OpenCode port (it was created
+  before OpenCode support). Retire the room and create it again.";
+- a `pi-sdk` turn fails because the old image has no `pi` binary, and `claude-sdk` keeps running
+  the old image's `chatroom-exec` wrapper.
+
+Retiring keeps the room's messages, workspace and home volume, and the new room starts from a fresh
+clone of the parent's primary workspace. Nothing else needs re-creating.
 
 ## Deploy a backlog item
 
@@ -134,14 +201,14 @@ The room's workspace is a fresh local `git clone` of the parent's primary worksp
 
 - Uncommitted changes in the parent are not copied into a room.
 - Nothing syncs back: commits made in a room stay in that room's clone.
-- The container mounts only `/workspace` and a named volume at `/home/node` (Claude config and
-  transcripts). It never mounts the host CLI session, `~/.claude`, `~/.ssh` or `~/.config/gh`, and
+- The container mounts only `/workspace` and a named volume at `/home/node` (each harness's config
+  and state — Claude's config and transcripts, OpenCode's and Pi's state). It never mounts the host CLI session, `~/.claude`, `~/.ssh` or `~/.config/gh`, and
   it carries no git push credentials. To publish a room's commits, push from the host checkout at
   the path above.
 
 ## Commands inside a room
 
-The daemon runs on the host; only the Claude process runs in the container. Inside a breakout
+The daemon runs on the host; every harness process runs in the container. Inside a breakout
 shell the agent uses the `chatroom breakout` group:
 
 ```bash
@@ -167,6 +234,23 @@ add` creates the item on the parent, and backlog attachments are checked against
 An item deployed into a room stays on the parent. `chatroom backlog list` (and `chatroom breakout
 backlog list` inside the room) marks it with `| In breakout: <room name>` on the item's `Created:`
 line. Its status is unchanged, and the claim is released when the room is retired.
+
+## How a room runs its harness
+
+The daemon stays on the host and starts the harness for every turn; the process it starts runs
+inside the room's container, and the transport is chosen to fit that harness:
+
+- **`claude-sdk`** — the Claude SDK's `spawnClaudeCodeProcess` hook is routed through `docker exec`,
+  so every Bash command and file edit of the turn happens in the container.
+- **`opencode-sdk`** — `opencode serve` runs inside the container bound to `0.0.0.0:4096`. The
+  container is created with `-p 127.0.0.1::4096`, an ephemeral loopback host port, so only this
+  host's daemon can reach it. The daemon resolves the published port, rewrites the server's
+  listening URL to the host, and drives it with the same `@opencode/client` a main room uses,
+  authenticating with the Basic-auth password `opencode serve` prints once at startup.
+- **`pi-sdk`** — Pi's tools must run in Pi's own process, so the room runs
+  `pi --mode rpc --no-session` as a `docker exec -i` child and speaks Pi's strict-JSONL RPC on its
+  stdin and stdout. The model, the thinking level and the role system prompt travel in argv; the
+  credential does not.
 
 ## How a room reaches the daemon
 
@@ -249,15 +333,36 @@ its rooms show offline and refuse user messages; the daemon resumes them when it
 A parent's export omits its breakout rooms and lists `breakout_rooms` in the export's
 `omittedManifest`. Exporting a breakout room directly is refused.
 
+## Testing the container harnesses
+
+The container tests are opt-in and need a local Docker engine plus the room image
+(`pnpm --filter chatroom-cli breakout-image:build`):
+
+```bash
+# Room container, OpenCode server and Pi RPC inside real containers (dummy credentials).
+CHATROOM_DOCKER_IT=1 pnpm --filter chatroom-cli test:integration
+
+# One real OpenCode Go turn inside a room container. Skipped unless both are set.
+CHATROOM_OPENCODE_LIVE=1 OPENCODE_API_KEY=sk-... pnpm --filter chatroom-cli test:integration
+```
+
+`CHATROOM_OPENCODE_LIVE_MODEL` overrides the live test's model (default
+`opencode-go/deepseek-v4-flash`) and `CHATROOM_BREAKOUT_IMAGE` overrides the image for either run.
+The default `pnpm test` suite never touches Docker: the container specs skip themselves without
+their flag, and the live test additionally needs a real key.
+
 ## Troubleshooting
 
-| Symptom                                                               | Cause                                                                              | Fix                                                                                                |
-| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Create is disabled with "Docker not installed"                        | `docker` is not on `PATH` for the daemon                                           | Install Docker Desktop or OrbStack, then refresh capabilities                                      |
-| Create is disabled with "Docker engine down"                          | Docker is installed but not running                                                | Start the engine; `docker info` must succeed                                                       |
-| Create is disabled with "credential missing"                          | No credential for this Convex environment                                          | Run `claude setup-token \| chatroom machine breakout-credential set`                               |
-| Room fails with `BREAKOUT_IMAGE_UNAVAILABLE`                          | The image is not local and the pull failed                                         | Set `CHATROOM_BREAKOUT_IMAGE`, or run `pnpm --filter chatroom-cli breakout-image:build`            |
-| Room is stuck in `provisioning`                                       | Seeding or container start failed                                                  | Read the room's lifecycle error, then restart the room; a transient report failure is retried once |
-| Room refuses user messages with `cannotSendReason: machine_offline`   | The daemon is not connected                                                        | Start it with `chatroom machine daemon start`                                                      |
-| `chatroom breakout handoff` fails with `BREAKOUT_GATEWAY_UNAVAILABLE` | The daemon is stopped, or an old Linux container has no host-gateway mapping       | Start the daemon and retry; on Linux, re-provision the room so its container is recreated          |
-| Daemon UI says "unauthorized"                                         | The token was rotated by a daemon restart, or the page was opened without the link | Open the UI from the `#token=` URL the daemon prints at startup                                    |
+| Symptom                                                               | Cause                                                                              | Fix                                                                                                                                                                  |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Create is disabled with "Docker not installed"                        | `docker` is not on `PATH` for the daemon                                           | Install Docker Desktop or OrbStack, then refresh capabilities                                                                                                        |
+| Create is disabled with "Docker engine down"                          | Docker is installed but not running                                                | Start the engine; `docker info` must succeed                                                                                                                         |
+| Create is disabled with "credential missing"                          | No provider credential for this Convex environment                                 | Run `claude setup-token \| chatroom machine breakout-credential set`, or `printenv OPENCODE_API_KEY \| chatroom machine breakout-credential set --provider opencode` |
+| Room fails with `BREAKOUT_HARNESS_CREDENTIAL_MISSING`                 | The chosen harness's provider has no credential on this machine                    | Run the command the error names: `chatroom machine breakout-credential set` for Claude, `… --provider opencode` for OpenCode and Pi                                  |
+| Room fails with `BREAKOUT_HARNESS_UNSUPPORTED`                        | The room image cannot run the chosen harness                                       | Use `claude-sdk`, `opencode-sdk` or `pi-sdk`; retire and recreate a room created from an older image                                                                 |
+| OpenCode turn fails with "publishes no OpenCode port"                 | The room's container was created before OpenCode support                           | Retire the room and create it again                                                                                                                                  |
+| Room fails with `BREAKOUT_IMAGE_UNAVAILABLE`                          | The image is not local and the pull failed                                         | Set `CHATROOM_BREAKOUT_IMAGE`, or run `pnpm --filter chatroom-cli breakout-image:build`                                                                              |
+| Room is stuck in `provisioning`                                       | Seeding or container start failed                                                  | Read the room's lifecycle error, then restart the room; a transient report failure is retried once                                                                   |
+| Room refuses user messages with `cannotSendReason: machine_offline`   | The daemon is not connected                                                        | Start it with `chatroom machine daemon start`                                                                                                                        |
+| `chatroom breakout handoff` fails with `BREAKOUT_GATEWAY_UNAVAILABLE` | The daemon is stopped, or an old Linux container has no host-gateway mapping       | Start the daemon and retry; on Linux, re-provision the room so its container is recreated                                                                            |
+| Daemon UI says "unauthorized"                                         | The token was rotated by a daemon restart, or the page was opened without the link | Open the UI from the `#token=` URL the daemon prints at startup                                                                                                      |

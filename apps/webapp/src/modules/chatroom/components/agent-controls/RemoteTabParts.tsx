@@ -1,5 +1,6 @@
 'use client';
 
+import { isEphemeralAgentRole } from '@workspace/shared/domain/agent-role';
 import {
   AlertCircle,
   ChevronDown,
@@ -15,10 +16,12 @@ import {
   deriveHarnessDisabled,
   deriveModelWarning,
   isDaemonConnected,
+  roomOnlyHarnessHint,
   shouldShowSelectHint,
 } from './remoteTabDerivations';
 import type { RemoteTabModel } from './useRemoteTabModel';
 import type { MachineConnectivity } from '../../../../hooks/useDaemonConnectivity';
+import { CAPABILITIES_REFRESH_HINT } from '../../direct-harness/components/harness-selectors/select-empty-states';
 import type { MachineConfigEntry } from '../../features/machine-config/types/machineConfig';
 import {
   formatHarnessLabel,
@@ -70,6 +73,49 @@ function runningModelText(modelUnavailable: boolean, displayModel: string | null
 /** Value of the model picker. Empty while the model is unavailable. */
 function modelPickerValue(modelUnavailable: boolean, displayModel: string | null): string {
   return modelUnavailable ? '' : (displayModel ?? '');
+}
+
+/** The wizard says why an opt-in (ephemeral) card is empty, and that it will start once picked. */
+const OPTIONAL_ROLE_EMPTY_HINT = 'Optional role: choose a harness and model to start it.';
+const OPTIONAL_ROLE_READY_HINT = 'Optional role: will start with the team.';
+
+/** Placeholder while the machine/room harness contract is unresolved. */
+const HARNESSES_PENDING_LABEL = 'Loading harnesses…';
+/** Placeholder while the machine's model catalog is unresolved. */
+const MODELS_PENDING_LABEL = 'Loading models…';
+
+/** The harness trigger's text. A pending list is not an empty one, so it never reads as none. */
+function harnessTriggerLabel(
+  pending: boolean,
+  harness: AgentHarness | null,
+  versions: Partial<Record<AgentHarness, HarnessVersionInfo>>
+): string {
+  return pending ? HARNESSES_PENDING_LABEL : harnessLabelFor(harness, versions);
+}
+
+/** The harness trigger's accessible attributes. A settled empty list says why it is disabled. */
+function harnessTriggerAttributes(
+  pending: boolean,
+  availableCount: number
+): { title: string; 'aria-label': string } {
+  if (!pending && availableCount === 0) {
+    return { title: CAPABILITIES_REFRESH_HINT, 'aria-label': 'No harnesses available' };
+  }
+  return { title: 'Select Harness', 'aria-label': 'Select Harness' };
+}
+
+/**
+ * The wizard's marker for an optional (ephemeral) card: why it is empty, or that it starts once
+ * picked. An empty field alone proves nothing: a blocked permanent card looks identical, so the
+ * caller passes whether the card is opt-in, and only the state of the harness and model decides the copy.
+ */
+function optionalRoleHintText(
+  optIn: boolean,
+  harness: AgentHarness | null,
+  model: string | null
+): string | null {
+  if (!optIn) return null;
+  return harness && model ? OPTIONAL_ROLE_READY_HINT : OPTIONAL_ROLE_EMPTY_HINT;
 }
 
 function favoriteToggleLabel(isFavorite: boolean): string {
@@ -207,7 +253,11 @@ function HarnessField({ controls, model }: RowProps) {
     display.machineId,
     availableHarnessesForMachine.length
   );
-  const label = harnessLabelFor(display.harness, displayHarnessVersionsForMachine);
+  const label = harnessTriggerLabel(
+    controls.harnessListLoading,
+    display.harness,
+    displayHarnessVersionsForMachine
+  );
   return (
     <div className="min-w-0 flex-1">
       {isAgentRunning ? (
@@ -224,7 +274,10 @@ function HarnessField({ controls, model }: RowProps) {
             <button
               disabled={disabled}
               className="w-full bg-chatroom-bg-tertiary border border-chatroom-border text-[10px] font-bold uppercase tracking-wider text-chatroom-text-primary px-2 py-1.5 h-auto hover:border-chatroom-border-strong focus:outline-none focus:border-chatroom-accent disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-between"
-              title="Select Harness"
+              {...harnessTriggerAttributes(
+                controls.harnessListLoading,
+                availableHarnessesForMachine.length
+              )}
             >
               <span className="truncate flex items-center min-w-0">{label}</span>
               <ChevronDown size={10} className="ml-1 flex-shrink-0 text-chatroom-text-muted" />
@@ -329,6 +382,40 @@ function SelectMachineHint({ show }: { show: boolean }) {
   return <p className="text-[10px] text-muted-foreground">Select a machine to start this agent.</p>;
 }
 
+/** Explains a harness the room image runs but this machine cannot run in a main room. */
+function RoomOnlyHarnessHint({ text }: { text: string | null }) {
+  if (!text) return null;
+  return (
+    <p data-testid="room-only-harness-hint" className="text-[10px] text-chatroom-text-muted">
+      {text}
+    </p>
+  );
+}
+
+/**
+ * The setup wizard's marker that an optional role starts only when it is configured. Only the
+ * wizard must start roles, so the room panel (`setupMode` false) never shows it.
+ */
+function OptionalRoleHint({
+  setupMode,
+  role,
+  harness,
+  model,
+}: {
+  setupMode: boolean;
+  role: string;
+  harness: AgentHarness | null;
+  model: string | null;
+}) {
+  const text = optionalRoleHintText(setupMode && isEphemeralAgentRole(role), harness, model);
+  if (!text) return null;
+  return (
+    <p data-testid="optional-role-hint" className="text-[10px] text-chatroom-text-muted">
+      {text}
+    </p>
+  );
+}
+
 // ─── Model, favourite, filter and actions ───────────────────────────
 
 /** The model while an agent runs. It is read-only, and warns when the machine filter hides it. */
@@ -371,7 +458,7 @@ function ModelField({ controls, model }: RowProps) {
         disabled={isBusy || modelUnavailable}
         triggerVariant="chatroom"
         allowDeselect={false}
-        placeholder="Model..."
+        placeholder={controls.modelsLoading ? MODELS_PENDING_LABEL : undefined}
         className="gap-1"
       />
     </div>
@@ -686,12 +773,15 @@ export function RemoteTabBody({
   setupMode,
   daemonConnectivity,
   chatroomId,
+  role,
 }: RowProps & {
   connectedMachines: MachineInfo[];
   isLoadingMachines: boolean;
   setupMode: boolean;
   daemonConnectivity?: Map<string, MachineConnectivity>;
   chatroomId: string;
+  /** The card's role: the optional-role hint is keyed on the role's lifecycle, never on an empty field. */
+  role: string;
 }) {
   return (
     <>
@@ -714,6 +804,19 @@ export function RemoteTabBody({
         })}
       />
       <ModelRow controls={controls} model={model} setupMode={setupMode} />
+      <OptionalRoleHint
+        setupMode={setupMode}
+        role={role}
+        harness={model.display.harness}
+        model={model.display.model}
+      />
+      <RoomOnlyHarnessHint
+        text={roomOnlyHarnessHint({
+          harness: model.display.harness,
+          hasModels: controls.hasModels,
+          isBreakoutRoom: controls.isBreakoutRoom,
+        })}
+      />
       <StatusLine
         error={controls.error}
         stopFailed={controls.stopFailed}

@@ -327,6 +327,17 @@ async function seedFixture(): Promise<Fixture> {
 
   const { sessionId: ownerWeb } = await createTestSession(`breakout-web-${suffix}`);
   await registerMachineWithDaemon(ownerWeb, machineId);
+  await t.mutation(api.machines.refreshCapabilities, {
+    sessionId: ownerWeb,
+    machineId,
+    availableHarnesses: ['claude-sdk'],
+    availableModels: {},
+    breakout: {
+      docker: { state: 'ready' },
+      claudeCredential: { configured: true, kind: 'oauth_token' },
+      opencodeCredential: { configured: true, kind: 'api_key' },
+    },
+  });
   const parentId = await createDuoTeamChatroom(ownerWeb);
   const seedWorkspaceId = await t.mutation(api.workspaces.registerWorkspace, {
     sessionId: ownerWeb,
@@ -1627,7 +1638,7 @@ describe('agent start guard for breakout rooms', () => {
         sessionId: f.ownerCli,
         chatroomId: f.A.chatroomId,
         role: 'builder',
-        agentHarness: 'opencode-sdk',
+        agentHarness: 'cursor-sdk',
         model: 'anthropic/claude-sonnet-4',
       }),
       'BREAKOUT_HARNESS_UNSUPPORTED'
@@ -1697,7 +1708,7 @@ describe('agent start guard for breakout rooms', () => {
             role: 'builder',
             userId: f.ownerId,
             model: 'anthropic/claude-sonnet-4',
-            agentHarness: 'opencode-sdk',
+            agentHarness: 'cursor-sdk',
             workingDir: f.A.workingDir,
             reason: 'user.start',
           },

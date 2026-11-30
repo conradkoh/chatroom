@@ -1,9 +1,10 @@
 /**
- * Opt-in: proves a room container runs as a non-root user and carries no leaked credential.
+ * Opt-in: proves a room container runs as a non-root user, carries no leaked credential, publishes
+ * its OpenCode port on loopback and ships the harness CLIs.
  *
- * Requires a local Docker engine and the `chatroom-breakout-claude:dev` image
- * (`pnpm --filter chatroom-cli breakout-image:build`). Override both with CHATROOM_BREAKOUT_IMAGE
- * (e.g. a stock image for mechanics-only runs).
+ * Requires a local Docker engine and the `chatroom-breakout:dev` image. That image is built by
+ * `pnpm --filter chatroom-cli breakout-image:build`, and this spec runs against that build.
+ * Override with CHATROOM_BREAKOUT_IMAGE (e.g. a stock image for mechanics-only runs).
  * Run: CHATROOM_DOCKER_IT=1 pnpm --filter chatroom-cli test:integration
  */
 
@@ -14,14 +15,16 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
+  BREAKOUT_OPENCODE_CONTAINER_PORT,
   ensureBreakoutContainer,
+  resolvePublishedPort,
   type BreakoutContainerSpec,
 } from './breakout-container-runtime.js';
 import { buildBreakoutExecEnv } from './breakout-exec-env.js';
 import { createDockerCli, DOCKER_TIMEOUT_MS, type DockerCli } from './docker-cli.js';
 
 const enabled = process.env.CHATROOM_DOCKER_IT === '1';
-const IMAGE = process.env.CHATROOM_BREAKOUT_IMAGE ?? 'chatroom-breakout-claude:dev';
+const IMAGE = process.env.CHATROOM_BREAKOUT_IMAGE ?? 'chatroom-breakout:dev';
 const CHATROOM_ID = `it${Date.now().toString(36)}`;
 const CONTAINER = `chatroom-breakout-${CHATROOM_ID}`;
 const SECRET = 'sk-ant-oat-INTEGRATION-SECRET';
@@ -67,10 +70,37 @@ describe.skipIf(!enabled)('breakout container (Docker)', () => {
     expect(Number(uid.stdout.trim())).not.toBe(0);
   });
 
+  it('publishes the OpenCode port on loopback and ships the harness CLIs', async () => {
+    await expect(ensureBreakoutContainer(docker, spec, () => undefined)).resolves.toEqual({
+      ok: true,
+    });
+
+    const mapping = await docker.run(
+      ['port', CONTAINER, `${BREAKOUT_OPENCODE_CONTAINER_PORT}/tcp`],
+      { timeoutMs: DOCKER_TIMEOUT_MS.inspect }
+    );
+    expect(mapping.exitCode).toBe(0);
+    expect(mapping.stdout.trim()).toMatch(/^127\.0\.0\.1:\d+$/);
+    const mappedPort = Number(
+      mapping.stdout.trim().slice(mapping.stdout.trim().lastIndexOf(':') + 1)
+    );
+    expect(await resolvePublishedPort(docker, CONTAINER, BREAKOUT_OPENCODE_CONTAINER_PORT)).toBe(
+      mappedPort
+    );
+
+    const versions = await docker.run(
+      ['exec', CONTAINER, 'sh', '-c', 'opencode --version && pi --version'],
+      { timeoutMs: DOCKER_TIMEOUT_MS.oneShot }
+    );
+    expect(versions.exitCode).toBe(0);
+    expect(versions.stdout.trim().split('\n')).toHaveLength(2);
+  });
+
   it('exposes exactly one credential and no ANTHROPIC_API_KEY to the exec process', async () => {
     const env = buildBreakoutExecEnv({
       sdkEnv: { ANTHROPIC_API_KEY: 'leak', CLAUDE_CODE_MAX_OUTPUT_TOKENS: '9000' },
-      credential: { kind: 'oauth_token', secret: SECRET, updatedAt: 1 },
+      harness: 'claude-sdk',
+      credentials: { anthropic: { kind: 'oauth_token', secret: SECRET, updatedAt: 1 } },
       breakoutSessionId: 'session-it',
       chatroomId: CHATROOM_ID,
       gatewayUrl: 'http://host.docker.internal:41000',
@@ -149,16 +179,7 @@ describe.skipIf(!enabled)('breakout container (Docker)', () => {
     /** Starts a detached turn the way the launcher does, then returns its recorded pid. */
     async function startDetachedExec(execId: string): Promise<string> {
       const started = await docker.run(
-        [
-          'exec',
-          '-d',
-          CONTAINER,
-          '/usr/local/bin/chatroom-claude-exec',
-          execId,
-          '--',
-          'sleep',
-          '30',
-        ],
+        ['exec', '-d', CONTAINER, '/usr/local/bin/chatroom-exec', execId, '--', 'sleep', '30'],
         { timeoutMs: DOCKER_TIMEOUT_MS.oneShot }
       );
       expect(started.exitCode).toBe(0);

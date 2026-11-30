@@ -14,6 +14,7 @@ import {
 } from 'react';
 
 import { deriveAgentStatus, deriveRehomeLabels } from './agent-controls/derivations';
+import { withRoomHarnesses, type RoomHarnessContract } from './agent-controls/harnessSource';
 import {
   isReadyToInitialize,
   resolveInitialSelection,
@@ -126,6 +127,7 @@ function useSelectionInitialization(args: SelectionSyncArgs): void {
     preferredWorkspace,
     lockedMachineId,
     lockedWorkingDir,
+    defaultHarnessAllowed,
     previousTeamIdRef,
     initialTeamConfigHarnessRef,
     harnessTouchedRef,
@@ -185,6 +187,7 @@ function useSelectionInitialization(args: SelectionSyncArgs): void {
       chatroomWorkspacesLoading,
       lockedMachineId,
       lockedWorkingDir,
+      defaultHarnessAllowed,
     });
     if (!init) return;
     // The persisted snapshot or team config already chose this machine's harness, so the
@@ -209,6 +212,7 @@ function useSelectionInitialization(args: SelectionSyncArgs): void {
     workspaceId,
     lockedMachineId,
     lockedWorkingDir,
+    defaultHarnessAllowed,
     teamConfigMachineId,
     preferredWorkspace,
   ]);
@@ -314,8 +318,10 @@ export function useAgentControls({
   runtimeIsRunning = false,
   lockedMachineId,
   lockedWorkingDir,
+  defaultHarnessAllowed = true,
   teamId,
   harnessesLoading = false,
+  roomSupportedHarnesses,
 }: {
   role: string;
   chatroomId: string;
@@ -335,6 +341,8 @@ export function useAgentControls({
   /** The machine's harness list (capabilities) is still loading. Initialization and the favourite
    *  default wait for it, so they never run against an empty list. */
   harnessesLoading?: boolean;
+  /** The room image's harness contract inside a breakout room; `null` in a main room. */
+  roomSupportedHarnesses: RoomHarnessContract;
   /** Team ID for role/team-specific defaults. */
   teamId?: string;
   /** Registered workspaces for this chatroom — used to auto-detect working dir when empty */
@@ -346,6 +354,11 @@ export function useAgentControls({
   /** Setup wizard: lock machine and working directory. */
   lockedMachineId?: string;
   lockedWorkingDir?: string;
+  /**
+   * False for an opt-in role: the surface must not fill its harness from the default, so only a
+   * saved snapshot, the team config, a favourite or the user can choose one. Defaults to true.
+   */
+  defaultHarnessAllowed?: boolean;
 }) {
   const { requestAgentStop } = useAgentStop();
   // Snapshot teamConfigHarness at mount — used as a seeding hint during initialization only
@@ -355,6 +368,15 @@ export function useAgentControls({
   // harness or model choice. favoriteDefaultAppliedForRef records the machine it was decided for.
   const harnessTouchedRef = useRef(false);
   const favoriteDefaultAppliedForRef = useRef<string | null>(null);
+  // A breakout room offers the room image's harnesses; a main room offers the host machine's.
+  // Both the derivatives and the one-time initialization read the machines, so they see one list.
+  const machines = useMemo(
+    () => withRoomHarnesses(connectedMachines, roomSupportedHarnesses),
+    [connectedMachines, roomSupportedHarnesses]
+  );
+  const isBreakoutRoom = roomSupportedHarnesses !== null && roomSupportedHarnesses !== undefined;
+  // A room's contract is an input the first selection reads, so initialization waits for it.
+  const harnessListLoading = harnessesLoading || roomSupportedHarnesses === undefined;
 
   const [selectedMachineId, setSelectedMachineId] = useState<string | null>(null);
   const [selectedHarness, setSelectedHarness] = useState<AgentHarness | null>(null);
@@ -385,7 +407,7 @@ export function useAgentControls({
     agentConfigs,
     workspaceId,
     chatroomWorkspaces,
-    connectedMachines,
+    connectedMachines: machines,
     runtimeIsRunning,
     selectedMachineId,
   });
@@ -395,8 +417,8 @@ export function useAgentControls({
     teamConfigHarness,
     workspaceId,
     configurationLoading,
-    harnessesLoading,
-    connectedMachines,
+    harnessesLoading: harnessListLoading,
+    connectedMachines: machines,
     roleConfigs,
     runningAgentConfig,
     teamConfigMachineId,
@@ -406,6 +428,7 @@ export function useAgentControls({
     preferredWorkspace,
     lockedMachineId,
     lockedWorkingDir,
+    defaultHarnessAllowed,
     isInitialized,
     previousTeamIdRef,
     initialTeamConfigHarnessRef,
@@ -427,21 +450,26 @@ export function useAgentControls({
     roleConfigs,
     runningAgentConfig,
     availableHarnessesForMachine,
-    harnessesLoading,
+    harnessesLoading: harnessListLoading,
     harnessTouchedRef,
     favoriteDefaultAppliedForRef,
     setSelectedHarness,
   });
 
-  const { availableModelsForHarness, visibleModels, machineModelFilter, selectedModel } =
-    useModelOptions({
-      selectedMachineId,
-      selectedHarness,
-      roleConfigs,
-      teamConfigModel,
-      userModelByHarness,
-      defaultFavorites,
-    });
+  const {
+    availableModelsForHarness,
+    visibleModels,
+    machineModelFilter,
+    selectedModel,
+    machineModelsLoading,
+  } = useModelOptions({
+    selectedMachineId,
+    selectedHarness,
+    roleConfigs,
+    teamConfigModel,
+    userModelByHarness,
+    defaultFavorites,
+  });
 
   const isAgentRunning = !!displayAgentConfig;
   const hasModels = availableModelsForHarness.length > 0;
@@ -540,6 +568,11 @@ export function useAgentControls({
     displayAgentConfig,
     availableHarnessesForMachine,
     harnessVersionsForMachine,
+    isBreakoutRoom,
+    /** The machine harness list or the room harness contract is still resolving. */
+    harnessListLoading,
+    /** The machine's model catalog is still resolving. */
+    modelsLoading: machineModelsLoading,
     availableModelsForHarness,
     visibleModels,
     machineModelFilter,
@@ -619,6 +652,7 @@ export const RemoteTabContent = memo(function RemoteTabContent({
           setupMode={setupMode}
           daemonConnectivity={daemonConnectivity}
           chatroomId={chatroomId}
+          role={role}
         />
       )}
     </div>

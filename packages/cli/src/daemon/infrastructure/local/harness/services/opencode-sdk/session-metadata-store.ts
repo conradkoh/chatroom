@@ -17,6 +17,12 @@ export interface SessionMetadata {
    * Absent on metadata written by older versions.
    */
   workingDir?: string | undefined;
+  /**
+   * The directory the OpenCode server addresses for this session, when it differs from
+   * `workingDir`: a room stores `/workspace`-rooted paths here while `workingDir` keeps the host
+   * path for bookkeeping. Absent for host sessions and for older metadata.
+   */
+  clientDirectory?: string | undefined;
   /** Composed system prompt deferred until first resumeTurn (idle native spawn). */
   deferredSystemPrompt?: string | undefined;
   /** Display title synced from the harness (e.g. opencode session title). */

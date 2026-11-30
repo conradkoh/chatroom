@@ -5,6 +5,7 @@ import { getPermanentRoleNames, isEphemeralAgentRole } from '@workspace/shared/d
 import { Loader2, Play } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 
+import { setupStartBlockMessage, type SetupStartBlock } from './setupStartBlockMessage';
 import { SetupStepFooter, SetupStepLayout, setupPrimaryButtonClassName } from './SetupStepLayout';
 import { SetupWorkspaceLoadingPanel } from './SetupWorkspaceLoadingPanel';
 import type {
@@ -22,6 +23,12 @@ import { AgentControlDataProvider } from '../AgentPanel/AgentControlDataContext'
 import { InlineAgentCard } from '../AgentPanel/InlineAgentCard';
 
 import { useMachineCapabilities } from '@/hooks/useMachineCapabilities';
+import { useMachineModels } from '@/hooks/useMachineModels';
+
+/** The locked machine's display name, or its id while the machine is not in the connected list. */
+function machineNameFor(machine: MachineInfo | null, machineId: string): string {
+  return machine ? getMachineDisplayName(machine) : machineId;
+}
 
 interface Participant {
   role: string;
@@ -75,6 +82,7 @@ export const SetupAgentTeamStep = memo(function SetupAgentTeamStep({
 }: SetupAgentTeamStepProps) {
   const [isStartingAll, setIsStartingAll] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
+  const [startBlock, setStartBlock] = useState<SetupStartBlock | null>(null);
   const [roleConfigs, setRoleConfigs] = useState<
     Map<string, { harness: AgentHarness; model: string }>
   >(() => new Map());
@@ -93,6 +101,11 @@ export const SetupAgentTeamStep = memo(function SetupAgentTeamStep({
   }, [machines, machineId, availableHarnesses, harnessVersions]);
 
   const machine = lockedMachine;
+
+  // Same machine the cards read, so the block can name a machine-level cause instead of roles the
+  // user cannot configure. Convex dedupes this subscription against the cards' own.
+  const { availableModels: modelsByHarness, isLoading: modelsLoading } =
+    useMachineModels(machineId);
 
   // Readiness (joinedCount, allJoined, the Start gate) is computed from permanent roles only.
   // Ephemeral roles get cards and start when configured, but never block the wizard.
@@ -142,9 +155,20 @@ export const SetupAgentTeamStep = memo(function SetupAgentTeamStep({
   );
 
   const handleStartAll = useCallback(async () => {
+    setStartError(null);
+    setStartBlock(null);
     const missing = persistentTeamRoles.filter((role) => !roleConfigs.has(role.toLowerCase()));
     if (missing.length > 0) {
-      setStartError(`Select harness and model for: ${missing.join(', ')}`);
+      setStartBlock(
+        setupStartBlockMessage({
+          missingRoles: missing,
+          availableHarnesses,
+          modelsByHarness,
+          harnessesLoading,
+          modelsLoading,
+          machineName: machineNameFor(machine, machineId),
+        })
+      );
       return;
     }
 
@@ -189,6 +213,11 @@ export const SetupAgentTeamStep = memo(function SetupAgentTeamStep({
     workingDir,
     chatroomId,
     onStartRequested,
+    availableHarnesses,
+    modelsByHarness,
+    harnessesLoading,
+    modelsLoading,
+    machine,
   ]);
 
   const startButton = !allJoined ? (
@@ -248,6 +277,8 @@ export const SetupAgentTeamStep = memo(function SetupAgentTeamStep({
             isLoadingMachines,
             agentConfigs,
             sendCommand,
+            // The setup wizard configures a main chatroom's team.
+            roomSupportedHarnesses: null,
           }}
         >
           <div className="border border-chatroom-border">
@@ -287,6 +318,16 @@ export const SetupAgentTeamStep = memo(function SetupAgentTeamStep({
       </div>
 
       {startError && <p className="text-xs text-chatroom-status-error">{startError}</p>}
+
+      {startBlock && (
+        <p
+          data-testid="setup-start-block"
+          data-kind={startBlock.kind}
+          className="text-xs text-chatroom-status-error"
+        >
+          {startBlock.message}
+        </p>
+      )}
 
       {allJoined && (
         <div className="flex flex-col items-center justify-center gap-3 py-6 text-center">

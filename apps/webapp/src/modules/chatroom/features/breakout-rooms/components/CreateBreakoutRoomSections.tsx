@@ -1,7 +1,7 @@
 'use client';
 
 import { BreakoutAvailabilityNotice } from './BreakoutAvailabilityNotice';
-import type { BreakoutAvailability } from '../lib/breakoutCopy';
+import type { BreakoutAvailability, BreakoutCredentialLine } from '../lib/breakoutCopy';
 
 /** The deploy seed: the parent backlog item the room is created from. */
 export function BreakoutSeedSection({ title }: { title: string | undefined }) {
@@ -21,11 +21,17 @@ export function BreakoutSeedSection({ title }: { title: string | undefined }) {
   );
 }
 
-/** The machine that stores the Claude token, when the availability knows one. */
-export function BreakoutCredentialSection({ machineName }: { machineName: string | undefined }) {
-  if (!machineName) return null;
+/** The providers whose credential the machine stores, when any. */
+export function BreakoutCredentialSection({ lines }: { lines: BreakoutCredentialLine[] }) {
+  if (lines.length === 0) return null;
   return (
-    <p className="text-[10px] text-chatroom-text-muted">Claude token: stored on {machineName}</p>
+    <div className="space-y-1">
+      {lines.map(({ provider, text }) => (
+        <p key={provider} className="text-[10px] text-chatroom-text-muted">
+          {text}
+        </p>
+      ))}
+    </div>
   );
 }
 

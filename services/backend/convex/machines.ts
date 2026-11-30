@@ -29,6 +29,7 @@ import {
 import {
   breakoutCapabilityReportValidator,
   type BreakoutCapabilityReport,
+  type BreakoutProviderCredential,
 } from '../src/domain/entities/breakout-room';
 import {
   pruneHiddenFavorites,
@@ -353,18 +354,31 @@ export const setMachineAlias = mutation({
 /** How often an unchanged capability report may still refresh `checkedAt`. */
 const BREAKOUT_CAPABILITY_HEARTBEAT_MS = 10 * 60 * 1000;
 
+/** Missing field means "not configured": old rows and old CLI reports compare equal to false. */
+function normalizedProviderCredential(
+  value: BreakoutProviderCredential | undefined
+): BreakoutProviderCredential {
+  return { configured: value?.configured ?? false, ...(value?.kind ? { kind: value.kind } : {}) };
+}
+
 /** Same Docker and credential content, field by field (stored key order is not guaranteed). */
 function isSameBreakoutReport(
   existing: BreakoutCapabilityReport,
   report: BreakoutCapabilityReport
 ): boolean {
+  const existingClaude = normalizedProviderCredential(existing.claudeCredential);
+  const reportClaude = normalizedProviderCredential(report.claudeCredential);
+  const existingOpencode = normalizedProviderCredential(existing.opencodeCredential);
+  const reportOpencode = normalizedProviderCredential(report.opencodeCredential);
   return (
     existing.docker.state === report.docker.state &&
     existing.docker.serverVersion === report.docker.serverVersion &&
     existing.docker.operatingSystem === report.docker.operatingSystem &&
     existing.docker.reason === report.docker.reason &&
-    existing.claudeCredential.configured === report.claudeCredential.configured &&
-    existing.claudeCredential.kind === report.claudeCredential.kind
+    existingClaude.configured === reportClaude.configured &&
+    existingClaude.kind === reportClaude.kind &&
+    existingOpencode.configured === reportOpencode.configured &&
+    existingOpencode.kind === reportOpencode.kind
   );
 }
 
@@ -384,9 +398,12 @@ async function upsertMachineBreakoutCapability(
     .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
     .first();
   // Stored fields are optional-without-undefined; the report may carry explicit undefined.
+  // opencodeCredential is always written (normalized) so a patch cannot keep a stale slot when
+  // a report omits it: patch is a shallow merge, so an omitted field would survive.
   const stored = {
     docker: omitUndefined(report.docker),
     claudeCredential: omitUndefined(report.claudeCredential),
+    opencodeCredential: omitUndefined(normalizedProviderCredential(report.opencodeCredential)),
   };
   if (!existing) {
     await ctx.db.insert('chatroom_machineBreakoutCapabilities', {

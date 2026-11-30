@@ -36,7 +36,7 @@ import { processManager } from './handlers/process/manager.js';
 import { getMachineBackupService } from './machine-backup-runtime.js';
 import { capabilitiesOutcomeToStatus } from './refresh-models-outcome.js';
 import { getRepositoryLedgerService } from './repository-ledger-runtime.js';
-import { readBreakoutCredential } from '../../infrastructure/breakout/claude-credential-store.js';
+import { readBreakoutCredentials } from '../../infrastructure/breakout/breakout-credential-store.js';
 import { executeLocalAction } from '../../infrastructure/local-actions/index.js';
 import { getErrorMessage } from '../../utils/convex-error.js';
 import { getVersion } from '../../version.js';
@@ -451,7 +451,7 @@ function breakoutEnsureDeps(
   return {
     getRoomSpec: (chatroomId) => registry.getRoomSpec(chatroomId),
     detect: () => detectDocker(docker),
-    getCredential: () => readBreakoutCredential(session.convexUrl),
+    getCredentials: () => readBreakoutCredentials(session.convexUrl),
     seedWorkspace: (input) => seedBreakoutWorkspace({}, input),
     ensureContainer: (spec, onStep) => ensureBreakoutContainer(docker, spec, onStep),
     ensureSession: (chatroomId) => registry.ensureSession(chatroomId),

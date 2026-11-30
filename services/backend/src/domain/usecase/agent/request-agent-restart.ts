@@ -1,3 +1,4 @@
+import { assertAgentHarnessAvailable } from './assert-agent-harness-available';
 import { assertWorkspaceBelongsToAgentRequest } from './assert-workspace-belongs-to-agent-request';
 import { getAgentConfig } from './get-agent-config';
 import { recordLastSentLaunchRequest } from './record-last-sent-launch-request';
@@ -47,7 +48,7 @@ export async function requestAgentRestart(
     return { status: 'skipped', reason: 'incomplete_remote_config' };
   }
 
-  await validateMachineHarness(ctx, machine, resolved.agentHarness);
+  await validateMachineHarness(ctx, input.chatroomId, machine, resolved.agentHarness);
 
   const correlationId = crypto.randomUUID();
   await persistRestartAndEmit(ctx, input, resolved, correlationId, Date.now());
@@ -64,18 +65,12 @@ function resolveRestartOverrides(request: AgentRestartRequest): RunnableRemoteAg
 
 async function validateMachineHarness(
   ctx: MutationCtx,
+  chatroomId: Id<'chatroom_rooms'>,
   machine: Doc<'chatroom_machines'> | undefined,
   harness: RunnableRemoteAgentConfig['agentHarness']
 ): Promise<void> {
   if (!machine) return;
-  // fallow-ignore-next-line code-duplication
-  const capabilities = await ctx.db
-    .query('chatroom_machineCapabilities')
-    .withIndex('by_machineId', (q) => q.eq('machineId', machine.machineId))
-    .first();
-  if (!capabilities?.availableHarnesses?.includes(harness)) {
-    throw new Error(`Agent harness '${harness}' is not available on this machine`);
-  }
+  await assertAgentHarnessAvailable(ctx, { chatroomId, machineId: machine.machineId, harness });
 }
 
 // Task release is no longer decided here: in-flight tasks stay untouched until

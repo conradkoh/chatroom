@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { BREAKOUT_SUPPORTED_HARNESSES } from '@workspace/backend/src/domain/entities/breakout-room';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BreakoutRoomHeader, type BreakoutRoomHeaderProps } from './BreakoutRoomHeader';
@@ -14,7 +15,7 @@ function context(overrides: Partial<BreakoutRoomContext> = {}): BreakoutRoomCont
     displayStatus: 'running',
     isReadOnly: false,
     canSend: true,
-    supportedHarnesses: ['claude-sdk'] as const,
+    supportedHarnesses: BREAKOUT_SUPPORTED_HARNESSES,
     ...overrides,
   };
 }

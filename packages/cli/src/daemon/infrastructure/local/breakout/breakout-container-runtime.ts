@@ -15,6 +15,13 @@ const MACHINE_ID_LABEL = 'dev.chatroom.machine-id';
 const CONTAINER_NAME_PREFIX = 'chatroom-breakout-';
 /** Idle command that keeps the room container alive between turns. */
 const KEEPALIVE_COMMAND = ['sleep', 'infinity'] as const;
+/** The OpenCode server's fixed port inside the room container. */
+export const BREAKOUT_OPENCODE_CONTAINER_PORT = 4096;
+/**
+ * The container's OpenCode server binds every interface: the published `127.0.0.1::4096` mapping
+ * forwards to the container interface, so a loopback-only bind would be unreachable from the host.
+ */
+export const BREAKOUT_OPENCODE_CONTAINER_BIND_HOST = '0.0.0.0';
 
 export type BreakoutProvisioningStep = 'seeding' | 'pulling_image' | 'starting_container';
 
@@ -24,7 +31,7 @@ export interface BreakoutContainerSpec {
   imageRef: string;
   /** Host directory bind-mounted at /workspace. */
   hostWorkspaceDir: string;
-  /** Named volume mounted at /home/node (holds the Claude config and transcripts). */
+  /** Named volume mounted at /home/node (holds the harness config and transcripts). */
   homeVolume: string;
   machineId: string;
   /** The daemon's resolved Convex URL (host form). */
@@ -42,16 +49,16 @@ export function breakoutHomeVolumeName(chatroomId: string): string {
 
 /**
  * `CHATROOM_BREAKOUT_IMAGE` overrides the published image (local development / air-gapped hosts).
- * Without it, rooms pull `ghcr.io/conradkoh/chatroom-breakout-claude:<cliVersion>`, published by
+ * Without it, rooms pull `ghcr.io/conradkoh/chatroom-breakout:<cliVersion>`, published by
  * `.github/workflows/publish-breakout-image.yml` on every merge to master.
  * `pnpm --filter chatroom-cli breakout-image:build` builds the same image locally as
- * `chatroom-breakout-claude:dev`.
+ * `chatroom-breakout:dev`.
  */
 export function resolveBreakoutImageRef(env: NodeJS.ProcessEnv, cliVersion: string): string {
   const override = env.CHATROOM_BREAKOUT_IMAGE?.trim();
   return override && override.length > 0
     ? override
-    : `ghcr.io/conradkoh/chatroom-breakout-claude:${cliVersion}`;
+    : `ghcr.io/conradkoh/chatroom-breakout:${cliVersion}`;
 }
 
 /**
@@ -72,7 +79,7 @@ export function toContainerConvexUrl(url: string): { url: string } {
 }
 
 const IMAGE_HINT =
-  'Set CHATROOM_BREAKOUT_IMAGE to a pullable image, or build the local image with `pnpm --filter chatroom-cli breakout-image:build` (tag `chatroom-breakout-claude:dev`).';
+  'Set CHATROOM_BREAKOUT_IMAGE to a pullable image, or build the local image with `pnpm --filter chatroom-cli breakout-image:build` (tag `chatroom-breakout:dev`).';
 
 function failureText(result: { stderr: string; stdout: string }, fallback: string): string {
   return (result.stderr || result.stdout).trim() || fallback;
@@ -81,6 +88,30 @@ function failureText(result: { stderr: string; stdout: string }, fallback: strin
 /** The uid the container runs as. A root host user cannot own files usefully, so it maps to 1000. */
 function containerUser(spec: Pick<BreakoutContainerSpec, 'hostUid' | 'hostGid'>): string {
   return spec.hostUid === 0 ? '1000:1000' : `${spec.hostUid}:${spec.hostGid}`;
+}
+
+/**
+ * `docker port` prints `host:port` per address family (`0.0.0.0:54321`, `[::]:54321`). Every line
+ * ends in the port, so the first line whose trailing field is a valid port wins.
+ */
+function parsePublishedPort(stdout: string): number | null {
+  const ports = stdout
+    .split('\n')
+    .map((line) => Number(line.trim().split(':').pop()))
+    .filter((port) => Number.isInteger(port) && port > 0 && port <= 65_535);
+  return ports[0] ?? null;
+}
+
+/** The loopback host port Docker published for `containerPort`, or null when it published none. */
+export async function resolvePublishedPort(
+  docker: DockerCli,
+  containerName: string,
+  containerPort: number
+): Promise<number | null> {
+  const result = await docker.run(['port', containerName, `${containerPort}/tcp`], {
+    timeoutMs: DOCKER_TIMEOUT_MS.inspect,
+  });
+  return result.exitCode === 0 ? parsePublishedPort(result.stdout) : null;
 }
 
 /** Pulls the image when it is not present locally. */
@@ -174,6 +205,11 @@ function createArgs(spec: BreakoutContainerSpec): string[] {
     `${spec.hostWorkspaceDir}:/workspace`,
     '-v',
     `${spec.homeVolume}:/home/node`,
+    // Loopback + ephemeral host port: only the daemon on this host can reach the room's OpenCode
+    // server. Containers created before P3 keep their HostConfig; `opencodeHostPort()` refuses with a
+    // re-provision message instead of recreating them.
+    '-p',
+    `127.0.0.1::${BREAKOUT_OPENCODE_CONTAINER_PORT}`,
     '-w',
     '/workspace',
     // No secrets at create: the credential arrives per exec through `-e NAME`.

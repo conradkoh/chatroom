@@ -97,6 +97,7 @@ function LifecycleHarness({
     updatedAt: Date.now(),
   };
   const controls = useAgentControls({
+    roomSupportedHarnesses: null,
     role: 'architect',
     chatroomId: 'jd7testchatroom0000000000000001' as Id<'chatroom_rooms'>,
     connectedMachines: machines,

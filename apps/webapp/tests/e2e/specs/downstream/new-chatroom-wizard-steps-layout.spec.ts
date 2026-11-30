@@ -121,6 +121,13 @@ test.describe('New chatroom wizard steps layout', { tag: [TAG_DOWNSTREAM] }, () 
         openChatroom,
         page.getByRole('button', { name: 'Start Agents' }),
       ]);
+
+      // Every preset offers opt-in (ephemeral) roles; only their cards carry the wizard-only hint.
+      const optionalHints = page.getByTestId('optional-role-hint');
+      await expect(optionalHints.first()).toBeVisible({ timeout: 30_000 });
+      await expect(optionalHints.first()).toHaveText(
+        'Optional role: choose a harness and model to start it.'
+      );
     });
 
     test(`workspace step keeps the footer pinned when creating fails at ${label}`, async ({

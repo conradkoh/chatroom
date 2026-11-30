@@ -16,6 +16,11 @@ export interface ModelPickerFieldProps {
   disabled?: boolean;
   triggerVariant?: ModelSelectTriggerVariant;
   allowDeselect?: boolean;
+  /**
+   * Trigger label override. Wins over the built-in strings, so a caller can say "loading" instead
+   * of asserting "no models". When omitted, an empty catalog reads `No models available` and a
+   * populated one falls through to `ModelSelect`'s `Model...`.
+   */
   placeholder?: string;
   className?: string;
 }
@@ -40,9 +45,8 @@ export function ModelPickerField({
   });
 
   const resolvedPlaceholder =
-    !machineId || !harness || modelGroups.length === 0
-      ? 'No models available'
-      : (placeholder ?? 'Select a model');
+    placeholder ??
+    (!machineId || !harness || modelGroups.length === 0 ? 'No models available' : undefined);
 
   return (
     <div className={cn('flex items-center gap-2', className)}>

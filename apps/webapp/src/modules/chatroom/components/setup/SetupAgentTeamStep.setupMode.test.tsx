@@ -77,21 +77,29 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
   },
 }));
 
-vi.mock('../../../../hooks/useMachineModels', () => ({
-  useMachineModels: () => ({
+// The locked machine's reported harnesses and model catalog; each case sets what it needs.
+const machineCapabilities = vi.hoisted(() => ({
+  current: { availableHarnesses: ['cursor-sdk', 'opencode-sdk'] as string[], isLoading: false },
+}));
+const machineModels = vi.hoisted(() => ({
+  current: {
     availableModels: {
       'cursor-sdk': ['cursor-sdk/claude-sonnet', 'cursor-sdk/gpt-4o'],
       'opencode-sdk': ['opencode/claude-sonnet'],
-    },
+    } as Record<string, string[]>,
     isLoading: false,
-  }),
+  },
+}));
+
+vi.mock('../../../../hooks/useMachineModels', () => ({
+  useMachineModels: () => machineModels.current,
 }));
 
 vi.mock('../../../../hooks/useMachineCapabilities', () => ({
   useMachineCapabilities: () => ({
-    availableHarnesses: ['cursor-sdk', 'opencode-sdk'],
+    availableHarnesses: machineCapabilities.current.availableHarnesses,
     harnessVersions: {},
-    isLoading: false,
+    isLoading: machineCapabilities.current.isLoading,
   }),
 }));
 
@@ -252,6 +260,17 @@ describe('SetupAgentTeamStep ephemeral roles', () => {
     vi.clearAllMocks();
     Element.prototype.scrollIntoView = vi.fn();
     favoriteRoles.current = null;
+    machineCapabilities.current = {
+      availableHarnesses: ['cursor-sdk', 'opencode-sdk'],
+      isLoading: false,
+    };
+    machineModels.current = {
+      availableModels: {
+        'cursor-sdk': ['cursor-sdk/claude-sonnet', 'cursor-sdk/gpt-4o'],
+        'opencode-sdk': ['opencode/claude-sonnet'],
+      },
+      isLoading: false,
+    };
   });
 
   /** Sends Start and resolves once the batch has dispatched every command it will send. */
@@ -309,14 +328,110 @@ describe('SetupAgentTeamStep ephemeral roles', () => {
     expect(screen.queryByText(/Select harness and model for/)).toBeNull();
   });
 
-  it('still blocks Start on an unconfigured permanent role and names only permanent roles', async () => {
-    favoriteRoles.current = ['architect'];
+  it('starts every permanent role from the default with no user input', async () => {
+    favoriteRoles.current = [];
+    const { sendCommand } = renderSetupStep({ teamRoles: ['planner', 'builder'] });
+
+    // Both cards are configured as soon as the model catalog resolves.
+    await waitFor(() => expect(screen.getAllByTitle('Select model')).toHaveLength(2));
+    await clickStartAgents();
+
+    await waitFor(() => expect(startedRoles(sendCommand)).toHaveLength(2));
+    const payloads = (sendCommand as unknown as ReturnType<typeof vi.fn>).mock.calls.map(
+      ([args]) => (args as { payload: Record<string, unknown> }).payload
+    );
+    expect(payloads).toEqual([
+      expect.objectContaining({
+        role: 'planner',
+        agentHarness: 'cursor-sdk',
+        model: 'cursor-sdk/claude-sonnet',
+      }),
+      expect.objectContaining({
+        role: 'builder',
+        agentHarness: 'cursor-sdk',
+        model: 'cursor-sdk/claude-sonnet',
+      }),
+    ]);
+  });
+
+  it('names only the permanent roles that cannot be configured', async () => {
+    favoriteRoles.current = [];
+    // A harness is offered, but the default's harness has no model: the user can still fix it by
+    // picking another harness, so the message keeps naming roles.
+    machineModels.current = {
+      availableModels: { 'cursor-sdk': [], 'opencode-sdk': ['opencode/claude-sonnet'] },
+      isLoading: false,
+    };
     const { sendCommand } = renderSetupStep({ teamRoles: ['planner', 'architect'] });
 
     await clickStartAgents();
 
-    expect(await screen.findByText('Select harness and model for: planner')).toBeTruthy();
+    const block = await screen.findByTestId('setup-start-block');
+    expect(block).toHaveAttribute('data-kind', 'roles');
+    expect(block).toHaveTextContent('Select harness and model for: planner');
+    expect(block).not.toHaveTextContent('architect');
     expect(sendCommand).not.toHaveBeenCalled();
+  });
+
+  it('explains a machine with no harness instead of naming roles', async () => {
+    favoriteRoles.current = [];
+    machineCapabilities.current = { availableHarnesses: [], isLoading: false };
+    machineModels.current = { availableModels: {}, isLoading: false };
+    const { sendCommand } = renderSetupStep({ teamRoles: ['planner', 'builder'] });
+
+    await clickStartAgents();
+
+    const block = await screen.findByTestId('setup-start-block');
+    expect(block).toHaveAttribute('data-kind', 'no-harness');
+    expect(block).toHaveTextContent(
+      "No agent harness is installed on dev-mac. Install one, then refresh the machine's capabilities."
+    );
+    expect(sendCommand).not.toHaveBeenCalled();
+  });
+
+  it('explains an empty model catalog instead of naming roles', async () => {
+    favoriteRoles.current = [];
+    machineCapabilities.current = { availableHarnesses: ['cursor-sdk'], isLoading: false };
+    machineModels.current = { availableModels: { 'cursor-sdk': [] }, isLoading: false };
+    const { sendCommand } = renderSetupStep({ teamRoles: ['planner', 'builder'] });
+
+    await clickStartAgents();
+
+    const block = await screen.findByTestId('setup-start-block');
+    expect(block).toHaveAttribute('data-kind', 'no-models');
+    expect(block).toHaveTextContent(
+      "No models are available on dev-mac. Refresh the machine's capabilities."
+    );
+    expect(sendCommand).not.toHaveBeenCalled();
+  });
+
+  it('marks only the ephemeral card as opt-in', async () => {
+    favoriteRoles.current = [];
+    renderSetupStep({ teamRoles: ['planner', 'builder', 'architect'] });
+
+    await waitFor(() => expect(screen.getByText('architect')).toBeTruthy());
+    const hints = screen.getAllByTestId('optional-role-hint');
+    expect(hints).toHaveLength(1);
+    expect(hints[0]).toHaveTextContent('Optional role: choose a harness and model to start it.');
+  });
+
+  it('includes an optional role once the user picks a harness on it', async () => {
+    favoriteRoles.current = [];
+    const { sendCommand } = renderSetupStep({ teamRoles: ['planner', 'builder', 'architect'] });
+
+    // Permanent cards first, so the last harness picker belongs to the ephemeral card.
+    await waitFor(() => expect(screen.getAllByTitle('Select Harness')).toHaveLength(3));
+    const harnessButtons = screen.getAllByTitle('Select Harness');
+    await userEvent.click(harnessButtons[2]!);
+    await userEvent.click(await screen.findByRole('option', { name: 'Cursor (SDK)' }));
+
+    expect(await screen.findByTestId('optional-role-hint')).toHaveTextContent(
+      'Optional role: will start with the team.'
+    );
+
+    await clickStartAgents();
+    await waitFor(() => expect(startedRoles(sendCommand)).toHaveLength(3));
+    expect(startedRoles(sendCommand)).toEqual(['planner', 'builder', 'architect']);
   });
 
   it('completes on permanent roles alone when an ephemeral role has not joined', async () => {

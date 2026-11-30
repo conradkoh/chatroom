@@ -4,6 +4,7 @@ import {
   breakoutHomeVolumeName,
   ensureBreakoutContainer,
   resolveBreakoutImageRef,
+  resolvePublishedPort,
   toContainerConvexUrl,
   type BreakoutContainerSpec,
   type BreakoutProvisioningStep,
@@ -13,7 +14,7 @@ import { createFakeDockerCli, type MockDockerCall } from './testing/fake-docker-
 const SPEC: BreakoutContainerSpec = {
   chatroomId: 'room1',
   containerName: 'chatroom-breakout-room1',
-  imageRef: 'ghcr.io/conradkoh/chatroom-breakout-claude:1.2.3',
+  imageRef: 'ghcr.io/conradkoh/chatroom-breakout:1.2.3',
   hostWorkspaceDir: '/tmp/ws/room1',
   homeVolume: 'chatroom-breakout-room1-home',
   machineId: 'machine-1',
@@ -70,7 +71,7 @@ describe('ensureBreakoutContainer', () => {
     expect(result).toEqual({ ok: true });
     expect(commands(docker.calls)).toEqual([
       'image inspect',
-      'pull ghcr.io/conradkoh/chatroom-breakout-claude:1.2.3',
+      'pull ghcr.io/conradkoh/chatroom-breakout:1.2.3',
       'container inspect',
       'volume inspect',
       'volume create',
@@ -94,6 +95,7 @@ describe('ensureBreakoutContainer', () => {
     expect(create).toEqual(
       expect.arrayContaining(['-v', 'chatroom-breakout-room1-home:/home/node'])
     );
+    expect(create).toEqual(expect.arrayContaining(['-p', '127.0.0.1::4096']));
     expect(create).toEqual(expect.arrayContaining(['-w', '/workspace']));
     expect(create).toEqual(expect.arrayContaining(['-e', 'HOME=/home/node']));
     expect(create).toEqual(expect.arrayContaining(['-e', 'CLAUDE_CONFIG_DIR=/home/node/.claude']));
@@ -211,15 +213,58 @@ describe('toContainerConvexUrl', () => {
 
 describe('resolveBreakoutImageRef', () => {
   it('uses the published image for this CLI version by default', () => {
-    expect(resolveBreakoutImageRef({}, '1.2.3')).toBe(
-      'ghcr.io/conradkoh/chatroom-breakout-claude:1.2.3'
-    );
+    expect(resolveBreakoutImageRef({}, '1.2.3')).toBe('ghcr.io/conradkoh/chatroom-breakout:1.2.3');
   });
 
   it('honours the CHATROOM_BREAKOUT_IMAGE override', () => {
     expect(
-      resolveBreakoutImageRef({ CHATROOM_BREAKOUT_IMAGE: 'chatroom-breakout-claude:dev' }, '1.2.3')
-    ).toBe('chatroom-breakout-claude:dev');
+      resolveBreakoutImageRef({ CHATROOM_BREAKOUT_IMAGE: 'chatroom-breakout:dev' }, '1.2.3')
+    ).toBe('chatroom-breakout:dev');
+  });
+});
+
+describe('resolvePublishedPort', () => {
+  function portEngine(answer: { exitCode?: number; stdout?: string; stderr?: string }) {
+    return (args: string[]) => (args[0] === 'port' ? answer : { exitCode: 0 });
+  }
+
+  it('returns the loopback host port Docker published for the container port', async () => {
+    const docker = createFakeDockerCli({ respond: portEngine({ stdout: '127.0.0.1:54321\n' }) });
+
+    await expect(resolvePublishedPort(docker, 'chatroom-breakout-room1', 4096)).resolves.toBe(
+      54321
+    );
+    expect(docker.calls[0]!.args).toEqual(['port', 'chatroom-breakout-room1', '4096/tcp']);
+  });
+
+  it('reads the port from the first family line when Docker prints one per address family', async () => {
+    const docker = createFakeDockerCli({
+      respond: portEngine({ stdout: '0.0.0.0:54321\n[::]:54321\n' }),
+    });
+
+    await expect(resolvePublishedPort(docker, 'chatroom-breakout-room1', 4096)).resolves.toBe(
+      54321
+    );
+  });
+
+  it('returns null when the container publishes no mapping for the port', async () => {
+    const docker = createFakeDockerCli({ respond: portEngine({ stdout: '' }) });
+
+    await expect(resolvePublishedPort(docker, 'chatroom-breakout-room1', 4096)).resolves.toBeNull();
+  });
+
+  it('returns null when the docker call fails', async () => {
+    const docker = createFakeDockerCli({
+      respond: portEngine({ exitCode: 1, stderr: 'No such container' }),
+    });
+
+    await expect(resolvePublishedPort(docker, 'chatroom-breakout-room1', 4096)).resolves.toBeNull();
+  });
+
+  it('returns null for output that is not a host:port mapping', async () => {
+    const docker = createFakeDockerCli({ respond: portEngine({ stdout: 'not-a-mapping\n' }) });
+
+    await expect(resolvePublishedPort(docker, 'chatroom-breakout-room1', 4096)).resolves.toBeNull();
   });
 });
 

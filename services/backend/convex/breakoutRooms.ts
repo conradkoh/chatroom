@@ -10,12 +10,20 @@ import { ConvexError, v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
 import { internal } from './_generated/api';
-import type { Id } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import { mutation, query, type MutationCtx } from './_generated/server';
-import { getChatroomAccess, requireChatroomAccess } from './auth/chatroomAccess';
+import {
+  getChatroomAccess,
+  rejectBreakoutSession,
+  requireChatroomAccess,
+} from './auth/chatroomAccess';
 import { BACKEND_ERROR_CODES, type BackendError } from '../config/errorCodes';
 import { requireMachineOwner } from './auth/cli/machineAccess';
-import { breakoutCredentialKindValidator } from '../src/domain/entities/breakout-room';
+import {
+  breakoutCredentialKindValidator,
+  breakoutProviderValidator,
+  type BreakoutProvider,
+} from '../src/domain/entities/breakout-room';
 import { markBreakoutAttentionSeen } from '../src/domain/usecase/breakout/breakout-attention';
 import {
   countBreakoutAttention,
@@ -377,38 +385,76 @@ export const writeBreakoutRuntimeReport = mutation({
   },
 });
 
+/** One stored provider credential, typed from the table so writes match the validator exactly. */
+type StoredProviderCredential = Doc<'chatroom_machineBreakoutCapabilities'>['claudeCredential'];
+
+/** One provider's slot on the capability row; the write touches only this field. */
+type ProviderSlot =
+  { claudeCredential: StoredProviderCredential } | { opencodeCredential: StoredProviderCredential };
+
+/**
+ * Presence-only credential report from the host CLI. A breakout session is refused before any read
+ * or write: a room must never be able to lift its own create gate, exactly like
+ * `machines.refreshCapabilities`.
+ */
 export const updateMachineBreakoutCredentialStatus = mutation({
   args: {
     ...SessionIdArg,
     machineId: v.string(),
+    /** Defaults to anthropic so a CLI installed before PR 3 keeps working. */
+    provider: v.optional(breakoutProviderValidator),
     configured: v.boolean(),
     kind: v.optional(breakoutCredentialKindValidator),
   },
   handler: async (ctx, args) => {
+    await rejectBreakoutSession(ctx, args.sessionId);
     await requireMachineOwner(ctx, args.sessionId, args.machineId);
     const now = Date.now();
-    const claudeCredential = {
+    const credential: StoredProviderCredential = {
       configured: args.configured,
       ...(args.kind ? { kind: args.kind } : {}),
     };
-    const existing = await ctx.db
-      .query('chatroom_machineBreakoutCapabilities')
-      .withIndex('by_machineId', (q) => q.eq('machineId', args.machineId))
-      .first();
-    if (existing) {
-      await ctx.db.patch('chatroom_machineBreakoutCapabilities', existing._id, {
-        claudeCredential,
-        updatedAt: now,
-      });
-    } else {
-      await ctx.db.insert('chatroom_machineBreakoutCapabilities', {
-        machineId: args.machineId,
-        docker: { state: 'unknown' },
-        claudeCredential,
-        checkedAt: now,
-        updatedAt: now,
-      });
-    }
+    await writeProviderCredential(ctx, {
+      machineId: args.machineId,
+      slot: providerSlot(args.provider ?? 'anthropic', credential),
+      now,
+    });
     return { success: true as const };
   },
 });
+
+/** The one credential slot a write touches. The other provider's slot is never read or rewritten. */
+function providerSlot(
+  provider: BreakoutProvider,
+  credential: StoredProviderCredential
+): ProviderSlot {
+  return provider === 'anthropic'
+    ? { claudeCredential: credential }
+    : { opencodeCredential: credential };
+}
+
+/** Patches the machine's capability row, or inserts it with the other slot as not configured. */
+async function writeProviderCredential(
+  ctx: MutationCtx,
+  input: { machineId: string; slot: ProviderSlot; now: number }
+): Promise<void> {
+  const existing = await ctx.db
+    .query('chatroom_machineBreakoutCapabilities')
+    .withIndex('by_machineId', (q) => q.eq('machineId', input.machineId))
+    .first();
+  if (existing) {
+    await ctx.db.patch('chatroom_machineBreakoutCapabilities', existing._id, {
+      ...input.slot,
+      updatedAt: input.now,
+    });
+    return;
+  }
+  await ctx.db.insert('chatroom_machineBreakoutCapabilities', {
+    machineId: input.machineId,
+    docker: { state: 'unknown' },
+    claudeCredential: { configured: false },
+    ...input.slot,
+    checkedAt: input.now,
+    updatedAt: input.now,
+  });
+}

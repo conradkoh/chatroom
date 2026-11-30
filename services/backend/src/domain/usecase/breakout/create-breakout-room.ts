@@ -15,8 +15,11 @@ import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
 import {
   BREAKOUT_ACTIVE_CAP_PER_PARENT,
+  BREAKOUT_CREDENTIAL_COMMANDS,
   BREAKOUT_RUNNING_CAP_PER_MACHINE,
   type BreakoutDockerState,
+  type BreakoutProvider,
+  type BreakoutProviderCredential,
   breakoutContainerName,
 } from '../../entities/breakout-room';
 import { DEFAULT_TEAM_PRESET_ID, getTeamStructure } from '../../entities/team-presets';
@@ -34,11 +37,9 @@ export type BreakoutAvailabilityBlockedReason =
   | 'docker_not_installed'
   | 'docker_engine_down'
   | 'docker_unknown'
-  | 'claude_credential_missing'
+  | 'no_breakout_credential'
   | 'running_cap_reached'
   | 'active_cap_reached';
-
-const BREAKOUT_CREDENTIAL_COMMAND = 'chatroom machine breakout-credential set' as const;
 
 export interface BreakoutAvailability {
   parentChatroomId: Id<'chatroom_rooms'>;
@@ -46,7 +47,7 @@ export interface BreakoutAvailability {
   machineName: string | null;
   dockerState: BreakoutDockerState;
   dockerOperatingSystem?: string;
-  claudeCredentialConfigured: boolean;
+  credentials: Record<BreakoutProvider, BreakoutProviderCredential>;
   machineOnline: boolean;
   runningCount: number;
   runningCap: number;
@@ -55,7 +56,11 @@ export interface BreakoutAvailability {
   activeCap: number;
   canCreate: boolean;
   blockedReason?: BreakoutAvailabilityBlockedReason;
-  credentialCommand: typeof BREAKOUT_CREDENTIAL_COMMAND;
+  credentialCommands: Record<BreakoutProvider, string>;
+}
+
+function noCredentials(): Record<BreakoutProvider, BreakoutProviderCredential> {
+  return { anthropic: { configured: false }, opencode: { configured: false } };
 }
 
 const DEFAULT_BREAKOUT_ROOM_NAME = 'Breakout room';
@@ -86,7 +91,7 @@ export async function resolveBreakoutAvailability(
     activeCount,
     activeCap: BREAKOUT_ACTIVE_CAP_PER_PARENT,
     runningCap: BREAKOUT_RUNNING_CAP_PER_MACHINE,
-    credentialCommand: BREAKOUT_CREDENTIAL_COMMAND,
+    credentialCommands: BREAKOUT_CREDENTIAL_COMMANDS,
   } as const;
 
   const seed = await loadSeedWorkspace(ctx, input.parentChatroomId);
@@ -96,7 +101,7 @@ export async function resolveBreakoutAvailability(
       machineId: null,
       machineName: null,
       dockerState: 'unknown',
-      claudeCredentialConfigured: false,
+      credentials: noCredentials(),
       machineOnline: false,
       runningCount: 0,
       runningRoomNames: [],
@@ -112,14 +117,17 @@ export async function resolveBreakoutAvailability(
     .first();
   const dockerState: BreakoutDockerState = capability?.docker.state ?? 'unknown';
   const dockerOperatingSystem = capability?.docker.operatingSystem;
-  const claudeCredentialConfigured = capability?.claudeCredential.configured ?? false;
+  const credentials = {
+    anthropic: capability?.claudeCredential ?? { configured: false },
+    opencode: capability?.opencodeCredential ?? { configured: false },
+  };
   const runningRoomNames = await listRunningRoomNamesOnMachine(ctx, seed.machineId);
 
   const blockedReason = firstBlockedReason({
     parentActive: parent.status === 'active',
     machineOnline: machine.machineOnline,
     dockerState,
-    claudeCredentialConfigured,
+    hasBreakoutCredential: credentials.anthropic.configured || credentials.opencode.configured,
     runningCount: runningRoomNames.length,
     activeCount,
   });
@@ -130,7 +138,7 @@ export async function resolveBreakoutAvailability(
     machineName: machine.machineName,
     dockerState,
     ...(dockerOperatingSystem ? { dockerOperatingSystem } : {}),
-    claudeCredentialConfigured,
+    credentials,
     machineOnline: machine.machineOnline,
     runningCount: runningRoomNames.length,
     runningRoomNames,
@@ -145,7 +153,7 @@ function firstBlockedReason(state: {
   parentActive: boolean;
   machineOnline: boolean;
   dockerState: BreakoutDockerState;
-  claudeCredentialConfigured: boolean;
+  hasBreakoutCredential: boolean;
   runningCount: number;
   activeCount: number;
 }): BreakoutAvailabilityBlockedReason | undefined {
@@ -154,7 +162,7 @@ function firstBlockedReason(state: {
   if (state.dockerState === 'not_installed') return 'docker_not_installed';
   if (state.dockerState === 'engine_down') return 'docker_engine_down';
   if (state.dockerState === 'unknown') return 'docker_unknown';
-  if (!state.claudeCredentialConfigured) return 'claude_credential_missing';
+  if (!state.hasBreakoutCredential) return 'no_breakout_credential';
   if (state.runningCount >= BREAKOUT_RUNNING_CAP_PER_MACHINE) return 'running_cap_reached';
   if (state.activeCount >= BREAKOUT_ACTIVE_CAP_PER_PARENT) return 'active_cap_reached';
   return undefined;
@@ -253,10 +261,10 @@ export function assertBreakoutAvailable(
       fields: [availability.dockerState],
     });
   }
-  if (reason === 'claude_credential_missing') {
+  if (reason === 'no_breakout_credential') {
     throw breakoutError(
-      BACKEND_ERROR_CODES.BREAKOUT_CLAUDE_CREDENTIAL_MISSING,
-      `No Claude credential is stored on this machine. Run \`${availability.credentialCommand}\`.`
+      BACKEND_ERROR_CODES.BREAKOUT_HARNESS_CREDENTIAL_MISSING,
+      `No breakout credential is stored on this machine. Run one of: ${availability.credentialCommands.anthropic} | ${availability.credentialCommands.opencode}`
     );
   }
   if (reason === 'running_cap_reached') {

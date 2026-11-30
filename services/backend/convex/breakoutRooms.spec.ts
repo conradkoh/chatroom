@@ -270,7 +270,7 @@ describe('create refusals', () => {
     expect(await breakoutRowsFor(parentId)).toHaveLength(0);
   });
 
-  test('BREAKOUT_CLAUDE_CREDENTIAL_MISSING refuses with no writes', async () => {
+  test('BREAKOUT_HARNESS_CREDENTIAL_MISSING refuses with no writes', async () => {
     const { parentId } = await seedReadyParent({
       sessionId: session.sessionId,
       suffix: `cred-${Math.random().toString(36).slice(2)}`,
@@ -284,7 +284,7 @@ describe('create refusals', () => {
         parentChatroomId: parentId,
         clientRequestId: 'req-cred',
       }),
-      'BREAKOUT_CLAUDE_CREDENTIAL_MISSING'
+      'BREAKOUT_HARNESS_CREDENTIAL_MISSING'
     );
     expect(await snapshotWrites()).toEqual(before);
   });
@@ -1177,11 +1177,17 @@ describe('getBreakoutAvailability reasons', () => {
     expect(availability).toMatchObject({
       canCreate: true,
       dockerState: 'ready',
-      claudeCredentialConfigured: true,
       machineOnline: true,
       runningCap: 3,
       activeCap: 20,
-      credentialCommand: 'chatroom machine breakout-credential set',
+      credentials: {
+        anthropic: { configured: true },
+        opencode: { configured: false },
+      },
+      credentialCommands: {
+        anthropic: 'chatroom machine breakout-credential set',
+        opencode: 'chatroom machine breakout-credential set --provider opencode',
+      },
     });
     expect(availability.blockedReason).toBeUndefined();
   });
@@ -1232,7 +1238,7 @@ describe('getBreakoutAvailability reasons', () => {
     expect(availability.dockerState).toBe(dockerState);
   });
 
-  test('claude_credential_missing', async () => {
+  test('no_breakout_credential', async () => {
     const { sessionId } = await createTestSession('bk-avail-cred');
     const { parentId } = await seedReadyParent({
       sessionId,
@@ -1241,7 +1247,7 @@ describe('getBreakoutAvailability reasons', () => {
     });
 
     expect((await availabilityOf(sessionId, parentId)).blockedReason).toBe(
-      'claude_credential_missing'
+      'no_breakout_credential'
     );
   });
 
@@ -1326,7 +1332,7 @@ describe('getBreakoutRoomContext', () => {
       parentName: parentRoom?.name ?? 'Untitled chatroom',
       isReadOnly: false,
       canSend: true,
-      supportedHarnesses: ['claude-sdk'],
+      supportedHarnesses: ['claude-sdk', 'opencode-sdk', 'pi-sdk'],
     });
     expect(liveContext?.cannotSendReason).toBeUndefined();
 

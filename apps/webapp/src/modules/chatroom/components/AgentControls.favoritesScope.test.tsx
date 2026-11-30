@@ -106,6 +106,7 @@ function FavoritesScopeHarness() {
     updatedAt: Date.now(),
   };
   const controls = useAgentControls({
+    roomSupportedHarnesses: null,
     role: 'planner',
     chatroomId: CHATROOM_ID as Id<'chatroom_rooms'>,
     connectedMachines: machines,
@@ -131,6 +132,7 @@ function FavoritesScopeHarness() {
 function AsyncFavoritesScopeHarness({ loaded }: { loaded: boolean }) {
   const machines = [mkMachine('machine-a', 'host-a'), mkMachine('machine-b', 'host-b')];
   const controls = useAgentControls({
+    roomSupportedHarnesses: null,
     role: 'planner',
     chatroomId: CHATROOM_ID as Id<'chatroom_rooms'>,
     connectedMachines: machines,

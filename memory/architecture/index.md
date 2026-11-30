@@ -1,7 +1,7 @@
 # Architecture
 
 - [OKF document taxonomy](okf-document-taxonomy.md) — strict folder and document-type rules for this memory bundle
-- [Breakout rooms](breakout-rooms.md) — child chatrooms that run Claude in Docker, share the parent's backlog, and keep one orchestration and message model
+- [Breakout rooms](breakout-rooms.md) — child chatrooms that run agent harnesses in Docker, share the parent's backlog, and keep one orchestration and message model
 - [Task-state ownership migration](task-state-ownership-migration.md) — backend FSM claim gate removed; shutdown releases machine tasks; restart decisions live in the task service
 - [Developer page conventions](developer-page-conventions.md) — `/developer` route structure, Component Storybook registry, and navigation patterns
 - [Workspace file tree sync strategies](workspace-file-tree-sync-strategies.md) — pluggable blob/sharded snapshot strategies (replaces V2/V3)
@@ -20,3 +20,4 @@
 - [Per-team prompt isolation](/architecture/team-prompt-isolation.md) — duo, solo, and trio role identity, guidance, and team context live under each team's folder and resolve through one registry
 - [Machine management invariants](machine-management.md) — tombstone-first deletion, MACHINE_SCOPED_TABLES registry rule, lazy roots/ledger, command nudges, per-row action area
 - [Chatroom transfer registry invariants](chatroom-transfer-registry.md) — every chatroom-keyed table is classified in CHATROOM_SCOPED_TABLES, the schema predicate, shared families and the enforcing spec
+- [Harness and model default selection](harness-default-selection.md) — one precedence chain, a `claude-sdk`-first default, permanent-role-only application in the Setup wizard, and the tests that pin it
