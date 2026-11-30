@@ -667,6 +667,25 @@ describe('ClaudeSdkAgentService breakout room targets', () => {
     expect(mockQueryFn).not.toHaveBeenCalled();
   });
 
+  it('refuses before provisioning when the room has no anthropic credential', async () => {
+    const target = roomTarget({ credentials: {} });
+    const docker = createFakeDockerCli({ binaryPath: null });
+    const service = new ClaudeSdkAgentService(
+      createMockDeps({
+        spawn: vi.fn().mockReturnValue(makeFakeChild()),
+        breakoutTargets: { resolve: async () => target },
+        breakoutDocker: docker,
+      })
+    );
+
+    await expect(service.spawn(spawnInput(ROOM_WORKSPACE))).rejects.toMatchObject({
+      code: 'BREAKOUT_HARNESS_CREDENTIAL_MISSING',
+    });
+    expect(target.ensureRunning).not.toHaveBeenCalled();
+    expect(docker.calls).toEqual([]); // the container was never touched
+    expect(mockQueryFn).not.toHaveBeenCalled();
+  });
+
   it('restores the host spawn path once the installed breakout resolver is cleared', async () => {
     stubQuery([{ type: 'result', subtype: 'success', session_id: 'sess-1', is_error: false }]);
     const target = roomTarget();

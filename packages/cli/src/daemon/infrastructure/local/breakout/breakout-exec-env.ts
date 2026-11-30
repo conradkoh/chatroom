@@ -17,7 +17,11 @@ import {
 
 import { BreakoutRuntimeError } from './breakout-errors.js';
 import { BREAKOUT_ENV } from '../../../../commands/agent-command-surface/command-binding.js';
-import type { BreakoutCredentials } from '../../../../infrastructure/breakout/breakout-credential-store.js';
+import type {
+  BreakoutCredential,
+  BreakoutCredentials,
+  BreakoutProvider,
+} from '../../../../infrastructure/breakout/breakout-credential-store.js';
 
 /** Keys that may be forwarded from the SDK's env (prefix match). */
 const FORWARD_PREFIXES = ['CLAUDE_CODE_', 'CLAUDE_AGENT_SDK_'] as const;
@@ -82,19 +86,39 @@ function forwardedSdkEnv(sdkEnv: Record<string, string | undefined>): Record<str
   return forwarded;
 }
 
-/**
- * Exactly the credential this harness needs, and nothing for any other provider. The other
- * providers' variables can never appear: they are forbidden prefixes or an excluded key.
- */
-function credentialEnvFor(input: BreakoutExecEnvInput): Record<string, string> {
-  const provider = BREAKOUT_PROVIDER_FOR_HARNESS[input.harness];
-  const credential = input.credentials[provider];
+/** The one credential this harness authenticates with, or a refusal naming the command to run. */
+function requireCredential(
+  credentials: BreakoutCredentials,
+  harness: BreakoutSupportedHarness
+): { provider: BreakoutProvider; credential: BreakoutCredential } {
+  const provider = BREAKOUT_PROVIDER_FOR_HARNESS[harness];
+  const credential = credentials[provider];
   if (!credential) {
     throw new BreakoutRuntimeError(
       'BREAKOUT_HARNESS_CREDENTIAL_MISSING',
       `No ${provider} credential is stored for breakout rooms on this machine. Run \`${BREAKOUT_CREDENTIAL_COMMANDS[provider]}\`.`
     );
   }
+  return { provider, credential };
+}
+
+/**
+ * Refuses before any provisioning when the harness's provider has no stored credential, so a room
+ * on a credential-less machine fails in milliseconds instead of after a multi-gigabyte image pull.
+ */
+export function assertBreakoutHarnessCredential(
+  credentials: BreakoutCredentials,
+  harness: BreakoutSupportedHarness
+): void {
+  requireCredential(credentials, harness);
+}
+
+/**
+ * Exactly the credential this harness needs, and nothing for any other provider. The other
+ * providers' variables can never appear: they are forbidden prefixes or an excluded key.
+ */
+function credentialEnvFor(input: BreakoutExecEnvInput): Record<string, string> {
+  const { provider, credential } = requireCredential(input.credentials, input.harness);
   if (provider === 'opencode') return { OPENCODE_API_KEY: credential.secret };
   return credential.kind === 'oauth_token'
     ? { CLAUDE_CODE_OAUTH_TOKEN: credential.secret }

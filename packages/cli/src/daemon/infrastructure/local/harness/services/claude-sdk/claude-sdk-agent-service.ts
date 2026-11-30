@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 import type { EffortLevel, Query, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { Effect } from 'effect';
 
+import { decodeClaudeVariant } from './claude-models.js';
 import {
   formatClaudeSdkLoadError,
   getBundledClaudeSdkVersion,
@@ -25,6 +26,7 @@ import {
   createHarnessActivityEmitter,
   type HarnessActivityEmitter,
 } from '../../../../../services/service-interfaces.js';
+import { assertBreakoutHarnessCredential } from '../../../breakout/breakout-exec-env.js';
 import {
   getInstalledBreakoutExecTargets,
   type BreakoutExecTarget,
@@ -34,7 +36,6 @@ import { createDockerCli, type DockerCli } from '../../../breakout/docker-cli.js
 import { createDockerExecClaudeSpawner } from '../../../breakout/docker-exec-launcher.js';
 import { buildAgentLogPrefix, formatAgentLogLine } from '../agent-log-format.js';
 import { BaseCLIAgentService, type CLIAgentServiceDeps } from '../base-cli-agent-service.js';
-import { decodeClaudeVariant } from './claude-models.js';
 import { DetectionResult } from '../detection-result.js';
 import type {
   SpawnContext,
@@ -205,6 +206,14 @@ export class ClaudeSdkAgentService extends BaseCLIAgentService {
     const resolver = this.breakoutTargets ?? getInstalledBreakoutExecTargets();
     if (!resolver) return null;
     return resolver.resolve(chatroomId, workingDir);
+  }
+
+  /** The room a turn runs in, refused before provisioning when its credential is missing. */
+  private async resolveRoomTarget(options: SpawnOptions): Promise<BreakoutExecTarget | null> {
+    const target = await this.resolveBreakoutTarget(options.context.chatroomId, options.workingDir);
+    // A credential-less machine must not pull the room image before it is refused.
+    if (target) assertBreakoutHarnessCredential(target.credentials, 'claude-sdk');
+    return target;
   }
 
   async isInstalled(): Promise<boolean> {
@@ -699,10 +708,7 @@ export class ClaudeSdkAgentService extends BaseCLIAgentService {
     const resolvedModel = requireHarnessModel(options.model, 'claude-sdk spawn');
     const { model, effort } = decodeClaudeSdkModel(resolvedModel);
     const deferInitialTurn = options.deferInitialTurn ?? false;
-    const breakoutTarget = await this.resolveBreakoutTarget(
-      options.context.chatroomId,
-      options.workingDir
-    );
+    const breakoutTarget = await this.resolveRoomTarget(options);
     const keeper = this.spawnKeeper(options.workingDir);
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- spawnKeeper validates pid
     const pid = keeper.pid!;
