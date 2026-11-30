@@ -69,6 +69,14 @@ permission that lives only in prose drifts silently the moment a role file is ed
     reclassifying `triage` as `work` would widen everything else that class permits; the exception is
     therefore documented in `docs/conventions/agent-role-classes.md` and pinned by
     `services/backend/prompts/cli/roles/role-edit-stance.test.ts`.
+12. **A class rule that a role's own guidance limits carries its tiebreaker in the rendered sentence.**
+    The renderer appends `fileEditCeilingNote` from the class policy (`work` only) and
+    `fileEditException` from the role metadata (`triage` only) after `fileEditRule`, inside the same
+    `**Role class constraint:**` line, because the composer renders the class rule as the last line of
+    the guidance: source adjacency is not what the agent reads. Rejected: a per-role narrowing flag for
+    `prompt-engineer` alone (a ceiling is a property of the class, and a per-role list rots on every
+    role addition), deleting the `prompt-engineer` stance (the narrowing is the decision), and leaving
+    the `triage` grant to source order (the class rule now renders after the whole body).
 
 ## Consequences
 
@@ -82,11 +90,13 @@ permission that lives only in prose drifts silently the moment a role file is ed
   `product-manager`, `researcher`, `reviewer`, `triage`, `verifier`, `uiux-engineer`) and from the
   thirteen identity descriptions across the four per-team `role-identity.ts` catalogues; the class
   sentence is the only authored source.
-- `services/backend/prompts/cli/roles/role-edit-stance.test.ts` pins each role's surviving stance and
-  fails when a forbidden-class role loses its class sentence or regrows a removed phrase.
-  `prompt-engineer` and `game-asset-designer` are the two `work`-class roles whose own guidance is
-  deliberately stricter, so the guard asserts the permissive class rule and the stricter stance on
-  both sides.
+- `services/backend/prompts/cli/roles/role-edit-stance.test.ts` pins each role's surviving stance, the
+  class rule it resolves against, and the tiebreaker that follows it, and fails when a forbidden-class
+  role loses its class sentence, regrows a removed phrase, loses a ceiling note, or when a second role
+  declares an edit exception. `prompt-engineer` is the one edit narrowing — a `work` role whose own
+  guidance forbids editing — so its prompt renders the `work` ceiling note after the permission and
+  the narrowing wins; `game-asset-designer` keeps a scope limit on _what_ it edits, not an edit
+  prohibition, so it needs no narrowing and renders the same ceiling note.
 
 ## Related
 
