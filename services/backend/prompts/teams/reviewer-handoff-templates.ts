@@ -1,4 +1,9 @@
 import { getCliInvocation } from '../cli/command-surface';
+import {
+  getDocumentBodyIntro,
+  getDocumentHandoffBody,
+  getDocumentPublishGuidance,
+} from '../cli/document/guidance';
 import { handoffCommand } from '../cli/handoff/command';
 import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
 
@@ -41,14 +46,18 @@ export function getReviewerToEntryPointHandoffTemplate(query: HandoffTemplateQue
   });
   const entryPoint = query.toRole;
 
-  return `Instructions (not part of the message): Return a complete review report for the target the \`${entryPoint}\` named. The reviewer is advisory: do not edit files, implement fixes, run builds or tests, or propose architecture rewrites beyond each issue's suggested fix.
+  return `${getDocumentPublishGuidance({ cli: exampleCli, chatroomId: query.chatroomId, role: 'reviewer', kind: 'review' })}
+
+${getDocumentBodyIntro('review')}
+
+The reviewer is advisory: do not edit files, implement fixes, run builds or tests, or propose architecture rewrites beyond each issue's suggested fix.
 
 What a good review covers:
 - Read the actual files and the surrounding code the diff depends on, not summaries.
 - Judge the target on three axes: \`standards\` (the repository's documented standards, for example its contributing guide and agent guidance files when present, and the conventions of the surrounding code; cite the standard by file and rule), \`spec\` (the request, issue, or spec the planner named, recorded in \`## Review scope\`; quote the requirement), and \`defect\` (a demonstrable bug or security flaw, cited by reproduction or code path). Tag every issue with its axis.
 - Cite the repository-relative \`file:line\` or line range for every issue, give the evidence (the quoted line or the code path), and suggest a concrete, small fix.
 - Calibrate severity: \`blocker\` for exposure or modification of another user's data, a broken build, or a violated must-have spec requirement; \`major\` for a real defect or a non-blocking spec miss, including a missing or wrong auth check that exposes no other user's data (the endpoint audit's Reporting rule takes precedence for auth gaps); \`minor\` for a real but low-impact issue; \`nit\` for style only. Group the issues by severity with blockers first.
-- Report only what you observed; mark anything unverified as such and append \`(judgement)\` to a heuristic call that is neither a documented-standard breach nor a \`defect\`.
+- Append \`(judgement)\` to a heuristic call that is neither a documented-standard breach nor a \`defect\`.
 - Quote the named spec's requirement for every \`spec\` issue. If no spec was named or found, write \`no spec available\` in \`## Review scope\`; do not invent one.
 - Stay within the stated focus, and do not duplicate issues.
 - Name what you did not check under \`## Not reviewed\`.
@@ -69,12 +78,12 @@ Use the exact sections below, in this order.
 <commits, paths, and PR/branch inspected; the spec source used for the spec axis, or exactly \`no spec available\` when none was named or found; the standards files read; commands run, if any>
 
 ## Issues
-<numbered list grouped by severity (blocker, major, minor, nit); each item: severity, axis (\`standards\`, \`spec\`, or \`defect\`), \`file:line\` — summary — evidence — suggested fix; append \`(judgement)\` to the summary when the issue is a heuristic call; write exactly \`None observed.\` if none>
+<numbered list grouped by severity (blocker, major, minor, nit); each item: severity, axis (\`standards\`, \`spec\`, or \`defect\`), \`file:line\` — summary — evidence — suggested fix — a \`defect\` also carries its reachability path and certainty (\`verified\`, \`inferred\`, or \`unverified premise\`); append \`(judgement)\` to the summary when the issue is a heuristic call; write exactly \`None observed.\` if none>
 
 ## Not reviewed
 <anything out of scope or unreadable; write exactly \`None.\` if none>
 
-Instructions after the body (not part of the message): run the normal handoff command to \`${entryPoint}\` with the complete body above, then stop.
+${getDocumentHandoffBody({ kind: 'review', summaryPrompt: 'the pass/fail result per axis and the blocker/major counts' })}
 
 \`\`\`bash
 ${handoffCommand({

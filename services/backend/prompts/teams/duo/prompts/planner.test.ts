@@ -5,7 +5,7 @@ import { getPlannerGuidance } from './planner';
 const CONVEX_URL = 'http://127.0.0.1:3210';
 
 describe('duo planner asset lighting guidance', () => {
-  test('requires a lighting contract and gates 3D delivery on it', () => {
+  test('defers the brief fields and the lighting contract to the designer template', () => {
     const guidance = getPlannerGuidance({
       role: 'planner',
       teamRoles: ['planner', 'builder'],
@@ -16,12 +16,10 @@ describe('duo planner asset lighting guidance', () => {
       nativeIntegration: false,
     });
 
-    expect(guidance).toContain('`## Lighting contract`');
-    expect(guidance).toContain('lighting cannot be optional');
-    expect(guidance).toContain('Lighting gate');
     expect(guidance).toContain(
-      'Do not author prompts, material treatment, style or lighting art direction'
+      'The `game-asset-designer` handoff template defines the request, including the brief fields, the `## Lighting contract`, and the verification-only brief.'
     );
+    expect(guidance).not.toContain('The brief must name: target engine');
   });
 });
 

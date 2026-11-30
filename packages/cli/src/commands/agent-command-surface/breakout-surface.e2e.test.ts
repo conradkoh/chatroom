@@ -120,6 +120,62 @@ describe('breakout command surface (spawned CLI)', () => {
     },
     CLI_TIMEOUT_MS
   );
+
+  it(
+    'no longer answers the retired `artifact` group',
+    () => {
+      const result = runCli(home, [
+        'artifact',
+        'view',
+        `--chatroom-id=${ROOM_A}`,
+        '--artifact-id=x',
+      ]);
+
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toMatch(/unknown command/i);
+    },
+    CLI_TIMEOUT_MS
+  );
+
+  it(
+    'registers the document group on the main surface',
+    () => {
+      const result = runCli(home, ['document', '--help']);
+
+      expect(result.status).toBe(0);
+      for (const subcommand of [
+        'publish',
+        'revise',
+        'read',
+        'read-many',
+        'list',
+        'view-template',
+      ]) {
+        expect(result.stdout).toContain(subcommand);
+      }
+    },
+    CLI_TIMEOUT_MS
+  );
+
+  it(
+    'registers the document group on the breakout surface',
+    () => {
+      const result = runCli(home, ['breakout', 'document', '--help']);
+
+      expect(result.status).toBe(0);
+      for (const subcommand of [
+        'publish',
+        'revise',
+        'read',
+        'read-many',
+        'list',
+        'view-template',
+      ]) {
+        expect(result.stdout).toContain(subcommand);
+      }
+    },
+    CLI_TIMEOUT_MS
+  );
 });
 
 describe('machine breakout-credential round trip (spawned CLI)', () => {

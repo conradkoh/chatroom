@@ -8,6 +8,7 @@
  * nothing is stored; the backend re-validates authoritatively.
  */
 
+import { PLAN_AUTHOR_ROLE } from '@workspace/backend/src/domain/entities/document.js';
 import { parsePlan, type PlanParseError } from '@workspace/backend/src/domain/plan/parse-plan.js';
 import { Effect } from 'effect';
 
@@ -40,6 +41,7 @@ interface PublishErrorData extends ConvexErrorData {
 
 export type PublishPlanError =
   | CommandSessionFailure
+  | { readonly _tag: 'InvalidPlanAuthor'; readonly role: string }
   | { readonly _tag: 'InvalidPlan'; readonly errors: readonly PlanParseError[] }
   | {
       readonly _tag: 'PlanPublishFailed';
@@ -103,8 +105,17 @@ function printPublishFailure(err: PublishFailure, invocation: string): void {
   }
 }
 
+function printInvalidPlanAuthor(role: string, invocation: string): void {
+  console.error('\n❌ Only the architect may publish a plan.');
+  console.error(`   (role: "${role}")`);
+  console.error(
+    `   Use \`${invocation} document publish --kind prd\` for a product requirements document.`
+  );
+}
+
 function printPublishError(err: PublishPlanError, invocation: string): void {
   if (isSessionFailure(err)) return printSessionFailure(err);
+  if (err._tag === 'InvalidPlanAuthor') return printInvalidPlanAuthor(err.role, invocation);
   if (err._tag === 'InvalidPlan') return printInvalidPlan(err.errors, invocation);
   printPublishFailure(err, invocation);
 }
@@ -125,6 +136,11 @@ const publishPlanEffect = (
   options: PublishPlanOptions
 ): Effect.Effect<void, PublishPlanError, BackendService | SessionService> =>
   Effect.gen(function* () {
+    // Refused before the content is read or parsed: only the architect authors plans.
+    if (options.role.trim().toLowerCase() !== PLAN_AUTHOR_ROLE) {
+      return yield* Effect.fail({ _tag: 'InvalidPlanAuthor' as const, role: options.role });
+    }
+
     const parsed = parsePlan(options.content);
     if (!parsed.ok) {
       return yield* Effect.fail({ _tag: 'InvalidPlan' as const, errors: parsed.errors });

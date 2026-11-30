@@ -18,10 +18,8 @@ import type { QueryCtx } from './_generated/server';
 import { requireChatroomAccess } from './auth/chatroomAccess';
 import { withActiveTeamStructure } from './lib/chatroomTeam';
 import { isPlanInChatroom } from '../src/domain/plan/is-plan-in-chatroom';
+import { findSupersedingPlan } from '../src/domain/usecase/message/find-superseding-plan';
 import { publishPlan } from '../src/domain/usecase/message/publish-plan';
-
-/** Bound on the advisory "superseded by" scan; no new index. */
-const SUPERSEDED_BY_SCAN_LIMIT = 50;
 
 export const publish = mutation({
   args: {
@@ -62,24 +60,6 @@ async function requirePlanRow(
   const row = await loadMessageRow(ctx, planId);
   if (isPlanInChatroom(row, chatroomId)) return row;
   throw new ConvexError({ code: 'PLAN_NOT_FOUND', message: `Plan not found: ${planId}` });
-}
-
-/** Advisory only: at most 50 later plans from the same sender are scanned. */
-async function findSupersedingPlan(
-  ctx: QueryCtx,
-  row: Doc<'chatroom_messages'>
-): Promise<Doc<'chatroom_messages'> | null> {
-  const laterPlans = await ctx.db
-    .query('chatroom_messages')
-    .withIndex('by_chatroom_senderRole_type_createdAt', (q) =>
-      q
-        .eq('chatroomId', row.chatroomId)
-        .eq('senderRole', row.senderRole)
-        .eq('type', 'plan')
-        .gt('_creationTime', row._creationTime)
-    )
-    .take(SUPERSEDED_BY_SCAN_LIMIT);
-  return laterPlans.find((candidate) => candidate.supersedesPlanId === row._id) ?? null;
 }
 
 export const get = query({

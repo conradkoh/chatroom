@@ -1,4 +1,9 @@
 import { getCliInvocation } from '../cli/command-surface';
+import {
+  getDocumentBodyIntro,
+  getDocumentHandoffBody,
+  getDocumentPublishGuidance,
+} from '../cli/document/guidance';
 import { handoffCommand } from '../cli/handoff/command';
 import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
 import { getFileReferenceGuidanceComment } from '../utils/file-reference-guidance';
@@ -53,7 +58,11 @@ export function getUiuxEngineerToEntryPointHandoffTemplate(query: HandoffTemplat
   const entryPoint = query.toRole;
   const sharedContractsHeading = `## Shared contracts (${entryPoint}-owned)`;
 
-  return `Instructions (not part of the message): Return exactly one recommended, evidence-backed design brief for the authoritative user request to \`${entryPoint}\`. This is an advisory handback: do not implement code, edit files, spawn subagents, present alternatives, or expand scope. The injected \`<handoff-templates>\` block is the authoritative structure for this handoff; complete every section in order. Use \`Not Applicable.\` only when a section is genuinely inapplicable, with no explanation or filler.
+  return `${getDocumentPublishGuidance({ cli: exampleCli, chatroomId: query.chatroomId, role: 'uiux-engineer', kind: 'ux-design' })}
+
+${getDocumentBodyIntro('ux-design')}
+
+This is an advisory handback: do not implement code, edit files, spawn subagents, present alternatives, or expand scope. The injected \`<handoff-templates>\` block is the authoritative structure for this handoff; complete every section in order. Use \`Not Applicable.\` only when a section is genuinely inapplicable, with no explanation or filler.
 
 ## Summary
 <describe the design problem being solved, the repository/product surface where it fits, and the evidence-backed context; do not refer to hidden session text>
@@ -133,7 +142,7 @@ ${sharedContractsHeading}
 ## Out of scope
 - <explicit files, flows, behavior, or migration work the implementer must not touch>
 
-Instructions after the body (not part of the message): run the normal handoff command to \`${entryPoint}\` with the complete body above, then stop.
+${getDocumentHandoffBody({ kind: 'ux-design', summaryPrompt: 'the flow and surfaces designed, and what the implementer must not invent' })}
 
 \`\`\`bash
 ${handoffCommand({

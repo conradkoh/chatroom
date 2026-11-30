@@ -118,17 +118,30 @@ describe('trio handoff template snapshots', () => {
     expect(body).not.toContain('## Plan reference');
   });
 
-  test('plan phases: coordinator → specifier brief cites the plan phases and the phase read command', () => {
+  test('plan phases: coordinator → specifier brief cites the phases under ## Plan phases and states the optional section', () => {
     const body = renderAny('trio', 'coordinator', 'specifier');
 
     expect(body).toContain('## Plan phases');
-    expect(body).toContain('Plan ID: <planId>, or `None — no plan for this task`');
-    expect(body).toContain('Phases in this package: <planId>#Pn, … ; or `None.`');
+    expect(body).toContain('<planId>#Pn, … — omit this section entirely when the task has no plan');
+    expect(body).not.toContain('Plan ID: <planId>');
+    expect(body).not.toContain('Phases in this package');
     expect(body).toContain('## Prior deliveries');
-    expect(body).toContain(
-      'chatroom plan read --chatroom-id="test-chatroom-id" --role="specifier" --plan-id="<planId>" --phase="<Pn>"'
-    );
     expect(body).not.toContain('first pass');
+  });
+
+  test('documents: coordinator → specifier brief cites each document as id, kind, owner, and governs', () => {
+    const body = renderAny('trio', 'coordinator', 'specifier');
+
+    expect(body).toContain('## Documents');
+    expect(body).toContain(
+      '`<documentId>@<version>` — <kind> — <ownerRole> — <what it governs in this package>'
+    );
+    expect(body.indexOf('## Documents')).toBeLessThan(
+      body.indexOf('## Behaviour changes and pinned tests')
+    );
+    expect(body.indexOf('## Behaviour changes and pinned tests')).toBeLessThan(
+      body.indexOf('## Plan phases')
+    );
   });
 
   test('specifier → coordinator chat reply is a short body, not the report', () => {
@@ -173,8 +186,12 @@ describe('trio handoff template snapshots', () => {
       (pair) => pair.fromRole === 'coordinator' && pair.toRole === 'specifier'
     )!;
     const body = render(coordinatorToSpecifier, 'code');
-    expect(body).toContain('## Inputs from specialists');
-    expect(body).toContain('chatroom messages download');
+    expect(body).toContain('## Documents');
+    expect(body).toContain('## Behaviour changes and pinned tests');
+    expect(body).toContain('omit this section entirely when the task has no plan');
+    expect(body).toContain('Precedence is by kind, never by prose');
+    expect(body).not.toContain('## Inputs from specialists');
+    expect(body).toContain('chatroom messages pages');
     expect(body).toContain('## Rework findings (prior delivery)');
     expect(body).toContain(
       'message id of the specifier, reviewer, or verifier report and the blocking findings to fix (paste each with file and line where known); or `None.`'
@@ -187,21 +204,22 @@ describe('trio handoff template snapshots', () => {
     );
   });
 
-  test('trio coordinator → specialist requests carry the optional plan paragraph', () => {
-    for (const role of ['architect', 'product-manager']) {
-      expect(renderAny('trio', 'coordinator', role)).toContain('Plan: required');
-    }
+  test('trio coordinator → architect request carries the optional plan paragraph; product-manager does not', () => {
+    expect(renderAny('trio', 'coordinator', 'architect')).toContain('Plan: required');
+    expect(renderAny('trio', 'coordinator', 'product-manager')).not.toContain('Plan: required');
   });
 
-  test('trio specialist → coordinator reports carry the plan-publishing instruction', () => {
-    for (const role of ['architect', 'product-manager']) {
-      const body = renderAny('trio', role, 'coordinator');
-      expect(body).toContain('chatroom plan view-template');
-      expect(body).toContain(
-        `chatroom plan publish --chatroom-id="test-chatroom-id" --role="${role}"`
-      );
-      expect(body).toContain('Plan ID: <planId>');
-    }
+  test('trio architect → coordinator report carries the plan-publishing instruction; product-manager never plans', () => {
+    const body = renderAny('trio', 'architect', 'coordinator');
+    expect(body).toContain('chatroom plan view-template');
+    expect(body).toContain(
+      'chatroom plan publish --chatroom-id="test-chatroom-id" --role="architect"'
+    );
+    expect(body).toContain('Plan ID: <planId>');
+
+    const pmBody = renderAny('trio', 'product-manager', 'coordinator');
+    expect(pmBody).not.toContain('chatroom plan publish');
+    expect(pmBody).not.toContain('chatroom plan view-template');
   });
 
   test('duo and solo specialist templates do not carry plan publishing', () => {

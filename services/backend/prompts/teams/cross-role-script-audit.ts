@@ -37,22 +37,33 @@ const HANDOFF_OPTIONS_PATTERN = /^### Handoff Options\nAvailable targets: (.+)$/
 
 /** Report sections each entry point expects from each sender. */
 const REPORT_CONTEXT_BY_SENDER = {
-  architect: ['## Summary', '## Requirements (acceptance criteria)', '## Shared contracts'],
+  architect: [
+    '## Summary',
+    '## Requirements (acceptance criteria)',
+    '## Shared contracts',
+    '## Document ids',
+  ],
   builder: ['## Summary', '## Proof of Completion', '## Code Change Verification'],
   'game-asset-designer': ['## Summary', '## Asset manifest', '## Quality checklist results'],
-  'product-manager': ['## Summary', '## In scope', '## Out of scope'],
-  'prompt-engineer': ['## Summary', '## Proposed text', '## Acceptance criteria'],
-  researcher: ['## Summary', '## Research questions', '## Answers'],
-  reviewer: ['## Summary', '## Review scope', '## Issues', '## Not reviewed'],
+  'product-manager': ['## Summary', '## In scope', '## Out of scope', '## Document ids'],
+  'prompt-engineer': [
+    '## Summary',
+    '## Proposed text',
+    '## Acceptance criteria',
+    '## Document ids',
+  ],
+  researcher: ['## Summary', '## Research questions', '## Answers', '## Document ids'],
+  reviewer: ['## Summary', '## Review scope', '## Issues', '## Not reviewed', '## Document ids'],
   // Chat-mode report has no headings; both modes carry the status line and Plan phases.
   specifier: ['delivered | partial | blocked', 'Plan phases'],
-  triage: ['## Summary', '## Reported behavior', '## Root cause'],
+  triage: ['## Summary', '## Reported behavior', '## Root cause', '## Document ids'],
   'uiux-engineer': [
     '## Summary',
     '## Screens, Flows, and Layouts',
     '## Requirements (acceptance criteria)',
+    '## Document ids',
   ],
-  verifier: ['## Verdict', '## Objective', '## Requirements', '## Evidence'],
+  verifier: ['## Verdict', '## Objective', '## Requirements', '## Evidence', '## Document ids'],
 } as const satisfies Record<string, readonly string[]>;
 
 /**
@@ -113,13 +124,19 @@ export const RECIPIENT_CONTEXT_EXPECTATIONS: Readonly<Record<string, RecipientCo
       requiredBySender: { '*': ['review target', 'review focus'] },
     },
     specifier: {
-      guidanceAnchors: ['work package', '## Rework findings (prior delivery)'],
+      guidanceAnchors: [
+        'work package',
+        '## Rework findings (prior delivery)',
+        '⚠ Revised since the package',
+        '## Documents',
+      ],
       requiredBySender: {
         coordinator: [
           '## Summary',
           '## Goal',
           '## User requirements',
-          '## Inputs from specialists',
+          '## Documents',
+          '## Behaviour changes and pinned tests',
           '## Scope',
           '## Plan phases',
           '## Prior deliveries',
@@ -161,7 +178,7 @@ export const RECIPIENT_CONTEXT_EXPECTATIONS: Readonly<Record<string, RecipientCo
       },
     },
     coordinator: {
-      guidanceAnchors: [],
+      guidanceAnchors: ['document read', '## Documents'],
       requiredBySender: {
         architect: REPORT_CONTEXT_BY_SENDER.architect,
         'game-asset-designer': REPORT_CONTEXT_BY_SENDER['game-asset-designer'],

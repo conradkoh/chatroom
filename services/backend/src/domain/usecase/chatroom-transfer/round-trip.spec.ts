@@ -467,6 +467,8 @@ async function insertFixtureRows(
       await ctx.db.insert('chatroom_artifacts', {
         chatroomId,
         artifactGroupId: 'group-release',
+        kind: 'design',
+        authorRole: 'architect',
         filename: 'release.md',
         description: 'Release notes',
         mimeType: 'text/markdown',
@@ -481,6 +483,8 @@ async function insertFixtureRows(
       await ctx.db.insert('chatroom_artifacts', {
         chatroomId,
         artifactGroupId: 'group-release',
+        kind: 'design',
+        authorRole: 'architect',
         filename: 'release.md',
         description: 'Release notes',
         mimeType: 'text/markdown',

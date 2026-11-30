@@ -47,10 +47,15 @@ describe('trio role guidance', () => {
     expect(guidance).toContain(`chatroom messages download --chatroom-id="${CHATROOM_ID}"`);
     expect(guidance).toContain('**Never hand off to `builder`.**');
     expect(guidance).toContain('**Only you can hand off to `user`**');
-    expect(guidance).toContain('`coordinator` → `specifier` is always a new session');
+    // The direct edge is stated once, on the bullet that also forbids coordinator→builder.
+    expect(guidance.match(/Only `specifier` ↔ `builder` hand off directly/g)).toHaveLength(1);
+    expect(guidance).not.toContain('All coordination goes through you');
+    expect(guidance).toContain('**single point of contact**');
+    expect(guidance).toContain('**A brief selects; it does not author.**');
+    expect(guidance).not.toContain('## Session model');
+    expect(guidance).not.toContain('```mermaid');
     expect(guidance).toContain('before any specifier delegation');
     expect(guidance).not.toContain('before any builder delegation');
-    expect(guidance).toContain('`## Rework findings (prior delivery)`');
     expect(guidance).toContain('**Product manager before scoping a new ambiguous feature:**');
     expect(guidance).toContain('Only the entry point (`coordinator`) activates it.');
     expect(guidance).toContain('Skip it for small bug fixes, for unambiguous requests');
@@ -59,11 +64,11 @@ describe('trio role guidance', () => {
       guidance.indexOf('**Bug reports go to triage first:**')
     );
     expect(guidance).toContain('**Group requirements into work packages.**');
-    expect(guidance).toContain('**No plan by default.**');
+    expect(guidance).toContain('**Plans are optional and only `architect` writes one.**');
+    expect(guidance).not.toContain('**No plan by default.**');
     expect(guidance).toContain('Plan: required');
     expect(guidance).toContain('exactly one builder pass');
     expect(guidance).toContain('`## Plan phases`');
-    expect(guidance).toContain('`--supersedes` on the old id');
     expect(guidance).toContain('after 2 failed rework deliveries on a package');
     expect(guidance).not.toContain('first pass');
     expect(guidance).not.toContain('You hold the plan');
@@ -129,7 +134,7 @@ describe('trio role guidance', () => {
 
     expect(guidance).not.toContain('PHASE_NOT_FOUND');
     expect(guidance).not.toContain('PLAN_NOT_FOUND');
-    expect(guidance).toContain('Phase not found: <Pn>');
+    expect(guidance).toContain('Document not found: <id>');
     expect(guidance).toContain('Plan not found: <planId>');
   });
 

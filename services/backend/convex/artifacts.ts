@@ -2,99 +2,23 @@ import { v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
 import type { Id } from './_generated/dataModel';
-import { mutation, query } from './_generated/server';
+import { query } from './_generated/server';
 import { requireChatroomAccess } from './auth/chatroomAccess';
+import { resolveLatestArtifact } from '../src/domain/usecase/document/read-document';
 
 /**
- * Artifacts are chatroom-scoped documents with a version history.
+ * Artifacts are the stored rows behind chatroom documents: a `chatroom_artifacts` row per
+ * version, with every version of a document sharing one `artifactGroupId`.
+ *
+ * Versioning happens in `documents.revise` (one mutation: patch the previous latest row, insert
+ * the next version). The reads here resolve the latest row through `resolveLatestArtifact`, the
+ * same resolver `documents.get` uses.
  *
  * Every function resolves the owning room — from its `chatroomId` argument, or from the row it
- * reads — and calls `requireChatroomAccess(..., 'shared')` before returning or writing. That is
- * what keeps a breakout session inside its own breakout room; an ordinary session on a room it
- * owns behaves exactly as before.
+ * reads — and calls `requireChatroomAccess(..., 'shared')` before returning. That is what keeps a
+ * breakout session inside its own breakout room; an ordinary session on a room it owns behaves
+ * exactly as before.
  */
-
-// Generate a UUID for artifact group IDs
-function generateArtifactGroupId(): string {
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
-    const r = (Math.random() * 16) | 0;
-    const v = c === 'x' ? r : (r & 0x3) | 0x8;
-    return v.toString(16);
-  });
-}
-
-/**
- * Create a new artifact
- */
-export const create = mutation({
-  args: {
-    ...SessionIdArg,
-    chatroomId: v.id('chatroom_rooms'),
-    filename: v.string(),
-    description: v.optional(v.string()),
-    content: v.string(),
-    mimeType: v.optional(v.string()), // Defaults to 'text/markdown'
-  },
-  handler: async (ctx, args) => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
-    const artifactGroupId = generateArtifactGroupId();
-
-    const artifactId = await ctx.db.insert('chatroom_artifacts', {
-      chatroomId: args.chatroomId,
-      artifactGroupId,
-      filename: args.filename,
-      ...(args.description !== undefined ? { description: args.description } : {}),
-      mimeType: args.mimeType ?? 'text/markdown',
-      content: args.content,
-      version: 1,
-      isLatest: true,
-      createdBy: args.sessionId,
-      createdAt: Date.now(),
-    });
-
-    return artifactId;
-  },
-});
-
-/**
- * Create a new version of an existing artifact
- */
-export const update = mutation({
-  args: {
-    ...SessionIdArg,
-    artifactId: v.id('chatroom_artifacts'),
-    content: v.string(),
-  },
-  handler: async (ctx, args) => {
-    const existing = await ctx.db.get('chatroom_artifacts', args.artifactId);
-    if (!existing) {
-      throw new Error('Artifact not found');
-    }
-
-    // The room comes from the row, so a breakout session can version only its own room's artifact.
-    await requireChatroomAccess(ctx, args.sessionId, existing.chatroomId, 'shared');
-
-    // Mark the previous version as not latest
-    await ctx.db.patch('chatroom_artifacts', args.artifactId, { isLatest: false });
-
-    // Create new version
-    const newVersionId = await ctx.db.insert('chatroom_artifacts', {
-      chatroomId: existing.chatroomId,
-      artifactGroupId: existing.artifactGroupId,
-      filename: existing.filename,
-      ...(existing.description !== undefined ? { description: existing.description } : {}),
-      ...(existing.mimeType !== undefined ? { mimeType: existing.mimeType } : {}),
-      content: args.content,
-      version: existing.version + 1,
-      isLatest: true,
-      previousVersionId: args.artifactId,
-      createdBy: args.sessionId,
-      createdAt: Date.now(),
-    });
-
-    return newVersionId;
-  },
-});
 
 /**
  * Get a single artifact by ID (returns latest version)
@@ -110,19 +34,7 @@ export const get = query({
       return null;
     }
     await requireChatroomAccess(ctx, args.sessionId, artifact.chatroomId, 'shared');
-
-    // If this isn't the latest version, get the latest one
-    if (!artifact.isLatest) {
-      const latest = await ctx.db
-        .query('chatroom_artifacts')
-        .withIndex('by_group_latest', (q) =>
-          q.eq('artifactGroupId', artifact.artifactGroupId).eq('isLatest', true)
-        )
-        .first();
-      return latest || artifact;
-    }
-
-    return artifact;
+    return await resolveLatestArtifact(ctx, args.artifactId);
   },
 });
 
@@ -145,25 +57,7 @@ export const getMany = query({
     }
 
     const artifacts = await Promise.all(
-      args.artifactIds.map(async (id) => {
-        const artifact = await ctx.db.get('chatroom_artifacts', id);
-        if (!artifact) {
-          return null;
-        }
-
-        // If this isn't the latest version, get the latest one
-        if (!artifact.isLatest) {
-          const latest = await ctx.db
-            .query('chatroom_artifacts')
-            .withIndex('by_group_latest', (q) =>
-              q.eq('artifactGroupId', artifact.artifactGroupId).eq('isLatest', true)
-            )
-            .first();
-          return latest || artifact;
-        }
-
-        return artifact;
-      })
+      args.artifactIds.map(async (id) => await resolveLatestArtifact(ctx, id))
     );
 
     return artifacts.filter(

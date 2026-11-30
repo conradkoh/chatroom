@@ -1,0 +1,87 @@
+import {
+  defaultDocumentKindForRole,
+  type DocumentKind,
+} from '../../../src/domain/entities/document';
+import { cliCommand } from '../command-surface';
+import { documentPublishCommand, documentReadCommand, documentReviseCommand } from './command';
+
+/**
+ * The one precedence statement every prompt that resolves a conflict renders.
+ * `cli` is the invocation the revise example uses, so a breakout render names
+ * `chatroom breakout document revise` like every other emitted command.
+ */
+export function getDocumentPrecedenceLine(cli: string): string {
+  return `Precedence is by kind, never by prose: user message > \`prd\` > plan > \`design\` | \`ux-design\` > the package scope. \`research\` is evidence, never authority; \`review\` findings report defects and create no requirement; a \`note\` is a record, never an authority: it decides no scope, design or requirement. A lower-authority document that must contradict a higher one records the conflict in its own decisions section, and the coordinator asks the higher-authority owner for a revision with \`${cliCommand(cli, 'document', 'revise')}\`.`;
+}
+
+export interface DocumentGuidanceParams {
+  cli: string;
+  chatroomId?: string | undefined;
+  role: string;
+  /** Defaults to `defaultDocumentKindForRole(role)`. */
+  kind?: DocumentKind | undefined;
+}
+
+/** Publish-before-handoff paragraph, then the concrete command, then the revise/view-template sentence. */
+export function getDocumentPublishGuidance(params: DocumentGuidanceParams): string {
+  const { cli, role } = params;
+  const chatroomId = params.chatroomId ?? '<chatroom-id>';
+  const kind = params.kind ?? defaultDocumentKindForRole(role);
+  const publishCommand = documentPublishCommand({ cli, chatroomId, role, kind });
+  const reviseCommand = documentReviseCommand({ cli, chatroomId, role });
+  const viewTemplateCommand = cliCommand(cli, 'document', `view-template --kind ${kind}`);
+  const viewTemplateHint =
+    kind === 'prd'
+      ? `\`${viewTemplateCommand}\` for the PRD skeleton the publisher checks`
+      : `\`${viewTemplateCommand}\` for the \`${kind}\` template the publisher checks`;
+
+  return [
+    `Publish this as your \`${kind}\` document BEFORE you run \`handoff\` — publishing needs an active task — and publish it even when the request did not name one. Write the body below to a file and run:`,
+    ['```bash', publishCommand, '```'].join('\n'),
+    `It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`${reviseCommand}\` when the owner asks you to update it, and ${viewTemplateHint}.`,
+  ].join('\n\n');
+}
+
+/** The document body intro: this block is what gets published. */
+export function getDocumentBodyIntro(_kind: DocumentKind): string {
+  return 'The document body — publish this, then cite its id. The entry point reads it by id and never needs it repeated:';
+}
+
+/** The short handoff body: Summary + Document ids + Escalation items. */
+export function getDocumentHandoffBody(params: {
+  kind: DocumentKind;
+  summaryPrompt: string;
+}): string {
+  const { kind, summaryPrompt } = params;
+
+  return [
+    'The handoff body — this is the whole message. The substance is in the document:',
+    [
+      '```markdown',
+      '## Summary',
+      `<${summaryPrompt}>`,
+      '',
+      '## Document ids',
+      `- \`<documentId>@<version>\` — \`${kind}\` — <what it governs for the entry point>`,
+      '',
+      '## Escalation items',
+      "<each item that meets the escalation criteria, as it appears in the document's own question section; or `None observed.`>",
+      '```',
+    ].join('\n'),
+  ].join('\n\n');
+}
+
+/** Read cited documents by id, with the staleness rule and the precedence line. */
+export function getDocumentReadGuidance(params: {
+  cli: string;
+  chatroomId?: string | undefined;
+  documentIdPlaceholder?: string | undefined;
+}): string {
+  const readCommand = documentReadCommand({
+    cli: params.cli,
+    chatroomId: params.chatroomId,
+    documentId: params.documentIdPlaceholder ?? '<documentId>',
+  });
+
+  return `- **Read each cited document before you act on it:** \`${readCommand}\`. The command prints \`⚠ Revised since the package: version <n>\` when the document changed after the package was written: read it again and follow the latest version. ${getDocumentPrecedenceLine(params.cli)}`;
+}

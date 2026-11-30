@@ -15,15 +15,16 @@ describe('product-manager guidance snapshots', () => {
     expect(guidance).toMatchSnapshot();
   });
 
-  test('is advisory and read-only and hands off to the concrete recipient', () => {
+  test('is read-only and hands off to the concrete recipient', () => {
     const guidance = getProductManagerGuidance({
       nativeIntegration: false,
       recipientRole: 'Planner',
       cli: 'chatroom',
     });
 
-    expect(guidance).toContain('advisory and read-only');
-    expect(guidance).toContain('never edit repository files');
+    expect(guidance).toContain(
+      'You are read-only: you inspect code and docs, and you never build or implement'
+    );
     expect(guidance).toContain('--role="product-manager" --next-role="planner"');
     expect(guidance).toContain('beginning with the `## Summary` section');
     expect(guidance).toContain('existing app behavior');
@@ -87,5 +88,20 @@ describe('product-manager guidance snapshots', () => {
 
     expect(guidance).toContain('## Product Manager Operating Model');
     expect(guidance).toContain('--next-role="solo"');
+  });
+
+  test('states the PRD publish kind once, on the publish command', () => {
+    const guidance = getProductManagerGuidance({
+      nativeIntegration: false,
+      recipientRole: 'coordinator',
+      cli: 'chatroom',
+    });
+
+    expect(guidance).not.toContain('publish it with `--kind prd`');
+    expect(
+      guidance
+        .split('\n')
+        .filter((line) => line.includes('document publish') && line.includes('--kind prd'))
+    ).toHaveLength(1);
   });
 });

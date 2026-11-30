@@ -37,7 +37,7 @@ describe('base role guidance recipient resolution', () => {
       );
 
       expect(guidance).toContain(`--role="architect" --next-role="${expectedRecipient}"`);
-      expect(guidance).toContain(`Hand the complete design brief to \`${expectedRecipient}\``);
+      expect(guidance).toContain(`Hand back to \`${expectedRecipient}\` with the short body`);
       expect(guidance).not.toContain('--next-role="builder"');
     }
   );
@@ -48,7 +48,7 @@ describe('base role guidance recipient resolution', () => {
     );
 
     expect(guidance).toContain('--role="architect" --next-role="lead"');
-    expect(guidance).toContain('Hand the complete design brief to `lead`');
+    expect(guidance).toContain('Hand back to `lead` with the short body');
   });
 
   test('duo builder code-change target comes from the contract, not teamConfig.entryPoint', () => {

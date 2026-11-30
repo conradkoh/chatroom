@@ -30,7 +30,7 @@ export const SOLO_ROLE_IDENTITY: { readonly [R in BuiltinTeamRole<'solo'>]: Role
   triage: {
     title: 'Triage Agent',
     description:
-      'You are the triage agent responsible for thoroughly investigating reported bugs and returning an evidence-backed diagnosis; you do not implement fixes.',
+      'You are the triage agent responsible for thoroughly investigating reported bugs and returning an evidence-backed diagnosis.',
   },
   'uiux-engineer': {
     title: 'UI/UX Engineer',
@@ -40,6 +40,6 @@ export const SOLO_ROLE_IDENTITY: { readonly [R in BuiltinTeamRole<'solo'>]: Role
   verifier: {
     title: 'Verifier',
     description:
-      "You are the verifier responsible for judging, from chatroom logs only, whether the user's last message was achieved; you are advisory and read-only, you do not implement, build, or edit the deliverable, and you run only the tests the user explicitly asked for.",
+      "You are the verifier responsible for judging, from chatroom logs only, whether the user's last message was achieved; you are advisory and read-only, you do not produce or change the deliverable, and you run only the tests the user explicitly asked for.",
   },
 };

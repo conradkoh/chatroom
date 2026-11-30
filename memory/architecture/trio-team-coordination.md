@@ -8,7 +8,7 @@ status: active
 
 # Trio team coordination
 
-Related: [Grounding messages](/architecture/grounding-messages.md).
+Related: [Grounding messages](/architecture/grounding-messages.md), [Typed document artifacts](/architecture/document-artifacts.md).
 
 ## Context
 
@@ -56,7 +56,7 @@ flow.
 7. **Superseded by decisions 8–11.** Delegation cadence is no longer the specifier's call.
 8. **One specifier pass per work package.** The specifier writes one complete brief, makes one builder handoff, reviews the single hand-back, reports `delivered | partial | blocked` to the coordinator, and stops. No in-package rework: rework, regrouping and the 2-failed-rework escalation (now "2 failed rework deliveries on a package") are the coordinator's. Why: each builder round trip breaks the specifier's prompt cache and runs it at long context; phase-by-phase delegation is slow for simple tasks. No edge or session-rule change.
 9. **The coordinator groups requirements into sequential packages.** One package is what one builder pass can deliver and verify; a contract-changing package lands alone first; a package one brief cannot carry goes back to the coordinator with a proposed split before building.
-10. **Plans are optional and not specifier-authored.** Default none; required only for two or more dependent packages or on user request; the architect (default) or product-manager publishes on a `Plan: required` request, one author per task; the coordinator cites `<planId>#Pn` under `## Plan phases`; the specifier only reads.
+10. **Plans are optional, architect-only, and never specifier-authored.** Default none; `Plan: required` only when the user asks for a plan or a release orders the work — the number of surfaces is not a reason; the architect is the only author; the coordinator cites `<planId>#Pn` under `## Plan phases` and omits the section when there is no plan; the specifier only reads cited phases.
 11. **Single-pass brief variant.** The trio brief has one full-scope verification definition; duo keeps `focused | round-final`.
 12. **The enforced graph is a routing contract, not an access boundary.**
     Chatroom access is owner-only (`checkChatroomAccess`), and a CLI session
@@ -73,6 +73,8 @@ flow.
     revisit this decision if chatrooms ever admit non-owner members. Guarded by
     the `trio handoff graph and session policy` tests in
     `services/backend/convex/messages.spec.ts`.
+
+13. **The coordinator compiles documents; the specifier decides implementation.** Each specialist publishes one typed document and hands back Summary + `## Document ids` + `## Escalation items`; the coordinator cites `<documentId>@<version>` under `## Documents` and never restates a specialist decision; the specifier reads every cited document before briefing and owns every implementation decision inside the cited authority (see [Typed document artifacts](/architecture/document-artifacts.md)).
 
 ## Known gap
 

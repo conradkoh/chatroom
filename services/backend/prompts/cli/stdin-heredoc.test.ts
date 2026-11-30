@@ -70,3 +70,9 @@ describe('GROUNDING_STDIN_DELIMITER', () => {
     ]);
   });
 });
+
+describe('document publish terminator', () => {
+  test('is the namespaced document terminator and is reserved', () => {
+    expect(findReservedDelimiterLines('CHATROOM_DOCUMENT_END')).toEqual(['CHATROOM_DOCUMENT_END']);
+  });
+});

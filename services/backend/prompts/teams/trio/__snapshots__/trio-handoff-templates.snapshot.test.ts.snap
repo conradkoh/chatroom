@@ -99,7 +99,7 @@ exports[`trio handoff template snapshots > trio non-specialist pairs (chat) > co
 
 Handoff template \`coordinator\` → \`specifier\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
 
-Instructions (not part of the message): Delegate one work package to the \`specifier\`. A package is a group of requirements one builder pass can deliver and verify: the specifier writes ONE builder brief, makes one builder handoff, reviews, and reports. It cannot run more passes or plan phases; you own grouping, sequencing and rework. State the outcome, the grouped requirements, specialist decisions, delivery expectations and what earlier packages delivered. Builder passes are slow — it may be a while before you hear back. Do not size passes or write file-level code instructions. Clear every required gate first (researcher, triage, architect, uiux-engineer, game-asset-designer) and include the decisions from their briefs, citing message ids — the specifier cannot contact those roles. Each package starts the specifier in a fresh session: include everything it needs, or name the message ids it must read with \`chatroom messages download\`.
+Instructions (not part of the message): Delegate one work package to the \`specifier\`. A package is a group of requirements one builder pass can deliver and verify: the specifier writes ONE builder brief, makes one builder handoff, reviews, and reports. It cannot run more passes or plan phases; you own grouping, sequencing and rework. State the outcome, the grouped requirements, specialist decisions, delivery expectations and what earlier packages delivered. Builder passes are slow — it may be a while before you hear back. Do not size passes or write file-level code instructions. Clear every required gate first (researcher, triage, architect, uiux-engineer, game-asset-designer) and cite each specialist's document as \`<id>@<version>\` — the specifier reads it and cannot contact those roles. Each package starts the specifier in a fresh session: cite every document the package depends on; the \`## Documents\` list is what it reads.
 
 **Delegation Brief** — paste into the handoff message. Include every field that applies. **Omit fields that do not apply** — do not write \`Not Applicable\` as filler.
 
@@ -113,18 +113,20 @@ Instructions (not part of the message): Delegate one work package to the \`speci
 ## User requirements
 <the requirements grouped into THIS package, quoted or paraphrased, each with its source message id>
 
-## Inputs from specialists
-<for each architect / researcher / triage / uiux-engineer / game-asset-designer brief this package depends on, including a plan author's design or plan message id: message id and the decisions to adopt; or \`None.\`>
+## Documents
+<one line per document the package depends on: \`<documentId>@<version>\` — <kind> — <ownerRole> — <what it governs in this package>; a plan is \`<planId>#Pn\` — plan — architect — the phases this package carries; or \`None — the user's message is the source.\`>
+Precedence is by kind, never by prose: user message > \`prd\` > plan > \`design\` | \`ux-design\` > the package scope. \`research\` is evidence, never authority; \`review\` findings report defects and create no requirement; a \`note\` is a record, never an authority: it decides no scope, design or requirement. A lower-authority document that must contradict a higher one records the conflict in its own decisions section, and the coordinator asks the higher-authority owner for a revision with \`chatroom document revise\`.
 <!-- File references (clickable in workspace UI): use repo-relative paths with a file extension — e.g. \`src/path/to/foo.ts\` or [src/foo.ts](src/foo.ts). Avoid absolute paths, file:// prefixes, and paths without / or extension. -->
 
 ## Scope
 - In scope: <surfaces and behaviors>
 - Out of scope: <later packages, surfaces, and behaviors the specifier and builder must not touch>
 
+## Behaviour changes and pinned tests
+<for each existing behaviour this package changes: the behaviour, the test that asserts the old one, and the document and requirement id (\`<documentId>@<version>\`, or \`R<n>\`) that authorises the change; or \`None — no existing behaviour changes.\`>
+
 ## Plan phases
-Plan ID: <planId>, or \`None — no plan for this task\`
-Phases in this package: <planId>#Pn, … ; or \`None.\`
-Read a cited phase: \`chatroom plan read --chatroom-id="test-chatroom-id" --role="specifier" --plan-id="<planId>" --phase="<Pn>"\`
+<planId>#Pn, … — omit this section entirely when the task has no plan
 
 ## Prior deliveries
 <earlier packages in this task: report message ids, what landed, and open items; or \`Nothing yet.\`>
@@ -388,7 +390,7 @@ exports[`trio handoff template snapshots > trio non-specialist pairs (code) > co
 
 Handoff template \`coordinator\` → \`specifier\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
 
-Instructions (not part of the message): Delegate one work package to the \`specifier\`. A package is a group of requirements one builder pass can deliver and verify: the specifier writes ONE builder brief, makes one builder handoff, reviews, and reports. It cannot run more passes or plan phases; you own grouping, sequencing and rework. State the outcome, the grouped requirements, specialist decisions, delivery expectations and what earlier packages delivered. Builder passes are slow — it may be a while before you hear back. Do not size passes or write file-level code instructions. Clear every required gate first (researcher, triage, architect, uiux-engineer, game-asset-designer) and include the decisions from their briefs, citing message ids — the specifier cannot contact those roles. Each package starts the specifier in a fresh session: include everything it needs, or name the message ids it must read with \`chatroom messages download\`.
+Instructions (not part of the message): Delegate one work package to the \`specifier\`. A package is a group of requirements one builder pass can deliver and verify: the specifier writes ONE builder brief, makes one builder handoff, reviews, and reports. It cannot run more passes or plan phases; you own grouping, sequencing and rework. State the outcome, the grouped requirements, specialist decisions, delivery expectations and what earlier packages delivered. Builder passes are slow — it may be a while before you hear back. Do not size passes or write file-level code instructions. Clear every required gate first (researcher, triage, architect, uiux-engineer, game-asset-designer) and cite each specialist's document as \`<id>@<version>\` — the specifier reads it and cannot contact those roles. Each package starts the specifier in a fresh session: cite every document the package depends on; the \`## Documents\` list is what it reads.
 
 **Delegation Brief** — paste into the handoff message. Include every field that applies. **Omit fields that do not apply** — do not write \`Not Applicable\` as filler.
 
@@ -402,18 +404,20 @@ Instructions (not part of the message): Delegate one work package to the \`speci
 ## User requirements
 <the requirements grouped into THIS package, quoted or paraphrased, each with its source message id>
 
-## Inputs from specialists
-<for each architect / researcher / triage / uiux-engineer / game-asset-designer brief this package depends on, including a plan author's design or plan message id: message id and the decisions to adopt; or \`None.\`>
+## Documents
+<one line per document the package depends on: \`<documentId>@<version>\` — <kind> — <ownerRole> — <what it governs in this package>; a plan is \`<planId>#Pn\` — plan — architect — the phases this package carries; or \`None — the user's message is the source.\`>
+Precedence is by kind, never by prose: user message > \`prd\` > plan > \`design\` | \`ux-design\` > the package scope. \`research\` is evidence, never authority; \`review\` findings report defects and create no requirement; a \`note\` is a record, never an authority: it decides no scope, design or requirement. A lower-authority document that must contradict a higher one records the conflict in its own decisions section, and the coordinator asks the higher-authority owner for a revision with \`chatroom document revise\`.
 <!-- File references (clickable in workspace UI): use repo-relative paths with a file extension — e.g. \`src/path/to/foo.ts\` or [src/foo.ts](src/foo.ts). Avoid absolute paths, file:// prefixes, and paths without / or extension. -->
 
 ## Scope
 - In scope: <surfaces and behaviors>
 - Out of scope: <later packages, surfaces, and behaviors the specifier and builder must not touch>
 
+## Behaviour changes and pinned tests
+<for each existing behaviour this package changes: the behaviour, the test that asserts the old one, and the document and requirement id (\`<documentId>@<version>\`, or \`R<n>\`) that authorises the change; or \`None — no existing behaviour changes.\`>
+
 ## Plan phases
-Plan ID: <planId>, or \`None — no plan for this task\`
-Phases in this package: <planId>#Pn, … ; or \`None.\`
-Read a cited phase: \`chatroom plan read --chatroom-id="test-chatroom-id" --role="specifier" --plan-id="<planId>" --phase="<Pn>"\`
+<planId>#Pn, … — omit this section entirely when the task has no plan
 
 ## Prior deliveries
 <earlier packages in this task: report message ids, what landed, and open items; or \`Nothing yet.\`>

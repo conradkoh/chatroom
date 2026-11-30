@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
+import { PRD_SECTION_NAMES, PRD_SECTION_ORDER } from '../../src/domain/prd/prd-template-spec';
 import {
   listHandoffTemplatePairs,
   renderHandoffTemplate,
@@ -21,17 +22,10 @@ function renderPair(pair: HandoffTemplatePair): string {
   return template;
 }
 
-const reportHeadings = [
-  '## Summary',
-  '## Problem statement',
-  '## User stories',
-  '## In scope',
-  '## Out of scope',
-  '## Consistency with existing functionality',
-  '## UI and UX review',
-  '## Product decisions made',
-  '## Open questions for the user',
-];
+/** The nine PRD headings, taken from the template spec so this assertion cannot drift with it. */
+const prdHeadings = PRD_SECTION_ORDER.map((name) => `## ${PRD_SECTION_NAMES[name]}`);
+/** The headings the short handoff body adds after the PRD sections. */
+const handoffBodyHeadings = ['## Summary', '## Document ids', '## Escalation items'];
 
 describe('product manager handoff template snapshots', () => {
   test('covers every activator direction across duo, solo, and trio', () => {
@@ -50,18 +44,13 @@ describe('product manager handoff template snapshots', () => {
     ['solo', 'solo'],
     ['trio', 'coordinator'],
   ] as const)(
-    'product manager report to %s %s includes the report sections in order and routing',
+    'product manager report to %s %s carries the PRD headings from the template spec, then the handoff body',
     (teamId, entryPoint) => {
       const template = renderPair({ teamId, fromRole: 'product-manager', toRole: entryPoint });
-      // Match section headings as whole lines: section bodies may reference another heading name inline.
+      // Heading lines only: section bodies may reference another heading name inline.
       const headingLines = template.split('\n').filter((line) => line.startsWith('## '));
 
-      let previousIndex = -1;
-      for (const heading of reportHeadings) {
-        const index = headingLines.indexOf(heading);
-        expect(index).toBeGreaterThan(previousIndex);
-        previousIndex = index;
-      }
+      expect(headingLines).toEqual([...prdHeadings, ...handoffBodyHeadings]);
       expect(template).toContain('read-only');
       expect(template).toContain(`next-role="${entryPoint}"`);
     }

@@ -7,7 +7,7 @@ This document outlines the conventions and patterns for developing CLI commands 
 ### File Organization
 
 - Command implementations go in `packages/cli/src/commands/`
-- Each command gets its own file (e.g., `artifact.ts`, `handoff.ts`)
+- Each command gets its own file (e.g., `document/write.ts`, `handoff.ts`)
 - Commands are registered in `packages/cli/src/index.ts`
 
 ### Command Registration Pattern
@@ -34,7 +34,7 @@ Order options in this sequence for consistency:
 1. **Identity Options** (`--role`, `--session`)
 2. **Primary Action Options** (`--classification`, `--next-role`)
 3. **File Input Options** (`--message-file`, `--from-file`, `--description-file`)
-4. **Multi-Value Options** (`--attach-artifact`, `--artifact`)
+4. **Multi-Value Options** (`--attach-file`, `--document-id`)
 5. **Optional Metadata** (`--description`, `--title`)
 
 ### Example
@@ -43,7 +43,7 @@ Order options in this sequence for consistency:
 .option('--role <role>', 'Your role')                                    // Identity
 .option('--classification <type>', 'Message classification')               // Primary action
 .option('--message-file <path>', 'Path to message file')                 // File input
-.option('--attach-artifact <id>', 'Artifact to attach', collect, [])      // Multi-value
+.option('--document-id <id>', 'Document id (repeatable)', collect, [])      // Multi-value
 .option('--description <text>', 'Optional description')                   // Metadata
 ```
 
@@ -95,30 +95,29 @@ only). Keep the default visible in the option help text.
 For options that can accept multiple values, use repeated flags:
 
 ```typescript
-.option('--artifact <id>', 'Artifact ID (can be used multiple times)', collect, [])
+.option('--document-id <id>', 'Document ID (can be used multiple times)', collectMultiValueOption, [])
 ```
 
 ### Usage Examples
 
 ```bash
 # Correct
-chatroom artifact view-many <id> --artifact=id1 --artifact=id2 --artifact=id3
-chatroom handoff <id> --attach-artifact=id1 --attach-artifact=id2
+chatroom document read-many --chatroom-id=<id> --document-id=id1 --document-id=id2
+chatroom handoff --chatroom-id=<id> --role=<role> --attach-file=./report.md
 
 # Avoid positional arguments for multi-values
-# Incorrect: chatroom artifact view-many <id> id1 id2 id3
+# Incorrect: chatroom document read-many --chatroom-id=<id> id1 id2
 ```
 
 ### Implementation
 
 ```typescript
-// In command definition
-.option('--artifact <id>', 'Artifact ID (can be used multiple times)', (value: string, previous: string[]) => {
-  return previous ? [...previous, value] : [value];
-}, [])
+// In command definition: the reducer lives in utils/multi-value-option.ts,
+// import { collectMultiValueOption } from '../utils/multi-value-option.js';
+.option('--document-id <id>', 'Document ID (can be used multiple times)', collectMultiValueOption, [])
 
 // In handler
-const artifactIds = options.artifact || [];
+const documentIds = options.documentId ?? [];
 ```
 
 ## Error Formatting
@@ -231,7 +230,7 @@ if (!content || content.trim().length === 0) {
 
 ### Description Format
 
-- Use present tense: "Create artifact" not "Creates artifact"
+- Use present tense: "Publish a document" not "Publishes a document"
 - Be concise but informative
 - Include examples when helpful
 
@@ -248,7 +247,7 @@ Mark required options clearly in descriptions:
 Show optional options in brackets or indicate they're optional:
 
 ```typescript
-.option('--description <text>', 'Optional description of the artifact')
+.option('--description <text>', 'Optional description of the document')
 ```
 
 ## Type Safety
@@ -266,7 +265,7 @@ Cast IDs when needed:
 
 ```typescript
 chatroomId: chatroomId as Id<'chatroom_rooms'>;
-artifactId: artifactId as Id<'chatroom_artifacts'>;
+documentId: documentId as Id<'chatroom_artifacts'>;
 ```
 
 ## Testing Guidelines

@@ -432,6 +432,8 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
     cost: 30,
     fields: {
       artifactGroupId: { rule: 'copy' },
+      kind: { rule: 'copy' },
+      authorRole: { rule: 'copy' },
       filename: { rule: 'copy' },
       description: { rule: 'copy' },
       mimeType: { rule: 'copy' },

@@ -12,6 +12,7 @@
  */
 
 import { getCliInvocation } from '../../../cli/command-surface';
+import { getDocumentReadGuidance } from '../../../cli/document/guidance';
 import { getGroundingPublishGuidance } from '../../../cli/grounding/guidance';
 import { getPlannerGuidanceContext } from '../../../cli/roles/planner-guidance-context';
 import {
@@ -49,6 +50,7 @@ You are the team coordinator and the **single point of contact** for the user.
 - You coordinate with the builder for implementation tasks
 - You are ultimately accountable for all work quality
 ${getEntryPointCoordinationGates({ entryPointRole: 'planner', implementationRole: 'builder', commandSurface })}
+${getDocumentReadGuidance({ cli, chatroomId })}
 - **Only you can hand off to \`user\`**
 
 ${getTeamCompositionSection(members)}

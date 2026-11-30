@@ -6,9 +6,9 @@ import type { TeamStructure } from '@workspace/shared/domain/team-presets';
 import { ChevronRight, Users } from 'lucide-react';
 import { useMemo, useState, memo, type RefObject } from 'react';
 
+import { deriveAgentClassSections } from './AgentPanel/agentClassSections';
 import { CommandQueuePanel } from './AgentPanel/CommandQueuePanel';
 import { EphemeralAgentGroup } from './AgentPanel/EphemeralAgentGroup';
-import { deriveEphemeralAgentGroups } from './AgentPanel/ephemeralAgentGroupDerivation';
 import { RemoteAgentQuickActions } from './AgentPanel/RemoteAgentQuickActions';
 import {
   ApplyTopFavoriteModelsButton,
@@ -167,6 +167,18 @@ const AgentSidebarRow = memo(function AgentSidebarRow({
 
 // ─── AgentPanel ──────────────────────────────────────────────────────────────
 
+/** Muted one-line class label above a class's rows. Not a control: never focusable. */
+function AgentClassHeader({ label, testId }: { label: string; testId: string }) {
+  return (
+    <div
+      data-testid={testId}
+      className="truncate px-3 pt-2 pb-1 text-[10px] font-bold uppercase tracking-widest text-chatroom-text-muted"
+    >
+      {label}
+    </div>
+  );
+}
+
 export const AgentPanel = memo(function AgentPanel({
   chatroomId,
   machineId,
@@ -214,7 +226,6 @@ export const AgentPanel = memo(function AgentPanel({
     }
     return map;
   }, [agentConfigs]);
-  const hiddenPermanentRoleCount = Math.max(0, permanentRoles.length - SIDEBAR_PREVIEW_LIMIT);
 
   const [applyFeedback, setApplyFeedback] = useState<ApplyTopFavoritesFeedback | null>(null);
 
@@ -224,18 +235,38 @@ export const AgentPanel = memo(function AgentPanel({
     statusReadModel
   );
 
-  // Expansion is session-only. Every load, remount, and chatroom switch starts the
-  // ephemeral group collapsed; nothing is persisted to storage.
-  const [ephemeralExpanded, setEphemeralExpanded] = useState(false);
-  const [ephemeralStateChatroomId, setEphemeralStateChatroomId] = useState(chatroomId);
-  if (ephemeralStateChatroomId !== chatroomId) {
-    setEphemeralStateChatroomId(chatroomId);
-    setEphemeralExpanded(false);
-  }
-  const ephemeralGroups = useMemo(
-    () => deriveEphemeralAgentGroups(ephemeralRoles, agentStatuses, isLoadingStatuses),
-    [ephemeralRoles, agentStatuses, isLoadingStatuses]
+  const classSections = useMemo(
+    () =>
+      deriveAgentClassSections({
+        roles: rolesToShow,
+        agentStatuses,
+        isLoadingStatuses,
+        previewLimit: SIDEBAR_PREVIEW_LIMIT,
+      }),
+    [rolesToShow, agentStatuses, isLoadingStatuses]
   );
+  const hiddenPermanentRoleCount = classSections.reduce(
+    (total, section) => total + section.hiddenPermanentCount,
+    0
+  );
+
+  // Expansion is session-only and per class. Every load, remount and chatroom switch starts
+  // every class collapsed; nothing is persisted to storage.
+  const [expandedClasses, setExpandedClasses] = useState<ReadonlySet<string>>(
+    () => new Set<string>()
+  );
+  const [expansionChatroomId, setExpansionChatroomId] = useState(chatroomId);
+  if (expansionChatroomId !== chatroomId) {
+    setExpansionChatroomId(chatroomId);
+    setExpandedClasses(new Set<string>());
+  }
+  const toggleClass = (key: string) =>
+    setExpandedClasses((previous) => {
+      const next = new Set(previous);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
 
   const renderAgentRows = (roles: string[]) =>
     roles.map((role) => (
@@ -328,23 +359,31 @@ export const AgentPanel = memo(function AgentPanel({
         {teamStructure === null ? (
           <SidebarSection.Empty>No team configured</SidebarSection.Empty>
         ) : (
-          <>
-            {renderAgentRows(permanentRoles.slice(0, SIDEBAR_PREVIEW_LIMIT))}
-            {ephemeralRoles.length > 0 && (
-              <>
+          classSections.map((section) => (
+            <div
+              key={section.key}
+              data-testid={`agent-class-${section.key}`}
+              className="border-b border-chatroom-border last:border-b-0"
+            >
+              <AgentClassHeader
+                label={section.label}
+                testId={`agent-class-header-${section.key}`}
+              />
+              {renderAgentRows([...section.permanentRoles])}
+              {section.ephemeral.memberRoles.length > 0 ? (
                 <EphemeralAgentGroup
-                  total={ephemeralRoles.length}
-                  counts={ephemeralGroups.counts}
-                  expanded={ephemeralExpanded}
-                  onToggle={() => setEphemeralExpanded(!ephemeralExpanded)}
-                  memberCount={ephemeralGroups.memberRoles.length}
+                  total={section.ephemeralTotal}
+                  counts={section.ephemeral.counts}
+                  expanded={expandedClasses.has(section.key)}
+                  onToggle={() => toggleClass(section.key)}
+                  memberCount={section.ephemeral.memberRoles.length}
                 >
-                  {renderAgentRows(ephemeralGroups.memberRoles)}
+                  {renderAgentRows([...section.ephemeral.memberRoles])}
                 </EphemeralAgentGroup>
-                {renderAgentRows(ephemeralGroups.outsideRoles)}
-              </>
-            )}
-          </>
+              ) : null}
+              {renderAgentRows([...section.ephemeral.outsideRoles])}
+            </div>
+          ))
         )}
       </div>
       <SidebarSection.ViewMore count={hiddenPermanentRoleCount} onClick={onOpenAgents} />

@@ -1,5 +1,6 @@
 import { getSessionContinuityLine } from '../../native/session-continuity';
 import { cliCommand } from '../command-surface';
+import { getDocumentPublishGuidance } from '../document/guidance';
 import { getInterRoleHandoffRule } from '../sections';
 
 export type PromptEngineerGuidanceParams = {
@@ -28,7 +29,9 @@ ${getInterRoleHandoffRule(cli)}
 8. When the change needs a new handoff target, contract, API, or schema, name \`architect\` as the owner and do not design it yourself. When product scope is undecided, name \`product-manager\`.
 9. If nothing should change, or the change would make a prompt contradict itself or another rule, say so in the brief and propose no text.
 10. Follow the injected \`<handoff-templates>\` prompt-change brief exactly, in its order, with testable acceptance criteria.
-11. Hand the brief to \`{ENTRY_POINT_ROLE}\` with the normal command, then stop:
+11. ${getDocumentPublishGuidance({ cli, role: 'prompt-engineer', kind: 'design' })}
+
+12. Hand back to \`{ENTRY_POINT_ROLE}\` with the short body in the injected \`<handoff-templates>\` (Summary, Document ids, Escalation items) — the document holds the substance, the handoff cites it — then stop:
 
 \`\`\`bash
 ${cliCommand(cli, 'handoff', '--chatroom-id="<chatroom-id>" --role="prompt-engineer" --next-role="{ENTRY_POINT_ROLE}"')}

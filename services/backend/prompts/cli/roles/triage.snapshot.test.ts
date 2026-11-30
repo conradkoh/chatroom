@@ -23,7 +23,10 @@ describe('triage guidance snapshots', () => {
     });
 
     expect(guidance).toContain('advisory only');
-    expect(guidance).toContain('do not edit implementation files');
+    expect(guidance).toContain('you diagnose and do not implement the fix');
+    expect(guidance).toContain(
+      'A focused regression test may be written as evidence. Do not edit implementation files.'
+    );
     expect(guidance).toContain('--role="triage" --next-role="planner"');
     expect(guidance).toContain('beginning with the `## Summary` section');
     expect(guidance).not.toContain('{ENTRY_POINT_ROLE}');

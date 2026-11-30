@@ -109,7 +109,7 @@ describe.each(ENTRY_POINT_FIXTURES)(
 
     test('applies the product-manager UI and UX review section', () => {
       expect(guidance).toContain(
-        'read its `## UI and UX review` section and follow it (the new-UI-feature routing rule)'
+        'follow its `## UI and UX review` section (the new-UI-feature routing rule)'
       );
     });
 
@@ -122,13 +122,13 @@ describe.each(ENTRY_POINT_FIXTURES)(
 describe.each(ENTRY_POINT_FIXTURES)(
   '%s decision routing',
   (_name, entryPoint, _implementer, guidance) => {
-    test('routes product decisions to product-manager and technical decisions to architect', () => {
+    test('routes every behaviour question to the role that owns it', () => {
       expect(guidance).toContain(`**Decision routing (\`${entryPoint}\`):**`);
-      expect(guidance).toContain('do not bundle open decisions into a list for `user`');
-      expect(guidance).toContain('Open **product** decisions');
-      expect(guidance).toContain('go to `product-manager`');
-      expect(guidance).toContain('Open **technical** decisions');
-      expect(guidance).toContain('go to `architect`');
+      expect(guidance).toContain('every behaviour question');
+      expect(guidance).toContain('`product-manager` for *what* and *whether*');
+      expect(guidance).toContain('`architect` for *how* and contracts');
+      expect(guidance).toContain('`uiux-engineer` for *how it looks and behaves*');
+      expect(guidance).toContain('`prompt-engineer` for agent-facing prompt text');
     });
 
     test('scopes routing to delegated development work and leaves conversation with the entry point', () => {
@@ -144,7 +144,7 @@ describe.each(ENTRY_POINT_FIXTURES)(
       );
     });
 
-    test('has no absolute ban on conversation or product-defaults routing', () => {
+    test('has no "never" in the decision-routing rule and no absolute ban on conversation or product-defaults routing', () => {
       expect(guidance).not.toContain('never hand `user` a list of decisions');
       const routingStart = guidance.indexOf('**Decision routing (');
       const routingEnd = guidance.indexOf('**Product manager before scoping');
@@ -164,24 +164,21 @@ describe.each(ENTRY_POINT_FIXTURES)(
       );
     });
 
-    test('reaches user only for an ambiguous request or destructive risk', () => {
-      expect(guidance).toContain('**ambiguous or insufficient request:**');
-      expect(guidance).toContain('**destructive risk:**');
+    test('reaches user only for a decision the user owns', () => {
+      expect(guidance).toContain('Reach `user` only for a decision the user owns');
       expect(guidance).toContain(
-        'deletion, data loss, an irreversible migration, an externally visible or production-affecting action, or spending money'
+        'an irreversible or destructive action (deletion, data loss, an irreversible migration, an externally visible or production-affecting action, or spending money)'
       );
     });
 
-    test('sends one open specialist question back once, then proceeds', () => {
+    test('a what/whether question reaches user only when the team has no product-manager', () => {
       expect(guidance).toContain(
-        'send that one question back to the same specialist once, then proceed on its recommendation'
+        'or a *what*/`whether` question when your team composition has no `product-manager`'
       );
     });
 
-    test('falls back to the entry point when the team has no such specialist', () => {
-      expect(guidance).toContain(
-        'If your team composition does not list `product-manager` or `architect`, make that decision yourself, record the rationale in your handoff'
-      );
+    test('cites the owner answer by document or message id', () => {
+      expect(guidance).toContain("Cite the owner's answer by its document or message id");
     });
 
     test('appears after the routing rules and replaces the old user question line', () => {
@@ -261,11 +258,11 @@ describe('specifier UI rule', () => {
     teamRoles: [...TEAM_PRESETS.trio.roles],
   });
 
-  test('requires a named design message id and reports the gap to coordinator', () => {
+  test('requires a cited ux-design document and reports the gap to coordinator', () => {
     expect(guidance).toContain(
       '**No UI implementation of a new UI feature without a named design.**'
     );
-    expect(guidance).toContain('names a design by message id in its inputs');
+    expect(guidance).toContain('cites a `ux-design` document under `## Documents`');
     expect(guidance).toContain('report the gap to `coordinator`');
   });
 

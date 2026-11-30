@@ -114,24 +114,32 @@ async function readUnreadStatus(chatroomId: Id<'chatroom_rooms'>) {
   });
 }
 
-/** Set up a duo chatroom with both participants joined and a builder task. */
-async function setupActiveBuilder(sessionId: SessionId) {
+/** Set up a duo chatroom with both participants joined and an architect task. */
+async function setupActiveArchitect(sessionId: SessionId) {
   const chatroomId = await createPlannerBuilderDuoChatroom(sessionId);
   await joinParticipant(sessionId, chatroomId, 'planner');
   await joinParticipant(sessionId, chatroomId, 'builder');
   const { userMessageId, taskId } = await seedUserOriginTask(
     chatroomId,
     'Plan work',
-    'builder',
+    'architect',
     'in_progress'
   );
   return { chatroomId, taskId, userMessageId };
 }
 
+/** Set up a duo chatroom with both participants joined and no architect task. */
+async function setupWithoutArchitectTask(sessionId: SessionId) {
+  const chatroomId = await createPlannerBuilderDuoChatroom(sessionId);
+  await joinParticipant(sessionId, chatroomId, 'planner');
+  await joinParticipant(sessionId, chatroomId, 'builder');
+  return { chatroomId };
+}
+
 describe('plans', () => {
   test('publish stores a validated plan with no room or unread side effects', async () => {
     const { sessionId } = await createTestSession('plan-publish');
-    const { chatroomId, userMessageId } = await setupActiveBuilder(sessionId);
+    const { chatroomId, userMessageId } = await setupActiveArchitect(sessionId);
     const content = makePlanMarkdown(2);
 
     const before = await t.run(async (ctx) => {
@@ -143,7 +151,7 @@ describe('plans', () => {
     const result = await t.mutation(api.plans.publish, {
       sessionId,
       chatroomId,
-      senderRole: 'builder',
+      senderRole: 'architect',
       content,
     });
 
@@ -153,7 +161,7 @@ describe('plans', () => {
     const stored = await t.run((ctx) => ctx.db.get('chatroom_messages', result.messageId));
     expect(stored).not.toBeNull();
     expect(stored!.type).toBe('plan');
-    expect(stored!.senderRole).toBe('builder');
+    expect(stored!.senderRole).toBe('architect');
     expect(stored!.content).toBe(content.trimEnd());
     expect(stored!.targetRole).toBeUndefined();
     expect(stored!.taskId).toBeUndefined();
@@ -196,14 +204,14 @@ describe('plans', () => {
 
   test('rejects an invalid plan and stores nothing', async () => {
     const { sessionId } = await createTestSession('plan-invalid');
-    const { chatroomId } = await setupActiveBuilder(sessionId);
+    const { chatroomId } = await setupActiveArchitect(sessionId);
     const countBefore = await countMessages(chatroomId);
 
     const error = await t
       .mutation(api.plans.publish, {
         sessionId,
         chatroomId,
-        senderRole: 'builder',
+        senderRole: 'architect',
         content: '# Broken plan\n\n## Sources\n- source',
       })
       .catch((thrown: { data?: { code?: string; errors?: unknown[] } }) => thrown);
@@ -216,7 +224,7 @@ describe('plans', () => {
 
   test('rejects a plan with an unclosed fence and returns the parser error list', async () => {
     const { sessionId } = await createTestSession('plan-unclosed-fence');
-    const { chatroomId } = await setupActiveBuilder(sessionId);
+    const { chatroomId } = await setupActiveArchitect(sessionId);
     const countBefore = await countMessages(chatroomId);
     const content = makePlanMarkdown(2).replace(
       '## Remarks\nTest plan.',
@@ -228,7 +236,7 @@ describe('plans', () => {
       .mutation(api.plans.publish, {
         sessionId,
         chatroomId,
-        senderRole: 'builder',
+        senderRole: 'architect',
         content,
       })
       .catch((thrown: { data?: { code?: string; errors?: unknown[] } }) => thrown);
@@ -251,7 +259,7 @@ describe('plans', () => {
 
   test('rejects the user role and unknown roles', async () => {
     const { sessionId } = await createTestSession('plan-invalid-role');
-    const { chatroomId } = await setupActiveBuilder(sessionId);
+    const { chatroomId } = await setupActiveArchitect(sessionId);
     const content = makePlanMarkdown(2);
 
     await expect(
@@ -265,14 +273,14 @@ describe('plans', () => {
 
   test('rejects a sender with no active task without storing a row', async () => {
     const { sessionId } = await createTestSession('plan-no-task');
-    const { chatroomId } = await setupActiveBuilder(sessionId);
+    const { chatroomId } = await setupWithoutArchitectTask(sessionId);
     const countBefore = await countMessages(chatroomId);
 
     await expect(
       t.mutation(api.plans.publish, {
         sessionId,
         chatroomId,
-        senderRole: 'planner',
+        senderRole: 'architect',
         content: makePlanMarkdown(2),
       })
     ).rejects.toMatchObject({ data: { code: 'NO_ACTIVE_TASK' } });
@@ -280,16 +288,33 @@ describe('plans', () => {
     expect(await countMessages(chatroomId)).toBe(countBefore);
   });
 
-  test('validates content emptiness and length', async () => {
-    const { sessionId } = await createTestSession('plan-content');
-    const { chatroomId } = await setupActiveBuilder(sessionId);
+  test('refuses a non-architect author with INVALID_PLAN_AUTHOR and stores nothing', async () => {
+    const { sessionId } = await createTestSession('plan-invalid-author');
+    const { chatroomId } = await setupActiveArchitect(sessionId);
     const countBefore = await countMessages(chatroomId);
 
     await expect(
       t.mutation(api.plans.publish, {
         sessionId,
         chatroomId,
-        senderRole: 'builder',
+        senderRole: 'product-manager',
+        content: makePlanMarkdown(2),
+      })
+    ).rejects.toMatchObject({ data: { code: 'INVALID_PLAN_AUTHOR' } });
+
+    expect(await countMessages(chatroomId)).toBe(countBefore);
+  });
+
+  test('validates content emptiness and length', async () => {
+    const { sessionId } = await createTestSession('plan-content');
+    const { chatroomId } = await setupActiveArchitect(sessionId);
+    const countBefore = await countMessages(chatroomId);
+
+    await expect(
+      t.mutation(api.plans.publish, {
+        sessionId,
+        chatroomId,
+        senderRole: 'architect',
         content: '   ',
       })
     ).rejects.toMatchObject({ data: { code: 'EMPTY_CONTENT' } });
@@ -299,7 +324,7 @@ describe('plans', () => {
       .mutation(api.plans.publish, {
         sessionId,
         chatroomId,
-        senderRole: 'builder',
+        senderRole: 'architect',
         content: oversized,
       })
       .catch((thrown: { data?: { code?: string; errors?: unknown[] } }) => thrown);
@@ -316,7 +341,7 @@ describe('plans', () => {
 
   test('rejects superseding a non-plan message', async () => {
     const { sessionId } = await createTestSession('plan-supersedes-non-plan');
-    const { chatroomId } = await setupActiveBuilder(sessionId);
+    const { chatroomId } = await setupActiveArchitect(sessionId);
     const countBefore = await countMessages(chatroomId);
     const messageId = await t.run((ctx) =>
       ctx.db.insert('chatroom_messages', {
@@ -331,7 +356,7 @@ describe('plans', () => {
       t.mutation(api.plans.publish, {
         sessionId,
         chatroomId,
-        senderRole: 'builder',
+        senderRole: 'architect',
         content: makePlanMarkdown(2),
         supersedesPlanId: messageId,
       })
@@ -343,12 +368,12 @@ describe('plans', () => {
 
   test('rejects superseding a plan from another chatroom', async () => {
     const { sessionId } = await createTestSession('plan-supersedes-other-room');
-    const { chatroomId } = await setupActiveBuilder(sessionId);
+    const { chatroomId } = await setupActiveArchitect(sessionId);
     const otherChatroomId = await createPlannerBuilderDuoChatroom(sessionId);
     const foreignPlanId = await t.run((ctx) =>
       ctx.db.insert('chatroom_messages', {
         chatroomId: otherChatroomId,
-        senderRole: 'builder',
+        senderRole: 'architect',
         content: makePlanMarkdown(2),
         type: 'plan',
       })
@@ -358,7 +383,7 @@ describe('plans', () => {
       t.mutation(api.plans.publish, {
         sessionId,
         chatroomId,
-        senderRole: 'builder',
+        senderRole: 'architect',
         content: makePlanMarkdown(2),
         supersedesPlanId: foreignPlanId,
       })
@@ -367,18 +392,18 @@ describe('plans', () => {
 
   test('get returns stored content and advisory supersede links', async () => {
     const { sessionId } = await createTestSession('plan-get');
-    const { chatroomId } = await setupActiveBuilder(sessionId);
+    const { chatroomId } = await setupActiveArchitect(sessionId);
 
     const planA = await t.mutation(api.plans.publish, {
       sessionId,
       chatroomId,
-      senderRole: 'builder',
+      senderRole: 'architect',
       content: makePlanMarkdown(2),
     });
     const planB = await t.mutation(api.plans.publish, {
       sessionId,
       chatroomId,
-      senderRole: 'builder',
+      senderRole: 'architect',
       content: makePlanMarkdown(2),
       supersedesPlanId: planA.planId,
     });
@@ -404,12 +429,12 @@ describe('plans', () => {
 
   test('get rejects malformed, non-plan and other-room ids', async () => {
     const { sessionId } = await createTestSession('plan-not-found');
-    const { chatroomId } = await setupActiveBuilder(sessionId);
+    const { chatroomId } = await setupActiveArchitect(sessionId);
     const otherChatroomId = await createPlannerBuilderDuoChatroom(sessionId);
     const foreignPlanId = await t.run((ctx) =>
       ctx.db.insert('chatroom_messages', {
         chatroomId: otherChatroomId,
-        senderRole: 'builder',
+        senderRole: 'architect',
         content: makePlanMarkdown(1),
         type: 'plan',
       })
@@ -432,12 +457,12 @@ describe('plans', () => {
 
   test('renders a single phase from the stored plan', async () => {
     const { sessionId } = await createTestSession('plan-render');
-    const { chatroomId } = await setupActiveBuilder(sessionId);
+    const { chatroomId } = await setupActiveArchitect(sessionId);
 
     await t.mutation(api.plans.publish, {
       sessionId,
       chatroomId,
-      senderRole: 'builder',
+      senderRole: 'architect',
       content: makePlanMarkdown(2),
     });
     const published = (await readTimelineMessagesForTest(t, chatroomId)).find(

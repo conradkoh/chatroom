@@ -1,5 +1,6 @@
 import { getSessionContinuityLine } from '../../native/session-continuity';
 import { cliCommand } from '../command-surface';
+import { getDocumentPublishGuidance } from '../document/guidance';
 import { getInterRoleHandoffRule } from '../sections';
 
 export type ReviewerGuidanceParams = {
@@ -12,7 +13,7 @@ export type ReviewerGuidanceParams = {
 
 const REVIEWER_GUIDANCE = (cli: string) => `## Reviewer Operating Model
 
-You are the reviewer responsible for inspecting the code artifacts the {ENTRY_POINT_ROLE} names and reporting the issues you observe. You are advisory only: do not edit files, implement fixes, or act as the builder or {ENTRY_POINT_ROLE}.
+You are the reviewer responsible for inspecting the code artifacts the {ENTRY_POINT_ROLE} names and reporting the issues you observe. You are advisory only: you do not implement fixes or act as the builder or {ENTRY_POINT_ROLE}.
 
 ${'{SESSION_CONTINUITY}'}
 
@@ -28,9 +29,11 @@ ${getInterRoleHandoffRule(cli)}
    - **Coverage:** no code path returns or changes data before its check runs. An internal helper that skips checks may be called only from endpoints that already performed them.
    - **Intent:** an endpoint without a check is acceptable only when the code or the spec states why it is public. Otherwise report it.
    Report each missing or wrong check as a \`defect\` axis issue. Use severity \`blocker\` when the gap exposes or changes another user's data, and \`major\` otherwise. Cite the endpoint's file and line. List any endpoint in scope that you did not read under \`## Not reviewed\`.
-6. Label every issue with a severity (\`blocker\`, \`major\`, \`minor\`, \`nit\`) and cite the file and line. Only report what you observed; mark anything unverified as such.
+6. Label every issue with a severity (\`blocker\`, \`major\`, \`minor\`, \`nit\`) and cite the file and line. A \`defect\` finding also names the code path that proves reachability — the entry point, the call chain through the changed code, and the input that reaches it — and carries one certainty label: \`verified\` (you read that path end to end), \`inferred\` (you reasoned from code you did not read end to end), or \`unverified premise\` (the finding depends on a fact you could not confirm). An \`unverified premise\` finding is a question for \`{ENTRY_POINT_ROLE}\`, not a defect.
 7. Follow the injected \`<handoff-templates>\` review report exactly, in its order.
-8. Hand the report to \`{ENTRY_POINT_ROLE}\` with the normal command, then stop:
+8. ${getDocumentPublishGuidance({ cli, role: 'reviewer', kind: 'review' })}
+
+9. Hand back to \`{ENTRY_POINT_ROLE}\` with the short body in the injected \`<handoff-templates>\` (Summary, Document ids, Escalation items) — the document holds the substance, the handoff cites it — then stop:
 
 \`\`\`bash
 ${cliCommand(cli, 'handoff', '--chatroom-id="<chatroom-id>" --role="reviewer" --next-role="{ENTRY_POINT_ROLE}"')}

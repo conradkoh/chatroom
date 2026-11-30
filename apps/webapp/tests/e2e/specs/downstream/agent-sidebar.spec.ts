@@ -37,6 +37,41 @@ const CANONICAL_TEAMS = [
       'game-asset-designer',
       'verifier',
     ],
+    classes: [
+      { key: 'coordination', label: 'Coordination', permanent: ['planner'], ephemeral: [] },
+      {
+        key: 'exploration',
+        label: 'Exploration',
+        permanent: [],
+        ephemeral: ['researcher', 'triage'],
+      },
+      {
+        key: 'planning',
+        label: 'Planning',
+        permanent: [],
+        ephemeral: ['product-manager', 'architect', 'uiux-engineer'],
+      },
+      { key: 'review', label: 'Review', permanent: [], ephemeral: ['reviewer', 'verifier'] },
+      {
+        key: 'work',
+        label: 'Work',
+        permanent: ['builder'],
+        ephemeral: ['prompt-engineer', 'game-asset-designer'],
+      },
+    ],
+    expandedOrder: [
+      'planner',
+      'researcher',
+      'triage',
+      'product-manager',
+      'architect',
+      'uiux-engineer',
+      'reviewer',
+      'verifier',
+      'builder',
+      'prompt-engineer',
+      'game-asset-designer',
+    ],
   },
   {
     teamId: 'solo',
@@ -58,6 +93,31 @@ const CANONICAL_TEAMS = [
       'triage',
       'uiux-engineer',
       'verifier',
+    ],
+    classes: [
+      { key: 'exploration', label: 'Exploration', permanent: [], ephemeral: ['triage'] },
+      {
+        key: 'planning',
+        label: 'Planning',
+        permanent: [],
+        ephemeral: ['product-manager', 'architect', 'uiux-engineer'],
+      },
+      { key: 'review', label: 'Review', permanent: [], ephemeral: ['verifier'] },
+      {
+        key: 'work',
+        label: 'Work',
+        permanent: ['solo'],
+        ephemeral: ['prompt-engineer'],
+      },
+    ],
+    expandedOrder: [
+      'triage',
+      'product-manager',
+      'architect',
+      'uiux-engineer',
+      'verifier',
+      'solo',
+      'prompt-engineer',
     ],
   },
   {
@@ -89,6 +149,47 @@ const CANONICAL_TEAMS = [
       'game-asset-designer',
       'verifier',
     ],
+    classes: [
+      {
+        key: 'coordination',
+        label: 'Coordination',
+        permanent: ['coordinator', 'specifier'],
+        ephemeral: [],
+      },
+      {
+        key: 'exploration',
+        label: 'Exploration',
+        permanent: [],
+        ephemeral: ['researcher', 'triage'],
+      },
+      {
+        key: 'planning',
+        label: 'Planning',
+        permanent: [],
+        ephemeral: ['product-manager', 'architect', 'uiux-engineer'],
+      },
+      { key: 'review', label: 'Review', permanent: [], ephemeral: ['reviewer', 'verifier'] },
+      {
+        key: 'work',
+        label: 'Work',
+        permanent: ['builder'],
+        ephemeral: ['prompt-engineer', 'game-asset-designer'],
+      },
+    ],
+    expandedOrder: [
+      'coordinator',
+      'specifier',
+      'researcher',
+      'triage',
+      'product-manager',
+      'architect',
+      'uiux-engineer',
+      'reviewer',
+      'verifier',
+      'builder',
+      'prompt-engineer',
+      'game-asset-designer',
+    ],
   },
 ] as const;
 
@@ -104,8 +205,18 @@ function offlineRoleButtons(section: Locator) {
   });
 }
 
-function ephemeralGroupToggle(section: Locator) {
-  return section.getByTestId('ephemeral-agent-group-toggle');
+function classSection(section: Locator, key: string) {
+  return section.getByTestId(`agent-class-${key}`);
+}
+
+function classToggle(section: Locator, key: string) {
+  return classSection(section, key).getByTestId('ephemeral-agent-group-toggle');
+}
+
+function roleOrder(section: Locator) {
+  return offlineRoleButtons(section).evaluateAll((buttons) =>
+    buttons.map((button) => button.getAttribute('aria-label')?.split(':')[0])
+  );
 }
 
 async function dismissSetupWorkspace(page: Page): Promise<void> {
@@ -117,70 +228,86 @@ async function dismissSetupWorkspace(page: Page): Promise<void> {
   await expect(setupWorkspaceDialog).toHaveCount(0);
 }
 
-/** Member rows only render while expanded; order is permanent rows then ephemeral members. */
-async function assertExpandedRoleOrder(section: Locator, team: CanonicalTeam): Promise<void> {
-  await expect(offlineRoleButtons(section)).toHaveCount(team.roles.length);
-  expect(
-    await offlineRoleButtons(section).evaluateAll((buttons) =>
-      buttons.map((button) => button.getAttribute('aria-label'))
-    )
-  ).toEqual(
-    [...team.permanentRoles, ...team.ephemeralRoles].map(
-      (role) => `${role}: OFFLINE. Click to configure.`
-    )
-  );
-  // Every row must be visible, not merely present in the DOM.
-  for (const role of [...team.permanentRoles, ...team.ephemeralRoles]) {
-    await expect(
-      section.getByRole('button', { name: `${role}: OFFLINE. Click to configure.`, exact: true })
-    ).toBeVisible();
-  }
+/** Below `md` the agent panel is an off-canvas overlay; open it from the header menu. */
+async function showAgentSidebarOnMobile(page: Page): Promise<void> {
+  await page.getByRole('button', { name: /^Chatroom: .*\. Open menu$/ }).click();
+  await page.getByRole('menuitem', { name: 'Show Agent Sidebar' }).click();
+  // The panel slides in; wait until it is fully on screen before measuring it.
+  await expect(page.getByTestId('agent-sidebar')).toBeInViewport({ ratio: 1 });
 }
 
 async function assertCollapsedSidebar(section: Locator, team: CanonicalTeam): Promise<void> {
   await expect(section.getByText(`Agents (${team.roles.length})`, { exact: true })).toBeVisible();
-  // Collapsed: only permanent rows are role buttons.
-  const roleButtons = offlineRoleButtons(section);
-  await expect(roleButtons).toHaveCount(team.permanentRoles.length);
-  expect(
-    await roleButtons.evaluateAll((buttons) => buttons.map((b) => b.getAttribute('aria-label')))
-  ).toEqual(team.permanentRoles.map((role) => `${role}: OFFLINE. Click to configure.`));
 
-  const n = team.ephemeralRoles.length;
-  await expect(section.getByText(`Ephemeral (${n})`, { exact: true })).toBeVisible();
-  await expect(section.getByText('0 online', { exact: true })).toBeVisible();
-  await expect(section.getByText(`${n} offline`, { exact: true })).toBeVisible();
-  await expect(section.getByText('0 errored', { exact: true })).toBeVisible();
-
-  const toggle = ephemeralGroupToggle(section);
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  expect(await toggle.getAttribute('aria-controls')).toBeNull();
-  await expect(toggle).toHaveAccessibleName(
-    `Ephemeral (${n}): 0 online, ${n} offline, 0 errored. Show group.`
+  // One label per non-empty class, in class order.
+  expect(await section.getByTestId(/^agent-class-header-/).allTextContents()).toEqual(
+    team.classes.map(({ label }) => label)
   );
-  await expect(section.getByTestId('ephemeral-agent-group-body')).toHaveCount(0);
+
+  // Collapsed: only permanent rows are role buttons, in class order.
+  expect(await roleOrder(section)).toEqual(team.classes.flatMap(({ permanent }) => [...permanent]));
+
+  for (const { key, permanent, ephemeral } of team.classes) {
+    const scoped = classSection(section, key);
+    await expect(scoped).toHaveCount(1);
+    await expect(offlineRoleButtons(scoped)).toHaveCount(permanent.length);
+    if (ephemeral.length === 0) {
+      // The dead-control rule: nothing collapsed, so no disclosure at all.
+      await expect(scoped.getByTestId('ephemeral-agent-group-toggle')).toHaveCount(0);
+      continue;
+    }
+    const n = ephemeral.length;
+    await expect(scoped.getByText(`Ephemeral (${n})`, { exact: true })).toBeVisible();
+    await expect(scoped.getByText('0 online', { exact: true })).toBeVisible();
+    await expect(scoped.getByText(`${n} offline`, { exact: true })).toBeVisible();
+    await expect(scoped.getByText('0 errored', { exact: true })).toBeVisible();
+    const toggle = classToggle(section, key);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(await toggle.getAttribute('aria-controls')).toBeNull();
+    await expect(toggle).toHaveAccessibleName(
+      `Ephemeral (${n}): 0 online, ${n} offline, 0 errored. Show group.`
+    );
+    await expect(scoped.getByTestId('ephemeral-agent-group-body')).toHaveCount(0);
+  }
 }
 
-async function expandEphemeralGroup(section: Locator, team: CanonicalTeam): Promise<void> {
-  const toggle = ephemeralGroupToggle(section);
-  await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  await expect(toggle).toHaveAccessibleName(
-    `Ephemeral (${team.ephemeralRoles.length}): 0 online, ${team.ephemeralRoles.length} offline, 0 errored. Hide group.`
-  );
-  // aria-controls must point at the rendered body. Resolve it by id, not by a CSS selector (React ids are not CSS-safe).
-  const bodyTestId = await toggle.evaluate((el) =>
-    document.getElementById(el.getAttribute('aria-controls') ?? '')?.getAttribute('data-testid')
-  );
-  expect(bodyTestId).toBe('ephemeral-agent-group-body');
-  await assertExpandedRoleOrder(section, team);
+async function expandAllClasses(section: Locator, team: CanonicalTeam): Promise<void> {
+  for (const { key, ephemeral } of team.classes) {
+    if (ephemeral.length === 0) continue;
+    const toggle = classToggle(section, key);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(toggle).toHaveAccessibleName(
+      `Ephemeral (${ephemeral.length}): 0 online, ${ephemeral.length} offline, 0 errored. Hide group.`
+    );
+    // aria-controls must point at the rendered body. Resolve it by id, not by a CSS selector.
+    const bodyTestId = await toggle.evaluate((el) =>
+      document.getElementById(el.getAttribute('aria-controls') ?? '')?.getAttribute('data-testid')
+    );
+    expect(bodyTestId).toBe('ephemeral-agent-group-body');
+  }
 }
 
-async function collapseEphemeralGroup(section: Locator): Promise<void> {
-  const toggle = ephemeralGroupToggle(section);
-  await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await expect(section.getByTestId('ephemeral-agent-group-body')).toHaveCount(0);
+async function collapseAllClasses(section: Locator, team: CanonicalTeam): Promise<void> {
+  for (const { key, ephemeral } of team.classes) {
+    if (ephemeral.length === 0) continue;
+    const toggle = classToggle(section, key);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(classSection(section, key).getByTestId('ephemeral-agent-group-body')).toHaveCount(
+      0
+    );
+  }
+}
+
+async function assertExpandedRoleOrder(section: Locator, team: CanonicalTeam): Promise<void> {
+  await expect(offlineRoleButtons(section)).toHaveCount(team.roles.length);
+  expect(await roleOrder(section)).toEqual([...team.expandedOrder]);
+  for (const role of team.expandedOrder) {
+    await expect(
+      section.getByRole('button', { name: `${role}: OFFLINE. Click to configure.`, exact: true })
+    ).toBeVisible();
+  }
 }
 
 async function assertSidebarRoles(page: Page, team: CanonicalTeam): Promise<void> {
@@ -244,13 +371,14 @@ test.describe('Right sidebar scrolls as a single container', { tag: [TAG_DOWNSTR
     await page.goto(`/app/chatroom?id=${chatroomId}`);
     await dismissSetupWorkspace(page);
 
-    // The collapsed ephemeral group leaves the sidebar shorter than this viewport.
-    // Expand it so the sidebar carries its full row density and must scroll.
-    await ephemeralGroupToggle(agentsSection(page)).click();
-    await expect(ephemeralGroupToggle(agentsSection(page))).toHaveAttribute(
-      'aria-expanded',
-      'true'
-    );
+    // The collapsed class disclosures leave the sidebar shorter than this viewport.
+    // Expand every one so the sidebar carries its full row density and must scroll.
+    for (const { key, ephemeral } of CANONICAL_TEAMS[0].classes) {
+      if (ephemeral.length === 0) continue;
+      const toggle = classToggle(agentsSection(page), key);
+      await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    }
 
     const sidebar = page.getByTestId('agent-sidebar');
     await expect(sidebar).toBeVisible();
@@ -329,8 +457,9 @@ test.describe('Builtin agent sidebar', { tag: [TAG_DOWNSTREAM] }, () => {
       await dismissSetupWorkspace(page);
       await assertSidebarRoles(page, team);
 
-      // Ephemeral agents are collapsed on a fresh load; expanding reveals them in team order.
-      await expandEphemeralGroup(agentsSection(page), team);
+      // Ephemeral agents are collapsed on a fresh load; expanding reveals them in class order.
+      await expandAllClasses(agentsSection(page), team);
+      await assertExpandedRoleOrder(agentsSection(page), team);
 
       // Expansion is in-session only: toggling writes no browser storage key.
       expect(
@@ -350,14 +479,15 @@ test.describe('Builtin agent sidebar', { tag: [TAG_DOWNSTREAM] }, () => {
         await client.query(api.agents.listLastSentLaunchRequests, { sessionId, chatroomId })
       ).toEqual([]);
 
-      // Expansion never survives a reload: the group comes back collapsed.
+      // Expansion never survives a reload: every class comes back collapsed.
       await page.reload();
       await dismissSetupWorkspace(page);
       await assertSidebarRoles(page, team);
 
-      // The toggle still expands and collapses in-session after the reload.
-      await expandEphemeralGroup(agentsSection(page), team);
-      await collapseEphemeralGroup(agentsSection(page));
+      // The disclosures still expand and collapse in-session after the reload.
+      await expandAllClasses(agentsSection(page), team);
+      await assertExpandedRoleOrder(agentsSection(page), team);
+      await collapseAllClasses(agentsSection(page), team);
 
       await verifyBackendStructure(client, sessionId, chatroomId, team);
       expect(
@@ -365,4 +495,52 @@ test.describe('Builtin agent sidebar', { tag: [TAG_DOWNSTREAM] }, () => {
       ).toEqual([]);
     });
   }
+});
+
+test.describe('Builtin agent sidebar at 390px', { tag: [TAG_DOWNSTREAM] }, () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('shows the five class labels without overflowing horizontally', async ({
+    authenticatedPage: page,
+  }) => {
+    const team = CANONICAL_TEAMS[0];
+    const rawSessionId = await page.evaluate(() => localStorage.getItem('sessionId'));
+    expect(rawSessionId, 'anonymous login should persist a session').toBeTruthy();
+    const sessionId = rawSessionId as SessionId;
+    const client = new ConvexHttpClient(getConvexUrl());
+    const chatroomId = await client.mutation(api.chatrooms.create, {
+      sessionId,
+      teamStructureId: team.teamStructureId,
+    });
+
+    await page.goto(`/app/chatroom?id=${chatroomId}`);
+    await dismissSetupWorkspace(page);
+    await showAgentSidebarOnMobile(page);
+
+    const sidebar = page.getByTestId('agent-sidebar');
+    const section = agentsSection(page);
+
+    // The five class labels, in class order, and no other label.
+    expect(await section.getByTestId(/^agent-class-header-/).allTextContents()).toEqual(
+      team.classes.map(({ label }) => label)
+    );
+
+    for (const { key } of team.classes) {
+      const header = section.getByTestId(`agent-class-header-${key}`);
+      await expect(header).toBeVisible();
+      // A label that wraps onto a second line at 390px fails here.
+      expect(
+        await header.evaluate((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return range.getClientRects().length;
+        })
+      ).toBe(1);
+      // A label wider than its container (clipped with an ellipsis) fails here.
+      expect(await header.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    }
+
+    // The panel itself must not need horizontal scrolling at 390px.
+    expect(await sidebar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  });
 });

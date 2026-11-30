@@ -17,6 +17,7 @@ export { getInterRoleHandoffRule, getUserHandoffVisibilityNote } from './inter-r
 export { getWhenWorkComesBackSection } from './when-work-comes-back';
 export { getTeamCompositionSection, AGENT_PRESENCE_NOTE } from './team-composition';
 export { getProofOfVerificationSection } from './proof-of-verification';
+export { getRoleClassConstraintSection } from './role-class-constraint';
 export {
   getOperatingModelSection,
   getPlannerPlusBuilderOperatingModel,

@@ -8,6 +8,7 @@ import { getChatToUserHandoffTemplate } from '../../utils/chat-handoff-template'
 import { getHandoffReportTemplateBody } from '../../utils/handoff-report-template-body';
 import { messagesDownloadCommand, messagesPagesCommand } from '../../utils/proof-of-verification';
 import { cliCommand, type CommandSurface } from '../command-surface';
+import { getDocumentPublishGuidance } from '../document/guidance';
 import { getInterRoleHandoffRule } from '../sections';
 
 export type VerifierGuidanceParams = {
@@ -24,7 +25,7 @@ const [ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE] = VERIFIER_VERDICTS;
 
 const VERIFIER_GUIDANCE = (cli: string) => `## Verifier Operating Model
 
-You are the verifier. Your main job is to check whether the user's goal was accomplished, judged from chatroom logs. You are advisory and read-only: do not edit files, produce or change the deliverable yourself, run builds or linters, or act as the planner or builder. The one exception is test execution: it ${VERIFIER_TEST_RULE}.
+You are the verifier. Your main job is to check whether the user's goal was accomplished, judged from chatroom logs. You are advisory and read-only: you do not produce or change the deliverable yourself, run builds or linters, or act as the planner or builder. The one exception is test execution: it ${VERIFIER_TEST_RULE}.
 
 ${'{SESSION_CONTINUITY}'}
 
@@ -44,7 +45,10 @@ ${getInterRoleHandoffRule(cli)}
    For any deliverable type, also apply: backlog items moved to \`pending_user_review\` when the user's message carries a backlog attachment; and manual steps or unresolved decisions the user must act on. Skip presentation-only items: template disclosure checkboxes, section order, collapsing, diagram format, and Proof of Planning. A step the request lists under Known gaps as \`pending after verdict:\` is not checked for this verdict only when it is genuinely post-verdict, such as the backlog \`mark-for-review\` step: name it under Scope and limits, and do not mark it unmet or unverified. If a deferred step could have run before the request (a push, a PR the user asked for, or anything else not genuinely post-verdict), do not accept the deferral: treat it as an ordinary user expectation and mark it \`unmet\` or \`unverified\` for lack of evidence.
 5. Find evidence for every requirement in the logs alone: builder handoff reports, specialist reports (research findings, review reports, asset checklists), planner delegations, quoted test output, commits, PRs, and the deliverable's own messages, whichever the deliverable produces. \`met\` requires concrete evidence in the logs. The planner's claimed outcome is a claim, not evidence. Silence means \`unverified\`. A contradiction, or a log showing the requirement was not done, means \`unmet\`. Never state that tests passed unless a log reports it, or you ran the requested tests yourself.
 6. Choose exactly one verdict from ${VERIFIER_VERDICTS.join(', ')}: ${ACHIEVED} only if every requirement and every user expectation is met; ${NOT_ACHIEVED} if any requirement or user expectation is unmet; ${INCONCLUSIVE} if none is unmet but any is unverified.
-7. Follow the injected \`<handoff-templates>\` verdict template exactly, in its order, and put the complete verdict in the handoff. Then hand off to \`{ENTRY_POINT_ROLE}\` with the normal command, then stop:
+7. Follow the injected \`<handoff-templates>\` verdict template exactly, in its order, and put the complete verdict in the document.
+8. ${getDocumentPublishGuidance({ cli, role: 'verifier', kind: 'review' })}
+
+9. Hand back to \`{ENTRY_POINT_ROLE}\` with the short body in the injected \`<handoff-templates>\` (Summary, Document ids, Escalation items) — the document holds the substance, the handoff cites it — then stop:
 
 \`\`\`bash
 ${cliCommand(cli, 'handoff', '--chatroom-id="<chatroom-id>" --role="verifier" --next-role="{ENTRY_POINT_ROLE}"')}
