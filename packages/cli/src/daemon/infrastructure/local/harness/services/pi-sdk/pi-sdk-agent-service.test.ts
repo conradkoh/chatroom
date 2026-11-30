@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import { Effect } from 'effect';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 
+import { PI_BINARY } from './pi-room-rpc.js';
 import { PiSdkAgentService } from './pi-sdk-agent-service.js';
 import type { PiSdkAgentServiceDeps } from './pi-sdk-agent-service.js';
 import type { BreakoutExecTarget } from '../../../breakout/breakout-exec-target.js';
@@ -328,7 +329,6 @@ describe('PiSdkAgentService', () => {
   });
 });
 
-const PI_BINARY = 'pi';
 const ROOM_WORKSPACE = '/home/u/.chatroom/breakout/rooms/c1/workspace';
 const ROOM_SECRET = 'sk-oc-room';
 const ANTHROPIC_SECRET = 'sk-ant-oat-room';

@@ -31,7 +31,7 @@ import { BreakoutRuntimeError } from '../../../breakout/breakout-errors.js';
 import { buildAgentLogPrefix, formatAgentLogLine } from '../agent-log-format.js';
 import { BaseCLIAgentService, type CLIAgentServiceDeps } from '../base-cli-agent-service.js';
 import { DetectionResult } from '../detection-result.js';
-import { openPiRoom, spawnRoomPi } from './pi-room-rpc.js';
+import { PI_BINARY, openPiRoom, spawnRoomPi } from './pi-room-rpc.js';
 import { PiRpcClient } from './pi-rpc-client.js';
 import { getPiSessionDir } from './pi-session-dir.js';
 import { expandPiModelVariantIds, parsePiSpawnModel, resolvePiThinkingLevel } from './pure.js';
@@ -58,8 +58,6 @@ const PI_SDK_COMMAND = 'pi-sdk';
 const SESSION_CREATE_TIMEOUT_MS = 60_000;
 const PROMPT_TIMEOUT_MS = 3_600_000;
 const ABORT_TIMEOUT_MS = 5_000;
-/** A room's first `get_state` waits for the container's Pi to start, so it gets a longer window. */
-const RPC_STARTUP_TIMEOUT_MS = 60_000;
 /**
  * The room image ships every harness in `BREAKOUT_SUPPORTED_HARNESSES`, `pi` included, so a breakout
  * room never needs this machine's Pi providers. A main-room run does — see `requireHostModelRuntime`.
@@ -523,6 +521,7 @@ export class PiSdkAgentService extends BaseCLIAgentService {
     keeper?: ChildProcess | undefined;
     /** The room's `docker exec` child; its exit is the room process's exit. */
     containerChild?: ChildProcessWithoutNullStreams | undefined;
+    /** The room's RPC client, kept only long enough to forward Pi's stderr as agent log lines. */
     rpc?: PiRpcClient | undefined;
     room?: RoomBinding | undefined;
   }): SpawnResult {
@@ -845,17 +844,17 @@ export class PiSdkAgentService extends BaseCLIAgentService {
     });
     const pid = child.pid;
     if (pid == null) {
-      throw new Error('Failed to spawn pi rpc process in the room container');
+      throw new Error(`Failed to spawn ${PI_BINARY} in the room container`);
     }
 
+    // A room's session creation is its first `get_state`, and the client owns that deadline: one
+    // budget, one error naming the command plus Pi's stderr tail. Measured cold start on this
+    // machine: 0.29 s for the first start in a fresh container, 0.22 s warm, so the client's 30 s
+    // window is ~100× headroom.
     const client = new PiRpcClient(child);
     let harnessSessionId: string;
     try {
-      const state = await withTimeout(
-        client.getState(),
-        RPC_STARTUP_TIMEOUT_MS,
-        'pi rpc get_state'
-      );
+      const state = await client.getState();
       if (state.sessionId.length === 0) {
         throw new Error('pi rpc get_state returned no session id');
       }

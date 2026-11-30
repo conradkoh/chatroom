@@ -22,7 +22,7 @@ import type { DockerCli } from '../../../breakout/docker-cli.js';
 import { createDockerExecSpawner } from '../../../breakout/docker-exec-launcher.js';
 
 /** The room image's Pi CLI (P3 links `/usr/local/bin/pi` to the bundled CLI). */
-const PI_BINARY = 'pi';
+export const PI_BINARY = 'pi';
 
 /**
  * `--mode rpc` speaks JSONL on stdin/stdout; `--no-session` keeps the conversation in memory so no

@@ -15,7 +15,7 @@ import { join } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { spawnRoomPi } from './pi-room-rpc.js';
+import { PI_BINARY, spawnRoomPi } from './pi-room-rpc.js';
 import { PiRpcClient } from './pi-rpc-client.js';
 import { assertContainerHarnessReady } from '../../../breakout/breakout-container-preflight.js';
 import {
@@ -32,7 +32,6 @@ import {
 const enabled = process.env.CHATROOM_DOCKER_IT === '1';
 const IMAGE = process.env.CHATROOM_BREAKOUT_IMAGE ?? 'chatroom-breakout:dev';
 const MODEL = process.env.CHATROOM_PI_IT_MODEL ?? 'opencode-go/deepseek-v4.1-flash';
-const PI_BINARY = 'pi';
 const CHATROOM_ID = `itpi${Date.now().toString(36)}`;
 const CONTAINER = `chatroom-breakout-${CHATROOM_ID}`;
 const HOME_VOLUME = `chatroom-breakout-${CHATROOM_ID}-home`;
