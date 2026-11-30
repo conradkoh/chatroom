@@ -31,7 +31,7 @@ import { withTimeout } from '../with-timeout.js';
 import { OpenCodeBinaryAgentService, OPENCODE_COMMAND } from './binary-agent-service.js';
 import { ensureLocation } from './ensure-location.js';
 import { fetchOpencodeProviderModelCatalog } from './opencode-model-catalog.js';
-import { serverAuthHeaders, waitForListeningUrl } from './parse-listening-url.js';
+import { serverAuthHeaders, toHostBaseUrl, waitForListeningUrl } from './parse-listening-url.js';
 import {
   isInfoLine,
   isOpencodeConsoleConfigProbeWarning,
@@ -49,20 +49,40 @@ import {
   type SessionMetadata,
   type SessionMetadataStore,
 } from './session-metadata-store.js';
+import { StderrLineBuffer } from './stderr-line-buffer.js';
+import { buildAgentSpawnEnv } from '../../../../../../infrastructure/convex/spawn-env.js';
 import {
   createHarnessActivityEmitter,
   type HarnessActivityEmitter,
 } from '../../../../../services/service-interfaces.js';
-import type { TurnCompletionResult } from '../turn-completion.js';
-import { StderrLineBuffer } from './stderr-line-buffer.js';
-import { buildAgentSpawnEnv } from '../../../../../../infrastructure/convex/spawn-env.js';
+import { assertContainerHarnessReady } from '../../../breakout/breakout-container-preflight.js';
+import {
+  BREAKOUT_OPENCODE_CONTAINER_BIND_HOST,
+  BREAKOUT_OPENCODE_CONTAINER_PORT,
+} from '../../../breakout/breakout-container-runtime.js';
+import { assertBreakoutHarnessCredential } from '../../../breakout/breakout-exec-env.js';
+import {
+  getInstalledBreakoutExecTargets,
+  mapHostCwdToContainer,
+  type BreakoutExecTarget,
+  type BreakoutExecTargetResolver,
+} from '../../../breakout/breakout-exec-target.js';
+import { createDockerCli, type DockerCli } from '../../../breakout/docker-cli.js';
+import { createDockerExecSpawner } from '../../../breakout/docker-exec-launcher.js';
 import type { SpawnContext, SpawnOptions, SpawnResult } from '../remote-agent-service.js';
+import type { TurnCompletionResult } from '../turn-completion.js';
 
 export type OpenCodeSdkAgentServiceDeps = CLIAgentServiceDeps & {
   sessionMetadataStore?: SessionMetadataStore | undefined;
+  /** Present only in the daemon composition root; tests pass a fake resolver. */
+  breakoutTargets?: BreakoutExecTargetResolver | undefined;
+  /** Docker port for a room's `opencode serve`; defaults to the real adapter. */
+  breakoutDocker?: DockerCli | undefined;
 };
 
 const SERVE_STARTUP_TIMEOUT_MS = 10000;
+/** A container's first serve start is cold (no host binary cache), so it gets a longer window. */
+const CONTAINER_SERVE_STARTUP_TIMEOUT_MS = 30_000;
 const SESSION_CREATE_TIMEOUT_MS = 30_000;
 const PROMPT_TIMEOUT_MS = 60_000;
 const SESSION_ABORT_TIMEOUT_MS = 5_000;
@@ -70,6 +90,9 @@ const AGENTS_LIST_TIMEOUT_MS = 10_000;
 
 /** Instruction-entry key for the chatroom role overlay. */
 const CHATROOM_INSTRUCTION_KEY = 'chatroom-role';
+
+/** The `opencode serve` arguments shared by the host spawn and the room container. */
+const OPENCODE_SERVE_ARGS = ['serve', '--print-logs', '--log-level', 'warn'] as const;
 
 /**
  * Session permissions that mirror the V1 disabled-tools behaviour.
@@ -94,6 +117,16 @@ function toModelRef(model: string): ModelRef | undefined {
   };
 }
 
+/**
+ * A room this turn runs in. `clientDirectory` is the `/workspace`-rooted directory every client
+ * call addresses; `hostPort` is the loopback port the container's server is published on.
+ */
+interface RoomServe {
+  target: BreakoutExecTarget;
+  hostPort: number;
+  clientDirectory: string;
+}
+
 export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
   /** Per-pid agent_end callbacks — preserved across in-turn session fallback. */
   private readonly agentEndCallbacksByPid = new Map<number, (() => void)[]>();
@@ -113,10 +146,64 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
   protected readonly listModelsHarnessId = 'opencode-sdk';
   private readonly sessionStore: SessionMetadataStore;
   private readonly forwarders = new Map<number, SessionEventForwarderHandle>();
+  /** Room serve children by pid: their patched `kill()` is the only handle on the container child. */
+  private readonly containerServeChildren = new Map<number, ChildProcess>();
+  private readonly breakoutTargets: BreakoutExecTargetResolver | undefined;
+  private breakoutDocker: DockerCli | undefined;
 
   constructor(deps?: Partial<OpenCodeSdkAgentServiceDeps>) {
     super(deps);
-    this.sessionStore = deps?.sessionMetadataStore ?? new FileSessionMetadataStore();
+    const { sessionMetadataStore, breakoutTargets, breakoutDocker } = deps ?? {};
+    this.sessionStore = sessionMetadataStore ?? new FileSessionMetadataStore();
+    this.breakoutTargets = breakoutTargets;
+    this.breakoutDocker = breakoutDocker;
+  }
+
+  private getBreakoutDocker(): DockerCli {
+    this.breakoutDocker ??= createDockerCli();
+    return this.breakoutDocker;
+  }
+
+  private breakoutResolver(): BreakoutExecTargetResolver | undefined {
+    return this.breakoutTargets ?? getInstalledBreakoutExecTargets();
+  }
+
+  /**
+   * The no-resolver host path: no directory can be a room, so only the breakout-root refusal runs.
+   * Nothing is awaited, so the host serve starts synchronously as it always has.
+   */
+  private hostRoom(workingDir: string): null {
+    this.assertNotBreakoutWorkingDir(workingDir);
+    return null;
+  }
+
+  /**
+   * Everything a room turn needs before the server starts, in refusal order: the provider
+   * credential (before the container is provisioned), the container itself, its harness binaries,
+   * then the published port. A resolver that answers null for a directory makes it a host turn.
+   */
+  private async openRoomServe(
+    resolver: BreakoutExecTargetResolver,
+    chatroomId: string,
+    workingDir: string
+  ): Promise<RoomServe | null> {
+    const target = await resolver.resolve(chatroomId, workingDir);
+    if (!target) {
+      this.assertNotBreakoutWorkingDir(workingDir);
+      return null;
+    }
+    // A credential-less machine must fail before the image pull `ensureRunning` can trigger.
+    assertBreakoutHarnessCredential(target.credentials, 'opencode-sdk');
+    await target.ensureRunning();
+    await assertContainerHarnessReady(this.getBreakoutDocker(), target.containerName, {
+      harness: 'opencode-sdk',
+      binary: OPENCODE_COMMAND,
+    });
+    return {
+      target,
+      hostPort: await target.opencodeHostPort(),
+      clientDirectory: mapHostCwdToContainer(target.hostWorkspaceDir, workingDir),
+    };
   }
 
   override async isInstalled(): Promise<boolean> {
@@ -159,21 +246,27 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
       // Eager cleanup: doStop may kill before the child exit handler runs.
       this.sessionStore.remove(meta.sessionId);
     }
+    this.stopContainerServe(pid);
     await super.stop(pid);
   }
 
+  /**
+   * A room's server lives in the container: this process group has no handle on it, so the exec
+   * child's patched `kill()` (which signals the container-side process) is the only way to stop it.
+   */
+  private stopContainerServe(pid: number): void {
+    this.containerServeChildren.get(pid)?.kill('SIGTERM');
+    this.containerServeChildren.delete(pid);
+  }
+
   private spawnServeProcess(workingDir: string, resolvedConvexUrl: string): ChildProcess {
-    const childProcess = this.deps.spawn(
-      OPENCODE_COMMAND,
-      ['serve', '--print-logs', '--log-level', 'warn'],
-      {
-        cwd: workingDir,
-        stdio: ['pipe', 'pipe', 'pipe'],
-        shell: false,
-        detached: true,
-        env: buildAgentSpawnEnv(resolvedConvexUrl),
-      }
-    );
+    const childProcess = this.deps.spawn(OPENCODE_COMMAND, [...OPENCODE_SERVE_ARGS], {
+      cwd: workingDir,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      shell: false,
+      detached: true,
+      env: buildAgentSpawnEnv(resolvedConvexUrl),
+    });
 
     if (!childProcess.pid) {
       throw new Error('Failed to spawn opencode serve process');
@@ -182,12 +275,36 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
     return childProcess;
   }
 
+  /** The room's server: `opencode serve` bound where the published loopback port can reach it. */
+  private spawnContainerServe(
+    room: RoomServe,
+    workingDir: string,
+    resolvedConvexUrl: string
+  ): ChildProcess {
+    return createDockerExecSpawner(this.getBreakoutDocker(), room.target, {
+      harness: 'opencode-sdk',
+      sdkEnv: buildAgentSpawnEnv(resolvedConvexUrl),
+      cwdHostPath: workingDir,
+      argv: [
+        OPENCODE_COMMAND,
+        ...OPENCODE_SERVE_ARGS,
+        '--hostname',
+        BREAKOUT_OPENCODE_CONTAINER_BIND_HOST,
+        '--port',
+        String(BREAKOUT_OPENCODE_CONTAINER_PORT),
+      ],
+    });
+  }
+
+  // fallow-ignore-next-line complexity
   private buildSessionMetadata(args: {
     sessionId: string;
     context: SpawnContext;
     agentName: string;
     model: string | undefined;
     workingDir: string;
+    /** The directory the server addresses, when it differs from `workingDir` (a room). */
+    clientDirectory?: string | undefined;
     deferredSystemPrompt?: string | undefined;
     pid: number;
     baseUrl: string;
@@ -199,6 +316,7 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
       agentName,
       model,
       workingDir,
+      clientDirectory,
       deferredSystemPrompt,
       pid,
       baseUrl,
@@ -212,6 +330,7 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
       agentName,
       ...(model ? { model } : {}),
       workingDir,
+      ...(clientDirectory && clientDirectory !== workingDir ? { clientDirectory } : {}),
       ...(deferredSystemPrompt ? { deferredSystemPrompt } : {}),
       pid,
       createdAt: new Date().toISOString(),
@@ -282,6 +401,7 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
     });
   }
 
+  // fallow-ignore-next-line complexity
   private registerRunningSession(args: {
     childProcess: ChildProcess;
     pid: number;
@@ -293,6 +413,7 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
     agentName: string;
     model: string | undefined;
     workingDir: string;
+    clientDirectory?: string | undefined;
     logLineCallbacks: ((line: string) => void)[];
     assistantTextCallbacks?: ((text: string) => void)[] | undefined;
     turnResultCallbacks?: ((result: TurnCompletionResult) => void)[] | undefined;
@@ -311,6 +432,7 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
       agentName,
       model,
       workingDir,
+      clientDirectory,
       logLineCallbacks,
       deferredSystemPrompt,
     } = args;
@@ -326,6 +448,7 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
         agentName,
         model,
         workingDir,
+        clientDirectory,
         deferredSystemPrompt,
         pid,
         baseUrl,
@@ -373,6 +496,7 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
           this.assistantTextCallbacksByPid.delete(pid);
           this.outputCallbacksByPid.delete(pid);
           this.activityEmittersByPid.delete(pid);
+          this.containerServeChildren.delete(pid);
           this.deleteProcess(pid);
           cb({ code, signal, context });
         });
@@ -435,30 +559,37 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
     return OpenCode.make({ baseUrl, ...(headers ? { headers } : {}) });
   }
 
-  private async startServeAndClient(
-    workingDir: string,
-    resolvedConvexUrl: string
-  ): Promise<{
+  // fallow-ignore-next-line complexity
+  private async startServeAndClient(args: {
+    workingDir: string;
+    resolvedConvexUrl: string;
+    room: RoomServe | null;
+  }): Promise<{
     childProcess: ChildProcess;
     pid: number;
     baseUrl: string;
     password: string | undefined;
     client: OpenCodeClient;
   }> {
-    const childProcess = this.spawnServeProcess(workingDir, resolvedConvexUrl);
+    const childProcess = args.room
+      ? this.spawnContainerServe(args.room, args.workingDir, args.resolvedConvexUrl)
+      : this.spawnServeProcess(args.workingDir, args.resolvedConvexUrl);
     const pid = childProcess.pid;
     if (pid == null) {
       throw new Error('Failed to spawn opencode serve process');
     }
 
     const { url, password } = await waitForListeningUrl(childProcess, {
-      timeoutMs: SERVE_STARTUP_TIMEOUT_MS,
+      timeoutMs: args.room ? CONTAINER_SERVE_STARTUP_TIMEOUT_MS : SERVE_STARTUP_TIMEOUT_MS,
     }).catch((err) => {
       childProcess.kill();
       throw err;
     });
 
-    return { childProcess, pid, baseUrl: url, password, client: this.makeClient(url, password) };
+    // A container server listens on its own interface; the daemon dials the published loopback port.
+    const baseUrl = args.room ? toHostBaseUrl(url, args.room.hostPort) : url;
+    if (args.room) this.containerServeChildren.set(pid, childProcess);
+    return { childProcess, pid, baseUrl, password, client: this.makeClient(baseUrl, password) };
   }
 
   private async listAvailableAgents(
@@ -513,10 +644,12 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
   private tearDownFailedSpawn(args: {
     forwarder: SessionEventForwarderHandle | undefined;
     childProcess: ChildProcess;
+    pid: number;
     sessionId?: string | undefined;
   }): void {
     args.forwarder?.stop();
     args.childProcess.kill();
+    this.containerServeChildren.delete(args.pid);
     if (args.sessionId) this.sessionStore.remove(args.sessionId);
   }
 
@@ -524,6 +657,7 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
    * Best-effort in-turn recovery: create a new OpenCode session on an existing
    * serve process when resume on the prior sessionId fails.
    */
+  // fallow-ignore-next-line complexity
   private async startFreshSessionOnServe(args: {
     pid: number;
     baseUrl: string;
@@ -531,8 +665,8 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
     context: SpawnContext;
     agentName: string;
     model: string;
-    /** Spawn working directory; passed as `location` so the fresh session matches the primary path. */
-    workingDir: string | undefined;
+    /** The directory the fresh session is created in: `/workspace` for a room, else the host path. */
+    clientDirectory: string | undefined;
     prompt: string;
     oldSessionId?: string | undefined;
   }): Promise<void> {
@@ -552,7 +686,7 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
         // Constraint: must match the primary spawn() path. Without `location`, OpenCode
         // resolves the session against the server's default directory, not the workspace.
         // Legacy metadata written before workingDir was persisted has no value here.
-        ...(args.workingDir ? { location: { directory: args.workingDir } } : {}),
+        ...(args.clientDirectory ? { location: { directory: args.clientDirectory } } : {}),
       }),
       SESSION_CREATE_TIMEOUT_MS,
       'session.create'
@@ -615,18 +749,26 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
     await this.promptSession(client, newSessionId, args.prompt);
   }
 
+  // fallow-ignore-next-line complexity
   async spawn(options: SpawnOptions): Promise<SpawnResult> {
-    this.assertNotBreakoutWorkingDir(options.workingDir);
     const { prompt, systemPrompt, context } = options;
     const model = requireHarnessModel(options.model, 'opencode-sdk spawn');
     const deferInitialTurn = options.deferInitialTurn ?? false;
     // Whitespace-only overlays are treated as absent (mirrors the V1 composer).
     const roleSystem = systemPrompt.trim().length > 0 ? systemPrompt : undefined;
 
-    const { childProcess, pid, baseUrl, password, client } = await this.startServeAndClient(
-      options.workingDir,
-      options.resolvedConvexUrl
-    );
+    const resolver = this.breakoutResolver();
+    const room = resolver
+      ? await this.openRoomServe(resolver, context.chatroomId, options.workingDir)
+      : this.hostRoom(options.workingDir);
+    // Host bookkeeping keeps the host path; every container client call gets `/workspace`.
+    const clientDirectory = room?.clientDirectory ?? options.workingDir;
+
+    const { childProcess, pid, baseUrl, password, client } = await this.startServeAndClient({
+      workingDir: options.workingDir,
+      resolvedConvexUrl: options.resolvedConvexUrl,
+      room,
+    });
 
     let sessionId: string | undefined;
     let forwarder: SessionEventForwarderHandle | undefined;
@@ -640,7 +782,7 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
       // Discover what agents this opencode server actually exposes. We select
       // against the runtime list rather than hard-coding names because the agent
       // set is user-configurable and the server caches its registry at startup.
-      const availableAgents = await this.listAvailableAgents(client, options.workingDir);
+      const availableAgents = await this.listAvailableAgents(client, clientDirectory);
       const selected = selectAgent(availableAgents);
       agentName = selected.id;
 
@@ -651,7 +793,7 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
           agent: selected.id,
           ...(modelRef ? { model: modelRef } : {}),
           permissions: DISABLED_TOOL_PERMISSIONS,
-          location: { directory: options.workingDir },
+          location: { directory: clientDirectory },
         }),
         SESSION_CREATE_TIMEOUT_MS,
         'session.create'
@@ -688,7 +830,7 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
       // formatting style used by SessionEventForwarder so operators see one
       // consistent log shape regardless of failure source.
       this.writeRoleError(context.role, 'spawn-error', err);
-      this.tearDownFailedSpawn({ forwarder, childProcess, sessionId });
+      this.tearDownFailedSpawn({ forwarder, childProcess, pid, sessionId });
       throw err;
     }
 
@@ -707,6 +849,7 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
       agentName,
       model,
       workingDir: options.workingDir,
+      clientDirectory,
       logLineCallbacks,
       assistantTextCallbacks,
       turnResultCallbacks: [],
@@ -716,6 +859,7 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
     });
   }
 
+  // fallow-ignore-next-line complexity
   async resumeTurn(pid: number, prompt: string): Promise<void> {
     const meta = this.sessionStore.findByPid(pid);
     if (!meta) {
@@ -756,7 +900,8 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
         context,
         agentName: meta.agentName,
         model,
-        workingDir: meta.workingDir,
+        // `/workspace` for a room, the host path for a host session, older metadata included.
+        clientDirectory: meta.clientDirectory ?? meta.workingDir,
         prompt,
         oldSessionId: meta.sessionId,
       });

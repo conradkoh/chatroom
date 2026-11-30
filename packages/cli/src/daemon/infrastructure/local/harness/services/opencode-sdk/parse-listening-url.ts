@@ -1,7 +1,8 @@
 import type { ChildProcess } from 'node:child_process';
 
+/** `server listening on http://<host>:<port>`; the host is any bind address, not just loopback. */
 export const LISTENING_URL_RE =
-  /(?:opencode )?server listening on (https?:\/\/127\.0\.0\.1:\d+(?:\/[^\s]*)?)/;
+  /(?:opencode )?server listening on (https?:\/\/[^\s:/]+:\d+(?:\/[^\s]*)?)/;
 
 /**
  * V2 `opencode serve` prints its private password once at startup. The client
@@ -13,6 +14,16 @@ export interface ServerStartupInfo {
   readonly url: string;
   /** Private service password, when authentication is enabled. */
   readonly password?: string | undefined;
+}
+
+/**
+ * The host-side base URL for a server that listens on a container address: the daemon always dials
+ * loopback, and the container's fixed port is only reachable through the published host port.
+ */
+export function toHostBaseUrl(listeningUrl: string, hostPort: number): string {
+  const parsed = new URL(listeningUrl);
+  const path = parsed.pathname === '/' ? '' : parsed.pathname;
+  return `${parsed.protocol}//127.0.0.1:${hostPort}${path}`;
 }
 
 /** Build the Basic auth header `opencode serve` expects, if a password was printed. */

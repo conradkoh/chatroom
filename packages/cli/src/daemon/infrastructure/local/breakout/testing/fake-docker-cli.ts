@@ -18,6 +18,8 @@ export interface MockDockerCall {
 export interface FakeDockerCli extends DockerCli {
   calls: MockDockerCall[];
   spawns: MockDockerCall[];
+  /** Every interactive child, in spawn order, so a test can emit on its stdout/stderr. */
+  children: ChildProcessWithoutNullStreams[];
 }
 
 export type DockerResponder = (
@@ -31,9 +33,11 @@ export function createFakeDockerCli(options?: {
 }): FakeDockerCli {
   const calls: MockDockerCall[] = [];
   const spawns: MockDockerCall[] = [];
+  const children: ChildProcessWithoutNullStreams[] = [];
   return {
     calls,
     spawns,
+    children,
     async binaryPath() {
       return options?.binaryPath === undefined ? '/usr/local/bin/docker' : options.binaryPath;
     },
@@ -62,6 +66,7 @@ export function createFakeDockerCli(options?: {
         exitCode: null,
         kill: () => true,
       });
+      children.push(child);
       return child;
     },
   };

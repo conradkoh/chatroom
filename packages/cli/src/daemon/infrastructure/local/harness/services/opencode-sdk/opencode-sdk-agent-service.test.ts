@@ -12,6 +12,15 @@ import { startSessionEventForwarder as realStartForwarder } from './session-even
 import { InMemorySessionMetadataStore } from './session-metadata-store.js';
 import { TEST_MODEL_OPENCODE } from '../../../../../../testing/test-models.js';
 import type { HarnessActivitySignal } from '../../../../../services/agent-process-service/index.js';
+import {
+  installBreakoutExecTargets,
+  type BreakoutExecTarget,
+} from '../../../breakout/breakout-exec-target.js';
+import { getBreakoutWorkspaceDir } from '../../../breakout/breakout-paths.js';
+import {
+  createFakeDockerCli,
+  type FakeDockerCli,
+} from '../../../breakout/testing/fake-docker-cli.js';
 import type { SpawnContext } from '../remote-agent-service.js';
 import { createSpawnPrompt } from '../spawn-prompt.js';
 
@@ -40,6 +49,7 @@ const sharedSwitchModelFn = vi.fn();
 const sharedInstructionPutFn = vi.fn();
 const sharedEventSubscribeFn = vi.fn();
 const sharedAgentListFn = vi.fn();
+const sharedLocationGetFn = vi.fn();
 
 /**
  * Construct an opencode AgentInfo fixture for tests. The defaults match the
@@ -83,6 +93,7 @@ vi.mock('@opencode/client', () => ({
       },
       agent: { list: sharedAgentListFn },
       event: { subscribe: sharedEventSubscribeFn },
+      location: { get: sharedLocationGetFn },
     })),
   },
 }));
@@ -132,6 +143,8 @@ function stubSdkClient(overrides?: {
   sharedInstructionPutFn.mockReset();
   sharedEventSubscribeFn.mockReset();
   sharedAgentListFn.mockReset();
+  sharedLocationGetFn.mockReset();
+  sharedLocationGetFn.mockResolvedValue({});
 
   sharedCreateFn.mockImplementation(
     overrides?.sessionCreateThrows
@@ -160,6 +173,27 @@ function stubSdkClient(overrides?: {
     instructionPut: sharedInstructionPutFn,
     agentList: sharedAgentListFn,
   };
+}
+
+/** The full client a spawned or resumed session talks to: session, agent, events and location. */
+function stubFullClient() {
+  vi.mocked(OpenCode.make).mockImplementation(
+    () =>
+      ({
+        session: {
+          create: sharedCreateFn,
+          get: sharedGetFn,
+          interrupt: sharedInterruptFn,
+          prompt: sharedPromptFn,
+          switchAgent: sharedSwitchAgentFn,
+          switchModel: sharedSwitchModelFn,
+          instructions: { entry: { put: sharedInstructionPutFn } },
+        },
+        agent: { list: sharedAgentListFn },
+        event: { subscribe: sharedEventSubscribeFn },
+        location: { get: sharedLocationGetFn },
+      }) as unknown as ReturnType<typeof OpenCode.make>
+  );
 }
 
 function stubSdkClientForStop(overrides?: { interruptThrows?: Error | undefined }) {
@@ -493,22 +527,7 @@ describe('OpenCodeSdkAgentService', () => {
         sessionMetadataStore: sessionStore,
       });
       // Restore the full client (the stop block installs a minimal one).
-      vi.mocked(OpenCode.make).mockImplementation(
-        () =>
-          ({
-            session: {
-              create: sharedCreateFn,
-              get: sharedGetFn,
-              interrupt: sharedInterruptFn,
-              prompt: sharedPromptFn,
-              switchAgent: sharedSwitchAgentFn,
-              switchModel: sharedSwitchModelFn,
-              instructions: { entry: { put: sharedInstructionPutFn } },
-            },
-            agent: { list: sharedAgentListFn },
-            event: { subscribe: sharedEventSubscribeFn },
-          }) as unknown as ReturnType<typeof OpenCode.make>
-      );
+      stubFullClient();
       stubSdkClient();
       const service = new OpenCodeSdkAgentService(deps);
 
@@ -534,22 +553,7 @@ describe('OpenCodeSdkAgentService', () => {
         spawn: vi.fn().mockReturnValue(child),
         sessionMetadataStore: sessionStore,
       });
-      vi.mocked(OpenCode.make).mockImplementation(
-        () =>
-          ({
-            session: {
-              create: sharedCreateFn,
-              get: sharedGetFn,
-              interrupt: sharedInterruptFn,
-              prompt: sharedPromptFn,
-              switchAgent: sharedSwitchAgentFn,
-              switchModel: sharedSwitchModelFn,
-              instructions: { entry: { put: sharedInstructionPutFn } },
-            },
-            agent: { list: sharedAgentListFn },
-            event: { subscribe: sharedEventSubscribeFn },
-          }) as unknown as ReturnType<typeof OpenCode.make>
-      );
+      stubFullClient();
       stubSdkClient();
       const service = new OpenCodeSdkAgentService(deps);
 
@@ -1299,5 +1303,292 @@ describe('OpenCodeSdkAgentService', () => {
       await expect(spawnPromise).rejects.toThrow('prompt failed');
       expect(sharedEventSubscribeFn).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('breakout room targets', () => {
+  const ROOM_WORKSPACE = '/home/u/.chatroom/breakout/rooms/c1/workspace';
+  const PUBLISHED_PORT = 54321;
+  const OPENCODE_ROOM_SECRET = 'sk-oc-room';
+  const ANTHROPIC_SECRET = 'sk-ant-oat-room';
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+  function roomTarget(overrides: Partial<BreakoutExecTarget> = {}): BreakoutExecTarget {
+    return {
+      chatroomId: 'c1',
+      containerName: 'chatroom-breakout-c1',
+      hostWorkspaceDir: ROOM_WORKSPACE,
+      ensureRunning: vi.fn(async () => undefined),
+      credentials: {
+        opencode: { kind: 'api_key', secret: OPENCODE_ROOM_SECRET, updatedAt: 1 },
+      },
+      breakoutSessionId: 'session-1',
+      containerConvexUrl: null,
+      gatewayUrl: 'http://host.docker.internal:41000',
+      opencodeHostPort: vi.fn(async () => PUBLISHED_PORT),
+      ...overrides,
+    };
+  }
+
+  const CONTAINER_LISTENING_LINE =
+    'server listening on http://0.0.0.0:4096\nserver password room-pw\n';
+
+  /** Spawns into the room and answers the serve startup as the container would. */
+  async function spawnIntoRoom(
+    docker: FakeDockerCli,
+    target: BreakoutExecTarget,
+    deps: Partial<OpenCodeSdkAgentServiceDeps> = {}
+  ) {
+    const store = new InMemorySessionMetadataStore();
+    const hostSpawn = vi.fn();
+    const service = new OpenCodeSdkAgentService(
+      createMockDeps({
+        spawn: hostSpawn,
+        sessionMetadataStore: store,
+        breakoutTargets: { resolve: async () => target },
+        breakoutDocker: docker,
+        ...deps,
+      })
+    );
+    const spawnPromise = service.spawn({ ...spawnOptions(), workingDir: ROOM_WORKSPACE });
+    await vi.waitFor(() => expect(docker.children).toHaveLength(1));
+    docker.children[0]!.stdout.emit('data', Buffer.from(CONTAINER_LISTENING_LINE));
+    return { service, store, hostSpawn, result: await spawnPromise };
+  }
+
+  beforeEach(() => {
+    stubFullClient();
+    stubSdkClient();
+  });
+
+  afterEach(() => {
+    installBreakoutExecTargets(null);
+  });
+
+  it('keeps the host spawn path when the resolver returns null', async () => {
+    const child = makeFakeChild(4321);
+    const resolve = vi.fn(async () => null);
+    const docker = createFakeDockerCli({ binaryPath: null });
+    const store = new InMemorySessionMetadataStore();
+    const deps = createMockDeps({
+      spawn: vi.fn().mockReturnValue(child),
+      sessionMetadataStore: store,
+      breakoutTargets: { resolve },
+      breakoutDocker: docker,
+    });
+    const service = new OpenCodeSdkAgentService(deps);
+
+    const spawnPromise = service.spawn(spawnOptions());
+    // A configured resolver is consulted before the serve starts, so wait for the spawn first.
+    await vi.waitFor(() => expect(deps.spawn).toHaveBeenCalled());
+    child.stdout.emit('data', Buffer.from('opencode server listening on http://127.0.0.1:5678\n'));
+    await spawnPromise;
+
+    expect(resolve).toHaveBeenCalledWith('c1', '/tmp/test');
+    expect(deps.spawn).toHaveBeenCalledWith(
+      'opencode',
+      ['serve', '--print-logs', '--log-level', 'warn'],
+      expect.objectContaining({ cwd: '/tmp/test', detached: true })
+    );
+    expect(docker.spawns).toEqual([]);
+    expect(vi.mocked(OpenCode.make)).toHaveBeenCalledWith(
+      expect.objectContaining({ baseUrl: 'http://127.0.0.1:5678' })
+    );
+    expect(sharedAgentListFn).toHaveBeenCalledWith({ location: { directory: '/tmp/test' } });
+    expect(sharedCreateFn).toHaveBeenCalledWith(
+      expect.objectContaining({ location: { directory: '/tmp/test' } })
+    );
+    expect(store.get('sess-1')).toMatchObject({ workingDir: '/tmp/test' });
+    expect(store.get('sess-1')?.clientDirectory).toBeUndefined();
+  });
+
+  it('runs opencode serve in the container with only the opencode credential', async () => {
+    const target = roomTarget({
+      credentials: {
+        opencode: { kind: 'api_key', secret: OPENCODE_ROOM_SECRET, updatedAt: 1 },
+        anthropic: { kind: 'oauth_token', secret: ANTHROPIC_SECRET, updatedAt: 1 },
+      },
+    });
+    const docker = createFakeDockerCli({ binaryPath: null });
+    const { result, hostSpawn } = await spawnIntoRoom(docker, target);
+    expect(result.pid).toBe(4242);
+
+    expect(docker.spawns).toHaveLength(1);
+    const args = docker.spawns[0]!.args;
+    expect(args.slice(0, 5)).toEqual(['exec', '-i', '-w', '/workspace', '-e']);
+    const tail = args.slice(args.indexOf('chatroom-breakout-c1'));
+    expect(tail).toEqual([
+      'chatroom-breakout-c1',
+      '/usr/local/bin/chatroom-exec',
+      expect.stringMatching(UUID),
+      '--',
+      'opencode',
+      'serve',
+      '--print-logs',
+      '--log-level',
+      'warn',
+      '--hostname',
+      '0.0.0.0',
+      '--port',
+      '4096',
+    ]);
+
+    // The secret travels only in the docker client env; argv carries the name.
+    expect(docker.spawns[0]!.env!.OPENCODE_API_KEY).toBe(OPENCODE_ROOM_SECRET);
+    expect(args).toContain('OPENCODE_API_KEY');
+    expect(args.some((arg) => arg.startsWith('OPENCODE_API_KEY='))).toBe(false);
+    expect(args).not.toContain('ANTHROPIC_API_KEY');
+    expect(args).not.toContain('CLAUDE_CODE_OAUTH_TOKEN');
+    expect(args.some((arg) => arg.includes(OPENCODE_ROOM_SECRET))).toBe(false);
+    expect(args.some((arg) => arg.includes(ANTHROPIC_SECRET))).toBe(false);
+    expect(hostSpawn).not.toHaveBeenCalled();
+  });
+
+  it('rewrites the base URL to the published loopback port and addresses /workspace', async () => {
+    const target = roomTarget();
+    const docker = createFakeDockerCli({ binaryPath: null });
+    const { store } = await spawnIntoRoom(docker, target);
+
+    expect(vi.mocked(OpenCode.make)).toHaveBeenCalledWith({
+      baseUrl: 'http://127.0.0.1:54321',
+      headers: { authorization: 'Basic b3BlbmNvZGU6cm9vbS1wdw==' },
+    });
+    expect(sharedLocationGetFn).toHaveBeenCalledWith({ location: { directory: '/workspace' } });
+    expect(sharedAgentListFn).toHaveBeenCalledWith({ location: { directory: '/workspace' } });
+    expect(sharedCreateFn.mock.calls[0]![0].location).toEqual({ directory: '/workspace' });
+    expect(store.get('sess-1')).toMatchObject({
+      workingDir: ROOM_WORKSPACE,
+      clientDirectory: '/workspace',
+      baseUrl: 'http://127.0.0.1:54321',
+    });
+  });
+
+  it('refuses before provisioning when the room has no opencode credential', async () => {
+    const target = roomTarget({ credentials: {} });
+    const docker = createFakeDockerCli({ binaryPath: null });
+    const service = new OpenCodeSdkAgentService(
+      createMockDeps({
+        spawn: vi.fn(),
+        breakoutTargets: { resolve: async () => target },
+        breakoutDocker: docker,
+      })
+    );
+
+    await expect(
+      service.spawn({ ...spawnOptions(), workingDir: ROOM_WORKSPACE })
+    ).rejects.toMatchObject({ code: 'BREAKOUT_HARNESS_CREDENTIAL_MISSING' });
+    expect(target.ensureRunning).not.toHaveBeenCalled();
+    expect(docker.calls).toEqual([]);
+    expect(docker.spawns).toEqual([]);
+  });
+
+  it('refuses a container created before container harnesses, with the retire message', async () => {
+    const target = roomTarget();
+    const docker = createFakeDockerCli({
+      binaryPath: null,
+      respond: (args) =>
+        args.some((arg) => arg.startsWith('test -x')) ? { exitCode: 1 } : undefined,
+    });
+    const service = new OpenCodeSdkAgentService(
+      createMockDeps({
+        spawn: vi.fn(),
+        breakoutTargets: { resolve: async () => target },
+        breakoutDocker: docker,
+      })
+    );
+
+    await expect(
+      service.spawn({ ...spawnOptions(), workingDir: ROOM_WORKSPACE })
+    ).rejects.toMatchObject({
+      code: 'BREAKOUT_CONTAINER_START_FAILED',
+      message: expect.stringContaining('Retire the room and create it again'),
+    });
+    await expect(
+      service.spawn({ ...spawnOptions(), workingDir: ROOM_WORKSPACE })
+    ).rejects.toMatchObject({ message: expect.stringContaining('chatroom-breakout-c1') });
+    expect(docker.spawns).toEqual([]);
+  });
+
+  it('refuses a container whose image has no opencode binary, naming the image', async () => {
+    const target = roomTarget();
+    const docker = createFakeDockerCli({
+      binaryPath: null,
+      respond: (args) =>
+        args.some((arg) => arg.startsWith('command -v opencode'))
+          ? { exitCode: 1 }
+          : args[0] === 'inspect'
+            ? { exitCode: 0, stdout: 'chatroom-breakout:dev\n' }
+            : undefined,
+    });
+    const service = new OpenCodeSdkAgentService(
+      createMockDeps({
+        spawn: vi.fn(),
+        breakoutTargets: { resolve: async () => target },
+        breakoutDocker: docker,
+      })
+    );
+
+    await expect(
+      service.spawn({ ...spawnOptions(), workingDir: ROOM_WORKSPACE })
+    ).rejects.toMatchObject({
+      code: 'BREAKOUT_HARNESS_UNSUPPORTED',
+      message: expect.stringContaining('chatroom-breakout:dev'),
+    });
+    expect(docker.spawns).toEqual([]);
+  });
+
+  it('kills the container-side server on stop', async () => {
+    const target = roomTarget();
+    const docker = createFakeDockerCli({ binaryPath: null });
+    const kill = vi
+      .fn()
+      .mockImplementationOnce(() => {})
+      .mockImplementationOnce(() => {
+        throw new Error('ESRCH');
+      });
+    const { service, result } = await spawnIntoRoom(docker, target, { kill });
+
+    await service.stop(result.pid);
+
+    expect(docker.calls).toContainEqual({
+      args: [
+        'exec',
+        'chatroom-breakout-c1',
+        '/usr/local/bin/chatroom-exec-kill',
+        expect.stringMatching(UUID),
+        'SIGTERM',
+      ],
+      env: undefined,
+    });
+  });
+
+  it('tears the container server down when the turn cannot start', async () => {
+    sharedAgentListFn.mockImplementation(() => Promise.resolve({ data: [] }));
+    const target = roomTarget();
+    const docker = createFakeDockerCli({ binaryPath: null });
+    const service = new OpenCodeSdkAgentService(
+      createMockDeps({
+        spawn: vi.fn(),
+        breakoutTargets: { resolve: async () => target },
+        breakoutDocker: docker,
+      })
+    );
+
+    const spawnPromise = service.spawn({ ...spawnOptions(), workingDir: ROOM_WORKSPACE });
+    await vi.waitFor(() => expect(docker.children).toHaveLength(1));
+    docker.children[0]!.stdout.emit('data', Buffer.from(CONTAINER_LISTENING_LINE));
+
+    await expect(spawnPromise).rejects.toThrow(/No usable opencode agent available/);
+    expect(
+      docker.calls.some((call) => call.args.includes('/usr/local/bin/chatroom-exec-kill'))
+    ).toBe(true);
+  });
+
+  it('refuses a room path when no resolver is installed', async () => {
+    const service = new OpenCodeSdkAgentService(createMockDeps({ spawn: vi.fn() }));
+
+    await expect(
+      service.spawn({ ...spawnOptions(), workingDir: getBreakoutWorkspaceDir('c1') })
+    ).rejects.toMatchObject({ code: 'BREAKOUT_HARNESS_UNSUPPORTED' });
   });
 });

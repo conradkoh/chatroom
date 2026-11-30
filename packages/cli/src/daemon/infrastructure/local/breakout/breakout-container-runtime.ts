@@ -15,8 +15,13 @@ const MACHINE_ID_LABEL = 'dev.chatroom.machine-id';
 const CONTAINER_NAME_PREFIX = 'chatroom-breakout-';
 /** Idle command that keeps the room container alive between turns. */
 const KEEPALIVE_COMMAND = ['sleep', 'infinity'] as const;
-/** The OpenCode server's fixed port inside the room container (P4 serves it there). */
+/** The OpenCode server's fixed port inside the room container. */
 export const BREAKOUT_OPENCODE_CONTAINER_PORT = 4096;
+/**
+ * The container's OpenCode server binds every interface: the published `127.0.0.1::4096` mapping
+ * forwards to the container interface, so a loopback-only bind would be unreachable from the host.
+ */
+export const BREAKOUT_OPENCODE_CONTAINER_BIND_HOST = '0.0.0.0';
 
 export type BreakoutProvisioningStep = 'seeding' | 'pulling_image' | 'starting_container';
 

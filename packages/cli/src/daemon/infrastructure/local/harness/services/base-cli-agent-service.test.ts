@@ -7,7 +7,6 @@ import { BaseCLIAgentService, type CLIAgentServiceDeps } from './base-cli-agent-
 import { CodexSdkAgentService } from './codex-sdk/codex-sdk-agent-service.js';
 import { CursorSdkAgentService } from './cursor-sdk/cursor-sdk-agent-service.js';
 import { isInstalled, isNotInstalled, isDetectionError } from './detection-result.js';
-import { OpenCodeSdkAgentService } from './opencode-sdk/opencode-sdk-agent-service.js';
 import { PiSdkAgentService } from './pi-sdk/pi-sdk-agent-service.js';
 import type { SpawnOptions, SpawnResult } from './remote-agent-service.js';
 import { createSpawnPrompt } from './spawn-prompt.js';
@@ -790,7 +789,6 @@ describe('breakout working-directory guard', () => {
   });
 
   it.each([
-    ['opencode-sdk', () => new OpenCodeSdkAgentService()],
     ['pi-sdk', () => new PiSdkAgentService()],
     ['codex-sdk', () => new CodexSdkAgentService()],
     ['cursor-sdk', () => new CursorSdkAgentService()],

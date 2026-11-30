@@ -16,9 +16,9 @@ import { mapHostCwdToContainer, type BreakoutExecTarget } from './breakout-exec-
 import { DOCKER_TIMEOUT_MS, type DockerCli } from './docker-cli.js';
 
 /** The in-image wrapper that records the child pid before `exec`ing the command. */
-const CONTAINER_EXEC_WRAPPER = '/usr/local/bin/chatroom-exec';
+export const CONTAINER_EXEC_WRAPPER = '/usr/local/bin/chatroom-exec';
 /** The in-image helper that signals a recorded exec child. */
-const CONTAINER_EXEC_KILL = '/usr/local/bin/chatroom-exec-kill';
+export const CONTAINER_EXEC_KILL = '/usr/local/bin/chatroom-exec-kill';
 
 export interface DockerExecSpawnSpec {
   harness: BreakoutSupportedHarness;
@@ -54,10 +54,9 @@ function dockerClientEnv(valuesFromRoom: Record<string, string>): NodeJS.Process
 /**
  * Spawns `spec.argv` inside the room container as one `docker exec -i` client.
  *
- * The harness-neutral seam: Claude reaches it through `createDockerExecClaudeSpawner`; the OpenCode
- * and Pi transports (P4/P5) call it directly.
+ * The harness-neutral seam: Claude reaches it through `createDockerExecClaudeSpawner`, and the
+ * opencode-sdk transport calls it directly for `opencode serve` (Pi reuses it in P5).
  */
-// fallow-ignore-next-line unused-export
 export function createDockerExecSpawner(
   docker: DockerCli,
   target: BreakoutExecTarget,
