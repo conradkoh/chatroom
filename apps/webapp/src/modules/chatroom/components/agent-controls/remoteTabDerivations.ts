@@ -6,7 +6,7 @@
 import type { MachineConnectivity } from '../../../../hooks/useDaemonConnectivity';
 import { computeRecommendedMachineConfigs } from '../../features/machine-config/lib/computeRecommendedMachineConfigs';
 import type { MachineConfigEntry } from '../../features/machine-config/types/machineConfig';
-import type { AgentConfig, AgentHarness } from '../../types/machine';
+import { getHarnessDisplayName, type AgentConfig, type AgentHarness } from '../../types/machine';
 
 // ─── Display values ─────────────────────────────────────────────────
 
@@ -163,4 +163,47 @@ export function isDaemonConnected(
   machineId: string
 ): boolean {
   return connectivity?.get(machineId)?.connected === true;
+}
+
+// ─── Room-only harness ──────────────────────────────────────────────
+
+/** The sentence a room-image harness needs when this machine cannot run it in a main room. */
+function mainRoomHint(harness: AgentHarness, remedy: string): string {
+  return `${getHarnessDisplayName(harness)} runs in breakout rooms on this machine. ${remedy}`;
+}
+
+/**
+ * The harnesses the room image ships that this machine may not be able to run in a main room, with
+ * the hint its turn refusal explains. A harness absent here either runs from this machine directly
+ * or needs a fix that already has its own refusal.
+ */
+const MAIN_ROOM_HINT: ReadonlyMap<AgentHarness | null, string> = new Map<
+  AgentHarness | null,
+  string
+>([
+  [
+    'opencode-sdk',
+    mainRoomHint('opencode-sdk', 'A main-room turn needs the `opencode` CLI installed here.'),
+  ],
+  [
+    'pi-sdk',
+    mainRoomHint(
+      'pi-sdk',
+      'A main-room turn needs a Pi provider signed in here: run `pi auth login <provider>`.'
+    ),
+  ],
+]);
+
+/**
+ * Why a room-image harness cannot run here, or null when it can. The machine advertises the
+ * harness because the room image ships it, while its main-room model catalog is empty — the same
+ * fact the turn refusal states. In a room the harness runs from the image, so there is no hint.
+ */
+export function roomOnlyHarnessHint(args: {
+  harness: AgentHarness | null;
+  hasModels: boolean;
+  isBreakoutRoom: boolean;
+}): string | null {
+  const hint = args.isBreakoutRoom || args.hasModels ? undefined : MAIN_ROOM_HINT.get(args.harness);
+  return hint ?? null;
 }

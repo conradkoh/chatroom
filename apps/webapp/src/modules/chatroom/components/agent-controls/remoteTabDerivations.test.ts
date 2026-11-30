@@ -8,6 +8,7 @@ import {
   deriveModelWarning,
   deriveRecommendedConfigs,
   isDaemonConnected,
+  roomOnlyHarnessHint,
   shouldShowSelectHint,
   type RemoteFormValues,
 } from './remoteTabDerivations';
@@ -221,5 +222,35 @@ describe('isDaemonConnected', () => {
     ]);
     expect(isDaemonConnected(map, 'a')).toBe(true);
     expect(isDaemonConnected(map, 'b')).toBe(false);
+  });
+});
+
+describe('roomOnlyHarnessHint', () => {
+  it('names the main-room remedy for a room-image harness with no catalog', () => {
+    expect(
+      roomOnlyHarnessHint({ harness: 'opencode-sdk', hasModels: false, isBreakoutRoom: false })
+    ).toBe(
+      'OpenCode (SDK) runs in breakout rooms on this machine. A main-room turn needs the `opencode` CLI installed here.'
+    );
+    expect(
+      roomOnlyHarnessHint({ harness: 'pi-sdk', hasModels: false, isBreakoutRoom: false })
+    ).toBe(
+      'Pi (SDK) runs in breakout rooms on this machine. A main-room turn needs a Pi provider signed in here: run `pi auth login <provider>`.'
+    );
+  });
+
+  it('says nothing in a room, for a harness with models, or for a host harness', () => {
+    expect(
+      roomOnlyHarnessHint({ harness: 'opencode-sdk', hasModels: false, isBreakoutRoom: true })
+    ).toBeNull();
+    expect(
+      roomOnlyHarnessHint({ harness: 'opencode-sdk', hasModels: true, isBreakoutRoom: false })
+    ).toBeNull();
+    expect(
+      roomOnlyHarnessHint({ harness: 'claude-sdk', hasModels: false, isBreakoutRoom: false })
+    ).toBeNull();
+    expect(
+      roomOnlyHarnessHint({ harness: null, hasModels: false, isBreakoutRoom: false })
+    ).toBeNull();
   });
 });

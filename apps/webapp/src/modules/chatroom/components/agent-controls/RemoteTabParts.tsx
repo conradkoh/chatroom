@@ -15,6 +15,7 @@ import {
   deriveHarnessDisabled,
   deriveModelWarning,
   isDaemonConnected,
+  roomOnlyHarnessHint,
   shouldShowSelectHint,
 } from './remoteTabDerivations';
 import type { RemoteTabModel } from './useRemoteTabModel';
@@ -327,6 +328,16 @@ function WorkingDirRow({ controls, model }: RowProps) {
 function SelectMachineHint({ show }: { show: boolean }) {
   if (!show) return null;
   return <p className="text-[10px] text-muted-foreground">Select a machine to start this agent.</p>;
+}
+
+/** Explains a harness the room image runs but this machine cannot run in a main room. */
+function RoomOnlyHarnessHint({ text }: { text: string | null }) {
+  if (!text) return null;
+  return (
+    <p data-testid="room-only-harness-hint" className="text-[10px] text-chatroom-text-muted">
+      {text}
+    </p>
+  );
 }
 
 // ─── Model, favourite, filter and actions ───────────────────────────
@@ -714,6 +725,13 @@ export function RemoteTabBody({
         })}
       />
       <ModelRow controls={controls} model={model} setupMode={setupMode} />
+      <RoomOnlyHarnessHint
+        text={roomOnlyHarnessHint({
+          harness: model.display.harness,
+          hasModels: controls.hasModels,
+          isBreakoutRoom: controls.isBreakoutRoom,
+        })}
+      />
       <StatusLine
         error={controls.error}
         stopFailed={controls.stopFailed}

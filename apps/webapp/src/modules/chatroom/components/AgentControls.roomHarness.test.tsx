@@ -203,3 +203,39 @@ describe('AgentControls harness list inside a breakout room', () => {
     expect(screen.queryByRole('option')).toBeNull();
   });
 });
+
+describe('AgentControls room-only harness hint', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    machineModels.availableModels = {};
+  });
+
+  it.each([
+    [
+      'opencode-sdk' as const,
+      'OpenCode (SDK) runs in breakout rooms on this machine. A main-room turn needs the `opencode` CLI installed here.',
+    ],
+    [
+      'pi-sdk' as const,
+      'Pi (SDK) runs in breakout rooms on this machine. A main-room turn needs a Pi provider signed in here: run `pi auth login <provider>`.',
+    ],
+  ])('explains %s in a main room when the machine has no models for it', async (harness, text) => {
+    await renderPanel({
+      hostHarnesses: [harness],
+      roomSupportedHarnesses: null,
+      seedHarness: harness,
+    });
+    expect(await screen.findByTestId('room-only-harness-hint')).toHaveTextContent(text);
+  });
+
+  it('hides the hint inside a room, where the harness runs from the image', async () => {
+    await renderPanel({
+      hostHarnesses: ['claude-sdk'],
+      roomSupportedHarnesses: ROOM_HARNESSES,
+      seedHarness: 'opencode-sdk',
+    });
+    expect(screen.queryByTestId('room-only-harness-hint')).toBeNull();
+    expect(openHarnessOptions()).toContain('OpenCode (SDK)');
+    expect(screen.getByLabelText('Start Agent')).not.toBeDisabled();
+  });
+});
