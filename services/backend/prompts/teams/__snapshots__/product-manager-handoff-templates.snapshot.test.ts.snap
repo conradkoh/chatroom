@@ -55,6 +55,7 @@ The product manager is advisory and read-only: do not edit files, build, or impl
 <the problem the user is trying to solve, who is affected, and the outcome they want, recovered from the request and relevant history>
 
 ## Requirements
+
 ### R1 — <requirement title>
 - <what the requirement asks for, in observable terms>
 - <how the entry point can check it>
@@ -125,6 +126,7 @@ The product manager is advisory and read-only: do not edit files, build, or impl
 <the problem the user is trying to solve, who is affected, and the outcome they want, recovered from the request and relevant history>
 
 ## Requirements
+
 ### R1 — <requirement title>
 - <what the requirement asks for, in observable terms>
 - <how the entry point can check it>
@@ -255,6 +257,7 @@ The product manager is advisory and read-only: do not edit files, build, or impl
 <the problem the user is trying to solve, who is affected, and the outcome they want, recovered from the request and relevant history>
 
 ## Requirements
+
 ### R1 — <requirement title>
 - <what the requirement asks for, in observable terms>
 - <how the entry point can check it>
