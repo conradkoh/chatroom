@@ -280,11 +280,17 @@ const PROVIDER_CREDENTIAL_LABEL: Record<BreakoutProvider, string> = {
   opencode: 'OpenCode key',
 };
 
+/** One stored-provider line: the provider it describes and the sentence the dialog shows. */
+export interface BreakoutCredentialLine {
+  provider: BreakoutProvider;
+  text: string;
+}
+
 /** The machine's stored-provider summary lines, in BREAKOUT_PROVIDERS order. */
 export function providerCredentialLines(
   credentials: Record<BreakoutProvider, BreakoutProviderCredential>,
   machineName: string | null
-): { provider: BreakoutProvider; text: string }[] {
+): BreakoutCredentialLine[] {
   const machine = machineName ?? 'this machine';
   return BREAKOUT_PROVIDERS.filter((provider) => credentials[provider].configured).map(
     (provider) => ({

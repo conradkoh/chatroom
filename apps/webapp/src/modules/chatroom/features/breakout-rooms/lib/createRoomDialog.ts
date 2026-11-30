@@ -7,6 +7,7 @@ import {
   createErrorCopy,
   providerCredentialLines,
   type BreakoutAvailability,
+  type BreakoutCredentialLine,
   type BreakoutRoomSeed,
 } from './breakoutCopy';
 import type { TeamConfigEntry } from '../../../hooks/use-team-configs';
@@ -121,7 +122,7 @@ export async function requestCreateRoom(
 /** The stored-provider lines for the dialog; none until the availability has loaded. */
 export function credentialLinesOf(
   availability: BreakoutAvailability | undefined
-): { provider: string; text: string }[] {
+): BreakoutCredentialLine[] {
   return availability
     ? providerCredentialLines(availability.credentials, availability.machineName)
     : [];

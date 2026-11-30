@@ -1,7 +1,7 @@
 'use client';
 
 import { BreakoutAvailabilityNotice } from './BreakoutAvailabilityNotice';
-import type { BreakoutAvailability } from '../lib/breakoutCopy';
+import type { BreakoutAvailability, BreakoutCredentialLine } from '../lib/breakoutCopy';
 
 /** The deploy seed: the parent backlog item the room is created from. */
 export function BreakoutSeedSection({ title }: { title: string | undefined }) {
@@ -22,11 +22,7 @@ export function BreakoutSeedSection({ title }: { title: string | undefined }) {
 }
 
 /** The providers whose credential the machine stores, when any. */
-export function BreakoutCredentialSection({
-  lines,
-}: {
-  lines: { provider: string; text: string }[];
-}) {
+export function BreakoutCredentialSection({ lines }: { lines: BreakoutCredentialLine[] }) {
   if (lines.length === 0) return null;
   return (
     <div className="space-y-1">
