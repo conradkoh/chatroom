@@ -124,12 +124,19 @@ function teamConfigHarnessOn(
   return teamConfigHarness && available.includes(teamConfigHarness) ? teamConfigHarness : null;
 }
 
-/** The only harness the machine reports, when there is exactly one. */
-function onlyAvailableHarness(available: AgentHarness[]): AgentHarness | null {
-  return available.length === 1 ? (available[0] ?? null) : null;
+/**
+ * The harness a fresh role pre-selects when neither the saved config nor the team config applies:
+ * `claude-sdk` when the machine reports it (the long-standing default), otherwise the first
+ * harness the machine reports. `null` only when the machine reports none.
+ */
+const PREFERRED_FALLBACK_HARNESS: AgentHarness = 'claude-sdk';
+
+function fallbackHarness(available: AgentHarness[]): AgentHarness | null {
+  if (available.includes(PREFERRED_FALLBACK_HARNESS)) return PREFERRED_FALLBACK_HARNESS;
+  return available[0] ?? null;
 }
 
-/** Saved config harness > team config harness > the only installed harness. */
+/** Saved config harness > team config harness > the preferred installed harness. */
 function deriveInitialHarness(
   machineId: string | null,
   connectedMachines: MachineInfo[],
@@ -141,7 +148,7 @@ function deriveInitialHarness(
   return (
     savedConfigHarness(roleConfigs, machineId, available) ??
     teamConfigHarnessOn(teamConfigHarness, available) ??
-    onlyAvailableHarness(available)
+    fallbackHarness(available)
   );
 }
 
@@ -254,7 +261,7 @@ function isAwaitingInputs(args: {
 
 /**
  * Initialization runs once, when machines are known, the machine's harness list has loaded, and the
- * selected config has loaded. Harness-derived fields (saved harness, only-installed harness) are
+ * selected config has loaded. Harness-derived fields (saved harness, preferred fallback harness) are
  * empty until the list loads, so initializing earlier would lock in the wrong harness.
  */
 export function isReadyToInitialize(args: {

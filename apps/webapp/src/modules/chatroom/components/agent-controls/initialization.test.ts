@@ -308,12 +308,28 @@ describe('resolveInitialSelection', () => {
     });
   });
 
-  it('leaves the harness open when several are installed and nothing chose one', () => {
-    const machine = mkMachine('a', 'host-a', ['cursor-sdk', 'opencode-sdk']);
+  it('pre-selects claude-sdk for a fresh role when the machine reports three harnesses', () => {
+    const machine = mkMachine('a', 'host-a', ['claude-sdk', 'opencode-sdk', 'pi-sdk']);
     const result = resolveInitialSelection(
       inputs({ connectedMachines: [machine], lockedMachineId: 'a' })
     );
-    expect(result).toMatchObject({ machineId: 'a', harness: null, seededFromConfig: false });
+    expect(result).toMatchObject({
+      machineId: 'a',
+      harness: 'claude-sdk',
+      seededFromConfig: false,
+    });
+  });
+
+  it('falls back to the first reported harness when claude-sdk is not installed', () => {
+    const machine = mkMachine('a', 'host-a', ['opencode-sdk', 'pi-sdk']);
+    const result = resolveInitialSelection(
+      inputs({ connectedMachines: [machine], lockedMachineId: 'a' })
+    );
+    expect(result).toMatchObject({
+      machineId: 'a',
+      harness: 'opencode-sdk',
+      seededFromConfig: false,
+    });
   });
 
   it('takes the working dir and the machine from the workspace registry when no config names them', () => {
