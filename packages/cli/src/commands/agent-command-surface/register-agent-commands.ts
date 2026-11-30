@@ -886,6 +886,168 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
   }
 
   // ============================================================================
+  // DOCUMENT COMMANDS (typed documents: PRD, design, ux-design, research, review, note)
+  // ============================================================================
+
+  const documentCommand = parent
+    .command('document')
+    .description(
+      'Publish, revise and read chatroom documents (PRD, design, research, review, note)'
+    );
+
+  documentCommand
+    .command('view-template')
+    .description('Print the document template (static; no chatroom required)')
+    .requiredOption(
+      '--kind <kind>',
+      'Document kind (prd prints the PRD skeleton; other kinds print the kind header)'
+    )
+    .option('--chatroom-id <id>', 'Ignored (accepted for copy-paste compatibility)')
+    .option('--role <role>', 'Ignored (accepted for copy-paste compatibility)')
+    .action(async (options: { kind: string }) => {
+      const { printDocumentViewTemplate } = await import('../document/view-template.js');
+      if (!printDocumentViewTemplate(options.kind, { cli: invocation })) process.exit(1);
+    });
+
+  documentCommand
+    .command('publish')
+    .description('Publish a document (reads markdown from --from-file, or stdin with -)')
+    .requiredOption('--chatroom-id <id>', 'Chatroom identifier')
+    .requiredOption('--role <role>', 'Your role')
+    .option(
+      '--kind <kind>',
+      'Document kind: prd, design, ux-design, research, review, note (default: the kind your role owns)'
+    )
+    .requiredOption('--from-file <path>', 'Markdown file to publish, or - to read stdin')
+    .option('--filename <filename>', 'Display filename (default: <kind>.md)')
+    .option('--description <description>', 'Optional description')
+    .action(
+      async (options: {
+        chatroomId: string;
+        role: string;
+        kind?: string | undefined;
+        fromFile: string;
+        filename?: string | undefined;
+        description?: string | undefined;
+      }) => {
+        await prepare(options.chatroomId, 'document publish');
+        const { publishDocument } = await import('../document/write.js');
+        await publishDocument(options.chatroomId, {
+          role: options.role,
+          kind: options.kind,
+          fromFile: options.fromFile,
+          filename: options.filename,
+          description: options.description,
+          cliInvocation: invocation,
+        });
+      }
+    );
+
+  documentCommand
+    .command('revise')
+    .description(
+      'Write the next version of a document (reads markdown from --from-file, or stdin with -)'
+    )
+    .requiredOption('--chatroom-id <id>', 'Chatroom identifier')
+    .requiredOption('--role <role>', 'Your role')
+    .requiredOption('--document-id <id>', 'Document id to revise (from document publish)')
+    .requiredOption('--from-file <path>', 'Markdown file with the new body, or - to read stdin')
+    .action(
+      async (options: {
+        chatroomId: string;
+        role: string;
+        documentId: string;
+        fromFile: string;
+      }) => {
+        await prepare(options.chatroomId, 'document revise');
+        const { reviseDocument } = await import('../document/write.js');
+        await reviseDocument(options.chatroomId, {
+          role: options.role,
+          documentId: options.documentId,
+          fromFile: options.fromFile,
+          cliInvocation: invocation,
+        });
+      }
+    );
+
+  documentCommand
+    .command('read')
+    .description('Read a document, a plan or a grounding by id')
+    .requiredOption('--chatroom-id <id>', 'Chatroom identifier')
+    .option('--role <role>', 'Accepted for compatibility; reading a document does not need it')
+    .requiredOption('--document-id <id>', 'Document, plan or grounding id')
+    .option('--expect-version <n>', 'Version the package cited; warns when it is no longer latest')
+    .action(
+      async (options: {
+        chatroomId: string;
+        role?: string | undefined;
+        documentId: string;
+        expectVersion?: string | undefined;
+      }) => {
+        await prepare(options.chatroomId, 'document read');
+        const { readDocument } = await import('../document/read.js');
+        await readDocument(options.chatroomId, {
+          documentId: options.documentId,
+          expectVersion: options.expectVersion,
+          role: options.role,
+        });
+      }
+    );
+
+  documentCommand
+    .command('read-many')
+    .description('Read several documents, plans or groundings by id')
+    .requiredOption('--chatroom-id <id>', 'Chatroom identifier')
+    .option('--role <role>', 'Accepted for compatibility; reading documents does not need it')
+    .option(
+      '--document-id <id>',
+      'Document, plan or grounding id (can be used multiple times)',
+      collectMultiValueOption,
+      []
+    )
+    .action(
+      async (options: {
+        chatroomId: string;
+        role?: string | undefined;
+        documentId?: string[] | undefined;
+      }) => {
+        await prepare(options.chatroomId, 'document read-many');
+        const { readManyDocuments } = await import('../document/read.js');
+        await readManyDocuments(options.chatroomId, {
+          documentIds: options.documentId ?? [],
+          role: options.role,
+        });
+      }
+    );
+
+  documentCommand
+    .command('list')
+    .description('List the latest version of every document in the chatroom')
+    .requiredOption('--chatroom-id <id>', 'Chatroom identifier')
+    .option('--role <role>', 'Accepted for compatibility; listing documents does not need it')
+    .option(
+      '--kind <kind>',
+      'Only documents of this kind: prd, design, ux-design, research, review, note'
+    )
+    .option('--limit <n>', 'Maximum rows to print (the backend caps it at 100)')
+    .action(
+      async (options: {
+        chatroomId: string;
+        role?: string | undefined;
+        kind?: string | undefined;
+        limit?: string | undefined;
+      }) => {
+        await prepare(options.chatroomId, 'document list');
+        const { listDocuments } = await import('../document/list.js');
+        await listDocuments(options.chatroomId, {
+          kind: options.kind,
+          limit: options.limit,
+          role: options.role,
+        });
+      }
+    );
+
+  // ============================================================================
   // ARTIFACT COMMANDS (auth required)
   // ============================================================================
 

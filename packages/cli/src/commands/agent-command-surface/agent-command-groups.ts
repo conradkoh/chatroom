@@ -8,7 +8,8 @@
  * not become a cross-package runtime dependency), so this copy is the authority
  * for the registration test: every name here must be registered under both
  * `chatroom <group>` and `chatroom breakout <group>`. When the backend list
- * changes, change this list in the same commit.
+ * changes, change this list in the same commit. The backend mirror and its snapshots
+ * move in the following package, so this list leads until then.
  */
 export const AGENT_COMMAND_GROUPS = [
   'get-next-task',
@@ -29,6 +30,7 @@ export const AGENT_COMMAND_GROUPS = [
   'slice-image',
   'remove-image-background',
   'artifact',
+  'document',
 ] as const;
 
 export type AgentCommandGroup = (typeof AGENT_COMMAND_GROUPS)[number];

@@ -120,6 +120,46 @@ describe('breakout command surface (spawned CLI)', () => {
     },
     CLI_TIMEOUT_MS
   );
+
+  it(
+    'registers the document group on the main surface',
+    () => {
+      const result = runCli(home, ['document', '--help']);
+
+      expect(result.status).toBe(0);
+      for (const subcommand of [
+        'publish',
+        'revise',
+        'read',
+        'read-many',
+        'list',
+        'view-template',
+      ]) {
+        expect(result.stdout).toContain(subcommand);
+      }
+    },
+    CLI_TIMEOUT_MS
+  );
+
+  it(
+    'registers the document group on the breakout surface',
+    () => {
+      const result = runCli(home, ['breakout', 'document', '--help']);
+
+      expect(result.status).toBe(0);
+      for (const subcommand of [
+        'publish',
+        'revise',
+        'read',
+        'read-many',
+        'list',
+        'view-template',
+      ]) {
+        expect(result.stdout).toContain(subcommand);
+      }
+    },
+    CLI_TIMEOUT_MS
+  );
 });
 
 describe('machine breakout-credential round trip (spawned CLI)', () => {

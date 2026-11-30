@@ -1273,6 +1273,33 @@ describe('BREAKOUT_SESSION_FUNCTIONS', () => {
         targetRole: 'planner',
         type: 'message',
       }),
+    'documents.publish': (a, x) =>
+      t.mutation(api.documents.publish, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        senderRole: 'planner',
+        kind: 'note',
+        content: 'notes',
+      }),
+    'documents.revise': (a, x) =>
+      t.mutation(api.documents.revise, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        documentId: x.artifactId,
+        senderRole: 'planner',
+        content: 'notes v2',
+      }),
+    'documents.get': (a, x) =>
+      t.query(api.documents.get, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        documentId: x.artifactId,
+      }),
+    'documents.list': (a, x) =>
+      t.query(api.documents.list, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+      }),
     'artifacts.create': (a, x) =>
       t.mutation(api.artifacts.create, {
         sessionId: a.breakoutSession,
@@ -1383,6 +1410,22 @@ describe('BREAKOUT_AGENT_POLICY_FUNCTIONS', () => {
         chatroomId: f.A.chatroomId,
         senderRole: 'planner',
         content: GROUNDING_MARKDOWN,
+      }),
+    'documents.publish': (f) =>
+      t.mutation(api.documents.publish, {
+        sessionId: f.ownerCli,
+        chatroomId: f.A.chatroomId,
+        senderRole: 'planner',
+        kind: 'note',
+        content: 'notes',
+      }),
+    'documents.revise': (f) =>
+      t.mutation(api.documents.revise, {
+        sessionId: f.ownerCli,
+        chatroomId: f.A.chatroomId,
+        documentId: f.A.artifactId,
+        senderRole: 'planner',
+        content: 'notes v2',
       }),
   };
 

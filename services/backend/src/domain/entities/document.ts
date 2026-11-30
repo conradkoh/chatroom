@@ -28,17 +28,13 @@ export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 export const documentKindValidator = v.union(...toLiteralValidators(DOCUMENT_KINDS));
 
 /** Kinds a reader may resolve by id. `plan` and `grounding` are message types, not artifacts. */
-// The package-2 `document` CLI validates read kinds against this list; asserted in document.spec.ts.
-// fallow-ignore-next-line unused-export
 export const DOCUMENT_READ_KINDS = [...DOCUMENT_KINDS, 'plan', 'grounding'] as const;
 export type DocumentReadKind = (typeof DOCUMENT_READ_KINDS)[number];
 
 /** `*` = any agent role in the active team. */
 const ANY_AGENT_ROLE = '*' as const;
 
-/** Who may publish each kind. Author checks lower-case the caller's role first. */
-// The package-2 `document` CLI pre-check imports the matrix, so the two cannot drift.
-// fallow-ignore-next-line unused-export
+/** Who may publish each kind; the backend guards and the `document` CLI pre-check both read it. */
 export const DOCUMENT_AUTHORS: Record<DocumentKind, readonly string[]> = {
   prd: ['product-manager'],
   design: ['architect', 'prompt-engineer'],
@@ -64,8 +60,6 @@ const DOCUMENT_KIND_FROM_ROLE: Readonly<Record<string, DocumentKind>> = {
 export const PLAN_AUTHOR_ROLE = 'architect' as const;
 
 /** `revise` is the document revision verb: a new version in the same group (plans use `--supersedes`). */
-// The `document` CLI prints this verb; no backend module consumes it in this package.
-// fallow-ignore-next-line unused-export
 export const DOCUMENT_REVISION_VERB = 'revise' as const;
 
 /** Normalize a caller-supplied role key. */
@@ -87,8 +81,6 @@ export function isDocumentAuthor(kind: DocumentKind, role: string): boolean {
 }
 
 /** The kind `role` publishes by default; `note` when the role owns no kind. */
-// The package-2 `document` CLI defaults `--kind` from the role; asserted in document.spec.ts.
-// fallow-ignore-next-line unused-export
 export function defaultDocumentKindForRole(role: string): DocumentKind {
   return DOCUMENT_KIND_FROM_ROLE[normalizeRole(role)] ?? 'note';
 }

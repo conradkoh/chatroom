@@ -4,12 +4,13 @@
  * Derived by tracing the agent command implementations (`packages/cli/src/commands/*`) that
  * `registerAgentCommands` exposes: get-next-task, handoff, notify-user, plan, grounding,
  * backlog, task, skill, messages pages/download/send, get-system-prompt, get-role-guidance,
- * artifact, and handoff file attachments.
+ * document, artifact, and handoff file attachments.
  *
  * Every entry here must accept a breakout session on its own room and reject one on any other
- * room. `messages.handoff`, `messages.notifyUser`, `plans.publish` and `groundings.publish` use
- * the stricter `'agent'` policy (they are agent-authored writes and must not come from a plain
- * CLI session on a breakout room); the rest use `'shared'`.
+ * room. `messages.handoff`, `messages.notifyUser`, `plans.publish`, `groundings.publish`,
+ * `documents.publish` and `documents.revise` use the stricter `'agent'` policy (they are
+ * agent-authored writes and must not come from a plain CLI session on a breakout room); the rest
+ * use `'shared'`.
  */
 export const BREAKOUT_SESSION_FUNCTIONS: readonly string[] = [
   // get-next-task
@@ -59,6 +60,11 @@ export const BREAKOUT_SESSION_FUNCTIONS: readonly string[] = [
   'conversation.listPages',
   'conversation.listPageMessages',
   'messages.sendMessage',
+  // documents (publish / revise are 'agent'; get / list are 'shared')
+  'documents.publish',
+  'documents.revise',
+  'documents.get',
+  'documents.list',
   // artifact (create / view name their room; update / history / validation resolve it from the row)
   'artifacts.create',
   'artifacts.get',
@@ -75,4 +81,6 @@ export const BREAKOUT_AGENT_POLICY_FUNCTIONS: readonly string[] = [
   'messages.notifyUser',
   'plans.publish',
   'groundings.publish',
+  'documents.publish',
+  'documents.revise',
 ];
