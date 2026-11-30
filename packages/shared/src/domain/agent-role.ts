@@ -1,3 +1,12 @@
+import {
+  AGENT_ROLE_CLASS_LABELS,
+  AGENT_ROLE_CLASSES,
+  UNCLASSIFIED_AGENT_ROLE_CLASS,
+  UNCLASSIFIED_AGENT_ROLE_CLASS_LABEL,
+  getAgentRoleClassPolicy,
+  type AgentRoleClassPolicy,
+  AgentRoleClass,
+} from './agent-role-class';
 import { TEAM_PRESET_IDS, type TeamPresetId } from './team-kind';
 
 export enum AgentRoleLifecycleTag {
@@ -16,6 +25,7 @@ export interface AgentRoleTeamMembership {
 }
 
 export interface AgentRoleMetadata {
+  readonly roleClass: AgentRoleClass;
   readonly tags: readonly [AgentRoleLifecycleTag];
   readonly teams: readonly [AgentRoleTeamMembership, ...AgentRoleTeamMembership[]];
 }
@@ -23,14 +33,17 @@ export interface AgentRoleMetadata {
 /** The sole authored source for builtin role lifecycle and team membership. */
 const roleMetadata = {
   planner: {
+    roleClass: AgentRoleClass.Coordination,
     tags: [AgentRoleLifecycleTag.Permanent],
     teams: [{ teamId: 'duo', order: 10 }],
   },
   coordinator: {
+    roleClass: AgentRoleClass.Coordination,
     tags: [AgentRoleLifecycleTag.Permanent],
     teams: [{ teamId: 'trio', order: 10 }],
   },
   builder: {
+    roleClass: AgentRoleClass.Work,
     tags: [AgentRoleLifecycleTag.Permanent],
     teams: [
       { teamId: 'duo', order: 50 },
@@ -38,10 +51,12 @@ const roleMetadata = {
     ],
   },
   solo: {
+    roleClass: AgentRoleClass.Work,
     tags: [AgentRoleLifecycleTag.Permanent],
     teams: [{ teamId: 'solo', order: 10 }],
   },
   architect: {
+    roleClass: AgentRoleClass.Planning,
     tags: [AgentRoleLifecycleTag.Ephemeral],
     teams: [
       { teamId: 'duo', order: 20 },
@@ -50,6 +65,7 @@ const roleMetadata = {
     ],
   },
   'prompt-engineer': {
+    roleClass: AgentRoleClass.Work,
     tags: [AgentRoleLifecycleTag.Ephemeral],
     teams: [
       { teamId: 'duo', order: 22 },
@@ -58,6 +74,7 @@ const roleMetadata = {
     ],
   },
   triage: {
+    roleClass: AgentRoleClass.Exploration,
     tags: [AgentRoleLifecycleTag.Ephemeral],
     teams: [
       { teamId: 'duo', order: 30 },
@@ -66,6 +83,7 @@ const roleMetadata = {
     ],
   },
   'uiux-engineer': {
+    roleClass: AgentRoleClass.Planning,
     tags: [AgentRoleLifecycleTag.Ephemeral],
     teams: [
       { teamId: 'duo', order: 40 },
@@ -74,6 +92,7 @@ const roleMetadata = {
     ],
   },
   researcher: {
+    roleClass: AgentRoleClass.Exploration,
     tags: [AgentRoleLifecycleTag.Ephemeral],
     teams: [
       { teamId: 'duo', order: 25 },
@@ -81,6 +100,7 @@ const roleMetadata = {
     ],
   },
   'product-manager': {
+    roleClass: AgentRoleClass.Planning,
     tags: [AgentRoleLifecycleTag.Ephemeral],
     teams: [
       { teamId: 'duo', order: 15 },
@@ -89,6 +109,7 @@ const roleMetadata = {
     ],
   },
   verifier: {
+    roleClass: AgentRoleClass.Review,
     tags: [AgentRoleLifecycleTag.Ephemeral],
     teams: [
       { teamId: 'duo', order: 45 },
@@ -97,6 +118,7 @@ const roleMetadata = {
     ],
   },
   reviewer: {
+    roleClass: AgentRoleClass.Review,
     tags: [AgentRoleLifecycleTag.Ephemeral],
     teams: [
       { teamId: 'duo', order: 35 },
@@ -104,6 +126,7 @@ const roleMetadata = {
     ],
   },
   'game-asset-designer': {
+    roleClass: AgentRoleClass.Work,
     tags: [AgentRoleLifecycleTag.Ephemeral],
     teams: [
       { teamId: 'duo', order: 42 },
@@ -111,6 +134,7 @@ const roleMetadata = {
     ],
   },
   specifier: {
+    roleClass: AgentRoleClass.Coordination,
     tags: [AgentRoleLifecycleTag.Permanent],
     teams: [{ teamId: 'trio', order: 48 }],
   },
@@ -282,6 +306,15 @@ function validateRoleMemberships(
   }
 }
 
+/** Validates the authored class against the class table. */
+function validateRoleClass(definition: AgentRoleDefinition): void {
+  if (!AGENT_ROLE_CLASSES.includes(definition.roleClass)) {
+    throw new Error(
+      `Agent role "${definition.role}" declares an unknown role class "${String(definition.roleClass)}"`
+    );
+  }
+}
+
 /** Validates runtime data at the authored metadata boundary. */
 export function validateAgentRoleDefinitions(definitions: readonly AgentRoleDefinition[]): void {
   const roleNames = new Set<string>();
@@ -290,6 +323,10 @@ export function validateAgentRoleDefinitions(definitions: readonly AgentRoleDefi
     validateRoleName(definition.role, roleNames);
     validateRoleLifecycle(definition);
     validateRoleMemberships(definition, teamOrders);
+  }
+  // Second pass: a definition malformed in another field keeps its original message.
+  for (const definition of definitions) {
+    validateRoleClass(definition);
   }
 }
 
@@ -319,4 +356,74 @@ export function isEphemeralAgentRole(role: string): boolean {
 
 export function isPermanentAgentRole(role: string): boolean {
   return hasAgentRoleTag(role, AgentRoleLifecycleTag.Permanent);
+}
+
+/** Builtin role class; undefined for custom, retired and unknown roles. */
+export function getAgentRoleClass(role: string): AgentRoleClass | undefined {
+  const normalized = normalizeAgentRole(role);
+  return isBuiltinAgentRole(normalized) ? AGENT_ROLE_DEFINITIONS[normalized].roleClass : undefined;
+}
+
+/** The policy for a role's class; undefined for an unclassified role. */
+export function getAgentRoleClassPolicyForRole(role: string): AgentRoleClassPolicy | undefined {
+  const roleClass = getAgentRoleClass(role);
+  return roleClass === undefined ? undefined : getAgentRoleClassPolicy(roleClass);
+}
+
+export interface AgentRoleClassGroup {
+  readonly class: AgentRoleClass | typeof UNCLASSIFIED_AGENT_ROLE_CLASS;
+  readonly label: string;
+  readonly roles: readonly string[];
+}
+
+function addClassMember(
+  membersByClass: Map<string, string[]>,
+  classKey: string,
+  role: string
+): void {
+  const members = membersByClass.get(classKey) ?? [];
+  members.push(role);
+  membersByClass.set(classKey, members);
+}
+
+/** Buckets each distinct normalized role under its class key, keeping the first spelling. */
+function collectClassMembers(roles: readonly string[]): Map<string, string[]> {
+  const membersByClass = new Map<string, string[]>();
+  const seen = new Set<string>();
+  for (const role of roles) {
+    const normalized = normalizeAgentRole(role);
+    if (seen.has(normalized)) continue;
+    seen.add(normalized);
+    addClassMember(
+      membersByClass,
+      getAgentRoleClass(normalized) ?? UNCLASSIFIED_AGENT_ROLE_CLASS,
+      role
+    );
+  }
+  return membersByClass;
+}
+
+/**
+ * Groups roles by class in `AGENT_ROLE_CLASSES` order with `unclassified` last.
+ * Only non-empty groups; input (team) order is preserved inside a group; each
+ * normalized role appears once, and the first spelling seen is the one kept.
+ */
+export function groupAgentRolesByClass(roles: readonly string[]): readonly AgentRoleClassGroup[] {
+  const membersByClass = collectClassMembers(roles);
+  const groups: AgentRoleClassGroup[] = [];
+  for (const roleClass of AGENT_ROLE_CLASSES) {
+    const members = membersByClass.get(roleClass);
+    if (members) {
+      groups.push({ class: roleClass, label: AGENT_ROLE_CLASS_LABELS[roleClass], roles: members });
+    }
+  }
+  const unclassified = membersByClass.get(UNCLASSIFIED_AGENT_ROLE_CLASS);
+  if (unclassified) {
+    groups.push({
+      class: UNCLASSIFIED_AGENT_ROLE_CLASS,
+      label: UNCLASSIFIED_AGENT_ROLE_CLASS_LABEL,
+      roles: unclassified,
+    });
+  }
+  return groups;
 }

@@ -4,8 +4,13 @@ import {
   AgentRoleLifecycleTag,
   AGENT_ROLE_DEFINITIONS,
   type AgentRoleDefinition,
+  type AgentRoleClassGroup,
+  type BuiltinAgentRole,
+  getAgentRoleClass,
+  getAgentRoleClassPolicyForRole,
   getAgentRoleTags,
   getBuiltinRolesForTeam,
+  groupAgentRolesByClass,
   isBuiltinAgentRole,
   getPermanentRoleNames,
   hasAgentRoleTag,
@@ -14,6 +19,13 @@ import {
   isPermanentAgentRole,
   validateAgentRoleDefinitions,
 } from './agent-role';
+import {
+  AgentRoleClass,
+  AGENT_ROLE_CLASSES,
+  AGENT_ROLE_CLASS_LABELS,
+  AGENT_ROLE_CLASS_POLICIES,
+  UNCLASSIFIED_AGENT_ROLE_CLASS,
+} from './agent-role-class';
 
 describe('agent-role lifecycle tags', () => {
   test('known roles carry exactly one lifecycle tag', () => {
@@ -314,5 +326,105 @@ describe('agent-role lifecycle tags', () => {
     expect(() =>
       validateAgentRoleDefinitions(malformed as unknown as readonly AgentRoleDefinition[])
     ).toThrow('Agent role "reviewer" duplicates normalized role "reviewer"');
+  });
+});
+
+describe('agent-role classes', () => {
+  const EXPECTED_CLASSES: Readonly<Record<string, AgentRoleClass>> = {
+    coordinator: AgentRoleClass.Coordination,
+    specifier: AgentRoleClass.Coordination,
+    planner: AgentRoleClass.Coordination,
+    researcher: AgentRoleClass.Exploration,
+    triage: AgentRoleClass.Exploration,
+    architect: AgentRoleClass.Planning,
+    'product-manager': AgentRoleClass.Planning,
+    'uiux-engineer': AgentRoleClass.Planning,
+    reviewer: AgentRoleClass.Review,
+    verifier: AgentRoleClass.Review,
+    builder: AgentRoleClass.Work,
+    'prompt-engineer': AgentRoleClass.Work,
+    'game-asset-designer': AgentRoleClass.Work,
+    solo: AgentRoleClass.Work,
+  };
+
+  test('every builtin role declares exactly one class from the table', () => {
+    expect(Object.keys(AGENT_ROLE_DEFINITIONS).sort()).toEqual(
+      Object.keys(EXPECTED_CLASSES).sort()
+    );
+    for (const [role, roleClass] of Object.entries(EXPECTED_CLASSES)) {
+      expect(AGENT_ROLE_DEFINITIONS[role as BuiltinAgentRole].roleClass).toBe(roleClass);
+      expect(getAgentRoleClass(role)).toBe(roleClass);
+    }
+  });
+
+  test('every class has at least one role, a policy, a label and an order entry', () => {
+    for (const roleClass of AGENT_ROLE_CLASSES) {
+      expect(Object.values(EXPECTED_CLASSES)).toContain(roleClass);
+      expect(AGENT_ROLE_CLASS_LABELS[roleClass]).toBe(
+        roleClass.charAt(0).toUpperCase() + roleClass.slice(1)
+      );
+      expect(AGENT_ROLE_CLASS_POLICIES[roleClass].fileEditRule).toContain(roleClass);
+      expect(AGENT_ROLE_CLASS_POLICIES[roleClass].documentKinds).toContain('note');
+    }
+    expect(Object.keys(AGENT_ROLE_CLASS_POLICIES).sort()).toEqual([...AGENT_ROLE_CLASSES].sort());
+  });
+
+  test('only work permits file edits', () => {
+    for (const roleClass of AGENT_ROLE_CLASSES) {
+      expect(AGENT_ROLE_CLASS_POLICIES[roleClass].fileEdits).toBe(
+        roleClass === AgentRoleClass.Work ? 'allowed' : 'forbidden'
+      );
+    }
+  });
+
+  test('class lookup is case-insensitive and undefined for non-builtin roles', () => {
+    expect(getAgentRoleClass('Architect')).toBe(AgentRoleClass.Planning);
+    expect(getAgentRoleClass(' UIUX-ENGINEER ')).toBe(AgentRoleClass.Planning);
+    expect(getAgentRoleClassPolicyForRole('Builder')).toBe(
+      AGENT_ROLE_CLASS_POLICIES[AgentRoleClass.Work]
+    );
+    for (const role of ['user', 'enhancer', 'tester', 'custom-role', 'designer', '']) {
+      expect(getAgentRoleClass(role)).toBeUndefined();
+      expect(getAgentRoleClassPolicyForRole(role)).toBeUndefined();
+    }
+  });
+
+  test('groups roles by class in table order with unclassified last', () => {
+    const groups: readonly AgentRoleClassGroup[] = groupAgentRolesByClass([
+      'builder',
+      'architect',
+      'researcher',
+      'tester',
+      'coordinator',
+    ]);
+    expect(groups).toEqual([
+      { class: AgentRoleClass.Coordination, label: 'Coordination', roles: ['coordinator'] },
+      { class: AgentRoleClass.Exploration, label: 'Exploration', roles: ['researcher'] },
+      { class: AgentRoleClass.Planning, label: 'Planning', roles: ['architect'] },
+      { class: AgentRoleClass.Work, label: 'Work', roles: ['builder'] },
+      { class: UNCLASSIFIED_AGENT_ROLE_CLASS, label: 'Unclassified', roles: ['tester'] },
+    ]);
+    expect(groupAgentRolesByClass([])).toEqual([]);
+  });
+
+  test('grouping preserves input order, keeps the first spelling, and lists each role once', () => {
+    expect(groupAgentRolesByClass(['builder', 'solo', 'Builder', 'architect'])).toEqual([
+      { class: AgentRoleClass.Planning, label: 'Planning', roles: ['architect'] },
+      { class: AgentRoleClass.Work, label: 'Work', roles: ['builder', 'solo'] },
+    ]);
+  });
+
+  test('rejects a definition whose class is not a class member', () => {
+    const malformed = [
+      {
+        role: 'reviewer',
+        roleClass: 'orchestrator',
+        tags: [AgentRoleLifecycleTag.Permanent],
+        teams: [{ teamId: 'duo', order: 10 }],
+      },
+    ];
+    expect(() =>
+      validateAgentRoleDefinitions(malformed as unknown as readonly AgentRoleDefinition[])
+    ).toThrow('Agent role "reviewer" declares an unknown role class "orchestrator"');
   });
 });

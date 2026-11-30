@@ -6,6 +6,7 @@ import {
   type BuiltinAgentRole,
   type BuiltinTeamRole,
 } from './agent-role';
+import { AgentRoleClass } from './agent-role-class';
 import {
   getTeamStructure,
   TEAM_PRESETS,
@@ -18,12 +19,25 @@ import {
 const missingTeams: AgentRoleMetadata = { tags: [AgentRoleLifecycleTag.Permanent] };
 // @ts-expect-error Membership must be a nonempty tuple.
 const emptyTeams: AgentRoleMetadata = { tags: [AgentRoleLifecycleTag.Permanent], teams: [] };
+// @ts-expect-error A role class is required on every metadata entry.
+const missingClass: AgentRoleMetadata = {
+  tags: [AgentRoleLifecycleTag.Permanent],
+  teams: [{ teamId: 'duo', order: 10 }],
+};
+const unknownClass: AgentRoleMetadata = {
+  // @ts-expect-error A role class comes from the shared class enum.
+  roleClass: 'orchestrator',
+  tags: [AgentRoleLifecycleTag.Permanent],
+  teams: [{ teamId: 'duo', order: 10 }],
+};
 const twoLifecycles: AgentRoleMetadata = {
+  roleClass: AgentRoleClass.Coordination,
   // @ts-expect-error Builtin role metadata declares exactly one lifecycle.
   tags: [AgentRoleLifecycleTag.Permanent, AgentRoleLifecycleTag.Ephemeral],
   teams: [{ teamId: 'duo', order: 10 }],
 };
 const invalidTeam: AgentRoleMetadata = {
+  roleClass: AgentRoleClass.Coordination,
   tags: [AgentRoleLifecycleTag.Permanent],
   // @ts-expect-error Membership team IDs come from the shared team-kind tuple.
   teams: [{ teamId: 'other', order: 10 }],
@@ -72,6 +86,8 @@ const customResolvedStructure = getTeamStructure({
 void [
   missingTeams,
   emptyTeams,
+  missingClass,
+  unknownClass,
   twoLifecycles,
   invalidTeam,
   mismatchedIdentity,
