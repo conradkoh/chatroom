@@ -609,7 +609,7 @@ describe('breakout room targets (pi-sdk)', () => {
       message: 'resume prompt',
     });
     expect(docker.spawns).toHaveLength(1);
-    // Only the spawn ensures the container: a resume does not re-ensure it.
+    // Only the spawn starts the container; a resume reuses the live process.
     expect(target.ensureRunning).toHaveBeenCalledTimes(1);
   });
 
