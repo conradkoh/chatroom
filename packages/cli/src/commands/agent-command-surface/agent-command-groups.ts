@@ -29,7 +29,6 @@ export const AGENT_COMMAND_GROUPS = [
   'generate-3d',
   'slice-image',
   'remove-image-background',
-  'artifact',
   'document',
 ] as const;
 

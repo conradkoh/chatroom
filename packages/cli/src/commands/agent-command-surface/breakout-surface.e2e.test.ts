@@ -122,6 +122,22 @@ describe('breakout command surface (spawned CLI)', () => {
   );
 
   it(
+    'no longer answers the retired `artifact` group',
+    () => {
+      const result = runCli(home, [
+        'artifact',
+        'view',
+        `--chatroom-id=${ROOM_A}`,
+        '--artifact-id=x',
+      ]);
+
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toMatch(/unknown command/i);
+    },
+    CLI_TIMEOUT_MS
+  );
+
+  it(
     'registers the document group on the main surface',
     () => {
       const result = runCli(home, ['document', '--help']);

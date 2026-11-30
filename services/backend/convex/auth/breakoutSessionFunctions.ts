@@ -65,11 +65,9 @@ export const BREAKOUT_SESSION_FUNCTIONS: readonly string[] = [
   'documents.revise',
   'documents.get',
   'documents.list',
-  // artifact (create / view name their room; update / history / validation resolve it from the row)
-  'artifacts.create',
+  // artifact (get / history / validation resolve the room from the row)
   'artifacts.get',
   'artifacts.getMany',
-  'artifacts.update',
   'artifacts.listByChatroom',
   'artifacts.getVersions',
   'artifacts.validateArtifactIds',

@@ -1300,25 +1300,12 @@ describe('BREAKOUT_SESSION_FUNCTIONS', () => {
         sessionId: a.breakoutSession,
         chatroomId: x.chatroomId,
       }),
-    'artifacts.create': (a, x) =>
-      t.mutation(api.artifacts.create, {
-        sessionId: a.breakoutSession,
-        chatroomId: x.chatroomId,
-        filename: 'a.md',
-        content: 'x',
-      }),
     'artifacts.get': (a, x) =>
       t.query(api.artifacts.get, { sessionId: a.breakoutSession, artifactId: x.artifactId }),
     'artifacts.getMany': (a, x) =>
       t.query(api.artifacts.getMany, {
         sessionId: a.breakoutSession,
         artifactIds: [x.artifactId],
-      }),
-    'artifacts.update': (a, x) =>
-      t.mutation(api.artifacts.update, {
-        sessionId: a.breakoutSession,
-        artifactId: x.artifactId,
-        content: 'notes v2',
       }),
     'artifacts.listByChatroom': (a, x) =>
       t.query(api.artifacts.listByChatroom, {
