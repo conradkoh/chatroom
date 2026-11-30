@@ -7,13 +7,16 @@
  * left half-provisioned without a record.
  */
 
-import { breakoutContainerName } from '@workspace/backend/src/domain/entities/breakout-room.js';
+import {
+  BREAKOUT_PROVIDERS,
+  breakoutContainerName,
+} from '@workspace/backend/src/domain/entities/breakout-room.js';
 import type {
   BreakoutRuntimeReport,
   WriteBreakoutRuntimeReportResult,
 } from '@workspace/backend/src/domain/usecase/breakout/breakout-runtime-report.js';
 
-import type { BreakoutCredential } from '../../../infrastructure/breakout/breakout-credential-store.js';
+import type { BreakoutCredentials } from '../../../infrastructure/breakout/breakout-credential-store.js';
 import type {
   BreakoutContainerSpec,
   BreakoutProvisioningStep,
@@ -34,7 +37,8 @@ export type BreakoutRuntimeReportResult = WriteBreakoutRuntimeReportResult;
 export interface BreakoutEnsureDeps {
   getRoomSpec(chatroomId: string): Promise<BreakoutRuntimeSpec | null>;
   detect(): Promise<DockerDetection>;
-  getCredential(): Promise<BreakoutCredential | null>;
+  /** Every provider credential stored for this Convex URL; the room's harness picks one per turn. */
+  getCredentials(): Promise<BreakoutCredentials>;
   seedWorkspace(input: {
     sourceWorkingDir: string;
     targetDir: string;
@@ -178,10 +182,12 @@ async function admissionRefusal(
   if (detection._tag !== 'Ready') {
     return { code: 'BREAKOUT_DOCKER_NOT_READY', message: dockerNotReadyMessage(detection) };
   }
-  if (!(await deps.getCredential())) {
+  const credentials = await deps.getCredentials();
+  if (!BREAKOUT_PROVIDERS.some((provider) => credentials[provider] !== undefined)) {
     return {
-      code: 'BREAKOUT_CLAUDE_CREDENTIAL_MISSING',
-      message: 'No Claude credential stored for breakout rooms on this machine.',
+      code: 'BREAKOUT_HARNESS_CREDENTIAL_MISSING',
+      message:
+        'No breakout credential is stored for this machine. Run `chatroom machine breakout-credential set` (add `--provider opencode` for OpenCode and Pi).',
     };
   }
   const running = await runningOtherRooms(deps, chatroomId);

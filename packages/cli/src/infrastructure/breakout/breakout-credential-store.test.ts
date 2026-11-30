@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  readBreakoutCredential,
   readBreakoutCredentials,
   removeBreakoutCredential,
   writeBreakoutCredential,
@@ -40,9 +39,8 @@ describe('breakout credential store', () => {
     rmSync(home, { recursive: true, force: true });
   });
 
-  it('returns no credentials and no opencode credential when no file exists', async () => {
+  it('returns no credentials when no file exists', async () => {
     await expect(readBreakoutCredentials(PROD_URL)).resolves.toEqual({});
-    await expect(readBreakoutCredential(PROD_URL, 'opencode')).resolves.toBeNull();
   });
 
   it('round-trips one credential per provider in the v2 file', async () => {
@@ -71,13 +69,9 @@ describe('breakout credential store', () => {
     expect(typeof file.entries[PROD_URL]?.anthropic?.updatedAt).toBe('number');
     expect(typeof file.entries[PROD_URL]?.opencode?.updatedAt).toBe('number');
 
-    await expect(readBreakoutCredential(PROD_URL, 'opencode')).resolves.toMatchObject({
-      kind: 'api_key',
-      secret: 'oc-go-key-1',
-    });
-    await expect(readBreakoutCredential(PROD_URL, 'anthropic')).resolves.toMatchObject({
-      kind: 'oauth_token',
-      secret: 'sk-ant-oat-1',
+    await expect(readBreakoutCredentials(PROD_URL)).resolves.toMatchObject({
+      anthropic: { kind: 'oauth_token', secret: 'sk-ant-oat-1' },
+      opencode: { kind: 'api_key', secret: 'oc-go-key-1' },
     });
   });
 
@@ -190,9 +184,8 @@ describe('breakout credential store', () => {
       secret: 'sk-ant-api-v2',
     });
 
-    await expect(readBreakoutCredential(PROD_URL, 'anthropic')).resolves.toMatchObject({
-      kind: 'api_key',
-      secret: 'sk-ant-api-v2',
+    await expect(readBreakoutCredentials(PROD_URL)).resolves.toMatchObject({
+      anthropic: { kind: 'api_key', secret: 'sk-ant-api-v2' },
     });
   });
 

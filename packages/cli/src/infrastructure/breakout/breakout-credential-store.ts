@@ -167,14 +167,6 @@ export async function readBreakoutCredentials(convexUrl: string): Promise<Breako
   return legacy ? { ...credentials, anthropic: legacy } : credentials;
 }
 
-/** Reads one provider's credential; null when absent or unusable. */
-export async function readBreakoutCredential(
-  convexUrl: string,
-  provider: BreakoutProvider
-): Promise<BreakoutCredential | null> {
-  return (await readBreakoutCredentials(convexUrl))[provider] ?? null;
-}
-
 /** Stores one provider's credential, keeping every other URL and provider. */
 export async function writeBreakoutCredential(
   convexUrl: string,
