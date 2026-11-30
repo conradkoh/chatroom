@@ -14,6 +14,7 @@
 import type { ChildProcess, ChildProcessWithoutNullStreams } from 'node:child_process';
 
 import type { AgentSession, ModelRuntime } from '@earendil-works/pi-coding-agent';
+import { BREAKOUT_SUPPORTED_HARNESSES } from '@workspace/backend/src/domain/entities/breakout-room.js';
 import { Effect } from 'effect';
 
 import {
@@ -59,6 +60,16 @@ const PROMPT_TIMEOUT_MS = 3_600_000;
 const ABORT_TIMEOUT_MS = 5_000;
 /** A room's first `get_state` waits for the container's Pi to start, so it gets a longer window. */
 const RPC_STARTUP_TIMEOUT_MS = 60_000;
+/**
+ * The room image ships every harness in `BREAKOUT_SUPPORTED_HARNESSES`, `pi` included, so a breakout
+ * room never needs this machine's Pi providers. A main-room run does — see `requireHostModelRuntime`.
+ */
+const ROOM_IMAGE_RUNS_PI_SDK = (BREAKOUT_SUPPORTED_HARNESSES as readonly string[]).includes(
+  'pi-sdk'
+);
+/** A main-room turn authenticates from this machine; a room authenticates with its own credential. */
+const HOST_PI_AUTH_MISSING =
+  "No Pi provider on this machine is authenticated, so a main-room pi-sdk agent cannot start (breakout rooms authenticate with the room's own credential). Run `pi auth login <provider>`, then restart the agent.";
 
 let _sdkCache: LoadedPiSdk | undefined;
 let _sdkLoadError: unknown;
@@ -270,19 +281,46 @@ export class PiSdkAgentService extends BaseCLIAgentService {
     return target;
   }
 
-  async isInstalled(): Promise<boolean> {
+  /**
+   * This machine's Pi model runtime, or null when it has no authenticated provider. A room never
+   * needs it; a main-room turn authenticates from it.
+   */
+  private async hostModelRuntime(): Promise<ModelRuntime | null> {
+    const modelRuntime = await createModelRuntime();
+    return (await modelRuntime.getAvailable()).length > 0 ? modelRuntime : null;
+  }
+
+  /** Whether this machine can run a main-room Pi turn; a catalog load failure is "not installed". */
+  private async hasHostPiModels(): Promise<boolean> {
     try {
-      const modelRuntime = await createModelRuntime();
-      return (await modelRuntime.getAvailable()).length > 0;
+      return (await this.hostModelRuntime()) !== null;
     } catch (err) {
       console.warn(`[pi-sdk] unavailable: ${formatPiSdkLoadError(err)}`);
       return false;
     }
   }
 
+  /**
+   * The runtime a main-room turn authenticates from, or the refusal naming the remedy. A room turn
+   * runs the room image's Pi with the room's credential and never reaches this, so a machine holding
+   * only an OpenCode credential can still run pi-sdk rooms.
+   */
+  private async requireHostModelRuntime(): Promise<ModelRuntime> {
+    const modelRuntime = await this.hostModelRuntime();
+    if (modelRuntime) return modelRuntime;
+    throw new Error(HOST_PI_AUTH_MISSING);
+  }
+
+  /** Advertised whenever a room could run it: the room image carries `pi`. */
+  async isInstalled(): Promise<boolean> {
+    return ROOM_IMAGE_RUNS_PI_SDK || (await this.hasHostPiModels());
+  }
+
+  /** Tri-state detection for the machine report: the same rule as `isInstalled()`. */
   public override detectInstallationEffect(): Effect.Effect<DetectionResult, never> {
+    if (ROOM_IMAGE_RUNS_PI_SDK) return Effect.succeed(DetectionResult.Installed());
     return Effect.promise(async () => {
-      const installed = await this.isInstalled();
+      const installed = await this.hasHostPiModels();
       return installed ? DetectionResult.Installed() : DetectionResult.NotInstalled();
     });
   }
@@ -437,11 +475,13 @@ export class PiSdkAgentService extends BaseCLIAgentService {
     workingDir: string;
     systemPrompt: string;
     model: string;
+    /** This machine's Pi providers; `spawnOnHost` already proved one is authenticated. */
+    modelRuntime: ModelRuntime;
   }): Promise<AgentSession> {
     const { createAgentSession, DefaultResourceLoader, getAgentDir, SessionManager } =
       await loadSdk();
 
-    const modelRuntime = await createModelRuntime();
+    const { modelRuntime } = args;
     const model = requireHarnessModel(args.model, 'pi-sdk spawn');
     const parsed = parsePiSpawnModel(model);
     const resolvedModel = resolveRequiredModel(modelRuntime, parsed.model ?? model);
@@ -743,6 +783,9 @@ export class PiSdkAgentService extends BaseCLIAgentService {
     deferInitialTurn: boolean;
   }): Promise<SpawnResult> {
     const { options, model, deferInitialTurn } = args;
+    // A main-room turn authenticates from this machine's Pi providers; a room's Pi uses the room's
+    // credential. Refused here, before the keeper starts, instead of as a bare "Pi model not found".
+    const modelRuntime = await this.requireHostModelRuntime();
     const keeper = this.spawnKeeper(options.workingDir);
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- spawnKeeper validates pid
     const pid = keeper.pid!;
@@ -754,6 +797,7 @@ export class PiSdkAgentService extends BaseCLIAgentService {
         workingDir: options.workingDir,
         systemPrompt: options.systemPrompt,
         model,
+        modelRuntime,
       });
     } catch (err) {
       keeper.kill();

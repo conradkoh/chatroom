@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 
+import { Effect } from 'effect';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 
 import { PiSdkAgentService } from './pi-sdk-agent-service.js';
@@ -126,18 +127,27 @@ describe('PiSdkAgentService', () => {
     await expect(service.isInstalled()).resolves.toBe(true);
   });
 
-  it('isInstalled is false when no model is available', async () => {
+  it('offers pi-sdk rooms without host Pi auth: the room image runs Pi', async () => {
     mockModelRuntimeCreate.mockResolvedValue(makeModelRuntime([]));
     const service = new PiSdkAgentService();
 
-    await expect(service.isInstalled()).resolves.toBe(false);
+    await expect(service.isInstalled()).resolves.toBe(true);
   });
 
-  it('isInstalled is false when ModelRuntime.create rejects', async () => {
+  it('offers pi-sdk rooms even when the host catalog cannot load', async () => {
     mockModelRuntimeCreate.mockRejectedValue(new Error('catalog fetch failed'));
     const service = new PiSdkAgentService();
 
-    await expect(service.isInstalled()).resolves.toBe(false);
+    await expect(service.isInstalled()).resolves.toBe(true);
+  });
+
+  it('reports pi-sdk installed for the machine report without host Pi auth', async () => {
+    mockModelRuntimeCreate.mockResolvedValue(makeModelRuntime([]));
+    const service = new PiSdkAgentService();
+
+    await expect(Effect.runPromise(service.detectInstallationEffect())).resolves.toEqual({
+      _tag: 'Installed',
+    });
   });
 
   it('passes the model runtime to createAgentSession on spawn', async () => {
@@ -160,6 +170,61 @@ describe('PiSdkAgentService', () => {
     expect(mockCreateAgentSession).toHaveBeenCalledWith(
       expect.objectContaining({ modelRuntime: runtime })
     );
+  });
+
+  it('refuses a main-room turn with no Pi provider on this machine, naming the remedy', async () => {
+    mockModelRuntimeCreate.mockResolvedValue(makeModelRuntime([]));
+    const spawnFn = vi.fn().mockReturnValue(makeFakeChild());
+    const service = new PiSdkAgentService({
+      execSync: vi.fn(),
+      spawn: spawnFn,
+      kill: vi.fn(),
+      breakoutTargets: { resolve: async () => null },
+    });
+
+    const error = await service
+      .spawn({
+        workingDir: '/tmp',
+        systemPrompt: 'sys',
+        prompt: createSpawnPrompt('hello'),
+        model: 'opencode/big-pickle',
+        context: { machineId: 'm', chatroomId: 'c', role: 'builder' },
+        resolvedConvexUrl: 'http://localhost:3210',
+      })
+      .then(
+        () => undefined,
+        (err: unknown) => err
+      );
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toMatch(/main-room pi-sdk/);
+    expect((error as Error).message).toMatch(/pi auth login/);
+    expect(spawnFn).not.toHaveBeenCalled();
+    expect(mockCreateAgentSession).not.toHaveBeenCalled();
+  });
+
+  it('refuses a main-room turn when the host catalog cannot load', async () => {
+    mockModelRuntimeCreate.mockRejectedValue(new Error('catalog fetch failed'));
+    const spawnFn = vi.fn().mockReturnValue(makeFakeChild());
+    const service = new PiSdkAgentService({
+      execSync: vi.fn(),
+      spawn: spawnFn,
+      kill: vi.fn(),
+      breakoutTargets: { resolve: async () => null },
+    });
+
+    await expect(
+      service.spawn({
+        workingDir: '/tmp',
+        systemPrompt: 'sys',
+        prompt: createSpawnPrompt('hello'),
+        model: 'opencode/big-pickle',
+        context: { machineId: 'm', chatroomId: 'c', role: 'builder' },
+        resolvedConvexUrl: 'http://localhost:3210',
+      })
+    ).rejects.toThrow(/catalog fetch failed/);
+    expect(spawnFn).not.toHaveBeenCalled();
+    expect(mockCreateAgentSession).not.toHaveBeenCalled();
   });
 
   it('forwards thinkingLevel from bracket model syntax on spawn', async () => {
@@ -588,6 +653,28 @@ describe('breakout room targets (pi-sdk)', () => {
     await vi.waitFor(() =>
       expect(logLines).toContain('[pi-sdk:builder@c1 stderr] provider warmup failed')
     );
+  });
+
+  it('never carries the daemon’s Claude env into the room', async () => {
+    process.env['CLAUDE_CODE_MESSAGING_TOKEN'] = 'leak';
+    process.env['CLAUDE_CODE_SESSION_ID'] = 'leak';
+    process.env['CLAUDE_AGENT_SDK_SOMETHING'] = 'leak';
+    try {
+      const { docker } = await spawnIntoRoom();
+
+      const args = docker.spawns[0]!.args;
+      const envNames = args.filter((arg, index) => args[index - 1] === '-e');
+      const claudeName = /^(CLAUDE_CODE_|CLAUDE_AGENT_SDK_)/;
+      expect(envNames.filter((name) => claudeName.test(name))).toEqual([]);
+      expect(
+        Object.keys(docker.spawns[0]!.env ?? {}).filter((key) => claudeName.test(key))
+      ).toEqual([]);
+      expect(args.join(' ')).not.toContain('leak');
+    } finally {
+      delete process.env['CLAUDE_CODE_MESSAGING_TOKEN'];
+      delete process.env['CLAUDE_CODE_SESSION_ID'];
+      delete process.env['CLAUDE_AGENT_SDK_SOMETHING'];
+    }
   });
 
   it('finishes the process once when the room’s docker exec child exits', async () => {
