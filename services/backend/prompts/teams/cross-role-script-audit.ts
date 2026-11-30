@@ -178,7 +178,7 @@ export const RECIPIENT_CONTEXT_EXPECTATIONS: Readonly<Record<string, RecipientCo
       },
     },
     coordinator: {
-      guidanceAnchors: [],
+      guidanceAnchors: ['document read', '## Documents'],
       requiredBySender: {
         architect: REPORT_CONTEXT_BY_SENDER.architect,
         'game-asset-designer': REPORT_CONTEXT_BY_SENDER['game-asset-designer'],
