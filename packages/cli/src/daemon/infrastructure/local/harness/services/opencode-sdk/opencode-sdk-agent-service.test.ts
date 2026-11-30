@@ -9,9 +9,10 @@ import {
   type OpenCodeSdkAgentServiceDeps,
 } from './opencode-sdk-agent-service.js';
 import { startSessionEventForwarder as realStartForwarder } from './session-event-forwarder.js';
-import { InMemorySessionMetadataStore } from './session-metadata-store.js';
+import { InMemorySessionMetadataStore, type SessionMetadata } from './session-metadata-store.js';
 import { TEST_MODEL_OPENCODE } from '../../../../../../testing/test-models.js';
 import type { HarnessActivitySignal } from '../../../../../services/agent-process-service/index.js';
+import { BreakoutRuntimeError } from '../../../breakout/breakout-errors.js';
 import {
   installBreakoutExecTargets,
   type BreakoutExecTarget,
@@ -1506,6 +1507,91 @@ describe('breakout room targets', () => {
       ),
     });
     expect(docker.spawns).toEqual([]);
+  });
+
+  /** A room session's metadata: host `workingDir` for bookkeeping, `/workspace` for the client. */
+  function roomSession(overrides: Partial<SessionMetadata> = {}): SessionMetadata {
+    return {
+      sessionId: 'sess-1',
+      machineId: 'm1',
+      chatroomId: 'c1',
+      role: 'builder',
+      agentName: 'build',
+      pid: 4321,
+      createdAt: new Date().toISOString(),
+      baseUrl: `http://127.0.0.1:${PUBLISHED_PORT}`,
+      model: TEST_MODEL_OPENCODE,
+      workingDir: ROOM_WORKSPACE,
+      clientDirectory: '/workspace',
+      ...overrides,
+    };
+  }
+
+  it('re-ensures the room container before resuming a room session', async () => {
+    const store = new InMemorySessionMetadataStore();
+    store.upsert(roomSession());
+    const target = roomTarget();
+    const docker = createFakeDockerCli();
+    const service = new OpenCodeSdkAgentService(
+      createMockDeps({
+        sessionMetadataStore: store,
+        breakoutTargets: { resolve: vi.fn(async () => target) },
+        breakoutDocker: docker,
+      })
+    );
+
+    await service.resumeTurn(4321, 'resume prompt');
+
+    expect(target.ensureRunning).toHaveBeenCalledTimes(1);
+    // helpers probe + binary probe, both before the prompt was sent
+    expect(docker.calls.map((call) => call.args[0])).toEqual(['exec', 'exec']);
+    expect(sharedPromptFn).toHaveBeenCalledWith({ sessionID: 'sess-1', text: 'resume prompt' });
+  });
+
+  it('refuses a room resume with the room message when the container cannot be re-ensured', async () => {
+    const store = new InMemorySessionMetadataStore();
+    store.upsert(roomSession());
+    const target = roomTarget({
+      ensureRunning: vi.fn(async () => {
+        throw new BreakoutRuntimeError(
+          'BREAKOUT_CONTAINER_START_FAILED',
+          'Breakout room c1 has no workspace on this machine; re-provision the room.'
+        );
+      }),
+    });
+    const service = new OpenCodeSdkAgentService(
+      createMockDeps({
+        sessionMetadataStore: store,
+        breakoutTargets: { resolve: vi.fn(async () => target) },
+        breakoutDocker: createFakeDockerCli(),
+      })
+    );
+
+    await expect(service.resumeTurn(4321, 'resume prompt')).rejects.toMatchObject({
+      code: 'BREAKOUT_CONTAINER_START_FAILED',
+      message: expect.stringContaining('re-provision the room'),
+    });
+    expect(sharedPromptFn).not.toHaveBeenCalled();
+  });
+
+  it('resumes a host session without consulting the room at all', async () => {
+    const store = new InMemorySessionMetadataStore();
+    store.upsert(roomSession({ workingDir: '/tmp/test', clientDirectory: undefined }));
+    const resolve = vi.fn(async () => roomTarget());
+    const docker = createFakeDockerCli();
+    const service = new OpenCodeSdkAgentService(
+      createMockDeps({
+        sessionMetadataStore: store,
+        breakoutTargets: { resolve },
+        breakoutDocker: docker,
+      })
+    );
+
+    await service.resumeTurn(4321, 'resume prompt');
+
+    expect(resolve).not.toHaveBeenCalled();
+    expect(docker.calls).toEqual([]);
+    expect(sharedPromptFn).toHaveBeenCalledWith({ sessionID: 'sess-1', text: 'resume prompt' });
   });
 
   it('refuses a container whose image has no opencode binary, naming the image', async () => {
