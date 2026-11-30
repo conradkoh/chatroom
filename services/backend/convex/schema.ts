@@ -2366,7 +2366,7 @@ export default defineSchema({
     .index('by_chatroomId', ['chatroomId'])
     .index('by_machineId', ['machineId']),
 
-  /** One row per machine: Docker readiness plus whether a Claude credential is stored locally. */
+  /** One row per machine: Docker readiness plus which provider credentials are stored locally. */
   chatroom_machineBreakoutCapabilities: defineTable({
     machineId: v.string(),
     docker: breakoutDockerCapabilityValidator,
@@ -2374,6 +2374,13 @@ export default defineSchema({
       configured: v.boolean(),
       kind: v.optional(breakoutCredentialKindValidator),
     }),
+    /** Absent for rows written before PR 3; read as `{ configured: false }`. */
+    opencodeCredential: v.optional(
+      v.object({
+        configured: v.boolean(),
+        kind: v.optional(breakoutCredentialKindValidator),
+      })
+    ),
     checkedAt: v.number(),
     updatedAt: v.number(),
   }).index('by_machineId', ['machineId']),
