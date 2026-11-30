@@ -2,7 +2,7 @@
  * PiSdkStreamAdapter — maps Pi SDK AgentSessionEvent stream to daemon log lines.
  */
 
-import type { AgentSessionEvent } from '@earendil-works/pi-coding-agent';
+import type { AgentSessionEvent, JsonAgentSessionEvent } from '@earendil-works/pi-coding-agent';
 
 import type { HarnessActivityEmitter } from '../../../../../services/service-interfaces.js';
 import {
@@ -13,6 +13,13 @@ import {
 } from '../agent-log-format.js';
 import { NativeStreamAdapterBase } from '../native-stream-adapter-base.js';
 import { assistantErrorOf, type MessageEndEvent } from './assistant-error.js';
+
+/**
+ * One Pi session event: the in-process SDK shape, or Pi's JSON/RPC wire shape, which drops the
+ * cumulative streaming snapshots (`message_update` carries deltas only). The fields this adapter
+ * reads are the same in both.
+ */
+export type PiSessionEvent = AgentSessionEvent | JsonAgentSessionEvent;
 
 export class PiSdkStreamAdapter extends NativeStreamAdapterBase {
   private textBuffer = '';
@@ -32,7 +39,7 @@ export class PiSdkStreamAdapter extends NativeStreamAdapterBase {
     super(logPrefix, emitLogLine, activityEmitter);
   }
 
-  handleEvent(event: AgentSessionEvent): void {
+  handleEvent(event: PiSessionEvent): void {
     this.notifyOutput(`pi-sdk.${event.type}`);
 
     switch (event.type) {

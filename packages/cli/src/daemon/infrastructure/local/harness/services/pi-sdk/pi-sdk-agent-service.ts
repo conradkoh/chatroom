@@ -11,13 +11,9 @@
  * crashing the daemon.
  */
 
-import type { ChildProcess } from 'node:child_process';
+import type { ChildProcess, ChildProcessWithoutNullStreams } from 'node:child_process';
 
-import type {
-  AgentSession,
-  AgentSessionEvent,
-  ModelRuntime,
-} from '@earendil-works/pi-coding-agent';
+import type { AgentSession, ModelRuntime } from '@earendil-works/pi-coding-agent';
 import { Effect } from 'effect';
 
 import {
@@ -25,16 +21,25 @@ import {
   getBundledPiSdkVersion,
   importBundledPiSdk,
 } from './pi-sdk-package.js';
-import { PiSdkStreamAdapter } from './pi-sdk-stream-adapter.js';
+import { PiSdkStreamAdapter, type PiSessionEvent } from './pi-sdk-stream-adapter.js';
 import {
   createHarnessActivityEmitter,
   type HarnessActivityEmitter,
 } from '../../../../../services/service-interfaces.js';
+import { BreakoutRuntimeError } from '../../../breakout/breakout-errors.js';
 import { buildAgentLogPrefix, formatAgentLogLine } from '../agent-log-format.js';
 import { BaseCLIAgentService, type CLIAgentServiceDeps } from '../base-cli-agent-service.js';
 import { DetectionResult } from '../detection-result.js';
+import { openPiRoom, spawnRoomPi } from './pi-room-rpc.js';
+import { PiRpcClient } from './pi-rpc-client.js';
 import { getPiSessionDir } from './pi-session-dir.js';
 import { expandPiModelVariantIds, parsePiSpawnModel, resolvePiThinkingLevel } from './pure.js';
+import {
+  getInstalledBreakoutExecTargets,
+  type BreakoutExecTarget,
+  type BreakoutExecTargetResolver,
+} from '../../../breakout/breakout-exec-target.js';
+import { createDockerCli, type DockerCli } from '../../../breakout/docker-cli.js';
 import type {
   SpawnContext,
   SpawnOptions,
@@ -51,6 +56,9 @@ type LoadedPiSdk = Awaited<ReturnType<typeof importBundledPiSdk>>;
 const PI_SDK_COMMAND = 'pi-sdk';
 const SESSION_CREATE_TIMEOUT_MS = 60_000;
 const PROMPT_TIMEOUT_MS = 3_600_000;
+const ABORT_TIMEOUT_MS = 5_000;
+/** A room's first `get_state` waits for the container's Pi to start, so it gets a longer window. */
+const RPC_STARTUP_TIMEOUT_MS = 60_000;
 
 let _sdkCache: LoadedPiSdk | undefined;
 let _sdkLoadError: unknown;
@@ -67,7 +75,12 @@ async function loadSdk(): Promise<LoadedPiSdk> {
   }
 }
 
-export type PiSdkAgentServiceDeps = CLIAgentServiceDeps;
+export type PiSdkAgentServiceDeps = CLIAgentServiceDeps & {
+  /** Present only in the daemon composition root; tests pass a fake resolver. */
+  breakoutTargets?: BreakoutExecTargetResolver | undefined;
+  /** Docker port for a room's container; defaults to the real adapter. */
+  breakoutDocker?: DockerCli | undefined;
+};
 
 let cachedSdkPackageVersion: string | undefined;
 
@@ -77,17 +90,72 @@ function getSdkPackageVersion(): string {
   return cachedSdkPackageVersion;
 }
 
+/**
+ * One live Pi session's turn transport: an in-process SDK session on the host, the RPC process in a
+ * room. The turn loop drives both through this seam, so the two paths cannot drift apart.
+ */
+interface PiTurnTransport {
+  /** Starts one prompt; resolves when that turn's run has settled. */
+  prompt(text: string): Promise<void>;
+  /** Streams this session's events until the returned unsubscribe is called. */
+  subscribe(cb: (event: PiSessionEvent) => void): () => void;
+  /** Aborts the in-flight run (bounded by the transport). */
+  abort(): Promise<void>;
+  /** Releases the session (host: dispose; room: close stdin). */
+  dispose(): void;
+}
+
+/** The room a session's Pi process runs in, kept so a resume can re-ensure its container. */
+interface RoomBinding {
+  chatroomId: string;
+  workingDir: string;
+}
+
 interface SdkSession {
-  session: AgentSession;
+  transport: PiTurnTransport;
   model: string;
   unsubscribe?: (() => void) | undefined;
-  keeper: ChildProcess;
+  /** Host keeper child. A room tracks the `docker exec` child instead and has no keeper. */
+  keeper?: ChildProcess | undefined;
+  /** The room's `docker exec -i` child; its patched `kill()` signals the container process too. */
+  containerChild?: ChildProcessWithoutNullStreams | undefined;
+  /** Set for a room session only. */
+  room?: RoomBinding | undefined;
   aborted: boolean;
-  /** System prompt prepended to the first injected turn when deferInitialTurn is set. */
+  /** System prompt prepended to the first injected turn when deferInitialTurn is set (host only). */
   storedSystemPrompt?: string | undefined;
   resumeResolve?: ((prompt: string) => void) | undefined;
   abortResolve?: (() => void) | undefined;
   pendingResumePrompt?: string | undefined;
+}
+
+/** The host transport: today's in-process AgentSession, with the same timeouts as before. */
+function hostTransport(session: AgentSession): PiTurnTransport {
+  return {
+    prompt: (text) => withTimeout(session.prompt(text), PROMPT_TIMEOUT_MS, 'session.prompt'),
+    subscribe: (cb) => session.subscribe(cb),
+    abort: () => withTimeout(session.abort(), ABORT_TIMEOUT_MS, 'session.abort'),
+    dispose: () => session.dispose(),
+  };
+}
+
+/** The room transport: Pi's RPC process in the container. `close()` ends stdin, so Pi shuts down. */
+function rpcTransport(client: PiRpcClient): PiTurnTransport {
+  return {
+    prompt: (text) => client.promptAndSettle(text, PROMPT_TIMEOUT_MS),
+    subscribe: (cb) => client.onEvent(cb),
+    abort: () => client.abort(ABORT_TIMEOUT_MS),
+    dispose: () => client.close(),
+  };
+}
+
+/** Pi's stderr is diagnostics, never protocol: each line becomes an agent log line. */
+function forwardPiStderr(
+  client: PiRpcClient,
+  logPrefix: string,
+  emitLogLine: (line: string) => void
+): void {
+  client.onStderrLine((line) => emitLogLine(formatAgentLogLine(logPrefix, 'stderr', line)));
 }
 
 function waitForResumeOrAbort(session: SdkSession): Promise<string | null> {
@@ -162,9 +230,44 @@ export class PiSdkAgentService extends BaseCLIAgentService {
   readonly command = PI_SDK_COMMAND;
 
   private readonly sessions = new Map<number, SdkSession>();
+  private readonly breakoutTargets: BreakoutExecTargetResolver | undefined;
+  private breakoutDocker: DockerCli | undefined;
 
   constructor(deps?: Partial<PiSdkAgentServiceDeps>) {
     super(deps);
+    this.breakoutTargets = deps?.breakoutTargets;
+    this.breakoutDocker = deps?.breakoutDocker;
+  }
+
+  private getBreakoutDocker(): DockerCli {
+    this.breakoutDocker ??= createDockerCli();
+    return this.breakoutDocker;
+  }
+
+  private breakoutResolver(): BreakoutExecTargetResolver | undefined {
+    return this.breakoutTargets ?? getInstalledBreakoutExecTargets();
+  }
+
+  /** No resolver: no directory can be a room, so only the breakout-root refusal runs. */
+  private hostRoom(workingDir: string): null {
+    this.assertNotBreakoutWorkingDir(workingDir);
+    return null;
+  }
+
+  /** A room turn, or null for a host directory. A null resolution still refuses a room directory. */
+  private async openRoom(
+    resolver: BreakoutExecTargetResolver,
+    chatroomId: string,
+    workingDir: string
+  ): Promise<BreakoutExecTarget | null> {
+    const target = await openPiRoom({
+      resolver,
+      docker: this.getBreakoutDocker(),
+      chatroomId,
+      workingDir,
+    });
+    if (!target) this.assertNotBreakoutWorkingDir(workingDir);
+    return target;
   }
 
   async isInstalled(): Promise<boolean> {
@@ -246,6 +349,7 @@ export class PiSdkAgentService extends BaseCLIAgentService {
     if (!session) {
       throw new Error(`No pi-sdk session for pid=${pid}`);
     }
+    if (session.room) await this.reensureRoom(session.room, pid);
     if (session.resumeResolve) {
       const resolve = session.resumeResolve;
       session.resumeResolve = undefined;
@@ -256,6 +360,28 @@ export class PiSdkAgentService extends BaseCLIAgentService {
     session.pendingResumePrompt = prompt;
   }
 
+  /**
+   * A room's Pi process lives in the room container, which may have been stopped while the session
+   * sat idle. Re-run the room's own checks before the next prompt, so the room is restarted — or
+   * refused with the room's documented message — instead of surfacing a raw transport error.
+   */
+  private async reensureRoom(room: RoomBinding, pid: number): Promise<void> {
+    const resolver = this.breakoutResolver();
+    const target = resolver
+      ? await openPiRoom({
+          resolver,
+          docker: this.getBreakoutDocker(),
+          chatroomId: room.chatroomId,
+          workingDir: room.workingDir,
+        })
+      : null;
+    if (target) return;
+    throw new BreakoutRuntimeError(
+      'BREAKOUT_CONTAINER_START_FAILED',
+      `Room session for pid=${pid} has no breakout container on this machine any more. Retire the room and create it again.`
+    );
+  }
+
   override async stop(pid: number): Promise<void> {
     const session = this.sessions.get(pid);
     if (session) {
@@ -263,7 +389,7 @@ export class PiSdkAgentService extends BaseCLIAgentService {
       session.abortResolve?.();
       session.unsubscribe?.();
       try {
-        await withTimeout(session.session.abort(), 5_000, 'session.abort');
+        await session.transport.abort();
       } catch (err) {
         console.warn(
           `[pi-sdk] session.abort for pid=${pid} failed:`,
@@ -271,12 +397,18 @@ export class PiSdkAgentService extends BaseCLIAgentService {
         );
       }
       try {
-        session.session.dispose();
+        session.transport.dispose();
       } catch {
         // Best-effort cleanup
       }
       try {
-        session.keeper.kill();
+        session.keeper?.kill();
+      } catch {
+        // May already be dead
+      }
+      try {
+        // The launcher's patched kill() also signals the container-side process.
+        session.containerChild?.kill('SIGTERM');
       } catch {
         // May already be dead
       }
@@ -341,24 +473,32 @@ export class PiSdkAgentService extends BaseCLIAgentService {
 
   private startRunningSession(args: {
     pid: number;
-    keeper: ChildProcess;
-    session: AgentSession;
+    transport: PiTurnTransport;
+    harnessSessionId: string;
     context: SpawnContext;
-    workingDir: string;
     model: string;
     initialPrompt: string;
     deferInitialTurn?: boolean | undefined;
     storedSystemPrompt?: string | undefined;
+    keeper?: ChildProcess | undefined;
+    /** The room's `docker exec` child; its exit is the room process's exit. */
+    containerChild?: ChildProcessWithoutNullStreams | undefined;
+    rpc?: PiRpcClient | undefined;
+    room?: RoomBinding | undefined;
   }): SpawnResult {
     const {
       pid,
-      keeper,
-      session,
+      transport,
+      harnessSessionId,
       context,
       model,
       initialPrompt,
       deferInitialTurn = false,
       storedSystemPrompt,
+      keeper,
+      containerChild,
+      rpc,
+      room,
     } = args;
 
     const entry = this.registerProcess(pid, context);
@@ -366,9 +506,11 @@ export class PiSdkAgentService extends BaseCLIAgentService {
     const logPrefix = buildAgentLogPrefix('pi-sdk', context);
 
     const sdkSession: SdkSession = {
-      session,
+      transport,
       model,
       keeper,
+      containerChild,
+      room,
       aborted: false,
       storedSystemPrompt,
     };
@@ -388,7 +530,11 @@ export class PiSdkAgentService extends BaseCLIAgentService {
       for (const cb of logLineCallbacks) cb(line);
     };
 
+    // Latched: the turn loop and a room's container exit can both end the process.
+    let finished = false;
     const finishExit = (code: number | null, signal: string | null) => {
+      if (finished) return;
+      finished = true;
       sdkSession.unsubscribe?.();
       this.sessions.delete(pid);
       this.deleteProcess(pid);
@@ -396,6 +542,16 @@ export class PiSdkAgentService extends BaseCLIAgentService {
         cb({ code, signal, context });
       }
     };
+
+    // A room's Pi process is the container child. Pi can die between turns, where the turn loop's
+    // own exit path never runs, so the exit is finished here and any loop waiting for a resume
+    // is released.
+    containerChild?.on('exit', (code, signal) => {
+      sdkSession.aborted = true;
+      sdkSession.abortResolve?.();
+      finishExit(code, signal);
+    });
+    if (rpc) forwardPiStderr(rpc, logPrefix, emitLogLine);
 
     this.runTurnLoop({
       session: sdkSession,
@@ -414,7 +570,7 @@ export class PiSdkAgentService extends BaseCLIAgentService {
 
     return {
       pid,
-      harnessSessionId: session.sessionId,
+      harnessSessionId,
       onExit: (cb) => {
         exitCallbacks.push(cb);
       },
@@ -507,19 +663,15 @@ export class PiSdkAgentService extends BaseCLIAgentService {
               entry,
             });
 
-            const onSessionEvent = (event: AgentSessionEvent) => {
+            const onSessionEvent = (event: PiSessionEvent) => {
               if (sdkSession.aborted) return;
               adapter.handleEvent(event);
             };
 
             sdkSession.unsubscribe?.();
-            sdkSession.unsubscribe = sdkSession.session.subscribe(onSessionEvent);
+            sdkSession.unsubscribe = sdkSession.transport.subscribe(onSessionEvent);
 
-            await withTimeout(
-              sdkSession.session.prompt(nextPrompt),
-              PROMPT_TIMEOUT_MS,
-              'session.prompt'
-            );
+            await sdkSession.transport.prompt(nextPrompt);
 
             if (sdkSession.aborted) {
               exitCode = 1;
@@ -546,12 +698,12 @@ export class PiSdkAgentService extends BaseCLIAgentService {
 
         sdkSession.unsubscribe?.();
         try {
-          sdkSession.session.dispose();
+          sdkSession.transport.dispose();
         } catch {
           // Best-effort cleanup
         }
         try {
-          sdkSession.keeper.kill();
+          sdkSession.keeper?.kill();
         } catch {
           // May already be dead
         }
@@ -563,7 +715,7 @@ export class PiSdkAgentService extends BaseCLIAgentService {
       if (exited) return;
       exited = true;
       try {
-        sdkSession.keeper.kill();
+        sdkSession.keeper?.kill();
       } catch {
         // May already be dead
       }
@@ -572,13 +724,28 @@ export class PiSdkAgentService extends BaseCLIAgentService {
   }
 
   async spawn(options: SpawnOptions): Promise<SpawnResult> {
-    this.assertNotBreakoutWorkingDir(options.workingDir);
     const deferInitialTurn = options.deferInitialTurn ?? false;
+    const resolver = this.breakoutResolver();
+    // Resolution (and its breakout-root refusal) comes first, exactly as the host path refused today.
+    const target = resolver
+      ? await this.openRoom(resolver, options.context.chatroomId, options.workingDir)
+      : this.hostRoom(options.workingDir);
     const model = requireHarnessModel(options.model, 'pi-sdk spawn');
+    return target
+      ? this.spawnInRoom({ options, target, model, deferInitialTurn })
+      : this.spawnOnHost({ options, model, deferInitialTurn });
+  }
+
+  /** The host spawn: a keeper process plus an in-process AgentSession on this machine. */
+  private async spawnOnHost(args: {
+    options: SpawnOptions;
+    model: string;
+    deferInitialTurn: boolean;
+  }): Promise<SpawnResult> {
+    const { options, model, deferInitialTurn } = args;
     const keeper = this.spawnKeeper(options.workingDir);
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- spawnKeeper validates pid
     const pid = keeper.pid!;
-    const context = options.context;
     const fullPrompt = deferInitialTurn ? '' : `${options.systemPrompt}\n\n${options.prompt}`;
 
     let session: AgentSession;
@@ -597,13 +764,75 @@ export class PiSdkAgentService extends BaseCLIAgentService {
     return this.startRunningSession({
       pid,
       keeper,
-      session,
-      context,
-      workingDir: options.workingDir,
+      transport: hostTransport(session),
+      harnessSessionId: session.sessionId,
+      context: options.context,
       model,
       initialPrompt: fullPrompt,
       deferInitialTurn,
       storedSystemPrompt: options.systemPrompt,
+    });
+  }
+
+  /**
+   * A room spawn: Pi runs in the room container, so the tracked pid is the `docker exec` child and
+   * there is no host keeper. The role system prompt travels on `--system-prompt`, and the first user
+   * turn is composed as the host path composes it. The local model catalog is never consulted: the
+   * container's Pi resolves the model, and this machine may hold no Pi auth.
+   */
+  private async spawnInRoom(args: {
+    options: SpawnOptions;
+    target: BreakoutExecTarget;
+    model: string;
+    deferInitialTurn: boolean;
+  }): Promise<SpawnResult> {
+    const { options, target, model, deferInitialTurn } = args;
+    const parsed = parsePiSpawnModel(model);
+    const thinking = resolvePiThinkingLevel(parsed.thinking);
+
+    const child = spawnRoomPi({
+      docker: this.getBreakoutDocker(),
+      target,
+      workingDir: options.workingDir,
+      resolvedConvexUrl: options.resolvedConvexUrl,
+      model: parsed.model,
+      ...(thinking ? { thinking } : {}),
+      systemPrompt: options.systemPrompt,
+    });
+    const pid = child.pid;
+    if (pid == null) {
+      throw new Error('Failed to spawn pi rpc process in the room container');
+    }
+
+    const client = new PiRpcClient(child);
+    let harnessSessionId: string;
+    try {
+      const state = await withTimeout(
+        client.getState(),
+        RPC_STARTUP_TIMEOUT_MS,
+        'pi rpc get_state'
+      );
+      if (state.sessionId.length === 0) {
+        throw new Error('pi rpc get_state returned no session id');
+      }
+      harnessSessionId = state.sessionId;
+    } catch (err) {
+      client.close();
+      child.kill('SIGTERM');
+      throw err;
+    }
+
+    return this.startRunningSession({
+      pid,
+      containerChild: child,
+      rpc: client,
+      room: { chatroomId: options.context.chatroomId, workingDir: options.workingDir },
+      transport: rpcTransport(client),
+      harnessSessionId,
+      context: options.context,
+      model,
+      initialPrompt: deferInitialTurn ? '' : `${options.systemPrompt}\n\n${options.prompt}`,
+      deferInitialTurn,
     });
   }
 }

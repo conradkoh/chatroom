@@ -1,8 +1,16 @@
 import { EventEmitter } from 'node:events';
 
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 
 import { PiSdkAgentService } from './pi-sdk-agent-service.js';
+import type { PiSdkAgentServiceDeps } from './pi-sdk-agent-service.js';
+import type { BreakoutExecTarget } from '../../../breakout/breakout-exec-target.js';
+import { getBreakoutWorkspaceDir } from '../../../breakout/breakout-paths.js';
+import {
+  createFakeDockerCli,
+  type FakeDockerCli,
+} from '../../../breakout/testing/fake-docker-cli.js';
+import type { SpawnOptions } from '../remote-agent-service.js';
 import { createSpawnPrompt } from '../spawn-prompt.js';
 import type { TurnCompletionResult } from '../turn-completion.js';
 
@@ -252,5 +260,349 @@ describe('PiSdkAgentService', () => {
       source: 'pi-sdk.prompt.resolved',
       error: 'provider 400',
     });
+  });
+});
+
+const PI_BINARY = 'pi';
+const ROOM_WORKSPACE = '/home/u/.chatroom/breakout/rooms/c1/workspace';
+const ROOM_SECRET = 'sk-oc-room';
+const ANTHROPIC_SECRET = 'sk-ant-oat-room';
+const CONTAINER = 'chatroom-breakout-c1';
+const EXEC_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const ROOM_SPAWN_CONTEXT = { machineId: 'm', chatroomId: 'c1', role: 'builder' };
+
+function roomTarget(overrides: Partial<BreakoutExecTarget> = {}): BreakoutExecTarget {
+  return {
+    chatroomId: 'c1',
+    containerName: CONTAINER,
+    hostWorkspaceDir: ROOM_WORKSPACE,
+    ensureRunning: vi.fn(async () => undefined),
+    credentials: {
+      opencode: { kind: 'api_key', secret: ROOM_SECRET, updatedAt: 1 },
+      anthropic: { kind: 'oauth_token', secret: ANTHROPIC_SECRET, updatedAt: 1 },
+    },
+    breakoutSessionId: 'session-1',
+    containerConvexUrl: null,
+    gatewayUrl: 'http://host.docker.internal:41000',
+    opencodeHostPort: vi.fn(async () => 54321),
+    ...overrides,
+  };
+}
+
+function piSpawnOptions(overrides: Partial<SpawnOptions> = {}): SpawnOptions {
+  return {
+    workingDir: ROOM_WORKSPACE,
+    systemPrompt: 'you are a helpful builder',
+    prompt: createSpawnPrompt('do the thing'),
+    model: 'opencode-go/deepseek-v4.1-flash[thinking=high]',
+    context: ROOM_SPAWN_CONTEXT,
+    resolvedConvexUrl: 'http://test:3210',
+    ...overrides,
+  };
+}
+
+/** A `kill` that lets `super.stop` finish at once: the group signal lands, the poll sees ESRCH. */
+function exitingKill() {
+  return vi
+    .fn()
+    .mockImplementationOnce(() => undefined)
+    .mockImplementationOnce(() => {
+      throw new Error('ESRCH');
+    });
+}
+
+/** The `docker exec` child's stdin records and a way to answer like Pi's stdout. */
+function attachRoomChild(docker: FakeDockerCli) {
+  const child = docker.children[0]!;
+  let written = '';
+  child.stdin.on('data', (chunk: Buffer) => {
+    written += chunk.toString();
+  });
+  const sent = () =>
+    written
+      .split('\n')
+      .filter((record) => record.length > 0)
+      .map((record) => JSON.parse(record) as Record<string, unknown>);
+  const print = (record: unknown) =>
+    child.stdout.emit('data', Buffer.from(`${JSON.stringify(record)}\n`));
+  return { child, sent, print };
+}
+
+/** Spawns into the room and answers the startup `get_state` the way Pi answers it. */
+async function spawnIntoRoom(options?: {
+  target?: BreakoutExecTarget | undefined;
+  breakoutTargets?: PiSdkAgentServiceDeps['breakoutTargets'];
+  spawnOptions?: Partial<SpawnOptions> | undefined;
+  docker?: FakeDockerCli | undefined;
+}) {
+  const docker = options?.docker ?? createFakeDockerCli();
+  const target = options?.target ?? roomTarget();
+  const hostSpawn = vi.fn();
+  const service = new PiSdkAgentService({
+    execSync: vi.fn(),
+    spawn: hostSpawn,
+    kill: exitingKill(),
+    breakoutTargets: options?.breakoutTargets ?? { resolve: async () => target },
+    breakoutDocker: docker,
+  });
+  const spawning = service.spawn(piSpawnOptions(options?.spawnOptions));
+  await vi.waitFor(() => expect(docker.children).toHaveLength(1));
+  const handle = attachRoomChild(docker);
+  // The client wrote `get_state` before the listener attached; buffered stdin arrives asynchronously.
+  await vi.waitFor(() => expect(handle.sent().at(-1)?.['type']).toBe('get_state'));
+  handle.print({
+    id: handle.sent().at(-1)?.['id'],
+    type: 'response',
+    command: 'get_state',
+    success: true,
+    data: { sessionId: 'pi-room-1' },
+  });
+  return { service, docker, target, hostSpawn, ...handle, result: await spawning };
+}
+
+describe('breakout room targets (pi-sdk)', () => {
+  /**
+   * The room's env is built from the daemon's own environment, so a run inside a Claude Code session
+   * would otherwise carry that session's CLAUDE_CODE_* variables into every assertion below. The
+   * variables are set aside for the test and restored afterwards.
+   */
+  let setAsideClaudeEnv: Record<string, string> = {};
+
+  beforeEach(() => {
+    mockCreateAgentSession.mockReset();
+    mockCreateAgentSession.mockResolvedValue({ session: stubAgentSession() });
+    mockModelRuntimeCreate.mockReset();
+    mockModelRuntimeCreate.mockResolvedValue(makeModelRuntime([BIG_PICKLE]));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    setAsideClaudeEnv = {};
+    for (const [key, value] of Object.entries(process.env)) {
+      if (key.startsWith('CLAUDE_CODE_') && value !== undefined) {
+        setAsideClaudeEnv[key] = value;
+        delete process.env[key];
+      }
+    }
+  });
+
+  afterEach(() => {
+    Object.assign(process.env, setAsideClaudeEnv);
+  });
+
+  it('runs pi --mode rpc --no-session in the container with only the opencode credential', async () => {
+    const target = roomTarget();
+    const { docker, result, hostSpawn, child, service } = await spawnIntoRoom({ target });
+
+    expect(docker.spawns).toHaveLength(1);
+    const args = docker.spawns[0]!.args;
+    expect(args.slice(0, 5)).toEqual(['exec', '-i', '-w', '/workspace', '-e']);
+    expect(args).toEqual(expect.arrayContaining([CONTAINER, '/usr/local/bin/chatroom-exec']));
+
+    const argvAfterSeparator = args.slice(args.indexOf('--') + 1);
+    expect(argvAfterSeparator).toEqual([
+      PI_BINARY,
+      '--mode',
+      'rpc',
+      '--no-session',
+      '--model',
+      'opencode-go/deepseek-v4.1-flash',
+      '--thinking',
+      'high',
+      '--system-prompt',
+      'you are a helpful builder',
+    ]);
+
+    const envNames = args.filter((arg, index) => args[index - 1] === '-e');
+    expect(envNames).toContain('OPENCODE_API_KEY');
+    expect(envNames).not.toContain('ANTHROPIC_API_KEY');
+    expect(envNames).not.toContain('CLAUDE_CODE_OAUTH_TOKEN');
+
+    const env = docker.spawns[0]!.env ?? {};
+    expect(env['OPENCODE_API_KEY']).toBe(ROOM_SECRET);
+    expect(Object.keys(env).filter((key) => /^(ANTHROPIC_|CLAUDE_CODE_)/.test(key))).toEqual([]);
+    expect(args.join(' ')).not.toContain(ROOM_SECRET);
+    expect(args.join(' ')).not.toContain(ANTHROPIC_SECRET);
+
+    expect(result.pid).toBe(child.pid);
+    expect(service.getTrackedProcesses().map((p) => p.pid)).toEqual([child.pid]);
+    expect(result.harnessSessionId).toBe('pi-room-1');
+    expect(hostSpawn).not.toHaveBeenCalled();
+    expect(mockCreateAgentSession).not.toHaveBeenCalled();
+    expect(mockModelRuntimeCreate).not.toHaveBeenCalled();
+  });
+
+  it('passes no --thinking flag when the model carries no thinking variant', async () => {
+    const { docker } = await spawnIntoRoom({
+      spawnOptions: { model: 'opencode-go/deepseek-v4.1-flash' },
+    });
+
+    const args = docker.spawns[0]!.args;
+    expect(args.slice(args.indexOf('--') + 1)).toEqual([
+      PI_BINARY,
+      '--mode',
+      'rpc',
+      '--no-session',
+      '--model',
+      'opencode-go/deepseek-v4.1-flash',
+      '--system-prompt',
+      'you are a helpful builder',
+    ]);
+  });
+
+  it('refuses a room without the opencode credential before the container is provisioned', async () => {
+    const target = roomTarget({ credentials: {} });
+    const docker = createFakeDockerCli();
+    const service = new PiSdkAgentService({
+      execSync: vi.fn(),
+      spawn: vi.fn(),
+      kill: exitingKill(),
+      breakoutTargets: { resolve: async () => target },
+      breakoutDocker: docker,
+    });
+
+    await expect(service.spawn(piSpawnOptions())).rejects.toMatchObject({
+      code: 'BREAKOUT_HARNESS_CREDENTIAL_MISSING',
+    });
+    expect(target.ensureRunning).not.toHaveBeenCalled();
+    expect(docker.calls).toEqual([]);
+    expect(docker.spawns).toEqual([]);
+  });
+
+  it('refuses a container without the pi binary before the RPC client starts', async () => {
+    const docker = createFakeDockerCli({
+      respond: (args) =>
+        args.includes(`command -v ${PI_BINARY} >/dev/null 2>&1`) ? { exitCode: 1 } : undefined,
+    });
+    const service = new PiSdkAgentService({
+      execSync: vi.fn(),
+      spawn: vi.fn(),
+      kill: exitingKill(),
+      breakoutTargets: { resolve: async () => roomTarget() },
+      breakoutDocker: docker,
+    });
+
+    await expect(service.spawn(piSpawnOptions())).rejects.toMatchObject({
+      code: 'BREAKOUT_HARNESS_UNSUPPORTED',
+    });
+    expect(docker.spawns).toEqual([]);
+  });
+
+  it('keeps today’s host path when the resolver answers null', async () => {
+    const resolve = vi.fn(async () => null);
+    const docker = createFakeDockerCli();
+    const hostKeeper = makeFakeChild(4321);
+    const deps = {
+      execSync: vi.fn(),
+      spawn: vi.fn().mockReturnValue(hostKeeper),
+      kill: vi.fn(),
+      breakoutTargets: { resolve },
+      breakoutDocker: docker,
+    };
+    const service = new PiSdkAgentService(deps);
+
+    const result = await service.spawn(
+      piSpawnOptions({ workingDir: '/tmp/test', model: 'opencode/big-pickle' })
+    );
+
+    expect(resolve).toHaveBeenCalledWith('c1', '/tmp/test');
+    expect(deps.spawn).toHaveBeenCalledWith(
+      process.execPath,
+      expect.any(Array),
+      expect.any(Object)
+    );
+    expect(mockCreateAgentSession).toHaveBeenCalled();
+    expect(docker.spawns).toEqual([]);
+    expect(result.pid).toBe(4321);
+  });
+
+  it('refuses a breakout directory that no resolver answers for', async () => {
+    const service = new PiSdkAgentService({
+      execSync: vi.fn(),
+      spawn: vi.fn(),
+      kill: vi.fn(),
+      breakoutTargets: { resolve: async () => null },
+      breakoutDocker: createFakeDockerCli(),
+    });
+
+    await expect(
+      service.spawn(piSpawnOptions({ workingDir: getBreakoutWorkspaceDir('c1') }))
+    ).rejects.toMatchObject({ code: 'BREAKOUT_HARNESS_UNSUPPORTED' });
+  });
+
+  it('defers the first turn until resumeTurn, then prompts the same live process', async () => {
+    const target = roomTarget();
+    const { service, result, sent, docker } = await spawnIntoRoom({
+      target,
+      spawnOptions: { deferInitialTurn: true },
+    });
+
+    expect(sent().filter((record) => record['type'] === 'prompt')).toEqual([]);
+
+    await service.resumeTurn(result.pid, 'resume prompt');
+    await vi.waitFor(() =>
+      expect(sent().filter((record) => record['type'] === 'prompt')).toHaveLength(1)
+    );
+    expect(sent().find((record) => record['type'] === 'prompt')).toMatchObject({
+      message: 'resume prompt',
+    });
+    expect(docker.spawns).toHaveLength(1);
+    expect(target.ensureRunning).toHaveBeenCalledTimes(2);
+  });
+
+  it('refuses a resume whose room container is gone, with the room’s documented message', async () => {
+    const resolve = vi.fn().mockResolvedValueOnce(roomTarget()).mockResolvedValue(null);
+    const { service, result } = await spawnIntoRoom({
+      breakoutTargets: { resolve },
+      spawnOptions: { deferInitialTurn: true },
+    });
+
+    await expect(service.resumeTurn(result.pid, 'x')).rejects.toMatchObject({
+      code: 'BREAKOUT_CONTAINER_START_FAILED',
+      message: expect.stringContaining('Retire the room and create it again'),
+    });
+  });
+
+  it('stop aborts the RPC, closes stdin and signals the container child', async () => {
+    const { service, result, sent, print, child, docker } = await spawnIntoRoom();
+
+    const stopping = service.stop(result.pid);
+    await vi.waitFor(() => expect(sent().some((record) => record['type'] === 'abort')).toBe(true));
+    const abortRequest = sent().find((record) => record['type'] === 'abort');
+    print({ id: abortRequest?.['id'], type: 'response', command: 'abort', success: true });
+    await stopping;
+
+    expect(child.stdin.writableEnded).toBe(true);
+    const execId = docker.spawns[0]!.args[docker.spawns[0]!.args.indexOf(CONTAINER) + 2]!;
+    expect(execId).toMatch(EXEC_UUID);
+    expect(docker.calls).toContainEqual({
+      args: ['exec', CONTAINER, '/usr/local/bin/chatroom-exec-kill', execId, 'SIGTERM'],
+      env: undefined,
+    });
+  });
+
+  it('surfaces Pi’s stderr as agent log lines, never as protocol', async () => {
+    const { result, docker } = await spawnIntoRoom();
+    const logLines: string[] = [];
+    result.onLogLine?.((line) => logLines.push(line));
+
+    docker.children[0]!.stderr.emit('data', Buffer.from('provider warmup failed\n'));
+
+    await vi.waitFor(() =>
+      expect(logLines).toContain('[pi-sdk:builder@c1 stderr] provider warmup failed')
+    );
+  });
+
+  it('finishes the process once when the room’s docker exec child exits', async () => {
+    const { service, result, docker } = await spawnIntoRoom();
+    const onExit = vi.fn();
+    result.onExit(onExit);
+
+    docker.children[0]!.emit('exit', 0, null);
+
+    expect(onExit).toHaveBeenCalledTimes(1);
+    expect(onExit).toHaveBeenCalledWith({ code: 0, signal: null, context: ROOM_SPAWN_CONTEXT });
+    expect(service.getTrackedProcesses()).toEqual([]);
+
+    // A stop after the process already finished must not report the exit a second time.
+    await service.stop(result.pid);
+    expect(onExit).toHaveBeenCalledTimes(1);
   });
 });
