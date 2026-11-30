@@ -26,11 +26,17 @@ export async function resolveAgentHarnessAvailability(
   if (chatroom?.breakoutParentId !== undefined) {
     return { harnesses: BREAKOUT_SUPPORTED_HARNESSES, source: 'breakout-image' };
   }
-  return { harnesses: await machineHarnesses(ctx, input.machineId), source: 'machine' };
+  return {
+    harnesses: await readMachineAvailableHarnesses(ctx, input.machineId),
+    source: 'machine',
+  };
 }
 
 /** The host machine's own harness report; empty when the machine has not reported yet. */
-async function machineHarnesses(ctx: Ctx, machineId: string): Promise<readonly string[]> {
+export async function readMachineAvailableHarnesses(
+  ctx: Ctx,
+  machineId: string
+): Promise<string[]> {
   const capabilities = await ctx.db
     .query('chatroom_machineCapabilities')
     .withIndex('by_machineId', (q) => q.eq('machineId', machineId))

@@ -31,6 +31,7 @@ import { requireMachineOwner } from './auth/cli/machineAccess';
 import { requireSession } from './auth/session';
 import { validateWorkingDir } from './workspacePathSecurity';
 import { getTeamPreset } from '../src/domain/entities/team-presets';
+import { readMachineAvailableHarnesses } from '../src/domain/usecase/agent/assert-agent-harness-available';
 import type {
   ImportChunk,
   ImportHeader,
@@ -56,7 +57,7 @@ export const preflight = query({
     await requireSession(ctx, a.sessionId);
     const machine = await requireMachine(ctx, a.machineId);
     await requireOwnedMachine(ctx, a.sessionId, a.machineId);
-    const availableHarnesses = await readAvailableHarnesses(ctx, a.machineId);
+    const availableHarnesses = await readMachineAvailableHarnesses(ctx, a.machineId);
 
     return {
       hostname: machine.hostname,
@@ -231,17 +232,6 @@ async function requireOwnedMachine(
     throw error;
   }
   return auth;
-}
-
-async function readAvailableHarnesses(
-  ctx: QueryCtx | MutationCtx,
-  machineId: string
-): Promise<string[]> {
-  const capabilities = await ctx.db
-    .query('chatroom_machineCapabilities')
-    .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
-    .first();
-  return capabilities?.availableHarnesses ?? [];
 }
 
 function isValidWorkingDir(dir: string): boolean {
