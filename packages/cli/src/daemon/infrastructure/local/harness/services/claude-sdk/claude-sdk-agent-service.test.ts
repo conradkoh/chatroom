@@ -4,12 +4,12 @@ import { describe, expect, it, vi, beforeEach, afterEach, type MockInstance } fr
 
 import {
   ClaudeSdkAgentService,
-  installClaudeBreakoutTargets,
   resetClaudeSdkModuleCacheForTests,
   type ClaudeSdkAgentServiceDeps,
 } from './claude-sdk-agent-service.js';
 import { TEST_MODEL_CLAUDE } from '../../../../../../testing/test-models.js';
 import type { HarnessActivitySignal } from '../../../../../services/agent-process-service/index.js';
+import { installBreakoutExecTargets } from '../../../breakout/breakout-exec-target.js';
 import { createFakeDockerCli } from '../../../breakout/testing/fake-docker-cli.js';
 import { createSpawnPrompt } from '../spawn-prompt.js';
 
@@ -549,10 +549,13 @@ describe('ClaudeSdkAgentService breakout room targets', () => {
       containerName: 'chatroom-breakout-c1',
       hostWorkspaceDir: ROOM_WORKSPACE,
       ensureRunning: vi.fn(async () => undefined),
-      credential: { kind: 'oauth_token' as const, secret: 'sk-ant-oat-x', updatedAt: 0 },
+      credentials: {
+        anthropic: { kind: 'oauth_token' as const, secret: 'sk-ant-oat-x', updatedAt: 0 },
+      },
       breakoutSessionId: 'session-1',
       containerConvexUrl: null,
       gatewayUrl: 'http://host.docker.internal:41000',
+      opencodeHostPort: async () => 54321,
       ...overrides,
     };
   }
@@ -597,12 +600,12 @@ describe('ClaudeSdkAgentService breakout room targets', () => {
     const service = new ClaudeSdkAgentService(
       createMockDeps({ spawn: vi.fn().mockReturnValue(makeFakeChild()) })
     );
-    installClaudeBreakoutTargets({ resolve: async () => target });
+    installBreakoutExecTargets({ resolve: async () => target });
 
     try {
       await service.spawn(spawnInput(ROOM_WORKSPACE));
     } finally {
-      installClaudeBreakoutTargets(null);
+      installBreakoutExecTargets(null);
     }
 
     await vi.waitFor(() => expect(mockQueryFn).toHaveBeenCalledTimes(1));
@@ -674,8 +677,8 @@ describe('ClaudeSdkAgentService breakout room targets', () => {
       })
     );
 
-    installClaudeBreakoutTargets({ resolve: async () => target });
-    installClaudeBreakoutTargets(null);
+    installBreakoutExecTargets({ resolve: async () => target });
+    installBreakoutExecTargets(null);
     await service.spawn(spawnInput(ROOM_WORKSPACE));
 
     await vi.waitFor(() => expect(mockQueryFn).toHaveBeenCalledTimes(1));

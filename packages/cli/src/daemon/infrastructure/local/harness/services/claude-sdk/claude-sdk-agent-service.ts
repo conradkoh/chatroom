@@ -25,15 +25,16 @@ import {
   createHarnessActivityEmitter,
   type HarnessActivityEmitter,
 } from '../../../../../services/service-interfaces.js';
-import type { DockerCli } from '../../../breakout/docker-cli.js';
+import {
+  getInstalledBreakoutExecTargets,
+  type BreakoutExecTarget,
+  type BreakoutExecTargetResolver,
+} from '../../../breakout/breakout-exec-target.js';
+import { createDockerCli, type DockerCli } from '../../../breakout/docker-cli.js';
+import { createDockerExecClaudeSpawner } from '../../../breakout/docker-exec-launcher.js';
 import { buildAgentLogPrefix, formatAgentLogLine } from '../agent-log-format.js';
 import { BaseCLIAgentService, type CLIAgentServiceDeps } from '../base-cli-agent-service.js';
 import { decodeClaudeVariant } from './claude-models.js';
-import { createDockerCli } from '../../../breakout/docker-cli.js';
-import {
-  createDockerExecClaudeSpawner,
-  type BreakoutExecTarget,
-} from '../../../breakout/docker-exec-claude-launcher.js';
 import { DetectionResult } from '../detection-result.js';
 import type {
   SpawnContext,
@@ -81,22 +82,6 @@ async function loadSdk(): Promise<LoadedClaudeSdk> {
     _sdkLoadError = err;
     throw err;
   }
-}
-
-/** The only surface the SDK service needs from the breakout runtime registry. */
-export interface BreakoutExecTargetResolver {
-  resolve(chatroomId: string, workingDir: string): Promise<BreakoutExecTarget | null>;
-}
-
-/**
- * Process-wide breakout resolver, installed by the daemon composition root. Machine registration
- * initialises the harness registry before the daemon session exists, so the resolver cannot be
- * passed at construction; this slot is read on every spawn.
- */
-let installedBreakoutTargets: BreakoutExecTargetResolver | undefined;
-
-export function installClaudeBreakoutTargets(resolver: BreakoutExecTargetResolver | null): void {
-  installedBreakoutTargets = resolver ?? undefined;
 }
 
 export type ClaudeSdkAgentServiceDeps = CLIAgentServiceDeps & {
@@ -217,7 +202,7 @@ export class ClaudeSdkAgentService extends BaseCLIAgentService {
     chatroomId: string,
     workingDir: string
   ): Promise<BreakoutExecTarget | null> {
-    const resolver = this.breakoutTargets ?? installedBreakoutTargets;
+    const resolver = this.breakoutTargets ?? getInstalledBreakoutExecTargets();
     if (!resolver) return null;
     return resolver.resolve(chatroomId, workingDir);
   }

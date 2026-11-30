@@ -7,7 +7,7 @@ import type { BreakoutRuntimeSpec } from '../../infrastructure/local/breakout/br
 
 const CHATROOM = 'room1';
 const WORKSPACE = '/home/u/.chatroom/breakout/rooms/room1/workspace';
-const IMAGE = 'ghcr.io/conradkoh/chatroom-breakout-claude:1.2.3';
+const IMAGE = 'ghcr.io/conradkoh/chatroom-breakout:1.2.3';
 
 function liveSpec(overrides: Partial<BreakoutRuntimeSpec> = {}): BreakoutRuntimeSpec {
   return {

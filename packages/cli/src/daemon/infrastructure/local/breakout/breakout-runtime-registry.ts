@@ -1,9 +1,9 @@
 /**
  * The daemon's view of one breakout room at spawn time: is this working directory a room, which
- * container runs it, which session does the container use.
+ * container runs it, which session does the container use, which provider credentials it may use.
  *
- * `resolve` is the `ClaudeSdkAgentService` seam: it returns null for every host directory, so the
- * host spawn path is byte-for-byte unchanged for main rooms.
+ * `resolve` is the `BreakoutExecTargetResolver` seam every container harness consults: it returns
+ * null for every host directory, so the host spawn path is byte-for-byte unchanged for main rooms.
  */
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -14,11 +14,14 @@ import { breakoutContainerName } from '@workspace/backend/src/domain/entities/br
 
 import {
   breakoutHomeVolumeName,
+  BREAKOUT_OPENCODE_CONTAINER_PORT,
   ensureBreakoutContainer,
   resolveBreakoutImageRef,
+  resolvePublishedPort,
   toContainerConvexUrl,
 } from './breakout-container-runtime.js';
 import { BreakoutRuntimeError } from './breakout-errors.js';
+import type { BreakoutExecTarget } from './breakout-exec-target.js';
 import type { BreakoutGatewayRuntime } from './breakout-gateway-runtime.js';
 import {
   getBreakoutRoomDir,
@@ -27,11 +30,10 @@ import {
   isUnderBreakoutRoot,
 } from './breakout-paths.js';
 import type { DockerCli } from './docker-cli.js';
-import type { BreakoutExecTarget } from './docker-exec-claude-launcher.js';
 import { api, type Id } from '../../../../api.js';
 import {
-  readBreakoutCredential,
-  type BreakoutCredential,
+  readBreakoutCredentials,
+  type BreakoutCredentials,
 } from '../../../../infrastructure/breakout/breakout-credential-store.js';
 import type { BackendOps } from '../../../../infrastructure/deps/index.js';
 import { asConvexSessionId, type SessionId } from '../../../entry/daemon-types.js';
@@ -76,7 +78,7 @@ export interface BreakoutRuntimeRegistryDeps {
   homeDir?: string | undefined;
   hostUid?: number | undefined;
   hostGid?: number | undefined;
-  readCredential?: ((convexUrl: string) => Promise<BreakoutCredential | null>) | undefined;
+  readCredentials?: ((convexUrl: string) => Promise<BreakoutCredentials>) | undefined;
 }
 
 const RUNTIME_FILE_MODE = 0o600;
@@ -108,6 +110,30 @@ function hostIdentity(deps: BreakoutRuntimeRegistryDeps): { hostUid: number; hos
   return {
     hostUid: deps.hostUid ?? process.getuid?.() ?? 1000,
     hostGid: deps.hostGid ?? process.getgid?.() ?? 1000,
+  };
+}
+
+/**
+ * The room's published OpenCode port, looked up once per target. A container created before the
+ * port was published has none, and refuses with a re-provision message instead of being recreated.
+ */
+function memoisedOpencodeHostPort(docker: DockerCli, containerName: string): () => Promise<number> {
+  let port: number | undefined;
+  return async () => {
+    if (port !== undefined) return port;
+    const published = await resolvePublishedPort(
+      docker,
+      containerName,
+      BREAKOUT_OPENCODE_CONTAINER_PORT
+    );
+    if (published === null) {
+      throw new BreakoutRuntimeError(
+        'BREAKOUT_CONTAINER_START_FAILED',
+        `Room container ${containerName} publishes no OpenCode port (it was created before OpenCode support). Retire the room and create it again.`
+      );
+    }
+    port = published;
+    return published;
   };
 }
 
@@ -146,8 +172,7 @@ export function createBreakoutRuntimeRegistry(
   deps: BreakoutRuntimeRegistryDeps
 ): BreakoutRuntimeRegistry {
   const home = deps.homeDir;
-  const readCredential =
-    deps.readCredential ?? ((convexUrl: string) => readBreakoutCredential(convexUrl, 'anthropic'));
+  const readCredentials = deps.readCredentials ?? readBreakoutCredentials;
   const convexSessionId = asConvexSessionId(deps.sessionId);
 
   const getRoomSpec = async (chatroomId: string): Promise<BreakoutRuntimeSpec | null> =>
@@ -235,27 +260,24 @@ export function createBreakoutRuntimeRegistry(
     if (!isUnderBreakoutRoot(workingDir, home)) return null;
 
     const spec = await requireLiveSpec(chatroomId);
-    const credential = await readCredential(deps.convexUrl);
-    if (!credential) {
-      throw new BreakoutRuntimeError(
-        'BREAKOUT_CLAUDE_CREDENTIAL_MISSING',
-        'No Claude credential is stored for breakout rooms on this machine. Run `chatroom machine breakout-credential set`.'
-      );
-    }
+    // Every provider's credential: the harness picks the one it needs at exec time.
+    const credentials = await readCredentials(deps.convexUrl);
     const session = await ensureSession(chatroomId);
     const workspaceDir = getBreakoutWorkspaceDir(spec.chatroomId, home);
     // Starts the gateway before the turn can run, so the room's `chatroom breakout handoff` has a URL.
     const gateway = await deps.gateway.ensureStarted();
+    const containerName = spec.containerName || breakoutContainerName(spec.chatroomId);
 
     return {
       chatroomId: spec.chatroomId,
-      containerName: spec.containerName || breakoutContainerName(spec.chatroomId),
+      containerName,
       hostWorkspaceDir: workspaceDir,
       ensureRunning: () => ensureRoomContainer(deps, spec, workspaceDir),
-      credential,
+      credentials,
       breakoutSessionId: session.sessionId,
       containerConvexUrl: containerConvexUrlFor(deps.convexUrl),
       gatewayUrl: gateway.containerUrl,
+      opencodeHostPort: memoisedOpencodeHostPort(deps.docker, containerName),
     };
   };
 
