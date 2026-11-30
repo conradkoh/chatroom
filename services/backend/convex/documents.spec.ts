@@ -397,8 +397,8 @@ describe('document timeline events', () => {
       content: `# Design: contract\n\n${BODY_MARKER}\n`,
     });
 
-    const v1Row = (await documentRows(chatroomId)).find((row) => row.documentId === v1.documentId)!;
-    const v1Snapshot = { ...v1Row };
+    const v1Row = (await documentRows(chatroomId)).find((row) => row.documentId === v1.documentId);
+    const v1Snapshot = structuredClone(v1Row);
 
     const v2 = await t.mutation(api.documents.revise, {
       sessionId,
@@ -425,7 +425,13 @@ describe('document timeline events', () => {
       v2.documentId,
       v3.documentId,
     ]);
-    expect(v1Row).toEqual(v1Snapshot);
+    // Re-read v1 after both revises: this is what proves R2's "the earlier row's content,
+    // label and version are unchanged". A deep snapshot means an in-place edit is caught too.
+    const v1After = (await documentRows(chatroomId)).find(
+      (row) => row.documentId === v1.documentId
+    );
+    expect(v1After).toBeDefined();
+    expect(v1After).toEqual(v1Snapshot);
     expect(v2Row.documentLabel).toBe('Design: contract, revised');
     expect(await groupLatestRows(v1.groupId)).toEqual([v3.documentId]);
   });

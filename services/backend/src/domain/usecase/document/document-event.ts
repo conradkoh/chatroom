@@ -85,9 +85,10 @@ function stripInlineMarkdown(text: string): string {
     .trim();
 }
 
-/** The first unfenced `# ` heading's text, markdown stripped; `''` when none survives. */
+/** Raw text of every unfenced `# ` heading in document order (trailing `#`s removed, markdown intact). */
 // fallow-ignore-next-line complexity
-function firstUnfencedH1(lines: string[]): string {
+function unfencedH1Texts(lines: string[]): string[] {
+  const texts: string[] = [];
   let fence: OpenFence | null = null;
   for (const line of lines) {
     const trimmed = line.trim();
@@ -99,13 +100,19 @@ function firstUnfencedH1(lines: string[]): string {
         continue;
       }
       const heading = H1_PATTERN.exec(trimmed);
-      if (heading) {
-        const text = stripInlineMarkdown((heading[1] ?? '').replace(CLOSING_HASHES_PATTERN, ''));
-        if (text.length > 0) return text;
-      }
+      if (heading) texts.push((heading[1] ?? '').replace(CLOSING_HASHES_PATTERN, ''));
     } else if (isFenceCloser(trimmed, fence)) {
       fence = null;
     }
+  }
+  return texts;
+}
+
+/** The first unfenced `# ` heading whose text survives inline-markdown stripping; `''` when none does. */
+function firstHeadingLabel(lines: string[]): string {
+  for (const raw of unfencedH1Texts(lines)) {
+    const text = stripInlineMarkdown(raw);
+    if (text.length > 0) return text;
   }
   return '';
 }
@@ -128,8 +135,7 @@ function filenameStem(filename: string): string {
 // fallow-ignore-next-line unused-export
 export function deriveDocumentLabel(content: string, filename: string): string {
   const lines = content.replace(/\r\n/g, '\n').split('\n');
-  const heading = stripInlineMarkdown(firstUnfencedH1(withoutFrontmatter(lines)));
-  const fromHeading = truncateLabel(heading);
+  const fromHeading = truncateLabel(firstHeadingLabel(withoutFrontmatter(lines)));
   if (fromHeading.length > 0) return fromHeading;
   const fromFilename = truncateLabel(filenameStem(filename));
   return fromFilename.length > 0 ? fromFilename : UNTITLED_DOCUMENT_LABEL;
