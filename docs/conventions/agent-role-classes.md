@@ -90,7 +90,7 @@ they group under `unclassified`. The audit covers builtin roles only.
 - **A prompt that appears to grant edits to a non-`work` role:** it is a finding. The class is the
   ceiling; narrow the prose or reclassify deliberately, never silently.
 - **A new document kind or author:** check the author's class policy lists the kind (C4).
-- **A UI grouping change:** group with `groupAgentRolesByClass`; never hand-roll a second class table.
+- **A UI grouping change:** group with `groupAgentRolesByClass`; never hand-roll a second class table, and present each class in the agent sidebar as one muted, non-interactive label followed by that class's rows and then that class's `Ephemeral (n)` disclosure — never as a per-row class marker.
 
 Commands:
 
