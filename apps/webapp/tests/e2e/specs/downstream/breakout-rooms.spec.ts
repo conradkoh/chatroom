@@ -20,6 +20,8 @@ const SUITE_TIMEOUT_MS = 180_000;
 type ParentSeed = {
   parentChatroomId: Id<'chatroom_rooms'>;
   parentName: string;
+  /** The seeded machine, so a test can report a provider credential later. */
+  machineId: string;
   /** A message in the parent's conversation; proves the room never leaks it. */
   parentMessage: string;
 };
@@ -29,12 +31,16 @@ function activityBar(page: Page) {
 }
 
 /**
- * Seeds what the wizard would create: an online machine with Docker + a stored Claude credential,
- * then a parent chatroom whose primary workspace lives on that machine.
+ * Seeds what the wizard would create: an online machine with Docker and a stored provider
+ * credential, then a parent chatroom whose primary workspace lives on that machine.
+ *
+ * `credential: 'none'` reports Docker ready with no provider credential, which is the
+ * `no_breakout_credential` gate.
  */
 async function seedReadyParent(
   client: ConvexHttpClient,
-  sessionId: SessionId
+  sessionId: SessionId,
+  { credential = 'claude' }: { credential?: 'claude' | 'none' } = {}
 ): Promise<ParentSeed> {
   const machineId = await seedConnectedMachine(client, sessionId, {
     hostname: 'e2e-breakout',
@@ -46,7 +52,8 @@ async function seedReadyParent(
     availableHarnesses: ['claude-sdk'],
     breakout: {
       docker: { state: 'ready' },
-      claudeCredential: { configured: true, kind: 'oauth_token' },
+      claudeCredential:
+        credential === 'claude' ? { configured: true, kind: 'oauth_token' } : { configured: false },
     },
   });
   const workingDir = `/tmp/e2e-breakout-${crypto.randomUUID()}`;
@@ -69,6 +76,7 @@ async function seedReadyParent(
   return {
     parentChatroomId: chatroomId,
     parentName: workingDir.split('/').pop() ?? workingDir,
+    machineId,
     parentMessage,
   };
 }
@@ -102,6 +110,22 @@ async function openBreakoutList(page: Page): Promise<void> {
     .getByRole('button', { name: /^Breakout Rooms/ })
     .click();
   await expect(page.getByTestId('breakout-rooms-view')).toBeVisible();
+}
+
+/**
+ * Opens the planner's agent config modal and returns the harness picker's option rows. The
+ * picker's trigger carries `title="Select Harness"`; each row is `role="option"` with the display
+ * label. The picker is disabled until the panel resolves a machine and its harness list, so the
+ * helper waits for it to be enabled — that wait is also what proves the list is not empty.
+ */
+async function openHarnessPicker(page: Page) {
+  await page.getByTestId('agent-sidebar-row-planner').click();
+  const modal = page.getByTestId('agent-config-modal');
+  await expect(modal).toBeVisible();
+  const trigger = modal.getByTitle('Select Harness');
+  await expect(trigger).toBeEnabled();
+  await trigger.click();
+  return page.getByRole('option');
 }
 
 /** Creates a room with a blank name and returns its chatroom id and auto-name. */
@@ -153,9 +177,9 @@ async function waitForBackend(url: string): Promise<void> {
 }
 
 test.describe('Breakout rooms', { tag: [TAG_DOWNSTREAM] }, () => {
-  // Both tests seed a parent, create a room and drive the dashboard. Neither needs a container
-  // (a provisioning room accepts and queues messages), but the create round trip and two full
-  // dashboard flows need more than the default 30s per-test budget.
+  // Four tests need no container: the three room flows (a provisioning room accepts and queues
+  // messages) and the harness list and credential gate, which read the read models only. The
+  // create round trips and full dashboard flows need more than the default 30s per-test budget.
   test.describe.configure({ timeout: SUITE_TIMEOUT_MS });
   // The agent sidebar (team label) is a desktop surface.
   test.use({ viewport: { width: 1440, height: 1000 } });
@@ -409,5 +433,106 @@ test.describe('Breakout rooms', { tag: [TAG_DOWNSTREAM] }, () => {
     expect(released).toBeDefined();
     expect(released!.status).toBe('backlog');
     expect('breakoutClaim' in released!).toBe(false);
+  });
+
+  test('offers the room image harnesses inside a room and the host harnesses in a main room', async ({
+    authenticatedPage: page,
+  }) => {
+    const sessionId = await readSessionId(page);
+    const client = new ConvexHttpClient(getConvexUrl());
+    const { parentChatroomId, machineId } = await seedReadyParent(client, sessionId);
+
+    // Main room: the host machine reports only claude-sdk, so that is the only option.
+    await page.goto(`/app/chatroom?id=${parentChatroomId}`);
+    await dismissSetupChecklist(page);
+    await expect(await openHarnessPicker(page)).toHaveText(['Claude (SDK)']);
+
+    // The same machine, inside a room: the room image's contract, not the host report. A room needs
+    // an active workspace for the agent panel, and a message so its dashboard is not in setup mode;
+    // neither needs a container.
+    const { chatroomId: roomId } = await client.mutation(api.breakoutRooms.createBreakoutRoom, {
+      sessionId,
+      parentChatroomId,
+      clientRequestId: crypto.randomUUID(),
+    });
+    await client.mutation(api.workspaces.registerWorkspace, {
+      sessionId,
+      chatroomId: roomId,
+      machineId,
+      workingDir: `/tmp/e2e-breakout-room-${crypto.randomUUID()}`,
+      hostname: 'e2e-breakout',
+      registeredBy: 'e2e',
+    });
+    await client.mutation(api.messages.sendMessage, {
+      sessionId,
+      chatroomId: roomId,
+      senderRole: 'user',
+      content: `room-harness-${crypto.randomUUID()}`,
+      type: 'message',
+    });
+
+    await page.goto(`/app/chatroom?id=${roomId}`);
+    await dismissSetupChecklist(page);
+    await expect(await openHarnessPicker(page)).toHaveText([
+      'Claude (SDK)',
+      'OpenCode (SDK)',
+      'Pi (SDK)',
+    ]);
+  });
+
+  test('gates room creation on a provider credential and unblocks on an OpenCode key', async ({
+    authenticatedPage: page,
+  }) => {
+    const sessionId = await readSessionId(page);
+    const client = new ConvexHttpClient(getConvexUrl());
+    const { parentChatroomId, machineId } = await seedReadyParent(client, sessionId, {
+      credential: 'none',
+    });
+
+    await page.goto(`/app/chatroom?id=${parentChatroomId}`);
+    await dismissSetupChecklist(page);
+    await openBreakoutList(page);
+
+    const notice = page.getByTestId('breakout-availability-notice');
+    await expect(notice).toHaveAttribute('data-blocked-reason', 'no_breakout_credential');
+    await expect(notice).toContainText(
+      'No breakout credential is stored on e2e-breakout. Store a Claude token or an OpenCode key.'
+    );
+    // One copyable command per missing provider, with the exact CLI text.
+    await expect(page.getByTestId('breakout-credential-command-anthropic')).toContainText(
+      'chatroom machine breakout-credential set'
+    );
+    await expect(page.getByTestId('breakout-credential-command-opencode')).toContainText(
+      'chatroom machine breakout-credential set --provider opencode'
+    );
+    await expect(page.getByTestId('breakout-rooms-new')).toBeDisabled();
+
+    // The CLI reports presence only; this is the same write `set --provider opencode` performs.
+    await client.mutation(api.breakoutRooms.updateMachineBreakoutCredentialStatus, {
+      sessionId,
+      machineId,
+      provider: 'opencode',
+      configured: true,
+      kind: 'api_key',
+    });
+
+    await expect(notice).toHaveCount(0);
+    const create = page.getByTestId('breakout-rooms-new');
+    await expect(create).toBeEnabled();
+    await create.click();
+
+    const dialog = page.getByTestId('create-breakout-room-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId('breakout-availability-notice')).toHaveCount(0);
+    await expect(dialog).toContainText('OpenCode key: stored on e2e-breakout');
+    const submit = dialog.getByTestId('create-breakout-room-submit');
+    await expect(submit).toBeEnabled();
+    await submit.click();
+    await expect(page.getByTestId('breakout-rooms-status')).toHaveText(
+      /Breakout \d+ is starting\./,
+      {
+        timeout: CREATE_TIMEOUT_MS,
+      }
+    );
   });
 });
