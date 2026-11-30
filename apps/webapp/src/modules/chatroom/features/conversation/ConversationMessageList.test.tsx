@@ -114,7 +114,9 @@ function renderList(ui: React.ReactElement) {
 
 describe('scroll pinning and jump chip', () => {
   it('shows jump chip when scrolled away from bottom', () => {
-    renderList(<ConversationMessageList events={[makeEvent('msg-1')]} pageId="a1" />);
+    renderList(
+      <ConversationMessageList events={[makeEvent('msg-1')]} pageId="a1" chatroomId="room-1" />
+    );
 
     const list = document.querySelector(
       '[data-testid="conversation-message-list"]'
@@ -129,7 +131,7 @@ describe('scroll pinning and jump chip', () => {
 
   it('positions jump chip above contained timeline rows with long feed', () => {
     const events = Array.from({ length: 40 }, (_, index) => makeEvent(`msg-${index}`));
-    renderList(<ConversationMessageList events={events} pageId="a1" />);
+    renderList(<ConversationMessageList events={events} pageId="a1" chatroomId="room-1" />);
 
     const list = document.querySelector(
       '[data-testid="conversation-message-list"]'
@@ -147,7 +149,9 @@ describe('scroll pinning and jump chip', () => {
   });
 
   it('hides jump chip when at bottom (pinned)', () => {
-    renderList(<ConversationMessageList events={[makeEvent('msg-1')]} pageId="a1" />);
+    renderList(
+      <ConversationMessageList events={[makeEvent('msg-1')]} pageId="a1" chatroomId="room-1" />
+    );
 
     const list = document.querySelector(
       '[data-testid="conversation-message-list"]'
@@ -158,7 +162,9 @@ describe('scroll pinning and jump chip', () => {
   });
 
   it('clicking jump chip scrolls to bottom and hides chip', () => {
-    renderList(<ConversationMessageList events={[makeEvent('msg-1')]} pageId="a1" />);
+    renderList(
+      <ConversationMessageList events={[makeEvent('msg-1')]} pageId="a1" chatroomId="room-1" />
+    );
 
     const list = document.querySelector(
       '[data-testid="conversation-message-list"]'
@@ -189,14 +195,16 @@ describe('scroll pinning and jump chip', () => {
 
   it('dispatches scroll on pageId change to unpin', () => {
     const events = [makeEvent('msg-1')];
-    const { rerender } = renderList(<ConversationMessageList events={events} pageId="a1" />);
+    const { rerender } = renderList(
+      <ConversationMessageList events={events} pageId="a1" chatroomId="room-1" />
+    );
 
     const list = document.querySelector(
       '[data-testid="conversation-message-list"]'
     ) as HTMLDivElement;
     setScrollMetrics(list, { clientHeight: 400, scrollHeight: 1200, scrollTop: 800 });
 
-    rerender(<ConversationMessageList events={events} pageId="a2" />);
+    rerender(<ConversationMessageList events={events} pageId="a2" chatroomId="room-1" />);
 
     expect(list.scrollTop).toBe(0);
     expect(
@@ -208,20 +216,24 @@ describe('scroll pinning and jump chip', () => {
 describe('ConversationMessageList', () => {
   it('scrolls to top when pageId changes', () => {
     const events = [makeEvent('msg-1')];
-    const { rerender } = renderList(<ConversationMessageList events={events} pageId="page-1" />);
+    const { rerender } = renderList(
+      <ConversationMessageList events={events} pageId="page-1" chatroomId="room-1" />
+    );
 
     const list = document.querySelector(
       '[data-testid="conversation-message-list"]'
     ) as HTMLDivElement;
     list.scrollTop = 500;
 
-    rerender(<ConversationMessageList events={events} pageId="page-2" />);
+    rerender(<ConversationMessageList events={events} pageId="page-2" chatroomId="room-1" />);
 
     expect(list.scrollTop).toBe(0);
   });
 
   it('uses timeline scroll container with scrollbar width variable', () => {
-    renderList(<ConversationMessageList events={[makeEvent('msg-1')]} pageId="a1" />);
+    renderList(
+      <ConversationMessageList events={[makeEvent('msg-1')]} pageId="a1" chatroomId="room-1" />
+    );
     const list = document.querySelector(
       '[data-testid="conversation-message-list"]'
     ) as HTMLDivElement;
@@ -235,6 +247,7 @@ describe('ConversationMessageList', () => {
       <ConversationMessageList
         events={[makeEvent('msg-1'), makeEvent('msg-2')]}
         pageId="a1"
+        chatroomId="room-1"
         canLoadMore
         isLoadingMore={false}
         onLoadMore={onLoadMore}
@@ -256,6 +269,7 @@ describe('ConversationMessageList', () => {
       <ConversationMessageList
         events={[makeEvent('msg-1')]}
         pageId="a1"
+        chatroomId="room-1"
         canLoadMore={false}
         isLoadingMore={false}
         onLoadMore={onLoadMore}
@@ -276,6 +290,7 @@ describe('ConversationMessageList', () => {
       <ConversationMessageList
         events={[makeEvent('msg-1')]}
         pageId="a1"
+        chatroomId="room-1"
         canLoadMore
         isLoadingMore
         onLoadMore={onLoadMore}
@@ -292,7 +307,7 @@ describe('ConversationMessageList', () => {
 
   it('applies ascending z-index to row wrappers for sticky header stacking', () => {
     const events = [makeEvent('msg-1'), makeEvent('msg-2'), makeEvent('msg-3')];
-    renderList(<ConversationMessageList events={events} pageId="a1" />);
+    renderList(<ConversationMessageList events={events} pageId="a1" chatroomId="room-1" />);
 
     const list = document.querySelector(
       '[data-testid="conversation-message-list"]'
@@ -310,6 +325,7 @@ describe('ConversationMessageList', () => {
       <ConversationMessageList
         events={[makeEvent('msg-1')]}
         pageId="a1"
+        chatroomId="room-1"
         isLoadingMore
         onLoadMore={vi.fn()}
       />
@@ -323,6 +339,7 @@ describe('ConversationMessageList', () => {
       <ConversationMessageList
         events={[makeEvent('msg-1')]}
         pageId="a1"
+        chatroomId="room-1"
         isLoadingMore={false}
         onLoadMore={vi.fn()}
       />
@@ -371,7 +388,7 @@ describe('handoff collapse behavior', () => {
 
   function renderTimeline() {
     const events = MESSAGES.map((message) => mapMessageToTimelineEvent(message));
-    return renderList(<ConversationMessageList events={events} pageId="a1" />);
+    return renderList(<ConversationMessageList events={events} pageId="a1" chatroomId="room-1" />);
   }
 
   function row(messageId: string): HTMLElement {
@@ -450,23 +467,28 @@ describe('row re-render behavior', () => {
 
   it('does not invoke TimelineEventRow when the events array identity changes only', () => {
     const events = [makeEvent('msg-1'), makeEvent('msg-2')];
-    const { rerender } = renderList(<ConversationMessageList events={events} pageId="a1" />);
+    const { rerender } = renderList(
+      <ConversationMessageList events={events} pageId="a1" chatroomId="room-1" />
+    );
     rowRenderCounts.clear();
 
-    rerender(<ConversationMessageList events={[...events]} pageId="a1" />);
+    rerender(<ConversationMessageList events={[...events]} pageId="a1" chatroomId="room-1" />);
 
     expect([...rowRenderCounts.keys()]).toEqual([]);
   });
 
   it('invokes TimelineEventRow only for the row whose event object changed', () => {
     const events = [makeEvent('msg-1'), makeEvent('msg-2')];
-    const { rerender } = renderList(<ConversationMessageList events={events} pageId="a1" />);
+    const { rerender } = renderList(
+      <ConversationMessageList events={events} pageId="a1" chatroomId="room-1" />
+    );
     rowRenderCounts.clear();
 
     rerender(
       <ConversationMessageList
         events={[events[0], { ...events[1], creationTime: 200 }]}
         pageId="a1"
+        chatroomId="room-1"
       />
     );
 
@@ -475,11 +497,19 @@ describe('row re-render behavior', () => {
 
   it('re-renders only the appended row on append', () => {
     const events = [makeEvent('a'), makeEvent('b'), makeEvent('c')];
-    const { rerender } = renderList(<ConversationMessageList events={events} pageId="a1" />);
+    const { rerender } = renderList(
+      <ConversationMessageList events={events} pageId="a1" chatroomId="room-1" />
+    );
     rowRenderCounts.clear();
     markdownRenderMock.mockClear();
 
-    rerender(<ConversationMessageList events={[...events, makeEvent('d')]} pageId="a1" />);
+    rerender(
+      <ConversationMessageList
+        events={[...events, makeEvent('d')]}
+        pageId="a1"
+        chatroomId="room-1"
+      />
+    );
 
     // Existing rows keep their event object and index, so only the appended row `d` renders.
     expect([...rowRenderCounts.keys()]).toEqual(['d']);
@@ -491,7 +521,9 @@ describe('jump to top button', () => {
   const baseMatchMedia = window.matchMedia;
 
   function renderLongFeed(events = Array.from({ length: 40 }, (_, i) => makeEvent(`msg-${i}`))) {
-    const result = renderList(<ConversationMessageList events={events} pageId="a1" />);
+    const result = renderList(
+      <ConversationMessageList events={events} pageId="a1" chatroomId="room-1" />
+    );
     const list = document.querySelector('[data-testid="conversation-message-list"]') as HTMLElement;
     setScrollMetrics(list, { clientHeight: 400, scrollHeight: 3000, scrollTop: 0 });
     return { ...result, list };
@@ -557,7 +589,9 @@ describe('jump to top button', () => {
   it('a feed that shrinks to non-scrollable never shows the button', () => {
     const { list, rerender } = renderLongFeed(); // 40 events, scrollHeight 3000
     scrollList(list, 1000); // lastTop 1000, no user input
-    rerender(<ConversationMessageList events={[makeEvent('msg-1')]} pageId="a1" />);
+    rerender(
+      <ConversationMessageList events={[makeEvent('msg-1')]} pageId="a1" chatroomId="room-1" />
+    );
     setScrollMetrics(list, { clientHeight: 400, scrollHeight: 400, scrollTop: 0 });
     fireEvent.wheel(list);
     fireEvent.scroll(list); // clamp to 0 after the user's wheel
@@ -701,7 +735,9 @@ describe('jump to top button', () => {
 
   it('page change hides it', () => {
     const events = Array.from({ length: 40 }, (_, i) => makeEvent(`msg-${i}`));
-    const { rerender } = renderList(<ConversationMessageList events={events} pageId="a1" />);
+    const { rerender } = renderList(
+      <ConversationMessageList events={events} pageId="a1" chatroomId="room-1" />
+    );
     const list = document.querySelector('[data-testid="conversation-message-list"]') as HTMLElement;
     setScrollMetrics(list, { clientHeight: 400, scrollHeight: 3000, scrollTop: 0 });
     scrollList(list, 1000);
@@ -715,7 +751,7 @@ describe('jump to top button', () => {
       set: () => {},
       configurable: true,
     });
-    rerender(<ConversationMessageList events={events} pageId="a2" />);
+    rerender(<ConversationMessageList events={events} pageId="a2" chatroomId="room-1" />);
     expect(jumpButton()).toBeNull();
   });
 
@@ -764,7 +800,7 @@ describe('jump to top button', () => {
   });
 
   it('renders neither control for an empty feed', () => {
-    renderList(<ConversationMessageList events={[]} pageId="a1" />);
+    renderList(<ConversationMessageList events={[]} pageId="a1" chatroomId="room-1" />);
     expect(screen.getByText('No messages yet')).toBeInTheDocument();
     expect(document.querySelector('[data-testid="conversation-jump-to-top"]')).toBeNull();
     expect(document.querySelector('[data-testid="conversation-jump-to-new-messages"]')).toBeNull();
@@ -834,13 +870,21 @@ describe('pinned tail follow on append', () => {
   }
 
   it('snaps a pinned feed to the bottom when a non-plan row is appended', () => {
-    const { rerender } = renderList(<ConversationMessageList events={[userEvent]} pageId="a1" />);
+    const { rerender } = renderList(
+      <ConversationMessageList events={[userEvent]} pageId="a1" chatroomId="room-1" />
+    );
     // Mount parked the feed at the top; scroll to the bottom so the feed is pinned.
     container.scrollTop = 400;
     fireEvent.scroll(listEl());
     container.scrollHeight = 1600;
 
-    rerender(<ConversationMessageList events={[userEvent, appendedEvent]} pageId="a1" />);
+    rerender(
+      <ConversationMessageList
+        events={[userEvent, appendedEvent]}
+        pageId="a1"
+        chatroomId="room-1"
+      />
+    );
 
     expect(listEl().scrollTop).toBe(1200);
   });

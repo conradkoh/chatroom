@@ -73,6 +73,7 @@ export function ConversationPanel({
         <ConversationMessageList
           events={events}
           pageId={pageId}
+          chatroomId={chatroomId}
           canLoadMore={canLoadMore}
           isLoadingMore={isLoadingMore}
           onLoadMore={loadMore}

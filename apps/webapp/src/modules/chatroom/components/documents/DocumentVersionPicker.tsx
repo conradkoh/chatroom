@@ -16,14 +16,12 @@ export interface DocumentVersionPickerProps {
   versions: DocumentVersionEntry[] | undefined;
   displayVersion: number;
   onSelect: (version: number) => void;
-  disabled?: boolean;
 }
 
 export function DocumentVersionPicker({
   versions,
   displayVersion,
   onSelect,
-  disabled,
 }: DocumentVersionPickerProps) {
   if (versions === undefined) {
     return (
@@ -38,11 +36,7 @@ export function DocumentVersionPicker({
     );
   }
   return (
-    <Select
-      value={String(displayVersion)}
-      onValueChange={(value) => onSelect(Number(value))}
-      disabled={disabled}
-    >
+    <Select value={String(displayVersion)} onValueChange={(value) => onSelect(Number(value))}>
       <SelectTrigger
         size="sm"
         aria-label="Document version"

@@ -70,6 +70,7 @@ let docResult: unknown;
 let versionsResult: unknown;
 
 function mockQueries() {
+  vi.mocked(useSessionQuery).mockClear();
   vi.mocked(useSessionQuery).mockImplementation(((query: unknown) => {
     if (query === 'documents.get') {
       if (docResult instanceof Error) throw docResult;
@@ -180,6 +181,16 @@ describe('DocumentViewer', () => {
     await waitFor(() => {
       expect(screen.getAllByText('Copy failed').length).toBeGreaterThan(0);
     });
+  });
+
+  it('renders not-found for an empty document id without issuing a query', () => {
+    renderViewer({ ...TARGET, documentId: '' });
+
+    expect(vi.mocked(useSessionQuery)).not.toHaveBeenCalled();
+    expect(screen.getByText('Document unavailable')).toBeInTheDocument();
+    expect(screen.getByText('This document is not available in this room.')).toBeInTheDocument();
+    expect(screen.getByText('Citation unavailable')).toBeInTheDocument();
+    expect(screen.getByTestId('document-retry')).toBeInTheDocument();
   });
 
   it('renders a not-found failure with the citation and no content', () => {

@@ -3,6 +3,7 @@
 import { formatDocumentCitation } from '@workspace/backend/src/domain/entities/document';
 import { useCallback } from 'react';
 
+import { citationAnnouncement } from './documentPresentation';
 import { DOCUMENT_CITATION, DOCUMENT_META_LABEL } from './documentStyles';
 import { TimelinePlanCopyButton } from '../timeline/TimelinePlanCopyButton';
 
@@ -46,7 +47,7 @@ export function DocumentCitation({ documentId, version }: DocumentCitationProps)
         />
       )}
       <span role="status" aria-live="polite" className="sr-only">
-        {copied ? 'Citation copied' : failed ? 'Copy failed' : ''}
+        {citationAnnouncement(copied, failed)}
       </span>
     </div>
   );

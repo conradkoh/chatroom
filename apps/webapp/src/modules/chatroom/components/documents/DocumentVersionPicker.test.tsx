@@ -60,17 +60,4 @@ describe('DocumentVersionPicker', () => {
     expect(combobox).toHaveTextContent('v3 (latest)');
     expect(screen.queryByTestId('document-version-static')).not.toBeInTheDocument();
   });
-
-  it('disables the control when asked', () => {
-    render(
-      <DocumentVersionPicker
-        versions={CHAIN}
-        displayVersion={3}
-        onSelect={() => undefined}
-        disabled
-      />
-    );
-
-    expect(screen.getByRole('combobox')).toBeDisabled();
-  });
 });

@@ -72,6 +72,11 @@ export function documentSurfaceLabel(
 
 export type DocumentLoadFailure = 'not-found' | 'error';
 
+/** The polite live-region announcement for the citation copy control. */
+export function citationAnnouncement(copied: boolean, failed: boolean): string {
+  return copied ? 'Citation copied' : failed ? 'Copy failed' : '';
+}
+
 /** Security: a missing row and a denied read both read as not-found, never as content. */
 // fallow-ignore-next-line complexity
 export function classifyDocumentLoadError(error: unknown): DocumentLoadFailure {

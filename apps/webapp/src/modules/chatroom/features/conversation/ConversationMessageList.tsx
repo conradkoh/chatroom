@@ -31,16 +31,18 @@ const LOAD_MORE_THRESHOLD = 120;
 const ConversationRow = memo(function ConversationRow({
   event,
   index,
+  chatroomId,
 }: {
   event: TimelineEvent;
   index: number;
+  chatroomId: string;
 }) {
   return (
     <div
       data-message-id={event.id}
       style={{ position: 'relative', zIndex: getTimelineVirtualRowZIndex(index) }}
     >
-      <TimelineEventRow event={event} chatroomId="" />
+      <TimelineEventRow event={event} chatroomId={chatroomId} />
     </div>
   );
 });
@@ -48,12 +50,15 @@ const ConversationRow = memo(function ConversationRow({
 export function ConversationMessageList({
   events,
   pageId,
+  chatroomId,
   canLoadMore,
   isLoadingMore,
   onLoadMore,
 }: {
   events: TimelineEvent[];
   pageId: string | null;
+  /** The addressed room; timeline rows need it to read their own records (documents). */
+  chatroomId: string;
   canLoadMore?: boolean;
   isLoadingMore?: boolean;
   onLoadMore?: () => void;
@@ -144,7 +149,7 @@ export function ConversationMessageList({
         data-testid="conversation-message-list"
       >
         {events.map((event, index) => (
-          <ConversationRow key={event.id} event={event} index={index} />
+          <ConversationRow key={event.id} event={event} index={index} chatroomId={chatroomId} />
         ))}
         {isLoadingMore && (
           <div className="py-2 flex justify-center" data-testid="conversation-loading-more">

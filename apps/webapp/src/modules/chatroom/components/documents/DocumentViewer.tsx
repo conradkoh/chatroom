@@ -14,6 +14,7 @@ import {
   classifyDocumentLoadError,
   documentFailureCopy,
   resolveDocumentView,
+  type DocumentLoadFailure,
   type DocumentVersionEntry,
   type DocumentViewEntry,
 } from './documentPresentation';
@@ -62,6 +63,9 @@ function formatTimestampForViewer(
 export function DocumentViewer({ isOpen, onClose, target }: DocumentViewerProps) {
   const [attempt, setAttempt] = useState(0);
   if (!isOpen) return null;
+  // A malformed row (the writer always sets all five columns) has no id to read:
+  // render the not-found state without issuing a query for ''.
+  const hasDocumentId = target.documentId.trim().length > 0;
 
   return (
     <FixedModal isOpen={isOpen} onClose={onClose} maxWidth="max-w-3xl" className="sm:h-[80vh]">
@@ -84,18 +88,26 @@ export function DocumentViewer({ isOpen, onClose, target }: DocumentViewerProps)
           </div>
         </FixedModalHeader>
         <FixedModalBody className="overscroll-contain">
-          <ErrorBoundary
-            resetKey={`${target.documentId}:${attempt}`}
-            fallback={(error) => (
-              <DocumentViewerFailure
-                target={target}
-                error={error}
-                onRetry={() => setAttempt((value) => value + 1)}
-              />
-            )}
-          >
-            <DocumentViewerData target={target} />
-          </ErrorBoundary>
+          {hasDocumentId ? (
+            <ErrorBoundary
+              resetKey={`${target.documentId}:${attempt}`}
+              fallback={(error) => (
+                <DocumentViewerFailure
+                  target={target}
+                  failure={classifyDocumentLoadError(error)}
+                  onRetry={() => setAttempt((value) => value + 1)}
+                />
+              )}
+            >
+              <DocumentViewerData target={target} />
+            </ErrorBoundary>
+          ) : (
+            <DocumentViewerFailure
+              target={target}
+              failure="not-found"
+              onRetry={() => setAttempt((value) => value + 1)}
+            />
+          )}
         </FixedModalBody>
       </FixedModalContent>
     </FixedModal>
@@ -184,14 +196,14 @@ function DocumentViewerData({ target }: { target: DocumentViewerTarget }) {
 
 function DocumentViewerFailure({
   target,
-  error,
+  failure,
   onRetry,
 }: {
   target: DocumentViewerTarget;
-  error: Error;
+  failure: DocumentLoadFailure;
   onRetry: () => void;
 }) {
-  const copy = documentFailureCopy(classifyDocumentLoadError(error));
+  const copy = documentFailureCopy(failure);
   return (
     <>
       <div className="sticky top-0 z-10 border-b border-chatroom-border bg-chatroom-bg-tertiary px-4 py-2">
