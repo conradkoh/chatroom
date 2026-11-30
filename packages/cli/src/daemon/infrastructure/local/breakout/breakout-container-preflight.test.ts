@@ -27,10 +27,9 @@ describe('assertContainerHarnessReady', () => {
 
     await expect(assertContainerHarnessReady(docker, CONTAINER, PROBE)).rejects.toMatchObject({
       code: 'BREAKOUT_CONTAINER_START_FAILED',
-      message: expect.stringContaining(CONTAINER),
-    });
-    await expect(assertContainerHarnessReady(docker, CONTAINER, PROBE)).rejects.toMatchObject({
-      message: expect.stringContaining('Retire the room and create it again'),
+      message: expect.stringMatching(
+        /chatroom-breakout-c1[\s\S]*Retire the room and create it again/
+      ),
     });
     expect(docker.spawns).toEqual([]);
   });

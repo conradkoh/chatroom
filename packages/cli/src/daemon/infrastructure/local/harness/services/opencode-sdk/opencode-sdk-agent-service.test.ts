@@ -1501,11 +1501,10 @@ describe('breakout room targets', () => {
       service.spawn({ ...spawnOptions(), workingDir: ROOM_WORKSPACE })
     ).rejects.toMatchObject({
       code: 'BREAKOUT_CONTAINER_START_FAILED',
-      message: expect.stringContaining('Retire the room and create it again'),
+      message: expect.stringMatching(
+        /chatroom-breakout-c1[\s\S]*Retire the room and create it again/
+      ),
     });
-    await expect(
-      service.spawn({ ...spawnOptions(), workingDir: ROOM_WORKSPACE })
-    ).rejects.toMatchObject({ message: expect.stringContaining('chatroom-breakout-c1') });
     expect(docker.spawns).toEqual([]);
   });
 
