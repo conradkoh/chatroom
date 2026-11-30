@@ -64,7 +64,7 @@ could run them, even when this machine has no `opencode` CLI and no Pi provider 
 **main room** that harness can therefore have an empty model catalog, and the turn refuses naming
 the remedy (install OpenCode, or `pi auth login <provider>`); the agent panel shows one line under
 the model row saying the harness runs in breakout rooms, with that remedy. Inside a **room** the
-harness runs from the image, the line is absent, and the agent starts with no model selected.
+harness runs from the image and the line is absent.
 
 ## Store a breakout credential
 

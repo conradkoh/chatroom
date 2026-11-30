@@ -105,8 +105,7 @@ directory, and must not fight the parent's workspace or credentials. The feature
     advertises `opencode-sdk` and `pi-sdk` even without the host `opencode` CLI or a signed-in Pi
     provider, because a room can run them. The consequence is documented rather than hidden: in a
     main room that harness's model catalog can be empty and the turn refuses naming the remedy,
-    while the panel says the harness runs in breakout rooms; in a room the same harness starts from
-    the image with no host models.
+    while the panel says the harness runs in breakout rooms; in a room the same harness runs from the image and that hint does not apply.
 
 ## Lifecycle
 
