@@ -25,8 +25,18 @@ import { assertSenderHasActiveTask, assertValidSenderRole } from './message-send
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import type { ResolvedChatroom } from '../../../../convex/lib/chatroomTeam';
+import { PLAN_AUTHOR_ROLE } from '../../entities/document';
 import { isPlanInChatroom } from '../../plan/is-plan-in-chatroom';
 import { parsePlan, type ParsedPlan } from '../../plan/parse-plan';
+
+/** Only the architect may author a plan: the plan is the architect's deliverable. */
+function assertPlanAuthor(senderRole: string): void {
+  if (senderRole.trim().toLowerCase() === PLAN_AUTHOR_ROLE) return;
+  throw new ConvexError({
+    code: 'INVALID_PLAN_AUTHOR',
+    message: `Only the ${PLAN_AUTHOR_ROLE} may publish a plan; "${senderRole}" may not. Ask the ${PLAN_AUTHOR_ROLE} for a plan, or publish a document of the appropriate kind.`,
+  });
+}
 
 /**
  * Reject blank content. Length is checked by `parsePlan` (`PLAN_TOO_LONG`), so an
@@ -70,6 +80,7 @@ async function assertSupersedesTarget(
  *
  * Throws a `ConvexError` with a stable `code` on any failure:
  * - `INVALID_ROLE` — sender is `user` or not part of the team configuration
+ * - `INVALID_PLAN_AUTHOR` — the sender is not the architect
  * - `EMPTY_CONTENT` — content is blank after trimming
  * - `INVALID_PLAN` — content does not match the plan template or exceeds the length limit; `errors` lists every violation as `{ code, line, message }`, including `PLAN_TOO_LONG` on line 1
  * - `NO_ACTIVE_TASK` — sender has no active task to publish from
@@ -87,6 +98,7 @@ export async function publishPlan(
 ): Promise<{ messageId: Id<'chatroom_messages'>; phaseIds: string[] }> {
   const chatroomId = args.chatroom._id;
   assertValidSenderRole(args.chatroom, args.senderRole);
+  assertPlanAuthor(args.senderRole);
   assertContentNotEmpty(args.content);
   const parsed = requireValidPlan(args.content);
   await assertSenderHasActiveTask(ctx, chatroomId, args.senderRole, 'plan publish');

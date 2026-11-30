@@ -494,10 +494,12 @@ describe('breakout session inside its own room', () => {
     });
     expect(notice.messageId).toBeDefined();
 
+    // Plans are architect-only: the architect claims its own room's task before publishing.
+    await seedActiveTaskFor(f.A.chatroomId, 'architect');
     const plan = await t.mutation(api.plans.publish, {
       sessionId: f.A.breakoutSession,
       chatroomId: f.A.chatroomId,
-      senderRole: 'planner',
+      senderRole: 'architect',
       content: PLAN_MARKDOWN,
     });
     expect(plan.messageId).toBeDefined();
@@ -1162,7 +1164,7 @@ describe('BREAKOUT_SESSION_FUNCTIONS', () => {
       t.mutation(api.plans.publish, {
         sessionId: a.breakoutSession,
         chatroomId: x.chatroomId,
-        senderRole: 'builder',
+        senderRole: 'architect',
         content: PLAN_MARKDOWN,
       }),
     'groundings.get': (a, x) =>

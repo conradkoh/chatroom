@@ -60,6 +60,9 @@ const DOCUMENT_KIND_FROM_ROLE: Readonly<Record<string, DocumentKind>> = {
   verifier: 'review',
 };
 
+/** The only role that may author a `type: 'plan'` message. */
+export const PLAN_AUTHOR_ROLE = 'architect' as const;
+
 /** `revise` is the document revision verb: a new version in the same group (plans use `--supersedes`). */
 // The `document` CLI prints this verb; no backend module consumes it in this package.
 // fallow-ignore-next-line unused-export

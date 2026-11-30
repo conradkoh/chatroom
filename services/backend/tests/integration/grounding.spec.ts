@@ -264,11 +264,13 @@ describe('groundings', () => {
   test('get rejects malformed, plan and other-room ids', async () => {
     const { sessionId } = await createTestSession('grounding-not-found');
     const { chatroomId } = await setupActiveBuilder(sessionId);
+    // Plans are architect-only, so the room needs an architect task before the architect publishes.
+    await seedUserOriginTask(chatroomId, 'Plan work', 'architect', 'in_progress');
 
     const plan = await t.mutation(api.plans.publish, {
       sessionId,
       chatroomId,
-      senderRole: 'builder',
+      senderRole: 'architect',
       content: makePlanMarkdown(),
     });
 

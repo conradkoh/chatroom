@@ -227,6 +227,7 @@ export type BackendErrorCode =
   | 'STALE_DOCUMENT_VERSION'
   | 'INVALID_PRD'
   | 'PRD_TOO_LONG'
+  | 'INVALID_PLAN_AUTHOR'
 
   // ── Scheduled prompts & standing instructions ─────────────────────
   | 'CONTENT_TOO_LONG'
@@ -661,6 +662,8 @@ export const BACKEND_ERROR_CODES = {
   INVALID_PRD: 'INVALID_PRD',
   /** The PRD exceeds the maximum number of characters */
   PRD_TOO_LONG: 'PRD_TOO_LONG',
+  /** Only the architect may publish a plan */
+  INVALID_PLAN_AUTHOR: 'INVALID_PLAN_AUTHOR',
 
   // ── Scheduled prompts & standing instructions ─────────────────────
   /** Content exceeds the maximum length */
@@ -992,6 +995,7 @@ export const NON_FATAL_ERROR_CODES: readonly BackendErrorCode[] = [
   BACKEND_ERROR_CODES.STALE_DOCUMENT_VERSION,
   BACKEND_ERROR_CODES.INVALID_PRD,
   BACKEND_ERROR_CODES.PRD_TOO_LONG,
+  BACKEND_ERROR_CODES.INVALID_PLAN_AUTHOR,
 
   // Scheduled prompts & standing instructions
   BACKEND_ERROR_CODES.CONTENT_TOO_LONG,

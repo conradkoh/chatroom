@@ -82,7 +82,7 @@ async function seedActiveTask(chatroomId: Id<'chatroom_rooms'>): Promise<void> {
       createdBy: 'user',
       content: 'Plan the CLI',
       status: 'in_progress',
-      assignedTo: 'builder',
+      assignedTo: 'architect',
       sourceMessageId: userMessageId,
       createdAt: now,
       updatedAt: now,
@@ -140,7 +140,7 @@ describe('plan CLI end-to-end', () => {
   test('publishes a real plan, reads it back exactly, then reads one phase', async () => {
     const { chatroomId, deps } = await setup('roundtrip');
 
-    await publishPlan(chatroomId, { role: 'builder', content: PLAN_MARKDOWN }, deps);
+    await publishPlan(chatroomId, { role: 'architect', content: PLAN_MARKDOWN }, deps);
     const published = stdout();
     expect(published).toContain('✅ Plan published');
     expect(published).toContain('Phases: P1, P2');
@@ -148,11 +148,11 @@ describe('plan CLI end-to-end', () => {
     const planId = /Plan ID: (\S+)/.exec(published)?.[1];
     expect(planId).toBeTruthy();
 
-    await readPlan(chatroomId, { role: 'builder', planId: planId! }, deps);
+    await readPlan(chatroomId, { role: 'architect', planId: planId! }, deps);
     expect(stdout()).toContain(PLAN_MARKDOWN);
 
     const beforePhase = stdout().length;
-    await readPlan(chatroomId, { role: 'builder', planId: planId!, phase: 'P2' }, deps);
+    await readPlan(chatroomId, { role: 'architect', planId: planId!, phase: 'P2' }, deps);
     const phaseOutput = stdout().slice(beforePhase);
     expect(phaseOutput).toContain('- **P2 — Second** (selected phase)');
     expect(phaseOutput).toContain('### P2 — Second');
@@ -162,10 +162,10 @@ describe('plan CLI end-to-end', () => {
 
   test('an absent phase exits 1 and lists the available ids', async () => {
     const { chatroomId, deps } = await setup('missing-phase');
-    await publishPlan(chatroomId, { role: 'builder', content: PLAN_MARKDOWN }, deps);
+    await publishPlan(chatroomId, { role: 'architect', content: PLAN_MARKDOWN }, deps);
     const planId = /Plan ID: (\S+)/.exec(stdout())?.[1];
 
-    await readPlan(chatroomId, { role: 'builder', planId: planId!, phase: 'P9' }, deps);
+    await readPlan(chatroomId, { role: 'architect', planId: planId!, phase: 'P9' }, deps);
 
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(stderr()).toContain('P9');
@@ -175,7 +175,7 @@ describe('plan CLI end-to-end', () => {
   test('an over-limit plan exits 1 with the PLAN_TOO_LONG line and publishes nothing', async () => {
     const { chatroomId, deps } = await setup('too-long');
 
-    await publishPlan(chatroomId, { role: 'builder', content: 'x'.repeat(40_001) }, deps);
+    await publishPlan(chatroomId, { role: 'architect', content: 'x'.repeat(40_001) }, deps);
 
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(stderr()).toContain(
@@ -187,7 +187,7 @@ describe('plan CLI end-to-end', () => {
   test('a malformed plan id reports PLAN_NOT_FOUND', async () => {
     const { chatroomId, deps } = await setup('not-found');
 
-    await readPlan(chatroomId, { role: 'builder', planId: 'not-a-plan-id' }, deps);
+    await readPlan(chatroomId, { role: 'architect', planId: 'not-a-plan-id' }, deps);
 
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(stderr()).toContain('Plan not found');
