@@ -68,11 +68,15 @@ function linearAttachments(message: Message, options: SerializeMessageOptions): 
   return block ? `${block}\n` : '';
 }
 
+/** Types whose linear header names the type; `context-xml`/`task-origin` handle themselves. */
+function isTaggedLinearType(type: Message['type']): boolean {
+  return type === 'plan' || type === 'grounding' || type === 'document';
+}
+
 function serializeLinearMessage(message: Message, options: SerializeMessageOptions): string {
   const target = message.targetRole ? ` → ${message.targetRole}` : '';
   // Header order: type tag first (intrinsic to the message), then the sender-agent snapshot.
-  const typeTag =
-    message.type === 'plan' || message.type === 'grounding' ? ` | type=${message.type}` : '';
+  const typeTag = isTaggedLinearType(message.type) ? ` | type=${message.type}` : '';
   const header = `${new Date(message._creationTime).toISOString()} | ${message.senderRole}${target}${typeTag}${linearSenderAgentSuffix(message.senderAgent)}`;
   return `${header}\n${linearAttachments(message, options)}\n${message.content}`;
 }

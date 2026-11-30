@@ -471,6 +471,39 @@ describe('downloadMessagesEffect', () => {
     expect(entryFor(legacyRow._id)).not.toHaveProperty('senderAgent');
   });
 
+  test('writes a document row with its type, citation and no document body', async () => {
+    const start = pageStart(P1, 1_000);
+    const documentRow = message('msg_document_row_123', 2_000, {
+      type: 'document',
+      senderRole: 'architect',
+      targetRole: undefined,
+      content: '**Release notes** (design, version 2)\n\nCite as: doc_artifact_123@2',
+      documentId: 'doc_artifact_123',
+      documentGroupId: 'group-release',
+      documentVersion: 2,
+      documentKind: 'design',
+      documentLabel: 'Release notes',
+    });
+    const { exit, fs } = await runDownload(
+      {
+        window: windowFor([page(P1, 1_000, null)], P1),
+        messagesByPage: { [P1]: [start, documentRow] },
+      },
+      { role: 'builder' }
+    );
+
+    expect(exit._tag).toBe('Success');
+    const manifest = readManifest(fs);
+    const entry = manifest.messages.find((m: { id: string }) => m.id === documentRow._id);
+    const file = [...fs.files.entries()].find(([path]) => path.endsWith(entry.file))?.[1] as string;
+
+    expect(file.split('\n')[0]).toBe('1970-01-01T00:00:02.000Z | architect | type=document');
+    expect(file).toContain('Release notes');
+    expect(file).toContain('design, version 2');
+    expect(file).toContain('Cite as: doc_artifact_123@2');
+    expect(file).not.toContain('## '); // never the rendered document body
+  });
+
   test('a stale --page-id fails with PageNotFound and writes no files', async () => {
     const { exit, fs } = await runDownload(
       {

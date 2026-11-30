@@ -25,9 +25,11 @@ The handoff message was the only carrier of specialist substance. A specialist w
 9. **No migration.** `kind` and `authorRole` are optional; legacy rows default at read time; there is no backfill, no new table and no purge migration.
 10. **The transfer `copy` rules.** `chatroom_artifacts.kind` and `.authorRole` are classified `copy` in `services/backend/src/domain/usecase/chatroom-transfer/registry.ts`, so an exported chatroom round-trips its document kinds.
 11. **A PRD is machine-checked.** `parsePrd` validates the nine sections in order and requirement ids `R1…Rn`; the publisher refuses an invalid PRD with `INVALID_PRD` and line-numbered errors, so a package can cite `R<n>` without the coordinator restating it.
+12. **Documents announce themselves as timeline rows.** `publishDocument` and `reviseDocument` also insert one `type: 'document'` message row in the same mutation: the artifact version id, group id, version, kind and a label derived from the content at write time (first unfenced H1, else the filename stem, 80-character word-boundary truncation), plus a two-line `content` that is the label and `Cite as: <documentId>@<version>` — never the body. The row is task-free, has no `targetRole` and no attachments, and leaves `lastActivityAt` and unread status alone, exactly like `publishPlan`/`publishGrounding`; the message type is the only new vocabulary (`MESSAGE_TYPES`), and the five columns are optional because the table is shared. The label is frozen per version, so a revise writes a new row and every earlier row keeps its own label. The five fields are `ref`/`copy` classified in the transfer registry; the exported row's `content` keeps the source deployment's citation text verbatim, so an imported room shows a historical citation rather than a rewritten one.
 
 ## Consequences
 
 - Prompts render kind literals from the entity and never restate the author matrix (see [Per-team prompt isolation](/architecture/team-prompt-isolation.md)).
 - The coordinator's package body carries citations, not decisions; the specifier reads each cited document before it briefs.
 - The four `artifacts.*` reads remain for the webapp path; the `artifact` CLI group is gone.
+- A document version leaves one timeline row; the body is still read only through `documents.get`, and no migration backfills rows for documents published earlier.

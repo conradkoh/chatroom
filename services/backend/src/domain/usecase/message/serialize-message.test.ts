@@ -259,6 +259,45 @@ describe('linear grounding tagging', () => {
   });
 });
 
+describe('linear document tagging', () => {
+  const base: Message = {
+    _id: 'd1',
+    _creationTime: 0,
+    senderRole: 'architect',
+    type: 'document',
+    content: '**Release notes** (design, version 2)\n\nCite as: doc123@2',
+    documentId: 'doc123',
+    documentGroupId: 'group-1',
+    documentVersion: 2,
+    documentKind: 'design',
+    documentLabel: 'Release notes',
+  };
+
+  it('tags document messages with type=document in the linear header', () => {
+    expect(serializeMessage(base, { profile: 'linear' })).toBe(
+      `1970-01-01T00:00:00.000Z | architect | type=document\n\n${base.content}`
+    );
+  });
+
+  it('carries the label, kind, version and citation without the body', () => {
+    const output = serializeMessage(base, { profile: 'linear' });
+    expect(output).toContain('Release notes');
+    expect(output).toContain('design, version 2');
+    expect(output).toContain('Cite as: doc123@2');
+  });
+
+  it('emits type="document" in the context-xml profile', () => {
+    const xml = serializeMessage(base, {
+      profile: 'context-xml',
+      chatroomId: 'c',
+      role: 'architect',
+    });
+    expect(xml).toContain('type="document"');
+    expect(xml).not.toContain('| type=document');
+    expect(xml).toContain('Cite as: doc123@2');
+  });
+});
+
 describe('handoff end-to-end', () => {
   it('renders a handoff row with a snapshot as a linear header', () => {
     const row: Message = {

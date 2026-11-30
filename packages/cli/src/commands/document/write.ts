@@ -14,6 +14,7 @@ import {
   defaultDocumentKindForRole,
   describeDocumentAuthors,
   DOCUMENT_REVISION_VERB,
+  formatDocumentCitation,
   isDocumentAuthor,
   type DocumentKind,
 } from '@workspace/backend/src/domain/entities/document.js';
@@ -135,7 +136,7 @@ const publishDocumentEffect = (
       console.log(`   Group ID: ${result.groupId}`);
       console.log(`   Kind: ${kind}`);
       console.log(`   Version: ${result.version}`);
-      console.log(`   Cite as: ${result.documentId}@${result.version}`);
+      console.log(`   Cite as: ${formatDocumentCitation(result.documentId, result.version)}`);
       console.log(
         `   Revise with \`${invocation} document ${DOCUMENT_REVISION_VERB} --document-id ${result.documentId} --from-file <path|->\`.`
       );
@@ -166,7 +167,7 @@ const reviseDocumentEffect = (
       console.log(`   Document ID: ${result.documentId}`);
       console.log(`   Group ID: ${result.groupId}`);
       console.log(`   Version: ${result.version}`);
-      console.log(`   Cite as: ${result.documentId}@${result.version}`);
+      console.log(`   Cite as: ${formatDocumentCitation(result.documentId, result.version)}`);
     });
   });
 
