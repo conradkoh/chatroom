@@ -131,12 +131,6 @@ describe.each(ENTRY_POINT_FIXTURES)(
       expect(guidance).toContain('`prompt-engineer` for agent-facing prompt text');
     });
 
-    test('contains no bare "never" in the decision-routing rule', () => {
-      const rule = guidance.slice(guidance.indexOf(`**Decision routing (\`${entryPoint}\`):**`));
-      const ruleText = rule.slice(0, rule.indexOf('\n'));
-      expect(ruleText).not.toMatch(/\bnever\b/);
-    });
-
     test('scopes routing to delegated development work and leaves conversation with the entry point', () => {
       expect(guidance).toContain(
         'govern delegated development work: a request to change code, behavior, or docs in this repository'
@@ -150,7 +144,7 @@ describe.each(ENTRY_POINT_FIXTURES)(
       );
     });
 
-    test('has no absolute ban on conversation or product-defaults routing', () => {
+    test('has no "never" in the decision-routing rule and no absolute ban on conversation or product-defaults routing', () => {
       expect(guidance).not.toContain('never hand `user` a list of decisions');
       const routingStart = guidance.indexOf('**Decision routing (');
       const routingEnd = guidance.indexOf('**Product manager before scoping');
