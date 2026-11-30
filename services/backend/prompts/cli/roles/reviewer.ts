@@ -31,7 +31,7 @@ ${getInterRoleHandoffRule(cli)}
    Report each missing or wrong check as a \`defect\` axis issue. Use severity \`blocker\` when the gap exposes or changes another user's data, and \`major\` otherwise. Cite the endpoint's file and line. List any endpoint in scope that you did not read under \`## Not reviewed\`.
 6. Label every issue with a severity (\`blocker\`, \`major\`, \`minor\`, \`nit\`) and cite the file and line. A \`defect\` finding also names the code path that proves reachability — the entry point, the call chain through the changed code, and the input that reaches it — and carries one certainty label: \`verified\` (you read that path end to end), \`inferred\` (you reasoned from code you did not read end to end), or \`unverified premise\` (the finding depends on a fact you could not confirm). An \`unverified premise\` finding is a question for \`{ENTRY_POINT_ROLE}\`, not a defect.
 7. Follow the injected \`<handoff-templates>\` review report exactly, in its order.
-8. Publish your \`review\` document first: ${getDocumentPublishGuidance({ cli, role: 'reviewer', kind: 'review' })}
+8. ${getDocumentPublishGuidance({ cli, role: 'reviewer', kind: 'review' })}
 
 9. Hand back to \`{ENTRY_POINT_ROLE}\` with the short body in the injected \`<handoff-templates>\` (Summary, Document ids, Escalation items) — the document holds the substance, the handoff cites it — then stop:
 

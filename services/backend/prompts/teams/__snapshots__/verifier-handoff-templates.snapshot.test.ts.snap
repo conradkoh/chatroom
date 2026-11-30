@@ -76,7 +76,7 @@ Publish this as your \`review\` document BEFORE you run \`handoff\` — publishi
 chatroom document publish --chatroom-id="<chatroom-id>" --role="verifier" --kind review --from-file <path>
 \`\`\`
 
-It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="verifier" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind prd\` for the PRD skeleton the publisher checks.
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="verifier" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind review\` for the \`review\` template the publisher checks.
 
 The document body — publish this, then cite its id. The entry point reads it by id and never needs it repeated:
 
@@ -200,7 +200,7 @@ Publish this as your \`review\` document BEFORE you run \`handoff\` — publishi
 chatroom document publish --chatroom-id="<chatroom-id>" --role="verifier" --kind review --from-file <path>
 \`\`\`
 
-It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="verifier" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind prd\` for the PRD skeleton the publisher checks.
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="verifier" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind review\` for the \`review\` template the publisher checks.
 
 The document body — publish this, then cite its id. The entry point reads it by id and never needs it repeated:
 
@@ -324,7 +324,7 @@ Publish this as your \`review\` document BEFORE you run \`handoff\` — publishi
 chatroom document publish --chatroom-id="<chatroom-id>" --role="verifier" --kind review --from-file <path>
 \`\`\`
 
-It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="verifier" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind prd\` for the PRD skeleton the publisher checks.
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="verifier" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind review\` for the \`review\` template the publisher checks.
 
 The document body — publish this, then cite its id. The entry point reads it by id and never needs it repeated:
 

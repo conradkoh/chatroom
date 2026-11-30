@@ -29,12 +29,16 @@ export function getDocumentPublishGuidance(params: DocumentGuidanceParams): stri
   const kind = params.kind ?? defaultDocumentKindForRole(role);
   const publishCommand = documentPublishCommand({ cli, chatroomId, role, kind });
   const reviseCommand = documentReviseCommand({ cli, chatroomId, role });
-  const viewTemplateCommand = cliCommand(cli, 'document', 'view-template --kind prd');
+  const viewTemplateCommand = cliCommand(cli, 'document', `view-template --kind ${kind}`);
+  const viewTemplateHint =
+    kind === 'prd'
+      ? `\`${viewTemplateCommand}\` for the PRD skeleton the publisher checks`
+      : `\`${viewTemplateCommand}\` for the \`${kind}\` template the publisher checks`;
 
   return [
     `Publish this as your \`${kind}\` document BEFORE you run \`handoff\` — publishing needs an active task — and publish it even when the request did not name one. Write the body below to a file and run:`,
     ['```bash', publishCommand, '```'].join('\n'),
-    `It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`${reviseCommand}\` when the owner asks you to update it, and \`${viewTemplateCommand}\` for the PRD skeleton the publisher checks.`,
+    `It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`${reviseCommand}\` when the owner asks you to update it, and ${viewTemplateHint}.`,
   ].join('\n\n');
 }
 

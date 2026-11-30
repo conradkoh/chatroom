@@ -115,7 +115,7 @@ Instructions (not part of the message): Delegate one work package to the \`speci
 
 ## Documents
 <one line per document the package depends on: \`<documentId>@<version>\` — <kind> — <ownerRole> — <what it governs in this package>; a plan is \`<planId>#Pn\` — plan — architect — the phases this package carries; or \`None — the user's message is the source.\`>
-Precedence is by kind, never by prose: user message > \`prd\` > plan > \`design\` | \`ux-design\` > the package scope. \`research\` is evidence, never authority; \`review\` findings report defects and create no requirement. A lower-authority document that must contradict a higher one records the conflict in its own decisions section, and the coordinator asks the higher-authority owner for a revision with \`chatroom document revise\`.
+Precedence is by kind, never by prose: user message > \`prd\` > plan > \`design\` | \`ux-design\` > the package scope. \`research\` is evidence, never authority; \`review\` findings report defects and create no requirement; a \`note\` is a record, never an authority: it decides no scope, design or requirement. A lower-authority document that must contradict a higher one records the conflict in its own decisions section, and the coordinator asks the higher-authority owner for a revision with \`chatroom document revise\`.
 <!-- File references (clickable in workspace UI): use repo-relative paths with a file extension — e.g. \`src/path/to/foo.ts\` or [src/foo.ts](src/foo.ts). Avoid absolute paths, file:// prefixes, and paths without / or extension. -->
 
 ## Scope
@@ -406,7 +406,7 @@ Instructions (not part of the message): Delegate one work package to the \`speci
 
 ## Documents
 <one line per document the package depends on: \`<documentId>@<version>\` — <kind> — <ownerRole> — <what it governs in this package>; a plan is \`<planId>#Pn\` — plan — architect — the phases this package carries; or \`None — the user's message is the source.\`>
-Precedence is by kind, never by prose: user message > \`prd\` > plan > \`design\` | \`ux-design\` > the package scope. \`research\` is evidence, never authority; \`review\` findings report defects and create no requirement. A lower-authority document that must contradict a higher one records the conflict in its own decisions section, and the coordinator asks the higher-authority owner for a revision with \`chatroom document revise\`.
+Precedence is by kind, never by prose: user message > \`prd\` > plan > \`design\` | \`ux-design\` > the package scope. \`research\` is evidence, never authority; \`review\` findings report defects and create no requirement; a \`note\` is a record, never an authority: it decides no scope, design or requirement. A lower-authority document that must contradict a higher one records the conflict in its own decisions section, and the coordinator asks the higher-authority owner for a revision with \`chatroom document revise\`.
 <!-- File references (clickable in workspace UI): use repo-relative paths with a file extension — e.g. \`src/path/to/foo.ts\` or [src/foo.ts](src/foo.ts). Avoid absolute paths, file:// prefixes, and paths without / or extension. -->
 
 ## Scope

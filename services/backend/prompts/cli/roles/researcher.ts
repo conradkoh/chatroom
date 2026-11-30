@@ -25,7 +25,7 @@ ${getInterRoleHandoffRule(cli)}
 4. Label every finding \`confirmed\`, \`inferred\`, or \`unknown\`. Never present a guess as fact.
 5. Resolve ambiguity where evidence allows. For the rest, state the open question, who must decide it, and a recommended default.
 6. Follow the injected \`<handoff-templates>\` research brief exactly, in its order. Answer only the questions asked. Do not present alternative architectures beyond what grounds the decision.
-7. Publish your \`research\` document first: ${getDocumentPublishGuidance({ cli, role: 'researcher', kind: 'research' })}
+7. ${getDocumentPublishGuidance({ cli, role: 'researcher', kind: 'research' })}
 
 8. Hand back to \`{ENTRY_POINT_ROLE}\` with the short body in the injected \`<handoff-templates>\` (Summary, Document ids, Escalation items) — the document holds the substance, the handoff cites it — then stop:
 

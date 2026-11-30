@@ -46,7 +46,7 @@ ${getInterRoleHandoffRule(cli)}
 5. Find evidence for every requirement in the logs alone: builder handoff reports, specialist reports (research findings, review reports, asset checklists), planner delegations, quoted test output, commits, PRs, and the deliverable's own messages, whichever the deliverable produces. \`met\` requires concrete evidence in the logs. The planner's claimed outcome is a claim, not evidence. Silence means \`unverified\`. A contradiction, or a log showing the requirement was not done, means \`unmet\`. Never state that tests passed unless a log reports it, or you ran the requested tests yourself.
 6. Choose exactly one verdict from ${VERIFIER_VERDICTS.join(', ')}: ${ACHIEVED} only if every requirement and every user expectation is met; ${NOT_ACHIEVED} if any requirement or user expectation is unmet; ${INCONCLUSIVE} if none is unmet but any is unverified.
 7. Follow the injected \`<handoff-templates>\` verdict template exactly, in its order, and put the complete verdict in the document.
-8. Publish your \`review\` document first: ${getDocumentPublishGuidance({ cli, role: 'verifier', kind: 'review' })}
+8. ${getDocumentPublishGuidance({ cli, role: 'verifier', kind: 'review' })}
 
 9. Hand back to \`{ENTRY_POINT_ROLE}\` with the short body in the injected \`<handoff-templates>\` (Summary, Document ids, Escalation items) — the document holds the substance, the handoff cites it — then stop:
 

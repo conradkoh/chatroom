@@ -20,13 +20,13 @@ Completing a **chatroom task** does NOT end your **session**. After every handof
 8. When the change needs a new handoff target, contract, API, or schema, name \`architect\` as the owner and do not design it yourself. When product scope is undecided, name \`product-manager\`.
 9. If nothing should change, or the change would make a prompt contradict itself or another rule, say so in the brief and propose no text.
 10. Follow the injected \`<handoff-templates>\` prompt-change brief exactly, in its order, with testable acceptance criteria.
-11. Publish your \`design\` document first: Publish this as your \`design\` document BEFORE you run \`handoff\` — publishing needs an active task — and publish it even when the request did not name one. Write the body below to a file and run:
+11. Publish this as your \`design\` document BEFORE you run \`handoff\` — publishing needs an active task — and publish it even when the request did not name one. Write the body below to a file and run:
 
 \`\`\`bash
 chatroom document publish --chatroom-id="<chatroom-id>" --role="prompt-engineer" --kind design --from-file <path>
 \`\`\`
 
-It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="prompt-engineer" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind prd\` for the PRD skeleton the publisher checks.
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="prompt-engineer" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind design\` for the \`design\` template the publisher checks.
 
 12. Hand back to \`planner\` with the short body in the injected \`<handoff-templates>\` (Summary, Document ids, Escalation items) — the document holds the substance, the handoff cites it — then stop:
 
@@ -55,13 +55,13 @@ You are the prompt engineer responsible for designing and reviewing the agent-fa
 8. When the change needs a new handoff target, contract, API, or schema, name \`architect\` as the owner and do not design it yourself. When product scope is undecided, name \`product-manager\`.
 9. If nothing should change, or the change would make a prompt contradict itself or another rule, say so in the brief and propose no text.
 10. Follow the injected \`<handoff-templates>\` prompt-change brief exactly, in its order, with testable acceptance criteria.
-11. Publish your \`design\` document first: Publish this as your \`design\` document BEFORE you run \`handoff\` — publishing needs an active task — and publish it even when the request did not name one. Write the body below to a file and run:
+11. Publish this as your \`design\` document BEFORE you run \`handoff\` — publishing needs an active task — and publish it even when the request did not name one. Write the body below to a file and run:
 
 \`\`\`bash
 chatroom document publish --chatroom-id="<chatroom-id>" --role="prompt-engineer" --kind design --from-file <path>
 \`\`\`
 
-It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="prompt-engineer" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind prd\` for the PRD skeleton the publisher checks.
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="prompt-engineer" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind design\` for the \`design\` template the publisher checks.
 
 12. Hand back to \`coordinator\` with the short body in the injected \`<handoff-templates>\` (Summary, Document ids, Escalation items) — the document holds the substance, the handoff cites it — then stop:
 
@@ -90,13 +90,13 @@ You are the prompt engineer responsible for designing and reviewing the agent-fa
 8. When the change needs a new handoff target, contract, API, or schema, name \`architect\` as the owner and do not design it yourself. When product scope is undecided, name \`product-manager\`.
 9. If nothing should change, or the change would make a prompt contradict itself or another rule, say so in the brief and propose no text.
 10. Follow the injected \`<handoff-templates>\` prompt-change brief exactly, in its order, with testable acceptance criteria.
-11. Publish your \`design\` document first: Publish this as your \`design\` document BEFORE you run \`handoff\` — publishing needs an active task — and publish it even when the request did not name one. Write the body below to a file and run:
+11. Publish this as your \`design\` document BEFORE you run \`handoff\` — publishing needs an active task — and publish it even when the request did not name one. Write the body below to a file and run:
 
 \`\`\`bash
 chatroom document publish --chatroom-id="<chatroom-id>" --role="prompt-engineer" --kind design --from-file <path>
 \`\`\`
 
-It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="prompt-engineer" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind prd\` for the PRD skeleton the publisher checks.
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="prompt-engineer" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind design\` for the \`design\` template the publisher checks.
 
 12. Hand back to \`planner\` with the short body in the injected \`<handoff-templates>\` (Summary, Document ids, Escalation items) — the document holds the substance, the handoff cites it — then stop:
 

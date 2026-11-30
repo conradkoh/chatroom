@@ -19,7 +19,20 @@ describe('getDocumentPublishGuidance', () => {
       '```bash\nchatroom document publish --chatroom-id="<chatroom-id>" --role="researcher" --kind research --from-file <path>\n```'
     );
     expect(text).toContain('It prints `Cite as: <documentId>@<version>`');
+    expect(text).toContain('`chatroom document view-template --kind research`');
+    expect(text).toContain('for the `research` template the publisher checks');
+    expect(text).not.toContain('PRD skeleton');
+  });
+
+  test('the PRD kind keeps the PRD skeleton hint', () => {
+    const text = getDocumentPublishGuidance({
+      cli: 'chatroom',
+      role: 'product-manager',
+      kind: 'prd',
+    });
+
     expect(text).toContain('`chatroom document view-template --kind prd`');
+    expect(text).toContain('for the PRD skeleton the publisher checks');
   });
 
   test('an explicit kind overrides the role default', () => {
