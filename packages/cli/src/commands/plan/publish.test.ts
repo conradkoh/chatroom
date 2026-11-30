@@ -104,14 +104,14 @@ describe('publishPlan', () => {
   test('publishes a valid plan and reports the plan id and phases', async () => {
     const deps = createMockDeps();
 
-    await publishPlan(TEST_CHATROOM_ID, { role: 'specifier', content: VALID_PLAN }, deps);
+    await publishPlan(TEST_CHATROOM_ID, { role: 'architect', content: VALID_PLAN }, deps);
 
     expect(exitSpy).not.toHaveBeenCalled();
     expect(deps.backend.mutation).toHaveBeenCalledTimes(1);
     expect(deps.backend.mutation).toHaveBeenCalledWith(expect.anything(), {
       sessionId: TEST_SESSION_ID,
       chatroomId: TEST_CHATROOM_ID,
-      senderRole: 'specifier',
+      senderRole: 'architect',
       content: VALID_PLAN,
     });
 
@@ -127,17 +127,29 @@ describe('publishPlan', () => {
 
     await publishPlan(
       TEST_CHATROOM_ID,
-      { role: 'specifier', content: VALID_PLAN, supersedesPlanId: 'plan_0' },
+      { role: 'architect', content: VALID_PLAN, supersedesPlanId: 'plan_0' },
       deps
     );
 
     expect(deps.backend.mutation).toHaveBeenCalledWith(expect.anything(), {
       sessionId: TEST_SESSION_ID,
       chatroomId: TEST_CHATROOM_ID,
-      senderRole: 'specifier',
+      senderRole: 'architect',
       content: VALID_PLAN,
       supersedesPlanId: 'plan_0',
     });
+  });
+
+  test('refuses a non-architect before reading or storing the content', async () => {
+    const deps = createMockDeps();
+
+    await publishPlan(TEST_CHATROOM_ID, { role: 'product-manager', content: VALID_PLAN }, deps);
+
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(stderr()).toContain('Only the architect may publish a plan.');
+    expect(stderr()).toContain('chatroom document publish --kind prd');
+    expect(stdout()).not.toContain('✅ Plan published');
+    expect(deps.backend.mutation).not.toHaveBeenCalled();
   });
 
   test('rejects an invalid plan before writing anything', async () => {
@@ -146,7 +158,7 @@ describe('publishPlan', () => {
       .filter((line) => line !== '## Constraints' && line !== '- None.')
       .join('\n');
 
-    await publishPlan(TEST_CHATROOM_ID, { role: 'specifier', content: invalid }, deps);
+    await publishPlan(TEST_CHATROOM_ID, { role: 'architect', content: invalid }, deps);
 
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(stderr()).toMatch(/line \d+: PLAN_SECTION_MISSING/);
@@ -159,7 +171,7 @@ describe('publishPlan', () => {
     const unclosedFence = VALID_PLAN.replace('- P1 acceptance.', '- P1 acceptance.\n  ```');
     const fenceLine = unclosedFence.split('\n').indexOf('  ```') + 1;
 
-    await publishPlan(TEST_CHATROOM_ID, { role: 'specifier', content: unclosedFence }, deps);
+    await publishPlan(TEST_CHATROOM_ID, { role: 'architect', content: unclosedFence }, deps);
 
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(stderr()).toContain(`line ${fenceLine}: PLAN_FENCE_UNCLOSED`);
@@ -182,7 +194,7 @@ describe('publishPlan', () => {
       })
     );
 
-    await publishPlan(TEST_CHATROOM_ID, { role: 'specifier', content: VALID_PLAN }, deps);
+    await publishPlan(TEST_CHATROOM_ID, { role: 'architect', content: VALID_PLAN }, deps);
 
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(stderr()).toContain('line 12: PLAN_PHASE_DETAIL_MISSING');
@@ -204,7 +216,7 @@ describe('publishPlan', () => {
       })
     );
 
-    await publishPlan(TEST_CHATROOM_ID, { role: 'specifier', content: VALID_PLAN }, deps);
+    await publishPlan(TEST_CHATROOM_ID, { role: 'architect', content: VALID_PLAN }, deps);
 
     expect(stderr()).toContain(
       '   line 1: PLAN_TOO_LONG — Plan must be 40000 characters or less (got 40001)'
@@ -218,7 +230,7 @@ describe('publishPlan', () => {
       new ConvexError({ code: 'NO_ACTIVE_TASK', message: 'No active task' })
     );
 
-    await publishPlan(TEST_CHATROOM_ID, { role: 'specifier', content: VALID_PLAN }, deps);
+    await publishPlan(TEST_CHATROOM_ID, { role: 'architect', content: VALID_PLAN }, deps);
 
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(stderr()).toContain('only works while you are working on a task');
@@ -233,7 +245,7 @@ describe('publishPlan', () => {
       },
     });
 
-    await publishPlan(TEST_CHATROOM_ID, { role: 'specifier', content: VALID_PLAN }, deps);
+    await publishPlan(TEST_CHATROOM_ID, { role: 'architect', content: VALID_PLAN }, deps);
 
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(stderr()).toContain('Not authenticated');

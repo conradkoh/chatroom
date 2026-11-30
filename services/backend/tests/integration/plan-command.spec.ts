@@ -184,6 +184,24 @@ describe('plan CLI end-to-end', () => {
     expect(stdout()).not.toContain('✅ Plan published');
   });
 
+  test('a non-architect publish is refused before any backend write', async () => {
+    const { chatroomId, deps } = await setup('non-architect');
+
+    await publishPlan(chatroomId, { role: 'product-manager', content: PLAN_MARKDOWN }, deps);
+
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(stderr()).toContain('Only the architect may publish a plan');
+    expect(stderr()).toContain('document publish --kind prd');
+    expect(stdout()).not.toContain('✅ Plan published');
+    const plans = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_messages')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .collect()
+    );
+    expect(plans.filter((row) => row.type === 'plan')).toHaveLength(0);
+  });
+
   test('a malformed plan id reports PLAN_NOT_FOUND', async () => {
     const { chatroomId, deps } = await setup('not-found');
 
