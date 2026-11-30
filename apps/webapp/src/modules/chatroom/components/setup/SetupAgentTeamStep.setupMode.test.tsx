@@ -366,8 +366,42 @@ describe('SetupAgentTeamStep ephemeral roles', () => {
 
     await clickStartAgents();
 
-    const message = await screen.findByText(/Select harness and model for:/);
-    expect(message.textContent).toBe('Select harness and model for: planner');
+    const block = await screen.findByTestId('setup-start-block');
+    expect(block).toHaveAttribute('data-kind', 'roles');
+    expect(block).toHaveTextContent('Select harness and model for: planner');
+    expect(block).not.toHaveTextContent('architect');
+    expect(sendCommand).not.toHaveBeenCalled();
+  });
+
+  it('explains a machine with no harness instead of naming roles', async () => {
+    favoriteRoles.current = [];
+    machineCapabilities.current = { availableHarnesses: [], isLoading: false };
+    machineModels.current = { availableModels: {}, isLoading: false };
+    const { sendCommand } = renderSetupStep({ teamRoles: ['planner', 'builder'] });
+
+    await clickStartAgents();
+
+    const block = await screen.findByTestId('setup-start-block');
+    expect(block).toHaveAttribute('data-kind', 'no-harness');
+    expect(block).toHaveTextContent(
+      "No agent harness is installed on dev-mac. Install one, then refresh the machine's capabilities."
+    );
+    expect(sendCommand).not.toHaveBeenCalled();
+  });
+
+  it('explains an empty model catalog instead of naming roles', async () => {
+    favoriteRoles.current = [];
+    machineCapabilities.current = { availableHarnesses: ['cursor-sdk'], isLoading: false };
+    machineModels.current = { availableModels: { 'cursor-sdk': [] }, isLoading: false };
+    const { sendCommand } = renderSetupStep({ teamRoles: ['planner', 'builder'] });
+
+    await clickStartAgents();
+
+    const block = await screen.findByTestId('setup-start-block');
+    expect(block).toHaveAttribute('data-kind', 'no-models');
+    expect(block).toHaveTextContent(
+      "No models are available on dev-mac. Refresh the machine's capabilities."
+    );
     expect(sendCommand).not.toHaveBeenCalled();
   });
 
