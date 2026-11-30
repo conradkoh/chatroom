@@ -76,6 +76,9 @@ describe('getDocumentPrecedenceLine', () => {
     expect(main).toContain(
       'user message > `prd` > plan > `design` | `ux-design` > the package scope'
     );
+    expect(main).toContain(
+      'a `note` is a record, never an authority: it decides no scope, design or requirement'
+    );
     expect(main).toContain('`chatroom document revise`');
     expect(getDocumentPrecedenceLine('chatroom breakout')).toContain(
       '`chatroom breakout document revise`'
