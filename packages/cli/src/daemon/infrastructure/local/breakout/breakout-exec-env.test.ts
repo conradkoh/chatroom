@@ -64,6 +64,66 @@ function providerVariablesIn(names: string[]): string[] {
   return PROVIDER_VARIABLES.filter((name) => names.includes(name));
 }
 
+/** A daemon env carrying Claude's session plumbing plus every provider credential we must drop. */
+const DAEMON_ENV = {
+  CLAUDE_CODE_MESSAGING_TOKEN: 'leak',
+  CLAUDE_CODE_SESSION_ID: 'leak',
+  CLAUDE_AGENT_SDK_SOMETHING: 'leak',
+  ANTHROPIC_API_KEY: 'leak',
+  OPENCODE_API_KEY: 'leak',
+  PI_SOMETHING: 'leak',
+};
+
+/** The names a daemon started under Claude Code would carry; a non-Claude room must have none. */
+function claudeNames(names: string[]): string[] {
+  return names.filter((name) => /^(CLAUDE_CODE_|CLAUDE_AGENT_SDK_)/.test(name));
+}
+
+describe('buildBreakoutExecEnv Claude env scope', () => {
+  const ANTHROPIC_API_KEY_CREDENTIAL = {
+    kind: 'api_key' as const,
+    secret: 'sk-ant-api-SECRET',
+    updatedAt: 1,
+  };
+
+  it('forwards the daemon’s Claude env names to a claude-sdk room', () => {
+    const env = buildBreakoutExecEnv(
+      input({
+        harness: 'claude-sdk',
+        credentials: { anthropic: ANTHROPIC_API_KEY_CREDENTIAL },
+        sdkEnv: DAEMON_ENV,
+      })
+    );
+
+    expect(claudeNames(env.names)).toEqual([
+      'CLAUDE_AGENT_SDK_SOMETHING',
+      'CLAUDE_CODE_MESSAGING_TOKEN',
+      'CLAUDE_CODE_SESSION_ID',
+    ]);
+    expect(env.values.CLAUDE_CODE_SESSION_ID).toBe('leak');
+    expect(providerVariablesIn(env.names)).toEqual(['ANTHROPIC_API_KEY']);
+    expect(env.values.ANTHROPIC_API_KEY).toBe('sk-ant-api-SECRET');
+  });
+
+  it.each(['pi-sdk', 'opencode-sdk'] as const)(
+    'forwards no Claude env name to a %s room',
+    (harness) => {
+      const env = buildBreakoutExecEnv(
+        input({
+          harness,
+          credentials: { opencode: OPENCODE_CREDENTIAL },
+          sdkEnv: DAEMON_ENV,
+        })
+      );
+
+      expect(claudeNames(env.names)).toEqual([]);
+      expect(providerVariablesIn(env.names)).toEqual(['OPENCODE_API_KEY']);
+      expect(env.values.OPENCODE_API_KEY).toBe('sk-opencode-SECRET');
+      expect(Object.values(env.values)).not.toContain('leak');
+    }
+  );
+});
+
 describe('buildBreakoutExecEnv', () => {
   it('forwards an oauth_token as CLAUDE_CODE_OAUTH_TOKEN and never ANTHROPIC_API_KEY', () => {
     const env = buildBreakoutExecEnv(input({ sdkEnv: HOSTILE_SDK_ENV }));

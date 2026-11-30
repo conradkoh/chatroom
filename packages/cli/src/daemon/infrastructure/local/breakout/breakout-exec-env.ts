@@ -7,6 +7,9 @@
  *
  * The room also gets the daemon's gateway URL, which is the only host endpoint it may reach. No
  * `CHATROOM_LOCAL_WEB_*` value is ever forwarded: the local web token is host-only.
+ *
+ * Claude's session env names cross into a `claude-sdk` room only; a Pi or OpenCode room gets no
+ * `CLAUDE_CODE_*` or `CLAUDE_AGENT_SDK_*` name at all.
  */
 
 import {
@@ -23,8 +26,12 @@ import type {
   BreakoutProvider,
 } from '../../../../infrastructure/breakout/breakout-credential-store.js';
 
-/** Keys that may be forwarded from the SDK's env (prefix match). */
-const FORWARD_PREFIXES = ['CLAUDE_CODE_', 'CLAUDE_AGENT_SDK_'] as const;
+/**
+ * Claude's own env names cross into a `claude-sdk` room only: they are the SDK's session plumbing
+ * (`CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_MESSAGING_TOKEN`, …), which means nothing to a Pi or
+ * OpenCode process, and some of them can authenticate as the host user. A non-Claude room gets none.
+ */
+const CLAUDE_FORWARD_PREFIXES = ['CLAUDE_CODE_', 'CLAUDE_AGENT_SDK_'] as const;
 
 /** Anything provider-shaped is dropped, even if a prefix rule would have allowed it. */
 const FORBIDDEN_PREFIXES = [
@@ -49,9 +56,13 @@ function isForbiddenForward(key: string): boolean {
   return key === 'CLAUDE_CODE_OAUTH_TOKEN' || key.startsWith('CLAUDE_CODE_USE_');
 }
 
-function isForwardable(key: string): boolean {
+function forwardPrefixesFor(harness: BreakoutSupportedHarness): readonly string[] {
+  return harness === 'claude-sdk' ? CLAUDE_FORWARD_PREFIXES : [];
+}
+
+function isForwardable(key: string, harness: BreakoutSupportedHarness): boolean {
   return (
-    FORWARD_PREFIXES.some((prefix) => key.startsWith(prefix)) &&
+    forwardPrefixesFor(harness).some((prefix) => key.startsWith(prefix)) &&
     !isForbiddenForward(key) &&
     !FORBIDDEN_PREFIXES.some((prefix) => key.startsWith(prefix))
   );
@@ -76,12 +87,15 @@ export interface BreakoutExecEnv {
   values: Record<string, string>;
 }
 
-/** The SDK env entries that may cross into the container, sorted by key. */
-function forwardedSdkEnv(sdkEnv: Record<string, string | undefined>): Record<string, string> {
+/** The SDK env entries that may cross into the container for this harness, sorted by key. */
+function forwardedSdkEnv(
+  sdkEnv: Record<string, string | undefined>,
+  harness: BreakoutSupportedHarness
+): Record<string, string> {
   const forwarded: Record<string, string> = {};
   for (const key of Object.keys(sdkEnv).sort()) {
     const value = sdkEnv[key];
-    if (value !== undefined && isForwardable(key)) forwarded[key] = value;
+    if (value !== undefined && isForwardable(key, harness)) forwarded[key] = value;
   }
   return forwarded;
 }
@@ -127,7 +141,7 @@ function credentialEnvFor(input: BreakoutExecEnvInput): Record<string, string> {
 
 export function buildBreakoutExecEnv(input: BreakoutExecEnvInput): BreakoutExecEnv {
   const values: Record<string, string> = {
-    ...forwardedSdkEnv(input.sdkEnv),
+    ...forwardedSdkEnv(input.sdkEnv, input.harness),
     ...credentialEnvFor(input),
     [BREAKOUT_ENV.session]: input.breakoutSessionId,
     [BREAKOUT_ENV.chatroomId]: input.chatroomId,

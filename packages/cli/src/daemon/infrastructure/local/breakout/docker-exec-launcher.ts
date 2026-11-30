@@ -22,7 +22,7 @@ export const CONTAINER_EXEC_KILL = '/usr/local/bin/chatroom-exec-kill';
 
 export interface DockerExecSpawnSpec {
   harness: BreakoutSupportedHarness;
-  /** The caller's SDK env; only the allowlisted prefixes cross into the container. */
+  /** The caller's SDK env; only claude-sdk's allowlisted prefixes cross into the container. */
   sdkEnv?: Record<string, string | undefined> | undefined;
   /** Host cwd to map under /workspace; defaults to the room workspace root. */
   cwdHostPath?: string | undefined;
