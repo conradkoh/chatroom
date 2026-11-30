@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 
 import { OpenCode } from '@opencode/client';
+import { Effect } from 'effect';
 import { describe, expect, it, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
 
 import * as opencodeCatalog from './opencode-model-catalog.js';
@@ -39,6 +40,19 @@ function createMockDeps(
     sessionMetadataStore: new InMemorySessionMetadataStore(),
     ...overrides,
   };
+}
+
+/** `which opencode` answered "not installed": a classified terminal miss, so no retries. */
+function missingHostOpencode() {
+  return vi.fn(() => {
+    const err = new Error('Command failed: which opencode') as Error & {
+      status?: number | undefined;
+      stderr?: Buffer | undefined;
+    };
+    err.status = 1;
+    err.stderr = Buffer.from('');
+    throw err;
+  });
 }
 
 const sharedInterruptFn = vi.fn();
@@ -244,20 +258,15 @@ describe('OpenCodeSdkAgentService', () => {
       expect(await service.isInstalled()).toBe(true);
     });
 
-    it('returns false when opencode command is missing', async () => {
-      const deps = createMockDeps({
-        execSync: vi.fn(() => {
-          const err = new Error('Command failed: which opencode') as Error & {
-            status?: number | undefined;
-            stderr?: Buffer | undefined;
-          };
-          err.status = 1;
-          err.stderr = Buffer.from('');
-          throw err;
-        }),
+    it('offers the harness without the host CLI: a room runs the room image copy', async () => {
+      const service = new OpenCodeSdkAgentService(
+        createMockDeps({ execSync: missingHostOpencode() })
+      );
+
+      expect(await service.isInstalled()).toBe(true);
+      await expect(Effect.runPromise(service.detectInstallationEffect())).resolves.toEqual({
+        _tag: 'Installed',
       });
-      const service = new OpenCodeSdkAgentService(deps);
-      expect(await service.isInstalled()).toBe(false);
     });
   });
 
@@ -324,6 +333,14 @@ describe('OpenCodeSdkAgentService', () => {
         attempts: 3,
       });
       warnSpy.mockRestore();
+    });
+
+    it('does not start a catalog server when the host CLI is absent', async () => {
+      const deps = createMockDeps({ execSync: missingHostOpencode() });
+      const service = new OpenCodeSdkAgentService(deps);
+
+      await expect(service.listModels()).resolves.toEqual([]);
+      expect(deps.spawn).not.toHaveBeenCalled();
     });
   });
 
@@ -591,6 +608,18 @@ describe('OpenCodeSdkAgentService', () => {
   });
 
   describe('spawn lifecycle', () => {
+    it('still requires the host opencode CLI for a main-room run', async () => {
+      const deps = createMockDeps({
+        execSync: missingHostOpencode(),
+        spawn: vi.fn(),
+        breakoutTargets: { resolve: async () => null },
+      });
+      const service = new OpenCodeSdkAgentService(deps);
+
+      await expect(service.spawn(spawnOptions())).rejects.toThrow(/not on this machine's PATH/);
+      expect(deps.spawn).not.toHaveBeenCalled();
+    });
+
     beforeEach(() => {
       vi.mocked(OpenCode.make).mockReset();
     });
@@ -1507,6 +1536,17 @@ describe('breakout room targets', () => {
       ),
     });
     expect(docker.spawns).toEqual([]);
+  });
+
+  it('runs a room turn on a machine with no host opencode binary', async () => {
+    const docker = createFakeDockerCli({ binaryPath: null });
+    const { hostSpawn, result } = await spawnIntoRoom(docker, roomTarget(), {
+      execSync: missingHostOpencode(),
+    });
+
+    expect(result.pid).toBe(4242);
+    expect(hostSpawn).not.toHaveBeenCalled();
+    expect(docker.spawns).toHaveLength(1);
   });
 
   /** A room session's metadata: host `workingDir` for bookkeeping, `/workspace` for the client. */

@@ -24,8 +24,11 @@ import type { ChildProcess } from 'node:child_process';
 
 import { OpenCode } from '@opencode/client';
 import type { AgentInfo, ModelRef, OpenCodeClient, PermissionRule } from '@opencode/client';
+import { BREAKOUT_SUPPORTED_HARNESSES } from '@workspace/backend/src/domain/entities/breakout-room.js';
+import { Effect } from 'effect';
 
 import { type CLIAgentServiceDeps } from '../base-cli-agent-service.js';
+import { DetectionResult } from '../detection-result.js';
 import { requireHarnessModel } from '../require-harness-model.js';
 import { withTimeout } from '../with-timeout.js';
 import { OpenCodeBinaryAgentService, OPENCODE_COMMAND } from './binary-agent-service.js';
@@ -90,6 +93,15 @@ const AGENTS_LIST_TIMEOUT_MS = 10_000;
 
 /** Instruction-entry key for the chatroom role overlay. */
 const CHATROOM_INSTRUCTION_KEY = 'chatroom-role';
+
+/**
+ * The room image ships every harness in `BREAKOUT_SUPPORTED_HARNESSES`, `opencode` included, so a
+ * breakout room never needs this machine's copy of the CLI. A main-room run does — see
+ * `assertHostCliAvailable`.
+ */
+const ROOM_IMAGE_RUNS_OPENCODE_SDK = (BREAKOUT_SUPPORTED_HARNESSES as readonly string[]).includes(
+  'opencode-sdk'
+);
 
 /**
  * Session permissions that mirror the V1 disabled-tools behaviour.
@@ -183,9 +195,31 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
     return room;
   }
 
+  /**
+   * Advertised whenever a room could run it: the room image carries `opencode`, so a machine
+   * holding only an OpenCode credential can still run opencode-sdk rooms. A main-room run still
+   * needs this machine's copy — `assertHostCliAvailable` refuses by name.
+   */
   override async isInstalled(): Promise<boolean> {
-    // SDK dependency is guaranteed at runtime; only the `opencode` binary gates availability.
-    return super.isInstalled();
+    return ROOM_IMAGE_RUNS_OPENCODE_SDK || (await super.isInstalled());
+  }
+
+  /** Tri-state detection for the machine report: the same rule as `isInstalled()`. */
+  override detectInstallationEffect(): Effect.Effect<DetectionResult, never> {
+    if (ROOM_IMAGE_RUNS_OPENCODE_SDK) return Effect.succeed(DetectionResult.Installed());
+    return super.detectInstallationEffect();
+  }
+
+  /**
+   * A main-room run spawns this machine's `opencode`. A definitive miss is refused here, naming the
+   * remedy, instead of surfacing a bare ENOENT from the child; a transient detection failure still
+   * attempts the spawn as it always has. A room run never reaches this.
+   */
+  private assertHostCliAvailable(): void {
+    if (!this.isCommandTerminallyMissing(OPENCODE_COMMAND)) return;
+    throw new Error(
+      `The ${OPENCODE_COMMAND} CLI is not on this machine's PATH; a main-room opencode-sdk agent needs it (breakout rooms run the room image's copy). Install OpenCode, then restart the agent.`
+    );
   }
 
   override async getVersion(): Promise<Awaited<ReturnType<typeof this.checkVersion>>> {
@@ -193,6 +227,10 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
   }
 
   override async listModels(): Promise<string[]> {
+    // A machine without the host CLI has no catalog to read, and the provider catalog spawns
+    // `opencode serve`: a missing binary would emit an unhandled `error` event on the child. Only a
+    // definitive miss skips it — a transient detection failure still reports as it always has.
+    if (this.isCommandTerminallyMissing(OPENCODE_COMMAND)) return [];
     const fromProvider = await fetchOpencodeProviderModelCatalog(this.deps, process.cwd());
     if (fromProvider.length > 0) return fromProvider;
     return super.listModels();
@@ -719,6 +757,8 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
       : this.hostRoom(options.workingDir);
     // Host bookkeeping keeps the host path; every container client call gets `/workspace`.
     const clientDirectory = room?.clientDirectory ?? options.workingDir;
+    // A main-room turn runs this machine's `opencode`; a room runs the image's copy.
+    if (!room) this.assertHostCliAvailable();
 
     const { childProcess, pid, baseUrl, password, client } = await this.startServeAndClient({
       workingDir: options.workingDir,

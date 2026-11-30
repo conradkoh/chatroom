@@ -49,6 +49,19 @@ function isStderrEmpty(stderr: Buffer | string | undefined): boolean {
   return str.trim().length === 0;
 }
 
+/** The platform's PATH probe for a CLI command. */
+function whichCommand(command: string): string {
+  return process.platform === 'win32' ? `where ${command}` : `which ${command}`;
+}
+
+/**
+ * The terminal miss a PATH probe reports: exit 1 with nothing on stderr. Any other failure may be
+ * transient, so it is never a miss.
+ */
+function isTerminalPathMiss(error: unknown): boolean {
+  return isExecSyncError(error) && error.status === 1 && isStderrEmpty(error.stderr);
+}
+
 // ─── Transient Error Type ─────────────────────────────────────────────────────
 
 /**
@@ -132,6 +145,22 @@ export abstract class BaseCLIAgentService implements RemoteAgentService {
   }
 
   /**
+   * One synchronous PATH probe that answers only the terminal miss (`NotInstalled`). An installed
+   * command, or any failure that may be transient, is not a miss and returns false.
+   *
+   * Synchronous on purpose: a caller that must refuse before it spawns a child cannot yield to
+   * the event loop first, or the child's output can arrive before its listeners are attached.
+   */
+  protected isCommandTerminallyMissing(command: string): boolean {
+    try {
+      this.deps.execSync(whichCommand(command), { stdio: ['pipe', 'pipe', 'pipe'] });
+      return false;
+    } catch (error: unknown) {
+      return isTerminalPathMiss(error);
+    }
+  }
+
+  /**
    * Run a shell command with exponential-backoff retry and classification.
    *
    * Returns an Effect program (not run) that:
@@ -204,12 +233,9 @@ export abstract class BaseCLIAgentService implements RemoteAgentService {
    * a DetectionResult so callers can safely use Effect.runPromise.
    */
   protected checkInstalledDetailedEffect(command: string): Effect.Effect<DetectionResult, never> {
-    const checkCmd = process.platform === 'win32' ? `where ${command}` : `which ${command}`;
-
-    return this.runCommandWithRetryEffect(checkCmd, {
+    return this.runCommandWithRetryEffect(whichCommand(command), {
       stdio: ['pipe', 'pipe', 'pipe'],
-      classifyNotInstalled: (error) =>
-        isExecSyncError(error) && error.status === 1 && isStderrEmpty(error.stderr),
+      classifyNotInstalled: isTerminalPathMiss,
     }).pipe(
       Effect.map((outcome) => {
         switch (outcome._tag) {
