@@ -92,6 +92,25 @@ they group under `unclassified`. The audit covers builtin roles only.
 - **A new document kind or author:** check the author's class policy lists the kind (C4).
 - **A UI grouping change:** group with `groupAgentRolesByClass`; never hand-roll a second class table, and present each class in the agent sidebar as one muted, non-interactive label followed by that class's rows and then that class's `Ephemeral (n)` disclosure — never as a per-row class marker.
 
+### The one accepted exception: `triage`
+
+`services/backend/prompts/cli/roles/triage.ts` lets a `triage` run write one file — step 3's "A
+focused regression test may be written as evidence. Do not edit implementation files." — while
+`triage` is class `exploration`, whose rule forbids editing repository files. The grant is an
+accepted, reasoned exception, not an oversight:
+
+- It is the qualifier on the sentence it follows, and the failing test it may write is the evidence
+  its research document reports for the diagnosis. Removing it would silently drop a capability the
+  triage brief depends on.
+- The grant is already narrower than an edit: the same step excludes implementation files, so a
+  `triage` run may add a regression test as evidence and may not change the fix.
+- Reclassifying `triage` as `work` to make the two agree would widen everything else that class
+  permits; the class stays one per role.
+
+`services/backend/prompts/cli/roles/role-edit-stance.test.ts` pins this grant and its exclusion, so
+narrowing it is a deliberate edit with a failing test rather than a silent one. Any _other_
+non-`work` role whose guidance grants an edit is still a finding under the rule above.
+
 Commands:
 
 ```bash
