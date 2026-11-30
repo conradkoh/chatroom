@@ -224,7 +224,7 @@ describe('restartErrorCopy', () => {
     expect(restartErrorCopy('BREAKOUT_HARNESS_CREDENTIAL_MISSING')).toBe(
       'This harness has no stored credential on the machine. Store one with `chatroom machine breakout-credential set`.'
     );
-    expect(restartErrorCopy('BREAKOUT_CLAUDE_CREDENTIAL_MISSING')).toBe(RESTART_ERROR_FALLBACK);
+    expect(restartErrorCopy('BREAKOUT_UNKNOWN_CODE')).toBe(RESTART_ERROR_FALLBACK);
     expect(restartErrorCopy('BREAKOUT_RUNNING_CAP_REACHED')).toBe(
       'This machine already runs the maximum number of breakout rooms. Stop or retire one to create another.'
     );
@@ -244,7 +244,7 @@ describe('createErrorCopy', () => {
     expect(createErrorCopy('BREAKOUT_HARNESS_CREDENTIAL_MISSING')).toBe(
       'This harness has no stored credential on the machine. Store one with `chatroom machine breakout-credential set`.'
     );
-    expect(createErrorCopy('BREAKOUT_CLAUDE_CREDENTIAL_MISSING')).toBe(CREATE_ERROR_FALLBACK);
+    expect(createErrorCopy('BREAKOUT_UNKNOWN_CODE')).toBe(CREATE_ERROR_FALLBACK);
     expect(createErrorCopy('BREAKOUT_RUNNING_CAP_REACHED')).toBe(
       'This machine already runs the maximum number of breakout rooms. Stop or retire one to create another.'
     );
