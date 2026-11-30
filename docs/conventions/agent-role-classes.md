@@ -1,0 +1,107 @@
+---
+type: best-practice
+title: Agent role classes
+description: One authored permission class per builtin agent role, the policy table that is the only source of the file-edit rule, and the audit that keeps this document equal to the code.
+tags: [agents, roles, classes, permissions, testing]
+status: stable
+---
+
+# Agent role classes
+
+Every builtin agent role declares exactly one **class**. The class is a _permission ceiling_: it is
+the most a role may do, and a role's own guidance may be stricter. Only `work` may edit repository
+files; `coordination`, `exploration`, `planning` and `review` may not.
+
+The class is authored once — `roleClass` on the shared metadata in
+`packages/shared/src/domain/agent-role.ts` — and its policy lives in
+`packages/shared/src/domain/agent-role-class.ts`. The backend prompts, the webapp sidebar and future
+tooling all derive from those two files. There is no second table, no schema field, no API payload
+field and no runtime gate: the constraint is audited, not enforced at write time.
+
+## The five classes
+
+<!-- role-classes:start -->
+
+| class          | roles                                                       | file edits  | document kinds                       |
+| -------------- | ----------------------------------------------------------- | ----------- | ------------------------------------ |
+| `coordination` | `coordinator`, `specifier`, `planner`                       | `forbidden` | `note`                               |
+| `exploration`  | `researcher`, `triage`                                      | `forbidden` | `research`, `note`                   |
+| `planning`     | `architect`, `product-manager`, `uiux-engineer`             | `forbidden` | `prd`, `design`, `ux-design`, `note` |
+| `review`       | `reviewer`, `verifier`                                      | `forbidden` | `review`, `note`                     |
+| `work`         | `builder`, `prompt-engineer`, `game-asset-designer`, `solo` | `allowed`   | `design`, `note`                     |
+
+<!-- role-classes:end -->
+
+The table is machine-read: `services/backend/prompts/agent-role-classes.test.ts` parses it between
+the two comments and fails when it differs from the code — a role added, removed or reclassified,
+a changed `file edits` value, or a changed document-kind list. Editing the table without editing the
+code fails, and so does the reverse.
+
+`unclassified` is not a class. It is the group a custom, retired (`enhancer`), unknown or otherwise
+non-builtin role falls into: no class rule is rendered for it, no class constraint applies, and it is
+grouped under `unclassified` wherever roles are grouped by class.
+
+## Hard constraints
+
+| Id  | Constraint                                                                                                                              | Proof                                                                                                           |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| C1  | Every builtin role declares exactly one class; a role without one does not compile; an unknown class throws at module load.             | `packages/shared/src/domain/agent-role.test.ts`, `packages/shared/src/domain/agent-team-contracts.typecheck.ts` |
+| C2  | Only `work` permits file edits; the other four classes forbid them.                                                                     | `packages/shared/src/domain/agent-role.test.ts`, `services/backend/prompts/agent-role-classes.test.ts`          |
+| C3  | Every rendered builtin role prompt carries its own class sentence exactly once and no other class's; an unclassified role carries none. | `services/backend/prompts/agent-role-classes.test.ts` (real `renderInitSystemPrompt` renders, CLI and native)   |
+| C4  | Every document kind's authors have a class whose policy lists that kind.                                                                | `services/backend/prompts/agent-role-classes.test.ts`                                                           |
+| C5  | This document's table equals the code table.                                                                                            | `services/backend/prompts/agent-role-classes.test.ts`                                                           |
+| C6  | The plan author (`PLAN_AUTHOR_ROLE`) is a `planning` role.                                                                              | `services/backend/prompts/agent-role-classes.test.ts`                                                           |
+
+Not machine-checked, review by reading: that no non-`work` role's guidance grants an edit beyond the
+class sentence, and that a `work` role actually edits. Scanning prose for edit verbs was rejected: it
+false-positives on prohibitions and gives false confidence.
+
+## The work-role ceiling
+
+`fileEdits: 'allowed'` is a ceiling, not an instruction. A `work` role may edit repository files, and
+may be given narrower guidance by its own role file. `prompt-engineer` is the one recorded narrowing:
+it is `work` by classification, and its guidance is currently advisory. Do not reclassify it to make
+the guidance and the class look aligned, and do not widen its guidance to match the class.
+
+Class and document kind are separate axes. `DOCUMENT_AUTHORS` in
+`services/backend/src/domain/entities/document.ts` remains the authority for who publishes which kind;
+the class policy lists the kinds a class _may_ publish, and C4 proves every actual author is inside
+its class ceiling. `prompt-engineer` (`work`, publishes `design`) is why the two tables are not a
+bijection.
+
+## The builder CI rule
+
+The builder does not wait on GitHub checks and does not monitor CI/CD — neither is part of the pass —
+unless the user explicitly asked to work on a task that requires it. The builder finishes at its local
+gates (the brief's `## Verification flags`), commits, pushes and hands off.
+
+## Compatibility
+
+Unclassified roles — custom roles, `tester`, the retired `enhancer`, and any legacy persisted role —
+have no class. No class rule is rendered into their prompts, no class constraint applies to them, and
+they group under `unclassified`. The audit covers builtin roles only.
+
+## How to audit a change
+
+- **New builtin role:** declare `roleClass` in the shared metadata (the compiler requires it), add the
+  role to this document's table, and run the class audit.
+- **Reclassified role:** edit the shared metadata, this table, and re-run the audit; check the role's
+  rendered prompt in the characterisation snapshots.
+- **A prompt that appears to grant edits to a non-`work` role:** it is a finding. The class is the
+  ceiling; narrow the prose or reclassify deliberately, never silently.
+- **A new document kind or author:** check the author's class policy lists the kind (C4).
+- **A UI grouping change:** group with `groupAgentRolesByClass`; never hand-roll a second class table.
+
+Commands:
+
+```bash
+pnpm --dir packages/shared exec vitest run src/domain/agent-role.test.ts
+pnpm --dir services/backend exec vitest run prompts/agent-role-classes.test.ts
+```
+
+## Related
+
+- [Builtin agent role contracts](agent-role-contracts.md)
+- [Agent role classes decision log](../../memory/architecture/agent-role-classes.md)
+- [Per-team prompt isolation](../../memory/architecture/team-prompt-isolation.md)
+- [Typed document artifacts](../../memory/architecture/document-artifacts.md)

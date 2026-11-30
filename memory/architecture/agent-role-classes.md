@@ -1,0 +1,71 @@
+---
+type: decision-log
+title: Agent role classes
+description: One authored permission class per builtin agent role, the shared policy table that is the only source of the file-edit rule, the injected class sentence, and the audit that keeps the guidelines document equal to the code.
+tags: [agents, roles, classes, permissions, prompts, testing]
+status: active
+---
+
+# Agent role classes
+
+## Context
+
+The user's rule — workers may edit files, every other agent may not — existed only as scattered
+prompt prose across eight specialist role files. Nothing could audit it, and no consumer knew a
+role's type: the sidebar, the prompts and any future tooling each had to infer it from prose. A
+permission that lives only in prose drifts silently the moment a role file is edited.
+
+## Decisions
+
+1. **Five classes.** `coordination`, `exploration`, `planning`, `review`, `work`. The user named four;
+   `coordination` is added because `coordinator`, `specifier` and `planner` are neither exploration,
+   planning, review nor work, and folding the coordinator into `planning` hides that it orchestrates
+   rather than designs.
+2. **`solo` is `work`; `planner` is `coordination`.** Solo implements directly, so it is `work`.
+   `planner` coordinates the Duo flow, so it is `coordination`. The rejected alternative was putting
+   `solo` in `coordination`, which would deny the file edits it clearly performs.
+3. **`prompt-engineer` is `work`, with its stricter guidance preserved.** The user's list classifies
+   it as work, so it stays `work`; its guidance is currently advisory, and that is recorded as a
+   deliberate narrowing rather than reclassifying the role to `planning` or widening its guidance to
+   match the class.
+4. **One field on the existing shared metadata plus one small taxonomy module.** `roleClass` joins
+   `tags` and `teams` on `packages/shared/src/domain/agent-role.ts`; the class taxonomy, labels and
+   policy live in `packages/shared/src/domain/agent-role-class.ts`. A backend-only table was rejected
+   because the webapp and the prompts both import shared; one giant `agent-role.ts` was rejected
+   because it would mix the role mapping with the policy.
+5. **The class is derived client-side.** No new table, query, schema field, migration or API payload.
+   A field on the reactive agent-status read model was rejected because the class is static identity
+   data, not runtime status.
+6. **Audited, not gated.** There is no daemon or backend file-write gate and no tool-permission
+   change. A gate was rejected because the backend never sees file writes, and a write gate would
+   block legitimate advisory reads.
+7. **Class and document kind stay separate axes, checked against each other.** `DOCUMENT_AUTHORS`
+   remains the authority for who publishes which kind; the class policy is a permission ceiling the
+   audit checks the author matrix against. Deriving `DOCUMENT_AUTHORS` from the class was rejected:
+   the axes are not a bijection (`prompt-engineer` is `work` and publishes `design`).
+8. **The guidelines document is normative and machine-parsed.** `docs/conventions/agent-role-classes.md`
+   carries the table between `<!-- role-classes:start -->` and `<!-- role-classes:end -->`; the
+   reasoning lives in this decision log. A prose-only convention document was rejected because it
+   drifts from the code.
+9. **The class sentence is rendered in the prompt renderers.** `getRoleGuidanceSection` and
+   `composeRoleGuidance` append the rule; `getRoleGuidanceFromContext` stays a pure team-to-base
+   resolver. Appending in the resolver was rejected because four dispatch assertions and two guidance
+   snapshots pin its identity and exact output, so the change would force `toContain` weakenings for a
+   rendering concern.
+
+## Consequences
+
+- A new builtin role fails compilation without a class, because `roleMetadata` is typed
+  `satisfies Record<string, AgentRoleMetadata>`.
+- A new document kind or author fails the audit when the class ceiling does not allow it.
+- The class sentence is one line in each rendered role prompt and one line per role in the
+  characterisation snapshots.
+- The sidebar grouping derives from `groupAgentRolesByClass` with no new data plumbing.
+- Duplicated file-edit prohibitions in the eight specialist role bodies are still present until the
+  prompt-engineer package removes them; the class sentence is the only audited source.
+
+## Related
+
+- [Agent role classes guidelines](../../docs/conventions/agent-role-classes.md)
+- [Per-team prompt isolation](/architecture/team-prompt-isolation.md)
+- [Typed document artifacts](/architecture/document-artifacts.md)
