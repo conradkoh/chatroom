@@ -19,7 +19,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends git ca-certific
 COPY chatroom-cli.tgz /tmp/chatroom-cli.tgz
 RUN npm install -g --fetch-retries=5 --fetch-retry-mintimeout=20000 /tmp/chatroom-cli.tgz && rm /tmp/chatroom-cli.tgz \
  && ln -s "$(node -e "const p=require('path');const a=process.arch==='arm64'?'arm64':'x64';console.log(p.join(p.dirname(require.resolve('@anthropic-ai/claude-agent-sdk-linux-'+a+'/package.json',{paths:['/usr/local/lib/node_modules/chatroom-cli']})),'claude'))")" /usr/local/bin/claude \
- && ln -s "$(npm root -g)/chatroom-cli/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js" /usr/local/bin/pi
+ && ln -sf "$(npm root -g)/chatroom-cli/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js" /usr/local/bin/pi
 # npm links only chatroom-cli's own bin, not the Pi CLI's, so `pi` is linked explicitly above. Pi's
 # `exports` map does not expose its bin file, so the link targets the file by its install path.
 
