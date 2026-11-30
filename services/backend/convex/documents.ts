@@ -10,6 +10,12 @@
  * reads. A breakout session therefore reads only its own room's documents, and an
  * id from another room resolves to `DOCUMENT_NOT_FOUND` because every lookup is
  * filtered by the addressed `chatroomId`.
+ *
+ * Read budget: `list` scans the room's `by_chatroom` rows and filters `isLatest` in
+ * memory, so its cost grows with the room's whole version history rather than with
+ * the page it returns. That is deliberate — a room holds tens of documents — and the
+ * response is capped at `LIST_LIMIT_MAX`, so no `['chatroomId', 'isLatest']` index is
+ * added.
  */
 
 import { ConvexError, v } from 'convex/values';
