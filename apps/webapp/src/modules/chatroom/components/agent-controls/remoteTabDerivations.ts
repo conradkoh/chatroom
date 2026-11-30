@@ -177,10 +177,7 @@ function mainRoomHint(harness: AgentHarness, remedy: string): string {
  * the hint its turn refusal explains. A harness absent here either runs from this machine directly
  * or needs a fix that already has its own refusal.
  */
-const MAIN_ROOM_HINT: ReadonlyMap<AgentHarness | null, string> = new Map<
-  AgentHarness | null,
-  string
->([
+const MAIN_ROOM_HINT: ReadonlyMap<AgentHarness, string> = new Map<AgentHarness, string>([
   [
     'opencode-sdk',
     mainRoomHint('opencode-sdk', 'A main-room turn needs the `opencode` CLI installed here.'),
@@ -194,6 +191,11 @@ const MAIN_ROOM_HINT: ReadonlyMap<AgentHarness | null, string> = new Map<
   ],
 ]);
 
+/** The main-room hint for a selected harness. No harness selected means no hint. */
+function mainRoomHintFor(harness: AgentHarness | null): string | undefined {
+  return harness ? MAIN_ROOM_HINT.get(harness) : undefined;
+}
+
 /**
  * Why a room-image harness cannot run here, or null when it can. The machine advertises the
  * harness because the room image ships it, while its main-room model catalog is empty — the same
@@ -204,6 +206,6 @@ export function roomOnlyHarnessHint(args: {
   hasModels: boolean;
   isBreakoutRoom: boolean;
 }): string | null {
-  const hint = args.isBreakoutRoom || args.hasModels ? undefined : MAIN_ROOM_HINT.get(args.harness);
+  const hint = args.isBreakoutRoom || args.hasModels ? undefined : mainRoomHintFor(args.harness);
   return hint ?? null;
 }
