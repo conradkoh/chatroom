@@ -163,6 +163,11 @@ function toMessage(doc: Doc<'chatroom_messages'>, attachments: ResolvedAttachmen
     senderAgent: doc.senderAgent,
     supersedesPlanId: doc.supersedesPlanId,
     contextCreatedBy: doc.contextCreatedBy,
+    documentId: doc.documentId,
+    documentGroupId: doc.documentGroupId,
+    documentVersion: doc.documentVersion,
+    documentKind: doc.documentKind,
+    documentLabel: doc.documentLabel,
     ...attachments,
   };
 }

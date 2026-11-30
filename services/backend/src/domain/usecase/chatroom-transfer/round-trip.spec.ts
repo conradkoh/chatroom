@@ -479,7 +479,7 @@ async function insertFixtureRows(
         createdAt: 400,
       })
     );
-    remember(
+    const a1 = remember(
       await ctx.db.insert('chatroom_artifacts', {
         chatroomId,
         artifactGroupId: 'group-release',
@@ -687,6 +687,19 @@ async function insertFixtureRows(
     remember(
       await ctx.db.insert('chatroom_messages', {
         chatroomId,
+        senderRole: 'architect',
+        content: '**Release notes** (design, version 2)\n\nCite as: release-notes@2',
+        type: 'document',
+        documentId: a1,
+        documentGroupId: 'group-release',
+        documentVersion: 2,
+        documentKind: 'design',
+        documentLabel: 'Release notes',
+      })
+    );
+    remember(
+      await ctx.db.insert('chatroom_messages', {
+        chatroomId,
         senderRole: 'builder',
         content: 'Handing back to the user',
         targetRole: 'user',
@@ -815,7 +828,16 @@ function expectFixtureKeyOrder(file: ChatroomExportFileV1): void {
   // w3 is the trailing duplicate; w2 (removed) was filtered, so w3 becomes w2.
   expect(file.workspaces.map((row) => row._key)).toEqual(['w0', 'w1', 'w2']);
   expect(file.agentConfigs.map((row) => row._key)).toEqual(['g0', 'g1', 'g2']);
-  expect(file.messages.map((row) => row._key)).toEqual(['m0', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6']);
+  expect(file.messages.map((row) => row._key)).toEqual([
+    'm0',
+    'm1',
+    'm2',
+    'm3',
+    'm4',
+    'm5',
+    'm6',
+    'm7',
+  ]);
   expect(file.messageQueue.map((row) => row._key)).toEqual(['q0']);
   expect(file.tasks.map((row) => row._key)).toEqual(['t0', 't1', 't2', 't3', 't4']);
   expect(file.backlog.map((row) => row._key)).toEqual(['b0', 'b1', 'b2']);
@@ -952,6 +974,7 @@ describe('full chatroom round trip', () => {
       a.file.messages.map(stripKeyAndCreationTime)
     );
     expect(b.file.messages.map((row) => row.terminalHandoffRole)).toEqual([
+      undefined,
       undefined,
       undefined,
       undefined,

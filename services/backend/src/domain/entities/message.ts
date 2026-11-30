@@ -16,6 +16,7 @@
 import { v } from 'convex/values';
 
 import { toLiteralValidators } from './_shared/v-literals-of';
+import type { DocumentKind } from './document';
 import type { AttachedFileView } from './file-attachment';
 
 /** Source of truth for every `type` literal. Both schema unions derive from it. */
@@ -30,6 +31,7 @@ export const MESSAGE_TYPES = [
   'notice',
   'plan',
   'grounding',
+  'document',
 ] as const;
 
 export type MessageType = (typeof MESSAGE_TYPES)[number];
@@ -70,6 +72,7 @@ export interface MessageTaskSnapshot {
  * | `notice`      | Agent → user interim note; no task transition. |
  * | `plan`        | Immutable; `supersedesPlanId` points at the plan it replaces. |
  * | `grounding`   | Immutable neutral observation record. |
+ * | `document`    | Announcement row for a written document version. Carries `documentId`, `documentGroupId`, `documentVersion`, `documentKind` and `documentLabel`; `content` is the label + citation, never the body. Immutable. |
  * | `new-context` | `contextCreatedBy` names the role that created the context. |
  * | `progress`    | Carries `taskId`; never part of the timeline or a page. |
  * | `join`        | Deprecated; never part of the timeline or a page. |
@@ -94,6 +97,16 @@ export interface Message {
   supersedesPlanId?: string | undefined;
   /** New-context only: role that created the context. */
   contextCreatedBy?: string | undefined;
+  /** Document event only: the artifact version row this event announces. */
+  documentId?: string | undefined;
+  /** Document event only: the artifact group (version chain) id. */
+  documentGroupId?: string | undefined;
+  /** Document event only: the version number of `documentId`. */
+  documentVersion?: number | undefined;
+  /** Document event only: the publishable kind, from `DOCUMENT_KINDS`. */
+  documentKind?: DocumentKind | undefined;
+  /** Document event only: the label derived from the content at write time. */
+  documentLabel?: string | undefined;
   /** `getContextForRole` (context-xml profile) only: the linked task snapshot. */
   task?: MessageTaskSnapshot | undefined;
   // resolved attachments (wire names; the webapp and CLI already read these)

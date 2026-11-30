@@ -2,7 +2,9 @@
  * Use Case: Publish Document
  *
  * Stores version 1 of a chatroom document: a `chatroom_artifacts` row carrying the
- * typed `kind` and the author's role.
+ * typed `kind` and the author's role, plus its `type: 'document'` timeline row.
+ * Both rows are written in one mutation, so a published document is always
+ * announced exactly once.
  *
  * Constraints:
  * - The caller MUST pass an already team-structured chatroom (see
@@ -13,6 +15,7 @@
  * - The content is stored `trimEnd()`ed, exactly like plans and groundings.
  */
 
+import { documentMessageFields } from './document-event';
 import {
   assertContentNotEmpty,
   assertDocumentTemplate,
@@ -23,6 +26,7 @@ import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import type { ResolvedChatroom } from '../../../../convex/lib/chatroomTeam';
 import { normalizeRole, type DocumentKind } from '../../entities/document';
+import { insertChatroomMessage } from '../message/message-read-model';
 
 export interface PublishDocumentInput {
   /** Already team-structured by the caller (`withActiveTeamStructure`). */
@@ -52,21 +56,37 @@ export async function publishDocument(
   assertDocumentTemplate(input.kind, input.content);
   await assertDocumentWriterActive(ctx, chatroomId, input.senderRole);
 
+  const storedContent = input.content.trimEnd();
+  const filename = input.filename ?? `${input.kind}.md`;
   const groupId = crypto.randomUUID();
   const documentId = await ctx.db.insert('chatroom_artifacts', {
     chatroomId,
     artifactGroupId: groupId,
     kind: input.kind,
     authorRole: normalizeRole(input.senderRole),
-    filename: input.filename ?? `${input.kind}.md`,
+    filename,
     ...(input.description !== undefined ? { description: input.description } : {}),
     mimeType: 'text/markdown',
-    content: input.content.trimEnd(),
+    content: storedContent,
     version: 1,
     isLatest: true,
     createdBy: input.sessionId,
     createdAt: Date.now(),
   });
+
+  await insertChatroomMessage(
+    ctx,
+    documentMessageFields({
+      chatroomId,
+      senderRole: input.senderRole,
+      kind: input.kind,
+      content: storedContent,
+      filename,
+      documentId,
+      groupId,
+      version: 1,
+    })
+  );
 
   return { documentId, groupId, kind: input.kind, version: 1 };
 }

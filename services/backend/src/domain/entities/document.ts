@@ -67,6 +67,11 @@ export function normalizeRole(role: string): string {
   return role.trim().toLowerCase();
 }
 
+/** The `<documentId>@<version>` citation token (decision 5 of memory/architecture/document-artifacts.md). */
+export function formatDocumentCitation(documentId: string, version: number): string {
+  return `${documentId}@${version}`;
+}
+
 /** True when `value` is a publishable document kind (so `plan`/`grounding` are rejected). */
 export function isDocumentKind(value: string): value is DocumentKind {
   return (DOCUMENT_KINDS as readonly string[]).includes(value);

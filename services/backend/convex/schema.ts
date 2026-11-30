@@ -497,10 +497,18 @@ export default defineSchema({
     // Used for loop prevention - messages with a sourcePlatform are not re-forwarded.
     sourcePlatform: v.optional(v.string()),
     // Canonical literals live in src/domain/entities/message.ts (MESSAGE_TYPES):
-    // message, handoff, join (deprecated), progress, new-context, notice, plan, grounding.
+    // message, handoff, join (deprecated), progress, new-context, notice, plan, grounding, document.
     type: messageTypeValidator,
     // Revision link for type: 'plan' messages; points at the plan this one supersedes
     supersedesPlanId: v.optional(v.id('chatroom_messages')),
+    // Document timeline event (type: 'document'): the artifact version it announces.
+    // Every field below is set together and absent on every other message type.
+    documentId: v.optional(v.id('chatroom_artifacts')),
+    documentGroupId: v.optional(v.string()),
+    documentVersion: v.optional(v.number()),
+    documentKind: v.optional(documentKindValidator),
+    // Derived from the document's first H1 at write time; the filename stem is the fallback.
+    documentLabel: v.optional(v.string()),
     // Role that created the context (new-context messages only; e.g. 'planner', 'solo')
     contextCreatedBy: v.optional(v.string()),
     /**

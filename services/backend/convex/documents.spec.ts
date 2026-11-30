@@ -3,9 +3,10 @@
  *
  * Real convex-test backend, public functions only: `documents.publish`,
  * `documents.revise`, `documents.get` and `documents.list`, plus the artifact,
- * plan and grounding ids they resolve. The fixture is a duo chatroom with an
- * in-progress task per publishing role, seeded through `t.run` the same way
- * `tests/integration/plan.spec.ts` seeds its tasks.
+ * plan and grounding ids they resolve. Each publish and revise also writes a
+ * `type: 'document'` timeline row in the same mutation. The fixture is a duo
+ * chatroom with an in-progress task per publishing role, seeded through `t.run`
+ * the same way `tests/integration/plan.spec.ts` seeds its tasks.
  */
 
 import { readFileSync } from 'node:fs';
@@ -33,6 +34,9 @@ const PRD_MISSING_IN_SCOPE = VALID_PRD.replace(
 
 const FREE_FORM =
   '# Design: document contract\n\nAny markdown body is valid for a non-prd document.\n';
+
+/** Appended to a published body so "no body in the row's content" is assertable. */
+const BODY_MARKER = 'Section: the body never reaches the row';
 
 /** A valid plan, published by the architect for the plan-id read. */
 const PLAN_MARKDOWN = readFileSync(
@@ -127,6 +131,17 @@ async function countArtifacts(chatroomId: Id<'chatroom_rooms'>): Promise<number>
           .collect()
       ).length
   );
+}
+
+/** Every `type: 'document'` row in the room, oldest first. */
+async function documentRows(chatroomId: Id<'chatroom_rooms'>) {
+  return await t.run(async (ctx) => {
+    const rows = await ctx.db
+      .query('chatroom_messages')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+      .collect();
+    return rows.filter((row) => row.type === 'document');
+  });
 }
 
 async function groupLatestRows(groupId: string): Promise<Id<'chatroom_artifacts'>[]> {
@@ -333,6 +348,187 @@ describe('documents.publish', () => {
     ).rejects.toMatchObject({ data: { code: 'NO_ACTIVE_TASK' } });
 
     expect(await countArtifacts(chatroomId)).toBe(before);
+  });
+});
+
+describe('document timeline events', () => {
+  test('publish writes exactly one self-describing row', async () => {
+    const { sessionId, chatroomId } = await setup('row-publish', ['architect']);
+    const published = await t.mutation(api.documents.publish, {
+      sessionId,
+      chatroomId,
+      senderRole: 'architect',
+      kind: 'design',
+      filename: 'contract.md',
+      content: `# Design: contract\n\n${BODY_MARKER}\n`,
+    });
+
+    const rows = await documentRows(chatroomId);
+    expect(rows).toHaveLength(1);
+    const row = rows[0]!;
+    expect(row.type).toBe('document');
+    expect(row.senderRole).toBe('architect');
+    expect(row.documentId).toBe(published.documentId);
+    expect(row.documentGroupId).toBe(published.groupId);
+    expect(row.documentVersion).toBe(1);
+    expect(row.documentKind).toBe('design');
+    expect(row.documentLabel).toBe('Design: contract');
+    expect(row.content).toBe(
+      `**Design: contract** (design, version 1)\n\nCite as: ${published.documentId}@1`
+    );
+    expect(row.content).not.toContain(BODY_MARKER);
+    expect(row.taskId).toBeUndefined();
+    expect(row.targetRole).toBeUndefined();
+    expect(row.taskOriginMessageId).toBeUndefined();
+    expect(row.attachedTaskIds).toBeUndefined();
+    expect(row.attachedArtifactIds).toBeUndefined();
+    expect(row.attachedFileIds).toBeUndefined();
+    expect(row.attachedMessageIds).toBeUndefined();
+    expect(row.attachedBacklogItemIds).toBeUndefined();
+  });
+
+  test('publish + two revises yield rows for versions 1, 2, 3 with frozen earlier rows', async () => {
+    const { sessionId, chatroomId } = await setup('row-revise', ['architect']);
+    const v1 = await t.mutation(api.documents.publish, {
+      sessionId,
+      chatroomId,
+      senderRole: 'architect',
+      kind: 'design',
+      content: `# Design: contract\n\n${BODY_MARKER}\n`,
+    });
+
+    const v1Row = (await documentRows(chatroomId)).find((row) => row.documentId === v1.documentId)!;
+    const v1Snapshot = { ...v1Row };
+
+    const v2 = await t.mutation(api.documents.revise, {
+      sessionId,
+      chatroomId,
+      documentId: v1.documentId,
+      senderRole: 'architect',
+      content: `# Design: contract, revised\n\n${BODY_MARKER} v2\n`,
+    });
+    const v2Row = (await documentRows(chatroomId)).find((row) => row.documentId === v2.documentId)!;
+
+    const v3 = await t.mutation(api.documents.revise, {
+      sessionId,
+      chatroomId,
+      documentId: v2.documentId,
+      senderRole: 'architect',
+      content: `# Design: contract, third\n\n${BODY_MARKER} v3\n`,
+    });
+
+    const rows = await documentRows(chatroomId);
+    expect(rows.map((row) => row.documentVersion)).toEqual([1, 2, 3]);
+    expect(rows.every((row) => row.documentGroupId === v1.groupId)).toBe(true);
+    expect(rows.map((row) => row.documentId)).toEqual([
+      v1.documentId,
+      v2.documentId,
+      v3.documentId,
+    ]);
+    expect(v1Row).toEqual(v1Snapshot);
+    expect(v2Row.documentLabel).toBe('Design: contract, revised');
+    expect(await groupLatestRows(v1.groupId)).toEqual([v3.documentId]);
+  });
+
+  test('a refused publish writes neither row nor artifact', async () => {
+    const { sessionId, chatroomId } = await setup('row-publish-refused', ['planner']);
+    const artifactsBefore = await countArtifacts(chatroomId);
+    const rowsBefore = (await documentRows(chatroomId)).length;
+
+    const attempts: readonly (readonly [string, string, unknown, string])[] = [
+      ['planner', 'prd', VALID_PRD, 'INVALID_DOCUMENT_AUTHOR'],
+      ['product-manager', 'design', FREE_FORM, 'INVALID_DOCUMENT_AUTHOR'],
+      ['planner', 'note', '   \n\t ', 'EMPTY_CONTENT'],
+      ['product-manager', 'prd', PRD_MISSING_IN_SCOPE, 'INVALID_PRD'],
+    ];
+
+    for (const [role, kind, content, code] of attempts) {
+      const refused = await thrownData(
+        t.mutation(api.documents.publish, {
+          sessionId,
+          chatroomId,
+          senderRole: role,
+          kind: kind as DocumentKind,
+          content: content as string,
+        })
+      );
+      expect(refused.code).toBe(code);
+    }
+
+    // The reviewer has no seeded task, so the active-task guard refuses last.
+    const noTask = await thrownData(
+      t.mutation(api.documents.publish, {
+        sessionId,
+        chatroomId,
+        senderRole: 'reviewer',
+        kind: 'review',
+        content: FREE_FORM,
+      })
+    );
+    expect(noTask.code).toBe('NO_ACTIVE_TASK');
+
+    expect(await countArtifacts(chatroomId)).toBe(artifactsBefore);
+    expect((await documentRows(chatroomId)).length).toBe(rowsBefore);
+  });
+
+  test('a stale revise writes no artifact and no row', async () => {
+    const { sessionId, chatroomId } = await setup('row-revise-stale', ['architect']);
+    const v1 = await t.mutation(api.documents.publish, {
+      sessionId,
+      chatroomId,
+      senderRole: 'architect',
+      kind: 'design',
+      content: FREE_FORM,
+    });
+    await t.mutation(api.documents.revise, {
+      sessionId,
+      chatroomId,
+      documentId: v1.documentId,
+      senderRole: 'architect',
+      content: 'Second version.\n',
+    });
+    const artifactsBefore = await countArtifacts(chatroomId);
+    const rowsBefore = (await documentRows(chatroomId)).length;
+
+    const stale = await thrownData(
+      t.mutation(api.documents.revise, {
+        sessionId,
+        chatroomId,
+        documentId: v1.documentId,
+        senderRole: 'architect',
+        content: 'A race loser with fresh content.\n',
+      })
+    );
+    expect(stale.code).toBe('STALE_DOCUMENT_VERSION');
+    expect(await countArtifacts(chatroomId)).toBe(artifactsBefore);
+    expect((await documentRows(chatroomId)).length).toBe(rowsBefore);
+  });
+
+  test('plan and grounding publishes add no document row', async () => {
+    const { sessionId, chatroomId } = await setup('no-plan-rows', ['architect', 'researcher']);
+    await t.mutation(api.documents.publish, {
+      sessionId,
+      chatroomId,
+      senderRole: 'architect',
+      kind: 'design',
+      content: FREE_FORM,
+    });
+    await t.mutation(api.plans.publish, {
+      sessionId,
+      chatroomId,
+      senderRole: 'architect',
+      content: PLAN_MARKDOWN,
+    });
+    await t.mutation(api.groundings.publish, {
+      sessionId,
+      chatroomId,
+      senderRole: 'researcher',
+      content: GROUNDING_MARKDOWN,
+    });
+
+    const rows = await documentRows(chatroomId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.documentKind).toBe('design');
   });
 });
 

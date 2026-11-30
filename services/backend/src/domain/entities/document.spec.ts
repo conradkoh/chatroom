@@ -14,6 +14,7 @@ import {
   DOCUMENT_READ_KINDS,
   defaultDocumentKindForRole,
   describeDocumentAuthors,
+  formatDocumentCitation,
   isDocumentAuthor,
   isDocumentKind,
   type DocumentKind,
@@ -103,5 +104,12 @@ describe('defaultDocumentKindForRole', () => {
   ];
   it.each(expected)('maps %s to %s', (role, kind) => {
     expect(defaultDocumentKindForRole(role)).toBe(kind);
+  });
+});
+
+describe('formatDocumentCitation', () => {
+  it('renders <id>@<version> exactly as the CLI prints it', () => {
+    expect(formatDocumentCitation('abc123', 3)).toBe('abc123@3');
+    expect(formatDocumentCitation('abc123', 1)).toBe('abc123@1');
   });
 });

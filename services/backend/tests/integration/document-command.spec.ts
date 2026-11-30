@@ -355,4 +355,31 @@ describe('document CLI end-to-end', () => {
     );
     expect(rows).toHaveLength(0);
   });
+
+  test('the published document leaves one timeline row whose citation matches the CLI output', async () => {
+    const { chatroomId, deps } = await setup('row-on-publish');
+    await seedActiveTask(chatroomId, 'product-manager');
+
+    await publishDocument(
+      chatroomId,
+      { role: 'product-manager', fromFile: writeBody('prd-v1.md', PRD_V1) },
+      deps
+    );
+    const documentId = printed(stdout(), 'Document ID');
+
+    const rows = await t.run(async (ctx) => {
+      const all = await ctx.db
+        .query('chatroom_messages')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .collect();
+      return all.filter((row) => row.type === 'document');
+    });
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.documentId).toBe(documentId);
+    expect(rows[0]!.documentVersion).toBe(1);
+    expect(rows[0]!.documentKind).toBe('prd');
+    expect(rows[0]!.content).toContain(`Cite as: ${documentId}@1`);
+    expect(rows[0]!.content).not.toContain('## Requirements');
+  });
 });

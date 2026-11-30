@@ -2,9 +2,10 @@
  * Use Case: Revise Document
  *
  * Writes version `n + 1` of an existing document in one mutation: the current row
- * is patched to `isLatest: false` and the next version is inserted. Convex
- * serialises the conflict, so a concurrent revise retries and then fails
- * `STALE_DOCUMENT_VERSION` instead of leaving two latest rows.
+ * is patched to `isLatest: false`, the next version is inserted, and a
+ * `type: 'document'` timeline row announces it. Convex serialises the conflict,
+ * so a concurrent revise retries and then fails `STALE_DOCUMENT_VERSION` instead
+ * of leaving two latest rows.
  *
  * Constraints:
  * - Group id, kind, author role, filename, description and mimeType are inherited
@@ -22,6 +23,7 @@
 import type { WithoutSystemFields } from 'convex/server';
 import { ConvexError } from 'convex/values';
 
+import { documentMessageFields } from './document-event';
 import {
   assertContentNotEmpty,
   assertDocumentTemplate,
@@ -32,6 +34,7 @@ import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import type { ResolvedChatroom } from '../../../../convex/lib/chatroomTeam';
 import { normalizeRole, type DocumentKind } from '../../entities/document';
+import { insertChatroomMessage } from '../message/message-read-model';
 
 export interface ReviseDocumentInput {
   /** Already team-structured by the caller. */
@@ -132,14 +135,15 @@ function inheritedMetadata(
 /** The row a revision inserts: everything inherited from `row`, plus the new content and provenance. */
 function nextVersionRow(
   row: Doc<'chatroom_artifacts'>,
-  input: ReviseDocumentInput
+  input: ReviseDocumentInput,
+  content: string
 ): WithoutSystemFields<Doc<'chatroom_artifacts'>> {
   return {
     chatroomId: row.chatroomId,
     artifactGroupId: row.artifactGroupId,
     ...inheritedKindAndAuthor(row),
     ...inheritedMetadata(row),
-    content: input.content.trimEnd(),
+    content,
     version: row.version + 1,
     isLatest: true,
     previousVersionId: row._id,
@@ -161,8 +165,25 @@ export async function reviseDocument(
   assertDocumentTemplate(kind, input.content);
   await assertDocumentWriterActive(ctx, input.chatroom._id, input.senderRole);
 
+  const storedContent = input.content.trimEnd();
   await ctx.db.patch('chatroom_artifacts', row._id, { isLatest: false });
-  const documentId = await ctx.db.insert('chatroom_artifacts', nextVersionRow(row, input));
+  const documentId = await ctx.db.insert(
+    'chatroom_artifacts',
+    nextVersionRow(row, input, storedContent)
+  );
+  await insertChatroomMessage(
+    ctx,
+    documentMessageFields({
+      chatroomId: row.chatroomId,
+      senderRole: input.senderRole,
+      kind,
+      content: storedContent,
+      filename: row.filename,
+      documentId,
+      groupId: row.artifactGroupId,
+      version: row.version + 1,
+    })
+  );
 
   return { documentId, groupId: row.artifactGroupId, version: row.version + 1 };
 }

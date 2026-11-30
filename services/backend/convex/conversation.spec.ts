@@ -608,6 +608,52 @@ describe('listPageMessages', () => {
     expect(collectedHandoffs).toEqual(expectedHandoffIds);
     expect(collectedHandoffs.some((id) => progressIds.has(id))).toBe(false);
   });
+
+  test('a document row is content of its page and never starts one', async () => {
+    const { sessionId } = await createTestSession('conversation-document-row');
+    const chatroomId = await createChatroom(sessionId);
+    await seedActiveTask(chatroomId, 'architect');
+    const anchorId = await insertTimelineMessage(chatroomId, 'user', 'anchor');
+    const published = await t.mutation(api.documents.publish, {
+      sessionId,
+      chatroomId,
+      senderRole: 'architect',
+      kind: 'design',
+      content: '# Contract\n\nBody.',
+    });
+    const followUpId = await insertTimelineMessage(chatroomId, 'user', 'follow up');
+
+    const nav = await t.query(api.conversation.listPages, {
+      sessionId,
+      chatroomId,
+      pageId: anchorId,
+    });
+    expect(nav.pages.map((page) => page.pageId)).toEqual([anchorId]);
+
+    const page = await t.query(api.conversation.listPageMessages, {
+      sessionId,
+      chatroomId,
+      pageId: anchorId,
+      paginationOpts: { numItems: 10, cursor: null },
+      endExclusive: nav.pages[0]!.endExclusive,
+    });
+    const content = page.page.map((message) => message.content);
+    expect(content).toContain('anchor');
+    expect(content).toContain(
+      `**Contract** (design, version 1)\n\nCite as: ${published.documentId}@1`
+    );
+    expect(content).not.toContain('follow up');
+
+    const tail = await t.query(api.conversation.subscribePageTail, {
+      sessionId,
+      chatroomId,
+      afterCreationTime: await getMessageCreationTime(anchorId),
+      endExclusive: nav.pages[0]!.endExclusive,
+    });
+    expect(tail?.map((message) => message.type)).toEqual(['document']);
+    expect(followUpId).toBeDefined();
+    expect(published.documentId).toBeDefined();
+  });
 });
 
 describe('listPageMessages — notice isolation', () => {

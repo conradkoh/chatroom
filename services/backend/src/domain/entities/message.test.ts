@@ -23,6 +23,7 @@ const EXPECTED_TYPES = [
   'notice',
   'plan',
   'grounding',
+  'document',
 ] as const;
 
 const EXPECTED_NON_TIMELINE = ['join', 'progress'];
