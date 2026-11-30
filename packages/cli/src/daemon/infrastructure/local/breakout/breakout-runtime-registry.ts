@@ -32,7 +32,7 @@ import { api, type Id } from '../../../../api.js';
 import {
   readBreakoutCredential,
   type BreakoutCredential,
-} from '../../../../infrastructure/breakout/claude-credential-store.js';
+} from '../../../../infrastructure/breakout/breakout-credential-store.js';
 import type { BackendOps } from '../../../../infrastructure/deps/index.js';
 import { asConvexSessionId, type SessionId } from '../../../entry/daemon-types.js';
 
@@ -146,7 +146,8 @@ export function createBreakoutRuntimeRegistry(
   deps: BreakoutRuntimeRegistryDeps
 ): BreakoutRuntimeRegistry {
   const home = deps.homeDir;
-  const readCredential = deps.readCredential ?? readBreakoutCredential;
+  const readCredential =
+    deps.readCredential ?? ((convexUrl: string) => readBreakoutCredential(convexUrl, 'anthropic'));
   const convexSessionId = asConvexSessionId(deps.sessionId);
 
   const getRoomSpec = async (chatroomId: string): Promise<BreakoutRuntimeSpec | null> =>

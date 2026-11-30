@@ -10,7 +10,7 @@
  */
 
 import { BREAKOUT_ENV } from '../../../../commands/agent-command-surface/command-binding.js';
-import type { BreakoutCredential } from '../../../../infrastructure/breakout/claude-credential-store.js';
+import type { BreakoutCredential } from '../../../../infrastructure/breakout/breakout-credential-store.js';
 
 /** Keys that may be forwarded from the SDK's env (prefix match). */
 const FORWARD_PREFIXES = ['CLAUDE_CODE_', 'CLAUDE_AGENT_SDK_'] as const;

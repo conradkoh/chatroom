@@ -12,7 +12,7 @@ import type { SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sd
 
 import { buildBreakoutExecEnv } from './breakout-exec-env.js';
 import { DOCKER_TIMEOUT_MS, type DockerCli } from './docker-cli.js';
-import type { BreakoutCredential } from '../../../../infrastructure/breakout/claude-credential-store.js';
+import type { BreakoutCredential } from '../../../../infrastructure/breakout/breakout-credential-store.js';
 
 export interface BreakoutExecTarget {
   chatroomId: string;

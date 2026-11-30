@@ -7,7 +7,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -123,7 +123,9 @@ describe('breakout command surface (spawned CLI)', () => {
 });
 
 describe('machine breakout-credential round trip (spawned CLI)', () => {
-  const SECRET = 'sk-ant-oat-e2e-secret';
+  const ANTHROPIC = 'sk-ant-oat-e2e-secret';
+  const OPENCODE = 'oc-go-e2e-secret';
+  const LEGACY_URL = 'http://legacy.test:3210';
   let home: string;
 
   beforeAll(() => {
@@ -134,61 +136,149 @@ describe('machine breakout-credential round trip (spawned CLI)', () => {
     rmSync(home, { recursive: true, force: true });
   });
 
+  const storeDir = (): string => join(home, '.chatroom', 'breakout');
+  const storePath = (): string => join(storeDir(), 'credentials.json');
+
   it(
-    'stores the piped credential without echoing it, with a 0600 file',
+    'refuses --api-key with the opencode provider',
     () => {
-      const result = runCli(home, ['machine', 'breakout-credential', 'set'], {}, `${SECRET}\n`);
+      const result = runCli(
+        home,
+        ['machine', 'breakout-credential', 'set', '--provider', 'opencode', '--api-key'],
+        {},
+        `${OPENCODE}\n`
+      );
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('--api-key applies to the anthropic provider');
+    },
+    CLI_TIMEOUT_MS
+  );
+
+  it(
+    'stores the anthropic credential from stdin without echoing it, in a 0600 file under a 0700 directory',
+    () => {
+      const result = runCli(home, ['machine', 'breakout-credential', 'set'], {}, `${ANTHROPIC}\n`);
 
       expect(result.status).toBe(0);
       expect(result.stdout).toContain(
-        '✅ Claude credential stored for breakout rooms (kind: oauth_token)'
+        '✅ anthropic credential stored for breakout rooms (kind: oauth_token)'
       );
-      expect(`${result.stdout}${result.stderr}`).not.toContain(SECRET);
+      expect(`${result.stdout}${result.stderr}`).not.toContain(ANTHROPIC);
 
-      const storePath = join(home, '.chatroom', 'breakout', 'claude-credential.json');
-      expect(statSync(storePath).mode & 0o777).toBe(0o600);
-      const store = JSON.parse(readFileSync(storePath, 'utf8')) as {
+      expect(statSync(storePath()).mode & 0o777).toBe(0o600);
+      expect(statSync(storeDir()).mode & 0o777).toBe(0o700);
+      const store = JSON.parse(readFileSync(storePath(), 'utf8')) as {
         version: number;
-        entries: Record<string, { kind: string; secret: string }>;
+        entries: Record<string, Record<string, { kind: string; secret: string }>>;
       };
-      expect(store.version).toBe(1);
-      const entries = Object.values(store.entries);
-      expect(entries).toHaveLength(1);
-      expect(entries[0]).toMatchObject({ kind: 'oauth_token', secret: SECRET });
+      expect(store.version).toBe(2);
+      const urls = Object.values(store.entries);
+      expect(urls).toHaveLength(1);
+      expect(urls[0]?.anthropic).toMatchObject({ kind: 'oauth_token', secret: ANTHROPIC });
+      expect(urls[0]).not.toHaveProperty('opencode');
     },
     CLI_TIMEOUT_MS
   );
 
   it(
-    'reports the stored kind from status',
+    'reports anthropic configured and opencode not configured from status',
     () => {
       const result = runCli(home, ['machine', 'breakout-credential', 'status']);
 
       expect(result.status).toBe(0);
-      expect(result.stdout).toContain('configured: yes, kind: oauth_token');
-      expect(`${result.stdout}${result.stderr}`).not.toContain(SECRET);
+      expect(result.stdout.split('\n').filter(Boolean)).toEqual([
+        'anthropic: configured, kind: oauth_token',
+        'opencode: not configured',
+      ]);
+      expect(`${result.stdout}${result.stderr}`).not.toContain(ANTHROPIC);
     },
     CLI_TIMEOUT_MS
   );
 
   it(
-    'removes the entry and reports it',
+    'stores the opencode key from stdin without echoing it and reports both providers',
     () => {
-      const result = runCli(home, ['machine', 'breakout-credential', 'remove']);
+      const result = runCli(
+        home,
+        ['machine', 'breakout-credential', 'set', '--provider', 'opencode'],
+        {},
+        `${OPENCODE}\n`
+      );
 
       expect(result.status).toBe(0);
-      expect(result.stdout).toContain('configured: false');
+      expect(result.stdout).toContain(
+        '✅ opencode credential stored for breakout rooms (kind: api_key)'
+      );
+      expect(`${result.stdout}${result.stderr}`).not.toContain(OPENCODE);
+
+      const status = runCli(home, ['machine', 'breakout-credential', 'status']);
+      expect(status.stdout.split('\n').filter(Boolean)).toEqual([
+        'anthropic: configured, kind: oauth_token',
+        'opencode: configured, kind: api_key',
+      ]);
     },
     CLI_TIMEOUT_MS
   );
 
   it(
-    'reports no credential after removal',
+    'removes anthropic by default and then opencode, reporting each as not configured',
     () => {
-      const result = runCli(home, ['machine', 'breakout-credential', 'status']);
+      const removeAnthropic = runCli(home, ['machine', 'breakout-credential', 'remove']);
+      expect(removeAnthropic.status).toBe(0);
+      expect(removeAnthropic.stdout).toContain(
+        '✅ anthropic credential removed for breakout rooms'
+      );
+      expect(removeAnthropic.stdout).toContain('anthropic: not configured');
 
-      expect(result.status).toBe(0);
-      expect(result.stdout).toContain('configured: no');
+      const statusAfterAnthropic = runCli(home, ['machine', 'breakout-credential', 'status']);
+      expect(statusAfterAnthropic.stdout.split('\n').filter(Boolean)).toEqual([
+        'anthropic: not configured',
+        'opencode: configured, kind: api_key',
+      ]);
+
+      const removeOpencode = runCli(home, [
+        'machine',
+        'breakout-credential',
+        'remove',
+        '--provider',
+        'opencode',
+      ]);
+      expect(removeOpencode.status).toBe(0);
+      expect(removeOpencode.stdout).toContain('opencode: not configured');
+    },
+    CLI_TIMEOUT_MS
+  );
+
+  it(
+    'reads a legacy claude-credential.json as anthropic on a legacy-only machine',
+    () => {
+      const legacyHome = mkdtempSync(join(tmpdir(), 'chatroom-credential-legacy-e2e-'));
+      try {
+        mkdirSync(join(legacyHome, '.chatroom', 'breakout'), { recursive: true, mode: 0o700 });
+        writeFileSync(
+          join(legacyHome, '.chatroom', 'breakout', 'claude-credential.json'),
+          JSON.stringify({
+            version: 1,
+            entries: {
+              [LEGACY_URL]: { kind: 'oauth_token', secret: ANTHROPIC, updatedAt: 1 },
+            },
+          }),
+          { mode: 0o600 }
+        );
+
+        const result = runCli(legacyHome, ['machine', 'breakout-credential', 'status'], {
+          CHATROOM_CONVEX_URL: LEGACY_URL,
+        });
+
+        expect(result.status).toBe(0);
+        expect(result.stdout.split('\n').filter(Boolean)).toEqual([
+          'anthropic: configured, kind: oauth_token',
+          'opencode: not configured',
+        ]);
+      } finally {
+        rmSync(legacyHome, { recursive: true, force: true });
+      }
     },
     CLI_TIMEOUT_MS
   );

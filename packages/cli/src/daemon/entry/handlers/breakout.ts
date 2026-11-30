@@ -13,7 +13,7 @@ import type {
   WriteBreakoutRuntimeReportResult,
 } from '@workspace/backend/src/domain/usecase/breakout/breakout-runtime-report.js';
 
-import type { BreakoutCredential } from '../../../infrastructure/breakout/claude-credential-store.js';
+import type { BreakoutCredential } from '../../../infrastructure/breakout/breakout-credential-store.js';
 import type {
   BreakoutContainerSpec,
   BreakoutProvisioningStep,
