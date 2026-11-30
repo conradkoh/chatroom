@@ -1,5 +1,6 @@
 import { ConvexError } from 'convex/values';
 
+import { assertAgentHarnessAvailable } from './assert-agent-harness-available';
 import { requestAgentRestart } from './request-agent-restart';
 import { type AgentConfigTarget } from './resolve-agent-config-target';
 import { saveAgentConfig } from './save-agent-config';
@@ -61,8 +62,14 @@ export async function applyAgentConfig(
     workingDir: target.workingDir,
   });
   const model = input.model.trim();
-  await assertAvailableOnMachine(ctx, input.machine.machineId, input.agentHarness, model);
-  const harness = input.agentHarness as AgentHarness; // validated against the machine list above
+  await assertAvailableOnMachine(
+    ctx,
+    input.chatroomId,
+    input.machine.machineId,
+    input.agentHarness,
+    model
+  );
+  const harness = input.agentHarness as AgentHarness; // validated against the target's harness availability above
 
   if (target.previous && target.previous.agentType !== 'remote') {
     throw new ConvexError<BackendError>({
@@ -135,22 +142,18 @@ export async function applyAgentConfig(
 // fallow-ignore-next-line complexity
 async function assertAvailableOnMachine(
   ctx: MutationCtx,
+  chatroomId: Id<'chatroom_rooms'>,
   machineId: string,
   harness: string,
   model: string
 ): Promise<void> {
+  await assertAgentHarnessAvailable(ctx, { chatroomId, machineId, harness });
+  if (!model) throw new Error('Agent model is required');
+  // Keep the existing @deprecated fallback: capability-row models predate chatroom_machineAvailableModels.
   const capabilities = await ctx.db
     .query('chatroom_machineCapabilities')
     .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
     .first();
-  const availableHarnesses = capabilities?.availableHarnesses ?? [];
-  if (!availableHarnesses.some((candidate) => candidate === harness)) {
-    throw new ConvexError<BackendError>({
-      code: BACKEND_ERROR_CODES.AGENT_CONFIG_HARNESS_UNAVAILABLE,
-      message: `Agent harness '${harness}' is not available on this machine. Available: ${availableHarnesses.join(', ') || 'none'}`,
-    });
-  }
-  if (!model) throw new Error('Agent model is required');
   const catalog =
     (await getMachineAvailableModels(ctx, machineId)) ?? capabilities?.availableModels ?? {};
   const models = catalog[harness] ?? [];

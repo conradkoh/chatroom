@@ -15,6 +15,7 @@
  * any mutation handler without being coupled to a specific Convex wrapper.
  */
 
+import { assertAgentHarnessAvailable } from './assert-agent-harness-available';
 import { assertWorkspaceBelongsToAgentRequest } from './assert-workspace-belongs-to-agent-request';
 import { recordLastSentLaunchRequest } from './record-last-sent-launch-request';
 import { resolveDefaultWantResume } from './resolve-default-want-resume';
@@ -170,15 +171,12 @@ export async function startAgent(
     });
   }
 
-  // ── Step 1: Verify harness is available on the machine ────────────────
-
-  const capabilities = await ctx.db
-    .query('chatroom_machineCapabilities')
-    .withIndex('by_machineId', (q) => q.eq('machineId', machine.machineId))
-    .first();
-  if (!capabilities?.availableHarnesses?.includes(agentHarness)) {
-    throw new Error(`Agent harness '${agentHarness}' is not available on this machine`);
-  }
+  // ── Step 1: Verify the target offers this harness ─────────────────────
+  await assertAgentHarnessAvailable(ctx, {
+    chatroomId,
+    machineId: machine.machineId,
+    harness: agentHarness,
+  });
 
   // ── Step 2: Resolve request-only defaults ────────────────────────────
 
