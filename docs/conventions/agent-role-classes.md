@@ -25,8 +25,8 @@ field and no runtime gate: the constraint is audited, not enforced at write time
 | class          | roles                                                       | file edits  | document kinds                       |
 | -------------- | ----------------------------------------------------------- | ----------- | ------------------------------------ |
 | `coordination` | `coordinator`, `specifier`, `planner`                       | `forbidden` | `note`                               |
-| `exploration`  | `researcher`, `triage`                                      | `forbidden` | `research`, `note`                   |
 | `planning`     | `architect`, `product-manager`, `uiux-engineer`             | `forbidden` | `prd`, `design`, `ux-design`, `note` |
+| `exploration`  | `researcher`, `triage`                                      | `forbidden` | `research`, `note`                   |
 | `review`       | `reviewer`, `verifier`                                      | `forbidden` | `review`, `note`                     |
 | `work`         | `builder`, `prompt-engineer`, `game-asset-designer`, `solo` | `allowed`   | `design`, `note`                     |
 
@@ -101,7 +101,11 @@ they group under `unclassified`. The audit covers builtin roles only.
   a grant beyond the class, or a class `fileEditCeilingNote` for a ceiling inside it. An agent must
   never be left with a body statement and a class rule that disagree and no tiebreaker.
 - **A new document kind or author:** check the author's class policy lists the kind (C4).
-- **A UI grouping change:** group with `groupAgentRolesByClass`; never hand-roll a second class table, and present each class in the agent sidebar as one muted, non-interactive label followed by that class's rows and then that class's `Ephemeral (n)` disclosure — never as a per-row class marker.
+- **A UI change:** group and order with `sortAgentRolesByClass`; never hand-roll a second class
+  order. In the agent sidebar the class is a per-row marker (one glyph, `aria-hidden`, named in the
+  row's accessible label), never a section header and never a per-row text tag: the permanent roles
+  render as one team-ordered list, and every ephemeral role sits behind a single `Ephemeral (n)`
+  disclosure that shows or hides all of them.
 
 ### The one accepted exception: `triage`
 

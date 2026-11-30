@@ -17,11 +17,14 @@ export enum AgentRoleClass {
   Work = 'work',
 }
 
-/** Display and grouping order. `unclassified` is a UI-only group, never a class. */
+/**
+ * Display order: who decides, what it designs, what it looks up, what it checks, what it changes.
+ * `unclassified` is a UI-only group, never a class, and always sorts last.
+ */
 export const AGENT_ROLE_CLASSES = [
   AgentRoleClass.Coordination,
-  AgentRoleClass.Exploration,
   AgentRoleClass.Planning,
+  AgentRoleClass.Exploration,
   AgentRoleClass.Review,
   AgentRoleClass.Work,
 ] as const;

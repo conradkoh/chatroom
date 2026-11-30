@@ -4,20 +4,19 @@ import {
   AgentRoleLifecycleTag,
   AGENT_ROLE_DEFINITIONS,
   type AgentRoleDefinition,
-  type AgentRoleClassGroup,
   type BuiltinAgentRole,
   getAgentRoleClass,
   getAgentRoleClassPolicyForRole,
   getAgentRoleFileEditException,
   getAgentRoleTags,
   getBuiltinRolesForTeam,
-  groupAgentRolesByClass,
   isBuiltinAgentRole,
   getPermanentRoleNames,
   hasAgentRoleTag,
   isRetiredAgentRole,
   isEphemeralAgentRole,
   isPermanentAgentRole,
+  sortAgentRolesByClass,
   validateAgentRoleDefinitions,
 } from './agent-role';
 import {
@@ -25,7 +24,6 @@ import {
   AGENT_ROLE_CLASSES,
   AGENT_ROLE_CLASS_LABELS,
   AGENT_ROLE_CLASS_POLICIES,
-  UNCLASSIFIED_AGENT_ROLE_CLASS,
 } from './agent-role-class';
 
 describe('agent-role lifecycle tags', () => {
@@ -406,28 +404,26 @@ describe('agent-role classes', () => {
     }
   });
 
-  test('groups roles by class in table order with unclassified last', () => {
-    const groups: readonly AgentRoleClassGroup[] = groupAgentRolesByClass([
-      'builder',
-      'architect',
-      'researcher',
-      'tester',
-      'coordinator',
-    ]);
-    expect(groups).toEqual([
-      { class: AgentRoleClass.Coordination, label: 'Coordination', roles: ['coordinator'] },
-      { class: AgentRoleClass.Exploration, label: 'Exploration', roles: ['researcher'] },
-      { class: AgentRoleClass.Planning, label: 'Planning', roles: ['architect'] },
-      { class: AgentRoleClass.Work, label: 'Work', roles: ['builder'] },
-      { class: UNCLASSIFIED_AGENT_ROLE_CLASS, label: 'Unclassified', roles: ['tester'] },
-    ]);
-    expect(groupAgentRolesByClass([])).toEqual([]);
+  test('orders roles by class, then by name inside a class, with unclassified last', () => {
+    expect(
+      sortAgentRolesByClass([
+        'tester',
+        'builder',
+        'architect',
+        'researcher',
+        'coordinator',
+        'reviewer',
+      ])
+    ).toEqual(['coordinator', 'architect', 'researcher', 'reviewer', 'builder', 'tester']);
+    expect(sortAgentRolesByClass([])).toEqual([]);
   });
 
-  test('grouping preserves input order, keeps the first spelling, and lists each role once', () => {
-    expect(groupAgentRolesByClass(['builder', 'solo', 'Builder', 'architect'])).toEqual([
-      { class: AgentRoleClass.Planning, label: 'Planning', roles: ['architect'] },
-      { class: AgentRoleClass.Work, label: 'Work', roles: ['builder', 'solo'] },
+  test('alphabetical order inside a class is case-insensitive and keeps the first spelling', () => {
+    expect(sortAgentRolesByClass(['Builder', 'builder', 'solo', 'Architect'])).toEqual([
+      'Architect',
+      'Builder',
+      'builder',
+      'solo',
     ]);
   });
 
