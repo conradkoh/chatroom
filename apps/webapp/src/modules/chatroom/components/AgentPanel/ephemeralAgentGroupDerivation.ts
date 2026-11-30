@@ -2,6 +2,8 @@
 // `EphemeralAgentGroup.tsx` differs only by case: on case-insensitive
 // filesystems (macOS) Vite/TypeScript resolve `./EphemeralAgentGroup` to
 // `ephemeralAgentGroup.ts` first, so the component would never load.
+import { sortAgentRolesByClass } from '@workspace/shared/domain/agent-role';
+
 import type { AgentStatus } from '../../hooks/useAgentStatuses';
 
 /** The three count buckets shown on the group row. */
@@ -20,9 +22,9 @@ export interface EphemeralGroupCounts {
 }
 
 export interface EphemeralAgentGroups {
-  /** Team-order roles rendered below the group row: an active task is assigned to the role. */
+  /** Render-order roles shown below the group row: an active task is assigned to the role. */
   outsideRoles: string[];
-  /** Team-order roles rendered inside the group: every other role, including roles with no status row. */
+  /** Render-order roles inside the group: every other role, including roles with no status row. */
   memberRoles: string[];
   /** null while status data is loading; the group row then shows the loading line. */
   counts: EphemeralGroupCounts | null;
@@ -36,10 +38,11 @@ export const EPHEMERAL_GROUP_EMPTY_LABEL = 'No agents in group';
  * rows shown inside it, and derives the row counts.
  *
  * Constraints:
+ * - Order is the class taxonomy order (`sortAgentRolesByClass`), then the role name
+ *   alphabetically inside a class. Team order and status array order are irrelevant.
  * - Membership follows `hasAssignedTask` only. A role with an active task assigned
  *   renders outside, whatever its status. Every other role renders inside, including
  *   working or errored roles with no assignment and roles with no status row.
- * - Team order is preserved in both lists; status array order is irrelevant.
  * - While statuses load no role is outside and counts are `null`, so the row
  *   never flashes a misleading split or zeroed counts.
  * - `online` uses `AgentStatus.online` (the canonical predicate from
@@ -50,19 +53,20 @@ export function deriveEphemeralAgentGroups(
   agentStatuses: readonly AgentStatus[],
   isLoadingStatuses: boolean
 ): EphemeralAgentGroups {
+  const orderedRoles = sortAgentRolesByClass(ephemeralRoles);
   if (isLoadingStatuses) {
-    return { outsideRoles: [], memberRoles: [...ephemeralRoles], counts: null };
+    return { outsideRoles: [], memberRoles: orderedRoles, counts: null };
   }
   const statusByRole = new Map(agentStatuses.map((status) => [status.role, status]));
   const statusOf = (role: string): AgentStatus | undefined => statusByRole.get(role);
   const isOutside = (role: string): boolean => statusOf(role)?.hasAssignedTask === true;
-  const statuses = ephemeralRoles.map(statusOf);
+  const statuses = orderedRoles.map(statusOf);
   const online = statuses.filter((status) => status?.online === true).length;
   const errored = statuses.filter((status) => status?.statusVariant === 'error').length;
-  const total = ephemeralRoles.length;
+  const total = orderedRoles.length;
   return {
-    outsideRoles: ephemeralRoles.filter(isOutside),
-    memberRoles: ephemeralRoles.filter((role) => !isOutside(role)),
+    outsideRoles: orderedRoles.filter(isOutside),
+    memberRoles: orderedRoles.filter((role) => !isOutside(role)),
     counts: { online, offline: total - online - errored, errored, total },
   };
 }

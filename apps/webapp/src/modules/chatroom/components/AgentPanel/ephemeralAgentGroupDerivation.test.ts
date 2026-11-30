@@ -12,7 +12,7 @@ import {
 } from './ephemeralAgentGroupDerivation';
 import type { AgentStatus } from '../../hooks/useAgentStatuses';
 
-/** Canonical duo ephemeral roles, in team order. */
+/** Canonical duo ephemeral roles, in team order — deliberately not render order. */
 const DUO_ROLES = [
   'product-manager',
   'architect',
@@ -23,6 +23,23 @@ const DUO_ROLES = [
   'uiux-engineer',
   'game-asset-designer',
   'verifier',
+] as const;
+
+/**
+ * The same roles in render order: planning, exploration, review, work — then by name.
+ * `architect`, `product-manager`, `uiux-engineer` | `researcher`, `triage` |
+ * `reviewer`, `verifier` | `game-asset-designer`, `prompt-engineer`.
+ */
+const DUO_RENDER_ORDER = [
+  'architect',
+  'product-manager',
+  'uiux-engineer',
+  'researcher',
+  'triage',
+  'reviewer',
+  'verifier',
+  'game-asset-designer',
+  'prompt-engineer',
 ] as const;
 
 type StatusValue = 'starting' | 'waiting' | 'stopping' | 'offline' | 'ready' | 'working' | 'error';
@@ -68,16 +85,16 @@ function status(
 
 const NON_ASSIGNED_MEMBERS = [
   'product-manager',
-  'prompt-engineer',
+  'uiux-engineer',
   'researcher',
   'reviewer',
-  'uiux-engineer',
-  'game-asset-designer',
   'verifier',
+  'game-asset-designer',
+  'prompt-engineer',
 ] as const;
 
 describe('deriveEphemeralAgentGroups', () => {
-  it('moves assigned agents outside while keeping team order', () => {
+  it('moves assigned agents outside while keeping class order', () => {
     const statuses = [
       status('architect', 'working', true, true),
       status('triage', 'error', false, true),
@@ -110,11 +127,11 @@ describe('deriveEphemeralAgentGroups', () => {
     const groups = deriveEphemeralAgentGroups(DUO_ROLES, statuses, false);
 
     expect(groups.outsideRoles).toEqual([]);
-    expect(groups.memberRoles).toEqual([...DUO_ROLES]);
+    expect(groups.memberRoles).toEqual([...DUO_RENDER_ORDER]);
     expect(groups.counts).toEqual({ online: 1, offline: 7, errored: 1, total: 9 });
   });
 
-  it('follows ephemeral role order, not status array order', () => {
+  it('sorts by class, then by role name, ignoring status array order', () => {
     const statuses = [
       status('verifier', 'working', true, true),
       status('architect', 'working', true, true),
@@ -123,7 +140,7 @@ describe('deriveEphemeralAgentGroups', () => {
 
     const groups = deriveEphemeralAgentGroups(DUO_ROLES, statuses, false);
 
-    expect(groups.outsideRoles).toEqual(['product-manager', 'architect', 'verifier']);
+    expect(groups.outsideRoles).toEqual(['architect', 'product-manager', 'verifier']);
   });
 
   it('counts lifecycle statuses once each, whether assigned or not', () => {
@@ -167,7 +184,7 @@ describe('deriveEphemeralAgentGroups', () => {
     );
 
     expect(groups.outsideRoles).toEqual([]);
-    expect(groups.memberRoles).toEqual([...DUO_ROLES]);
+    expect(groups.memberRoles).toEqual([...DUO_RENDER_ORDER]);
     expect(groups.counts).toBeNull();
   });
 
@@ -190,7 +207,7 @@ describe('deriveEphemeralAgentGroups', () => {
 
     const groups = deriveEphemeralAgentGroups(DUO_ROLES, statuses, false);
 
-    expect(groups.outsideRoles).toEqual([...DUO_ROLES]);
+    expect(groups.outsideRoles).toEqual([...DUO_RENDER_ORDER]);
     expect(groups.memberRoles).toEqual([]);
     expect(groups.counts).toEqual({ online: 9, offline: 0, errored: 0, total: 9 });
   });
