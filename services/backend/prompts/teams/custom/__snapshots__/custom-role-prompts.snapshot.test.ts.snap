@@ -776,7 +776,7 @@ All of --from, --to, and --mode are required; use the mode of your current task.
 - If blocked → ## Blockers / questions to tester. No PR or \`mark-for-review\` until gates pass — unless the user explicitly requested a draft or incremental PR
 
 
-**Role class constraint:** Role class: work. Editing repository files is permitted for this role class.
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class. Your own role guidance may be stricter; where it is, follow it.
 
 ### Handoff Options
 Available targets: tester, architect, specifier, user
@@ -925,7 +925,7 @@ flowchart TD
 - If blocked → ## Blockers / questions to tester. No PR or \`mark-for-review\` until gates pass — unless the user explicitly requested a draft or incremental PR
 
 
-**Role class constraint:** Role class: work. Editing repository files is permitted for this role class.
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class. Your own role guidance may be stricter; where it is, follow it.
 
 ### Commands
 
@@ -1095,7 +1095,7 @@ All of --from, --to, and --mode are required; use the mode of your current task.
 - If blocked → ## Blockers / questions to tester. No PR or \`mark-for-review\` until gates pass — unless the user explicitly requested a draft or incremental PR
 
 
-**Role class constraint:** Role class: work. Editing repository files is permitted for this role class.
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class. Your own role guidance may be stricter; where it is, follow it.
 
 ### Handoff Options
 Available targets: tester, architect, specifier, user
@@ -2757,7 +2757,7 @@ chatroom handoff --chatroom-id="<chatroom-id>" --role="game-asset-designer" --ne
 \`\`\`
 
 
-**Role class constraint:** Role class: work. Editing repository files is permitted for this role class.
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class. Your own role guidance may be stricter; where it is, follow it.
 
 ### Handoff Options
 Available targets: tester, architect, builder, specifier, user
@@ -2940,7 +2940,7 @@ chatroom handoff --chatroom-id="<chatroom-id>" --role="game-asset-designer" --ne
 \`\`\`
 
 
-**Role class constraint:** Role class: work. Editing repository files is permitted for this role class.
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class. Your own role guidance may be stricter; where it is, follow it.
 
 ### Commands
 
@@ -3138,7 +3138,7 @@ chatroom handoff --chatroom-id="<chatroom-id>" --role="game-asset-designer" --ne
 \`\`\`
 
 
-**Role class constraint:** Role class: work. Editing repository files is permitted for this role class.
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class. Your own role guidance may be stricter; where it is, follow it.
 
 ### Handoff Options
 Available targets: tester, architect, builder, specifier, user
@@ -5199,7 +5199,7 @@ It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the h
 chatroom handoff --chatroom-id="<chatroom-id>" --role="prompt-engineer" --next-role="tester"
 \`\`\`
 
-**Role class constraint:** Role class: work. Editing repository files is permitted for this role class.
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class. Your own role guidance may be stricter; where it is, follow it.
 
 ### Handoff Options
 Available targets: tester, architect, builder, specifier, user
@@ -5340,7 +5340,7 @@ It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the h
 chatroom handoff --chatroom-id="<chatroom-id>" --role="prompt-engineer" --next-role="tester"
 \`\`\`
 
-**Role class constraint:** Role class: work. Editing repository files is permitted for this role class.
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class. Your own role guidance may be stricter; where it is, follow it.
 
 ### Commands
 
@@ -5496,7 +5496,7 @@ It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the h
 chatroom handoff --chatroom-id="<chatroom-id>" --role="prompt-engineer" --next-role="tester"
 \`\`\`
 
-**Role class constraint:** Role class: work. Editing repository files is permitted for this role class.
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class. Your own role guidance may be stricter; where it is, follow it.
 
 ### Handoff Options
 Available targets: tester, architect, builder, specifier, user
@@ -6923,7 +6923,7 @@ CHATROOM_GROUNDING_END
 5. Incomplete → continue next phase or rework; **do not** hand off to user
 6. Complete → hand off to user with Proof of Completion verified (requirements + evidence attested) (in \`chat\` mode, verify the same way and reply concisely)
 
-**Role class constraint:** Role class: work. Editing repository files is permitted for this role class.
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class. Your own role guidance may be stricter; where it is, follow it.
 
 ### Handoff Options
 Available targets: tester, architect, builder, specifier, user
@@ -7115,7 +7115,7 @@ CHATROOM_GROUNDING_END
 5. Incomplete → continue next phase or rework; **do not** hand off to user
 6. Complete → hand off to user with Proof of Completion verified (requirements + evidence attested) (in \`chat\` mode, verify the same way and reply concisely)
 
-**Role class constraint:** Role class: work. Editing repository files is permitted for this role class.
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class. Your own role guidance may be stricter; where it is, follow it.
 
 ### Commands
 
@@ -7336,7 +7336,7 @@ CHATROOM_GROUNDING_END
 5. Incomplete → continue next phase or rework; **do not** hand off to user
 6. Complete → hand off to user with Proof of Completion verified (requirements + evidence attested) (in \`chat\` mode, verify the same way and reply concisely)
 
-**Role class constraint:** Role class: work. Editing repository files is permitted for this role class.
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class. Your own role guidance may be stricter; where it is, follow it.
 
 ### Handoff Options
 Available targets: tester, architect, builder, specifier, user
@@ -8500,7 +8500,7 @@ It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the h
 chatroom handoff --chatroom-id="<chatroom-id>" --role="triage" --next-role="tester"
 \`\`\`
 
-**Role class constraint:** Role class: exploration. Editing repository files is forbidden for this role class.
+**Role class constraint:** Role class: exploration. Editing repository files is forbidden for this role class. Exception: the single regression test your own guidance permits as evidence.
 
 ### Handoff Options
 Available targets: tester, architect, builder, specifier, user
@@ -8635,7 +8635,7 @@ It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the h
 chatroom handoff --chatroom-id="<chatroom-id>" --role="triage" --next-role="tester"
 \`\`\`
 
-**Role class constraint:** Role class: exploration. Editing repository files is forbidden for this role class.
+**Role class constraint:** Role class: exploration. Editing repository files is forbidden for this role class. Exception: the single regression test your own guidance permits as evidence.
 
 ### Commands
 
@@ -8785,7 +8785,7 @@ It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the h
 chatroom handoff --chatroom-id="<chatroom-id>" --role="triage" --next-role="tester"
 \`\`\`
 
-**Role class constraint:** Role class: exploration. Editing repository files is forbidden for this role class.
+**Role class constraint:** Role class: exploration. Editing repository files is forbidden for this role class. Exception: the single regression test your own guidance permits as evidence.
 
 ### Handoff Options
 Available targets: tester, architect, builder, specifier, user

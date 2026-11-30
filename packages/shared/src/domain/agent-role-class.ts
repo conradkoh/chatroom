@@ -40,6 +40,12 @@ export interface AgentRoleClassPolicy {
   readonly documentKinds: readonly string[];
   /** The one sentence every role of this class carries in its guidance. */
   readonly fileEditRule: string;
+  /**
+   * Rendered directly after `fileEditRule` for every role of this class. States that the rule is a
+   * ceiling and names the tiebreaker, so a role whose own guidance is stricter is never left with two
+   * flat contradictions. '' when the class rule needs no tiebreaker.
+   */
+  readonly fileEditCeilingNote: string;
 }
 
 export const AGENT_ROLE_CLASS_POLICIES: Record<AgentRoleClass, AgentRoleClassPolicy> = {
@@ -48,28 +54,33 @@ export const AGENT_ROLE_CLASS_POLICIES: Record<AgentRoleClass, AgentRoleClassPol
     documentKinds: ['note'],
     fileEditRule:
       'Role class: coordination. Editing repository files is forbidden for this role class.',
+    fileEditCeilingNote: '',
   },
   [AgentRoleClass.Exploration]: {
     fileEdits: 'forbidden',
     documentKinds: ['research', 'note'],
     fileEditRule:
       'Role class: exploration. Editing repository files is forbidden for this role class.',
+    fileEditCeilingNote: '',
   },
   [AgentRoleClass.Planning]: {
     fileEdits: 'forbidden',
     documentKinds: ['prd', 'design', 'ux-design', 'note'],
     fileEditRule:
       'Role class: planning. Editing repository files is forbidden for this role class.',
+    fileEditCeilingNote: '',
   },
   [AgentRoleClass.Review]: {
     fileEdits: 'forbidden',
     documentKinds: ['review', 'note'],
     fileEditRule: 'Role class: review. Editing repository files is forbidden for this role class.',
+    fileEditCeilingNote: '',
   },
   [AgentRoleClass.Work]: {
     fileEdits: 'allowed',
     documentKinds: ['design', 'note'],
     fileEditRule: 'Role class: work. Editing repository files is permitted for this role class.',
+    fileEditCeilingNote: 'Your own role guidance may be stricter; where it is, follow it.',
   },
 };
 

@@ -28,6 +28,11 @@ export interface AgentRoleMetadata {
   readonly roleClass: AgentRoleClass;
   readonly tags: readonly [AgentRoleLifecycleTag];
   readonly teams: readonly [AgentRoleTeamMembership, ...AgentRoleTeamMembership[]];
+  /**
+   * The single edit this role may perform beyond its class rule, rendered directly after the class
+   * rule so the prohibition and its exception are one statement. Absent for every other role.
+   */
+  readonly fileEditException?: string;
 }
 
 /** The sole authored source for builtin role lifecycle and team membership. */
@@ -75,6 +80,8 @@ const roleMetadata = {
   },
   triage: {
     roleClass: AgentRoleClass.Exploration,
+    fileEditException:
+      'Exception: the single regression test your own guidance permits as evidence.',
     tags: [AgentRoleLifecycleTag.Ephemeral],
     teams: [
       { teamId: 'duo', order: 30 },
@@ -368,6 +375,14 @@ export function getAgentRoleClass(role: string): AgentRoleClass | undefined {
 export function getAgentRoleClassPolicyForRole(role: string): AgentRoleClassPolicy | undefined {
   const roleClass = getAgentRoleClass(role);
   return roleClass === undefined ? undefined : getAgentRoleClassPolicy(roleClass);
+}
+
+/** The declared edit exception for a role; '' when the role declares none or is not builtin. */
+export function getAgentRoleFileEditException(role: string): string {
+  const normalized = normalizeAgentRole(role);
+  if (!isBuiltinAgentRole(normalized)) return '';
+  const definition: AgentRoleMetadata = AGENT_ROLE_DEFINITIONS[normalized];
+  return definition.fileEditException ?? '';
 }
 
 export interface AgentRoleClassGroup {

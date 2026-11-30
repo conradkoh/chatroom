@@ -307,7 +307,7 @@ describe('Duo Team > Builder > System Prompt', () => {
 
        
 
-      **Role class constraint:** Role class: work. Editing repository files is permitted for this role class.
+      **Role class constraint:** Role class: work. Editing repository files is permitted for this role class. Your own role guidance may be stricter; where it is, follow it.
 
       ### Handoff Options
       Available targets: planner, product-manager, architect, prompt-engineer, researcher, triage, reviewer, uiux-engineer, game-asset-designer, verifier, user
