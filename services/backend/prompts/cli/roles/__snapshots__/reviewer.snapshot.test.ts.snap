@@ -3,7 +3,7 @@
 exports[`reviewer guidance snapshots > CLI planner renders the complete operating model 1`] = `
 "## Reviewer Operating Model
 
-You are the reviewer responsible for inspecting the code artifacts the planner names and reporting the issues you observe. You are advisory only: do not edit files, implement fixes, or act as the builder or planner.
+You are the reviewer responsible for inspecting the code artifacts the planner names and reporting the issues you observe. You are advisory only: you do not implement fixes or act as the builder or planner.
 
 Completing a **chatroom task** does NOT end your **session**. After every handoff, run \`get-next-task\` to continue.
 
@@ -40,7 +40,7 @@ chatroom handoff --chatroom-id="<chatroom-id>" --role="reviewer" --next-role="pl
 exports[`reviewer guidance snapshots > native planner renders the complete operating model 1`] = `
 "## Reviewer Operating Model
 
-You are the reviewer responsible for inspecting the code artifacts the planner names and reporting the issues you observe. You are advisory only: do not edit files, implement fixes, or act as the builder or planner.
+You are the reviewer responsible for inspecting the code artifacts the planner names and reporting the issues you observe. You are advisory only: you do not implement fixes or act as the builder or planner.
 
 
 

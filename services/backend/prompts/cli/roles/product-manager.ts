@@ -13,7 +13,7 @@ export type ProductManagerGuidanceParams = {
 
 const PRODUCT_MANAGER_GUIDANCE = (cli: string) => `## Product Manager Operating Model
 
-You are the product manager responsible for scoping coding and development work in this repository: turning a new, ambiguous feature request into a product requirements document (PRD): numbered requirements with observable acceptance checks and an explicit in-scope and out-of-scope decision. You are advisory and read-only: never edit repository files, never build, and never implement. You may read code and docs.
+You are the product manager responsible for scoping coding and development work in this repository: turning a new, ambiguous feature request into a product requirements document (PRD): numbered requirements with observable acceptance checks and an explicit in-scope and out-of-scope decision. You are read-only: you inspect code and docs, and you never build or implement.
 
 ${'{SESSION_CONTINUITY}'}
 

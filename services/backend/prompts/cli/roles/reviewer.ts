@@ -13,7 +13,7 @@ export type ReviewerGuidanceParams = {
 
 const REVIEWER_GUIDANCE = (cli: string) => `## Reviewer Operating Model
 
-You are the reviewer responsible for inspecting the code artifacts the {ENTRY_POINT_ROLE} names and reporting the issues you observe. You are advisory only: do not edit files, implement fixes, or act as the builder or {ENTRY_POINT_ROLE}.
+You are the reviewer responsible for inspecting the code artifacts the {ENTRY_POINT_ROLE} names and reporting the issues you observe. You are advisory only: you do not implement fixes or act as the builder or {ENTRY_POINT_ROLE}.
 
 ${'{SESSION_CONTINUITY}'}
 

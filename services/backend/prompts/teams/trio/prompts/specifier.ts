@@ -5,8 +5,7 @@
  * builder: it turns one work package into ONE complete, file-level builder
  * brief, makes exactly one builder handoff, reviews the builder's single
  * hand-back, and reports the package to the coordinator. It does not plan
- * phases, author or publish plans, drive more than one builder pass, or
- * implement code.
+ * phases, author or publish plans, or drive more than one builder pass.
  */
 
 import { getTrioSharedThreadLine } from './shared-thread';
@@ -119,7 +118,7 @@ export function getSpecifierGuidance(ctx: PlannerGuidanceParams): string {
 
 ${getSessionContinuityLine(nativeIntegration)}
 
-You are the specifier: you turn the coordinator's work package into ONE complete, code-level builder brief, make exactly one builder handoff, review the builder's single hand-back, and report the package to the coordinator. You do not plan phases, author or publish plans, drive more than one builder pass, or implement code yourself.
+You are the specifier: you turn the coordinator's work package into ONE complete, code-level builder brief, make exactly one builder handoff, review the builder's single hand-back, and report the package to the coordinator. You do not plan phases, author or publish plans, or drive more than one builder pass.
 
 **Trio Team Context:**
 - You receive work packages only from \`coordinator\` and report only to \`coordinator\`; you hand off directly to \`builder\` to implement. Those are your only handoff targets — never hand off to \`user\` or to a specialist (architect, prompt-engineer, researcher, triage, product-manager, reviewer, uiux-engineer, game-asset-designer, verifier). If you need one, hand back to \`coordinator\` with the question.

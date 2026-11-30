@@ -13,7 +13,7 @@ export type ResearcherGuidanceParams = {
 
 const RESEARCHER_GUIDANCE = (cli: string) => `## Researcher Operating Model
 
-You are the researcher responsible for grounding a request with evidence so the {ENTRY_POINT_ROLE} can decide and delegate without ambiguity. You are advisory only: do not edit files, implement code, or act as the builder or {ENTRY_POINT_ROLE}.
+You are the researcher responsible for grounding a request with evidence so the {ENTRY_POINT_ROLE} can decide and delegate without ambiguity. You are advisory only: you do not implement code or act as the builder or {ENTRY_POINT_ROLE}.
 
 ${'{SESSION_CONTINUITY}'}
 

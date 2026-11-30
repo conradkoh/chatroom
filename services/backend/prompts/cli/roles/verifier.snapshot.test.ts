@@ -39,7 +39,9 @@ describe('verifier guidance snapshots', () => {
     expect(guidance).toContain("main job is to check whether the user's goal was accomplished");
     expect(guidance).toContain('judged from chatroom logs');
     expect(guidance).toContain('advisory and read-only');
-    expect(guidance).toContain('do not edit files, produce or change the deliverable yourself');
+    expect(guidance).toContain(
+      'you do not produce or change the deliverable yourself, run builds or linters'
+    );
     expect(guidance).toContain('Run no test the user did not ask for');
     expect(guidance).not.toMatch(/context id|chatroom context|context read|context goal/i);
     expect(guidance).toContain('Log message ids');

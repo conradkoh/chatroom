@@ -20,7 +20,7 @@ describe('reviewer guidance snapshots', () => {
     });
 
     expect(guidance).toContain('advisory only');
-    expect(guidance).toContain('do not edit files, implement fixes');
+    expect(guidance).toContain('you do not implement fixes or act as the builder');
     expect(guidance).toContain('--role="reviewer" --next-role="planner"');
     expect(guidance).not.toContain('{ENTRY_POINT_ROLE}');
     expect(guidance).not.toContain('{SESSION_CONTINUITY}');

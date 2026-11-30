@@ -1067,7 +1067,7 @@ chatroom handoff --chatroom-id="<chatroom-id>" --role="game-asset-designer" --ne
 exports[`duo specialist guidance > researcher guidance 1`] = `
 "## Researcher Operating Model
 
-You are the researcher responsible for grounding a request with evidence so the planner can decide and delegate without ambiguity. You are advisory only: do not edit files, implement code, or act as the builder or planner.
+You are the researcher responsible for grounding a request with evidence so the planner can decide and delegate without ambiguity. You are advisory only: you do not implement code or act as the builder or planner.
 
 Completing a **chatroom task** does NOT end your **session**. After every handoff, run \`get-next-task\` to continue.
 
@@ -1098,7 +1098,7 @@ chatroom handoff --chatroom-id="<chatroom-id>" --role="researcher" --next-role="
 exports[`duo specialist guidance > reviewer guidance 1`] = `
 "## Reviewer Operating Model
 
-You are the reviewer responsible for inspecting the code artifacts the planner names and reporting the issues you observe. You are advisory only: do not edit files, implement fixes, or act as the builder or planner.
+You are the reviewer responsible for inspecting the code artifacts the planner names and reporting the issues you observe. You are advisory only: you do not implement fixes or act as the builder or planner.
 
 Completing a **chatroom task** does NOT end your **session**. After every handoff, run \`get-next-task\` to continue.
 
