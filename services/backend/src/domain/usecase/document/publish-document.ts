@@ -22,7 +22,7 @@ import {
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import type { ResolvedChatroom } from '../../../../convex/lib/chatroomTeam';
-import type { DocumentKind } from '../../entities/document';
+import { normalizeRole, type DocumentKind } from '../../entities/document';
 
 export interface PublishDocumentInput {
   /** Already team-structured by the caller (`withActiveTeamStructure`). */
@@ -57,7 +57,7 @@ export async function publishDocument(
     chatroomId,
     artifactGroupId: groupId,
     kind: input.kind,
-    authorRole: input.senderRole.trim().toLowerCase(),
+    authorRole: normalizeRole(input.senderRole),
     filename: input.filename ?? `${input.kind}.md`,
     ...(input.description !== undefined ? { description: input.description } : {}),
     mimeType: 'text/markdown',

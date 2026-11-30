@@ -429,6 +429,69 @@ describe('documents.revise', () => {
     expect(stored).toMatchObject({ isLatest: true, content: VALID_PRD.trimEnd() });
   });
 
+  test('refuses a revise by another role that may publish the kind, and writes nothing', async () => {
+    const { sessionId, chatroomId } = await setup('revise-other-author', [
+      'architect',
+      'prompt-engineer',
+    ]);
+    const v1 = await t.mutation(api.documents.publish, {
+      sessionId,
+      chatroomId,
+      senderRole: 'architect',
+      kind: 'design',
+      content: FREE_FORM,
+    });
+
+    await expect(
+      t.mutation(api.documents.revise, {
+        sessionId,
+        chatroomId,
+        documentId: v1.documentId,
+        senderRole: 'prompt-engineer',
+        content: 'A revise by the other design author.\n',
+      })
+    ).rejects.toMatchObject({ data: { code: 'INVALID_DOCUMENT_AUTHOR' } });
+
+    const stored = await t.run((ctx) => ctx.db.get('chatroom_artifacts', v1.documentId));
+    expect(stored).toMatchObject({
+      authorRole: 'architect',
+      isLatest: true,
+      version: 1,
+      content: FREE_FORM.trimEnd(),
+    });
+    expect(await groupLatestRows(v1.groupId)).toEqual([v1.documentId]);
+  });
+
+  test('a legacy row with no recorded author stays revisable by any role the matrix allows', async () => {
+    const { sessionId, chatroomId } = await setup('revise-legacy-author', ['architect']);
+    const legacyId = await t.run((ctx) =>
+      ctx.db.insert('chatroom_artifacts', {
+        chatroomId,
+        artifactGroupId: 'legacy-revise-group',
+        filename: 'legacy.md',
+        content: 'written before kinds existed',
+        version: 1,
+        isLatest: true,
+        createdBy: 'legacy-writer',
+        createdAt: Date.now(),
+      })
+    );
+
+    const revised = await t.mutation(api.documents.revise, {
+      sessionId,
+      chatroomId,
+      documentId: legacyId,
+      senderRole: 'architect',
+      content: 'revised legacy note',
+    });
+
+    const stored = await t.run((ctx) => ctx.db.get('chatroom_artifacts', revised.documentId));
+    expect(stored).toMatchObject({ version: 2, isLatest: true, content: 'revised legacy note' });
+    expect(stored?.authorRole).toBeUndefined();
+    expect(stored?.kind).toBeUndefined();
+    expect(await groupLatestRows('legacy-revise-group')).toEqual([revised.documentId]);
+  });
+
   test('an invalid revised PRD is refused and v1 stays latest', async () => {
     const { sessionId, chatroomId } = await setup('revise-prd', ['product-manager']);
     const v1 = await t.mutation(api.documents.publish, {

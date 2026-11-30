@@ -62,8 +62,8 @@ export const PLAN_AUTHOR_ROLE = 'architect' as const;
 /** `revise` is the document revision verb: a new version in the same group (plans use `--supersedes`). */
 export const DOCUMENT_REVISION_VERB = 'revise' as const;
 
-/** Normalize a caller-supplied role key. */
-function normalizeRole(role: string): string {
+/** Normalize a caller-supplied role key. Case and surrounding spaces do not matter. */
+export function normalizeRole(role: string): string {
   return role.trim().toLowerCase();
 }
 

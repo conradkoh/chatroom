@@ -11,10 +11,12 @@
  *   from the row being revised; only content, version and provenance are new.
  * - A row that is not the latest version is refused before any write, naming the latest id.
  * - A row in another chatroom is `DOCUMENT_NOT_FOUND` even though the id exists.
- * - The author matrix applies to the revision too: only a role that may publish
- *   `kind` may revise it.
- * - A legacy row (no `kind`) is revised as `note`, and keeps no `kind`/`authorRole`
- *   of its own: a revision never claims an author the row did not record.
+ * - Only the role that published the document may revise it: a sender that differs
+ *   from the row's recorded `authorRole` is refused with `INVALID_DOCUMENT_AUTHOR`.
+ * - The author matrix still applies: only a role that may publish `kind` may revise it,
+ *   and a legacy row (no `kind`) is revised as `note`.
+ * - A legacy row records no author, so it keeps the author matrix as its only check:
+ *   a revision never claims an author the row did not record.
  */
 
 import type { WithoutSystemFields } from 'convex/server';
@@ -29,7 +31,7 @@ import {
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import type { ResolvedChatroom } from '../../../../convex/lib/chatroomTeam';
-import type { DocumentKind } from '../../entities/document';
+import { normalizeRole, type DocumentKind } from '../../entities/document';
 
 export interface ReviseDocumentInput {
   /** Already team-structured by the caller. */
@@ -93,6 +95,21 @@ async function requireReviseTarget(
 
 type ArtifactRow = Doc<'chatroom_artifacts'>;
 
+/**
+ * Reject a revise by a role other than the row's recorded author.
+ *
+ * The recorded author is the role that published version 1, so it is the only role
+ * that may revise the group. A legacy row recorded no author and keeps the kind
+ * matrix as its only check.
+ */
+function assertRevisionAuthor(row: ArtifactRow, senderRole: string): void {
+  if (row.authorRole === undefined || row.authorRole === normalizeRole(senderRole)) return;
+  throw new ConvexError({
+    code: 'INVALID_DOCUMENT_AUTHOR',
+    message: `Role "${senderRole}" may not revise this document: it was published by "${row.authorRole}", and only its author revises it.`,
+  });
+}
+
 /** The document's kind and author, inherited unchanged; absent on legacy rows. */
 function inheritedKindAndAuthor(row: ArtifactRow): Pick<ArtifactRow, 'kind' | 'authorRole'> {
   return {
@@ -139,6 +156,7 @@ export async function reviseDocument(
   const kind: DocumentKind = row.kind ?? 'note';
 
   assertPublishRole(input.chatroom, kind, input.senderRole);
+  assertRevisionAuthor(row, input.senderRole);
   assertContentNotEmpty(input.content, kind);
   assertDocumentTemplate(kind, input.content);
   await assertDocumentWriterActive(ctx, input.chatroom._id, input.senderRole);
