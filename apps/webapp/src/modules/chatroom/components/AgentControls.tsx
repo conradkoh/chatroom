@@ -456,15 +456,20 @@ export function useAgentControls({
     setSelectedHarness,
   });
 
-  const { availableModelsForHarness, visibleModels, machineModelFilter, selectedModel } =
-    useModelOptions({
-      selectedMachineId,
-      selectedHarness,
-      roleConfigs,
-      teamConfigModel,
-      userModelByHarness,
-      defaultFavorites,
-    });
+  const {
+    availableModelsForHarness,
+    visibleModels,
+    machineModelFilter,
+    selectedModel,
+    machineModelsLoading,
+  } = useModelOptions({
+    selectedMachineId,
+    selectedHarness,
+    roleConfigs,
+    teamConfigModel,
+    userModelByHarness,
+    defaultFavorites,
+  });
 
   const isAgentRunning = !!displayAgentConfig;
   const hasModels = availableModelsForHarness.length > 0;
@@ -564,6 +569,10 @@ export function useAgentControls({
     availableHarnessesForMachine,
     harnessVersionsForMachine,
     isBreakoutRoom,
+    /** The machine harness list or the room harness contract is still resolving. */
+    harnessListLoading,
+    /** The machine's model catalog is still resolving. */
+    modelsLoading: machineModelsLoading,
     availableModelsForHarness,
     visibleModels,
     machineModelFilter,
@@ -643,6 +652,7 @@ export const RemoteTabContent = memo(function RemoteTabContent({
           setupMode={setupMode}
           daemonConnectivity={daemonConnectivity}
           chatroomId={chatroomId}
+          role={role}
         />
       )}
     </div>

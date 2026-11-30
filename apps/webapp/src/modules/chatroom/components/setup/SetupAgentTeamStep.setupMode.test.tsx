@@ -371,6 +371,35 @@ describe('SetupAgentTeamStep ephemeral roles', () => {
     expect(sendCommand).not.toHaveBeenCalled();
   });
 
+  it('marks only the ephemeral card as opt-in', async () => {
+    favoriteRoles.current = [];
+    renderSetupStep({ teamRoles: ['planner', 'builder', 'architect'] });
+
+    await waitFor(() => expect(screen.getByText('architect')).toBeTruthy());
+    const hints = screen.getAllByTestId('optional-role-hint');
+    expect(hints).toHaveLength(1);
+    expect(hints[0]).toHaveTextContent('Optional role: choose a harness and model to start it.');
+  });
+
+  it('includes an optional role once the user picks a harness on it', async () => {
+    favoriteRoles.current = [];
+    const { sendCommand } = renderSetupStep({ teamRoles: ['planner', 'builder', 'architect'] });
+
+    // Permanent cards first, so the last harness picker belongs to the ephemeral card.
+    await waitFor(() => expect(screen.getAllByTitle('Select Harness')).toHaveLength(3));
+    const harnessButtons = screen.getAllByTitle('Select Harness');
+    await userEvent.click(harnessButtons[2]!);
+    await userEvent.click(await screen.findByRole('option', { name: 'Cursor (SDK)' }));
+
+    expect(await screen.findByTestId('optional-role-hint')).toHaveTextContent(
+      'Optional role: will start with the team.'
+    );
+
+    await clickStartAgents();
+    await waitFor(() => expect(startedRoles(sendCommand)).toHaveLength(3));
+    expect(startedRoles(sendCommand)).toEqual(['planner', 'builder', 'architect']);
+  });
+
   it('completes on permanent roles alone when an ephemeral role has not joined', async () => {
     renderSetupStep({
       teamRoles: ['planner', 'builder', 'architect'],

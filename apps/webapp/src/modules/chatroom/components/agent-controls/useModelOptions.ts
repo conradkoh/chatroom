@@ -85,5 +85,12 @@ export function useModelOptions({
     ]
   );
 
-  return { availableModelsForHarness, visibleModels, machineModelFilter, selectedModel };
+  return {
+    availableModelsForHarness,
+    visibleModels,
+    machineModelFilter,
+    selectedModel,
+    /** The machine's model catalog query is unresolved. */
+    machineModelsLoading,
+  };
 }
