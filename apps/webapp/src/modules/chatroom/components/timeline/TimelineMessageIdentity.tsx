@@ -1,5 +1,6 @@
 'use client';
 
+import type { DocumentKind } from '@workspace/backend/src/domain/entities/document';
 import {
   Anchor,
   ArrowRight,
@@ -22,6 +23,7 @@ import {
 } from './timelineRowStyles';
 import { getSenderAgentLabel, getSenderAgentTitle } from '../../timeline/senderAgentLabel';
 import type { SenderAgentSnapshot } from '../../types/message';
+import { DocumentKindBadge } from '../documents/DocumentKindBadge';
 
 import { cn } from '@/lib/utils';
 
@@ -61,8 +63,15 @@ const TYPE_BADGES: Record<string, BadgeStyle> = {
   },
 };
 
-/** Type badge for handoff, notice, plan and grounding messages. Every other message type renders nothing. */
-export function TimelineMessageTypeBadge({ type }: { type: string }) {
+/** Type badge for handoff, notice, plan, grounding and document messages. Every other message type renders nothing. */
+export function TimelineMessageTypeBadge({
+  type,
+  documentKind,
+}: {
+  type: string;
+  documentKind?: DocumentKind;
+}) {
+  if (type === 'document') return <DocumentKindBadge kind={documentKind} />;
   const badge = TYPE_BADGES[type];
   if (!badge) return null;
   const { Icon } = badge;

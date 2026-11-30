@@ -6,11 +6,7 @@ import { memo, useCallback, useId, useMemo, useRef, useState, type RefObject } f
 import { TimelineFileAttachments } from './TimelineFileAttachments';
 import { TimelineHandoffDetailsDialog } from './TimelineHandoffDetailsDialog';
 import { TimelineMessageFooter, TimelineMessageTimestamp } from './TimelineMessageFooter';
-import {
-  TimelineMessageRoute,
-  TimelineMessageTypeBadge,
-  TimelineSenderAgentLine,
-} from './TimelineMessageIdentity';
+import { TimelineSenderAgentLine } from './TimelineMessageIdentity';
 import { TimelinePlanSummary } from './TimelinePlanSummary';
 import {
   TIMELINE_BAR_META_PLAIN,
@@ -23,15 +19,16 @@ import {
   TIMELINE_HANDOFF_TRIGGER,
   TIMELINE_HANDOFF_TRIGGER_LABEL,
   TIMELINE_MESSAGE_BODY,
-  TIMELINE_MESSAGE_HEADER_STICKY,
   TIMELINE_ROW_BORDER,
   TIMELINE_ROW_ROOT,
 } from './timelineRowStyles';
 import { TimelineTeamMessageBody } from './TimelineTeamMessageBody';
+import { TimelineTeamMessageHeader } from './TimelineTeamMessageHeader';
 import { MessageAttachmentChips } from '../../attachments';
 import { getHandoffPreviewText } from '../../timeline/handoffPreview';
 import { getPlanSummary, type PlanSummary } from '../../timeline/planSummary';
 import type { Message, SenderAgentSnapshot } from '../../types/message';
+import { TimelineDocumentMessage } from '../documents/TimelineDocumentMessage';
 
 import { cn } from '@/lib/utils';
 
@@ -201,45 +198,6 @@ function TimelineHandoffTrigger({
   );
 }
 
-/**
- * The single header row shared by collapsible and eager rows. Keeping one
- * component guarantees identical identity attributes and layout in both.
- * `flush` drops the bottom margin so a collapsible row's summary bar sits directly
- * under the header.
- */
-const TimelineTeamMessageHeader = memo(function TimelineTeamMessageHeader({
-  message,
-  flush = false,
-}: {
-  message: Message;
-  flush?: boolean;
-}) {
-  return (
-    <div
-      className={cn(
-        'flex flex-wrap items-center gap-x-2 gap-y-1 px-4 py-1.5',
-        !flush && 'mb-2',
-        TIMELINE_MESSAGE_HEADER_STICKY
-      )}
-      data-testid="timeline-message-header"
-    >
-      <div className="flex items-center flex-wrap gap-y-1 gap-x-1.5 min-w-0 empty:hidden">
-        <TimelineMessageTypeBadge type={message.type} />
-      </div>
-      <div
-        className="ml-auto flex items-center justify-end flex-wrap gap-x-1.5 gap-y-1 min-w-0"
-        data-testid="timeline-message-header-route"
-      >
-        <TimelineMessageRoute
-          senderRole={message.senderRole}
-          targetRole={message.targetRole}
-          sourcePlatform={message.sourcePlatform}
-        />
-      </div>
-    </div>
-  );
-});
-
 export interface TimelineTeamMessageProps {
   message: Message;
   chatroomId: string;
@@ -255,7 +213,18 @@ export interface TimelineTeamMessageProps {
   collapsible?: boolean;
 }
 
-export const TimelineTeamMessage = memo(function TimelineTeamMessage({
+/** Routes a document row to its own record renderer; every other type keeps today's path. */
+export const TimelineTeamMessage = memo(function TimelineTeamMessage(
+  props: TimelineTeamMessageProps
+) {
+  if (props.message.type === 'document') {
+    return <TimelineDocumentMessage message={props.message} chatroomId={props.chatroomId} />;
+  }
+  return <TimelineTeamMessageContent {...props} />;
+});
+
+/** Today's implementation, unchanged apart from importing the shared header. */
+const TimelineTeamMessageContent = memo(function TimelineTeamMessageContent({
   message,
   chatroomId: _chatroomId,
   handoffDurationMs,

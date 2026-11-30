@@ -4,9 +4,11 @@ import { AlertTriangle } from 'lucide-react';
 import React, { Component } from 'react';
 import type { ReactNode, ErrorInfo } from 'react';
 
+export type ErrorBoundaryFallback = ReactNode | ((error: Error) => ReactNode);
+
 interface Props {
   children: ReactNode;
-  fallback?: ReactNode;
+  fallback?: ErrorBoundaryFallback;
   /**
    * Optional. While the boundary shows its fallback, a change to this value clears the
    * error and renders children again. Callers that omit it keep the error until remount.
@@ -39,11 +41,14 @@ export class ErrorBoundary extends Component<Props, State> {
     console.error('Dashboard error:', error, errorInfo);
   }
 
+  // fallow-ignore-next-line complexity
   override render(): ReactNode {
     if (this.state.hasError) {
-      if (this.props.fallback) {
-        return this.props.fallback;
+      const fallback = this.props.fallback;
+      if (typeof fallback === 'function') {
+        return fallback(this.state.error ?? new Error('Unknown error'));
       }
+      if (fallback) return fallback;
 
       return (
         <div className="error">

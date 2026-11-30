@@ -77,6 +77,17 @@ describe('ErrorBoundary', () => {
     expect(screen.queryByText('healthy')).not.toBeInTheDocument();
   });
 
+  it('renders a function fallback with the caught error', () => {
+    render(
+      <ErrorBoundary fallback={(error) => <p>boom via {error.message}</p>}>
+        <Thrower shouldThrow label="healthy" />
+      </ErrorBoundary>
+    );
+
+    expect(screen.getByText('boom via boom')).toBeInTheDocument();
+    expect(screen.queryByText('healthy')).not.toBeInTheDocument();
+  });
+
   it('clears the error and renders children again when the resetKey changes', () => {
     const { rerender } = render(
       <ErrorBoundary resetKey="a" fallback={<p>row failed</p>}>

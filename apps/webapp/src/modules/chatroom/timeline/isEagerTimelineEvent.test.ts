@@ -83,6 +83,30 @@ describe('isEagerTimelineEvent', () => {
     ).toBe(false);
   });
 
+  it('collapses document messages without a target', () => {
+    expect(
+      isEagerTimelineEvent(
+        event('team_message', {
+          senderRole: 'product-manager',
+          targetRole: undefined,
+          type: 'document',
+        })
+      )
+    ).toBe(false);
+  });
+
+  it('collapses document messages even when targeted at the user', () => {
+    expect(
+      isEagerTimelineEvent(
+        event('team_message', {
+          senderRole: 'product-manager',
+          targetRole: 'user',
+          type: 'document',
+        })
+      )
+    ).toBe(false);
+  });
+
   it('collapses agent-to-agent handoffs', () => {
     expect(isEagerTimelineEvent(event('team_message', { type: 'handoff' }))).toBe(false);
   });

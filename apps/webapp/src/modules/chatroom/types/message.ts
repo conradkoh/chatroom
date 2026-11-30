@@ -7,7 +7,7 @@ import type {
 import type { ConversationMode } from '@workspace/shared/domain/conversation-mode';
 import type { TaskEnvelopeV1 } from '@workspace/shared/domain/task-envelope';
 
-import type { ArtifactMeta } from '../components/ArtifactRenderer';
+import type { ArtifactMeta } from './artifact';
 
 // Re-exported so feed consumers can name the wire vocabulary without importing the backend path.
 // fallow-ignore-next-line unused-type
