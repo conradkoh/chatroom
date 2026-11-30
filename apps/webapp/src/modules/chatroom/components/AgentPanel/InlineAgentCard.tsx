@@ -2,6 +2,7 @@
 
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
+import { isEphemeralAgentRole } from '@workspace/shared/domain/agent-role';
 import type { ChatroomAgentActivityVariant } from '@workspace/shared/domain/chatroom-agent-activity-status';
 import { deriveChatroomAgentActivityVariant } from '@workspace/shared/domain/chatroom-agent-activity-status';
 import { useSessionQuery } from 'convex-helpers/react/sessions';
@@ -36,6 +37,17 @@ export function resolveMachineHostname(
   if (!machineId) return undefined;
   const machine = machines.find((m) => m.machineId === machineId);
   return machine ? getMachineDisplayName(machine) : undefined;
+}
+
+/**
+ * Whether a card may be filled from the default harness. The setup wizard must start the permanent
+ * roles, so it fills them. An opt-in (ephemeral) wizard card stays unconfigured until a saved
+ * snapshot, the team config, a favourite or the user picks one: the Start batch starts configured
+ * roles only. The room panel starts a role only on an explicit per-card action, so it fills every
+ * role, ephemeral included.
+ */
+function isDefaultHarnessAllowed(role: string, setupMode: boolean): boolean {
+  return !(setupMode && isEphemeralAgentRole(role));
 }
 
 // ─── InlineAgentCard ─────────────────────────────────────────────────────────
@@ -196,6 +208,7 @@ export const InlineAgentCard = memo(function InlineAgentCard({
   const resolvedLastSeenAt = workspaceStatus?.lastSeenAt ?? lastSeenAt;
 
   const roleConfig = agentConfigs.find((c) => c.role.toLowerCase() === role.toLowerCase());
+  const defaultHarnessAllowed = isDefaultHarnessAllowed(role, setupMode);
   const controls = useAgentControls({
     role,
     chatroomId,
@@ -212,6 +225,7 @@ export const InlineAgentCard = memo(function InlineAgentCard({
     chatroomWorkspacesLoading,
     lockedMachineId,
     lockedWorkingDir,
+    defaultHarnessAllowed,
     harnessesLoading,
     roomSupportedHarnesses,
     teamId,

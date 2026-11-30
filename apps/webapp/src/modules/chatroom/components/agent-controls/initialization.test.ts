@@ -332,6 +332,14 @@ describe('resolveInitialSelection', () => {
     });
   });
 
+  it('leaves an opt-in role unconfigured when the surface must not start it', () => {
+    const machine = mkMachine('a', 'host-a', ['claude-sdk', 'opencode-sdk']);
+    const result = resolveInitialSelection(
+      inputs({ connectedMachines: [machine], lockedMachineId: 'a', defaultHarnessAllowed: false })
+    );
+    expect(result).toMatchObject({ machineId: 'a', harness: null, seededFromConfig: false });
+  });
+
   it('takes the working dir and the machine from the workspace registry when no config names them', () => {
     const result = resolveInitialSelection(
       inputs({

@@ -127,6 +127,7 @@ function useSelectionInitialization(args: SelectionSyncArgs): void {
     preferredWorkspace,
     lockedMachineId,
     lockedWorkingDir,
+    defaultHarnessAllowed,
     previousTeamIdRef,
     initialTeamConfigHarnessRef,
     harnessTouchedRef,
@@ -186,6 +187,7 @@ function useSelectionInitialization(args: SelectionSyncArgs): void {
       chatroomWorkspacesLoading,
       lockedMachineId,
       lockedWorkingDir,
+      defaultHarnessAllowed,
     });
     if (!init) return;
     // The persisted snapshot or team config already chose this machine's harness, so the
@@ -210,6 +212,7 @@ function useSelectionInitialization(args: SelectionSyncArgs): void {
     workspaceId,
     lockedMachineId,
     lockedWorkingDir,
+    defaultHarnessAllowed,
     teamConfigMachineId,
     preferredWorkspace,
   ]);
@@ -315,6 +318,7 @@ export function useAgentControls({
   runtimeIsRunning = false,
   lockedMachineId,
   lockedWorkingDir,
+  defaultHarnessAllowed = true,
   teamId,
   harnessesLoading = false,
   roomSupportedHarnesses,
@@ -350,6 +354,11 @@ export function useAgentControls({
   /** Setup wizard: lock machine and working directory. */
   lockedMachineId?: string;
   lockedWorkingDir?: string;
+  /**
+   * False for an opt-in role: the surface must not fill its harness from the default, so only a
+   * saved snapshot, the team config, a favourite or the user can choose one. Defaults to true.
+   */
+  defaultHarnessAllowed?: boolean;
 }) {
   const { requestAgentStop } = useAgentStop();
   // Snapshot teamConfigHarness at mount — used as a seeding hint during initialization only
@@ -419,6 +428,7 @@ export function useAgentControls({
     preferredWorkspace,
     lockedMachineId,
     lockedWorkingDir,
+    defaultHarnessAllowed,
     isInitialized,
     previousTeamIdRef,
     initialTeamConfigHarnessRef,

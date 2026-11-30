@@ -202,6 +202,20 @@ describe('AgentControls harness list inside a breakout room', () => {
     expect(await screen.findByTitle('Select Harness')).toBeDisabled();
     expect(screen.queryByRole('option')).toBeNull();
   });
+
+  it('defaults a fresh role to the room image first harness when the room lacks claude-sdk', async () => {
+    render(
+      <RoomHarnessPanel
+        machines={[mkMachine(['claude-sdk'])]}
+        agentConfigs={[]}
+        roomSupportedHarnesses={['opencode-sdk', 'pi-sdk']}
+      />
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTitle('Select Harness')).toHaveTextContent('OpenCode (SDK)')
+    );
+  });
 });
 
 describe('AgentControls room-only harness hint', () => {

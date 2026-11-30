@@ -131,24 +131,37 @@ function teamConfigHarnessOn(
  */
 const PREFERRED_FALLBACK_HARNESS: AgentHarness = 'claude-sdk';
 
-function fallbackHarness(available: AgentHarness[]): AgentHarness | null {
+/**
+ * The default step. Skipped (`null`) when `defaultHarnessAllowed` is false: an opt-in role stays
+ * unconfigured until a saved snapshot, the team config, a favourite or the user chooses its harness.
+ */
+function fallbackHarness(
+  available: AgentHarness[],
+  defaultHarnessAllowed: boolean
+): AgentHarness | null {
+  if (!defaultHarnessAllowed) return null;
   if (available.includes(PREFERRED_FALLBACK_HARNESS)) return PREFERRED_FALLBACK_HARNESS;
   return available[0] ?? null;
 }
 
-/** Saved config harness > team config harness > the preferred installed harness. */
+/**
+ * Saved config harness > team config harness > the preferred installed harness. The last step is
+ * the default, and it is skipped for an opt-in role so a card the surface does not have to start
+ * stays unconfigured until a real choice fills it.
+ */
 function deriveInitialHarness(
   machineId: string | null,
   connectedMachines: MachineInfo[],
   roleConfigs: AgentConfig[],
-  teamConfigHarness?: AgentHarness
+  teamConfigHarness: AgentHarness | undefined,
+  defaultHarnessAllowed: boolean
 ): AgentHarness | null {
   if (!machineId) return null;
   const available = availableHarnessesOf(connectedMachines, machineId);
   return (
     savedConfigHarness(roleConfigs, machineId, available) ??
     teamConfigHarnessOn(teamConfigHarness, available) ??
-    fallbackHarness(available)
+    fallbackHarness(available, defaultHarnessAllowed)
   );
 }
 
@@ -238,6 +251,11 @@ export interface InitializationInputs {
   chatroomWorkspacesLoading?: boolean;
   lockedMachineId?: string;
   lockedWorkingDir?: string;
+  /**
+   * False for an opt-in role: only a saved snapshot, the team config, a favourite or the user may
+   * choose its harness there. Defaults to true.
+   */
+  defaultHarnessAllowed?: boolean;
 }
 
 export interface InitialSelection {
@@ -306,7 +324,8 @@ export function resolveInitialSelection(input: InitializationInputs): InitialSel
       machineId,
       input.connectedMachines,
       input.roleConfigs,
-      input.teamConfigHarness
+      input.teamConfigHarness,
+      input.defaultHarnessAllowed ?? true
     ),
     workingDir:
       input.lockedWorkingDir ??

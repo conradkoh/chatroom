@@ -1,4 +1,4 @@
-import { render, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import React, { useRef, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -167,5 +167,66 @@ describe('InlineAgentCard setup mode config sync', () => {
     expect(depthErrors).toHaveLength(0);
 
     consoleError.mockRestore();
+  });
+});
+
+/** Renders one setup-mode card for `role` on a machine that offers only cursor-sdk. */
+function SetupCard({
+  role,
+  onConfig,
+}: {
+  role: string;
+  onConfig?: (harness: string | null, model: string | null) => void;
+}) {
+  return (
+    <AgentControlDataProvider
+      value={{
+        machines: [mkMachine()],
+        daemonConnectivity: new Map(),
+        isLoadingMachines: false,
+        agentConfigs: [] as AgentConfig[],
+        sendCommand: vi.fn().mockResolvedValue(undefined) as unknown as SendCommandFn,
+        roomSupportedHarnesses: null,
+      }}
+    >
+      <InlineAgentCard
+        role={role}
+        allRoles={[role]}
+        statusLabel="OFFLINE"
+        statusVariant="offline"
+        prompt=""
+        chatroomId={CHATROOM_ID}
+        setupMode
+        lockedMachineId={MACHINE_ID}
+        lockedWorkingDir={WORKING_DIR}
+        onSetupConfigChange={(harness, model) => onConfig?.(harness, model)}
+      />
+    </AgentControlDataProvider>
+  );
+}
+
+describe('InlineAgentCard setup mode default', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    Element.prototype.scrollIntoView = vi.fn();
+  });
+
+  it('fills a permanent role from the default harness', async () => {
+    render(<SetupCard role="builder" />);
+
+    await waitFor(() =>
+      expect(screen.getByTitle('Select Harness')).toHaveTextContent('Cursor (SDK)')
+    );
+  });
+
+  it('leaves an opt-in role unconfigured so it is not started', async () => {
+    const onConfig = vi.fn();
+    render(<SetupCard role="architect" onConfig={onConfig} />);
+
+    await waitFor(() =>
+      expect(screen.getByTitle('Select Harness')).toHaveTextContent('Harness...')
+    );
+    expect(onConfig).toHaveBeenCalledWith(null, null);
+    expect(onConfig).not.toHaveBeenCalledWith('cursor-sdk', expect.anything());
   });
 });

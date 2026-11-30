@@ -191,7 +191,9 @@ describe('favourite-based default harness and model', () => {
   it('does not let a late favourites load override an explicit harness choice', () => {
     const machines = [mkMachine('machine-a', BOTH_HARNESSES)];
     const { rerender } = render(<Harness machines={machines} />);
-    expect(screen.getByTestId('harness').textContent).toBe('none');
+    // The default fills the card immediately: no claude-sdk on this machine, so the first
+    // reported harness wins.
+    expect(screen.getByTestId('harness').textContent).toBe('opencode-sdk');
 
     // The user picks a harness while favourites are still loading.
     act(() => {
@@ -287,7 +289,7 @@ describe('favourite-based default harness and model', () => {
   it('applies the top favourite when favourites load last, after capabilities', () => {
     const machines = [mkMachine('machine-a', BOTH_HARNESSES)];
     const { rerender } = render(<Harness machines={machines} />);
-    expect(screen.getByTestId('harness').textContent).toBe('none');
+    expect(screen.getByTestId('harness').textContent).toBe('opencode-sdk');
 
     favoritesState = { favorites: [entry('opencode-sdk', 'm2'), entry('pi-sdk', 'p1')] };
     rerender(<Harness machines={machines} />);
