@@ -8,6 +8,7 @@ import {
   type BuiltinAgentRole,
   getAgentRoleClass,
   getAgentRoleClassPolicyForRole,
+  getAgentRoleFileEditException,
   getAgentRoleTags,
   getBuiltinRolesForTeam,
   groupAgentRolesByClass,
@@ -374,6 +375,22 @@ describe('agent-role classes', () => {
       expect(AGENT_ROLE_CLASS_POLICIES[roleClass].fileEdits).toBe(
         roleClass === AgentRoleClass.Work ? 'allowed' : 'forbidden'
       );
+    }
+  });
+
+  test('triage is the only role with a declared edit exception', () => {
+    expect(getAgentRoleFileEditException('triage')).toBe(
+      'Exception: the single regression test your own guidance permits as evidence.'
+    );
+    for (const role of [
+      'researcher',
+      'builder',
+      'prompt-engineer',
+      'game-asset-designer',
+      'tester',
+      '',
+    ]) {
+      expect(getAgentRoleFileEditException(role)).toBe('');
     }
   });
 

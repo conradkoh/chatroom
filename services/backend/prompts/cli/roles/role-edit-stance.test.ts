@@ -1,14 +1,22 @@
 /**
- * Each builtin role's own edit stance, beside the class rule the composer appends.
+ * Each builtin role's own edit stance, and how it resolves against the class rule the composer
+ * appends.
  *
  * `docs/conventions/agent-role-classes.md` makes the class the single source of the file-edit
- * rule, so the copies in the role bodies and the identity catalogues were removed. Two things
- * must stay true: the composed prompt still carries its own class sentence, and the role keeps
- * the stance only it can state (`agent-role-classes.test.ts` owns the class-sentence count; this
- * guard owns the stance that survives beside it).
+ * rule, so the copies in the role bodies and the identity catalogues were removed. The class rule is
+ * the last line of the guidance, so a role whose own stance limits it must carry its tiebreaker in
+ * that same line: `fileEditCeilingNote` from the class policy (`work`) and `fileEditException` from
+ * the role metadata (`triage`). This guard proves resolution, not coexistence; the class-sentence
+ * count belongs to `agent-role-classes.test.ts`.
  */
 
 import {
+  getAgentRoleClass,
+  getAgentRoleFileEditException,
+  AGENT_ROLE_DEFINITIONS,
+} from '@workspace/shared/domain/agent-role';
+import {
+  AGENT_ROLE_CLASSES,
   AGENT_ROLE_CLASS_POLICIES,
   AgentRoleClass,
 } from '@workspace/shared/domain/agent-role-class';
@@ -93,14 +101,26 @@ const BASE_INPUT = {
   agentType: 'unset' as const,
 };
 
-describe('each builtin role keeps its own edit stance beside its class rule', () => {
+describe("each builtin role's edit stance resolves against its class rule", () => {
   test.each(ROWS)('$role', ({ role, roleClass, survives }) => {
     const guidance = composeRoleGuidance({ ...BASE_INPUT, role });
+    const policy = AGENT_ROLE_CLASS_POLICIES[roleClass];
 
-    expect(guidance).toContain(
-      `**Role class constraint:** ${AGENT_ROLE_CLASS_POLICIES[roleClass].fileEditRule}`
-    );
+    expect(guidance).toContain(`**Role class constraint:** ${policy.fileEditRule}`);
     expect(guidance).toContain(survives);
+    // The class statement is the last line of the guidance, so the stance it limits comes before it
+    // and any tiebreaker has to belong to that same line.
+    expect(guidance.indexOf(policy.fileEditRule)).toBeGreaterThan(guidance.indexOf(survives));
+
+    if (roleClass === AgentRoleClass.Work) {
+      // A ceiling states its tiebreaker: a narrowed role must never end on two flat statements.
+      expect(policy.fileEditCeilingNote).not.toBe('');
+      expect(guidance).toContain(`${policy.fileEditRule} ${policy.fileEditCeilingNote}`);
+    } else {
+      // A ceiling note on a class that needs none is a finding, not a wording choice.
+      expect(policy.fileEditCeilingNote).toBe('');
+    }
+
     // Only `work` may keep a file-edit prohibition of its own (the recorded narrowing).
     if (roleClass !== AgentRoleClass.Work) {
       for (const phrase of REMOVED_PHRASES) expect(guidance).not.toContain(phrase);
@@ -108,12 +128,60 @@ describe('each builtin role keeps its own edit stance beside its class rule', ()
   });
 });
 
-describe('the accepted triage exception is pinned', () => {
-  test('triage keeps its regression-test grant and its implementation-file exclusion', () => {
+describe('the work class carries its ceiling note into every work role', () => {
+  const WORK_ROLES = Object.keys(AGENT_ROLE_DEFINITIONS).filter(
+    (role) => getAgentRoleClass(role) === AgentRoleClass.Work
+  );
+
+  test('the ceiling note is the pinned sentence', () => {
+    expect(AGENT_ROLE_CLASS_POLICIES[AgentRoleClass.Work].fileEditCeilingNote).toBe(
+      'Your own role guidance may be stricter; where it is, follow it.'
+    );
+  });
+
+  test.each(WORK_ROLES)('%s renders the note directly after the class rule', (role) => {
+    const guidance = composeRoleGuidance({ ...BASE_INPUT, role });
+    expect(guidance).toContain(
+      `${AGENT_ROLE_CLASS_POLICIES[AgentRoleClass.Work].fileEditRule} ${AGENT_ROLE_CLASS_POLICIES[AgentRoleClass.Work].fileEditCeilingNote}`
+    );
+  });
+
+  test('no class other than work declares a ceiling note', () => {
+    for (const roleClass of AGENT_ROLE_CLASSES) {
+      if (roleClass === AgentRoleClass.Work) continue;
+      expect(AGENT_ROLE_CLASS_POLICIES[roleClass].fileEditCeilingNote).toBe('');
+    }
+  });
+});
+
+describe('the triage exception renders with its class rule', () => {
+  const explorationRule = AGENT_ROLE_CLASS_POLICIES[AgentRoleClass.Exploration].fileEditRule;
+
+  test('triage keeps its grant and carries it as a declared exception', () => {
     const guidance = composeRoleGuidance({ ...BASE_INPUT, role: 'triage' });
 
     expect(guidance).toContain(
       'A focused regression test may be written as evidence. Do not edit implementation files.'
     );
+    expect(guidance).toContain(`${explorationRule} ${getAgentRoleFileEditException('triage')}`);
+    expect(guidance.indexOf(getAgentRoleFileEditException('triage'))).toBeGreaterThan(
+      guidance.indexOf(explorationRule)
+    );
+  });
+
+  test('researcher shares the class and carries no exception', () => {
+    const guidance = composeRoleGuidance({ ...BASE_INPUT, role: 'researcher' });
+
+    expect(getAgentRoleFileEditException('researcher')).toBe('');
+    expect(guidance).toContain(explorationRule);
+    expect(guidance).not.toContain('regression test your own guidance permits');
+  });
+
+  test('triage is the only role that declares an edit exception', () => {
+    expect(
+      Object.keys(AGENT_ROLE_DEFINITIONS).filter(
+        (role) => getAgentRoleFileEditException(role) !== ''
+      )
+    ).toEqual(['triage']);
   });
 });
