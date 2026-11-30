@@ -228,6 +228,14 @@ async function dismissSetupWorkspace(page: Page): Promise<void> {
   await expect(setupWorkspaceDialog).toHaveCount(0);
 }
 
+/** Below `md` the agent panel is an off-canvas overlay; open it from the header menu. */
+async function showAgentSidebarOnMobile(page: Page): Promise<void> {
+  await page.getByRole('button', { name: /^Chatroom: .*\. Open menu$/ }).click();
+  await page.getByRole('menuitem', { name: 'Show Agent Sidebar' }).click();
+  // The panel slides in; wait until it is fully on screen before measuring it.
+  await expect(page.getByTestId('agent-sidebar')).toBeInViewport({ ratio: 1 });
+}
+
 async function assertCollapsedSidebar(section: Locator, team: CanonicalTeam): Promise<void> {
   await expect(section.getByText(`Agents (${team.roles.length})`, { exact: true })).toBeVisible();
 
@@ -487,4 +495,52 @@ test.describe('Builtin agent sidebar', { tag: [TAG_DOWNSTREAM] }, () => {
       ).toEqual([]);
     });
   }
+});
+
+test.describe('Builtin agent sidebar at 390px', { tag: [TAG_DOWNSTREAM] }, () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('shows the five class labels without overflowing horizontally', async ({
+    authenticatedPage: page,
+  }) => {
+    const team = CANONICAL_TEAMS[0];
+    const rawSessionId = await page.evaluate(() => localStorage.getItem('sessionId'));
+    expect(rawSessionId, 'anonymous login should persist a session').toBeTruthy();
+    const sessionId = rawSessionId as SessionId;
+    const client = new ConvexHttpClient(getConvexUrl());
+    const chatroomId = await client.mutation(api.chatrooms.create, {
+      sessionId,
+      teamStructureId: team.teamStructureId,
+    });
+
+    await page.goto(`/app/chatroom?id=${chatroomId}`);
+    await dismissSetupWorkspace(page);
+    await showAgentSidebarOnMobile(page);
+
+    const sidebar = page.getByTestId('agent-sidebar');
+    const section = agentsSection(page);
+
+    // The five class labels, in class order, and no other label.
+    expect(await section.getByTestId(/^agent-class-header-/).allTextContents()).toEqual(
+      team.classes.map(({ label }) => label)
+    );
+
+    for (const { key } of team.classes) {
+      const header = section.getByTestId(`agent-class-header-${key}`);
+      await expect(header).toBeVisible();
+      // A label that wraps onto a second line at 390px fails here.
+      expect(
+        await header.evaluate((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return range.getClientRects().length;
+        })
+      ).toBe(1);
+      // A label wider than its container (clipped with an ellipsis) fails here.
+      expect(await header.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    }
+
+    // The panel itself must not need horizontal scrolling at 390px.
+    expect(await sidebar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  });
 });
