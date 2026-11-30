@@ -15,6 +15,7 @@ import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import type { UsePaginatedQueryResult } from 'convex/react';
 import { useSessionPaginatedQuery, useSessionQuery } from 'convex-helpers/react/sessions';
 
+import type { AgentHarness } from '../../../types/machine';
 import type {
   BreakoutAvailability,
   BreakoutRoomContext,
@@ -51,6 +52,18 @@ export function useBreakoutRoomContext(
   chatroomId: Id<'chatroom_rooms'>
 ): BreakoutRoomContext | null | undefined {
   return useSessionQuery(api.breakoutRooms.getBreakoutRoomContext, { chatroomId });
+}
+
+/**
+ * The agent panel's harness contract for a chatroom: `undefined` while the room context loads,
+ * `null` for a main room, else the room image's `supportedHarnesses`.
+ */
+export function breakoutRoomHarnesses(
+  context: BreakoutRoomContext | null | undefined
+): readonly AgentHarness[] | null | undefined {
+  if (context === undefined) return undefined;
+  if (context === null) return null;
+  return context.supportedHarnesses;
 }
 
 export function useBreakoutRetiredRooms(

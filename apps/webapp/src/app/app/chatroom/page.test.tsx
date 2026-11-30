@@ -57,6 +57,10 @@ vi.mock('convex-helpers/react/sessions', () => ({
         ],
       };
     }
+    if (query === 'breakoutRooms:getBreakoutRoomContext') {
+      // A main room: the agent panel keeps the host machine's harness report.
+      return null;
+    }
     if (query === 'agents:listLastSentLaunchRequests') {
       return [];
     }
@@ -161,6 +165,9 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
     agentWorkspaces: {
       getAgentConfigForWorkspaceRole: 'agentWorkspaces:getAgentConfigForWorkspaceRole',
       getAgentStatusForWorkspaceRole: 'agentWorkspaces:getAgentStatusForWorkspaceRole',
+    },
+    breakoutRooms: {
+      getBreakoutRoomContext: 'breakoutRooms:getBreakoutRoomContext',
     },
     machineConfigFavorites: {
       getMachineConfigFavorites: 'machineConfigFavorites:getMachineConfigFavorites',

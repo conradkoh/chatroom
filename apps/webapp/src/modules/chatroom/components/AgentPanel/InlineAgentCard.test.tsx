@@ -82,6 +82,7 @@ function renderCard() {
         isLoadingMachines: false,
         agentConfigs: [],
         sendCommand: vi.fn(),
+        roomSupportedHarnesses: null,
       }}
     >
       <InlineAgentCard {...baseProps} />

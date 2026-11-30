@@ -83,6 +83,7 @@ function RunningModelFilterHarness({
 }) {
   const machines = [mkMachine('a', 'host-a')];
   const controls = useAgentControls({
+    roomSupportedHarnesses: null,
     role: 'builder',
     chatroomId: 'jd7testchatroom0000000000000001' as Id<'chatroom_rooms'>,
     connectedMachines: machines,

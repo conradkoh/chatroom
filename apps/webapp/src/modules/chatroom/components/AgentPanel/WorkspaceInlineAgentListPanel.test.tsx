@@ -52,6 +52,7 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
       getAgentRestartSummariesByRoles: 'machines:getAgentRestartSummariesByRoles',
       getAgentRestartSummaryByRole: 'machines:getAgentRestartSummaryByRole',
     },
+    breakoutRooms: { getBreakoutRoomContext: 'breakoutRooms:getBreakoutRoomContext' },
   },
 }));
 
@@ -192,6 +193,7 @@ describe('WorkspaceInlineAgentListPanel canonical directory rendering', () => {
             chatroomId: workspaceContext.chatroomId,
             workspaceId: activeWorkspace._registryId,
             teamId,
+            roomSupportedHarnesses: null,
           })
         )
       );
@@ -204,6 +206,24 @@ describe('WorkspaceInlineAgentListPanel canonical directory rendering', () => {
       });
     }
   );
+
+  it('hands the room image harness contract to every card in a breakout room', () => {
+    mockBoundaries(getTeamStructure({ teamId: 'duo', persistedRoles: ['planner', 'builder'] }));
+    const roomHarnesses = ['claude-sdk', 'opencode-sdk', 'pi-sdk'];
+    mocks.useSessionQuery.mockImplementation(((query: unknown) =>
+      query === 'breakoutRooms:getBreakoutRoomContext'
+        ? { supportedHarnesses: roomHarnesses }
+        : null) as never);
+    render(<WorkspaceInlineAgentListPanel chatroomId={workspaceContext.chatroomId} />);
+
+    const contracts = mocks.useAgentControls.mock.calls.map(
+      ([args]) => args.roomSupportedHarnesses
+    );
+    expect(contracts.length).toBeGreaterThan(0);
+    for (const contract of contracts) {
+      expect(contract).toEqual(roomHarnesses);
+    }
+  });
 
   it('renders Loading agents while workspace or team structure is loading', () => {
     mockBoundaries(undefined);
