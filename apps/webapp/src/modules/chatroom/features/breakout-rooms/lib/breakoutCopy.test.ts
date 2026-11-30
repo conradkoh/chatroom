@@ -234,6 +234,12 @@ describe('restartErrorCopy', () => {
       MACHINE_NOT_SEED_MACHINE_REASON
     );
   });
+
+  it('maps the room-image harness refusal', () => {
+    expect(restartErrorCopy('BREAKOUT_HARNESS_UNSUPPORTED')).toBe(
+      'The room image on this machine cannot run the chosen harness. Retire the room and create it again.'
+    );
+  });
 });
 
 describe('createErrorCopy', () => {
@@ -262,6 +268,35 @@ describe('createErrorCopy', () => {
     );
     expect(createErrorCopy('SOMETHING_ELSE')).toBe(CREATE_ERROR_FALLBACK);
     expect(createErrorCopy(undefined)).toBe(CREATE_ERROR_FALLBACK);
+  });
+
+  it('maps the room-image harness refusal', () => {
+    expect(createErrorCopy('BREAKOUT_HARNESS_UNSUPPORTED')).toBe(
+      'The room image on this machine cannot run the chosen harness. Retire the room and create it again.'
+    );
+  });
+
+  it('has copy for every refusal the room start path can produce', () => {
+    for (const code of [
+      'BREAKOUT_DOCKER_NOT_READY',
+      'BREAKOUT_HARNESS_CREDENTIAL_MISSING',
+      'BREAKOUT_HARNESS_UNSUPPORTED',
+      'BREAKOUT_RUNNING_CAP_REACHED',
+      'BREAKOUT_ACTIVE_CAP_REACHED',
+      'BREAKOUT_PARENT_NO_PRIMARY_WORKSPACE',
+      'BREAKOUT_MACHINE_OFFLINE',
+      'BREAKOUT_PARENT_ARCHIVED',
+    ]) {
+      expect(createErrorCopy(code)).not.toBe(CREATE_ERROR_FALLBACK);
+    }
+    for (const code of [
+      'BREAKOUT_HARNESS_CREDENTIAL_MISSING',
+      'BREAKOUT_HARNESS_UNSUPPORTED',
+      'BREAKOUT_RUNNING_CAP_REACHED',
+      'BREAKOUT_MACHINE_NOT_SEED_MACHINE',
+    ]) {
+      expect(restartErrorCopy(code)).not.toBe(RESTART_ERROR_FALLBACK);
+    }
   });
 });
 

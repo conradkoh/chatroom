@@ -54,6 +54,15 @@ export const CREATE_ERROR_FALLBACK = 'Could not create this room. Try again.';
 /** The one fallback for a restart refusal with no recognised code. */
 export const RESTART_ERROR_FALLBACK = 'Could not restart this room. Try again.';
 
+/**
+ * Shared by create and restart: the room image cannot run the harness the room was started with.
+ * P4/P5 add `BREAKOUT_HARNESS_UNSUPPORTED` to the room start path (container preflight and the
+ * agent-target guard), and the daemon reports it as a room runtime failure, so both mutations
+ * must name it instead of falling back.
+ */
+const HARNESS_UNSUPPORTED_COPY =
+  'The room image on this machine cannot run the chosen harness. Retire the room and create it again.';
+
 /** The one fallback for a lifecycle failure with no recognised code. */
 export const LIFECYCLE_ERROR_FALLBACK = 'The room failed to start. Restart the room to try again.';
 
@@ -199,17 +208,22 @@ export function dockerShortReason(state: BreakoutDockerState): string {
   }
 }
 
+/**
+ * The restart refusals with their own copy. A lookup rather than a switch: a switch adds one
+ * complexity point per case, and restart refusals are data, not branches.
+ */
+const RESTART_ERROR_COPY: ReadonlyMap<string, string> = new Map([
+  [
+    'BREAKOUT_HARNESS_CREDENTIAL_MISSING',
+    'This harness has no stored credential on the machine. Store one with `chatroom machine breakout-credential set`.',
+  ],
+  ['BREAKOUT_HARNESS_UNSUPPORTED', HARNESS_UNSUPPORTED_COPY],
+  ['BREAKOUT_RUNNING_CAP_REACHED', RUNNING_CAP_REACHED_GENERIC],
+  ['BREAKOUT_MACHINE_NOT_SEED_MACHINE', MACHINE_NOT_SEED_MACHINE_REASON],
+]);
+
 export function restartErrorCopy(code: string | undefined): string {
-  switch (code) {
-    case 'BREAKOUT_HARNESS_CREDENTIAL_MISSING':
-      return 'This harness has no stored credential on the machine. Store one with `chatroom machine breakout-credential set`.';
-    case 'BREAKOUT_RUNNING_CAP_REACHED':
-      return RUNNING_CAP_REACHED_GENERIC;
-    case 'BREAKOUT_MACHINE_NOT_SEED_MACHINE':
-      return MACHINE_NOT_SEED_MACHINE_REASON;
-    default:
-      return RESTART_ERROR_FALLBACK;
-  }
+  return RESTART_ERROR_COPY.get(code ?? '') ?? RESTART_ERROR_FALLBACK;
 }
 
 // fallow-ignore-next-line complexity
@@ -219,6 +233,8 @@ export function createErrorCopy(code: string | undefined): string {
       return 'Docker is not ready on this machine. Check the notice above.';
     case 'BREAKOUT_HARNESS_CREDENTIAL_MISSING':
       return 'This harness has no stored credential on the machine. Store one with `chatroom machine breakout-credential set`.';
+    case 'BREAKOUT_HARNESS_UNSUPPORTED':
+      return HARNESS_UNSUPPORTED_COPY;
     case 'BREAKOUT_RUNNING_CAP_REACHED':
       return RUNNING_CAP_REACHED_GENERIC;
     case 'BREAKOUT_ACTIVE_CAP_REACHED':
