@@ -6245,7 +6245,7 @@ exports[`duo role prompts (characterisation) > reviewer init prompt (cli) 1`] = 
 
 ## Your Role: REVIEWER
 
-You are the reviewer responsible for inspecting the code artifacts the planner names and reporting the issues you observe; you are advisory only and do not implement fixes.
+You are the reviewer responsible for inspecting the code artifacts the planner names and reporting the issues you observe; you are advisory only.
 
 # Glossary
 
@@ -6511,7 +6511,7 @@ CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-next-task --chatroom-id="
 exports[`duo role prompts (characterisation) > reviewer init prompt (native) 1`] = `
 "## Your Role: REVIEWER
 
-You are the reviewer responsible for inspecting the code artifacts the planner names and reporting the issues you observe; you are advisory only and do not implement fixes.
+You are the reviewer responsible for inspecting the code artifacts the planner names and reporting the issues you observe; you are advisory only.
 
 # Glossary
 
@@ -6626,7 +6626,7 @@ When you need to tell the user about a status change or an external wait (for ex
 exports[`duo role prompts (characterisation) > reviewer role prompt 1`] = `
 "## Your Role: REVIEWER
 
-You are the reviewer responsible for inspecting the code artifacts the planner names and reporting the issues you observe; you are advisory only and do not implement fixes.
+You are the reviewer responsible for inspecting the code artifacts the planner names and reporting the issues you observe; you are advisory only.
 
 # Glossary
 
@@ -7542,7 +7542,7 @@ exports[`duo role prompts (characterisation) > specifier init prompt (cli) 1`] =
 
 ## Your Role: SPECIFIER
 
-You are the specifier responsible for turning the coordinator's work package into one complete code-level builder brief, making a single builder pass, and reporting the result to the coordinator; you do not plan phases, publish plans, or implement code.
+You are the specifier responsible for turning the coordinator's work package into one complete code-level builder brief, making a single builder pass, and reporting the result to the coordinator; you do not plan phases or publish plans.
 
 # Glossary
 
@@ -7775,7 +7775,7 @@ CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-next-task --chatroom-id="
 exports[`duo role prompts (characterisation) > specifier init prompt (native) 1`] = `
 "## Your Role: SPECIFIER
 
-You are the specifier responsible for turning the coordinator's work package into one complete code-level builder brief, making a single builder pass, and reporting the result to the coordinator; you do not plan phases, publish plans, or implement code.
+You are the specifier responsible for turning the coordinator's work package into one complete code-level builder brief, making a single builder pass, and reporting the result to the coordinator; you do not plan phases or publish plans.
 
 # Glossary
 
@@ -7857,7 +7857,7 @@ When you need to tell the user about a status change or an external wait (for ex
 exports[`duo role prompts (characterisation) > specifier role prompt 1`] = `
 "## Your Role: SPECIFIER
 
-You are the specifier responsible for turning the coordinator's work package into one complete code-level builder brief, making a single builder pass, and reporting the result to the coordinator; you do not plan phases, publish plans, or implement code.
+You are the specifier responsible for turning the coordinator's work package into one complete code-level builder brief, making a single builder pass, and reporting the result to the coordinator; you do not plan phases or publish plans.
 
 # Glossary
 
@@ -8454,7 +8454,7 @@ exports[`duo role prompts (characterisation) > triage init prompt (cli) 1`] = `
 
 ## Your Role: TRIAGE AGENT
 
-You are the triage agent responsible for thoroughly investigating reported bugs and returning an evidence-backed diagnosis; you do not implement fixes.
+You are the triage agent responsible for thoroughly investigating reported bugs and returning an evidence-backed diagnosis.
 
 # Glossary
 
@@ -8712,7 +8712,7 @@ CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-next-task --chatroom-id="
 exports[`duo role prompts (characterisation) > triage init prompt (native) 1`] = `
 "## Your Role: TRIAGE AGENT
 
-You are the triage agent responsible for thoroughly investigating reported bugs and returning an evidence-backed diagnosis; you do not implement fixes.
+You are the triage agent responsible for thoroughly investigating reported bugs and returning an evidence-backed diagnosis.
 
 # Glossary
 
@@ -8819,7 +8819,7 @@ When you need to tell the user about a status change or an external wait (for ex
 exports[`duo role prompts (characterisation) > triage role prompt 1`] = `
 "## Your Role: TRIAGE AGENT
 
-You are the triage agent responsible for thoroughly investigating reported bugs and returning an evidence-backed diagnosis; you do not implement fixes.
+You are the triage agent responsible for thoroughly investigating reported bugs and returning an evidence-backed diagnosis.
 
 # Glossary
 
@@ -9543,7 +9543,7 @@ exports[`duo role prompts (characterisation) > verifier init prompt (cli) 1`] = 
 
 ## Your Role: VERIFIER
 
-You are the verifier responsible for judging, from chatroom logs only, whether the user's last message was achieved; you are advisory and read-only, you do not implement, build, or edit the deliverable, and you run only the tests the user explicitly asked for.
+You are the verifier responsible for judging, from chatroom logs only, whether the user's last message was achieved; you are advisory and read-only, you do not produce or change the deliverable, and you run only the tests the user explicitly asked for.
 
 # Glossary
 
@@ -9947,7 +9947,7 @@ CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-next-task --chatroom-id="
 exports[`duo role prompts (characterisation) > verifier init prompt (native) 1`] = `
 "## Your Role: VERIFIER
 
-You are the verifier responsible for judging, from chatroom logs only, whether the user's last message was achieved; you are advisory and read-only, you do not implement, build, or edit the deliverable, and you run only the tests the user explicitly asked for.
+You are the verifier responsible for judging, from chatroom logs only, whether the user's last message was achieved; you are advisory and read-only, you do not produce or change the deliverable, and you run only the tests the user explicitly asked for.
 
 # Glossary
 
@@ -10200,7 +10200,7 @@ When you need to tell the user about a status change or an external wait (for ex
 exports[`duo role prompts (characterisation) > verifier role prompt 1`] = `
 "## Your Role: VERIFIER
 
-You are the verifier responsible for judging, from chatroom logs only, whether the user's last message was achieved; you are advisory and read-only, you do not implement, build, or edit the deliverable, and you run only the tests the user explicitly asked for.
+You are the verifier responsible for judging, from chatroom logs only, whether the user's last message was achieved; you are advisory and read-only, you do not produce or change the deliverable, and you run only the tests the user explicitly asked for.
 
 # Glossary
 
