@@ -171,7 +171,7 @@ function handleReadError(err: DocumentReadError): Effect.Effect<void> {
 }
 
 /** `chatroom document read` entry point. */
-export async function readDocument(
+export async function readOneDocument(
   chatroomId: string,
   options: ReadDocumentOptions,
   deps?: ConvexCommandDeps

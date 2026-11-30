@@ -985,8 +985,8 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
         expectVersion?: string | undefined;
       }) => {
         await prepare(options.chatroomId, 'document read');
-        const { readDocument } = await import('../document/read.js');
-        await readDocument(options.chatroomId, {
+        const { readOneDocument } = await import('../document/read.js');
+        await readOneDocument(options.chatroomId, {
           documentId: options.documentId,
           expectVersion: options.expectVersion,
           role: options.role,

@@ -15,7 +15,7 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { listDocuments } from '../../../../packages/cli/src/commands/document/list.js';
-import { readDocument } from '../../../../packages/cli/src/commands/document/read.js';
+import { readOneDocument } from '../../../../packages/cli/src/commands/document/read.js';
 import {
   publishDocument,
   reviseDocument,
@@ -267,7 +267,7 @@ describe('document CLI end-to-end', () => {
     expect(published).toContain(`Cite as: ${documentId}@1`);
 
     resetOutput();
-    await readDocument(chatroomId, { documentId }, deps);
+    await readOneDocument(chatroomId, { documentId }, deps);
     expect(stdout()).toContain('Kind: prd');
     expect(stdout()).toContain('Owner: product-manager');
     expect(stdout()).toContain('Version: 1');
@@ -289,7 +289,7 @@ describe('document CLI end-to-end', () => {
 
     // The package cited the first id; reading it resolves to the latest version and warns.
     resetOutput();
-    await readDocument(chatroomId, { documentId, expectVersion: '1' }, deps);
+    await readOneDocument(chatroomId, { documentId, expectVersion: '1' }, deps);
     expect(exitSpy).not.toHaveBeenCalled();
     expect(stdout()).toContain('Version: 2');
     expect(stdout()).toContain('⚠ Revised since the package: version 2');
@@ -309,7 +309,7 @@ describe('document CLI end-to-end', () => {
     await publishPlan(chatroomId, { role: 'architect', content: PLAN_MARKDOWN }, deps);
     const planId = printed(stdout(), 'Plan ID');
     resetOutput();
-    await readDocument(chatroomId, { documentId: planId }, deps);
+    await readOneDocument(chatroomId, { documentId: planId }, deps);
     expect(exitSpy).not.toHaveBeenCalled();
     expect(stdout()).toContain('Kind: plan');
     expect(stdout()).toContain('# CLI plan');
@@ -322,7 +322,7 @@ describe('document CLI end-to-end', () => {
     );
     const groundingId = printed(stdout(), 'Grounding ID');
     resetOutput();
-    await readDocument(chatroomId, { documentId: groundingId }, deps);
+    await readOneDocument(chatroomId, { documentId: groundingId }, deps);
     expect(exitSpy).not.toHaveBeenCalled();
     expect(stdout()).toContain('Kind: grounding');
     expect(stdout()).not.toContain('Group:');

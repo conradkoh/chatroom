@@ -1,14 +1,14 @@
 /**
  * document read / read-many — Unit Tests
  *
- * Drives `readDocument` / `readManyDocuments` with injected backend/session deps.
+ * Drives `readOneDocument` / `readManyDocuments` with injected backend/session deps.
  * Only the Convex ports and the console/exit sinks are substituted.
  */
 
 import { ConvexError } from 'convex/values';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { readDocument, readManyDocuments } from './read.js';
+import { readOneDocument, readManyDocuments } from './read.js';
 import type { ConvexCommandDeps } from '../../infrastructure/deps/create-convex-command-deps.js';
 
 const TEST_CHATROOM_ID = 'test_chatroom_id_12345678';
@@ -69,12 +69,12 @@ function stderr(): string {
   return errorSpy.mock.calls.map((call: unknown[]) => call.join(' ')).join('\n');
 }
 
-describe('readDocument', () => {
+describe('readOneDocument', () => {
   test('prints the header, rule, body and rule in order for a PRD', async () => {
     const deps = createMockDeps();
     (deps.backend.query as ReturnType<typeof vi.fn>).mockResolvedValue(prdView());
 
-    await readDocument(TEST_CHATROOM_ID, { documentId: 'doc_2' }, deps);
+    await readOneDocument(TEST_CHATROOM_ID, { documentId: 'doc_2' }, deps);
 
     expect(exitSpy).not.toHaveBeenCalled();
     const lines = stdout().split('\n');
@@ -100,7 +100,7 @@ describe('readDocument', () => {
       prdView({ latestVersion: 2, stale: true })
     );
 
-    await readDocument(TEST_CHATROOM_ID, { documentId: 'doc_1', expectVersion: '1' }, deps);
+    await readOneDocument(TEST_CHATROOM_ID, { documentId: 'doc_1', expectVersion: '1' }, deps);
 
     expect(deps.backend.query).toHaveBeenCalledWith(expect.anything(), {
       sessionId: TEST_SESSION_ID,
@@ -128,7 +128,7 @@ describe('readDocument', () => {
       stale: false,
     });
 
-    await readDocument(TEST_CHATROOM_ID, { documentId: 'msg_plan_1' }, deps);
+    await readOneDocument(TEST_CHATROOM_ID, { documentId: 'msg_plan_1' }, deps);
 
     expect(stdout()).toContain('Kind: plan');
     expect(stdout()).toContain('Supersedes: msg_plan_0');
@@ -148,7 +148,7 @@ describe('readDocument', () => {
       stale: false,
     });
 
-    await readDocument(TEST_CHATROOM_ID, { documentId: 'msg_grounding_1' }, deps);
+    await readOneDocument(TEST_CHATROOM_ID, { documentId: 'msg_grounding_1' }, deps);
 
     expect(stdout()).toContain('Kind: grounding');
     expect(stdout()).not.toContain('Group:');
@@ -160,7 +160,7 @@ describe('readDocument', () => {
       new ConvexError({ code: 'DOCUMENT_NOT_FOUND', message: 'Document not found: doc_missing' })
     );
 
-    await readDocument(TEST_CHATROOM_ID, { documentId: 'doc_missing' }, deps);
+    await readOneDocument(TEST_CHATROOM_ID, { documentId: 'doc_missing' }, deps);
 
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(stderr()).toContain('doc_missing');
@@ -172,7 +172,7 @@ describe('readDocument', () => {
   test('rejects a non-integer --expect-version before any backend call', async () => {
     const deps = createMockDeps();
 
-    await readDocument(TEST_CHATROOM_ID, { documentId: 'doc_1', expectVersion: 'abc' }, deps);
+    await readOneDocument(TEST_CHATROOM_ID, { documentId: 'doc_1', expectVersion: 'abc' }, deps);
 
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(stderr()).toContain('--expect-version must be an integer');
