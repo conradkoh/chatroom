@@ -64,11 +64,8 @@ import {
   createHarnessActivityEmitter,
   type HarnessActivityEmitter,
 } from '../../../../../services/service-interfaces.js';
-import { assertContainerHarnessReady } from '../../../breakout/breakout-container-preflight.js';
-import { BreakoutRuntimeError } from '../../../breakout/breakout-errors.js';
 import {
   getInstalledBreakoutExecTargets,
-  type BreakoutExecTarget,
   type BreakoutExecTargetResolver,
 } from '../../../breakout/breakout-exec-target.js';
 import { createDockerCli, type DockerCli } from '../../../breakout/docker-cli.js';
@@ -868,7 +865,6 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
 
     const activityEmitter = this.activityEmittersByPid.get(pid);
     activityEmitter?.beginTurn();
-    await this.reensureRoomContainer(meta);
 
     const client = this.makeClient(meta.baseUrl, meta.password);
     const model = requireHarnessModel(meta.model, 'opencode-sdk resumeTurn');
@@ -902,34 +898,5 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
         oldSessionId: meta.sessionId,
       });
     }
-  }
-
-  /**
-   * A room session's server lives in the room container, which may have been stopped while the
-   * session sat idle (engine restart, retire). Re-ensure the container and re-run the preflight
-   * before dialling the recorded base URL, so a room is restarted or refused with the room's own
-   * message instead of a bare connection error. A host session has no `clientDirectory` and is
-   * untouched: no resolver, no docker, no await.
-   */
-  private async reensureRoomContainer(meta: SessionMetadata): Promise<void> {
-    if (!meta.clientDirectory) return;
-    const target = await this.roomTargetFor(meta);
-    await target.ensureRunning();
-    await assertContainerHarnessReady(this.getBreakoutDocker(), target.containerName, {
-      harness: 'opencode-sdk',
-      binary: OPENCODE_COMMAND,
-    });
-  }
-
-  /** The room's target on this machine. A room with no target here is refused, never dialled. */
-  private async roomTargetFor(meta: SessionMetadata): Promise<BreakoutExecTarget> {
-    const resolver = this.breakoutResolver();
-    const target =
-      resolver && meta.workingDir ? await resolver.resolve(meta.chatroomId, meta.workingDir) : null;
-    if (target) return target;
-    throw new BreakoutRuntimeError(
-      'BREAKOUT_CONTAINER_START_FAILED',
-      `Room session ${meta.sessionId} has no breakout container on this machine any more. Retire the room and create it again.`
-    );
   }
 }

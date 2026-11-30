@@ -609,20 +609,8 @@ describe('breakout room targets (pi-sdk)', () => {
       message: 'resume prompt',
     });
     expect(docker.spawns).toHaveLength(1);
-    expect(target.ensureRunning).toHaveBeenCalledTimes(2);
-  });
-
-  it('refuses a resume whose room container is gone, with the room’s documented message', async () => {
-    const resolve = vi.fn().mockResolvedValueOnce(roomTarget()).mockResolvedValue(null);
-    const { service, result } = await spawnIntoRoom({
-      breakoutTargets: { resolve },
-      spawnOptions: { deferInitialTurn: true },
-    });
-
-    await expect(service.resumeTurn(result.pid, 'x')).rejects.toMatchObject({
-      code: 'BREAKOUT_CONTAINER_START_FAILED',
-      message: expect.stringContaining('Retire the room and create it again'),
-    });
+    // Only the spawn ensures the container: a resume does not re-ensure it.
+    expect(target.ensureRunning).toHaveBeenCalledTimes(1);
   });
 
   it('stop aborts the RPC, closes stdin and signals the container child', async () => {

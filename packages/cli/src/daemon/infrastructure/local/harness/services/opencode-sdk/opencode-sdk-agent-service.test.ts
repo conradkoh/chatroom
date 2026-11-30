@@ -13,7 +13,6 @@ import { startSessionEventForwarder as realStartForwarder } from './session-even
 import { InMemorySessionMetadataStore, type SessionMetadata } from './session-metadata-store.js';
 import { TEST_MODEL_OPENCODE } from '../../../../../../testing/test-models.js';
 import type { HarnessActivitySignal } from '../../../../../services/agent-process-service/index.js';
-import { BreakoutRuntimeError } from '../../../breakout/breakout-errors.js';
 import {
   installBreakoutExecTargets,
   type BreakoutExecTarget,
@@ -1566,53 +1565,6 @@ describe('breakout room targets', () => {
       ...overrides,
     };
   }
-
-  it('re-ensures the room container before resuming a room session', async () => {
-    const store = new InMemorySessionMetadataStore();
-    store.upsert(roomSession());
-    const target = roomTarget();
-    const docker = createFakeDockerCli();
-    const service = new OpenCodeSdkAgentService(
-      createMockDeps({
-        sessionMetadataStore: store,
-        breakoutTargets: { resolve: vi.fn(async () => target) },
-        breakoutDocker: docker,
-      })
-    );
-
-    await service.resumeTurn(4321, 'resume prompt');
-
-    expect(target.ensureRunning).toHaveBeenCalledTimes(1);
-    // helpers probe + binary probe, both before the prompt was sent
-    expect(docker.calls.map((call) => call.args[0])).toEqual(['exec', 'exec']);
-    expect(sharedPromptFn).toHaveBeenCalledWith({ sessionID: 'sess-1', text: 'resume prompt' });
-  });
-
-  it('refuses a room resume with the room message when the container cannot be re-ensured', async () => {
-    const store = new InMemorySessionMetadataStore();
-    store.upsert(roomSession());
-    const target = roomTarget({
-      ensureRunning: vi.fn(async () => {
-        throw new BreakoutRuntimeError(
-          'BREAKOUT_CONTAINER_START_FAILED',
-          'Breakout room c1 has no workspace on this machine; re-provision the room.'
-        );
-      }),
-    });
-    const service = new OpenCodeSdkAgentService(
-      createMockDeps({
-        sessionMetadataStore: store,
-        breakoutTargets: { resolve: vi.fn(async () => target) },
-        breakoutDocker: createFakeDockerCli(),
-      })
-    );
-
-    await expect(service.resumeTurn(4321, 'resume prompt')).rejects.toMatchObject({
-      code: 'BREAKOUT_CONTAINER_START_FAILED',
-      message: expect.stringContaining('re-provision the room'),
-    });
-    expect(sharedPromptFn).not.toHaveBeenCalled();
-  });
 
   it('resumes a host session without consulting the room at all', async () => {
     const store = new InMemorySessionMetadataStore();

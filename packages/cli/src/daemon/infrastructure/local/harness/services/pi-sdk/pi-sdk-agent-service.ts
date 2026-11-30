@@ -27,7 +27,6 @@ import {
   createHarnessActivityEmitter,
   type HarnessActivityEmitter,
 } from '../../../../../services/service-interfaces.js';
-import { BreakoutRuntimeError } from '../../../breakout/breakout-errors.js';
 import { buildAgentLogPrefix, formatAgentLogLine } from '../agent-log-format.js';
 import { BaseCLIAgentService, type CLIAgentServiceDeps } from '../base-cli-agent-service.js';
 import { DetectionResult } from '../detection-result.js';
@@ -114,12 +113,6 @@ interface PiTurnTransport {
   dispose(): void;
 }
 
-/** The room a session's Pi process runs in, kept so a resume can re-ensure its container. */
-interface RoomBinding {
-  chatroomId: string;
-  workingDir: string;
-}
-
 interface SdkSession {
   transport: PiTurnTransport;
   model: string;
@@ -128,8 +121,6 @@ interface SdkSession {
   keeper?: ChildProcess | undefined;
   /** The room's `docker exec -i` child; its patched `kill()` signals the container process too. */
   containerChild?: ChildProcessWithoutNullStreams | undefined;
-  /** Set for a room session only. */
-  room?: RoomBinding | undefined;
   aborted: boolean;
   /** System prompt prepended to the first injected turn when deferInitialTurn is set (host only). */
   storedSystemPrompt?: string | undefined;
@@ -385,7 +376,6 @@ export class PiSdkAgentService extends BaseCLIAgentService {
     if (!session) {
       throw new Error(`No pi-sdk session for pid=${pid}`);
     }
-    if (session.room) await this.reensureRoom(session.room, pid);
     if (session.resumeResolve) {
       const resolve = session.resumeResolve;
       session.resumeResolve = undefined;
@@ -394,28 +384,6 @@ export class PiSdkAgentService extends BaseCLIAgentService {
       return;
     }
     session.pendingResumePrompt = prompt;
-  }
-
-  /**
-   * A room's Pi process lives in the room container, which may have been stopped while the session
-   * sat idle. Re-run the room's own checks before the next prompt, so the room is restarted — or
-   * refused with the room's documented message — instead of surfacing a raw transport error.
-   */
-  private async reensureRoom(room: RoomBinding, pid: number): Promise<void> {
-    const resolver = this.breakoutResolver();
-    const target = resolver
-      ? await openPiRoom({
-          resolver,
-          docker: this.getBreakoutDocker(),
-          chatroomId: room.chatroomId,
-          workingDir: room.workingDir,
-        })
-      : null;
-    if (target) return;
-    throw new BreakoutRuntimeError(
-      'BREAKOUT_CONTAINER_START_FAILED',
-      `Room session for pid=${pid} has no breakout container on this machine any more. Retire the room and create it again.`
-    );
   }
 
   override async stop(pid: number): Promise<void> {
@@ -523,7 +491,6 @@ export class PiSdkAgentService extends BaseCLIAgentService {
     containerChild?: ChildProcessWithoutNullStreams | undefined;
     /** The room's RPC client, kept only long enough to forward Pi's stderr as agent log lines. */
     rpc?: PiRpcClient | undefined;
-    room?: RoomBinding | undefined;
   }): SpawnResult {
     const {
       pid,
@@ -537,7 +504,6 @@ export class PiSdkAgentService extends BaseCLIAgentService {
       keeper,
       containerChild,
       rpc,
-      room,
     } = args;
 
     const entry = this.registerProcess(pid, context);
@@ -549,7 +515,6 @@ export class PiSdkAgentService extends BaseCLIAgentService {
       model,
       keeper,
       containerChild,
-      room,
       aborted: false,
       storedSystemPrompt,
     };
@@ -869,7 +834,6 @@ export class PiSdkAgentService extends BaseCLIAgentService {
       pid,
       containerChild: child,
       rpc: client,
-      room: { chatroomId: options.context.chatroomId, workingDir: options.workingDir },
       transport: rpcTransport(client),
       harnessSessionId,
       context: options.context,
