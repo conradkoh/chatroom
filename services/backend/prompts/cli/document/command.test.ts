@@ -1,0 +1,42 @@
+import { describe, expect, test } from 'vitest';
+
+import { documentPublishCommand, documentReadCommand, documentReviseCommand } from './command';
+
+describe('document command generators', () => {
+  test('publish names the kind and the file, with placeholders by default', () => {
+    expect(documentPublishCommand()).toBe(
+      'chatroom document publish --chatroom-id="<chatroom-id>" --role="<role>" --kind <kind> --from-file <path>'
+    );
+  });
+
+  test('publish carries the given values and the invocation token', () => {
+    expect(
+      documentPublishCommand({
+        cli: 'chatroom breakout',
+        chatroomId: 'room-1',
+        role: 'architect',
+        kind: 'design',
+        fromFile: '/tmp/design.md',
+      })
+    ).toBe(
+      'chatroom breakout document publish --chatroom-id="room-1" --role="architect" --kind design --from-file /tmp/design.md'
+    );
+  });
+
+  test('revise targets a document id and a file', () => {
+    expect(documentReviseCommand({ role: 'reviewer', documentId: 'doc-9' })).toBe(
+      'chatroom document revise --chatroom-id="<chatroom-id>" --role="reviewer" --document-id "doc-9" --from-file <path>'
+    );
+  });
+
+  test('read prints the cited version as --expect-version', () => {
+    expect(documentReadCommand()).toBe(
+      'chatroom document read --chatroom-id="<chatroom-id>" --document-id "<documentId>" --expect-version "<n>"'
+    );
+    expect(
+      documentReadCommand({ chatroomId: 'room-1', documentId: 'doc-9', expectVersion: '3' })
+    ).toBe(
+      'chatroom document read --chatroom-id="room-1" --document-id "doc-9" --expect-version "3"'
+    );
+  });
+});

@@ -1,5 +1,6 @@
 import { getSessionContinuityLine } from '../../native/session-continuity';
 import { cliCommand } from '../command-surface';
+import { getDocumentPublishGuidance } from '../document/guidance';
 import { getInterRoleHandoffRule } from '../sections';
 
 export type TriageGuidanceParams = {
@@ -22,7 +23,9 @@ ${getInterRoleHandoffRule(cli)}
 2. Trace the relevant code paths with concrete repository paths and symbols. Label every finding \`confirmed\` or \`hypothesis\`. Never present a hypothesis as fact.
 3. Attempt a focused reproduction, and when cheap and safe, record the run count, flake rate, and performance baseline. A focused regression test may be written as evidence. Do not edit implementation files.
 4. Write the report using the sections in the injected \`<handoff-templates>\`, in the order given, beginning with the \`## Summary\` section.
-5. Hand the report to \`{ENTRY_POINT_ROLE}\` with the normal command, then stop:
+5. Publish your \`research\` document first: ${getDocumentPublishGuidance({ cli, role: 'triage', kind: 'research' })}
+
+6. Hand back to \`{ENTRY_POINT_ROLE}\` with the short body in the injected \`<handoff-templates>\` (Summary, Document ids, Escalation items) — the document holds the substance, the handoff cites it — then stop:
 
 \`\`\`bash
 ${cliCommand(cli, 'handoff', '--chatroom-id="<chatroom-id>" --role="triage" --next-role="{ENTRY_POINT_ROLE}"')}

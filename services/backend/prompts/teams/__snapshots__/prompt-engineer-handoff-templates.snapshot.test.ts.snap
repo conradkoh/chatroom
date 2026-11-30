@@ -43,7 +43,17 @@ exports[`prompt-engineer handoff template snapshots > 'duo' 'prompt-engineer' �
 
 Handoff template \`prompt-engineer\` → \`planner\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
 
-Instructions (not part of the message): Return one complete prompt-change brief for the authoritative request. The prompt engineer is advisory: do not edit files, run builds, tests, or snapshot updates, or publish plans. Decide the wording yourself; do not hand \`planner\` alternative drafts. Cite concrete paths and symbols. If nothing should change, or the requested change would make a prompt contradict itself or another rule, say so in \`## Summary\`, write exactly \`No change proposed.\` under \`## Proposed text\`, and explain why. Use the exact sections below, in this order.
+Publish this as your \`design\` document BEFORE you run \`handoff\` — publishing needs an active task — and publish it even when the request did not name one. Write the body below to a file and run:
+
+\`\`\`bash
+chatroom document publish --chatroom-id="<chatroom-id>" --role="prompt-engineer" --kind design --from-file <path>
+\`\`\`
+
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="prompt-engineer" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind prd\` for the PRD skeleton the publisher checks.
+
+The document body — publish this, then cite its id. The entry point reads it by id and never needs it repeated:
+
+The prompt engineer is advisory: do not edit files, run builds, tests, or snapshot updates, or publish plans. Decide the wording yourself; do not hand \`planner\` alternative drafts. Cite concrete paths and symbols. If nothing should change, or the requested change would make a prompt contradict itself or another rule, say so in \`## Summary\`, write exactly \`No change proposed.\` under \`## Proposed text\`, and explain why. Use the exact sections below, in this order.
 
 ## Summary
 <state the behavior change in two to four sentences and whether text is proposed>
@@ -84,7 +94,18 @@ Instructions (not part of the message): Return one complete prompt-change brief 
 ## Work completed
 <paths, decision records and documentation, and snapshots inspected, with what each showed>
 
-Instructions after the body (not part of the message): run the normal handoff command to \`planner\` with the complete body above, then stop.
+The handoff body — this is the whole message. The substance is in the document:
+
+\`\`\`markdown
+## Summary
+<the behaviour change the prompt text must produce and the files it lands in>
+
+## Document ids
+- \`<documentId>@<version>\` — \`design\` — <what it governs for the entry point>
+
+## Escalation items
+<each item that meets the escalation criteria, as it appears in the document's own question section; or \`None observed.\`>
+\`\`\`
 
 \`\`\`bash
 chatroom handoff --chatroom-id="<chatroom-id>" --role="prompt-engineer" --next-role="planner" << 'CHATROOM_HANDOFF_END'
@@ -100,7 +121,17 @@ exports[`prompt-engineer handoff template snapshots > 'solo' 'prompt-engineer' �
 
 Handoff template \`prompt-engineer\` → \`solo\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
 
-Instructions (not part of the message): Return one complete prompt-change brief for the authoritative request. The prompt engineer is advisory: do not edit files, run builds, tests, or snapshot updates, or publish plans. Decide the wording yourself; do not hand \`solo\` alternative drafts. Cite concrete paths and symbols. If nothing should change, or the requested change would make a prompt contradict itself or another rule, say so in \`## Summary\`, write exactly \`No change proposed.\` under \`## Proposed text\`, and explain why. Use the exact sections below, in this order.
+Publish this as your \`design\` document BEFORE you run \`handoff\` — publishing needs an active task — and publish it even when the request did not name one. Write the body below to a file and run:
+
+\`\`\`bash
+chatroom document publish --chatroom-id="<chatroom-id>" --role="prompt-engineer" --kind design --from-file <path>
+\`\`\`
+
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="prompt-engineer" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind prd\` for the PRD skeleton the publisher checks.
+
+The document body — publish this, then cite its id. The entry point reads it by id and never needs it repeated:
+
+The prompt engineer is advisory: do not edit files, run builds, tests, or snapshot updates, or publish plans. Decide the wording yourself; do not hand \`solo\` alternative drafts. Cite concrete paths and symbols. If nothing should change, or the requested change would make a prompt contradict itself or another rule, say so in \`## Summary\`, write exactly \`No change proposed.\` under \`## Proposed text\`, and explain why. Use the exact sections below, in this order.
 
 ## Summary
 <state the behavior change in two to four sentences and whether text is proposed>
@@ -141,7 +172,18 @@ Instructions (not part of the message): Return one complete prompt-change brief 
 ## Work completed
 <paths, decision records and documentation, and snapshots inspected, with what each showed>
 
-Instructions after the body (not part of the message): run the normal handoff command to \`solo\` with the complete body above, then stop.
+The handoff body — this is the whole message. The substance is in the document:
+
+\`\`\`markdown
+## Summary
+<the behaviour change the prompt text must produce and the files it lands in>
+
+## Document ids
+- \`<documentId>@<version>\` — \`design\` — <what it governs for the entry point>
+
+## Escalation items
+<each item that meets the escalation criteria, as it appears in the document's own question section; or \`None observed.\`>
+\`\`\`
 
 \`\`\`bash
 chatroom handoff --chatroom-id="<chatroom-id>" --role="prompt-engineer" --next-role="solo" << 'CHATROOM_HANDOFF_END'
@@ -231,7 +273,17 @@ exports[`prompt-engineer handoff template snapshots > 'trio' 'prompt-engineer' �
 
 Handoff template \`prompt-engineer\` → \`coordinator\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
 
-Instructions (not part of the message): Return one complete prompt-change brief for the authoritative request. The prompt engineer is advisory: do not edit files, run builds, tests, or snapshot updates, or publish plans. Decide the wording yourself; do not hand \`coordinator\` alternative drafts. Cite concrete paths and symbols. If nothing should change, or the requested change would make a prompt contradict itself or another rule, say so in \`## Summary\`, write exactly \`No change proposed.\` under \`## Proposed text\`, and explain why. Use the exact sections below, in this order.
+Publish this as your \`design\` document BEFORE you run \`handoff\` — publishing needs an active task — and publish it even when the request did not name one. Write the body below to a file and run:
+
+\`\`\`bash
+chatroom document publish --chatroom-id="<chatroom-id>" --role="prompt-engineer" --kind design --from-file <path>
+\`\`\`
+
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="prompt-engineer" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind prd\` for the PRD skeleton the publisher checks.
+
+The document body — publish this, then cite its id. The entry point reads it by id and never needs it repeated:
+
+The prompt engineer is advisory: do not edit files, run builds, tests, or snapshot updates, or publish plans. Decide the wording yourself; do not hand \`coordinator\` alternative drafts. Cite concrete paths and symbols. If nothing should change, or the requested change would make a prompt contradict itself or another rule, say so in \`## Summary\`, write exactly \`No change proposed.\` under \`## Proposed text\`, and explain why. Use the exact sections below, in this order.
 
 ## Summary
 <state the behavior change in two to four sentences and whether text is proposed>
@@ -272,7 +324,18 @@ Instructions (not part of the message): Return one complete prompt-change brief 
 ## Work completed
 <paths, decision records and documentation, and snapshots inspected, with what each showed>
 
-Instructions after the body (not part of the message): run the normal handoff command to \`coordinator\` with the complete body above, then stop.
+The handoff body — this is the whole message. The substance is in the document:
+
+\`\`\`markdown
+## Summary
+<the behaviour change the prompt text must produce and the files it lands in>
+
+## Document ids
+- \`<documentId>@<version>\` — \`design\` — <what it governs for the entry point>
+
+## Escalation items
+<each item that meets the escalation criteria, as it appears in the document's own question section; or \`None observed.\`>
+\`\`\`
 
 \`\`\`bash
 chatroom handoff --chatroom-id="<chatroom-id>" --role="prompt-engineer" --next-role="coordinator" << 'CHATROOM_HANDOFF_END'

@@ -1,4 +1,9 @@
-import { getCliInvocation } from '../cli/command-surface';
+import { cliCommand, getCliInvocation } from '../cli/command-surface';
+import {
+  getDocumentBodyIntro,
+  getDocumentHandoffBody,
+  getDocumentPublishGuidance,
+} from '../cli/document/guidance';
 import { handoffCommand } from '../cli/handoff/command';
 import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
 
@@ -14,7 +19,7 @@ export function getEntryPointToProductManagerHandoffTemplate(query: HandoffTempl
 
 Use this for a new, ambiguous feature request whose scope is not yet decided. Skip it for small bug fixes and for requests whose scope is already unambiguous, unless a bug fix needs a scope decision.
 
-After completing the specification, the product manager must return it to \`${entryPoint}\` with the normal handoff command.
+After completing the PRD, the product manager must publish it and return its id to \`${entryPoint}\` with the normal handoff command.
 
 \`\`\`bash
 ${handoffCommand({
@@ -34,16 +39,24 @@ export function getProductManagerToEntryPointHandoffTemplate(query: HandoffTempl
   });
   const entryPoint = query.toRole;
 
-  return `Instructions (not part of the message): Return a complete product specification for the authoritative feature request. The product manager is advisory and read-only: do not edit files, build, or implement. Base every consistency claim on the existing app behavior you inspected, citing concrete repository paths and symbols, documentation, or decision records. Decide every development-scope product decision yourself with a recommended default and rationale; return non-development product questions (copy, pricing, opinions, general product talk) to \`${entryPoint}\` in \`## Summary\`; list a question for the user only if it meets the escalation criteria. Begin with the \`## Summary\` section, then use the remaining sections below in order. Use \`###\` for sub-items within a section.
+  return `${getDocumentPublishGuidance({ cli: exampleCli, chatroomId: query.chatroomId, role: 'product-manager', kind: 'prd' })}
+
+${getDocumentBodyIntro('prd')}
+
+The product manager is advisory and read-only: do not edit files, build, or implement. Base every consistency claim on the existing app behavior you inspected, citing concrete repository paths and symbols, documentation, or decision records. Decide every development-scope product decision yourself with a recommended default and rationale; return non-development product questions (copy, pricing, opinions, general product talk) to \`${entryPoint}\` in \`## Summary\`; list a question for the user only if it meets the escalation criteria. Begin with the \`## Summary\` section, then use the remaining sections below in order. Use \`###\` for sub-items within a section.
 
 ## Summary
-<state the feature, the recommended scope in two to four sentences, and whether any escalation item blocks planning>
+<the problem, the recommended scope in two to four sentences, and whether any escalation item blocks planning>
 
 ## Problem statement
 <the problem the user is trying to solve, who is affected, and the outcome they want, recovered from the request and relevant history>
 
-## User stories
-<one \`###\` per story in the form "As a <user>, I want <capability>, so that <outcome>", each followed by a bullet list of testable acceptance criteria>
+## Requirements
+### R1 — <requirement title>
+- <what the requirement asks for, in observable terms>
+- <how the entry point can check it>
+
+<one \`### R<n> — <title>\` block per requirement, numbered sequentially from R1, at least one bullet each; run \`${cliCommand(exampleCli, 'document', 'view-template --kind prd')}\` for the skeleton the publisher checks>
 
 ## In scope
 <every capability, behavior, and state the feature includes, including the states needed to make it feature complete (loading, empty, error, permissions, and migration of existing data where they apply)>
@@ -63,7 +76,7 @@ export function getProductManagerToEntryPointHandoffTemplate(query: HandoffTempl
 ## Open questions for the user
 <only items that meet the escalation criteria: (a) the request is clearly ambiguous or insufficient, and no specialist can settle the question from the request, the code, the decision records, or the documentation; (b) the decision involves deletion, data loss, an irreversible migration, an externally visible or production-affecting action, or spending money. For each, give the options, the consequence of each, and a recommended default. Do not list ordinary product choices here: decide them under \`## Product decisions made\`. Write exactly \`None observed.\` if no item meets the criteria>
 
-Instructions after the body (not part of the message): run the normal handoff command to \`${entryPoint}\` with the complete body above, then stop.
+${getDocumentHandoffBody({ kind: 'prd', summaryPrompt: 'the recommended scope in two to four sentences and whether an escalation item blocks work' })}
 
 \`\`\`bash
 ${handoffCommand({

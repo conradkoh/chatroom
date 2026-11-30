@@ -8,6 +8,7 @@
  */
 
 import { getCliInvocation } from '../../../cli/command-surface';
+import { getDocumentReadGuidance } from '../../../cli/document/guidance';
 import { getGroundingPublishGuidance } from '../../../cli/grounding/guidance';
 import { getPlannerGuidanceContext } from '../../../cli/roles/planner-guidance-context';
 import {
@@ -52,6 +53,7 @@ ${getProductManagerGate({
   beforeStep: 'you plan or implement it',
   commandSurface,
 })}
+${getDocumentReadGuidance({ cli, chatroomId })}
 
 ${getTeamCompositionSection(teamRoles)}
 

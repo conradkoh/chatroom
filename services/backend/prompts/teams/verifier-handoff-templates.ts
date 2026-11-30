@@ -1,5 +1,10 @@
-// fallow-ignore-file unused-type
 import { cliCommand, getCliInvocation } from '../cli/command-surface';
+import {
+  getDocumentBodyIntro,
+  getDocumentHandoffBody,
+  getDocumentPublishGuidance,
+} from '../cli/document/guidance';
+// fallow-ignore-file unused-type
 import { handoffCommand } from '../cli/handoff/command';
 import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
 
@@ -126,7 +131,11 @@ export function getVerifierToEntryPointHandoffTemplate(query: HandoffTemplateQue
   });
   const entryPoint = query.toRole;
 
-  return `Instructions (not part of the message): Return one advisory verdict for the authoritative request. This review is non-binding: it uses chatroom logs, plus the requested test runs listed in the request, if any, deciding every requirement from the evidence those logs and runs actually contain. It also checks the work against the user's expectations (\`## User Expectations\`) under the same logs-only, claim-is-not-evidence rule. It ${VERIFIER_TEST_RULE}. Never accept the claimed outcome as proof. Use the exact sections below, in this order.
+  return `${getDocumentPublishGuidance({ cli: exampleCli, chatroomId: query.chatroomId, role: 'verifier', kind: 'review' })}
+
+${getDocumentBodyIntro('review')}
+
+This review is non-binding: it uses chatroom logs, plus the requested test runs listed in the request, if any, deciding every requirement from the evidence those logs and runs actually contain. It also checks the work against the user's expectations (\`## User Expectations\`) under the same logs-only, claim-is-not-evidence rule. It ${VERIFIER_TEST_RULE}. Never accept the claimed outcome as proof. Use the exact sections below, in this order.
 
 ## Verdict
 <exactly one of ${VERIFIER_VERDICTS.join(', ')} as the value; ${ACHIEVED} only if every requirement and user expectation is met; ${NOT_ACHIEVED} if any requirement or user expectation is unmet (logs show it was not done, or contradict it); ${INCONCLUSIVE} if none is unmet but any is unverified (logs are silent)>
@@ -149,7 +158,7 @@ export function getVerifierToEntryPointHandoffTemplate(query: HandoffTemplateQue
 ## Scope and limits
 <state the test runs the verifier executed (command and exit result), or "No tests were run; none were requested."; the log range read (first and last message id, and the message count); whether the download was truncated; which Log message ids were found in that range and which were not; each \`pending after verdict\` step the request listed that you accepted under step 4a, named as not checked>
 
-Instructions after the body (not part of the message): run the normal handoff command to \`${entryPoint}\` with the complete body above, then stop.
+${getDocumentHandoffBody({ kind: 'review', summaryPrompt: 'the verdict token (\`ACHIEVED\`, \`NOT_ACHIEVED\`, \`INCONCLUSIVE\`) and what the entry point must act on' })}
 
 \`\`\`bash
 ${handoffCommand({

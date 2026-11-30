@@ -131,7 +131,7 @@ describe('trio role guidance', () => {
 
     expect(guidance).not.toContain('PHASE_NOT_FOUND');
     expect(guidance).not.toContain('PLAN_NOT_FOUND');
-    expect(guidance).toContain('Phase not found: <Pn>');
+    expect(guidance).toContain('Document not found: <id>');
     expect(guidance).toContain('Plan not found: <planId>');
   });
 

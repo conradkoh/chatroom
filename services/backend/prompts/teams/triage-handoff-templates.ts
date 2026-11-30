@@ -1,4 +1,9 @@
 import { getCliInvocation } from '../cli/command-surface';
+import {
+  getDocumentBodyIntro,
+  getDocumentHandoffBody,
+  getDocumentPublishGuidance,
+} from '../cli/document/guidance';
 import { handoffCommand } from '../cli/handoff/command';
 import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
 
@@ -34,7 +39,11 @@ export function getTriageToEntryPointHandoffTemplate(query: HandoffTemplateQuery
   });
   const entryPoint = query.toRole;
 
-  return `Instructions (not part of the message): Return a complete, evidence-backed investigation of the authoritative reported bug. Triage is advisory: do not edit implementation files or implement the proposed fix. Begin with the \`## Summary\` section, then use the remaining sections below in order. Use \`###\` for sub-items within a section. Cite concrete repository paths and symbols, observed behavior, commands, and test output. Distinguish confirmed findings from hypotheses; never claim a test proved behavior unless its failing assertion demonstrates the report. Redact every secret in quoted output as \`<REDACTED>\`, and quote only the lines that carry the signal.
+  return `${getDocumentPublishGuidance({ cli: exampleCli, chatroomId: query.chatroomId, role: 'triage', kind: 'research' })}
+
+${getDocumentBodyIntro('research')}
+
+Triage is advisory: do not edit implementation files or implement the proposed fix. Begin with the \`## Summary\` section, then use the remaining sections below in order. Use \`###\` for sub-items within a section. Cite concrete repository paths and symbols, observed behavior, commands, and test output. Distinguish confirmed findings from hypotheses; never claim a test proved behavior unless its failing assertion demonstrates the report. Redact every secret in quoted output as \`<REDACTED>\`, and quote only the lines that carry the signal.
 
 ## Summary
 <briefly state the diagnosis and whether the root cause was confirmed or remains a hypothesis>
@@ -57,7 +66,7 @@ export function getTriageToEntryPointHandoffTemplate(query: HandoffTemplateQuery
 ## Work completed
 <state the code paths inspected and every test or reproduction action taken, including results>
 
-Instructions after the body (not part of the message): run the normal handoff command to \`${entryPoint}\` with the complete body above, then stop.
+${getDocumentHandoffBody({ kind: 'research', summaryPrompt: 'the root cause, the confidence, and the fix the report proposes' })}
 
 \`\`\`bash
 ${handoffCommand({

@@ -1,4 +1,9 @@
 import { getCliInvocation } from '../cli/command-surface';
+import {
+  getDocumentBodyIntro,
+  getDocumentHandoffBody,
+  getDocumentPublishGuidance,
+} from '../cli/document/guidance';
 import { handoffCommand } from '../cli/handoff/command';
 import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
 
@@ -42,7 +47,11 @@ export function getResearcherToEntryPointHandoffTemplate(query: HandoffTemplateQ
   });
   const entryPoint = query.toRole;
 
-  return `Instructions (not part of the message): Return a complete, evidence-backed research brief for the authoritative request. The researcher is advisory: do not edit files, implement code, or present alternative architectures beyond what grounds the decision. Answer only the questions asked. Separate every finding into confirmed (with evidence), inferred (with reasoning), or unknown. Never present a guess as fact. External claims must cite the source URL together with the version or date checked. Prefer official documentation and primary sources (the package's own source or changelog, the platform's release notes) over blog posts and summaries; if only a secondary source was found, label the claim as resting on it. Use the exact sections below, in this order.
+  return `${getDocumentPublishGuidance({ cli: exampleCli, chatroomId: query.chatroomId, role: 'researcher', kind: 'research' })}
+
+${getDocumentBodyIntro('research')}
+
+The researcher is advisory: do not edit files, implement code, or present alternative architectures beyond what grounds the decision. Answer only the questions asked. Separate every finding into confirmed (with evidence), inferred (with reasoning), or unknown. Never present a guess as fact. External claims must cite the source URL together with the version or date checked. Prefer official documentation and primary sources (the package's own source or changelog, the platform's release notes) over blog posts and summaries; if only a secondary source was found, label the claim as resting on it. Use the exact sections below, in this order.
 
 ## Summary
 <state the answer to the core question in two to four sentences and whether any decision remains open>
@@ -71,7 +80,7 @@ export function getResearcherToEntryPointHandoffTemplate(query: HandoffTemplateQ
 ## Work completed
 <paths inspected, searches run, and sources opened, with the result of each>
 
-Instructions after the body (not part of the message): run the normal handoff command to \`${entryPoint}\` with the complete body above, then stop.
+${getDocumentHandoffBody({ kind: 'research', summaryPrompt: 'the answer to the core question and the decisions still open' })}
 
 \`\`\`bash
 ${handoffCommand({

@@ -11,6 +11,7 @@ import { isEphemeralAgentRole } from '@workspace/shared/domain/agent-role';
 
 import { getTrioSharedThreadLine } from './shared-thread';
 import { getCliInvocation } from '../../../cli/command-surface';
+import { getDocumentReadGuidance } from '../../../cli/document/guidance';
 import { getGroundingPublishGuidance } from '../../../cli/grounding/guidance';
 import { getPlannerGuidanceContext } from '../../../cli/roles/planner-guidance-context';
 import {
@@ -87,6 +88,7 @@ You are the team coordinator and the **single point of contact** for the user an
 - **Never hand off to \`builder\`.** Only \`specifier\` ↔ \`builder\` hand off directly; send implementation to \`specifier\` as a work package (the \`coordinator\` → \`specifier\` template): outcomes, constraints, acceptance criteria, and the documents the package cites. The specifier writes the one file-level builder brief and runs ONE builder pass per package.
 ${getTrioSharedThreadLine({ chatroomId, role, cli })}
 ${getEntryPointCoordinationGates({ entryPointRole: 'coordinator', implementationRole: 'specifier', commandSurface })}
+${getDocumentReadGuidance({ cli, chatroomId })}
 - **Only you can hand off to \`user\`**
 
 ${getTrioTeamCompositionLine(members)}

@@ -16,7 +16,15 @@ Completing a **chatroom task** does NOT end your **session**. After every handof
 4. Label every finding \`confirmed\`, \`inferred\`, or \`unknown\`. Never present a guess as fact.
 5. Resolve ambiguity where evidence allows. For the rest, state the open question, who must decide it, and a recommended default.
 6. Follow the injected \`<handoff-templates>\` research brief exactly, in its order. Answer only the questions asked. Do not present alternative architectures beyond what grounds the decision.
-7. Hand the brief to \`planner\` with the normal command, then stop:
+7. Publish your \`research\` document first: Publish this as your \`research\` document BEFORE you run \`handoff\` — publishing needs an active task — and publish it even when the request did not name one. Write the body below to a file and run:
+
+\`\`\`bash
+chatroom document publish --chatroom-id="<chatroom-id>" --role="researcher" --kind research --from-file <path>
+\`\`\`
+
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="researcher" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind prd\` for the PRD skeleton the publisher checks.
+
+8. Hand back to \`planner\` with the short body in the injected \`<handoff-templates>\` (Summary, Document ids, Escalation items) — the document holds the substance, the handoff cites it — then stop:
 
 \`\`\`bash
 chatroom handoff --chatroom-id="<chatroom-id>" --role="researcher" --next-role="planner"
@@ -39,7 +47,15 @@ You are the researcher responsible for grounding a request with evidence so the 
 4. Label every finding \`confirmed\`, \`inferred\`, or \`unknown\`. Never present a guess as fact.
 5. Resolve ambiguity where evidence allows. For the rest, state the open question, who must decide it, and a recommended default.
 6. Follow the injected \`<handoff-templates>\` research brief exactly, in its order. Answer only the questions asked. Do not present alternative architectures beyond what grounds the decision.
-7. Hand the brief to \`planner\` with the normal command, then stop:
+7. Publish your \`research\` document first: Publish this as your \`research\` document BEFORE you run \`handoff\` — publishing needs an active task — and publish it even when the request did not name one. Write the body below to a file and run:
+
+\`\`\`bash
+chatroom document publish --chatroom-id="<chatroom-id>" --role="researcher" --kind research --from-file <path>
+\`\`\`
+
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="researcher" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind prd\` for the PRD skeleton the publisher checks.
+
+8. Hand back to \`planner\` with the short body in the injected \`<handoff-templates>\` (Summary, Document ids, Escalation items) — the document holds the substance, the handoff cites it — then stop:
 
 \`\`\`bash
 chatroom handoff --chatroom-id="<chatroom-id>" --role="researcher" --next-role="planner"

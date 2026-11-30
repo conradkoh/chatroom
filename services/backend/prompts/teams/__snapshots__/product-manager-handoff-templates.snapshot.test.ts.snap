@@ -10,7 +10,7 @@ The automatically injected \`<user-message>\` is the authoritative request. Pass
 
 Use this for a new, ambiguous feature request whose scope is not yet decided. Skip it for small bug fixes and for requests whose scope is already unambiguous, unless a bug fix needs a scope decision.
 
-After completing the specification, the product manager must return it to \`planner\` with the normal handoff command.
+After completing the PRD, the product manager must publish it and return its id to \`planner\` with the normal handoff command.
 
 \`\`\`bash
 chatroom handoff --chatroom-id="<chatroom-id>" --role="planner" --next-role="product-manager" << 'CHATROOM_HANDOFF_END'
@@ -36,16 +36,30 @@ exports[`product manager handoff template snapshots > 'duo' 'product-manager' �
 
 Handoff template \`product-manager\` → \`planner\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
 
-Instructions (not part of the message): Return a complete product specification for the authoritative feature request. The product manager is advisory and read-only: do not edit files, build, or implement. Base every consistency claim on the existing app behavior you inspected, citing concrete repository paths and symbols, documentation, or decision records. Decide every development-scope product decision yourself with a recommended default and rationale; return non-development product questions (copy, pricing, opinions, general product talk) to \`planner\` in \`## Summary\`; list a question for the user only if it meets the escalation criteria. Begin with the \`## Summary\` section, then use the remaining sections below in order. Use \`###\` for sub-items within a section.
+Publish this as your \`prd\` document BEFORE you run \`handoff\` — publishing needs an active task — and publish it even when the request did not name one. Write the body below to a file and run:
+
+\`\`\`bash
+chatroom document publish --chatroom-id="<chatroom-id>" --role="product-manager" --kind prd --from-file <path>
+\`\`\`
+
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="product-manager" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind prd\` for the PRD skeleton the publisher checks.
+
+The document body — publish this, then cite its id. The entry point reads it by id and never needs it repeated:
+
+The product manager is advisory and read-only: do not edit files, build, or implement. Base every consistency claim on the existing app behavior you inspected, citing concrete repository paths and symbols, documentation, or decision records. Decide every development-scope product decision yourself with a recommended default and rationale; return non-development product questions (copy, pricing, opinions, general product talk) to \`planner\` in \`## Summary\`; list a question for the user only if it meets the escalation criteria. Begin with the \`## Summary\` section, then use the remaining sections below in order. Use \`###\` for sub-items within a section.
 
 ## Summary
-<state the feature, the recommended scope in two to four sentences, and whether any escalation item blocks planning>
+<the problem, the recommended scope in two to four sentences, and whether any escalation item blocks planning>
 
 ## Problem statement
 <the problem the user is trying to solve, who is affected, and the outcome they want, recovered from the request and relevant history>
 
-## User stories
-<one \`###\` per story in the form "As a <user>, I want <capability>, so that <outcome>", each followed by a bullet list of testable acceptance criteria>
+## Requirements
+### R1 — <requirement title>
+- <what the requirement asks for, in observable terms>
+- <how the entry point can check it>
+
+<one \`### R<n> — <title>\` block per requirement, numbered sequentially from R1, at least one bullet each; run \`chatroom document view-template --kind prd\` for the skeleton the publisher checks>
 
 ## In scope
 <every capability, behavior, and state the feature includes, including the states needed to make it feature complete (loading, empty, error, permissions, and migration of existing data where they apply)>
@@ -65,7 +79,18 @@ Instructions (not part of the message): Return a complete product specification 
 ## Open questions for the user
 <only items that meet the escalation criteria: (a) the request is clearly ambiguous or insufficient, and no specialist can settle the question from the request, the code, the decision records, or the documentation; (b) the decision involves deletion, data loss, an irreversible migration, an externally visible or production-affecting action, or spending money. For each, give the options, the consequence of each, and a recommended default. Do not list ordinary product choices here: decide them under \`## Product decisions made\`. Write exactly \`None observed.\` if no item meets the criteria>
 
-Instructions after the body (not part of the message): run the normal handoff command to \`planner\` with the complete body above, then stop.
+The handoff body — this is the whole message. The substance is in the document:
+
+\`\`\`markdown
+## Summary
+<the recommended scope in two to four sentences and whether an escalation item blocks work>
+
+## Document ids
+- \`<documentId>@<version>\` — \`prd\` — <what it governs for the entry point>
+
+## Escalation items
+<each item that meets the escalation criteria, as it appears in the document's own question section; or \`None observed.\`>
+\`\`\`
 
 \`\`\`bash
 chatroom handoff --chatroom-id="<chatroom-id>" --role="product-manager" --next-role="planner" << 'CHATROOM_HANDOFF_END'
@@ -81,16 +106,30 @@ exports[`product manager handoff template snapshots > 'solo' 'product-manager' �
 
 Handoff template \`product-manager\` → \`solo\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
 
-Instructions (not part of the message): Return a complete product specification for the authoritative feature request. The product manager is advisory and read-only: do not edit files, build, or implement. Base every consistency claim on the existing app behavior you inspected, citing concrete repository paths and symbols, documentation, or decision records. Decide every development-scope product decision yourself with a recommended default and rationale; return non-development product questions (copy, pricing, opinions, general product talk) to \`solo\` in \`## Summary\`; list a question for the user only if it meets the escalation criteria. Begin with the \`## Summary\` section, then use the remaining sections below in order. Use \`###\` for sub-items within a section.
+Publish this as your \`prd\` document BEFORE you run \`handoff\` — publishing needs an active task — and publish it even when the request did not name one. Write the body below to a file and run:
+
+\`\`\`bash
+chatroom document publish --chatroom-id="<chatroom-id>" --role="product-manager" --kind prd --from-file <path>
+\`\`\`
+
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="product-manager" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind prd\` for the PRD skeleton the publisher checks.
+
+The document body — publish this, then cite its id. The entry point reads it by id and never needs it repeated:
+
+The product manager is advisory and read-only: do not edit files, build, or implement. Base every consistency claim on the existing app behavior you inspected, citing concrete repository paths and symbols, documentation, or decision records. Decide every development-scope product decision yourself with a recommended default and rationale; return non-development product questions (copy, pricing, opinions, general product talk) to \`solo\` in \`## Summary\`; list a question for the user only if it meets the escalation criteria. Begin with the \`## Summary\` section, then use the remaining sections below in order. Use \`###\` for sub-items within a section.
 
 ## Summary
-<state the feature, the recommended scope in two to four sentences, and whether any escalation item blocks planning>
+<the problem, the recommended scope in two to four sentences, and whether any escalation item blocks planning>
 
 ## Problem statement
 <the problem the user is trying to solve, who is affected, and the outcome they want, recovered from the request and relevant history>
 
-## User stories
-<one \`###\` per story in the form "As a <user>, I want <capability>, so that <outcome>", each followed by a bullet list of testable acceptance criteria>
+## Requirements
+### R1 — <requirement title>
+- <what the requirement asks for, in observable terms>
+- <how the entry point can check it>
+
+<one \`### R<n> — <title>\` block per requirement, numbered sequentially from R1, at least one bullet each; run \`chatroom document view-template --kind prd\` for the skeleton the publisher checks>
 
 ## In scope
 <every capability, behavior, and state the feature includes, including the states needed to make it feature complete (loading, empty, error, permissions, and migration of existing data where they apply)>
@@ -110,7 +149,18 @@ Instructions (not part of the message): Return a complete product specification 
 ## Open questions for the user
 <only items that meet the escalation criteria: (a) the request is clearly ambiguous or insufficient, and no specialist can settle the question from the request, the code, the decision records, or the documentation; (b) the decision involves deletion, data loss, an irreversible migration, an externally visible or production-affecting action, or spending money. For each, give the options, the consequence of each, and a recommended default. Do not list ordinary product choices here: decide them under \`## Product decisions made\`. Write exactly \`None observed.\` if no item meets the criteria>
 
-Instructions after the body (not part of the message): run the normal handoff command to \`solo\` with the complete body above, then stop.
+The handoff body — this is the whole message. The substance is in the document:
+
+\`\`\`markdown
+## Summary
+<the recommended scope in two to four sentences and whether an escalation item blocks work>
+
+## Document ids
+- \`<documentId>@<version>\` — \`prd\` — <what it governs for the entry point>
+
+## Escalation items
+<each item that meets the escalation criteria, as it appears in the document's own question section; or \`None observed.\`>
+\`\`\`
 
 \`\`\`bash
 chatroom handoff --chatroom-id="<chatroom-id>" --role="product-manager" --next-role="solo" << 'CHATROOM_HANDOFF_END'
@@ -130,7 +180,7 @@ The automatically injected \`<user-message>\` is the authoritative request. Pass
 
 Use this for a new, ambiguous feature request whose scope is not yet decided. Skip it for small bug fixes and for requests whose scope is already unambiguous, unless a bug fix needs a scope decision.
 
-After completing the specification, the product manager must return it to \`solo\` with the normal handoff command.
+After completing the PRD, the product manager must publish it and return its id to \`solo\` with the normal handoff command.
 
 \`\`\`bash
 chatroom handoff --chatroom-id="<chatroom-id>" --role="solo" --next-role="product-manager" << 'CHATROOM_HANDOFF_END'
@@ -160,7 +210,7 @@ The automatically injected \`<user-message>\` is the authoritative request. Pass
 
 Use this for a new, ambiguous feature request whose scope is not yet decided. Skip it for small bug fixes and for requests whose scope is already unambiguous, unless a bug fix needs a scope decision.
 
-After completing the specification, the product manager must return it to \`coordinator\` with the normal handoff command.
+After completing the PRD, the product manager must publish it and return its id to \`coordinator\` with the normal handoff command.
 
 \`\`\`bash
 chatroom handoff --chatroom-id="<chatroom-id>" --role="coordinator" --next-role="product-manager" << 'CHATROOM_HANDOFF_END'
@@ -186,16 +236,30 @@ exports[`product manager handoff template snapshots > 'trio' 'product-manager' �
 
 Handoff template \`product-manager\` → \`coordinator\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
 
-Instructions (not part of the message): Return a complete product specification for the authoritative feature request. The product manager is advisory and read-only: do not edit files, build, or implement. Base every consistency claim on the existing app behavior you inspected, citing concrete repository paths and symbols, documentation, or decision records. Decide every development-scope product decision yourself with a recommended default and rationale; return non-development product questions (copy, pricing, opinions, general product talk) to \`coordinator\` in \`## Summary\`; list a question for the user only if it meets the escalation criteria. Begin with the \`## Summary\` section, then use the remaining sections below in order. Use \`###\` for sub-items within a section.
+Publish this as your \`prd\` document BEFORE you run \`handoff\` — publishing needs an active task — and publish it even when the request did not name one. Write the body below to a file and run:
+
+\`\`\`bash
+chatroom document publish --chatroom-id="<chatroom-id>" --role="product-manager" --kind prd --from-file <path>
+\`\`\`
+
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="product-manager" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind prd\` for the PRD skeleton the publisher checks.
+
+The document body — publish this, then cite its id. The entry point reads it by id and never needs it repeated:
+
+The product manager is advisory and read-only: do not edit files, build, or implement. Base every consistency claim on the existing app behavior you inspected, citing concrete repository paths and symbols, documentation, or decision records. Decide every development-scope product decision yourself with a recommended default and rationale; return non-development product questions (copy, pricing, opinions, general product talk) to \`coordinator\` in \`## Summary\`; list a question for the user only if it meets the escalation criteria. Begin with the \`## Summary\` section, then use the remaining sections below in order. Use \`###\` for sub-items within a section.
 
 ## Summary
-<state the feature, the recommended scope in two to four sentences, and whether any escalation item blocks planning>
+<the problem, the recommended scope in two to four sentences, and whether any escalation item blocks planning>
 
 ## Problem statement
 <the problem the user is trying to solve, who is affected, and the outcome they want, recovered from the request and relevant history>
 
-## User stories
-<one \`###\` per story in the form "As a <user>, I want <capability>, so that <outcome>", each followed by a bullet list of testable acceptance criteria>
+## Requirements
+### R1 — <requirement title>
+- <what the requirement asks for, in observable terms>
+- <how the entry point can check it>
+
+<one \`### R<n> — <title>\` block per requirement, numbered sequentially from R1, at least one bullet each; run \`chatroom document view-template --kind prd\` for the skeleton the publisher checks>
 
 ## In scope
 <every capability, behavior, and state the feature includes, including the states needed to make it feature complete (loading, empty, error, permissions, and migration of existing data where they apply)>
@@ -215,7 +279,18 @@ Instructions (not part of the message): Return a complete product specification 
 ## Open questions for the user
 <only items that meet the escalation criteria: (a) the request is clearly ambiguous or insufficient, and no specialist can settle the question from the request, the code, the decision records, or the documentation; (b) the decision involves deletion, data loss, an irreversible migration, an externally visible or production-affecting action, or spending money. For each, give the options, the consequence of each, and a recommended default. Do not list ordinary product choices here: decide them under \`## Product decisions made\`. Write exactly \`None observed.\` if no item meets the criteria>
 
-Instructions after the body (not part of the message): run the normal handoff command to \`coordinator\` with the complete body above, then stop.
+The handoff body — this is the whole message. The substance is in the document:
+
+\`\`\`markdown
+## Summary
+<the recommended scope in two to four sentences and whether an escalation item blocks work>
+
+## Document ids
+- \`<documentId>@<version>\` — \`prd\` — <what it governs for the entry point>
+
+## Escalation items
+<each item that meets the escalation criteria, as it appears in the document's own question section; or \`None observed.\`>
+\`\`\`
 
 \`\`\`bash
 chatroom handoff --chatroom-id="<chatroom-id>" --role="product-manager" --next-role="coordinator" << 'CHATROOM_HANDOFF_END'

@@ -24,7 +24,7 @@ function renderPair(pair: HandoffTemplatePair): string {
 const reportHeadings = [
   '## Summary',
   '## Problem statement',
-  '## User stories',
+  '## Requirements',
   '## In scope',
   '## Out of scope',
   '## Consistency with existing functionality',

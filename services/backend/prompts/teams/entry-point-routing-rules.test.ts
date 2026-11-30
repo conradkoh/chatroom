@@ -264,11 +264,11 @@ describe('specifier UI rule', () => {
     teamRoles: [...TEAM_PRESETS.trio.roles],
   });
 
-  test('requires a named design message id and reports the gap to coordinator', () => {
+  test('requires a cited ux-design document and reports the gap to coordinator', () => {
     expect(guidance).toContain(
       '**No UI implementation of a new UI feature without a named design.**'
     );
-    expect(guidance).toContain('names a design by message id in its inputs');
+    expect(guidance).toContain('cites a `ux-design` document under `## Documents`');
     expect(guidance).toContain('report the gap to `coordinator`');
   });
 

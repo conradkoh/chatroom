@@ -1,5 +1,6 @@
 import { getSessionContinuityLine } from '../../native/session-continuity';
 import { cliCommand } from '../command-surface';
+import { getDocumentPublishGuidance } from '../document/guidance';
 import { getInterRoleHandoffRule } from '../sections';
 
 export type ResearcherGuidanceParams = {
@@ -24,7 +25,9 @@ ${getInterRoleHandoffRule(cli)}
 4. Label every finding \`confirmed\`, \`inferred\`, or \`unknown\`. Never present a guess as fact.
 5. Resolve ambiguity where evidence allows. For the rest, state the open question, who must decide it, and a recommended default.
 6. Follow the injected \`<handoff-templates>\` research brief exactly, in its order. Answer only the questions asked. Do not present alternative architectures beyond what grounds the decision.
-7. Hand the brief to \`{ENTRY_POINT_ROLE}\` with the normal command, then stop:
+7. Publish your \`research\` document first: ${getDocumentPublishGuidance({ cli, role: 'researcher', kind: 'research' })}
+
+8. Hand back to \`{ENTRY_POINT_ROLE}\` with the short body in the injected \`<handoff-templates>\` (Summary, Document ids, Escalation items) — the document holds the substance, the handoff cites it — then stop:
 
 \`\`\`bash
 ${cliCommand(cli, 'handoff', '--chatroom-id="<chatroom-id>" --role="researcher" --next-role="{ENTRY_POINT_ROLE}"')}

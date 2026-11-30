@@ -1,4 +1,9 @@
 import { getCliInvocation } from '../cli/command-surface';
+import {
+  getDocumentBodyIntro,
+  getDocumentHandoffBody,
+  getDocumentPublishGuidance,
+} from '../cli/document/guidance';
 import { handoffCommand } from '../cli/handoff/command';
 import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
 
@@ -41,7 +46,11 @@ export function getPromptEngineerToEntryPointHandoffTemplate(query: HandoffTempl
   });
   const entryPoint = query.toRole;
 
-  return `Instructions (not part of the message): Return one complete prompt-change brief for the authoritative request. The prompt engineer is advisory: do not edit files, run builds, tests, or snapshot updates, or publish plans. Decide the wording yourself; do not hand \`${entryPoint}\` alternative drafts. Cite concrete paths and symbols. If nothing should change, or the requested change would make a prompt contradict itself or another rule, say so in \`## Summary\`, write exactly \`No change proposed.\` under \`## Proposed text\`, and explain why. Use the exact sections below, in this order.
+  return `${getDocumentPublishGuidance({ cli: exampleCli, chatroomId: query.chatroomId, role: 'prompt-engineer', kind: 'design' })}
+
+${getDocumentBodyIntro('design')}
+
+The prompt engineer is advisory: do not edit files, run builds, tests, or snapshot updates, or publish plans. Decide the wording yourself; do not hand \`${entryPoint}\` alternative drafts. Cite concrete paths and symbols. If nothing should change, or the requested change would make a prompt contradict itself or another rule, say so in \`## Summary\`, write exactly \`No change proposed.\` under \`## Proposed text\`, and explain why. Use the exact sections below, in this order.
 
 ## Summary
 <state the behavior change in two to four sentences and whether text is proposed>
@@ -82,7 +91,7 @@ export function getPromptEngineerToEntryPointHandoffTemplate(query: HandoffTempl
 ## Work completed
 <paths, decision records and documentation, and snapshots inspected, with what each showed>
 
-Instructions after the body (not part of the message): run the normal handoff command to \`${entryPoint}\` with the complete body above, then stop.
+${getDocumentHandoffBody({ kind: 'design', summaryPrompt: 'the behaviour change the prompt text must produce and the files it lands in' })}
 
 \`\`\`bash
 ${handoffCommand({

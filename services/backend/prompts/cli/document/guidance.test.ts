@@ -1,0 +1,84 @@
+import { describe, expect, test } from 'vitest';
+
+import {
+  getDocumentBodyIntro,
+  getDocumentHandoffBody,
+  getDocumentPrecedenceLine,
+  getDocumentPublishGuidance,
+  getDocumentReadGuidance,
+} from './guidance';
+
+describe('getDocumentPublishGuidance', () => {
+  test('publishes the role default kind before handoff, with the command and the cite line', () => {
+    const text = getDocumentPublishGuidance({ cli: 'chatroom', role: 'researcher' });
+
+    expect(text).toContain(
+      'Publish this as your `research` document BEFORE you run `handoff` — publishing needs an active task'
+    );
+    expect(text).toContain(
+      '```bash\nchatroom document publish --chatroom-id="<chatroom-id>" --role="researcher" --kind research --from-file <path>\n```'
+    );
+    expect(text).toContain('It prints `Cite as: <documentId>@<version>`');
+    expect(text).toContain('`chatroom document view-template --kind prd`');
+  });
+
+  test('an explicit kind overrides the role default', () => {
+    const text = getDocumentPublishGuidance({ cli: 'chatroom', role: 'architect', kind: 'note' });
+
+    expect(text).toContain('as your `note` document');
+    expect(text).toContain('--kind note');
+  });
+
+  test('a role that owns no kind publishes a note', () => {
+    expect(getDocumentPublishGuidance({ cli: 'chatroom', role: 'coordinator' })).toContain(
+      'as your `note` document'
+    );
+  });
+});
+
+describe('getDocumentBodyIntro', () => {
+  test('says the body is what gets published and cited by id', () => {
+    expect(getDocumentBodyIntro('prd')).toBe(
+      'The document body — publish this, then cite its id. The entry point reads it by id and never needs it repeated:'
+    );
+  });
+});
+
+describe('getDocumentHandoffBody', () => {
+  test('renders the short body with the kind, the document ids, and the escalation items', () => {
+    const text = getDocumentHandoffBody({ kind: 'ux-design', summaryPrompt: 'the flow designed' });
+
+    expect(text).toContain('## Summary\n<the flow designed>');
+    expect(text).toContain('## Document ids');
+    expect(text).toContain(
+      '- `<documentId>@<version>` — `ux-design` — <what it governs for the entry point>'
+    );
+    expect(text).toContain('## Escalation items\n<each item that meets the escalation criteria');
+  });
+});
+
+describe('getDocumentReadGuidance', () => {
+  test('names the read command, the staleness warning, and the precedence line', () => {
+    const text = getDocumentReadGuidance({ cli: 'chatroom', chatroomId: 'room-1' });
+
+    expect(text.startsWith('- **Read each cited document before you act on it:**')).toBe(true);
+    expect(text).toContain(
+      '`chatroom document read --chatroom-id="room-1" --document-id "<documentId>" --expect-version "<n>"`'
+    );
+    expect(text).toContain('⚠ Revised since the package: version <n>');
+    expect(text).toContain(getDocumentPrecedenceLine('chatroom'));
+  });
+});
+
+describe('getDocumentPrecedenceLine', () => {
+  test('ranks the kinds and names the revise command for the surface it renders on', () => {
+    const main = getDocumentPrecedenceLine('chatroom');
+    expect(main).toContain(
+      'user message > `prd` > plan > `design` | `ux-design` > the package scope'
+    );
+    expect(main).toContain('`chatroom document revise`');
+    expect(getDocumentPrecedenceLine('chatroom breakout')).toContain(
+      '`chatroom breakout document revise`'
+    );
+  });
+});
