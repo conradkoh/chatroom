@@ -5,6 +5,7 @@ import {
   CHECKING_AVAILABILITY_REASON,
   createDisabledReason,
   createErrorCopy,
+  providerCredentialLines,
   type BreakoutAvailability,
   type BreakoutRoomSeed,
 } from './breakoutCopy';
@@ -72,16 +73,6 @@ export function machineLine(availability: BreakoutAvailability | undefined): str
   return availability?.machineName ?? 'This machine';
 }
 
-/** The machine that stores the Claude token, or `undefined` when no credential note applies. */
-export function credentialMachine(
-  availability: BreakoutAvailability | undefined
-): string | undefined {
-  if (availability?.claudeCredentialConfigured && availability.machineName) {
-    return availability.machineName;
-  }
-  return undefined;
-}
-
 /** The two seed values the dialog needs, read once from the optional seed prop. */
 export function seedParts(seed: BreakoutRoomSeed | undefined): {
   backlogItemId: Id<'chatroom_backlog'> | undefined;
@@ -125,4 +116,13 @@ export async function requestCreateRoom(
   } catch (error) {
     return { ok: false, copy: createErrorCopy(breakoutErrorCode(error)) };
   }
+}
+
+/** The stored-provider lines for the dialog; none until the availability has loaded. */
+export function credentialLinesOf(
+  availability: BreakoutAvailability | undefined
+): { provider: string; text: string }[] {
+  return availability
+    ? providerCredentialLines(availability.credentials, availability.machineName)
+    : [];
 }

@@ -10,6 +10,7 @@ import {
   createDisabledReason,
   createErrorCopy,
   CREATE_ERROR_FALLBACK,
+  providerCredentialLines,
   dockerShortReason,
   featureNoticeCopy,
   lifecycleErrorCopy,
@@ -36,7 +37,6 @@ function availability(overrides: Partial<BreakoutAvailability> = {}): BreakoutAv
     machineId: MACHINE,
     machineName: MACHINE,
     dockerState: 'ready',
-    claudeCredentialConfigured: true,
     machineOnline: true,
     runningCount: 0,
     runningCap: 3,
@@ -44,7 +44,14 @@ function availability(overrides: Partial<BreakoutAvailability> = {}): BreakoutAv
     activeCount: 0,
     activeCap: 20,
     canCreate: true,
-    credentialCommand: 'chatroom machine breakout-credential set',
+    credentials: {
+      anthropic: { configured: true },
+      opencode: { configured: false },
+    },
+    credentialCommands: {
+      anthropic: 'chatroom machine breakout-credential set',
+      opencode: 'chatroom machine breakout-credential set --provider opencode',
+    },
     ...overrides,
   };
 }
@@ -69,8 +76,8 @@ describe('blockedReasonCopy', () => {
     expect(blockedReasonCopy('docker_unknown', CAP_INPUT)).toBe(
       "Docker status on laptop-m2 is not known yet. Refresh the machine's capabilities."
     );
-    expect(blockedReasonCopy('claude_credential_missing', CAP_INPUT)).toBe(
-      'No Claude token is stored on laptop-m2. Run this command on that machine:'
+    expect(blockedReasonCopy('no_breakout_credential', CAP_INPUT)).toBe(
+      'No breakout credential is stored on laptop-m2. Store a Claude token or an OpenCode key.'
     );
     expect(blockedReasonCopy('running_cap_reached', CAP_INPUT)).toBe(
       'laptop-m2 already runs 3 breakout rooms: Breakout 1, Breakout 2, Breakout 3. Stop or retire one to create another.'
@@ -214,9 +221,10 @@ describe('dockerShortReason', () => {
 
 describe('restartErrorCopy', () => {
   it('maps credential and cap refusals and defaults otherwise', () => {
-    expect(restartErrorCopy('BREAKOUT_CLAUDE_CREDENTIAL_MISSING')).toBe(
-      'No Claude token is stored on this machine. Run `chatroom machine breakout-credential set` on that machine, then restart.'
+    expect(restartErrorCopy('BREAKOUT_HARNESS_CREDENTIAL_MISSING')).toBe(
+      'This harness has no stored credential on the machine. Store one with `chatroom machine breakout-credential set`.'
     );
+    expect(restartErrorCopy('BREAKOUT_CLAUDE_CREDENTIAL_MISSING')).toBe(RESTART_ERROR_FALLBACK);
     expect(restartErrorCopy('BREAKOUT_RUNNING_CAP_REACHED')).toBe(
       'This machine already runs the maximum number of breakout rooms. Stop or retire one to create another.'
     );
@@ -233,9 +241,10 @@ describe('createErrorCopy', () => {
     expect(createErrorCopy('BREAKOUT_DOCKER_NOT_READY')).toBe(
       'Docker is not ready on this machine. Check the notice above.'
     );
-    expect(createErrorCopy('BREAKOUT_CLAUDE_CREDENTIAL_MISSING')).toBe(
-      'No Claude token is stored on this machine.'
+    expect(createErrorCopy('BREAKOUT_HARNESS_CREDENTIAL_MISSING')).toBe(
+      'This harness has no stored credential on the machine. Store one with `chatroom machine breakout-credential set`.'
     );
+    expect(createErrorCopy('BREAKOUT_CLAUDE_CREDENTIAL_MISSING')).toBe(CREATE_ERROR_FALLBACK);
     expect(createErrorCopy('BREAKOUT_RUNNING_CAP_REACHED')).toBe(
       'This machine already runs the maximum number of breakout rooms. Stop or retire one to create another.'
     );
@@ -297,5 +306,36 @@ describe('deploy claim copy', () => {
     expect(createErrorCopy('CHATROOM_NOT_ACTIVE')).toBe(
       'The room is not active, so the backlog item could not be sent.'
     );
+  });
+});
+
+describe('providerCredentialLines', () => {
+  const NONE = { configured: false };
+  it('lists both providers, in provider order, when both are stored', () => {
+    expect(
+      providerCredentialLines(
+        { anthropic: { configured: true }, opencode: { configured: true } },
+        'laptop-m2'
+      )
+    ).toEqual([
+      { provider: 'anthropic', text: 'Claude token: stored on laptop-m2' },
+      { provider: 'opencode', text: 'OpenCode key: stored on laptop-m2' },
+    ]);
+  });
+
+  it('lists only the OpenCode key on an OpenCode-only machine', () => {
+    expect(
+      providerCredentialLines({ anthropic: NONE, opencode: { configured: true } }, 'laptop-m2')
+    ).toEqual([{ provider: 'opencode', text: 'OpenCode key: stored on laptop-m2' }]);
+  });
+
+  it('is empty when neither provider is stored', () => {
+    expect(providerCredentialLines({ anthropic: NONE, opencode: NONE }, 'laptop-m2')).toEqual([]);
+  });
+
+  it('names this machine when the machine name is unknown', () => {
+    expect(
+      providerCredentialLines({ anthropic: { configured: true }, opencode: NONE }, null)
+    ).toEqual([{ provider: 'anthropic', text: 'Claude token: stored on this machine' }]);
   });
 });

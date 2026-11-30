@@ -1,5 +1,7 @@
 'use client';
 
+import { BREAKOUT_PROVIDERS } from '@workspace/backend/src/domain/entities/breakout-room';
+
 import { CopyButton } from '../../../components/CopyButton';
 import { MachineCapabilitiesRefreshButton } from '../../../components/MachineCapabilitiesRefreshButton';
 import {
@@ -12,7 +14,7 @@ import { InlineFeedback } from '@/components/inline-feedback';
 import { Button } from '@/components/ui/button';
 
 /**
- * The one notice for the current availability blocker. Warning tone for Docker, the Claude
+ * The one notice for the current availability blocker. Warning tone for Docker, the breakout
  * credential and the two caps; info tone for the rest. `variant` only changes the outer
  * spacing: the list owns its gutter, the dialog already has padding.
  */
@@ -20,7 +22,7 @@ const WARNING_REASONS: ReadonlySet<BreakoutBlockedReason> = new Set([
   'docker_not_installed',
   'docker_engine_down',
   'docker_unknown',
-  'claude_credential_missing',
+  'no_breakout_credential',
   'running_cap_reached',
   'active_cap_reached',
 ]);
@@ -73,17 +75,25 @@ export function BreakoutAvailabilityNotice({
         </div>
       ) : null}
 
-      {reason === 'claude_credential_missing' ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <code className="break-all border border-chatroom-border bg-chatroom-bg-tertiary px-2 py-1.5 font-mono text-xs text-chatroom-status-success">
-            {availability.credentialCommand}
-          </code>
-          <CopyButton
-            text={availability.credentialCommand}
-            label="Command"
-            copiedLabel="Copied"
-            variant="compact"
-          />
+      {reason === 'no_breakout_credential' ? (
+        <div className="space-y-2">
+          {BREAKOUT_PROVIDERS.filter(
+            (provider) => !availability.credentials[provider].configured
+          ).map((provider) => {
+            const command = availability.credentialCommands[provider];
+            return (
+              <div
+                key={provider}
+                data-testid={`breakout-credential-command-${provider}`}
+                className="flex flex-wrap items-center gap-2"
+              >
+                <code className="break-all border border-chatroom-border bg-chatroom-bg-tertiary px-2 py-1.5 font-mono text-xs text-chatroom-status-success">
+                  {command}
+                </code>
+                <CopyButton text={command} label="Command" copiedLabel="Copied" variant="compact" />
+              </div>
+            );
+          })}
         </div>
       ) : null}
 

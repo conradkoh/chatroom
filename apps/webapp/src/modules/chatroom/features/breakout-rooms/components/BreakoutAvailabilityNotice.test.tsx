@@ -16,7 +16,6 @@ function availability(overrides: Partial<BreakoutAvailability> = {}): BreakoutAv
     machineId: 'machine-1',
     machineName: 'laptop-m2',
     dockerState: 'ready',
-    claudeCredentialConfigured: true,
     machineOnline: true,
     runningCount: 0,
     runningCap: 3,
@@ -24,7 +23,14 @@ function availability(overrides: Partial<BreakoutAvailability> = {}): BreakoutAv
     activeCount: 0,
     activeCap: 20,
     canCreate: true,
-    credentialCommand: 'chatroom machine breakout-credential set',
+    credentials: {
+      anthropic: { configured: true },
+      opencode: { configured: false },
+    },
+    credentialCommands: {
+      anthropic: 'chatroom machine breakout-credential set',
+      opencode: 'chatroom machine breakout-credential set --provider opencode',
+    },
     ...overrides,
   };
 }
@@ -59,8 +65,8 @@ describe('BreakoutAvailabilityNotice', () => {
         "Docker status on laptop-m2 is not known yet. Refresh the machine's capabilities.",
       ],
       [
-        'claude_credential_missing',
-        'No Claude token is stored on laptop-m2. Run this command on that machine:',
+        'no_breakout_credential',
+        'No breakout credential is stored on laptop-m2. Store a Claude token or an OpenCode key.',
       ],
       ['machine_offline', 'laptop-m2 is offline. Rooms can be created when it reconnects.'],
       [
@@ -109,11 +115,30 @@ describe('BreakoutAvailabilityNotice', () => {
     }
   });
 
-  it('shows the credential command with a copy button and never a token', () => {
-    renderNotice({ canCreate: false, blockedReason: 'claude_credential_missing' });
+  it('shows one command per missing provider and never a token', () => {
+    renderNotice({
+      canCreate: false,
+      blockedReason: 'no_breakout_credential',
+      credentials: { anthropic: { configured: false }, opencode: { configured: false } },
+    });
     expect(screen.getByText('chatroom machine breakout-credential set')).toBeInTheDocument();
-    expect(screen.getByTitle('Copy Command')).toBeInTheDocument();
+    expect(
+      screen.getByText('chatroom machine breakout-credential set --provider opencode')
+    ).toBeInTheDocument();
+    expect(screen.getAllByTitle('Copy Command')).toHaveLength(2);
     expect(screen.queryByTestId('machine-capabilities-refresh-button')).toBeNull();
+  });
+
+  it('renders only the missing provider command when one is stored', () => {
+    renderNotice({
+      canCreate: false,
+      blockedReason: 'no_breakout_credential',
+      credentials: { anthropic: { configured: true }, opencode: { configured: false } },
+    });
+    expect(screen.queryByText('chatroom machine breakout-credential set')).toBeNull();
+    expect(
+      screen.getByText('chatroom machine breakout-credential set --provider opencode')
+    ).toBeInTheDocument();
   });
 
   it('opens workspace settings for the no-workspace reason', async () => {

@@ -15,7 +15,10 @@
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import {
   BREAKOUT_ACTIVE_CAP_PER_PARENT,
+  BREAKOUT_PROVIDERS,
   type BreakoutDockerState,
+  type BreakoutProvider,
+  type BreakoutProviderCredential,
 } from '@workspace/backend/src/domain/entities/breakout-room';
 import type {
   BreakoutRoomContext,
@@ -88,8 +91,8 @@ export function blockedReasonCopy(
       return `Docker is installed on ${machine}, but its engine is not responding. Start Docker, then refresh.`;
     case 'docker_unknown':
       return `Docker status on ${machine} is not known yet. Refresh the machine's capabilities.`;
-    case 'claude_credential_missing':
-      return `No Claude token is stored on ${machine}. Run this command on that machine:`;
+    case 'no_breakout_credential':
+      return `No breakout credential is stored on ${machine}. Store a Claude token or an OpenCode key.`;
     case 'running_cap_reached':
       return `${machineAtStart} already runs ${input.runningCap} breakout rooms: ${input.runningRoomNames.join(', ')}. Stop or retire one to create another.`;
     case 'active_cap_reached':
@@ -198,8 +201,8 @@ export function dockerShortReason(state: BreakoutDockerState): string {
 
 export function restartErrorCopy(code: string | undefined): string {
   switch (code) {
-    case 'BREAKOUT_CLAUDE_CREDENTIAL_MISSING':
-      return 'No Claude token is stored on this machine. Run `chatroom machine breakout-credential set` on that machine, then restart.';
+    case 'BREAKOUT_HARNESS_CREDENTIAL_MISSING':
+      return 'This harness has no stored credential on the machine. Store one with `chatroom machine breakout-credential set`.';
     case 'BREAKOUT_RUNNING_CAP_REACHED':
       return RUNNING_CAP_REACHED_GENERIC;
     case 'BREAKOUT_MACHINE_NOT_SEED_MACHINE':
@@ -214,8 +217,8 @@ export function createErrorCopy(code: string | undefined): string {
   switch (code) {
     case 'BREAKOUT_DOCKER_NOT_READY':
       return 'Docker is not ready on this machine. Check the notice above.';
-    case 'BREAKOUT_CLAUDE_CREDENTIAL_MISSING':
-      return 'No Claude token is stored on this machine.';
+    case 'BREAKOUT_HARNESS_CREDENTIAL_MISSING':
+      return 'This harness has no stored credential on the machine. Store one with `chatroom machine breakout-credential set`.';
     case 'BREAKOUT_RUNNING_CAP_REACHED':
       return RUNNING_CAP_REACHED_GENERIC;
     case 'BREAKOUT_ACTIVE_CAP_REACHED':
@@ -254,4 +257,23 @@ export function featureNoticeCopy(kind: BreakoutFeatureNoticeKind): string {
   return kind === 'processes'
     ? "Commands can't run in breakout rooms. Run them in the parent chatroom."
     : "Agentic queries aren't available in breakout rooms.";
+}
+
+const PROVIDER_CREDENTIAL_LABEL: Record<BreakoutProvider, string> = {
+  anthropic: 'Claude token',
+  opencode: 'OpenCode key',
+};
+
+/** The machine's stored-provider summary lines, in BREAKOUT_PROVIDERS order. */
+export function providerCredentialLines(
+  credentials: Record<BreakoutProvider, BreakoutProviderCredential>,
+  machineName: string | null
+): { provider: BreakoutProvider; text: string }[] {
+  const machine = machineName ?? 'this machine';
+  return BREAKOUT_PROVIDERS.filter((provider) => credentials[provider].configured).map(
+    (provider) => ({
+      provider,
+      text: `${PROVIDER_CREDENTIAL_LABEL[provider]}: stored on ${machine}`,
+    })
+  );
 }
