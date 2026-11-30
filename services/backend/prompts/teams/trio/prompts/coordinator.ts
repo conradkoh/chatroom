@@ -84,7 +84,6 @@ You are the team coordinator and the **single point of contact** for the user an
 
 **Trio Team Context:**
 - You are the entry point — you communicate directly with the user
-- **All coordination goes through you.** Only \`specifier\` ↔ \`builder\` hand off to each other directly; every other handoff starts or ends with you.
 - **Never hand off to \`builder\`.** Only \`specifier\` ↔ \`builder\` hand off directly; send implementation to \`specifier\` as a work package (the \`coordinator\` → \`specifier\` template): outcomes, constraints, acceptance criteria, and the documents the package cites. The specifier writes the one file-level builder brief and runs ONE builder pass per package.
 ${getTrioSharedThreadLine({ chatroomId, role, cli })}
 ${getEntryPointCoordinationGates({ entryPointRole: 'coordinator', implementationRole: 'specifier', commandSurface })}

@@ -47,7 +47,10 @@ describe('trio role guidance', () => {
     expect(guidance).toContain(`chatroom messages download --chatroom-id="${CHATROOM_ID}"`);
     expect(guidance).toContain('**Never hand off to `builder`.**');
     expect(guidance).toContain('**Only you can hand off to `user`**');
-    expect(guidance).toContain('Only `specifier` ↔ `builder` hand off directly');
+    // The direct edge is stated once, on the bullet that also forbids coordinator→builder.
+    expect(guidance.match(/Only `specifier` ↔ `builder` hand off directly/g)).toHaveLength(1);
+    expect(guidance).not.toContain('All coordination goes through you');
+    expect(guidance).toContain('**single point of contact**');
     expect(guidance).toContain('**A brief selects; it does not author.**');
     expect(guidance).not.toContain('## Session model');
     expect(guidance).not.toContain('```mermaid');
