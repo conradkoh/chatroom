@@ -249,7 +249,6 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
     return childProcess;
   }
 
-  // fallow-ignore-next-line complexity
   private buildSessionMetadata(args: {
     sessionId: string;
     context: SpawnContext;
@@ -354,7 +353,6 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
     });
   }
 
-  // fallow-ignore-next-line complexity
   private registerRunningSession(args: {
     childProcess: ChildProcess;
     pid: number;
@@ -512,7 +510,6 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
     return OpenCode.make({ baseUrl, ...(headers ? { headers } : {}) });
   }
 
-  // fallow-ignore-next-line complexity
   private async startServeAndClient(args: {
     workingDir: string;
     resolvedConvexUrl: string;
@@ -615,7 +612,6 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
    * Best-effort in-turn recovery: create a new OpenCode session on an existing
    * serve process when resume on the prior sessionId fails.
    */
-  // fallow-ignore-next-line complexity
   private async startFreshSessionOnServe(args: {
     pid: number;
     baseUrl: string;
@@ -707,7 +703,6 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
     await this.promptSession(client, newSessionId, args.prompt);
   }
 
-  // fallow-ignore-next-line complexity
   async spawn(options: SpawnOptions): Promise<SpawnResult> {
     const { prompt, systemPrompt, context } = options;
     const model = requireHarnessModel(options.model, 'opencode-sdk spawn');
@@ -817,7 +812,6 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
     });
   }
 
-  // fallow-ignore-next-line complexity
   async resumeTurn(pid: number, prompt: string): Promise<void> {
     const meta = this.sessionStore.findByPid(pid);
     if (!meta) {
