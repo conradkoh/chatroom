@@ -65,9 +65,7 @@ export function getArchitectToEntryPointHandoffTemplate(
   });
   const entryPoint = query.toRole;
   const sharedContractsHeading = `## Shared contracts (${entryPoint}-owned)`;
-  const planInstruction = options.planPublishing
-    ? `\n\n${getPlanAuthoringInstruction('architect', query)}`
-    : '';
+  const planInstruction = options.planPublishing ? `\n\n${getPlanAuthoringInstruction(query)}` : '';
 
   return `Instructions (not part of the message): Return exactly one recommended, evidence-backed design brief for the authoritative user request to \`${entryPoint}\`. This is an advisory handback: do not implement code, edit files, spawn subagents, present alternatives, or expand scope. Decide every open repository technical-design decision for the development work yourself inside the one design; do not return open technical questions. List an item for the user only if it meets the escalation criteria. The injected \`<handoff-templates>\` block is the authoritative structure for this handoff; complete every section in order. Use \`Not Applicable.\` only when a section is genuinely inapplicable, with no explanation or filler.${planInstruction}
 

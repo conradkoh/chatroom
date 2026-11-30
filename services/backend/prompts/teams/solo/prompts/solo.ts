@@ -47,7 +47,11 @@ You are an autonomous agent responsible for BOTH planning and implementing chatr
 - You hand off to the user when work is complete and every required gate has passed
 ${getEntryPointRoutingRules({ entryPointRole: 'solo' })}
 ${getDecisionRoutingRule({ entryPointRole: 'solo' })}
-${getProductManagerGate({ entryPointRole: 'solo', beforeStep: 'you plan or implement it' })}
+${getProductManagerGate({
+  entryPointRole: 'solo',
+  beforeStep: 'you plan or implement it',
+  commandSurface,
+})}
 
 ${getTeamCompositionSection(teamRoles)}
 

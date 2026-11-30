@@ -166,19 +166,15 @@ describe('appendVerifierGateGuidance', () => {
     expect(output).not.toContain('handing off to builder/architect');
   });
 
-  test.each(['3. ', '4. ', '5. '])(
-    'step starting "%s" does not run a dependent pending step without ACHIEVED',
-    (prefix) => {
-      const step = renderGate()
-        .split('\n')
-        .find((line) => line.startsWith(prefix));
+  test('states the pending-step rule exactly once, before item 2', () => {
+    const output = renderGate();
+    const rule =
+      'If you deliver without `ACHIEVED`, do not run a `pending after verdict:` step that depends on verified work (the backlog `mark-for-review` example); list each as unresolved / action required.';
 
-      expect(step).toBeDefined();
-      expect(step).toContain(
-        'When you deliver without `ACHIEVED`, do not run a `pending after verdict:` step that depends on verified work (the backlog `mark-for-review` example); list each as unresolved / action required.'
-      );
-    }
-  );
+    expect(output.split(rule)).toHaveLength(2);
+    expect(output.indexOf(rule)).toBeLessThan(output.indexOf('\n2. '));
+    expect(output.indexOf(rule)).toBeGreaterThan(output.indexOf('\n1. '));
+  });
 
   test('states the UNAVAILABLE delivery rule', () => {
     expect(renderGate()).toContain('Verifier review: UNAVAILABLE (<reason>)');
