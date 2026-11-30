@@ -12,7 +12,11 @@ import { SessionIdArg } from 'convex-helpers/server/sessions';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { mutation, query, type MutationCtx } from './_generated/server';
-import { getChatroomAccess, requireChatroomAccess } from './auth/chatroomAccess';
+import {
+  getChatroomAccess,
+  rejectBreakoutSession,
+  requireChatroomAccess,
+} from './auth/chatroomAccess';
 import { BACKEND_ERROR_CODES, type BackendError } from '../config/errorCodes';
 import { requireMachineOwner } from './auth/cli/machineAccess';
 import {
@@ -388,6 +392,11 @@ type StoredProviderCredential = Doc<'chatroom_machineBreakoutCapabilities'>['cla
 type ProviderSlot =
   { claudeCredential: StoredProviderCredential } | { opencodeCredential: StoredProviderCredential };
 
+/**
+ * Presence-only credential report from the host CLI. A breakout session is refused before any read
+ * or write: a room must never be able to lift its own create gate, exactly like
+ * `machines.refreshCapabilities`.
+ */
 export const updateMachineBreakoutCredentialStatus = mutation({
   args: {
     ...SessionIdArg,
@@ -398,6 +407,7 @@ export const updateMachineBreakoutCredentialStatus = mutation({
     kind: v.optional(breakoutCredentialKindValidator),
   },
   handler: async (ctx, args) => {
+    await rejectBreakoutSession(ctx, args.sessionId);
     await requireMachineOwner(ctx, args.sessionId, args.machineId);
     const now = Date.now();
     const credential: StoredProviderCredential = {

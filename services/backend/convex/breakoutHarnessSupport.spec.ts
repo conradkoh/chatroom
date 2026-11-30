@@ -116,6 +116,21 @@ async function createRunningRoom(input: {
   return chatroomId;
 }
 
+/** The room-scoped session a running room's container holds (one live credential per room). */
+async function roomSessionOf(input: {
+  sessionId: SessionId;
+  machineId: string;
+  chatroomId: Id<'chatroom_rooms'>;
+}): Promise<SessionId> {
+  const created = await t.mutation(api.breakoutRooms.createBreakoutRuntimeSession, {
+    sessionId: input.sessionId,
+    machineId: input.machineId,
+    chatroomId: input.chatroomId,
+    generation: 1,
+  });
+  return created.sessionId as SessionId;
+}
+
 async function launchRequestsFor(chatroomId: Id<'chatroom_rooms'>) {
   return t.run((ctx) =>
     ctx.db
@@ -366,6 +381,69 @@ describe('breakout credential status mutation', () => {
     const row = await capabilityOf(machineId);
     expect(row?.opencodeCredential?.configured).toBe(false);
     expect(row?.claudeCredential.configured).toBe(true);
+  });
+
+  // The guard is what makes this refusal explicit and stable. A breakout session already fails
+  // with NOT_AUTHENTICATED today (requireSession never resolves chatroom_breakoutSessions), so the
+  // assertion pins the guard's own code, not the incidental auth failure.
+  test('a breakout session is refused and writes no row', async () => {
+    const { sessionId } = await createTestSession('hs-status-breakout');
+    const { machineId, parentId } = await seedMachine({
+      sessionId,
+      suffix: 'status-breakout',
+      claude: false,
+      // One configured provider, so the room can be created through the public gate.
+      opencode: true,
+    });
+    const chatroomId = await createRunningRoom({
+      sessionId,
+      machineId,
+      parentId,
+      suffix: 'status-breakout',
+    });
+    const roomSession = await roomSessionOf({ sessionId, machineId, chatroomId });
+    const before = await capabilityOf(machineId);
+
+    await expectCode(
+      t.mutation(api.breakoutRooms.updateMachineBreakoutCredentialStatus, {
+        sessionId: roomSession,
+        machineId,
+        provider: 'anthropic',
+        configured: true,
+      }),
+      'BREAKOUT_SESSION_NOT_PERMITTED'
+    );
+
+    const after = await capabilityOf(machineId);
+    expect(after).toEqual(before);
+    expect(after?.claudeCredential.configured).toBe(false);
+  });
+
+  test('the machine owner session still writes both provider slots', async () => {
+    const { sessionId } = await createTestSession('hs-status-owner');
+    const { machineId } = await seedMachine({
+      sessionId,
+      suffix: 'status-owner',
+      claude: false,
+      opencode: false,
+    });
+
+    await t.mutation(api.breakoutRooms.updateMachineBreakoutCredentialStatus, {
+      sessionId,
+      machineId,
+      provider: 'anthropic',
+      configured: true,
+    });
+    await t.mutation(api.breakoutRooms.updateMachineBreakoutCredentialStatus, {
+      sessionId,
+      machineId,
+      provider: 'opencode',
+      configured: true,
+    });
+
+    const row = await capabilityOf(machineId);
+    expect(row?.claudeCredential.configured).toBe(true);
+    expect(row?.opencodeCredential?.configured).toBe(true);
   });
 });
 
