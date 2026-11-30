@@ -32,12 +32,12 @@ import {
 } from './attachments';
 import { ActivityBar, type ActivityView } from './components/ActivityBar';
 import { AgentPanel } from './components/AgentPanel';
+import { ThemeToggleButton } from '../theme/ThemeToggleButton';
 import { teamConfigToUpdateArgs } from './components/AgentPanel/TeamSelectorDropdown';
 import {
   ChatroomTitleEditor,
   type ChatroomTitleEditorProps,
 } from './components/ChatroomTitleEditor';
-import { ThemeToggleButton } from '../theme/ThemeToggleButton';
 import {
   CommandPalette,
   useCommandPaletteCommands,
@@ -45,6 +45,7 @@ import {
   type SettingsTab,
   type CommandItem,
 } from './components/CommandPalette';
+import { DocumentsPanel } from './components/documents/DocumentsPanel';
 import { FileSelectorModal, FilePreviewDialog, useFileSelector } from './components/FileSelector';
 import { isBinaryFile } from './components/FileSelector/binaryDetection';
 import type { FileEntry } from './components/FileSelector/useFileSelector';
@@ -2254,6 +2255,7 @@ function ChatroomDashboardContent({
                         }
                         startAllButtonRef={startAllButtonRef}
                       />
+                      <DocumentsPanel chatroomId={chatroomId as Id<'chatroom_rooms'>} />
                       <WorkQueue
                         chatroomId={chatroomId as Id<'chatroom_rooms'>}
                         lifecycle={lifecycle}

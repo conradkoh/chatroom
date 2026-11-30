@@ -4,8 +4,10 @@ import { describe, expect, it } from 'vitest';
 import {
   classifyDocumentLoadError,
   documentFailureCopy,
+  documentFilenameStem,
   documentKindLabel,
   documentRowLabel,
+  documentSurfaceLabel,
   resolveDocumentView,
   type DocumentVersionEntry,
   type DocumentViewEntry,
@@ -15,7 +17,33 @@ describe('documentKindLabel', () => {
   it('labels a kind by its generated display name', () => {
     expect(documentKindLabel('prd')).toBe('PRD');
     expect(documentKindLabel('ux-design')).toBe('UX DESIGN');
+    expect(documentKindLabel('note')).toBe('NOTE');
     expect(documentKindLabel(undefined)).toBe('DOCUMENT');
+  });
+});
+
+describe('documentFilenameStem', () => {
+  it('drops the directory and the last extension', () => {
+    expect(documentFilenameStem('design.md')).toBe('design');
+    expect(documentFilenameStem('path/to/review-notes.md')).toBe('review-notes');
+    expect(documentFilenameStem('README')).toBe('README');
+    expect(documentFilenameStem('   ')).toBeNull();
+    expect(documentFilenameStem(undefined)).toBeNull();
+  });
+});
+
+describe('documentSurfaceLabel', () => {
+  it('prefers the description, then the filename stem, then the kind label', () => {
+    expect(
+      documentSurfaceLabel({ kind: 'prd', filename: 'a.md', description: 'Release notes' })
+    ).toBe('Release notes');
+    expect(documentSurfaceLabel({ kind: 'design', filename: 'path/to/release-notes.md' })).toBe(
+      'release-notes'
+    );
+    expect(documentSurfaceLabel({ kind: 'ux-design' })).toBe('UX DESIGN');
+    expect(
+      documentSurfaceLabel({ kind: 'note', filename: 'path/to/handoff.md', description: '   ' })
+    ).toBe('handoff');
   });
 });
 
