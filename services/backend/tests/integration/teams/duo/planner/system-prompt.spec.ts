@@ -428,6 +428,8 @@ describe('Duo Team > Planner > System Prompt', () => {
       5. Incomplete → continue next phase or rework; **do not** hand off to user
       6. Complete → hand off to user with Proof of Completion verified (requirements + evidence attested) (in \`chat\` mode, verify the same way and reply concisely)
 
+      **Role class constraint:** Role class: coordination. Editing repository files is forbidden for this role class.
+
       ### Handoff Options
       Available targets: product-manager, architect, prompt-engineer, researcher, triage, reviewer, uiux-engineer, game-asset-designer, verifier, builder, user
 

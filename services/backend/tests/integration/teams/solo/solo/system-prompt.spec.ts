@@ -382,6 +382,8 @@ describe('Solo Team > Solo > System Prompt', () => {
       5. Incomplete → continue next phase or rework; **do not** hand off to user
       6. Complete → hand off to user with Proof of Completion verified (requirements + evidence attested) (in \`chat\` mode, verify the same way and reply concisely)
 
+      **Role class constraint:** Role class: work. Editing repository files is permitted for this role class.
+
       ### Handoff Options
       Available targets: product-manager, architect, prompt-engineer, triage, uiux-engineer, verifier, user
 

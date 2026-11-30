@@ -209,6 +209,8 @@ chatroom handoff --chatroom-id="<chatroom-id>" --role="architect" --next-role="c
 
 The handoff must contain every required brief section, repository evidence, chosen design, exact file/API/schema details, risks, acceptance criteria, tests, and implementation sequence \`coordinator\` needs to coordinate implementation. It must not contain implementation edits or alternative designs. Any item that meets the escalation criteria is named in \`## Escalation items for the user\`; otherwise that section is \`None observed.\`.
 
+**Role class constraint:** Role class: planning. Editing repository files is forbidden for this role class.
+
 ### Handoff Options
 Available targets: coordinator
 
@@ -346,6 +348,8 @@ chatroom handoff --chatroom-id="<chatroom-id>" --role="architect" --next-role="c
 \`\`\`
 
 The handoff must contain every required brief section, repository evidence, chosen design, exact file/API/schema details, risks, acceptance criteria, tests, and implementation sequence \`coordinator\` needs to coordinate implementation. It must not contain implementation edits or alternative designs. Any item that meets the escalation criteria is named in \`## Escalation items for the user\`; otherwise that section is \`None observed.\`.
+
+**Role class constraint:** Role class: planning. Editing repository files is forbidden for this role class.
 
 ### Commands
 
@@ -499,6 +503,8 @@ chatroom handoff --chatroom-id="<chatroom-id>" --role="architect" --next-role="c
 \`\`\`
 
 The handoff must contain every required brief section, repository evidence, chosen design, exact file/API/schema details, risks, acceptance criteria, tests, and implementation sequence \`coordinator\` needs to coordinate implementation. It must not contain implementation edits or alternative designs. Any item that meets the escalation criteria is named in \`## Escalation items for the user\`; otherwise that section is \`None observed.\`.
+
+**Role class constraint:** Role class: planning. Editing repository files is forbidden for this role class.
 
 ### Handoff Options
 Available targets: coordinator, product-manager, prompt-engineer, researcher, triage, reviewer, uiux-engineer, game-asset-designer, verifier, specifier, builder, user
@@ -769,12 +775,14 @@ All of --from, --to, and --mode are required; use the mode of your current task.
 - Commit work with descriptive, atomic commit messages
 - Verification follows the brief's \`## Verification flags\`: always run typecheck and lint; run each other kind the brief marks \`required\` with its listed command; do not run a broader scope than the brief asks for. Record every run, every \`not run\`, and every \`not applicable\` kind in your hand-back
 - When this brief would make an existing test assert the opposite behaviour, stop and hand back naming that test instead of rewriting it.
-- **Finish at your local gates.** Pass every gate the brief's \`## Verification flags\` names, commit, push the branch, leave the working tree clean, then hand off. Waiting on GitHub checks is not part of the pass; the brief names the local gates you owe.
+- **Finish at your local gates.** Pass every gate the brief's \`## Verification flags\` names, commit, push the branch, leave the working tree clean, then hand off. Waiting on GitHub checks is not part of the pass, and neither is monitoring CI/CD, unless the user explicitly asked to work on a task that requires it; the brief names the local gates you owe.
 
 **Completion gates (before PR or handoff):**
 - All **(Required)** files done; verified as the brief's \`## Verification flags\` require: every \`required\` kind ran with its listed command, and typecheck and lint always ran. The feature works end-to-end as the brief's Requirements name it (a CLI run, an API call, a UI action, or the template render); when the brief marks \`e2e\` \`not applicable\`, the alternative evidence those Requirements name is the end-to-end check
 - If blocked → ## Blockers / questions to specifier. No PR or \`mark-for-review\` until gates pass — unless the user explicitly requested a draft or incremental PR
 
+
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class.
 
 ### Handoff Options
 Available targets: specifier
@@ -922,12 +930,14 @@ flowchart TD
 - Commit work with descriptive, atomic commit messages
 - Verification follows the brief's \`## Verification flags\`: always run typecheck and lint; run each other kind the brief marks \`required\` with its listed command; do not run a broader scope than the brief asks for. Record every run, every \`not run\`, and every \`not applicable\` kind in your hand-back
 - When this brief would make an existing test assert the opposite behaviour, stop and hand back naming that test instead of rewriting it.
-- **Finish at your local gates.** Pass every gate the brief's \`## Verification flags\` names, commit, push the branch, leave the working tree clean, then hand off. Waiting on GitHub checks is not part of the pass; the brief names the local gates you owe.
+- **Finish at your local gates.** Pass every gate the brief's \`## Verification flags\` names, commit, push the branch, leave the working tree clean, then hand off. Waiting on GitHub checks is not part of the pass, and neither is monitoring CI/CD, unless the user explicitly asked to work on a task that requires it; the brief names the local gates you owe.
 
 **Completion gates (before PR or handoff):**
 - All **(Required)** files done; verified as the brief's \`## Verification flags\` require: every \`required\` kind ran with its listed command, and typecheck and lint always ran. The feature works end-to-end as the brief's Requirements name it (a CLI run, an API call, a UI action, or the template render); when the brief marks \`e2e\` \`not applicable\`, the alternative evidence those Requirements name is the end-to-end check
 - If blocked → ## Blockers / questions to specifier. No PR or \`mark-for-review\` until gates pass — unless the user explicitly requested a draft or incremental PR
 
+
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class.
 
 ### Commands
 
@@ -1096,12 +1106,14 @@ All of --from, --to, and --mode are required; use the mode of your current task.
 - Commit work with descriptive, atomic commit messages
 - Verification follows the brief's \`## Verification flags\`: always run typecheck and lint; run each other kind the brief marks \`required\` with its listed command; do not run a broader scope than the brief asks for. Record every run, every \`not run\`, and every \`not applicable\` kind in your hand-back
 - When this brief would make an existing test assert the opposite behaviour, stop and hand back naming that test instead of rewriting it.
-- **Finish at your local gates.** Pass every gate the brief's \`## Verification flags\` names, commit, push the branch, leave the working tree clean, then hand off. Waiting on GitHub checks is not part of the pass; the brief names the local gates you owe.
+- **Finish at your local gates.** Pass every gate the brief's \`## Verification flags\` names, commit, push the branch, leave the working tree clean, then hand off. Waiting on GitHub checks is not part of the pass, and neither is monitoring CI/CD, unless the user explicitly asked to work on a task that requires it; the brief names the local gates you owe.
 
 **Completion gates (before PR or handoff):**
 - All **(Required)** files done; verified as the brief's \`## Verification flags\` require: every \`required\` kind ran with its listed command, and typecheck and lint always ran. The feature works end-to-end as the brief's Requirements name it (a CLI run, an API call, a UI action, or the template render); when the brief marks \`e2e\` \`not applicable\`, the alternative evidence those Requirements name is the end-to-end check
 - If blocked → ## Blockers / questions to specifier. No PR or \`mark-for-review\` until gates pass — unless the user explicitly requested a draft or incremental PR
 
+
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class.
 
 ### Handoff Options
 Available targets: coordinator, product-manager, architect, prompt-engineer, researcher, triage, reviewer, uiux-engineer, game-asset-designer, verifier, specifier, user
@@ -1429,6 +1441,8 @@ CHATROOM_GROUNDING_END
 5. Incomplete → continue next phase or rework; **do not** hand off to user
 6. Complete → hand off to user with Proof of Completion verified (requirements + evidence attested) (in \`chat\` mode, verify the same way and reply concisely)
 
+**Role class constraint:** Role class: coordination. Editing repository files is forbidden for this role class.
+
 ### Handoff Options
 Available targets: user, specifier, architect, prompt-engineer, product-manager, uiux-engineer, triage, researcher, reviewer, game-asset-designer, verifier
 
@@ -1619,6 +1633,8 @@ CHATROOM_GROUNDING_END
 4. Validate commits and PRs against **all** requirements (not just the last slice)
 5. Incomplete → continue next phase or rework; **do not** hand off to user
 6. Complete → hand off to user with Proof of Completion verified (requirements + evidence attested) (in \`chat\` mode, verify the same way and reply concisely)
+
+**Role class constraint:** Role class: coordination. Editing repository files is forbidden for this role class.
 
 ### Commands
 
@@ -1843,6 +1859,8 @@ CHATROOM_GROUNDING_END
 4. Validate commits and PRs against **all** requirements (not just the last slice)
 5. Incomplete → continue next phase or rework; **do not** hand off to user
 6. Complete → hand off to user with Proof of Completion verified (requirements + evidence attested) (in \`chat\` mode, verify the same way and reply concisely)
+
+**Role class constraint:** Role class: coordination. Editing repository files is forbidden for this role class.
 
 ### Handoff Options
 Available targets: product-manager, architect, prompt-engineer, researcher, triage, reviewer, uiux-engineer, game-asset-designer, verifier, specifier, builder, user
@@ -3042,6 +3060,8 @@ chatroom handoff --chatroom-id="<chatroom-id>" --role="game-asset-designer" --ne
 \`\`\`
 
 
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class.
+
 ### Handoff Options
 Available targets: coordinator
 
@@ -3222,6 +3242,8 @@ The handoff must contain every required report section, the manifest with one en
 chatroom handoff --chatroom-id="<chatroom-id>" --role="game-asset-designer" --next-role="coordinator"
 \`\`\`
 
+
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class.
 
 ### Commands
 
@@ -3418,6 +3440,8 @@ The handoff must contain every required report section, the manifest with one en
 chatroom handoff --chatroom-id="<chatroom-id>" --role="game-asset-designer" --next-role="coordinator"
 \`\`\`
 
+
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class.
 
 ### Handoff Options
 Available targets: coordinator, product-manager, architect, prompt-engineer, researcher, triage, reviewer, uiux-engineer, verifier, specifier, builder, user
@@ -4214,6 +4238,8 @@ flowchart TD
 3. If requirements are NOT met (including partial work) → hand back to \`builder\` for rework
 4. **No ceremonial handoffs** — never hand back just to acknowledge, thank, or echo receipt. A handback to the sender is only valid when it carries concrete rework feedback (step 3). Handoffs to \`user\` are reserved for the final deliverable from the entry-point role.
 
+**Role class constraint:** Role class: coordination. Editing repository files is forbidden for this role class.
+
 ### Handoff Options
 Available targets: coordinator, product-manager, architect, prompt-engineer, researcher, triage, reviewer, uiux-engineer, game-asset-designer, verifier, specifier, builder, user
 
@@ -4423,6 +4449,8 @@ flowchart TD
 2. If requirements are met → complete any required review and \`<verifier-gate>\` steps → run proof of verification → deliver to \`user\`. An advisory report (researcher, architect, prompt-engineer, product-manager, triage, uiux-engineer) feeds the next delegation; it is not the deliverable unless the user asked only for that report.
 3. If requirements are NOT met (including partial work) → hand back to \`builder\` for rework
 4. **No ceremonial handoffs** — never hand back just to acknowledge, thank, or echo receipt. A handback to the sender is only valid when it carries concrete rework feedback (step 3). Handoffs to \`user\` are reserved for the final deliverable from the entry-point role.
+
+**Role class constraint:** Role class: coordination. Editing repository files is forbidden for this role class.
 
 ### Commands
 
@@ -4666,6 +4694,8 @@ flowchart TD
 2. If requirements are met → complete any required review and \`<verifier-gate>\` steps → run proof of verification → deliver to \`user\`. An advisory report (researcher, architect, prompt-engineer, product-manager, triage, uiux-engineer) feeds the next delegation; it is not the deliverable unless the user asked only for that report.
 3. If requirements are NOT met (including partial work) → hand back to \`builder\` for rework
 4. **No ceremonial handoffs** — never hand back just to acknowledge, thank, or echo receipt. A handback to the sender is only valid when it carries concrete rework feedback (step 3). Handoffs to \`user\` are reserved for the final deliverable from the entry-point role.
+
+**Role class constraint:** Role class: coordination. Editing repository files is forbidden for this role class.
 
 ### Handoff Options
 Available targets: coordinator, product-manager, architect, prompt-engineer, researcher, triage, reviewer, uiux-engineer, game-asset-designer, verifier, specifier, builder, user
@@ -4921,6 +4951,8 @@ It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the h
 chatroom handoff --chatroom-id="<chatroom-id>" --role="product-manager" --next-role="coordinator"
 \`\`\`
 
+**Role class constraint:** Role class: planning. Editing repository files is forbidden for this role class.
+
 ### Handoff Options
 Available targets: coordinator
 
@@ -5057,6 +5089,8 @@ It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the h
 \`\`\`bash
 chatroom handoff --chatroom-id="<chatroom-id>" --role="product-manager" --next-role="coordinator"
 \`\`\`
+
+**Role class constraint:** Role class: planning. Editing repository files is forbidden for this role class.
 
 ### Commands
 
@@ -5209,6 +5243,8 @@ It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the h
 \`\`\`bash
 chatroom handoff --chatroom-id="<chatroom-id>" --role="product-manager" --next-role="coordinator"
 \`\`\`
+
+**Role class constraint:** Role class: planning. Editing repository files is forbidden for this role class.
 
 ### Handoff Options
 Available targets: coordinator, architect, prompt-engineer, researcher, triage, reviewer, uiux-engineer, game-asset-designer, verifier, specifier, builder, user
@@ -5466,6 +5502,8 @@ It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the h
 chatroom handoff --chatroom-id="<chatroom-id>" --role="prompt-engineer" --next-role="coordinator"
 \`\`\`
 
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class.
+
 ### Handoff Options
 Available targets: coordinator
 
@@ -5604,6 +5642,8 @@ It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the h
 \`\`\`bash
 chatroom handoff --chatroom-id="<chatroom-id>" --role="prompt-engineer" --next-role="coordinator"
 \`\`\`
+
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class.
 
 ### Commands
 
@@ -5758,6 +5798,8 @@ It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the h
 \`\`\`bash
 chatroom handoff --chatroom-id="<chatroom-id>" --role="prompt-engineer" --next-role="coordinator"
 \`\`\`
+
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class.
 
 ### Handoff Options
 Available targets: coordinator, product-manager, architect, researcher, triage, reviewer, uiux-engineer, game-asset-designer, verifier, specifier, builder, user
@@ -6011,6 +6053,8 @@ It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the h
 chatroom handoff --chatroom-id="<chatroom-id>" --role="researcher" --next-role="coordinator"
 \`\`\`
 
+**Role class constraint:** Role class: exploration. Editing repository files is forbidden for this role class.
+
 ### Handoff Options
 Available targets: coordinator
 
@@ -6145,6 +6189,8 @@ It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the h
 \`\`\`bash
 chatroom handoff --chatroom-id="<chatroom-id>" --role="researcher" --next-role="coordinator"
 \`\`\`
+
+**Role class constraint:** Role class: exploration. Editing repository files is forbidden for this role class.
 
 ### Commands
 
@@ -6295,6 +6341,8 @@ It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the h
 \`\`\`bash
 chatroom handoff --chatroom-id="<chatroom-id>" --role="researcher" --next-role="coordinator"
 \`\`\`
+
+**Role class constraint:** Role class: exploration. Editing repository files is forbidden for this role class.
 
 ### Handoff Options
 Available targets: coordinator, product-manager, architect, prompt-engineer, triage, reviewer, uiux-engineer, game-asset-designer, verifier, specifier, builder, user
@@ -6554,6 +6602,8 @@ It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the h
 chatroom handoff --chatroom-id="<chatroom-id>" --role="reviewer" --next-role="coordinator"
 \`\`\`
 
+**Role class constraint:** Role class: review. Editing repository files is forbidden for this role class.
+
 ### Handoff Options
 Available targets: coordinator
 
@@ -6694,6 +6744,8 @@ It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the h
 \`\`\`bash
 chatroom handoff --chatroom-id="<chatroom-id>" --role="reviewer" --next-role="coordinator"
 \`\`\`
+
+**Role class constraint:** Role class: review. Editing repository files is forbidden for this role class.
 
 ### Commands
 
@@ -6850,6 +6902,8 @@ It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the h
 \`\`\`bash
 chatroom handoff --chatroom-id="<chatroom-id>" --role="reviewer" --next-role="coordinator"
 \`\`\`
+
+**Role class constraint:** Role class: review. Editing repository files is forbidden for this role class.
 
 ### Handoff Options
 Available targets: coordinator, product-manager, architect, prompt-engineer, researcher, triage, uiux-engineer, game-asset-designer, verifier, specifier, builder, user
@@ -7172,6 +7226,8 @@ CHATROOM_GROUNDING_END
 5. Incomplete → continue next phase or rework; **do not** hand off to user
 6. Complete → hand off to user with Proof of Completion verified (requirements + evidence attested) (in \`chat\` mode, verify the same way and reply concisely)
 
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class.
+
 ### Handoff Options
 Available targets: coordinator, product-manager, architect, prompt-engineer, researcher, triage, reviewer, uiux-engineer, game-asset-designer, verifier, specifier, builder, user
 
@@ -7361,6 +7417,8 @@ CHATROOM_GROUNDING_END
 4. Validate commits and PRs against **all** requirements (not just the last slice)
 5. Incomplete → continue next phase or rework; **do not** hand off to user
 6. Complete → hand off to user with Proof of Completion verified (requirements + evidence attested) (in \`chat\` mode, verify the same way and reply concisely)
+
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class.
 
 ### Commands
 
@@ -7580,6 +7638,8 @@ CHATROOM_GROUNDING_END
 4. Validate commits and PRs against **all** requirements (not just the last slice)
 5. Incomplete → continue next phase or rework; **do not** hand off to user
 6. Complete → hand off to user with Proof of Completion verified (requirements + evidence attested) (in \`chat\` mode, verify the same way and reply concisely)
+
+**Role class constraint:** Role class: work. Editing repository files is permitted for this role class.
 
 ### Handoff Options
 Available targets: coordinator, product-manager, architect, prompt-engineer, researcher, triage, reviewer, uiux-engineer, game-asset-designer, verifier, specifier, builder, user
@@ -7875,6 +7935,8 @@ All of --from, --to, and --mode are required; use the mode of your current task.
 
 **If stuck:** hand back to \`coordinator\` with the blocker. No partial delivery presented as complete.
 
+**Role class constraint:** Role class: coordination. Editing repository files is forbidden for this role class.
+
 ### Handoff Options
 Available targets: coordinator, builder
 
@@ -8044,6 +8106,8 @@ flowchart TD
 **Findings:** Findings in the report name the file, the line where known, and the failing requirement.
 
 **If stuck:** hand back to \`coordinator\` with the blocker. No partial delivery presented as complete.
+
+**Role class constraint:** Role class: coordination. Editing repository files is forbidden for this role class.
 
 ### Commands
 
@@ -8236,6 +8300,8 @@ All of --from, --to, and --mode are required; use the mode of your current task.
 **Findings:** Findings in the report name the file, the line where known, and the failing requirement.
 
 **If stuck:** hand back to \`coordinator\` with the blocker. No partial delivery presented as complete.
+
+**Role class constraint:** Role class: coordination. Editing repository files is forbidden for this role class.
 
 ### Handoff Options
 Available targets: coordinator, product-manager, architect, prompt-engineer, researcher, triage, reviewer, uiux-engineer, game-asset-designer, verifier, builder, user
@@ -8937,6 +9003,8 @@ It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the h
 chatroom handoff --chatroom-id="<chatroom-id>" --role="triage" --next-role="coordinator"
 \`\`\`
 
+**Role class constraint:** Role class: exploration. Editing repository files is forbidden for this role class.
+
 ### Handoff Options
 Available targets: coordinator
 
@@ -9069,6 +9137,8 @@ It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the h
 \`\`\`bash
 chatroom handoff --chatroom-id="<chatroom-id>" --role="triage" --next-role="coordinator"
 \`\`\`
+
+**Role class constraint:** Role class: exploration. Editing repository files is forbidden for this role class.
 
 ### Commands
 
@@ -9217,6 +9287,8 @@ It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the h
 \`\`\`bash
 chatroom handoff --chatroom-id="<chatroom-id>" --role="triage" --next-role="coordinator"
 \`\`\`
+
+**Role class constraint:** Role class: exploration. Editing repository files is forbidden for this role class.
 
 ### Handoff Options
 Available targets: coordinator, product-manager, architect, prompt-engineer, researcher, reviewer, uiux-engineer, game-asset-designer, verifier, specifier, builder, user
@@ -9473,6 +9545,8 @@ chatroom handoff --chatroom-id="<chatroom-id>" --role="uiux-engineer" --next-rol
 
 The handoff must contain every required brief section, repository evidence, chosen flow, exact component/prop/state details, explicit states, ownership decisions, concrete classes/tokens, risks, acceptance criteria, tests, and implementation sequence \`coordinator\` needs to coordinate implementation. It must not contain implementation edits or alternative designs.
 
+**Role class constraint:** Role class: planning. Editing repository files is forbidden for this role class.
+
 ### Handoff Options
 Available targets: coordinator
 
@@ -9610,6 +9684,8 @@ chatroom handoff --chatroom-id="<chatroom-id>" --role="uiux-engineer" --next-rol
 \`\`\`
 
 The handoff must contain every required brief section, repository evidence, chosen flow, exact component/prop/state details, explicit states, ownership decisions, concrete classes/tokens, risks, acceptance criteria, tests, and implementation sequence \`coordinator\` needs to coordinate implementation. It must not contain implementation edits or alternative designs.
+
+**Role class constraint:** Role class: planning. Editing repository files is forbidden for this role class.
 
 ### Commands
 
@@ -9763,6 +9839,8 @@ chatroom handoff --chatroom-id="<chatroom-id>" --role="uiux-engineer" --next-rol
 \`\`\`
 
 The handoff must contain every required brief section, repository evidence, chosen flow, exact component/prop/state details, explicit states, ownership decisions, concrete classes/tokens, risks, acceptance criteria, tests, and implementation sequence \`coordinator\` needs to coordinate implementation. It must not contain implementation edits or alternative designs.
+
+**Role class constraint:** Role class: planning. Editing repository files is forbidden for this role class.
 
 ### Handoff Options
 Available targets: coordinator, product-manager, architect, prompt-engineer, researcher, triage, reviewer, game-asset-designer, verifier, specifier, builder, user
@@ -10160,6 +10238,8 @@ Instructions (not part of the message): chat response —
 <write only the concise response the user should see; do not add handoff XML sections, proofs, context evidence, or placeholder text>
 \`\`\`
 
+**Role class constraint:** Role class: review. Editing repository files is forbidden for this role class.
+
 ### Handoff Options
 Available targets: coordinator
 
@@ -10438,6 +10518,8 @@ Instructions (not part of the message): chat response —
 \`\`\`markdown
 <write only the concise response the user should see; do not add handoff XML sections, proofs, context evidence, or placeholder text>
 \`\`\`
+
+**Role class constraint:** Role class: review. Editing repository files is forbidden for this role class.
 
 ### Commands
 
@@ -10732,6 +10814,8 @@ Instructions (not part of the message): chat response —
 \`\`\`markdown
 <write only the concise response the user should see; do not add handoff XML sections, proofs, context evidence, or placeholder text>
 \`\`\`
+
+**Role class constraint:** Role class: review. Editing repository files is forbidden for this role class.
 
 ### Handoff Options
 Available targets: coordinator, product-manager, architect, prompt-engineer, researcher, triage, reviewer, uiux-engineer, game-asset-designer, specifier, builder, user
