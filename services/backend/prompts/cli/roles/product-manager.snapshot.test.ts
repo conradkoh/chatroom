@@ -88,4 +88,19 @@ describe('product-manager guidance snapshots', () => {
     expect(guidance).toContain('## Product Manager Operating Model');
     expect(guidance).toContain('--next-role="solo"');
   });
+
+  test('states the PRD publish kind once, on the publish command', () => {
+    const guidance = getProductManagerGuidance({
+      nativeIntegration: false,
+      recipientRole: 'coordinator',
+      cli: 'chatroom',
+    });
+
+    expect(guidance).not.toContain('publish it with `--kind prd`');
+    expect(
+      guidance
+        .split('\n')
+        .filter((line) => line.includes('document publish') && line.includes('--kind prd'))
+    ).toHaveLength(1);
+  });
 });
