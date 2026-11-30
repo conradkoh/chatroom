@@ -57,3 +57,20 @@ export async function senderHasActiveTask(
   }
   return false;
 }
+
+/**
+ * Reject a sender with no active task. `action` names the write in the message (for
+ * example "plan publish"), so each publish path keeps its own wording.
+ */
+export async function assertSenderHasActiveTask(
+  ctx: MutationCtx,
+  chatroomId: Id<'chatroom_rooms'>,
+  senderRole: string,
+  action: string
+): Promise<void> {
+  if (await senderHasActiveTask(ctx, chatroomId, senderRole)) return;
+  throw new ConvexError({
+    code: 'NO_ACTIVE_TASK',
+    message: `Role "${senderRole}" has no active task. ${action} only works while you are working on a task. If you already ran handoff for this task, end your turn.`,
+  });
+}

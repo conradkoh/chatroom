@@ -220,6 +220,14 @@ export type BackendErrorCode =
   | 'GROUNDING_SECTION_EMPTY'
   | 'GROUNDING_FENCE_UNCLOSED'
 
+  // ── Documents ─────────────────────────────────────────────────────
+  | 'INVALID_DOCUMENT_KIND'
+  | 'INVALID_DOCUMENT_AUTHOR'
+  | 'DOCUMENT_NOT_FOUND'
+  | 'STALE_DOCUMENT_VERSION'
+  | 'INVALID_PRD'
+  | 'PRD_TOO_LONG'
+
   // ── Scheduled prompts & standing instructions ─────────────────────
   | 'CONTENT_TOO_LONG'
   | 'EMPTY_PROMPT'
@@ -640,6 +648,20 @@ export const BACKEND_ERROR_CODES = {
   /** A code fence in the grounding is never closed */
   GROUNDING_FENCE_UNCLOSED: 'GROUNDING_FENCE_UNCLOSED',
 
+  // ── Documents ─────────────────────────────────────────────────────
+  /** The requested kind is not a publishable document kind (plan/grounding are message kinds) */
+  INVALID_DOCUMENT_KIND: 'INVALID_DOCUMENT_KIND',
+  /** The sender role may not publish this document kind */
+  INVALID_DOCUMENT_AUTHOR: 'INVALID_DOCUMENT_AUTHOR',
+  /** No document, plan or grounding matches the given id in this chatroom */
+  DOCUMENT_NOT_FOUND: 'DOCUMENT_NOT_FOUND',
+  /** The document being revised is not the latest version of its group */
+  STALE_DOCUMENT_VERSION: 'STALE_DOCUMENT_VERSION',
+  /** The PRD markdown does not match the PRD template */
+  INVALID_PRD: 'INVALID_PRD',
+  /** The PRD exceeds the maximum number of characters */
+  PRD_TOO_LONG: 'PRD_TOO_LONG',
+
   // ── Scheduled prompts & standing instructions ─────────────────────
   /** Content exceeds the maximum length */
   CONTENT_TOO_LONG: 'CONTENT_TOO_LONG',
@@ -962,6 +984,14 @@ export const NON_FATAL_ERROR_CODES: readonly BackendErrorCode[] = [
   BACKEND_ERROR_CODES.GROUNDING_SECTION_ORDER,
   BACKEND_ERROR_CODES.GROUNDING_SECTION_EMPTY,
   BACKEND_ERROR_CODES.GROUNDING_FENCE_UNCLOSED,
+
+  // Documents (caller-correctable: wrong kind, wrong role, wrong id, stale version, template)
+  BACKEND_ERROR_CODES.INVALID_DOCUMENT_KIND,
+  BACKEND_ERROR_CODES.INVALID_DOCUMENT_AUTHOR,
+  BACKEND_ERROR_CODES.DOCUMENT_NOT_FOUND,
+  BACKEND_ERROR_CODES.STALE_DOCUMENT_VERSION,
+  BACKEND_ERROR_CODES.INVALID_PRD,
+  BACKEND_ERROR_CODES.PRD_TOO_LONG,
 
   // Scheduled prompts & standing instructions
   BACKEND_ERROR_CODES.CONTENT_TOO_LONG,

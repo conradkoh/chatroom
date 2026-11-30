@@ -4,6 +4,7 @@ import { SessionIdArg } from 'convex-helpers/server/sessions';
 import type { Id } from './_generated/dataModel';
 import { mutation, query } from './_generated/server';
 import { requireChatroomAccess } from './auth/chatroomAccess';
+import { resolveLatestArtifact } from '../src/domain/usecase/document/read-document';
 
 /**
  * Artifacts are chatroom-scoped documents with a version history.
@@ -24,7 +25,12 @@ function generateArtifactGroupId(): string {
 }
 
 /**
- * Create a new artifact
+ * Create a new artifact.
+ *
+ * @deprecated Role-less artifact write with no author enforcement. Use
+ * `documents.publish` (`convex/documents.ts`), which records the document kind and
+ * the author role. This mutation is removed together with the `chatroom artifact`
+ * CLI group.
  */
 export const create = mutation({
   args: {
@@ -57,7 +63,12 @@ export const create = mutation({
 });
 
 /**
- * Create a new version of an existing artifact
+ * Create a new version of an existing artifact.
+ *
+ * @deprecated Role-less artifact write that can race two `isLatest` rows. Use
+ * `documents.revise` (`convex/documents.ts`), which keeps kind/author/filename and
+ * refuses a superseded id. This mutation is removed together with the `chatroom
+ * artifact` CLI group.
  */
 export const update = mutation({
   args: {
@@ -110,19 +121,7 @@ export const get = query({
       return null;
     }
     await requireChatroomAccess(ctx, args.sessionId, artifact.chatroomId, 'shared');
-
-    // If this isn't the latest version, get the latest one
-    if (!artifact.isLatest) {
-      const latest = await ctx.db
-        .query('chatroom_artifacts')
-        .withIndex('by_group_latest', (q) =>
-          q.eq('artifactGroupId', artifact.artifactGroupId).eq('isLatest', true)
-        )
-        .first();
-      return latest || artifact;
-    }
-
-    return artifact;
+    return await resolveLatestArtifact(ctx, args.artifactId);
   },
 });
 
@@ -145,25 +144,7 @@ export const getMany = query({
     }
 
     const artifacts = await Promise.all(
-      args.artifactIds.map(async (id) => {
-        const artifact = await ctx.db.get('chatroom_artifacts', id);
-        if (!artifact) {
-          return null;
-        }
-
-        // If this isn't the latest version, get the latest one
-        if (!artifact.isLatest) {
-          const latest = await ctx.db
-            .query('chatroom_artifacts')
-            .withIndex('by_group_latest', (q) =>
-              q.eq('artifactGroupId', artifact.artifactGroupId).eq('isLatest', true)
-            )
-            .first();
-          return latest || artifact;
-        }
-
-        return artifact;
-      })
+      args.artifactIds.map(async (id) => await resolveLatestArtifact(ctx, id))
     );
 
     return artifacts.filter(

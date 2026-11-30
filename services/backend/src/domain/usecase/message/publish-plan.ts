@@ -21,7 +21,7 @@
 import { ConvexError } from 'convex/values';
 
 import { insertChatroomMessage } from './message-read-model';
-import { assertValidSenderRole, senderHasActiveTask } from './message-sender-guards';
+import { assertSenderHasActiveTask, assertValidSenderRole } from './message-sender-guards';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import type { ResolvedChatroom } from '../../../../convex/lib/chatroomTeam';
@@ -49,18 +49,6 @@ function requireValidPlan(content: string): ParsedPlan {
     });
   }
   return parsed.plan;
-}
-
-async function assertSenderHasActiveTask(
-  ctx: MutationCtx,
-  chatroomId: Id<'chatroom_rooms'>,
-  senderRole: string
-): Promise<void> {
-  if (await senderHasActiveTask(ctx, chatroomId, senderRole)) return;
-  throw new ConvexError({
-    code: 'NO_ACTIVE_TASK',
-    message: `Role "${senderRole}" has no active task. plan publish only works while you are working on a task. If you already ran handoff for this task, end your turn.`,
-  });
 }
 
 async function assertSupersedesTarget(
@@ -101,7 +89,7 @@ export async function publishPlan(
   assertValidSenderRole(args.chatroom, args.senderRole);
   assertContentNotEmpty(args.content);
   const parsed = requireValidPlan(args.content);
-  await assertSenderHasActiveTask(ctx, chatroomId, args.senderRole);
+  await assertSenderHasActiveTask(ctx, chatroomId, args.senderRole, 'plan publish');
   await assertSupersedesTarget(ctx, chatroomId, args.supersedesPlanId);
 
   const messageId = await insertChatroomMessage(ctx, {

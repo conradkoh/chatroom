@@ -7,7 +7,8 @@
  *
  * Fixture shape: one parent room with two sibling breakout rooms, A and B. Each breakout room
  * has its own room-scoped breakout session token. The owner's web session and CLI session act
- * for the parent's owner.
+ * for the parent's owner. Artifacts and documents (`artifacts.*`, `documents.*`) share the room
+ * rule: a breakout session reads and writes only its own room's.
  */
 
 import { FILE_ATTACHMENT_UPLOAD_PATH } from '@workspace/shared/domain/file-attachment';
@@ -264,6 +265,23 @@ async function seedBreakoutRoom(input: {
   });
 }
 
+/** Gives `role` an in-progress task so an agent-authored document write passes the active-task guard. */
+async function seedActiveTaskFor(chatroomId: Id<'chatroom_rooms'>, role: string): Promise<void> {
+  await t.run(async (ctx) => {
+    const now = Date.now();
+    await ctx.db.insert('chatroom_tasks', {
+      chatroomId,
+      createdBy: 'user',
+      content: `Document work for ${role}`,
+      status: 'in_progress',
+      assignedTo: role,
+      queuePosition: 0,
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+}
+
 /**
  * Builds the per-room fixture through the public API with the owner's sessions: a user message
  * (web session, the only user-message path into a breakout room), a task, an artifact and a
@@ -291,12 +309,17 @@ async function buildRoomFixture(
     content: 'a task',
     createdBy: 'user',
   });
-  const artifactId = await t.mutation(api.artifacts.create, {
-    sessionId: fixture.ownerCli,
+  await seedActiveTaskFor(room.chatroomId, 'planner');
+  // Agent-authored writes (`'agent'` policy) on a breakout room come from its room-scoped session.
+  const published = await t.mutation(api.documents.publish, {
+    sessionId: room.breakoutSession,
     chatroomId: room.chatroomId,
+    senderRole: 'planner',
+    kind: 'note',
     filename: 'notes.md',
     content: 'notes',
   });
+  const artifactId = published.documentId;
   const backlogItemId = await t.mutation(api.backlog.createBacklogItem, {
     sessionId: fixture.ownerCli,
     chatroomId: room.chatroomId,
@@ -341,12 +364,19 @@ async function seedFixture(): Promise<Fixture> {
   const ownerId = parentRoom.ownerId;
   const ownerCli = await seedCliSession(ownerId, suffix);
 
-  const parentArtifactId = await t.mutation(api.artifacts.create, {
-    sessionId: ownerCli,
-    chatroomId: parentId,
-    filename: 'parent-notes.md',
-    content: 'parent notes',
-  });
+  // A legacy row (no kind, no authorRole), so the fixture also covers pre-document artifacts.
+  const parentArtifactId = await t.run((ctx) =>
+    ctx.db.insert('chatroom_artifacts', {
+      chatroomId: parentId,
+      artifactGroupId: `parent-group-${suffix}`,
+      filename: 'parent-notes.md',
+      content: 'parent notes',
+      version: 1,
+      isLatest: true,
+      createdBy: 'legacy-writer',
+      createdAt: Date.now(),
+    })
+  );
   const parentArtifactRow = await t.run((ctx) =>
     ctx.db.get('chatroom_artifacts', parentArtifactId)
   );
@@ -508,12 +538,15 @@ describe('breakout session inside its own room', () => {
     expect(listed.map((item) => item._id)).toContain(itemId);
   });
 
-  test('updates, lists, versions and validates its own room’s artifacts', async () => {
-    const newVersionId = await t.mutation(api.artifacts.update, {
+  test('revises, lists, versions and validates its own room’s documents', async () => {
+    const revised = await t.mutation(api.documents.revise, {
       sessionId: f.A.breakoutSession,
-      artifactId: f.A.artifactId,
+      chatroomId: f.A.chatroomId,
+      documentId: f.A.artifactId,
+      senderRole: 'planner',
       content: 'notes v2',
     });
+    const newVersionId = revised.documentId;
 
     const latest = await t.query(api.artifacts.get, {
       sessionId: f.A.breakoutSession,
@@ -540,6 +573,32 @@ describe('breakout session inside its own room', () => {
       chatroomId: f.A.chatroomId,
     });
     expect(listed.map((row) => row._id)).toEqual([newVersionId]);
+  });
+
+  test('reads its own room’s documents and never the parent’s', async () => {
+    const own = await t.query(api.documents.get, {
+      sessionId: f.A.breakoutSession,
+      chatroomId: f.A.chatroomId,
+      documentId: f.A.artifactId,
+    });
+    expect(own.kind).toBe('note');
+    expect(own.ownerRole).toBe('planner');
+
+    const listed = await t.query(api.documents.list, {
+      sessionId: f.A.breakoutSession,
+      chatroomId: f.A.chatroomId,
+    });
+    expect(listed.map((row) => row.id)).toEqual([f.A.artifactId]);
+
+    // The parent document exists, but the breakout session may not see it: the room filter wins.
+    await expectCode(
+      t.query(api.documents.get, {
+        sessionId: f.A.breakoutSession,
+        chatroomId: f.A.chatroomId,
+        documentId: f.parentArtifact.artifactId,
+      }),
+      'DOCUMENT_NOT_FOUND'
+    );
   });
 
   test('a handoff attaching its own room’s artifact succeeds', async () => {
@@ -685,11 +744,13 @@ describe('breakout session outside its room', () => {
     );
   });
 
-  test('artifacts.update on a parent artifact is ACCESS_DENIED', async () => {
+  test('documents.revise on a parent document is ACCESS_DENIED', async () => {
     await expectCode(
-      t.mutation(api.artifacts.update, {
+      t.mutation(api.documents.revise, {
         sessionId: f.A.breakoutSession,
-        artifactId: f.parentArtifact.artifactId,
+        chatroomId: f.parentId,
+        documentId: f.parentArtifact.artifactId,
+        senderRole: 'planner',
         content: 'hijacked',
       }),
       'ACCESS_DENIED'
@@ -705,6 +766,31 @@ describe('breakout session outside its room', () => {
         .collect()
     );
     expect(parentVersions.map((row) => row.content)).toEqual(['parent notes']);
+  });
+
+  test('documents.get and documents.list on the parent are ACCESS_DENIED', async () => {
+    await expectCode(
+      t.query(api.documents.get, {
+        sessionId: f.A.breakoutSession,
+        chatroomId: f.parentId,
+        documentId: f.parentArtifact.artifactId,
+      }),
+      'ACCESS_DENIED'
+    );
+    await expectCode(
+      t.query(api.documents.list, { sessionId: f.A.breakoutSession, chatroomId: f.parentId }),
+      'ACCESS_DENIED'
+    );
+    await expectCode(
+      t.mutation(api.documents.publish, {
+        sessionId: f.A.breakoutSession,
+        chatroomId: f.parentId,
+        senderRole: 'planner',
+        kind: 'note',
+        content: 'from the breakout',
+      }),
+      'ACCESS_DENIED'
+    );
   });
 
   test('artifacts.listByChatroom on the parent is ACCESS_DENIED', async () => {

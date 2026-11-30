@@ -11,6 +11,7 @@ import {
 } from '../src/domain/entities/breakout-room';
 import { workspaceAgentConfigInboxEventValidator } from '../src/domain/entities/chatroom-workspace-agent-config-inbox';
 import { workspaceTaskInboxEventValidator } from '../src/domain/entities/chatroom-workspace-task-inbox';
+import { documentKindValidator } from '../src/domain/entities/document';
 import { fileAttachmentStatusValidator } from '../src/domain/entities/file-attachment';
 import {
   folderBrowseEntryValidator,
@@ -1076,6 +1077,11 @@ export default defineSchema({
 
     // Artifact identity (stable across versions)
     artifactGroupId: v.string(), // UUID linking all versions
+
+    // Document kind (document contract). Absent on rows written before kinds existed: read as 'note'.
+    kind: v.optional(documentKindValidator),
+    // The author role that published the document. Absent on legacy rows: read as 'unknown'.
+    authorRole: v.optional(v.string()),
 
     // Artifact metadata
     filename: v.string(),

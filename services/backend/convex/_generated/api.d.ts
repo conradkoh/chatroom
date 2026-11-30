@@ -72,6 +72,7 @@ import type * as daemon_machineWorkspaces from "../daemon/machineWorkspaces.js";
 import type * as daemon_taskStatus from "../daemon/taskStatus.js";
 import type * as dev from "../dev.js";
 import type * as discussions from "../discussions.js";
+import type * as documents from "../documents.js";
 import type * as e2e from "../e2e.js";
 import type * as fileAttachments from "../fileAttachments.js";
 import type * as fileStorageSettings from "../fileStorageSettings.js";
@@ -235,6 +236,7 @@ declare const fullApi: ApiFromModules<{
   "daemon/taskStatus": typeof daemon_taskStatus;
   dev: typeof dev;
   discussions: typeof discussions;
+  documents: typeof documents;
   e2e: typeof e2e;
   fileAttachments: typeof fileAttachments;
   fileStorageSettings: typeof fileStorageSettings;

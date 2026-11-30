@@ -24,7 +24,7 @@
 import { ConvexError } from 'convex/values';
 
 import { insertChatroomMessage } from './message-read-model';
-import { assertValidSenderRole, senderHasActiveTask } from './message-sender-guards';
+import { assertSenderHasActiveTask, assertValidSenderRole } from './message-sender-guards';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import type { ResolvedChatroom } from '../../../../convex/lib/chatroomTeam';
@@ -38,19 +38,6 @@ function assertContentNotEmpty(content: string): void {
       message: 'Grounding content cannot be empty',
     });
   }
-}
-
-async function assertSenderHasActiveTask(
-  ctx: MutationCtx,
-  chatroomId: Id<'chatroom_rooms'>,
-  senderRole: string
-): Promise<void> {
-  const hasActiveTask = await senderHasActiveTask(ctx, chatroomId, senderRole);
-  if (hasActiveTask) return;
-  throw new ConvexError({
-    code: 'NO_ACTIVE_TASK',
-    message: `Role "${senderRole}" has no active task. grounding publish only works while you are working on a task. If you already ran handoff for this task, end your turn.`,
-  });
 }
 
 /**
@@ -84,7 +71,7 @@ export async function publishGrounding(
     });
   }
 
-  await assertSenderHasActiveTask(ctx, chatroomId, args.senderRole);
+  await assertSenderHasActiveTask(ctx, chatroomId, args.senderRole, 'grounding publish');
 
   const messageId = await insertChatroomMessage(ctx, {
     chatroomId,
