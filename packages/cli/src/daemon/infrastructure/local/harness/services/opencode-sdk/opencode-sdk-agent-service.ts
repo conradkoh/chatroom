@@ -31,6 +31,12 @@ import { withTimeout } from '../with-timeout.js';
 import { OpenCodeBinaryAgentService, OPENCODE_COMMAND } from './binary-agent-service.js';
 import { ensureLocation } from './ensure-location.js';
 import { fetchOpencodeProviderModelCatalog } from './opencode-model-catalog.js';
+import {
+  openRoomServe,
+  OPENCODE_SERVE_ARGS,
+  spawnRoomServe,
+  type RoomServe,
+} from './opencode-room-serve.js';
 import { serverAuthHeaders, toHostBaseUrl, waitForListeningUrl } from './parse-listening-url.js';
 import {
   isInfoLine,
@@ -55,20 +61,11 @@ import {
   createHarnessActivityEmitter,
   type HarnessActivityEmitter,
 } from '../../../../../services/service-interfaces.js';
-import { assertContainerHarnessReady } from '../../../breakout/breakout-container-preflight.js';
-import {
-  BREAKOUT_OPENCODE_CONTAINER_BIND_HOST,
-  BREAKOUT_OPENCODE_CONTAINER_PORT,
-} from '../../../breakout/breakout-container-runtime.js';
-import { assertBreakoutHarnessCredential } from '../../../breakout/breakout-exec-env.js';
 import {
   getInstalledBreakoutExecTargets,
-  mapHostCwdToContainer,
-  type BreakoutExecTarget,
   type BreakoutExecTargetResolver,
 } from '../../../breakout/breakout-exec-target.js';
 import { createDockerCli, type DockerCli } from '../../../breakout/docker-cli.js';
-import { createDockerExecSpawner } from '../../../breakout/docker-exec-launcher.js';
 import type { SpawnContext, SpawnOptions, SpawnResult } from '../remote-agent-service.js';
 import type { TurnCompletionResult } from '../turn-completion.js';
 
@@ -91,9 +88,6 @@ const AGENTS_LIST_TIMEOUT_MS = 10_000;
 /** Instruction-entry key for the chatroom role overlay. */
 const CHATROOM_INSTRUCTION_KEY = 'chatroom-role';
 
-/** The `opencode serve` arguments shared by the host spawn and the room container. */
-const OPENCODE_SERVE_ARGS = ['serve', '--print-logs', '--log-level', 'warn'] as const;
-
 /**
  * Session permissions that mirror the V1 disabled-tools behaviour.
  * OpenCode V2 expresses tool restrictions as ordered permission rules; the
@@ -115,16 +109,6 @@ function toModelRef(model: string): ModelRef | undefined {
     id: parts.modelID,
     ...(parsed.variant ? { variant: parsed.variant } : {}),
   };
-}
-
-/**
- * A room this turn runs in. `clientDirectory` is the `/workspace`-rooted directory every client
- * call addresses; `hostPort` is the loopback port the container's server is published on.
- */
-interface RoomServe {
-  target: BreakoutExecTarget;
-  hostPort: number;
-  clientDirectory: string;
 }
 
 export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
@@ -178,32 +162,22 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
   }
 
   /**
-   * Everything a room turn needs before the server starts, in refusal order: the provider
-   * credential (before the container is provisioned), the container itself, its harness binaries,
-   * then the published port. A resolver that answers null for a directory makes it a host turn.
+   * A room turn, or null for a host directory. The container half lives in
+   * `opencode-room-serve.ts`; a null resolution still refuses a directory under the breakout root.
    */
-  private async openRoomServe(
+  private async openRoom(
     resolver: BreakoutExecTargetResolver,
     chatroomId: string,
     workingDir: string
   ): Promise<RoomServe | null> {
-    const target = await resolver.resolve(chatroomId, workingDir);
-    if (!target) {
-      this.assertNotBreakoutWorkingDir(workingDir);
-      return null;
-    }
-    // A credential-less machine must fail before the image pull `ensureRunning` can trigger.
-    assertBreakoutHarnessCredential(target.credentials, 'opencode-sdk');
-    await target.ensureRunning();
-    await assertContainerHarnessReady(this.getBreakoutDocker(), target.containerName, {
-      harness: 'opencode-sdk',
-      binary: OPENCODE_COMMAND,
+    const room = await openRoomServe({
+      resolver,
+      docker: this.getBreakoutDocker(),
+      chatroomId,
+      workingDir,
     });
-    return {
-      target,
-      hostPort: await target.opencodeHostPort(),
-      clientDirectory: mapHostCwdToContainer(target.hostWorkspaceDir, workingDir),
-    };
+    if (!room) this.assertNotBreakoutWorkingDir(workingDir);
+    return room;
   }
 
   override async isInstalled(): Promise<boolean> {
@@ -273,27 +247,6 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
     }
 
     return childProcess;
-  }
-
-  /** The room's server: `opencode serve` bound where the published loopback port can reach it. */
-  private spawnContainerServe(
-    room: RoomServe,
-    workingDir: string,
-    resolvedConvexUrl: string
-  ): ChildProcess {
-    return createDockerExecSpawner(this.getBreakoutDocker(), room.target, {
-      harness: 'opencode-sdk',
-      sdkEnv: buildAgentSpawnEnv(resolvedConvexUrl),
-      cwdHostPath: workingDir,
-      argv: [
-        OPENCODE_COMMAND,
-        ...OPENCODE_SERVE_ARGS,
-        '--hostname',
-        BREAKOUT_OPENCODE_CONTAINER_BIND_HOST,
-        '--port',
-        String(BREAKOUT_OPENCODE_CONTAINER_PORT),
-      ],
-    });
   }
 
   // fallow-ignore-next-line complexity
@@ -572,7 +525,12 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
     client: OpenCodeClient;
   }> {
     const childProcess = args.room
-      ? this.spawnContainerServe(args.room, args.workingDir, args.resolvedConvexUrl)
+      ? spawnRoomServe({
+          docker: this.getBreakoutDocker(),
+          room: args.room,
+          workingDir: args.workingDir,
+          resolvedConvexUrl: args.resolvedConvexUrl,
+        })
       : this.spawnServeProcess(args.workingDir, args.resolvedConvexUrl);
     const pid = childProcess.pid;
     if (pid == null) {
@@ -759,7 +717,7 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
 
     const resolver = this.breakoutResolver();
     const room = resolver
-      ? await this.openRoomServe(resolver, context.chatroomId, options.workingDir)
+      ? await this.openRoom(resolver, context.chatroomId, options.workingDir)
       : this.hostRoom(options.workingDir);
     // Host bookkeeping keeps the host path; every container client call gets `/workspace`.
     const clientDirectory = room?.clientDirectory ?? options.workingDir;
