@@ -23,6 +23,7 @@ import {
 import { TEAM_PRESETS } from '@workspace/shared/domain/team-presets';
 import { describe, expect, test } from 'vitest';
 
+import { composeRoleGuidance } from './role-guidance';
 import {
   renderInitSystemPrompt,
   rolesUnderCharacterisation,
@@ -187,4 +188,37 @@ describe('the guidelines document equals the code', () => {
     }));
     expect(parseClassTable(fs.readFileSync(GUIDELINES_DOC, 'utf8'))).toEqual(expected);
   });
+});
+
+/** The `get-role-guidance` surface: `prompts.webapp.getRoleGuidance` / CLI `get-role-guidance`. */
+describe('composed role guidance carries its class rule exactly once', () => {
+  const baseInput = {
+    chatroomId: 'class-audit-room',
+    teamId: 'duo' as const,
+    teamName: TEAM_PRESETS.duo.name,
+    teamRoles: [...TEAM_PRESETS.duo.roles],
+    convexUrl: 'http://127.0.0.1:3210',
+    commandSurface: 'main' as const,
+    agentType: 'unset' as const,
+  };
+
+  for (const role of [...Object.keys(AGENT_ROLE_DEFINITIONS), 'tester']) {
+    for (const agentHarness of [undefined, 'claude-sdk'] as const) {
+      test(`${role} guidance (${agentHarness ?? 'cli'}) carries its class rule once`, () => {
+        const guidance = composeRoleGuidance({ ...baseInput, role, agentHarness });
+        const roleClass = getAgentRoleClass(role);
+        if (!roleClass) {
+          for (const rule of ALL_RULES) expect(guidance).not.toContain(rule);
+          return;
+        }
+        const ownRule = AGENT_ROLE_CLASS_POLICIES[roleClass].fileEditRule;
+        expect(countOccurrences(guidance, ownRule)).toBe(1);
+        expect(guidance).toContain(`**Role class constraint:** ${ownRule}`);
+        for (const rule of ALL_RULES) {
+          if (rule === ownRule) continue;
+          expect(guidance).not.toContain(rule);
+        }
+      });
+    }
+  }
 });
