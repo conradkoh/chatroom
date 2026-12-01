@@ -85,8 +85,17 @@ directory, and must not fight the parent's workspace or credentials. The feature
    legacy `claude-credential.json` is still read for `anthropic` when the v2 store has no anthropic
    entry, and is never written, migrated or deleted, so a downgraded CLI keeps working. The backend
    records only `{ provider, configured, kind }` in `chatroom_machineBreakoutCapabilities`
-   (`claudeCredential`, `opencodeCredential`); the secret never crosses. `set` reads the secret from
-   piped stdin or a hidden prompt, never from argv. Each turn forwards exactly the one credential
+   (`claudeCredential`, `opencodeCredential`); the secret never crosses. `set` reads the secret
+   from piped stdin to EOF or a hidden prompt, never from argv. Both input modes have a
+   600-second total deadline, configurable with `--input-timeout-seconds` (1–86400); piped reads
+   announce their wait on stderr. Enter or Ctrl-D submits terminal input; Ctrl-C cancels with
+   exit 130. Invalid input or input timeout exits 1 without a write. Internal
+   whitespace/control characters, including terminal paste markers, are rejected; printable
+   provider-prefix mismatches remain warnings. `set` and `remove` print local truth before a
+   command-scoped, abortable 10-second presence mutation. An attempted but unconfirmed mutation
+   exits 1 without rolling back local work; an unregistered or unauthenticated local setup exits
+   0 with prerequisite guidance. Retrying uses the same presence-only mutation; no automatic
+   retry, migration, or new reactive status stream is introduced. Each turn forwards exactly the one credential
    its harness needs (`OPENCODE_API_KEY` for `opencode-sdk`/`pi-sdk`, `CLAUDE_CODE_OAUTH_TOKEN` or
    `ANTHROPIC_API_KEY` for `claude-sdk`) as `-e NAME`, with the value in the docker client's own
    environment; `CLAUDE_CODE_*` and `CLAUDE_AGENT_SDK_*` names cross into a `claude-sdk` room only.
