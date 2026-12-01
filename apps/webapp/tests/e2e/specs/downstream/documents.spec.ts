@@ -63,6 +63,34 @@ const PRD_V1 = [
 const PRD_V2 = PRD_V1.replace(V1_MARKER, V2_MARKER);
 const PRD_V1_TWO = PRD_V1.replace(`# ${PRD_TITLE}`, `# ${PRD_TITLE_TWO}`);
 
+const REVIEW_PASS = [
+  '## Verdict',
+  '',
+  'PASS — 2 findings: the preview budget is per returned batch.',
+  '',
+  '## Findings',
+  '',
+  '- The oldest row loses its text first.',
+].join('\n');
+const REVIEW_FAIL = [
+  '## Verdict',
+  '',
+  'FAIL — 1 finding: the title keeps a code chip.',
+  '',
+  '## Findings',
+  '',
+  '- Flatten the leading heading in the reader.',
+].join('\n');
+const REVIEW_THIRD = [
+  '## Verdict',
+  '',
+  'PASS — 0 findings: the live row arrives without a reload.',
+  '',
+  '## Findings',
+  '',
+  '- None observed.',
+].join('\n');
+
 type Seed = {
   client: ConvexHttpClient;
   sessionId: SessionId;
@@ -118,6 +146,54 @@ async function seed(page: Page): Promise<Seed> {
     });
   }
   return { client, sessionId, chatroomId, documentId: published.documentId };
+}
+
+/**
+ * A room whose reviewer holds the active task the `review` author matrix requires. Both
+ * reviews share the frozen label `review` — the reporter's ambiguity — and differ only in
+ * their own prose.
+ */
+async function seedReviews(page: Page) {
+  const rawSessionId = await page.evaluate(() => localStorage.getItem('sessionId'));
+  expect(rawSessionId, 'anonymous login should persist a session').toBeTruthy();
+  const sessionId = rawSessionId as SessionId;
+  const client = new ConvexHttpClient(getConvexUrl());
+  const chatroomId = await client.mutation(api.chatrooms.create, {
+    sessionId,
+    teamStructureId: 'trio@1',
+  });
+
+  await client.mutation(api.messages.sendMessage, {
+    sessionId,
+    chatroomId,
+    senderRole: 'user',
+    content: 'Show me the reviews.',
+    type: 'message',
+  });
+
+  // `review` may only be written by a review role, and only while that role holds a task;
+  // a coordinator handoff to the reviewer creates exactly that task.
+  const handoff = await client.mutation(api.messages.handoff, {
+    sessionId,
+    chatroomId,
+    senderRole: 'coordinator',
+    targetRole: 'reviewer',
+    content: 'Review the preview work.',
+  });
+  expect(handoff.success, JSON.stringify(handoff.error)).toBe(true);
+
+  const publishReview = (content: string) =>
+    client.mutation(api.documents.publish, {
+      sessionId,
+      chatroomId,
+      senderRole: 'reviewer',
+      kind: 'review',
+      content,
+    });
+
+  await publishReview(REVIEW_PASS);
+  await publishReview(REVIEW_FAIL);
+  return { client, sessionId, chatroomId, publishReview };
 }
 
 async function openRoom(page: Page, chatroomId: Id<'chatroom_rooms'>) {
@@ -188,7 +264,10 @@ test.describe('Documents in the room', { tag: [TAG_DOWNSTREAM] }, () => {
 
     const box = await row.boundingBox();
     expect(box, 'the row should have a measurable box').not.toBeNull();
-    expect(box!.height).toBeLessThanOrEqual(96);
+    // Header (32px) + bar (70px) + 2px row border = 104px at 1280x800. This 112px cap is a
+    // balloon guard, not a layout spec: a third preview line (120px) or a removed two-line
+    // clamp must fail, so the preview can never grow with the document body.
+    expect(box!.height).toBeLessThanOrEqual(112);
   });
 
   test('opens the viewer, reads the document and copies the exact citation', async ({
@@ -358,6 +437,61 @@ test.describe('Documents in the room', { tag: [TAG_DOWNSTREAM] }, () => {
     expect(surfaceLabels).not.toContain('Handoff notes C');
   });
 
+  test('two same-label reviews are distinguishable without opening them', async ({
+    authenticatedPage: page,
+  }) => {
+    const { chatroomId } = await seedReviews(page);
+    await openRoom(page, chatroomId);
+
+    await expect(documentRows(page)).toHaveCount(2);
+    await expect(page.getByTestId('timeline-document-label')).toHaveText(['review', 'review']);
+
+    const previews = page.getByTestId('timeline-document-preview');
+    await expect(previews).toHaveCount(2);
+    await expect(previews.nth(0)).toBeVisible();
+    await expect(previews.nth(0)).toContainText(
+      'PASS — 2 findings: the preview budget is per returned batch.'
+    );
+    await expect(previews.nth(0)).toContainText('The oldest row loses its text first.');
+    await expect(previews.nth(1)).toContainText('FAIL — 1 finding: the title keeps a code chip.');
+    await expect(previews.nth(1)).toContainText('Flatten the leading heading in the reader.');
+
+    for (const preview of [previews.nth(0), previews.nth(1)]) {
+      const text = (await preview.textContent()) ?? '';
+      expect(text).not.toContain('##');
+      expect(text).not.toContain('Verdict');
+      expect(text).not.toContain('Findings');
+    }
+
+    await expect(documentRows(page).locator('.prose')).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('a preview arrives live without a reload and leaves the earlier rows where they were', async ({
+    authenticatedPage: page,
+  }) => {
+    const { chatroomId, publishReview } = await seedReviews(page);
+    await openRoom(page, chatroomId);
+    await expect(documentRows(page)).toHaveCount(2);
+
+    const firstRow = documentRows(page).first();
+    const before = await firstRow.boundingBox();
+    expect(before, 'the first document row should have a measurable box').not.toBeNull();
+
+    await publishReview(REVIEW_THIRD);
+
+    await expect(documentRows(page)).toHaveCount(3);
+    const newRow = documentRows(page).last();
+    await expect(newRow.getByTestId('timeline-document-preview')).toBeVisible();
+    await expect(newRow.getByTestId('timeline-document-preview')).toContainText(
+      'PASS — 0 findings: the live row arrives without a reload.'
+    );
+
+    const after = await firstRow.boundingBox();
+    expect(after, 'the first document row should still be measurable').not.toBeNull();
+    expect(Math.abs(after!.height - before!.height)).toBeLessThanOrEqual(1);
+  });
+
   test('the view reacts to a new publish and Show newest clears the strip', async ({
     authenticatedPage: page,
   }) => {
@@ -438,6 +572,21 @@ test.describe('Documents in the room', { tag: [TAG_DOWNSTREAM] }, () => {
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
     ).toBe(true);
+
+    const firstPreview = page.getByTestId('timeline-document-preview').first();
+    await expect(firstPreview).toBeVisible();
+    const previewBox = await firstPreview.evaluate((node) => ({
+      clientWidth: node.clientWidth,
+      scrollWidth: node.scrollWidth,
+    }));
+    expect(
+      previewBox.scrollWidth,
+      `preview scrollWidth ${previewBox.scrollWidth} vs clientWidth ${previewBox.clientWidth}`
+    ).toBeLessThanOrEqual(previewBox.clientWidth);
+    const rowBox = await documentRows(page)
+      .first()
+      .evaluate((node) => ({ clientWidth: node.clientWidth, scrollWidth: node.scrollWidth }));
+    expect(rowBox.scrollWidth).toBeLessThanOrEqual(rowBox.clientWidth);
 
     await prdRows(page).getByTestId('timeline-document-trigger').click();
     await expect(page.getByTestId('document-markdown')).toBeVisible();

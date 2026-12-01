@@ -199,6 +199,16 @@ export const TIMELINE_PLAN_SUMMARY_PHASES =
   'block min-w-0 line-clamp-2 [overflow-wrap:anywhere] text-xs leading-4 text-chatroom-text-secondary ' +
   'group-hover/handoff-trigger:text-chatroom-text-primary';
 
+/**
+ * Collapsed document preview: two 16px lines under the frozen title. `min-h-8` reserves the
+ * two-line slot in every state, so a preview that a budget rollover removes cannot change the
+ * row height and move the reader's place. `line-clamp-2` caps a long projection; the full text
+ * stays in the element's `title`.
+ */
+export const TIMELINE_DOCUMENT_PREVIEW_TEXT =
+  'block min-h-8 min-w-0 line-clamp-2 [overflow-wrap:anywhere] text-xs leading-4 ' +
+  'text-chatroom-text-secondary group-hover/handoff-trigger:text-chatroom-text-primary';
+
 /** "3 PHASES" count prefix. */
 export const TIMELINE_PLAN_SUMMARY_COUNT =
   'mr-2 font-mono text-[10px] font-bold uppercase tracking-wide tabular-nums text-chatroom-text-muted';

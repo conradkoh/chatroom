@@ -75,7 +75,13 @@ export function useConversation(chatroomId: string) {
   const paginated = usePaginatedQuery(
     api.conversation.listPageMessages as PaginatedQueryReference,
     pageId && sessionId && pageNav !== undefined
-      ? { chatroomId: typedChatroomId, sessionId, pageId, endExclusive }
+      ? {
+          chatroomId: typedChatroomId,
+          sessionId,
+          pageId,
+          endExclusive,
+          includeDocumentPreviews: true,
+        }
       : 'skip',
     { initialNumItems: FETCH_BATCH_SIZE }
   );
@@ -102,6 +108,7 @@ export function useConversation(chatroomId: string) {
           chatroomId: typedChatroomId,
           afterCreationTime: lastPaginatedCreationTime,
           endExclusive,
+          includeDocumentPreviews: true,
         }
       : 'skip'
   );

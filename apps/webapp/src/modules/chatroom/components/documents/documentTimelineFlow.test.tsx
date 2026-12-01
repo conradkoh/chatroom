@@ -43,6 +43,11 @@ const DOCUMENT_MESSAGE: Message = {
   documentVersion: 2,
   documentKind: 'prd',
   documentLabel: 'Release notes',
+  documentPreview: {
+    version: 2,
+    text: '# Release notes v2\n\n## Requirements\n\n- Ship it.\n- Do not scroll the feed.',
+    truncated: false,
+  },
 };
 
 const DOC: DocumentViewEntry = {
@@ -107,6 +112,10 @@ describe('document timeline flow', () => {
     expect(screen.getByTestId('timeline-document-label')).toHaveTextContent('Release notes');
     expect(screen.getByTestId('timeline-document-version')).toHaveTextContent('v2');
     expect(screen.queryByTestId('document-markdown')).not.toBeInTheDocument();
+
+    const preview = screen.getByTestId('timeline-document-preview');
+    expect(preview.textContent).toBe('Ship it. Do not scroll the feed.');
+    expect(preview.querySelector('code, strong, a')).toBeNull();
 
     await userEvent.click(screen.getByTestId('timeline-document-trigger'));
 

@@ -84,6 +84,7 @@ describe('useConversation', () => {
         sessionId: 'session-1',
         pageId: 'page-1',
         endExclusive: null,
+        includeDocumentPreviews: true,
       },
       { initialNumItems: 50 }
     );
@@ -159,6 +160,7 @@ describe('useConversation', () => {
         sessionId: 'session-1',
         pageId: 'page-mid',
         endExclusive: 200,
+        includeDocumentPreviews: true,
       },
       { initialNumItems: 50 }
     );
@@ -185,6 +187,7 @@ describe('useConversation', () => {
       chatroomId: 'room-1',
       afterCreationTime: 101,
       endExclusive: 200,
+      includeDocumentPreviews: true,
     });
   });
 
@@ -357,6 +360,7 @@ describe('useConversation', () => {
       chatroomId: 'room-1',
       afterCreationTime: 101,
       endExclusive: null,
+      includeDocumentPreviews: true,
     });
     expect(result.current.messages).toHaveLength(2);
   });
@@ -855,5 +859,104 @@ describe('useConversation', () => {
     expect(after[0]).toBe(before[0]);
     expect(after[1]).toBe(before[1]);
     expect((after[1] as { handoffDurationMs?: number }).handoffDurationMs).toBe(500);
+  });
+
+  it('requests document previews at both call sites and keeps a preview through the merge', () => {
+    const pagePreview = { version: 1, text: '## Verdict\n\nPASS — 2 findings.', truncated: false };
+    const documentRow = {
+      _id: 'doc-1',
+      type: 'document',
+      senderRole: 'reviewer',
+      content: '**review** (review, version 1)\n\nCite as: a1@1',
+      _creationTime: 100,
+      documentId: 'a1',
+      documentGroupId: 'group-1',
+      documentVersion: 1,
+      documentKind: 'review',
+      documentLabel: 'review',
+      documentPreview: pagePreview,
+    };
+    const liveRow = {
+      ...documentRow,
+      _id: 'doc-2',
+      _creationTime: 150,
+      documentPreview: { version: 1, text: '## Verdict\n\nFAIL — 1 finding.', truncated: false },
+    };
+    mockUsePaginatedQuery.mockReturnValue({
+      results: [documentRow],
+      status: 'Exhausted',
+      loadMore: vi.fn(),
+    });
+    mockUseSessionQuery.mockImplementation((queryRef: string, args: unknown) => {
+      if (queryRef === 'subscribePageTail') {
+        return args === 'skip' ? undefined : [liveRow];
+      }
+      return pageNavResult;
+    });
+
+    const { result } = renderHook(() => useConversation('room-1'));
+
+    expect(mockUsePaginatedQuery).toHaveBeenCalledWith(
+      'listPageMessages',
+      expect.objectContaining({ includeDocumentPreviews: true }),
+      { initialNumItems: 50 }
+    );
+    const tailCall = mockUseSessionQuery.mock.calls.find((call) => call[0] === 'subscribePageTail');
+    expect(tailCall![1]).toEqual({
+      chatroomId: 'room-1',
+      afterCreationTime: 100,
+      endExclusive: null,
+      includeDocumentPreviews: true,
+    });
+
+    expect(result.current.messages.map((message) => message._id)).toEqual(['doc-1', 'doc-2']);
+    expect(result.current.messages[0].documentPreview).toEqual(pagePreview);
+    expect(result.current.messages[1].documentPreview?.text).toBe(
+      '## Verdict\n\nFAIL — 1 finding.'
+    );
+    expect(result.current.events).toHaveLength(2);
+  });
+
+  it('keeps message identity when the preview is rebuilt equal and follows a changed preview', () => {
+    const withPreview = {
+      ...baseResults[0],
+      documentPreview: { version: 1, text: '## Verdict\n\nPASS', truncated: false },
+    };
+    mockUsePaginatedQuery.mockReturnValue({
+      results: [withPreview],
+      status: 'Exhausted',
+      loadMore: vi.fn(),
+    });
+
+    const { result, rerender } = renderHook(() => useConversation('room-1'));
+    const firstMessage = result.current.messages[0];
+
+    // Convex rebuilds the whole tree; an equal projection must not churn the row.
+    mockUsePaginatedQuery.mockReturnValue({
+      results: [
+        {
+          ...withPreview,
+          documentPreview: { version: 1, text: '## Verdict\n\nPASS', truncated: false },
+        },
+      ],
+      status: 'Exhausted',
+      loadMore: vi.fn(),
+    });
+    rerender();
+    expect(result.current.messages[0]).toBe(firstMessage);
+
+    mockUsePaginatedQuery.mockReturnValue({
+      results: [
+        {
+          ...withPreview,
+          documentPreview: { version: 1, text: '## Verdict\n\nFAIL', truncated: false },
+        },
+      ],
+      status: 'Exhausted',
+      loadMore: vi.fn(),
+    });
+    rerender();
+    expect(result.current.messages[0]).not.toBe(firstMessage);
+    expect(result.current.messages[0].documentPreview?.text).toBe('## Verdict\n\nFAIL');
   });
 });
