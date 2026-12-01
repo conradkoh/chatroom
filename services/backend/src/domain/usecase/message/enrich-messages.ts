@@ -6,12 +6,25 @@
  * stored row onto that shape.
  *
  * Stored rows keep `attachedTaskIds`, `attachedBacklogItemIds`, … The wire
- * carries resolved `attachedTasks`, `attachedBacklogItems`, … instead. Agent
- * history surfaces opt into document-body resolution (`documents`), which reads
- * the pinned artifact version's bounded excerpt for the batch it is handed.
+ * carries resolved `attachedTasks`, `attachedBacklogItems`, … instead.
+ * Document reads are opt-in, separate and never additive:
+ * - `documents` resolves the pinned artifact version's bounded excerpt for agent
+ *   history surfaces (2 000 characters, six documents, 12 000 per returned set).
+ * - `documentPreviews` resolves the smaller webapp-feed preview (240 characters, six
+ *   previews, 1 440 per returned set) from pinned-artifact primary-key gets only.
+ * A caller that sets both gets the history body only.
  */
 
-import { planDocumentExcerpts, selectDocumentBodyCandidates } from './document-history';
+import {
+  DOCUMENT_EXCERPT_MARKER,
+  DOCUMENT_PREVIEW_MAX_BODIES,
+  DOCUMENT_PREVIEW_MAX_CHARS,
+  DOCUMENT_PREVIEW_MAX_CHARS_PER_SET,
+  documentPreviewSource,
+  planDocumentExcerpts,
+  selectDocumentBodyCandidates,
+  type DocumentExcerpt,
+} from './document-history';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { QueryCtx } from '../../../../convex/_generated/server';
 import { documentFilenameStem } from '../../entities/document';
@@ -19,6 +32,7 @@ import type { AttachedFileView } from '../../entities/file-attachment';
 import type { Message } from '../../entities/message';
 import type {
   DeliveryDocumentBody,
+  DeliveryDocumentPreview,
   DeliveryDocumentReference,
 } from '../../entities/message-attachments';
 import { latestArtifactOfGroup } from '../document/read-document';
@@ -214,19 +228,33 @@ function toMessage(doc: Doc<'chatroom_messages'>, attachments: ResolvedAttachmen
   };
 }
 
-/** What a caller opts into. Bodies are the webapp's excluded case: they are big and reactive. */
+/**
+ * What a caller opts into. The two document reads are separate modes: history bodies
+ * (`documents`) are large and reactive, so only agent history surfaces ask for them;
+ * the webapp feed asks for the bounded `documentPreviews` projection instead. A
+ * request that sets both resolves bodies only, once.
+ */
 export interface EnrichMessagesOptions {
   /** Resolve the pinned document body for `type: 'document'` rows (agent history surfaces only). */
   documents?: boolean | undefined;
+  /** Resolve the bounded preview for `type: 'document'` rows (webapp feed only; ignored when `documents` is set). */
+  documentPreviews?: boolean | undefined;
 }
 
 type DocumentRow = Doc<'chatroom_messages'>;
 
-/** A `type: 'document'` row whose pinned artifact id and version are present. */
+/** A `type: 'document'` row whose pinned artifact id and version are both present. */
 type ReadableDocumentRow = DocumentRow & {
   documentId: Id<'chatroom_artifacts'>;
   documentVersion: number;
 };
+
+/** A row the document reads can resolve; a pre-feature row without id or version cannot. */
+function isReadableDocumentRow(doc: DocumentRow): doc is ReadableDocumentRow {
+  return (
+    doc.type === 'document' && doc.documentId !== undefined && doc.documentVersion !== undefined
+  );
+}
 
 /** The group's latest version, cached per set so two rows of one group cost one lookup. */
 async function latestVersionOfGroup(
@@ -261,10 +289,7 @@ async function resolveDocumentBodies(
   docs: readonly DocumentRow[]
 ): Promise<Map<string, DeliveryDocumentBody>> {
   const verdicts = new Map<string, DeliveryDocumentBody>();
-  const rows = docs.filter(
-    (doc): doc is ReadableDocumentRow =>
-      doc.type === 'document' && doc.documentId !== undefined && doc.documentVersion !== undefined
-  );
+  const rows = docs.filter(isReadableDocumentRow);
   if (rows.length === 0) return verdicts;
 
   const candidates = selectDocumentBodyCandidates(rows);
@@ -316,18 +341,102 @@ async function resolveDocumentBodies(
   return verdicts;
 }
 
+/**
+ * The preview projection for one returned set (a fetch batch or a tail response).
+ *
+ * Constraints:
+ * - At most `DOCUMENT_PREVIEW_MAX_BODIES` newest eligible rows are read, and each
+ *   selected row consumes its slot even when its artifact is missing, foreign,
+ *   version-mismatched or blank. No replacement candidate is scanned.
+ * - Exactly one pinned-artifact primary-key get per candidate and nothing else: no
+ *   `readDocument`, `currentVersionOf`, `latestArtifactOfGroup` or group-latest range
+ *   query runs here. A corrupt reference degrades to no preview, never to the group's
+ *   latest version.
+ * - Missing, foreign, version-mismatched, blank and title-only references are simply
+ *   absent from the returned map: the row keeps its stored label, content and version
+ *   and needs no status entry.
+ */
+async function resolveDocumentPreviews(
+  ctx: QueryCtx,
+  docs: readonly DocumentRow[]
+): Promise<Map<string, DeliveryDocumentPreview>> {
+  const previews = new Map<string, DeliveryDocumentPreview>();
+  const rows = docs.filter(isReadableDocumentRow);
+  if (rows.length === 0) return previews;
+
+  const candidates = selectDocumentBodyCandidates(rows, DOCUMENT_PREVIEW_MAX_BODIES);
+  const read = await Promise.all(
+    candidates.map(async (row) => {
+      const artifact = await ctx.db.get('chatroom_artifacts', row.documentId);
+      // Missing, another room's row, or an inconsistent announced version: no preview
+      // rather than unrelated text, never thrown, never leaked.
+      if (artifact === null) return null;
+      if (artifact.chatroomId !== row.chatroomId) return null;
+      if (artifact.version !== row.documentVersion) return null;
+      return { row, source: documentPreviewSource(artifact.content) };
+    })
+  );
+
+  const excerpts = planDocumentExcerpts(
+    read.flatMap((entry) => (entry === null ? [] : [{ key: entry.row._id, body: entry.source }])),
+    DOCUMENT_PREVIEW_MAX_CHARS_PER_SET,
+    DOCUMENT_PREVIEW_MAX_CHARS
+  );
+
+  for (const entry of read) {
+    if (entry === null) continue;
+    const excerpt = excerpts.get(entry.row._id);
+    if (excerpt === undefined || excerpt === 'omitted') continue;
+    previews.set(entry.row._id, {
+      version: entry.row.documentVersion,
+      text: previewText(excerpt),
+      truncated: excerpt.truncated,
+    });
+  }
+  return previews;
+}
+
+/** The preview text: no history marker, and no unpaired half of a surrogate pair. */
+function previewText(excerpt: DocumentExcerpt): string {
+  const text =
+    excerpt.truncated && excerpt.text.endsWith(DOCUMENT_EXCERPT_MARKER)
+      ? excerpt.text.slice(0, -DOCUMENT_EXCERPT_MARKER.length)
+      : excerpt.text;
+  return withoutTrailingHighSurrogate(text);
+}
+
+/** A cut can split a surrogate pair; dropping the lone high half keeps the string valid UTF-16. */
+function withoutTrailingHighSurrogate(text: string): string {
+  const last = text.charCodeAt(text.length - 1);
+  if (Number.isNaN(last)) return text;
+  return last >= 0xd800 && last <= 0xdbff ? text.slice(0, -1) : text;
+}
+
 /** Projects stored rows onto the canonical wire shape. */
 export async function enrichMessages(
   ctx: QueryCtx,
   docs: Doc<'chatroom_messages'>[],
   options: EnrichMessagesOptions = {}
 ): Promise<Message[]> {
-  const documentBodies = options.documents ? await resolveDocumentBodies(ctx, docs) : undefined;
+  // `documents` wins: a caller that sets both opt-ins pays one resolution and
+  // receives one field, never both and never two sets of reads.
+  const histories = options.documents === true;
+  const documentBodies = histories ? await resolveDocumentBodies(ctx, docs) : undefined;
+  const documentPreviews =
+    !histories && options.documentPreviews === true
+      ? await resolveDocumentPreviews(ctx, docs)
+      : undefined;
   return Promise.all(
     docs.map(async (doc) => {
       const message = toMessage(doc, await enrichMessageAttachments(ctx, doc));
       const documentBody = documentBodies?.get(doc._id);
-      return documentBody === undefined ? message : { ...message, documentBody };
+      const documentPreview = documentPreviews?.get(doc._id);
+      if (documentBody === undefined && documentPreview === undefined) return message;
+      return {
+        ...message,
+        ...(documentBody === undefined ? {} : { documentBody }),
+        ...(documentPreview === undefined ? {} : { documentPreview }),
+      };
     })
   );
 }

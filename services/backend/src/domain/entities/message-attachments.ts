@@ -66,6 +66,23 @@ export type DeliveryDocumentBody =
   | { status: 'not-rendered'; version: number };
 
 /**
+ * The bounded, read-time preview of a `type: 'document'` row's pinned artifact
+ * version (`enrichMessages`' `documentPreviews` option). A read projection, never a
+ * stored column and never a second attachment kind: it carries the pinned version,
+ * at most `DOCUMENT_PREVIEW_MAX_CHARS` code units of preview source, and a
+ * truncation flag, so a timeline row can show distinguishing text without a
+ * per-row read and without a group-latest lookup.
+ */
+export interface DeliveryDocumentPreview {
+  /** The version of the pinned artifact read from the outer row's `documentId`. */
+  version: number;
+  /** Preview source text (may contain Markdown); never HTML and never a whole body. */
+  text: string;
+  /** Whether the stored document continued past this excerpt. The text never carries a marker. */
+  truncated: boolean;
+}
+
+/**
  * A document reference a handoff carries, resolved at read time from the artifact
  * version the reference pins (`enrichMessages`). `missing` = no such artifact row;
  * `foreign` = the row belongs to another room, so nothing about it is exposed.

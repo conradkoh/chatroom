@@ -18,7 +18,11 @@ import { v } from 'convex/values';
 import { toLiteralValidators } from './_shared/v-literals-of';
 import type { DocumentKind } from './document';
 import type { AttachedFileView } from './file-attachment';
-import type { DeliveryDocumentBody, DeliveryDocumentReference } from './message-attachments';
+import type {
+  DeliveryDocumentBody,
+  DeliveryDocumentPreview,
+  DeliveryDocumentReference,
+} from './message-attachments';
 
 /** Source of truth for every `type` literal. Both schema unions derive from it. */
 // The schema validator and the drift test consume this list; no other module imports it.
@@ -73,7 +77,7 @@ export interface MessageTaskSnapshot {
  * | `notice`      | Agent → user interim note; no task transition. |
  * | `plan`        | Immutable; `supersedesPlanId` points at the plan it replaces. |
  * | `grounding`   | Immutable neutral observation record. |
- * | `document`    | Announcement row for a written document version. Carries `documentId`, `documentGroupId`, `documentVersion`, `documentKind` and `documentLabel`; `content` is the label + citation, never the body. Agent history reads a bounded excerpt of the pinned version into `documentBody` at render time (`document-history.ts`); the row still stores no body. Immutable. |
+ * | `document`    | Announcement row for a written document version. Carries `documentId`, `documentGroupId`, `documentVersion`, `documentKind` and `documentLabel`; `content` is the label + citation, never the body. Agent history reads a bounded excerpt of the pinned version into `documentBody` at render time (`document-history.ts`), and the webapp page/tail queries may opt into the smaller `documentPreview` of the same pinned version; the row still stores no body. Immutable. |
  * | `new-context` | `contextCreatedBy` names the role that created the context. |
  * | `progress`    | Carries `taskId`; never part of the timeline or a page. |
  * | `join`        | Deprecated; never part of the timeline or a page. |
@@ -111,9 +115,21 @@ export interface Message {
   /**
    * Document rows only, agent history surfaces only (`enrichMessages`'
    * `documents` option): the pinned version's bounded excerpt, resolved at render
-   * time. Absent when the caller did not ask, so the webapp payload is unchanged.
+   * time. Absent when the caller did not ask; when both document opt-ins are
+   * supplied this field is the only one emitted and takes precedence over
+   * `documentPreview`.
    */
   documentBody?: DeliveryDocumentBody | undefined;
+  /**
+   * Document rows only, the webapp feed only (`enrichMessages`'
+   * `documentPreviews` option): the pinned version's bounded preview, resolved at
+   * read time. Absent when the caller did not ask, when the row is outside the
+   * per-set preview budget, or when the referenced artifact is missing, foreign,
+   * version-mismatched, blank or title-only. Absent also when `documentBody` is
+   * present, because the two reads never run in one response. Absence never
+   * implies permission to fetch a body.
+   */
+  documentPreview?: DeliveryDocumentPreview | undefined;
   /** `getContextForRole` (context-xml profile) only: the linked task snapshot. */
   task?: MessageTaskSnapshot | undefined;
   // resolved attachments (wire names; the webapp and CLI already read these)

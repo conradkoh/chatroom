@@ -45,11 +45,23 @@ export const listPageMessages = query({
     paginationOpts: paginationOptsValidator,
     /**
      * Agent history surfaces only (`chatroom messages download`): resolve each
-     * document row's pinned body excerpt. The webapp omits it, so its reactive page
-     * payload and read set do not grow.
+     * document row's pinned body excerpt — 2 000 characters per document, six
+     * documents and 12 000 characters per returned fetch batch. The webapp does not
+     * set it; it opts into `includeDocumentPreviews` instead. When both are set,
+     * bodies win and no preview is resolved.
      */
     includeDocumentBodies: v.optional(v.boolean()),
+    /**
+     * The webapp feed: resolve each document row's bounded preview — the pinned
+     * version's first 240 UTF-16 code units of preview source, at most six previews
+     * and 1 440 code units per returned fetch batch, from whole-artifact
+     * primary-key reads and never a group-latest lookup. Ignored when
+     * `includeDocumentBodies` is set. Omitted by every other caller, so their
+     * payload and read set are unchanged.
+     */
+    includeDocumentPreviews: v.optional(v.boolean()),
   },
+  // fallow-ignore-next-line complexity
   handler: async (ctx, args) => {
     await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
     const start = await getPageStartOrNull(ctx, args.chatroomId, args.pageId);
@@ -68,6 +80,7 @@ export const listPageMessages = query({
       ...result,
       page: await enrichMessages(ctx, result.page, {
         documents: args.includeDocumentBodies ?? false,
+        documentPreviews: args.includeDocumentPreviews ?? false,
       }),
     };
   },
@@ -80,6 +93,13 @@ export const subscribePageTail = query({
     chatroomId: v.id('chatroom_rooms'),
     afterCreationTime: v.number(),
     endExclusive: v.union(v.number(), v.null()),
+    /**
+     * The live-tail sibling of the page flag: the same six-preview / 240 / 1 440
+     * contract applied to this returned tail set (≤100 rows) instead of a fetch
+     * batch. A logical page loaded in several batches therefore carries at most six
+     * previews per batch, never six in total.
+     */
+    includeDocumentPreviews: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
@@ -95,6 +115,8 @@ export const subscribePageTail = query({
       .order('asc')
       .take(MAX_PAGE_TAIL_LIMIT);
     if (rows.length === 0) return null;
-    return enrichMessages(ctx, rows);
+    return enrichMessages(ctx, rows, {
+      documentPreviews: args.includeDocumentPreviews ?? false,
+    });
   },
 });

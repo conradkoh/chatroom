@@ -1,7 +1,7 @@
 # Feature: Message domain and pages
 
 **Status:** Implemented
-**Last Updated:** 2026-11-26
+**Last Updated:** 2026-12-01
 
 ---
 
@@ -188,16 +188,31 @@ That field is a **fetch batch**, not a domain page. Documentation and code
 comments say "fetch batch" for it, and code constants use `FETCH_BATCH_SIZE`
 (50) rather than `PAGE_SIZE`. Never call a fetch batch a page.
 
+Document reads inherit that distinction: the document budgets (`includeDocumentBodies`,
+`includeDocumentPreviews`) are per returned fetch batch or per tail response, never per
+logical page, so a page loaded in several batches carries several independent budgets.
+
 ## 9. API map
 
 Page API, in `services/backend/convex/conversation.ts`:
 
 - `conversation.listPages({ sessionId, chatroomId, pageId?, before?, after? })`
   → `PageWindow` (`pages`, `selectedPageId`, `prevPageId`, `nextPageId`).
-- `conversation.listPageMessages({ sessionId, chatroomId, pageId, endExclusive?, paginationOpts })`
+- `conversation.listPageMessages({ sessionId, chatroomId, pageId, endExclusive?, paginationOpts, includeDocumentBodies?, includeDocumentPreviews? })`
   → `{ page: Message[], isDone, continueCursor }` (a fetch batch plus its status).
-- `conversation.subscribePageTail({ sessionId, chatroomId, afterCreationTime, endExclusive })`
+- `conversation.subscribePageTail({ sessionId, chatroomId, afterCreationTime, endExclusive, includeDocumentPreviews? })`
   → `Message[] | null` (≤100 rows).
+
+`includeDocumentBodies` is the agent-history opt-in (`chatroom messages download`):
+each document row then carries `Message.documentBody`, the pinned artifact version's
+bounded excerpt (2 000 characters per document, six documents and 12 000 characters
+per returned set). `includeDocumentPreviews` is the webapp-feed opt-in: each document
+row then carries the smaller `Message.documentPreview` (`{ version, text, truncated }`,
+240 UTF-16 code units per preview, six previews and 1 440 code units per returned set),
+read from pinned-artifact primary-key gets only — never a group-latest lookup, and
+never a stored field. A caller that sets both receives `documentBody` only. Both flags
+default to false, so a caller that omits them gets the unchanged payload, and a row
+with no resolvable pinned version simply has no field.
 
 Surviving message endpoints in `services/backend/convex/messages.ts`:
 

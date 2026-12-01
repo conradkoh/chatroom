@@ -5,6 +5,7 @@ import { describe, expect, test } from 'vitest';
 import { t } from '../test.setup';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { DOCUMENT_EXCERPT_MARKER } from '../src/domain/usecase/message/document-history';
 import { readTimelineMessagesForTest } from '../tests/helpers/timeline';
 
 async function createTestSession(id: string) {
@@ -846,62 +847,75 @@ describe('subscribePageTail', () => {
   });
 });
 
+async function insertArtifact(
+  chatroomId: Id<'chatroom_rooms'>,
+  input: {
+    content: string;
+    version?: number;
+    isLatest?: boolean;
+    groupId?: string;
+    filename?: string;
+    /** `null` omits the column, as a pre-feature artifact has no description. */
+    description?: string | null;
+    /** `null` omits the column, as a pre-feature artifact has no kind. */
+    kind?: 'note' | 'review' | null;
+  }
+): Promise<Id<'chatroom_artifacts'>> {
+  return await t.run(async (ctx) =>
+    ctx.db.insert('chatroom_artifacts', {
+      chatroomId,
+      artifactGroupId: input.groupId ?? 'group-1',
+      ...(input.kind === null ? {} : { kind: input.kind ?? 'note' }),
+      authorRole: 'builder',
+      filename: input.filename ?? 'notes.md',
+      ...(input.description === null ? {} : { description: input.description ?? 'Release notes' }),
+      content: input.content,
+      version: input.version ?? 1,
+      isLatest: input.isLatest ?? true,
+      createdBy: 'builder',
+      createdAt: Date.now(),
+    })
+  );
+}
+
+async function insertDocumentRow(
+  chatroomId: Id<'chatroom_rooms'>,
+  artifactId: Id<'chatroom_artifacts'>,
+  input: {
+    label?: string;
+    version?: number;
+    groupId?: string;
+    content?: string;
+    /** `true` writes a pre-feature announcement with no `documentId`/`documentVersion`. */
+    withoutPinnedIdentity?: boolean;
+  } = {}
+): Promise<Id<'chatroom_messages'>> {
+  const version = input.version ?? 1;
+  return await t.run(async (ctx) =>
+    ctx.db.insert('chatroom_messages', {
+      chatroomId,
+      senderRole: 'builder',
+      type: 'document',
+      content:
+        input.content ??
+        `**${input.label ?? 'Release notes'}** (note, version ${version})\n\nCite as: ${artifactId}@${version}`,
+      ...(input.withoutPinnedIdentity ? {} : { documentId: artifactId, documentVersion: version }),
+      documentGroupId: input.groupId ?? 'group-1',
+      documentKind: 'note',
+      documentLabel: input.label ?? 'Release notes',
+    })
+  );
+}
+
+async function documentPage(
+  sessionId: SessionId,
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<{ pageId: Id<'chatroom_messages'> }> {
+  const pageResult = await t.query(api.conversation.listPages, { sessionId, chatroomId });
+  return { pageId: pageResult.selectedPageId as Id<'chatroom_messages'> };
+}
+
 describe('listPageMessages — document bodies', () => {
-  async function insertArtifact(
-    chatroomId: Id<'chatroom_rooms'>,
-    input: {
-      content: string;
-      version?: number;
-      isLatest?: boolean;
-      groupId?: string;
-      filename?: string;
-    }
-  ): Promise<Id<'chatroom_artifacts'>> {
-    return await t.run(async (ctx) =>
-      ctx.db.insert('chatroom_artifacts', {
-        chatroomId,
-        artifactGroupId: input.groupId ?? 'group-1',
-        kind: 'note',
-        authorRole: 'builder',
-        filename: input.filename ?? 'notes.md',
-        description: 'Release notes',
-        content: input.content,
-        version: input.version ?? 1,
-        isLatest: input.isLatest ?? true,
-        createdBy: 'builder',
-        createdAt: Date.now(),
-      })
-    );
-  }
-
-  async function insertDocumentRow(
-    chatroomId: Id<'chatroom_rooms'>,
-    artifactId: Id<'chatroom_artifacts'>,
-    input: { label?: string; version?: number; groupId?: string } = {}
-  ): Promise<Id<'chatroom_messages'>> {
-    return await t.run(async (ctx) =>
-      ctx.db.insert('chatroom_messages', {
-        chatroomId,
-        senderRole: 'builder',
-        type: 'document',
-        content: `**${input.label ?? 'Release notes'}** (note, version ${input.version ?? 1})\n\nCite as: ${artifactId}@${input.version ?? 1}`,
-        documentId: artifactId,
-        documentGroupId: input.groupId ?? 'group-1',
-        documentVersion: input.version ?? 1,
-        documentKind: 'note',
-        documentLabel: input.label ?? 'Release notes',
-      })
-    );
-  }
-
-  async function documentPage(
-    sessionId: SessionId,
-    chatroomId: Id<'chatroom_rooms'>
-  ): Promise<{ pageId: Id<'chatroom_messages'> }> {
-    const pageResult = await t.query(api.conversation.listPages, { sessionId, chatroomId });
-    return { pageId: pageResult.selectedPageId as Id<'chatroom_messages'> };
-  }
-
   test('renders the six newest document bodies and states the rest as not rendered', async () => {
     const { sessionId } = await createTestSession('conversation-doc-bodies');
     const chatroomId = await createChatroom(sessionId);
@@ -1051,6 +1065,504 @@ describe('listPageMessages — document bodies', () => {
       truncated: false,
     });
     expect(JSON.stringify(result.page)).not.toContain(foreignMarker);
+  });
+});
+
+describe('listPageMessages — document previews', () => {
+  test('default and explicit-false omit both document fields', async () => {
+    const { sessionId } = await createTestSession('conversation-preview-off');
+    const chatroomId = await createChatroom(sessionId);
+    await insertTimelineMessage(chatroomId, 'user', 'page start');
+    const artifactId = await insertArtifact(chatroomId, { content: '# Doc\n\nBody.' });
+    await insertDocumentRow(chatroomId, artifactId);
+
+    const { pageId } = await documentPage(sessionId, chatroomId);
+    const omitted = await t.query(api.conversation.listPageMessages, {
+      sessionId,
+      chatroomId,
+      pageId,
+      paginationOpts: { numItems: 50, cursor: null },
+    });
+    const explicitFalse = await t.query(api.conversation.listPageMessages, {
+      sessionId,
+      chatroomId,
+      pageId,
+      paginationOpts: { numItems: 50, cursor: null },
+      includeDocumentPreviews: false,
+    });
+
+    for (const page of [omitted.page, explicitFalse.page]) {
+      expect(page.every((message) => message.documentPreview === undefined)).toBe(true);
+      expect(page.every((message) => message.documentBody === undefined)).toBe(true);
+    }
+    const document = omitted.page.find((message) => message.type === 'document');
+    expect(document?.content).toBe(
+      `**Release notes** (note, version 1)\n\nCite as: ${artifactId}@1`
+    );
+  });
+
+  test('body-only leaves the preview field absent', async () => {
+    const { sessionId } = await createTestSession('conversation-preview-body-only');
+    const chatroomId = await createChatroom(sessionId);
+    await insertTimelineMessage(chatroomId, 'user', 'page start');
+    const artifactId = await insertArtifact(chatroomId, { content: '# Doc\n\nBody.' });
+    await insertDocumentRow(chatroomId, artifactId);
+
+    const { pageId } = await documentPage(sessionId, chatroomId);
+    const result = await t.query(api.conversation.listPageMessages, {
+      sessionId,
+      chatroomId,
+      pageId,
+      paginationOpts: { numItems: 50, cursor: null },
+      includeDocumentBodies: true,
+    });
+
+    const document = result.page.find((message) => message.type === 'document');
+    expect(document?.documentBody).toBeDefined();
+    expect(document?.documentPreview).toBeUndefined();
+  });
+
+  test('both flags give body precedence', async () => {
+    const { sessionId } = await createTestSession('conversation-preview-precedence');
+    const chatroomId = await createChatroom(sessionId);
+    await insertTimelineMessage(chatroomId, 'user', 'page start');
+    const artifactId = await insertArtifact(chatroomId, { content: '# Doc\n\nBody.' });
+    await insertDocumentRow(chatroomId, artifactId);
+
+    const { pageId } = await documentPage(sessionId, chatroomId);
+    const result = await t.query(api.conversation.listPageMessages, {
+      sessionId,
+      chatroomId,
+      pageId,
+      paginationOpts: { numItems: 50, cursor: null },
+      includeDocumentBodies: true,
+      includeDocumentPreviews: true,
+    });
+
+    const documents = result.page.filter((message) => message.type === 'document');
+    expect(documents).not.toHaveLength(0);
+    for (const document of documents) {
+      expect(document.documentBody).toBeDefined();
+      expect(document.documentPreview).toBeUndefined();
+    }
+  });
+
+  test('previews the six newest of eight announcements within the set budget', async () => {
+    const { sessionId } = await createTestSession('conversation-preview-eight');
+    const chatroomId = await createChatroom(sessionId);
+    await insertTimelineMessage(chatroomId, 'user', 'page start');
+    await insertTimelineMessage(chatroomId, 'builder', 'ordinary reply');
+
+    const rows: { id: Id<'chatroom_messages'>; label: string; content: string }[] = [];
+    for (let index = 1; index <= 8; index += 1) {
+      const body = `# Doc ${index}\n\n${String(index).repeat(3000)}`;
+      const artifactId = await insertArtifact(chatroomId, {
+        content: body,
+        groupId: `group-${index}`,
+      });
+      const label = `Doc ${index}`;
+      const id = await insertDocumentRow(chatroomId, artifactId, {
+        label,
+        groupId: `group-${index}`,
+      });
+      rows.push({
+        id,
+        label,
+        content: `**${label}** (note, version 1)\n\nCite as: ${artifactId}@1`,
+      });
+    }
+
+    const { pageId } = await documentPage(sessionId, chatroomId);
+    const result = await t.query(api.conversation.listPageMessages, {
+      sessionId,
+      chatroomId,
+      pageId,
+      paginationOpts: { numItems: 50, cursor: null },
+      includeDocumentPreviews: true,
+    });
+
+    const documentRows = result.page.filter((message) => message.type === 'document');
+    expect(documentRows).toHaveLength(8);
+    expect(documentRows.slice(0, 2).every((message) => message.documentPreview === undefined)).toBe(
+      true
+    );
+    expect(documentRows.slice(2).every((message) => message.documentPreview !== undefined)).toBe(
+      true
+    );
+    for (const document of documentRows.slice(0, 2)) {
+      expect(document.documentLabel).toBeDefined();
+      expect(document.documentVersion).toBe(1);
+    }
+    for (const [index, document] of documentRows.entries()) {
+      const expected = rows[index]!;
+      expect(document.documentLabel).toBe(expected.label);
+      expect(document.content).toBe(expected.content);
+      expect(document.documentVersion).toBe(1);
+      if (document.documentPreview !== undefined) {
+        expect(document.documentPreview.text.length).toBeLessThanOrEqual(240);
+      }
+    }
+    const previews = documentRows.flatMap((message) =>
+      message.documentPreview === undefined ? [] : [message.documentPreview]
+    );
+    expect(previews.reduce((sum, preview) => sum + preview.text.length, 0)).toBeLessThanOrEqual(
+      1440
+    );
+    expect(JSON.stringify(result.page)).not.toContain(DOCUMENT_EXCERPT_MARKER);
+    expect(result.page.find((message) => message.content === 'ordinary reply')).toBeDefined();
+  });
+
+  test('two same-label review rows become distinguishable', async () => {
+    const { sessionId } = await createTestSession('conversation-preview-reviews');
+    const chatroomId = await createChatroom(sessionId);
+    await insertTimelineMessage(chatroomId, 'user', 'page start');
+
+    const firstBody = [
+      '## Verdict',
+      '',
+      'PASS',
+      '',
+      '## Findings',
+      '',
+      '1. The preview budget is per returned batch, not per logical page.',
+    ].join('\n');
+    const secondBody = [
+      '## Verdict',
+      '',
+      'PASS',
+      '',
+      '## Findings',
+      '',
+      '1. A cut that splits a surrogate pair must be repaired before it reaches the wire.',
+    ].join('\n');
+
+    const firstArtifact = await insertArtifact(chatroomId, {
+      content: firstBody,
+      kind: 'review',
+      description: 'review',
+      groupId: 'group-review-1',
+    });
+    const first = await insertDocumentRow(chatroomId, firstArtifact, {
+      label: 'review',
+      groupId: 'group-review-1',
+    });
+    const secondArtifact = await insertArtifact(chatroomId, {
+      content: secondBody,
+      kind: 'review',
+      description: 'review',
+      groupId: 'group-review-2',
+    });
+    const second = await insertDocumentRow(chatroomId, secondArtifact, {
+      label: 'review',
+      groupId: 'group-review-2',
+    });
+
+    const { pageId } = await documentPage(sessionId, chatroomId);
+    const result = await t.query(api.conversation.listPageMessages, {
+      sessionId,
+      chatroomId,
+      pageId,
+      paginationOpts: { numItems: 50, cursor: null },
+      includeDocumentPreviews: true,
+    });
+
+    const firstPreview = result.page.find((message) => message._id === first)?.documentPreview;
+    const secondPreview = result.page.find((message) => message._id === second)?.documentPreview;
+    expect(firstPreview).toBeDefined();
+    expect(secondPreview).toBeDefined();
+    expect(firstPreview?.text).not.toBe(secondPreview?.text);
+    expect(firstPreview?.text).toContain('per returned batch');
+    expect(secondPreview?.text).toContain('surrogate pair');
+    expect(firstPreview?.text).not.toContain('surrogate pair');
+    expect(secondPreview?.text).not.toContain('per returned batch');
+  });
+
+  test('each fetch batch gets its own preview caps', async () => {
+    const { sessionId } = await createTestSession('conversation-preview-batches');
+    const chatroomId = await createChatroom(sessionId);
+    await insertTimelineMessage(chatroomId, 'user', 'page start');
+
+    for (let index = 1; index <= 4; index += 1) {
+      const artifactId = await insertArtifact(chatroomId, {
+        content: `# Doc ${index}\n\n${'x'.repeat(3000)}`,
+        groupId: `group-${index}`,
+      });
+      await insertDocumentRow(chatroomId, artifactId, { groupId: `group-${index}` });
+    }
+
+    const { pageId } = await documentPage(sessionId, chatroomId);
+    const first = await t.query(api.conversation.listPageMessages, {
+      sessionId,
+      chatroomId,
+      pageId,
+      paginationOpts: { numItems: 2, cursor: null },
+      includeDocumentPreviews: true,
+    });
+    const second = await t.query(api.conversation.listPageMessages, {
+      sessionId,
+      chatroomId,
+      pageId,
+      paginationOpts: { numItems: 2, cursor: first.continueCursor },
+      includeDocumentPreviews: true,
+    });
+
+    for (const batch of [first.page, second.page]) {
+      const documents = batch.filter((message) => message.type === 'document');
+      expect(documents).not.toHaveLength(0);
+      for (const document of documents) expect(document.documentPreview).toBeDefined();
+    }
+    const combined = [...first.page, ...second.page];
+    const ids = combined.map((message) => message._id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(combined.map((message) => message._creationTime)).toEqual(
+      [...combined.map((message) => message._creationTime)].sort((a, b) => a - b)
+    );
+  });
+
+  test('the live tail carries the same preview DTO', async () => {
+    const { sessionId } = await createTestSession('conversation-preview-tail');
+    const chatroomId = await createChatroom(sessionId);
+    const anchor = await insertTimelineMessage(chatroomId, 'user', 'page start');
+    const artifactId = await insertArtifact(chatroomId, { content: '# Doc\n\nBody paragraph.' });
+    const announcement = await insertDocumentRow(chatroomId, artifactId);
+    const after = await getMessageCreationTime(anchor);
+
+    const withFlag = await t.query(api.conversation.subscribePageTail, {
+      sessionId,
+      chatroomId,
+      afterCreationTime: after,
+      endExclusive: null,
+      includeDocumentPreviews: true,
+    });
+    expect(withFlag).not.toBeNull();
+    const preview = withFlag!.find((message) => message._id === announcement)?.documentPreview;
+    expect(preview).toEqual({ version: 1, text: 'Body paragraph.', truncated: false });
+    expect(Object.keys(preview!).sort()).toEqual(['text', 'truncated', 'version']);
+
+    const omitted = await t.query(api.conversation.subscribePageTail, {
+      sessionId,
+      chatroomId,
+      afterCreationTime: after,
+      endExclusive: null,
+    });
+    expect(omitted!.every((message) => message.documentPreview === undefined)).toBe(true);
+
+    const explicitFalse = await t.query(api.conversation.subscribePageTail, {
+      sessionId,
+      chatroomId,
+      afterCreationTime: after,
+      endExclusive: null,
+      includeDocumentPreviews: false,
+    });
+    expect(explicitFalse!.every((message) => message.documentPreview === undefined)).toBe(true);
+
+    const empty = await t.query(api.conversation.subscribePageTail, {
+      sessionId,
+      chatroomId,
+      afterCreationTime: await getMessageCreationTime(announcement),
+      endExclusive: null,
+      includeDocumentPreviews: true,
+    });
+    expect(empty).toBeNull();
+  });
+
+  test('a revise keeps the earlier row pinned to its own version and content', async () => {
+    const { sessionId } = await createTestSession('conversation-preview-pinned');
+    const chatroomId = await createChatroom(sessionId);
+    await insertTimelineMessage(chatroomId, 'user', 'page start');
+
+    const v1 = await insertArtifact(chatroomId, {
+      content: 'Version one body.',
+      version: 1,
+      isLatest: false,
+      groupId: 'group-release',
+    });
+    const earlier = await insertDocumentRow(chatroomId, v1, {
+      version: 1,
+      groupId: 'group-release',
+    });
+    const v2 = await insertArtifact(chatroomId, {
+      content: 'Version two body.',
+      version: 2,
+      isLatest: true,
+      groupId: 'group-release',
+    });
+    const later = await insertDocumentRow(chatroomId, v2, {
+      version: 2,
+      groupId: 'group-release',
+    });
+
+    const { pageId } = await documentPage(sessionId, chatroomId);
+    const result = await t.query(api.conversation.listPageMessages, {
+      sessionId,
+      chatroomId,
+      pageId,
+      paginationOpts: { numItems: 50, cursor: null },
+      includeDocumentPreviews: true,
+    });
+
+    const earlierPreview = result.page.find((message) => message._id === earlier)?.documentPreview;
+    const laterPreview = result.page.find((message) => message._id === later)?.documentPreview;
+    expect(earlierPreview).toEqual({
+      version: 1,
+      text: 'Version one body.',
+      truncated: false,
+    });
+    expect(laterPreview).toEqual({
+      version: 2,
+      text: 'Version two body.',
+      truncated: false,
+    });
+    expect(JSON.stringify(earlierPreview)).not.toContain('Version two');
+    expect(JSON.stringify(earlierPreview)).not.toContain('currentVersion');
+
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_artifacts', v1, { content: 'Version one body, re-read.' })
+    );
+    const reread = await t.query(api.conversation.listPageMessages, {
+      sessionId,
+      chatroomId,
+      pageId,
+      paginationOpts: { numItems: 50, cursor: null },
+      includeDocumentPreviews: true,
+    });
+    expect(reread.page.find((message) => message._id === earlier)?.documentPreview).toEqual({
+      version: 1,
+      text: 'Version one body, re-read.',
+      truncated: false,
+    });
+  });
+
+  test('degrades to a label-only row and renders the rest of the page', async () => {
+    const { sessionId } = await createTestSession('conversation-preview-degrade');
+    const chatroomId = await createChatroom(sessionId);
+    const otherRoom = await createChatroom(sessionId);
+    await insertTimelineMessage(chatroomId, 'user', 'page start');
+
+    const deletedMarker = 'DELETED-BODY-NEVER-LEAVES';
+    const deletedArtifact = await insertArtifact(chatroomId, { content: deletedMarker });
+    const deleted = await insertDocumentRow(chatroomId, deletedArtifact);
+    await t.run((ctx) => ctx.db.delete('chatroom_artifacts', deletedArtifact));
+
+    const foreignMarker = 'FOREIGN-PREVIEW-NEVER-LEAVES';
+    const foreignArtifact = await insertArtifact(otherRoom, { content: foreignMarker });
+    const foreign = await insertDocumentRow(chatroomId, foreignArtifact);
+
+    const mismatchedArtifact = await insertArtifact(chatroomId, {
+      content: 'Announced as one, stored as two.',
+      version: 2,
+    });
+    const mismatched = await insertDocumentRow(chatroomId, mismatchedArtifact, { version: 1 });
+
+    const legacy = await insertDocumentRow(chatroomId, deletedArtifact, {
+      withoutPinnedIdentity: true,
+    });
+
+    const blankArtifact = await insertArtifact(chatroomId, { content: '   \n\n\t\n' });
+    const blank = await insertDocumentRow(chatroomId, blankArtifact);
+
+    const titleArtifact = await insertArtifact(chatroomId, { content: '# Only a title\n' });
+    const titleOnly = await insertDocumentRow(chatroomId, titleArtifact);
+
+    const healthyArtifact = await insertArtifact(chatroomId, { content: '# Mine\n\nOwn body.' });
+    const healthy = await insertDocumentRow(chatroomId, healthyArtifact);
+
+    const { pageId } = await documentPage(sessionId, chatroomId);
+    const result = await t.query(api.conversation.listPageMessages, {
+      sessionId,
+      chatroomId,
+      pageId,
+      paginationOpts: { numItems: 50, cursor: null },
+      includeDocumentPreviews: true,
+    });
+
+    const byId = new Map(result.page.map((message) => [message._id, message]));
+    for (const id of [deleted, foreign, mismatched, legacy, blank, titleOnly]) {
+      const message = byId.get(id);
+      expect(message).toBeDefined();
+      expect(message?.documentPreview).toBeUndefined();
+      expect(message?.documentLabel).toBe('Release notes');
+      expect(message?.content).toContain('Cite as:');
+    }
+    expect(byId.get(legacy)?.documentVersion).toBeUndefined();
+    expect(byId.get(healthy)?.documentPreview).toEqual({
+      version: 1,
+      text: 'Own body.',
+      truncated: false,
+    });
+    const serialized = JSON.stringify(result.page);
+    expect(serialized).not.toContain(foreignMarker);
+    expect(serialized).not.toContain(deletedMarker);
+  });
+
+  test('a legacy artifact without kind or description still previews', async () => {
+    const { sessionId } = await createTestSession('conversation-preview-legacy-artifact');
+    const chatroomId = await createChatroom(sessionId);
+    await insertTimelineMessage(chatroomId, 'user', 'page start');
+    const artifactId = await insertArtifact(chatroomId, {
+      content: '# Legacy\n\nLegacy body.',
+      kind: null,
+      description: null,
+    });
+    await insertDocumentRow(chatroomId, artifactId);
+
+    const { pageId } = await documentPage(sessionId, chatroomId);
+    const result = await t.query(api.conversation.listPageMessages, {
+      sessionId,
+      chatroomId,
+      pageId,
+      paginationOpts: { numItems: 50, cursor: null },
+      includeDocumentPreviews: true,
+    });
+
+    expect(result.page.find((message) => message.type === 'document')?.documentPreview).toEqual({
+      version: 1,
+      text: 'Legacy body.',
+      truncated: false,
+    });
+  });
+
+  test('six near-maximum-size artifacts stay bounded', async () => {
+    const { sessionId } = await createTestSession('conversation-preview-large');
+    const chatroomId = await createChatroom(sessionId);
+    const anchor = await insertTimelineMessage(chatroomId, 'user', 'page start');
+    const size = 900 * 1024;
+
+    for (let index = 1; index <= 6; index += 1) {
+      const artifactId = await insertArtifact(chatroomId, {
+        content: `# Doc ${index}\n\n${String(index).repeat(size)}`,
+        groupId: `group-${index}`,
+      });
+      await insertDocumentRow(chatroomId, artifactId, { groupId: `group-${index}` });
+    }
+
+    const { pageId } = await documentPage(sessionId, chatroomId);
+    const result = await t.query(api.conversation.listPageMessages, {
+      sessionId,
+      chatroomId,
+      pageId,
+      paginationOpts: { numItems: 50, cursor: null },
+      includeDocumentPreviews: true,
+    });
+    const previews = result.page.flatMap((message) =>
+      message.documentPreview === undefined ? [] : [message.documentPreview]
+    );
+    expect(previews).toHaveLength(6);
+    for (const preview of previews) expect(preview.text.length).toBeLessThanOrEqual(240);
+
+    const tail = await t.query(api.conversation.subscribePageTail, {
+      sessionId,
+      chatroomId,
+      afterCreationTime: await getMessageCreationTime(anchor),
+      endExclusive: null,
+      includeDocumentPreviews: true,
+    });
+    expect(tail).not.toBeNull();
+    const tailPreviews = tail!.flatMap((message) =>
+      message.documentPreview === undefined ? [] : [message.documentPreview]
+    );
+    expect(tailPreviews).toHaveLength(6);
+    for (const preview of tailPreviews) expect(preview.text.length).toBeLessThanOrEqual(240);
   });
 });
 

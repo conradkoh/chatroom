@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import {
   DOCUMENT_EXCERPT_MARKER,
+  DOCUMENT_PREVIEW_MAX_CHARS,
+  DOCUMENT_PREVIEW_MAX_CHARS_PER_SET,
   documentBlockModel,
+  documentPreviewSource,
   excerptDocumentBody,
   planDocumentExcerpts,
   renderLinearDocumentBlock,
@@ -357,5 +360,106 @@ describe('document blocks', () => {
       body: { status: 'rendered', text: `${fence}\nconst x = 1;\n\`\`\``, truncated: false },
     };
     expect(renderLinearDocumentBlock(model, CTX).split('\n')).toContain(fence);
+  });
+});
+
+describe('documentPreviewSource', () => {
+  it('drops one leading H1 and the blank lines that follow', () => {
+    expect(documentPreviewSource('# Title\n\nFirst paragraph.\nSecond line.')).toBe(
+      'First paragraph.\nSecond line.'
+    );
+  });
+
+  it('drops one leading H1 even without a blank line after it', () => {
+    expect(documentPreviewSource('# Title\nProse straight after the heading.')).toBe(
+      'Prose straight after the heading.'
+    );
+  });
+
+  it('keeps a leading H2 and the rest of the source', () => {
+    expect(documentPreviewSource('## Verdict\n\nPASS — two findings.')).toBe(
+      '## Verdict\n\nPASS — two findings.'
+    );
+  });
+
+  it('keeps prose-only source unchanged', () => {
+    expect(documentPreviewSource('Passage text only.')).toBe('Passage text only.');
+  });
+
+  it('drops blank prefix lines before the heading', () => {
+    expect(documentPreviewSource('\n\n# Title\n\nProse.')).toBe('Prose.');
+  });
+
+  it('preserves CRLF after the heading', () => {
+    expect(documentPreviewSource('# Title\r\n\r\nProse.\r\n')).toBe('Prose.\r\n');
+  });
+
+  it('drops a closed initial frontmatter block', () => {
+    expect(documentPreviewSource('---\ntitle: x\n---\n\n# Title\n\nProse.')).toBe('Prose.');
+  });
+
+  it('keeps an unclosed frontmatter block', () => {
+    const input = '---\ntitle: x\n\n# Title\n\nProse.';
+    expect(documentPreviewSource(input)).toBe(input);
+  });
+
+  it('does not treat a leading fence as a heading', () => {
+    const input = '```\n# Not a title\n```\n\nProse.';
+    expect(documentPreviewSource(input)).toBe(input);
+  });
+
+  it('returns empty source for a title-only document', () => {
+    expect(documentPreviewSource('# Only a title\n')).toBe('');
+  });
+
+  it('returns empty source for empty input', () => {
+    expect(documentPreviewSource('')).toBe('');
+  });
+
+  it('returns empty source for blank input', () => {
+    expect(documentPreviewSource('\n\n   \n')).toBe('');
+  });
+});
+
+describe('planDocumentExcerpts — preview caps', () => {
+  it('caps every body at 240 and the set at 1,440 with the preview arguments', () => {
+    expect(DOCUMENT_PREVIEW_MAX_CHARS).toBe(240);
+    expect(DOCUMENT_PREVIEW_MAX_CHARS_PER_SET).toBe(1440);
+    const candidates = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((letter, index) => ({
+      key: `key-${index}`,
+      body: letter.repeat(5000),
+    }));
+    const planned = planDocumentExcerpts(candidates, 1440, 240);
+    for (let index = 0; index < 6; index += 1) {
+      expect(planned.get(`key-${index}`)).toEqual({
+        text: `${candidates[index]!.body.slice(0, 240)}${DOCUMENT_EXCERPT_MARKER}`,
+        truncated: true,
+      });
+    }
+    expect(planned.get('key-6')).toBe('omitted');
+  });
+
+  it('cuts the last preview by the remaining set budget', () => {
+    const planned = planDocumentExcerpts(
+      [
+        { key: 'key-0', body: 'a'.repeat(5000) },
+        { key: 'key-1', body: 'b'.repeat(5000) },
+      ],
+      300,
+      240
+    );
+    expect(planned.get('key-0')).toEqual({
+      text: `${'a'.repeat(240)}${DOCUMENT_EXCERPT_MARKER}`,
+      truncated: true,
+    });
+    expect(planned.get('key-1')).toEqual({
+      text: `${'b'.repeat(60)}${DOCUMENT_EXCERPT_MARKER}`,
+      truncated: true,
+    });
+  });
+
+  it('omits every preview when the set budget is zero', () => {
+    const planned = planDocumentExcerpts([{ key: 'key-0', body: 'body' }], 0, 240);
+    expect(planned.get('key-0')).toBe('omitted');
   });
 });

@@ -1,20 +1,28 @@
 /**
- * Document history rendering — the one rule that bounds a document body in agent
- * history, and the two profile formats that print it.
+ * Document bodies and previews — the one rule that bounds a document read, the two
+ * profile formats that print the history body, and the preview-source preparation
+ * the webapp feed uses.
  *
  * A `type: 'document'` row stores a label and a citation, never a body
  * (decision 12 of memory/architecture/document-artifacts.md). The agent-facing
  * history surfaces therefore show a bounded excerpt of the *pinned* version, read
  * at render time, plus the exact command that prints the whole document. One rule
  * serves both profiles so `chatroom messages download` and `chatroom context`
- * can never disagree.
+ * can never disagree. The webapp feed asks for the same pinned version under a
+ * smaller budget (`DOCUMENT_PREVIEW_*`) and gets preview source instead of the body.
  *
  * Constraints:
  * - Pure: no `ctx`, no database, no I/O. Batching and reads live in `enrichMessages`.
- * - The budget is per rendered set (one page, one context window), which is why
- *   `planDocumentExcerpts` takes the whole newest-first set at once.
- * - The body is passed through verbatim: the only edit is `trimEnd()` at the cut
- *   plus `DOCUMENT_EXCERPT_MARKER`. No reflow, no summarising, no CRLF normalisation.
+ * - The budget is per rendered set — one history page, one context window, one
+ *   paginated fetch batch or one tail response — which is why
+ *   `planDocumentExcerpts` takes the whole newest-first set at once and why both
+ *   caps are arguments.
+ * - The history body is passed through verbatim: the only edit is `trimEnd()` at the
+ *   cut plus `DOCUMENT_EXCERPT_MARKER`. No reflow, no summarising, no CRLF
+ *   normalisation. Preview source is the one other preparation
+ *   (`documentPreviewSource`): it drops a closed initial frontmatter block and one
+ *   leading H1 so a long title cannot spend the preview allowance. Stored content
+ *   is never rewritten.
  */
 
 import {
@@ -37,8 +45,13 @@ export const DOCUMENT_RENDER_MAX_BODIES = 6;
 // fallow-ignore-next-line unused-export
 export const DOCUMENT_RENDER_MAX_CHARS = 12000;
 /** Appended after a cut body so a reader can tell the document continues. */
-// fallow-ignore-next-line unused-export
 export const DOCUMENT_EXCERPT_MARKER = '\n\n[… truncated …]';
+/** Per preview: the most preview-source characters one preview may carry. */
+export const DOCUMENT_PREVIEW_MAX_CHARS = 240;
+/** Per returned set: the most document previews that are read at all. */
+export const DOCUMENT_PREVIEW_MAX_BODIES = 6;
+/** Per returned set: the most preview-source characters in total. */
+export const DOCUMENT_PREVIEW_MAX_CHARS_PER_SET = 1440;
 
 /** The room facts both formatters need; `attachmentContext` in `serialize-message.ts` matches it. */
 export interface DocumentRenderContext {
@@ -103,19 +116,86 @@ export function selectDocumentBodyCandidates<T extends { _id: string; _creationT
     .slice(0, maxBodies);
 }
 
+/** One source line: `text` has no trailing newline or carriage return. */
+interface PreviewLine {
+  /** The line content, with a trailing `\r` removed; `start`/`end` are raw offsets. */
+  text: string;
+  /** First character of the line. */
+  start: number;
+  /** Index of the character after the line's newline (or `content.length`). */
+  end: number;
+}
+
+const PREVIEW_FRONTMATTER_DELIMITER = '---';
+/** ATX H1 exactly as `deriveDocumentLabel` recognises one: `# ` or `#\t`. */
+const PREVIEW_H1_PATTERN = /^#[ \t]/;
+
+/** The line starting at `from`, or `null` past the end. Offsets only — no whole-document arrays. */
+// fallow-ignore-next-line complexity
+function previewLineAt(content: string, from: number): PreviewLine | null {
+  if (from >= content.length) return null;
+  const newline = content.indexOf('\n', from);
+  const end = newline === -1 ? content.length : newline + 1;
+  const raw = content.slice(from, newline === -1 ? content.length : newline);
+  return { text: raw.endsWith('\r') ? raw.slice(0, -1) : raw, start: from, end };
+}
+
+/** `content` after a *closed* leading YAML frontmatter block; unchanged when it is unclosed. */
+// fallow-ignore-next-line complexity
+function afterClosedFrontmatter(content: string): string {
+  let line = previewLineAt(content, 0);
+  while (line !== null && line.text.trim().length === 0) line = previewLineAt(content, line.end);
+  if (line === null || line.text.trim() !== PREVIEW_FRONTMATTER_DELIMITER) return content;
+  let scan = previewLineAt(content, line.end);
+  while (scan !== null) {
+    if (scan.text.trim() === PREVIEW_FRONTMATTER_DELIMITER) return content.slice(scan.end);
+    scan = previewLineAt(content, scan.end);
+  }
+  return content;
+}
+
+/** `content` from its first non-blank line. */
+function afterBlankLines(content: string): string {
+  let line = previewLineAt(content, 0);
+  while (line !== null && line.text.trim().length === 0) line = previewLineAt(content, line.end);
+  return line === null ? '' : content.slice(line.start);
+}
+
+/** `content` after one leading unfenced `# ` heading and the blank lines that follow it. */
+function afterLeadingHeading(content: string): string {
+  const line = previewLineAt(content, 0);
+  if (line === null || !PREVIEW_H1_PATTERN.test(line.text.trimStart())) return content;
+  return afterBlankLines(content.slice(line.end));
+}
+
+/**
+ * The preview source of a stored document: the stored content minus a closed initial
+ * frontmatter block, its blank prefix lines and one immediately leading unfenced `# `
+ * heading (with the blank lines after it). `## ` and later headings are kept, an
+ * unclosed frontmatter block is kept, a leading fence is not a heading, and CRLF is
+ * preserved. Stored content is never rewritten — this only prepares what one preview
+ * reads, so a long document title cannot spend the whole preview allowance.
+ */
+export function documentPreviewSource(content: string): string {
+  return afterLeadingHeading(afterBlankLines(afterClosedFrontmatter(content)));
+}
+
 /**
  * Allocates the per-set character budget newest-first. Body characters are counted
- * (the marker is envelope decoration, not body), so 2000 × 6 === 12000 exactly and
- * the count cap and the character cap meet at the boundary.
+ * (the marker is envelope decoration, not body), so the history defaults
+ * 2000 × 6 === 12000 exactly and the count cap and the character cap meet at the
+ * boundary. `maxCharsPerBody` is the per-item cap: history keeps its 2 000 default,
+ * a preview passes `DOCUMENT_PREVIEW_MAX_CHARS`.
  */
 export function planDocumentExcerpts(
   newestFirst: readonly { key: string; body: string }[],
-  maxCharsPerSet: number = DOCUMENT_RENDER_MAX_CHARS
+  maxCharsPerSet: number = DOCUMENT_RENDER_MAX_CHARS,
+  maxCharsPerBody: number = DOCUMENT_EXCERPT_MAX_CHARS
 ): Map<string, DocumentExcerpt | 'omitted'> {
   const planned = new Map<string, DocumentExcerpt | 'omitted'>();
   let used = 0;
   for (const candidate of newestFirst) {
-    const excerpt = planOneExcerpt(candidate.body, maxCharsPerSet - used);
+    const excerpt = planOneExcerpt(candidate.body, maxCharsPerSet - used, maxCharsPerBody);
     planned.set(candidate.key, excerpt);
     if (excerpt !== 'omitted') used += excerptBodyChars(excerpt);
   }
@@ -123,10 +203,14 @@ export function planDocumentExcerpts(
 }
 
 /** One candidate's share of the budget; `omitted` when the set is spent or the body is blank. */
-function planOneExcerpt(body: string, remaining: number): DocumentExcerpt | 'omitted' {
+function planOneExcerpt(
+  body: string,
+  remaining: number,
+  maxCharsPerBody: number
+): DocumentExcerpt | 'omitted' {
   if (remaining <= 0) return 'omitted';
   if (body.trim().length === 0) return 'omitted';
-  return excerptDocumentBody(body, Math.min(DOCUMENT_EXCERPT_MAX_CHARS, remaining));
+  return excerptDocumentBody(body, Math.min(maxCharsPerBody, remaining));
 }
 
 /** Body characters count; the truncation marker is envelope decoration, not body. */
