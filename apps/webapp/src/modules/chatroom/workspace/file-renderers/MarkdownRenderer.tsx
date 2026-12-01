@@ -9,6 +9,7 @@ import {
   MarkdownWorkspaceLinkScope,
   markdownLinkClassNames,
   proseClassNames,
+  workspaceFileLinkButtonClassNames,
 } from '../../components/markdown-utils';
 import { useWorkspaceFileLink } from '../../context/WorkspaceFileLinkContext';
 import { resolveFileLocationFromBase } from '../utils/fileLocation';
@@ -43,7 +44,7 @@ function BaseAwareMarkdownLink({
     <MarkdownWorkspaceLinkScope>
       <button
         type="button"
-        className={`${markdownLinkClassNames} cursor-pointer bg-transparent border-0 p-0 text-sm break-words whitespace-pre-wrap [overflow-wrap:anywhere] text-left`}
+        className={workspaceFileLinkButtonClassNames}
         onClick={() => {
           const location = resolveFileLocationFromBase(baseFilePath, href);
           if (location) onOpenFile(location);

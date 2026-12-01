@@ -52,6 +52,25 @@ describe('markdown workspace links', () => {
     expect(screen.getByRole('button')).toHaveTextContent('docs/memory.md');
   });
 
+  it('renders a workspace path button that can break inside a long path', () => {
+    const longPath =
+      'apps/webapp/src/modules/chatroom/lib/messageExport/buildMessageMarkdownDownload.ts';
+    render(
+      <WorkspaceFileLinkProvider onOpenFile={() => {}}>
+        <Markdown components={fullMarkdownComponents}>{`\`${longPath}\``}</Markdown>
+      </WorkspaceFileLinkProvider>
+    );
+
+    const button = screen.getByRole('button');
+    // `overflow-wrap: anywhere` collapses the inline-block's min-content width so a long path can
+    // wrap; `.break-words` is emitted later in `@layer utilities` and would silently win, so the
+    // two must never appear in the same class list.
+    expect(button.className).toContain('[overflow-wrap:anywhere]');
+    expect(button.className).not.toContain('break-words');
+    // A wrap inserts no characters: the DOM text is the exact stored path.
+    expect(button.textContent).toBe(longPath);
+  });
+
   it('does not nest buttons in explorer markdown preview with relative links', () => {
     render(
       <WorkspaceFileLinkProvider onOpenFile={() => {}} baseFilePath="apps/adtech/README.md">

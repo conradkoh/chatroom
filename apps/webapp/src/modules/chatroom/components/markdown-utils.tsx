@@ -47,6 +47,27 @@ export const markdownLinkClassNames =
   'text-chatroom-status-info no-underline hover:text-chatroom-accent transition-colors';
 
 /**
+ * Class list for a workspace path rendered as a link button.
+ *
+ * Constraints:
+ * - The element is a `<button>`, i.e. an `inline-block`: it is shrink-to-fit and floored at its
+ *   **min-content** width. `overflow-wrap: anywhere` is the only value that collapses that floor
+ *   to a single character, which is what lets a long path wrap inside its container instead of
+ *   widening it (`FixedModalBody` is `overflow-y-auto`, so its `overflow-x` computes to `auto`
+ *   and any wider child becomes a sideways scroll region).
+ * - Never pair this with `break-words`. `.break-words` is emitted after
+ *   `.\[overflow-wrap\:anywhere\]` in the same `@layer utilities` at equal specificity, so it
+ *   silently wins and the path overflows again — that is exactly the defect this list fixes.
+ * - `whitespace-pre-wrap` keeps the path's own spacing while still allowing the break, and a
+ *   wrap inserts no characters: the rendered text stays the exact stored path, so selection and
+ *   copy are unchanged.
+ * - The layout claim is proven in the browser by
+ *   `apps/webapp/tests/e2e/specs/downstream/document-overflow.spec.ts`; jsdom cannot see layout,
+ *   so `markdown-utils.test.tsx` pins this class list only.
+ */
+export const workspaceFileLinkButtonClassNames = `${markdownLinkClassNames} cursor-pointer bg-transparent border-0 p-0 text-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-left`;
+
+/**
  * Tailwind Typography decorates inline `code` with `::before`/`::after` backticks.
  * Those glyphs are not part of the DOM text, so selection/copy omits them — disable here.
  */
@@ -125,7 +146,7 @@ function WorkspaceFileLinkButton({ href, children }: { href: string; children: R
     <MarkdownWorkspaceLinkScope>
       <button
         type="button"
-        className={`${markdownLinkClassNames} cursor-pointer bg-transparent border-0 p-0 text-sm break-words whitespace-pre-wrap [overflow-wrap:anywhere] text-left`}
+        className={workspaceFileLinkButtonClassNames}
         onClick={() => {
           const location = parseFileLocation(href);
           if (location) onOpenFile(location);
