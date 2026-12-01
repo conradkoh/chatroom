@@ -9,6 +9,7 @@ import { getConvexUrl } from '../../support/env';
 import { TAG_DOWNSTREAM } from '../../support/tags';
 
 const PRD_TITLE = 'PRD: Documents in the room';
+const PRD_TITLE_TWO = 'PRD: Second document in the room';
 const V1_MARKER = 'V1 marker: the room lists its documents.';
 const V2_MARKER = 'V2 marker: the room lists its documents, revised.';
 
@@ -56,6 +57,7 @@ const PRD_V1 = [
 ].join('\n');
 
 const PRD_V2 = PRD_V1.replace(V1_MARKER, V2_MARKER);
+const PRD_V1_TWO = PRD_V1.replace(`# ${PRD_TITLE}`, `# ${PRD_TITLE_TWO}`);
 
 type Seed = {
   client: ConvexHttpClient;
@@ -101,7 +103,6 @@ async function seed(page: Page): Promise<Seed> {
     senderRole: 'product-manager',
     kind: 'prd',
     content: PRD_V1,
-    filename: 'room-documents.md',
   });
   for (const description of ['Handoff notes A', 'Handoff notes B']) {
     await client.mutation(api.documents.publish, {
@@ -110,7 +111,6 @@ async function seed(page: Page): Promise<Seed> {
       senderRole: 'product-manager',
       kind: 'note',
       content: `# ${description}\n\nBody of ${description}.`,
-      description,
     });
   }
   return { client, sessionId, chatroomId, documentId: published.documentId };
@@ -191,22 +191,13 @@ test.describe('Documents in the room', { tag: [TAG_DOWNSTREAM] }, () => {
 
     const citation = page.getByTestId('document-citation');
     await expect(citation).toHaveText(`${documentId}@1`);
+    await expect(page.getByTestId('document-citation-resolution')).toHaveCount(0);
 
     await page.getByTestId('document-copy-citation').click();
     await expect(page.getByTestId('document-copy-citation')).toHaveText('Copied');
 
-    let clipboardText: string | null = null;
-    try {
-      clipboardText = await page.evaluate(() => navigator.clipboard.readText());
-    } catch {
-      clipboardText = null;
-    }
-    if (clipboardText !== null) {
-      expect(clipboardText).toBe(`${documentId}@1`);
-    } else {
-      // The runner denied clipboard.readText; the citation text plus the Copied state stand in.
-      await expect(citation).toHaveText(`${documentId}@1`);
-    }
+    const clipboardText = await page.evaluate(() => navigator.clipboard.readText());
+    expect(clipboardText).toBe(`${documentId}@1`);
   });
 
   test('Escape closes the viewer and returns focus to the row', async ({
@@ -256,9 +247,17 @@ test.describe('Documents in the room', { tag: [TAG_DOWNSTREAM] }, () => {
     await page.getByRole('button', { name: 'View version 1' }).click();
     await expect(page.getByTestId('document-markdown')).toContainText('V1 marker');
     await expect(page.getByTestId('document-citation')).toHaveText(`${documentId}@1`);
+    await expect(page.getByTestId('document-citation-resolution')).toHaveText(
+      'Resolves to v2 (current version)'
+    );
+
+    await page.getByTestId('document-copy-citation').click();
+    const pinnedClipboard = await page.evaluate(() => navigator.clipboard.readText());
+    expect(pinnedClipboard).toBe(`${documentId}@1`);
 
     await page.getByRole('button', { name: 'Show latest version' }).click();
     await expect(page.getByTestId('document-markdown')).toContainText('V2 marker');
+    await expect(page.getByTestId('document-citation-resolution')).toHaveCount(0);
 
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -277,6 +276,13 @@ test.describe('Documents in the room', { tag: [TAG_DOWNSTREAM] }, () => {
     await expect(rows).toHaveCount(3);
     await expect(rows.first()).toContainText('Handoff notes B');
 
+    // Every label is the one the canonical publish derived from the content's H1.
+    const labels = await section.getByTestId('documents-row-label').allTextContents();
+    expect(labels).toContain(PRD_TITLE);
+    expect(labels).toContain('Handoff notes A');
+    expect(labels).toContain('Handoff notes B');
+    await expect(prdRows(page).getByTestId('timeline-document-label')).toHaveText(PRD_TITLE);
+
     const documentId = await rows.first().getAttribute('data-document-id');
     await rows.first().click();
 
@@ -285,6 +291,52 @@ test.describe('Documents in the room', { tag: [TAG_DOWNSTREAM] }, () => {
 
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('two PRDs in one room show their own labels and an explicit description wins', async ({
+    authenticatedPage: page,
+  }) => {
+    const { client, sessionId, chatroomId } = await seed(page);
+    await openRoom(page, chatroomId);
+
+    await client.mutation(api.documents.publish, {
+      sessionId,
+      chatroomId,
+      senderRole: 'product-manager',
+      kind: 'prd',
+      content: PRD_V1_TWO,
+    });
+    await client.mutation(api.documents.publish, {
+      sessionId,
+      chatroomId,
+      senderRole: 'product-manager',
+      kind: 'note',
+      content: '# Handoff notes C\n\nBody of Handoff notes C.',
+      description: 'Override label C',
+    });
+
+    const section = page.getByTestId('documents-sidebar-section');
+    await expect(section.getByText('Documents (5)')).toBeVisible();
+
+    // The sidebar previews the three newest; the full list carries every label `documents.list` projects.
+    await section.getByRole('button', { name: 'View More (2 more items)' }).click();
+    const surfaceLabels = await page.getByTestId('documents-row-label').allTextContents();
+    // Two PRDs, two labels: the defect this package fixes was both rendering as `prd`.
+    expect(surfaceLabels).toContain(PRD_TITLE);
+    expect(surfaceLabels).toContain(PRD_TITLE_TWO);
+    // A supplied description is honoured on the version that supplied it.
+    expect(surfaceLabels).toContain('Override label C');
+    expect(surfaceLabels).not.toContain('Handoff notes C');
+
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // The timeline rows carry the same strings the surface shows.
+    const timelineLabels = await page.getByTestId('timeline-document-label').allTextContents();
+    expect(timelineLabels).toContain(PRD_TITLE);
+    expect(timelineLabels).toContain(PRD_TITLE_TWO);
+    expect(timelineLabels).toContain('Override label C');
+    expect(timelineLabels).not.toContain('Handoff notes C');
   });
 
   test('the section reacts to a new publish and the list modal hands off to the viewer', async ({
@@ -302,7 +354,6 @@ test.describe('Documents in the room', { tag: [TAG_DOWNSTREAM] }, () => {
       senderRole: 'product-manager',
       kind: 'note',
       content: '# Handoff notes C\n\nBody of Handoff notes C.',
-      description: 'Handoff notes C',
     });
 
     await expect(section.getByText('Documents (4)')).toBeVisible();
