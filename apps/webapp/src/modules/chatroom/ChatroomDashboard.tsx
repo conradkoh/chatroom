@@ -2175,7 +2175,10 @@ function ChatroomDashboardContent({
                         )
                       ) : activeView === 'documents' ? (
                         /* Documents — the room's generated documents replace the whole workspace area */
-                        <DocumentsView chatroomId={chatroomId as Id<'chatroom_rooms'>} />
+                        <DocumentsView
+                          key={chatroomId}
+                          chatroomId={chatroomId as Id<'chatroom_rooms'>}
+                        />
                       ) : (
                         /* Explorer view — file tabs + content or empty state (no split) */
                         <ExplorerContent
