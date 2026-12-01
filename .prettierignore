@@ -14,3 +14,7 @@ coverage
 # Convex codegen (glob + explicit backend path)
 **/convex/_generated/**
 services/backend/convex/_generated/**
+
+# Decision records keep stable decision ids (an id is an address, and a gap is deliberate).
+# Prettier renumbers ordered lists, which would silently rewrite them.
+memory/**
