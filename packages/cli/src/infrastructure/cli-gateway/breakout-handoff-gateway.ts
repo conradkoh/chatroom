@@ -41,6 +41,7 @@ function requestBody(args: HandoffArgs): Record<string, unknown> {
     targetRole: args.targetRole,
     content: args.content,
     ...(args.attachedFileIds ? { attachedFileIds: args.attachedFileIds } : {}),
+    ...(args.attachedArtifactIds ? { attachedArtifactIds: args.attachedArtifactIds } : {}),
   };
 }
 

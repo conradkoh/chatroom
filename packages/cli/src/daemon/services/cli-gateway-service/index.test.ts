@@ -82,6 +82,17 @@ describe('CLI gateway service', () => {
     });
   });
 
+  test('passes attachedArtifactIds through to the backend mutation unchanged', async () => {
+    const events: string[] = [];
+    const { service, mutation } = createService({ success: true, newTaskId: null }, events);
+
+    await service.handoff({ ...args, attachedArtifactIds: ['a1', 'a2'] });
+
+    expect(mutation.mock.calls[0]?.[1]).toMatchObject({
+      attachedArtifactIds: ['a1', 'a2'],
+    });
+  });
+
   test('updates task service and adopts the next task before resolving', async () => {
     const events: string[] = [];
     const { service, loadAssignedTaskForAction, recordHandoffOutcome, logs } = createService(

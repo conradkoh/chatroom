@@ -27,15 +27,18 @@ import type {
   HandoffGatewayOps,
   HandoffResult,
 } from './deps.js';
+import { resolveDocumentReferences } from './documents.js';
 import { LocalDaemonServerError } from '../../commands/diagnostics/local-daemon.js';
 import { resolveHandoffGateway } from '../../infrastructure/cli-gateway/handoff-gateway.js';
 import { createConvexCommandDeps } from '../../infrastructure/deps/create-convex-command-deps.js';
 import { createConvexFileAttachmentUploader } from '../../infrastructure/file-attachments/convex-file-attachment-uploader.js';
 import {
+  BackendService,
   CliGatewayService,
   commandServicesLayerFromDeps,
   requireSessionForChatroomEffect,
   SessionService,
+  type BackendServiceShape,
 } from '../../infrastructure/services/index.js';
 import { formatAuthError, formatChatroomIdError } from '../../utils/error-formatting.js';
 import type { CommandSurface } from '../agent-command-surface/command-binding.js';
@@ -52,6 +55,8 @@ export interface HandoffOptions {
   nextRole: string;
   /** Local paths to attach; only valid when `nextRole` is `user`. */
   attachFiles?: string[] | undefined;
+  /** Documents to reference, each `<documentId>` or `<documentId>@<version>`. */
+  attachDocuments?: string[] | undefined;
   /** CLI invocation printed in failure hints (default `chatroom`). */
   cliInvocation?: string | undefined;
   /** Surface the follow-up prompt is rendered for (default `main`). */
@@ -93,6 +98,16 @@ export type HandoffError =
       readonly filename: string;
       readonly code: string;
       readonly message: string;
+    }
+  | {
+      readonly _tag: 'DocumentReferenceInvalid';
+      readonly reference: string;
+      readonly reason: string;
+    }
+  | {
+      readonly _tag: 'DocumentReferenceNotFound';
+      readonly documentId: string;
+      readonly message: string;
     };
 
 // ─── Default Deps Factory ──────────────────────────────────────────────────
@@ -116,6 +131,7 @@ type HandoffRequest = {
   content: string;
   targetRole: string;
   attachedFileIds?: string[] | undefined;
+  attachedArtifactIds?: string[] | undefined;
 };
 
 /** Maps a thrown gateway failure onto the typed `HandoffFailed` variant. */
@@ -214,6 +230,20 @@ function uploadHandoffFiles(
 }
 
 /**
+ * Resolves `--attach-document` values to storable artifact version ids. Runs before
+ * any upload so a bad reference downloads and writes nothing.
+ */
+function resolveHandoffDocuments(
+  backend: BackendServiceShape,
+  sessionId: string,
+  chatroomId: string,
+  references: readonly string[]
+): Effect.Effect<string[] | undefined, HandoffError> {
+  if (references.length === 0) return Effect.succeed(undefined);
+  return resolveDocumentReferences({ backend, sessionId, chatroomId, references });
+}
+
+/**
  * Pure Effect program — no process.exit, no console.error inside.
  * All errors are typed; caller decides how to handle them.
  */
@@ -222,14 +252,29 @@ export const handoffEffect = (
   chatroomId: string,
   options: HandoffOptions,
   attachmentUploader?: FileAttachmentUploaderOps
-): Effect.Effect<void, HandoffError, CliGatewayService | SessionService> =>
+): Effect.Effect<void, HandoffError, BackendService | CliGatewayService | SessionService> =>
   // fallow-ignore-next-line complexity
   Effect.gen(function* () {
     const session = yield* SessionService;
     const gateway = yield* CliGatewayService;
-    const { role, message, nextRole, attachFiles = [], commandSurface = 'main' } = options;
+    const backend = yield* BackendService;
+    const {
+      role,
+      message,
+      nextRole,
+      attachFiles = [],
+      attachDocuments = [],
+      commandSurface = 'main',
+    } = options;
 
     const sessionId = yield* requireSessionForChatroomEffect({ chatroomId });
+    // References resolve before uploads: a bad one must download and write nothing.
+    const attachedArtifactIds = yield* resolveHandoffDocuments(
+      backend,
+      sessionId,
+      chatroomId,
+      attachDocuments
+    );
     const attachedFileIds = yield* uploadHandoffFiles(attachmentUploader, {
       sessionId,
       chatroomId,
@@ -247,6 +292,7 @@ export const handoffEffect = (
         content: message,
         targetRole: nextRole,
         ...(attachedFileIds ? { attachedFileIds } : {}),
+        ...(attachedArtifactIds ? { attachedArtifactIds } : {}),
       },
       uploader: attachmentUploader,
       sessionId,
@@ -397,11 +443,26 @@ function printAttachmentFailure(err: AttachmentFailure): void {
   printAttachmentUploadFailure(err);
 }
 
+type DocumentReferenceFailure = Extract<
+  HandoffError,
+  { _tag: 'DocumentReferenceInvalid' | 'DocumentReferenceNotFound' }
+>;
+
+function printDocumentReferenceFailure(err: DocumentReferenceFailure): void {
+  if (err._tag === 'DocumentReferenceInvalid') {
+    console.error(`\n❌ ERROR: Cannot attach document "${err.reference}": ${err.reason}`);
+    return;
+  }
+  console.error(`\n❌ ERROR: ${err.message}`);
+  console.error("\n💡 List this room's documents to find the id.");
+}
+
 /**
  * Maps typed errors to console.error + process.exit(1) effects.
  * This is the ONLY place process.exit is called in the Effect pipeline.
  */
 function handleHandoffError(err: HandoffError, invocation: string): Effect.Effect<void> {
+  // fallow-ignore-next-line complexity
   return Effect.sync(() => {
     if (handleSessionError(err)) {
       process.exit(1);
@@ -414,6 +475,10 @@ function handleHandoffError(err: HandoffError, invocation: string): Effect.Effec
         break;
       case 'HandoffRejected':
         printHandoffRejected(err, invocation);
+        break;
+      case 'DocumentReferenceInvalid':
+      case 'DocumentReferenceNotFound':
+        printDocumentReferenceFailure(err);
         break;
       default:
         printAttachmentFailure(err);

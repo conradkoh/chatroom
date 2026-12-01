@@ -75,6 +75,21 @@ describe('createBreakoutHandoffGateway', () => {
     }
   });
 
+  it('forwards attached document ids on the wire body', async () => {
+    const fetchImpl = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+      lastBody = JSON.parse(String(init?.body));
+      return new Response(JSON.stringify({ ok: true, data: { success: true } }));
+    });
+    const gateway = createBreakoutHandoffGateway({
+      url: 'http://127.0.0.1:1',
+      fetch: fetchImpl as unknown as typeof fetch,
+    });
+
+    await gateway.handoff({ ...ARGS, attachedArtifactIds: ['a1', 'a2'] });
+
+    expect(lastBody).toMatchObject({ attachedArtifactIds: ['a1', 'a2'] });
+  });
+
   it('reports BREAKOUT_GATEWAY_UNAVAILABLE when the gateway is unreachable', async () => {
     // Port 1 is never a listener; the connection is refused immediately.
     const gateway = createBreakoutHandoffGateway({ url: 'http://127.0.0.1:1' });

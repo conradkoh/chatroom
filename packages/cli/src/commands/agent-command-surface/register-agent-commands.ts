@@ -194,6 +194,12 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
       collectMultiValueOption,
       []
     )
+    .option(
+      '--attach-document <id>',
+      'Document to reference, as <documentId> or <documentId>@<version> (repeatable)',
+      collectMultiValueOption,
+      []
+    )
     // fallow-ignore-next-line complexity
     .action(
       async (options: {
@@ -201,6 +207,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
         role?: string;
         nextRole?: string;
         attachFile?: string[] | undefined;
+        attachDocument?: string[] | undefined;
       }) => {
         const missing = [
           ['--chatroom-id', options.chatroomId],
@@ -248,6 +255,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
           message,
           nextRole,
           attachFiles: options.attachFile ?? [],
+          attachDocuments: options.attachDocument ?? [],
           cliInvocation: invocation,
           commandSurface: binding.surface,
         });

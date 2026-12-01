@@ -31,6 +31,8 @@ export interface HandoffGatewayOps {
     targetRole: string;
     /** Bound attachment ids, in the order the files were supplied. */
     attachedFileIds?: string[] | undefined;
+    /** Version-pinned artifact ids the handoff references, in the order supplied. */
+    attachedArtifactIds?: string[] | undefined;
   }): Promise<HandoffResult>;
 }
 

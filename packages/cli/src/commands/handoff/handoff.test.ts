@@ -383,5 +383,86 @@ describe('handoffEffect', () => {
     expect(uploadBytes).not.toHaveBeenCalled();
     expect(discardUploads).not.toHaveBeenCalled();
     expect(gateway.mock.calls[0]?.[0]).not.toHaveProperty('attachedFileIds');
+    expect(gateway.mock.calls[0]?.[0]).not.toHaveProperty('attachedArtifactIds');
+  });
+});
+
+describe('handoff document references', () => {
+  const validChatroomId = 'jn7fmvz7sd76z5wwgj1m7ty6vd7z81x2';
+  const validOptions: HandoffOptions = {
+    role: 'planner',
+    message: 'Handoff message',
+    nextRole: 'builder',
+  };
+
+  /** Layer whose backend answers `documents.get` / `artifacts.getVersions`. */
+  function makeDocumentLayer(gateway: HandoffGatewayOps, query: (endpoint: any, args: any) => any) {
+    return Layer.mergeAll(
+      Layer.succeed(BackendService, {
+        query: vi.fn(query),
+        mutation: vi.fn(() => Effect.succeed(null) as any),
+        action: vi.fn(() => Effect.succeed(null) as any),
+      }),
+      CliGatewayServiceLive(gateway),
+      makeTestSession({ sessionId: 'test-session' })
+    );
+  }
+
+  function documentView(overrides: Record<string, unknown> = {}) {
+    return { id: 'resolved-id', kind: 'design', groupId: 'group-1', ...overrides };
+  }
+
+  test('passes resolved document ids to the gateway', async () => {
+    const gateway = vi.fn(async (_args: Parameters<HandoffGatewayOps['handoff']>[0]) => ({
+      success: true,
+    }));
+    const query = vi.fn((_endpoint: any, args: any) =>
+      Effect.succeed('artifactGroupId' in args ? [] : documentView())
+    );
+    const { uploader, beginUpload } = createFakeUploader();
+
+    const exit = await Effect.runPromiseExit(
+      handoffEffect(
+        validChatroomId,
+        { ...validOptions, attachDocuments: ['doc_1'] },
+        uploader
+      ).pipe(Effect.provide(makeDocumentLayer({ handoff: gateway }, query)))
+    );
+
+    expect(exit._tag).toBe('Success');
+    expect(gateway).toHaveBeenCalledWith(
+      expect.objectContaining({ attachedArtifactIds: ['resolved-id'] })
+    );
+    expect(beginUpload).not.toHaveBeenCalled();
+  });
+
+  test('refuses an invalid reference before any upload or gateway call', async () => {
+    const gateway = vi.fn(async () => ({ success: true }));
+    const query = vi.fn((_endpoint: any, _args: any) => Effect.succeed(documentView()));
+    const { uploader, beginUpload, uploadBytes, discardUploads } = createFakeUploader();
+
+    await withTempAttachments(async (paths) => {
+      const exit = await Effect.runPromiseExit(
+        handoffEffect(
+          validChatroomId,
+          { ...validOptions, attachDocuments: ['doc_1@x'], attachFiles: paths },
+          uploader
+        ).pipe(Effect.provide(makeDocumentLayer({ handoff: gateway }, query)))
+      );
+
+      expect(exit._tag).toBe('Failure');
+      if (exit._tag === 'Failure') {
+        const error = Cause.findErrorOption(exit.cause).pipe((option) =>
+          option._tag === 'Some' ? option.value : null
+        ) as HandoffError | null;
+        expect(error?._tag).toBe('DocumentReferenceInvalid');
+      }
+    });
+
+    expect(query).not.toHaveBeenCalled();
+    expect(gateway).not.toHaveBeenCalled();
+    expect(beginUpload).not.toHaveBeenCalled();
+    expect(uploadBytes).not.toHaveBeenCalled();
+    expect(discardUploads).not.toHaveBeenCalled();
   });
 });

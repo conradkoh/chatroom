@@ -42,6 +42,7 @@ const handoffBodySchema = z.object({
   targetRole: z.string().min(1),
   content: z.string(),
   attachedFileIds: z.array(z.string()).optional(),
+  attachedArtifactIds: z.array(z.string()).optional(),
 });
 
 type HandoffBody = z.infer<typeof handoffBodySchema>;

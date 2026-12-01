@@ -116,6 +116,22 @@ describe('startBreakoutGatewayServer', () => {
     }
   });
 
+  it('passes attachedArtifactIds through', async () => {
+    const { handle, handoff } = await start();
+    try {
+      await call(handle.port, {
+        body: body({ attachedArtifactIds: ['a1', 'a2'] }),
+        authorization: `Bearer ${SESSION}`,
+      });
+
+      expect(handoff).toHaveBeenCalledWith(
+        expect.objectContaining({ attachedArtifactIds: ['a1', 'a2'] })
+      );
+    } finally {
+      await handle.stop();
+    }
+  });
+
   it('refuses a mismatched bearer with 401 and never calls handoff', async () => {
     const { handle, handoff } = await start();
     try {
