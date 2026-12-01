@@ -570,8 +570,12 @@ const breakoutCredentialCommand = machineCommand
   .description('Store or remove a provider credential used by breakout room containers');
 
 const BREAKOUT_CREDENTIAL_HELP = `
-The secret is read from piped stdin, or from a hidden prompt in a terminal. It is
-never accepted as a command-line option and is never printed.
+The secret is read from piped stdin until EOF, or from a hidden prompt in a
+terminal. It is never accepted as a command-line option and is never printed.
+A pipe read is announced immediately; both modes allow 600 seconds in total for
+credential input, including a slow browser setup. Override that limit with
+--input-timeout-seconds <seconds> (1–86400). In a terminal, Enter or Ctrl-D
+submits and Ctrl-C cancels (exit 130).
 
   claude setup-token | chatroom machine breakout-credential set
   chatroom machine breakout-credential set --api-key   # ANTHROPIC_API_KEY instead
@@ -587,12 +591,19 @@ It is stored only on this machine (~/.chatroom/breakout/credentials.json, mode
 read for anthropic. The chatroom backend records only whether a credential is
 configured and its kind.
 
+set and remove print local confirmation before reporting that presence to the
+backend. The report is limited to 10 seconds: a confirmed report exits 0, while a
+failed or timed-out report exits 1, keeps the local change, and names the command
+to retry. A timeout means the server's result was not confirmed. Unregistered or
+unauthenticated local setups still exit 0 with instructions. Local success alone
+does not validate the token with the provider.
+
 Compliance: Anthropic documents that Agent SDK products should authenticate with
 API keys. The OAuth token path is the default because it needs no API key; use
 --api-key where your organisation requires API-key authentication.
 `;
 
-/** Runs a credential action. A refusal prints its message and exits 1. */
+/** Runs a credential action. A typed error prints its message and exits with its code. */
 async function runBreakoutCredentialCommand(run: () => Promise<void>): Promise<void> {
   try {
     await run();
@@ -601,7 +612,7 @@ async function runBreakoutCredentialCommand(run: () => Promise<void>): Promise<v
       await import('./commands/machine/breakout-credential.js');
     if (error instanceof BreakoutCredentialCommandError) {
       console.error(`❌ ${error.message}`);
-      process.exit(1);
+      process.exit(error.exitCode);
     }
     throw error;
   }
@@ -615,15 +626,26 @@ breakoutCredentialCommand
     '--api-key',
     'Store an Anthropic API key instead of a Claude setup token (anthropic only)'
   )
+  .option(
+    '--input-timeout-seconds <seconds>',
+    'Maximum total credential input wait in seconds (1–86400; default: 600)',
+    Number
+  )
   .addHelpText('after', BREAKOUT_CREDENTIAL_HELP)
-  .action(async (options: { apiKey?: boolean | undefined; provider?: string | undefined }) =>
-    runBreakoutCredentialCommand(async () => {
-      const { breakoutCredentialSet } = await import('./commands/machine/breakout-credential.js');
-      await breakoutCredentialSet({
-        apiKey: options.apiKey === true,
-        provider: options.provider,
-      });
-    })
+  .action(
+    async (options: {
+      apiKey?: boolean | undefined;
+      provider?: string | undefined;
+      inputTimeoutSeconds?: number | undefined;
+    }) =>
+      runBreakoutCredentialCommand(async () => {
+        const { breakoutCredentialSet } = await import('./commands/machine/breakout-credential.js');
+        await breakoutCredentialSet({
+          apiKey: options.apiKey === true,
+          provider: options.provider,
+          inputTimeoutSeconds: options.inputTimeoutSeconds,
+        });
+      })
   );
 
 breakoutCredentialCommand

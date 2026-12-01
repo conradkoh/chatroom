@@ -6,8 +6,14 @@
  * claude-credential.json is still read for anthropic and is never written or
  * deleted. `set` reads the secret from piped stdin or a hidden TTY prompt — never
  * from argv — and the backend is told only `{ provider, configured, kind }`.
+ *
+ * Both input modes settle within a total deadline, local confirmation is printed
+ * before the presence mutation, and the mutation is bounded to 10 seconds. An
+ * attempted but unconfirmed mutation rejects with exit code 1 without undoing
+ * local work; an unregistered or unauthenticated machine keeps exit code 0.
  */
 
+import { ConvexHttpClient } from 'convex/browser';
 import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { api } from '../../api.js';
@@ -22,14 +28,25 @@ import {
   type BreakoutCredentials,
   type BreakoutProvider,
 } from '../../infrastructure/breakout/breakout-credential-store.js';
-import { getConvexClient, getConvexUrl } from '../../infrastructure/convex/client.js';
+import { getConvexUrl, isClientLoggingEnabled } from '../../infrastructure/convex/client.js';
 import { getMachineId } from '../../infrastructure/machine/index.js';
 import { getErrorMessage } from '../../utils/convex-error.js';
-import { createDefaultReadSecretDeps, readSecret } from '../../utils/read-secret.js';
+import {
+  DEFAULT_SECRET_INPUT_TIMEOUT_MS,
+  ReadSecretError,
+  createDefaultReadSecretDeps,
+  readSecret,
+} from '../../utils/read-secret.js';
 
 const OAUTH_TOKEN_PREFIX = 'sk-ant-oat';
 const API_KEY_PREFIX = 'sk-ant-api';
 const ANTHROPIC_PREFIX = 'sk-ant-';
+
+/** Total backend presence report budget; the timer also spans the JSON body. */
+const CREDENTIAL_STATUS_SYNC_TIMEOUT_MS = 10_000;
+
+/** After the outer trim, these cannot be credential material. */
+const UNSAFE_CREDENTIAL_CONTENT = /[\s\u0000-\u001f\u007f-\u009f]/u;
 
 /** What each anthropic credential kind is expected to look like. A mismatch only warns. */
 const EXPECTED_ANTHROPIC_SHAPE: Record<BreakoutCredentialKind, { prefix: string; label: string }> =
@@ -42,12 +59,21 @@ export type CredentialSyncResult =
   'ok' | 'unregistered' | 'unauthenticated' | { readonly failed: string };
 
 export type BreakoutCredentialCommandErrorCode =
-  'EMPTY_CREDENTIAL' | 'INVALID_PROVIDER' | 'INVALID_PROVIDER_OPTION';
+  | 'EMPTY_CREDENTIAL'
+  | 'INVALID_PROVIDER'
+  | 'INVALID_PROVIDER_OPTION'
+  | 'INVALID_INPUT_TIMEOUT'
+  | 'INPUT_CANCELLED'
+  | 'INPUT_TIMED_OUT'
+  | 'INPUT_READ_FAILED'
+  | 'INVALID_CREDENTIAL'
+  | 'STATUS_SYNC_FAILED';
 
 export class BreakoutCredentialCommandError extends Error {
   constructor(
     readonly code: BreakoutCredentialCommandErrorCode,
-    message: string
+    message: string,
+    readonly exitCode: 1 | 130 = 1
   ) {
     super(message);
     this.name = 'BreakoutCredentialCommandError';
@@ -56,7 +82,7 @@ export class BreakoutCredentialCommandError extends Error {
 
 export interface BreakoutCredentialCommandDeps {
   readonly convexUrl: string;
-  readSecret: () => Promise<string>;
+  readSecret: (options: { timeoutMs: number }) => Promise<string>;
   readAll: (convexUrl: string) => Promise<BreakoutCredentials>;
   write: (
     convexUrl: string,
@@ -93,8 +119,23 @@ async function sendCredentialStatus(input: {
   configured: boolean;
   kind?: BreakoutCredentialKind | undefined;
 }): Promise<CredentialSyncResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), CREDENTIAL_STATUS_SYNC_TIMEOUT_MS);
   try {
-    const client = await getConvexClient();
+    // A command-scoped client keeps the singleton (and global fetch) untouched:
+    // aborting must cancel this request only, including while its body is read.
+    const commandScopedFetch = ((
+      resource: Parameters<typeof globalThis.fetch>[0],
+      init?: Parameters<typeof globalThis.fetch>[1]
+    ) =>
+      globalThis.fetch(resource, {
+        ...init,
+        signal: controller.signal,
+      })) as typeof globalThis.fetch;
+    const client = new ConvexHttpClient(getConvexUrl(), {
+      logger: isClientLoggingEnabled(),
+      fetch: commandScopedFetch,
+    });
     await client.mutation(api.breakoutRooms.updateMachineBreakoutCredentialStatus, {
       sessionId: input.sessionId,
       machineId: input.machineId,
@@ -104,15 +145,23 @@ async function sendCredentialStatus(input: {
     });
     return 'ok';
   } catch (error) {
-    return { failed: getErrorMessage(error) };
+    return {
+      failed: controller.signal.aborted ? 'timed out after 10 seconds' : getErrorMessage(error),
+    };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 function createDefaultBreakoutCredentialDeps(): BreakoutCredentialCommandDeps {
   return {
     convexUrl: getConvexUrl(),
-    readSecret: () =>
-      readSecret(createDefaultReadSecretDeps(), 'Breakout credential (input hidden): '),
+    readSecret: (options) =>
+      readSecret(
+        createDefaultReadSecretDeps(),
+        `Breakout credential (input hidden; Enter or Ctrl-D submits; Ctrl-C cancels; timeout: ${options.timeoutMs / 1000} seconds): `,
+        { timeoutMs: options.timeoutMs }
+      ),
     readAll: readBreakoutCredentials,
     write: writeBreakoutCredential,
     remove: removeBreakoutCredential,
@@ -122,21 +171,44 @@ function createDefaultBreakoutCredentialDeps(): BreakoutCredentialCommandDeps {
   };
 }
 
-function printSyncHint(sync: CredentialSyncResult, deps: BreakoutCredentialCommandDeps): void {
+interface SyncCompletionContext {
+  operation: 'set' | 'remove';
+  provider: BreakoutProvider;
+  retryCommand: string;
+}
+
+/**
+ * One prerequisite/failure policy for both commands. Local truth is already on
+ * stdout when this runs; only an attempted-but-unconfirmed report rejects.
+ */
+// fallow-ignore-next-line complexity
+function completeCredentialSync(
+  sync: CredentialSyncResult,
+  context: SyncCompletionContext,
+  deps: BreakoutCredentialCommandDeps
+): void {
   if (sync === 'ok') return;
+  const localTruth =
+    context.operation === 'set'
+      ? 'The credential is stored locally'
+      : 'The local removal is complete';
   if (sync === 'unregistered') {
     deps.warn(
-      `💡 This machine is not registered for ${deps.convexUrl}; the credential was stored locally. Start the daemon with: chatroom machine daemon start`
+      `💡 This machine is not registered for ${deps.convexUrl}; ${localTruth}. Start the daemon with: chatroom machine daemon start`
     );
     return;
   }
   if (sync === 'unauthenticated') {
     deps.warn(
-      `💡 Not authenticated for ${deps.convexUrl}; the credential was stored locally. Run: chatroom auth login`
+      `💡 Not authenticated for ${deps.convexUrl}; ${localTruth}. Run: chatroom auth login. Then retry: ${context.retryCommand}`
     );
     return;
   }
-  deps.warn(`⚠️  Stored locally, but the backend status was not updated: ${sync.failed}`);
+  const tail = context.operation === 'set' ? ' (provide the credential again).' : '.';
+  throw new BreakoutCredentialCommandError(
+    'STATUS_SYNC_FAILED',
+    `Backend credential status was not confirmed (${sync.failed}). ${localTruth}; breakout availability may still show the previous status. Check your connection, then retry: ${context.retryCommand}${tail}`
+  );
 }
 
 function resolveProvider(value: string | undefined): BreakoutProvider {
@@ -147,6 +219,57 @@ function resolveProvider(value: string | undefined): BreakoutProvider {
     'INVALID_PROVIDER',
     `Unknown provider "${value}". Use one of: ${BREAKOUT_PROVIDERS.join(', ')}.`
   );
+}
+
+/** Default and override both resolve to whole seconds in 1–86400. */
+// fallow-ignore-next-line complexity
+function resolveInputTimeoutSeconds(value: number | undefined): number {
+  if (value === undefined) return DEFAULT_SECRET_INPUT_TIMEOUT_MS / 1000;
+  if (!Number.isFinite(value) || !Number.isInteger(value) || value < 1 || value > 86_400) {
+    throw new BreakoutCredentialCommandError(
+      'INVALID_INPUT_TIMEOUT',
+      '--input-timeout-seconds must be an integer from 1 to 86400. Retry with --input-timeout-seconds 600.'
+    );
+  }
+  return value;
+}
+
+function setRetryCommand(provider: BreakoutProvider, kind: BreakoutCredentialKind): string {
+  const apiKeySuffix = provider === 'anthropic' && kind === 'api_key' ? ' --api-key' : '';
+  return `chatroom machine breakout-credential set --provider ${provider}${apiKeySuffix}`;
+}
+
+function removeRetryCommand(provider: BreakoutProvider): string {
+  return `chatroom machine breakout-credential remove --provider ${provider}`;
+}
+
+/** Known reader outcomes become typed presentation errors; anything else propagates. */
+// fallow-ignore-next-line complexity
+function mapReadSecretError(
+  error: unknown,
+  context: { retryCommand: string; seconds: number }
+): unknown {
+  if (!(error instanceof ReadSecretError)) return error;
+  switch (error.code) {
+    case 'CANCELLED':
+      return new BreakoutCredentialCommandError(
+        'INPUT_CANCELLED',
+        `Credential input cancelled. Nothing was stored. Retry: ${context.retryCommand}`,
+        130
+      );
+    case 'TIMED_OUT':
+      return new BreakoutCredentialCommandError(
+        'INPUT_TIMED_OUT',
+        `Credential input timed out after ${context.seconds} seconds. Nothing was stored. Complete token setup, then retry: ${context.retryCommand}. For more time, add --input-timeout-seconds with a larger value (maximum 86400).`
+      );
+    case 'READ_FAILED':
+      return new BreakoutCredentialCommandError(
+        'INPUT_READ_FAILED',
+        `Could not read credential input. Nothing was stored. Pipe the credential to ${context.retryCommand} or run it in a terminal.`
+      );
+    default:
+      return error;
+  }
 }
 
 function warnIfShapeLooksWrong(
@@ -204,24 +327,45 @@ function statusAfterRemove(
 }
 
 export async function breakoutCredentialSet(
-  options: { apiKey: boolean; provider?: string | undefined },
+  options: {
+    apiKey: boolean;
+    provider?: string | undefined;
+    inputTimeoutSeconds?: number | undefined;
+  },
   deps: BreakoutCredentialCommandDeps = createDefaultBreakoutCredentialDeps()
 ): Promise<void> {
   const provider = resolveProvider(options.provider);
   const kind = resolveKind(provider, options.apiKey);
-  const secret = (await deps.readSecret()).trim();
+  const seconds = resolveInputTimeoutSeconds(options.inputTimeoutSeconds);
+  const retryCommand = setRetryCommand(provider, kind);
+
+  let raw: string;
+  try {
+    raw = await deps.readSecret({ timeoutMs: seconds * 1000 });
+  } catch (error) {
+    throw mapReadSecretError(error, { retryCommand, seconds });
+  }
+
+  const secret = raw.trim();
   if (secret.length === 0) {
     throw new BreakoutCredentialCommandError(
       'EMPTY_CREDENTIAL',
       'No credential provided. Pipe the token on stdin or run this command in a terminal.'
     );
   }
+  if (UNSAFE_CREDENTIAL_CONTENT.test(secret)) {
+    throw new BreakoutCredentialCommandError(
+      'INVALID_CREDENTIAL',
+      `Credential contains whitespace or control characters, including terminal paste markers. Nothing was stored. Retry: ${retryCommand} and paste only the credential, without escape sequences or extra lines.`
+    );
+  }
   warnIfShapeLooksWrong(provider, kind, secret, deps);
 
   await deps.write(deps.convexUrl, provider, { kind, secret });
-  const sync = await deps.updateStatus({ provider, configured: true, kind });
+  // Local truth is visible before any network wait can stall.
   deps.out(`✅ ${provider} credential stored for breakout rooms (kind: ${kind})`);
-  printSyncHint(sync, deps);
+  const sync = await deps.updateStatus({ provider, configured: true, kind });
+  completeCredentialSync(sync, { operation: 'set', provider, retryCommand }, deps);
 }
 
 export async function breakoutCredentialRemove(
@@ -229,10 +373,11 @@ export async function breakoutCredentialRemove(
   deps: BreakoutCredentialCommandDeps = createDefaultBreakoutCredentialDeps()
 ): Promise<void> {
   const provider = resolveProvider(options.provider);
+  const retryCommand = removeRetryCommand(provider);
   await deps.remove(deps.convexUrl, provider);
   // A legacy anthropic token is not removable from here, so re-read the truth.
   const remaining = (await deps.readAll(deps.convexUrl))[provider] ?? null;
-  const sync = await deps.updateStatus(statusAfterRemove(provider, remaining));
+  const syncInput = statusAfterRemove(provider, remaining);
   deps.out(`✅ ${provider} credential removed for breakout rooms`);
   deps.out(describeProvider(provider, remaining));
   if (provider === 'anthropic' && remaining) {
@@ -240,7 +385,8 @@ export async function breakoutCredentialRemove(
       '⚠️  A legacy Claude credential is still stored at ~/.chatroom/breakout/claude-credential.json and is still used for anthropic. Delete that file to remove it.'
     );
   }
-  printSyncHint(sync, deps);
+  const sync = await deps.updateStatus(syncInput);
+  completeCredentialSync(sync, { operation: 'remove', provider, retryCommand }, deps);
 }
 
 export async function breakoutCredentialStatus(

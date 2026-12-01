@@ -81,10 +81,18 @@ chatroom machine breakout-credential remove [--provider opencode]
 ```
 
 `claude setup-token` is interactive: it opens a browser and prints a token. Piping its output to
-`set` keeps the secret out of your shell history and out of the process arguments. `set` reads the
-secret from piped stdin, or from a hidden prompt in a terminal; it never accepts the secret as an
-option and never prints it. `--provider` defaults to `anthropic`. An OpenCode key is always an API
-key, so `--api-key` applies to `anthropic` only.
+`set` keeps the secret out of your shell history and out of the process arguments.
+`set` reads the secret from piped stdin until EOF, or from a hidden prompt in a terminal;
+it never accepts the secret as an option and never prints it. Waiting and prompt messages
+are written to stderr. It announces a pipe read immediately and allows 600 seconds total
+for credential input, including browser setup. Use `--input-timeout-seconds <seconds>`
+(1–86400) for a different limit. In a terminal, Enter or Ctrl-D submits and Ctrl-C cancels.
+Cancellation exits 130; input timeout, empty input, invalid options, or a credential containing
+internal whitespace or control characters (including terminal paste markers) exits 1 without
+changing the stored credential. Paste only the credential and rerun after an input error.
+Printable credentials with an unexpected provider prefix still produce a warning and are stored.
+`--provider` defaults to `anthropic`. An OpenCode key is always an API key, so `--api-key`
+applies to `anthropic` only.
 
 - Credentials are stored per machine, per Convex environment and per provider in
   `~/.chatroom/breakout/credentials.json` (version 2, file mode `0600`, directory `0700`).
@@ -94,9 +102,18 @@ key, so `--api-key` applies to `anthropic` only.
 - `chatroom machine breakout-credential status` prints one line per provider — `anthropic:
 configured, kind: oauth_token` (or `api_key`), or `anthropic: not configured` — and the same for
   `opencode`. It never prints a value.
-- `chatroom machine breakout-credential remove` deletes that provider's entry and clears the
-  backend flag. On a machine that still holds the legacy file it warns that anthropic keeps using
-  it.
+- `chatroom machine breakout-credential remove` deletes that provider's v2 entry, rereads the
+  effective credential, and reports its presence to the backend. On a machine that still holds
+  the legacy file it warns that anthropic keeps using it and reports it as configured.
+
+`set` and `remove` print local confirmation before attempting the backend status update.
+That update is limited to 10 seconds. A confirmed update exits 0. An attempted update that
+fails or times out exits 1, retains the local change, and names the command to retry after
+fixing connectivity; `set` requires the credential again. A timeout means the server's result
+was not confirmed: the backend may already have applied the update. If the machine is not
+registered or the CLI is not authenticated, local work still exits 0 with instructions to
+start the daemon or log in and retry. `status` reads only local credentials. Local success
+alone does not prove the server's breakout availability flag is current or the token is valid.
 
 ### One credential per room
 
