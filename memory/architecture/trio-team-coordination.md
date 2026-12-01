@@ -76,6 +76,8 @@ flow.
 
 13. **The coordinator compiles documents; the specifier decides implementation.** Each specialist publishes one typed document and hands back Summary + `## Document ids` + `## Escalation items`; the coordinator cites `<documentId>@<version>` under `## Documents` and never restates a specialist decision; the specifier reads every cited document before briefing and owns every implementation decision inside the cited authority (see [Typed document artifacts](/architecture/document-artifacts.md)).
 
+14. **One implementation handoff to the specifier per user task by default.** The coordinator groups the task's requirements into one work package. A rework package sent because the `reviewer` or `verifier` found the delivered work incomplete, and a re-scoped package following a specifier `blocked` or `partial` hand-back, are outside the budget. For larger tasks bringing in `architect`, `product-manager`, or `uiux-engineer`, the budget does not apply because their decisions divide the work into several packages; those packages remain sequential and dependency-ordered under decision 9. This is coordinator-only prompt prose, with no enforcement code, counter, schema, handoff graph, or session-policy change.
+
 ## Known gap
 
 **Duo builder delegation still inherits `continue`.** In envelope-era tasks, a

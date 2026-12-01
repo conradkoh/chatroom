@@ -64,6 +64,25 @@ describe('trio role guidance', () => {
       guidance.indexOf('**Bug reports go to triage first:**')
     );
     expect(guidance).toContain('**Group requirements into work packages.**');
+    expect(guidance).toContain(
+      '**Handoff budget to `specifier` — one implementation handoff per user task.**'
+    );
+    expect(guidance).toContain(
+      'Two handoffs are outside the budget: a rework package sent because the `reviewer` or `verifier` found the delivered work incomplete, and a re-scoped package after the specifier handed back `blocked` or `partial`.'
+    );
+    expect(guidance).toContain(
+      'For a larger task that brings in more members — `architect`, `product-manager`, or `uiux-engineer` — the budget does not apply, because their decisions divide the work into several packages.'
+    );
+    expect(guidance).toContain(
+      'When the task spans several packages, send them one at a time, in dependency order, and review each report before sending the next.'
+    );
+    expect(guidance).not.toContain('Send packages one at a time');
+    expect(guidance.indexOf('**Handoff budget to `specifier`')).toBeGreaterThan(
+      guidance.indexOf('**Group requirements into work packages.**')
+    );
+    expect(guidance.indexOf('**Handoff budget to `specifier`')).toBeLessThan(
+      guidance.indexOf('**Plans are optional and only `architect` writes one.**')
+    );
     expect(guidance).toContain('**Plans are optional and only `architect` writes one.**');
     expect(guidance).not.toContain('**No plan by default.**');
     expect(guidance).toContain('Plan: required');
@@ -83,6 +102,7 @@ describe('trio role guidance', () => {
     const guidance = getGuidance('specifier', nativeIntegration);
 
     expect(guidance).toMatchSnapshot(variant);
+    expect(guidance).not.toMatch(/handoff budget/i);
     expect(guidance).toContain(`chatroom messages download --chatroom-id="${CHATROOM_ID}"`);
     expect(guidance).toContain('never hand off to `user`');
     expect(guidance).toContain('Your handoff targets are `builder` and `coordinator` only');
@@ -142,6 +162,7 @@ describe('trio role guidance', () => {
     const guidance = getGuidance('builder', nativeIntegration);
 
     expect(guidance).toMatchSnapshot(variant);
+    expect(guidance).not.toMatch(/handoff budget/i);
     expect(guidance).toContain(`chatroom messages download --chatroom-id="${CHATROOM_ID}"`);
     expect(guidance).toContain('Your only handoff target is `specifier`');
     expect(guidance.startsWith(' ')).toBe(false);
@@ -156,4 +177,47 @@ describe('trio specialist guidance fallback', () => {
 
     expect(guidance).toContain('--next-role="coordinator"');
   });
+});
+
+describe('trio rework handoff context', () => {
+  test('a rework handoff is a fresh specifier package on both sides of the trio edge', () => {
+    for (const [, nativeIntegration] of GUIDANCE_VARIANTS) {
+      const coordinator = getGuidance('coordinator', nativeIntegration);
+      const specifier = getGuidance('specifier', nativeIntegration);
+      expect(coordinator).toContain(
+        '**Handoff budget to `specifier` — one implementation handoff per user task.**'
+      );
+      expect(coordinator).toContain(
+        'Two handoffs are outside the budget: a rework package sent because the `reviewer` or `verifier` found the delivered work incomplete'
+      );
+      expect(specifier).toContain(
+        'Every handoff from `coordinator` starts you in a fresh session, including rework'
+      );
+      expect(specifier).toContain('## Rework findings (prior delivery)');
+    }
+  });
+});
+
+describe('handoff budget team isolation', () => {
+  test.each(GUIDANCE_VARIANTS)(
+    'duo and solo guidance have no trio budget (%s)',
+    (_variant, nativeIntegration) => {
+      for (const teamId of ['duo', 'solo'] as const) {
+        const role = teamId === 'duo' ? 'planner' : 'solo';
+        const guidance = getRoleGuidanceFromContext(
+          buildSelectorContext({
+            role,
+            teamRoles: [...TEAM_PRESETS[teamId].roles],
+            teamName: teamId === 'duo' ? 'Duo' : 'Solo',
+            teamId,
+            convexUrl: CONVEX_URL,
+            commandSurface: 'main' as const,
+            chatroomId: CHATROOM_ID,
+            nativeIntegration,
+          })
+        );
+        expect(guidance).not.toMatch(/handoff budget/i);
+      }
+    }
+  );
 });
