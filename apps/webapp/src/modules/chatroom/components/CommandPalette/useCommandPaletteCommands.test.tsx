@@ -688,4 +688,22 @@ describe('useCommandPaletteCommands', () => {
       expect(reviewScore > 0).toBe(reviewRequested);
     });
   });
+
+  describe('Documents view command', () => {
+    it('exposes View: Show Documents when the callback is provided', () => {
+      const onShowDocuments = vi.fn();
+      const { result } = renderHook(() =>
+        useCommandPaletteCommands({ ...baseProps, onShowDocuments })
+      );
+
+      const command = result.current.find((item) => item.id === 'view-documents');
+      expect(command).toMatchObject({
+        label: 'View: Show Documents',
+        category: 'Panels',
+        keywords: ['documents', 'docs', 'artifacts', 'generated', 'handoff', 'library'],
+      });
+      command?.action();
+      expect(onShowDocuments).toHaveBeenCalledTimes(1);
+    });
+  });
 });

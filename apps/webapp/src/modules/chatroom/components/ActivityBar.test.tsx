@@ -54,6 +54,22 @@ describe('ActivityBar bottom button (Command Palette)', () => {
   });
 });
 
+describe('ActivityBar documents item', () => {
+  it('places Documents after Messages', () => {
+    render(<ActivityBar activeView="messages" onViewChange={() => {}} />);
+    const titles = screen.getAllByRole('button').map((button) => button.getAttribute('title'));
+    expect(titles.indexOf('Documents')).toBe(titles.indexOf('Messages') + 1);
+  });
+
+  it('selects the documents view', async () => {
+    const user = userEvent.setup();
+    const onViewChange = vi.fn();
+    render(<ActivityBar activeView="messages" onViewChange={onViewChange} />);
+    await user.click(screen.getByRole('button', { name: 'Documents' }));
+    expect(onViewChange).toHaveBeenCalledWith('documents');
+  });
+});
+
 describe('ActivityBar breakout rooms item', () => {
   it('places Breakout Rooms between Scheduled prompts and Source Control', () => {
     render(<ActivityBar activeView="explorer" onViewChange={() => {}} />);
