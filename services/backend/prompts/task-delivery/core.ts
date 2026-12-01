@@ -253,7 +253,7 @@ export function appendTaskDeliveryHandoffSections(
     lines.push('## Conversational Mode (Chat)');
     lines.push('');
     lines.push(
-      '**Answer the user directly and concisely by default. Chat mode changes the recommended ceremony, not your team capabilities or handoff authority. If the request requires team work, you may hand off to any advertised team target (for example, builder).**'
+      '**Answer the user directly and concisely by default. Chat mode changes the recommended ceremony, not your team capabilities or handoff authority, and it does not skip the *Answer first, then work* rule. If the request requires team work, you may hand off to any advertised team target (for example, builder).**'
     );
     lines.push(
       'When your response is ready, run the final handoff command below to deliver it to the user.'

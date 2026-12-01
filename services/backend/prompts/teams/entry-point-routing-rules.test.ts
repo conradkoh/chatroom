@@ -1,4 +1,11 @@
-import { TEAM_PRESETS } from '@workspace/shared/domain/team-presets';
+import fs from 'node:fs';
+import path from 'node:path';
+
+import {
+  TEAM_PRESET_IDS,
+  TEAM_PRESETS,
+  type TeamPresetId,
+} from '@workspace/shared/domain/team-presets';
 import { describe, expect, test } from 'vitest';
 
 import { getPlannerGuidance } from './duo/prompts/planner';
@@ -6,6 +13,31 @@ import { getSoloGuidance } from './solo/prompts/solo';
 import { getCoordinatorGuidance } from './trio/prompts/coordinator';
 import { getSpecifierGuidance } from './trio/prompts/specifier';
 import { getProductManagerGuidance } from '../cli/roles/product-manager';
+import { buildSelectorContext, getRoleGuidanceFromContext } from '../selector-context';
+
+/** The approved rule text, pinned as a known-good literal so a helper edit cannot silently change it. */
+const ANSWER_FIRST_RULE =
+  "- **Answer first, then work:** when the user's message asks a question, seeks information, or asks for clarification, answer it in a handoff to `user` and ask them to confirm nothing is left unclear. Start the work that message implies — delegating, briefing, or editing — after the answer has settled it. When the answer is all the message asked for, the answer is the deliverable and no work starts.";
+
+/** The approved verify gate, pinned so its one rendering site cannot drift. */
+const VERIFY_BEFORE_DELIVERING_GATE =
+  '- **Verify before delivering:** when task delivery includes a `<verifier-gate>` block, follow it after any review and before handing off to `user`. The `verifier` handoff template defines the request.';
+
+/** Rendered guidance for a preset team's declared entry point. */
+function renderPresetEntryPoint(teamId: TeamPresetId): string {
+  return getRoleGuidanceFromContext(
+    buildSelectorContext({
+      role: TEAM_PRESETS[teamId].entryPoint,
+      teamRoles: [...TEAM_PRESETS[teamId].roles],
+      teamName: TEAM_PRESETS[teamId].name,
+      teamId,
+      convexUrl: 'http://127.0.0.1:3210',
+      commandSurface: 'main' as const,
+      chatroomId: 'test-chatroom-id',
+      nativeIntegration: false,
+    })
+  );
+}
 
 const BASE = {
   convexUrl: 'http://127.0.0.1:3210',
@@ -116,8 +148,98 @@ describe.each(ENTRY_POINT_FIXTURES)(
     test('refers to routing rules by topic, never by number', () => {
       expect(guidance).not.toMatch(/\brules? (?:\d+|one|two|three|four|five|six)\b|#\d/i);
     });
+
+    test('answers a question and settles it before any work starts', () => {
+      const rule = ANSWER_FIRST_RULE;
+      expect(guidance).toContain(rule);
+      expect(guidance.indexOf(rule)).toBe(guidance.lastIndexOf(rule));
+      expect(guidance).toContain(`${rule}\n- **Routing rules (`);
+    });
+
+    test('renders the verify gate exactly once, after every other gate', () => {
+      expect(guidance.split(VERIFY_BEFORE_DELIVERING_GATE)).toHaveLength(2);
+      expect(guidance.split('**Verify before delivering:**')).toHaveLength(2);
+      expect(guidance.indexOf(VERIFY_BEFORE_DELIVERING_GATE)).toBeGreaterThan(
+        guidance.indexOf('**Product manager before scoping')
+      );
+    });
   }
 );
+
+describe('every preset entry point renders the answer-first gate', () => {
+  test.each([...TEAM_PRESET_IDS])('%s', (teamId) => {
+    const guidance = renderPresetEntryPoint(teamId);
+    const rule = ANSWER_FIRST_RULE;
+
+    expect(guidance).toContain(rule);
+    expect(guidance.indexOf(rule)).toBe(guidance.lastIndexOf(rule));
+    expect(guidance).toContain(`${rule}\n- **Routing rules (`);
+  });
+});
+
+describe('every preset entry point renders the verify gate once', () => {
+  test.each([...TEAM_PRESET_IDS])('%s', (teamId) => {
+    const guidance = renderPresetEntryPoint(teamId);
+    expect(guidance.split(VERIFY_BEFORE_DELIVERING_GATE)).toHaveLength(2);
+    expect(guidance.split('**Verify before delivering:**')).toHaveLength(2);
+    expect(guidance.indexOf(VERIFY_BEFORE_DELIVERING_GATE)).toBeGreaterThan(
+      guidance.indexOf('**Product manager before scoping')
+    );
+    expect(guidance).not.toContain('follow it before handing off to `user`');
+    const delegates = guidance.includes('**Show the user an existing file:**');
+    if (delegates) {
+      expect(guidance.indexOf(VERIFY_BEFORE_DELIVERING_GATE)).toBeGreaterThan(
+        guidance.indexOf('**Show the user an existing file:**')
+      );
+    } else {
+      expect(guidance.split('**Implementation Guidelines:**')[1] ?? '').not.toContain(
+        '**Verify before delivering:**'
+      );
+    }
+  });
+});
+
+describe('the verify gate renders after the delegating gates', () => {
+  test.each([ENTRY_POINTS.trio, ENTRY_POINTS.duo])('%s', (_name, _entry, _impl, guidance) => {
+    expect(guidance.indexOf(VERIFY_BEFORE_DELIVERING_GATE)).toBeGreaterThan(
+      guidance.indexOf('**Show the user an existing file:**')
+    );
+  });
+});
+
+test('keeps the rule label named by both chat-mode pointers', () => {
+  const label = ANSWER_FIRST_RULE.match(/\*\*(.+?):\*\*/)![1];
+  for (const source of ['task-delivery/core.ts', 'native/task-started-content.ts']) {
+    const content = fs.readFileSync(path.resolve(__dirname, '..', source), 'utf8');
+    expect(content, source).toContain(`*${label}*`);
+  }
+});
+
+describe('the answer-first rule is authored once', () => {
+  const PROMPTS_ROOT = path.resolve(__dirname, '..');
+  const AUTHORING_FILE = 'teams/entry-point-coordination-gates.ts';
+
+  /** Production .ts sources under services/backend/prompts. */
+  function productionSources(dir: string, out: string[] = []): string[] {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+      const absolute = path.join(dir, entry.name);
+      if (entry.isDirectory()) productionSources(absolute, out);
+      else if (entry.name.endsWith('.ts') && !/\.(?:test|spec|typecheck)\.ts$/.test(entry.name)) {
+        out.push(absolute);
+      }
+    }
+    return out;
+  }
+
+  test('only the shared entry-point module states the rule', () => {
+    const holders = productionSources(PROMPTS_ROOT)
+      .filter((file) => fs.readFileSync(file, 'utf8').includes('**Answer first, then work:**'))
+      .map((file) => path.relative(PROMPTS_ROOT, file).split(path.sep).join('/'));
+
+    expect(holders).toEqual([AUTHORING_FILE]);
+  });
+});
 
 describe.each(ENTRY_POINT_FIXTURES)(
   '%s decision routing',
@@ -160,12 +282,16 @@ describe.each(ENTRY_POINT_FIXTURES)(
         'when the user asks for a new feature to be built in this repository and its scope is ambiguous or undecided'
       );
       expect(guidance).toContain(
-        'A question, an opinion, or brainstorming about a possible feature is conversation: answer it yourself, without a handoff.'
+        'A question, an opinion, or brainstorming about a possible feature is conversation: answer it yourself, without a specialist handoff.'
       );
+      expect(guidance).not.toContain('without a handoff.');
     });
 
     test('reaches user only for a decision the user owns', () => {
-      expect(guidance).toContain('Reach `user` only for a decision the user owns');
+      expect(guidance).toContain(
+        'Beyond the reply the answer-first rule requires, reach `user` only for a decision the user owns'
+      );
+      expect(guidance).not.toContain('Reach `user` only for a decision the user owns');
       expect(guidance).toContain(
         'an irreversible or destructive action (deletion, data loss, an irreversible migration, an externally visible or production-affecting action, or spending money)'
       );

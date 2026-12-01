@@ -169,6 +169,7 @@ describe('native task delivery', () => {
     // No blanket delegation prohibition; advertised team handoffs remain available
     expect(prompt).not.toContain('delegate to another agent');
     expect(prompt).toContain('you may hand off to any advertised team target');
+    expect(prompt).toContain('does not skip the *Answer first, then work* rule');
   });
 
   test('native chat delivery keeps advertised handoffs without special ceremony', () => {
