@@ -3,8 +3,9 @@
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useSessionQuery } from 'convex-helpers/react/sessions';
-import { useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
+import { useDocumentTemplate } from '../../hooks/useDocumentTemplate';
 import { formatTimestamp } from '../../utils/chatroomTimestamp';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { DocumentBody } from './DocumentBody';
@@ -17,14 +18,18 @@ import {
   type DocumentLoadFailure,
   type DocumentVersionEntry,
   type DocumentViewEntry,
+  type DocumentViewMode,
 } from './documentPresentation';
 import {
   DOCUMENT_BODY_REGION,
   DOCUMENT_META_LABEL,
   DOCUMENT_NOTICE_ACTION,
   DOCUMENT_RETRY_CONTROL,
+  DOCUMENT_VIEW_STRIP,
 } from './documentStyles';
+import { DocumentTemplatePanel } from './DocumentTemplatePanel';
 import { DocumentVersionPicker } from './DocumentVersionPicker';
+import { DocumentViewTabs } from './DocumentViewTabs';
 import { getSenderClasses } from '../timeline/timelineRowStyles';
 
 import { InlineFeedback } from '@/components/inline-feedback';
@@ -34,6 +39,7 @@ import {
   FixedModalContent,
   FixedModalHeader,
 } from '@/components/ui/fixed-modal';
+import { Tabs, TabsContent } from '@/components/ui/tabs';
 
 export interface DocumentViewerTarget {
   chatroomId: Id<'chatroom_rooms'>;
@@ -60,12 +66,19 @@ function formatTimestampForViewer(
   return formatTimestamp(row?.createdAt ?? fallbackCreatedAt);
 }
 
+// The mount/identity guards are the whole point of this component: `isOpen` short-circuits
+// before any hook work, and `targetIdentity` is what makes a target swap reset the child.
+// fallow-ignore-next-line complexity
 export function DocumentViewer({ isOpen, onClose, target }: DocumentViewerProps) {
   const [attempt, setAttempt] = useState(0);
+  const bodyRef = useRef<HTMLDivElement>(null);
   if (!isOpen) return null;
   // A malformed row (the writer always sets all five columns) has no id to read:
   // render the not-found state without issuing a query for ''.
   const hasDocumentId = target.documentId.trim().length > 0;
+  // A direct target replacement inside one mount must reset view mode, pinned version and
+  // scroll memory together; live revisions must not (they keep the same identity).
+  const targetIdentity = `${target.chatroomId}:${target.documentId}:${target.expectVersion ?? 'latest'}`;
 
   return (
     <FixedModal isOpen={isOpen} onClose={onClose} maxWidth="max-w-3xl" className="sm:h-[80vh]">
@@ -87,7 +100,7 @@ export function DocumentViewer({ isOpen, onClose, target }: DocumentViewerProps)
             </h2>
           </div>
         </FixedModalHeader>
-        <FixedModalBody className="overscroll-contain">
+        <FixedModalBody ref={bodyRef} className="overscroll-contain">
           {hasDocumentId ? (
             <ErrorBoundary
               resetKey={`${target.documentId}:${attempt}`}
@@ -99,7 +112,7 @@ export function DocumentViewer({ isOpen, onClose, target }: DocumentViewerProps)
                 />
               )}
             >
-              <DocumentViewerData target={target} />
+              <DocumentViewerData key={targetIdentity} target={target} bodyRef={bodyRef} />
             </ErrorBoundary>
           ) : (
             <DocumentViewerFailure
@@ -115,7 +128,13 @@ export function DocumentViewer({ isOpen, onClose, target }: DocumentViewerProps)
 }
 
 // fallow-ignore-next-line complexity
-function DocumentViewerData({ target }: { target: DocumentViewerTarget }) {
+function DocumentViewerData({
+  target,
+  bodyRef,
+}: {
+  target: DocumentViewerTarget;
+  bodyRef: RefObject<HTMLDivElement | null>;
+}) {
   const doc = useSessionQuery(api.documents.get, {
     chatroomId: target.chatroomId,
     documentId: target.documentId,
@@ -128,16 +147,45 @@ function DocumentViewerData({ target }: { target: DocumentViewerTarget }) {
   ) as DocumentVersionEntry[] | undefined;
 
   const [pinnedVersion, setPinnedVersion] = useState<number | null>(null);
+  const [view, setView] = useState<DocumentViewMode>('document');
+  const scrollByView = useRef<Record<DocumentViewMode, number>>({ document: 0, template: 0 });
+  const pendingDocumentFocus = useRef(false);
+  const documentRegionRef = useRef<HTMLDivElement>(null);
+
+  // '' until the document resolves: the provider answers `unsupported` without reading,
+  // and no tab or panel mounts in that state.
+  const resolvedKind = doc?.kind?.trim() ?? '';
+  const template = useDocumentTemplate(resolvedKind);
+
+  const changeView = (next: string) => {
+    const destination: DocumentViewMode = next === 'template' ? 'template' : 'document';
+    const body = bodyRef.current;
+    if (body) scrollByView.current[view] = body.scrollTop;
+    setView(destination);
+  };
+
+  // Restore the destination view's own offset after the panel commits.
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (body) body.scrollTop = scrollByView.current[view];
+  }, [bodyRef, view]);
+
+  // `Read the document` moves focus into the region; activating the tab leaves it on the tab.
+  useEffect(() => {
+    if (view !== 'document' || !pendingDocumentFocus.current) return;
+    pendingDocumentFocus.current = false;
+    documentRegionRef.current?.focus();
+  }, [view]);
 
   if (doc === undefined) return <DocumentViewerLoading />;
 
-  const view = resolveDocumentView(doc, versions, pinnedVersion);
+  const resolved = resolveDocumentView(doc, versions, pinnedVersion);
   const latestVersion = doc.version;
   const citedOlder = target.expectVersion !== undefined && target.expectVersion < latestVersion;
-  const notice = view.isPinnedOlder
+  const notice = resolved.isPinnedOlder
     ? {
         title: 'Viewing an older version',
-        message: `Version ${view.displayVersion} of ${latestVersion}. The latest is version ${latestVersion}.`,
+        message: `Version ${resolved.displayVersion} of ${latestVersion}. The latest is version ${latestVersion}.`,
         actionLabel: 'Show latest version',
         onAction: () => setPinnedVersion(null),
       }
@@ -150,30 +198,38 @@ function DocumentViewerData({ target }: { target: DocumentViewerTarget }) {
         }
       : null;
 
+  const showDocument = () => {
+    pendingDocumentFocus.current = true;
+    changeView('document');
+  };
+
   return (
-    <>
-      <div className="sticky top-0 z-10 flex flex-col gap-2 border-b border-chatroom-border bg-chatroom-bg-tertiary px-4 py-2 sm:flex-row sm:items-center sm:justify-between">
-        <DocumentCitation
-          documentId={view.artifactId}
-          version={view.displayVersion}
-          latestVersion={latestVersion}
-        />
-        <div className="flex min-w-0 items-center gap-2">
-          <span className={DOCUMENT_META_LABEL}>Version</span>
-          <DocumentVersionPicker
-            versions={versions}
-            displayVersion={view.displayVersion}
-            onSelect={(version) => setPinnedVersion(version === latestVersion ? null : version)}
+    <Tabs value={view} onValueChange={changeView} className="flex flex-col gap-0">
+      <div className={DOCUMENT_VIEW_STRIP}>
+        <DocumentViewTabs />
+        <div className="flex flex-col gap-2 px-4 pb-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:py-2">
+          <DocumentCitation
+            documentId={resolved.artifactId}
+            version={resolved.displayVersion}
+            latestVersion={latestVersion}
           />
-          {versions !== undefined && (
-            <span className="hidden font-mono text-[10px] tabular-nums text-chatroom-text-muted sm:inline">
-              {formatTimestampForViewer(versions, view.displayVersion, doc.createdAt)}
-            </span>
-          )}
+          <div className="flex min-w-0 items-center gap-2">
+            <span className={DOCUMENT_META_LABEL}>Version</span>
+            <DocumentVersionPicker
+              versions={versions}
+              displayVersion={resolved.displayVersion}
+              onSelect={(version) => setPinnedVersion(version === latestVersion ? null : version)}
+            />
+            {versions !== undefined && (
+              <span className="hidden font-mono text-[10px] tabular-nums text-chatroom-text-muted sm:inline">
+                {formatTimestampForViewer(versions, resolved.displayVersion, doc.createdAt)}
+              </span>
+            )}
+          </div>
+          <span role="status" aria-live="polite" className="sr-only">
+            {`Showing version ${resolved.displayVersion} of ${latestVersion}`}
+          </span>
         </div>
-        <span role="status" aria-live="polite" className="sr-only">
-          {`Showing version ${view.displayVersion} of ${latestVersion}`}
-        </span>
       </div>
       {notice && (
         <div className="flex flex-wrap items-start gap-2 px-4 pt-3">
@@ -186,15 +242,26 @@ function DocumentViewerData({ target }: { target: DocumentViewerTarget }) {
           </button>
         </div>
       )}
-      <div
-        role="region"
-        aria-label="Document content"
-        tabIndex={0}
-        className={DOCUMENT_BODY_REGION}
-      >
-        <DocumentBody content={view.content} mimeType={view.mimeType} />
-      </div>
-    </>
+      <TabsContent value="document">
+        <div
+          ref={documentRegionRef}
+          role="region"
+          aria-label="Document content"
+          tabIndex={0}
+          className={DOCUMENT_BODY_REGION}
+        >
+          <DocumentBody content={resolved.content} mimeType={resolved.mimeType} />
+        </div>
+      </TabsContent>
+      <TabsContent value="template">
+        <DocumentTemplatePanel
+          kind={resolvedKind}
+          state={template.state}
+          onRetry={template.retry}
+          onShowDocument={showDocument}
+        />
+      </TabsContent>
+    </Tabs>
   );
 }
 

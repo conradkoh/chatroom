@@ -1,5 +1,8 @@
+import type { DocumentTemplateShape } from '@workspace/backend/prompts/cli/document/view-template';
 import { documentFilenameStem } from '@workspace/backend/src/domain/entities/document';
 import { ConvexError } from 'convex/values';
+
+export type { DocumentTemplateShape };
 
 export interface DocumentVersionEntry {
   _id: string;
@@ -139,4 +142,22 @@ export function resolveDocumentView(
     mimeType: selected.mimeType,
     isPinnedOlder: true,
   };
+}
+
+/** The two reading views inside the document modal. */
+export type DocumentViewMode = 'document' | 'template';
+
+/**
+ * What the Template view renders. The provider that supplies canonical text owns this
+ * union; the UI never infers a kind's shape or support from the kind string.
+ */
+export type DocumentTemplateState =
+  | { status: 'loading' }
+  | { status: 'ready'; kind: string; shape: DocumentTemplateShape; text: string }
+  | { status: 'unsupported'; kind: string }
+  | { status: 'error'; kind: string };
+
+/** Unexpected empty text from a supported kind is unavailable, never a guidance result. */
+export function isBlankDocumentTemplate(state: DocumentTemplateState): boolean {
+  return state.status === 'ready' && state.text.trim() === '';
 }

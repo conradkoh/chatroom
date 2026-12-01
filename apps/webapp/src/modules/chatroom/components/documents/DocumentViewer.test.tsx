@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConvexError } from 'convex/values';
 import { useSessionQuery } from 'convex-helpers/react/sessions';
@@ -11,6 +11,47 @@ vi.mock('convex-helpers/react/sessions', () => ({ useSessionQuery: vi.fn() }));
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
   api: { documents: { get: 'documents.get' }, artifacts: { getVersions: 'artifacts.getVersions' } },
 }));
+
+/**
+ * The template source is the UI's only injected seam: everything below observes the
+ * rendered viewer, so the real panel, tabs and markdown renderer run in every case.
+ */
+const templatePort = vi.hoisted(() => {
+  const calls: string[] = [];
+  let state: unknown = { status: 'loading' };
+  const retry = vi.fn();
+  return {
+    calls,
+    retry,
+    setState(next: unknown) {
+      state = next;
+    },
+    getState: () => state,
+  };
+});
+
+vi.mock('../../hooks/useDocumentTemplate', () => ({
+  useDocumentTemplate: (kind: string) => {
+    templatePort.calls.push(kind);
+    return { state: templatePort.getState(), retry: templatePort.retry };
+  },
+}));
+
+const PRD_TEMPLATE = [
+  '# PRD: <title>',
+  '',
+  '## Requirements',
+  '',
+  '### R1 — <requirement title>',
+  '',
+  '- <what the requirement asks for, in observable terms>',
+  '',
+  '## Out of scope',
+  '',
+  '- None observed.',
+].join('\n');
+
+const NOTE_TEMPLATE = ['Document kind: note', '', 'Owner roles: any agent role'].join('\n');
 
 Object.defineProperty(window, 'matchMedia', {
   writable: true,
@@ -91,6 +132,9 @@ beforeEach(() => {
   docResult = DOC;
   versionsResult = CHAIN;
   mockQueries();
+  templatePort.calls.length = 0;
+  templatePort.retry.mockClear();
+  templatePort.setState({ status: 'ready', kind: 'prd', shape: 'skeleton', text: PRD_TEMPLATE });
   writeText = vi.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, 'clipboard', {
     value: { writeText },
@@ -244,6 +288,7 @@ describe('DocumentViewer', () => {
     ];
     renderViewer({ ...TARGET, expectVersion: 3 });
 
+    expect(screen.getByRole('tab', { name: 'Template' })).toBeInTheDocument();
     expect(screen.getByTestId('document-raw-content')).toHaveTextContent('{"rows":[]}');
     expect(
       screen.getByText('Preview unavailable for application/json. Showing the stored text.')
@@ -256,6 +301,7 @@ describe('DocumentViewer', () => {
     renderViewer({ ...TARGET, expectVersion: 3 });
 
     expect(screen.getByText('This document has no content.')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Template' })).toBeInTheDocument();
   });
 
   it('updates the body and version label when a revise lands', () => {
@@ -277,5 +323,253 @@ describe('DocumentViewer', () => {
 
     expect(screen.getByTestId('document-markdown')).toHaveTextContent('Release notes v4');
     expect(screen.getByRole('combobox')).toHaveTextContent('v4 (latest)');
+  });
+  it('shows both tabs only after the document resolves', () => {
+    docResult = undefined;
+    versionsResult = undefined;
+    const { rerender } = renderViewer();
+
+    expect(screen.queryAllByRole('tab')).toHaveLength(0);
+    expect(templatePort.calls).toContain('');
+
+    docResult = DOC;
+    versionsResult = CHAIN;
+    rerender(<DocumentViewer isOpen onClose={() => undefined} target={TARGET} />);
+
+    expect(screen.getAllByRole('tab')).toHaveLength(2);
+    expect(screen.getByRole('tab', { name: 'Document' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Template' })).toBeInTheDocument();
+  });
+
+  it('selects the template for the kind documents.get resolved, not the entry-point hint', async () => {
+    renderViewer({ ...TARGET, kind: 'design' });
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Template' }));
+
+    expect(templatePort.calls.at(-1)).toBe('prd');
+    expect(screen.getByTestId('document-template-markdown')).toHaveTextContent('PRD: <title>');
+  });
+
+  it('the Template tab shows the current skeleton with provenance', async () => {
+    renderViewer();
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Template' }));
+
+    const markdown = screen.getByTestId('document-template-markdown');
+    expect(markdown).toHaveTextContent('PRD: <title>');
+    expect(markdown).toHaveTextContent('R1 — <requirement title>');
+    const provenance = screen.getByTestId('document-template-provenance');
+    expect(provenance).toHaveTextContent('current prd template');
+    expect(provenance).toHaveTextContent('was not recorded');
+    expect(screen.queryByTestId('document-markdown')).toBeNull();
+  });
+
+  it('keeps the pinned version, citation and notice across views', async () => {
+    renderViewer();
+
+    await userEvent.click(screen.getByRole('button', { name: 'View version 1' }));
+    expect(screen.getByTestId('document-markdown')).toHaveTextContent('Release notes v1');
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Template' }));
+    expect(screen.getByTestId('document-citation')).toHaveTextContent('a1@1');
+    expect(screen.getByText('Viewing an older version')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Document' }));
+    expect(screen.getByTestId('document-markdown')).toHaveTextContent('Release notes v1');
+    expect(screen.getByTestId('document-citation')).toHaveTextContent('a1@1');
+    expect(screen.getByText('Viewing an older version')).toBeInTheDocument();
+  });
+
+  it('a revision while the Template is selected updates the document, not the template', async () => {
+    const { rerender } = renderViewer({ ...TARGET, expectVersion: 3 });
+    await userEvent.click(screen.getByRole('tab', { name: 'Template' }));
+    const templateText = screen.getByTestId('document-template-markdown').textContent;
+
+    docResult = { ...DOC, id: 'a4', version: 4, content: '# Release notes v4', latestVersion: 4 };
+    versionsResult = [
+      { ...version('a4', 4), isLatest: true },
+      { ...version('a3', 3), isLatest: false },
+      version('a2', 2),
+      version('a1', 1),
+    ];
+    rerender(
+      <DocumentViewer isOpen onClose={() => undefined} target={{ ...TARGET, expectVersion: 3 }} />
+    );
+
+    expect(screen.getByRole('tab', { name: 'Template' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('document-template-markdown').textContent).toBe(templateText);
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Document' }));
+    expect(screen.getByTestId('document-markdown')).toHaveTextContent('Release notes v4');
+  });
+
+  it('guidance kinds render as valid content, not an error', async () => {
+    templatePort.setState({
+      status: 'ready',
+      kind: 'note',
+      shape: 'guidance',
+      text: NOTE_TEMPLATE,
+    });
+    renderViewer();
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Template' }));
+
+    expect(screen.getByTestId('document-template-markdown')).toHaveTextContent(
+      'Owner roles: any agent role'
+    );
+    expect(screen.getByTestId('document-template-provenance')).toHaveTextContent(
+      'has no prescribed body skeleton'
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('renders literal placeholders and fences with no copy or diagram control', async () => {
+    const text = [
+      '# <title>',
+      '',
+      '```markdown',
+      '<plan title>',
+      '```',
+      '',
+      '```mermaid',
+      '<A>->><B>',
+      '```',
+    ].join('\n');
+    templatePort.setState({ status: 'ready', kind: 'plan', shape: 'skeleton', text });
+    renderViewer();
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Template' }));
+
+    const panel = screen.getByTestId('document-template-panel');
+    expect(panel).toHaveTextContent('<title>');
+    expect(panel).toHaveTextContent('<plan title>');
+    expect(panel).toHaveTextContent('<A>->><B>');
+    expect(within(panel).queryByRole('button', { name: /copy/i })).toBeNull();
+    expect(within(panel).queryByTestId('mermaid-inline-scroll')).toBeNull();
+  });
+
+  it('shows the loading skeleton only while the template loads', async () => {
+    templatePort.setState({ status: 'loading' });
+    renderViewer();
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Template' }));
+
+    expect(screen.getByRole('status', { name: 'Loading template' })).toBeInTheDocument();
+    expect(screen.queryByTestId('document-template-markdown')).toBeNull();
+  });
+
+  it('an unsupported kind explains itself and returns to the document with focus', async () => {
+    templatePort.setState({ status: 'unsupported', kind: 'widget' });
+    renderViewer();
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Template' }));
+    expect(screen.getByText('No template for this kind')).toBeInTheDocument();
+    expect(screen.queryByTestId('document-template-retry')).toBeNull();
+
+    await userEvent.click(screen.getByText('Read the document'));
+
+    expect(screen.getByTestId('document-markdown')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Document content' })).toHaveFocus();
+    expect(screen.getByRole('tab', { name: 'Document' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('a failed template read retries in place without touching the pinned version', async () => {
+    const { rerender } = renderViewer();
+    await userEvent.click(screen.getByRole('button', { name: 'View version 1' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Template' }));
+
+    templatePort.setState({ status: 'error', kind: 'prd' });
+    rerender(<DocumentViewer isOpen onClose={() => undefined} target={TARGET} />);
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Template could not be loaded');
+    await userEvent.click(screen.getByTestId('document-template-retry'));
+    expect(templatePort.retry).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('document-citation')).toHaveTextContent('a1@1');
+
+    templatePort.setState({ status: 'ready', kind: 'prd', shape: 'skeleton', text: PRD_TEMPLATE });
+    rerender(<DocumentViewer isOpen onClose={() => undefined} target={TARGET} />);
+    expect(screen.getByTestId('document-template-markdown')).toHaveTextContent('PRD: <title>');
+  });
+
+  it('blank template text is unavailable, not guidance', async () => {
+    templatePort.setState({ status: 'ready', kind: 'prd', shape: 'skeleton', text: '   ' });
+    renderViewer();
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Template' }));
+
+    expect(screen.getByText('Template unavailable')).toBeInTheDocument();
+    expect(screen.queryByTestId('document-template-markdown')).toBeNull();
+  });
+
+  it('restores each view its own scroll offset', async () => {
+    renderViewer();
+    const scroller = document.querySelector('[data-slot="fixed-modal-body"]') as HTMLDivElement;
+    scroller.scrollTop = 240;
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Template' }));
+    expect(scroller.scrollTop).toBe(0);
+
+    scroller.scrollTop = 80;
+    await userEvent.click(screen.getByRole('tab', { name: 'Document' }));
+    expect(scroller.scrollTop).toBe(240);
+  });
+
+  it('activating the Document tab leaves focus on the tab', async () => {
+    renderViewer();
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Template' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Document' }));
+
+    expect(screen.getByRole('tab', { name: 'Document' })).toHaveFocus();
+    expect(screen.getByRole('region', { name: 'Document content' })).not.toHaveFocus();
+  });
+
+  it('moves between views with the keyboard and associates tab and panel', async () => {
+    renderViewer();
+    // Clicking the active tab is what puts roving focus on it; the dialog owns initial focus.
+    await userEvent.click(screen.getByRole('tab', { name: 'Document' }));
+
+    await userEvent.keyboard('{ArrowRight}');
+    const templateTab = screen.getByRole('tab', { name: 'Template' });
+    expect(templateTab).toHaveAttribute('aria-selected', 'true');
+    expect(templateTab).toHaveFocus();
+
+    const templatePanel = screen.getByRole('tabpanel');
+    expect(templateTab.getAttribute('aria-controls')).toBe(templatePanel.id);
+    expect(templatePanel.getAttribute('aria-labelledby')).toBe(templateTab.id);
+
+    await userEvent.keyboard('{ArrowLeft}');
+    const documentTab = screen.getByRole('tab', { name: 'Document' });
+    expect(documentTab).toHaveAttribute('aria-selected', 'true');
+    const documentPanel = screen.getByRole('tabpanel');
+    expect(documentTab.getAttribute('aria-controls')).toBe(documentPanel.id);
+    expect(documentPanel.getAttribute('aria-labelledby')).toBe(documentTab.id);
+  });
+
+  it('Escape still closes the viewer from the Template view', async () => {
+    const onClose = vi.fn();
+    render(<DocumentViewer isOpen onClose={onClose} target={TARGET} />);
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Template' }));
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('resets to the Document view for a different document', async () => {
+    const { rerender } = renderViewer();
+    await userEvent.click(screen.getByRole('tab', { name: 'Template' }));
+    expect(screen.getByTestId('document-template-markdown')).toBeInTheDocument();
+
+    rerender(
+      <DocumentViewer
+        isOpen
+        onClose={() => undefined}
+        target={{ ...TARGET, documentId: 'doc-2' }}
+      />
+    );
+
+    expect(screen.getByRole('tab', { name: 'Document' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByTestId('document-template-markdown')).toBeNull();
   });
 });
