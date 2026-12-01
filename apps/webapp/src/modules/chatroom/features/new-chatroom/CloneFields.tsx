@@ -86,6 +86,7 @@ export function CloneFields(props: CloneFieldsProps) {
         inputDisabled={props.locked}
         browseDisabled={props.browseDisabled}
         picker={props.picker}
+        browserPresentation="dialog"
         hint={<TargetHint cloneTo={props.cloneTo} />}
       />
     </div>

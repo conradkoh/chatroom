@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -88,7 +88,13 @@ function listingView(path: string, names: string[]) {
 }
 
 /** A real field driven by the real hook. `onPathSelected` writes the chosen path into `value`. */
-function Harness({ onSelectedSpy }: { onSelectedSpy?: (path: string) => void }) {
+function Harness({
+  onSelectedSpy,
+  browserPresentation,
+}: {
+  onSelectedSpy?: (path: string) => void;
+  browserPresentation?: 'inline' | 'dialog';
+}) {
   const [value, setValue] = useState('');
   const { picker, reset } = useSetupWorkspaceFolderPicker({
     selectedMachineId: 'machine-1',
@@ -111,6 +117,7 @@ function Harness({ onSelectedSpy }: { onSelectedSpy?: (path: string) => void }) 
         inputDisabled={false}
         browseDisabled={false}
         picker={picker}
+        browserPresentation={browserPresentation}
       />
       <button type="button" onClick={reset}>
         Reset
@@ -279,6 +286,123 @@ describe('SetupFolderPickerField with useSetupWorkspaceFolderPicker', () => {
     unmount();
 
     await waitFor(() => expect(mutations.close).toHaveBeenCalledWith({ browseId: BROWSE_ID }));
+  });
+
+  describe('dialog presentation', () => {
+    it('inline: Browse renders a region under the input and no dialog', async () => {
+      const user = userEvent.setup();
+      render(<Harness />);
+
+      await user.click(browseButton());
+
+      expect(await screen.findByRole('region')).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('dialog: Browse opens a dialog, not a region in the step', async () => {
+      const user = userEvent.setup();
+      queryState.header = readyHeader();
+      queryState.listing = listingView('/srv/app', ['alpha']);
+      render(<Harness browserPresentation="dialog" />);
+
+      await user.click(browseButton());
+
+      const dialog = await screen.findByRole('dialog', { name: 'Browse folders on laptop-m2' });
+      expect(within(dialog).getByRole('button', { name: 'alpha' })).toBeInTheDocument();
+    });
+
+    it('dialog: Select fills the input, closes the dialog and focuses the input', async () => {
+      const user = userEvent.setup();
+      const onSelected = vi.fn();
+      queryState.header = readyHeader();
+      queryState.listing = listingView('/srv/app', ['alpha', 'beta']);
+      const { rerender } = render(
+        <Harness browserPresentation="dialog" onSelectedSpy={onSelected} />
+      );
+
+      await user.click(browseButton());
+      const dialog = await screen.findByRole('dialog', { name: 'Browse folders on laptop-m2' });
+      await user.click(within(dialog).getByRole('button', { name: 'alpha' }));
+      await waitFor(() =>
+        expect(mutations.navigate).toHaveBeenCalledWith(
+          expect.objectContaining({ browseId: BROWSE_ID, path: '/srv/app/alpha' })
+        )
+      );
+
+      queryState.listing = listingView('/srv/app/alpha', ['nested']);
+      rerender(<Harness browserPresentation="dialog" onSelectedSpy={onSelected} />);
+      const current = await screen.findByRole('dialog', { name: 'Browse folders on laptop-m2' });
+      await user.click(within(current).getByRole('button', { name: 'Select' }));
+
+      expect(input()).toHaveValue('/srv/app/alpha');
+      expect(onSelected).toHaveBeenCalledWith('/srv/app/alpha');
+      await waitFor(() => expect(mutations.close).toHaveBeenCalledWith({ browseId: BROWSE_ID }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(input()).toHaveFocus();
+    });
+
+    it('dialog: Cancel leaves the typed value, closes the dialog and focuses Browse', async () => {
+      const user = userEvent.setup();
+      queryState.header = readyHeader();
+      queryState.listing = listingView('/srv/app', ['alpha']);
+      render(<Harness browserPresentation="dialog" />);
+      await user.type(input(), '/srv/typed');
+
+      await user.click(browseButton());
+      const dialog = await screen.findByRole('dialog', { name: 'Browse folders on laptop-m2' });
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+      expect(input()).toHaveValue('/srv/typed');
+      await waitFor(() => expect(mutations.close).toHaveBeenCalledWith({ browseId: BROWSE_ID }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(browseButton()).toHaveFocus();
+    });
+
+    it('dialog: Escape with a filter clears it and keeps the dialog open', async () => {
+      const user = userEvent.setup();
+      queryState.header = readyHeader();
+      queryState.listing = listingView('/srv/app', ['alpha']);
+      render(<Harness browserPresentation="dialog" />);
+      await user.click(browseButton());
+      const dialog = await screen.findByRole('dialog', { name: 'Browse folders on laptop-m2' });
+
+      fireEvent.change(within(dialog).getByRole('textbox', { name: 'Filter folders' }), {
+        target: { value: 'web' },
+      });
+      await user.keyboard('{Escape}');
+
+      expect(await screen.findByRole('dialog')).toBeInTheDocument();
+      expect(
+        within(screen.getByRole('dialog')).getByRole('textbox', { name: 'Filter folders' })
+      ).toHaveValue('');
+      expect(mutations.close).not.toHaveBeenCalled();
+    });
+
+    it('dialog: an open rejection shows the field error line and never opens the dialog', async () => {
+      const user = userEvent.setup();
+      mutations.open.mockRejectedValueOnce('offline');
+      render(<Harness browserPresentation="dialog" />);
+
+      await user.click(browseButton());
+
+      expect(await screen.findByText('Failed to browse folder')).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('dialog: reset closes the session and removes the dialog', async () => {
+      const user = userEvent.setup();
+      queryState.header = readyHeader();
+      queryState.listing = listingView('/srv/app', ['alpha']);
+      render(<Harness browserPresentation="dialog" />);
+      await user.click(browseButton());
+      await screen.findByRole('dialog', { name: 'Browse folders on laptop-m2' });
+
+      // The modal hides the rest of the page from the accessibility tree; Reset stays clickable.
+      await user.click(screen.getByRole('button', { name: 'Reset', hidden: true }));
+
+      await waitFor(() => expect(mutations.close).toHaveBeenCalledWith({ browseId: BROWSE_ID }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
   });
 
   it('typing in the input while the panel is open neither navigates nor closes it', async () => {

@@ -498,6 +498,37 @@ describe('RemoteFolderBrowser', () => {
     expect(browser.retry).toHaveBeenCalledTimes(1);
   });
 
+  it('layout="inline" (default) keeps the 50dvh-capped body', () => {
+    const { container } = render(
+      <RemoteFolderBrowser
+        id="panel"
+        loadingCaption={LOADING_CAPTION}
+        browser={makeBrowser()}
+        onExit={vi.fn()}
+      />
+    );
+    const body = container.querySelector('[data-slot="remote-folder-browser-body"]');
+    expect(body).toHaveClass('h-[min(18rem,50dvh)]', 'min-h-40', 'overflow-y-auto');
+    expect(body).not.toHaveClass('flex-1');
+  });
+
+  it('layout="fill" drops the fixed body height, flexes the body, and does not scroll the page', () => {
+    const { container } = render(
+      <RemoteFolderBrowser
+        id="panel"
+        layout="fill"
+        loadingCaption={LOADING_CAPTION}
+        browser={makeBrowser()}
+        onExit={vi.fn()}
+      />
+    );
+    const body = container.querySelector('[data-slot="remote-folder-browser-body"]');
+    expect(body).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto');
+    expect(body).not.toHaveClass('h-[min(18rem,50dvh)]');
+    expect(container.querySelector('[data-slot="remote-folder-browser"]')).toHaveClass('flex-1');
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+  });
+
   describe('empty variants', () => {
     it('variant A: a filter that matches nothing offers Clear filter', async () => {
       const user = userEvent.setup();
