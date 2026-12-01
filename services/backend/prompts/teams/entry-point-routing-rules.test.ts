@@ -9,7 +9,6 @@ import {
 import { describe, expect, test } from 'vitest';
 
 import { getPlannerGuidance } from './duo/prompts/planner';
-import { getEntryPointAnswerFirstRule } from './entry-point-coordination-gates';
 import { getSoloGuidance } from './solo/prompts/solo';
 import { getCoordinatorGuidance } from './trio/prompts/coordinator';
 import { getSpecifierGuidance } from './trio/prompts/specifier';
@@ -151,8 +150,7 @@ describe.each(ENTRY_POINT_FIXTURES)(
     });
 
     test('answers a question and settles it before any work starts', () => {
-      const rule = getEntryPointAnswerFirstRule();
-      expect(rule).toBe(ANSWER_FIRST_RULE);
+      const rule = ANSWER_FIRST_RULE;
       expect(guidance).toContain(rule);
       expect(guidance.indexOf(rule)).toBe(guidance.lastIndexOf(rule));
       expect(guidance).toContain(`${rule}\n- **Routing rules (`);
@@ -171,7 +169,7 @@ describe.each(ENTRY_POINT_FIXTURES)(
 describe('every preset entry point renders the answer-first gate', () => {
   test.each([...TEAM_PRESET_IDS])('%s', (teamId) => {
     const guidance = renderPresetEntryPoint(teamId);
-    const rule = getEntryPointAnswerFirstRule();
+    const rule = ANSWER_FIRST_RULE;
 
     expect(guidance).toContain(rule);
     expect(guidance.indexOf(rule)).toBe(guidance.lastIndexOf(rule));
@@ -208,17 +206,23 @@ describe('the verify gate renders after the delegating gates', () => {
   });
 });
 
+test('keeps the rule label named by both chat-mode pointers', () => {
+  expect(ANSWER_FIRST_RULE).toContain('**Answer first, then work:**');
+});
+
 describe('the answer-first rule is authored once', () => {
   const PROMPTS_ROOT = path.resolve(__dirname, '..');
   const AUTHORING_FILE = 'teams/entry-point-coordination-gates.ts';
 
-  /** Production prompt sources under prompts/, not tests and not snapshots. */
+  /** Production .ts sources under services/backend/prompts. */
   function productionSources(dir: string, out: string[] = []): string[] {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
       const absolute = path.join(dir, entry.name);
       if (entry.isDirectory()) productionSources(absolute, out);
-      else if (entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts')) out.push(absolute);
+      else if (entry.name.endsWith('.ts') && !/\.(?:test|spec|typecheck)\.ts$/.test(entry.name)) {
+        out.push(absolute);
+      }
     }
     return out;
   }

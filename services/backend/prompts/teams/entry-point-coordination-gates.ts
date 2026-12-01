@@ -48,14 +48,12 @@ const SELF_IMPLEMENTING_ROUTING_WORDING: RoutingWording = {
   promptBriefStep: 'before you edit it; apply its proposed text verbatim',
 };
 
-// Exported for entry-point-routing-rules.test.ts; test files are not fallow analysis entries.
 /**
  * Answer-first gate: a question in the user's message is answered and settled
  * before any work starts. Rendered for every team's entry point, in every
  * conversation mode.
  */
-// fallow-ignore-next-line unused-export
-export function getEntryPointAnswerFirstRule(): string {
+function getAnswerFirstRule(): string {
   return "- **Answer first, then work:** when the user's message asks a question, seeks information, or asks for clarification, answer it in a handoff to `user` and ask them to confirm nothing is left unclear. Start the work that message implies — delegating, briefing, or editing — after the answer has settled it. When the answer is all the message asked for, the answer is the deliverable and no work starts.";
 }
 
@@ -144,7 +142,7 @@ export function getEntryPointCoordinationGates(options: {
   const { entryPointRole, implementationRole, commandSurface } = options;
 
   return [
-    getEntryPointAnswerFirstRule(),
+    getAnswerFirstRule(),
     getRoutingRules({ entryPointRole, implementationRole }),
     getDecisionRoutingRule({ entryPointRole }),
     getProductManagerGate({
