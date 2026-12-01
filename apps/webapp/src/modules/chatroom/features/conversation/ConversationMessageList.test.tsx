@@ -32,8 +32,9 @@ Object.defineProperty(window, 'matchMedia', {
  * exactly when the row's props changed — which is what the conversation list must
  * keep minimal.
  */
-const { rowRenderCounts } = vi.hoisted(() => ({
+const { rowRenderCounts, rowChatroomIds } = vi.hoisted(() => ({
   rowRenderCounts: new Map<string, number>(),
+  rowChatroomIds: new Map<string, string>(),
 }));
 
 /**
@@ -67,6 +68,7 @@ vi.mock('../../components/timeline/TimelineEventRow', async (importOriginal) => 
       props: Parameters<typeof actual.TimelineEventRow>[0]
     ) {
       rowRenderCounts.set(props.event.id, (rowRenderCounts.get(props.event.id) ?? 0) + 1);
+      rowChatroomIds.set(props.event.id, props.chatroomId);
       return (
         <div data-testid={`event-row-${props.event.id}`}>
           <actual.TimelineEventRow {...props} />
@@ -462,7 +464,21 @@ describe('handoff collapse behavior', () => {
 describe('row re-render behavior', () => {
   beforeEach(() => {
     rowRenderCounts.clear();
+    rowChatroomIds.clear();
     markdownRenderMock.mockClear();
+  });
+
+  it('threads the addressed chatroom id into every row', () => {
+    renderList(
+      <ConversationMessageList
+        events={[makeEvent('msg-1'), makeEvent('msg-2')]}
+        pageId="a1"
+        chatroomId="room-9"
+      />
+    );
+
+    expect(rowChatroomIds.get('msg-1')).toBe('room-9');
+    expect(rowChatroomIds.get('msg-2')).toBe('room-9');
   });
 
   it('does not invoke TimelineEventRow when the events array identity changes only', () => {

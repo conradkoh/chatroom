@@ -1,7 +1,6 @@
 'use client';
 
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { Maximize2 } from 'lucide-react';
 import { memo, useCallback, useId, useState } from 'react';
 
 import { documentRowLabel } from './documentPresentation';
@@ -9,10 +8,9 @@ import { DOCUMENT_VERSION_CHIP } from './documentStyles';
 import { DocumentViewer } from './DocumentViewer';
 import type { Message } from '../../types/message';
 import { TimelineMessageTimestamp } from '../timeline/TimelineMessageFooter';
+import { TimelineRecordBar } from '../timeline/TimelineRecordBar';
 import {
   TIMELINE_BAR_META_PLAIN,
-  TIMELINE_HANDOFF_OPEN_ICON,
-  TIMELINE_HANDOFF_TRIGGER,
   TIMELINE_PLAN_SUMMARY_COLUMN,
   TIMELINE_PLAN_SUMMARY_TITLE,
   TIMELINE_ROW_BORDER,
@@ -50,36 +48,36 @@ export const TimelineDocumentMessage = memo(function TimelineDocumentMessage({
       data-message-type="document"
     >
       <TimelineTeamMessageHeader message={message} flush />
-      <button
-        type="button"
-        data-testid="timeline-document-trigger"
-        aria-haspopup="dialog"
-        aria-label={`Show full document: ${label}`}
+      <TimelineRecordBar
+        testId="timeline-document-trigger"
+        ariaLabel={`Show full document: ${label}`}
         title="Show full document"
-        aria-describedby={previewId}
-        onClick={open}
-        className={TIMELINE_HANDOFF_TRIGGER}
-      >
-        <Maximize2 size={14} aria-hidden="true" className={TIMELINE_HANDOFF_OPEN_ICON} />
-        <span className={TIMELINE_PLAN_SUMMARY_COLUMN}>
-          <span
-            id={previewId}
-            data-testid="timeline-document-label"
-            title={label}
-            className={TIMELINE_PLAN_SUMMARY_TITLE}
-          >
-            {label}
-          </span>
-        </span>
-        <span className={TIMELINE_BAR_META_PLAIN}>
-          {version !== undefined && (
-            <span data-testid="timeline-document-version" className={DOCUMENT_VERSION_CHIP}>
-              v{version}
+        previewId={previewId}
+        hasPreview
+        onOpen={open}
+        summary={
+          <span className={TIMELINE_PLAN_SUMMARY_COLUMN}>
+            <span
+              id={previewId}
+              data-testid="timeline-document-label"
+              title={label}
+              className={TIMELINE_PLAN_SUMMARY_TITLE}
+            >
+              {label}
             </span>
-          )}
-          <TimelineMessageTimestamp creationTime={message._creationTime} />
-        </span>
-      </button>
+          </span>
+        }
+        meta={
+          <span className={TIMELINE_BAR_META_PLAIN}>
+            {version !== undefined && (
+              <span data-testid="timeline-document-version" className={DOCUMENT_VERSION_CHIP}>
+                v{version}
+              </span>
+            )}
+            <TimelineMessageTimestamp creationTime={message._creationTime} />
+          </span>
+        }
+      />
       {viewerMounted && (
         <DocumentViewer
           isOpen={viewerOpen}

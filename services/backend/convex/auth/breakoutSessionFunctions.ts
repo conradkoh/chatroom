@@ -4,7 +4,9 @@
  * Derived by tracing the agent command implementations (`packages/cli/src/commands/*`) that
  * `registerAgentCommands` exposes: get-next-task, handoff, notify-user, plan, grounding,
  * backlog, task, skill, messages pages/download/send, get-system-prompt, get-role-guidance,
- * document, and handoff file attachments. The `artifacts.*` reads below are retained for the webapp path; the `artifact` CLI group no longer exists.
+ * document, and handoff file attachments. Only `artifacts.getVersions` still has a webapp caller
+ * (the version-chain read); `artifacts.get`, `getMany` and `listByChatroom` remain for the reserved
+ * `attachedArtifactIds` path, which has no renderer. The `artifact` CLI group no longer exists.
  *
  * Every entry here must accept a breakout session on its own room and reject one on any other
  * room. `messages.handoff`, `messages.notifyUser`, `plans.publish`, `groundings.publish`,

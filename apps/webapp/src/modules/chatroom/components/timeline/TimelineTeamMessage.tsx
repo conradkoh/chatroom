@@ -1,6 +1,5 @@
 'use client';
 
-import { Maximize2 } from 'lucide-react';
 import { memo, useCallback, useId, useMemo, useRef, useState, type RefObject } from 'react';
 
 import { TimelineFileAttachments } from './TimelineFileAttachments';
@@ -8,15 +7,14 @@ import { TimelineHandoffDetailsDialog } from './TimelineHandoffDetailsDialog';
 import { TimelineMessageFooter, TimelineMessageTimestamp } from './TimelineMessageFooter';
 import { TimelineSenderAgentLine } from './TimelineMessageIdentity';
 import { TimelinePlanSummary } from './TimelinePlanSummary';
+import { TimelineRecordBar } from './TimelineRecordBar';
 import {
   TIMELINE_BAR_META_PLAIN,
   TIMELINE_HANDOFF_CHIPS,
   TIMELINE_HANDOFF_META,
   TIMELINE_HANDOFF_META_DURATION_SLOT,
   TIMELINE_HANDOFF_META_TIME_ROW,
-  TIMELINE_HANDOFF_OPEN_ICON,
   TIMELINE_HANDOFF_PREVIEW_TEXT,
-  TIMELINE_HANDOFF_TRIGGER,
   TIMELINE_HANDOFF_TRIGGER_LABEL,
   TIMELINE_MESSAGE_BODY,
   TIMELINE_ROW_BORDER,
@@ -32,21 +30,40 @@ import { TimelineDocumentMessage } from '../documents/TimelineDocumentMessage';
 
 import { cn } from '@/lib/utils';
 
-/** Collapsed bar content: the preview (or the empty label) plus the meta. Handoffs get the two-line meta column; other rows keep their pre-PR single-line meta. Plan rows replace the preview with the plan summary. */
+/** The preview (or the empty label) of a collapsed bar. Plan rows replace the preview with the plan summary. */
 function HandoffTriggerSummary({
   preview,
   previewId,
   planSummary,
+}: {
+  preview: string;
+  previewId: string;
+  /** Set for plan rows; replaces the preview/label region. */
+  planSummary?: PlanSummary | null;
+}) {
+  return planSummary ? (
+    <TimelinePlanSummary summary={planSummary} previewId={previewId} />
+  ) : preview ? (
+    <span
+      id={previewId}
+      data-testid="timeline-handoff-preview"
+      className={TIMELINE_HANDOFF_PREVIEW_TEXT}
+    >
+      {preview}
+    </span>
+  ) : (
+    <span className={TIMELINE_HANDOFF_TRIGGER_LABEL}>Show full handoff</span>
+  );
+}
+
+/** The meta cluster of a collapsed bar. Handoffs get the two-line meta column; other rows keep their pre-PR single-line meta. */
+function HandoffTriggerMeta({
   type,
   senderAgent,
   creationTime,
   handoffDurationMs,
   handoffDurationSlow,
 }: {
-  preview: string;
-  previewId: string;
-  /** Set for plan rows; replaces the preview/label region. */
-  planSummary?: PlanSummary | null;
   type: string;
   senderAgent: SenderAgentSnapshot | undefined;
   creationTime: number;
@@ -54,44 +71,27 @@ function HandoffTriggerSummary({
   /** Whether the duration is much longer than others in the loaded window (orange). */
   handoffDurationSlow?: boolean;
 }) {
-  return (
-    <>
-      {planSummary ? (
-        <TimelinePlanSummary summary={planSummary} previewId={previewId} />
-      ) : preview ? (
-        <span
-          id={previewId}
-          data-testid="timeline-handoff-preview"
-          className={TIMELINE_HANDOFF_PREVIEW_TEXT}
-        >
-          {preview}
-        </span>
-      ) : (
-        <span className={TIMELINE_HANDOFF_TRIGGER_LABEL}>Show full handoff</span>
-      )}
-      {type === 'handoff' ? (
-        <span data-testid="timeline-handoff-meta" className={TIMELINE_HANDOFF_META}>
-          <span className={TIMELINE_HANDOFF_META_TIME_ROW}>
-            <TimelineMessageTimestamp
-              creationTime={creationTime}
-              handoffDurationMs={handoffDurationMs}
-              handoffDurationSlow={handoffDurationSlow}
-              alignDuration
-              durationSlotClassName={TIMELINE_HANDOFF_META_DURATION_SLOT}
-            />
-          </span>
-          <TimelineSenderAgentLine type={type} senderAgent={senderAgent} placement="bar" />
-        </span>
-      ) : (
-        <span className={TIMELINE_BAR_META_PLAIN}>
-          <TimelineMessageTimestamp
-            creationTime={creationTime}
-            handoffDurationMs={handoffDurationMs}
-            handoffDurationSlow={handoffDurationSlow}
-          />
-        </span>
-      )}
-    </>
+  return type === 'handoff' ? (
+    <span data-testid="timeline-handoff-meta" className={TIMELINE_HANDOFF_META}>
+      <span className={TIMELINE_HANDOFF_META_TIME_ROW}>
+        <TimelineMessageTimestamp
+          creationTime={creationTime}
+          handoffDurationMs={handoffDurationMs}
+          handoffDurationSlow={handoffDurationSlow}
+          alignDuration
+          durationSlotClassName={TIMELINE_HANDOFF_META_DURATION_SLOT}
+        />
+      </span>
+      <TimelineSenderAgentLine type={type} senderAgent={senderAgent} placement="bar" />
+    </span>
+  ) : (
+    <span className={TIMELINE_BAR_META_PLAIN}>
+      <TimelineMessageTimestamp
+        creationTime={creationTime}
+        handoffDurationMs={handoffDurationMs}
+        handoffDurationSlow={handoffDurationSlow}
+      />
+    </span>
   );
 }
 
@@ -172,29 +172,27 @@ function TimelineHandoffTrigger({
 }) {
   const { label, ariaLabel, testId, hasPreview } = getTriggerAttributes(type, planSummary, preview);
   return (
-    <button
-      ref={buttonRef}
-      type="button"
-      data-testid={testId}
-      aria-haspopup="dialog"
-      aria-label={ariaLabel}
+    <TimelineRecordBar
+      buttonRef={buttonRef}
+      testId={testId}
+      ariaLabel={ariaLabel}
       title={label}
-      aria-describedby={hasPreview ? previewId : undefined}
-      onClick={onOpen}
-      className={TIMELINE_HANDOFF_TRIGGER}
-    >
-      <Maximize2 size={14} aria-hidden="true" className={TIMELINE_HANDOFF_OPEN_ICON} />
-      <HandoffTriggerSummary
-        preview={preview}
-        previewId={previewId}
-        planSummary={planSummary}
-        type={type}
-        senderAgent={senderAgent}
-        creationTime={creationTime}
-        handoffDurationMs={handoffDurationMs}
-        handoffDurationSlow={handoffDurationSlow}
-      />
-    </button>
+      previewId={previewId}
+      hasPreview={hasPreview}
+      onOpen={onOpen}
+      summary={
+        <HandoffTriggerSummary preview={preview} previewId={previewId} planSummary={planSummary} />
+      }
+      meta={
+        <HandoffTriggerMeta
+          type={type}
+          senderAgent={senderAgent}
+          creationTime={creationTime}
+          handoffDurationMs={handoffDurationMs}
+          handoffDurationSlow={handoffDurationSlow}
+        />
+      }
+    />
   );
 }
 
