@@ -26,6 +26,21 @@ function tryGit(command: string): string | null {
   }
 }
 
+/**
+ * A probe that expects a non-zero exit — a ref or a path that may not exist. git prints a `fatal:`
+ * line to stderr in that case, which is correct for git and noise for a hook, so swallow it.
+ */
+function probeGit(command: string): string | null {
+  try {
+    return execSync(`git ${command}`, {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  } catch {
+    return null;
+  }
+}
+
 function hasAcknowledgement(): boolean {
   if (process.argv.includes(ACK_CLI_FLAG)) {
     return true;
@@ -56,22 +71,22 @@ function isDerivedFromTemplate(): boolean {
 
 function resolveUpstreamRef(): string | null {
   const candidates = ['upstream/master', 'upstream/main', 'upstream/HEAD'];
-  const found = candidates.find((candidate) => tryGit(`rev-parse --verify ${candidate}`));
+  const found = candidates.find((candidate) => probeGit(`rev-parse --verify ${candidate}`));
   if (found) {
     return found;
   }
 
-  const symbolicRef = tryGit('symbolic-ref --quiet refs/remotes/upstream/HEAD');
+  const symbolicRef = probeGit('symbolic-ref --quiet refs/remotes/upstream/HEAD');
   if (!symbolicRef) {
     return null;
   }
 
   const remoteRef = symbolicRef.replace('refs/remotes/', '');
-  return tryGit(`rev-parse --verify ${remoteRef}`) ? remoteRef : null;
+  return probeGit(`rev-parse --verify ${remoteRef}`) ? remoteRef : null;
 }
 
 function fileExistsInUpstream(upstreamRef: string, filePath: string): boolean {
-  return tryGit(`cat-file -e ${upstreamRef}:${filePath}`) !== null;
+  return probeGit(`cat-file -e ${upstreamRef}:${filePath}`) !== null;
 }
 
 function isUpstreamTrackedFile(upstreamRef: string, filePath: string): boolean {
