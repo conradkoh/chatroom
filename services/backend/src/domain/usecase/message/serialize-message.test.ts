@@ -418,3 +418,77 @@ describe('handoff end-to-end', () => {
     );
   });
 });
+
+describe('handoff document references', () => {
+  const withDocuments: Message = {
+    _id: 'h1',
+    _creationTime: 0,
+    senderRole: 'planner',
+    targetRole: 'builder',
+    type: 'handoff',
+    content: 'Read the designs.',
+    attachedDocuments: [
+      {
+        status: 'available',
+        _id: 'doc_v1',
+        kind: 'design',
+        label: 'Design v1',
+        authorRole: 'architect',
+        version: 1,
+        currentVersion: 2,
+      },
+      {
+        status: 'available',
+        _id: 'doc_v2',
+        kind: 'design',
+        label: 'Design v2',
+        authorRole: 'architect',
+        version: 2,
+        currentVersion: null,
+      },
+    ],
+  };
+
+  it('renders two reference entries in the linear profile', () => {
+    const output = serializeMessage(withDocuments, {
+      profile: 'linear',
+      chatroomId: 'c',
+      role: 'builder',
+    });
+    expect(output.match(/type="document"/g)).toHaveLength(2);
+    expect(output).toContain('<citation>doc_v1@1</citation>');
+    expect(output).toContain('<citation>doc_v2@2</citation>');
+    expect(output).toContain('<current-version>2</current-version>');
+    expect(output).toContain(
+      '<read-command>chatroom document read --chatroom-id="c" --role="builder" --document-id "doc_v1"</read-command>'
+    );
+    expect(output).not.toContain('BODY-NEVER-LEAVES');
+  });
+
+  it('renders two reference entries in the context-xml profile', () => {
+    const xml = serializeMessage(withDocuments, {
+      profile: 'context-xml',
+      chatroomId: 'c',
+      role: 'builder',
+    });
+    expect(xml.match(/type="document"/g)).toHaveLength(2);
+    expect(xml).toContain('<citation>doc_v1@1</citation>');
+    expect(xml).toContain(
+      '<read-command>chatroom document read --chatroom-id="c" --role="builder" --document-id "doc_v1"</read-command>'
+    );
+  });
+
+  it('leaves a handoff without references byte-identical', () => {
+    const row: Message = {
+      _id: 'h2',
+      _creationTime: 0,
+      senderRole: 'planner',
+      targetRole: 'builder',
+      type: 'handoff',
+      content: 'Plain handoff',
+    };
+    expect(serializeMessage(row, { profile: 'linear', chatroomId: 'c', role: 'builder' })).toBe(
+      '1970-01-01T00:00:00.000Z | planner → builder\n\nPlain handoff'
+    );
+  });
+});

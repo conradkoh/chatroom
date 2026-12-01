@@ -7,8 +7,6 @@ import type {
 import type { ConversationMode } from '@workspace/shared/domain/conversation-mode';
 import type { TaskEnvelopeV1 } from '@workspace/shared/domain/task-envelope';
 
-import type { ArtifactMeta } from './artifact';
-
 // Re-exported so feed consumers can name the wire vocabulary without importing the backend path.
 // fallow-ignore-next-line unused-type
 export type { MessageType };
@@ -37,9 +35,8 @@ export type AttachedTask = Omit<
  * is the source of truth; this type only narrows `backlogStatus` and adds the
  * fields that exist solely on queued-message responses.
  */
-export type Message = Omit<DomainMessage, 'attachedTasks' | 'attachedArtifacts'> & {
+export type Message = Omit<DomainMessage, 'attachedTasks'> & {
   attachedTasks?: AttachedTask[];
-  attachedArtifacts?: ArtifactMeta[];
   /** Queued message flag (from chatroom_messageQueue). */
   isQueued?: boolean;
   startInNewSession?: boolean;

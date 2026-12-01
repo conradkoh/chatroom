@@ -247,3 +247,75 @@ describe('message attachments', () => {
     expect(block.match(/<attachments>/g)?.length).toBe(1);
   });
 });
+
+describe('document attachments', () => {
+  const ctx = { chatroomId: 'room-1', role: 'builder', cli: 'chatroom' };
+  const available = {
+    status: 'available' as const,
+    _id: 'doc_artifact_123',
+    kind: 'design',
+    label: 'Release notes',
+    authorRole: 'architect',
+    version: 2,
+    currentVersion: 3,
+  };
+
+  test('renders identity, pinned citation, versions and the exact read command', () => {
+    const block = renderDeliveryAttachmentsBlock({ attachedDocuments: [available] }, ctx).join(
+      '\n'
+    );
+    expect(block).toContain('type="document" document-id="doc_artifact_123"');
+    expect(block).toContain('<citation>doc_artifact_123@2</citation>');
+    expect(block).toContain('<kind>design</kind>');
+    expect(block).toContain('<label>Release notes</label>');
+    expect(block).toContain('<author>architect</author>');
+    expect(block).toContain('<version>2</version>');
+    expect(block).toContain('<current-version>3</current-version>');
+    expect(block).toContain(
+      '<read-command>chatroom document read --chatroom-id="room-1" --role="builder" --document-id "doc_artifact_123"</read-command>'
+    );
+  });
+
+  test('omits current-version when the pinned version is the latest', () => {
+    const block = renderDeliveryAttachmentsBlock(
+      { attachedDocuments: [{ ...available, currentVersion: null }] },
+      ctx
+    ).join('\n');
+    expect(block).not.toContain('<current-version>');
+  });
+
+  test('renders a missing or foreign reference as unavailable with the list command', () => {
+    for (const status of ['missing', 'foreign'] as const) {
+      const block = renderDeliveryAttachmentsBlock(
+        { attachedDocuments: [{ status, _id: 'doc_artifact_123' }] },
+        ctx
+      ).join('\n');
+      expect(block).toContain(
+        'type="document" document-id="doc_artifact_123" status="unavailable"'
+      );
+      expect(block).toContain('<citation>doc_artifact_123</citation>');
+      expect(block).toContain('<note>This document cannot be read in this room.</note>');
+      expect(block).toContain(
+        '<list-command>chatroom document list --chatroom-id="room-1" --role="builder"</list-command>'
+      );
+      expect(block).not.toContain('<kind>');
+      expect(block).not.toContain('<label>');
+      expect(block).not.toContain('<author>');
+      expect(block).not.toContain('<version>');
+    }
+  });
+
+  test('appends document lines after snippet lines in the same block', () => {
+    const block = renderDeliveryAttachmentsBlock(
+      {
+        attachedSnippets: [
+          { reference: 'ref', fileSource: 'a.ts', selectedContent: 'const x = 1;' },
+        ],
+        attachedDocuments: [available],
+      },
+      ctx
+    ).join('\n');
+    expect(block.indexOf('type="snippet"')).toBeGreaterThan(-1);
+    expect(block.indexOf('type="document"')).toBeGreaterThan(block.indexOf('type="snippet"'));
+  });
+});

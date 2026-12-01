@@ -14,9 +14,13 @@
 import { planDocumentExcerpts, selectDocumentBodyCandidates } from './document-history';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { QueryCtx } from '../../../../convex/_generated/server';
+import { documentFilenameStem } from '../../entities/document';
 import type { AttachedFileView } from '../../entities/file-attachment';
 import type { Message } from '../../entities/message';
-import type { DeliveryDocumentBody } from '../../entities/message-attachments';
+import type {
+  DeliveryDocumentBody,
+  DeliveryDocumentReference,
+} from '../../entities/message-attachments';
 import { latestArtifactOfGroup } from '../document/read-document';
 
 /** The resolved attachment slice of the wire shape. */
@@ -25,7 +29,7 @@ export type ResolvedAttachments = Pick<
   | 'attachedTasks'
   | 'attachedBacklogItems'
   | 'attachedMessages'
-  | 'attachedArtifacts'
+  | 'attachedDocuments'
   | 'attachedFiles'
   | 'attachedSnippets'
 >;
@@ -35,6 +39,7 @@ export type ResolvedAttachments = Pick<
  * `chatroom_messages` rows and `chatroom_messageQueue` rows.
  */
 type AttachmentRefs = {
+  chatroomId: Id<'chatroom_rooms'>;
   attachedTaskIds?: Id<'chatroom_tasks'>[] | undefined;
   attachedBacklogItemIds?: Id<'chatroom_backlog'>[] | undefined;
   attachedMessageIds?: Id<'chatroom_messages'>[] | undefined;
@@ -44,6 +49,54 @@ type AttachmentRefs = {
     { reference: string; fileSource: string; selectedContent: string }[] | undefined;
   startInNewSession?: boolean | undefined;
 };
+
+/** The stored label of a document version; a pre-feature artifact falls back as decision 13 records. */
+function referenceLabel(row: Doc<'chatroom_artifacts'>): string {
+  return row.description?.trim() || documentFilenameStem(row.filename) || (row.kind ?? 'note');
+}
+
+/**
+ * Resolves `attachedArtifactIds` — the document versions a handoff references —
+ * into one entry per stored id, in stored order. Reads no body.
+ *
+ * Constraints:
+ * - Room-checked: a row belonging to another room is stated as `foreign` and
+ *   exposes no filename, label, description or body; a missing row is `missing`.
+ *   Nothing throws, so the envelope never breaks on damaged data.
+ * - `currentVersion` is the group's latest, stated only when it differs, so a
+ *   pinned reference to a superseded version says so without substituting it.
+ */
+async function resolveDocumentReferences(
+  ctx: QueryCtx,
+  msg: AttachmentRefs,
+  cache: Map<string, number | null>
+): Promise<DeliveryDocumentReference[] | undefined> {
+  const ids = msg.attachedArtifactIds;
+  if (!ids || ids.length === 0) return undefined;
+  const references: DeliveryDocumentReference[] = [];
+  for (const id of ids) {
+    const row = await ctx.db.get('chatroom_artifacts', id);
+    if (row === null) {
+      references.push({ status: 'missing', _id: id });
+      continue;
+    }
+    if (row.chatroomId !== msg.chatroomId) {
+      references.push({ status: 'foreign', _id: id });
+      continue;
+    }
+    const currentVersion = await currentVersionOf(ctx, row, cache);
+    references.push({
+      status: 'available',
+      _id: row._id,
+      kind: row.kind ?? 'note',
+      label: referenceLabel(row),
+      authorRole: row.authorRole ?? 'unknown',
+      version: row.version,
+      currentVersion: currentVersion === row.version ? null : currentVersion,
+    });
+  }
+  return references;
+}
 
 /**
  * Resolves attachment IDs on a message into full attachment details.
@@ -92,28 +145,12 @@ export async function enrichMessageAttachments(
       }));
   }
 
-  // Resolve attached artifacts
-  let attachedArtifacts:
-    | {
-        _id: string;
-        filename: string;
-        description?: string | undefined;
-        mimeType?: string | undefined;
-      }[]
-    | undefined;
-  if (msg.attachedArtifactIds && msg.attachedArtifactIds.length > 0) {
-    const artifacts = await Promise.all(
-      msg.attachedArtifactIds.map((artifactId) => ctx.db.get('chatroom_artifacts', artifactId))
-    );
-    attachedArtifacts = artifacts
-      .filter((a): a is NonNullable<typeof a> => a !== null)
-      .map((a) => ({
-        _id: a._id,
-        filename: a.filename,
-        description: a.description,
-        mimeType: a.mimeType,
-      }));
-  }
+  // Resolve attached document references (a handoff's `--attach-document` ids).
+  const attachedDocuments = await resolveDocumentReferences(
+    ctx,
+    msg,
+    new Map<string, number | null>()
+  );
 
   // Resolve attached files (uploaded files bound to a user handoff). Reads are
   // metadata-only: never expose storage ids or URLs on the message.
@@ -140,7 +177,7 @@ export async function enrichMessageAttachments(
   return {
     ...(attachedTasks && attachedTasks.length > 0 && { attachedTasks }),
     ...(attachedBacklogItems && attachedBacklogItems.length > 0 && { attachedBacklogItems }),
-    ...(attachedArtifacts && attachedArtifacts.length > 0 && { attachedArtifacts }),
+    ...(attachedDocuments && attachedDocuments.length > 0 && { attachedDocuments }),
     ...(attachedFiles && attachedFiles.length > 0 && { attachedFiles }),
     ...(attachedMessages && attachedMessages.length > 0 && { attachedMessages }),
     ...(msg.attachedSnippets?.length && { attachedSnippets: msg.attachedSnippets }),

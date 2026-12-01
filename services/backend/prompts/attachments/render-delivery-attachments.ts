@@ -3,16 +3,19 @@
  * @see ./ATTACHMENTS_GUIDE.md — end-to-end guide for implementing message attachments
  */
 import { escapeXmlAttribute, escapeXmlText, xmlTextElement } from './xml.js';
+import { formatDocumentCitation } from '../../src/domain/entities/document.js';
 import type {
   DeliveryAttachedMessage,
   DeliveryAttachmentsInput,
   DeliveryAttachmentRenderContext,
   DeliveryBacklogItem,
+  DeliveryDocumentReference,
   DeliverySnippet,
   DeliveryTaskItem,
   MessageAttachmentKind,
 } from '../../src/domain/entities/message-attachments.js';
 import { cliCommand } from '../cli/command-surface';
+import { documentListCommand, documentReadCommand } from '../cli/document/command';
 
 /** Per-kind renderer signature */
 export type AttachmentRenderer<K extends MessageAttachmentKind> = (
@@ -24,7 +27,9 @@ export type AttachmentRenderer<K extends MessageAttachmentKind> = (
         ? DeliveryTaskItem[]
         : K extends 'message'
           ? DeliveryAttachedMessage[]
-          : never,
+          : K extends 'document'
+            ? DeliveryDocumentReference[]
+            : never,
   ctx: DeliveryAttachmentRenderContext
 ) => string[];
 
@@ -122,6 +127,76 @@ function renderMessageAttachments(items: DeliveryAttachedMessage[]): string[] {
   return lines;
 }
 
+/**
+ * A reference whose artifact is missing or in another room. Its own sentence: the
+ * history row's unavailable note belongs to the document row's block, and the two
+ * entries must not be mistaken for one another.
+ */
+const DOCUMENT_REFERENCE_UNAVAILABLE_NOTE = 'This document cannot be read in this room.';
+
+/** The exact command that prints the whole document. `expectVersion: null` omits the pin flag. */
+function documentReadCommandFor(ctx: DeliveryAttachmentRenderContext, documentId: string): string {
+  return documentReadCommand({
+    cli: ctx.cli,
+    chatroomId: ctx.chatroomId,
+    role: ctx.role,
+    documentId,
+    expectVersion: null,
+  });
+}
+
+function documentListCommandFor(ctx: DeliveryAttachmentRenderContext): string {
+  return documentListCommand({ cli: ctx.cli, chatroomId: ctx.chatroomId, role: ctx.role });
+}
+
+/** Identity plus the read command — never a body; the document's own row carries the excerpt. */
+function renderAvailableDocument(
+  document: Extract<DeliveryDocumentReference, { status: 'available' }>,
+  ctx: DeliveryAttachmentRenderContext
+): string[] {
+  const lines = [
+    `  <attachment type="document" document-id="${escapeXmlAttribute(document._id)}">`,
+  ];
+  lines.push(
+    ...xmlTextElement('citation', formatDocumentCitation(document._id, document.version), '    ')
+  );
+  lines.push(...xmlTextElement('kind', document.kind, '    '));
+  lines.push(...xmlTextElement('label', document.label, '    '));
+  lines.push(...xmlTextElement('author', document.authorRole, '    '));
+  lines.push(`    <version>${document.version}</version>`);
+  if (document.currentVersion !== null) {
+    lines.push(`    <current-version>${document.currentVersion}</current-version>`);
+  }
+  lines.push(...xmlTextElement('read-command', documentReadCommandFor(ctx, document._id), '    '));
+  lines.push('  </attachment>');
+  return lines;
+}
+
+/** Unavailable: the bare id as the citation (the version cannot be known), no kind/label/author. */
+function renderUnavailableDocument(
+  document: Extract<DeliveryDocumentReference, { status: 'missing' | 'foreign' }>,
+  ctx: DeliveryAttachmentRenderContext
+): string[] {
+  return [
+    `  <attachment type="document" document-id="${escapeXmlAttribute(document._id)}" status="unavailable">`,
+    ...xmlTextElement('citation', document._id, '    '),
+    `    <note>${escapeXmlText(DOCUMENT_REFERENCE_UNAVAILABLE_NOTE)}</note>`,
+    ...xmlTextElement('list-command', documentListCommandFor(ctx), '    '),
+    '  </attachment>',
+  ];
+}
+
+function renderDocumentAttachments(
+  documents: DeliveryDocumentReference[],
+  ctx: DeliveryAttachmentRenderContext
+): string[] {
+  return documents.flatMap((document) =>
+    document.status === 'available'
+      ? renderAvailableDocument(document, ctx)
+      : renderUnavailableDocument(document, ctx)
+  );
+}
+
 /** Exhaustive renderer map — compiler errors if a kind is missing. */
 // fallow-ignore-next-line unused-export
 export const DELIVERY_ATTACHMENT_RENDERERS: {
@@ -131,6 +206,7 @@ export const DELIVERY_ATTACHMENT_RENDERERS: {
   snippet: renderSnippetAttachments,
   message: renderMessageAttachments,
   task: renderTaskAttachments,
+  document: renderDocumentAttachments,
 };
 
 /** Returns lines including leading blank line + <attachments> wrapper, or [] when empty. */
@@ -139,36 +215,24 @@ export function renderDeliveryAttachmentsBlock(
   input: DeliveryAttachmentsInput,
   ctx: DeliveryAttachmentRenderContext
 ): string[] {
-  const backlogLines = input.attachedBacklogItems?.length
-    ? DELIVERY_ATTACHMENT_RENDERERS.backlog(input.attachedBacklogItems, ctx)
-    : [];
-  const taskLines = input.attachedTasks?.length
-    ? DELIVERY_ATTACHMENT_RENDERERS.task(input.attachedTasks, ctx)
-    : [];
-  const messageLines = input.attachedMessages?.length
-    ? DELIVERY_ATTACHMENT_RENDERERS.message(input.attachedMessages, ctx)
-    : [];
-  const snippetLines = input.attachedSnippets?.length
-    ? DELIVERY_ATTACHMENT_RENDERERS.snippet(input.attachedSnippets, ctx)
-    : [];
-  if (
-    backlogLines.length === 0 &&
-    taskLines.length === 0 &&
-    messageLines.length === 0 &&
-    snippetLines.length === 0
-  ) {
-    return [];
-  }
-
-  return [
-    '',
-    '<attachments>',
-    ...backlogLines,
-    ...taskLines,
-    ...messageLines,
-    ...snippetLines,
-    '</attachments>',
+  const linesByKind = [
+    input.attachedBacklogItems?.length
+      ? DELIVERY_ATTACHMENT_RENDERERS.backlog(input.attachedBacklogItems, ctx)
+      : [],
+    input.attachedTasks?.length ? DELIVERY_ATTACHMENT_RENDERERS.task(input.attachedTasks, ctx) : [],
+    input.attachedMessages?.length
+      ? DELIVERY_ATTACHMENT_RENDERERS.message(input.attachedMessages, ctx)
+      : [],
+    input.attachedSnippets?.length
+      ? DELIVERY_ATTACHMENT_RENDERERS.snippet(input.attachedSnippets, ctx)
+      : [],
+    // Appended last so every existing rendering stays byte-identical.
+    input.attachedDocuments?.length
+      ? DELIVERY_ATTACHMENT_RENDERERS.document(input.attachedDocuments, ctx)
+      : [],
   ];
+  if (linesByKind.every((lines) => lines.length === 0)) return [];
+  return ['', '<attachments>', ...linesByKind.flat(), '</attachments>'];
 }
 
 /** Convenience: join lines into a single string (empty string when no attachments). */

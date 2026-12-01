@@ -80,7 +80,7 @@ function fakeDb(db: FakeDb) {
 }
 
 describe('enrichMessages document bodies', () => {
-  it('still resolves attachedArtifactIds onto attachedArtifacts', async () => {
+  it('resolves attachedArtifactIds onto attachedDocuments without a body', async () => {
     const { ctx } = fakeDb({ artifacts: { a1: artifact('a1') }, latestByGroup: {} });
     const row = documentRow('m1', 1, {
       type: 'message',
@@ -94,10 +94,102 @@ describe('enrichMessages document bodies', () => {
 
     const [wire] = await enrichMessages(ctx, [row], { documents: true });
 
-    expect(wire?.attachedArtifacts).toEqual([
-      { _id: 'a1', filename: 'a1.md', description: 'label a1', mimeType: undefined },
+    expect(wire?.attachedDocuments).toEqual([
+      {
+        status: 'available',
+        _id: 'a1',
+        kind: 'design',
+        label: 'label a1',
+        authorRole: 'architect',
+        version: 1,
+        currentVersion: null,
+      },
     ]);
+    const reference = wire?.attachedDocuments?.[0];
+    expect(reference).not.toHaveProperty('filename');
+    expect(reference).not.toHaveProperty('description');
+    expect(reference).not.toHaveProperty('mimeType');
     expect(wire?.documentBody).toBeUndefined();
+  });
+
+  it('states the current version beside a superseded document reference', async () => {
+    const pinned = artifact('v2', {
+      version: 2,
+      isLatest: false,
+      artifactGroupId: 'group-1',
+    });
+    const latest = artifact('v3', {
+      version: 3,
+      isLatest: true,
+      artifactGroupId: 'group-1',
+    });
+    const { ctx } = fakeDb({
+      artifacts: { v2: pinned },
+      latestByGroup: { 'group-1': latest },
+    });
+    const row = documentRow('m1', 1, {
+      type: 'handoff',
+      documentId: undefined,
+      documentGroupId: undefined,
+      documentVersion: undefined,
+      documentKind: undefined,
+      documentLabel: undefined,
+      attachedArtifactIds: ['v2'],
+    });
+
+    const [wire] = await enrichMessages(ctx, [row]);
+
+    expect(wire?.attachedDocuments).toEqual([
+      {
+        status: 'available',
+        _id: 'v2',
+        kind: 'design',
+        label: 'label v2',
+        authorRole: 'architect',
+        version: 2,
+        currentVersion: 3,
+      },
+    ]);
+  });
+
+  it('states a missing document reference instead of throwing', async () => {
+    const { ctx } = fakeDb({ artifacts: {}, latestByGroup: {} });
+    const row = documentRow('m1', 1, {
+      type: 'handoff',
+      documentId: undefined,
+      documentGroupId: undefined,
+      documentVersion: undefined,
+      documentKind: undefined,
+      documentLabel: undefined,
+      attachedArtifactIds: ['gone'],
+    });
+
+    const [wire] = await enrichMessages(ctx, [row]);
+
+    expect(wire?.attachedDocuments).toEqual([{ status: 'missing', _id: 'gone' }]);
+  });
+
+  it('states a foreign document reference without leaking its row', async () => {
+    const foreign = artifact('foreign', {
+      chatroomId: FOREIGN_ROOM,
+      filename: `${FOREIGN_MARKER}.md`,
+      description: FOREIGN_MARKER,
+    });
+    const { ctx } = fakeDb({ artifacts: { foreign }, latestByGroup: {} });
+    const row = documentRow('m1', 1, {
+      type: 'handoff',
+      documentId: undefined,
+      documentGroupId: undefined,
+      documentVersion: undefined,
+      documentKind: undefined,
+      documentLabel: undefined,
+      attachedArtifactIds: ['foreign'],
+    });
+
+    const [wire] = await enrichMessages(ctx, [row]);
+
+    expect(wire?.attachedDocuments).toEqual([{ status: 'foreign', _id: 'foreign' }]);
+    expect(JSON.stringify(wire?.attachedDocuments)).not.toContain(FOREIGN_MARKER);
   });
 
   it('reads no artifact and adds no documentBody by default', async () => {

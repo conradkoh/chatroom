@@ -3,7 +3,13 @@
  * @see ./ATTACHMENTS_GUIDE.md — end-to-end attachment guide (canonical)
  */
 // fallow-ignore-next-line unused-export
-export const MESSAGE_ATTACHMENT_KINDS = ['backlog', 'snippet', 'message', 'task'] as const;
+export const MESSAGE_ATTACHMENT_KINDS = [
+  'backlog',
+  'snippet',
+  'message',
+  'task',
+  'document',
+] as const;
 export type MessageAttachmentKind = (typeof MESSAGE_ATTACHMENT_KINDS)[number];
 
 /** Schema fields on chatroom_messages / messageQueue that store attachments. */
@@ -59,11 +65,31 @@ export type DeliveryDocumentBody =
   | { status: 'unavailable'; version: number }
   | { status: 'not-rendered'; version: number };
 
+/**
+ * A document reference a handoff carries, resolved at read time from the artifact
+ * version the reference pins (`enrichMessages`). `missing` = no such artifact row;
+ * `foreign` = the row belongs to another room, so nothing about it is exposed.
+ */
+export type DeliveryDocumentReference =
+  | {
+      status: 'available';
+      /** The pinned artifact version row. */
+      _id: string;
+      kind: string;
+      label: string;
+      authorRole: string;
+      version: number;
+      /** The group's latest version, when it differs from `version`; else `null`. */
+      currentVersion: number | null;
+    }
+  | { status: 'missing' | 'foreign'; _id: string };
+
 export interface DeliveryAttachmentsInput {
   attachedBacklogItems?: DeliveryBacklogItem[] | undefined;
   attachedSnippets?: DeliverySnippet[] | undefined;
   attachedMessages?: DeliveryAttachedMessage[] | undefined;
   attachedTasks?: DeliveryTaskItem[] | undefined;
+  attachedDocuments?: DeliveryDocumentReference[] | undefined;
 }
 
 /**
@@ -94,11 +120,11 @@ export const DELIVERY_ATTACHMENT_FIELD_MAP = {
   attachedBacklogItemIds: 'backlog',
   attachedMessageIds: 'message',
   attachedSnippets: 'snippet',
-  attachedArtifactIds: 'artifact', // reserved — no renderer yet
+  attachedArtifactIds: 'document',
   // reserved — user-facing files only (agent → user handoffs); no agent delivery renderer
   attachedFileIds: 'file',
   attachedTaskIds: 'task',
-} as const satisfies Record<MessageAttachmentField, MessageAttachmentKind | 'artifact' | 'file'>;
+} as const satisfies Record<MessageAttachmentField, MessageAttachmentKind | 'file'>;
 
 export interface DeliveryAttachmentRenderContext {
   chatroomId: string;

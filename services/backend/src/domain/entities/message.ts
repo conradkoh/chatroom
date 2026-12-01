@@ -18,7 +18,7 @@ import { v } from 'convex/values';
 import { toLiteralValidators } from './_shared/v-literals-of';
 import type { DocumentKind } from './document';
 import type { AttachedFileView } from './file-attachment';
-import type { DeliveryDocumentBody } from './message-attachments';
+import type { DeliveryDocumentBody, DeliveryDocumentReference } from './message-attachments';
 
 /** Source of truth for every `type` literal. Both schema unions derive from it. */
 // The schema validator and the drift test consume this list; no other module imports it.
@@ -121,14 +121,8 @@ export interface Message {
   attachedBacklogItems?: { id: string; content: string; status: string }[] | undefined;
   attachedMessages?:
     { _id: string; content: string; senderRole: string; _creationTime: number }[] | undefined;
-  attachedArtifacts?:
-    | {
-        _id: string;
-        filename: string;
-        description?: string | undefined;
-        mimeType?: string | undefined;
-      }[]
-    | undefined;
+  /** Handoff document references, resolved from `attachedArtifactIds` (never a body). */
+  attachedDocuments?: DeliveryDocumentReference[] | undefined;
   attachedFiles?: AttachedFileView[] | undefined;
   attachedSnippets?:
     { reference: string; fileSource: string; selectedContent: string }[] | undefined;
