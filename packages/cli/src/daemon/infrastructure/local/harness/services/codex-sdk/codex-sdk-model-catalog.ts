@@ -196,20 +196,39 @@ class CodexDiscoverySession {
   private stdoutEnded = false;
   private failure: unknown;
 
+  // Lifecycle handlers only latch a failure while discovery is still active.
+  // During bounded teardown, an exit/EOF/stdin shutdown caused by our own
+  // TERM/END is expected and must not invalidate an otherwise valid list.
   private readonly onExit = () => {
     this.exited = true;
-    this.rejectPending(new CodexCatalogError('exit', 'child exited'));
+    const error = new CodexCatalogError('exit', 'child exited');
+    if (this.disposed) {
+      this.rejectPending(error);
+    } else {
+      this.fail(error);
+    }
   };
-  private readonly onError = (error: unknown) => {
-    this.failure = error;
-    this.rejectPending(new CodexCatalogError('spawn', 'child process error'));
+  private readonly onError = () => {
+    // Child/stdout errors are genuine failure signals, not teardown noise, so
+    // they latch even while disposal is settling pending work.
+    this.fail(new CodexCatalogError('spawn', 'child process error'));
   };
   private readonly onStdoutEnd = () => {
     this.stdoutEnded = true;
-    this.rejectPending(new CodexCatalogError('exit', 'stdout ended'));
+    const error = new CodexCatalogError('exit', 'stdout ended');
+    if (this.disposed) {
+      this.rejectPending(error);
+    } else {
+      this.fail(error);
+    }
   };
   private readonly onStdinError = () => {
-    this.rejectPending(new CodexCatalogError('stdin', 'stdin error'));
+    const error = new CodexCatalogError('stdin', 'stdin error');
+    if (this.disposed) {
+      this.rejectPending(error);
+    } else {
+      this.fail(error);
+    }
   };
 
   private stdoutBytes = 0;
@@ -227,29 +246,31 @@ class CodexDiscoverySession {
     }
   }
 
-  /** Require every piped stream and install every listener before the first write. */
+  /**
+   * Retain every available stream and install lifecycle/error handlers before
+   * testing completeness, so a partially piped child still owns its surviving
+   * pipes and exit events for teardown.
+   */
+  // fallow-ignore-next-line complexity
   attach(): void {
-    const { stdin, stdout, stderr } = this.child;
-    if (!stdin || !stdout || !stderr) {
-      // Install the error handler so a failed spawn cannot surface as an
-      // unhandled 'error' event while `dispose()` tears the child down.
-      this.child.on('error', this.onError);
-      this.failure = new CodexCatalogError('streams', 'missing piped stdio');
-      throw this.failure;
-    }
-    this.stdin = stdin;
-    this.stdout = stdout;
-    this.stderr = stderr;
+    this.stdin = this.child.stdin ?? undefined;
+    this.stdout = this.child.stdout ?? undefined;
+    this.stderr = this.child.stderr ?? undefined;
     this.child.on('error', this.onError);
     this.child.on('exit', this.onExit);
     this.child.on('close', this.onExit);
-    stdout.on('data', this.onStdoutData);
-    stdout.on('error', this.onError);
-    stdout.on('end', this.onStdoutEnd);
-    stdin.on('error', this.onStdinError);
+    this.stdout?.on('data', this.onStdoutData);
+    this.stdout?.on('error', this.onError);
+    this.stdout?.on('end', this.onStdoutEnd);
+    this.stdin?.on('error', this.onStdinError);
     // Drain stderr without retaining or logging a single byte.
-    stderr.on('data', () => {});
-    stderr.on('error', () => {});
+    this.stderr?.on('data', () => {});
+    this.stderr?.on('error', () => {});
+    if (!this.stdin || !this.stdout || !this.stderr) {
+      const error = new CodexCatalogError('streams', 'missing piped stdio');
+      this.fail(error);
+      throw error;
+    }
   }
 
   // fallow-ignore-next-line complexity
@@ -296,13 +317,11 @@ class CodexDiscoverySession {
       return;
     }
     if (message.error !== undefined && message.error !== null) {
-      this.pending = undefined;
-      pending.reject(new CodexCatalogError('rpc', 'rpc error'));
+      this.fail(new CodexCatalogError('rpc', 'rpc error'));
       return;
     }
     if (!Object.prototype.hasOwnProperty.call(message, 'result')) {
-      this.pending = undefined;
-      pending.reject(new CodexCatalogError('protocol', 'response without result'));
+      this.fail(new CodexCatalogError('protocol', 'response without result'));
       return;
     }
     this.pending = undefined;
@@ -319,6 +338,11 @@ class CodexDiscoverySession {
     if (!pending) return;
     this.pending = undefined;
     pending.reject(error);
+  }
+
+  /** Internal session assertion: propagate the latched failure, if any. */
+  throwIfFailed(): void {
+    if (this.failure !== undefined) throw this.failure;
   }
 
   // fallow-ignore-next-line complexity
@@ -338,15 +362,19 @@ class CodexDiscoverySession {
       this.pending = { id, resolve, reject };
       const stdin = this.stdin;
       if (!stdin) {
+        const error = new CodexCatalogError('streams', 'stdin unavailable');
         this.pending = undefined;
-        reject(new CodexCatalogError('streams', 'stdin unavailable'));
+        this.fail(error);
+        reject(error);
         return;
       }
       try {
         stdin.write(`${JSON.stringify({ id, method, params })}\n`);
       } catch {
+        const error = new CodexCatalogError('stdin', 'write failed');
         this.pending = undefined;
-        reject(new CodexCatalogError('stdin', 'write failed'));
+        this.fail(error);
+        reject(error);
       }
     });
   }
@@ -363,7 +391,9 @@ class CodexDiscoverySession {
     try {
       stdin.write(`${JSON.stringify({ method })}\n`);
     } catch {
-      throw new CodexCatalogError('stdin', 'write failed');
+      const error = new CodexCatalogError('stdin', 'write failed');
+      this.fail(error);
+      throw error;
     }
   }
 
@@ -391,6 +421,9 @@ class CodexDiscoverySession {
       clientInfo: { name: 'chatroom', title: 'Chatroom', version: getVersion() },
       capabilities: null,
     });
+    // A response can resolve and a later line in the same chunk can still fail;
+    // inspect the latch before acting on the resolved value.
+    this.throwIfFailed();
     this.notify('initialized');
 
     const records: CodexCatalogModel[] = [];
@@ -404,7 +437,9 @@ class CodexDiscoverySession {
         cursor === undefined
           ? { limit: PAGE_LIMIT, includeHidden: false }
           : { limit: PAGE_LIMIT, includeHidden: false, cursor };
-      const listPage = this.parseListPage(await this.request('model/list', params));
+      const result = await this.request('model/list', params);
+      this.throwIfFailed();
+      const listPage = this.parseListPage(result);
       records.push(...listPage.records);
       if (records.length > MAX_RAW_RECORDS) {
         throw new CodexCatalogError('limit', 'record limit exceeded');
@@ -419,6 +454,7 @@ class CodexDiscoverySession {
       }
       cursor = listPage.nextCursor;
     }
+    this.throwIfFailed();
     return records;
   }
 
@@ -427,34 +463,43 @@ class CodexDiscoverySession {
   async dispose(): Promise<boolean> {
     if (this.disposed) return this.terminationConfirmed;
     this.disposed = true;
+    // Active handlers stay installed for the whole bounded teardown; data
+    // validation keeps working, while lifecycle noise caused by our own TERM
+    // or stdin-end is not latched as a new discovery failure.
     this.rejectPending(new CodexCatalogError('cleanup', 'session disposed'));
 
     try {
-      this.stdin?.end();
-    } catch {
-      // Best effort: the child may already have closed its stdin.
-    }
-
-    if (!this.exited) {
       try {
-        this.child.kill('SIGTERM');
+        this.stdin?.end();
       } catch {
-        // A concurrent exit is not an error.
+        // Best effort: the child may already have closed its stdin.
       }
-      await this.waitForExit(TERMINATE_GRACE_MS);
-    }
-    if (!this.exited) {
-      try {
-        this.child.kill('SIGKILL');
-      } catch {
-        // A concurrent exit is not an error.
-      }
-      await this.waitForExit(TERMINATE_GRACE_MS);
-    }
 
-    this.terminationConfirmed = this.exited;
-    this.detach();
-    this.destroyStreams();
+      // Re-check before every signal: a synchronous TERM exit, or an exit
+      // observed while waiting, must not be followed by an escalation.
+      if (!this.exited) {
+        try {
+          this.child.kill('SIGTERM');
+        } catch {
+          // A concurrent exit is not an error.
+        }
+        await this.waitForExit(TERMINATE_GRACE_MS);
+      }
+      if (!this.exited) {
+        try {
+          this.child.kill('SIGKILL');
+        } catch {
+          // A concurrent exit is not an error.
+        }
+        await this.waitForExit(TERMINATE_GRACE_MS);
+      }
+
+      this.terminationConfirmed = this.exited;
+    } finally {
+      // Release retained pipes and listeners even if teardown itself failed.
+      this.detach();
+      this.destroyStreams();
+    }
     return this.terminationConfirmed;
   }
 
@@ -525,6 +570,11 @@ function finalizeCatalog(records: readonly CodexCatalogModel[]): string[] {
  * Discover the bundled runtime's model list. Returns canonical
  * provider-prefixed strings, or `[]` on any operational, protocol, validation
  * or cleanup failure (one sanitized warning, no retry).
+ *
+ * Ordering is collect → clean up → decide. Data parsing stays installed until
+ * `dispose()` detaches, so a failure that lands after the final response or
+ * during teardown still wins; models are never published before teardown and
+ * the final latch check complete.
  */
 // fallow-ignore-next-line complexity
 export async function fetchCodexSdkModelCatalog(
@@ -532,6 +582,9 @@ export async function fetchCodexSdkModelCatalog(
   processPort: CodexModelCatalogProcessPort
 ): Promise<string[]> {
   let session: CodexDiscoverySession | undefined;
+  let models: string[] = [];
+  let failure: unknown;
+  let cleanupFailed = false;
   try {
     const operation = (async () => {
       session = new CodexDiscoverySession(executablePath, processPort);
@@ -542,23 +595,31 @@ export async function fetchCodexSdkModelCatalog(
     operation.catch(() => {});
 
     const records = await withTimeout(operation, DISCOVERY_TIMEOUT_MS, 'Codex model discovery');
-    const models = finalizeCatalog(records);
-
-    if (!session) throw new CodexCatalogError('unexpected', 'missing session');
-    const terminated = await session.dispose();
-    if (!terminated) {
-      throw new CodexCatalogError('cleanup', 'child exit could not be confirmed');
-    }
-    return models;
+    models = finalizeCatalog(records);
   } catch (error) {
+    failure = error;
+  } finally {
     if (session) {
       try {
-        await session.dispose();
+        cleanupFailed = !(await session.dispose());
       } catch {
-        // Preserve the original failure category.
+        cleanupFailed = true;
       }
     }
-    console.warn(`${WARNING_PREFIX}: ${categorize(error)}`);
+  }
+
+  // Parsing remained active through disposal: inspect the latch only now.
+  try {
+    session?.throwIfFailed();
+  } catch (error) {
+    failure ??= error;
+  }
+
+  if (failure !== undefined || cleanupFailed) {
+    const categories = failure !== undefined ? [categorize(failure)] : [];
+    if (cleanupFailed && !categories.includes('cleanup')) categories.push('cleanup');
+    console.warn(`${WARNING_PREFIX}: ${categories.join('; ')}`);
     return [];
   }
+  return models;
 }

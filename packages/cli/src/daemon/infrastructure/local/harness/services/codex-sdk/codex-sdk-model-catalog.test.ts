@@ -114,6 +114,58 @@ function spawnPort(child: FakeChild) {
   return { spawn: vi.fn(() => child) as never };
 }
 
+const STREAM_NAMES = ['stdin', 'stdout', 'stderr'] as const;
+type StreamName = (typeof STREAM_NAMES)[number];
+
+/** The streams that actually exist on the fake child, in declaration order. */
+function survivingStreams(child: FakeChild, missing?: StreamName): PassThrough[] {
+  return STREAM_NAMES.filter((name) => name !== missing).map((name) => child[name]);
+}
+
+/**
+ * Assert teardown released every adapter-owned resource: the surviving pipes
+ * are destroyed, stdin was ended, and the adapter's listeners were removed.
+ * The fixture's own stdin data listener is intentionally not asserted on.
+ */
+function expectReleased(child: FakeChild, missing?: StreamName): void {
+  expect(child.listenerCount('exit')).toBe(0);
+  expect(child.listenerCount('close')).toBe(0);
+  expect(child.listenerCount('error')).toBe(0);
+  if (missing !== 'stdout') {
+    expect(child.stdout.listenerCount('data')).toBe(0);
+    expect(child.stdout.listenerCount('end')).toBe(0);
+    expect(child.stdout.listenerCount('error')).toBe(0);
+  }
+  if (missing !== 'stdin') {
+    expect(child.stdin.listenerCount('error')).toBe(0);
+    expect(child.stdin.writableEnded).toBe(true);
+  }
+  if (missing !== 'stderr') {
+    expect(child.stderr.listenerCount('data')).toBe(0);
+    expect(child.stderr.listenerCount('error')).toBe(0);
+  }
+  for (const stream of survivingStreams(child, missing)) {
+    expect(stream.destroyed).toBe(true);
+  }
+}
+
+/** The valid final page the adapter would otherwise publish as `openai/future-codex`. */
+function finalPageLine(id: unknown): string {
+  return JSON.stringify({
+    id,
+    result: {
+      data: [{ model: 'future-codex', hidden: false, supportedReasoningEfforts: [] }],
+      nextCursor: null,
+    },
+  });
+}
+
+const FINAL_PAGE_RECORD: CodexCatalogModel = {
+  model: 'future-codex',
+  hidden: false,
+  supportedReasoningEfforts: [],
+};
+
 const FUTURE_RECORD: CodexCatalogModel = {
   model: 'future-codex',
   hidden: false,
@@ -430,6 +482,169 @@ describe('fetchCodexSdkModelCatalog', () => {
     expect(warn).toHaveBeenCalledWith(`[codex-sdk] listModels failed: ${category}`);
   });
 
+  it('fails closed when malformed JSON trails the final response in the same chunk', async () => {
+    const child = createFakeChild();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    child.stdin.on('data', () => {});
+    child.requests.push = ((request: Record<string, unknown>) => {
+      if (request.method === 'initialize') respond(child, request.id, {});
+      if (request.method === 'model/list') {
+        child.stdout.write(`${finalPageLine(request.id)}\nnot-json\n`);
+      }
+      return 0;
+    }) as typeof child.requests.push;
+
+    await expect(fetchCodexSdkModelCatalog('/bundled/codex', spawnPort(child))).resolves.toEqual(
+      []
+    );
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith('[codex-sdk] listModels failed: protocol');
+  });
+
+  it('fails closed when an oversized incomplete line trails the final response', async () => {
+    const child = createFakeChild();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    child.stdin.on('data', () => {});
+    child.requests.push = ((request: Record<string, unknown>) => {
+      if (request.method === 'initialize') respond(child, request.id, {});
+      if (request.method === 'model/list') {
+        child.stdout.write(`${finalPageLine(request.id)}\n${'x'.repeat(1_048_577)}`);
+      }
+      return 0;
+    }) as typeof child.requests.push;
+
+    await expect(fetchCodexSdkModelCatalog('/bundled/codex', spawnPort(child))).resolves.toEqual(
+      []
+    );
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith('[codex-sdk] listModels failed: limit');
+  });
+
+  it('fails closed when trailing stdout pushes the cumulative byte count over the bound', async () => {
+    const child = createFakeChild();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    child.stdin.on('data', () => {});
+    child.requests.push = ((request: Record<string, unknown>) => {
+      if (request.method === 'initialize') respond(child, request.id, {});
+      if (request.method === 'model/list') {
+        child.stdout.write(`${finalPageLine(request.id)}\n${'x'.repeat(2 * 1024 * 1024)}`);
+      }
+      return 0;
+    }) as typeof child.requests.push;
+
+    await expect(fetchCodexSdkModelCatalog('/bundled/codex', spawnPort(child))).resolves.toEqual(
+      []
+    );
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith('[codex-sdk] listModels failed: limit');
+  });
+
+  it.each([
+    ['malformed JSON', 'not-json\n', 'protocol'],
+    ['an oversized incomplete line', 'x'.repeat(1_048_577), 'limit'],
+  ])('fails closed when %s arrives during TERM teardown', async (_label, payload, category) => {
+    const child = createFakeChild();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    child.kill = vi.fn((signal?: string) => {
+      child.killSignals.push(signal ?? 'SIGTERM');
+      if ((signal ?? 'SIGTERM') === 'SIGTERM') {
+        child.stdout.write(payload);
+        child.emit('exit', null, 'SIGTERM');
+      }
+      return true;
+    });
+    serveModels(child, [FINAL_PAGE_RECORD]);
+
+    await expect(fetchCodexSdkModelCatalog('/bundled/codex', spawnPort(child))).resolves.toEqual(
+      []
+    );
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(`[codex-sdk] listModels failed: ${category}`);
+    expect(child.killSignals).toEqual(['SIGTERM']);
+    expectReleased(child);
+  });
+
+  it('fails closed when malformed output arrives while waiting for the TERM exit', async () => {
+    vi.useFakeTimers();
+    const child = createFakeChild({ exitOnSignal: null });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    child.kill = vi.fn((signal?: string) => {
+      child.killSignals.push(signal ?? 'SIGTERM');
+      if ((signal ?? 'SIGTERM') === 'SIGTERM') {
+        setTimeout(() => {
+          child.stdout.write('not-json\n');
+          child.emit('exit', null, 'SIGTERM');
+        }, 100);
+      }
+      return true;
+    });
+    serveModels(child, [FINAL_PAGE_RECORD]);
+
+    const promise = fetchCodexSdkModelCatalog('/bundled/codex', spawnPort(child));
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(100);
+    await expect(promise).resolves.toEqual([]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith('[codex-sdk] listModels failed: protocol');
+    expect(child.killSignals).toEqual(['SIGTERM']);
+    expect(vi.getTimerCount()).toBe(0);
+    expectReleased(child);
+  });
+
+  it.each([
+    ['child error', (child: FakeChild) => child.emit('error', new Error('SECRET_CHILD')), 'spawn'],
+    [
+      'stdin error',
+      (child: FakeChild) => child.stdin.emit('error', new Error('SECRET_STDIN')),
+      'stdin',
+    ],
+    ['child close', (child: FakeChild) => child.emit('close', 0, null), 'exit'],
+    ['stdout EOF', (child: FakeChild) => child.stdout.emit('end'), 'exit'],
+  ] as const)(
+    'fails with the original category when %s follows the final response synchronously',
+    async (_label, trigger, category) => {
+      const child = createFakeChild();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      child.stdin.on('data', () => {});
+      child.requests.push = ((request: Record<string, unknown>) => {
+        if (request.method === 'initialize') respond(child, request.id, {});
+        if (request.method === 'model/list') {
+          respond(child, request.id, { data: [FINAL_PAGE_RECORD], nextCursor: null });
+          trigger(child);
+        }
+        return 0;
+      }) as typeof child.requests.push;
+
+      await expect(fetchCodexSdkModelCatalog('/bundled/codex', spawnPort(child))).resolves.toEqual(
+        []
+      );
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(`[codex-sdk] listModels failed: ${category}`);
+      const logged = warn.mock.calls.map((call) => call.join(' ')).join(' ');
+      expect(logged).not.toContain('SECRET');
+    }
+  );
+
+  it('never logs raw stdout, stderr or external error content', async () => {
+    const child = createFakeChild();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const marker = 'SECRET_ACCOUNT_MARKER';
+    child.stdin.on('data', () => {});
+    child.stderr.write(`${marker}\n`);
+    child.requests.push = ((request: Record<string, unknown>) => {
+      if (request.method === 'initialize') respond(child, request.id, {});
+      if (request.method === 'model/list') child.stdout.write(`${marker}\n`);
+      return 0;
+    }) as typeof child.requests.push;
+
+    await expect(fetchCodexSdkModelCatalog('/bundled/codex', spawnPort(child))).resolves.toEqual(
+      []
+    );
+    const logged = warn.mock.calls.map((call) => call.join(' ')).join(' ');
+    expect(logged).toBe('[codex-sdk] listModels failed: protocol');
+    expect(logged).not.toContain(marker);
+  });
+
   it('fails on an RPC error for the current id', async () => {
     const child = createFakeChild();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -628,14 +843,18 @@ describe('fetchCodexSdkModelCatalog', () => {
     );
   });
 
-  it.each(['stdin', 'stdout', 'stderr'] as const)(
-    'fails when the %s stream is missing',
+  it.each(STREAM_NAMES)(
+    'fails when the %s stream is missing, releasing every surviving pipe',
     async (stream) => {
       const child = createFakeChild({ missingStream: stream });
-      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       await expect(fetchCodexSdkModelCatalog('/bundled/codex', spawnPort(child))).resolves.toEqual(
         []
       );
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith('[codex-sdk] listModels failed: streams');
+      expect(child.killSignals).toEqual(['SIGTERM']);
+      expectReleased(child, stream);
     }
   );
 
@@ -667,6 +886,42 @@ describe('fetchCodexSdkModelCatalog', () => {
     );
   });
 
+  it('reports protocol and cleanup once when an error path cannot confirm termination', async () => {
+    vi.useFakeTimers();
+    const child = createFakeChild({ exitOnSignal: null });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    child.stdin.on('data', () => {});
+    child.requests.push = ((request: Record<string, unknown>) => {
+      if (request.method === 'initialize') respond(child, request.id, {});
+      if (request.method === 'model/list') child.stdout.write('not-json\n');
+      return 0;
+    }) as typeof child.requests.push;
+
+    const promise = fetchCodexSdkModelCatalog('/bundled/codex', spawnPort(child));
+    await vi.advanceTimersByTimeAsync(600);
+    await expect(promise).resolves.toEqual([]);
+    expect(child.killSignals).toEqual(['SIGTERM', 'SIGKILL']);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith('[codex-sdk] listModels failed: protocol; cleanup');
+    expect(vi.getTimerCount()).toBe(0);
+    expectReleased(child);
+  });
+
+  it('reports streams and cleanup once when a partial attach cannot confirm exit', async () => {
+    vi.useFakeTimers();
+    const child = createFakeChild({ missingStream: 'stderr', exitOnSignal: null });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const promise = fetchCodexSdkModelCatalog('/bundled/codex', spawnPort(child));
+    await vi.advanceTimersByTimeAsync(600);
+    await expect(promise).resolves.toEqual([]);
+    expect(child.killSignals).toEqual(['SIGTERM', 'SIGKILL']);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith('[codex-sdk] listModels failed: streams; cleanup');
+    expect(vi.getTimerCount()).toBe(0);
+    expectReleased(child, 'stderr');
+  });
+
   it('times out a stalled initialize with one 6 s deadline and cleans up', async () => {
     vi.useFakeTimers();
     const child = createFakeChild();
@@ -679,6 +934,7 @@ describe('fetchCodexSdkModelCatalog', () => {
     expect(warn).toHaveBeenCalledWith('[codex-sdk] listModels failed: timeout');
     expect(child.killSignals).toEqual(['SIGTERM']);
     expect(vi.getTimerCount()).toBe(0);
+    expectReleased(child);
   });
 
   it('times out a stalled model/list without resetting the deadline per page', async () => {
@@ -717,28 +973,72 @@ describe('fetchCodexSdkModelCatalog', () => {
 
   it('terminates a successful child, ends stdin and releases listeners/timers', async () => {
     const child = createFakeChild();
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     serveModels(child, [FUTURE_RECORD]);
 
     await expect(fetchCodexSdkModelCatalog('/bundled/codex', spawnPort(child))).resolves.toEqual(
       FUTURE_PREFIXED
     );
+    expect(warn).not.toHaveBeenCalled();
     expect(child.killSignals).toEqual(['SIGTERM']);
     expect(child.stdin.writableEnded).toBe(true);
     expect(child.listenerCount('exit')).toBe(0);
     expect(child.listenerCount('error')).toBe(0);
     expect(child.stdout.listenerCount('data')).toBe(0);
     expect(child.stdout.listenerCount('end')).toBe(0);
+    expectReleased(child);
   });
 
-  it('escalates SIGTERM to SIGKILL after the grace period', async () => {
-    const child = createFakeChild({ exitOnSignal: 'SIGKILL' });
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  it('does not treat TERM exit or stdout EOF during teardown as a discovery failure', async () => {
+    const child = createFakeChild();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    child.kill = vi.fn((signal?: string) => {
+      child.killSignals.push(signal ?? 'SIGTERM');
+      if ((signal ?? 'SIGTERM') === 'SIGTERM') {
+        child.stdout.end();
+        child.emit('exit', null, 'SIGTERM');
+      }
+      return true;
+    });
     serveModels(child, [FUTURE_RECORD]);
 
     await expect(fetchCodexSdkModelCatalog('/bundled/codex', spawnPort(child))).resolves.toEqual(
       FUTURE_PREFIXED
     );
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('does not escalate to SIGKILL when TERM exit arrives during the grace period', async () => {
+    vi.useFakeTimers();
+    const child = createFakeChild({ exitOnSignal: null });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    child.kill = vi.fn((signal?: string) => {
+      child.killSignals.push(signal ?? 'SIGTERM');
+      if ((signal ?? 'SIGTERM') === 'SIGTERM') {
+        setTimeout(() => child.emit('exit', null, 'SIGTERM'), 100);
+      }
+      return true;
+    });
+    serveModels(child, [FUTURE_RECORD]);
+
+    const promise = fetchCodexSdkModelCatalog('/bundled/codex', spawnPort(child));
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(100);
+    await expect(promise).resolves.toEqual(FUTURE_PREFIXED);
+    expect(warn).not.toHaveBeenCalled();
+    expect(child.killSignals).toEqual(['SIGTERM']);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('escalates SIGTERM to SIGKILL after the grace period', async () => {
+    const child = createFakeChild({ exitOnSignal: 'SIGKILL' });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    serveModels(child, [FUTURE_RECORD]);
+
+    await expect(fetchCodexSdkModelCatalog('/bundled/codex', spawnPort(child))).resolves.toEqual(
+      FUTURE_PREFIXED
+    );
+    expect(warn).not.toHaveBeenCalled();
     expect(child.killSignals).toEqual(['SIGTERM', 'SIGKILL']);
   });
 
