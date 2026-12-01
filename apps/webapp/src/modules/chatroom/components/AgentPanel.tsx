@@ -25,6 +25,7 @@ import type { AgentRoleStatusReadModel } from '../hooks/useAgentPanelData';
 import { useAgentStatuses } from '../hooks/useAgentStatuses';
 import type { AgentStatus } from '../hooks/useAgentStatuses';
 import { useRelativeTime } from '../hooks/useRelativeTime';
+import { getLatestAgentConfigByRole } from '../lib/latestAgentConfigByRole';
 import { getCompactModelLabel, type AgentConfig } from '../types/machine';
 import type { TeamLifecycle } from '../types/readiness';
 import {
@@ -211,17 +212,10 @@ export const AgentPanel = memo(function AgentPanel({
     () => [...permanentRoles, ...ephemeralRoles],
     [permanentRoles, ephemeralRoles]
   );
-  const latestAgentConfigByRole = useMemo(() => {
-    const map = new Map<string, AgentConfig>();
-    for (const config of agentConfigs) {
-      const key = config.role.toLowerCase();
-      const existing = map.get(key);
-      if (!existing || config.updatedAt > existing.updatedAt) {
-        map.set(key, config);
-      }
-    }
-    return map;
-  }, [agentConfigs]);
+  const latestAgentConfigByRole = useMemo(
+    () => getLatestAgentConfigByRole(agentConfigs),
+    [agentConfigs]
+  );
 
   const [applyFeedback, setApplyFeedback] = useState<ApplyTopFavoritesFeedback | null>(null);
 

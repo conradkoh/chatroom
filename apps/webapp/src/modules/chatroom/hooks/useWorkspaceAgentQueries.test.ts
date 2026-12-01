@@ -37,30 +37,31 @@ const teamFacts = [
   {
     teamId: 'duo',
     persistedRoles: ['planner', 'builder'],
+    /** Directory order: permanent roles in team order, then ephemerals by class. */
     roles: [
       'planner',
-      'product-manager',
+      'builder',
       'architect',
-      'prompt-engineer',
+      'product-manager',
+      'uiux-engineer',
       'researcher',
       'triage',
       'reviewer',
-      'uiux-engineer',
-      'game-asset-designer',
       'verifier',
-      'builder',
+      'game-asset-designer',
+      'prompt-engineer',
     ],
     permanentRoles: ['planner', 'builder'],
     ephemeralRoles: [
-      'product-manager',
       'architect',
-      'prompt-engineer',
+      'product-manager',
+      'uiux-engineer',
       'researcher',
       'triage',
       'reviewer',
-      'uiux-engineer',
-      'game-asset-designer',
       'verifier',
+      'game-asset-designer',
+      'prompt-engineer',
     ],
   },
   {
@@ -68,21 +69,21 @@ const teamFacts = [
     persistedRoles: ['solo'],
     roles: [
       'solo',
-      'product-manager',
       'architect',
-      'prompt-engineer',
-      'triage',
+      'product-manager',
       'uiux-engineer',
+      'triage',
       'verifier',
+      'prompt-engineer',
     ],
     permanentRoles: ['solo'],
     ephemeralRoles: [
-      'product-manager',
       'architect',
-      'prompt-engineer',
-      'triage',
+      'product-manager',
       'uiux-engineer',
+      'triage',
       'verifier',
+      'prompt-engineer',
     ],
   },
 ] as const;
@@ -166,6 +167,33 @@ describe('getWorkspaceAgentRoles', () => {
       });
     }
   );
+
+  it('orders the ephemeral roles by class, then by name, to match the agent sidebar', () => {
+    expect(getWorkspaceAgentRoles(getTeamStructure({ teamId: 'trio' }))).toEqual([
+      ...['coordinator', 'specifier', 'builder'].map((role) => ({
+        role,
+        lifecycle: AgentRoleLifecycleTag.Permanent,
+        optional: false,
+        teamId: 'trio',
+      })),
+      ...[
+        'architect',
+        'product-manager',
+        'uiux-engineer',
+        'researcher',
+        'triage',
+        'reviewer',
+        'verifier',
+        'game-asset-designer',
+        'prompt-engineer',
+      ].map((role) => ({
+        role,
+        lifecycle: AgentRoleLifecycleTag.Ephemeral,
+        optional: true,
+        teamId: 'trio',
+      })),
+    ]);
+  });
 
   it('preserves custom-team roles while excluding the user identity', () => {
     const structure = getTeamStructure({

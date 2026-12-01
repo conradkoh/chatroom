@@ -90,27 +90,27 @@ const teamFacts = [
     teamId: 'duo',
     permanentRoles: ['planner', 'builder'],
     ephemeralRoles: [
-      'product-manager',
       'architect',
-      'prompt-engineer',
+      'product-manager',
+      'uiux-engineer',
       'researcher',
       'triage',
       'reviewer',
-      'uiux-engineer',
-      'game-asset-designer',
       'verifier',
+      'game-asset-designer',
+      'prompt-engineer',
     ],
   },
   {
     teamId: 'solo',
     permanentRoles: ['solo'],
     ephemeralRoles: [
-      'product-manager',
       'architect',
-      'prompt-engineer',
-      'triage',
+      'product-manager',
       'uiux-engineer',
+      'triage',
       'verifier',
+      'prompt-engineer',
     ],
   },
 ] as const;
@@ -146,7 +146,7 @@ function mockBoundaries(structure: ReturnType<typeof getTeamStructure> | null | 
 
 describe('WorkspaceInlineAgentListPanel canonical directory rendering', () => {
   it.each(teamFacts)(
-    'renders every $teamId role once in permanent-first order without saved configuration',
+    'renders every $teamId role once, permanents first and ephemerals by class',
     ({ teamId, permanentRoles, ephemeralRoles }) => {
       const structure = getTeamStructure({ teamId, persistedRoles: permanentRoles });
       mockBoundaries(structure);
@@ -202,7 +202,8 @@ describe('WorkspaceInlineAgentListPanel canonical directory rendering', () => {
       );
       expect(restartSummaryCall?.[1]).toEqual({
         chatroomId: workspaceContext.chatroomId,
-        roles: structure.roles.map(({ role }) => role),
+        // The directory order: permanents in team order, ephemerals by class.
+        roles: expectedRoles,
       });
     }
   );
