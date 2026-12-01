@@ -9,11 +9,11 @@
  *   open the detail modal, while row Enter/Space still does.
  */
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { createTaskEnvelope } from '@workspace/shared/domain/task-envelope';
 import React from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -360,8 +360,11 @@ describe('QueuedMessageItem', () => {
 
     expect(screen.getByTestId('queued-reorder-saving')).toBeInTheDocument();
     expect(screen.queryByTestId('queued-reorder-handle-msg-1')).not.toBeInTheDocument();
-    // The other row's actions stay available; only handles are locked.
-    expect(screen.getByTestId('queued-message-mode-toggle')).toBeInTheDocument();
+    // The saving row's trailing slot is a non-interactive label: a delete cannot
+    // race an in-flight reorder. Only other rows keep their envelope controls.
+    expect(screen.getByTestId('queued-reorder-saving-label')).toHaveTextContent('Saving');
+    expect(screen.queryByTestId('queued-message-mode-toggle')).not.toBeInTheDocument();
+    expect(screen.queryByTitle('Delete')).not.toBeInTheDocument();
 
     rerender(
       <QueuedMessageItem
@@ -413,5 +416,59 @@ describe('QueuedMessageItem', () => {
     expect(screen.getByTestId('queued-message-mode-toggle')).toBeInTheDocument();
     expect(screen.getByTestId('queued-message-session-toggle')).toBeInTheDocument();
     expect(screen.getByTitle('Delete')).toBeInTheDocument();
+  });
+});
+
+describe('coarse pointer', () => {
+  function stubMatchMedia(matches: boolean) {
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      configurable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+  }
+
+  afterEach(() => {
+    // jsdom has no matchMedia; remove the stub so later suites get the default.
+    delete (window as unknown as { matchMedia?: unknown }).matchMedia;
+  });
+
+  it('uses a touch-sized grip and disables native drag when the pointer is coarse', async () => {
+    stubMatchMedia(true);
+    renderItemWithReorder(makeMessage({ content: 'touch row' }), makeReorder());
+
+    const handle = screen.getByTestId('queued-reorder-handle-msg-1');
+    await waitFor(() => expect(handle).toHaveAttribute('draggable', 'false'));
+    expect(handle.className).toContain('pointer-coarse:size-9');
+    expect(handle.className).toContain('pointer-coarse:border');
+    expect(handle.className).toContain('pointer-coarse:bg-chatroom-bg-tertiary');
+    expect(handle.className).toContain('pointer-coarse:opacity-100');
+    expect(handle).toHaveAttribute('title', 'Tap to pick up, then use Up, Down and Done');
+    expect(handle).toHaveAttribute('aria-label', 'Reorder: position 1 of 2');
+  });
+
+  it('labels Done and Cancel on a coarse pointer without changing their accessible names', async () => {
+    stubMatchMedia(true);
+    renderItemWithReorder(
+      makeMessage({ content: 'touch lifted row' }),
+      makeReorder({ state: 'lifted', isNext: false, canMoveUp: true, canMoveDown: true })
+    );
+
+    const done = screen.getByTestId('queued-move-done');
+    const cancel = screen.getByTestId('queued-move-cancel');
+    await waitFor(() => expect(within(done).getByText('Done')).toBeInTheDocument());
+    expect(within(cancel).getByText('Cancel')).toBeInTheDocument();
+    expect(done).toHaveAttribute('aria-label', 'Done');
+    expect(cancel).toHaveAttribute('aria-label', 'Cancel');
+    expect(within(done).getByText('Done').className).toContain('pointer-coarse:block');
   });
 });

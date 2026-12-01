@@ -27,6 +27,20 @@ export function useQueuedMessageActions() {
 }
 
 /**
+ * Adds a message to the front of the queue. Rejects on failure so
+ * `QueueFrontMessageModal` can show its inline error and keep the draft.
+ */
+export function useEnqueueMessageAtFront(chatroomId: Id<'chatroom_rooms'>) {
+  const enqueue = useSessionMutation(api.messages.enqueueMessageAtFront);
+  return useCallback(
+    async (content: string): Promise<void> => {
+      await enqueue({ chatroomId, content });
+    },
+    [chatroomId, enqueue]
+  );
+}
+
+/**
  * Reorders one queued message. Rejects on failure so the caller can show feedback.
  *
  * The backend resolves `'stale'` when the moved row or the anchor is no longer
