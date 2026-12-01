@@ -3,6 +3,7 @@
 import { FolderOpen } from 'lucide-react';
 import { memo, useCallback, useId, useRef, type ReactNode, type Ref } from 'react';
 
+import { FolderPickerDialog } from './FolderPickerDialog';
 import { RemoteFolderBrowser } from './RemoteFolderBrowser';
 
 import type { RemoteFolderBrowserState } from '@/hooks/useRemoteFolderBrowser';
@@ -21,6 +22,9 @@ export interface FolderPickerState {
 }
 
 type SetupFolderPickerFieldVariant = 'setup' | 'clone';
+
+/** Where Browse renders the remote browser. */
+type FolderBrowserPresentation = 'inline' | 'dialog';
 
 interface SetupFolderPickerFieldProps {
   /**
@@ -52,6 +56,11 @@ interface SetupFolderPickerFieldProps {
   inputRef?: Ref<HTMLInputElement>;
   /** Below `sm`, stack input / Browse / actions vertically with full-width buttons. */
   stackOnMobile?: boolean;
+  /**
+   * 'inline' (default) keeps the panel under the input row. 'dialog' renders it in the chatroom
+   * Dialog. Only the new-chatroom wizard uses 'dialog'.
+   */
+  browserPresentation?: FolderBrowserPresentation;
 }
 
 function FieldHeading({
@@ -83,8 +92,9 @@ function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
 }
 
 /**
- * The one folder-path field: a heading, a text input, a Browse button that toggles the inline
- * remote browser, and the field's error line. The browser opens under the input row.
+ * The one folder-path field: a heading, a text input, a Browse button that toggles the remote
+ * browser, and the field's error line. The browser opens under the input row, or in the chatroom
+ * Dialog when `browserPresentation` is 'dialog'.
  */
 export const SetupFolderPickerField = memo(function SetupFolderPickerField({
   variant,
@@ -102,10 +112,12 @@ export const SetupFolderPickerField = memo(function SetupFolderPickerField({
   invalid,
   inputRef,
   stackOnMobile,
+  browserPresentation = 'inline',
 }: SetupFolderPickerFieldProps) {
   const panelId = useId();
   const localInputRef = useRef<HTMLInputElement | null>(null);
   const browseRef = useRef<HTMLButtonElement | null>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   const mergedInputRef = useCallback(
     (node: HTMLInputElement | null) => {
       localInputRef.current = node;
@@ -116,14 +128,18 @@ export const SetupFolderPickerField = memo(function SetupFolderPickerField({
 
   const isOpen = picker.browser !== null;
   const onBrowseClick = useCallback(() => {
+    // A fresh session clears the previous exit target, so Base UI's default restoration applies to
+    // a dismissal that bypasses the footer.
+    returnFocusRef.current = null;
     if (isOpen) picker.onCloseBrowser();
     else picker.onBrowse(value);
   }, [isOpen, picker, value]);
 
   // Focus returns to the value that was chosen, or to the button that opened the browser.
   const onBrowserExit = useCallback((reason: 'select' | 'cancel') => {
-    if (reason === 'select') localInputRef.current?.focus();
-    else browseRef.current?.focus();
+    const target = reason === 'select' ? localInputRef.current : browseRef.current;
+    returnFocusRef.current = target;
+    target?.focus();
   }, []);
 
   return (
@@ -171,14 +187,24 @@ export const SetupFolderPickerField = memo(function SetupFolderPickerField({
           {actions}
         </div>
         {hint}
-        {picker.browser && (
-          <RemoteFolderBrowser
-            id={panelId}
-            browser={picker.browser}
-            loadingCaption={waitingText}
-            onExit={onBrowserExit}
-          />
-        )}
+        {picker.browser &&
+          (browserPresentation === 'dialog' ? (
+            <FolderPickerDialog
+              id={panelId}
+              browser={picker.browser}
+              loadingCaption={waitingText}
+              onExit={onBrowserExit}
+              onClose={picker.onCloseBrowser}
+              returnFocusRef={returnFocusRef}
+            />
+          ) : (
+            <RemoteFolderBrowser
+              id={panelId}
+              browser={picker.browser}
+              loadingCaption={waitingText}
+              onExit={onBrowserExit}
+            />
+          ))}
         {picker.error && <p className="text-xs text-chatroom-status-error">{picker.error}</p>}
       </div>
     </div>

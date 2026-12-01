@@ -30,7 +30,27 @@ export interface RemoteFolderBrowserProps {
   loadingCaption: string;
   /** Fired after select() or cancel(); the field moves focus. */
   onExit: (reason: 'select' | 'cancel') => void;
+  /**
+   * 'inline' (default): under the field, with a fixed body height capped at 50dvh.
+   * 'fill': inside FolderPickerDialog, where the dialog caps the height and the body flexes.
+   */
+  layout?: 'inline' | 'fill';
 }
+
+type BrowserLayout = 'inline' | 'fill';
+
+const SECTION_CLASS_NAME: Record<BrowserLayout, string> = {
+  inline:
+    'flex min-h-0 flex-col border-2 border-chatroom-border bg-chatroom-bg-primary text-chatroom-text-primary',
+  // The dialog already draws the border, and the section flexes inside the dialog column.
+  fill: 'flex min-h-0 flex-1 flex-col bg-chatroom-bg-primary text-chatroom-text-primary',
+};
+
+const BODY_CLASS_NAME: Record<BrowserLayout, string> = {
+  inline: 'relative h-[min(18rem,50dvh)] min-h-40 overflow-y-auto border-b border-chatroom-border',
+  // No fixed height and no min-h-40: the dialog caps the height, so this body is the only scroll owner.
+  fill: 'relative min-h-0 flex-1 overflow-y-auto border-b border-chatroom-border',
+};
 
 const CENTERED_CLASS_NAME =
   'flex h-full flex-col items-center justify-center gap-2 px-4 text-center text-xs text-chatroom-text-secondary';
@@ -182,9 +202,11 @@ function BrowserFooter({
 }
 
 /**
- * The inline folder browser: header, navigation, filter, notices, one body and a footer with
- * Cancel and Select. Mounted only while a session is open. Escape is layered through
- * `overlayDismissStack`, so it closes this panel before any dialog or wizard around it.
+ * The folder browser: header, navigation, filter, notices, one body and a footer with Cancel and
+ * Select. Mounted only while a session is open. `layout="inline"` (default) sits under the field
+ * with a fixed body height; `layout="fill"` lets `FolderPickerDialog` cap the height and makes the
+ * body the only scroll region. Escape is layered through `overlayDismissStack`, so it closes this
+ * panel before any dialog or wizard around it.
  */
 // fallow-ignore-next-line complexity
 export function RemoteFolderBrowser({
@@ -192,6 +214,7 @@ export function RemoteFolderBrowser({
   browser,
   loadingCaption,
   onExit,
+  layout = 'inline',
 }: RemoteFolderBrowserProps) {
   const headingId = useId();
   const statusId = useId();
@@ -203,8 +226,9 @@ export function RemoteFolderBrowser({
 
   useEffect(() => {
     headingRef.current?.focus();
-    panelRef.current?.scrollIntoView({ block: 'nearest' });
-  }, []);
+    // Scrolling the step to reveal a dialog would move the page behind the modal.
+    if (layout === 'inline') panelRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [layout]);
 
   useEffect(() => {
     const dismiss = () => {
@@ -232,7 +256,7 @@ export function RemoteFolderBrowser({
       aria-busy={browser.isNavigating || undefined}
       data-slot="remote-folder-browser"
       data-phase={browser.phase}
-      className="flex min-h-0 flex-col border-2 border-chatroom-border bg-chatroom-bg-primary text-chatroom-text-primary"
+      className={SECTION_CLASS_NAME[layout]}
     >
       <div className="flex min-w-0 items-center gap-2 border-b-2 border-chatroom-border bg-chatroom-bg-tertiary px-3 py-2">
         <Server size={14} aria-hidden className="shrink-0 text-chatroom-text-muted" />
@@ -266,10 +290,7 @@ export function RemoteFolderBrowser({
           ))}
         </div>
       )}
-      <div
-        data-slot="remote-folder-browser-body"
-        className="relative h-[min(18rem,50dvh)] min-h-40 overflow-y-auto border-b border-chatroom-border"
-      >
+      <div data-slot="remote-folder-browser-body" className={BODY_CLASS_NAME[layout]}>
         <BrowserBody
           browser={browser}
           kind={bodyKindOf(browser)}
