@@ -42,7 +42,12 @@ const LONG_PATH =
   'apps/webapp/src/modules/chatroom/workspace/components/some/very/deep/nested/path/ThatIsWayTooLongForOneLineWithoutWrapping.ts';
 
 describe('AttachmentMarkdownModal', () => {
-  it('wraps long file paths instead of forcing horizontal scroll container', () => {
+  /**
+   * jsdom has no layout, so this pins the prose root's class list only. The layout claim — a long
+   * path wraps instead of widening its container — is proven in the browser by
+   * `tests/e2e/specs/downstream/document-overflow.spec.ts`.
+   */
+  it('renders a long file path inside a prose root that clips horizontal overflow', () => {
     const { container } = render(
       <AttachmentMarkdownModal
         isOpen

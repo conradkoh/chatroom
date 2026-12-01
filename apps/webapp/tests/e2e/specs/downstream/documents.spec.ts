@@ -31,6 +31,10 @@ const PRD_V1 = [
   '',
   '- The room lists its latest documents.',
   '',
+  // The reporter's case: the widest inline-code workspace path in the PRD they named
+  // (86 characters) renders as an inline-block link that used to widen the viewer body.
+  '- A path renders as a link: `apps/webapp/src/modules/chatroom/lib/messageExport/buildMessageMarkdownDownload.ts`.',
+  '',
   '## In scope',
   '',
   '- The documents sidebar section.',
@@ -384,6 +388,17 @@ test.describe('Documents in the room', { tag: [TAG_DOWNSTREAM] }, () => {
     await prdRows(page).getByTestId('timeline-document-trigger').click();
     await expect(page.getByTestId('document-markdown')).toBeVisible();
     await expect(page.getByTestId('document-viewer-title')).toHaveText(PRD_TITLE);
+
+    // The page never scrolls; the viewer body is the element that does — a `visible` overflow-x
+    // beside a non-`visible` overflow-y computes to `auto`, so any child wider than the body turns
+    // into a horizontal scroll region. Measuring only `documentElement` cannot see that.
+    const viewerBody = await page
+      .locator('[data-slot="fixed-modal-body"]')
+      .evaluate((node) => ({ clientWidth: node.clientWidth, scrollWidth: node.scrollWidth }));
+    expect(
+      viewerBody.scrollWidth,
+      `viewer body scrollWidth ${viewerBody.scrollWidth} vs clientWidth ${viewerBody.clientWidth}`
+    ).toBeLessThanOrEqual(viewerBody.clientWidth);
 
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
