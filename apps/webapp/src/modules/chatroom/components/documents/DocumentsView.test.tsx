@@ -272,6 +272,13 @@ describe('DocumentsView', () => {
   it('moves the selection with the arrow keys, Home and End', async () => {
     renderView();
 
+    // ArrowDown is the primary key: focus and the selection move together, one row down.
+    rows()[0]!.focus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(rows()[1]).toHaveFocus();
+    expect(rows()[1]).toHaveAttribute('aria-current', 'true');
+    expect(rows()[0]).not.toHaveAttribute('aria-current');
+
     rows()[2]!.focus();
     await userEvent.keyboard('{ArrowUp}');
     expect(rows()[1]).toHaveAttribute('aria-current', 'true');
