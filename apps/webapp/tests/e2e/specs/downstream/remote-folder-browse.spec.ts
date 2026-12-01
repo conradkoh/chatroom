@@ -44,7 +44,7 @@ function listing(path: string, parentPath: string, entries: { name: string }[]) 
 test.describe('Remote folder browse', { tag: [TAG_DOWNSTREAM] }, () => {
   test.use({ viewport: { width: 1440, height: 1000 } });
 
-  test('browses the daemon filesystem inline and selects a folder', async ({
+  test('browses the daemon filesystem in the folder picker dialog and selects a folder', async ({
     authenticatedPage: page,
   }) => {
     const sessionId = await readSessionId(page);
@@ -53,13 +53,24 @@ test.describe('Remote folder browse', { tag: [TAG_DOWNSTREAM] }, () => {
     await openWorkspaceStep(page);
     await page.getByRole('tab', { name: 'Existing folder' }).click();
 
-    const panel = page.locator('[data-slot="remote-folder-browser"]');
     const browse = page.getByRole('button', { name: 'Browse' });
+    const dialog = page.getByTestId('folder-picker-dialog');
+    // Scoped inside the dialog: a browser rendered inline (no dialog around it) fails on the panel.
+    const panel = dialog.locator('[data-slot="remote-folder-browser"]');
 
-    // Browse opens the panel immediately; no native dialog and no pickFolder command.
+    // Readable only while the field is not behind the modal, so it is asserted before the click.
+    await expect(browse).toHaveAttribute('aria-expanded', 'false');
+
+    // Browse opens the picker as the chatroom modal; no native picker and no pickFolder command.
+    // While the modal is open the wizard is `aria-hidden`, so nothing outside the dialog resolves by
+    // role — the open state is the dialog itself, not the Browse button's aria-expanded.
     await browse.click();
-    await expect(browse).toHaveAttribute('aria-expanded', 'true');
+    await expect(dialog).toBeVisible();
     await expect(panel).toBeVisible();
+    // The browser is in the dialog, never in the step body, so an inline panel fails this spec.
+    await expect(
+      page.locator('[data-slot="setup-step-body"] [data-slot="remote-folder-browser"]')
+    ).toHaveCount(0);
 
     // The test stands in for the daemon: answer the first (home) request.
     const opened = await claimPendingBrowse(client, sessionId, machineId, null);
@@ -89,11 +100,14 @@ test.describe('Remote folder browse', { tag: [TAG_DOWNSTREAM] }, () => {
       })
     ).toEqual({ outcome: 'applied' });
 
-    // Select the current folder; the input holds it and the session is gone.
+    // Select the current folder: the dialog closes, the input holds the path, the session is gone.
     await expect(panel.getByRole('button', { name: 'Select' })).toBeEnabled();
     await panel.getByRole('button', { name: 'Select' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator('[data-slot="remote-folder-browser"]')).toHaveCount(0);
     await expect(page.getByLabel('Folder path')).toHaveValue(PROJECT);
-    await expect(panel).toHaveCount(0);
+    // The field is reachable again, so the closed state is readable once more.
+    await expect(browse).toHaveAttribute('aria-expanded', 'false');
     await expect
       .poll(() => client.query(api.folderBrowse.get, { sessionId, browseId: opened.browseId }), {
         timeout: POLL_TIMEOUT_MS,
