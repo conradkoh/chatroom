@@ -6,7 +6,7 @@ Local dev process manager for the Chatroom monorepo. Manages Convex (optional), 
 
 1. **Non-interference** — configurable ports and backend mode so multiple dev setups can coexist.
 2. **Easy switching** — toggle between local Convex backend and hosted Convex dev deployment without editing `.env.local` files manually.
-3. **UI-first startup** — `pnpm local` opens the manager UI only; user configures and explicitly starts the stack.
+3. **UI-first startup** — `pnpm local` opens the manager UI in the browser; the monorepo `pnpm dev` command starts the same manager and only logs its URL. The user configures and explicitly starts the stack.
 4. **Predictable builds** — child processes use `pnpm turbo run build --filter=...` from repo root; restarting `pnpm local` rebuilds.
 
 ## Lifecycle
@@ -37,9 +37,10 @@ stateDiagram-v2
 
 Used to bind the manager UI itself. Cannot change without restarting `pnpm local`.
 
-| Flag             | Env                  | Default | Description            |
-| ---------------- | -------------------- | ------- | ---------------------- |
-| `--manager-port` | `LOCAL_MANAGER_PORT` | `3847`  | Manager UI + WebSocket |
+| Flag             | Env                  | Default | Description                       |
+| ---------------- | -------------------- | ------- | --------------------------------- |
+| `--manager-port` | `LOCAL_MANAGER_PORT` | `3847`  | Manager UI + WebSocket            |
+| `--open-browser` | `LOCAL_OPEN_BROWSER` | off     | Open the manager URL in a browser |
 
 ### Runtime (UI / WebSocket)
 
