@@ -7,11 +7,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GitCloneViewState } from './lib/deriveGitCloneViewState';
 import { NewChatroomWizard } from './NewChatroomWizard';
 
+import type { RemoteFolderBrowserState } from '@/hooks/useRemoteFolderBrowser';
+
 const mocks = vi.hoisted(() => ({
   createWithWorkspace: vi.fn(),
   machines: [] as { machineId: string; hostname: string; os: string; registeredAt: number }[],
   machinesLoading: false,
   connectivity: new Map<string, { connected: boolean }>(),
+  folderBrowseOpens: [] as string[],
   // The clone hook is controlled per test, so the wizard can be driven into each clone state.
   clone: {
     viewState: { kind: 'idle' } as GitCloneViewState,
@@ -73,13 +76,72 @@ vi.mock('@/hooks/useDaemonConnectivity', () => ({
   useDaemonConnectivity: () => mocks.connectivity,
 }));
 
-vi.mock('@/hooks/useRemoteFolderBrowser', () => ({
-  useRemoteFolderBrowser: () => ({
-    browser: null,
-    open: vi.fn().mockResolvedValue(undefined),
-    close: vi.fn(),
-  }),
-}));
+vi.mock('@/hooks/useRemoteFolderBrowser', async () => {
+  const React = await import('react');
+
+  /** A ready browser on a known folder, so the wizard can drive open/select/cancel for real. */
+  function browserFor(params: {
+    machineDisplayName: string | null;
+    onSelected: (path: string) => void;
+    close: () => void;
+  }): RemoteFolderBrowserState {
+    const path = '/Users/me/src';
+    const listing = {
+      path,
+      parentPath: '/Users/me',
+      requestedPath: path,
+      entries: [{ name: 'app' }],
+      dirCount: 1,
+      fileCount: 0,
+      hiddenCount: 0,
+      truncated: false,
+      complete: true,
+      selectable: true,
+      fellBack: false,
+    };
+    return {
+      phase: 'ready',
+      machineDisplayName: params.machineDisplayName,
+      listing,
+      isNavigating: false,
+      showHidden: false,
+      filter: '',
+      error: null,
+      navigate: vi.fn(),
+      goUp: vi.fn(),
+      goHome: vi.fn(),
+      setShowHidden: vi.fn(),
+      setFilter: vi.fn(),
+      retry: vi.fn(),
+      select: () => {
+        params.onSelected(path);
+        params.close();
+      },
+      cancel: params.close,
+    };
+  }
+
+  return {
+    useRemoteFolderBrowser: ({
+      machineDisplayName,
+      onSelected,
+    }: {
+      machineDisplayName: string | null;
+      onSelected: (path: string) => void;
+    }) => {
+      const [browser, setBrowser] = React.useState<RemoteFolderBrowserState | null>(null);
+      const close = React.useCallback(() => setBrowser(null), []);
+      const open = React.useCallback(
+        async (startPath: string) => {
+          mocks.folderBrowseOpens.push(startPath);
+          setBrowser(browserFor({ machineDisplayName, onSelected, close }));
+        },
+        [machineDisplayName, onSelected, close]
+      );
+      return { browser, open, close };
+    },
+  };
+});
 
 vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => true }));
 
@@ -141,6 +203,7 @@ beforeEach(() => {
   mocks.machines = [MACHINE_A];
   mocks.machinesLoading = false;
   mocks.connectivity = new Map([['machine-a', { connected: true }]]);
+  mocks.folderBrowseOpens = [];
   mocks.createWithWorkspace.mockReset();
   mocks.createWithWorkspace.mockResolvedValue({ chatroomId: CHATROOM_ID, workspaceId: 'ws-1' });
   mocks.clone.viewState = { kind: 'idle' };
@@ -207,7 +270,7 @@ describe('NewChatroomWizard existing-folder path', () => {
     expect(screen.getByTestId('agents-step').textContent).toBe(`machine-a ${FOLDER} no-back`);
   });
 
-  it('shows the path field only, with no folder list or search', async () => {
+  it('shows the path field only, with no folder list, search or dialog before Browse', async () => {
     const user = userEvent.setup();
     renderWizard();
 
@@ -218,6 +281,7 @@ describe('NewChatroomWizard existing-folder path', () => {
     expect(screen.queryByText('Folders on this machine')).toBeNull();
     expect(screen.queryByPlaceholderText('Search folders…')).toBeNull();
     expect(screen.queryByRole('option')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('keeps Create disabled for a path that is not absolute', async () => {
@@ -269,6 +333,82 @@ describe('NewChatroomWizard existing-folder path', () => {
     expect(screen.getByRole('alert').textContent).toContain('Working directory must be absolute');
     expect(screen.getByRole('button', { name: 'Create chatroom' })).toBeTruthy();
     expect(screen.queryByTestId('agents-step')).toBeNull();
+  });
+});
+
+describe('NewChatroomWizard folder picker dialog', () => {
+  it('Browse on the Existing folder tab opens the folder picker dialog above the wizard', async () => {
+    const user = userEvent.setup();
+    renderWizard();
+
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('tab', { name: 'Existing folder' }));
+    await user.click(screen.getByRole('button', { name: 'Browse' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Browse folders on laptop' });
+    expect(within(dialog).getByText('Browsing laptop')).toBeTruthy();
+    expect(
+      document.querySelector('[data-slot="setup-step-body"] [data-slot="remote-folder-browser"]')
+    ).toBeNull();
+  });
+
+  it('Browse on the Git repository tab opens the same dialog for the Clone to field', async () => {
+    const user = userEvent.setup();
+    renderWizard();
+    await openWorkspaceStep(user);
+
+    await user.click(screen.getByRole('button', { name: 'Browse' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Browse folders on laptop' });
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('textbox', { name: 'Clone to' })).toBeTruthy();
+  });
+
+  it('Selecting a folder in the dialog writes the path into the field and closes the dialog', async () => {
+    const user = userEvent.setup();
+    renderWizard();
+
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('tab', { name: 'Existing folder' }));
+    await user.click(screen.getByRole('button', { name: 'Browse' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Browse folders on laptop' });
+    await user.click(within(dialog).getByRole('button', { name: 'Select' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByLabelText('Folder path')).toHaveValue('/Users/me/src');
+
+    await user.click(screen.getByRole('button', { name: 'Create chatroom' }));
+
+    await waitFor(() => expect(screen.getByTestId('agents-step')).toBeTruthy());
+    expect(mocks.createWithWorkspace).toHaveBeenCalledWith(
+      expect.objectContaining({ workingDir: '/Users/me/src' })
+    );
+  });
+
+  it('Escape with the picker open closes the picker only; a second Escape opens the completed-clone confirm', async () => {
+    const user = userEvent.setup();
+    mocks.clone.viewState = COMPLETED_CLONE;
+    mocks.clone.requestId = 'req-1';
+    mocks.createWithWorkspace.mockRejectedValueOnce(new Error('boom'));
+    renderWizard();
+    await openWorkspaceStep(user);
+    await screen.findByRole('alert');
+
+    await user.click(screen.getByRole('button', { name: 'Browse' }));
+    await screen.findByRole('dialog', { name: 'Browse folders on laptop' });
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+
+    await user.keyboard('{Escape}');
+
+    const confirm = await screen.findByRole('alertdialog');
+    expect(within(confirm).getByText('Leave before creating the chatroom?')).toBeTruthy();
   });
 });
 

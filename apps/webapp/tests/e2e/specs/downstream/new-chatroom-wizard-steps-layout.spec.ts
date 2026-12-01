@@ -103,6 +103,62 @@ test.describe('New chatroom wizard steps layout', { tag: [TAG_DOWNSTREAM] }, () 
       ]);
     });
 
+    test(`folder picker modal keeps Cancel and Select on screen at ${label}`, async ({
+      authenticatedPage: page,
+    }) => {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      const sessionId = await readSessionId(page);
+      await seedConnectedMachine(new ConvexHttpClient(getConvexUrl()), sessionId);
+      await openWorkspaceStep(page);
+
+      await page.getByRole('button', { name: 'Browse' }).click();
+
+      const dialog = page.getByTestId('folder-picker-dialog');
+      await expect(dialog).toBeVisible();
+
+      // The browser lives in the dialog, never in the step body.
+      await expect(
+        page.locator('[data-slot="setup-step-body"] [data-slot="remote-folder-browser"]')
+      ).toHaveCount(0);
+
+      // Cancel and Select are on screen without scrolling.
+      for (const action of [
+        dialog.getByRole('button', { name: 'Cancel' }),
+        dialog.getByRole('button', { name: 'Select' }),
+      ]) {
+        await expect(action).toBeVisible();
+        const box = await action.boundingBox();
+        expect(box, 'picker action should have a bounding box').not.toBeNull();
+        expect(box!.y, 'picker action starts inside the viewport').toBeGreaterThanOrEqual(0);
+        expect(
+          box!.y + box!.height,
+          'picker action bottom is inside the viewport'
+        ).toBeLessThanOrEqual(viewport.height);
+      }
+
+      // Exactly one scrolling region: the folder list body.
+      const scrollingSlots = await dialog.evaluate((el) =>
+        Array.from(el.querySelectorAll<HTMLElement>('*'))
+          .filter((node) => ['auto', 'scroll'].includes(getComputedStyle(node).overflowY))
+          .map((node) => node.getAttribute('data-slot'))
+      );
+      expect(scrollingSlots).toEqual(['remote-folder-browser-body']);
+
+      // The picker adds no page-level scroll while it is open.
+      const mainOverflow = await page
+        .locator('main[data-scroll-region]')
+        .evaluate((el) => el.scrollHeight - el.clientHeight);
+      expect(mainOverflow, 'the page should not scroll behind the picker').toBe(0);
+
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await expect(dialog).toHaveCount(0);
+
+      await expectFooterPinned(page, viewport, 'picker closed', [
+        page.getByRole('button', { name: 'Clone' }),
+        page.getByRole('button', { name: 'Back' }),
+      ]);
+    });
+
     test(`agents step keeps the footer pinned at ${label}`, async ({ authenticatedPage: page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       const sessionId = await readSessionId(page);
@@ -170,4 +226,36 @@ test.describe('New chatroom wizard steps layout', { tag: [TAG_DOWNSTREAM] }, () 
       ]);
     });
   }
+
+  test('folder picker modal keeps its actions on screen on a short landscape phone', async ({
+    authenticatedPage: page,
+  }) => {
+    const landscape = { width: 844, height: 390 };
+    await page.setViewportSize(landscape);
+    const sessionId = await readSessionId(page);
+    await seedConnectedMachine(new ConvexHttpClient(getConvexUrl()), sessionId);
+    await openWorkspaceStep(page);
+
+    await page.getByRole('button', { name: 'Browse' }).click();
+    const dialog = page.getByTestId('folder-picker-dialog');
+    await expect(dialog).toBeVisible();
+
+    // 90dvh of 390 px is 351 px; allow 1 px for rounding.
+    const box = await dialog.boundingBox();
+    expect(box, 'the dialog should have a bounding box').not.toBeNull();
+    expect(box!.height).toBeLessThanOrEqual(Math.ceil(landscape.height * 0.9) + 1);
+
+    for (const action of [
+      dialog.getByRole('button', { name: 'Cancel' }),
+      dialog.getByRole('button', { name: 'Select' }),
+    ]) {
+      await expect(action).toBeVisible();
+      const actionBox = await action.boundingBox();
+      expect(actionBox!.y).toBeGreaterThanOrEqual(0);
+      expect(actionBox!.y + actionBox!.height).toBeLessThanOrEqual(landscape.height);
+    }
+
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toHaveCount(0);
+  });
 });

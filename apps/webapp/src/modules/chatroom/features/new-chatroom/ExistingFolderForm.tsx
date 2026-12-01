@@ -118,6 +118,7 @@ export function ExistingFolderForm({
           inputDisabled={false}
           browseDisabled={!isMachineConnected || isCreating}
           picker={picker}
+          browserPresentation="dialog"
         />
       </form>
     </SetupStepLayout>
