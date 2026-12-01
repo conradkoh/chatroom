@@ -46,16 +46,22 @@ interface ClaimedRefreshCommand {
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 async function dismissSetupWorkspace(page: Page): Promise<void> {
-  // A room with no messages opens the setup checklist, but wait for it instead
-  // of racing a count right after navigation; tolerate a room that has none.
-  const heading = page.getByRole('heading', { name: 'Setup Workspace' });
-  try {
-    await heading.waitFor({ state: 'visible', timeout: 10_000 });
-  } catch {
-    return;
+  // The room opens its setup checklist as a modal. Its heading differs by team
+  // ("Agent Team" / "Setup Workspace"), so wait for the dashboard and close any
+  // setup dialog that is open rather than matching one heading.
+  await expect(page.getByTestId('agent-sidebar')).toBeVisible({ timeout: 30_000 });
+  const dialog = page.getByRole('dialog');
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    if ((await dialog.count()) > 0) {
+      const close = dialog.getByRole('button', { name: 'Close' });
+      if ((await close.count()) > 0) {
+        await close.first().click();
+        await expect(dialog).toHaveCount(0);
+      }
+      return;
+    }
+    await page.waitForTimeout(100);
   }
-  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
-  await expect(heading).toHaveCount(0);
 }
 
 /** Closes the agentic query config dialog through its real close control. */
@@ -196,8 +202,13 @@ test.describe('Codex model refresh', { tag: [TAG_DOWNSTREAM] }, () => {
       availableModels: { 'codex-sdk': OLD_CODEX_MODELS, 'claude-sdk': CLAUDE_MODELS },
     });
     const isolatedMachineId = `e2e-codex-refresh-isolated-${crypto.randomUUID()}`;
+    // Owned by a different user so it never appears in this session's pickers,
+    // while still proving machine A's refresh cannot write machine B.
+    const otherSessionId = `e2e-codex-refresh-other-${crypto.randomUUID()}` as SessionId;
+    const otherLogin = await client.mutation(api.auth.loginAnon, { sessionId: otherSessionId });
+    expect(otherLogin.success).toBe(true);
     await client.mutation(api.machines.register, {
-      sessionId,
+      sessionId: otherSessionId,
       machineId: isolatedMachineId,
       hostname: 'e2e-codex-refresh-isolated',
       os: 'linux',
@@ -276,7 +287,7 @@ test.describe('Codex model refresh', { tag: [TAG_DOWNSTREAM] }, () => {
       'claude-sdk': CLAUDE_MODELS,
     });
     const isolatedModels = await client.query(api.machines.getMachineModels, {
-      sessionId,
+      sessionId: otherSessionId,
       machineId: isolatedMachineId,
     });
     expect(isolatedModels.availableModels).toEqual(ISOLATED_MACHINE_MODELS);
