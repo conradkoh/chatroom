@@ -46,10 +46,20 @@ interface ClaimedRefreshCommand {
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 async function dismissSetupWorkspace(page: Page): Promise<void> {
-  const dialog = page.getByRole('dialog');
-  const heading = dialog.getByRole('heading', { name: 'Setup Workspace' });
-  if ((await heading.count()) === 0) return;
-  await expect(heading).toBeVisible();
+  // A room with no messages opens the setup checklist, but wait for it instead
+  // of racing a count right after navigation; tolerate a room that has none.
+  const heading = page.getByRole('heading', { name: 'Setup Workspace' });
+  try {
+    await heading.waitFor({ state: 'visible', timeout: 10_000 });
+  } catch {
+    return;
+  }
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  await expect(heading).toHaveCount(0);
+}
+
+/** Closes the agentic query config dialog through its real close control. */
+async function closeCapabilitiesDialog(dialog: ReturnType<Page['getByRole']>): Promise<void> {
   await dialog.getByRole('button', { name: 'Close' }).click();
   await expect(dialog).toHaveCount(0);
 }
@@ -219,8 +229,7 @@ test.describe('Codex model refresh', { tag: [TAG_DOWNSTREAM] }, () => {
       'codex-sdk': FUTURE_CODEX_MODELS,
       'claude-sdk': CLAUDE_MODELS,
     });
-    await page.keyboard.press('Escape');
-    await expect(dialog).toHaveCount(0);
+    await closeCapabilitiesDialog(dialog);
 
     // The reactive machine model query now feeds the existing picker.
     modal = await openAgentConfig(page);
@@ -249,10 +258,12 @@ test.describe('Codex model refresh', { tag: [TAG_DOWNSTREAM] }, () => {
     modal = await openAgentConfig(page);
     await expect(modal.getByTitle('Select model')).toContainText(/future codex/i);
     await modal.getByTitle('Select model').click();
-    await expect(
-      page.getByRole('option', { name: /future codex \[reasoning=high\]/i })
-    ).toBeVisible();
-    await page.keyboard.press('Escape');
+    const highVariant = page.getByRole('option', {
+      name: /future codex \[reasoning=high\]/i,
+    });
+    await expect(highVariant).toBeVisible();
+    // Re-select the already-saved variant to dismiss the picker cleanly.
+    await highVariant.click();
     await modal.getByRole('button', { name: 'Close' }).click();
 
     // Real backend state: exact replacement, unchanged Claude, isolated machine untouched.
@@ -280,8 +291,7 @@ test.describe('Codex model refresh', { tag: [TAG_DOWNSTREAM] }, () => {
       'codex-sdk': FUTURE_CODEX_MODELS,
       'claude-sdk': CLAUDE_MODELS,
     });
-    await page.keyboard.press('Escape');
-    await expect(dialog).toHaveCount(0);
+    await closeCapabilitiesDialog(dialog);
 
     const afterUnchanged = await client.query(api.machines.getMachineModels, {
       sessionId,
