@@ -1561,27 +1561,31 @@ export const getContextForRole = query({
     // Get messages from origin forward
     const contextMessages = originIndex >= 0 ? messages.slice(originIndex) : messages;
 
-    // Enrich messages with task information
-    const enrichedMessages = await Promise.all(
-      contextMessages.map(async (message): Promise<Message | null> => {
-        const task = message.taskId ? await ctx.db.get('chatroom_tasks', message.taskId) : null;
-        // Agents discover pending/acknowledged tasks only through get-next-task.
-        if (task && (task.status === 'pending' || task.status === 'acknowledged')) return null;
+    // Agents discover pending/acknowledged tasks only through get-next-task, so the
+    // filter runs first; the surviving slice is then enriched in ONE call so the
+    // document-body budget spans the whole context window, not one message at a time.
+    const visible: { message: Doc<'chatroom_messages'>; task: Doc<'chatroom_tasks'> | null }[] = [];
+    for (const message of contextMessages) {
+      const task = message.taskId ? await ctx.db.get('chatroom_tasks', message.taskId) : null;
+      if (task && (task.status === 'pending' || task.status === 'acknowledged')) continue;
+      visible.push({ message, task });
+    }
 
-        const [wireMessage] = await enrichMessages(ctx, [message]);
-        return task
-          ? {
-              ...wireMessage,
-              task: { _id: task._id.toString(), status: task.status, content: task.content },
-            }
-          : wireMessage;
-      })
+    const enrichedMessages = await enrichMessages(
+      ctx,
+      visible.map((entry) => entry.message),
+      { documents: true }
     );
 
-    // Pending/acknowledged task messages were dropped above (see the inline skip).
-    const filteredMessages = enrichedMessages.filter(
-      (msg): msg is NonNullable<typeof msg> => msg !== null
-    );
+    const filteredMessages: Message[] = enrichedMessages.map((wireMessage, index) => {
+      const task = visible[index]?.task;
+      return task
+        ? {
+            ...wireMessage,
+            task: { _id: task._id.toString(), status: task.status, content: task.content },
+          }
+        : wireMessage;
+    });
 
     // Count pending tasks for this role
     const pendingTasks = await ctx.db

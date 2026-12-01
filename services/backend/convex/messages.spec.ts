@@ -2916,6 +2916,112 @@ describe('canonical Message wire projection', () => {
     expect(message).not.toHaveProperty('terminalHandoffKey');
   });
 
+  test('getContextForRole enriches a document row with its pinned excerpt', async () => {
+    const { sessionId } = await createTestSession('message-projection-document-body');
+    const chatroomId = await createChatroom(sessionId);
+    await joinParticipants(sessionId, chatroomId, ['planner']);
+
+    const content = '# Design\n\nPinned body.';
+    const artifactId = await t.run(async (ctx) =>
+      ctx.db.insert('chatroom_artifacts', {
+        chatroomId,
+        artifactGroupId: 'group-context-doc',
+        kind: 'design',
+        authorRole: 'architect',
+        filename: 'design.md',
+        description: 'Design',
+        content,
+        version: 1,
+        isLatest: true,
+        createdBy: 'architect',
+        createdAt: Date.now(),
+      })
+    );
+    const messageId = await t.run(async (ctx) =>
+      ctx.db.insert('chatroom_messages', {
+        chatroomId,
+        senderRole: 'architect',
+        type: 'document',
+        content: '**Design** (design, version 1)\n\nCite as: ' + `${artifactId}@1`,
+        documentId: artifactId,
+        documentGroupId: 'group-context-doc',
+        documentVersion: 1,
+        documentKind: 'design',
+        documentLabel: 'Design',
+      })
+    );
+
+    const context = await t.query(api.messages.getContextForRole, {
+      sessionId,
+      chatroomId,
+      role: 'planner',
+    });
+    const message = context.messages.find((item) => item._id === messageId);
+
+    expect(message?.documentBody).toEqual({
+      status: 'rendered',
+      version: 1,
+      currentVersion: 1,
+      text: content,
+      truncated: false,
+    });
+  });
+
+  test('getContextForRole keeps window order after filtering pending tasks before enrichment', async () => {
+    const { sessionId } = await createTestSession('message-projection-context-order');
+    const chatroomId = await createChatroom(sessionId);
+    await joinParticipants(sessionId, chatroomId, ['planner']);
+
+    const pendingTaskId = await t.run(async (ctx) => {
+      const now = Date.now();
+      return await ctx.db.insert('chatroom_tasks', {
+        chatroomId,
+        createdBy: 'user',
+        content: 'pending task',
+        status: 'pending',
+        assignedTo: 'planner',
+        createdAt: now,
+        updatedAt: now,
+        queuePosition: 1,
+      });
+    });
+
+    const ids = await t.run(async (ctx) => {
+      const first = await ctx.db.insert('chatroom_messages', {
+        chatroomId,
+        senderRole: 'planner',
+        targetRole: 'user',
+        content: 'first visible row',
+        type: 'message',
+      });
+      const hidden = await ctx.db.insert('chatroom_messages', {
+        chatroomId,
+        senderRole: 'planner',
+        targetRole: 'user',
+        content: 'pending task row',
+        type: 'message',
+        taskId: pendingTaskId,
+      });
+      const third = await ctx.db.insert('chatroom_messages', {
+        chatroomId,
+        senderRole: 'planner',
+        targetRole: 'user',
+        content: 'third visible row',
+        type: 'message',
+      });
+      return { first, hidden, third };
+    });
+
+    const context = await t.query(api.messages.getContextForRole, {
+      sessionId,
+      chatroomId,
+      role: 'planner',
+    });
+    const visibleIds = context.messages.map((item) => item._id);
+
+    expect(visibleIds).toEqual([ids.first, ids.third]);
+  });
+
   test('listQueued does not surface internal handoff bookkeeping fields', async () => {
     const { sessionId } = await createTestSession('message-projection-queue');
     const chatroomId = await createChatroom(sessionId);

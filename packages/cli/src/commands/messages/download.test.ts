@@ -504,6 +504,104 @@ describe('downloadMessagesEffect', () => {
     expect(file).not.toContain('## '); // never the rendered document body
   });
 
+  test('asks the backend for document bodies on every page fetch', async () => {
+    const start = pageStart(P1, 1_000);
+    const { exit, backend } = await runDownload(
+      {
+        window: windowFor([page(P1, 1_000, null)], P1),
+        messagesByPage: { [P1]: [start] },
+      },
+      { role: 'builder' }
+    );
+
+    expect(exit._tag).toBe('Success');
+    const batchCalls = backend.query.mock.calls.filter(
+      ([endpoint]) => getFunctionName(endpoint as never) === LIST_PAGE_MESSAGES
+    );
+    expect(batchCalls.length).toBeGreaterThan(0);
+    for (const [, args] of batchCalls) {
+      expect(args).toMatchObject({ includeDocumentBodies: true });
+    }
+  });
+
+  test('writes the pinned document block when the row carries a body', async () => {
+    const start = pageStart(P1, 1_000);
+    const documentRow = message('msg_document_body_123', 2_000, {
+      type: 'document',
+      senderRole: 'architect',
+      targetRole: undefined,
+      content: '**Release notes** (design, version 2)\n\nCite as: doc_artifact_123@2',
+      documentId: 'doc_artifact_123',
+      documentGroupId: 'group-release',
+      documentVersion: 2,
+      documentKind: 'design',
+      documentLabel: 'Release notes',
+      documentBody: {
+        status: 'rendered',
+        version: 2,
+        currentVersion: 3,
+        text: '# Release notes\n\nBody text.',
+        truncated: false,
+      },
+    });
+    const { exit, fs } = await runDownload(
+      {
+        window: windowFor([page(P1, 1_000, null)], P1),
+        messagesByPage: { [P1]: [start, documentRow] },
+      },
+      { role: 'builder' }
+    );
+
+    expect(exit._tag).toBe('Success');
+    const manifest = readManifest(fs);
+    const entry = manifest.messages.find((m: { id: string }) => m.id === documentRow._id);
+    const file = [...fs.files.entries()].find(([path]) => path.endsWith(entry.file))?.[1] as string;
+
+    expect(file.split('\n')[0]).toBe('1970-01-01T00:00:02.000Z | architect | type=document');
+    expect(file).toContain(`${documentRow.content}\n\n[document doc_artifact_123@2]`);
+    expect(file).toContain('Kind: design');
+    expect(file).toContain('Label: Release notes');
+    expect(file).toContain('Author: architect');
+    expect(file).toContain('Version: 2 (current version: 3)');
+    expect(file).toContain(
+      `Read: chatroom document read --chatroom-id="${CHATROOM_ID}" --role="builder" --document-id "doc_artifact_123"`
+    );
+    expect(file).toContain('# Release notes');
+    expect(file).toContain('[/document]');
+  });
+
+  test('names a document whose body fell outside the history budget', async () => {
+    const start = pageStart(P1, 1_000);
+    const documentRow = message('msg_document_budget_123', 2_000, {
+      type: 'document',
+      senderRole: 'architect',
+      targetRole: undefined,
+      content: '**Release notes** (design, version 2)\n\nCite as: doc_artifact_123@2',
+      documentId: 'doc_artifact_123',
+      documentGroupId: 'group-release',
+      documentVersion: 2,
+      documentKind: 'design',
+      documentLabel: 'Release notes',
+      documentBody: { status: 'not-rendered', version: 2 },
+    });
+    const { exit, fs } = await runDownload(
+      {
+        window: windowFor([page(P1, 1_000, null)], P1),
+        messagesByPage: { [P1]: [start, documentRow] },
+      },
+      { role: 'builder' }
+    );
+
+    expect(exit._tag).toBe('Success');
+    const manifest = readManifest(fs);
+    const entry = manifest.messages.find((m: { id: string }) => m.id === documentRow._id);
+    const file = [...fs.files.entries()].find(([path]) => path.endsWith(entry.file))?.[1] as string;
+
+    expect(file).toContain('[document doc_artifact_123@2]');
+    expect(file).toContain('Body: not rendered: history document budget');
+    expect(file).toContain(`Read: chatroom document read`);
+  });
+
   test('a stale --page-id fails with PageNotFound and writes no files', async () => {
     const { exit, fs } = await runDownload(
       {

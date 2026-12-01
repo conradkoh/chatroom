@@ -43,6 +43,12 @@ export const listPageMessages = query({
     pageId: v.id('chatroom_messages'),
     endExclusive: v.optional(v.union(v.number(), v.null())),
     paginationOpts: paginationOptsValidator,
+    /**
+     * Agent history surfaces only (`chatroom messages download`): resolve each
+     * document row's pinned body excerpt. The webapp omits it, so its reactive page
+     * payload and read set do not grow.
+     */
+    includeDocumentBodies: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
@@ -58,7 +64,12 @@ export const listPageMessages = query({
       .filter((q) => q.and(...NON_TIMELINE_MESSAGE_TYPES.map((t) => q.neq(q.field('type'), t))))
       .order('asc')
       .paginate(args.paginationOpts);
-    return { ...result, page: await enrichMessages(ctx, result.page) };
+    return {
+      ...result,
+      page: await enrichMessages(ctx, result.page, {
+        documents: args.includeDocumentBodies ?? false,
+      }),
+    };
   },
 });
 

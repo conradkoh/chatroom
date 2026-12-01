@@ -4,6 +4,9 @@
  * The command resolves one page window through `conversation.listPages`, then
  * pages through `conversation.listPageMessages` per page. It never re-queries
  * by message id, so the old duplicate-anchor defect cannot recur.
+ *
+ * Document rows opt into their pinned body excerpt; the backend applies the
+ * history document budget per fetched batch, not across the whole download.
  */
 
 import * as nodePath from 'node:path';
@@ -141,6 +144,8 @@ function fetchWindowPages(
             pageId: page.pageId as Id<'chatroom_messages'>,
             endExclusive: page.endExclusive,
             paginationOpts: { numItems: FETCH_BATCH_SIZE, cursor },
+            // Agent history: each document row carries its pinned excerpt.
+            includeDocumentBodies: true,
           }
         );
 

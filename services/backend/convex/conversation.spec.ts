@@ -846,6 +846,214 @@ describe('subscribePageTail', () => {
   });
 });
 
+describe('listPageMessages — document bodies', () => {
+  async function insertArtifact(
+    chatroomId: Id<'chatroom_rooms'>,
+    input: {
+      content: string;
+      version?: number;
+      isLatest?: boolean;
+      groupId?: string;
+      filename?: string;
+    }
+  ): Promise<Id<'chatroom_artifacts'>> {
+    return await t.run(async (ctx) =>
+      ctx.db.insert('chatroom_artifacts', {
+        chatroomId,
+        artifactGroupId: input.groupId ?? 'group-1',
+        kind: 'note',
+        authorRole: 'builder',
+        filename: input.filename ?? 'notes.md',
+        description: 'Release notes',
+        content: input.content,
+        version: input.version ?? 1,
+        isLatest: input.isLatest ?? true,
+        createdBy: 'builder',
+        createdAt: Date.now(),
+      })
+    );
+  }
+
+  async function insertDocumentRow(
+    chatroomId: Id<'chatroom_rooms'>,
+    artifactId: Id<'chatroom_artifacts'>,
+    input: { label?: string; version?: number; groupId?: string } = {}
+  ): Promise<Id<'chatroom_messages'>> {
+    return await t.run(async (ctx) =>
+      ctx.db.insert('chatroom_messages', {
+        chatroomId,
+        senderRole: 'builder',
+        type: 'document',
+        content: `**${input.label ?? 'Release notes'}** (note, version ${input.version ?? 1})\n\nCite as: ${artifactId}@${input.version ?? 1}`,
+        documentId: artifactId,
+        documentGroupId: input.groupId ?? 'group-1',
+        documentVersion: input.version ?? 1,
+        documentKind: 'note',
+        documentLabel: input.label ?? 'Release notes',
+      })
+    );
+  }
+
+  async function documentPage(
+    sessionId: SessionId,
+    chatroomId: Id<'chatroom_rooms'>
+  ): Promise<{ pageId: Id<'chatroom_messages'> }> {
+    const pageResult = await t.query(api.conversation.listPages, { sessionId, chatroomId });
+    return { pageId: pageResult.selectedPageId as Id<'chatroom_messages'> };
+  }
+
+  test('renders the six newest document bodies and states the rest as not rendered', async () => {
+    const { sessionId } = await createTestSession('conversation-doc-bodies');
+    const chatroomId = await createChatroom(sessionId);
+    await insertTimelineMessage(chatroomId, 'user', 'page start');
+
+    const versions: { id: Id<'chatroom_artifacts'>; content: string }[] = [];
+    for (let index = 1; index <= 8; index += 1) {
+      const content = `# Doc ${index}\n\n${'x'.repeat(3000)}`;
+      const id = await insertArtifact(chatroomId, { content, groupId: `group-${index}` });
+      versions.push({ id, content });
+      await insertDocumentRow(chatroomId, id, { groupId: `group-${index}` });
+    }
+
+    const { pageId } = await documentPage(sessionId, chatroomId);
+    const result = await t.query(api.conversation.listPageMessages, {
+      sessionId,
+      chatroomId,
+      pageId,
+      paginationOpts: { numItems: 50, cursor: null },
+      includeDocumentBodies: true,
+    });
+
+    const documentRows = result.page.filter((message) => message.type === 'document');
+    expect(documentRows).toHaveLength(8);
+    const bodies = documentRows.map((message) => message.documentBody);
+    expect(bodies.slice(0, 2)).toEqual([
+      { status: 'not-rendered', version: 1 },
+      { status: 'not-rendered', version: 1 },
+    ]);
+    for (const body of bodies.slice(2)) {
+      expect(body?.status).toBe('rendered');
+    }
+
+    const newest = bodies[bodies.length - 1];
+    const newestContent = versions[versions.length - 1].content;
+    if (newest?.status !== 'rendered') throw new Error('expected the newest body rendered');
+    expect(newest.text.startsWith('# Doc 8')).toBe(true);
+    expect(newestContent.startsWith(newest.text.replace('\n\n[… truncated …]', ''))).toBe(true);
+  });
+
+  test('omits every document body when the flag is omitted', async () => {
+    const { sessionId } = await createTestSession('conversation-doc-bodies-off');
+    const chatroomId = await createChatroom(sessionId);
+    await insertTimelineMessage(chatroomId, 'user', 'page start');
+    const artifactId = await insertArtifact(chatroomId, { content: '# Doc\n\nBody.' });
+    await insertDocumentRow(chatroomId, artifactId);
+
+    const { pageId } = await documentPage(sessionId, chatroomId);
+    const result = await t.query(api.conversation.listPageMessages, {
+      sessionId,
+      chatroomId,
+      pageId,
+      paginationOpts: { numItems: 50, cursor: null },
+    });
+
+    expect(result.page.some((message) => message.type === 'document')).toBe(true);
+    for (const message of result.page) {
+      expect(message).not.toHaveProperty('documentBody');
+    }
+  });
+
+  test('keeps an earlier row pinned to its own version after a revision', async () => {
+    const { sessionId } = await createTestSession('conversation-doc-revised');
+    const chatroomId = await createChatroom(sessionId);
+    await insertTimelineMessage(chatroomId, 'user', 'page start');
+
+    const v1Content = '# Release notes\n\nVersion one body.';
+    const v2Content = '# Release notes\n\nVersion two body.';
+    const v1 = await insertArtifact(chatroomId, {
+      content: v1Content,
+      version: 1,
+      isLatest: false,
+      groupId: 'group-release',
+    });
+    const earlier = await insertDocumentRow(chatroomId, v1, {
+      version: 1,
+      groupId: 'group-release',
+    });
+    const v2 = await insertArtifact(chatroomId, {
+      content: v2Content,
+      version: 2,
+      isLatest: true,
+      groupId: 'group-release',
+    });
+    const later = await insertDocumentRow(chatroomId, v2, { version: 2, groupId: 'group-release' });
+
+    const { pageId } = await documentPage(sessionId, chatroomId);
+    const result = await t.query(api.conversation.listPageMessages, {
+      sessionId,
+      chatroomId,
+      pageId,
+      paginationOpts: { numItems: 50, cursor: null },
+      includeDocumentBodies: true,
+    });
+
+    const earlierBody = result.page.find((message) => message._id === earlier)?.documentBody;
+    const laterBody = result.page.find((message) => message._id === later)?.documentBody;
+    expect(earlierBody).toEqual({
+      status: 'rendered',
+      version: 1,
+      currentVersion: 2,
+      text: v1Content,
+      truncated: false,
+    });
+    expect(laterBody).toEqual({
+      status: 'rendered',
+      version: 2,
+      currentVersion: 2,
+      text: v2Content,
+      truncated: false,
+    });
+  });
+
+  test('states a foreign room artifact as unavailable and renders the rest of the page', async () => {
+    const { sessionId } = await createTestSession('conversation-doc-foreign');
+    const chatroomId = await createChatroom(sessionId);
+    const otherRoom = await createChatroom(sessionId);
+    await insertTimelineMessage(chatroomId, 'user', 'page start');
+
+    const foreignMarker = 'FOREIGN-BODY-NEVER-LEAVES-THE-ROOM';
+    const foreign = await insertArtifact(otherRoom, { content: foreignMarker });
+    await insertDocumentRow(chatroomId, foreign);
+    const own = await insertArtifact(chatroomId, {
+      content: '# Mine\n\nOwn body.',
+      groupId: 'group-own',
+    });
+    await insertDocumentRow(chatroomId, own, { groupId: 'group-own' });
+
+    const { pageId } = await documentPage(sessionId, chatroomId);
+    const result = await t.query(api.conversation.listPageMessages, {
+      sessionId,
+      chatroomId,
+      pageId,
+      paginationOpts: { numItems: 50, cursor: null },
+      includeDocumentBodies: true,
+    });
+
+    const bodies = result.page
+      .filter((message) => message.type === 'document')
+      .map((message) => message.documentBody);
+    expect(bodies).toContainEqual({ status: 'unavailable', version: 1 });
+    expect(bodies).toContainEqual({
+      status: 'rendered',
+      version: 1,
+      currentVersion: 1,
+      text: '# Mine\n\nOwn body.',
+      truncated: false,
+    });
+    expect(JSON.stringify(result.page)).not.toContain(foreignMarker);
+  });
+});
+
 describe('readTimelineMessagesForTest', () => {
   test('returns timeline rows in ascending order and excludes join and progress', async () => {
     const { sessionId } = await createTestSession('conversation-timeline-order');
