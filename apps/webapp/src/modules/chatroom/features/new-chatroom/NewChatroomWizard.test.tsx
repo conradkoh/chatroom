@@ -190,6 +190,8 @@ const CHATROOM_ID = 'jd7testchatroom0000000000000001';
 const MACHINE_A = { machineId: 'machine-a', hostname: 'laptop', os: 'darwin', registeredAt: 1 };
 const MACHINE_B = { machineId: 'machine-b', hostname: 'desk', os: 'linux', registeredAt: 2 };
 const FOLDER = '/Users/me/src/app';
+/** The typed Clone-to target the picker must start from (not the machine home). */
+const CLONE_TO = '/Users/me/src/clone-parent';
 
 function renderWizard(overrides: { onCreated?: () => void; onCancel?: () => void } = {}) {
   const onCreated = overrides.onCreated ?? vi.fn();
@@ -343,9 +345,12 @@ describe('NewChatroomWizard folder picker dialog', () => {
 
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     await user.click(screen.getByRole('tab', { name: 'Existing folder' }));
+    await user.type(screen.getByLabelText('Folder path'), FOLDER);
     await user.click(screen.getByRole('button', { name: 'Browse' }));
 
     const dialog = await screen.findByRole('dialog', { name: 'Browse folders on laptop' });
+    // Browse starts the session at the typed path, not at the machine home.
+    expect(mocks.folderBrowseOpens).toEqual([FOLDER]);
     expect(within(dialog).getByText('Browsing laptop')).toBeTruthy();
     expect(
       document.querySelector('[data-slot="setup-step-body"] [data-slot="remote-folder-browser"]')
@@ -357,9 +362,13 @@ describe('NewChatroomWizard folder picker dialog', () => {
     renderWizard();
     await openWorkspaceStep(user);
 
+    await user.type(screen.getByRole('textbox', { name: 'Clone to' }), CLONE_TO);
     await user.click(screen.getByRole('button', { name: 'Browse' }));
 
     const dialog = await screen.findByRole('dialog', { name: 'Browse folders on laptop' });
+    // The clone field hands its own typed target to the session, so opening at the machine home
+    // fails here.
+    expect(mocks.folderBrowseOpens).toEqual([CLONE_TO]);
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

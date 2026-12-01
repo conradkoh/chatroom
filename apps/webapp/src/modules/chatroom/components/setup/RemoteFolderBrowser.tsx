@@ -228,6 +228,8 @@ export function RemoteFolderBrowser({
     headingRef.current?.focus();
     // Scrolling the step to reveal a dialog would move the page behind the modal.
     if (layout === 'inline') panelRef.current?.scrollIntoView({ block: 'nearest' });
+    // `layout` is fixed for the life of a session — 'fill' from FolderPickerDialog, 'inline'
+    // everywhere else — so the dependency never re-runs focus; it exists for the lint rule.
   }, [layout]);
 
   useEffect(() => {

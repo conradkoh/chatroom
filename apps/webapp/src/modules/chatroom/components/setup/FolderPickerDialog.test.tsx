@@ -67,7 +67,7 @@ function renderDialog(overrides: Partial<RemoteFolderBrowserState> = {}) {
       returnFocusRef={returnFocusRef}
     />
   );
-  return { browser, onExit, onClose, returnFocusRef };
+  return { browser, onExit, onClose };
 }
 
 describe('FolderPickerDialog', () => {

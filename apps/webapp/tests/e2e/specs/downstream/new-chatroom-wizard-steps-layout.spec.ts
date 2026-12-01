@@ -136,13 +136,31 @@ test.describe('New chatroom wizard steps layout', { tag: [TAG_DOWNSTREAM] }, () 
         ).toBeLessThanOrEqual(viewport.height);
       }
 
-      // Exactly one scrolling region: the folder list body.
-      const scrollingSlots = await dialog.evaluate((el) =>
-        Array.from(el.querySelectorAll<HTMLElement>('*'))
+      // Exactly one tagged scroll region: the folder list body. The breadcrumb <nav> has no
+      // data-slot and scrolls horizontally by design (overflow-x-auto), so it cannot match here.
+      const taggedScrollOwners = await dialog.evaluate((el) =>
+        Array.from(el.querySelectorAll<HTMLElement>('[data-slot]'))
           .filter((node) => ['auto', 'scroll'].includes(getComputedStyle(node).overflowY))
           .map((node) => node.getAttribute('data-slot'))
       );
-      expect(scrollingSlots).toEqual(['remote-folder-browser-body']);
+      expect(taggedScrollOwners).toEqual(['remote-folder-browser-body']);
+
+      // ...and nothing else may scroll vertically, with or without a listing loaded: the list <ul>
+      // overflows visibly by design and is scrolled by the body, so only real scroll containers
+      // count, and only vertical overflow means a second region.
+      const otherVerticalScrollOwners = await dialog.evaluate((el) => {
+        const body = el.querySelector('[data-slot="remote-folder-browser-body"]');
+        return Array.from(el.querySelectorAll<HTMLElement>('*'))
+          .filter(
+            (node) => node !== body && ['auto', 'scroll'].includes(getComputedStyle(node).overflowY)
+          )
+          .filter((node) => node.scrollHeight > node.clientHeight + 1)
+          .map((node) => node.getAttribute('data-slot') ?? node.tagName.toLowerCase());
+      });
+      expect(
+        otherVerticalScrollOwners,
+        'only the folder list body may scroll vertically inside the picker'
+      ).toEqual([]);
 
       // The picker adds no page-level scroll while it is open.
       const mainOverflow = await page
