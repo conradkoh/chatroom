@@ -1,9 +1,11 @@
 /**
  * Daemon-facing harness model catalog endpoints.
  *
- * Serve the server-curated model catalog (`HARNESS_MODEL_CATALOG`) to daemons,
- * which fetch it at boot and on manual refresh and overlay it onto local
- * discovery. Per-harness modules (`codexSdk.ts`, `claudeSdk.ts`) each expose
+ * Serve `HARNESS_MODEL_CATALOG` to authenticated daemons. Claude's list is the
+ * authoritative server catalog; the Codex list is a FROZEN COMPATIBILITY / COLD
+ * FALLBACK for cold starts and older daemons — live Codex availability comes
+ * from the daemon's bundled runtime discovery. Per-harness modules
+ * (`codexSdk.ts`, `claudeSdk.ts`) each expose
  * `api.harnesses.<harness>.listModels`.
  */
 
@@ -20,7 +22,8 @@ import { requireSession } from '../auth/session';
  * Query factory for `api.harnesses.<harness>.listModels`.
  *
  * The catalog is global (not machine-scoped), so only a valid session is
- * required — the daemon passes its boot-time session id.
+ * required — the daemon passes its boot-time session id. The static response is
+ * unchanged: it remains consumable by older daemons and by a cold Codex start.
  */
 export function createHarnessListModelsQuery(harness: CatalogBackedHarness) {
   return query({

@@ -11,7 +11,7 @@
  *   - daemonSessionToLayers()
  */
 
-import { Effect, Layer } from 'effect';
+import { Deferred, Effect, Layer } from 'effect';
 import { describe, expect, it, vi } from 'vitest';
 
 import { daemonSessionToLayers } from './daemon-layers.js';
@@ -21,6 +21,7 @@ import {
   DaemonAgentProcessManagerServiceLive,
   DaemonMachineService,
   DaemonMachineServiceLive,
+  DaemonMutableStateService,
   DaemonSessionService,
   DaemonSpawningService,
   DaemonSpawningServiceLive,
@@ -251,6 +252,100 @@ describe('DaemonSessionService', () => {
     );
 
     expect(result).toBe(workspaceService);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// F. DaemonMutableStateService — Codex discovery/publication lock
+// ---------------------------------------------------------------------------
+
+/** Reject after `ms` so a shared-lock mistake fails instead of hanging the suite. */
+function withDeadline<T>(promise: Promise<T>, ms = 2_000): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error(`timed out after ${ms}ms`)), ms)
+    ),
+  ]);
+}
+
+describe('DaemonMutableStateService — codexModelsDiscoveryLock', () => {
+  it('serializes critical sections across separately run effects on shared layers', async () => {
+    const layers = daemonSessionToLayers(createMockDaemonSessionInit());
+    const gate = await Effect.runPromise(Deferred.make<void>());
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let markEntered: () => void = () => {};
+    const entered = new Promise<void>((resolve) => {
+      markEntered = resolve;
+    });
+
+    const critical = Effect.gen(function* () {
+      const mutable = yield* DaemonMutableStateService;
+      yield* mutable.codexModelsDiscoveryLock.withPermits(1)(
+        Effect.gen(function* () {
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          markEntered();
+          yield* Deferred.await(gate);
+          inFlight -= 1;
+        })
+      );
+    });
+
+    const first = Effect.runPromise(critical.pipe(Effect.provide(layers)));
+    await entered;
+    const second = Effect.runPromise(critical.pipe(Effect.provide(layers)));
+    // Let the second effect reach the lock and block there.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(maxInFlight).toBe(1);
+    expect(inFlight).toBe(1);
+
+    await Effect.runPromise(Deferred.succeed(gate, undefined));
+    await Promise.all([first, second]);
+    expect(maxInFlight).toBe(1);
+  });
+
+  it('is a distinct lock from modelsPushLock', async () => {
+    const layers = daemonSessionToLayers(createMockDaemonSessionInit());
+    const distinct = await Effect.runPromise(
+      Effect.gen(function* () {
+        const mutable = yield* DaemonMutableStateService;
+        return mutable.codexModelsDiscoveryLock !== mutable.modelsPushLock;
+      }).pipe(Effect.provide(layers))
+    );
+    expect(distinct).toBe(true);
+  });
+
+  it('gives independently constructed layers independent locks', async () => {
+    const layersA = daemonSessionToLayers(createMockDaemonSessionInit());
+    const layersB = daemonSessionToLayers(createMockDaemonSessionInit());
+    const gate = await Effect.runPromise(Deferred.make<void>());
+    let markHeld: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      markHeld = resolve;
+    });
+
+    const hold = Effect.gen(function* () {
+      const mutable = yield* DaemonMutableStateService;
+      yield* mutable.codexModelsDiscoveryLock.withPermits(1)(
+        Effect.gen(function* () {
+          markHeld();
+          yield* Deferred.await(gate);
+        })
+      );
+    });
+    const acquire = Effect.gen(function* () {
+      const mutable = yield* DaemonMutableStateService;
+      yield* mutable.codexModelsDiscoveryLock.withPermits(1)(Effect.void);
+    });
+
+    const heldRun = Effect.runPromise(hold.pipe(Effect.provide(layersA)));
+    await held;
+    // The other layer's lock is free even while A holds its own.
+    await withDeadline(Effect.runPromise(acquire.pipe(Effect.provide(layersB))));
+    await Effect.runPromise(Deferred.succeed(gate, undefined));
+    await heldRun;
   });
 });
 

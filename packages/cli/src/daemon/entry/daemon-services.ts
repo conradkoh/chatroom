@@ -286,6 +286,12 @@ export interface DaemonMutableStateServiceShape {
    * harness updates.
    */
   modelsPushLock: Semaphore.Semaphore;
+  /**
+   * Serializes Codex discovery through publication; acquire before
+   * `modelsPushLock`. Shared by manual refresh and the Codex background branch
+   * so a later discovery cannot publish before an earlier one.
+   */
+  codexModelsDiscoveryLock: Semaphore.Semaphore;
 }
 
 export class DaemonMutableStateService extends Context.Service<
@@ -308,5 +314,6 @@ export function DaemonMutableStateServiceLive(init: {
     lastPushedModels: Ref.makeUnsafe(init.lastPushedModels),
     lastPushedHarnessFingerprint: Ref.makeUnsafe(init.lastPushedHarnessFingerprint),
     modelsPushLock: Semaphore.makeUnsafe(1),
+    codexModelsDiscoveryLock: Semaphore.makeUnsafe(1),
   });
 }

@@ -61,22 +61,103 @@ describe('fetchHarnessCatalog', () => {
 });
 
 describe('applyCatalogOverlay', () => {
-  it('replaces local discovery for catalog-backed harnesses, leaves others untouched', () => {
+  it.each([
+    {
+      name: 'nonempty discovery wins with no union against previous/fallback',
+      discovered: { 'codex-sdk': ['openai/discovered'] },
+      previous: { 'codex-sdk': ['openai/previous'] },
+      catalog: { 'codex-sdk': ['openai/fallback'] },
+      expected: ['openai/discovered'],
+    },
+    {
+      name: 'empty discovery uses the previous successful snapshot',
+      discovered: { 'codex-sdk': [] },
+      previous: { 'codex-sdk': ['openai/previous'] },
+      catalog: { 'codex-sdk': ['openai/fallback'] },
+      expected: ['openai/previous'],
+    },
+    {
+      name: 'empty discovery and empty previous use the frozen fallback',
+      discovered: { 'codex-sdk': [] },
+      previous: { 'codex-sdk': [] },
+      catalog: { 'codex-sdk': ['openai/fallback'] },
+      expected: ['openai/fallback'],
+    },
+    {
+      name: 'empty discovery keeps discovery/previous when the catalog failed or is missing',
+      discovered: { 'codex-sdk': ['openai/discovered'] },
+      previous: { 'codex-sdk': ['openai/previous'] },
+      catalog: {},
+      expected: ['openai/discovered'],
+    },
+    {
+      name: 'empty discovery with no previous keeps the missing catalog failure as empty',
+      discovered: { 'codex-sdk': [] },
+      previous: null,
+      catalog: {},
+      expected: [],
+    },
+    {
+      name: 'all sources empty leaves an installed harness with an empty list',
+      discovered: { 'codex-sdk': [] },
+      previous: { 'codex-sdk': [] },
+      catalog: { 'codex-sdk': [] },
+      expected: [],
+    },
+  ])('selects Codex models: $name', ({ discovered, previous, catalog, expected }) => {
+    applyCatalogOverlay(discovered, catalog, previous);
+    expect(discovered['codex-sdk']).toEqual(expected);
+  });
+
+  it('does not resurrect an uninstalled Codex harness from previous or catalog', () => {
+    const discovered: Record<string, string[]> = { 'claude-sdk': [] };
+    applyCatalogOverlay(
+      discovered,
+      { 'codex-sdk': ['openai/fallback'], 'claude-sdk': ['anthropic/claude'] },
+      { 'codex-sdk': ['openai/previous'] }
+    );
+    expect(discovered).not.toHaveProperty('codex-sdk');
+    expect(discovered['claude-sdk']).toEqual(['anthropic/claude']);
+  });
+
+  it('keeps the Claude unconditional overlay and leaves other harnesses untouched', () => {
     const discovered: Record<string, string[]> = {
-      'codex-sdk': [],
-      'claude-sdk': [],
+      'codex-sdk': ['openai/discovered'],
+      'claude-sdk': ['anthropic/local'],
       'pi-sdk': ['local-model'],
     };
 
-    applyCatalogOverlay(discovered, {
-      'codex-sdk': ['gpt-5.6-terra'],
-      'claude-sdk': ['claude-sonnet-4-6'],
-    });
+    applyCatalogOverlay(
+      discovered,
+      {
+        'codex-sdk': ['openai/fallback'],
+        // Claude replaces local discovery unconditionally, even when empty.
+        'claude-sdk': [],
+      },
+      { 'codex-sdk': [] }
+    );
 
     expect(discovered).toEqual({
-      'codex-sdk': ['gpt-5.6-terra'],
-      'claude-sdk': ['claude-sonnet-4-6'],
+      'codex-sdk': ['openai/discovered'],
+      'claude-sdk': [],
       'pi-sdk': ['local-model'],
     });
+  });
+
+  it('returns the same map, copies selections and never mutates sources or previous', () => {
+    const discovered: Record<string, string[]> = { 'codex-sdk': [] };
+    const catalog = { 'codex-sdk': ['openai/fallback'], 'claude-sdk': ['anthropic/claude'] };
+    const previous = { 'codex-sdk': ['openai/previous'] };
+    const catalogCodex = [...catalog['codex-sdk']];
+    const previousCodex = [...previous['codex-sdk']];
+
+    const result = applyCatalogOverlay(discovered, catalog, previous);
+
+    expect(result).toBe(discovered);
+    // Empty discovery -> previous selection, copied (not the same array).
+    expect(result['codex-sdk']).toEqual(['openai/previous']);
+    expect(result['codex-sdk']).not.toBe(previous['codex-sdk']);
+    expect(previous['codex-sdk']).toEqual(previousCodex);
+    expect(catalog['codex-sdk']).toEqual(catalogCodex);
   });
 });

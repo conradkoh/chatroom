@@ -160,7 +160,7 @@ describe('HARNESS_MODEL_CATALOG', () => {
     }
   });
 
-  test('codex catalog contains plain ids and every reasoning level per model', () => {
+  test('Codex compatibility fallback keeps the legacy plain ids and reasoning levels', () => {
     const codex = HARNESS_MODEL_CATALOG['codex-sdk'];
     const expectedCodexBaseIds = [
       'gpt-6-astra',
@@ -194,6 +194,26 @@ describe('HARNESS_MODEL_CATALOG', () => {
         entriesFor(base, levelsWithoutNone)
       );
       expect(codex).not.toContain(`openai/${base}[reasoning=none]`);
+    }
+  });
+
+  test('accepts a future Codex id and saved plain/none/max variants without an allowlist', () => {
+    for (const entry of [
+      'openai/future-codex',
+      'openai/future-codex[reasoning=none]',
+      'openai/future-codex[reasoning=max]',
+    ]) {
+      expect(() =>
+        validateModelVariantParams(decodeModelVariant(entry), CODEX_MODEL_VARIANT_COMBINATIONS)
+      ).not.toThrow();
+    }
+    for (const level of ['ultra', 'minimal', 'persistent'] as const) {
+      expect(() =>
+        validateModelVariantParams(
+          decodeModelVariant(`openai/future-codex[reasoning=${level}]`),
+          CODEX_MODEL_VARIANT_COMBINATIONS
+        )
+      ).toThrow(ModelVariantValidationError);
     }
   });
 

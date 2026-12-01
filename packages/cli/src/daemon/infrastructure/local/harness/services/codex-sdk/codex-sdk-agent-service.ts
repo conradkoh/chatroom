@@ -33,6 +33,7 @@ import {
 } from '@workspace/backend/src/domain/entities/harness/model-variant.js';
 import { Effect } from 'effect';
 
+import { fetchCodexSdkModelCatalog } from './codex-sdk-model-catalog.js';
 import {
   formatCodexSdkError,
   formatCodexSdkLoadError,
@@ -160,7 +161,6 @@ function buildThreadOptions(workingDir: string, variant?: CodexModelVariant): Th
     // is the neutral reasoning level (see model-variant.ts — thinking and
     // effort mean different things across harnesses). "none" leaves the
     // SDK default untouched.
-    // SDK runtime accepts "max" (verified via probe); published types may lag.
     options.modelReasoningEffort = reasoning as ModelReasoningEffort;
   }
   return options;
@@ -280,9 +280,16 @@ export class CodexSdkAgentService extends BaseCLIAgentService {
   }
 
   async listModels(): Promise<string[]> {
-    // The Codex SDK exposes no model enumeration API. Return an honest empty
-    // list so the UI shows no model picker; Codex uses its configured default.
-    return [];
+    try {
+      return await fetchCodexSdkModelCatalog(resolveCodexExecutablePath(), {
+        spawn: this.deps.spawn,
+      });
+    } catch {
+      // Only executable resolution reaches this boundary; adapter failures log
+      // their own sanitized warning.
+      console.warn('[codex-sdk] listModels failed: executable_resolution');
+      return [];
+    }
   }
 
   async resumeTurn(pid: number, prompt: string): Promise<void> {

@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
 
 import { describe, expect, it, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
 
@@ -7,6 +8,7 @@ import {
   resetCodexSdkModuleCacheForTests,
   type CodexSdkAgentServiceDeps,
 } from './codex-sdk-agent-service.js';
+import { resolveCodexExecutablePath } from './codex-sdk-package.js';
 import { TEST_MODEL_CODEX } from '../../../../../../testing/test-models.js';
 import type { HarnessActivitySignal } from '../../../../../services/agent-process-service/index.js';
 import { createSpawnPrompt } from '../spawn-prompt.js';
@@ -55,6 +57,40 @@ function makeThread(overrides?: Record<string, unknown>) {
     runStreamed: mockRunStreamed,
     ...overrides,
   };
+}
+
+/**
+ * A piped fake for the catalog child: EventEmitter + PassThrough stdio, with a
+ * `kill` that confirms exit. `handler` answers JSON-RPC requests.
+ */
+function makeDiscoveryChild(handler: (request: { id: number; method?: string }) => void) {
+  const child = new EventEmitter() as EventEmitter & {
+    pid: number;
+    stdin: PassThrough;
+    stdout: PassThrough;
+    stderr: PassThrough;
+    kill: ReturnType<typeof vi.fn>;
+  };
+  child.pid = 5_555;
+  child.stdin = new PassThrough();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.kill = vi.fn((signal?: string) => {
+    child.emit('exit', null, signal ?? 'SIGTERM');
+    return true;
+  });
+  let buffered = '';
+  child.stdin.on('data', (chunk: Buffer) => {
+    buffered += chunk.toString('utf8');
+    let newline = buffered.indexOf('\n');
+    while (newline !== -1) {
+      const line = buffered.slice(0, newline);
+      buffered = buffered.slice(newline + 1);
+      if (line.trim()) handler(JSON.parse(line) as { id: number; method?: string });
+      newline = buffered.indexOf('\n');
+    }
+  });
+  return child;
 }
 
 function stubStream(events: Record<string, unknown>[], overrides?: Record<string, unknown>) {
@@ -153,9 +189,85 @@ describe('CodexSdkAgentService', () => {
   });
 
   describe('listModels', () => {
-    it('returns an empty list (Codex SDK exposes no model enumeration)', async () => {
+    it('discovers new models from the bundled runtime through the injected spawn port', async () => {
+      const child = makeDiscoveryChild((request) => {
+        if (request.method === 'initialize') {
+          child.stdout.write(`${JSON.stringify({ id: request.id, result: {} })}\n`);
+        } else if (request.method === 'model/list') {
+          child.stdout.write(
+            `${JSON.stringify({
+              id: request.id,
+              result: {
+                data: [
+                  {
+                    model: 'future-codex',
+                    hidden: false,
+                    supportedReasoningEfforts: [
+                      { reasoningEffort: 'high' },
+                      { reasoningEffort: 'low' },
+                    ],
+                  },
+                ],
+                nextCursor: null,
+              },
+            })}\n`
+          );
+        }
+      });
+      const spawn = vi.fn().mockReturnValue(child);
+      const service = new CodexSdkAgentService(createMockDeps({ spawn }));
+
+      await expect(service.listModels()).resolves.toEqual([
+        'openai/future-codex',
+        'openai/future-codex[reasoning=low]',
+        'openai/future-codex[reasoning=high]',
+      ]);
+      expect(spawn).toHaveBeenCalledWith(
+        '/tmp/codex',
+        ['app-server', '--listen', 'stdio://'],
+        expect.objectContaining({ shell: false })
+      );
+      expect(resolveCodexExecutablePath).toHaveBeenCalled();
+    });
+
+    it('returns [] when the bundled executable cannot be resolved', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      vi.mocked(resolveCodexExecutablePath).mockImplementationOnce(() => {
+        throw new Error('missing native package');
+      });
       const service = new CodexSdkAgentService(createMockDeps());
-      expect(await service.listModels()).toEqual([]);
+
+      await expect(service.listModels()).resolves.toEqual([]);
+      expect(warn).toHaveBeenCalledWith('[codex-sdk] listModels failed: executable_resolution');
+    });
+
+    it('returns [] when the discovery child fails', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const child = makeDiscoveryChild(() => {
+        child.emit('error', new Error('spawn failed'));
+      });
+      const service = new CodexSdkAgentService(
+        createMockDeps({ spawn: vi.fn().mockReturnValue(child) })
+      );
+
+      await expect(service.listModels()).resolves.toEqual([]);
+      expect(warn).toHaveBeenCalledWith('[codex-sdk] listModels failed: spawn');
+    });
+
+    it('returns [] when discovery times out', async () => {
+      vi.useFakeTimers();
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const child = makeDiscoveryChild(() => {
+        // Never answer: the handshake stalls.
+      });
+      const service = new CodexSdkAgentService(
+        createMockDeps({ spawn: vi.fn().mockReturnValue(child) })
+      );
+
+      const promise = service.listModels();
+      await vi.advanceTimersByTimeAsync(6_000);
+      await expect(promise).resolves.toEqual([]);
+      vi.useRealTimers();
     });
   });
 
@@ -442,6 +554,32 @@ describe('CodexSdkAgentService', () => {
       });
     });
 
+    it('passes an unknown plain future model id through to thread options', async () => {
+      stubStream(completedTurnEvents());
+
+      const child = makeFakeChild();
+      const deps = createMockDeps({ spawn: vi.fn().mockReturnValue(child) });
+      const service = new CodexSdkAgentService(deps);
+
+      await service.spawn({
+        workingDir: '/tmp/work',
+        prompt: createSpawnPrompt('do work'),
+        systemPrompt: 'you are helpful',
+        model: 'openai/future-codex',
+        context: SPAWN_CONTEXT,
+        resolvedConvexUrl: 'http://test:3210',
+      });
+
+      await vi.waitFor(() => expect(mockStartThread).toHaveBeenCalled());
+      expect(mockStartThread).toHaveBeenCalledWith({
+        workingDirectory: '/tmp/work',
+        skipGitRepoCheck: true,
+        sandboxMode: 'danger-full-access',
+        networkAccessEnabled: true,
+        model: 'future-codex',
+      });
+    });
+
     it('omits the SDK reasoning option for reasoning=none', async () => {
       stubStream(completedTurnEvents());
 
@@ -522,6 +660,37 @@ describe('CodexSdkAgentService', () => {
       ).rejects.toThrow('unsupported variant params');
       expect(deps.spawn).not.toHaveBeenCalled();
     });
+
+    it.each(['minimal', 'persistent', 'none'])(
+      'handles reasoning=%s as a saved-config value before spawn',
+      async (level) => {
+        const child = makeFakeChild();
+        const deps = createMockDeps({ spawn: vi.fn().mockReturnValue(child) });
+        const service = new CodexSdkAgentService(deps);
+
+        const promise = service.spawn({
+          workingDir: '/tmp/work',
+          prompt: createSpawnPrompt('do work'),
+          systemPrompt: 'you are helpful',
+          model: `gpt-5.6-sol[reasoning=${level}]`,
+          context: SPAWN_CONTEXT,
+          resolvedConvexUrl: 'http://test:3210',
+        });
+
+        if (level === 'none') {
+          // `none` stays a saved-config no-override value: it starts, without
+          // sending a reasoning option. It is never synthesized by discovery.
+          await promise;
+          expect(deps.spawn).toHaveBeenCalled();
+          const options = mockStartThread.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+          expect(options.model).toBe('gpt-5.6-sol');
+          expect(options).not.toHaveProperty('modelReasoningEffort');
+        } else {
+          await expect(promise).rejects.toThrow('unsupported variant params');
+          expect(deps.spawn).not.toHaveBeenCalled();
+        }
+      }
+    );
   });
 
   describe('stop', () => {

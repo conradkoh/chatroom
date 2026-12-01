@@ -51,21 +51,17 @@ function hasEntries(map: Record<string, string[]>): boolean {
 
 // ─── Server model catalog ────────────────────────────────────────────────────
 
-/**
- * Catalog-backed harnesses and their `api.harnesses.<harness>.listModels`
- * endpoints. The server catalog is the source of truth for these harnesses'
- * model lists — the daemon never embeds the lists themselves.
- *
- * Resolved lazily: `api` may be partially mocked in tests, and accessing a
- * missing module at import time would crash the daemon entry module.
- */
 /** A `listModels` catalog endpoint as invoked by the daemon (plain-string session id). */
 type CatalogListModelsQuery = FunctionReference<'query', 'public', { sessionId: string }, string[]>;
 
 /**
  * Catalog-backed harnesses and their `api.harnesses.<harness>.listModels`
- * endpoints. The server catalog is the source of truth for these harnesses'
- * model lists — the daemon never embeds the lists themselves.
+ * endpoints. The daemon never embeds the lists themselves.
+ *
+ * Claude's server catalog stays authoritative. Codex's endpoint is a frozen
+ * compatibility/cold fallback: a nonempty runtime discovery wins, then the last
+ * successfully pushed Codex list, then this catalog. An empty result from any
+ * source is not a usable replacement.
  *
  * Resolved lazily: `api` may be partially mocked in tests, and accessing a
  * missing module at import time would crash the daemon entry module. The
@@ -87,7 +83,8 @@ function getCatalogEndpoints(): Record<
 /**
  * Fetch the server model catalog — one query per catalog-backed harness, run
  * concurrently. A failed query skips that harness so a backend hiccup never
- * blocks discovery; the harness then keeps its local (stub) result.
+ * blocks discovery; the harness then keeps its discovered/previous result (and
+ * Codex falls back to its last pushed snapshot, if any).
  */
 // fallow-ignore-next-line unused-export
 export async function fetchHarnessCatalog(
@@ -116,17 +113,47 @@ export async function fetchHarnessCatalog(
 }
 
 /**
- * Overlay the server catalog onto locally discovered models: for catalog-backed
- * harnesses the server list (which can grow new variants without a CLI release)
- * replaces the local result (empty stub / previously hard-coded list).
+ * One precedence rule for Codex model sources: first nonempty source wins, in
+ * discovery → previous snapshot → server fallback order. Returns a copy so the
+ * caller can never mutate the source array.
  */
-// fallow-ignore-next-line unused-export
+function selectCodexModels(
+  discovered: readonly string[] | undefined,
+  previous: readonly string[] | undefined,
+  fallback: readonly string[] | undefined
+): string[] {
+  return [
+    ...([discovered, previous, fallback].find((models) => models && models.length > 0) ?? []),
+  ];
+}
+
+/**
+ * Overlay the server catalog onto locally discovered models.
+ *
+ * Claude's authoritative server list replaces local discovery unconditionally.
+ * Codex uses `selectCodexModels` against the last successfully pushed snapshot
+ * (`previous`), so a discovery failure retains usable prior data and the frozen
+ * catalog only fills a cold start. Codex is only assigned when it is installed
+ * (present in `discovered`); a fetched catalog never resurrects an uninstalled
+ * harness. The mutating-return contract is kept for existing callers.
+ */
+// fallow-ignore-next-line unused-export complexity
 export function applyCatalogOverlay(
   discovered: Record<string, string[]>,
-  catalog: Record<string, string[]>
+  catalog: Record<string, string[]>,
+  previous: Record<string, string[]> | null = null
 ): Record<string, string[]> {
   for (const [harness, models] of Object.entries(catalog)) {
-    discovered[harness] = models;
+    if (harness !== 'codex-sdk') {
+      discovered[harness] = models;
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(discovered, 'codex-sdk')) {
+    discovered['codex-sdk'] = selectCodexModels(
+      discovered['codex-sdk'],
+      previous?.['codex-sdk'],
+      catalog['codex-sdk']
+    );
   }
   return discovered;
 }
@@ -392,32 +419,42 @@ export const refreshModelsEffect: Effect.Effect<
     return { kind: 'noop' } satisfies RefreshModelsOutcome;
   }
   const ctxConfig = session.config;
+  const mutable = yield* DaemonMutableStateService;
 
-  const outcome = yield* Effect.gen(function* () {
-    const catalog = yield* Effect.promise(() =>
-      fetchHarnessCatalog(session.client, session.sessionId)
-    );
-    const models = yield* Effect.tryPromise({
-      try: async () => discoverModels(session.agentServices),
-      catch: (e) => e,
-    });
-    applyCatalogOverlay(models, catalog);
+  // Discovery through publication is serialized with the Codex background
+  // branch. The lock is acquired before discovery; the push lock is only taken
+  // later inside commitModelsSnapshotEffect (never while discovering).
+  const outcome = yield* mutable.codexModelsDiscoveryLock.withPermits(1)(
+    // fallow-ignore-next-line complexity
+    Effect.gen(function* () {
+      const catalog = yield* Effect.promise(() =>
+        fetchHarnessCatalog(session.client, session.sessionId)
+      );
+      const models = yield* Effect.tryPromise({
+        try: async () => discoverModels(session.agentServices),
+        catch: (e) => e,
+      });
 
-    const freshConfig = yield* Effect.tryPromise({
-      try: async () => ensureMachineRegistered(),
-      catch: (e) => e,
-    });
-    ctxConfig.availableHarnesses = freshConfig.availableHarnesses;
-    ctxConfig.harnessVersions = freshConfig.harnessVersions;
+      const freshConfig = yield* Effect.tryPromise({
+        try: async () => ensureMachineRegistered(),
+        catch: (e) => e,
+      });
+      ctxConfig.availableHarnesses = freshConfig.availableHarnesses;
+      ctxConfig.harnessVersions = freshConfig.harnessVersions;
 
-    return yield* commitModelsSnapshotEffect(() => models);
-  }).pipe(
-    Effect.catch((error) =>
-      Effect.sync(() => {
-        const message = getErrorMessage(error);
-        console.warn(`[${formatTimestamp()}] ⚠️  Model refresh failed: ${message}`);
-        return { kind: 'failed', message } satisfies RefreshModelsOutcome;
-      })
+      // Selection runs inside the commit lock against the last successfully
+      // pushed snapshot, never a snapshot captured before the lock.
+      return yield* commitModelsSnapshotEffect((current) =>
+        applyCatalogOverlay(models, catalog, current)
+      );
+    }).pipe(
+      Effect.catch((error) =>
+        Effect.sync(() => {
+          const message = getErrorMessage(error);
+          console.warn(`[${formatTimestamp()}] ⚠️  Model refresh failed: ${message}`);
+          return { kind: 'failed', message } satisfies RefreshModelsOutcome;
+        })
+      )
     )
   );
 
@@ -436,9 +473,12 @@ export const refreshModelsEffect: Effect.Effect<
 });
 
 /**
- * Merge one harness's discovery result into the previous snapshot, applying
- * the server catalog overlay for catalog-backed harnesses.
+ * Merge one harness's discovery result into the previous snapshot. Codex uses
+ * the shared precedence rule (discovery → previous → frozen catalog); Claude
+ * and other harnesses keep their existing overlays. Uninstalled harnesses are
+ * removed and a catalog can never resurrect them.
  */
+// fallow-ignore-next-line complexity
 function nextSnapshotAfterHarness(
   current: Record<string, string[]> | null,
   harness: string,
@@ -446,10 +486,14 @@ function nextSnapshotAfterHarness(
   catalog: Record<string, string[]>
 ): Record<string, string[]> {
   const next = { ...(current ?? {}) };
-  if (result.installed) {
-    next[harness] = catalog[harness] ?? result.models;
-  } else {
+  if (!result.installed) {
     delete next[harness];
+    return next;
+  }
+  if (harness === 'codex-sdk') {
+    next[harness] = selectCodexModels(result.models, current?.[harness], catalog[harness]);
+  } else {
+    next[harness] = catalog[harness] ?? result.models;
   }
   return next;
 }
@@ -460,12 +504,25 @@ const discoverAndPushHarnessModelsEffect = (
   catalog: Record<string, string[]>
 ): Effect.Effect<void, never, DaemonSessionService | DaemonMutableStateService> =>
   Effect.gen(function* () {
-    // Discovery runs outside the lock so harnesses still discover concurrently.
-    const result = yield* Effect.promise(() => discoverModelsForHarness(harness, service));
-    yield* commitModelsSnapshotEffect(
-      (current) => nextSnapshotAfterHarness(current, harness, result, catalog),
-      { logPrefix: `${harness} models updated` }
-    );
+    const discoverAndCommit = Effect.gen(function* () {
+      // Non-Codex harnesses discover outside the push lock so they still run
+      // concurrently with each other and with Codex.
+      const result = yield* Effect.promise(() => discoverModelsForHarness(harness, service));
+      yield* commitModelsSnapshotEffect(
+        (current) => nextSnapshotAfterHarness(current, harness, result, catalog),
+        { logPrefix: `${harness} models updated` }
+      );
+    });
+
+    if (harness !== 'codex-sdk') {
+      yield* discoverAndCommit;
+      return;
+    }
+
+    // Order Codex discovery through publication against manual refresh. The
+    // push lock is taken later, inside commitModelsSnapshotEffect.
+    const mutable = yield* DaemonMutableStateService;
+    yield* mutable.codexModelsDiscoveryLock.withPermits(1)(discoverAndCommit);
   });
 
 /**
