@@ -27,6 +27,8 @@ Builtin role visibility depends on several connected contracts. A successful pro
 
 Per-team prompt ownership, the shared-mechanics exceptions, and the test that guards each rule are recorded in [team prompt isolation](../../memory/architecture/team-prompt-isolation.md).
 
+Rules that apply to every team's entry point — the answer-first rule, the routing rules, the decision-routing rule, the product-manager gate, and the delegating gates — are authored once in `services/backend/prompts/teams/entry-point-coordination-gates.ts` and parameterised by the entry-point role; a preset team's entry-point module passes its role names and renders no gate prose of its own.
+
 ## Add-role checklist
 
 1. Edit shared agent-role metadata once: add the canonical key, exactly one `roleClass`, singleton lifecycle, and explicit nonempty ordered memberships. Never edit generated preset role arrays. Add the role to the class table in [agent role classes](agent-role-classes.md) and run the class audit.
