@@ -256,12 +256,10 @@ test.describe('Document template view', { tag: [TAG_DOWNSTREAM] }, () => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
-  test('reaches the template from both sidebar entry points', async ({
+  test('reaches the template from the Documents view and the timeline', async ({
     authenticatedPage: page,
   }) => {
     const { client, sessionId, chatroomId } = await seed(page);
-    // The sidebar previews three entries; two extra notes push "View More" into view so the
-    // full list modal is reachable, with the PRD in the part that does not fit.
     for (const label of ['Handoff notes B', 'Handoff notes C']) {
       await client.mutation(api.documents.publish, {
         sessionId,
@@ -273,33 +271,40 @@ test.describe('Document template view', { tag: [TAG_DOWNSTREAM] }, () => {
     }
     await openRoom(page, chatroomId);
 
-    // The sidebar preview shows the three newest rows, so it opens a note; the PRD is
-    // reachable through the full list below.
-    const section = page.getByTestId('documents-sidebar-section');
-    const sidebarRow = section.getByTestId('documents-sidebar-row').filter({
-      has: page.getByTestId('documents-row-label').filter({ hasText: 'Handoff notes C' }),
-    });
-    await sidebarRow.click();
-    await expect(viewer(page).getByRole('tab', { name: 'Template' })).toBeVisible();
-    await openTemplate(page);
-    await expect(viewer(page).getByTestId('document-template-markdown')).toContainText(
+    // Entry point 1: the Documents view, inline — no dialog.
+    await page.getByTestId('activity-bar').getByRole('button', { name: 'Documents' }).click();
+    await expect(page.getByTestId('documents-view')).toBeVisible();
+
+    const detail = page.locator('[data-testid="documents-detail"]:visible');
+    const inlineRow = (label: string) =>
+      page
+        .locator('[data-testid="documents-row"]:visible')
+        .filter({ has: page.getByTestId('documents-row-label').filter({ hasText: label }) });
+
+    await inlineRow('Handoff notes C').click();
+    await expect(detail.getByTestId('documents-detail-title')).toHaveText('Handoff notes C');
+    await detail.getByRole('tab', { name: 'Template' }).click();
+    await expect(page.locator('[data-testid="document-template-markdown"]:visible')).toContainText(
       'Document kind: note'
     );
-    await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
-    // The full list modal.
-    await section.getByRole('button', { name: /^View More/ }).click();
-    const listRow = page.getByTestId('documents-list-row').filter({
-      has: page.getByTestId('documents-row-label').filter({ hasText: PRD_TITLE }),
-    });
-    await listRow.click();
-    await expect(viewer(page).getByRole('tab', { name: 'Template' })).toBeVisible();
+    // The same list, a different document: the PRD renders its own template inline.
+    await inlineRow(PRD_TITLE).click();
+    await expect(detail.getByTestId('documents-detail-title')).toHaveText(PRD_TITLE);
+    await detail.getByRole('tab', { name: 'Template' }).click();
+    await expect(page.locator('[data-testid="document-template-markdown"]:visible')).toContainText(
+      'PRD: <title>'
+    );
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // Entry point 2: the timeline still opens the modal, and the Template tab still works there.
+    await page.getByTestId('activity-bar').getByRole('button', { name: 'Messages' }).click();
+    await openRow(page, PRD_TITLE);
     await openTemplate(page);
     await expect(viewer(page).getByTestId('document-template-markdown')).toContainText(
       'PRD: <title>'
     );
-
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });

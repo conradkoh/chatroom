@@ -1,7 +1,7 @@
 'use client';
 
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { Command, Files, MessagesSquare, Terminal } from 'lucide-react';
+import { Command, Files, FileText, MessagesSquare, Terminal } from 'lucide-react';
 import { memo, useSyncExternalStore } from 'react';
 import { SiGithub } from 'react-icons/si';
 import { VscSourceControl } from 'react-icons/vsc';
@@ -21,7 +21,13 @@ import { cn } from '@/lib/utils';
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export type ActivityView =
-  'explorer' | 'messages' | 'source-control' | 'pull-requests' | 'processes' | 'breakout-rooms';
+  | 'explorer'
+  | 'messages'
+  | 'documents'
+  | 'source-control'
+  | 'pull-requests'
+  | 'processes'
+  | 'breakout-rooms';
 
 interface ActivityBarProps {
   /** Currently active view */
@@ -40,11 +46,12 @@ interface ActivityBarProps {
  * Views (top to bottom):
  * 1. Explorer   — file browser
  * 2. Messages   — chatroom messages
- * 3. Scheduled Prompts — scheduled prompts (Clock)
- * 4. Breakout Rooms — the parent's rooms, with attention/Docker state
- * 5. Source Control — git diff + history
- * 6. Pull Requests  — GitHub PR list
- * 7. Processes  — command launcher / process manager
+ * 3. Documents  — the room's generated documents
+ * 4. Scheduled Prompts — scheduled prompts (Clock)
+ * 5. Breakout Rooms — the parent's rooms, with attention/Docker state
+ * 6. Source Control — git diff + history
+ * 7. Pull Requests  — GitHub PR list
+ * 8. Processes  — command launcher / process manager
  *
  * On mobile (hidden via CSS):
  * - Shows a command palette trigger at the bottom (Cmd+Shift+P equivalent)
@@ -79,6 +86,12 @@ export const ActivityBar = memo(function ActivityBar({
         label="Messages"
         isActive={activeView === 'messages'}
         onClick={() => onViewChange('messages')}
+      />
+      <ActivityBarItem
+        icon={<FileText size={20} />}
+        label="Documents"
+        isActive={activeView === 'documents'}
+        onClick={() => onViewChange('documents')}
       />
       <ScheduledPromptsActivityBarItem chatroomId={chatroomId} />
       <BreakoutRoomsActivityBarItem

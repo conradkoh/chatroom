@@ -45,7 +45,7 @@ import {
   type SettingsTab,
   type CommandItem,
 } from './components/CommandPalette';
-import { DocumentsPanel } from './components/documents/DocumentsPanel';
+import { DocumentsView } from './components/documents/DocumentsView';
 import { FileSelectorModal, FilePreviewDialog, useFileSelector } from './components/FileSelector';
 import { isBinaryFile } from './components/FileSelector/binaryDetection';
 import type { FileEntry } from './components/FileSelector/useFileSelector';
@@ -1715,6 +1715,7 @@ function ChatroomDashboardContent({
       : null,
     onOpenAgenticSearch: activeWorkspace && !isBreakoutRoom ? handleOpenAgenticQuery : null,
     onShowMessages: () => setActivityView('messages'),
+    onShowDocuments: () => setActivityView('documents'),
     onToggleChatSplitPanel:
       activeView === 'explorer'
         ? () => setExplorerSplitViewEnabled(!explorerSplitViewEnabled)
@@ -2172,6 +2173,9 @@ function ChatroomDashboardContent({
                             onConsumedInitialCommand={() => setProcessesInitialCommand(null)}
                           />
                         )
+                      ) : activeView === 'documents' ? (
+                        /* Documents — the room's generated documents replace the whole workspace area */
+                        <DocumentsView chatroomId={chatroomId as Id<'chatroom_rooms'>} />
                       ) : (
                         /* Explorer view — file tabs + content or empty state (no split) */
                         <ExplorerContent
@@ -2246,7 +2250,6 @@ function ChatroomDashboardContent({
                         }
                         startAllButtonRef={startAllButtonRef}
                       />
-                      <DocumentsPanel chatroomId={chatroomId as Id<'chatroom_rooms'>} />
                       <WorkQueue
                         chatroomId={chatroomId as Id<'chatroom_rooms'>}
                         lifecycle={lifecycle}

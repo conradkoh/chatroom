@@ -7,9 +7,12 @@ import { usePersistedState } from '../usePersistedState';
 
 const STORAGE_KEY = (chatroomId: string) => `chatroom:${chatroomId}:activityView`;
 
+// One literal comparison per allowed view; the guard is the whole validation.
+// fallow-ignore-next-line complexity
 const isValidActivityView = (v: unknown): v is ActivityView =>
   v === 'messages' ||
   v === 'explorer' ||
+  v === 'documents' ||
   v === 'source-control' ||
   v === 'pull-requests' ||
   v === 'processes' ||

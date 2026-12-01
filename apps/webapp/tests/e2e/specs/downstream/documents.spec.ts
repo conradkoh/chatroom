@@ -145,6 +145,17 @@ const prdRows = (page: Page) =>
     has: page.getByTestId('timeline-document-label').filter({ hasText: PRD_TITLE }),
   });
 
+const visibleTestId = (page: Page, testId: string) =>
+  page.locator(`[data-testid="${testId}"]:visible`);
+
+const visibleRows = (page: Page) => visibleTestId(page, 'documents-row');
+const visibleDetail = (page: Page) => visibleTestId(page, 'documents-detail');
+
+async function openDocumentsView(page: Page) {
+  await page.getByTestId('activity-bar').getByRole('button', { name: 'Documents' }).click();
+  await expect(page.getByTestId('documents-view')).toBeVisible();
+}
+
 test.describe('Documents in the room', { tag: [TAG_DOWNSTREAM] }, () => {
   test.use({ permissions: ['clipboard-read', 'clipboard-write'], timezoneId: 'UTC' });
 
@@ -267,33 +278,38 @@ test.describe('Documents in the room', { tag: [TAG_DOWNSTREAM] }, () => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
-  test('the sidebar section lists the newest documents and opens the same viewer', async ({
+  test('the Documents view lists the newest documents and reads one inline', async ({
     authenticatedPage: page,
   }) => {
     const { chatroomId } = await seed(page);
     await openRoom(page, chatroomId);
 
-    const section = page.getByTestId('documents-sidebar-section');
-    await expect(section.getByText('Documents (3)')).toBeVisible();
+    // The agent sidebar no longer carries the list at all.
+    await expect(page.getByTestId('documents-sidebar-section')).toHaveCount(0);
+    await expect(documentRows(page).first()).toBeVisible();
+    await expect(prdRows(page).getByTestId('timeline-document-label')).toHaveText(PRD_TITLE);
 
-    const rows = section.getByTestId('documents-sidebar-row');
+    await openDocumentsView(page);
+    const view = page.getByTestId('documents-view');
+    await expect(view.getByTestId('documents-view-count')).toHaveText('Documents · 3');
+
+    const rows = visibleRows(page);
     await expect(rows).toHaveCount(3);
     await expect(rows.first()).toContainText('Handoff notes B');
 
-    // Every label is the one the canonical publish derived from the content's H1.
-    const labels = await section.getByTestId('documents-row-label').allTextContents();
+    const labels = await visibleTestId(page, 'documents-row-label').allTextContents();
     expect(labels).toContain(PRD_TITLE);
     expect(labels).toContain('Handoff notes A');
     expect(labels).toContain('Handoff notes B');
-    await expect(prdRows(page).getByTestId('timeline-document-label')).toHaveText(PRD_TITLE);
 
     const documentId = await rows.first().getAttribute('data-document-id');
     await rows.first().click();
 
-    await expect(page.getByTestId('document-markdown')).toBeVisible();
-    await expect(page.getByTestId('document-citation')).toHaveText(`${documentId}@1`);
-
-    await page.keyboard.press('Escape');
+    await expect(visibleDetail(page).getByTestId('documents-detail-title')).toHaveText(
+      'Handoff notes B'
+    );
+    await expect(visibleTestId(page, 'document-markdown')).toBeVisible();
+    await expect(visibleTestId(page, 'document-citation')).toHaveText(`${documentId}@1`);
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
@@ -319,38 +335,39 @@ test.describe('Documents in the room', { tag: [TAG_DOWNSTREAM] }, () => {
       description: 'Override label C',
     });
 
-    const section = page.getByTestId('documents-sidebar-section');
-    await expect(section.getByText('Documents (5)')).toBeVisible();
+    // Two extra publishes: wait for the feed to reflect both before reading its labels.
+    await expect(documentRows(page)).toHaveCount(5);
 
-    // The sidebar previews the three newest; the full list carries every label `documents.list` projects.
-    await section.getByRole('button', { name: 'View More (2 more items)' }).click();
-    const surfaceLabels = await page.getByTestId('documents-row-label').allTextContents();
-    // Two PRDs, two labels: the defect this package fixes was both rendering as `prd`.
-    expect(surfaceLabels).toContain(PRD_TITLE);
-    expect(surfaceLabels).toContain(PRD_TITLE_TWO);
-    // A supplied description is honoured on the version that supplied it.
-    expect(surfaceLabels).toContain('Override label C');
-    expect(surfaceLabels).not.toContain('Handoff notes C');
-
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-
-    // The timeline rows carry the same strings the surface shows.
+    // The timeline rows carry the same strings the surface shows — read while the feed is mounted.
     const timelineLabels = await page.getByTestId('timeline-document-label').allTextContents();
     expect(timelineLabels).toContain(PRD_TITLE);
     expect(timelineLabels).toContain(PRD_TITLE_TWO);
     expect(timelineLabels).toContain('Override label C');
     expect(timelineLabels).not.toContain('Handoff notes C');
+
+    await openDocumentsView(page);
+    const view = page.getByTestId('documents-view');
+    await expect(view.getByTestId('documents-view-count')).toHaveText('Documents · 5');
+
+    const surfaceLabels = await visibleTestId(page, 'documents-row-label').allTextContents();
+    // Two PRDs, two labels: both used to render as `prd`.
+    expect(surfaceLabels).toContain(PRD_TITLE);
+    expect(surfaceLabels).toContain(PRD_TITLE_TWO);
+    // A supplied description is honoured on the version that supplied it.
+    expect(surfaceLabels).toContain('Override label C');
+    expect(surfaceLabels).not.toContain('Handoff notes C');
   });
 
-  test('the section reacts to a new publish and the list modal hands off to the viewer', async ({
+  test('the view reacts to a new publish and Show newest clears the strip', async ({
     authenticatedPage: page,
   }) => {
     const { client, sessionId, chatroomId } = await seed(page);
     await openRoom(page, chatroomId);
+    await openDocumentsView(page);
 
-    const section = page.getByTestId('documents-sidebar-section');
-    await expect(section.getByText('Documents (3)')).toBeVisible();
+    const view = page.getByTestId('documents-view');
+    // Wait for the resolved count: the strip's baseline is taken when the first read lands.
+    await expect(view.getByTestId('documents-view-count')).toHaveText('Documents · 3');
 
     await client.mutation(api.documents.publish, {
       sessionId,
@@ -360,18 +377,55 @@ test.describe('Documents in the room', { tag: [TAG_DOWNSTREAM] }, () => {
       content: '# Handoff notes C\n\nBody of Handoff notes C.',
     });
 
-    await expect(section.getByText('Documents (4)')).toBeVisible();
-    await section.getByRole('button', { name: 'View More (1 more items)' }).click();
+    await expect(view.getByTestId('documents-view-count')).toHaveText('Documents · 4');
+    const strip = visibleTestId(page, 'documents-new-strip');
+    await expect(strip).toContainText('1 document updated since you last looked');
 
-    const listRows = page.getByTestId('documents-list-row');
-    await expect(listRows).toHaveCount(4);
+    await strip.getByRole('button', { name: 'Show newest' }).click();
+    await expect(visibleTestId(page, 'documents-new-strip')).toHaveCount(0);
 
-    const firstId = await listRows.first().getAttribute('data-document-id');
-    await listRows.first().click();
+    const rows = visibleRows(page);
+    await expect(rows.first()).toContainText('Handoff notes C');
+    await rows.first().click();
+    await expect(visibleDetail(page).getByTestId('documents-detail-title')).toHaveText(
+      'Handoff notes C'
+    );
+    await expect(visibleTestId(page, 'document-markdown')).toContainText(
+      'Body of Handoff notes C.'
+    );
+  });
 
-    await expect(listRows).toHaveCount(0);
-    await expect(page.getByTestId('document-markdown')).toBeVisible();
-    await expect(page.getByTestId('document-citation')).toHaveText(`${firstId}@1`);
+  test('the view collapses to one pane at phone width with a back strip', async ({
+    authenticatedPage: page,
+  }) => {
+    const { chatroomId } = await seed(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openRoom(page, chatroomId);
+    await openDocumentsView(page);
+
+    await expect(visibleTestId(page, 'documents-list')).toHaveCount(1);
+    await expect(visibleTestId(page, 'documents-detail')).toHaveCount(0);
+
+    await visibleRows(page).first().click();
+
+    await expect(visibleTestId(page, 'documents-detail')).toHaveCount(1);
+    await expect(visibleTestId(page, 'documents-list')).toHaveCount(0);
+    await expect(visibleTestId(page, 'documents-detail-back')).toBeVisible();
+
+    await visibleTestId(page, 'documents-detail-back').click();
+    await expect(visibleTestId(page, 'documents-list')).toHaveCount(1);
+    await expect(visibleTestId(page, 'documents-detail')).toHaveCount(0);
+
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+    ).toBe(true);
+    const overflow = await page
+      .getByTestId('documents-view')
+      .evaluate((node) => ({ clientWidth: node.clientWidth, scrollWidth: node.scrollWidth }));
+    expect(
+      overflow.scrollWidth,
+      `documents view scrollWidth ${overflow.scrollWidth} vs clientWidth ${overflow.clientWidth}`
+    ).toBeLessThanOrEqual(overflow.clientWidth);
   });
 
   test('the mobile width has no horizontal overflow and the viewer stays readable', async ({

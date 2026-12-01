@@ -9,6 +9,7 @@ import {
   Code2,
   Files,
   FileSearch,
+  FileText,
   GitBranch,
   GitPullRequest,
   ListTodo,
@@ -89,6 +90,8 @@ interface UseCommandPaletteCommandsProps {
   onOpenAgenticSearch?: (() => void) | null;
   /** Callback to switch to Messages view */
   onShowMessages?: () => void;
+  /** Callback to switch to the Documents view */
+  onShowDocuments?: () => void;
   /** Callback to toggle chat in split panel (explorer view only) */
   onToggleChatSplitPanel?: (() => void) | null;
   /** Callback to start all remote agents with their last config */
@@ -155,6 +158,7 @@ export function useCommandPaletteCommands({
   onOpenProcessesPanel,
   onShowExplorer,
   onShowMessages,
+  onShowDocuments,
   onToggleChatSplitPanel,
   workspaceCommands,
   onStartAllRemoteAgents,
@@ -524,6 +528,17 @@ export function useCommandPaletteCommands({
       });
     }
 
+    if (onShowDocuments) {
+      commands.push({
+        id: 'view-documents',
+        label: 'View: Show Documents',
+        icon: <FileText size={14} />,
+        category: 'Panels',
+        keywords: ['documents', 'docs', 'artifacts', 'generated', 'handoff', 'library'],
+        action: onShowDocuments,
+      });
+    }
+
     if (onToggleChatSplitPanel) {
       commands.push({
         id: 'view-toggle-chat-split-panel',
@@ -644,6 +659,7 @@ export function useCommandPaletteCommands({
     onOpenProcessesPanel,
     onShowExplorer,
     onShowMessages,
+    onShowDocuments,
     onToggleChatSplitPanel,
     favorites,
     workspaceCommands,

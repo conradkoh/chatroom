@@ -38,6 +38,9 @@ export function documentRowLabel(message: { documentLabel?: string }): string {
   return message.documentLabel?.trim() || 'Untitled document';
 }
 
+/** Mirrors the backend `documents.list` cap (`LIST_LIMIT_MAX`). */
+export const DOCUMENTS_LIST_LIMIT = 100;
+
 /** `documents.list`'s response row — exactly the fields the backend query returns. */
 export interface DocumentListEntry {
   id: string;
