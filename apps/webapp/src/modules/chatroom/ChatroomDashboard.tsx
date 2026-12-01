@@ -103,7 +103,7 @@ import { useHandoffGitRefresh } from './hooks/useHandoffGitRefresh';
 import { useStartAllRemoteAgents } from './hooks/useStartAllRemoteAgents';
 import { StartInNewSessionPreferenceProvider } from './hooks/useStartInNewSessionPreference';
 import { useTwoTapConfirm } from './hooks/useTwoTapConfirm';
-import type { AgentConfig } from './types/machine';
+import { getLatestAgentConfigByRole } from './lib/latestAgentConfigByRole';
 import type { SavedCommand, SavedCommandScope } from './types/savedCommand';
 import { ensureRestartAgentRolesConfigured, runAgentRestartBatch } from './utils/agentBulkStart';
 import { isFocusModeActive } from './utils/focusMode';
@@ -1214,19 +1214,10 @@ function ChatroomDashboardContent({
 
   // Per-role "last used" config derived from the persisted teamAgentConfigs
   // (the single source of truth, replacing the removed agentPreference store).
-  // Keyed by lowercased role; when a role has multiple configs (across machines),
-  // the most-recently-updated one wins.
-  const roleConfigMap = useMemo(() => {
-    const map = new Map<string, AgentConfig>();
-    for (const config of agentPanelData.machineConfigs) {
-      const key = config.role.toLowerCase();
-      const existing = map.get(key);
-      if (!existing || config.updatedAt > existing.updatedAt) {
-        map.set(key, config);
-      }
-    }
-    return map;
-  }, [agentPanelData.machineConfigs]);
+  const roleConfigMap = useMemo(
+    () => getLatestAgentConfigByRole(agentPanelData.machineConfigs),
+    [agentPanelData.machineConfigs]
+  );
 
   const agentViewsByRole = useMemo(() => {
     const map = new Map<string, (typeof agentPanelData.agents)[number]>();

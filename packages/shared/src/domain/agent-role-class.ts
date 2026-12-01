@@ -17,17 +17,17 @@ export enum AgentRoleClass {
   Work = 'work',
 }
 
-/** Display and grouping order. `unclassified` is a UI-only group, never a class. */
+/**
+ * Display order: who decides, what it designs, what it looks up, what it checks, what it changes.
+ * `unclassified` is a UI-only group, never a class, and always sorts last.
+ */
 export const AGENT_ROLE_CLASSES = [
   AgentRoleClass.Coordination,
-  AgentRoleClass.Exploration,
   AgentRoleClass.Planning,
+  AgentRoleClass.Exploration,
   AgentRoleClass.Review,
   AgentRoleClass.Work,
 ] as const;
-
-/** Group key for custom, retired and unknown roles; never a class. */
-export const UNCLASSIFIED_AGENT_ROLE_CLASS = 'unclassified' as const;
 
 /** Label for the unclassified group. */
 export const UNCLASSIFIED_AGENT_ROLE_CLASS_LABEL = 'Unclassified';

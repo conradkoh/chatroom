@@ -32,8 +32,8 @@ const lifecycle = {
 
 const duoStructure = getTeamStructure({ teamId: 'duo' });
 
-/** Four permanent custom roles in one class, so the per-class preview cap actually bites. */
-const classOverflowStructure = {
+/** Six permanent roles, so the section-level preview cap of three actually bites. */
+const permanentOverflowStructure = {
   ...duoStructure,
   roles: [
     { role: 'planner', lifecycle: AgentRoleLifecycleTag.Permanent, optional: false },
@@ -42,43 +42,21 @@ const classOverflowStructure = {
     { role: 'tester', lifecycle: AgentRoleLifecycleTag.Permanent, optional: false },
     { role: 'auditor', lifecycle: AgentRoleLifecycleTag.Permanent, optional: false },
     { role: 'docsmith', lifecycle: AgentRoleLifecycleTag.Permanent, optional: false },
-    { role: 'architect', lifecycle: AgentRoleLifecycleTag.Ephemeral, optional: true },
   ],
 };
-const pinnedTeamFacts = [
-  {
-    teamId: 'duo',
-    classHeaders: ['Coordination', 'Exploration', 'Planning', 'Review', 'Work'],
-    collapsedRoles: ['planner', 'builder'],
-    expandedOrder: [
-      'planner',
-      'researcher',
-      'triage',
-      'product-manager',
-      'architect',
-      'uiux-engineer',
-      'reviewer',
-      'verifier',
-      'builder',
-      'prompt-engineer',
-      'game-asset-designer',
-    ],
-  },
-  {
-    teamId: 'solo',
-    classHeaders: ['Exploration', 'Planning', 'Review', 'Work'],
-    collapsedRoles: ['solo'],
-    expandedOrder: [
-      'triage',
-      'product-manager',
-      'architect',
-      'uiux-engineer',
-      'verifier',
-      'solo',
-      'prompt-engineer',
-    ],
-  },
-] as const;
+
+/** Canonical duo ephemerals in render order: planning, exploration, review, work — then by name. */
+const DUO_EPHEMERAL_RENDER_ORDER = [
+  'architect',
+  'product-manager',
+  'uiux-engineer',
+  'researcher',
+  'triage',
+  'reviewer',
+  'verifier',
+  'game-asset-designer',
+  'prompt-engineer',
+];
 
 const panelProps = {
   chatroomId: 'room-1' as Id<'chatroom_rooms'>,
@@ -113,24 +91,14 @@ function statusRow(
   return { role, roleKind: 'ephemeral', status, hasAssignedTask, projectedAt: Date.now() };
 }
 
-const classSection = (key: string) => screen.getByTestId(`agent-class-${key}`);
-const classToggle = (key: string) =>
-  within(classSection(key)).getByTestId('ephemeral-agent-group-toggle');
-const expandClass = (key: string) => fireEvent.click(classToggle(key));
-const CLASS_KEYS = ['coordination', 'exploration', 'planning', 'review', 'work'] as const;
-/** Clicks every present class disclosure, so expansion order is not assumed per team. */
-const expandAllPresentClasses = () => {
-  for (const key of CLASS_KEYS) {
-    const toggle = within(
-      screen.queryByTestId(`agent-class-${key}`) ?? document.createElement('div')
-    ).queryByTestId('ephemeral-agent-group-toggle');
-    if (toggle) fireEvent.click(toggle);
-  }
-};
+const ephemeralToggle = () => screen.getByTestId('ephemeral-agent-group-toggle');
+const expandEphemerals = () => fireEvent.click(ephemeralToggle());
+
+/** Roles in DOM order, read off the row test ids so the aria-label shape is free to change. */
 const roleOrder = (container: HTMLElement) =>
-  Array.from(container.querySelectorAll<HTMLElement>('[role="button"][aria-label]')).map(
-    (row) => row.getAttribute('aria-label')?.split(':')[0]
-  );
+  Array.from(
+    container.querySelectorAll<HTMLElement>('[data-testid^="agent-sidebar-row-"][role="button"]')
+  ).map((row) => row.getAttribute('data-testid')?.replace('agent-sidebar-row-', ''));
 
 describe('AgentPanel', () => {
   beforeEach(() => {
@@ -199,153 +167,69 @@ describe('AgentPanel', () => {
     ).toBeInTheDocument();
   });
 
-  it.each(pinnedTeamFacts)(
-    'renders each canonical $teamId role once, grouped by class in class order',
-    ({ teamId, classHeaders, collapsedRoles, expandedOrder }) => {
+  it('renders the permanent roles as one team-ordered list, not split by class', () => {
+    const { container } = render(<AgentPanel {...panelProps} teamStructure={duoStructure} />);
+    expect(roleOrder(container)).toEqual(['planner', 'builder']);
+    expect(screen.queryByTestId(/^agent-class-header-/)).toBeNull();
+  });
+
+  it('renders trio permanents in team order, which is not class order', () => {
+    const trio = getTeamStructure({ teamId: 'trio' });
+    const { container } = render(<AgentPanel {...panelProps} teamStructure={trio} />);
+    expect(roleOrder(container)).toEqual(['coordinator', 'specifier', 'builder']);
+  });
+
+  it.each([
+    ['duo', DUO_EPHEMERAL_RENDER_ORDER],
+    ['trio', DUO_EPHEMERAL_RENDER_ORDER],
+    [
+      'solo',
+      ['architect', 'product-manager', 'uiux-engineer', 'triage', 'verifier', 'prompt-engineer'],
+    ],
+  ] as const)(
+    'renders every %s role exactly once, ephemerals in class order then by name',
+    (teamId, expectedEphemeralOrder) => {
       const structure = getTeamStructure({ teamId });
-      const { container } = render(
-        <AgentPanel
-          {...panelProps}
-          lifecycle={{
-            ...lifecycle,
-            teamId,
-            teamName: teamId === 'duo' ? 'Duo' : 'Solo',
-            expectedRoles: structure.roles.map(({ role }) => role),
-          }}
-          teamStructure={structure}
-        />
+      const { container } = render(<AgentPanel {...panelProps} teamStructure={structure} />);
+      const permanentOrder = roleOrder(container);
+      expect(permanentOrder).toEqual(
+        structure.roles
+          .filter(
+            ({ lifecycle: roleLifecycle }) => roleLifecycle === AgentRoleLifecycleTag.Permanent
+          )
+          .map(({ role }) => role)
       );
 
-      expect(screen.getByText(`Agents (${structure.roles.length})`)).toBeInTheDocument();
-      expect(screen.getAllByTestId(/^agent-class-header-/).map((el) => el.textContent)).toEqual([
-        ...classHeaders,
-      ]);
-      // Collapsed by default: only permanent rows are role buttons, in class order.
-      expect(roleOrder(container)).toEqual([...collapsedRoles]);
+      expandEphemerals();
 
-      expandAllPresentClasses();
-
-      expect(roleOrder(container)).toEqual([...expandedOrder]);
-      for (const role of expandedOrder) {
-        const rows = screen.getAllByLabelText(new RegExp(`^${role}:`, 'i'));
+      const rendered = roleOrder(container);
+      expect(rendered).toHaveLength(structure.roles.length);
+      expect(new Set(rendered).size).toBe(structure.roles.length);
+      expect(rendered.slice(permanentOrder.length)).toEqual([...expectedEphemeralOrder]);
+      for (const role of rendered) {
+        const rows = screen.getAllByLabelText(new RegExp(`^${role} \\(`, 'i'));
         expect(rows).toHaveLength(1);
         expect(rows[0]).toHaveTextContent(/OFFLINE/i);
       }
-      expect(screen.queryByLabelText(/enhancer:/i)).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(/^enhancer/i)).not.toBeInTheDocument();
       expect(screen.queryByText(/View More/)).not.toBeInTheDocument();
     }
   );
 
-  it('renders one section per non-empty class, in class order, each with a label', () => {
-    render(<AgentPanel {...panelProps} teamStructure={duoStructure} />);
-    const sections = CLASS_KEYS.map((key) => classSection(key));
-    for (let index = 1; index < sections.length; index += 1) {
-      expect(
-        sections[index - 1].compareDocumentPosition(sections[index]) &
-          Node.DOCUMENT_POSITION_FOLLOWING
-      ).toBeTruthy();
-    }
-    for (const [key, label] of [
-      ['coordination', 'Coordination'],
-      ['exploration', 'Exploration'],
-      ['planning', 'Planning'],
-      ['review', 'Review'],
-      ['work', 'Work'],
-    ] as const) {
-      expect(screen.getByTestId(`agent-class-header-${key}`)).toHaveTextContent(label);
-    }
+  it('collapses every ephemeral agent into one disclosure and expands them all at once', () => {
+    const { container } = render(<AgentPanel {...panelProps} teamStructure={duoStructure} />);
+    expect(screen.getAllByTestId('ephemeral-agent-group-toggle')).toHaveLength(1);
+    expect(ephemeralToggle()).toHaveAttribute('aria-expanded', 'false');
+    expect(roleOrder(container)).toEqual(['planner', 'builder']);
+
+    expandEphemerals();
+
+    expect(ephemeralToggle()).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getAllByTestId('ephemeral-agent-group-toggle')).toHaveLength(1);
+    expect(roleOrder(container)).toEqual(['planner', 'builder', ...DUO_EPHEMERAL_RENDER_ORDER]);
   });
 
-  it('omits an empty class group', () => {
-    render(<AgentPanel {...panelProps} teamStructure={getTeamStructure({ teamId: 'solo' })} />);
-    expect(screen.queryByTestId('agent-class-coordination')).toBeNull();
-    expect(screen.queryByTestId('agent-class-header-coordination')).toBeNull();
-    expect(classSection('exploration')).toBeInTheDocument();
-  });
-
-  it('gives the class labels no tab stop and orders the disclosures by class', () => {
-    render(<AgentPanel {...panelProps} teamStructure={duoStructure} />);
-    for (const key of CLASS_KEYS) {
-      const header = screen.getByTestId(`agent-class-header-${key}`);
-      expect(header.tagName).toBe('DIV');
-      expect(header).not.toHaveAttribute('role');
-      expect(header).not.toHaveAttribute('tabindex');
-    }
-    expect(
-      screen
-        .getAllByTestId('ephemeral-agent-group-toggle')
-        .map((el) => el.getAttribute('aria-label')?.split(':')[0])
-    ).toEqual(['Ephemeral (2)', 'Ephemeral (3)', 'Ephemeral (2)', 'Ephemeral (2)']);
-  });
-
-  it('collapses each class independently and keeps permanent rows visible while collapsed', () => {
-    render(<AgentPanel {...panelProps} teamStructure={duoStructure} />);
-    expect(
-      within(classSection('coordination')).getByTestId('agent-sidebar-row-planner')
-    ).toBeInTheDocument();
-    expect(
-      within(classSection('work')).getByTestId('agent-sidebar-row-builder')
-    ).toBeInTheDocument();
-    expect(classToggle('planning')).toHaveAttribute('aria-expanded', 'false');
-    expandClass('planning');
-    expect(classToggle('planning')).toHaveAttribute('aria-expanded', 'true');
-    expect(
-      within(classSection('planning')).getByTestId('agent-sidebar-row-architect')
-    ).toBeInTheDocument();
-    expect(classToggle('review')).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByLabelText(/^reviewer:/i)).toBeNull();
-  });
-
-  it('opens the single-agent config callback from the triage row', () => {
-    const onOpenAgent = vi.fn();
-    const onOpenAgents = vi.fn();
-    render(
-      <AgentPanel
-        {...panelProps}
-        teamStructure={duoStructure}
-        onOpenAgent={onOpenAgent}
-        onOpenAgents={onOpenAgents}
-      />
-    );
-    expandClass('exploration');
-    const triage = screen.getByLabelText(/triage:/i);
-    fireEvent.click(triage);
-    fireEvent.keyDown(triage, { key: 'Enter' });
-    fireEvent.keyDown(triage, { key: ' ' });
-    expect(onOpenAgent).toHaveBeenCalledTimes(3);
-    for (const call of onOpenAgent.mock.calls) {
-      expect(call).toEqual(['triage']);
-    }
-    expect(onOpenAgents).not.toHaveBeenCalled();
-  });
-
-  it('opens the single-agent config callback from a permanent row', () => {
-    const onOpenAgent = vi.fn();
-    render(<AgentPanel {...panelProps} teamStructure={duoStructure} onOpenAgent={onOpenAgent} />);
-    fireEvent.click(screen.getByTestId('agent-sidebar-row-planner'));
-    expect(onOpenAgent).toHaveBeenCalledTimes(1);
-    expect(onOpenAgent).toHaveBeenCalledWith('planner');
-  });
-
-  it('shows the loading line once per class disclosure while statuses load', () => {
-    render(<AgentPanel {...panelProps} teamStructure={duoStructure} statusReadModel={undefined} />);
-    expect(screen.getByText('Agents (11)')).toBeInTheDocument();
-    // duo has four classes with an ephemeral role: exploration, planning, review, work.
-    expect(screen.getAllByText('Loading statuses…')).toHaveLength(4);
-    expandClass('exploration');
-    const triage = screen.getByLabelText(/triage: Loading/i);
-    expect(within(triage).getByLabelText('Status: Loading...')).toBeInTheDocument();
-  });
-
-  it('shows the loading panel while the team structure is unresolved', () => {
-    render(<AgentPanel {...panelProps} lifecycle={undefined} teamStructure={undefined} />);
-
-    expect(screen.getByText('Agents (0)')).toBeInTheDocument();
-    expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument();
-    expect(screen.queryByLabelText(/triage:/i)).not.toBeInTheDocument();
-  });
-
-  it('shows each class its own resolved counts', () => {
+  it('shows the section-wide counts on the single disclosure', () => {
     render(
       <AgentPanel
         {...panelProps}
@@ -353,55 +237,14 @@ describe('AgentPanel', () => {
         statusReadModel={[statusRow('triage', 'error'), statusRow('architect', 'working')]}
       />
     );
-    const exploration = classSection('exploration');
-    expect(within(exploration).getByText('0 online')).toBeInTheDocument();
-    expect(within(exploration).getByText('1 offline')).toBeInTheDocument();
-    expect(within(exploration).getByText('1 errored')).toBeInTheDocument();
+    expect(screen.getByText('1 online')).toBeInTheDocument();
+    expect(screen.getByText('7 offline')).toBeInTheDocument();
+    expect(screen.getByText('1 errored')).toBeInTheDocument();
     expect(
-      within(exploration).getByRole('button', {
-        name: 'Ephemeral (2): 0 online, 1 offline, 1 errored. Show group.',
+      screen.getByRole('button', {
+        name: 'Ephemeral (9): 1 online, 7 offline, 1 errored. Show group.',
       })
     ).toHaveAttribute('aria-expanded', 'false');
-    const planning = classSection('planning');
-    expect(within(planning).getByText('1 online')).toBeInTheDocument();
-    expect(within(planning).getByText('2 offline')).toBeInTheDocument();
-    expect(within(planning).getByText('0 errored')).toBeInTheDocument();
-  });
-
-  it('keeps an errored assigned agent below its own class disclosure', () => {
-    render(
-      <AgentPanel
-        {...panelProps}
-        teamStructure={duoStructure}
-        statusReadModel={[statusRow('triage', 'error', true)]}
-      />
-    );
-    const exploration = classSection('exploration');
-    const triageRow = within(exploration).getByTestId('agent-sidebar-row-triage');
-    expect(triageRow).toHaveTextContent('OFFLINE (ERROR)');
-    expect(
-      within(exploration)
-        .getByTestId('ephemeral-agent-group-toggle')
-        .compareDocumentPosition(triageRow) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy();
-    expect(screen.queryByLabelText(/^architect:/i)).toBeNull();
-    expandClass('planning');
-    expect(screen.getByLabelText(/^architect:/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/^uiux-engineer:/i)).toBeInTheDocument();
-  });
-
-  it('keeps a working agent without an assigned task inside its own class disclosure', () => {
-    render(
-      <AgentPanel
-        {...panelProps}
-        teamStructure={duoStructure}
-        statusReadModel={[statusRow('architect', 'working')]}
-      />
-    );
-    expect(screen.queryByLabelText(/^architect:/i)).toBeNull();
-    expect(within(classSection('planning')).getByText('1 online')).toBeInTheDocument();
-    expandClass('planning');
-    expect(screen.getByLabelText(/^architect:/i)).toBeInTheDocument();
   });
 
   it.each([
@@ -410,76 +253,42 @@ describe('AgentPanel', () => {
     ['error', 'OFFLINE (ERROR)'],
     ['waiting', 'WAITING'],
     ['working', 'WORKING'],
-  ] as const)(
-    'keeps an assigned %s agent below the collapsed class disclosure',
-    (status, label) => {
-      render(
-        <AgentPanel
-          {...panelProps}
-          teamStructure={duoStructure}
-          statusReadModel={[statusRow('architect', status, true)]}
-        />
-      );
-      expect(
-        within(classSection('planning')).getByTestId('agent-sidebar-row-architect')
-      ).toHaveTextContent(label);
-      expect(classToggle('planning')).toHaveAttribute('aria-expanded', 'false');
-    }
-  );
-
-  it('omits a class disclosure when every ephemeral role in it is assigned', () => {
-    render(
+  ] as const)('keeps an assigned %s agent visible below the disclosure', (status, label) => {
+    const { container } = render(
       <AgentPanel
         {...panelProps}
         teamStructure={duoStructure}
-        statusReadModel={['product-manager', 'architect', 'uiux-engineer'].map((role) =>
-          statusRow(role, 'working', true)
-        )}
+        statusReadModel={[statusRow('architect', status, true)]}
       />
     );
-    const planning = classSection('planning');
-    expect(within(planning).queryByTestId('ephemeral-agent-group-toggle')).toBeNull();
-    for (const role of ['product-manager', 'architect', 'uiux-engineer']) {
-      expect(within(planning).getByTestId(`agent-sidebar-row-${role}`)).toHaveTextContent(
-        'WORKING'
-      );
-    }
-    expect(screen.queryByText('No agents in group')).toBeNull();
-    expect(classToggle('exploration')).toBeInTheDocument();
+    expect(screen.getByTestId('agent-sidebar-row-architect')).toHaveTextContent(label);
+    expect(ephemeralToggle()).toHaveAttribute('aria-expanded', 'false');
+    // Assigned rows render after the disclosure, before nothing else is expanded.
+    expect(roleOrder(container)).toEqual(['planner', 'builder', 'architect']);
   });
 
-  it('places each assigned agent below its own class disclosure', () => {
-    render(
+  it('orders assigned ephemeral rows by class too', () => {
+    const { container } = render(
       <AgentPanel
         {...panelProps}
         teamStructure={duoStructure}
         statusReadModel={[
+          statusRow('prompt-engineer', 'working', true),
+          statusRow('verifier', 'working', true),
           statusRow('architect', 'working', true),
-          statusRow('triage', 'error', true),
         ]}
       />
     );
-    const exploration = classSection('exploration');
-    const planning = classSection('planning');
-    const triageRow = within(exploration).getByTestId('agent-sidebar-row-triage');
-    const architectRow = within(planning).getByTestId('agent-sidebar-row-architect');
-    expect(
-      within(exploration)
-        .getByTestId('ephemeral-agent-group-toggle')
-        .compareDocumentPosition(triageRow) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy();
-    expect(
-      within(planning)
-        .getByTestId('ephemeral-agent-group-toggle')
-        .compareDocumentPosition(architectRow) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy();
-    expect(screen.queryByLabelText(/^product-manager:/i)).toBeNull();
-    expect(triageRow).toHaveTextContent('OFFLINE (ERROR)');
-    expect(within(exploration).getByText('1 errored')).toBeInTheDocument();
-    expect(within(planning).getByText('1 online')).toBeInTheDocument();
+    expect(roleOrder(container)).toEqual([
+      'planner',
+      'builder',
+      'architect',
+      'verifier',
+      'prompt-engineer',
+    ]);
   });
 
-  it('returns an agent to its class disclosure when the assignment clears', () => {
+  it('returns an agent to the disclosure when the assignment clears', () => {
     const { rerender } = render(
       <AgentPanel
         {...panelProps}
@@ -487,9 +296,7 @@ describe('AgentPanel', () => {
         statusReadModel={[statusRow('architect', 'working', true)]}
       />
     );
-    expect(
-      within(classSection('planning')).getByTestId('agent-sidebar-row-architect')
-    ).toBeInTheDocument();
+    expect(screen.getByTestId('agent-sidebar-row-architect')).toHaveTextContent('WORKING');
 
     rerender(
       <AgentPanel
@@ -499,38 +306,113 @@ describe('AgentPanel', () => {
       />
     );
 
-    expect(screen.queryByLabelText(/^architect:/i)).toBeNull();
-    expect(within(classSection('planning')).getByText('1 online')).toBeInTheDocument();
-    expect(within(classSection('planning')).getByText('2 offline')).toBeInTheDocument();
-    expect(within(classSection('planning')).getByText('0 errored')).toBeInTheDocument();
-    expandClass('planning');
-    expect(
-      within(classSection('planning')).getByTestId('agent-sidebar-row-architect')
-    ).toBeInTheDocument();
+    expect(screen.queryByTestId('agent-sidebar-row-architect')).toBeNull();
+    expect(screen.getByText('1 online')).toBeInTheDocument();
+    expect(screen.getByText('8 offline')).toBeInTheDocument();
+    expandEphemerals();
+    expect(screen.getByTestId('agent-sidebar-row-architect')).toHaveTextContent('WORKING');
   });
 
-  it('caps permanent rows per class and sums the hidden count into one View More', () => {
+  it('renders status, last seen and model for every row, with — when no model is saved', () => {
+    const config: AgentConfig = {
+      machineId: 'machine-1',
+      hostname: 'test-host',
+      role: 'architect',
+      agentType: 'cursor-sdk',
+      workingDir: '/Users/alice/chatroom',
+      model: 'opencode/big-pickle',
+      availableHarnesses: ['cursor-sdk'],
+      updatedAt: 1,
+    };
+    render(
+      <AgentPanel
+        {...panelProps}
+        teamStructure={duoStructure}
+        agentConfigs={[config]}
+        statusReadModel={[statusRow('architect', 'working')]}
+      />
+    );
+    expandEphemerals();
+
+    const architect = screen.getByTestId('agent-sidebar-row-architect');
+    expect(architect).toHaveTextContent(/WORKING/);
+    expect(architect).toHaveTextContent(/never/);
+    expect(architect).toHaveTextContent(/big pickle/i);
+
+    // Every other row with no saved config still carries all three lines.
+    const triage = screen.getByTestId('agent-sidebar-row-triage');
+    expect(triage).toHaveTextContent(/OFFLINE/);
+    expect(triage).toHaveTextContent(/never/);
+    expect(triage).toHaveTextContent('—');
+  });
+
+  it('marks each row with its class, without adding a tab stop', () => {
+    render(<AgentPanel {...panelProps} teamStructure={duoStructure} />);
+    expect(screen.getByTestId('agent-sidebar-row-planner')).toHaveAttribute(
+      'data-agent-class',
+      'coordination'
+    );
+    expect(screen.getByTestId('agent-sidebar-row-builder')).toHaveAttribute(
+      'data-agent-class',
+      'work'
+    );
+    expect(screen.getByTestId('agent-class-glyph-planner')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByLabelText(/^planner \(Coordination\):/i)).toBeInTheDocument();
+
+    expandEphemerals();
+    expect(screen.getByTestId('agent-sidebar-row-architect')).toHaveAttribute(
+      'data-agent-class',
+      'planning'
+    );
+    expect(screen.getByTestId('agent-sidebar-row-triage')).toHaveAttribute(
+      'data-agent-class',
+      'exploration'
+    );
+    expect(screen.getByTestId('agent-sidebar-row-verifier')).toHaveAttribute(
+      'data-agent-class',
+      'review'
+    );
+  });
+
+  it('renders no class glyph for an unclassified role', () => {
+    render(
+      <AgentPanel
+        {...panelProps}
+        teamStructure={{
+          ...duoStructure,
+          roles: [
+            { role: 'analyst', lifecycle: AgentRoleLifecycleTag.Permanent, optional: false },
+            { role: 'architect', lifecycle: AgentRoleLifecycleTag.Ephemeral, optional: true },
+          ],
+        }}
+      />
+    );
+    expect(screen.getByTestId('agent-sidebar-row-analyst')).toHaveAttribute('data-agent-class', '');
+    expect(screen.queryByTestId('agent-class-glyph-analyst')).toBeNull();
+  });
+
+  it('caps permanent rows at the section preview limit and reports one hidden count', () => {
     const onOpenAgents = vi.fn();
     render(
       <AgentPanel
         {...panelProps}
-        teamStructure={classOverflowStructure}
+        teamStructure={permanentOverflowStructure}
         onOpenAgents={onOpenAgents}
       />
     );
-    expect(screen.getByText('Agents (7)')).toBeInTheDocument();
-    expect(screen.getByTestId('agent-class-header-unclassified')).toHaveTextContent('Unclassified');
-    const unclassified = classSection('unclassified');
-    for (const role of ['analyst', 'tester', 'auditor']) {
-      expect(within(unclassified).getByTestId(`agent-sidebar-row-${role}`)).toBeInTheDocument();
+    expect(screen.getByText('Agents (6)')).toBeInTheDocument();
+    for (const role of ['planner', 'builder', 'analyst']) {
+      expect(screen.getByTestId(`agent-sidebar-row-${role}`)).toBeInTheDocument();
     }
-    expect(within(unclassified).queryByTestId('agent-sidebar-row-docsmith')).toBeNull();
-    expect(screen.getByText('View More (1 more items)')).toBeInTheDocument();
-    fireEvent.click(screen.getByText('View More (1 more items)'));
+    for (const role of ['tester', 'auditor', 'docsmith']) {
+      expect(screen.queryByTestId(`agent-sidebar-row-${role}`)).toBeNull();
+    }
+    expect(screen.getByText('View More (3 more items)')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('View More (3 more items)'));
     expect(onOpenAgents).toHaveBeenCalledTimes(1);
   });
 
-  it('renders no class disclosure when a team has no ephemeral roles', () => {
+  it('renders no disclosure when a team has no ephemeral roles', () => {
     render(
       <AgentPanel
         {...panelProps}
@@ -545,13 +427,36 @@ describe('AgentPanel', () => {
     );
     expect(screen.queryByTestId('ephemeral-agent-group-toggle')).toBeNull();
     expect(screen.queryByText(/Ephemeral/)).toBeNull();
-    expect(classSection('coordination')).toBeInTheDocument();
-    expect(classSection('work')).toBeInTheDocument();
   });
 
-  it('keeps class expansion across rerenders and a team change in the same room', () => {
+  it('keeps the disclosure shell when every ephemeral role is assigned', () => {
+    const { container } = render(
+      <AgentPanel
+        {...panelProps}
+        teamStructure={duoStructure}
+        statusReadModel={DUO_EPHEMERAL_RENDER_ORDER.map((role) => statusRow(role, 'working', true))}
+      />
+    );
+    // The disclosure is the only control that can show the group, so it stays rendered
+    // and its body reports that no members are left inside.
+    expect(ephemeralToggle()).toHaveAttribute('aria-expanded', 'false');
+    expect(roleOrder(container)).toEqual(['planner', 'builder', ...DUO_EPHEMERAL_RENDER_ORDER]);
+    expandEphemerals();
+    expect(screen.getByText('No agents in group')).toBeInTheDocument();
+  });
+
+  it('shows the loading line once while statuses load, then resolves', () => {
+    render(<AgentPanel {...panelProps} teamStructure={duoStructure} statusReadModel={undefined} />);
+    expect(screen.getByText('Agents (11)')).toBeInTheDocument();
+    expect(screen.getAllByText('Loading statuses…')).toHaveLength(1);
+    expandEphemerals();
+    const triage = screen.getByLabelText(/^triage \(Exploration\): Loading\.\.\./i);
+    expect(within(triage).getByLabelText('Status: Loading...')).toBeInTheDocument();
+  });
+
+  it('keeps the disclosure expanded across rerenders and a team change in the same room', () => {
     const { rerender } = render(<AgentPanel {...panelProps} teamStructure={duoStructure} />);
-    expandClass('planning');
+    expandEphemerals();
     rerender(
       <AgentPanel
         {...panelProps}
@@ -559,19 +464,12 @@ describe('AgentPanel', () => {
         statusReadModel={[statusRow('architect', 'working')]}
       />
     );
-    expect(classToggle('planning')).toHaveAttribute('aria-expanded', 'true');
-    rerender(
-      <AgentPanel
-        {...panelProps}
-        teamStructure={getTeamStructure({ teamId: 'trio' })}
-        statusReadModel={[]}
-      />
-    );
-    expect(classToggle('planning')).toHaveAttribute('aria-expanded', 'true');
-    expect(classToggle('exploration')).toHaveAttribute('aria-expanded', 'false');
+    expect(ephemeralToggle()).toHaveAttribute('aria-expanded', 'true');
+    rerender(<AgentPanel {...panelProps} teamStructure={getTeamStructure({ teamId: 'trio' })} />);
+    expect(ephemeralToggle()).toHaveAttribute('aria-expanded', 'true');
   });
 
-  it('keeps class expansion in session and writes no storage key', () => {
+  it('keeps expansion in session and writes no storage key', () => {
     const roomProps = {
       ...panelProps,
       chatroomId: 'room-1' as Id<'chatroom_rooms'>,
@@ -581,18 +479,18 @@ describe('AgentPanel', () => {
       Object.keys(localStorage).filter((key) => key.includes('ephemeralAgentsExpanded'));
 
     const first = render(<AgentPanel {...roomProps} />);
-    expect(classToggle('planning')).toHaveAttribute('aria-expanded', 'false');
-    expandClass('planning');
-    expect(classToggle('planning')).toHaveAttribute('aria-expanded', 'true');
-    expect(
-      within(classSection('planning')).getByTestId('ephemeral-agent-group-body')
-    ).toBeInTheDocument();
+    expect(ephemeralToggle()).toHaveAttribute('aria-expanded', 'false');
+    expandEphemerals();
+    expect(ephemeralToggle()).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('ephemeral-agent-group-body').children).toHaveLength(
+      DUO_EPHEMERAL_RENDER_ORDER.length
+    );
     expect(ephemeralStorageKeys()).toEqual([]);
     first.unmount();
 
     // A remount starts collapsed again and still wrote nothing.
     render(<AgentPanel {...roomProps} />);
-    expect(classToggle('planning')).toHaveAttribute('aria-expanded', 'false');
+    expect(ephemeralToggle()).toHaveAttribute('aria-expanded', 'false');
     expect(ephemeralStorageKeys()).toEqual([]);
   });
 
@@ -605,10 +503,10 @@ describe('AgentPanel', () => {
         teamStructure={duoStructure}
       />
     );
-    expect(classToggle('planning')).toHaveAttribute('aria-expanded', 'false');
+    expect(ephemeralToggle()).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('collapses every class when the chatroom changes', () => {
+  it('collapses the disclosure when the chatroom changes', () => {
     const { rerender } = render(
       <AgentPanel
         {...panelProps}
@@ -616,10 +514,8 @@ describe('AgentPanel', () => {
         teamStructure={duoStructure}
       />
     );
-    expandClass('planning');
-    expandClass('work');
-    expect(classToggle('planning')).toHaveAttribute('aria-expanded', 'true');
-    expect(classToggle('work')).toHaveAttribute('aria-expanded', 'true');
+    expandEphemerals();
+    expect(ephemeralToggle()).toHaveAttribute('aria-expanded', 'true');
 
     rerender(
       <AgentPanel
@@ -628,11 +524,10 @@ describe('AgentPanel', () => {
         teamStructure={duoStructure}
       />
     );
-    expect(classToggle('planning')).toHaveAttribute('aria-expanded', 'false');
-    expect(classToggle('work')).toHaveAttribute('aria-expanded', 'false');
+    expect(ephemeralToggle()).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('opens config for an assigned agent without expanding its class', () => {
+  it('opens config for an assigned agent without expanding the disclosure', () => {
     const onOpenAgent = vi.fn();
     render(
       <AgentPanel
@@ -642,10 +537,10 @@ describe('AgentPanel', () => {
         onOpenAgent={onOpenAgent}
       />
     );
-    fireEvent.click(within(classSection('planning')).getByTestId('agent-sidebar-row-architect'));
+    fireEvent.click(screen.getByTestId('agent-sidebar-row-architect'));
     expect(onOpenAgent).toHaveBeenCalledTimes(1);
     expect(onOpenAgent).toHaveBeenCalledWith('architect');
-    expect(classToggle('planning')).toHaveAttribute('aria-expanded', 'false');
+    expect(ephemeralToggle()).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('renders normalized effort suffix from agent config model variant', () => {

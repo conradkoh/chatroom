@@ -1,8 +1,5 @@
 import {
-  AGENT_ROLE_CLASS_LABELS,
   AGENT_ROLE_CLASSES,
-  UNCLASSIFIED_AGENT_ROLE_CLASS,
-  UNCLASSIFIED_AGENT_ROLE_CLASS_LABEL,
   getAgentRoleClassPolicy,
   type AgentRoleClassPolicy,
   AgentRoleClass,
@@ -385,60 +382,27 @@ export function getAgentRoleFileEditException(role: string): string {
   return definition.fileEditException ?? '';
 }
 
-export interface AgentRoleClassGroup {
-  readonly class: AgentRoleClass | typeof UNCLASSIFIED_AGENT_ROLE_CLASS;
-  readonly label: string;
-  readonly roles: readonly string[];
-}
-
-function addClassMember(
-  membersByClass: Map<string, string[]>,
-  classKey: string,
-  role: string
-): void {
-  const members = membersByClass.get(classKey) ?? [];
-  members.push(role);
-  membersByClass.set(classKey, members);
-}
-
-/** Buckets each distinct normalized role under its class key, keeping the first spelling. */
-function collectClassMembers(roles: readonly string[]): Map<string, string[]> {
-  const membersByClass = new Map<string, string[]>();
-  const seen = new Set<string>();
-  for (const role of roles) {
-    const normalized = normalizeAgentRole(role);
-    if (seen.has(normalized)) continue;
-    seen.add(normalized);
-    addClassMember(
-      membersByClass,
-      getAgentRoleClass(normalized) ?? UNCLASSIFIED_AGENT_ROLE_CLASS,
-      role
-    );
-  }
-  return membersByClass;
+/** Sort index of a role's class: `AGENT_ROLE_CLASSES` order, `unclassified` last. */
+function getAgentRoleClassRank(role: string): number {
+  const roleClass = getAgentRoleClass(role);
+  return roleClass === undefined
+    ? AGENT_ROLE_CLASSES.length
+    : AGENT_ROLE_CLASSES.indexOf(roleClass);
 }
 
 /**
- * Groups roles by class in `AGENT_ROLE_CLASSES` order with `unclassified` last.
- * Only non-empty groups; input (team) order is preserved inside a group; each
- * normalized role appears once, and the first spelling seen is the one kept.
+ * Orders roles by class (`AGENT_ROLE_CLASSES`), then alphabetically by name inside a class,
+ * with `unclassified` roles last. The sort is stable, so equal keys keep their input order
+ * and the first spelling of a role survives.
  */
-export function groupAgentRolesByClass(roles: readonly string[]): readonly AgentRoleClassGroup[] {
-  const membersByClass = collectClassMembers(roles);
-  const groups: AgentRoleClassGroup[] = [];
-  for (const roleClass of AGENT_ROLE_CLASSES) {
-    const members = membersByClass.get(roleClass);
-    if (members) {
-      groups.push({ class: roleClass, label: AGENT_ROLE_CLASS_LABELS[roleClass], roles: members });
-    }
-  }
-  const unclassified = membersByClass.get(UNCLASSIFIED_AGENT_ROLE_CLASS);
-  if (unclassified) {
-    groups.push({
-      class: UNCLASSIFIED_AGENT_ROLE_CLASS,
-      label: UNCLASSIFIED_AGENT_ROLE_CLASS_LABEL,
-      roles: unclassified,
-    });
-  }
-  return groups;
+export function sortAgentRolesByClass(roles: readonly string[]): string[] {
+  return [...roles].sort((left, right) => {
+    const rankDelta = getAgentRoleClassRank(left) - getAgentRoleClassRank(right);
+    if (rankDelta !== 0) return rankDelta;
+    const leftName = normalizeAgentRole(left);
+    const rightName = normalizeAgentRole(right);
+    if (leftName < rightName) return -1;
+    if (leftName > rightName) return 1;
+    return 0;
+  });
 }

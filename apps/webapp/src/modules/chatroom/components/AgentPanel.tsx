@@ -1,14 +1,19 @@
 'use client';
 
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { getPermanentRoleNames, isEphemeralAgentRole } from '@workspace/shared/domain/agent-role';
+import {
+  getPermanentRoleNames,
+  getAgentRoleClass,
+  isEphemeralAgentRole,
+} from '@workspace/shared/domain/agent-role';
 import type { TeamStructure } from '@workspace/shared/domain/team-presets';
 import { ChevronRight, Users } from 'lucide-react';
 import { useMemo, useState, memo, type RefObject } from 'react';
 
-import { deriveAgentClassSections } from './AgentPanel/agentClassSections';
+import { AgentClassIcon, getAgentRoleClassLabel } from './AgentPanel/agentClassIcon';
 import { CommandQueuePanel } from './AgentPanel/CommandQueuePanel';
 import { EphemeralAgentGroup } from './AgentPanel/EphemeralAgentGroup';
+import { deriveEphemeralAgentGroups } from './AgentPanel/ephemeralAgentGroupDerivation';
 import { RemoteAgentQuickActions } from './AgentPanel/RemoteAgentQuickActions';
 import {
   ApplyTopFavoriteModelsButton,
@@ -20,6 +25,7 @@ import type { AgentRoleStatusReadModel } from '../hooks/useAgentPanelData';
 import { useAgentStatuses } from '../hooks/useAgentStatuses';
 import type { AgentStatus } from '../hooks/useAgentStatuses';
 import { useRelativeTime } from '../hooks/useRelativeTime';
+import { getLatestAgentConfigByRole } from '../lib/latestAgentConfigByRole';
 import { getCompactModelLabel, type AgentConfig } from '../types/machine';
 import type { TeamLifecycle } from '../types/readiness';
 import {
@@ -88,8 +94,11 @@ const AgentSidebarInfo = memo(function AgentSidebarInfo({
 }: AgentSidebarInfoProps) {
   return (
     <div className="flex-1 min-w-0">
-      <div className="text-xs font-bold uppercase tracking-wide text-chatroom-text-primary">
-        {role}
+      <div className="flex items-center gap-1.5">
+        <div className="flex-1 min-w-0 truncate text-xs font-bold uppercase tracking-wide text-chatroom-text-primary">
+          {role}
+        </div>
+        <AgentClassIcon role={role} />
       </div>
       <div className="text-[10px] font-bold uppercase tracking-wide">
         <span
@@ -100,11 +109,10 @@ const AgentSidebarInfo = memo(function AgentSidebarInfo({
         <span className="text-chatroom-text-muted mx-1.5">·</span>
         <span className="text-chatroom-text-muted">{lastSeenLabel}</span>
       </div>
-      {agentConfig?.model && (
-        <div className="text-[10px] font-bold uppercase tracking-wide text-chatroom-text-muted truncate">
-          {getCompactModelLabel(agentConfig.model)}
-        </div>
-      )}
+      {/* Always rendered, so every row is three lines: a role with no saved config shows —. */}
+      <div className="text-[10px] font-bold uppercase tracking-wide text-chatroom-text-muted truncate">
+        {agentConfig?.model ? getCompactModelLabel(agentConfig.model) : '—'}
+      </div>
     </div>
   );
 });
@@ -132,8 +140,9 @@ const AgentSidebarRow = memo(function AgentSidebarRow({
         className={`flex items-center gap-3 p-3 cursor-pointer transition-all duration-100 hover:bg-chatroom-bg-hover ${getRowHighlightClass(statusVariant)}`}
         role="button"
         tabIndex={0}
-        aria-label={`${role}: ${isLoadingStatuses ? 'Loading...' : statusLabel}. Click to configure.`}
+        aria-label={`${role} (${getAgentRoleClassLabel(role)}): ${isLoadingStatuses ? 'Loading...' : statusLabel}. Click to configure.`}
         data-testid={`agent-sidebar-row-${role}`}
+        data-agent-class={getAgentRoleClass(role) ?? ''}
         onClick={() => onOpen(role)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
@@ -166,18 +175,6 @@ const AgentSidebarRow = memo(function AgentSidebarRow({
 });
 
 // ─── AgentPanel ──────────────────────────────────────────────────────────────
-
-/** Muted one-line class label above a class's rows. Not a control: never focusable. */
-function AgentClassHeader({ label, testId }: { label: string; testId: string }) {
-  return (
-    <div
-      data-testid={testId}
-      className="truncate px-3 pt-2 pb-1 text-[10px] font-bold uppercase tracking-widest text-chatroom-text-muted"
-    >
-      {label}
-    </div>
-  );
-}
 
 export const AgentPanel = memo(function AgentPanel({
   chatroomId,
@@ -215,17 +212,10 @@ export const AgentPanel = memo(function AgentPanel({
     () => [...permanentRoles, ...ephemeralRoles],
     [permanentRoles, ephemeralRoles]
   );
-  const latestAgentConfigByRole = useMemo(() => {
-    const map = new Map<string, AgentConfig>();
-    for (const config of agentConfigs) {
-      const key = config.role.toLowerCase();
-      const existing = map.get(key);
-      if (!existing || config.updatedAt > existing.updatedAt) {
-        map.set(key, config);
-      }
-    }
-    return map;
-  }, [agentConfigs]);
+  const latestAgentConfigByRole = useMemo(
+    () => getLatestAgentConfigByRole(agentConfigs),
+    [agentConfigs]
+  );
 
   const [applyFeedback, setApplyFeedback] = useState<ApplyTopFavoritesFeedback | null>(null);
 
@@ -235,38 +225,23 @@ export const AgentPanel = memo(function AgentPanel({
     statusReadModel
   );
 
-  const classSections = useMemo(
-    () =>
-      deriveAgentClassSections({
-        roles: rolesToShow,
-        agentStatuses,
-        isLoadingStatuses,
-        previewLimit: SIDEBAR_PREVIEW_LIMIT,
-      }),
-    [rolesToShow, agentStatuses, isLoadingStatuses]
-  );
-  const hiddenPermanentRoleCount = classSections.reduce(
-    (total, section) => total + section.hiddenPermanentCount,
-    0
+  const hiddenPermanentRoleCount = Math.max(0, permanentRoles.length - SIDEBAR_PREVIEW_LIMIT);
+
+  // Ephemeral rows render in class order (planning → exploration → review → work), then by
+  // role name; the same order applies inside the disclosure and to the assigned-task rows.
+  const ephemeralGroups = useMemo(
+    () => deriveEphemeralAgentGroups(ephemeralRoles, agentStatuses, isLoadingStatuses),
+    [ephemeralRoles, agentStatuses, isLoadingStatuses]
   );
 
-  // Expansion is session-only and per class. Every load, remount and chatroom switch starts
-  // every class collapsed; nothing is persisted to storage.
-  const [expandedClasses, setExpandedClasses] = useState<ReadonlySet<string>>(
-    () => new Set<string>()
-  );
-  const [expansionChatroomId, setExpansionChatroomId] = useState(chatroomId);
-  if (expansionChatroomId !== chatroomId) {
-    setExpansionChatroomId(chatroomId);
-    setExpandedClasses(new Set<string>());
+  // Expansion is session-only: every load, remount and chatroom switch starts the single
+  // ephemeral disclosure collapsed; nothing is persisted to storage.
+  const [ephemeralExpanded, setEphemeralExpanded] = useState(false);
+  const [ephemeralStateChatroomId, setEphemeralStateChatroomId] = useState(chatroomId);
+  if (ephemeralStateChatroomId !== chatroomId) {
+    setEphemeralStateChatroomId(chatroomId);
+    setEphemeralExpanded(false);
   }
-  const toggleClass = (key: string) =>
-    setExpandedClasses((previous) => {
-      const next = new Set(previous);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
 
   const renderAgentRows = (roles: string[]) =>
     roles.map((role) => (
@@ -359,31 +334,23 @@ export const AgentPanel = memo(function AgentPanel({
         {teamStructure === null ? (
           <SidebarSection.Empty>No team configured</SidebarSection.Empty>
         ) : (
-          classSections.map((section) => (
-            <div
-              key={section.key}
-              data-testid={`agent-class-${section.key}`}
-              className="border-b border-chatroom-border last:border-b-0"
-            >
-              <AgentClassHeader
-                label={section.label}
-                testId={`agent-class-header-${section.key}`}
-              />
-              {renderAgentRows([...section.permanentRoles])}
-              {section.ephemeral.memberRoles.length > 0 ? (
+          <>
+            {renderAgentRows(permanentRoles.slice(0, SIDEBAR_PREVIEW_LIMIT))}
+            {ephemeralRoles.length > 0 && (
+              <>
                 <EphemeralAgentGroup
-                  total={section.ephemeralTotal}
-                  counts={section.ephemeral.counts}
-                  expanded={expandedClasses.has(section.key)}
-                  onToggle={() => toggleClass(section.key)}
-                  memberCount={section.ephemeral.memberRoles.length}
+                  total={ephemeralRoles.length}
+                  counts={ephemeralGroups.counts}
+                  expanded={ephemeralExpanded}
+                  onToggle={() => setEphemeralExpanded(!ephemeralExpanded)}
+                  memberCount={ephemeralGroups.memberRoles.length}
                 >
-                  {renderAgentRows([...section.ephemeral.memberRoles])}
+                  {renderAgentRows(ephemeralGroups.memberRoles)}
                 </EphemeralAgentGroup>
-              ) : null}
-              {renderAgentRows([...section.ephemeral.outsideRoles])}
-            </div>
-          ))
+                {renderAgentRows(ephemeralGroups.outsideRoles)}
+              </>
+            )}
+          </>
         )}
       </div>
       <SidebarSection.ViewMore count={hiddenPermanentRoleCount} onClick={onOpenAgents} />

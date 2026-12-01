@@ -25,8 +25,8 @@ field and no runtime gate: the constraint is audited, not enforced at write time
 | class          | roles                                                       | file edits  | document kinds                       |
 | -------------- | ----------------------------------------------------------- | ----------- | ------------------------------------ |
 | `coordination` | `coordinator`, `specifier`, `planner`                       | `forbidden` | `note`                               |
-| `exploration`  | `researcher`, `triage`                                      | `forbidden` | `research`, `note`                   |
 | `planning`     | `architect`, `product-manager`, `uiux-engineer`             | `forbidden` | `prd`, `design`, `ux-design`, `note` |
+| `exploration`  | `researcher`, `triage`                                      | `forbidden` | `research`, `note`                   |
 | `review`       | `reviewer`, `verifier`                                      | `forbidden` | `review`, `note`                     |
 | `work`         | `builder`, `prompt-engineer`, `game-asset-designer`, `solo` | `allowed`   | `design`, `note`                     |
 
@@ -37,9 +37,9 @@ the two comments and fails when it differs from the code — a role added, remov
 a changed `file edits` value, or a changed document-kind list. Editing the table without editing the
 code fails, and so does the reverse.
 
-`unclassified` is not a class. It is the group a custom, retired (`enhancer`), unknown or otherwise
-non-builtin role falls into: no class rule is rendered for it, no class constraint applies, and it is
-grouped under `unclassified` wherever roles are grouped by class.
+`unclassified` is not a class. It is the state of a custom, retired (`enhancer`), unknown or
+otherwise non-builtin role: no class rule is rendered for it, no class constraint applies, and it
+sorts after every class wherever roles are ordered by class.
 
 ## Hard constraints
 
@@ -52,6 +52,7 @@ grouped under `unclassified` wherever roles are grouped by class.
 | C5  | This document's table equals the code table.                                                                                                                                                                                                                                                                          | `services/backend/prompts/agent-role-classes.test.ts`                                                           |
 | C6  | The plan author (`PLAN_AUTHOR_ROLE`) is a `planning` role.                                                                                                                                                                                                                                                            | `services/backend/prompts/agent-role-classes.test.ts`                                                           |
 | C7  | Every class rule that a role's own guidance limits carries its tiebreaker in the rendered sentence: the class's `fileEditCeilingNote` (`work`) and the role's `fileEditException` (`triage`) render after `fileEditRule`, inside the same `**Role class constraint:**` line. No narrowed role relies on source order. | `services/backend/prompts/cli/roles/role-edit-stance.test.ts`, `packages/shared/src/domain/agent-role.test.ts`  |
+| C8  | The agent sidebar renders the permanent roles as one team-ordered list and every ephemeral role behind exactly one disclosure that shows or hides all of them; the class appears only as a per-row marker, never as a section or a list partition.                                                                    | `apps/webapp/src/modules/chatroom/components/AgentPanel/AgentPanel.test.tsx`                                    |
 
 Not machine-checked, review by reading: that no non-`work` role's guidance grants an edit beyond the
 class sentence, and that a `work` role actually edits. Scanning prose for edit verbs was rejected: it
@@ -101,7 +102,11 @@ they group under `unclassified`. The audit covers builtin roles only.
   a grant beyond the class, or a class `fileEditCeilingNote` for a ceiling inside it. An agent must
   never be left with a body statement and a class rule that disagree and no tiebreaker.
 - **A new document kind or author:** check the author's class policy lists the kind (C4).
-- **A UI grouping change:** group with `groupAgentRolesByClass`; never hand-roll a second class table, and present each class in the agent sidebar as one muted, non-interactive label followed by that class's rows and then that class's `Ephemeral (n)` disclosure — never as a per-row class marker.
+- **A UI change:** group and order with `sortAgentRolesByClass`; never hand-roll a second class
+  order. In the agent sidebar the class is a per-row marker (one glyph, `aria-hidden`, named in the
+  row's accessible label), never a section header and never a per-row text tag: the permanent roles
+  render as one team-ordered list, and every ephemeral role sits behind a single `Ephemeral (n)`
+  disclosure that shows or hides all of them.
 
 ### The one accepted exception: `triage`
 

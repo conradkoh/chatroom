@@ -46,7 +46,8 @@ permission that lives only in prose drifts silently the moment a role file is ed
 8. **The guidelines document is normative and machine-parsed.** `docs/conventions/agent-role-classes.md`
    carries the table between `<!-- role-classes:start -->` and `<!-- role-classes:end -->`; the
    reasoning lives in this decision log. A prose-only convention document was rejected because it
-   drifts from the code.
+   drifts from the code. The table's row order is `AGENT_ROLE_CLASSES`, so reordering the taxonomy
+   means reordering the rows in the same commit.
 9. **The class sentence is rendered in the prompt renderers.** `getRoleGuidanceSection` and
    `composeRoleGuidance` append the rule; `getRoleGuidanceFromContext` stays a pure team-to-base
    resolver. Appending in the resolver was rejected because four dispatch assertions and two guidance
@@ -77,6 +78,20 @@ permission that lives only in prose drifts silently the moment a role file is ed
     `prompt-engineer` alone (a ceiling is a property of the class, and a per-role list rots on every
     role addition), deleting the `prompt-engineer` stance (the narrowing is the decision), and leaving
     the `triage` grant to source order (the class rule now renders after the whole body).
+13. **The class is a per-row marker in the sidebar, not a section.** One glyph per class sits on the
+    role's name line and the row's accessible label names the class; the permanent roles render as one
+    team-ordered list, and every ephemeral role sits behind a single `Ephemeral (n)` disclosure that
+    shows or hides all of them. Rejected: class sections (the same change first shipped them), because
+    they partitioned the team into per-class blocks, capped the sidebar preview once per class, and
+    turned the one section-wide disclosure into up to five independently toggled ones — so "show all"
+    stopped existing. Rejected: a per-row text tag, because the class names do not fit the row width at
+    288px and five variable-width tags misalign the chevrons.
+14. **Display order is planning → exploration → review → work, and roles sort by name inside a class.**
+    `AGENT_ROLE_CLASSES` is that order, `sortAgentRolesByClass` is the only implementation of it, and
+    the ephemeral list is the only consumer — permanent roles keep team order, because a team is
+    authored as an ordered list and reordering its rows by class hides the flow it was authored to
+    express. Alphabetical ties make the ephemeral list stable across role additions instead of
+    inheriting team order that changes whenever a team is reauthored.
 
 ## Consequences
 
@@ -85,7 +100,12 @@ permission that lives only in prose drifts silently the moment a role file is ed
 - A new document kind or author fails the audit when the class ceiling does not allow it.
 - The class sentence is one line in each rendered role prompt and one line per role in the
   characterisation snapshots.
-- The sidebar grouping derives from `groupAgentRolesByClass` with no new data plumbing.
+- The sidebar derives its ephemeral order and its per-row class marker from
+  `sortAgentRolesByClass` and `getAgentRoleClass` with no new data plumbing; no class table, section
+  wrapper or schema field exists for the UI.
+- `apps/webapp/src/modules/chatroom/components/AgentPanel/AgentPanel.test.tsx` pins the two sidebar
+  invariants: permanent rows render once, in team order, capped at `SIDEBAR_PREVIEW_LIMIT`, and there
+  is exactly one ephemeral disclosure for the whole section.
 - The duplicated file-edit prohibitions were removed from the seven advisory role bodies (`architect`,
   `product-manager`, `researcher`, `reviewer`, `triage`, `verifier`, `uiux-engineer`) and from the
   thirteen identity descriptions across the four per-team `role-identity.ts` catalogues; the class
