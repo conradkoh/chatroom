@@ -14,7 +14,7 @@ cd apps/webapp && pnpm e2e
 
 ## When E2E runs
 
-Playwright does not run in the local pre-push hook. `.husky/pre-push` runs `bun run test:scripts`, then `scripts/pre-push-checks.sh`, which runs `pnpm turbo run typecheck test` for packages affected since the push base. Pushes to `master` run no E2E locally.
+Playwright never runs in the local hooks, because it needs a live backend. `.husky/pre-push` runs no tests at all for a branch push — the pull request's CI covers it — and runs every workspace's `typecheck` and suites only when the push updates `master` (see [Local gates](../../AGENTS.md#local-gates)).
 
 GitHub Actions owns E2E. `.github/workflows/e2e.yml` runs for pull requests targeting `master`. It selects the suite from the repository: the template repository runs `@upstream`, and forks and other repositories run `@downstream`. The discovery step skips the job when the selected suite directory has no spec files.
 

@@ -1,13 +1,24 @@
 #!/usr/bin/env sh
+# Local gates, by destination:
+#
+#   branch push → nothing. Lint, autofix and the fallow audit ran at commit time, and the pull
+#                 request's CI (.github/workflows/ci.yml, e2e.yml) runs the suites.
+#   master push → every workspace's typecheck and suites, because a direct push to master skips
+#                 the pull request entirely. E2E still does not run here: it needs a live backend
+#                 and GitHub Actions owns it.
+set -eu
 
-# Drain git's ref-update lines from stdin. Every destination runs the same checks,
-# so the hook does not branch on the ref being pushed.
-cat > /dev/null
+REF_UPDATES="$(mktemp)"
+trap 'rm -f "$REF_UPDATES"' EXIT
 
-# Script unit tests (bun).
+# git writes one "<local ref> <local sha> <remote ref> <remote sha>" line per pushed ref.
+cat > "$REF_UPDATES"
+
+if ! bun scripts/push-target.ts "$REF_UPDATES"; then
+  echo "→ branch push: skipping tests (commit ran lint/autofix/fallow; the pull request runs CI)."
+  exit 0
+fi
+
+echo "→ master push: running every workspace's checks."
 bun run test:scripts
-
-# Typecheck and unit tests for packages affected since the push base ref.
-# E2E is not run here: GitHub Actions runs it for pull requests targeting master
-# (.github/workflows/e2e.yml).
 bash scripts/pre-push-checks.sh "${1:-origin}" "${2:-}"

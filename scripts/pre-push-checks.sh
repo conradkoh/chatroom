@@ -1,42 +1,21 @@
 #!/usr/bin/env bash
-# Run typecheck + test for packages affected since the push base ref.
-# Invoked by .husky/pre-push — keeps git push fast enough to finish within agent/human timeouts.
+# The full local gate, run only when a push updates master (see .husky/pre-push).
+# A branch push relies on the pull request's CI instead, plus commit-time lint/autofix/fallow.
+# E2E is not part of this: it needs a live backend and GitHub Actions owns it.
 set -euo pipefail
 
-REMOTE="${1:-origin}"
-REMOTE_URL="${2:-}"
-
-resolve_base_ref() {
-  local branch upstream fallback
-
-  branch="$(git rev-parse --abbrev-ref HEAD)"
-
-  upstream="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
-  if [ -n "$upstream" ] && git rev-parse --verify "$upstream" >/dev/null 2>&1; then
-    printf '%s' "$upstream"
-    return
-  fi
-
-  if git rev-parse --verify "${REMOTE}/${branch}" >/dev/null 2>&1; then
-    printf '%s' "${REMOTE}/${branch}"
-    return
-  fi
-
-  for fallback in "${REMOTE}/master" "${REMOTE}/main"; do
-    if git rev-parse --verify "$fallback" >/dev/null 2>&1; then
-      printf '%s' "$fallback"
-      return
-    fi
-  done
-
-  printf 'HEAD~1'
-}
-
-BASE="$(resolve_base_ref)"
-FILTER="...[${BASE}]"
-
-echo "Running pre-push checks (affected since ${BASE})..."
-echo "→ pnpm turbo run typecheck test --filter=${FILTER}"
-pnpm turbo run typecheck test --filter="${FILTER}"
+# One task at a time. Running the five suites together starves timing-sensitive tests into their
+# 15s timeout (file-tree-partition, process-group kill, breakoutAccess, import-driver rollback),
+# and a gate that flakes is worse than one that is slower. A direct master push is rare; CI runs
+# the same suites in parallel on separate machines.
+echo "Running master pre-push checks (every workspace, not just the ones that changed)..."
+echo "→ pnpm turbo run typecheck test --concurrency=1 --filter=@workspace/shared --filter=chatroom-cli --filter=@workspace/backend --filter=@workspace/webapp --filter=@workspace/local"
+pnpm turbo run typecheck test \
+  --concurrency=1 \
+  --filter=@workspace/shared \
+  --filter=chatroom-cli \
+  --filter=@workspace/backend \
+  --filter=@workspace/webapp \
+  --filter=@workspace/local
 
 echo "All pre-push checks passed. Proceeding with push."
