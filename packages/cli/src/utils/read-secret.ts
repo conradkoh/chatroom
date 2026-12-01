@@ -3,8 +3,9 @@
  *
  * Non-interactive stdin (pipe, CI) is announced on stderr and read to EOF.
  * Newlines are data, not EOF: `claude setup-token | chatroom ... set` can take
- * minutes in a browser before it writes the token. On a TTY the prompt is shown
- * before raw mode, Enter or Ctrl-D submits, and Ctrl-C cancels. Every outcome
+ * minutes in a browser before it writes the token. On a TTY raw mode is entered
+ * before the prompt is written so nothing typed is echoed. Enter or Ctrl-D
+ * submits, and Ctrl-C cancels. Every outcome
  * removes this reader's listeners, clears its timer, pauses stdin and restores
  * raw mode, so late stream events cannot settle a second time.
  *
