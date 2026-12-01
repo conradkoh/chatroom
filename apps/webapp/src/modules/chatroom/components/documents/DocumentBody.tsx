@@ -6,6 +6,7 @@ import { chatroomRemarkPlugins } from '../chatroomRemarkPlugins';
 import { markdownSurfaceFencedCodePreClassNames } from '../markdown-surface';
 import { fullMarkdownComponents } from '../markdown-utils';
 import { DOCUMENT_VIEWER_PROSE_CLASSES } from './documentStyles';
+import { flattenLeadingHeading } from './documentTitleMarkdown';
 
 export function DocumentBody({ content, mimeType }: { content: string; mimeType: string }) {
   if (content.trim() === '') {
@@ -26,7 +27,8 @@ export function DocumentBody({ content, mimeType }: { content: string; mimeType:
   return (
     <div data-testid="document-markdown" className={DOCUMENT_VIEWER_PROSE_CLASSES}>
       <Markdown remarkPlugins={chatroomRemarkPlugins} components={fullMarkdownComponents}>
-        {content}
+        {/* Only the leading H1 loses its inline markup; every other byte is rendered as stored. */}
+        {flattenLeadingHeading(content)}
       </Markdown>
     </div>
   );

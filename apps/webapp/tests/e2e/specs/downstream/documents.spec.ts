@@ -91,6 +91,19 @@ const REVIEW_THIRD = [
   '- None observed.',
 ].join('\n');
 
+/** The reported title: an H1 whose inline code span used to render as a chip inside the title. */
+const REPORTED_TITLE = 'Trio coordinator handoff budget to `specifier`';
+const REPORTED_TITLE_LABEL = 'Trio coordinator handoff budget to specifier';
+const REPORTED_TITLE_DOC = [
+  `# ${REPORTED_TITLE}`,
+  '',
+  '## Summary',
+  '',
+  'The trio coordinator must work within a named budget.',
+  '',
+  'Body `status` and **bold** prose keep their rendering.',
+].join('\n');
+
 type Seed = {
   client: ConvexHttpClient;
   sessionId: SessionId;
@@ -292,6 +305,48 @@ test.describe('Documents in the room', { tag: [TAG_DOWNSTREAM] }, () => {
 
     const clipboardText = await page.evaluate(() => navigator.clipboard.readText());
     expect(clipboardText).toBe(`${documentId}@1`);
+  });
+
+  test('the reported title renders as one plain text title with no code chip', async ({
+    authenticatedPage: page,
+  }) => {
+    const { client, sessionId, chatroomId } = await seed(page);
+    // `note` is free-form and the seed already left product-manager holding the active task.
+    await client.mutation(api.documents.publish, {
+      sessionId,
+      chatroomId,
+      senderRole: 'product-manager',
+      kind: 'note',
+      content: REPORTED_TITLE_DOC,
+    });
+    await openRoom(page, chatroomId);
+
+    // The seed's PRD plus its two notes plus this document.
+    await expect(documentRows(page)).toHaveCount(4);
+    const row = documentRows(page).filter({
+      has: page.getByTestId('timeline-document-label').filter({ hasText: REPORTED_TITLE_LABEL }),
+    });
+    await expect(row).toHaveCount(1);
+    // The frozen label already strips the backticks; only the body used to keep the chip.
+    await expect(row.getByTestId('timeline-document-label')).toHaveText(REPORTED_TITLE_LABEL);
+
+    await row.getByTestId('timeline-document-trigger').click();
+
+    const body = page.getByTestId('document-markdown');
+    const heading = body.locator('h1');
+    // `specifier` is a text node inside the heading, not its own element, so reading the heading's
+    // full text is what proves the word is visible as ordinary title text.
+    await expect(heading).toHaveCount(1);
+    await expect(heading).toHaveText(REPORTED_TITLE_LABEL);
+    await expect(heading.locator('code')).toHaveCount(0);
+
+    // Ordinary body code keeps its chip: the fix is scoped to the leading heading.
+    await expect(body.locator('p code').first()).toHaveText('status');
+
+    await expect(page.getByTestId('document-viewer-title')).toHaveText(REPORTED_TITLE_LABEL);
+
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
   test('Escape closes the viewer and returns focus to the row', async ({
