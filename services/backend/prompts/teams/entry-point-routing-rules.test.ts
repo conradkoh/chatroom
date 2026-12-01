@@ -1,11 +1,20 @@
-import { TEAM_PRESETS } from '@workspace/shared/domain/team-presets';
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { TEAM_PRESET_IDS, TEAM_PRESETS } from '@workspace/shared/domain/team-presets';
 import { describe, expect, test } from 'vitest';
 
 import { getPlannerGuidance } from './duo/prompts/planner';
+import { getEntryPointAnswerFirstRule } from './entry-point-coordination-gates';
 import { getSoloGuidance } from './solo/prompts/solo';
 import { getCoordinatorGuidance } from './trio/prompts/coordinator';
 import { getSpecifierGuidance } from './trio/prompts/specifier';
 import { getProductManagerGuidance } from '../cli/roles/product-manager';
+import { buildSelectorContext, getRoleGuidanceFromContext } from '../selector-context';
+
+/** The approved rule text, pinned as a known-good literal so a helper edit cannot silently change it. */
+const ANSWER_FIRST_RULE =
+  "- **Answer first, then work:** when the user's message asks a question, seeks information, or asks for clarification, answer it in a handoff to `user` and ask them to confirm nothing is left unclear. Start the work that message implies — delegating, briefing, or editing — after the answer has settled it. When the answer is all the message asked for, the answer is the deliverable and no work starts.";
 
 const BASE = {
   convexUrl: 'http://127.0.0.1:3210',
@@ -116,8 +125,62 @@ describe.each(ENTRY_POINT_FIXTURES)(
     test('refers to routing rules by topic, never by number', () => {
       expect(guidance).not.toMatch(/\brules? (?:\d+|one|two|three|four|five|six)\b|#\d/i);
     });
+
+    test('answers a question and settles it before any work starts', () => {
+      const rule = getEntryPointAnswerFirstRule();
+      expect(rule).toBe(ANSWER_FIRST_RULE);
+      expect(guidance).toContain(rule);
+      expect(guidance.indexOf(rule)).toBe(guidance.lastIndexOf(rule));
+      expect(guidance).toContain(`${rule}\n- **Routing rules (`);
+    });
   }
 );
+
+describe('every preset entry point renders the answer-first gate', () => {
+  test.each([...TEAM_PRESET_IDS])('%s', (teamId) => {
+    const guidance = getRoleGuidanceFromContext(
+      buildSelectorContext({
+        role: TEAM_PRESETS[teamId].entryPoint,
+        teamRoles: [...TEAM_PRESETS[teamId].roles],
+        teamName: TEAM_PRESETS[teamId].name,
+        teamId,
+        convexUrl: 'http://127.0.0.1:3210',
+        commandSurface: 'main' as const,
+        chatroomId: 'test-chatroom-id',
+        nativeIntegration: false,
+      })
+    );
+    const rule = getEntryPointAnswerFirstRule();
+
+    expect(guidance).toContain(rule);
+    expect(guidance.indexOf(rule)).toBe(guidance.lastIndexOf(rule));
+    expect(guidance).toContain(`${rule}\n- **Routing rules (`);
+  });
+});
+
+describe('the answer-first rule is authored once', () => {
+  const PROMPTS_ROOT = path.resolve(__dirname, '..');
+  const AUTHORING_FILE = 'teams/entry-point-coordination-gates.ts';
+
+  /** Production prompt sources under prompts/, not tests and not snapshots. */
+  function productionSources(dir: string, out: string[] = []): string[] {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+      const absolute = path.join(dir, entry.name);
+      if (entry.isDirectory()) productionSources(absolute, out);
+      else if (entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts')) out.push(absolute);
+    }
+    return out;
+  }
+
+  test('only the shared entry-point module states the rule', () => {
+    const holders = productionSources(PROMPTS_ROOT)
+      .filter((file) => fs.readFileSync(file, 'utf8').includes('**Answer first, then work:**'))
+      .map((file) => path.relative(PROMPTS_ROOT, file).split(path.sep).join('/'));
+
+    expect(holders).toEqual([AUTHORING_FILE]);
+  });
+});
 
 describe.each(ENTRY_POINT_FIXTURES)(
   '%s decision routing',

@@ -77,6 +77,7 @@ describe('appendTaskDeliveryHandoffSections — generic workflow', () => {
     expect(output).toContain('<chat-mode>');
     expect(output).toContain('Answer the user directly and concisely by default');
     expect(output).toContain('you may hand off to any advertised team target');
+    expect(output).toContain('does not skip the *Answer first, then work* rule');
     expect(output).not.toContain('delegate to another agent');
     expect(output).toContain('--next-role="user"');
     expectNoEnhancerCeremony(output);
