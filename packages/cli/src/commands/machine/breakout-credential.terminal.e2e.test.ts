@@ -30,7 +30,7 @@ const PROMPT = 'Breakout credential (input hidden; Enter or Ctrl-D submits; Ctrl
 const PYTHON_HARNESS = String.raw`
 import base64, json, os, pty, selectors, signal, subprocess, sys, time
 
-cfg = json.loads(sys.argv[1])
+cfg = json.load(sys.stdin)
 master, slave = pty.openpty()
 os.set_blocking(master, False)
 proc = subprocess.Popen(
@@ -39,10 +39,26 @@ proc = subprocess.Popen(
     stdout=subprocess.PIPE,
     stderr=subprocess.PIPE,
     start_new_session=True,
-    env=cfg['env'],
     cwd=cfg['cwd'],
 )
 os.close(slave)
+
+def live_argv(pid):
+    return subprocess.run(
+        ['ps', '-o', 'command=', '-p', str(pid)],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+
+try:
+    harness_argv = live_argv(os.getpid())
+    cli_argv = live_argv(proc.pid)
+except Exception:
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except OSError:
+        proc.kill()
+    proc.wait(timeout=5)
+    raise
 
 selector = selectors.DefaultSelector()
 selector.register(master, selectors.EVENT_READ, 'master')
@@ -124,6 +140,8 @@ print(json.dumps({
     'stdout': base64.b64encode(channels['stdout']).decode(),
     'stderr': base64.b64encode(channels['stderr']).decode(),
     'master': base64.b64encode(channels['master']).decode(),
+    'harness_argv': harness_argv,
+    'cli_argv': cli_argv,
 }))
 `;
 
@@ -135,6 +153,8 @@ interface PtyResult {
   readonly stdout: string;
   readonly stderr: string;
   readonly master: string;
+  readonly harnessArgv: string;
+  readonly cliArgv: string;
 }
 
 interface PtyConfig {
@@ -142,36 +162,33 @@ interface PtyConfig {
   readonly args: string[];
   readonly input: string;
   readonly timeoutMs?: number;
+  /** Harmless marker put only in the child environment, never in argv. */
+  readonly argvSentinel?: string;
 }
 
 function runInPty(config: PtyConfig): PtyResult {
-  const env: NodeJS.ProcessEnv = { ...process.env, HOME: config.home };
-  for (const key of [
-    'CHATROOM_BREAKOUT_SESSION',
-    'CHATROOM_BREAKOUT_CHATROOM_ID',
-    'CHATROOM_CONVEX_URL',
-    'CHATROOM_ENABLE_CLIENT_LOGGING',
-  ]) {
-    delete env[key];
+  // Allowlisted child environment: only what the harness and Bun need to start.
+  // Credentials, Convex/breakout overrides and node options stay out.
+  const childEnv: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: config.home };
+  if (config.argvSentinel !== undefined) {
+    childEnv.CHATROOM_PTY_ARGV_SENTINEL = config.argvSentinel;
   }
 
-  const result = spawnSync(
-    'python3',
-    [
-      '-c',
-      PYTHON_HARNESS,
-      JSON.stringify({
-        entry: CLI_ENTRY,
-        cwd: CLI_ROOT,
-        args: ['machine', 'breakout-credential', 'set', ...config.args],
-        env,
-        wait_for: PROMPT,
-        input_b64: Buffer.from(config.input, 'utf8').toString('base64'),
-        timeout_ms: config.timeoutMs ?? PTY_TIMEOUT_MS,
-      }),
-    ],
-    { encoding: 'utf8', timeout: PTY_TIMEOUT_MS + 10_000 }
-  );
+  const payload = {
+    entry: CLI_ENTRY,
+    cwd: CLI_ROOT,
+    args: ['machine', 'breakout-credential', 'set', ...config.args],
+    wait_for: PROMPT,
+    input_b64: Buffer.from(config.input, 'utf8').toString('base64'),
+    timeout_ms: config.timeoutMs ?? PTY_TIMEOUT_MS,
+  };
+
+  const result = spawnSync('python3', ['-c', PYTHON_HARNESS], {
+    input: JSON.stringify(payload),
+    env: childEnv,
+    encoding: 'utf8',
+    timeout: PTY_TIMEOUT_MS + 10_000,
+  });
 
   if (result.error) {
     const code = (result.error as NodeJS.ErrnoException).code;
@@ -194,6 +211,8 @@ function runInPty(config: PtyConfig): PtyResult {
     stdout: string;
     stderr: string;
     master: string;
+    harness_argv: string;
+    cli_argv: string;
   };
   return {
     code: parsed.code,
@@ -203,6 +222,8 @@ function runInPty(config: PtyConfig): PtyResult {
     stdout: Buffer.from(parsed.stdout, 'base64').toString('utf8'),
     stderr: Buffer.from(parsed.stderr, 'base64').toString('utf8'),
     master: Buffer.from(parsed.master, 'base64').toString('utf8'),
+    harnessArgv: parsed.harness_argv,
+    cliArgv: parsed.cli_argv,
   };
 }
 
@@ -258,6 +279,37 @@ describe.skipIf(process.platform === 'win32')('credential input on a real pty', 
     expect(statSync(join(cwd, '.chatroom', 'breakout', 'credentials.json')).mode & 0o777).toBe(
       0o600
     );
+  });
+
+  it('keeps environment and input out of live process arguments', () => {
+    const envMarker = 'chatroom-argv-environment-marker-1876';
+    const secret = 'sk-ant-oat-argv-input-marker-1876';
+    const input = `${secret}\r`;
+    const cwd = home();
+    const result = runInPty({ home: cwd, args: [], input, argvSentinel: envMarker });
+
+    expect(result.timedOut).toBe(false);
+    expect(result.code).toBe(0);
+    expect(result.harnessArgv).not.toBe('');
+    expect(result.cliArgv).not.toBe('');
+    expect(result.harnessArgv).toContain('python3');
+    expect(result.cliArgv).toContain('bun');
+
+    const encoded = Buffer.from(input, 'utf8').toString('base64');
+    for (const [label, argv] of [
+      ['harness', result.harnessArgv],
+      ['cli', result.cliArgv],
+    ] as const) {
+      expect(argv.includes(secret), `${label} argv must not contain the raw input`).toBe(false);
+      expect(argv.includes(encoded), `${label} argv must not contain the base64 input`).toBe(false);
+      expect(argv.includes(envMarker), `${label} argv must not contain the env marker`).toBe(false);
+    }
+
+    expect(result.stdout).toContain(
+      '✅ anthropic credential stored for breakout rooms (kind: oauth_token)'
+    );
+    expect(readStoredSecret(cwd, DEFAULT_URL, 'anthropic')).toBe(secret);
+    expect(`${result.stdout}${result.stderr}${result.master}`).not.toContain(secret);
   });
 
   it('stores a typed token submitted with Ctrl-D', () => {
