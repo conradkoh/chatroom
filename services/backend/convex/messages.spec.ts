@@ -3042,3 +3042,124 @@ describe('canonical Message wire projection', () => {
     expect(queued[0]).not.toHaveProperty('terminalHandoffKey');
   });
 });
+
+describe('messages.handoff — document references', () => {
+  async function seedArtifact(
+    chatroomId: Id<'chatroom_rooms'>,
+    overrides: Partial<Omit<Doc<'chatroom_artifacts'>, '_id' | '_creationTime'>> = {}
+  ): Promise<Id<'chatroom_artifacts'>> {
+    return await t.run(async (ctx) => {
+      const now = Date.now();
+      return await ctx.db.insert('chatroom_artifacts', {
+        chatroomId,
+        artifactGroupId: `group-${now}`,
+        kind: 'design',
+        authorRole: 'architect',
+        filename: 'design.md',
+        content: 'body',
+        version: 1,
+        isLatest: true,
+        createdBy: 'architect',
+        createdAt: now,
+        ...overrides,
+      });
+    });
+  }
+
+  test('stores a valid in-room artifact id on the handoff row', async () => {
+    const { sessionId } = await createTestSession('handoff-doc-ref-valid');
+    const chatroomId = await createChatroom(sessionId);
+    await joinParticipants(sessionId, chatroomId, ['planner', 'builder']);
+    const artifactId = await seedArtifact(chatroomId);
+
+    const result = await t.mutation(api.messages.handoff, {
+      sessionId,
+      chatroomId,
+      senderRole: 'planner',
+      targetRole: 'builder',
+      content: 'Read the design.',
+      attachedArtifactIds: [artifactId],
+    });
+
+    expect(result.success).toBe(true);
+    const row = await t.run(async (ctx) =>
+      ctx.db.get('chatroom_messages', result.messageId as Id<'chatroom_messages'>)
+    );
+    expect(row?.attachedArtifactIds).toEqual([artifactId]);
+  });
+
+  test('rejects an unknown well-formed artifact id before writing', async () => {
+    const { sessionId } = await createTestSession('handoff-doc-ref-missing');
+    const chatroomId = await createChatroom(sessionId);
+    await joinParticipants(sessionId, chatroomId, ['planner', 'builder']);
+    const taskId = await seedActiveTask(chatroomId);
+    const missingId = await t.run(async (ctx) => {
+      const now = Date.now();
+      const id = await ctx.db.insert('chatroom_artifacts', {
+        chatroomId,
+        artifactGroupId: 'group-missing',
+        filename: 'missing.md',
+        content: 'body',
+        version: 1,
+        isLatest: true,
+        createdBy: 'architect',
+        createdAt: now,
+      });
+      await ctx.db.delete('chatroom_artifacts', id);
+      return id;
+    });
+
+    await expect(
+      t.mutation(api.messages.handoff, {
+        sessionId,
+        chatroomId,
+        senderRole: 'planner',
+        targetRole: 'builder',
+        content: 'Read the missing design.',
+        attachedArtifactIds: [missingId],
+      })
+    ).rejects.toThrow(/DOCUMENT_NOT_FOUND/);
+
+    const handoffs = await t.run(async (ctx) =>
+      ctx.db
+        .query('chatroom_messages')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .filter((q) => q.eq(q.field('type'), 'handoff'))
+        .collect()
+    );
+    expect(handoffs).toHaveLength(0);
+    const task = await t.run(async (ctx) => ctx.db.get('chatroom_tasks', taskId));
+    expect(task?.status).toBe('in_progress');
+  });
+
+  test('rejects a foreign artifact id before writing', async () => {
+    const { sessionId } = await createTestSession('handoff-doc-ref-foreign');
+    const chatroomId = await createChatroom(sessionId);
+    const otherChatroomId = await createChatroom(sessionId);
+    await joinParticipants(sessionId, chatroomId, ['planner', 'builder']);
+    const taskId = await seedActiveTask(chatroomId);
+    const foreignId = await seedArtifact(otherChatroomId);
+
+    await expect(
+      t.mutation(api.messages.handoff, {
+        sessionId,
+        chatroomId,
+        senderRole: 'planner',
+        targetRole: 'builder',
+        content: 'Read the foreign design.',
+        attachedArtifactIds: [foreignId],
+      })
+    ).rejects.toThrow(/ACCESS_DENIED/);
+
+    const handoffs = await t.run(async (ctx) =>
+      ctx.db
+        .query('chatroom_messages')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .filter((q) => q.eq(q.field('type'), 'handoff'))
+        .collect()
+    );
+    expect(handoffs).toHaveLength(0);
+    const task = await t.run(async (ctx) => ctx.db.get('chatroom_tasks', taskId));
+    expect(task?.status).toBe('in_progress');
+  });
+});

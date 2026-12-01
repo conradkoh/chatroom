@@ -545,15 +545,20 @@ function enforcedHandoffRejection(
 }
 
 /**
- * Refuses a handoff that references an artifact owned by another room.
+ * Refuses a handoff whose document references resolve to nothing, or to an
+ * artifact another room owns.
  *
- * The invariant is room-scoped, not session-scoped: a message may reference only the artifacts of
- * the chatroom it is written to, so a breakout session cannot carry a parent (or sibling) artifact
- * id into its own room. Authorization, so it throws rather than returning a `HandoffResult`, and it
- * runs before any write, leaving tasks, messages, attachments and usage untouched.
+ * The invariant is room-scoped, not session-scoped: a message may reference only
+ * the artifacts of the chatroom it is written to, so a breakout session cannot
+ * carry a parent (or sibling) artifact id into its own room. The CLI resolves every
+ * `--attach-document` value before it calls the gateway, so this is the
+ * authoritative guard rather than the first check. Authorization, so it throws
+ * rather than returning a `HandoffResult`, and it runs before any write, leaving
+ * tasks, messages, attachments and usage untouched.
  *
- * A missing row is not judged here: `artifacts.validateArtifactIds` reports existence, and there is
- * no owning room to compare.
+ * Refusal order within a reference: missing row (`DOCUMENT_NOT_FOUND`) before
+ * foreign row (`ACCESS_DENIED`), so an id that names nothing never reports as a
+ * permission failure.
  */
 async function assertAttachedArtifactsInRoom(
   ctx: MutationCtx,
@@ -564,12 +569,15 @@ async function assertAttachedArtifactsInRoom(
 ): Promise<void> {
   if (!input.artifactIds || input.artifactIds.length === 0) return;
 
-  const rows = await Promise.all(
-    input.artifactIds.map((artifactId) => ctx.db.get('chatroom_artifacts', artifactId))
-  );
-
-  for (const row of rows) {
-    if (row && row.chatroomId !== input.chatroomId) {
+  for (const artifactId of input.artifactIds) {
+    const row = await ctx.db.get('chatroom_artifacts', artifactId);
+    if (row === null) {
+      throw new ConvexError({
+        code: 'DOCUMENT_NOT_FOUND',
+        message: `Document not found: ${artifactId}`,
+      });
+    }
+    if (row.chatroomId !== input.chatroomId) {
       throw new ConvexError({
         code: 'ACCESS_DENIED',
         message: 'Access denied: an attached artifact belongs to another chatroom',
