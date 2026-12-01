@@ -269,13 +269,122 @@ describe('DocumentsView', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('moves the selection with the arrow keys', async () => {
+  it('moves the selection with the arrow keys, Home and End', async () => {
     renderView();
 
-    rows()[0]!.focus();
-    await userEvent.keyboard('{ArrowDown}');
-
+    rows()[2]!.focus();
+    await userEvent.keyboard('{ArrowUp}');
     expect(rows()[1]).toHaveAttribute('aria-current', 'true');
+
+    await userEvent.keyboard('{Home}');
+    expect(rows()[0]).toHaveAttribute('aria-current', 'true');
+
+    await userEvent.keyboard('{End}');
+    expect(rows()[3]).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('keeps the open document in the reader when a newer version of it lands', async () => {
+    listResult = [
+      entry({
+        id: 'doc-prd',
+        groupId: 'group-prd',
+        kind: 'prd',
+        version: 2,
+        createdAt: 4_000,
+        description: 'Release notes',
+      }),
+      entry({ id: 'doc-note', groupId: 'group-note', createdAt: 2_000, description: 'Scratch' }),
+    ];
+    docResult = view({
+      id: 'doc-prd',
+      groupId: 'group-prd',
+      kind: 'prd',
+      version: 2,
+      content: '# Release notes',
+    });
+    versionsResult = chain('doc-prd', [1, 2]);
+    const { rerender } = renderView();
+    await userEvent.click(rows()[0]!);
+    expect(split().getByTestId('documents-detail-title')).toHaveTextContent('Release notes');
+
+    // `documents.revise`: the group keeps one latest row, so the id changes and nothing else.
+    listResult = [
+      entry({
+        id: 'doc-prd-v3',
+        groupId: 'group-prd',
+        kind: 'prd',
+        version: 3,
+        createdAt: 5_000,
+        description: 'Release notes',
+      }),
+      entry({ id: 'doc-note', groupId: 'group-note', createdAt: 2_000, description: 'Scratch' }),
+    ];
+    docResult = view({
+      id: 'doc-prd-v3',
+      groupId: 'group-prd',
+      kind: 'prd',
+      version: 3,
+      content: '# Release notes v3',
+    });
+    versionsResult = chain('doc-prd-v3', [1, 2, 3]);
+    rerender(<DocumentsView chatroomId={CHATROOM_ID} />);
+
+    expect(split().queryByTestId('documents-detail-empty')).not.toBeInTheDocument();
+    expect(split().getByTestId('documents-detail-title')).toHaveTextContent('Release notes');
+    expect(rows()[0]).toHaveAttribute('data-document-id', 'doc-prd-v3');
+    expect(rows()[0]).toHaveAttribute('aria-current', 'true');
+    expect(within(rows()[0]!).getByText('v3')).toBeInTheDocument();
+    expect(split().getByTestId('documents-new-strip')).toHaveTextContent(
+      '1 document updated since you last looked'
+    );
+    expect(
+      within(split().getByTestId('documents-detail')).getByTestId('document-markdown')
+    ).toHaveTextContent('Release notes v3');
+  });
+
+  it('dismisses the new-document strip without moving the list', async () => {
+    const { rerender } = renderView();
+    await userEvent.click(rows()[0]!);
+    expect(split().getByTestId('documents-detail-title')).toHaveTextContent('Release notes');
+
+    listResult = [
+      entry({ id: 'doc-new', description: 'Handoff notes C', createdAt: 5_000 }),
+      ...ENTRIES,
+    ];
+    rerender(<DocumentsView chatroomId={CHATROOM_ID} />);
+    const strip = split().getByTestId('documents-new-strip');
+    const before = rowIds();
+    expect(strip).toHaveTextContent('1 document updated since you last looked');
+
+    await userEvent.click(within(strip).getByRole('button', { name: 'Dismiss' }));
+
+    expect(split().queryByTestId('documents-new-strip')).not.toBeInTheDocument();
+    expect(rowIds()).toEqual(before);
+    expect(split().getByTestId('documents-detail-title')).toHaveTextContent('Release notes');
+  });
+
+  it('resets every mounted list when Show newest runs', async () => {
+    const { rerender } = renderView();
+    listResult = [
+      entry({ id: 'doc-new', description: 'Handoff notes C', createdAt: 5_000 }),
+      ...ENTRIES,
+    ];
+    rerender(<DocumentsView chatroomId={CHATROOM_ID} />);
+
+    const splitList = split().getByTestId('documents-list');
+    const singleList = within(screen.getByTestId('documents-single')).getByTestId('documents-list');
+    splitList.scrollTop = 200;
+    singleList.scrollTop = 200;
+
+    await userEvent.click(
+      within(split().getByTestId('documents-new-strip')).getByRole('button', {
+        name: 'Show newest',
+      })
+    );
+
+    // Both branches mount under jsdom (no container queries), and each owns its own element.
+    expect(splitList.scrollTop).toBe(0);
+    expect(singleList.scrollTop).toBe(0);
   });
 
   it('reacts to a publish with a strip that keeps the selection', async () => {
