@@ -153,7 +153,11 @@ function DocumentViewerData({ target }: { target: DocumentViewerTarget }) {
   return (
     <>
       <div className="sticky top-0 z-10 flex flex-col gap-2 border-b border-chatroom-border bg-chatroom-bg-tertiary px-4 py-2 sm:flex-row sm:items-center sm:justify-between">
-        <DocumentCitation documentId={view.artifactId} version={view.displayVersion} />
+        <DocumentCitation
+          documentId={view.artifactId}
+          version={view.displayVersion}
+          latestVersion={latestVersion}
+        />
         <div className="flex min-w-0 items-center gap-2">
           <span className={DOCUMENT_META_LABEL}>Version</span>
           <DocumentVersionPicker

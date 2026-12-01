@@ -29,6 +29,8 @@ The handoff message was the only carrier of specialist substance. A specialist w
 
 13. **The display label is the artifact's `description`.** `publishDocument` writes `description = supplied description | first unfenced H1 | filename stem | 'Untitled document'` (whitespace-collapsed, 80-character word-boundary truncation), and `reviseDocument` re-derives it from the version it writes because `revise` carries no description flag; a supplied description is version metadata, not group metadata. The timeline row's `documentLabel` is the same string, so `chatroom_artifacts.description === chatroom_messages.documentLabel` for every version this feature writes, and `documents.list`'s existing projection carries the label to the per-room surface with no new field, query or body read. Pre-feature artifacts keep the filename-stem/kind fallback. One `documentFilenameStem` helper in `entities/document.ts` is shared by the writer and the webapp fallback.
 
+14. **`<documentId>@<version>` names the version it was taken from.** `chatroom document read --document-id <id>` resolves any version id to the group's latest row and prints that row's `Document ID`/`Version`; `--expect-version <version>` is what makes the difference visible. The viewer copies the pinned pair for the version on screen and states the resolution beside it (`Resolves to v<n> (current version)`) without putting the resolution into the copied text. A citation is therefore a pin, not a pointer to the group.
+
 ## Consequences
 
 - Prompts render kind literals from the entity and never restate the author matrix (see [Per-team prompt isolation](/architecture/team-prompt-isolation.md)).

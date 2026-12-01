@@ -12,10 +12,12 @@ import { useCopyToClipboard } from '@/hooks/useCopyToClipboard';
 export interface DocumentCitationProps {
   documentId: string | null;
   version: number | null;
+  /** The group's current version; the resolution note renders only when `version` is older. */
+  latestVersion?: number | undefined;
 }
 
 // fallow-ignore-next-line complexity
-export function DocumentCitation({ documentId, version }: DocumentCitationProps) {
+export function DocumentCitation({ documentId, version, latestVersion }: DocumentCitationProps) {
   const { copiedKey, failedKey, copy } = useCopyToClipboard();
   const citation =
     documentId && version !== null ? formatDocumentCitation(documentId, version) : null;
@@ -45,6 +47,11 @@ export function DocumentCitation({ documentId, version }: DocumentCitationProps)
           onCopy={onCopy}
           className="h-6 px-1.5"
         />
+      )}
+      {latestVersion !== undefined && version !== null && version !== latestVersion && (
+        <span data-testid="document-citation-resolution" className={DOCUMENT_META_LABEL}>
+          {`Resolves to v${latestVersion} (current version)`}
+        </span>
       )}
       <span role="status" aria-live="polite" className="sr-only">
         {citationAnnouncement(copied, failed)}

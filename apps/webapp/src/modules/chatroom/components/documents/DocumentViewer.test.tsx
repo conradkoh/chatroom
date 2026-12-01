@@ -130,6 +130,7 @@ describe('DocumentViewer', () => {
     expect(screen.getByTestId('document-markdown')).toHaveTextContent('Release notes v1');
     expect(screen.getByTestId('document-citation')).toHaveTextContent('a1@1');
     expect(screen.getByTestId('document-version-static')).toHaveTextContent('v1 (latest)');
+    expect(screen.queryByTestId('document-citation-resolution')).not.toBeInTheDocument();
     expect(screen.queryByText('Newer version exists')).not.toBeInTheDocument();
   });
 
@@ -138,6 +139,8 @@ describe('DocumentViewer', () => {
 
     expect(screen.getByTestId('document-markdown')).toHaveTextContent('Release notes v3');
     expect(screen.getByTestId('document-citation')).toHaveTextContent('a3@3');
+    // The `Newer version exists` notice already states the relationship, so no resolution line.
+    expect(screen.queryByTestId('document-citation-resolution')).not.toBeInTheDocument();
     expect(screen.getByText('Newer version exists')).toBeInTheDocument();
     expect(screen.getByText(/You opened version 1/)).toBeInTheDocument();
     expect(screen.getByText(/now at version 3/)).toBeInTheDocument();
@@ -150,11 +153,24 @@ describe('DocumentViewer', () => {
     await userEvent.click(screen.getByRole('button', { name: 'View version 1' }));
     expect(screen.getByTestId('document-markdown')).toHaveTextContent('Release notes v1');
     expect(screen.getByTestId('document-citation')).toHaveTextContent('a1@1');
+    expect(screen.getByTestId('document-citation-resolution')).toHaveTextContent(
+      'Resolves to v3 (current version)'
+    );
     expect(screen.getByText('Viewing an older version')).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Show latest version' }));
     expect(screen.getByTestId('document-markdown')).toHaveTextContent('Release notes v3');
     expect(screen.getByTestId('document-citation')).toHaveTextContent('a3@3');
+    expect(screen.queryByTestId('document-citation-resolution')).not.toBeInTheDocument();
+  });
+
+  it('copies the pinned pair for the version on screen, without the resolution', async () => {
+    renderViewer();
+    await userEvent.click(screen.getByRole('button', { name: 'View version 1' }));
+
+    await userEvent.click(screen.getByTestId('document-copy-citation'));
+
+    expect(writeText).toHaveBeenCalledWith('a1@1');
   });
 
   it('copies the exact citation token and announces success', async () => {
@@ -190,6 +206,7 @@ describe('DocumentViewer', () => {
     expect(screen.getByText('Document unavailable')).toBeInTheDocument();
     expect(screen.getByText('This document is not available in this room.')).toBeInTheDocument();
     expect(screen.getByText('Citation unavailable')).toBeInTheDocument();
+    expect(screen.queryByTestId('document-citation-resolution')).not.toBeInTheDocument();
     expect(screen.getByTestId('document-retry')).toBeInTheDocument();
   });
 
@@ -200,6 +217,7 @@ describe('DocumentViewer', () => {
     expect(screen.getByText('Document unavailable')).toBeInTheDocument();
     expect(screen.getByText('This document is not available in this room.')).toBeInTheDocument();
     expect(screen.getByTestId('document-citation')).toHaveTextContent('doc-1@1');
+    expect(screen.queryByTestId('document-citation-resolution')).not.toBeInTheDocument();
     expect(screen.getByTestId('document-retry')).toBeInTheDocument();
     expect(screen.queryByTestId('document-markdown')).not.toBeInTheDocument();
   });
