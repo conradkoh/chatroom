@@ -1485,6 +1485,19 @@ describe('listPageMessages — document previews', () => {
       expect(message?.content).toContain('Cite as:');
     }
     expect(byId.get(legacy)?.documentVersion).toBeUndefined();
+
+    // Absence must prove the read, not the budget: only rows with a pinned id and
+    // version are preview candidates, and this set has to stay inside the six-slot
+    // budget or the oldest degraded row could drop out and the test would stop
+    // proving missing-artifact omission.
+    const eligible = result.page.filter(
+      (message) =>
+        message.type === 'document' &&
+        message.documentId !== undefined &&
+        message.documentVersion !== undefined
+    );
+    expect(eligible.length).toBeLessThanOrEqual(6);
+
     expect(byId.get(healthy)?.documentPreview).toEqual({
       version: 1,
       text: 'Own body.',
