@@ -10,15 +10,30 @@ From the repo root:
 pnpm local
 ```
 
-Opens a browser UI — no child processes start until you click **Start Stack**.
+Starts the manager and opens its UI in your browser. No child processes start until you click **Start Stack**.
+
+The monorepo dev command also starts this manager, without touching your browser:
+
+```bash
+pnpm dev
+```
+
+Both entry points print the manager URL, so you can click it from the terminal (for example in VS Code):
+
+```
+Local dev manager UI: http://localhost:3847
+```
+
+Only an explicit launch-time input opens the browser: `--open-browser` or `LOCAL_OPEN_BROWSER=1`. `pnpm local` passes `--open-browser` for you; `pnpm dev` does not.
 
 ## Configuration
 
 ### Launch-time (CLI / env)
 
-| Flag             | Env var              | Default | Description          |
-| ---------------- | -------------------- | ------- | -------------------- |
-| `--manager-port` | `LOCAL_MANAGER_PORT` | 3847    | Local dev manager UI |
+| Flag             | Env var              | Default | Description                                    |
+| ---------------- | -------------------- | ------- | ---------------------------------------------- |
+| `--manager-port` | `LOCAL_MANAGER_PORT` | 3847    | Local dev manager UI                           |
+| `--open-browser` | `LOCAL_OPEN_BROWSER` | off     | Open the manager URL in the browser on startup |
 
 ### Runtime (UI)
 
