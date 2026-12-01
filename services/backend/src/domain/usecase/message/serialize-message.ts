@@ -1,3 +1,8 @@
+import {
+  documentBlockModel,
+  renderLinearDocumentBlock,
+  renderXmlDocumentBlock,
+} from './document-history';
 import { renderDeliveryAttachmentsBlock } from '../../../../prompts/attachments/render-delivery-attachments';
 import { escapeXmlAttribute, escapeXmlText } from '../../../../prompts/attachments/xml';
 import type { Message } from '../../entities/message';
@@ -68,6 +73,23 @@ function linearAttachments(message: Message, options: SerializeMessageOptions): 
   return block ? `${block}\n` : '';
 }
 
+/** Appended after the stored content so a document file's existing prefix is unchanged. */
+function linearDocumentBlock(message: Message, options: SerializeMessageOptions): string {
+  const model = documentBlockModel(message);
+  return model === null
+    ? ''
+    : `\n\n${renderLinearDocumentBlock(model, attachmentContext(options))}`;
+}
+
+function contextDocumentLines(
+  message: Message,
+  options: SerializeMessageOptions,
+  indent: string
+): string[] {
+  const model = documentBlockModel(message);
+  return model === null ? [] : renderXmlDocumentBlock(model, attachmentContext(options), indent);
+}
+
 /** Types whose linear header names the type; `context-xml`/`task-origin` handle themselves. */
 function isTaggedLinearType(type: Message['type']): boolean {
   return type === 'plan' || type === 'grounding' || type === 'document';
@@ -78,7 +100,7 @@ function serializeLinearMessage(message: Message, options: SerializeMessageOptio
   // Header order: type tag first (intrinsic to the message), then the sender-agent snapshot.
   const typeTag = isTaggedLinearType(message.type) ? ` | type=${message.type}` : '';
   const header = `${new Date(message._creationTime).toISOString()} | ${message.senderRole}${target}${typeTag}${linearSenderAgentSuffix(message.senderAgent)}`;
-  return `${header}\n${linearAttachments(message, options)}\n${message.content}`;
+  return `${header}\n${linearAttachments(message, options)}\n${message.content}${linearDocumentBlock(message, options)}`;
 }
 
 function serializeTaskOriginMessage(message: Message): string {
@@ -98,6 +120,7 @@ function serializeContextXmlMessage(message: Message, options: SerializeMessageO
     `${indent}<message-content>`,
     `${indent}${indent}${escapeXmlText(message.content)}`,
     `${indent}</message-content>`,
+    ...contextDocumentLines(message, options, indent),
     `</message>`,
   ]
     .filter(Boolean)

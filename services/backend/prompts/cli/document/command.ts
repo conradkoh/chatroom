@@ -1,9 +1,11 @@
+// fallow-ignore-file code-duplication
 /**
  * Command generators for the `document` CLI group.
  *
  * Single source of truth for every `chatroom document …` example and actual
- * command, mirroring `cli/plan/command.ts`. Consumed by `cli/document/guidance.ts`
- * and the specialist role bodies/handoff templates.
+ * command, mirroring `cli/plan/command.ts`. The two files share the placeholder
+ * defaults and command shape by convention, not by a shared module, so each
+ * group's flags stay readable in one place.
  */
 
 import { cliCommand } from '../command-surface';
@@ -27,9 +29,10 @@ export interface DocumentReviseParams {
 export interface DocumentReadParams {
   cli?: string | undefined;
   chatroomId?: string | undefined;
+  role?: string | undefined;
   documentId?: string | undefined;
-  /** Version the package cited; printed as `--expect-version <n>`. */
-  expectVersion?: string | undefined;
+  /** `undefined` keeps the `<n>` placeholder (prompt examples); `null` omits the flag. */
+  expectVersion?: string | null | undefined;
 }
 
 function valueOrDefault(value: string | undefined, fallback: string): string {
@@ -72,13 +75,26 @@ export function documentReviseCommand(params: DocumentReviseParams = {}): string
 }
 
 export function documentReadCommand(params: DocumentReadParams = {}): string {
-  const cli = valueOrDefault(params.cli, 'chatroom');
-  const chatroomId = valueOrDefault(params.chatroomId, '<chatroom-id>');
+  const { cli, chatroomId, role } = commandDefaults(params);
   const documentId = valueOrDefault(params.documentId, '<documentId>');
-  const expectVersion = valueOrDefault(params.expectVersion, '<n>');
+  const roleFlag = params.role === undefined ? '' : ` --role="${role}"`;
+  const expectFlag =
+    params.expectVersion === null ? '' : ` --expect-version "${params.expectVersion ?? '<n>'}"`;
   return cliCommand(
     cli,
     'document',
-    `read --chatroom-id="${chatroomId}" --document-id "${documentId}" --expect-version "${expectVersion}"`
+    `read --chatroom-id="${chatroomId}"${roleFlag} --document-id "${documentId}"${expectFlag}`
   );
+}
+
+/** The `document list` hint printed when a document row cannot be read. */
+export function documentListCommand(
+  params: {
+    cli?: string | undefined;
+    chatroomId?: string | undefined;
+    role?: string | undefined;
+  } = {}
+): string {
+  const { cli, chatroomId, role } = commandDefaults(params);
+  return cliCommand(cli, 'document', `list --chatroom-id="${chatroomId}" --role="${role}"`);
 }

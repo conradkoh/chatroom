@@ -298,6 +298,110 @@ describe('linear document tagging', () => {
   });
 });
 
+describe('document body block', () => {
+  const base: Message = {
+    _id: 'd1',
+    _creationTime: 0,
+    senderRole: 'architect',
+    type: 'document',
+    content: '**Release notes** (design, version 2)\n\nCite as: doc123@2',
+    documentId: 'doc123',
+    documentGroupId: 'group-1',
+    documentVersion: 2,
+    documentKind: 'design',
+    documentLabel: 'Release notes',
+  };
+  const rendered: Message = {
+    ...base,
+    documentBody: {
+      status: 'rendered',
+      version: 2,
+      currentVersion: 3,
+      text: '# Release notes\n\nBody text.',
+      truncated: false,
+    },
+  };
+  const options = {
+    profile: 'linear' as const,
+    chatroomId: 'c',
+    role: 'architect',
+  };
+
+  it('appends the linear block after the stored content', () => {
+    const output = serializeMessage(rendered, options);
+
+    expect(output.split('\n')[0]).toBe('1970-01-01T00:00:00.000Z | architect | type=document');
+    expect(output).toContain(base.content);
+    expect(output).toContain(`${base.content}\n\n[document doc123@2]`);
+    expect(output).toContain('Kind: design');
+    expect(output).toContain('Version: 2 (current version: 3)');
+    expect(output).toContain('Body:');
+    expect(output).toContain('# Release notes');
+    expect(output).toContain('[/document]');
+  });
+
+  it('inserts the context-xml block after </message-content>', () => {
+    const xml = serializeMessage(rendered, { ...options, profile: 'context-xml' });
+
+    expect(xml).toContain('from="architect"');
+    expect(xml).toContain('type="document"');
+    expect(xml).toContain('Cite as: doc123@2');
+    const contentEnd = xml.indexOf('</message-content>');
+    const blockStart = xml.indexOf('<document document-id="doc123" status="rendered">');
+    const messageEnd = xml.lastIndexOf('</message>');
+    expect(contentEnd).toBeGreaterThan(-1);
+    expect(blockStart).toBeGreaterThan(contentEnd);
+    expect(messageEnd).toBeGreaterThan(blockStart);
+  });
+
+  it('states an unavailable pinned document instead of a body', () => {
+    const unavailable: Message = {
+      ...base,
+      documentBody: { status: 'unavailable', version: 2 },
+    };
+    const linear = serializeMessage(unavailable, options);
+    expect(linear).toContain('Body: unavailable');
+    expect(linear).not.toContain('Read:');
+
+    const xml = serializeMessage(unavailable, { ...options, profile: 'context-xml' });
+    expect(xml).toContain('status="unavailable"');
+    expect(xml).toContain('<note>Document unavailable in this room.</note>');
+    expect(xml).toContain('<list-command>');
+  });
+
+  it('states a row outside the history document budget', () => {
+    const outside: Message = {
+      ...base,
+      documentBody: { status: 'not-rendered', version: 2 },
+    };
+    const linear = serializeMessage(outside, options);
+    expect(linear).toContain('Read: chatroom document read');
+    expect(linear).toContain('Body: not rendered: history document budget');
+
+    const xml = serializeMessage(outside, { ...options, profile: 'context-xml' });
+    expect(xml).toContain('status="not-rendered"');
+    expect(xml).toContain('Body not rendered: the history document budget');
+    expect(xml).toContain('<read-command>');
+  });
+
+  it('serialises a row without a body exactly as before in both profiles', () => {
+    expect(serializeMessage(base, options)).toBe(
+      `1970-01-01T00:00:00.000Z | architect | type=document\n\n${base.content}`
+    );
+    expect(serializeMessage(base, { ...options, profile: 'context-xml' })).toBe(
+      serializeMessage({ ...base, documentBody: undefined }, { ...options, profile: 'context-xml' })
+    );
+    expect(serializeMessage(base, { ...options, profile: 'context-xml' })).not.toContain(
+      '<document document-id'
+    );
+  });
+
+  it('leaves the task-origin profile free of the block', () => {
+    expect(serializeMessage(rendered, { profile: 'task-origin' })).not.toContain('[document');
+    expect(serializeMessage(rendered, { profile: 'task-origin' })).not.toContain('<document ');
+  });
+});
+
 describe('handoff end-to-end', () => {
   it('renders a handoff row with a snapshot as a linear header', () => {
     const row: Message = {

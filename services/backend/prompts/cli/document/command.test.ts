@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'vitest';
 
-import { documentPublishCommand, documentReadCommand, documentReviseCommand } from './command';
+import {
+  documentListCommand,
+  documentPublishCommand,
+  documentReadCommand,
+  documentReviseCommand,
+} from './command';
 
 describe('document command generators', () => {
   test('publish names the kind and the file, with placeholders by default', () => {
@@ -38,5 +43,25 @@ describe('document command generators', () => {
     ).toBe(
       'chatroom document read --chatroom-id="room-1" --document-id "doc-9" --expect-version "3"'
     );
+  });
+
+  test('read carries the role and can omit the version pin', () => {
+    expect(
+      documentReadCommand({
+        chatroomId: 'room-1',
+        role: 'builder',
+        documentId: 'doc-9',
+        expectVersion: null,
+      })
+    ).toBe('chatroom document read --chatroom-id="room-1" --role="builder" --document-id "doc-9"');
+  });
+
+  test('list names the room and the role', () => {
+    expect(documentListCommand()).toBe(
+      'chatroom document list --chatroom-id="<chatroom-id>" --role="<role>"'
+    );
+    expect(
+      documentListCommand({ cli: 'chatroom breakout', chatroomId: 'room-1', role: 'builder' })
+    ).toBe('chatroom breakout document list --chatroom-id="room-1" --role="builder"');
   });
 });
