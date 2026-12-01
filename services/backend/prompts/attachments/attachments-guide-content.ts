@@ -1,5 +1,3 @@
-import { cliCommand } from '../cli/command-surface';
-
 /** Loaded from ATTACHMENTS_GUIDE.md — keep in sync (see attachments-guide-content.test.ts). */
 
 // fallow-ignore-next-line unused-export
@@ -14,14 +12,14 @@ End-to-end steps for adding a new message attachment type to Chatroom.
 
 ## 1. Attachment kinds
 
-| Kind     | Schema field             | Compose (webapp)                            | Primary delivery       | Task read |
-| -------- | ------------------------ | ------------------------------------------- | ---------------------- | --------- |
-| task     | \`attachedTaskIds\`        | ✅ chip                                     | ✅ \`<attachments>\` XML | ✅ XML    |
-| backlog  | \`attachedBacklogItemIds\` | ✅ chip                                     | ✅ \`<attachments>\` XML | ✅ XML    |
-| message  | \`attachedMessageIds\`     | ✅ chip                                     | ✅ \`<attachments>\` XML | ✅ XML    |
-| snippet  | \`attachedSnippets\`       | ✅ chip + Cmd+I                             | ✅ \`<attachments>\` XML | ✅ XML    |
-| artifact | \`attachedArtifactIds\`    | ❌ reserved                                 | ❌ reserved            | ❌        |
-| file     | \`attachedFileIds\`        | ❌ (agent → user only; CLI \`--attach-file\`) | ❌ reserved            | ❌        |
+| Kind     | Schema field             | Compose (webapp)                            | Primary delivery                                          | Task read |
+| -------- | ------------------------ | ------------------------------------------- | --------------------------------------------------------- | --------- |
+| task     | \`attachedTaskIds\`        | ✅ chip                                     | ✅ \`<attachments>\` XML                                    | ✅ XML    |
+| backlog  | \`attachedBacklogItemIds\` | ✅ chip                                     | ✅ \`<attachments>\` XML                                    | ✅ XML    |
+| message  | \`attachedMessageIds\`     | ✅ chip                                     | ✅ \`<attachments>\` XML                                    | ✅ XML    |
+| snippet  | \`attachedSnippets\`       | ✅ chip + Cmd+I                             | ✅ \`<attachments>\` XML                                    | ✅ XML    |
+| document | \`attachedArtifactIds\`    | ❌ (agent → agent; CLI \`--attach-document\`) | ✅ \`<attachments>\` XML (identity + read command, no body) | ❌        |
+| file     | \`attachedFileIds\`        | ❌ (agent → user only; CLI \`--attach-file\`) | ❌ reserved                                               | ❌        |
 
 **Policy notes**
 
@@ -175,7 +173,7 @@ export const DELIVERY_ATTACHMENT_FIELD_MAP = {
   attachedBacklogItemIds: 'backlog',
   attachedMessageIds: 'message',
   attachedSnippets: 'snippet',
-  attachedArtifactIds: 'artifact', // reserved — no renderer yet
+  attachedArtifactIds: 'document',
   attachedTaskIds: 'task',
 } as const;
 \`\`\`
@@ -231,8 +229,8 @@ Add a kind to \`PRIMARY_DELIVERY_ATTACHMENT_KINDS\` and \`PRIMARY_DELIVERY_INPUT
     <content>Add login page</content>
     <hint>Work on this item.</hint>
     <interactions>
-      <interaction type="command">Once this task is complete (implemented, verified end-to-end, PR raised for user review), run: ${cliCommand('chatroom', 'backlog', 'mark-for-review --chatroom-id="..." --role="..." --backlog-item-id=item-111')} — this moves the task to pending review. Do not use complete.</interaction>
-      <interaction type="command">For any other backlog action, activate the backlog skill for the full command reference and lifecycle rules: ${cliCommand('chatroom', 'skill', 'activate backlog --chatroom-id="..." --role="..."')}</interaction>
+      <interaction type="command">Once this task is complete (implemented, verified end-to-end, PR raised for user review), run: chatroom backlog mark-for-review --chatroom-id="..." --role="..." --backlog-item-id=item-111 — this moves the task to pending review. Do not use complete.</interaction>
+      <interaction type="command">For any other backlog action, activate the backlog skill for the full command reference and lifecycle rules: chatroom skill activate backlog --chatroom-id="..." --role="..."</interaction>
     </interactions>
   </attachment>
 \`\`\`
