@@ -7,8 +7,10 @@
  *
  * Constraints:
  * - Pure: no Convex runtime import, no `ctx`.
- * - `documentMessageFields` returns the whole insert payload with all five
- *   document columns set; it is the only writer of `type: 'document'` rows.
+ * - `documentMessageFields` takes the already-resolved label and returns the whole
+ *   insert payload with all five document columns set; it is the only writer of
+ *   `type: 'document'` rows. One derivation per write: `resolveDocumentLabel` runs
+ *   once in the use case and the same string reaches both the artifact and the row.
  * - Fence tracking follows the rule `grounding/validate-grounding.ts` documents
  *   (a fence closes on the same character at least as long as its opener);
  *   that tracker is private to its file, so the rule is honoured here, not shared.
@@ -17,7 +19,12 @@
 import type { WithoutSystemFields } from 'convex/server';
 
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
-import { formatDocumentCitation, normalizeRole, type DocumentKind } from '../../entities/document';
+import {
+  documentFilenameStem,
+  formatDocumentCitation,
+  normalizeRole,
+  type DocumentKind,
+} from '../../entities/document';
 
 /** Longest label the collapsed row shows before truncation. */
 // fallow-ignore-next-line unused-export
@@ -44,13 +51,20 @@ export interface DocumentMessageFieldsInput {
   /** Raw caller role; normalised inside so the row matches `chatroom_artifacts.authorRole`. */
   senderRole: string;
   kind: DocumentKind;
-  /** The stored document markdown, used only to derive the label. */
-  content: string;
-  /** The effective filename stored on the artifact (already defaulted by the caller). */
-  filename: string;
+  /** The label resolved for this version; also written to the artifact's `description`. */
+  label: string;
   documentId: Id<'chatroom_artifacts'>;
   groupId: string;
   version: number;
+}
+
+export interface DocumentLabelInput {
+  /** Caller-supplied display label; blank or absent falls back to the content title. */
+  description?: string | undefined;
+  /** The stored document markdown (already trimmed by the caller). */
+  content: string;
+  /** The effective filename stored on the artifact. */
+  filename: string;
 }
 
 interface OpenFence {
@@ -125,20 +139,30 @@ function truncateLabel(text: string): string {
   return `${cut.trimEnd()}…`;
 }
 
-/** The filename's basename without its last extension. */
-function filenameStem(filename: string): string {
-  const base = filename.slice(filename.lastIndexOf('/') + 1).trim();
-  const dot = base.lastIndexOf('.');
-  return (dot > 0 ? base.slice(0, dot) : base).replace(/\s+/g, ' ').trim();
-}
-
 // fallow-ignore-next-line unused-export
 export function deriveDocumentLabel(content: string, filename: string): string {
   const lines = content.replace(/\r\n/g, '\n').split('\n');
   const fromHeading = truncateLabel(firstHeadingLabel(withoutFrontmatter(lines)));
   if (fromHeading.length > 0) return fromHeading;
-  const fromFilename = truncateLabel(filenameStem(filename));
+  const fromFilename = truncateLabel(documentFilenameStem(filename) ?? '');
   return fromFilename.length > 0 ? fromFilename : UNTITLED_DOCUMENT_LABEL;
+}
+
+/** Collapse every whitespace run to one space and trim. */
+function collapseWhitespace(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * The version's display label: description → first unfenced H1 → filename stem → 'Untitled document'.
+ *
+ * A supplied description is an author override, so it is only whitespace-collapsed and
+ * truncated — not markdown-stripped — and it is truncated exactly like a heading, so the
+ * panel label and the collapsed row can never differ in length.
+ */
+export function resolveDocumentLabel(input: DocumentLabelInput): string {
+  const supplied = truncateLabel(collapseWhitespace(input.description ?? ''));
+  return supplied.length > 0 ? supplied : deriveDocumentLabel(input.content, input.filename);
 }
 
 // fallow-ignore-next-line unused-export
@@ -158,7 +182,7 @@ export function documentMessageFields(
     groupId: input.groupId,
     version: input.version,
     kind: input.kind,
-    label: deriveDocumentLabel(input.content, input.filename),
+    label: input.label,
   };
   return {
     chatroomId: input.chatroomId,

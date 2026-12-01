@@ -1,3 +1,4 @@
+import { documentFilenameStem } from '@workspace/backend/src/domain/entities/document';
 import { ConvexError } from 'convex/values';
 
 export interface DocumentVersionEntry {
@@ -46,19 +47,9 @@ export interface DocumentListEntry {
   createdAt: number;
 }
 
-/** The filename's basename without its last extension; `null` when no usable stem is left. */
-// Exported for the surface-label unit tests; production uses it through documentSurfaceLabel.
-// fallow-ignore-next-line unused-export
-export function documentFilenameStem(filename?: string): string | null {
-  const base = filename?.split('/').pop()?.trim() ?? '';
-  const dot = base.lastIndexOf('.');
-  const stem = (dot > 0 ? base.slice(0, dot) : base).trim();
-  return stem || null;
-}
-
 /**
- * `documents.list` carries no publish-time H1 label, so the surface derives one:
- * description → filename stem → generated kind label. Never a body read.
+ * A published document carries its own label in `description`; the stem and kind fallbacks
+ * exist only for artifacts written before the label contract (PRD R6).
  */
 export function documentSurfaceLabel(
   entry: Pick<DocumentListEntry, 'kind' | 'filename' | 'description'>

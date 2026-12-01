@@ -14,6 +14,7 @@ import {
   DOCUMENT_READ_KINDS,
   defaultDocumentKindForRole,
   describeDocumentAuthors,
+  documentFilenameStem,
   formatDocumentCitation,
   isDocumentAuthor,
   isDocumentKind,
@@ -111,5 +112,21 @@ describe('formatDocumentCitation', () => {
   it('renders <id>@<version> exactly as the CLI prints it', () => {
     expect(formatDocumentCitation('abc123', 3)).toBe('abc123@3');
     expect(formatDocumentCitation('abc123', 1)).toBe('abc123@1');
+  });
+});
+
+describe('documentFilenameStem', () => {
+  it('drops the directory and the last extension', () => {
+    expect(documentFilenameStem('design.md')).toBe('design');
+    expect(documentFilenameStem('path/to/review-notes.md')).toBe('review-notes');
+    expect(documentFilenameStem('README')).toBe('README');
+    expect(documentFilenameStem('my   notes.md')).toBe('my notes');
+  });
+
+  it('returns null when no usable stem is left', () => {
+    expect(documentFilenameStem(undefined)).toBeNull();
+    expect(documentFilenameStem('')).toBeNull();
+    expect(documentFilenameStem('   ')).toBeNull();
+    expect(documentFilenameStem('.md')).toBeNull();
   });
 });

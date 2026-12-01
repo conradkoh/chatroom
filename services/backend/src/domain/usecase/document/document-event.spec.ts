@@ -4,10 +4,9 @@ import {
   buildDocumentMessageContent,
   deriveDocumentLabel,
   documentMessageFields,
+  resolveDocumentLabel,
 } from './document-event';
 import type { Id } from '../../../../convex/_generated/dataModel';
-
-const BODY_MARKER = 'BODY_MARKER_never_in_the_row';
 
 describe('deriveDocumentLabel', () => {
   it('takes the first unfenced H1', () => {
@@ -70,6 +69,71 @@ describe('deriveDocumentLabel', () => {
   });
 });
 
+describe('resolveDocumentLabel', () => {
+  it('prefers a supplied description, whitespace-collapsed', () => {
+    expect(
+      resolveDocumentLabel({
+        description: '  The   contract ',
+        content: '# Other title\n',
+        filename: 'design.md',
+      })
+    ).toBe('The contract');
+  });
+
+  it('does not strip markdown from a supplied description', () => {
+    expect(
+      resolveDocumentLabel({ description: '**Release** notes', content: '# Other\n', filename: '' })
+    ).toBe('**Release** notes');
+  });
+
+  it('falls through to the H1 when the description is blank', () => {
+    expect(
+      resolveDocumentLabel({
+        description: '   ',
+        content: '# Release notes\n',
+        filename: 'design.md',
+      })
+    ).toBe('Release notes');
+  });
+
+  it('truncates a supplied description at a word boundary with an ellipsis', () => {
+    const eightWords =
+      'aaaaaaaaa bbbbbbbbb ccccccccc ddddddddd eeeeeeeee fffffffff ggggggggg hhhhhhhhh';
+    expect(
+      resolveDocumentLabel({
+        description: `${eightWords} iiiiiiiii`,
+        content: '',
+        filename: '',
+      })
+    ).toBe(`${eightWords}…`);
+  });
+
+  it('truncates a description and a heading identically', () => {
+    const long = 'lorem ipsum dolor '.repeat(12).trim(); // 203 characters, no markdown
+    const fromDescription = resolveDocumentLabel({
+      description: long,
+      content: '',
+      filename: '',
+    });
+    const fromHeading = resolveDocumentLabel({ content: `# ${long}\n`, filename: '' });
+    expect(fromDescription).toBe(fromHeading);
+    expect(fromDescription.endsWith('…')).toBe(true);
+    expect(fromDescription.length).toBeLessThanOrEqual(81);
+  });
+
+  it('falls back to the filename stem when there is no description and no H1', () => {
+    expect(resolveDocumentLabel({ content: 'body only\n', filename: 'design.md' })).toBe('design');
+  });
+
+  it('uses the whole filename when it has no extension', () => {
+    expect(resolveDocumentLabel({ content: 'body only\n', filename: 'notes' })).toBe('notes');
+  });
+
+  it('falls back to a stable title when nothing yields a label', () => {
+    expect(resolveDocumentLabel({ content: '', filename: '' })).toBe('Untitled document');
+  });
+});
+
 describe('buildDocumentMessageContent', () => {
   it('renders the label line and the citation and nothing else', () => {
     expect(
@@ -91,8 +155,7 @@ describe('documentMessageFields', () => {
         chatroomId: 'room1' as Id<'chatroom_rooms'>,
         senderRole: 'Architect',
         kind: 'design',
-        content: `# Release notes\n\n${BODY_MARKER}\n`,
-        filename: 'design.md',
+        label: 'Release notes',
         documentId: 'doc123' as Id<'chatroom_artifacts'>,
         groupId: 'group-1',
         version: 1,

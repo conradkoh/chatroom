@@ -72,6 +72,19 @@ export function formatDocumentCitation(documentId: string, version: number): str
   return `${documentId}@${version}`;
 }
 
+/**
+ * The filename's basename without its last extension; `null` when no usable stem is left.
+ *
+ * One implementation for both sides of the wire: the writer's label fallback
+ * (`document-event.ts`) and the webapp's legacy-row surface fallback.
+ */
+export function documentFilenameStem(filename?: string | undefined): string | null {
+  const base = filename?.split('/').pop()?.trim() ?? '';
+  const dot = base.lastIndexOf('.');
+  const stem = (dot >= 0 ? base.slice(0, dot) : base).replace(/\s+/g, ' ').trim();
+  return stem.length > 0 ? stem : null;
+}
+
 /** True when `value` is a publishable document kind (so `plan`/`grounding` are rejected). */
 export function isDocumentKind(value: string): value is DocumentKind {
   return (DOCUMENT_KINDS as readonly string[]).includes(value);

@@ -197,6 +197,17 @@ describe('DocumentsPanel', () => {
     expect(labels).toEqual(['Release notes', 'handoff-notes', 'UX DESIGN']);
   });
 
+  it('renders the label a canonical publish wrote instead of the kind', () => {
+    listResult = [
+      entry({ id: 'prd-a', kind: 'prd', description: 'PRD: Documents in the room' }),
+      entry({ id: 'prd-b', kind: 'prd', description: 'PRD: Second document' }),
+    ];
+    renderPanel();
+
+    const labels = screen.getAllByTestId('documents-row-label').map((node) => node.textContent);
+    expect(labels).toEqual(['PRD: Documents in the room', 'PRD: Second document']);
+  });
+
   it('renders a legacy row with no special casing', () => {
     listResult = [entry({ id: 'legacy', kind: 'note', ownerRole: 'unknown' })];
     renderPanel();

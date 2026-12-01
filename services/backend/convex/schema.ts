@@ -1093,6 +1093,8 @@ export default defineSchema({
 
     // Artifact metadata
     filename: v.string(),
+    // The version's display label: a caller-supplied description at publish time, else the
+    // first H1 of `content`, else the filename stem (re-derived on every revision).
     description: v.optional(v.string()),
     mimeType: v.optional(v.string()), // Defaults to 'text/markdown' in mutations
 

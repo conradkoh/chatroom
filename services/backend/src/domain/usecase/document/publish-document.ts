@@ -13,9 +13,12 @@
  *   nothing: role → kind → author → content → PRD template → active task.
  * - `authorRole` is always the caller's `senderRole` (lower-cased); it is never an argument.
  * - The content is stored `trimEnd()`ed, exactly like plans and groundings.
+ * - `description` is the version's display label, not caller-only metadata: it is resolved
+ *   once here (supplied description → first unfenced H1 → filename stem → 'Untitled document')
+ *   and the same string is written to the artifact and to the timeline row's `documentLabel`.
  */
 
-import { documentMessageFields } from './document-event';
+import { documentMessageFields, resolveDocumentLabel } from './document-event';
 import {
   assertContentNotEmpty,
   assertDocumentTemplate,
@@ -58,6 +61,11 @@ export async function publishDocument(
 
   const storedContent = input.content.trimEnd();
   const filename = input.filename ?? `${input.kind}.md`;
+  const label = resolveDocumentLabel({
+    ...(input.description !== undefined ? { description: input.description } : {}),
+    content: storedContent,
+    filename,
+  });
   const groupId = crypto.randomUUID();
   const documentId = await ctx.db.insert('chatroom_artifacts', {
     chatroomId,
@@ -65,7 +73,7 @@ export async function publishDocument(
     kind: input.kind,
     authorRole: normalizeRole(input.senderRole),
     filename,
-    ...(input.description !== undefined ? { description: input.description } : {}),
+    description: label, // the version's display label, always present
     mimeType: 'text/markdown',
     content: storedContent,
     version: 1,
@@ -80,8 +88,7 @@ export async function publishDocument(
       chatroomId,
       senderRole: input.senderRole,
       kind: input.kind,
-      content: storedContent,
-      filename,
+      label,
       documentId,
       groupId,
       version: 1,

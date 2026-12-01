@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import {
   classifyDocumentLoadError,
   documentFailureCopy,
-  documentFilenameStem,
   documentKindLabel,
   documentRowLabel,
   documentSurfaceLabel,
@@ -22,21 +21,16 @@ describe('documentKindLabel', () => {
   });
 });
 
-describe('documentFilenameStem', () => {
-  it('drops the directory and the last extension', () => {
-    expect(documentFilenameStem('design.md')).toBe('design');
-    expect(documentFilenameStem('path/to/review-notes.md')).toBe('review-notes');
-    expect(documentFilenameStem('README')).toBe('README');
-    expect(documentFilenameStem('   ')).toBeNull();
-    expect(documentFilenameStem(undefined)).toBeNull();
-  });
-});
-
 describe('documentSurfaceLabel', () => {
-  it('prefers the description, then the filename stem, then the kind label', () => {
+  it('renders the label a publish wrote, then the legacy stem, then the kind', () => {
+    // A canonical publish stores the content's first H1 in `description` (design Q1).
     expect(
-      documentSurfaceLabel({ kind: 'prd', filename: 'a.md', description: 'Release notes' })
-    ).toBe('Release notes');
+      documentSurfaceLabel({
+        kind: 'prd',
+        filename: 'prd.md',
+        description: 'PRD: Documents in the room',
+      })
+    ).toBe('PRD: Documents in the room');
     expect(documentSurfaceLabel({ kind: 'design', filename: 'path/to/release-notes.md' })).toBe(
       'release-notes'
     );

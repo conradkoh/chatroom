@@ -8,8 +8,9 @@
  * of leaving two latest rows.
  *
  * Constraints:
- * - Group id, kind, author role, filename, description and mimeType are inherited
- *   from the row being revised; only content, version and provenance are new.
+ * - Group id, kind, author role, filename and mimeType are inherited from the row being
+ *   revised; description is re-derived per version (a revision carries no description):
+ *   only content, label, version and provenance are new.
  * - A row that is not the latest version is refused before any write, naming the latest id.
  * - A row in another chatroom is `DOCUMENT_NOT_FOUND` even though the id exists.
  * - Only the role that published the document may revise it: a sender that differs
@@ -23,7 +24,7 @@
 import type { WithoutSystemFields } from 'convex/server';
 import { ConvexError } from 'convex/values';
 
-import { documentMessageFields } from './document-event';
+import { documentMessageFields, resolveDocumentLabel } from './document-event';
 import {
   assertContentNotEmpty,
   assertDocumentTemplate,
@@ -121,28 +122,27 @@ function inheritedKindAndAuthor(row: ArtifactRow): Pick<ArtifactRow, 'kind' | 'a
   };
 }
 
-/** The document's descriptive fields, inherited unchanged. */
-function inheritedMetadata(
-  row: ArtifactRow
-): Pick<ArtifactRow, 'filename' | 'description' | 'mimeType'> {
+/** The document's descriptive fields that are inherited unchanged (description is not: it tracks the version). */
+function inheritedMetadata(row: ArtifactRow): Pick<ArtifactRow, 'filename' | 'mimeType'> {
   return {
     filename: row.filename,
-    ...(row.description !== undefined ? { description: row.description } : {}),
     ...(row.mimeType !== undefined ? { mimeType: row.mimeType } : {}),
   };
 }
 
-/** The row a revision inserts: everything inherited from `row`, plus the new content and provenance. */
+/** The row a revision inserts: everything inherited from `row`, plus the new content, label and provenance. */
 function nextVersionRow(
   row: Doc<'chatroom_artifacts'>,
   input: ReviseDocumentInput,
-  content: string
+  content: string,
+  label: string
 ): WithoutSystemFields<Doc<'chatroom_artifacts'>> {
   return {
     chatroomId: row.chatroomId,
     artifactGroupId: row.artifactGroupId,
     ...inheritedKindAndAuthor(row),
     ...inheritedMetadata(row),
+    description: label,
     content,
     version: row.version + 1,
     isLatest: true,
@@ -166,10 +166,11 @@ export async function reviseDocument(
   await assertDocumentWriterActive(ctx, input.chatroom._id, input.senderRole);
 
   const storedContent = input.content.trimEnd();
+  const label = resolveDocumentLabel({ content: storedContent, filename: row.filename });
   await ctx.db.patch('chatroom_artifacts', row._id, { isLatest: false });
   const documentId = await ctx.db.insert(
     'chatroom_artifacts',
-    nextVersionRow(row, input, storedContent)
+    nextVersionRow(row, input, storedContent, label)
   );
   await insertChatroomMessage(
     ctx,
@@ -177,8 +178,7 @@ export async function reviseDocument(
       chatroomId: row.chatroomId,
       senderRole: input.senderRole,
       kind,
-      content: storedContent,
-      filename: row.filename,
+      label,
       documentId,
       groupId: row.artifactGroupId,
       version: row.version + 1,

@@ -381,5 +381,18 @@ describe('document CLI end-to-end', () => {
     expect(rows[0]!.documentKind).toBe('prd');
     expect(rows[0]!.content).toContain(`Cite as: ${documentId}@1`);
     expect(rows[0]!.content).not.toContain('## Requirements');
+
+    expect(rows[0]!.documentLabel).toBe('PRD: Document CLI');
+    const stored = await t.run((ctx) => ctx.db.get('chatroom_artifacts', rows[0]!.documentId));
+    expect(stored?.description).toBe('PRD: Document CLI');
+    expect(stored?.filename).toBe('prd.md');
+
+    // `chatroom document list` never printed `description`, so its output is unchanged by the label.
+    resetOutput();
+    await listDocuments(chatroomId, {}, deps);
+    expect(stdout()).toContain('Documents (1):');
+    expect(stdout()).toContain(`${documentId}  v1  prd  product-manager`);
+    expect(stdout()).toContain('prd.md');
+    expect(stdout()).not.toContain('PRD: Document CLI');
   });
 });

@@ -385,6 +385,12 @@ describe('document timeline events', () => {
     expect(row.attachedFileIds).toBeUndefined();
     expect(row.attachedMessageIds).toBeUndefined();
     expect(row.attachedBacklogItemIds).toBeUndefined();
+
+    const stored = await t.run((ctx) => ctx.db.get('chatroom_artifacts', published.documentId));
+    // The label is written once and read by every surface: publish writes the same string to
+    // the artifact's description and the row's documentLabel.
+    expect(stored?.description).toBe('Design: contract');
+    expect(rows[0]!.documentLabel).toBe(stored?.description);
   });
 
   test('publish + two revises yield rows for versions 1, 2, 3 with frozen earlier rows', async () => {
@@ -433,6 +439,19 @@ describe('document timeline events', () => {
     expect(v1After).toBeDefined();
     expect(v1After).toEqual(v1Snapshot);
     expect(v2Row.documentLabel).toBe('Design: contract, revised');
+    expect(rows.map((row) => row.documentLabel)).toEqual([
+      'Design: contract',
+      'Design: contract, revised',
+      'Design: contract, third',
+    ]);
+    const descriptions = await t.run(async (ctx) => {
+      const found: (string | undefined)[] = [];
+      for (const row of rows) {
+        found.push((await ctx.db.get('chatroom_artifacts', row.documentId))?.description);
+      }
+      return found;
+    });
+    expect(descriptions).toEqual(rows.map((row) => row.documentLabel));
     expect(await groupLatestRows(v1.groupId)).toEqual([v3.documentId]);
   });
 
@@ -560,13 +579,18 @@ describe('documents.revise', () => {
     });
     expect(v2).toMatchObject({ groupId: v1.groupId, version: 2 });
 
+    const v1Id = v1.documentId;
     const stored = await t.run((ctx) => ctx.db.get('chatroom_artifacts', v2.documentId));
+    // A supplied description belongs to the version that supplied it; the revision re-derives
+    // the label from its own content (no H1 here, so the inherited filename `contract.md` -> 'contract').
+    const v1Stored = await t.run((ctx) => ctx.db.get('chatroom_artifacts', v1Id));
+    expect(v1Stored?.description).toBe('the contract');
     expect(stored).toMatchObject({
       kind: 'design',
       authorRole: 'architect',
       filename: 'contract.md',
-      description: 'the contract',
-      previousVersionId: v1.documentId,
+      description: 'contract',
+      previousVersionId: v1Id,
       version: 2,
       isLatest: true,
     });
