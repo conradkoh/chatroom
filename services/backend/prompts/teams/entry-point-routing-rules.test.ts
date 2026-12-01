@@ -273,12 +273,16 @@ describe.each(ENTRY_POINT_FIXTURES)(
         'when the user asks for a new feature to be built in this repository and its scope is ambiguous or undecided'
       );
       expect(guidance).toContain(
-        'A question, an opinion, or brainstorming about a possible feature is conversation: answer it yourself, without a handoff.'
+        'A question, an opinion, or brainstorming about a possible feature is conversation: answer it yourself, without a specialist handoff.'
       );
+      expect(guidance).not.toContain('without a handoff.');
     });
 
     test('reaches user only for a decision the user owns', () => {
-      expect(guidance).toContain('Reach `user` only for a decision the user owns');
+      expect(guidance).toContain(
+        'Beyond the reply the answer-first rule requires, reach `user` only for a decision the user owns'
+      );
+      expect(guidance).not.toContain('Reach `user` only for a decision the user owns');
       expect(guidance).toContain(
         'an irreversible or destructive action (deletion, data loss, an irreversible migration, an externally visible or production-affecting action, or spending money)'
       );
