@@ -2,7 +2,7 @@
 
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { ChevronLeft, FileText } from 'lucide-react';
-import type { RefObject } from 'react';
+import { useRef } from 'react';
 
 import { documentSurfaceLabel, type DocumentListEntry } from './documentPresentation';
 import { DocumentReader } from './DocumentReader';
@@ -13,15 +13,13 @@ export interface DocumentsViewDetailProps {
   chatroomId: Id<'chatroom_rooms'>;
   entry: DocumentListEntry | null;
   onBack: () => void;
-  scrollRef: RefObject<HTMLDivElement | null>;
 }
 
-export function DocumentsViewDetail({
-  chatroomId,
-  entry,
-  onBack,
-  scrollRef,
-}: DocumentsViewDetailProps) {
+export function DocumentsViewDetail({ chatroomId, entry, onBack }: DocumentsViewDetailProps) {
+  // One scroll element per mounted pane: whatever branch the CSS shows owns the element the
+  // reader reads and writes, so no scroll can land on a hidden copy.
+  const scrollRef = useRef<HTMLDivElement>(null);
+
   if (!entry) {
     return (
       <div
@@ -65,8 +63,14 @@ export function DocumentsViewDetail({
           headingLevel="h3"
         />
       </header>
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <DocumentReader key={entry.id} target={target} scrollRef={scrollRef} />
+      {/* Keyed by the group: a new selection starts a fresh body at its top, a revise of the
+          same document keeps this element (and the reader) as it is. */}
+      <div
+        key={entry.groupId}
+        ref={scrollRef}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+      >
+        <DocumentReader identity={entry.groupId} target={target} scrollRef={scrollRef} />
       </div>
     </div>
   );

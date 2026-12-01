@@ -4,7 +4,7 @@ import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useSessionQuery } from 'convex-helpers/react/sessions';
 import { FileText } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { isValidTwoPaneLayout } from '../../hooks/twoPaneLayout';
 import { usePersistedState } from '../../hooks/usePersistedState';
@@ -39,10 +39,7 @@ export function DocumentsView({ chatroomId }: { chatroomId: Id<'chatroom_rooms'>
 function DocumentsViewHeader({ countLabel }: { countLabel: string }) {
   return (
     <header className="flex shrink-0 flex-wrap items-center gap-2 border-b-2 border-chatroom-border px-3 py-2">
-      <h2
-        id="documents-view-heading"
-        className="flex min-w-0 items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-chatroom-text-muted"
-      >
+      <h2 className="flex min-w-0 items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-chatroom-text-muted">
         <FileText size={14} aria-hidden />
         <span data-testid="documents-view-count" className="truncate">
           Documents · {countLabel}
@@ -66,17 +63,22 @@ function DocumentsViewContent({ chatroomId }: { chatroomId: Id<'chatroom_rooms'>
   const rows = documents ?? [];
   const capped = rows.length >= DOCUMENTS_LIST_LIMIT;
 
-  const [selectedDocumentId, setSelectedDocumentId] = useState<string | null>(null);
-  const selectedEntry = rows.find((row) => row.id === selectedDocumentId) ?? null;
-
-  const listRef = useRef<HTMLDivElement>(null);
-  const detailRef = useRef<HTMLDivElement>(null);
+  // Selection is the document's version *group*, not the row id: a revise retires the old row
+  // and inserts a new one, so an id-selected reader would close itself on every revision.
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const selectedEntry = rows.find((row) => row.groupId === selectedGroupId) ?? null;
 
   // The newest `createdAt` already shown here; anything newer arrived while the reader was open.
   const latestCreatedAt = rows.reduce((latest, row) => Math.max(latest, row.createdAt), 0);
   const [seenLatestCreatedAt, setSeenLatestCreatedAt] = useState<number | null>(null);
   useEffect(() => {
+    // The baseline is captured once, from the first resolved read, and never re-derived: a
+    // publish must be able to sit above it or the strip could never show. It cannot be computed
+    // during render because the first render is loading, and it must not follow
+    // `latestCreatedAt` because that is exactly what a later publish moves.
+    // eslint-disable-next-line react-you-might-not-need-an-effect/no-event-handler -- mount-time baseline capture, not an event handler
     if (loading || seenLatestCreatedAt !== null) return;
+    // eslint-disable-next-line react-you-might-not-need-an-effect/no-chain-state-updates, react-you-might-not-need-an-effect/no-derived-state -- a frozen baseline, deliberately not derived from the live `latestCreatedAt`
     setSeenLatestCreatedAt(latestCreatedAt);
   }, [loading, latestCreatedAt, seenLatestCreatedAt]);
   const baseline = seenLatestCreatedAt ?? latestCreatedAt;
@@ -95,23 +97,18 @@ function DocumentsViewContent({ chatroomId }: { chatroomId: Id<'chatroom_rooms'>
     [setSizes, sizes]
   );
 
-  // A different document starts at the top of its own body.
-  useLayoutEffect(() => {
-    const element = detailRef.current;
-    if (element) element.scrollTop = 0;
-  }, [selectedDocumentId]);
-
   const handleSelect = useCallback((entry: DocumentListEntry) => {
-    setSelectedDocumentId(entry.id);
+    setSelectedGroupId(entry.groupId);
   }, []);
   const acknowledgeNew = useCallback(
     () => setSeenLatestCreatedAt(latestCreatedAt),
     [latestCreatedAt]
   );
+  // One token per `Show newest`: each mounted list owns its scroll element and reacts itself.
+  const [scrollToTopToken, setScrollToTopToken] = useState(0);
   const handleShowNewest = useCallback(() => {
     acknowledgeNew();
-    // `scrollTop` rather than `scrollTo`: jsdom does not implement Element.scrollTo.
-    if (listRef.current) listRef.current.scrollTop = 0;
+    setScrollToTopToken((token) => token + 1);
   }, [acknowledgeNew]);
 
   const countLabel = loading ? '…' : capped ? `${DOCUMENTS_LIST_LIMIT}+` : String(rows.length);
@@ -120,20 +117,21 @@ function DocumentsViewContent({ chatroomId }: { chatroomId: Id<'chatroom_rooms'>
     <DocumentsViewList
       documents={rows}
       loading={loading}
-      selectedDocumentId={selectedDocumentId}
+      selectedGroupId={selectedGroupId}
       newCount={newCount}
+      scrollToTopToken={scrollToTopToken}
       onSelect={handleSelect}
       onShowNewest={handleShowNewest}
       onDismissNew={acknowledgeNew}
-      listRef={listRef}
     />
   );
+  // Both branches stay mounted (the `@md` container queries hide one), so each owns its own
+  // panes and scroll elements; nothing is shared across the boundary.
   const detail = (
     <DocumentsViewDetail
       chatroomId={chatroomId}
       entry={selectedEntry}
-      onBack={() => setSelectedDocumentId(null)}
-      scrollRef={detailRef}
+      onBack={() => setSelectedGroupId(null)}
     />
   );
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { FileText } from 'lucide-react';
-import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
+import { useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
 import { DOCUMENTS_LIST_LIMIT, type DocumentListEntry } from './documentPresentation';
 import { DocumentsListSkeleton, DocumentsRow } from './DocumentsListParts';
@@ -12,12 +12,13 @@ import { InlineFeedback } from '@/components/inline-feedback';
 export interface DocumentsViewListProps {
   documents: DocumentListEntry[];
   loading: boolean;
-  selectedDocumentId: string | null;
+  selectedGroupId: string | null;
   newCount: number;
+  /** Bumped by the strip's `Show newest`; every mounted list scrolls its own element to the top. */
+  scrollToTopToken: number;
   onSelect: (entry: DocumentListEntry) => void;
   onShowNewest: () => void;
   onDismissNew: () => void;
-  listRef: RefObject<HTMLDivElement | null>;
 }
 
 // One component owns the loading/empty/rows states, the capped footer and the strip.
@@ -25,14 +26,20 @@ export interface DocumentsViewListProps {
 export function DocumentsViewList({
   documents,
   loading,
-  selectedDocumentId,
+  selectedGroupId,
   newCount,
+  scrollToTopToken,
   onSelect,
   onShowNewest,
   onDismissNew,
-  listRef,
 }: DocumentsViewListProps) {
   const capped = documents.length >= DOCUMENTS_LIST_LIMIT;
+  // Each mounted list owns its scroll element, so `Show newest` moves the pane the user can
+  // see; the CSS-hidden copy scrolling too is harmless and keeps this branch-agnostic.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [scrollToTopToken]);
 
   // Arrow keys move focus and the selection together; Home/End jump to the ends.
   // fallow-ignore-next-line complexity
@@ -80,7 +87,7 @@ export function DocumentsViewList({
       )}
 
       <div
-        ref={listRef}
+        ref={scrollRef}
         data-testid="documents-list"
         className="min-h-0 flex-1 overflow-y-auto"
         onKeyDown={handleKeyDown}
@@ -103,7 +110,7 @@ export function DocumentsViewList({
             <DocumentsRow
               key={entry.id}
               entry={entry}
-              isSelected={entry.id === selectedDocumentId}
+              isSelected={entry.groupId === selectedGroupId}
               onClick={() => onSelect(entry)}
             />
           ))

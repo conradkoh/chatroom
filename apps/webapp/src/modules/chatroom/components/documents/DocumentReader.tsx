@@ -37,6 +37,12 @@ export interface DocumentReaderProps {
   target: DocumentViewerTarget;
   /** The host's scroll element (modal body or inline pane body); the view strip sticks to it. */
   scrollRef?: RefObject<HTMLDivElement | null>;
+  /**
+   * What a target swap resets against. Defaults to the target's own id, so a new document
+   * resets view mode, pin and scroll memory. The inline view passes the document's group id,
+   * so a revision (new row id, same group) leaves the reader as it is.
+   */
+  identity?: string;
 }
 
 /** The displayed version's own timestamp when the chain has it; else the document's createdAt. */
@@ -52,13 +58,15 @@ function formatTimestampForViewer(
 // The mount/identity guards are the whole point: an empty id renders not-found without a
 // query, and `targetIdentity` is what makes a target swap reset view mode, pin and scroll.
 // fallow-ignore-next-line complexity
-export function DocumentReader({ target, scrollRef }: DocumentReaderProps) {
+export function DocumentReader({ target, scrollRef, identity }: DocumentReaderProps) {
   const [attempt, setAttempt] = useState(0);
   // A malformed row (the writer always sets all five columns) has no id to read.
   const hasDocumentId = target.documentId.trim().length > 0;
   // A direct target replacement inside one mount must reset view mode, pinned version and
-  // scroll memory together; live revisions must not (they keep the same identity).
-  const targetIdentity = `${target.chatroomId}:${target.documentId}:${target.expectVersion ?? 'latest'}`;
+  // scroll memory together; live revisions must not (they keep the same identity). A host that
+  // re-points the target at a new row id for the same document passes `identity` to say so.
+  const targetIdentity =
+    identity ?? `${target.chatroomId}:${target.documentId}:${target.expectVersion ?? 'latest'}`;
 
   if (!hasDocumentId) {
     return (
