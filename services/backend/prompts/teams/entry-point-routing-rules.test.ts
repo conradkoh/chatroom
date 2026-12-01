@@ -1,7 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { TEAM_PRESET_IDS, TEAM_PRESETS } from '@workspace/shared/domain/team-presets';
+import {
+  TEAM_PRESET_IDS,
+  TEAM_PRESETS,
+  type TeamPresetId,
+} from '@workspace/shared/domain/team-presets';
 import { describe, expect, test } from 'vitest';
 
 import { getPlannerGuidance } from './duo/prompts/planner';
@@ -15,6 +19,26 @@ import { buildSelectorContext, getRoleGuidanceFromContext } from '../selector-co
 /** The approved rule text, pinned as a known-good literal so a helper edit cannot silently change it. */
 const ANSWER_FIRST_RULE =
   "- **Answer first, then work:** when the user's message asks a question, seeks information, or asks for clarification, answer it in a handoff to `user` and ask them to confirm nothing is left unclear. Start the work that message implies — delegating, briefing, or editing — after the answer has settled it. When the answer is all the message asked for, the answer is the deliverable and no work starts.";
+
+/** The approved verify gate, pinned so its one rendering site cannot drift. */
+const VERIFY_BEFORE_DELIVERING_GATE =
+  '- **Verify before delivering:** when task delivery includes a `<verifier-gate>` block, follow it after any review and before handing off to `user`. The `verifier` handoff template defines the request.';
+
+/** Rendered guidance for a preset team's declared entry point. */
+function renderPresetEntryPoint(teamId: TeamPresetId): string {
+  return getRoleGuidanceFromContext(
+    buildSelectorContext({
+      role: TEAM_PRESETS[teamId].entryPoint,
+      teamRoles: [...TEAM_PRESETS[teamId].roles],
+      teamName: TEAM_PRESETS[teamId].name,
+      teamId,
+      convexUrl: 'http://127.0.0.1:3210',
+      commandSurface: 'main' as const,
+      chatroomId: 'test-chatroom-id',
+      nativeIntegration: false,
+    })
+  );
+}
 
 const BASE = {
   convexUrl: 'http://127.0.0.1:3210',
@@ -133,28 +157,54 @@ describe.each(ENTRY_POINT_FIXTURES)(
       expect(guidance.indexOf(rule)).toBe(guidance.lastIndexOf(rule));
       expect(guidance).toContain(`${rule}\n- **Routing rules (`);
     });
+
+    test('renders the verify gate exactly once, after every other gate', () => {
+      expect(guidance.split(VERIFY_BEFORE_DELIVERING_GATE)).toHaveLength(2);
+      expect(guidance.split('**Verify before delivering:**')).toHaveLength(2);
+      expect(guidance.indexOf(VERIFY_BEFORE_DELIVERING_GATE)).toBeGreaterThan(
+        guidance.indexOf('**Product manager before scoping')
+      );
+    });
   }
 );
 
 describe('every preset entry point renders the answer-first gate', () => {
   test.each([...TEAM_PRESET_IDS])('%s', (teamId) => {
-    const guidance = getRoleGuidanceFromContext(
-      buildSelectorContext({
-        role: TEAM_PRESETS[teamId].entryPoint,
-        teamRoles: [...TEAM_PRESETS[teamId].roles],
-        teamName: TEAM_PRESETS[teamId].name,
-        teamId,
-        convexUrl: 'http://127.0.0.1:3210',
-        commandSurface: 'main' as const,
-        chatroomId: 'test-chatroom-id',
-        nativeIntegration: false,
-      })
-    );
+    const guidance = renderPresetEntryPoint(teamId);
     const rule = getEntryPointAnswerFirstRule();
 
     expect(guidance).toContain(rule);
     expect(guidance.indexOf(rule)).toBe(guidance.lastIndexOf(rule));
     expect(guidance).toContain(`${rule}\n- **Routing rules (`);
+  });
+});
+
+describe('every preset entry point renders the verify gate once', () => {
+  test.each([...TEAM_PRESET_IDS])('%s', (teamId) => {
+    const guidance = renderPresetEntryPoint(teamId);
+    expect(guidance.split(VERIFY_BEFORE_DELIVERING_GATE)).toHaveLength(2);
+    expect(guidance.split('**Verify before delivering:**')).toHaveLength(2);
+    expect(guidance.indexOf(VERIFY_BEFORE_DELIVERING_GATE)).toBeGreaterThan(
+      guidance.indexOf('**Product manager before scoping')
+    );
+    if (teamId === 'solo') {
+      expect(guidance).not.toContain('follow it before handing off to `user`');
+      expect(guidance.split('**Implementation Guidelines:**')[1]).not.toContain(
+        '**Verify before delivering:**'
+      );
+    } else {
+      expect(guidance.indexOf(VERIFY_BEFORE_DELIVERING_GATE)).toBeGreaterThan(
+        guidance.indexOf('**Show the user an existing file:**')
+      );
+    }
+  });
+});
+
+describe('the verify gate renders after the delegating gates', () => {
+  test.each([ENTRY_POINTS.trio, ENTRY_POINTS.duo])('%s', (_name, _entry, _impl, guidance) => {
+    expect(guidance.indexOf(VERIFY_BEFORE_DELIVERING_GATE)).toBeGreaterThan(
+      guidance.indexOf('**Show the user an existing file:**')
+    );
   });
 });
 
