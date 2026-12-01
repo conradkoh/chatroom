@@ -292,8 +292,10 @@ describe.skipIf(process.platform === 'win32')('credential input on a real pty', 
     expect(result.code).toBe(0);
     expect(result.harnessArgv).not.toBe('');
     expect(result.cliArgv).not.toBe('');
-    expect(result.harnessArgv).toContain('python3');
-    expect(result.cliArgv).toContain('bun');
+    expect(result.harnessArgv).toMatch(/python/i);
+    expect(result.harnessArgv).toContain('pty.openpty()');
+    expect(result.cliArgv).toMatch(/bun/i);
+    expect(result.cliArgv).toContain('breakout-credential');
 
     const encoded = Buffer.from(input, 'utf8').toString('base64');
     for (const [label, argv] of [
