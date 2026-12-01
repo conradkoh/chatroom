@@ -6,13 +6,18 @@
  * stored row onto that shape.
  *
  * Stored rows keep `attachedTaskIds`, `attachedBacklogItemIds`, … The wire
- * carries resolved `attachedTasks`, `attachedBacklogItems`, … instead.
+ * carries resolved `attachedTasks`, `attachedBacklogItems`, … instead. Agent
+ * history surfaces opt into document-body resolution (`documents`), which reads
+ * the pinned artifact version's bounded excerpt for the batch it is handed.
  */
 
+import { planDocumentExcerpts, selectDocumentBodyCandidates } from './document-history';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { QueryCtx } from '../../../../convex/_generated/server';
 import type { AttachedFileView } from '../../entities/file-attachment';
 import type { Message } from '../../entities/message';
+import type { DeliveryDocumentBody } from '../../entities/message-attachments';
+import { latestArtifactOfGroup } from '../document/read-document';
 
 /** The resolved attachment slice of the wire shape. */
 export type ResolvedAttachments = Pick<
@@ -172,12 +177,120 @@ function toMessage(doc: Doc<'chatroom_messages'>, attachments: ResolvedAttachmen
   };
 }
 
+/** What a caller opts into. Bodies are the webapp's excluded case: they are big and reactive. */
+export interface EnrichMessagesOptions {
+  /** Resolve the pinned document body for `type: 'document'` rows (agent history surfaces only). */
+  documents?: boolean | undefined;
+}
+
+type DocumentRow = Doc<'chatroom_messages'>;
+
+/** A `type: 'document'` row whose pinned artifact id and version are present. */
+type ReadableDocumentRow = DocumentRow & {
+  documentId: Id<'chatroom_artifacts'>;
+  documentVersion: number;
+};
+
+/** The group's latest version, cached per set so two rows of one group cost one lookup. */
+async function latestVersionOfGroup(
+  ctx: QueryCtx,
+  artifactGroupId: string,
+  cache: Map<string, number | null>
+): Promise<number | null> {
+  if (cache.has(artifactGroupId)) return cache.get(artifactGroupId) ?? null;
+  const latest = await latestArtifactOfGroup(ctx, artifactGroupId);
+  const version = latest?.version ?? null;
+  cache.set(artifactGroupId, version);
+  return version;
+}
+
+/** The current version stated beside the pinned one; the pinned row's own version when latest. */
+async function currentVersionOf(
+  ctx: QueryCtx,
+  artifact: Doc<'chatroom_artifacts'>,
+  cache: Map<string, number | null>
+): Promise<number> {
+  if (artifact.isLatest) return artifact.version;
+  return (await latestVersionOfGroup(ctx, artifact.artifactGroupId, cache)) ?? artifact.version;
+}
+
+/**
+ * The document-body verdict for every `type: 'document'` row in one rendered set.
+ * Reads at most `DOCUMENT_RENDER_MAX_BODIES` artifacts (newest first), room-checks
+ * each one, and allocates the per-set character budget across them.
+ */
+async function resolveDocumentBodies(
+  ctx: QueryCtx,
+  docs: readonly DocumentRow[]
+): Promise<Map<string, DeliveryDocumentBody>> {
+  const verdicts = new Map<string, DeliveryDocumentBody>();
+  const rows = docs.filter(
+    (doc): doc is ReadableDocumentRow =>
+      doc.type === 'document' && doc.documentId !== undefined && doc.documentVersion !== undefined
+  );
+  if (rows.length === 0) return verdicts;
+
+  const candidates = selectDocumentBodyCandidates(rows);
+  const cache = new Map<string, number | null>();
+  const read = await Promise.all(
+    candidates.map(async (row) => {
+      const artifact = await ctx.db.get('chatroom_artifacts', row.documentId);
+      // Missing, or another room's row: stated as unavailable, never thrown, never leaked.
+      if (artifact === null || artifact.chatroomId !== row.chatroomId)
+        return { row, readable: null };
+      return {
+        row,
+        readable: { artifact, currentVersion: await currentVersionOf(ctx, artifact, cache) },
+      };
+    })
+  );
+
+  const excerpts = planDocumentExcerpts(
+    read.flatMap((entry) =>
+      entry.readable === null ? [] : [{ key: entry.row._id, body: entry.readable.artifact.content }]
+    )
+  );
+
+  const readById = new Map(read.map((entry) => [entry.row._id, entry]));
+  for (const row of rows) {
+    const entry = readById.get(row._id);
+    // Outside the per-set body cap: never read, stated as not rendered (never unavailable).
+    if (entry === undefined) {
+      verdicts.set(row._id, { status: 'not-rendered', version: row.documentVersion });
+      continue;
+    }
+    if (entry.readable === null) {
+      verdicts.set(row._id, { status: 'unavailable', version: row.documentVersion });
+      continue;
+    }
+    const excerpt = excerpts.get(row._id);
+    if (excerpt === undefined || excerpt === 'omitted') {
+      verdicts.set(row._id, { status: 'not-rendered', version: entry.readable.artifact.version });
+      continue;
+    }
+    verdicts.set(row._id, {
+      status: 'rendered',
+      version: entry.readable.artifact.version,
+      currentVersion: entry.readable.currentVersion,
+      text: excerpt.text,
+      truncated: excerpt.truncated,
+    });
+  }
+  return verdicts;
+}
+
 /** Projects stored rows onto the canonical wire shape. */
 export async function enrichMessages(
   ctx: QueryCtx,
-  docs: Doc<'chatroom_messages'>[]
+  docs: Doc<'chatroom_messages'>[],
+  options: EnrichMessagesOptions = {}
 ): Promise<Message[]> {
+  const documentBodies = options.documents ? await resolveDocumentBodies(ctx, docs) : undefined;
   return Promise.all(
-    docs.map(async (doc) => toMessage(doc, await enrichMessageAttachments(ctx, doc)))
+    docs.map(async (doc) => {
+      const message = toMessage(doc, await enrichMessageAttachments(ctx, doc));
+      const documentBody = documentBodies?.get(doc._id);
+      return documentBody === undefined ? message : { ...message, documentBody };
+    })
   );
 }

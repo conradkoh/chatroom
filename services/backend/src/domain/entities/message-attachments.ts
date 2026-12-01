@@ -40,6 +40,25 @@ export interface DeliveryTaskItem {
   status: string;
 }
 
+/**
+ * The pinned-version substance of a `type: 'document'` row, resolved at render
+ * time from the artifact version the row points at (`enrichMessages`' `documents`
+ * option). `not-rendered` means the row fell outside the history document budget;
+ * `unavailable` means the artifact row is missing or belongs to another room.
+ */
+export type DeliveryDocumentBody =
+  | {
+      status: 'rendered';
+      /** The pinned artifact version the excerpt was read from. */
+      version: number;
+      /** The group's latest version; equals `version` when the pinned row is latest. */
+      currentVersion: number;
+      text: string;
+      truncated: boolean;
+    }
+  | { status: 'unavailable'; version: number }
+  | { status: 'not-rendered'; version: number };
+
 export interface DeliveryAttachmentsInput {
   attachedBacklogItems?: DeliveryBacklogItem[] | undefined;
   attachedSnippets?: DeliverySnippet[] | undefined;

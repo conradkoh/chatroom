@@ -8,9 +8,10 @@
  * Constraints:
  * - Read-only. The caller authorises the room before calling, and every lookup is
  *   filtered by `chatroomId`, so another room's id resolves to null.
- * - `resolveLatestArtifact` is the single latest-row lookup, shared with
- *   `artifacts.get`/`artifacts.getMany`: the "one isLatest row per group" invariant
- *   is resolved in exactly one place.
+ * - `resolveLatestArtifact` is the latest-row lookup shared with
+ *   `artifacts.get`/`artifacts.getMany`, and `latestArtifactOfGroup` is its shared
+ *   body (also used by the history document renderer): the "one isLatest row per
+ *   group" invariant is resolved in exactly one place.
  * - Plans are immutable messages: `version` is 1 and the advisory supersede links
  *   come from the shared `findSupersedingPlan` scan.
  */
@@ -40,6 +41,23 @@ export interface DocumentView {
 }
 
 /**
+ * The `isLatest` row of an artifact group, or `null` when the group has none
+ * (inconsistent data). The one place the "one isLatest row per group" invariant is
+ * resolved; `resolveLatestArtifact` and the history renderer both call it.
+ */
+export async function latestArtifactOfGroup(
+  ctx: QueryCtx,
+  artifactGroupId: string
+): Promise<Doc<'chatroom_artifacts'> | null> {
+  return ctx.db
+    .query('chatroom_artifacts')
+    .withIndex('by_group_latest', (q) =>
+      q.eq('artifactGroupId', artifactGroupId).eq('isLatest', true)
+    )
+    .first();
+}
+
+/**
  * The latest row of an artifact's group. Falls back to the requested row when a
  * group has no latest row (inconsistent data), which is today's behaviour.
  */
@@ -49,12 +67,7 @@ export async function resolveLatestArtifact(
 ): Promise<Doc<'chatroom_artifacts'> | null> {
   const row = await ctx.db.get('chatroom_artifacts', artifactId);
   if (row === null || row.isLatest) return row;
-  const latest = await ctx.db
-    .query('chatroom_artifacts')
-    .withIndex('by_group_latest', (q) =>
-      q.eq('artifactGroupId', row.artifactGroupId).eq('isLatest', true)
-    )
-    .first();
+  const latest = await latestArtifactOfGroup(ctx, row.artifactGroupId);
   return latest ?? row;
 }
 
