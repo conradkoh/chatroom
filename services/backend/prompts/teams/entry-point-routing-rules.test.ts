@@ -185,14 +185,15 @@ describe('every preset entry point renders the verify gate once', () => {
     expect(guidance.indexOf(VERIFY_BEFORE_DELIVERING_GATE)).toBeGreaterThan(
       guidance.indexOf('**Product manager before scoping')
     );
-    if (teamId === 'solo') {
-      expect(guidance).not.toContain('follow it before handing off to `user`');
-      expect(guidance.split('**Implementation Guidelines:**')[1]).not.toContain(
-        '**Verify before delivering:**'
-      );
-    } else {
+    expect(guidance).not.toContain('follow it before handing off to `user`');
+    const delegates = guidance.includes('**Show the user an existing file:**');
+    if (delegates) {
       expect(guidance.indexOf(VERIFY_BEFORE_DELIVERING_GATE)).toBeGreaterThan(
         guidance.indexOf('**Show the user an existing file:**')
+      );
+    } else {
+      expect(guidance.split('**Implementation Guidelines:**')[1] ?? '').not.toContain(
+        '**Verify before delivering:**'
       );
     }
   });
@@ -207,7 +208,11 @@ describe('the verify gate renders after the delegating gates', () => {
 });
 
 test('keeps the rule label named by both chat-mode pointers', () => {
-  expect(ANSWER_FIRST_RULE).toContain('**Answer first, then work:**');
+  const label = ANSWER_FIRST_RULE.match(/\*\*(.+?):\*\*/)![1];
+  for (const source of ['task-delivery/core.ts', 'native/task-started-content.ts']) {
+    const content = fs.readFileSync(path.resolve(__dirname, '..', source), 'utf8');
+    expect(content, source).toContain(`*${label}*`);
+  }
 });
 
 describe('the answer-first rule is authored once', () => {
