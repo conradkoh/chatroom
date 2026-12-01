@@ -16,7 +16,8 @@ The wizard keeps the current step in `NewChatroomWizard.tsx` (`WizardStep`: `mac
 | 3. Agents    | `NewChatroomAgentsStep.tsx`    | Starts the team's agents on the new chatroom through `SetupAgentTeamStep`. The only exit is "Open chatroom". Cancel is not offered.                                    |
 
 Escape on step 1 cancels the wizard. Escape on step 2 follows the leave guard below. Escape is
-ignored on step 3.
+ignored on step 3. While the folder picker dialog is open, Escape follows the picker rule below and
+does not reach the leave guard.
 
 ## Single creation path
 
@@ -85,17 +86,31 @@ Leave action cancels the wizard.
 
 ## Layout
 
-| Path                                                           | Role                                                                      |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `NewChatroomWizard.tsx`                                        | Step state, the single creation path, Escape on step 1.                   |
-| `NewChatroomMachineStep.tsx`                                   | Step 1.                                                                   |
-| `NewChatroomWorkspaceStep.tsx`                                 | Step 2: the Clone and Existing folder tabs, and the leave confirm.        |
-| `CloneRepoForm.tsx`, `CloneFields.tsx`, `CloneStatusPanel.tsx` | The clone form and its status.                                            |
-| `CloneLeaveDialog.tsx`                                         | The leave confirm for a clone that is still running or already completed. |
-| `ExistingFolderForm.tsx`                                       | The existing-folder form: typed path field with the inline browser.       |
-| `NewChatroomAgentsStep.tsx`                                    | Step 3.                                                                   |
-| `hooks/`                                                       | `useCloneTarget`, `useGitCloneRequest`, `useWorkspaceEscape`.             |
-| `lib/`                                                         | `deriveGitCloneViewState.ts`, the pure clone state rule.                  |
+| Path                                                           | Role                                                                                                      |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `NewChatroomWizard.tsx`                                        | Step state, the single creation path, Escape on step 1.                                                   |
+| `NewChatroomMachineStep.tsx`                                   | Step 1.                                                                                                   |
+| `NewChatroomWorkspaceStep.tsx`                                 | Step 2: the Clone and Existing folder tabs, and the leave confirm.                                        |
+| `CloneRepoForm.tsx`, `CloneFields.tsx`, `CloneStatusPanel.tsx` | The clone form and its status.                                                                            |
+| `CloneLeaveDialog.tsx`                                         | The leave confirm for a clone that is still running or already completed.                                 |
+| `ExistingFolderForm.tsx`                                       | The existing-folder form: typed path field with the folder picker modal (`browserPresentation="dialog"`). |
+| `NewChatroomAgentsStep.tsx`                                    | Step 3.                                                                                                   |
+| `hooks/`                                                       | `useCloneTarget`, `useGitCloneRequest`, `useWorkspaceEscape`.                                             |
+| `lib/`                                                         | `deriveGitCloneViewState.ts`, the pure clone state rule.                                                  |
 
 The setup shell, footer and folder field used by these steps are described in
 [components/setup/README.md](../../components/setup/README.md).
+
+## Folder picker
+
+Browse on both tabs opens the shared folder picker in the chatroom `Dialog`, through
+`browserPresentation="dialog"` on `SetupFolderPickerField`. The dialog is presentation only: the
+session, copy and states stay in `useRemoteFolderBrowser` and `RemoteFolderBrowser`, and the field
+still owns the path value.
+
+- The dialog is the single scroll owner for the folder list; the step body does not grow when Browse
+  opens, and the dialog's Cancel/Select stay pinned.
+- Escape clears a non-empty filter, then closes the dialog. While the dialog is open Escape never
+  reaches the leave guard.
+- The wizard card height (`sm:h-[min(40rem,100%)]`) is unchanged; the other renderers of the field
+  stay inline.

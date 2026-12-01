@@ -79,29 +79,33 @@ a workspace, and the daemon may start later. Those flows pass `offlineSelectable
 | `picker`            | The `FolderPickerState` from `useSetupWorkspaceFolderPicker.ts`.         |
 | `hint`              | Optional content under the input row, for example the clone target hint. |
 
-Four optional props extend the field without changing the defaults above:
+Five optional props extend the field without changing the defaults above:
 
-| Prop            | Meaning                                                                                                                       |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `actions`       | Extra control rendered after Browse in the input row, for example an "Add root" submit button.                                |
-| `invalid`       | Marks the input invalid: `aria-invalid` plus the error border, instead of the normal and accent-focus border.                 |
-| `inputRef`      | Ref to the text input, for callers that restore focus after a mutation.                                                       |
-| `stackOnMobile` | Below `sm`, stacks input, Browse and `actions` vertically and makes Browse full width; from `sm` the row is horizontal again. |
+| Prop                  | Meaning                                                                                                                                                           |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `actions`             | Extra control rendered after Browse in the input row, for example an "Add root" submit button.                                                                    |
+| `invalid`             | Marks the input invalid: `aria-invalid` plus the error border, instead of the normal and accent-focus border.                                                     |
+| `inputRef`            | Ref to the text input, for callers that restore focus after a mutation.                                                                                           |
+| `stackOnMobile`       | Below `sm`, stacks input, Browse and `actions` vertically and makes Browse full width; from `sm` the row is horizontal again.                                     |
+| `browserPresentation` | `'inline'` (default) renders the browser under the input row. `'dialog'` renders it in the chatroom `Dialog`. Only the new-chatroom wizard uses `'dialog'` today. |
 
-Browse opens an inline browser under the field instead of a native dialog. The typed input is disabled
+Browse opens the remote browser under the field by default, or in the chatroom `Dialog` when the
+field is given `browserPresentation="dialog"` — never a native dialog. The typed input is disabled
 only by the caller's `inputDisabled`; browsing never changes it, and typing while the browser is open
-neither navigates nor closes it. `waitingText` is the browser's first-load caption. `picker.error` is the
-only field-level status line: a browser error shows inside the browser panel.
+neither navigates nor closes it. `waitingText` is the browser's first-load caption. `picker.error` is
+the only field-level status line: a browser error shows inside the browser panel.
 
 - `variant: 'setup'` uses the wizard heading style.
 - `variant: 'clone'` uses the clone form's smaller heading.
-- Both variants place the browser under the input row and the error line under the browser.
+- Both variants render the browser the same way: inline under the input row, or in the dialog. The
+  error line stays under the input row in both.
 
 ## Remote folder browser
 
 `RemoteFolderBrowser.tsx` and its parts (`RemoteFolderBrowserNav`, `RemoteFolderBrowserToolbar`,
 `RemoteFolderBrowserList`, `RemoteFolderBrowserNotice`) render the selected machine's directories
-inline under the field. The pure copy and derivations live in `remoteFolderBrowserCopy.ts`.
+under the field, or inside `FolderPickerDialog` when the field is in dialog presentation. The pure
+copy and derivations live in `remoteFolderBrowserCopy.ts`.
 
 - `picker.browser` is `null` while closed and a `RemoteFolderBrowserState` while open. Only
   `useSetupWorkspaceFolderPicker` (through `useRemoteFolderBrowser`) owns it.
@@ -110,9 +114,22 @@ inline under the field. The pure copy and derivations live in `remoteFolderBrows
   returns focus to the input. Cancel and Escape (with an empty filter) delete the session and return
   focus to Browse.
 - While mounted the panel registers with `pushOverlayDismiss`, so Escape closes the panel before the
-  wizard or the switch dialog. Escape with a non-empty filter clears the filter instead.
-- Browse is inline only: no dialog, sheet or toast, and no stored history. The selected path lives in
-  the field until the caller submits it. Do not reintroduce `daemon.pickFolder` or a native picker.
+  wizard or the switch dialog. Escape with a non-empty filter clears the filter instead. In dialog
+  presentation the same handler closes the dialog after clearing a non-empty filter.
+- Inline is the default. `browserPresentation="dialog"` puts the same session and parts in the
+  chatroom `Dialog` (`apps/webapp/src/components/ui/dialog.tsx`); the new-chatroom wizard uses it so
+  the folder list is not a second scroll region inside the step body. The setup checklist,
+  switch-workspace and machine project-root flows stay inline. No sheet, no toast, no stored history,
+  no `daemon.pickFolder` and no native picker.
+
+## Folder picker dialog
+
+`FolderPickerDialog.tsx` owns the modal shell and nothing else. It renders the browser with
+`layout="fill"`, caps the dialog at `max-h-[min(90dvh,40rem)]`, keeps the browser body as the only
+scroll region, and uses the browser's footer for Cancel/Select. The dialog has no close button; the
+footer is the dismiss action. Initial focus is the browser heading (the browser focuses it), and
+final focus returns to the input after Select or to Browse after Cancel/escape. The wizard card
+height is unchanged.
 
 ## Consumers
 
