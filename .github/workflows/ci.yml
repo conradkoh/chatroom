@@ -89,5 +89,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Set up Python for terminal regression tests
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Run full Vitest suite
         run: pnpm --dir ${{ matrix.dir }} exec vitest run --shard=${{ matrix.shard }}
