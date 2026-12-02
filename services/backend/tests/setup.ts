@@ -1,6 +1,8 @@
 // Set test environment variable
 import { vi } from 'vitest';
 
+import type * as FeatureFlagsModule from '../config/featureFlags';
+
 process.env.NODE_ENV = 'test';
 
 // Sandbox the production signup flag for the unit test suite.
@@ -9,12 +11,22 @@ process.env.NODE_ENV = 'test';
 // sandboxed here; signup-gating behavior is covered explicitly by
 // config/signupMethods.spec.ts and convex/auth.signup-gating.spec.ts, which
 // override this mock locally.
-vi.mock('../config/featureFlags', () => ({
-  featureFlags: {
-    disableLogin: false,
-    allowedSignupMethods: ['self'],
-  },
-}));
+vi.mock('../config/featureFlags', async (importOriginal) => {
+  const actual = await importOriginal<typeof FeatureFlagsModule>();
+  return {
+    // Re-export the pure parser so unit tests can call it through the module.
+    parsePromptRecordCaptureFromMs: actual.parsePromptRecordCaptureFromMs,
+    featureFlags: {
+      disableLogin: false,
+      allowedSignupMethods: ['self'],
+      // The real getter reads process.env on every access, so a spec enables prompt
+      // capture with vi.stubEnv('PROMPT_RECORD_CAPTURE_FROM_MS', '<epoch>').
+      get promptRecordCaptureFromMs() {
+        return actual.featureFlags.promptRecordCaptureFromMs;
+      },
+    },
+  };
+});
 
 // Suppress console logs during testing to reduce noise
 if (process.env.NODE_ENV === 'test') {

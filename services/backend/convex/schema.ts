@@ -30,6 +30,10 @@ import {
 import { machineCommandPayloadValidator } from '../src/domain/entities/machine-command';
 import { messageTypeValidator } from '../src/domain/entities/message';
 import {
+  promptDeliveryKindValidator,
+  promptSnapshotRowValidator,
+} from '../src/domain/entities/prompt-record';
+import {
   ledgerEntryValidator,
   ledgerRootValidator,
 } from '../src/domain/entities/repository-ledger';
@@ -3328,7 +3332,48 @@ export default defineSchema({
     startedAt: v.optional(v.number()),
   })
     .index('by_chatroom_role_task', ['chatroomId', 'role', 'taskId'])
-    .index('by_taskId', ['taskId']),
+    .index('by_taskId', ['taskId'])
+    // Added: positive-start evidence for one room's task and delivery kind.
+    .index('by_chatroom_task_kind_started_delivered', [
+      'chatroomId',
+      'taskId',
+      'deliveryKind',
+      'startedAt',
+      'deliveredAt',
+    ]),
+
+  /**
+   * One captured prompt artifact per document: the receiving session's Chatroom
+   * instructions (`system`, key = observation UUID), the accepted task-delivery text
+   * (`delivery`, key = attempt UUID) and the governing sender → recipient handoff
+   * template (`template`, key = message id). Insert-only; never patched.
+   * Text never enters an index, a timeline payload, a receipt or an export.
+   */
+  chatroom_promptSnapshots: defineTable(promptSnapshotRowValidator).index(
+    'by_chatroom_kind_role_key',
+    ['chatroomId', 'kind', 'role', 'key']
+  ),
+
+  /**
+   * Small immutable header proving one confirmed delivery attempt: the frozen
+   * message/task/role/attempt identity plus references to its captured artifacts.
+   * Written even when text capture is disabled or fails, so "confirmed delivery,
+   * nothing captured" stays representable.
+   */
+  chatroom_promptDeliveries: defineTable({
+    chatroomId: v.id('chatroom_rooms'),
+    messageId: v.id('chatroom_messages'),
+    taskId: v.id('chatroom_tasks'),
+    role: v.string(),
+    harness: v.optional(agentHarnessValidator),
+    deliveryKind: promptDeliveryKindValidator,
+    attemptId: v.string(),
+    deliveredAt: v.number(),
+    systemKey: v.optional(v.string()),
+    deliverySnapshotId: v.optional(v.id('chatroom_promptSnapshots')),
+  })
+    .index('by_chatroom_message_deliveredAt', ['chatroomId', 'messageId', 'deliveredAt'])
+    .index('by_chatroom_attempt', ['chatroomId', 'attemptId']),
 
   /**
    * Single daemon-fed capability snapshot for a machine. Stable identity stays

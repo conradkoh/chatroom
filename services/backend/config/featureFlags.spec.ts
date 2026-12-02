@@ -135,3 +135,24 @@ describe('featureFlags.allowedSignupMethods getter', () => {
     expect(realModule.featureFlags.allowedSignupMethods).toEqual(INVITE_ONLY);
   });
 });
+
+describe('parsePromptRecordCaptureFromMs', () => {
+  it.each([
+    ['absent', undefined],
+    ['empty', ''],
+    ['non-numeric', 'abc'],
+    ['negative', '-1'],
+    ['zero', '0'],
+    ['fractional', '1.5'],
+  ])('treats %s as disabled', (_label, raw) => {
+    expect(realModule.parsePromptRecordCaptureFromMs(raw)).toBeNull();
+  });
+
+  it('accepts a trimmed positive epoch-ms value', () => {
+    expect(realModule.parsePromptRecordCaptureFromMs(' 1700000000000 ')).toBe(1700000000000);
+  });
+
+  it('accepts the smallest positive cutoff', () => {
+    expect(realModule.parsePromptRecordCaptureFromMs('1')).toBe(1);
+  });
+});

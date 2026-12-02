@@ -644,6 +644,16 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
     keyedBy: 'chatroomId',
     reason: 'Delivery receipts describe the source run; not portable.',
   },
+  chatroom_promptSnapshots: {
+    classification: 'excluded',
+    keyedBy: 'chatroomId',
+    reason: 'Captured prompt text is run evidence for the source room; never portable.',
+  },
+  chatroom_promptDeliveries: {
+    classification: 'excluded',
+    keyedBy: 'chatroomId',
+    reason: 'Delivery evidence describes the source run; not portable.',
+  },
   chatroom_skillActivations: {
     classification: 'excluded',
     keyedBy: 'chatroomId',
