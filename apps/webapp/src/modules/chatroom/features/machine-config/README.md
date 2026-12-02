@@ -21,6 +21,12 @@ Client-side state and hooks for machine harness/model favorites and usage-based 
 | `hooks/useStartAgentsWithFavorites.ts`        | Start-flow controller: checks favourites on demand when a start is requested, then prompts, applies or starts                                                          |
 | `components/StartWithFavoritesDialog.tsx`     | Confirmation dialog for the start prompt (presentational; the controller owns its state)                                                                               |
 
+Favouriting a model inserts it at index 0 of that role's favourites, so it is the first row of the
+`Favorites` list and the entry the favourite-default and apply-top-favourites flows pick. Index 0 is
+the top favourite everywhere in this feature (`lib/favoriteDefaults.ts`, `lib/topFavoriteModels.ts`,
+`lib/favoriteStartMismatches.ts`); unfavouriting and the move up/down controls edit the same stored
+order.
+
 Favourites are checked on demand, when a start is requested, not on render. Choosing `Use favourites & start` persists each favourite via `agents.saveConfig`, so later starts use it too.
 
 A role that is running or starting anywhere in the chatroom is skipped by the start check, so the flow never prompts about that role or writes its start config while it runs. Running status is chatroom-wide and keyed per role (one status row per role). When status is unknown nothing is skipped, so the check never suppresses a prompt it cannot justify.
