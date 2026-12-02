@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { AgentStartReasonCode } from '@workspace/backend/src/domain/entities/agent.js';
 import { describe, expect, test, vi, beforeEach, afterEach } from 'vitest';
 
@@ -9,7 +13,13 @@ import {
   type EnsureRunningOpts,
   STOPPING_TIMEOUT_MS,
 } from './agent-process-manager.js';
+import {
+  antigravityFixtureEnv,
+  createAntigravityFixtureSpawn,
+  type AntigravityFixtureSpawn,
+} from '../../../../testing/antigravity-sidecar-fixture.js';
 import { NATIVE_DIRECT_HARNESS_NAMES } from '../../../infrastructure/local/harness/bound-harness-registry.js';
+import { AntigravitySdkAgentService } from '../../../infrastructure/local/harness/services/antigravity-sdk/index.js';
 import type { SpawnResult } from '../../../infrastructure/local/harness/services/remote-agent-service.js';
 import { createSpawnPrompt } from '../../../infrastructure/local/harness/services/spawn-prompt.js';
 import {
@@ -1874,6 +1884,176 @@ describe('AgentProcessManager', () => {
       // 2 additional retry calls were made
       expect(logEvent.mock.calls.length).toBeGreaterThanOrEqual(callsBeforeRetry + 2);
     });
+  });
+});
+
+describe('antigravity-sdk process-backed lifecycle', () => {
+  let workingDir: string;
+  let fixture: AntigravityFixtureSpawn;
+  let service: AntigravitySdkAgentService;
+  let manager: AgentProcessManager | undefined;
+
+  function createAntigravityHarness(env: NodeJS.ProcessEnv) {
+    const fixturePort = createAntigravityFixtureSpawn();
+    const agentService = new AntigravitySdkAgentService({
+      spawn: fixturePort.spawn,
+      env: antigravityFixtureEnv(env),
+      orphanTracker: { track: vi.fn(), untrack: vi.fn() },
+    });
+    return { fixture: fixturePort, service: agentService };
+  }
+
+  function buildManager(env: NodeJS.ProcessEnv = {}): {
+    manager: AgentProcessManager;
+    deps: AgentProcessManagerDeps;
+    logSink: { write: ReturnType<typeof vi.fn> };
+  } {
+    const harness = createAntigravityHarness(env);
+    fixture = harness.fixture;
+    service = harness.service;
+    const logSink = { write: vi.fn() };
+    const deps = createDeps({
+      agentServices: new Map([['antigravity-sdk', service]]),
+      convexUrl: 'http://127.0.0.1:3210',
+      processes: {
+        kill: (pid: number, signal?: number | NodeJS.Signals) => {
+          process.kill(pid, signal);
+        },
+      },
+      logSink,
+    });
+    const created = new AgentProcessManager(deps);
+    manager = created;
+    return { manager: created, deps, logSink };
+  }
+
+  function logMessages(logSink: { write: ReturnType<typeof vi.fn> }): string[] {
+    return logSink.write.mock.calls.map(
+      (call: unknown[]) => (call[0] as { message: string }).message
+    );
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    workingDir = mkdtempSync(join(tmpdir(), 'antigravity-manager-'));
+    manager = undefined;
+  });
+
+  afterEach(async () => {
+    await manager
+      ?.stop({ chatroomId: CHATROOM_ID, role: ROLE, reason: 'user.stop', workingDir })
+      .catch(() => undefined);
+    for (const child of fixture?.children ?? []) {
+      if (child.exitCode === null && !child.killed) child.kill('SIGKILL');
+    }
+    rmSync(workingDir, { recursive: true, force: true });
+  });
+
+  test('deferred start delivers two injected turns on one PID and returns the slot to idle after each', async () => {
+    const { manager, logSink } = buildManager();
+    const result = await manager.ensureRunning(
+      createOpts({ agentHarness: 'antigravity-sdk', model: 'gemini-4-hydrogen', workingDir })
+    );
+
+    expect(result.success).toBe(true);
+    if (!result.success || result.pid === undefined) throw new Error('expected a started slot');
+    const pid = result.pid;
+    const slot = manager.getSlot(CHATROOM_ID, ROLE);
+    expect(slot?.pid).toBe(pid);
+    expect(slot?.state).toBe('running');
+    expect(slot?.nativeTurnPhase).toBe('idle');
+    expect(fixture.stderrLines.filter((line) => line.includes('fixture:turn'))).toEqual([]);
+    expect(logMessages(logSink).filter((message) => message.includes('fixture:turn'))).toEqual([]);
+
+    const completions: string[] = [];
+    manager.subscribeAgentTurnEnded(async (event) => {
+      completions.push(event.completion.status);
+    });
+
+    await manager.resumeTurnForSlot({ chatroomId: CHATROOM_ID, role: ROLE, prompt: 'first turn' });
+    await vi.waitFor(() => expect(completions).toHaveLength(1));
+    await manager.whenTurnEndsIdle();
+    expect(manager.getSlot(CHATROOM_ID, ROLE)?.nativeTurnPhase).toBe('idle');
+    expect(manager.getSlot(CHATROOM_ID, ROLE)?.pid).toBe(pid);
+    expect(completions).toEqual(['completed']);
+
+    await manager.resumeTurnForSlot({ chatroomId: CHATROOM_ID, role: ROLE, prompt: 'second turn' });
+    await vi.waitFor(() => expect(completions).toHaveLength(2));
+    await manager.whenTurnEndsIdle();
+    expect(manager.getSlot(CHATROOM_ID, ROLE)?.nativeTurnPhase).toBe('idle');
+    expect(manager.getSlot(CHATROOM_ID, ROLE)?.pid).toBe(pid);
+    expect(completions).toEqual(['completed', 'completed']);
+    expect(logMessages(logSink).some((message) => message.includes('fixture:turn 1'))).toBe(true);
+    expect(logMessages(logSink).some((message) => message.includes('fixture:turn 2'))).toBe(true);
+  });
+
+  test('a fast ACK plus terminal in one pipe read cannot strand turn_in_flight', async () => {
+    const { manager } = buildManager({ FAKE_TURN: 'fast-complete' });
+    const result = await manager.ensureRunning(
+      createOpts({ agentHarness: 'antigravity-sdk', model: 'gemini-4-hydrogen', workingDir })
+    );
+    expect(result.success).toBe(true);
+
+    const completions: string[] = [];
+    manager.subscribeAgentTurnEnded(async (event) => {
+      completions.push(event.completion.status);
+    });
+
+    await manager.resumeTurnForSlot({ chatroomId: CHATROOM_ID, role: ROLE, prompt: 'fast turn' });
+    await vi.waitFor(() => expect(completions).toHaveLength(1));
+    await manager.whenTurnEndsIdle();
+
+    expect(manager.getSlot(CHATROOM_ID, ROLE)?.nativeTurnPhase).toBe('idle');
+    expect(completions).toEqual(['completed']);
+  });
+
+  test('a startup failure leaves no running slot', async () => {
+    const { manager } = buildManager({ FAKE_START: 'exit' });
+    const result = await manager.ensureRunning(
+      createOpts({ agentHarness: 'antigravity-sdk', model: 'gemini-4-hydrogen', workingDir })
+    );
+
+    expect(result.success).toBe(false);
+    if (result.success) throw new Error('expected a failed start');
+    expect(result.error).toContain(
+      'Failed to spawn agent: The Antigravity session could not start'
+    );
+    const slot = manager.getSlot(CHATROOM_ID, ROLE);
+    expect(slot?.state).toBe('idle');
+    expect(slot?.pid).toBeUndefined();
+    expect(service.getTrackedProcesses()).toEqual([]);
+
+    const child = fixture.children[0];
+    await vi.waitFor(() => expect(child?.exitCode).not.toBeNull());
+  });
+
+  test('stop reaps the process and clears the slot', async () => {
+    const { manager } = buildManager();
+    const result = await manager.ensureRunning(
+      createOpts({ agentHarness: 'antigravity-sdk', model: 'gemini-4-hydrogen', workingDir })
+    );
+    expect(result.success).toBe(true);
+    if (!result.success || result.pid === undefined) throw new Error('expected a started slot');
+    const pid = result.pid;
+
+    const completions: string[] = [];
+    manager.subscribeAgentTurnEnded(async (event) => {
+      completions.push(event.completion.status);
+    });
+
+    await manager.resumeTurnForSlot({ chatroomId: CHATROOM_ID, role: ROLE, prompt: 'one turn' });
+    await vi.waitFor(() => expect(completions).toHaveLength(1));
+    await manager.whenTurnEndsIdle();
+
+    const stopped = await manager.stop({
+      chatroomId: CHATROOM_ID,
+      role: ROLE,
+      reason: 'user.stop',
+    });
+
+    expect(stopped).toEqual({ success: true });
+    expect(service.getTrackedProcesses()).toEqual([]);
+    expect(() => process.kill(pid, 0)).toThrow();
   });
 });
 
