@@ -11,9 +11,10 @@
  * serves to the model picker. It substitutes only ports: the Convex client, the
  * generated api refs, machine registration, and the harness services.
  *
- * Codex models are discovered on the machine, so the server catalog entry for
- * `codex-sdk` must never win. The stale/empty catalog controls below prove that
- * a supplied Codex catalog cannot overwrite local discovery.
+ * Codex models are discovered on the machine, so the server catalog for
+ * `codex-sdk` is never fetched and can never win. The overlay guard itself is
+ * unit-tested in models-refresh.test.ts (`applyCatalogOverlay`); here we prove
+ * the refresh path never even asks for the Codex catalog.
  */
 
 import { Effect } from 'effect';
@@ -176,29 +177,6 @@ describe('codex-sdk refresh surfaces newly released and future models', () => {
 
     expect(catalogQuery).toHaveBeenCalledWith(CLAUDE_CATALOG_REF, expect.anything());
     expect(catalogQuery).not.toHaveBeenCalledWith(CODEX_CATALOG_REF, expect.anything());
-  });
-
-  it('keeps local discovery when the supplied Codex catalog is stale', async () => {
-    const { outcome, pushed } = await runRefresh({
-      discovered: { 'codex-sdk': DISCOVERED_CODEX_MODELS },
-      catalog: { 'codex-sdk': STORED_CODEX_MODELS, 'claude-sdk': CLAUDE_CATALOG },
-      storedCodexModels: STORED_CODEX_MODELS,
-    });
-
-    expect(outcome.kind).toBe('pushed');
-    expect(pushed.at(-1)?.['codex-sdk']).toEqual(DISCOVERED_CODEX_MODELS);
-    expect(pushed.at(-1)?.['codex-sdk']).not.toEqual(STORED_CODEX_MODELS);
-  });
-
-  it('keeps local discovery when the supplied Codex catalog is empty', async () => {
-    const { outcome, pushed } = await runRefresh({
-      discovered: { 'codex-sdk': DISCOVERED_CODEX_MODELS },
-      catalog: { 'codex-sdk': [], 'claude-sdk': CLAUDE_CATALOG },
-      storedCodexModels: STORED_CODEX_MODELS,
-    });
-
-    expect(outcome.kind).toBe('pushed');
-    expect(pushed.at(-1)?.['codex-sdk']).toEqual(DISCOVERED_CODEX_MODELS);
   });
 
   it('reports failure and preserves the stored snapshot when local discovery yields nothing', async () => {

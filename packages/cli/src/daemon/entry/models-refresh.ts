@@ -298,7 +298,6 @@ const pushModelsSnapshotIfChangedEffect = (
   never,
   DaemonSessionService | DaemonMutableStateService
 > =>
-  // fallow-ignore-next-line complexity
   Effect.gen(function* () {
     const session = yield* DaemonSessionService;
     const mutable = yield* DaemonMutableStateService;
@@ -386,6 +385,80 @@ const commitModelsSnapshotEffect = (
     );
   });
 
+/**
+ * Run one complete discovery cycle with the shared refresh-cycle lock held, so
+ * a slower, older cycle can never publish over a newer one. Harnesses still
+ * discover concurrently inside a cycle; `modelsPushLock` is taken inside this
+ * one by `commitModelsSnapshotEffect` (lock order: cycle lock → push lock).
+ */
+const withModelsRefreshCycleLock = <A, E>(
+  effect: Effect.Effect<A, E, DaemonSessionService | DaemonMutableStateService>
+): Effect.Effect<A, E, DaemonSessionService | DaemonMutableStateService> =>
+  Effect.gen(function* () {
+    const mutable = yield* DaemonMutableStateService;
+    return yield* mutable.modelsRefreshLock.withPermits(1)(effect);
+  });
+
+/** One manual refresh cycle: catalog fetch → discovery → policy → commit. */
+const refreshModelsCycleEffect = (
+  ctxConfig: MachineConfig
+): Effect.Effect<RefreshModelsOutcome, never, DaemonSessionService | DaemonMutableStateService> =>
+  Effect.gen(function* () {
+    const session = yield* DaemonSessionService;
+
+    const outcome = yield* Effect.gen(function* () {
+      const catalog = yield* Effect.promise(() =>
+        fetchHarnessCatalog(session.client, session.sessionId)
+      );
+      const models = yield* Effect.tryPromise({
+        try: async () => discoverModels(session.agentServices),
+        catch: (e) => e,
+      });
+
+      // Installed (present in the map) with no models means the read failed. Fail
+      // the whole refresh before anything is registered or pushed, so the prior
+      // committed snapshot survives; the existing catch below reports this.
+      const emptyLocalDiscovery = Object.entries(models).some(
+        ([harness, list]) => LOCAL_DISCOVERY_ONLY_HARNESSES.has(harness) && list.length === 0
+      );
+      if (emptyLocalDiscovery) {
+        return yield* Effect.fail(new Error(CODEX_EMPTY_DISCOVERY_MESSAGE));
+      }
+
+      applyCatalogOverlay(models, catalog);
+
+      const freshConfig = yield* Effect.tryPromise({
+        try: async () => ensureMachineRegistered(),
+        catch: (e) => e,
+      });
+      ctxConfig.availableHarnesses = freshConfig.availableHarnesses;
+      ctxConfig.harnessVersions = freshConfig.harnessVersions;
+
+      return yield* commitModelsSnapshotEffect(() => models);
+    }).pipe(
+      Effect.catch((error) =>
+        Effect.sync(() => {
+          const message = getErrorMessage(error);
+          console.warn(`[${formatTimestamp()}] ⚠️  Model refresh failed: ${message}`);
+          return { kind: 'failed', message } satisfies RefreshModelsOutcome;
+        })
+      )
+    );
+
+    if (outcome.kind === 'pushed') {
+      return {
+        kind: 'pushed',
+        snapshot: outcome.snapshot,
+      } satisfies RefreshModelsOutcome;
+    }
+
+    if (outcome.kind === 'skipped_no_changes') {
+      return { kind: 'skipped_no_changes' } satisfies RefreshModelsOutcome;
+    }
+
+    return outcome satisfies RefreshModelsOutcome;
+  });
+
 /** Re-discover models and push capability updates when the set has changed. */
 export const refreshModelsEffect: Effect.Effect<
   RefreshModelsOutcome,
@@ -394,62 +467,12 @@ export const refreshModelsEffect: Effect.Effect<
 > = Effect.gen(function* () {
   const session = yield* DaemonSessionService;
 
+  // No config: nothing to discover, and no reason to hold the cycle lock.
   if (!session.config) {
     return { kind: 'noop' } satisfies RefreshModelsOutcome;
   }
-  const ctxConfig = session.config;
 
-  const outcome = yield* Effect.gen(function* () {
-    const catalog = yield* Effect.promise(() =>
-      fetchHarnessCatalog(session.client, session.sessionId)
-    );
-    const models = yield* Effect.tryPromise({
-      try: async () => discoverModels(session.agentServices),
-      catch: (e) => e,
-    });
-
-    // Installed (present in the map) with no models means the read failed. Fail
-    // the whole refresh before anything is registered or pushed, so the prior
-    // committed snapshot survives; the existing catch below reports this.
-    const emptyLocalDiscovery = Object.entries(models).some(
-      ([harness, list]) => LOCAL_DISCOVERY_ONLY_HARNESSES.has(harness) && list.length === 0
-    );
-    if (emptyLocalDiscovery) {
-      return yield* Effect.fail(new Error(CODEX_EMPTY_DISCOVERY_MESSAGE));
-    }
-
-    applyCatalogOverlay(models, catalog);
-
-    const freshConfig = yield* Effect.tryPromise({
-      try: async () => ensureMachineRegistered(),
-      catch: (e) => e,
-    });
-    ctxConfig.availableHarnesses = freshConfig.availableHarnesses;
-    ctxConfig.harnessVersions = freshConfig.harnessVersions;
-
-    return yield* commitModelsSnapshotEffect(() => models);
-  }).pipe(
-    Effect.catch((error) =>
-      Effect.sync(() => {
-        const message = getErrorMessage(error);
-        console.warn(`[${formatTimestamp()}] ⚠️  Model refresh failed: ${message}`);
-        return { kind: 'failed', message } satisfies RefreshModelsOutcome;
-      })
-    )
-  );
-
-  if (outcome.kind === 'pushed') {
-    return {
-      kind: 'pushed',
-      snapshot: outcome.snapshot,
-    } satisfies RefreshModelsOutcome;
-  }
-
-  if (outcome.kind === 'skipped_no_changes') {
-    return { kind: 'skipped_no_changes' } satisfies RefreshModelsOutcome;
-  }
-
-  return outcome satisfies RefreshModelsOutcome;
+  return yield* withModelsRefreshCycleLock(refreshModelsCycleEffect(session.config));
 });
 
 /**
@@ -480,7 +503,7 @@ const discoverAndPushHarnessModelsEffect = (
   catalog: Record<string, string[]>
 ): Effect.Effect<void, never, DaemonSessionService | DaemonMutableStateService> =>
   Effect.gen(function* () {
-    // Discovery runs outside the push lock so harnesses still discover concurrently.
+    // Discovery runs outside the push lock — but inside the cycle lock — so harnesses still discover concurrently.
     const result = yield* Effect.promise(() => discoverModelsForHarness(harness, service));
 
     // An installed local-discovery harness that reports no models is a failed
@@ -504,6 +527,28 @@ const discoverAndPushHarnessModelsEffect = (
   });
 
 /**
+ * One background cycle: catalog fetch → concurrent per-harness discovery and
+ * commits — all while the shared refresh-cycle lock is held.
+ */
+const backgroundDiscoveryCycleEffect: Effect.Effect<
+  void,
+  never,
+  DaemonSessionService | DaemonMutableStateService
+> = Effect.gen(function* () {
+  const session = yield* DaemonSessionService;
+
+  const catalog = yield* Effect.promise(() =>
+    fetchHarnessCatalog(session.client, session.sessionId)
+  );
+
+  yield* Effect.forEach(
+    Array.from(session.agentServices.entries()),
+    ([harness, service]) => discoverAndPushHarnessModelsEffect(harness, service, catalog),
+    { concurrency: 'unbounded' }
+  );
+});
+
+/**
  * Discover models for each harness in parallel and push updates independently
  * as each harness completes. Preserves cached models for harnesses that have not
  * finished discovery yet.
@@ -517,13 +562,5 @@ export const startBackgroundModelDiscoveryEffect: Effect.Effect<
 
   if (!session.config) return;
 
-  const catalog = yield* Effect.promise(() =>
-    fetchHarnessCatalog(session.client, session.sessionId)
-  );
-
-  yield* Effect.forEach(
-    Array.from(session.agentServices.entries()),
-    ([harness, service]) => discoverAndPushHarnessModelsEffect(harness, service, catalog),
-    { concurrency: 'unbounded' }
-  );
+  yield* withModelsRefreshCycleLock(backgroundDiscoveryCycleEffect);
 });

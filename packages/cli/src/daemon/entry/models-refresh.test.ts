@@ -86,10 +86,15 @@ function clientWith(sequence: (string[] | Error)[]) {
   return { query };
 }
 
-function harness(models: string[]): RemoteAgentService {
+/**
+ * A harness stub that reads `discovered[harnessId]` at call time, so a test can
+ * change the source between cycles while reusing one layers object (one
+ * committed snapshot, one set of locks).
+ */
+function harness(discovered: Record<string, string[]>, harnessId: string): RemoteAgentService {
   return {
     isInstalled: async () => true,
-    listModels: async () => models,
+    listModels: async () => discovered[harnessId] ?? [],
   } as unknown as RemoteAgentService;
 }
 
@@ -153,7 +158,7 @@ function setup(args: {
     } as unknown as DaemonSessionInit['backend'],
     config: baseConfig(),
     agentServices: new Map<string, RemoteAgentService>(
-      Object.entries(args.discovered).map(([id, models]) => [id, harness(models)])
+      Object.keys(args.discovered).map((id) => [id, harness(args.discovered, id)])
     ),
     lastPushedModels: args.stored ?? null,
     lastPushedHarnessFingerprint: null,
@@ -224,8 +229,9 @@ describe('applyCatalogOverlay', () => {
 
 describe('refreshModelsEffect — manual refresh policy', () => {
   it('fails without pushing when installed Codex reports no models, preserving the stored snapshot', async () => {
+    const discovered: Record<string, string[]> = { 'codex-sdk': [] };
     const { layers, pushed } = setup({
-      discovered: { 'codex-sdk': [] },
+      discovered,
       stored: { 'codex-sdk': STORED_CODEX_MODELS },
     });
 
@@ -234,18 +240,13 @@ describe('refreshModelsEffect — manual refresh policy', () => {
     expect(outcome).toEqual({ kind: 'failed', message: EMPTY_CODEX_MESSAGE });
     expect(pushed).toHaveLength(0);
 
-    // The committed snapshot survives: rediscovering exactly it is a no-op.
-    const retained = await Effect.runPromise(
-      refreshModelsEffect.pipe(
-        Effect.provide(
-          setup({
-            discovered: { 'codex-sdk': STORED_CODEX_MODELS },
-            stored: { 'codex-sdk': STORED_CODEX_MODELS },
-          }).layers
-        )
-      )
-    );
+    // Same layers, same committed state: the source now reports exactly what was
+    // stored. A snapshot mutated by the failed cycle would push here; retention skips.
+    discovered['codex-sdk'] = STORED_CODEX_MODELS;
+    const retained = await Effect.runPromise(refreshModelsEffect.pipe(Effect.provide(layers)));
+
     expect(retained).toEqual({ kind: 'skipped_no_changes' });
+    expect(pushed).toHaveLength(0);
   });
 
   it('replaces the snapshot on success, dropping phantom ids and ignoring a stale catalog', async () => {
