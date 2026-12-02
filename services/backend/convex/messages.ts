@@ -297,13 +297,13 @@ async function _sendMessageHandler(
     }
   }
 
-  // Determine target role for routing
-  let targetRole = args.targetRole;
+  const isUserMessage = normalizedSenderRole === 'user' && args.type === 'message';
 
-  // For user messages without explicit target, route to entry point
-  if (!targetRole && args.senderRole.toLowerCase() === 'user' && args.type === 'message') {
-    targetRole = getTeamEntryPoint(chatroom ?? {}) ?? undefined;
-  }
+  // Determine target role for routing: an explicit target wins; a user message without
+  // one routes to the team entry point. Declared `const` so `isHandoffToAgent` narrows it.
+  const targetRole =
+    args.targetRole ||
+    (isUserMessage ? (getTeamEntryPoint(chatroom ?? {}) ?? undefined) : undefined);
 
   // Same enforced-graph contract as messages.handoff, before any write. 'user'
   // has no contract, so user messages and advisory teams are unaffected.
@@ -313,9 +313,8 @@ async function _sendMessageHandler(
   }
 
   // ─── User messages: determine status BEFORE writing ─────────────────────────
-  const isUserMessage = normalizedSenderRole === 'user' && args.type === 'message';
   const isHandoffToAgent =
-    args.type === 'handoff' && targetRole && targetRole.toLowerCase() !== 'user';
+    args.type === 'handoff' && targetRole !== undefined && targetRole.toLowerCase() !== 'user';
 
   if (isUserMessage) {
     const result = await sendAutomatedUserMessage(ctx, {
@@ -370,7 +369,7 @@ async function _sendMessageHandler(
     lastActivityAt: Date.now(),
   });
 
-  if (isHandoffToAgent && targetRole !== undefined) {
+  if (isHandoffToAgent) {
     const queuePosition = await getAndIncrementQueuePosition(ctx, chatroom);
     const assignedTo = targetRole;
     const { taskId } = await createTaskUsecase(ctx, {

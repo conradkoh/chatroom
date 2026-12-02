@@ -97,6 +97,20 @@ export type PromptSnapshotBody = typeof promptSnapshotBodyValidator.type;
 export type PromptSnapshotKind = typeof promptSnapshotKindValidator.type;
 export type PromptSnapshotRow = typeof promptSnapshotRowValidator.type;
 
+/**
+ * The only bodies a `system` artifact can carry: the three ways Chatroom instructions
+ * reach a provider, plus an explicit observed absence. A delivery `text` body is
+ * unrepresentable here, so `writeSystemPrompt` cannot receive one.
+ */
+export const systemPromptBodyValidator = v.union(
+  v.object({ kind: v.literal('dedicated_system'), text: v.string() }),
+  v.object({ kind: v.literal('combined_init'), text: v.string() }),
+  v.object({ kind: v.literal('inline_system'), text: v.string() }),
+  v.object({ kind: v.literal('none') })
+);
+
+export type PromptSystemBody = typeof systemPromptBodyValidator.type;
+
 export const promptDeliveryKindValidator = v.union(
   v.literal('native_inject'),
   v.literal('cli_get_next_task')
@@ -114,9 +128,7 @@ export interface SystemSnapshotInput {
   key: string;
   capturedAt: number;
   harness?: AgentHarness | undefined;
-  body:
-    | { kind: 'dedicated_system' | 'combined_init' | 'inline_system'; text: string }
-    | { kind: 'none' };
+  body: PromptSystemBody;
 }
 
 export function systemSnapshotRow(input: SystemSnapshotInput): PromptSnapshotRow {

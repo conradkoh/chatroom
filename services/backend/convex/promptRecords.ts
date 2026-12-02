@@ -36,8 +36,8 @@ import {
   promptArtifactFits,
   promptDeliveryKindValidator,
   promptRecordModeValidator,
-  promptSnapshotBodyValidator,
   promptSnapshotRowValidator,
+  systemPromptBodyValidator,
   systemSnapshotRow,
   templateSnapshotRow,
   type PromptDeliveryArtifact,
@@ -126,9 +126,9 @@ async function latestDeliveryHeader(
 async function resolveLegacyDeliveryEvidence(
   ctx: QueryCtx,
   input: { chatroomId: Id<'chatroom_rooms'>; taskId: Id<'chatroom_tasks'> }
-): Promise<Doc<'chatroom_taskDeliveryReceipts'> | null> {
+): Promise<PromptRecordReceipt | null> {
   const task = await ctx.db.get('chatroom_tasks', input.taskId);
-  const candidates: Doc<'chatroom_taskDeliveryReceipts'>[] = [];
+  const candidates: PromptRecordReceipt[] = [];
 
   for (const kind of ['native_inject', 'cli_get_next_task'] as const) {
     const started = await ctx.db
@@ -142,7 +142,8 @@ async function resolveLegacyDeliveryEvidence(
       )
       .order('desc')
       .first();
-    if (started) candidates.push(started);
+    const candidate = started === null ? null : toPromptRecordReceipt(started);
+    if (candidate !== null) candidates.push(candidate);
   }
 
   const assignedRole =
@@ -162,7 +163,10 @@ async function resolveLegacyDeliveryEvidence(
         )
       )
       .take(10);
-    candidates.push(...preflight);
+    for (const receipt of preflight) {
+      const candidate = toPromptRecordReceipt(receipt);
+      if (candidate !== null) candidates.push(candidate);
+    }
   }
 
   return (
@@ -172,15 +176,29 @@ async function resolveLegacyDeliveryEvidence(
   );
 }
 
+/** A stored receipt whose delivery kind a prompt record can describe. */
+type PromptRecordReceipt = Omit<Doc<'chatroom_taskDeliveryReceipts'>, 'deliveryKind'> & {
+  deliveryKind: PromptDeliveryKind;
+};
+
+/** Narrow a stored receipt to a describable kind. `enhancer_claim` rows are never evidence. */
+function toPromptRecordReceipt(
+  receipt: Doc<'chatroom_taskDeliveryReceipts'>
+): PromptRecordReceipt | null {
+  return receipt.deliveryKind === 'enhancer_claim'
+    ? null
+    : { ...receipt, deliveryKind: receipt.deliveryKind };
+}
+
 type ConfirmedDelivery =
   | { source: 'header'; header: Doc<'chatroom_promptDeliveries'> }
-  | { source: 'legacy'; receipt: Doc<'chatroom_taskDeliveryReceipts'> };
+  | { source: 'legacy'; receipt: PromptRecordReceipt };
 
 /** Prefer the modern header on a tie: it carries frozen artifact references. */
 // fallow-ignore-next-line complexity
 function pickConfirmedDelivery(
   header: Doc<'chatroom_promptDeliveries'> | null,
-  legacy: Doc<'chatroom_taskDeliveryReceipts'> | null
+  legacy: PromptRecordReceipt | null
 ): ConfirmedDelivery | null {
   if (header && (!legacy || header.deliveredAt >= legacy.deliveredAt)) {
     return { source: 'header', header };
@@ -201,7 +219,7 @@ function describeDelivery(confirmed: ConfirmedDelivery): PromptRecordDeliveryPro
   return {
     role: normalizeChatroomRole(confirmed.receipt.role),
     harness: null,
-    kind: confirmed.receipt.deliveryKind as PromptDeliveryKind,
+    kind: confirmed.receipt.deliveryKind,
     deliveredAt: confirmed.receipt.deliveredAt,
   };
 }
@@ -408,7 +426,7 @@ export const writeSystemPrompt = mutation({
     systemKey: v.string(),
     observedAt: v.number(),
     harness: v.optional(agentHarnessValidator),
-    body: promptSnapshotBodyValidator,
+    body: systemPromptBodyValidator,
   },
   handler: async (ctx, args): Promise<PromptWriteOutcome> => {
     await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
@@ -417,15 +435,6 @@ export const writeSystemPrompt = mutation({
     assertObservedAt(args.observedAt);
 
     if (!isPromptRecordCaptureEnabled()) return { status: 'skipped' };
-
-    // The delivery body kind is the delivery artifact's only body. A system artifact
-    // names how the instructions reached the provider, or records their absence.
-    if (args.body.kind === 'text') {
-      throw new ConvexError({
-        code: 'INVALID_INPUT',
-        message: 'A system prompt artifact cannot use the delivery text body',
-      });
-    }
 
     const existing = await findArtifact(ctx, args.chatroomId, 'system', role, args.systemKey);
     if (existing) return { status: 'duplicate' };
