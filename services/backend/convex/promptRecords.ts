@@ -26,7 +26,6 @@ import { renderHandoffTemplate } from '../prompts/cli/handoff-templates';
 import { agentHarnessValidator } from '../src/domain/entities/agent';
 import {
   PROMPT_DELIVERY_ARTIFACT_LIMITS,
-  PROMPT_RECORD_CAPTURE_CUTOFF_MS,
   PROMPT_RECORD_MAX_AVAILABILITY_IDS,
   deliverySnapshotRow,
   isPromptRecordEligibleRow,
@@ -49,31 +48,6 @@ import {
   type PromptTemplateArtifact,
   type PromptWriteOutcome,
 } from '../src/domain/entities/prompt-record';
-
-// ─── Capture era accessors (shared by both composers and the handoff write) ──
-
-/**
- * The epoch-milliseconds cutoff before which no captured message gains prompt text.
- * A code constant (`PROMPT_RECORD_CAPTURE_CUTOFF_MS`), never deployment configuration.
- */
-export function promptRecordCaptureCutoff(): number {
-  return PROMPT_RECORD_CAPTURE_CUTOFF_MS;
-}
-
-/**
- * Capture is on by construction: the era cutoff is a code constant, so no environment
- * variable or deployment setting can switch it off. Kept as one named accessor so both
- * composers and the handoff write ask the same question; it survives as a fail-safe for a
- * cutoff that is missing or non-positive.
- */
-export function isPromptRecordCaptureEnabled(): boolean {
-  return promptRecordCaptureCutoff() > 0;
-}
-
-/** Text is captured for a message created at or after the era cutoff; earlier rows never gain text. */
-export function promptRecordIncludesText(messageCreatedAt: number): boolean {
-  return messageCreatedAt >= promptRecordCaptureCutoff();
-}
 
 // ─── Input guards ───────────────────────────────────────────────────────────
 
@@ -441,8 +415,6 @@ export const writeSystemPrompt = mutation({
     assertKey(args.systemKey, 'system key');
     assertObservedAt(args.observedAt);
 
-    if (!isPromptRecordCaptureEnabled()) return { status: 'skipped' };
-
     const existing = await findArtifact(ctx, args.chatroomId, 'system', role, args.systemKey);
     if (existing) return { status: 'duplicate' };
 
@@ -514,10 +486,11 @@ export const writeDeliveredPrompt = mutation({
       return { status: 'skipped' };
     }
 
-    // Text is capped by the message's era: a message created before the capture cutoff never
-    // gains text from a redelivery, but still confirms metadata.
+    // A supplied text is always captured. An artifact above the ceiling is omitted whole,
+    // so the confirmed header below still lands and the record reports that artifact as
+    // not captured (prd R7).
     let deliverySnapshotId: Id<'chatroom_promptSnapshots'> | undefined;
-    if (args.text !== undefined && promptRecordIncludesText(message._creationTime)) {
+    if (args.text !== undefined) {
       const row = deliverySnapshotRow({
         chatroomId: args.chatroomId,
         role,
@@ -598,8 +571,6 @@ export const writeGoverningTemplate = internalMutation({
     commandSurface: v.union(v.literal('main'), v.literal('breakout')),
   },
   handler: async (ctx, args): Promise<{ written: boolean }> => {
-    if (!isPromptRecordCaptureEnabled()) return { written: false };
-
     const fromRole = normalizeChatroomRole(args.fromRole);
     const targetRole = normalizeChatroomRole(args.targetRole);
     const existing = await findArtifact(

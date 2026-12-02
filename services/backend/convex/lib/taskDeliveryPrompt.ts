@@ -30,7 +30,6 @@ import { getTeamRolesFromChatroom } from '../../src/domain/usecase/chatroom/get-
 import type { TaskStatus } from '../../src/domain/usecase/task/transition-task';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
-import { isPromptRecordCaptureEnabled, promptRecordIncludesText } from '../promptRecords';
 
 const config = getConfig();
 
@@ -196,10 +195,6 @@ function resolveDeliveryModePolicy(task: Doc<'chatroom_tasks'>): DeliveryModePol
   return { conversationMode: resolvePersistedModePolicy(task) };
 }
 
-function promptRecordHintIncludeText(message: DeliveryMessage): boolean {
-  return isPromptRecordCaptureEnabled() && promptRecordIncludesText(message._creationTime);
-}
-
 /**
  * The optional capture hint. Present only when the resolved source is a concrete
  * `chatroom_messages` row in this room whose links round-trip through the task:
@@ -215,13 +210,9 @@ function resolvePromptRecordHint(input: {
   // A queue-row source can never equal a persisted task link, so this single
   // comparison rejects queue sources, absent sources and mismatched links.
   if (message._id !== task.sourceMessageId) return undefined;
-  return {
-    messageId: task.sourceMessageId,
-    // Source **and era** (design `## Shared contracts`): a message written before the
-    // capture cutoff gains nothing from text, because the write discards it. The hint
-    // is still offered, so a new client confirms delivery metadata for that row.
-    includeText: promptRecordHintIncludeText(message),
-  };
+  // The source id is the whole hint: capture has no epoch, so a producer always ships
+  // the text it observed.
+  return { messageId: task.sourceMessageId };
 }
 
 /**

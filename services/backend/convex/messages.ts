@@ -27,7 +27,6 @@ import {
   taskEnvelopeV1Validator,
   type PersistedTaskEnvelopeV1,
 } from './lib/taskEnvelope';
-import { isPromptRecordCaptureEnabled } from './promptRecords';
 import type { BackendErrorCode } from '../config/errorCodes';
 import { getCliInvocation } from '../prompts/cli/command-surface';
 import { getEnforcedHandoffTargets } from '../prompts/cli/handoff-templates';
@@ -588,8 +587,6 @@ async function captureGoverningTemplate(
     senderHarness: AgentHarness | undefined;
   }
 ): Promise<void> {
-  if (!isPromptRecordCaptureEnabled()) return;
-
   try {
     const metrics = await ctx.meta.getTransactionMetrics();
     if (
@@ -1524,8 +1521,9 @@ export const getInitPrompt = query({
       initialMessage: composed.initMessage,
       /** Whether the agent has system prompt control (remote agents). If true, init prompt can be skipped. */
       hasSystemPromptControl,
-      // Additive: advertise capture so a producer knows to observe the init text.
-      ...(isPromptRecordCaptureEnabled() ? { promptSnapshotsEnabled: true as const } : {}),
+      // Additive: this backend implements prompt capture, so a producer observes the init
+      // text. A CLI talking to a pre-feature backend sees no hint and makes no capture RPC.
+      promptSnapshotsEnabled: true as const,
     };
   },
 });

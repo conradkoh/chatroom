@@ -22,7 +22,6 @@ import type { Doc, Id } from '../../../convex/_generated/dataModel';
 import schema from '../../../convex/schema';
 import {
   PROMPT_ARTIFACT_MAX_BYTES,
-  PROMPT_RECORD_CAPTURE_CUTOFF_MS,
   PROMPT_RECORD_MAX_AVAILABILITY_IDS,
   deliverySnapshotRow,
   promptArtifactBytes,
@@ -31,8 +30,8 @@ import { modules, t } from '../../../test.setup';
 
 // ─── Fixtures ───────────────────────────────────────────────────────────────
 
-/** One day before the code cutoff: any row created on this clock is pre-era. */
-const PRE_ERA_NOW = PROMPT_RECORD_CAPTURE_CUTOFF_MS - 24 * 60 * 60 * 1000;
+/** A message created long before this feature existed: any text captured for it is new evidence. */
+const PAST_MESSAGE_CREATED_AT = Date.UTC(2020, 0, 1);
 
 function uuid(): string {
   return crypto.randomUUID();
@@ -210,24 +209,24 @@ async function readRecord(
   return await harness.query(api.promptRecords.getRecord, { sessionId, chatroomId, messageId });
 }
 
-/** Turn the process clock back before the era cutoff. Call `vi.useRealTimers()` to return. */
-function startPreEraClock(): void {
+/** Turn the process clock back to the past instant. Call `vi.useRealTimers()` to return. */
+function startPastClock(): void {
   vi.useFakeTimers({ toFake: ['Date'] });
-  vi.setSystemTime(PRE_ERA_NOW);
+  vi.setSystemTime(PAST_MESSAGE_CREATED_AT);
 }
 
 /**
- * A deployment opened on the pre-era clock: `convex-test` derives `_creationTime` from
- * `Date.now()` and never goes backwards, so a message recorded before the era cutoff needs
- * its own harness, opened while the clock is still back.
+ * A deployment opened on the past clock: `convex-test` derives `_creationTime` from
+ * `Date.now()` and never goes backwards, so a message created long ago needs its own
+ * harness, opened while the clock is still back.
  */
-async function preEraRoom(): Promise<{
+async function pastRoom(): Promise<{
   harness: AnyHarness;
   sessionId: SessionId;
   chatroomId: Id<'chatroom_rooms'>;
 }> {
   const harness = convexTest({ schema, modules });
-  const sessionId = `prompt-record-pre-era-${suffix()}` as SessionId;
+  const sessionId = `prompt-record-past-${suffix()}` as SessionId;
   await login(harness, sessionId);
   const chatroomId = await createRoom(sessionId, 'duo', harness);
   return { harness, sessionId, chatroomId };
@@ -273,6 +272,7 @@ describe('new flow', () => {
       chatroomId,
       role: 'builder',
     });
+    expect(init.promptSnapshotsEnabled).toBe(true);
     const delivery = await t.query(api.messages.getTaskDeliveryPrompt, {
       sessionId,
       chatroomId,
@@ -346,13 +346,13 @@ describe('getTaskDeliveryPrompt hint', () => {
       taskId,
       messageId,
     });
-    expect(result.promptRecord).toEqual({ messageId, includeText: true });
+    expect(result.promptRecord).toEqual({ messageId });
   });
 
-  test('offers text only for a message created at or after the era cutoff', async () => {
-    startPreEraClock();
-    const { harness, sessionId, chatroomId } = await preEraRoom();
-    const before = await sendHandoff(
+  test('carries only the source id, whether the message is new or long past', async () => {
+    startPastClock();
+    const { harness, sessionId, chatroomId } = await pastRoom();
+    const longPast = await sendHandoff(
       sessionId,
       chatroomId,
       'planner',
@@ -360,20 +360,10 @@ describe('getTaskDeliveryPrompt hint', () => {
       'Work to do',
       harness
     );
-
-    const preEra = await harness.query(api.messages.getTaskDeliveryPrompt, {
-      sessionId,
-      chatroomId,
-      role: 'builder',
-      taskId: before.taskId,
-      messageId: before.messageId,
-    });
-    expect(preEra.promptRecord).toEqual({ messageId: before.messageId, includeText: false });
-
-    // Back on today's clock, in a room of the same deployment: only the message's era decides.
+    // Back on today's clock, in a room of the same deployment: the hint does not vary with age.
     vi.useRealTimers();
     const laterRoom = await createRoom(sessionId, 'duo', harness);
-    const after = await sendHandoff(
+    const today = await sendHandoff(
       sessionId,
       laterRoom,
       'planner',
@@ -382,24 +372,23 @@ describe('getTaskDeliveryPrompt hint', () => {
       harness
     );
 
-    const postEra = await harness.query(api.messages.getTaskDeliveryPrompt, {
-      sessionId,
-      chatroomId: laterRoom,
-      role: 'builder',
-      taskId: after.taskId,
-      messageId: after.messageId,
-    });
-    expect(postEra.promptRecord).toEqual({ messageId: after.messageId, includeText: true });
-
-    // The pre-era row is unchanged by the clock having moved past the cutoff (prd R6).
-    const stillPreEra = await harness.query(api.messages.getTaskDeliveryPrompt, {
+    const pastResult = await harness.query(api.messages.getTaskDeliveryPrompt, {
       sessionId,
       chatroomId,
       role: 'builder',
-      taskId: before.taskId,
-      messageId: before.messageId,
+      taskId: longPast.taskId,
+      messageId: longPast.messageId,
     });
-    expect(stillPreEra.promptRecord).toEqual({ messageId: before.messageId, includeText: false });
+    expect(pastResult.promptRecord).toEqual({ messageId: longPast.messageId });
+
+    const todayResult = await harness.query(api.messages.getTaskDeliveryPrompt, {
+      sessionId,
+      chatroomId: laterRoom,
+      role: 'builder',
+      taskId: today.taskId,
+      messageId: today.messageId,
+    });
+    expect(todayResult.promptRecord).toEqual({ messageId: today.messageId });
   });
 
   test('omits the hint when the resolved source is a queue row', async () => {
@@ -540,32 +529,20 @@ describe('not_delivered', () => {
 // ─── 6. not_captured with provenance ────────────────────────────────────────
 
 describe('not_captured', () => {
-  test('reports the single nothing-captured state for a handoff recorded before the era', async () => {
-    startPreEraClock();
-    const { harness, sessionId, chatroomId } = await preEraRoom();
-    const { messageId, taskId } = await sendHandoff(
-      sessionId,
-      chatroomId,
-      'planner',
-      'builder',
-      'Work to do',
-      harness
-    );
+  test('reports the single nothing-captured state for a handoff recorded before the feature', async () => {
+    const sessionId = await newOwner();
+    const chatroomId = await createRoom(sessionId);
+    const { messageId, taskId } = await sendHandoff(sessionId, chatroomId, 'planner', 'builder');
     // A row recorded before the feature existed carried no artifact at all; the handoff write
     // now always captures its template, so the legacy shape needs that one deletion.
-    await deleteTemplateSnapshots(harness, chatroomId, 'builder', messageId);
-    vi.useRealTimers();
+    await deleteTemplateSnapshots(t, chatroomId, 'builder', messageId);
 
+    // A pre-feature client confirmed its delivery without text: metadata only.
     expect(
-      await writeDelivery(
-        sessionId,
-        chatroomId,
-        { messageId, taskId, role: 'builder', text: 'not captured' },
-        harness
-      )
+      await writeDelivery(sessionId, chatroomId, { messageId, taskId, role: 'builder' })
     ).toEqual({ status: 'stored' });
 
-    const record = await readRecord(sessionId, chatroomId, messageId, harness);
+    const record = await readRecord(sessionId, chatroomId, messageId);
     expect(record.kind).toBe('not_captured');
     if (record.kind !== 'not_captured') return;
     expect(record.delivery).toMatchObject({
@@ -1143,50 +1120,9 @@ describe('task cleanup', () => {
   });
 });
 
-// ─── 16. Partial / era / oversize ────────────────────────────────────────────
+// ─── 16. Partial / oversize ────────────────────────────────────────────────
 
 describe('partial capture', () => {
-  test('stores the header but discards supplied text for a message created before the era cutoff', async () => {
-    startPreEraClock();
-    const { harness, sessionId, chatroomId } = await preEraRoom();
-    const { messageId, taskId } = await sendHandoff(
-      sessionId,
-      chatroomId,
-      'planner',
-      'builder',
-      'Work to do',
-      harness
-    );
-    vi.useRealTimers();
-
-    expect(
-      await writeDelivery(
-        sessionId,
-        chatroomId,
-        { messageId, taskId, role: 'builder', text: 'delivery text' },
-        harness
-      )
-    ).toEqual({ status: 'stored' });
-
-    const header = await harness.run((ctx) =>
-      ctx.db
-        .query('chatroom_promptDeliveries')
-        .withIndex('by_chatroom_message_deliveredAt', (q) =>
-          q.eq('chatroomId', chatroomId).eq('messageId', messageId)
-        )
-        .first()
-    );
-    expect(header).not.toBeNull();
-    expect(header?.deliverySnapshotId).toBeUndefined();
-
-    const record = await readRecord(sessionId, chatroomId, messageId, harness);
-    if (record.kind !== 'record') throw new Error(`expected record, got ${record.kind}`);
-    expect(record.deliveryPrompt).toEqual({ kind: 'not_captured' });
-    expect(record.systemPrompt).toEqual({ kind: 'not_captured' });
-    // The governing template is not era-gated: it is a write-time render, not a delivery text.
-    expect(record.handoffTemplate.kind).toBe('captured');
-  });
-
   function payloadAtSize(
     chatroomId: Id<'chatroom_rooms'>,
     attemptId: string,
@@ -1263,12 +1199,12 @@ describe('partial capture', () => {
   });
 });
 
-// ─── 17. The era rule and immutable capture ──────────────────────────────────
+// ─── 17. Unconditional capture and immutability ─────────────────────────────
 
-describe('capture era', () => {
-  test('a pre-era message never gains text from a later redelivery', async () => {
-    startPreEraClock();
-    const { harness, sessionId, chatroomId } = await preEraRoom();
+describe('unconditional capture', () => {
+  test('captures the delivery text for a message created long before the feature', async () => {
+    startPastClock();
+    const { harness, sessionId, chatroomId } = await pastRoom();
     const { messageId, taskId } = await sendHandoff(
       sessionId,
       chatroomId,
@@ -1279,23 +1215,34 @@ describe('capture era', () => {
     );
     vi.useRealTimers();
 
-    // First observation records metadata only …
+    const record0 = await harness.run((ctx) => ctx.db.get('chatroom_messages', messageId));
+    // `convex-test` bumps a frozen creation time by a fraction of a millisecond per insert,
+    // so the row lands just after the faked instant and still years before today.
+    expect(record0?._creationTime).toBeGreaterThanOrEqual(PAST_MESSAGE_CREATED_AT);
+    expect(record0?._creationTime).toBeLessThan(PAST_MESSAGE_CREATED_AT + 1);
+
+    // No text on the first observation …
     expect(
       await writeDelivery(sessionId, chatroomId, { messageId, taskId, role: 'builder' }, harness)
     ).toEqual({ status: 'stored' });
-    // … and a redelivery on today's clock supplies text that must still be discarded (prd R5/R6).
+    // … and a redelivery on today's clock records its own text (this is what the cutoff
+    // used to suppress).
     expect(
       await writeDelivery(
         sessionId,
         chatroomId,
-        { messageId, taskId, role: 'builder', text: 'late text' },
+        { messageId, taskId, role: 'builder', text: 'late but true text' },
         harness
       )
     ).toEqual({ status: 'stored' });
 
     const record = await readRecord(sessionId, chatroomId, messageId, harness);
     if (record.kind !== 'record') throw new Error(`expected record, got ${record.kind}`);
-    expect(record.deliveryPrompt).toEqual({ kind: 'not_captured' });
+    expect(record.deliveryPrompt).toMatchObject({
+      kind: 'captured',
+      text: 'late but true text',
+    });
+    expect(record.delivery).toMatchObject({ role: 'builder', kind: 'cli_get_next_task' });
   });
 
   test('a later capture does not touch an already-captured record', async () => {
