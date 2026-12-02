@@ -242,6 +242,9 @@ class AntigravitySdkStreamAdapter extends NativeStreamAdapterBase {
         this.notifyFailure(source);
         this.writeLine(formatAgentLogLine(this.logPrefix, 'run-error', message));
         if (category !== null) {
+          // Observation only: the manager's `agent.providerUnavailable` fact is gated to
+          // `codex-sdk` (`maybeEmitProviderUnavailable`), so this line is local log
+          // evidence of the design's provider category, not a room-visible status.
           this.writeLine(formatAgentLogLine(this.logPrefix, 'agent_end', `reason: ${category}`));
         }
         this.completeTurn({ status: 'failed', source, error: message });

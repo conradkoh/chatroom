@@ -165,13 +165,13 @@ plus the root manifest. Currently that is seven files, and it is exactly what
 `git ls-files '*package.json'` returns:
 
 ```
-package.json                       # root — chatroom
-apps/local/package.json            # @workspace/local
-apps/webapp/package.json           # @workspace/webapp
+package.json                             # root — chatroom
+apps/local/package.json                  # @workspace/local
+apps/webapp/package.json                 # @workspace/webapp
 packages/antigravity-bridge/package.json # @workspace/antigravity-bridge (private)
-packages/cli/package.json          # chatroom-cli (published to npm)
-packages/shared/package.json       # @workspace/shared
-services/backend/package.json      # @workspace/backend
+packages/cli/package.json                # chatroom-cli (published to npm)
+packages/shared/package.json             # @workspace/shared
+services/backend/package.json            # @workspace/backend
 ```
 
 Do **not** bump, and do not add a `version` to:

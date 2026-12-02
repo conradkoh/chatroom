@@ -384,6 +384,15 @@ function runSession() {
         activeTurn = null;
         return;
       }
+      case 'close-stdout': {
+        // A live child that truncates its protocol stream mid-frame.
+        process.stdout.write(
+          '{"jsonrpc":"2.0","method":"turn.text","params":{"turnId":1,"delta":"half"'
+        );
+        process.stdout.end();
+        setInterval(() => {}, 1000);
+        return;
+      }
       case 'duplicate-terminal': {
         writeFrame(notification('turn.completed', { turnId, stopReason: 'UNSPECIFIED' }));
         writeFrame(notification('turn.completed', { turnId, stopReason: 'UNSPECIFIED' }));

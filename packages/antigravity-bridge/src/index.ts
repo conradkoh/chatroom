@@ -381,7 +381,11 @@ export function openAntigravitySidecar(options: {
   // frame decoding is serialized so a fast terminal cannot overtake a turn ACK
   function handleLine(line: string): void {
     frameQueue.push(line);
-    void drainFrames();
+    // Frame handling faults the session from inside the drain; a throw there must
+    // never surface as an unhandled rejection, which would terminate the daemon.
+    void drainFrames().catch((error: unknown) => {
+      faultSession(messageOf(error));
+    });
   }
 
   async function drainFrames(): Promise<void> {
@@ -457,15 +461,18 @@ export function openAntigravitySidecar(options: {
     settleTurn(redactTerminal(notification.terminal));
   }
 
+  /** A frame for a turn that is not the active one is late (ignore) or unknown (fault). */
+  function unknownTurnFault(turnId: number): void {
+    if (turnId <= lastSettledTurnId) return; // duplicate or late frame for a retired turn
+    faultSession('Antigravity sidecar reported an unknown turn.');
+  }
+
   function dispatchEvent(event: TurnEvent): void {
     const turn = activeTurn;
-    const known = turn !== null && event.turnId === turn.turnId;
-    if (!known) {
-      if (event.turnId <= lastSettledTurnId) return; // duplicate or late event for a known turn
-      faultSession('Antigravity sidecar reported an unknown turn.');
+    if (turn === null || turn.turnId !== event.turnId) {
+      unknownTurnFault(event.turnId);
       return;
     }
-    if (turn === null) return;
     try {
       turn.onEvent(event);
     } catch {
@@ -475,13 +482,10 @@ export function openAntigravitySidecar(options: {
 
   function settleTurn(terminal: TurnTerminal): void {
     const turn = activeTurn;
-    const known = turn !== null && terminal.turnId === turn.turnId;
-    if (!known) {
-      if (terminal.turnId <= lastSettledTurnId) return; // duplicate or late terminal
-      faultSession('Antigravity sidecar reported an unknown turn.');
+    if (turn === null || turn.turnId !== terminal.turnId) {
+      unknownTurnFault(terminal.turnId);
       return;
     }
-    if (turn === null) return;
     activeTurn = null;
     lastSettledTurnId = terminal.turnId;
     if (turn.deadline !== null) clearTimeout(turn.deadline);
@@ -643,6 +647,16 @@ export function openAntigravitySidecar(options: {
   const framer = createLineFramer({ onLine: handleLine, onFault: faultSession });
   stdout.on('data', (chunk: Buffer) => {
     framer.push(chunk);
+  });
+  stdout.on('close', () => {
+    // A child that closes its stdout while still running has truncated the stream;
+    // the design makes a truncated EOF a session fault rather than a silent hang.
+    // A child that has already exited keeps its real exit result (see `handleExit`).
+    setImmediate(() => {
+      if (stopping || failed || exitObservation !== null) return;
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      faultSession('The Antigravity sidecar closed its output stream.');
+    });
   });
   stderr.on('data', (chunk: Buffer) => {
     stderrPartial += chunk.toString('utf8');

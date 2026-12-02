@@ -708,6 +708,33 @@ describe('openAntigravitySidecar', () => {
     await expect(sidecar.close()).resolves.toBeUndefined();
   });
 
+  it('faults the session when the sidecar closes its output mid-frame', async () => {
+    const { sidecar } = await openStarted({ FAKE_TURN: 'close-stdout' });
+    const exits: SidecarExit[] = [];
+    sidecar.onExit((exit) => exits.push(exit));
+
+    const { completion } = await sidecar.startTurn({
+      turnId: 1,
+      prompt: 'x',
+      onEvent: () => {},
+    });
+    const terminal = await completion;
+    expect(terminal).toMatchObject({
+      status: 'failed',
+      turnId: 1,
+      error: { kind: 'transport' },
+      sessionUsable: false,
+    });
+    if (terminal.status === 'completed') throw new Error('expected a failed turn');
+    expect(terminal.error.message).toContain('closed its output stream');
+
+    await waitUntil(() => exits.length === 1);
+    await expect(sidecar.startTurn({ turnId: 2, prompt: 'x', onEvent: () => {} })).rejects.toThrow(
+      'The Antigravity sidecar is not running.'
+    );
+    await expect(sidecar.close()).resolves.toBeUndefined();
+  });
+
   it('closes gracefully and idempotently, removing its scratch directory', async () => {
     const { sidecar, diagnostics } = await openStarted({ FAKE_SHUTDOWN: 'graceful' });
     await waitUntil(() => diagnostics.some((line) => line.includes('fixture:start ')));
