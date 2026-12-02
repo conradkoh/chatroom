@@ -1,4 +1,5 @@
 import type { AgentHarness } from '@workspace/backend/src/domain/entities/agent.js';
+import type { PromptRecordDeliveryHint } from '@workspace/backend/src/domain/entities/prompt-record.js';
 
 import type {
   AssignedTask,
@@ -11,12 +12,15 @@ import type { WorkspaceTaskInboxEvent } from '../task-service.js';
 /**
  * Additive backend hint describing the concrete source row this delivery may be confirmed
  * against. Absent on a pre-feature backend, and then the daemon submits nothing at all.
+ *
+ * Derived from the backend declaration rather than restated: `includeText` stays the backend's
+ * field, so renaming it there breaks `native-task-injector.ts` compilation instead of silently
+ * degrading capture to metadata-only (prd R7 hides that failure by design).
  */
-export interface NativeDeliveryPromptRecordHint {
+export type NativeDeliveryPromptRecordHint = Omit<PromptRecordDeliveryHint, 'messageId'> & {
+  /** Opaque to the daemon; the gateway casts to the backend id at the write boundary. */
   readonly messageId: string;
-  /** False when the deployment has text capture off for this row: confirm metadata only. */
-  readonly includeText: boolean;
-}
+};
 
 export type TaskDeliveryFailureReason =
   | 'no_agent_config'
