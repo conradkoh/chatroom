@@ -48,6 +48,23 @@ export interface AcceptedDeliveryObservation extends DeliveryObservedInput {
 /** Adapter-side callback for one accepted turn. Synchronous and must never throw. */
 export type DeliveryObservedCallback = (observation: DeliveryObservedInput) => void;
 
+/**
+ * Hand one observation to an optional observer. Passive capture (prd R7): a missing observer is
+ * normal, and an observer fault is consumed here so it can never change what the adapter does with
+ * the provider call.
+ */
+export function reportObservation<T>(
+  observer: ((observation: T) => void) | undefined,
+  observation: T
+): void {
+  if (observer === undefined) return;
+  try {
+    observer(observation);
+  } catch {
+    // Passive capture: a capture fault never changes provider behaviour.
+  }
+}
+
 export interface VersionInfo {
   version: string;
   major: number;
