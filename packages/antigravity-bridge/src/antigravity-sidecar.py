@@ -577,7 +577,12 @@ class _Session(object):
                 await asyncio.sleep(0)
             return
         if isinstance(chunk, ag_types.ToolCall):
-            frame = {"turnId": turn_id, "name": str(getattr(chunk, "name", "") or "")}
+            name = str(getattr(chunk, "name", "") or "").strip()
+            if not name:
+                # A nameless chunk is not a tool call; an empty name is a protocol
+                # fault for the binding, so the frame is skipped.
+                return
+            frame = {"turnId": turn_id, "name": name}
             call_id = getattr(chunk, "call_id", None)
             step_id = getattr(chunk, "step_id", None)
             server_name = getattr(chunk, "server_name", None)

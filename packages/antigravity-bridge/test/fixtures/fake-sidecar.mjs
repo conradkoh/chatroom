@@ -411,6 +411,14 @@ function runSession() {
         activeTurn = null;
         return;
       }
+      case 'nameless-tool': {
+        // The fixed sidecar skips a tool chunk that carries no name.
+        diagnostic(`fixture:tool-skip ${turnId}`);
+        writeFrame(notification('turn.text', { turnId, delta: 'Hi' }));
+        writeCompleted(turnId);
+        activeTurn = null;
+        return;
+      }
       default: {
         emitComplete(turnId);
       }

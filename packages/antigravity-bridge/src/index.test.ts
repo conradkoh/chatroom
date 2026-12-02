@@ -525,6 +525,19 @@ describe('openAntigravitySidecar', () => {
     });
   });
 
+  it('skips a tool call without a name and keeps the session usable', async () => {
+    const { sidecar, diagnostics } = await openStarted({ FAKE_TURN: 'nameless-tool' });
+
+    const first = await runTurn(sidecar, 1, 'x');
+    await waitUntil(() => diagnostics.some((line) => line.startsWith('fixture:tool-skip ')));
+
+    expect(first.events.some((event) => event.type === 'toolCall')).toBe(false);
+    expect(textOf(first.events)).toBe('Hi');
+    expect(first.terminal).toEqual({ status: 'completed', turnId: 1, stopReason: 'UNSPECIFIED' });
+
+    expect((await runTurn(sidecar, 2, 'y')).terminal.status).toBe('completed');
+  });
+
   it('reports a crash mid-turn through the terminal and onExit once', async () => {
     const { sidecar } = await openStarted({ FAKE_TURN: 'exit-mid-turn' });
     const exits: SidecarExit[] = [];
