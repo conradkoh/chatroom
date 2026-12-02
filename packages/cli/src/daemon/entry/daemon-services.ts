@@ -17,7 +17,10 @@ import type { BackendOps, FsOps } from '../../infrastructure/deps/index.js';
 import type { AgentHarness, MachineConfig } from '../../infrastructure/machine/types.js';
 import type { TryConsumeResult } from '../../infrastructure/services/harness-spawning/index.js';
 import type { AgentLifecycleFact } from '../domain/entities/agent-lifecycle-fact.js';
-import type { RemoteAgentService } from '../infrastructure/local/harness/services/remote-agent-service.js';
+import type {
+  AcceptedDeliveryObservation,
+  RemoteAgentService,
+} from '../infrastructure/local/harness/services/remote-agent-service.js';
 import type {
   AgentLifecycleOutboxRegistry,
   AgentLifecycleOutboxResult,
@@ -159,6 +162,7 @@ export interface DaemonAgentProcessManagerServiceShape {
     role: string;
     prompt: string;
     workingDir?: string | undefined;
+    onAcceptedDelivery?: ((observation: AcceptedDeliveryObservation) => void) | undefined;
   }) => Effect.Effect<void>;
   subscribeAgentTurnEnded: (handler: AgentTurnEndedHandler) => () => void;
   subscribeAgentStarted: (handler: AgentStartedHandler) => () => void;

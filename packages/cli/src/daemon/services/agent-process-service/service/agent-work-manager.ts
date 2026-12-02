@@ -217,6 +217,7 @@ export class AgentWorkManager {
           convexUrl: deps.sessionDeps.convexUrl,
           configurationService: deps.configurationService,
           agentMgr: {
+            // Forwards the whole args object, including any optional accepted-delivery observer.
             resumeTurnForSlot: (args) => Effect.runPromise(deps.agentMgr.resumeTurnForSlot(args)),
             getSlot: (chatroomId, role) => deps.agentMgr.getSlot(chatroomId, role),
             isStopRequested: (chatroomId, role) => deps.agentMgr.isStopRequested(chatroomId, role),

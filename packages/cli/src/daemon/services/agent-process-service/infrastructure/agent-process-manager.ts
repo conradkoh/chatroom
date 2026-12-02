@@ -26,13 +26,18 @@ import {
   isAutonomousDaemonWake,
   isExplicitDaemonStart,
 } from '@workspace/backend/src/domain/entities/agent.js';
+import type { SessionId } from 'convex-helpers/server/sessions';
 import { Effect } from 'effect';
 
 import { untrackChildPid } from './adapters/orphan-process-tracker.js';
 import { isChatroomStopScopeActive } from './execute-stop-targets-adapter.js';
 import { buildStopTargetDescriptor, runConfirmedStop } from './stop-agent-confirmed-adapter.js';
 import type { ConfirmedStopAdapterDeps } from './stop-agent-confirmed-adapter.js';
-import { api } from '../../../../api.js';
+import { api, type Id } from '../../../../api.js';
+import {
+  createPromptRecordWriter,
+  type PromptRecordWritePort,
+} from '../../../../infrastructure/convex/prompt-record-writer.js';
 import { isProcessAlive } from '../../../../infrastructure/deps/process.js';
 import type { AgentLogSink } from '../../../../infrastructure/log-server/index.js';
 import type { AgentHarness } from '../../../../infrastructure/machine/types.js';
@@ -80,9 +85,12 @@ import {
   wireTokenActivityReporting,
 } from '../../../infrastructure/local/harness/services/native-spawn-presence.js';
 import type {
+  AcceptedDeliveryObservation,
   AgentLogLine,
+  DeliveryObservedCallback,
   RemoteAgentService,
   SpawnResult,
+  SystemPromptObservation,
 } from '../../../infrastructure/local/harness/services/remote-agent-service.js';
 import type { TurnCompletionResult } from '../../../infrastructure/local/harness/services/turn-completion.js';
 import type { AgentLifecycleOutboxResult } from '../../../infrastructure/outbox/agent-lifecycle-outbox.js';
@@ -176,6 +184,13 @@ export type {
   AgentStartedHandler,
   AgentTurnEndedHandler,
 } from '../domain/entities/agent-process.js';
+
+/** One launch's frozen capture identity. Never serialized; contains no prompt text. */
+interface LaunchObservation {
+  readonly harness: AgentHarness;
+  /** Frozen observation key of the current system observation, once one was observed. */
+  systemKey?: string | undefined;
+}
 
 export interface AgentProcessManagerDeps {
   lifecycleOutbox: { enqueue: (fact: AgentLifecycleFact) => Promise<AgentLifecycleOutboxResult> };
@@ -292,6 +307,13 @@ export class AgentProcessManager {
   private readonly agentPresenceChangedHandlers = new Set<AgentPresenceChangedHandler>();
   /** PIDs whose current in-flight turn already produced a typed terminal result. */
   private readonly typedCompletionSeenPids = new Set<number>();
+  /**
+   * Passive-capture context of the current launch per slot object. Deliberately a WeakMap
+   * keyed by the slot instance and never a field on `AgentSlot`: nothing here may appear in
+   * the slot mirror or the debug/serialized projection, and a replacement session cannot
+   * read a previous launch's context (design `### Exact native boundary`).
+   */
+  private readonly launchObservations = new WeakMap<AgentSlot, LaunchObservation>();
   /** Shared per-agent serialization boundary for public and internal operations. */
   private readonly serializedOperationTails = new Map<string, Promise<void>>();
   /** Effect-native lifecycle service runtime (Phase 3). */
@@ -714,6 +736,7 @@ export class AgentProcessManager {
     role: string;
     prompt: string;
     workingDir?: string | undefined;
+    onAcceptedDelivery?: ((observation: AcceptedDeliveryObservation) => void) | undefined;
   }): Promise<void> {
     const slot = this.getSlotFromMirror(args.chatroomId, args.role, args.workingDir);
     if (!slot?.pid || !slot.harness) {
@@ -723,10 +746,31 @@ export class AgentProcessManager {
     if (!service?.resumeTurn) {
       throw new Error(`Harness ${slot.harness} does not support resumeTurn`);
     }
+    // Freeze the launch that issues this turn: an immediate stop, respawn or handoff must
+    // not re-point the observation at a replacement session.
+    const launch = this.launchObservations.get(slot);
+    const onAcceptedDelivery = args.onAcceptedDelivery;
+    const adapterCallback: DeliveryObservedCallback | undefined =
+      onAcceptedDelivery === undefined
+        ? undefined
+        : (observed) => {
+            try {
+              onAcceptedDelivery({
+                text: observed.text,
+                observedAt: observed.observedAt,
+                // Read at emission time: a first-turn system observation can land inside
+                // the very turn that reports the delivery.
+                ...(launch?.systemKey !== undefined ? { systemKey: launch.systemKey } : {}),
+                ...(launch !== undefined ? { harness: launch.harness } : {}),
+              });
+            } catch {
+              // Passive capture: an observer fault never changes turn dispatch.
+            }
+          };
     setNativeTurnPhase(slot, 'injecting');
     this.typedCompletionSeenPids.delete(slot.pid);
     try {
-      await service.resumeTurn(slot.pid, args.prompt);
+      await service.resumeTurn(slot.pid, args.prompt, adapterCallback);
       setNativeTurnPhase(slot, 'turn_in_flight');
     } catch (err) {
       setNativeTurnPhase(slot, defaultNativeTurnPhase());
@@ -1639,7 +1683,12 @@ export class AgentProcessManager {
     opts: EnsureRunningOpts,
     slot: AgentSlot
   ): Promise<
-    | { ok: true; initialMessage: string; rolePrompt: string }
+    | {
+        ok: true;
+        initialMessage: string;
+        rolePrompt: string;
+        promptSnapshotsEnabled: boolean;
+      }
     | { ok: false; result: OperationResult }
   > {
     let initPromptResult;
@@ -1670,13 +1719,57 @@ export class AgentProcessManager {
       ok: true,
       initialMessage: initPromptResult.initialMessage,
       rolePrompt: initPromptResult.rolePrompt,
+      // Additive backend hint: a pre-feature deployment omits it and must receive no
+      // capture traffic at all (prd R7).
+      promptSnapshotsEnabled: initPromptResult.promptSnapshotsEnabled === true,
+    };
+  }
+
+  /** The only backend capability capture needs: the existing client mutation surface. */
+  private get promptRecordPort(): PromptRecordWritePort {
+    return { mutation: (endpoint, args) => this.deps.backend.mutation(endpoint, args) };
+  }
+
+  /**
+   * Bind one fresh observation context to this launch and return its sink. Called for every
+   * launch, whether or not capture is advertised, so a replacement session can never see the
+   * previous launch's system key; the sink is only attached to the spawn when capture is on.
+   */
+  private beginLaunchCapture(
+    opts: EnsureRunningOpts,
+    slot: AgentSlot
+  ): { launch: LaunchObservation; onSystemPromptObserved: (o: SystemPromptObservation) => void } {
+    const launch: LaunchObservation = { harness: opts.agentHarness };
+    this.launchObservations.set(slot, launch);
+    return {
+      launch,
+      onSystemPromptObserved: (observation) => {
+        try {
+          const observed = createPromptRecordWriter({
+            port: this.promptRecordPort,
+            sessionId: this.deps.sessionId as SessionId,
+            chatroomId: opts.chatroomId as Id<'chatroom_rooms'>,
+            role: opts.role,
+            // The adapter's dispatch time is the capture time, not the persistence time.
+            now: () => observation.observedAt,
+          }).observeSystemPrompt({ body: observation.body, harness: opts.agentHarness });
+          launch.systemKey = observed.systemKey;
+          observed.observation.detach();
+        } catch {
+          // Passive capture (prd R7): a capture fault never changes spawn behaviour.
+        }
+      },
     };
   }
 
   private async spawnAgentForEnsureRunning(
     slot: AgentSlot,
     opts: EnsureRunningOpts,
-    initPrompt: { initialMessage: string; rolePrompt: string }
+    initPrompt: {
+      initialMessage: string;
+      rolePrompt: string;
+      promptSnapshotsEnabled: boolean;
+    }
   ): Promise<{ ok: true; spawnResult: SpawnResult } | { ok: false; result: OperationResult }> {
     const service = this.deps.agentServices.get(opts.agentHarness);
     if (!service) {
@@ -1694,6 +1787,8 @@ export class AgentProcessManager {
       opts.agentHarness,
       initialMessage
     );
+    // Always bind a fresh launch context; only publish the sink when capture is advertised.
+    const capture = this.beginLaunchCapture(opts, slot);
     try {
       spawnResult = await service.spawn({
         workingDir: opts.workingDir,
@@ -1707,6 +1802,9 @@ export class AgentProcessManager {
         },
         resolvedConvexUrl: this.deps.convexUrl,
         deferInitialTurn,
+        ...(initPrompt.promptSnapshotsEnabled
+          ? { onSystemPromptObserved: capture.onSystemPromptObserved }
+          : {}),
       });
     } catch (e) {
       this.resetSlotIdle(slot);

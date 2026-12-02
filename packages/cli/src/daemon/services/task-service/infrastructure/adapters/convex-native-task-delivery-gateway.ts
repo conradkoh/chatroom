@@ -6,9 +6,11 @@ import {
 } from '@workspace/backend/src/domain/entities/chatroom-workspace-task-inbox.js';
 import { NATIVE_WAITING_ACTION } from '@workspace/backend/src/domain/entities/participant.js';
 import { assignedTaskAssigneeSchema } from '@workspace/backend/src/domain/usecase/machine/assigned-task-contract.js';
+import type { SessionId } from 'convex-helpers/server/sessions';
 import { z } from 'zod';
 
 import { api, type Id } from '../../../../../api.js';
+import { createPromptRecordWriter } from '../../../../../infrastructure/convex/prompt-record-writer.js';
 import {
   mapAssignedTaskList,
   mapAssignedTaskView,
@@ -17,7 +19,10 @@ import type {
   AssignedTask,
   AssignedTaskWithContent,
 } from '../../../../domain/entities/assigned-task.js';
-import type { NativeTaskDeliveryGateway } from '../../service/ports/native-task-delivery.js';
+import type {
+  NativeDeliveryPromptRecordHint,
+  NativeTaskDeliveryGateway,
+} from '../../service/ports/native-task-delivery.js';
 import type { WorkspaceTaskInboxEvent } from '../../service/task-service.js';
 
 type Backend = {
@@ -77,12 +82,42 @@ export function createConvexNativeTaskDeliveryGateway(backend: Backend): NativeT
         updatedAt: number;
       }>,
     loadDeliveryPrompt: (args) =>
-      backend.query(api.messages.getTaskDeliveryPrompt, args) as Promise<{ fullCliOutput: string }>,
+      backend.query(api.messages.getTaskDeliveryPrompt, args) as Promise<{
+        fullCliOutput: string;
+        promptRecord?: NativeDeliveryPromptRecordHint | undefined;
+      }>,
     recordReceipt: async (args) => {
       await backend.mutation(api.taskDeliveryReceipts.record, {
         ...args,
         deliveryKind: 'native_inject',
       });
+    },
+    /**
+     * Separate confirmation call, after the existing receipt. The shared writer owns the
+     * attempt UUID, the observed time and the detach policy; a failure here is invisible to
+     * the delivery (prd R7).
+     */
+    writeDeliveredPromptObservation: (args) => {
+      try {
+        createPromptRecordWriter({
+          port: backend,
+          sessionId: args.sessionId as SessionId,
+          chatroomId: args.chatroomId as Id<'chatroom_rooms'>,
+          role: args.role,
+          now: () => args.observedAt,
+        })
+          .observeDeliveredPrompt({
+            messageId: args.messageId as Id<'chatroom_messages'>,
+            taskId: args.taskId as Id<'chatroom_tasks'>,
+            deliveryKind: args.deliveryKind,
+            ...(args.text !== undefined ? { text: args.text } : {}),
+            ...(args.harness !== undefined ? { harness: args.harness } : {}),
+            ...(args.systemKey !== undefined ? { systemKey: args.systemKey } : {}),
+          })
+          .detach();
+      } catch {
+        // Passive capture (prd R7).
+      }
     },
     readTask: async (args) =>
       (await backend.mutation(api.tasks.readTask, args)) as { status: 'in_progress' },
