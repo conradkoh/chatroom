@@ -527,7 +527,7 @@ describe('dispatchCommandEventEffect daemon.refreshCapabilities', () => {
   } as any;
 
   /** Dispatch one refresh command through the real handler chain. */
-  async function dispatchRefresh(mutation: ReturnType<typeof vi.fn>) {
+  async function dispatchRefresh(mutation: (endpoint: any, args: any) => Promise<any>) {
     const { dispatchCommandEventEffect } = await import('./command-dispatch.js');
     await runDispatch(
       dispatchCommandEventEffect(refreshEvent, createDedupTracker(), nativeDelivery),
