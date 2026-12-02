@@ -1,10 +1,10 @@
 /**
- * Daemon-facing harness model catalog endpoints.
+ * Daemon-facing harness model catalog endpoint.
  *
- * Serve the server-curated model catalog (`HARNESS_MODEL_CATALOG`) to daemons,
+ * Serves the server-curated model catalog (`HARNESS_MODEL_CATALOG`) to daemons,
  * which fetch it at boot and on manual refresh and overlay it onto local
- * discovery. Per-harness modules (`codexSdk.ts`, `claudeSdk.ts`) each expose
- * `api.harnesses.<harness>.listModels`.
+ * discovery. Claude is the only harness left in that catalog — Codex and Cursor
+ * models are discovered on the machine.
  */
 
 import { SessionIdArg } from 'convex-helpers/server/sessions';
@@ -27,7 +27,7 @@ export function createHarnessListModelsQuery(harness: CatalogBackedHarness) {
     args: { ...SessionIdArg },
     handler: async (ctx, args) => {
       await requireSession(ctx, args.sessionId);
-      return [...(HARNESS_MODEL_CATALOG[harness] ?? [])];
+      return [...HARNESS_MODEL_CATALOG[harness]];
     },
   });
 }

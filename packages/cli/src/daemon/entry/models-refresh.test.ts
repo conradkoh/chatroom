@@ -1,16 +1,78 @@
 /**
- * Model refresh — server catalog fetch + overlay.
+ * Model refresh — server catalog fetch, overlay, and refresh policy.
+ *
+ * Pure catalog/overlay units at the top; refresh-driven cases below drive the
+ * real `refreshModelsEffect` / `startBackgroundModelDiscoveryEffect` through
+ * `daemonSessionToLayers`, substituting only ports (Convex client, backend
+ * mutation, machine registration, harness services).
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Effect } from 'effect';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { applyCatalogOverlay, fetchHarnessCatalog } from './models-refresh.js';
+import { daemonSessionToLayers } from './daemon-layers.js';
+import type { DaemonSessionInit } from './daemon-types.js';
+import {
+  applyCatalogOverlay,
+  fetchHarnessCatalog,
+  refreshModelsEffect,
+  startBackgroundModelDiscoveryEffect,
+} from './models-refresh.js';
+import { createMockDaemonSessionInit } from './testing/index.js';
+import type * as MachineModule from '../../infrastructure/machine/index.js';
+import type { RemoteAgentService } from '../infrastructure/local/harness/services/remote-agent-service.js';
+
+vi.mock('../../api.js', () => ({
+  api: {
+    machines: { refreshCapabilities: 'mock-refreshCapabilities' },
+    harnesses: {
+      codexSdk: { listModels: 'mock-codexSdk-listModels' },
+      claudeSdk: { listModels: 'mock-claudeSdk-listModels' },
+    },
+  },
+}));
+
+vi.mock('../../infrastructure/machine/index.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof MachineModule>()),
+  ensureMachineRegistered: vi.fn().mockResolvedValue({
+    machineId: 'test-machine-id',
+    hostname: 'test-host',
+    os: 'darwin',
+    registeredAt: '2026-01-01T00:00:00Z',
+    lastSyncedAt: '2026-01-01T00:00:00Z',
+    availableHarnesses: ['codex-sdk'],
+    harnessVersions: {},
+  }),
+}));
 
 const SESSION_ID = 'session-1';
+const CODEX_CATALOG_REF = 'mock-codexSdk-listModels';
+const CLAUDE_CATALOG_REF = 'mock-claudeSdk-listModels';
+
+/** Frozen stored snapshot: the pre-fix list the picker reads today. */
+const STORED_CODEX_MODELS = [
+  'openai/gpt-6.1-sol',
+  'openai/gpt-6.1-sol[reasoning=none]',
+  'openai/gpt-5.4-mini',
+];
+
+/** Frozen discovered snapshot: includes a synthetic not-yet-released id. */
+const DISCOVERED_CODEX_MODELS = [
+  'openai/gpt-6.2-sol',
+  'openai/gpt-6.2-sol[reasoning=none]',
+  'openai/gpt-6.2-sol[reasoning=high]',
+  'openai/gpt-6.2-astra',
+  'openai/gpt-6.2-astra[reasoning=none]',
+  'openai/gpt-7-orion',
+  'openai/gpt-7-orion[reasoning=none]',
+];
+
+const EMPTY_CODEX_MESSAGE =
+  'Codex model discovery returned no visible models. Check the local Codex login and daemon logs, then refresh again.';
 
 /**
- * Client stub returning one canned result per call, in catalog order
- * (codex-sdk, claude-sdk). An Error entry rejects that call.
+ * Client stub returning one canned result per call, in catalog order.
+ * An Error entry rejects that call.
  */
 function clientWith(sequence: (string[] | Error)[]) {
   const query = vi.fn();
@@ -24,59 +86,242 @@ function clientWith(sequence: (string[] | Error)[]) {
   return { query };
 }
 
-describe('fetchHarnessCatalog', () => {
-  let warnSpy: ReturnType<typeof vi.spyOn>;
+function harness(models: string[]): RemoteAgentService {
+  return {
+    isInstalled: async () => true,
+    listModels: async () => models,
+  } as unknown as RemoteAgentService;
+}
 
-  afterEach(() => {
-    warnSpy?.mockRestore();
-  });
+function baseConfig(): DaemonSessionInit['config'] {
+  return {
+    machineId: 'test-machine-id',
+    hostname: 'test-host',
+    os: 'darwin',
+    registeredAt: '2026-01-01T00:00:00Z',
+    lastSyncedAt: '2026-01-01T00:00:00Z',
+    availableHarnesses: ['codex-sdk'],
+    harnessVersions: {},
+  } as unknown as DaemonSessionInit['config'];
+}
 
-  it('fetches one list per catalog-backed harness, concurrently', async () => {
-    const client = clientWith([
-      ['gpt-5.6-terra', 'gpt-5.6-terra[reasoning=high]'],
-      ['claude-sonnet-4-6', 'claude-sonnet-4-6[effort=high]'],
-    ]);
+/**
+ * Build daemon layers for one scenario. Catalog refs are resolved by harness id;
+ * querying the retired Codex ref fails loudly so tests prove it is never used.
+ */
+function setup(args: {
+  discovered: Record<string, string[]>;
+  catalog?: Record<string, string[]>;
+  failingCatalog?: string[];
+  stored?: Record<string, string[]> | null;
+  mutate?: (
+    pushArgs: { availableModels: Record<string, string[]> },
+    call: number
+  ) => Promise<unknown>;
+}) {
+  const pushed: Record<string, string[]>[] = [];
+  const failingCatalog = new Set(args.failingCatalog ?? []);
 
-    const catalog = await fetchHarnessCatalog(client, SESSION_ID);
-
-    expect(catalog).toEqual({
-      'codex-sdk': ['gpt-5.6-terra', 'gpt-5.6-terra[reasoning=high]'],
-      'claude-sdk': ['claude-sonnet-4-6', 'claude-sonnet-4-6[effort=high]'],
-    });
-    expect(client.query).toHaveBeenCalledTimes(2);
-    for (const call of client.query.mock.calls) {
-      expect(call[1]).toEqual({ sessionId: SESSION_ID });
+  const catalogQuery = vi.fn(async (ref: unknown) => {
+    if (ref === CODEX_CATALOG_REF) {
+      throw new Error('the Codex catalog endpoint must never be queried');
     }
+    if (ref !== CLAUDE_CATALOG_REF) {
+      throw new Error(`unexpected catalog query ${String(ref)}`);
+    }
+    if (failingCatalog.has('claude-sdk')) {
+      throw new Error('catalog unavailable for claude-sdk');
+    }
+    return args.catalog?.['claude-sdk'] ?? [];
   });
 
-  it('skips a harness whose query fails, keeping the others', async () => {
-    warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const client = clientWith([['gpt-5.6-terra'], new Error('backend down')]);
+  let mutationCall = 0;
+  const mutation = vi.fn(
+    async (_ref: unknown, pushArgs: { availableModels: Record<string, string[]> }) => {
+      mutationCall++;
+      if (args.mutate) return args.mutate(pushArgs, mutationCall);
+      pushed.push(pushArgs.availableModels);
+      return null;
+    }
+  );
+
+  const init = createMockDaemonSessionInit({
+    client: { query: catalogQuery } as unknown as DaemonSessionInit['client'],
+    backend: {
+      mutation,
+      query: vi.fn(),
+    } as unknown as DaemonSessionInit['backend'],
+    config: baseConfig(),
+    agentServices: new Map<string, RemoteAgentService>(
+      Object.entries(args.discovered).map(([id, models]) => [id, harness(models)])
+    ),
+    lastPushedModels: args.stored ?? null,
+    lastPushedHarnessFingerprint: null,
+  });
+
+  return { init, layers: daemonSessionToLayers(init), pushed, catalogQuery, mutation };
+}
+
+beforeEach(() => {
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('fetchHarnessCatalog', () => {
+  it('fetches the Claude catalog only — no Codex query', async () => {
+    const client = clientWith([['anthropic/claude-sonnet-5-5']]);
 
     const catalog = await fetchHarnessCatalog(client, SESSION_ID);
 
-    expect(catalog).toEqual({ 'codex-sdk': ['gpt-5.6-terra'] });
+    expect(catalog).toEqual({ 'claude-sdk': ['anthropic/claude-sonnet-5-5'] });
+    expect(client.query).toHaveBeenCalledTimes(1);
+    expect(client.query).toHaveBeenCalledWith(CLAUDE_CATALOG_REF, { sessionId: SESSION_ID });
+    expect(client.query).not.toHaveBeenCalledWith(CODEX_CATALOG_REF, expect.anything());
+  });
+
+  it('skips a harness whose query fails, logging a warning that names it', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const client = clientWith([new Error('backend down')]);
+
+    const catalog = await fetchHarnessCatalog(client, SESSION_ID);
+
+    expect(catalog).toEqual({});
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('claude-sdk'));
   });
 });
 
 describe('applyCatalogOverlay', () => {
-  it('replaces local discovery for catalog-backed harnesses, leaves others untouched', () => {
+  it('replaces Claude and leaves non-catalog harnesses untouched', () => {
     const discovered: Record<string, string[]> = {
-      'codex-sdk': [],
       'claude-sdk': [],
-      'pi-sdk': ['local-model'],
+      'cursor-sdk': ['cursor/c1'],
     };
 
-    applyCatalogOverlay(discovered, {
-      'codex-sdk': ['gpt-5.6-terra'],
-      'claude-sdk': ['claude-sonnet-4-6'],
-    });
+    applyCatalogOverlay(discovered, { 'claude-sdk': ['anthropic/claude-sonnet-5-5'] });
 
     expect(discovered).toEqual({
-      'codex-sdk': ['gpt-5.6-terra'],
-      'claude-sdk': ['claude-sonnet-4-6'],
-      'pi-sdk': ['local-model'],
+      'claude-sdk': ['anthropic/claude-sonnet-5-5'],
+      'cursor-sdk': ['cursor/c1'],
     });
+  });
+
+  it('never lets a supplied Codex entry replace local discovery', () => {
+    const stale: Record<string, string[]> = { 'codex-sdk': ['openai/gpt-6.1-sol'] };
+    expect(
+      applyCatalogOverlay({ 'codex-sdk': DISCOVERED_CODEX_MODELS }, stale)['codex-sdk']
+    ).toEqual(DISCOVERED_CODEX_MODELS);
+
+    const empty: Record<string, string[]> = { 'codex-sdk': [] };
+    expect(
+      applyCatalogOverlay({ 'codex-sdk': DISCOVERED_CODEX_MODELS }, empty)['codex-sdk']
+    ).toEqual(DISCOVERED_CODEX_MODELS);
+  });
+});
+
+describe('refreshModelsEffect — manual refresh policy', () => {
+  it('fails without pushing when installed Codex reports no models, preserving the stored snapshot', async () => {
+    const { layers, pushed } = setup({
+      discovered: { 'codex-sdk': [] },
+      stored: { 'codex-sdk': STORED_CODEX_MODELS },
+    });
+
+    const outcome = await Effect.runPromise(refreshModelsEffect.pipe(Effect.provide(layers)));
+
+    expect(outcome).toEqual({ kind: 'failed', message: EMPTY_CODEX_MESSAGE });
+    expect(pushed).toHaveLength(0);
+
+    // The committed snapshot survives: rediscovering exactly it is a no-op.
+    const retained = await Effect.runPromise(
+      refreshModelsEffect.pipe(
+        Effect.provide(
+          setup({
+            discovered: { 'codex-sdk': STORED_CODEX_MODELS },
+            stored: { 'codex-sdk': STORED_CODEX_MODELS },
+          }).layers
+        )
+      )
+    );
+    expect(retained).toEqual({ kind: 'skipped_no_changes' });
+  });
+
+  it('replaces the snapshot on success, dropping phantom ids and ignoring a stale catalog', async () => {
+    const { layers, pushed } = setup({
+      discovered: { 'codex-sdk': DISCOVERED_CODEX_MODELS },
+      catalog: { 'codex-sdk': ['openai/gpt-6.1-sol'] },
+      stored: { 'codex-sdk': STORED_CODEX_MODELS },
+    });
+
+    const outcome = await Effect.runPromise(refreshModelsEffect.pipe(Effect.provide(layers)));
+
+    expect(outcome.kind).toBe('pushed');
+    expect(pushed.at(-1)?.['codex-sdk']).toEqual(DISCOVERED_CODEX_MODELS);
+    expect(pushed.at(-1)?.['codex-sdk']).toContain('openai/gpt-7-orion');
+    expect(pushed.at(-1)?.['codex-sdk']).not.toContain('openai/gpt-5.4-mini');
+  });
+
+  it('skips and does not push when the discovered set is unchanged', async () => {
+    const { layers, pushed } = setup({
+      discovered: { 'codex-sdk': STORED_CODEX_MODELS },
+      stored: { 'codex-sdk': STORED_CODEX_MODELS },
+    });
+
+    const outcome = await Effect.runPromise(refreshModelsEffect.pipe(Effect.provide(layers)));
+
+    expect(outcome).toEqual({ kind: 'skipped_no_changes' });
+    expect(pushed).toHaveLength(0);
+  });
+
+  it('retries and pushes after a failed backend mutation', async () => {
+    const { layers, pushed } = setup({
+      discovered: { 'codex-sdk': DISCOVERED_CODEX_MODELS },
+      stored: { 'codex-sdk': STORED_CODEX_MODELS },
+      mutate: async (pushArgs, call) => {
+        if (call === 1) throw new Error('backend down');
+        pushed.push(pushArgs.availableModels);
+        return null;
+      },
+    });
+
+    const first = await Effect.runPromise(refreshModelsEffect.pipe(Effect.provide(layers)));
+    expect(first.kind).toBe('failed');
+    expect(pushed).toHaveLength(0);
+
+    const second = await Effect.runPromise(refreshModelsEffect.pipe(Effect.provide(layers)));
+    expect(second.kind).toBe('pushed');
+    expect(pushed.at(-1)?.['codex-sdk']).toEqual(DISCOVERED_CODEX_MODELS);
+  });
+});
+
+describe('startBackgroundModelDiscoveryEffect — per-harness policy', () => {
+  it('keeps the stored Codex entry on an empty read while another harness still updates', async () => {
+    const { layers, pushed } = setup({
+      discovered: { 'codex-sdk': [], 'cursor-sdk': ['cursor/c1', 'cursor/c2'] },
+      stored: {
+        'codex-sdk': STORED_CODEX_MODELS,
+        'cursor-sdk': ['cursor/c1'],
+      },
+    });
+
+    await Effect.runPromise(startBackgroundModelDiscoveryEffect.pipe(Effect.provide(layers)));
+
+    const last = pushed.at(-1);
+    expect(last?.['codex-sdk']).toEqual(STORED_CODEX_MODELS);
+    expect(last?.['cursor-sdk']).toEqual(['cursor/c1', 'cursor/c2']);
+  });
+
+  it('replaces the stored Codex entry on a valid read', async () => {
+    const { layers, pushed } = setup({
+      discovered: { 'codex-sdk': DISCOVERED_CODEX_MODELS },
+      stored: { 'codex-sdk': STORED_CODEX_MODELS },
+    });
+
+    await Effect.runPromise(startBackgroundModelDiscoveryEffect.pipe(Effect.provide(layers)));
+
+    expect(pushed.at(-1)?.['codex-sdk']).toEqual(DISCOVERED_CODEX_MODELS);
+    expect(pushed.at(-1)?.['codex-sdk']).not.toContain('openai/gpt-5.4-mini');
   });
 });

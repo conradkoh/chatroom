@@ -23,7 +23,7 @@
 import type { ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 
-import type { Codex, Thread, ThreadOptions, ModelReasoningEffort } from '@openai/codex-sdk';
+import type { Codex, Thread, ThreadOptions } from '@openai/codex-sdk';
 import { CODEX_MODEL_VARIANT_COMBINATIONS } from '@workspace/backend/src/domain/entities/harness/codex-sdk.model-variants.js';
 import { stripProviderPrefix } from '@workspace/backend/src/domain/entities/harness/model-provider.js';
 import {
@@ -33,6 +33,11 @@ import {
 } from '@workspace/backend/src/domain/entities/harness/model-variant.js';
 import { Effect } from 'effect';
 
+import {
+  codexCatalogExecFile,
+  readCodexSdkModelCatalog,
+  type CodexCatalogExecFile,
+} from './codex-sdk-model-catalog.js';
 import {
   formatCodexSdkError,
   formatCodexSdkLoadError,
@@ -91,7 +96,10 @@ async function loadSdk(): Promise<LoadedCodexSdk> {
   }
 }
 
-export type CodexSdkAgentServiceDeps = CLIAgentServiceDeps;
+export type CodexSdkAgentServiceDeps = CLIAgentServiceDeps & {
+  /** External process port for the model catalog read (tests substitute a fake). */
+  execFile: CodexCatalogExecFile;
+};
 
 let cachedSdkPackageVersion: string | undefined;
 
@@ -129,9 +137,10 @@ type CodexModelVariant = ValidatedModelVariant<typeof CODEX_MODEL_VARIANT_COMBIN
  *
  * Throws ModelVariantParseError / ModelVariantValidationError on any
  * malformed or unknown input — spawn refuses to start rather than silently
- * misconfiguring the model. Grammar + vocabulary live in the shared domain
- * (`model-variant.ts`); the catalog (server-side) is validated by the same
- * code, so any failure here is a genuine mismatch.
+ * misconfiguring the model.
+ * Grammar + vocabulary live in the shared domain (`model-variant.ts`,
+ * `codex-sdk.model-variants.ts`); runtime discovery (`codex-sdk-model-catalog.ts`)
+ * emits exactly those combinations, so a failure here is a genuine mismatch.
  */
 function decodeCodexVariant(encoded: string | undefined): CodexModelVariant | undefined {
   if (encoded === undefined) return undefined;
@@ -156,12 +165,11 @@ function buildThreadOptions(workingDir: string, variant?: CodexModelVariant): Th
   options.model = variant.model;
   const reasoning = variant.params.reasoning;
   if (reasoning !== undefined && reasoning !== 'none') {
-    // The Codex SDK names this option "modelReasoningEffort"; our vocabulary
-    // is the neutral reasoning level (see model-variant.ts — thinking and
-    // effort mean different things across harnesses). "none" leaves the
-    // SDK default untouched.
-    // SDK runtime accepts "max" (verified via probe); published types may lag.
-    options.modelReasoningEffort = reasoning as ModelReasoningEffort;
+    // The Codex SDK names this option "modelReasoningEffort"; our vocabulary is
+    // the neutral reasoning level. The grammar values are checked against the
+    // SDK's own `ModelReasoningEffort` union in `codex-sdk-model-catalog.ts`, so
+    // no cast is needed here. "none" leaves the SDK default untouched.
+    options.modelReasoningEffort = reasoning;
   }
   return options;
 }
@@ -240,9 +248,11 @@ export class CodexSdkAgentService extends BaseCLIAgentService {
   readonly command = CODEX_SDK_COMMAND;
 
   private readonly sessions = new Map<number, SdkSession>();
+  private readonly catalogExecFile: CodexCatalogExecFile;
 
   constructor(deps?: Partial<CodexSdkAgentServiceDeps>) {
     super(deps);
+    this.catalogExecFile = deps?.execFile ?? codexCatalogExecFile;
   }
 
   async isInstalled(): Promise<boolean> {
@@ -279,10 +289,17 @@ export class CodexSdkAgentService extends BaseCLIAgentService {
     };
   }
 
+  /**
+   * Discover the machine's Codex models from the bundled Codex CLI's own
+   * catalog (see `codex-sdk-model-catalog.ts`).
+   *
+   * Rejects on a failed, invalid or empty read. The discovery wrapper
+   * (`discoverModelsForHarness`) logs the rejection and reports "installed, no
+   * models", which the refresh path treats as a failure — so a bad read never
+   * replaces a working model list.
+   */
   async listModels(): Promise<string[]> {
-    // The Codex SDK exposes no model enumeration API. Return an honest empty
-    // list so the UI shows no model picker; Codex uses its configured default.
-    return [];
+    return readCodexSdkModelCatalog(resolveCodexExecutablePath(), this.catalogExecFile);
   }
 
   async resumeTurn(pid: number, prompt: string): Promise<void> {

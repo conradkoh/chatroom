@@ -5,7 +5,10 @@
 import { describe, expect, test } from 'vitest';
 
 import { CLAUDE_MODEL_VARIANT_COMBINATIONS } from './claude.model-variants';
-import { CODEX_MODEL_VARIANT_COMBINATIONS } from './codex-sdk.model-variants';
+import {
+  CODEX_MODEL_VARIANT_COMBINATIONS,
+  CODEX_REASONING_LEVEL_VALUES,
+} from './codex-sdk.model-variants';
 import {
   cursorLegacySlugToVariant,
   normalizeCursorParamsForCliSlug,
@@ -89,19 +92,19 @@ describe('encodeModelVariant', () => {
 
 describe('validateModelVariantParams', () => {
   test('accepts every codex allowed combination', () => {
+    const schema = CODEX_MODEL_VARIANT_COMBINATIONS;
     // Plain id (no params) is itself an allowed combination.
-    expect(
-      validateModelVariantParams(
-        decodeModelVariant('gpt-5.6-sol'),
-        CODEX_MODEL_VARIANT_COMBINATIONS
-      ).params
-    ).toEqual({});
-    for (const level of ['none', 'low', 'medium', 'high', 'xhigh', 'max'] as const) {
-      const variant = validateModelVariantParams(
-        decodeModelVariant(`gpt-5.6-sol[reasoning=${level}]`),
-        CODEX_MODEL_VARIANT_COMBINATIONS
-      );
-      expect(variant.params.reasoning).toBe(level);
+    expect(validateModelVariantParams(decodeModelVariant('gpt-6.2-sol'), schema).params).toEqual(
+      {}
+    );
+    for (const level of CODEX_REASONING_LEVEL_VALUES) {
+      for (const base of ['gpt-5.6-sol', 'gpt-7-orion']) {
+        const variant = validateModelVariantParams(
+          decodeModelVariant(`${base}[reasoning=${level}]`),
+          schema
+        );
+        expect(variant.params.reasoning).toBe(level);
+      }
     }
   });
 
@@ -117,7 +120,7 @@ describe('validateModelVariantParams', () => {
   test('rejects disallowed values', () => {
     expect(() =>
       validateModelVariantParams(
-        decodeModelVariant('gpt-5.6-sol[reasoning=ultra]'),
+        decodeModelVariant('gpt-5.6-sol[reasoning=turbo]'),
         CODEX_MODEL_VARIANT_COMBINATIONS
       )
     ).toThrow(ModelVariantValidationError);
@@ -145,7 +148,6 @@ describe('validateModelVariantParams', () => {
 
 describe('HARNESS_MODEL_CATALOG', () => {
   const HARNESS_SCHEMAS: Record<CatalogBackedHarness, typeof PLAIN_MODEL_SCHEMA> = {
-    'codex-sdk': CODEX_MODEL_VARIANT_COMBINATIONS,
     'claude-sdk': CLAUDE_MODEL_VARIANT_COMBINATIONS,
   };
 
@@ -157,43 +159,6 @@ describe('HARNESS_MODEL_CATALOG', () => {
         const decoded = decodeModelVariant(entry);
         expect(() => validateModelVariantParams(decoded, HARNESS_SCHEMAS[harness])).not.toThrow();
       }
-    }
-  });
-
-  test('codex catalog contains plain ids and every reasoning level per model', () => {
-    const codex = HARNESS_MODEL_CATALOG['codex-sdk'];
-    const expectedCodexBaseIds = [
-      'gpt-6-astra',
-      'gpt-6.1-sol',
-      'gpt-6-sol',
-      'gpt-6-luna',
-      'gpt-5.6-terra',
-      'gpt-5.6-luna',
-      'gpt-5.6-sol',
-      'gpt-5.5',
-      'gpt-5.4-mini',
-    ] as const;
-    const modelsWithoutNone = ['gpt-6-astra', 'gpt-6.1-sol'] as const;
-    const levelsWithoutNone = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
-    const levelsWithNone = ['none', ...levelsWithoutNone] as const;
-    const entriesFor = (base: string, levels: readonly string[]) => [
-      `openai/${base}`,
-      ...levels.map((level) => `openai/${base}[reasoning=${level}]`),
-    ];
-
-    const expectedCodexEntries = expectedCodexBaseIds.flatMap((base) =>
-      entriesFor(
-        base,
-        modelsWithoutNone.some((model) => model === base) ? levelsWithoutNone : levelsWithNone
-      )
-    );
-    expect(codex).toEqual(expectedCodexEntries);
-
-    for (const base of modelsWithoutNone) {
-      expect(codex.filter((entry) => entry.startsWith(`openai/${base}`))).toEqual(
-        entriesFor(base, levelsWithoutNone)
-      );
-      expect(codex).not.toContain(`openai/${base}[reasoning=none]`);
     }
   });
 

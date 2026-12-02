@@ -1,0 +1,122 @@
+/**
+ * Machine model catalog roundtrip — arbitrary daemon-discovered model strings
+ * persist and are served unchanged, so the server needs no model-name allowlist
+ * or reasoning-vocabulary migration when a harness starts discovering models
+ * locally (e.g. `codex-sdk` after runtime discovery landed).
+ */
+
+import type { SessionId } from 'convex-helpers/server/sessions';
+import { expect, test } from 'vitest';
+
+import { t } from '../test.setup';
+import { api } from './_generated/api';
+
+/** Pre-upgrade snapshot: ids only the retired server catalog could produce. */
+const PRE_UPGRADE = {
+  'codex-sdk': ['openai/gpt-6.1-sol', 'openai/gpt-5.4-mini'],
+};
+
+/** What the machine's Codex CLI reports now — ids no production source lists. */
+const FUTURE = {
+  'codex-sdk': [
+    'openai/gpt-6.2-sol',
+    'openai/gpt-6.2-sol[reasoning=none]',
+    'openai/gpt-6.2-sol[reasoning=ultra]',
+    'openai/gpt-7-orion',
+    'openai/gpt-7-orion[reasoning=persistent]',
+  ],
+  'claude-sdk': ['anthropic/claude-sonnet-5-5'],
+};
+
+async function createSession(id: string): Promise<SessionId> {
+  const login = await t.mutation(api.auth.loginAnon, { sessionId: id as SessionId });
+  expect(login.success).toBe(true);
+  return id as SessionId;
+}
+
+async function registerMachine(sessionId: SessionId, machineId: string): Promise<void> {
+  await t.mutation(api.machines.register, {
+    sessionId,
+    machineId,
+    hostname: 'models-roundtrip-host',
+    os: 'linux',
+    availableHarnesses: ['codex-sdk'],
+    availableModels: PRE_UPGRADE,
+  });
+}
+
+function readModelsRow(machineId: string) {
+  return t.run(async (ctx) =>
+    ctx.db
+      .query('chatroom_machineAvailableModels')
+      .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
+      .first()
+  );
+}
+
+test('refreshCapabilities stores and getMachineModels serves arbitrary future model strings', async () => {
+  const machineId = 'models-roundtrip-serve-machine';
+  const sessionId = await createSession('models-roundtrip-serve');
+  await registerMachine(sessionId, machineId);
+
+  await t.mutation(api.machines.refreshCapabilities, {
+    sessionId,
+    machineId,
+    availableHarnesses: ['codex-sdk', 'claude-sdk'],
+    availableModels: FUTURE,
+  });
+
+  const served = await t.query(api.machines.getMachineModels, { sessionId, machineId });
+  expect(served.availableModels).toEqual(FUTURE);
+  // The phantom id from the pre-upgrade snapshot is gone: a successful refresh replaces, never unions.
+  expect(served.availableModels['codex-sdk']).not.toContain('openai/gpt-5.4-mini');
+  expect((await readModelsRow(machineId))!.availableModels).toEqual(FUTURE);
+});
+
+test('repeating the same model lists does not churn the models row', async () => {
+  const machineId = 'models-roundtrip-noop-machine';
+  const sessionId = await createSession('models-roundtrip-noop');
+  await registerMachine(sessionId, machineId);
+
+  const refresh = () =>
+    t.mutation(api.machines.refreshCapabilities, {
+      sessionId,
+      machineId,
+      availableHarnesses: ['codex-sdk', 'claude-sdk'],
+      availableModels: FUTURE,
+    });
+
+  await refresh();
+  const first = await readModelsRow(machineId);
+  // Guard against a same-millisecond write hiding behind an equal updatedAt.
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await refresh();
+  const second = await readModelsRow(machineId);
+
+  expect(second!._id).toBe(first!._id);
+  expect(second!.updatedAt).toBe(first!.updatedAt);
+  expect(second!.availableModels).toEqual(FUTURE);
+});
+
+test('another user cannot refresh or read this machine’s models', async () => {
+  const machineId = 'models-roundtrip-owner-machine';
+  const owner = await createSession('models-roundtrip-owner');
+  const intruder = await createSession('models-roundtrip-intruder');
+  await registerMachine(owner, machineId);
+
+  await expect(
+    t.mutation(api.machines.refreshCapabilities, {
+      sessionId: intruder,
+      machineId,
+      availableHarnesses: ['codex-sdk'],
+      availableModels: FUTURE,
+    })
+  ).rejects.toThrow(/different user/);
+
+  await expect(
+    t.query(api.machines.getMachineModels, { sessionId: intruder, machineId })
+  ).resolves.toEqual({ availableModels: {} });
+  await expect(
+    t.query(api.machines.getMachineModels, { sessionId: owner, machineId })
+  ).resolves.toEqual({ availableModels: PRE_UPGRADE });
+});
