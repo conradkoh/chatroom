@@ -766,25 +766,30 @@ export function openAntigravitySidecar(options: {
           sessionUsable: false,
         });
       }
-      if (started && !failed && stdin.writable) {
-        const id = nextRequestId;
-        nextRequestId += 1;
-        try {
-          await writeLine(encodeRequest(id, 'session.shutdown', {}));
-        } catch {
-          // The process is already going away; the teardown ladder below applies.
+      // Graceful window: only a live, healthy leader can honour `session.shutdown`.
+      if (exitObservation === null && !failed) {
+        if (started && stdin.writable) {
+          const id = nextRequestId;
+          nextRequestId += 1;
+          try {
+            await writeLine(encodeRequest(id, 'session.shutdown', {}));
+          } catch {
+            // The process is already going away; the group ladder below applies.
+          }
+        }
+        await waitForExit(GRACEFUL_EXIT_MS);
+      }
+      // Group ladder driven by group liveness: the SDK's runtime child can outlive
+      // the leader that owned this group, so a leader exit proves nothing.
+      if (groupAlive(pid)) {
+        signalGroup(pid, 'SIGTERM');
+        if (!(await waitForGroupGone(pid, TERM_EXIT_MS))) {
+          signalGroup(pid, 'SIGKILL');
+          await waitForGroupGone(pid, KILL_EXIT_MS);
         }
       }
-      if (!(await waitForExit(GRACEFUL_EXIT_MS))) {
-        signalGroup(pid, 'SIGTERM');
-        if (!(await waitForExit(TERM_EXIT_MS))) signalGroup(pid, 'SIGKILL');
-        await waitForExit(KILL_EXIT_MS);
-      }
-      if (exitObservation === null) {
-        signalGroup(pid, 'SIGKILL');
-        await waitForExit(CLOSE_OBSERVE_MS);
-      }
-      const groupGone = await waitForGroupGone(pid, CLOSE_OBSERVE_MS);
+      if (exitObservation === null) await waitForExit(CLOSE_OBSERVE_MS);
+      const groupGone = !groupAlive(pid);
       removeSessionDir();
       stdin.destroy();
       stdout.destroy();

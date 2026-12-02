@@ -629,6 +629,32 @@ describe('openAntigravitySidecar', () => {
     await waitUntil(() => !pidAlive(descendantPid));
     await expect(reapAntigravityProcessGroup(0)).rejects.toThrow();
   }, 15_000);
+
+  it('cleans surviving group members when the leader has already exited', async () => {
+    const sidecar = openAntigravitySidecar({
+      cwd: process.cwd(),
+      env: baseEnv({ FAKE_DESCENDANT: '1' }),
+      spawn: fixtureSpawn(),
+    });
+    openSidecars.push(sidecar);
+    const diagnostics: string[] = [];
+    sidecar.onStderr((line) => diagnostics.push(line));
+    const leaderExited = new Promise<SidecarExit>((resolve) => sidecar.onExit(resolve));
+
+    await sidecar.start({ model: MODEL, systemPrompt: 'x' });
+    await waitUntil(() => diagnostics.some((line) => line.startsWith('fixture:descendant ')));
+    const line = diagnostics.find((entry) => entry.startsWith('fixture:descendant '));
+    const descendantPid = Number(line?.slice('fixture:descendant '.length) ?? '0');
+    expect(descendantPid).toBeGreaterThan(0);
+    expect(pidAlive(descendantPid)).toBe(true);
+
+    await leaderExited; // the leader is already gone; the descendant holds the group open
+    expect(pidAlive(sidecar.pid)).toBe(false);
+
+    await expect(sidecar.close()).resolves.toBeUndefined();
+
+    expect(pidAlive(descendantPid)).toBe(false);
+  }, 15_000);
 });
 
 describe('full cycle', () => {
