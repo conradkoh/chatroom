@@ -495,6 +495,36 @@ describe('openAntigravitySidecar', () => {
     });
   });
 
+  it.each([
+    'QUOTA_EXHAUSTED',
+    'MAX_MODEL_CALLS_EXCEEDED',
+    'MAX_TOOL_CALLS_EXCEEDED',
+    'MAX_INPUT_TOKENS_EXCEEDED',
+    'MAX_OUTPUT_TOKENS_EXCEEDED',
+    'MAX_TOTAL_TOKENS_EXCEEDED',
+  ] as const)('reports the %s stop reason', async (stopReason) => {
+    const expectedKind = stopReason === 'QUOTA_EXHAUSTED' ? 'quota' : 'budget';
+    const { sidecar } = await openStarted({
+      FAKE_TURN: 'stop-reason',
+      FAKE_STOP_REASON: stopReason,
+      FAKE_ERROR_KIND: expectedKind,
+    });
+
+    const { events, terminal } = await runTurn(sidecar, 1, 'x');
+
+    expect(events).toEqual([]);
+    expect(terminal).toEqual({
+      status: 'failed',
+      turnId: 1,
+      error: {
+        kind: expectedKind,
+        message: 'The Antigravity turn stopped before it finished.',
+      },
+      stopReason,
+      sessionUsable: true,
+    });
+  });
+
   it('reports a crash mid-turn through the terminal and onExit once', async () => {
     const { sidecar } = await openStarted({ FAKE_TURN: 'exit-mid-turn' });
     const exits: SidecarExit[] = [];

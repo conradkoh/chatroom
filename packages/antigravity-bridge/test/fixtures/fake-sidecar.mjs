@@ -395,6 +395,22 @@ function runSession() {
         diagnostic(`fixture:startup-pending ${turnId}`);
         return;
       }
+      case 'stop-reason': {
+        writeFrame(
+          notification('turn.failed', {
+            turnId,
+            status: 'failed',
+            error: {
+              kind: STOP_KIND,
+              message: 'The Antigravity turn stopped before it finished.',
+            },
+            stopReason: STOP_REASON,
+            sessionUsable: true,
+          })
+        );
+        activeTurn = null;
+        return;
+      }
       default: {
         emitComplete(turnId);
       }

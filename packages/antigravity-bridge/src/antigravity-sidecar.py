@@ -355,6 +355,19 @@ def _classify_error(error):
     return "execution"
 
 
+def _stop_reason_error(stop_reason):
+    """QUOTA_EXHAUSTED is a quota stop; the MAX_* reasons are budget stops."""
+    if stop_reason == "QUOTA_EXHAUSTED":
+        return {
+            "kind": "quota",
+            "message": "The Antigravity quota for this account is exhausted.",
+        }
+    return {
+        "kind": "budget",
+        "message": "The Antigravity turn stopped before it finished.",
+    }
+
+
 def _require_string(params, key):
     value = params.get(key)
     if not isinstance(value, str) or not value:
@@ -544,12 +557,7 @@ class _Session(object):
             await self._finish_turn(turn_id, recovered, stop_reason)
         elif stop_reason is not None and stop_reason != "UNSPECIFIED":
             await self._finish_turn(
-                turn_id,
-                {
-                    "kind": "budget",
-                    "message": "The Antigravity turn stopped before it finished.",
-                },
-                stop_reason,
+                turn_id, _stop_reason_error(stop_reason), stop_reason
             )
         else:
             await self._complete_turn(turn_id)
