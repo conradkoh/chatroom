@@ -66,7 +66,8 @@ export function useMachineConfigFavorites(scope: MachineConfigFavoriteScope | un
   const addFavorite = useCallback(
     async (entry: MachineConfigEntry) => {
       if (favorites.some((f) => entriesEqual(f, entry))) return;
-      const next = [...favorites, entry];
+      // New favourites go on top: index 0 is the top favourite (see lib/favoriteDefaults.ts).
+      const next = [entry, ...favorites];
       await saveFavorites(next);
     },
     [favorites, saveFavorites]
