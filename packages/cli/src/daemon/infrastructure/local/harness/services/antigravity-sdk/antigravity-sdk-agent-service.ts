@@ -50,7 +50,7 @@ import type {
   VersionInfo,
 } from '../remote-agent-service.js';
 import { requireHarnessModel } from '../require-harness-model.js';
-import { turnCompletionFromError, type TurnCompletionResult } from '../turn-completion.js';
+import type { TurnCompletionResult } from '../turn-completion.js';
 import { wireNativeStreamAdapter } from '../wire-native-stream-adapter.js';
 
 const HARNESS_ID = 'antigravity-sdk';
@@ -579,10 +579,11 @@ export class AntigravitySdkAgentService extends BaseCLIAgentService {
         onEvent: (event) => adapter.handleEvent(event),
       });
     } catch (error) {
-      // Pre-ACK rejection: the turn never ran, so it still owns exactly one terminal.
+      // Pre-ACK rejection: the turn never ran, so nothing was delivered. The caller's
+      // rejection path (`resumeTurnForSlot`, then the native injector) owns the
+      // redelivery decision; publishing a terminal here would report the same
+      // undelivered turn twice.
       session.turn = undefined;
-      adapter.completeTurn(turnCompletionFromError(error, `${HARNESS_ID}.turn.start`));
-      adapter.finish();
       throw error;
     }
 

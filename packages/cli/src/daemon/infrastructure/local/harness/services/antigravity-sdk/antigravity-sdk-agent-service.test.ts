@@ -443,6 +443,23 @@ describe('AntigravitySdkAgentService turns', () => {
     expect(collected.logLines.some((line) => line.includes('[redacted]'))).toBe(true);
     for (const line of collected.logLines) expect(line).not.toContain(secret);
   });
+
+  it('rejects a pre-ACK turn failure without publishing a completion', async () => {
+    const { service } = createHarness({ FAKE_TURN: 'busy' });
+    const result = await service.spawn(spawnOptions({ deferInitialTurn: true }));
+    track(service, result.pid);
+    const collected = collect(result);
+
+    await expect(service.resumeTurn(result.pid, 'busy turn')).rejects.toThrow('busy');
+    // Give a stray completion a chance to appear before asserting there is none.
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 50);
+    });
+    expect(collected.turnResults).toEqual([]);
+    expect(collected.agentEnds).toBe(0);
+    // A busy rejection is not a fault: the session keeps serving.
+    await expect(service.resumeTurn(result.pid, 'still busy')).rejects.toThrow('busy');
+  });
 });
 
 describe('AntigravitySdkAgentService stop and exit', () => {
