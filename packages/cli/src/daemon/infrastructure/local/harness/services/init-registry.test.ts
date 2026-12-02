@@ -35,11 +35,21 @@ describe('initHarnessRegistry', () => {
     expect(service?.displayName).toBe('Codex (SDK)');
   });
 
+  it('registers the antigravity-sdk harness with correct display name', () => {
+    initHarnessRegistry();
+    const service = getHarness('antigravity-sdk');
+    expect(service).toBeDefined();
+    expect(service?.id).toBe('antigravity-sdk');
+    expect(service?.displayName).toBe('Antigravity (SDK)');
+  });
+
   it('registers all expected harnesses', () => {
     initHarnessRegistry();
     const ids = getAllHarnesses()
       .map((s) => s.id)
       .sort();
-    expect(ids).toEqual(['claude-sdk', 'codex-sdk', 'cursor-sdk', 'opencode-sdk', 'pi-sdk'].sort());
+    expect(ids).toEqual(
+      ['antigravity-sdk', 'claude-sdk', 'codex-sdk', 'cursor-sdk', 'opencode-sdk', 'pi-sdk'].sort()
+    );
   });
 });

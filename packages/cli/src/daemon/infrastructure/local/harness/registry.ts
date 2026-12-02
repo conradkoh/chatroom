@@ -3,6 +3,7 @@ import {
   type BreakoutExecTargetResolver,
 } from '../breakout/breakout-exec-target.js';
 import { installDaemonFatalErrorGuard } from '../fatal-error-guard.js';
+import { AntigravitySdkAgentService } from './services/antigravity-sdk/index.js';
 import { ClaudeSdkAgentService } from './services/claude-sdk/index.js';
 import { CodexSdkAgentService } from './services/codex-sdk/index.js';
 import { CursorSdkAgentService } from './services/cursor-sdk/index.js';
@@ -21,6 +22,7 @@ export function initHarnessRegistry(): void {
   registerHarness(new CursorSdkAgentService());
   registerHarness(new ClaudeSdkAgentService());
   registerHarness(new CodexSdkAgentService());
+  registerHarness(new AntigravitySdkAgentService());
   initialized = true;
 }
 
