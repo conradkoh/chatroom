@@ -18,6 +18,10 @@ import { GetNextTaskSession } from './session.js';
 import { api, type Id } from '../../api.js';
 import { getOtherSessionUrls, getSessionId } from '../../infrastructure/auth/storage.js';
 import { getConvexClient, getConvexUrl } from '../../infrastructure/convex/client.js';
+import {
+  createPromptRecordWriter,
+  type PromptSystemBody,
+} from '../../infrastructure/convex/prompt-record-writer.js';
 import { getMachineId } from '../../infrastructure/machine/index.js';
 import {
   BackendService,
@@ -219,6 +223,8 @@ export const getNextTaskEffect = (
     type InitPromptResult = {
       prompt?: string | undefined;
       hasSystemPromptControl?: boolean | undefined;
+      /** Additive: the backend advertises capture, so this session observes its init text. */
+      promptSnapshotsEnabled?: boolean | undefined;
     } | null;
     const initPromptResult = yield* backend
       .query<InitPromptResult>(api.messages.getInitPrompt, {
@@ -263,7 +269,35 @@ export const getNextTaskEffect = (
     // 11. Get the Convex client for the session (module-level, mockable in tests)
     const client = yield* Effect.promise(() => getConvexClient());
 
-    // 12. Create and start the session
+    // 12. Best-effort capture of the Chatroom instructions this session received (prd R2).
+    //     Detached: the write overlaps the blocking task wait and never delays the prompt.
+    // fallow-ignore-next-line complexity
+    const systemPromptKey = yield* Effect.sync((): string | undefined => {
+      if (initPromptResult?.promptSnapshotsEnabled !== true) return undefined;
+
+      // A printed combined init prompt is exactly `prompt`; a query that reports the
+      // remote owns the system prompt observed no Chatroom instructions and says so
+      // explicitly. Anything else (no prompt, no control answer) stays unknown.
+      const printedPrompt = initPromptResult.prompt;
+      const body: PromptSystemBody | undefined =
+        initPromptResult.hasSystemPromptControl === true
+          ? { kind: 'none' }
+          : printedPrompt !== undefined && printedPrompt !== ''
+            ? { kind: 'combined_init', text: printedPrompt }
+            : undefined;
+      if (body === undefined) return undefined;
+
+      const observed = createPromptRecordWriter({
+        port: client,
+        sessionId,
+        chatroomId: chatroomId as Id<'chatroom_rooms'>,
+        role: options.role,
+      }).observeSystemPrompt({ body });
+      observed.observation.detach();
+      return observed.systemKey;
+    });
+
+    // 13. Create and start the session
     const session = sessionFactory.createSession({
       chatroomId,
       role: options.role,
@@ -272,6 +306,7 @@ export const getNextTaskEffect = (
       connectionId,
       cli,
       client,
+      ...(systemPromptKey !== undefined ? { systemPromptKey } : {}),
     });
 
     yield* Effect.tryPromise({

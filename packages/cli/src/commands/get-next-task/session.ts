@@ -18,6 +18,10 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 import { api, type Id } from '../../api.js';
 import type { getConvexClient } from '../../infrastructure/convex/client.js';
 import { getConvexUrl, getConvexWsClient } from '../../infrastructure/convex/client.js';
+import {
+  createPromptRecordWriter,
+  type PromptRecordWriter,
+} from '../../infrastructure/convex/prompt-record-writer.js';
 import { getErrorMessage } from '../../utils/convex-error.js';
 import { sanitizeForTerminal, sanitizeUnknownForTerminal } from '../../utils/terminal-safety.js';
 
@@ -51,6 +55,8 @@ export interface SessionParams {
   /** Resolved CLI invocation for this session's real commands. */
   cli: string;
   client: Awaited<ReturnType<typeof getConvexClient>>;
+  /** Frozen system-observation key from the preflight capture, when one was observed. */
+  systemPromptKey?: string | undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -79,6 +85,8 @@ export class GetNextTaskSession {
   private readonly connectionId: string;
   private readonly cli: string;
   private readonly client: SessionParams['client'];
+  private readonly systemPromptKey: string | undefined;
+  private readonly promptRecords: PromptRecordWriter;
 
   constructor(params: SessionParams) {
     this.chatroomId = params.chatroomId;
@@ -88,6 +96,13 @@ export class GetNextTaskSession {
     this.connectionId = params.connectionId;
     this.cli = params.cli;
     this.client = params.client;
+    this.systemPromptKey = params.systemPromptKey;
+    this.promptRecords = createPromptRecordWriter({
+      port: params.client,
+      sessionId: params.sessionId,
+      chatroomId: params.chatroomId as Id<'chatroom_rooms'>,
+      role: params.role,
+    });
   }
 
   // -----------------------------------------------------------------------
@@ -481,10 +496,31 @@ export class GetNextTaskSession {
       const taskReceivedTime = new Date().toISOString().replace('T', ' ').substring(0, 19);
       console.log(`\n[${taskReceivedTime}] 📨 CHATROOM TASK received\n`);
 
-      // Print the complete backend-generated output
-      console.log(sanitizeForTerminal(taskDeliveryPrompt.fullCliOutput));
+      // Print the complete backend-generated output. This sanitized string is exactly what
+      // the agent receives, so it is also what the delivery record captures.
+      const deliveredOutput = sanitizeForTerminal(taskDeliveryPrompt.fullCliOutput);
+      console.log(deliveredOutput);
+
+      // Best-effort capture of the confirmed delivery (prd R3/R7). Started after the print,
+      // so a slow or failing write can never delay or change the output. A missing hint
+      // means no eligible source row: skip the RPC entirely.
+      const promptRecord = taskDeliveryPrompt.promptRecord;
+      const observation =
+        promptRecord === undefined
+          ? undefined
+          : this.promptRecords.observeDeliveredPrompt({
+              messageId: promptRecord.messageId,
+              taskId: task._id,
+              deliveryKind: 'cli_get_next_task',
+              ...(promptRecord.includeText ? { text: deliveredOutput } : {}),
+              ...(this.systemPromptKey !== undefined ? { systemKey: this.systemPromptKey } : {}),
+            });
 
       await this.markListeningStopped();
+
+      // Bounded settle overlaps the cleanup above: at most PROMPT_RECORD_SETTLE_MS from the
+      // observation, so a stalled capture never delays this exit by more than that.
+      await observation?.settle();
       process.exit(0);
     } catch (deliveryError) {
       // Task was claimed but delivery failed — MUST exit so the agent regains control.
