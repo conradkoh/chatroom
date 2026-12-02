@@ -775,9 +775,14 @@ async def _on_line(session, raw_line, loop):
         return
     request_id = message.get("id")
     method = message.get("method")
-    if not isinstance(method, str):
+    if (
+        not isinstance(request_id, int)
+        or isinstance(request_id, bool)
+        or request_id < 1
+        or not isinstance(method, str)
+    ):
         session._writer.write(
-            _error_frame(request_id, _RpcError(RPC_INVALID_REQUEST, "Invalid request."))
+            _error_frame(None, _RpcError(RPC_INVALID_REQUEST, "Invalid request."))
         )
         session._exit_requested = True
         loop.stop()
