@@ -143,19 +143,22 @@ async function upsertMachineCapabilities(
     harnessVersions?: Record<string, { version: string; major: number }> | undefined;
     availableModels?: Record<string, string[]> | undefined;
   }
-): Promise<void> {
+): Promise<Record<string, string[]> | undefined> {
   if (
     input.availableModels === undefined &&
     input.availableHarnesses === undefined &&
     input.harnessVersions === undefined
   ) {
     // Nothing to write.
-    return;
+    return undefined;
   }
 
-  if (input.availableModels !== undefined) {
-    await upsertMachineAvailableModels(ctx, machineId, input.availableModels);
-  }
+  const finalModels =
+    input.availableModels !== undefined
+      ? await upsertMachineAvailableModels(ctx, machineId, input.availableModels, {
+          installedHarnesses: input.availableHarnesses,
+        })
+      : undefined;
 
   const existing = await ctx.db
     .query('chatroom_machineCapabilities')
@@ -174,7 +177,7 @@ async function upsertMachineCapabilities(
       (input.harnessVersions === undefined ||
         JSON.stringify(existing.harnessVersions) === JSON.stringify(input.harnessVersions))
     ) {
-      return;
+      return finalModels;
     }
     await ctx.db.patch('chatroom_machineCapabilities', existing._id, {
       ...(input.lastSeenAt !== undefined ? { lastSeenAt: input.lastSeenAt } : {}),
@@ -195,6 +198,7 @@ async function upsertMachineCapabilities(
       updatedAt: Date.now(),
     });
   }
+  return finalModels;
 }
 
 // ============================================================================
@@ -466,7 +470,7 @@ export const refreshCapabilities = mutation({
       throw new Error('Machine is registered to a different user');
     }
 
-    await upsertMachineCapabilities(ctx, args.machineId, {
+    const finalModels = await upsertMachineCapabilities(ctx, args.machineId, {
       lastSeenAt: Date.now(),
       availableHarnesses: args.availableHarnesses,
       harnessVersions: args.harnessVersions,
@@ -475,6 +479,16 @@ export const refreshCapabilities = mutation({
     if (args.breakout !== undefined) {
       await upsertMachineBreakoutCapability(ctx, args.machineId, args.breakout);
     }
+
+    // Counts describe what was persisted (post-write-policy), not what the daemon
+    // sent: the UI must never warn about a list this write kept.
+    return {
+      modelCounts: finalModels
+        ? Object.fromEntries(
+            Object.entries(finalModels).map(([harness, models]) => [harness, models.length])
+          )
+        : undefined,
+    };
   },
 });
 

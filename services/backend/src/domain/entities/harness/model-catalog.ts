@@ -30,6 +30,19 @@ import { expandModelVariantCatalog } from './model-variant';
 /** Harness ids with a server-curated catalog. */
 export type CatalogBackedHarness = Extract<AgentHarness, 'claude-sdk'>;
 
+/**
+ * Harnesses whose models are discovered on the machine and whose discovery
+ * contract treats an empty read as a failure (never as an authoritative empty
+ * list). The persistence layer must not let an empty write replace a stored
+ * non-empty list for these harnesses; removal is expressed by uninstalling the
+ * harness (dropping it from `availableHarnesses`).
+ *
+ * This is a write policy shared by the daemon and the backend — not a model list.
+ */
+export const LOCAL_DISCOVERY_ONLY_HARNESSES = [
+  'codex-sdk',
+] as const satisfies readonly AgentHarness[];
+
 const claudeModelVariants = () =>
   prefixCatalogModels(
     'anthropic',
