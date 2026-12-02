@@ -45,7 +45,6 @@ import {
   type SettingsTab,
   type CommandItem,
 } from './components/CommandPalette';
-import { DocumentsPanel } from './components/documents/DocumentsPanel';
 import { FileSelectorModal, FilePreviewDialog, useFileSelector } from './components/FileSelector';
 import { isBinaryFile } from './components/FileSelector/binaryDetection';
 import type { FileEntry } from './components/FileSelector/useFileSelector';
@@ -2246,7 +2245,6 @@ function ChatroomDashboardContent({
                         }
                         startAllButtonRef={startAllButtonRef}
                       />
-                      <DocumentsPanel chatroomId={chatroomId as Id<'chatroom_rooms'>} />
                       <WorkQueue
                         chatroomId={chatroomId as Id<'chatroom_rooms'>}
                         lifecycle={lifecycle}
