@@ -25,6 +25,20 @@ import { agentHarnessValidator, type AgentHarness } from './agent';
 import type { MessageType } from './message';
 import type { Id } from '../../../convex/_generated/dataModel';
 
+// ─── Capture era ─────────────────────────────────────────────────────────────
+
+/**
+ * The moment prompt capture began for the product: 2026-12-02T00:00:00Z, the day this
+ * feature first shipped. A fixed code constant — not deployment configuration, and not a
+ * tuning knob.
+ *
+ * A message created at or after this instant may carry prompt text in its record; a
+ * message created before it never gains text, not even from a later redelivery (prd R5,
+ * R6). The value must never move: moving it would reinterpret recorded history instead of
+ * describing it.
+ */
+export const PROMPT_RECORD_CAPTURE_CUTOFF_MS = 1_796_169_600_000;
+
 // ─── Bounds ──────────────────────────────────────────────────────────────────
 
 /** Measured encoded-document ceiling for one artifact. At the ceiling store intact; above it omit the whole artifact. */

@@ -12,8 +12,6 @@ import type { SignupMethod } from './signupMethods';
  *   answer invite-only.
  * - To learn which signup methods the deployment accepts, the webapp reads `api.appinfo.get`
  *   (`allowedSignupMethods`), which is the backend's resolved decision.
- * - The webapp must NOT read `featureFlags.promptRecordCaptureFromMs` either. It is a
- *   backend-only activation cutoff; captured prompt records render regardless of flag state.
  *
  * Runtime env contract (the Convex function runtime):
  * - `CONVEX_CLOUD_URL` and `CONVEX_SITE_URL` are set by the platform or the self-hosting
@@ -70,26 +68,6 @@ export function getAllowedSignupMethodsForEnvironment(env: {
   return ['invite'];
 }
 
-/**
- * Prompt-record capture activation cutoff, in epoch milliseconds.
- *
- * Present and a finite positive integer → capture is enabled for compositions and
- * messages created at or after the cutoff. Absent, empty or malformed → capture is
- * disabled (the safe default). To pause capture, remove the value; to resume, restore
- * the same epoch so historical messages never gain text from a redelivery.
- *
- * Exported so config/featureFlags.spec.ts can cover every branch without mutating
- * process state; the getter below is the only runtime consumer.
- */
-// fallow-ignore-next-line unused-export complexity
-export function parsePromptRecordCaptureFromMs(raw: string | undefined): number | null {
-  if (raw === undefined) return null;
-  const trimmed = raw.trim();
-  if (!/^\d+$/.test(trimmed)) return null;
-  const value = Number(trimmed);
-  return Number.isSafeInteger(value) && value > 0 ? value : null;
-}
-
 export const featureFlags = {
   disableLogin: false,
   /** null or [] = signups disabled. ['invite'] = invite-only registration. */
@@ -98,9 +76,5 @@ export const featureFlags = {
       convexCloudUrl: process.env.CONVEX_CLOUD_URL,
       e2eSeedingEnabled: process.env.E2E_SEEDING_ENABLED,
     });
-  },
-  /** null = prompt-record capture disabled. Read on every access, never cached. */
-  get promptRecordCaptureFromMs(): number | null {
-    return parsePromptRecordCaptureFromMs(process.env.PROMPT_RECORD_CAPTURE_FROM_MS);
   },
 };

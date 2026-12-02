@@ -110,18 +110,31 @@ async function seedPromptArtifacts(
   }
 
   if (args.templateText !== undefined && message.targetRole !== undefined) {
-    await write(
-      templateSnapshotRow({
-        chatroomId: chatroom._id,
-        key: message._id,
-        capturedAt: deliveredAt,
-        fromRole: message.senderRole,
-        targetRole: message.targetRole,
-        ...(chatroom.teamId !== undefined ? { teamId: chatroom.teamId } : {}),
-        mode: 'code',
-        text: args.templateText,
-      })
-    );
+    const row = templateSnapshotRow({
+      chatroomId: chatroom._id,
+      key: message._id,
+      capturedAt: deliveredAt,
+      fromRole: message.senderRole,
+      targetRole: message.targetRole,
+      ...(chatroom.teamId !== undefined ? { teamId: chatroom.teamId } : {}),
+      mode: 'code',
+      text: args.templateText,
+    });
+    // Capture runs on every handoff, so the handoff that created this message already stored
+    // a governing template under the same key. The seed owns the fixture: replace that row
+    // instead of adding a second one (a read resolves the first row stored for the key).
+    const existing = await ctx.db
+      .query('chatroom_promptSnapshots')
+      .withIndex('by_chatroom_kind_role_key', (q) =>
+        q
+          .eq('chatroomId', row.chatroomId)
+          .eq('kind', 'template')
+          .eq('role', row.role)
+          .eq('key', row.key)
+      )
+      .first();
+    if (existing) await ctx.db.replace('chatroom_promptSnapshots', existing._id, row);
+    else await write(row);
   }
 
   return {

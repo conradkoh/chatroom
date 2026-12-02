@@ -22,11 +22,11 @@ import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, mutation, query } from './_generated/server';
 import type { MutationCtx, QueryCtx } from './_generated/server';
 import { requireChatroomAccess } from './auth/chatroomAccess';
-import { featureFlags } from '../config/featureFlags';
 import { renderHandoffTemplate } from '../prompts/cli/handoff-templates';
 import { agentHarnessValidator } from '../src/domain/entities/agent';
 import {
   PROMPT_DELIVERY_ARTIFACT_LIMITS,
+  PROMPT_RECORD_CAPTURE_CUTOFF_MS,
   PROMPT_RECORD_MAX_AVAILABILITY_IDS,
   deliverySnapshotRow,
   isPromptRecordEligibleRow,
@@ -50,22 +50,29 @@ import {
   type PromptWriteOutcome,
 } from '../src/domain/entities/prompt-record';
 
-// ─── Flag accessors (shared by both composers and the handoff write) ─────────
+// ─── Capture era accessors (shared by both composers and the handoff write) ──
 
-/** Capture is enabled when the deployment activation cutoff is configured. */
-export function promptRecordCaptureCutoff(): number | null {
-  return featureFlags.promptRecordCaptureFromMs;
+/**
+ * The epoch-milliseconds cutoff before which no captured message gains prompt text.
+ * A code constant (`PROMPT_RECORD_CAPTURE_CUTOFF_MS`), never deployment configuration.
+ */
+export function promptRecordCaptureCutoff(): number {
+  return PROMPT_RECORD_CAPTURE_CUTOFF_MS;
 }
 
-/** True when text capture is enabled for this deployment. */
+/**
+ * Capture is on by construction: the era cutoff is a code constant, so no environment
+ * variable or deployment setting can switch it off. Kept as one named accessor so both
+ * composers and the handoff write ask the same question; it survives as a fail-safe for a
+ * cutoff that is missing or non-positive.
+ */
 export function isPromptRecordCaptureEnabled(): boolean {
-  return promptRecordCaptureCutoff() !== null;
+  return promptRecordCaptureCutoff() > 0;
 }
 
-/** Text is captured for a message only when capture is enabled and the message postdates activation. */
+/** Text is captured for a message created at or after the era cutoff; earlier rows never gain text. */
 export function promptRecordIncludesText(messageCreatedAt: number): boolean {
-  const cutoff = promptRecordCaptureCutoff();
-  return cutoff !== null && messageCreatedAt >= cutoff;
+  return messageCreatedAt >= promptRecordCaptureCutoff();
 }
 
 // ─── Input guards ───────────────────────────────────────────────────────────
@@ -507,8 +514,8 @@ export const writeDeliveredPrompt = mutation({
       return { status: 'skipped' };
     }
 
-    // Text is capped by the message's era as well as the flag: a message that predates
-    // activation never gains text from a redelivery, but still confirms metadata.
+    // Text is capped by the message's era: a message created before the capture cutoff never
+    // gains text from a redelivery, but still confirms metadata.
     let deliverySnapshotId: Id<'chatroom_promptSnapshots'> | undefined;
     if (args.text !== undefined && promptRecordIncludesText(message._creationTime)) {
       const row = deliverySnapshotRow({
