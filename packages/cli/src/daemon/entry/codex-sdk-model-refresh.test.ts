@@ -209,4 +209,30 @@ describe('codex-sdk refresh surfaces newly released and future models', () => {
     expect(retry.kind).toBe('pushed');
     expect(pushed.at(-1)?.['codex-sdk']).toEqual(DISCOVERED_CODEX_MODELS);
   });
+
+  it('carries the post-guard model counts from the mutation result', async () => {
+    // 61 is a count local discovery cannot produce (7 models were discovered),
+    // so this fails if the daemon ever reports its own payload's length instead
+    // of the backend's post-write-policy count.
+    const { outcome } = await runRefresh({
+      discovered: { 'codex-sdk': DISCOVERED_CODEX_MODELS },
+      storedCodexModels: STORED_CODEX_MODELS,
+      mutate: async () => ({ modelCounts: { 'codex-sdk': 61 } }),
+    });
+
+    expect(outcome.kind).toBe('pushed');
+    expect(outcome).toMatchObject({ kind: 'pushed', modelCounts: { 'codex-sdk': 61 } });
+  });
+
+  it('still reports pushed with no counts when an old backend returns nothing', async () => {
+    const { outcome } = await runRefresh({
+      discovered: { 'codex-sdk': DISCOVERED_CODEX_MODELS },
+      storedCodexModels: STORED_CODEX_MODELS,
+      mutate: async () => undefined,
+    });
+
+    expect(outcome.kind).toBe('pushed');
+    expect(outcome).not.toHaveProperty('modelCounts', { 'codex-sdk': 61 });
+    expect('modelCounts' in outcome ? outcome.modelCounts : undefined).toBeUndefined();
+  });
 });

@@ -143,19 +143,22 @@ async function upsertMachineCapabilities(
     harnessVersions?: Record<string, { version: string; major: number }> | undefined;
     availableModels?: Record<string, string[]> | undefined;
   }
-): Promise<void> {
+): Promise<Record<string, string[]> | undefined> {
   if (
     input.availableModels === undefined &&
     input.availableHarnesses === undefined &&
     input.harnessVersions === undefined
   ) {
     // Nothing to write.
-    return;
+    return undefined;
   }
 
-  if (input.availableModels !== undefined) {
-    await upsertMachineAvailableModels(ctx, machineId, input.availableModels);
-  }
+  const finalModels =
+    input.availableModels !== undefined
+      ? await upsertMachineAvailableModels(ctx, machineId, input.availableModels, {
+          installedHarnesses: input.availableHarnesses,
+        })
+      : undefined;
 
   const existing = await ctx.db
     .query('chatroom_machineCapabilities')
@@ -174,7 +177,7 @@ async function upsertMachineCapabilities(
       (input.harnessVersions === undefined ||
         JSON.stringify(existing.harnessVersions) === JSON.stringify(input.harnessVersions))
     ) {
-      return;
+      return finalModels;
     }
     await ctx.db.patch('chatroom_machineCapabilities', existing._id, {
       ...(input.lastSeenAt !== undefined ? { lastSeenAt: input.lastSeenAt } : {}),
@@ -195,6 +198,7 @@ async function upsertMachineCapabilities(
       updatedAt: Date.now(),
     });
   }
+  return finalModels;
 }
 
 // ============================================================================
@@ -466,7 +470,7 @@ export const refreshCapabilities = mutation({
       throw new Error('Machine is registered to a different user');
     }
 
-    await upsertMachineCapabilities(ctx, args.machineId, {
+    const finalModels = await upsertMachineCapabilities(ctx, args.machineId, {
       lastSeenAt: Date.now(),
       availableHarnesses: args.availableHarnesses,
       harnessVersions: args.harnessVersions,
@@ -475,6 +479,16 @@ export const refreshCapabilities = mutation({
     if (args.breakout !== undefined) {
       await upsertMachineBreakoutCapability(ctx, args.machineId, args.breakout);
     }
+
+    // Counts describe what was persisted (post-write-policy), not what the daemon
+    // sent: the UI must never warn about a list this write kept.
+    return {
+      modelCounts: finalModels
+        ? Object.fromEntries(
+            Object.entries(finalModels).map(([harness, models]) => [harness, models.length])
+          )
+        : undefined,
+    };
   },
 });
 
@@ -590,6 +604,21 @@ const capabilitiesRefreshTerminalStatusValidator = v.union(
   v.literal('failed')
 );
 
+/** Counts outside this bound are a daemon bug, not a catalogue; drop them rather than store noise. */
+const MODEL_COUNT_MIN = 0;
+const MODEL_COUNT_MAX = 100_000;
+
+/** Keep only finite integer counts in range. An all-invalid report stores nothing. */
+function sanitizeModelCounts(
+  input: Record<string, number> | undefined
+): Record<string, number> | undefined {
+  if (!input) return undefined;
+  const entries = Object.entries(input).filter(
+    ([, count]) => Number.isInteger(count) && count >= MODEL_COUNT_MIN && count <= MODEL_COUNT_MAX
+  );
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
 /**
  * Called by the CLI daemon after handling `daemon.refreshCapabilities` so the
  * webapp can observe per-machine outcomes. Idempotent if already terminal.
@@ -601,6 +630,8 @@ export const reportCapabilitiesRefreshResult = mutation({
     machineId: v.string(),
     status: capabilitiesRefreshTerminalStatusValidator,
     errorMessage: v.optional(v.string()),
+    /** Per-harness offered-model count in the snapshot this result reports (new daemons only). */
+    modelCounts: v.optional(v.record(v.string(), v.number())),
   },
   handler: async (ctx, args) => {
     const auth = await getSession(ctx, args.sessionId);
@@ -645,10 +676,12 @@ export const reportCapabilitiesRefreshResult = mutation({
       args.errorMessage !== undefined
         ? args.errorMessage.slice(0, CAPABILITIES_REFRESH_ERROR_MESSAGE_MAX)
         : undefined;
+    const modelCounts = sanitizeModelCounts(args.modelCounts);
     await ctx.db.patch('chatroom_capabilities_refresh_machine_results', result._id, {
       status: args.status,
       finishedAt,
       errorMessage,
+      ...(modelCounts !== undefined ? { modelCounts } : {}),
     });
 
     const rows = await ctx.db
@@ -720,6 +753,7 @@ export const getCapabilitiesRefreshBatch = query({
         errorMessage: m.errorMessage
           ? m.errorMessage.slice(0, CAPABILITIES_REFRESH_QUERY_ERROR_PREVIEW_MAX)
           : undefined,
+        modelCounts: m.modelCounts,
       })),
     };
   },

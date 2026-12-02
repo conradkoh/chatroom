@@ -1,7 +1,7 @@
 export type RefreshMachineCapabilitiesOutcome =
   | { kind: 'noop' }
   | { kind: 'skipped_no_changes' }
-  | { kind: 'pushed' }
+  | { kind: 'pushed'; modelCounts?: Record<string, number> | undefined }
   | { kind: 'failed'; message: string };
 
 export interface MachineCapabilitiesRefreshPort {

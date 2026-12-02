@@ -342,6 +342,8 @@ function MachineHarnessRow({
           <MachineCapabilitiesRefreshButton
             chatroomId={chatroomId}
             machineId={display.machineId}
+            harness={display.harness ?? undefined}
+            availableModelCount={controls.availableModelsForHarness.length}
             daemonConnected={isDaemonConnected(daemonConnectivity, display.machineId)}
             linkedToChatroom={linkedMachineIds.has(display.machineId)}
           />

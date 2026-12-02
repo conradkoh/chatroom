@@ -1557,6 +1557,8 @@ export default defineSchema({
     createdAt: v.number(),
     finishedAt: v.optional(v.number()),
     errorMessage: v.optional(v.string()),
+    /** Per-harness offered-model count in the snapshot this result reports (new daemons only). */
+    modelCounts: v.optional(v.record(v.string(), v.number())),
   })
     .index('by_batchId', ['batchId'])
     .index('by_batchId_machineId', ['batchId', 'machineId'])

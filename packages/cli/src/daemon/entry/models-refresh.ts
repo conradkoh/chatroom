@@ -5,6 +5,7 @@
 
 import type { BreakoutCapabilityReport } from '@workspace/backend/src/domain/entities/breakout-room.js';
 import type { CatalogBackedHarness } from '@workspace/backend/src/domain/entities/harness/model-catalog.js';
+import { LOCAL_DISCOVERY_ONLY_HARNESSES } from '@workspace/backend/src/domain/entities/harness/model-catalog.js';
 import type { ConvexHttpClient } from 'convex/browser';
 import type { FunctionReference } from 'convex/server';
 import { Effect, Ref } from 'effect';
@@ -31,6 +32,8 @@ export type RefreshModelsOutcome =
         lastPushedModels: Record<string, string[]>;
         lastPushedHarnessFingerprint: string;
       };
+      /** Post-write-policy counts from the backend; absent against an old backend. */
+      modelCounts?: Record<string, number> | undefined;
     }
   | { kind: 'failed'; message: string };
 
@@ -54,8 +57,11 @@ function hasEntries(map: Record<string, string[]>): boolean {
  * catalog fallback: a supplied catalog entry must never replace their local
  * result, and an empty local result is a failed read rather than an
  * authoritative empty list.
+ *
+ * Seeded from the shared backend domain constant so the daemon's overlays and
+ * the backend write policy can never disagree about which harnesses those are.
  */
-const LOCAL_DISCOVERY_ONLY_HARNESSES: ReadonlySet<string> = new Set(['codex-sdk']);
+const LOCAL_DISCOVERY_ONLY: ReadonlySet<string> = new Set(LOCAL_DISCOVERY_ONLY_HARNESSES);
 
 /** Reported when an installed local-discovery harness returns no models. */
 const CODEX_EMPTY_DISCOVERY_MESSAGE =
@@ -130,7 +136,7 @@ export function applyCatalogOverlay(
   catalog: Record<string, string[]>
 ): Record<string, string[]> {
   for (const [harness, models] of Object.entries(catalog)) {
-    if (LOCAL_DISCOVERY_ONLY_HARNESSES.has(harness)) continue;
+    if (LOCAL_DISCOVERY_ONLY.has(harness)) continue;
     discovered[harness] = models;
   }
   return discovered;
@@ -232,6 +238,8 @@ type PushModelsSnapshotOutcome =
         lastPushedModels: Record<string, string[]>;
         lastPushedHarnessFingerprint: string;
       };
+      /** Post-write-policy counts from the backend; absent against an old backend. */
+      modelCounts?: Record<string, number> | undefined;
     }
   | { kind: 'failed'; message: string };
 
@@ -264,16 +272,16 @@ const pushModelsSnapshotMutationEffect = (
   Effect.gen(function* () {
     const session = yield* DaemonSessionService;
 
-    yield* Effect.tryPromise({
+    const result = yield* Effect.tryPromise({
       try: async () =>
-        session.backend.mutation(api.machines.refreshCapabilities, {
+        (await session.backend.mutation(api.machines.refreshCapabilities, {
           sessionId: session.sessionId,
           machineId: session.machineId,
           availableHarnesses: ctxConfig.availableHarnesses,
           harnessVersions: ctxConfig.harnessVersions,
           availableModels: models,
           breakout,
-        }),
+        })) as { modelCounts?: Record<string, number> | undefined } | null | undefined,
       catch: (e) => e,
     });
 
@@ -286,6 +294,7 @@ const pushModelsSnapshotMutationEffect = (
         lastPushedModels: models,
         lastPushedHarnessFingerprint: nextHarnessFingerprint,
       },
+      modelCounts: result?.modelCounts,
     };
   });
 
@@ -419,7 +428,7 @@ const refreshModelsCycleEffect = (
       // the whole refresh before anything is registered or pushed, so the prior
       // committed snapshot survives; the existing catch below reports this.
       const emptyLocalDiscovery = Object.entries(models).some(
-        ([harness, list]) => LOCAL_DISCOVERY_ONLY_HARNESSES.has(harness) && list.length === 0
+        ([harness, list]) => LOCAL_DISCOVERY_ONLY.has(harness) && list.length === 0
       );
       if (emptyLocalDiscovery) {
         return yield* Effect.fail(new Error(CODEX_EMPTY_DISCOVERY_MESSAGE));
@@ -449,6 +458,7 @@ const refreshModelsCycleEffect = (
       return {
         kind: 'pushed',
         snapshot: outcome.snapshot,
+        modelCounts: outcome.modelCounts,
       } satisfies RefreshModelsOutcome;
     }
 
@@ -491,7 +501,7 @@ function nextSnapshotAfterHarness(
     delete next[harness];
     return next;
   }
-  next[harness] = LOCAL_DISCOVERY_ONLY_HARNESSES.has(harness)
+  next[harness] = LOCAL_DISCOVERY_ONLY.has(harness)
     ? result.models
     : (catalog[harness] ?? result.models);
   return next;
@@ -509,11 +519,7 @@ const discoverAndPushHarnessModelsEffect = (
     // An installed local-discovery harness that reports no models is a failed
     // read (expired login, unsupported command), not an authoritative empty
     // list: keep the previously reported entry and let other harnesses commit.
-    if (
-      result.installed &&
-      result.models.length === 0 &&
-      LOCAL_DISCOVERY_ONLY_HARNESSES.has(harness)
-    ) {
+    if (result.installed && result.models.length === 0 && LOCAL_DISCOVERY_ONLY.has(harness)) {
       console.warn(
         `[${formatTimestamp()}] ⚠️  ${harness} model discovery returned no visible models — keeping the previous model list`
       );

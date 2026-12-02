@@ -403,16 +403,9 @@ function handleRefreshCapabilitiesEffect(
     const batchId = 'batchId' in event ? (event as any).batchId : undefined;
     if (!batchId) return;
     const session = yield* DaemonSessionService;
-    const { status, errorMessage } = capabilitiesOutcomeToStatus(outcome);
+    const report = capabilitiesOutcomeToStatus(outcome);
     yield* Effect.tryPromise({
-      try: () =>
-        session.backend.mutation(api.machines.reportCapabilitiesRefreshResult, {
-          sessionId: session.sessionId,
-          batchId,
-          machineId: session.machineId,
-          status,
-          errorMessage,
-        }),
+      try: () => reportRefreshResult(session, batchId, report),
       catch: (error) => error,
     }).pipe(
       Effect.catch((error) =>
@@ -424,6 +417,48 @@ function handleRefreshCapabilitiesEffect(
       )
     );
   });
+}
+
+/**
+ * True when Convex rejected the call because the backend's
+ * `reportCapabilitiesRefreshResult` validator has no `modelCounts` field
+ * (a backend older than this CLI).
+ */
+function isUnknownModelCountsArgError(error: unknown): boolean {
+  const message = getErrorMessage(error);
+  return (
+    message.includes('modelCounts') &&
+    /extra field|not in the validator|ArgumentValidationError/.test(message)
+  );
+}
+
+/**
+ * Reports one refresh outcome, re-issuing the call without `modelCounts` when an
+ * older backend's validator rejects the field — the same fallback
+ * `retryHandoffWithoutSnapshot` uses for `senderAgent`. Convex validates
+ * arguments before the handler runs, so the rejected first call wrote nothing
+ * and the retry cannot duplicate a result.
+ */
+async function reportRefreshResult(
+  session: DaemonSessionServiceShape,
+  batchId: Id<'chatroom_capabilities_refresh_batches'>,
+  report: ReturnType<typeof capabilitiesOutcomeToStatus>
+): Promise<void> {
+  const args = {
+    sessionId: session.sessionId,
+    batchId,
+    machineId: session.machineId,
+    status: report.status,
+    errorMessage: report.errorMessage,
+    modelCounts: report.modelCounts,
+  };
+  try {
+    await session.backend.mutation(api.machines.reportCapabilitiesRefreshResult, args);
+  } catch (error) {
+    if (report.modelCounts === undefined || !isUnknownModelCountsArgError(error)) throw error;
+    const { modelCounts: _rejected, ...withoutCounts } = args;
+    await session.backend.mutation(api.machines.reportCapabilitiesRefreshResult, withoutCounts);
+  }
 }
 
 /** The runtime-report write for one breakout command, bound to the room and generation it targets. */

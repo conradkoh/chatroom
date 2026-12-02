@@ -22,7 +22,7 @@ type CapabilitiesEffectLayer = Layer.Layer<
 function mapOutcome(outcome: RefreshModelsOutcome): RefreshMachineCapabilitiesOutcome {
   switch (outcome.kind) {
     case 'pushed':
-      return { kind: 'pushed' };
+      return { kind: 'pushed', modelCounts: outcome.modelCounts };
     case 'skipped_no_changes':
       return { kind: 'skipped_no_changes' };
     case 'failed':

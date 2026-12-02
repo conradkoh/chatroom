@@ -198,6 +198,61 @@ describe('chatroom_machineAvailableModels model catalog', () => {
     expect(modelsRow).not.toBeNull();
     expect(modelsRow!.availableModels).toEqual(models);
   });
+
+  test('an old daemon pushing an empty codex-sdk list cannot erase the stored Codex list', async () => {
+    const { sessionId } = await createTestSession('mm-codex-guard');
+    const machineId = 'mm-machine-codex-guard';
+    const codexModels = ['openai/gpt-6.1-sol', 'openai/gpt-6.1-sol[reasoning=none]'];
+
+    await t.mutation(api.machines.register, {
+      sessionId,
+      machineId,
+      hostname: 'test-host',
+      os: 'darwin',
+      availableHarnesses: ['codex-sdk', 'claude-sdk'],
+      availableModels: { 'codex-sdk': codexModels, 'claude-sdk': [TEST_MODEL_PROVIDER_A] },
+    });
+
+    // A pre-discovery daemon overlays the retired server `[]` onto its local list.
+    const result = await t.mutation(api.machines.refreshCapabilities, {
+      sessionId,
+      machineId,
+      availableHarnesses: ['codex-sdk', 'claude-sdk'],
+      availableModels: { 'codex-sdk': [], 'claude-sdk': [TEST_MODEL_PROVIDER_B] },
+    });
+
+    const served = await t.query(api.machines.getMachineModels, { sessionId, machineId });
+    expect(served.availableModels['codex-sdk']).toEqual(codexModels);
+    expect(served.availableModels['claude-sdk']).toEqual([TEST_MODEL_PROVIDER_B]);
+    expect(result.modelCounts).toEqual({ 'codex-sdk': 2, 'claude-sdk': 1 });
+  });
+
+  test('uninstalling Codex removes the stored codex-sdk entry', async () => {
+    const { sessionId } = await createTestSession('mm-codex-uninstall');
+    const machineId = 'mm-machine-codex-uninstall';
+
+    await t.mutation(api.machines.register, {
+      sessionId,
+      machineId,
+      hostname: 'test-host',
+      os: 'darwin',
+      availableHarnesses: ['codex-sdk', 'claude-sdk'],
+      availableModels: {
+        'codex-sdk': ['openai/gpt-6.1-sol'],
+        'claude-sdk': [TEST_MODEL_PROVIDER_A],
+      },
+    });
+
+    await t.mutation(api.machines.refreshCapabilities, {
+      sessionId,
+      machineId,
+      availableHarnesses: ['claude-sdk'],
+      availableModels: { 'claude-sdk': [TEST_MODEL_PROVIDER_A] },
+    });
+
+    const served = await t.query(api.machines.getMachineModels, { sessionId, machineId });
+    expect(served.availableModels).not.toHaveProperty('codex-sdk');
+  });
 });
 
 describe('getMachineModels query', () => {
