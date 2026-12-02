@@ -1,4 +1,3 @@
-import { documentFilenameStem } from '@workspace/backend/src/domain/entities/document';
 import { ConvexError } from 'convex/values';
 
 export interface DocumentVersionEntry {
@@ -33,32 +32,6 @@ export function documentKindLabel(kind?: string): string {
 /** Timeline rows use the label the writer froze on the row. */
 export function documentRowLabel(message: { documentLabel?: string }): string {
   return message.documentLabel?.trim() || 'Untitled document';
-}
-
-/** `documents.list`'s response row — exactly the fields the backend query returns. */
-export interface DocumentListEntry {
-  id: string;
-  groupId: string;
-  kind: string;
-  ownerRole: string;
-  filename?: string;
-  description?: string;
-  version: number;
-  createdAt: number;
-}
-
-/**
- * A published document carries its own label in `description`; the stem and kind fallbacks
- * exist only for artifacts written before the label contract (PRD R6).
- */
-export function documentSurfaceLabel(
-  entry: Pick<DocumentListEntry, 'kind' | 'filename' | 'description'>
-): string {
-  return (
-    entry.description?.trim() ||
-    documentFilenameStem(entry.filename) ||
-    documentKindLabel(entry.kind)
-  );
 }
 
 export type DocumentLoadFailure = 'not-found' | 'error';

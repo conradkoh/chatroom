@@ -6,7 +6,6 @@ import {
   documentFailureCopy,
   documentKindLabel,
   documentRowLabel,
-  documentSurfaceLabel,
   resolveDocumentView,
   type DocumentVersionEntry,
   type DocumentViewEntry,
@@ -18,26 +17,6 @@ describe('documentKindLabel', () => {
     expect(documentKindLabel('ux-design')).toBe('UX DESIGN');
     expect(documentKindLabel('note')).toBe('NOTE');
     expect(documentKindLabel(undefined)).toBe('DOCUMENT');
-  });
-});
-
-describe('documentSurfaceLabel', () => {
-  it('renders the label a publish wrote, then the legacy stem, then the kind', () => {
-    // A canonical publish stores the content's first H1 in `description` (design Q1).
-    expect(
-      documentSurfaceLabel({
-        kind: 'prd',
-        filename: 'prd.md',
-        description: 'PRD: Documents in the room',
-      })
-    ).toBe('PRD: Documents in the room');
-    expect(documentSurfaceLabel({ kind: 'design', filename: 'path/to/release-notes.md' })).toBe(
-      'release-notes'
-    );
-    expect(documentSurfaceLabel({ kind: 'ux-design' })).toBe('UX DESIGN');
-    expect(
-      documentSurfaceLabel({ kind: 'note', filename: 'path/to/handoff.md', description: '   ' })
-    ).toBe('handoff');
   });
 });
 
