@@ -25,18 +25,17 @@ function isNonEmptyList(list: string[] | undefined): boolean {
   return list !== undefined && list.length > 0;
 }
 
-function isEmptyOrAbsentList(list: string[] | undefined): boolean {
-  return list === undefined || list.length === 0;
+/** A stored non-empty list survives an empty or absent replacement. */
+function keepsStoredList(stored: string[] | undefined, reported: string[] | undefined): boolean {
+  return isNonEmptyList(stored) && !isNonEmptyList(reported);
 }
 
-/** An installed protected harness that reports nothing keeps its last known good list. */
-function shouldKeepStoredList(
-  stored: string[] | undefined,
-  reported: string[] | undefined
-): boolean {
-  return isNonEmptyList(stored) && isEmptyOrAbsentList(reported);
-}
-
+/**
+ * Omitted ⇒ every harness counts as installed, so a caller that supplies no
+ * harness list can never delete a stored list. Both current callers (`register`
+ * and `refreshCapabilities`) pass the machine's full `availableHarnesses`, so
+ * this is a safety net rather than a live path.
+ */
 function isHarnessInstalled(installed: ReadonlySet<string> | undefined, harness: string): boolean {
   return installed === undefined || installed.has(harness);
 }
@@ -52,7 +51,7 @@ function applyProtectedHarnessPolicy(
     return;
   }
   if (stored === undefined) return;
-  if (shouldKeepStoredList(stored, next[harness])) next[harness] = stored;
+  if (keepsStoredList(stored, next[harness])) next[harness] = stored;
 }
 
 /**
@@ -65,8 +64,9 @@ function applyProtectedHarnessPolicy(
  * when the harness is no longer installed; replace exactly when the incoming
  * list is non-empty. Every other harness keeps whole-map replacement.
  *
- * The guard needs no extra read — the caller already read the stored row — and
- * is idempotent, so concurrent writers cannot resurrect or erase a list by
+ * The one read that `upsertMachineAvailableModels` already needs for the
+ * JSON-equal check feeds the policy, so the guard adds no query; the policy is
+ * idempotent, so concurrent writers cannot resurrect or erase a list by
  * arriving in an unexpected order.
  */
 function applyModelWritePolicy(
