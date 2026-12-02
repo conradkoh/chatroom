@@ -122,7 +122,9 @@ test.describe('Queued messages dialog on a phone', { tag: [TAG_DOWNSTREAM] }, ()
     const handleBox = await handleC.boundingBox();
     expect(handleBox?.width ?? 0).toBeGreaterThanOrEqual(36);
     expect(handleBox?.height ?? 0).toBeGreaterThanOrEqual(36);
-    await expect(handleC).toHaveAttribute('draggable', 'false');
+    // Native drag exists on every pointer now; the phone profile keeps its
+    // touch-sized grip and the tap-to-lift path below.
+    await expect(handleC).toHaveAttribute('draggable', 'true');
     await expect(handleC).toHaveAttribute('aria-label', 'Reorder: position 3 of 3');
 
     await handleC.tap();

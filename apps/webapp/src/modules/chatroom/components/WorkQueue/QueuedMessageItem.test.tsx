@@ -442,17 +442,25 @@ describe('coarse pointer', () => {
     delete (window as unknown as { matchMedia?: unknown }).matchMedia;
   });
 
-  it('uses a touch-sized grip and disables native drag when the pointer is coarse', async () => {
+  it('keeps a touch-sized grip draggable when the pointer is coarse', async () => {
     stubMatchMedia(true);
     renderItemWithReorder(makeMessage({ content: 'touch row' }), makeReorder());
 
     const handle = screen.getByTestId('queued-reorder-handle-msg-1');
-    await waitFor(() => expect(handle).toHaveAttribute('draggable', 'false'));
+    // The copy follows the pointer after mount; drag availability must not.
+    await waitFor(() =>
+      expect(handle).toHaveAttribute(
+        'title',
+        'Drag to reorder, or tap to pick up and use Up, Down and Done'
+      )
+    );
+    // Regression guard for PR #1880: gating `draggable` on `(pointer: coarse)`
+    // took drag-to-reorder away from tablets and touch-enabled laptops.
+    expect(handle).toHaveAttribute('draggable', 'true');
     expect(handle.className).toContain('pointer-coarse:size-9');
     expect(handle.className).toContain('pointer-coarse:border');
     expect(handle.className).toContain('pointer-coarse:bg-chatroom-bg-tertiary');
     expect(handle.className).toContain('pointer-coarse:opacity-100');
-    expect(handle).toHaveAttribute('title', 'Tap to pick up, then use Up, Down and Done');
     expect(handle).toHaveAttribute('aria-label', 'Reorder: position 1 of 2');
   });
 

@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { ConvexHttpClient } from 'convex/browser';
@@ -19,16 +19,28 @@ function contents(queue: QueueEntry[]): string[] {
   return queue.map((entry) => entry.content);
 }
 
-/**
- * Creates an isolated chatroom with one active task and queues Message A, B, C
- * in that order. `enqueueMessageAtFront` prepends, so the API calls run C → B → A.
- */
-async function seedQueue(page: Page): Promise<{
+type Seeded = {
   client: ConvexHttpClient;
   sessionId: SessionId;
   chatroomId: Id<'chatroom_rooms'>;
   byContent: Map<string, string>;
-}> {
+};
+
+/** Server queue order, as message contents. */
+async function queuedContents({ client, sessionId, chatroomId }: Seeded): Promise<string[]> {
+  return contents(
+    (await client.query(api.messages.listQueued, {
+      sessionId,
+      chatroomId,
+    })) as QueueEntry[]
+  );
+}
+
+/**
+ * Creates an isolated chatroom with one active task and queues Message A, B, C
+ * in that order. `enqueueMessageAtFront` prepends, so the API calls run C → B → A.
+ */
+async function seedQueue(page: Page): Promise<Seeded> {
   const rawSessionId = await page.evaluate(() => localStorage.getItem('sessionId'));
   expect(rawSessionId, 'anonymous login should persist a session').toBeTruthy();
   const sessionId = rawSessionId as SessionId;
@@ -81,6 +93,20 @@ function queuedRowIds(page: Page) {
   return sidebarSection(page, 'Queued')
     .locator('[data-queued-id]')
     .evaluateAll((els) => els.map((el) => el.getAttribute('data-queued-id')));
+}
+
+const listDialog = (page: Page) => page.getByRole('dialog').filter({ hasText: 'Queued Messages' });
+
+/** The sidebar copy of the rows stays mounted behind the backdrop: always scope to the dialog. */
+function dialogQueuedRowIds(page: Page): Promise<(string | null)[]> {
+  return listDialog(page)
+    .locator('[data-queued-id]')
+    .evaluateAll((els) => els.map((el) => el.getAttribute('data-queued-id')));
+}
+
+/** A real mouse drag (mousedown → interpolated mousemoves → mouseup) onto the row's top edge. */
+async function dragHandleAboveRow(handle: Locator, row: Locator): Promise<void> {
+  await handle.dragTo(row, { targetPosition: { x: 10, y: 2 }, steps: 8 });
 }
 
 test.describe('Queued message reordering', { tag: [TAG_DOWNSTREAM] }, () => {
@@ -151,5 +177,80 @@ test.describe('Queued message reordering', { tag: [TAG_DOWNSTREAM] }, () => {
         { timeout: 10_000 }
       )
       .toEqual(['Message C', 'Message A', 'Message B']);
+  });
+});
+
+/**
+ * A coarse primary pointer (a tablet with a trackpad, a touchscreen laptop, or a
+ * browser with touch emulation) still has a mouse. Native drag must start there
+ * too: gating `draggable` on `(pointer: coarse)` removed it for those users.
+ */
+test.describe('Queued message reordering with a coarse pointer', () => {
+  test.use({ viewport: { width: 1440, height: 1000 }, hasTouch: true });
+
+  test('drags the last queued message above the first in the sidebar', async ({
+    authenticatedPage: page,
+  }) => {
+    test.setTimeout(120_000);
+    const seeded = await seedQueue(page);
+    await openChatroom(page, seeded.chatroomId);
+
+    const queuedSection = sidebarSection(page, 'Queued');
+    await expect(queuedSection.getByText('Message C', { exact: true })).toBeVisible();
+
+    const handleC = queuedSection.getByTestId(
+      `queued-reorder-handle-${seeded.byContent.get('Message C')}`
+    );
+    await expect(handleC).toHaveAttribute('draggable', 'true');
+    await dragHandleAboveRow(
+      handleC,
+      queuedSection.getByTestId(`queued-row-${seeded.byContent.get('Message A')}`)
+    );
+
+    await expect
+      .poll(() => queuedContents(seeded), { timeout: 10_000 })
+      .toEqual(['Message C', 'Message A', 'Message B']);
+    await expect
+      .poll(() => queuedRowIds(page), { timeout: 10_000 })
+      .toEqual([
+        seeded.byContent.get('Message C'),
+        seeded.byContent.get('Message A'),
+        seeded.byContent.get('Message B'),
+      ]);
+  });
+
+  test('drags the last queued message above the first in the full list dialog', async ({
+    authenticatedPage: page,
+  }) => {
+    test.setTimeout(120_000);
+    const seeded = await seedQueue(page);
+    await openChatroom(page, seeded.chatroomId);
+
+    // The composer strip opens the full list (it shows the front message plus a
+    // count). The sidebar copy behind the backdrop stays inert, so everything
+    // below is scoped to the dialog.
+    await page.getByRole('button', { name: /3 queued messages/ }).click();
+    const dialog = listDialog(page);
+    await expect(dialog).toBeVisible();
+
+    const handleC = dialog.getByTestId(
+      `queued-reorder-handle-${seeded.byContent.get('Message C')}`
+    );
+    await expect(handleC).toHaveAttribute('draggable', 'true');
+    await dragHandleAboveRow(
+      handleC,
+      dialog.getByTestId(`queued-row-${seeded.byContent.get('Message A')}`)
+    );
+
+    await expect
+      .poll(() => queuedContents(seeded), { timeout: 10_000 })
+      .toEqual(['Message C', 'Message A', 'Message B']);
+    await expect
+      .poll(() => dialogQueuedRowIds(page), { timeout: 10_000 })
+      .toEqual([
+        seeded.byContent.get('Message C'),
+        seeded.byContent.get('Message A'),
+        seeded.byContent.get('Message B'),
+      ]);
   });
 });
