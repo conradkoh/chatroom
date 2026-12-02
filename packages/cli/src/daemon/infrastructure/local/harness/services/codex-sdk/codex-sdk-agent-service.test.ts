@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 
+import { CODEX_REASONING_LEVEL_VALUES } from '@workspace/backend/src/domain/entities/harness/codex-sdk.model-variants.js';
 import { describe, expect, it, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
 
 import {
@@ -7,6 +8,7 @@ import {
   resetCodexSdkModuleCacheForTests,
   type CodexSdkAgentServiceDeps,
 } from './codex-sdk-agent-service.js';
+import type { CodexCatalogExecError, CodexCatalogExecFile } from './codex-sdk-model-catalog.js';
 import { TEST_MODEL_CODEX } from '../../../../../../testing/test-models.js';
 import type { HarnessActivitySignal } from '../../../../../services/agent-process-service/index.js';
 import { createSpawnPrompt } from '../spawn-prompt.js';
@@ -35,6 +37,7 @@ function createMockDeps(overrides?: Partial<CodexSdkAgentServiceDeps>): CodexSdk
     execSync: vi.fn(),
     spawn: vi.fn(),
     kill: vi.fn(),
+    execFile: vi.fn(),
     ...overrides,
   };
 }
@@ -153,9 +156,50 @@ describe('CodexSdkAgentService', () => {
   });
 
   describe('listModels', () => {
-    it('returns an empty list (Codex SDK exposes no model enumeration)', async () => {
-      const service = new CodexSdkAgentService(createMockDeps());
-      expect(await service.listModels()).toEqual([]);
+    it('returns the canonical model strings the machine’s Codex catalog reports', async () => {
+      const calls: { file: string; args: readonly string[]; options: Record<string, unknown> }[] =
+        [];
+      const execFile: CodexCatalogExecFile = (file, args, options, callback) => {
+        calls.push({ file, args, options });
+        callback(
+          null,
+          JSON.stringify({
+            models: [
+              {
+                slug: 'gpt-6.2-sol',
+                visibility: 'list',
+                supported_reasoning_levels: [{ effort: 'high' }],
+              },
+            ],
+          }),
+          ''
+        );
+      };
+      const service = new CodexSdkAgentService(createMockDeps({ execFile }));
+
+      await expect(service.listModels()).resolves.toEqual([
+        'openai/gpt-6.2-sol',
+        'openai/gpt-6.2-sol[reasoning=none]',
+        'openai/gpt-6.2-sol[reasoning=high]',
+      ]);
+      // The SDK's own resolved executable runs the catalog command.
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.file).toBe('/tmp/codex');
+      expect(calls[0]?.args).toEqual(['debug', 'models']);
+    });
+
+    it('rejects when the local Codex catalog cannot be read', async () => {
+      const execFile: CodexCatalogExecFile = (_file, _args, _options, callback) => {
+        callback(
+          Object.assign(new Error('spawn /tmp/codex ENOENT'), {
+            code: 'ENOENT',
+          }) as CodexCatalogExecError,
+          '',
+          ''
+        );
+      };
+      const service = new CodexSdkAgentService(createMockDeps({ execFile }));
+      await expect(service.listModels()).rejects.toThrow(/Codex model catalog command failed/);
     });
   });
 
@@ -515,12 +559,59 @@ describe('CodexSdkAgentService', () => {
           workingDir: '/tmp/work',
           prompt: createSpawnPrompt('do work'),
           systemPrompt: 'you are helpful',
-          model: 'gpt-5.6-sol[reasoning=ultra]',
+          model: 'gpt-5.6-sol[reasoning=turbo]',
           context: SPAWN_CONTEXT,
           resolvedConvexUrl: 'http://test:3210',
         })
       ).rejects.toThrow('unsupported variant params');
       expect(deps.spawn).not.toHaveBeenCalled();
+    });
+
+    it.each(CODEX_REASONING_LEVEL_VALUES)(
+      'forwards reasoning=%s as the matching SDK effort',
+      async (level) => {
+        stubStream(completedTurnEvents());
+        const deps = createMockDeps({ spawn: vi.fn().mockReturnValue(makeFakeChild()) });
+        const service = new CodexSdkAgentService(deps);
+
+        await service.spawn({
+          workingDir: '/tmp/work',
+          prompt: createSpawnPrompt('do work'),
+          systemPrompt: 'you are helpful',
+          model: `gpt-6.2-sol[reasoning=${level}]`,
+          context: SPAWN_CONTEXT,
+          resolvedConvexUrl: 'http://test:3210',
+        });
+
+        await vi.waitFor(() => expect(mockStartThread).toHaveBeenCalled());
+        const options = mockStartThread.mock.calls[0][0];
+        expect(options.model).toBe('gpt-6.2-sol');
+        if (level === 'none') {
+          expect(options).not.toHaveProperty('modelReasoningEffort');
+        } else {
+          expect(options.modelReasoningEffort).toBe(level);
+        }
+      }
+    );
+
+    it('omits the SDK reasoning option for a plain model id', async () => {
+      stubStream(completedTurnEvents());
+      const deps = createMockDeps({ spawn: vi.fn().mockReturnValue(makeFakeChild()) });
+      const service = new CodexSdkAgentService(deps);
+
+      await service.spawn({
+        workingDir: '/tmp/work',
+        prompt: createSpawnPrompt('do work'),
+        systemPrompt: 'you are helpful',
+        model: 'gpt-6.2-sol',
+        context: SPAWN_CONTEXT,
+        resolvedConvexUrl: 'http://test:3210',
+      });
+
+      await vi.waitFor(() => expect(mockStartThread).toHaveBeenCalled());
+      const options = mockStartThread.mock.calls[0][0];
+      expect(options.model).toBe('gpt-6.2-sol');
+      expect(options).not.toHaveProperty('modelReasoningEffort');
     });
   });
 
