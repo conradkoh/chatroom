@@ -1,13 +1,17 @@
 'use client';
 
 import { XIcon } from 'lucide-react';
-import { memo, useRef, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 
 import { TimelineFileAttachments } from './TimelineFileAttachments';
 import { TimelineMessageFooter } from './TimelineMessageFooter';
 import { TimelineMessageRoute, TimelineMessageTypeBadge } from './TimelineMessageIdentity';
 import { TimelineTeamMessageBody } from './TimelineTeamMessageBody';
 import { MessageAttachmentChips } from '../../attachments';
+import { PromptRecordButton } from '../../features/prompt-record/components/PromptRecordButton';
+import { PromptRecordDialog } from '../../features/prompt-record/components/PromptRecordDialog';
+import { usePromptAvailability } from '../../features/prompt-record/context/PromptAvailabilityContext';
+import { isPromptRecordCandidate } from '../../features/prompt-record/lib/promptRecordCandidate';
 import { formatHandoffDurationTitle } from '../../timeline/handoffTiming';
 import { getSenderAgentLabel } from '../../timeline/senderAgentLabel';
 import type { Message } from '../../types/message';
@@ -24,6 +28,7 @@ import {
 
 export interface TimelineHandoffDetailsDialogProps {
   message: Message;
+  chatroomId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The summary bar button; focus returns here on close. */
@@ -81,8 +86,10 @@ function getDialogDescription(
  * `motion-reduce:*` must be important because the industrial `data-open:animate-in`
  * selector outranks an unimportant variant.
  */
+// fallow-ignore-next-line complexity
 export const TimelineHandoffDetailsDialog = memo(function TimelineHandoffDetailsDialog({
   message,
+  chatroomId,
   open,
   onOpenChange,
   finalFocusRef,
@@ -92,6 +99,25 @@ export const TimelineHandoffDetailsDialog = memo(function TimelineHandoffDetails
   const bodyRef = useRef<HTMLDivElement>(null);
   const description = getDialogDescription(message, handoffDurationMs, handoffDurationSlow);
   const isPlan = message.type === 'plan';
+  const { deliveredIds, requestDeliveredCheck } = usePromptAvailability();
+  const promptRecordButtonRef = useRef<HTMLButtonElement>(null);
+  const [recordOpen, setRecordOpen] = useState(false);
+  const [recordMounted, setRecordMounted] = useState(false);
+  const isCandidate = isPromptRecordCandidate(message);
+
+  // Mount-scoped, not open-scoped: the row mounts this dialog on first open, so this asks
+  // once and closing/reopening never flashes the control away. The provider owns the
+  // Convex call, failures and batching; this is a plain context read.
+  useEffect(() => {
+    if (isCandidate) requestDeliveredCheck([message._id]);
+  }, [isCandidate, message._id, requestDeliveredCheck]);
+
+  const promptRecordAvailable = isCandidate && deliveredIds.has(message._id);
+
+  const handleOpenRecord = useCallback(() => {
+    setRecordMounted(true);
+    setRecordOpen(true);
+  }, []);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -162,6 +188,22 @@ export const TimelineHandoffDetailsDialog = memo(function TimelineHandoffDetails
             handoffDurationSlow={handoffDurationSlow}
             className="mt-0 pt-0"
           />
+
+          {promptRecordAvailable ? (
+            <div className="mt-2 empty:hidden" data-testid="timeline-handoff-prompt-record">
+              <PromptRecordButton buttonRef={promptRecordButtonRef} onClick={handleOpenRecord} />
+            </div>
+          ) : null}
+
+          {recordMounted ? (
+            <PromptRecordDialog
+              chatroomId={chatroomId}
+              message={message}
+              open={recordOpen}
+              onOpenChange={setRecordOpen}
+              finalFocusRef={promptRecordButtonRef}
+            />
+          ) : null}
         </div>
       </DialogContent>
     </Dialog>

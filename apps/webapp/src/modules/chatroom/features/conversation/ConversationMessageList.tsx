@@ -3,7 +3,15 @@
 // fallow-ignore-file complexity
 
 import { ChevronDown } from 'lucide-react';
-import { memo, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type ReactNode,
+} from 'react';
 
 import { ConversationJumpToTopButton } from './ConversationJumpToTopButton';
 import { useJumpToTop } from './hooks/useJumpToTop';
@@ -17,6 +25,11 @@ import {
   JUMP_TO_NEW_MESSAGES_GAP_PX,
   JUMP_TO_NEW_MESSAGES_Z_INDEX,
 } from '../../components/timeline/timelineVirtualizerConfig';
+import {
+  PromptAvailabilityProvider,
+  usePromptAvailability,
+} from '../../features/prompt-record/context/PromptAvailabilityContext';
+import { isPromptRecordCandidate } from '../../features/prompt-record/lib/promptRecordCandidate';
 import { useScrollController } from '../../hooks/useScrollController';
 import type { TimelineEvent } from '../../timeline/types';
 
@@ -25,27 +38,86 @@ import { ChatroomLoader } from '@/components/ui/chatroom-loader';
 const LOAD_MORE_THRESHOLD = 120;
 
 /**
- * Memoized timeline row. Its props are only the event and its index, so an append
- * (which leaves existing events and indexes unchanged) re-renders only the new row.
+ * Memoized timeline row. Its props are only the event, its index and a primitive
+ * availability flag, so an append (which leaves existing events and indexes
+ * unchanged) re-renders only the new row.
  */
 const ConversationRow = memo(function ConversationRow({
   event,
   index,
   chatroomId,
+  promptRecordAvailable,
 }: {
   event: TimelineEvent;
   index: number;
   chatroomId: string;
+  promptRecordAvailable?: boolean | undefined;
 }) {
   return (
     <div
       data-message-id={event.id}
       style={{ position: 'relative', zIndex: getTimelineVirtualRowZIndex(index) }}
     >
-      <TimelineEventRow event={event} chatroomId={chatroomId} />
+      <TimelineEventRow
+        event={event}
+        chatroomId={chatroomId}
+        {...(promptRecordAvailable !== undefined ? { promptRecordAvailable } : {})}
+      />
     </div>
   );
 });
+
+/**
+ * Mounts the eligibility provider only when a row could ever ask about a record.
+ * The static timeline harness and the pinned conversation-list fixtures render
+ * without a Convex provider, so an unconditional provider would break them.
+ */
+function MaybePromptAvailability({
+  chatroomId,
+  candidateMessageIds,
+  children,
+}: {
+  chatroomId: string;
+  candidateMessageIds: readonly string[];
+  children: ReactNode;
+}) {
+  if (candidateMessageIds.length === 0) return <>{children}</>;
+  return (
+    <PromptAvailabilityProvider chatroomId={chatroomId}>{children}</PromptAvailabilityProvider>
+  );
+}
+
+function ConversationRows({
+  events,
+  chatroomId,
+  candidateMessageIds,
+}: {
+  events: TimelineEvent[];
+  chatroomId: string;
+  candidateMessageIds: readonly string[];
+}) {
+  const { deliveredIds, requestDeliveredCheck } = usePromptAvailability();
+
+  useEffect(() => {
+    requestDeliveredCheck(candidateMessageIds);
+  }, [candidateMessageIds, requestDeliveredCheck]);
+
+  return (
+    <>
+      {events.map((event, index) => (
+        <ConversationRow
+          key={event.id}
+          event={event}
+          index={index}
+          chatroomId={chatroomId}
+          promptRecordAvailable={
+            event.kind === 'user_message' ? deliveredIds.has(event.message._id) : undefined
+          }
+        />
+      ))}
+    </>
+  );
+}
 
 export function ConversationMessageList({
   events,
@@ -126,6 +198,16 @@ export function ConversationMessageList({
     // The effect keys on the length; `events` itself is not read here.
   }, [events.length, controller]);
 
+  // Shape-only candidates: `listDeliveredMessageIds` remains the authority, and the
+  // provider mounts only when at least one user row could ever show the control.
+  const userCandidateIds = useMemo(
+    () =>
+      events
+        .filter((event) => event.kind === 'user_message' && isPromptRecordCandidate(event.message))
+        .map((event) => event.message._id),
+    [events]
+  );
+
   if (events.length === 0) {
     return (
       <div
@@ -148,9 +230,13 @@ export function ConversationMessageList({
         style={TIMELINE_SCROLL_CONTAINER_STYLE}
         data-testid="conversation-message-list"
       >
-        {events.map((event, index) => (
-          <ConversationRow key={event.id} event={event} index={index} chatroomId={chatroomId} />
-        ))}
+        <MaybePromptAvailability chatroomId={chatroomId} candidateMessageIds={userCandidateIds}>
+          <ConversationRows
+            events={events}
+            chatroomId={chatroomId}
+            candidateMessageIds={userCandidateIds}
+          />
+        </MaybePromptAvailability>
         {isLoadingMore && (
           <div className="py-2 flex justify-center" data-testid="conversation-loading-more">
             <ChatroomLoader size="sm" />

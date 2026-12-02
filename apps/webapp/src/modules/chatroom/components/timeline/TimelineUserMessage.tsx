@@ -2,7 +2,7 @@
 
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { ArrowRight } from 'lucide-react';
-import { memo, useState, type ReactNode } from 'react';
+import { memo, useCallback, useRef, useState, type ReactNode } from 'react';
 
 import { TimelineMarkdownBody } from './TimelineMarkdownBody';
 import { TimelineMessageFooter } from './TimelineMessageFooter';
@@ -15,6 +15,8 @@ import {
   TIMELINE_ROW_ROOT,
 } from './timelineRowStyles';
 import { MessageAttachmentChips } from '../../attachments';
+import { PromptRecordButton } from '../../features/prompt-record/components/PromptRecordButton';
+import { PromptRecordDialog } from '../../features/prompt-record/components/PromptRecordDialog';
 import { ScheduledMessageBadge } from '../../features/scheduled-prompts/components/ScheduledMessageBadge';
 import { ScheduledPromptDetailDialog } from '../../features/scheduled-prompts/components/ScheduledPromptDetailDialog';
 import type { Message } from '../../types/message';
@@ -43,15 +45,29 @@ function UserMessageHeader({
 interface TimelineUserMessageProps {
   message: Message;
   chatroomId: string;
+  /** Only true when the availability query confirmed a delivery for this message. */
+  promptRecordAvailable?: boolean;
 }
 
+// fallow-ignore-next-line complexity
 export const TimelineUserMessage = memo(function TimelineUserMessage({
   message,
-  chatroomId: _chatroomId,
+  chatroomId,
+  promptRecordAvailable,
 }: TimelineUserMessageProps) {
   const showScheduledBadge =
     message.sourcePlatform === 'scheduled' || message.scheduledPromptId != null;
   const [detailOpen, setDetailOpen] = useState(false);
+  const promptRecordButtonRef = useRef<HTMLButtonElement>(null);
+  const [recordOpen, setRecordOpen] = useState(false);
+  // Mount on first open and keep mounted, like the handoff dialog: the record query is
+  // `skip` until a reader asks for it.
+  const [recordMounted, setRecordMounted] = useState(false);
+
+  const handleOpenRecord = useCallback(() => {
+    setRecordMounted(true);
+    setRecordOpen(true);
+  }, []);
 
   const queuedBadge = (
     <span className={`${BADGE_BASE} bg-chatroom-status-warning/15 text-chatroom-status-warning`}>
@@ -112,6 +128,12 @@ export const TimelineUserMessage = memo(function TimelineUserMessage({
           <MessageAttachmentChips message={message} />
         </div>
         <TimelineMessageFooter message={message} />
+
+        {promptRecordAvailable ? (
+          <div className="mt-2 empty:hidden" data-testid="timeline-user-prompt-record">
+            <PromptRecordButton buttonRef={promptRecordButtonRef} onClick={handleOpenRecord} />
+          </div>
+        ) : null}
       </div>
 
       {detailOpen && message.scheduledPromptId && (
@@ -121,6 +143,16 @@ export const TimelineUserMessage = memo(function TimelineUserMessage({
           scheduledPromptId={message.scheduledPromptId as Id<'chatroom_scheduledPrompts'>}
         />
       )}
+
+      {recordMounted ? (
+        <PromptRecordDialog
+          chatroomId={chatroomId}
+          message={message}
+          open={recordOpen}
+          onOpenChange={setRecordOpen}
+          finalFocusRef={promptRecordButtonRef}
+        />
+      ) : null}
     </div>
   );
 });

@@ -18,13 +18,13 @@ export type PromptDeliveryPromptArtifact = PromptRecord['deliveryPrompt'];
 export type PromptTemplateArtifact = PromptRecord['handoffTemplate'];
 export type SystemFormat = Extract<PromptSystemArtifact, { kind: 'captured' }>['format'];
 
-export const SYSTEM_FORMAT_LABEL: Record<SystemFormat, string> = {
+const SYSTEM_FORMAT_LABEL: Record<SystemFormat, string> = {
   dedicated_system: 'Dedicated system prompt',
   combined_init: 'Combined init prompt',
   inline_system: 'Inline system prompt',
 };
 
-export const DELIVERY_KIND_LABEL: Record<PromptRecordDelivery['kind'], string> = {
+const DELIVERY_KIND_LABEL: Record<PromptRecordDelivery['kind'], string> = {
   native_inject: 'Native harness injection',
   cli_get_next_task: 'CLI get-next-task',
 };

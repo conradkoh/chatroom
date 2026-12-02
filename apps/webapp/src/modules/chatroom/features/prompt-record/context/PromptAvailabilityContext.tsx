@@ -1,5 +1,3 @@
-// fallow-ignore-file unused-file
-// Wired into the timeline in the following commits.
 'use client';
 
 import { api } from '@workspace/backend/convex/_generated/api';
@@ -20,8 +18,10 @@ import {
 const EMPTY: ReadonlySet<string> = new Set();
 
 /** The backend rejects more than eight unique ids per availability call. */
+// fallow-ignore-next-line unused-export
 export const BATCH_SIZE = 8;
 /** A rejected batch is silent; one explicit re-ask is allowed. */
+// fallow-ignore-next-line unused-export
 export const MAX_ATTEMPTS = 2;
 
 type AvailabilityStatus = 'queued' | 'delivered' | 'absent' | 'failed';

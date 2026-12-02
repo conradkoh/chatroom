@@ -1,5 +1,3 @@
-// fallow-ignore-file unused-file
-// Wired into the timeline in the following commits.
 import type { Message } from '../../../types/message';
 
 /**
