@@ -1156,7 +1156,56 @@ describe('partial capture', () => {
   });
 });
 
-// ─── 17. Bounded capture ───────────────────────────────────────────────────
+// ─── 17. Capture paused after capture ──────────────────────────────────────
+
+describe('capture paused after capture', () => {
+  test('captured text stays readable once the activation cutoff is removed', async () => {
+    const sessionId = await newOwner();
+    const chatroomId = await createRoom(sessionId);
+    const { messageId, taskId } = await sendHandoff(sessionId, chatroomId, 'planner', 'builder');
+
+    const systemKey = uuid();
+    await writeSystem(sessionId, chatroomId, 'builder', systemKey, {
+      kind: 'dedicated_system',
+      text: 'instructions captured while enabled',
+    });
+    await writeDelivery(sessionId, chatroomId, {
+      messageId,
+      taskId,
+      role: 'builder',
+      systemKey,
+      text: 'delivery captured while enabled',
+    });
+
+    // Pausing capture removes the cutoff; reads must never consult it (prd R5).
+    vi.unstubAllEnvs();
+    expect(process.env[CAPTURE_ENV]).toBeUndefined();
+
+    const record = await readRecord(sessionId, chatroomId, messageId);
+    if (record.kind !== 'record') throw new Error(`expected record, got ${record.kind}`);
+    expect(record.systemPrompt).toMatchObject({
+      kind: 'captured',
+      format: 'dedicated_system',
+      text: 'instructions captured while enabled',
+    });
+    expect(record.deliveryPrompt).toMatchObject({
+      kind: 'captured',
+      text: 'delivery captured while enabled',
+    });
+
+    // And a paused deployment confirms metadata only: no text is offered to a producer.
+    const hint = await t.query(api.messages.getTaskDeliveryPrompt, {
+      sessionId,
+      chatroomId,
+      role: 'builder',
+      taskId,
+      messageId,
+    });
+    expect(hint.promptRecord).toEqual({ messageId, includeText: false });
+  });
+});
+
+// ─── 18. Bounded capture ───────────────────────────────────────────────────
 
 describe('bounded capture', () => {
   async function limitedRoom(limits: { bytesWritten: number }) {
