@@ -1,7 +1,5 @@
 // Frame validation stays exhaustive in this single wire module.
 // fallow-ignore-file complexity
-// The full wire contract is exported for the harness packages that consume this private package.
-// fallow-ignore-file unused-export
 /**
  * Internal wire contract for the Antigravity Python sidecar.
  *
@@ -10,12 +8,11 @@
  */
 
 export const PROTOCOL_VERSION = 1;
-export const MAX_FRAME_BYTES = 1024 * 1024;
+const MAX_FRAME_BYTES = 1024 * 1024;
 export const MAX_STDERR_LINES = 8;
-export const MAX_STDERR_CHARS = 1024;
-export const MAX_TURN_DELTA_CHARS = 16_384;
+const MAX_STDERR_CHARS = 1024;
 
-export const RPC_ERROR = {
+const RPC_ERROR = {
   parse: -32700,
   invalidRequest: -32600,
   methodNotFound: -32601,
@@ -24,7 +21,7 @@ export const RPC_ERROR = {
   startupFailed: -32002,
 } as const;
 
-export const SIDECAR_STOP_REASONS = [
+const SIDECAR_STOP_REASONS = [
   'UNSPECIFIED',
   'QUOTA_EXHAUSTED',
   'MAX_MODEL_CALLS_EXCEEDED',
@@ -35,7 +32,7 @@ export const SIDECAR_STOP_REASONS = [
 ] as const;
 export type StopReason = (typeof SIDECAR_STOP_REASONS)[number];
 
-export const SIDECAR_ERROR_KINDS = [
+const SIDECAR_ERROR_KINDS = [
   'validation',
   'connection',
   'execution',
