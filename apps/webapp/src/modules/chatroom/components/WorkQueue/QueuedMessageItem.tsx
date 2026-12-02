@@ -107,11 +107,12 @@ function metaFor(elapsed: string, reorder: QueuedItemReorderProps | undefined): 
 // ─── Reorder controls ────────────────────────────────────────────────────────
 
 /**
- * Handle copy for each pointer kind. Native HTML5 drag only exists on a fine
- * pointer; a finger lifts the row with a tap and moves it with the controls.
+ * Handle copy for each pointer kind. Native HTML5 drag starts on every pointer;
+ * the touch copy names the tap-to-lift path as well because a finger cannot
+ * hover the grip to discover a drag, and a long press contends with a tap.
  */
 function reorderHandleTitle(isCoarsePointer: boolean): string {
-  if (isCoarsePointer) return 'Tap to pick up, then use Up, Down and Done';
+  if (isCoarsePointer) return 'Drag to reorder, or tap to pick up and use Up, Down and Done';
   return 'Drag to reorder, or press Space to pick up';
 }
 
@@ -125,7 +126,11 @@ function ReorderHandle({
 }) {
   const state = reorder.state;
   const isCoarsePointer = useIsCoarsePointer();
-  const isDraggable = state === 'idle' && !isCoarsePointer;
+  // `(pointer: coarse)` says the primary pointer is a finger, not that the user has
+  // no mouse: tablets with a trackpad, touchscreen laptops and touch-emulating
+  // browsers still drag. Gating this on the pointer kind took drag-to-reorder away
+  // from those users (PR #1880), so only the interaction phase gates it now.
+  const isDraggable = state === 'idle';
   return (
     <span
       role="button"
