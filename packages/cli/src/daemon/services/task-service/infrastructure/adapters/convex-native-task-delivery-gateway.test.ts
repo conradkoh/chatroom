@@ -328,7 +328,7 @@ function promptWrites(mutation: ReturnType<typeof vi.fn>) {
 
 describe('prompt observation', () => {
   test('passes the composer hint through unchanged', async () => {
-    const hint = { messageId: 'msg_1', includeText: true };
+    const hint = { messageId: 'msg_1' };
     const query = vi.fn(async () => ({ fullCliOutput: 'BODY', promptRecord: hint }));
     const gateway = createConvexNativeTaskDeliveryGateway({
       mutation: vi.fn(async () => undefined),

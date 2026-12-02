@@ -512,7 +512,7 @@ export class GetNextTaskSession {
               messageId: promptRecord.messageId,
               taskId: task._id,
               deliveryKind: 'cli_get_next_task',
-              ...(promptRecord.includeText ? { text: deliveredOutput } : {}),
+              text: deliveredOutput,
               ...(this.systemPromptKey !== undefined ? { systemKey: this.systemPromptKey } : {}),
             });
 

@@ -312,8 +312,7 @@ function buildAcceptedDeliveryObserver(
         observedAt: observation.observedAt,
         ...optionalField('harness', observation.harness),
         ...optionalField('systemKey', observation.systemKey),
-        // Metadata-only confirmation when the deployment has text capture off for this row.
-        ...optionalField('text', hint.includeText ? observation.text : undefined),
+        text: observation.text,
       });
     } catch {
       // Passive capture (prd R7).

@@ -13,9 +13,9 @@ import type { WorkspaceTaskInboxEvent } from '../task-service.js';
  * Additive backend hint describing the concrete source row this delivery may be confirmed
  * against. Absent on a pre-feature backend, and then the daemon submits nothing at all.
  *
- * Derived from the backend declaration rather than restated: `includeText` stays the backend's
- * field, so renaming it there breaks `native-task-injector.ts` compilation instead of silently
- * degrading capture to metadata-only (prd R7 hides that failure by design).
+ * Derived from the backend declaration rather than restated, so renaming a backend field
+ * breaks `native-task-injector.ts` compilation instead of silently degrading capture
+ * (prd R7 hides that failure by design).
  */
 export type NativeDeliveryPromptRecordHint = Omit<PromptRecordDeliveryHint, 'messageId'> & {
   /** Opaque to the daemon; the gateway casts to the backend id at the write boundary. */

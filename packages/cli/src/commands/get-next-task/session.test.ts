@@ -563,7 +563,7 @@ describe('prompt record capture', () => {
     const { params } = await deliver(
       {
         fullCliOutput: 'line one\nA\u001b[31mred\u001b[0m\u0000 end',
-        promptRecord: { messageId: 'msg_456', includeText: true },
+        promptRecord: { messageId: 'msg_456' },
       },
       { systemPromptKey: SYSTEM_KEY }
     );
@@ -589,7 +589,7 @@ describe('prompt record capture', () => {
     const { callbacks, params } = await startSession();
     params.client.query.mockResolvedValue({
       fullCliOutput: 'Recovered output',
-      promptRecord: { messageId: 'msg_456', includeText: true },
+      promptRecord: { messageId: 'msg_456' },
     });
 
     callbacks.onUpdate({
@@ -612,17 +612,6 @@ describe('prompt record capture', () => {
 
     expect(exitSpy).toHaveBeenCalledWith(0);
     expect(captureWriteCalls(params)).toHaveLength(0);
-  });
-
-  it('confirms metadata only when includeText is false', async () => {
-    const { params } = await deliver({
-      fullCliOutput: 'x',
-      promptRecord: { messageId: 'msg_456', includeText: false },
-    });
-
-    const calls = captureWriteCalls(params);
-    expect(calls).toHaveLength(1);
-    expect(calls[0][1]).not.toHaveProperty('text');
   });
 
   it('does not observe when the delivery query fails', async () => {
@@ -648,7 +637,7 @@ describe('prompt record capture', () => {
     const { callbacks, params } = await startSession();
     params.client.query.mockResolvedValue({
       fullCliOutput: 'DELIVERY BODY',
-      promptRecord: { messageId: 'msg_456', includeText: true },
+      promptRecord: { messageId: 'msg_456' },
     });
     params.client.mutation.mockImplementation((endpoint: unknown) =>
       endpointName(endpoint) === 'promptRecords:writeDeliveredPrompt'
@@ -683,7 +672,7 @@ describe('prompt record capture', () => {
     const { callbacks, params } = await startSession();
     params.client.query.mockResolvedValue({
       fullCliOutput: 'STALLED BODY',
-      promptRecord: { messageId: 'msg_456', includeText: true },
+      promptRecord: { messageId: 'msg_456' },
     });
     params.client.mutation.mockImplementation((endpoint: unknown) =>
       endpointName(endpoint) === 'promptRecords:writeDeliveredPrompt'
@@ -713,7 +702,7 @@ describe('prompt record capture', () => {
   it('keeps the receipt order and arguments untouched', async () => {
     const { params } = await deliver({
       fullCliOutput: 'ORDERED BODY',
-      promptRecord: { messageId: 'msg_456', includeText: true },
+      promptRecord: { messageId: 'msg_456' },
     });
 
     const calls = allMutationCalls(params);
@@ -756,7 +745,7 @@ describe('prompt record capture', () => {
 
     const { params } = await deliver({
       fullCliOutput,
-      promptRecord: { messageId: 'msg_456', includeText: true },
+      promptRecord: { messageId: 'msg_456' },
     });
 
     const calls = captureWriteCalls(params);

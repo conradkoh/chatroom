@@ -378,10 +378,7 @@ function promptWriteCalls(deps: NativeInjectorDeps): Record<string, unknown>[] {
     .map(([, args]) => args as Record<string, unknown>);
 }
 
-function depsWithDeliveryHint(hint: {
-  messageId: string;
-  includeText: boolean;
-}): NativeInjectorDeps {
+function depsWithDeliveryHint(hint: { messageId: string }): NativeInjectorDeps {
   const deps = createDeps();
   (deps.backend.query as ReturnType<typeof vi.fn>).mockResolvedValue({
     fullCliOutput: 'DELIVERY OUTPUT',
@@ -403,7 +400,7 @@ describe('prompt capture', () => {
   });
 
   test('submits one observation carrying the exact injected text', async () => {
-    const deps = depsWithDeliveryHint({ messageId: 'msg_1', includeText: true });
+    const deps = depsWithDeliveryHint({ messageId: 'msg_1' });
     let injectedPrompt: string | undefined;
     (deps.agentMgr.resumeTurnForSlot as ReturnType<typeof vi.fn>).mockImplementation(
       async (args: {
@@ -444,7 +441,7 @@ describe('prompt capture', () => {
   });
 
   test('keeps claim → receipt → observation order', async () => {
-    const deps = depsWithDeliveryHint({ messageId: 'msg_1', includeText: true });
+    const deps = depsWithDeliveryHint({ messageId: 'msg_1' });
     const order: string[] = [];
     (deps.backend.mutation as ReturnType<typeof vi.fn>).mockImplementation(async (fn: unknown) => {
       const name = getFunctionName(fn as never);
@@ -465,29 +462,6 @@ describe('prompt capture', () => {
     expect(order).toEqual(['claim', 'receipt', 'resume', 'observation']);
   });
 
-  test('submits metadata only when includeText is false', async () => {
-    const deps = depsWithDeliveryHint({ messageId: 'msg_1', includeText: false });
-    (deps.agentMgr.resumeTurnForSlot as ReturnType<typeof vi.fn>).mockImplementation(
-      async (args: {
-        prompt: string;
-        onAcceptedDelivery?: (observation: { text: string; observedAt: number }) => void;
-      }) => {
-        args.onAcceptedDelivery?.({ text: args.prompt, observedAt: 777 });
-      }
-    );
-
-    await Effect.runPromise(runNativeInjectionEffect(makeTask(), HARNESS_SESSION_ID, deps));
-
-    const calls = promptWriteCalls(deps);
-    expect(calls).toHaveLength(1);
-    expect(calls[0]).not.toHaveProperty('text');
-    expect(calls[0]).toMatchObject({
-      messageId: 'msg_1',
-      taskId: 'task_1',
-      observedAt: 777,
-    });
-  });
-
   test('a failed pre-inject path registers no observation', async () => {
     const deps = createDeps();
     (deps.backend.query as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('offline'));
@@ -501,7 +475,7 @@ describe('prompt capture', () => {
   });
 
   test('a throwing gateway cannot fail the delivery', async () => {
-    const deps = depsWithDeliveryHint({ messageId: 'msg_1', includeText: true });
+    const deps = depsWithDeliveryHint({ messageId: 'msg_1' });
     deps.taskGateway = {
       ...deps.taskGateway,
       writeDeliveredPromptObservation: vi.fn(() => {
@@ -589,7 +563,7 @@ function createE2eBackend() {
       if (name === 'messages:getTaskDeliveryPrompt') {
         return {
           fullCliOutput: 'DELIVERED BODY',
-          promptRecord: { messageId: 'msg_1', includeText: true },
+          promptRecord: { messageId: 'msg_1' },
         };
       }
       return undefined;
