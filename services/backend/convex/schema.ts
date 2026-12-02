@@ -3357,8 +3357,8 @@ export default defineSchema({
   /**
    * Small immutable header proving one confirmed delivery attempt: the frozen
    * message/task/role/attempt identity plus references to its captured artifacts.
-   * Written even when text capture is disabled or fails, so "confirmed delivery,
-   * nothing captured" stays representable.
+   * Written even when text capture fails, so "confirmed delivery, nothing captured"
+   * stays representable.
    */
   chatroom_promptDeliveries: defineTable({
     chatroomId: v.id('chatroom_rooms'),

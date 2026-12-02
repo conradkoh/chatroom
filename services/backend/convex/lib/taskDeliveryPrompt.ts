@@ -218,7 +218,7 @@ function resolvePromptRecordHint(input: {
   return {
     messageId: task.sourceMessageId,
     // Source **and era** (design `## Shared contracts`): a message written before the
-    // activation cutoff gains nothing from text, because the write discards it. The hint
+    // capture cutoff gains nothing from text, because the write discards it. The hint
     // is still offered, so a new client confirms delivery metadata for that row.
     includeText: promptRecordHintIncludeText(message),
   };

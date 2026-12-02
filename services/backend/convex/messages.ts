@@ -572,8 +572,9 @@ function enforcedHandoffRejection(
  * "`### Capture moments and failure containment`" items 3 and 5).
  *
  * Runs as the final optional operation, after every mandatory handoff write, in its
- * own bounded subtransaction. A disabled flag, thin transaction headroom or any child
- * failure leaves the committed handoff, task and participant rows untouched (prd R7).
+ * own bounded subtransaction. Capture is on by construction, so nothing can disable
+ * it: only thin transaction headroom or a child failure can leave the committed
+ * handoff, task and participant rows without their template artifact (prd R7).
  */
 async function captureGoverningTemplate(
   ctx: MutationCtx,

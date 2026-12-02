@@ -319,7 +319,7 @@ export type PromptRecordResponse =
 /** Additive hint on `messages.getTaskDeliveryPrompt`; absent when the source is not a concrete same-room message. */
 export interface PromptRecordDeliveryHint {
   messageId: Id<'chatroom_messages'>;
-  /** False when capture is disabled or this message predates the activation cutoff: confirm metadata only. */
+  /** False when this message predates the capture cutoff: confirm metadata only. */
   includeText: boolean;
 }
 
