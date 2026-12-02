@@ -9,11 +9,7 @@ import { getFunctionName } from 'convex/server';
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, test, vi } from 'vitest';
 
-import {
-  PROMPT_RECORD_SETTLE_MS,
-  createPromptRecordWriter,
-  type PromptRecordWritePort,
-} from './prompt-record-writer.js';
+import { createPromptRecordWriter, type PromptRecordWritePort } from './prompt-record-writer.js';
 import type { Id } from '../../api.js';
 
 const SESSION_ID = 'session-test-123' as unknown as SessionId;
@@ -207,7 +203,9 @@ describe('createPromptRecordWriter', () => {
     await observed.observation.settle();
     const elapsed = Date.now() - started;
 
-    expect(elapsed).toBeLessThan(PROMPT_RECORD_SETTLE_MS + 1000);
+    // 500 ms settle budget plus 1000 ms of slack: a literal, so this assertion cannot track
+    // the implementation it is meant to bound.
+    expect(elapsed).toBeLessThan(1500);
   });
 
   test('detach returns synchronously even when the port never settles', () => {

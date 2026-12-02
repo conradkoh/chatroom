@@ -41,8 +41,7 @@ export interface PromptRecordWritePort {
  * Longest the CLI waits for one capture after observing its output. Measured from
  * `observedAt`, so time already spent on cleanup is never waited twice.
  */
-// fallow-ignore-next-line unused-export
-export const PROMPT_RECORD_SETTLE_MS = 500;
+const PROMPT_RECORD_SETTLE_MS = 500;
 
 export interface PromptRecordObservation {
   /** Dispatch time of the observed output, frozen before the write starts. */
