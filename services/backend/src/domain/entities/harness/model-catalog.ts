@@ -1,6 +1,6 @@
 /**
- * Server-side model catalog (SSOT) for SDK harnesses whose model lists cannot be
- * enumerated locally: the Codex SDK model list and the Claude SDK model list.
+ * Server-side fallback model catalog for SDK harnesses whose model lists cannot
+ * be enumerated locally: the Codex SDK model list and the Claude SDK model list.
  *
  * Cursor (`cursor-sdk`) models are discovered at runtime via
  * `Cursor.models.list()` in the daemon — not curated here.
@@ -37,8 +37,8 @@ const claudeModelVariants = () =>
 // ─── Codex variants (typed template strings — catalog entries are compile-checked) ───
 
 /**
- * Codex model ids offered in the catalog.
- * Source: the Codex CLI's model catalog (cache: `~/.codex/models_cache.json`).
+ * Codex fallback model ids. The daemon prefers live OpenAI model discovery from
+ * models.dev and uses this catalog when that request is unavailable.
  */
 export type CodexModelId =
   | 'gpt-6-astra'

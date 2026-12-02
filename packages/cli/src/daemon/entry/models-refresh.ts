@@ -9,6 +9,8 @@ import type { ConvexHttpClient } from 'convex/browser';
 import type { FunctionReference } from 'convex/server';
 import { Effect, Ref } from 'effect';
 
+import { prefixCatalogModels } from '@workspace/backend/src/domain/entities/harness/model-provider.js';
+
 import { getDaemonDockerCli, reconcileManagedBreakoutContainers } from './breakout-runtime.js';
 import { harnessCapabilitiesFingerprint } from './capabilities-snapshot.js';
 import { DaemonMutableStateService, DaemonSessionService } from './daemon-services.js';
@@ -53,8 +55,8 @@ function hasEntries(map: Record<string, string[]>): boolean {
 
 /**
  * Catalog-backed harnesses and their `api.harnesses.<harness>.listModels`
- * endpoints. The server catalog is the source of truth for these harnesses'
- * model lists — the daemon never embeds the lists themselves.
+ * endpoints. Claude uses the server catalog directly. Codex prefers its live
+ * models.dev discovery and falls back to the server catalog when unavailable.
  *
  * Resolved lazily: `api` may be partially mocked in tests, and accessing a
  * missing module at import time would crash the daemon entry module.
@@ -62,10 +64,100 @@ function hasEntries(map: Record<string, string[]>): boolean {
 /** A `listModels` catalog endpoint as invoked by the daemon (plain-string session id). */
 type CatalogListModelsQuery = FunctionReference<'query', 'public', { sessionId: string }, string[]>;
 
+const MODELS_DEV_MODELS_URL = 'https://models.dev/models.json?type=all';
+const MODELS_DEV_CACHE_TTL_MS = 60 * 60 * 1000;
+const MODELS_DEV_MODEL_ID_PREFIX = 'openai/';
+
+interface ModelsDevModel {
+  id?: unknown;
+  type?: unknown;
+  reasoning?: unknown;
+  tool_call?: unknown;
+}
+
+let modelsDevCache:
+  | { expiresAt: number; etag?: string; models: string[] }
+  | undefined;
+let modelsDevRequest: Promise<string[] | undefined> | undefined;
+
+/**
+ * Select OpenAI reasoning models that advertise tool calling, then translate
+ * the models.dev canonical IDs into Codex model IDs. This catalog is a
+ * candidate list: Codex access can still depend on the user's account.
+ */
+export function parseModelsDevCodexCatalog(payload: unknown): string[] {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return [];
+
+  const models: string[] = [];
+  for (const [key, value] of Object.entries(payload)) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+    const model = value as ModelsDevModel;
+    const id = typeof model.id === 'string' ? model.id : key;
+    if (
+      !id.startsWith(MODELS_DEV_MODEL_ID_PREFIX) ||
+      (model.type !== undefined && model.type !== 'language') ||
+      model.reasoning !== true ||
+      model.tool_call !== true
+    ) {
+      continue;
+    }
+
+    const openAiModelId = id.slice(MODELS_DEV_MODEL_ID_PREFIX.length);
+    if (
+      !/^gpt-[a-z0-9.-]+$/i.test(openAiModelId) ||
+      openAiModelId.includes('healthcare') ||
+      openAiModelId.endsWith('-pro')
+    ) {
+      continue;
+    }
+    models.push(openAiModelId);
+  }
+
+  const uniqueIds = [...new Set(models)].sort((a, b) => a.localeCompare(b));
+  return prefixCatalogModels('openai', uniqueIds);
+}
+
+/** Fetch and briefly cache models.dev's OpenAI catalog. Returns undefined on failure. */
+async function fetchModelsDevCodexCatalog(): Promise<string[] | undefined> {
+  const now = Date.now();
+  if (modelsDevCache && modelsDevCache.expiresAt > now) return modelsDevCache.models;
+  if (modelsDevRequest) return modelsDevRequest;
+
+  modelsDevRequest = (async () => {
+    try {
+      const headers = new Headers({ accept: 'application/json' });
+      if (modelsDevCache?.etag) headers.set('if-none-match', modelsDevCache.etag);
+      const response = await fetch(MODELS_DEV_MODELS_URL, {
+        headers,
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (response.status === 304 && modelsDevCache) {
+        modelsDevCache.expiresAt = Date.now() + MODELS_DEV_CACHE_TTL_MS;
+        return modelsDevCache.models;
+      }
+      if (!response.ok) throw new Error(`models.dev returned HTTP ${response.status}`);
+      const catalog: unknown = await response.json();
+      const models = parseModelsDevCodexCatalog(catalog);
+      if (models.length === 0) throw new Error('models.dev returned no eligible OpenAI models');
+      const etag = response.headers.get('etag') ?? undefined;
+      modelsDevCache = { expiresAt: Date.now() + MODELS_DEV_CACHE_TTL_MS, etag, models };
+      return models;
+    } catch (error) {
+      console.warn(
+        `[${formatTimestamp()}] ⚠️  models.dev model catalog fetch failed: ${getErrorMessage(error)}`
+      );
+      return modelsDevCache?.models;
+    } finally {
+      modelsDevRequest = undefined;
+    }
+  })();
+  return modelsDevRequest;
+}
+
 /**
  * Catalog-backed harnesses and their `api.harnesses.<harness>.listModels`
- * endpoints. The server catalog is the source of truth for these harnesses'
- * model lists — the daemon never embeds the lists themselves.
+ * endpoints. Claude uses the server catalog directly. Codex prefers its live
+ * models.dev discovery and falls back to the server catalog when unavailable.
  *
  * Resolved lazily: `api` may be partially mocked in tests, and accessing a
  * missing module at import time would crash the daemon entry module. The
@@ -86,8 +178,8 @@ function getCatalogEndpoints(): Record<
 
 /**
  * Fetch the server model catalog — one query per catalog-backed harness, run
- * concurrently. A failed query skips that harness so a backend hiccup never
- * blocks discovery; the harness then keeps its local (stub) result.
+ * concurrently. Codex's server catalog is the fallback for models.dev; a
+ * failed query skips that harness so a backend hiccup never blocks discovery.
  */
 // fallow-ignore-next-line unused-export
 export async function fetchHarnessCatalog(
@@ -101,7 +193,26 @@ export async function fetchHarnessCatalog(
       // Missing endpoint (partially mocked api) — same catch-and-skip as query failures.
       if (!endpoint) return undefined;
       try {
-        return [harness, await client.query(endpoint, { sessionId })] as const;
+        const serverModels = await client.query(endpoint, { sessionId });
+        if (harness === 'codex-sdk') {
+          const discoveredModels = await fetchModelsDevCodexCatalog();
+          if (discoveredModels) {
+            const serverVariantsByBase = new Map<string, string[]>();
+            for (const model of serverModels) {
+              const variantStart = model.indexOf('[');
+              if (variantStart === -1) continue;
+              const base = model.slice(0, variantStart);
+              serverVariantsByBase.set(base, [...(serverVariantsByBase.get(base) ?? []), model]);
+            }
+            const catalog = discoveredModels.flatMap((model) => [
+              model,
+              ...(serverVariantsByBase.get(model) ?? []),
+            ]);
+            return [harness, catalog] as const;
+          }
+          return [harness, serverModels] as const;
+        }
+        return [harness, serverModels] as const;
       } catch (error) {
         console.warn(
           `[${formatTimestamp()}] ⚠️  Server model catalog fetch failed for ${harness}: ${getErrorMessage(error)}`
@@ -116,9 +227,9 @@ export async function fetchHarnessCatalog(
 }
 
 /**
- * Overlay the server catalog onto locally discovered models: for catalog-backed
- * harnesses the server list (which can grow new variants without a CLI release)
- * replaces the local result (empty stub / previously hard-coded list).
+ * Overlay catalog-backed model lists onto local discovery. Codex uses the live
+ * models.dev list when available and keeps server-curated variants for known
+ * models; Claude uses its server list directly.
  */
 // fallow-ignore-next-line unused-export
 export function applyCatalogOverlay(
