@@ -10,10 +10,12 @@ export function capabilitiesOutcomeToStatus(
 ): {
   status: CapabilitiesRefreshStatus;
   errorMessage?: string | undefined;
+  /** Post-write-policy per-harness counts; only a `pushed` refresh has them. */
+  modelCounts?: Record<string, number> | undefined;
 } {
   switch (outcome.kind) {
     case 'pushed':
-      return { status: 'completed' };
+      return { status: 'completed', modelCounts: outcome.modelCounts };
     case 'skipped_no_changes':
       return { status: 'skipped_no_changes' };
     case 'failed':

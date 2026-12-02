@@ -5,6 +5,7 @@
 
 import type { BreakoutCapabilityReport } from '@workspace/backend/src/domain/entities/breakout-room.js';
 import type { CatalogBackedHarness } from '@workspace/backend/src/domain/entities/harness/model-catalog.js';
+import { LOCAL_DISCOVERY_ONLY_HARNESSES as LOCAL_DISCOVERY_ONLY_HARNESS_IDS } from '@workspace/backend/src/domain/entities/harness/model-catalog.js';
 import type { ConvexHttpClient } from 'convex/browser';
 import type { FunctionReference } from 'convex/server';
 import { Effect, Ref } from 'effect';
@@ -31,6 +32,8 @@ export type RefreshModelsOutcome =
         lastPushedModels: Record<string, string[]>;
         lastPushedHarnessFingerprint: string;
       };
+      /** Post-write-policy counts from the backend; absent against an old backend. */
+      modelCounts?: Record<string, number> | undefined;
     }
   | { kind: 'failed'; message: string };
 
@@ -54,8 +57,13 @@ function hasEntries(map: Record<string, string[]>): boolean {
  * catalog fallback: a supplied catalog entry must never replace their local
  * result, and an empty local result is a failed read rather than an
  * authoritative empty list.
+ *
+ * Seeded from the shared backend domain constant so the daemon's overlays and
+ * the backend write policy can never disagree about which harnesses those are.
  */
-const LOCAL_DISCOVERY_ONLY_HARNESSES: ReadonlySet<string> = new Set(['codex-sdk']);
+const LOCAL_DISCOVERY_ONLY_HARNESSES: ReadonlySet<string> = new Set(
+  LOCAL_DISCOVERY_ONLY_HARNESS_IDS
+);
 
 /** Reported when an installed local-discovery harness returns no models. */
 const CODEX_EMPTY_DISCOVERY_MESSAGE =
@@ -232,6 +240,8 @@ type PushModelsSnapshotOutcome =
         lastPushedModels: Record<string, string[]>;
         lastPushedHarnessFingerprint: string;
       };
+      /** Post-write-policy counts from the backend; absent against an old backend. */
+      modelCounts?: Record<string, number> | undefined;
     }
   | { kind: 'failed'; message: string };
 
@@ -264,16 +274,16 @@ const pushModelsSnapshotMutationEffect = (
   Effect.gen(function* () {
     const session = yield* DaemonSessionService;
 
-    yield* Effect.tryPromise({
+    const result = yield* Effect.tryPromise({
       try: async () =>
-        session.backend.mutation(api.machines.refreshCapabilities, {
+        (await session.backend.mutation(api.machines.refreshCapabilities, {
           sessionId: session.sessionId,
           machineId: session.machineId,
           availableHarnesses: ctxConfig.availableHarnesses,
           harnessVersions: ctxConfig.harnessVersions,
           availableModels: models,
           breakout,
-        }),
+        })) as { modelCounts?: Record<string, number> | undefined } | null | undefined,
       catch: (e) => e,
     });
 
@@ -286,6 +296,7 @@ const pushModelsSnapshotMutationEffect = (
         lastPushedModels: models,
         lastPushedHarnessFingerprint: nextHarnessFingerprint,
       },
+      modelCounts: result?.modelCounts,
     };
   });
 
@@ -449,6 +460,7 @@ const refreshModelsCycleEffect = (
       return {
         kind: 'pushed',
         snapshot: outcome.snapshot,
+        modelCounts: outcome.modelCounts,
       } satisfies RefreshModelsOutcome;
     }
 

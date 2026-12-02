@@ -604,6 +604,21 @@ const capabilitiesRefreshTerminalStatusValidator = v.union(
   v.literal('failed')
 );
 
+/** Counts outside this bound are a daemon bug, not a catalogue; drop them rather than store noise. */
+const MODEL_COUNT_MIN = 0;
+const MODEL_COUNT_MAX = 100_000;
+
+/** Keep only finite integer counts in range. An all-invalid report stores nothing. */
+function sanitizeModelCounts(
+  input: Record<string, number> | undefined
+): Record<string, number> | undefined {
+  if (!input) return undefined;
+  const entries = Object.entries(input).filter(
+    ([, count]) => Number.isInteger(count) && count >= MODEL_COUNT_MIN && count <= MODEL_COUNT_MAX
+  );
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
 /**
  * Called by the CLI daemon after handling `daemon.refreshCapabilities` so the
  * webapp can observe per-machine outcomes. Idempotent if already terminal.
@@ -615,6 +630,8 @@ export const reportCapabilitiesRefreshResult = mutation({
     machineId: v.string(),
     status: capabilitiesRefreshTerminalStatusValidator,
     errorMessage: v.optional(v.string()),
+    /** Per-harness offered-model count in the snapshot this result reports (new daemons only). */
+    modelCounts: v.optional(v.record(v.string(), v.number())),
   },
   handler: async (ctx, args) => {
     const auth = await getSession(ctx, args.sessionId);
@@ -659,10 +676,12 @@ export const reportCapabilitiesRefreshResult = mutation({
       args.errorMessage !== undefined
         ? args.errorMessage.slice(0, CAPABILITIES_REFRESH_ERROR_MESSAGE_MAX)
         : undefined;
+    const modelCounts = sanitizeModelCounts(args.modelCounts);
     await ctx.db.patch('chatroom_capabilities_refresh_machine_results', result._id, {
       status: args.status,
       finishedAt,
       errorMessage,
+      ...(modelCounts !== undefined ? { modelCounts } : {}),
     });
 
     const rows = await ctx.db
@@ -734,6 +753,7 @@ export const getCapabilitiesRefreshBatch = query({
         errorMessage: m.errorMessage
           ? m.errorMessage.slice(0, CAPABILITIES_REFRESH_QUERY_ERROR_PREVIEW_MAX)
           : undefined,
+        modelCounts: m.modelCounts,
       })),
     };
   },

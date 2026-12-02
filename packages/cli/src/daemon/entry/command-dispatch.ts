@@ -403,7 +403,7 @@ function handleRefreshCapabilitiesEffect(
     const batchId = 'batchId' in event ? (event as any).batchId : undefined;
     if (!batchId) return;
     const session = yield* DaemonSessionService;
-    const { status, errorMessage } = capabilitiesOutcomeToStatus(outcome);
+    const { status, errorMessage, modelCounts } = capabilitiesOutcomeToStatus(outcome);
     yield* Effect.tryPromise({
       try: () =>
         session.backend.mutation(api.machines.reportCapabilitiesRefreshResult, {
@@ -412,6 +412,7 @@ function handleRefreshCapabilitiesEffect(
           machineId: session.machineId,
           status,
           errorMessage,
+          modelCounts,
         }),
       catch: (error) => error,
     }).pipe(

@@ -6,6 +6,9 @@ import { useSessionMutation, useSessionQuery } from 'convex-helpers/react/sessio
 import { Check, RefreshCw } from 'lucide-react';
 import React, { memo, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 
+import { deriveCapabilitiesRefreshHint } from './machineCapabilitiesRefreshHint';
+import { formatHarnessLabel, type AgentHarness } from '../types/machine';
+
 /** Success check visibility — see docs/application/design/theme.md (industrial / restrained feedback). */
 const SUCCESS_TICK_MS = 1000;
 
@@ -16,11 +19,21 @@ const SUCCESS_TICK_MS = 1000;
 export const MachineCapabilitiesRefreshButton = memo(function MachineCapabilitiesRefreshButton({
   chatroomId,
   machineId,
+  harness,
+  availableModelCount,
   daemonConnected,
   linkedToChatroom,
 }: {
   chatroomId: string;
   machineId: string;
+  /**
+   * Selected harness. Omitted by the breakout notice, which refreshes Docker-driven
+   * capabilities rather than one harness — so it never gets a harness-specific
+   * empty-list warning.
+   */
+  harness?: AgentHarness | undefined;
+  /** Unfiltered model count for `harness` (before the machine model filter). */
+  availableModelCount?: number | undefined;
   daemonConnected: boolean;
   linkedToChatroom: boolean;
 }) {
@@ -103,7 +116,23 @@ export const MachineCapabilitiesRefreshButton = memo(function MachineCapabilitie
     const agg = batchSnapshot.batch.aggregateStatus;
     setActiveBatchId(null);
 
-    if (agg === 'completed') {
+    const selectedResult = batchSnapshot.machines.find((m) => m.machineId === machineId);
+    // The batch count is post-write-policy and atomic with the batch; the live
+    // count is the fallback for an old daemon that sends no counts, and it is
+    // stable because a skipped batch writes nothing.
+    const modelCount = harness
+      ? (selectedResult?.modelCounts?.[harness] ?? availableModelCount)
+      : undefined;
+    const decision = deriveCapabilitiesRefreshHint({
+      aggregateStatus: agg,
+      modelCount,
+      // Never rendered without a harness: the warning requires a numeric count.
+      harnessLabel: harness ? formatHarnessLabel(harness) : '',
+      errorMessage: batchSnapshot.machines.find((m) => m.errorMessage)?.errorMessage,
+    });
+    if (decision === null) return;
+
+    if (decision.kind === 'tick') {
       if (successTickTimerRef.current !== null) {
         window.clearTimeout(successTickTimerRef.current);
       }
@@ -115,15 +144,9 @@ export const MachineCapabilitiesRefreshButton = memo(function MachineCapabilitie
       return;
     }
 
-    if (agg === 'failed') {
-      const firstErr = batchSnapshot.machines.find((m) => m.errorMessage)?.errorMessage;
-      setHint({ tone: 'err', text: firstErr ?? 'Discovery failed.' });
-      clearHintSoon(10000);
-    } else {
-      setHint({ tone: 'warn', text: 'Finished with errors.' });
-      clearHintSoon(10000);
-    }
-  }, [activeBatchId, batchSnapshot, clearHintSoon]);
+    setHint({ tone: decision.tone, text: decision.text });
+    clearHintSoon(10000);
+  }, [activeBatchId, batchSnapshot, clearHintSoon, harness, machineId, availableModelCount]);
 
   useEffect(() => {
     if (!activeBatchId) return;

@@ -61,6 +61,36 @@ const STORED_SNAPSHOT = {
   'claude-sdk': ['anthropic/claude-sonnet-5-5'],
 };
 
+async function seedRefreshBatch(sessionId: SessionId, machineId: string) {
+  const chatroomId = await t.mutation(api.chatrooms.create, {
+    sessionId,
+    teamStructureId: 'duo@1',
+  });
+  const batchId = await t.run(async (ctx) => {
+    const machine = await ctx.db
+      .query('chatroom_machines')
+      .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
+      .first();
+    const batchId = await ctx.db.insert('chatroom_capabilities_refresh_batches', {
+      chatroomId,
+      userId: machine!.userId,
+      createdAt: Date.now(),
+      expectedMachineCount: 1,
+      finishedMachineCount: 0,
+      aggregateStatus: 'pending',
+    });
+    await ctx.db.insert('chatroom_capabilities_refresh_machine_results', {
+      batchId,
+      chatroomId,
+      machineId,
+      status: 'pending',
+      createdAt: Date.now(),
+    });
+    return batchId;
+  });
+  return { chatroomId, batchId };
+}
+
 test('refreshCapabilities stores and getMachineModels serves arbitrary future model strings', async () => {
   const machineId = 'models-roundtrip-serve-machine';
   const sessionId = await createSession('models-roundtrip-serve');
@@ -264,5 +294,88 @@ describe('codex-sdk model write policy', () => {
 
     const row = await readModelsRow(machineId);
     expect(row!.availableModels).toEqual({ 'codex-sdk': [], 'claude-sdk': ['x'] });
+  });
+});
+
+describe('refresh result model counts', () => {
+  test('the batch result carries the reported counts', async () => {
+    const machineId = 'models-counts-machine';
+    const sessionId = await createSession('models-counts');
+    await registerMachine(sessionId, machineId);
+    const { batchId } = await seedRefreshBatch(sessionId, machineId);
+
+    await t.mutation(api.machines.reportCapabilitiesRefreshResult, {
+      sessionId,
+      batchId,
+      machineId,
+      status: 'completed',
+      modelCounts: { 'codex-sdk': 61, 'claude-sdk': 84 },
+    });
+
+    const batch = await t.query(api.machines.getCapabilitiesRefreshBatch, { sessionId, batchId });
+    expect(batch!.machines[0]!.modelCounts).toEqual({ 'codex-sdk': 61, 'claude-sdk': 84 });
+  });
+
+  test('a duplicate report does not overwrite the first counts', async () => {
+    const machineId = 'models-counts-duplicate-machine';
+    const sessionId = await createSession('models-counts-duplicate');
+    await registerMachine(sessionId, machineId);
+    const { batchId } = await seedRefreshBatch(sessionId, machineId);
+
+    const first = await t.mutation(api.machines.reportCapabilitiesRefreshResult, {
+      sessionId,
+      batchId,
+      machineId,
+      status: 'completed',
+      modelCounts: { 'codex-sdk': 61 },
+    });
+    expect(first).toEqual({ ok: true, duplicate: false });
+
+    const second = await t.mutation(api.machines.reportCapabilitiesRefreshResult, {
+      sessionId,
+      batchId,
+      machineId,
+      status: 'completed',
+      modelCounts: { 'codex-sdk': 0 },
+    });
+    expect(second).toEqual({ ok: true, duplicate: true });
+
+    const batch = await t.query(api.machines.getCapabilitiesRefreshBatch, { sessionId, batchId });
+    expect(batch!.machines[0]!.modelCounts).toEqual({ 'codex-sdk': 61 });
+  });
+
+  test('a report without counts leaves the field absent', async () => {
+    const machineId = 'models-counts-absent-machine';
+    const sessionId = await createSession('models-counts-absent');
+    await registerMachine(sessionId, machineId);
+    const { batchId } = await seedRefreshBatch(sessionId, machineId);
+
+    await t.mutation(api.machines.reportCapabilitiesRefreshResult, {
+      sessionId,
+      batchId,
+      machineId,
+      status: 'completed',
+    });
+
+    const batch = await t.query(api.machines.getCapabilitiesRefreshBatch, { sessionId, batchId });
+    expect(batch!.machines[0]!.modelCounts).toBeUndefined();
+  });
+
+  test('non-integer and out-of-range counts are dropped, not stored', async () => {
+    const machineId = 'models-counts-sanitize-machine';
+    const sessionId = await createSession('models-counts-sanitize');
+    await registerMachine(sessionId, machineId);
+    const { batchId } = await seedRefreshBatch(sessionId, machineId);
+
+    await t.mutation(api.machines.reportCapabilitiesRefreshResult, {
+      sessionId,
+      batchId,
+      machineId,
+      status: 'completed',
+      modelCounts: { 'codex-sdk': 1.5, 'claude-sdk': -1, 'opencode-sdk': 100_001, 'pi-sdk': 3 },
+    });
+
+    const batch = await t.query(api.machines.getCapabilitiesRefreshBatch, { sessionId, batchId });
+    expect(batch!.machines[0]!.modelCounts).toEqual({ 'pi-sdk': 3 });
   });
 });
