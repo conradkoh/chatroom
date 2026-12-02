@@ -464,6 +464,37 @@ describe('openAntigravitySidecar', () => {
     await expect(sidecar.interrupt(9)).resolves.toBe(false);
   });
 
+  it('aborts a turn interrupted before the sidecar reported any event', async () => {
+    const { sidecar, diagnostics } = await openStarted({ FAKE_TURN: 'startup-interrupt' });
+    const events: TurnEvent[] = [];
+
+    const { completion } = await sidecar.startTurn({
+      turnId: 1,
+      prompt: 'x',
+      onEvent: (event) => events.push(event),
+    });
+    await waitUntil(() => diagnostics.some((line) => line.startsWith('fixture:startup-pending ')));
+
+    let settled = false;
+    void completion.then(() => {
+      settled = true;
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(settled).toBe(false);
+
+    await expect(sidecar.interrupt(1)).resolves.toBe(true);
+    const terminal = await completion;
+
+    await waitUntil(() => diagnostics.some((line) => line.startsWith('fixture:startup-cancel ')));
+    expect(events).toEqual([]);
+    expect(terminal).toEqual({
+      status: 'aborted',
+      turnId: 1,
+      error: { kind: 'cancelled', message: 'The Antigravity turn was cancelled.' },
+      sessionUsable: true,
+    });
+  });
+
   it('reports a crash mid-turn through the terminal and onExit once', async () => {
     const { sidecar } = await openStarted({ FAKE_TURN: 'exit-mid-turn' });
     const exits: SidecarExit[] = [];

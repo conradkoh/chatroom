@@ -517,6 +517,9 @@ class _Session(object):
             await self._emit_failure(turn_id, error)
             return
         self._response = response
+        # An interrupt that arrived while `agent.chat` was still starting is applied
+        # now that the response exists; its iterator supplies the terminal state.
+        self._apply_recorded_cancel()
         try:
             async for chunk in response.chunks:
                 if self._active_turn != turn_id:
@@ -533,7 +536,11 @@ class _Session(object):
             self.send("turn.usage", {"turnId": turn_id, "usage": usage})
         stop_reason = _snapshot_stop_reason(getattr(response, "stop_reason", None))
         recovered = self._unrecovered_system_error()
-        if recovered is not None:
+        if self._cancel_sent:
+            # A cancel the SDK accepted ends the turn as aborted, even when the
+            # iterator exhausts without raising.
+            await self._emit_aborted(turn_id)
+        elif recovered is not None:
             await self._finish_turn(turn_id, recovered, stop_reason)
         elif stop_reason is not None and stop_reason != "UNSPECIFIED":
             await self._finish_turn(
@@ -576,17 +583,25 @@ class _Session(object):
             await asyncio.sleep(0)
             return
 
+    def _apply_recorded_cancel(self):
+        """Cancels the active response once it exists; the interrupt intent may predate it."""
+        if not self._interrupt_used or self._cancel_sent:
+            return
+        response = self._response
+        if response is None:
+            return
+        self._cancel_sent = True
+        try:
+            response.cancel()
+        except Exception:
+            pass
+
     async def _interrupt(self, params):
         turn_id = _require_turn_id(params)
         if self._active_turn != turn_id:
             return {"requested": False}
         self._interrupt_used = True
-        if self._response is not None and not self._cancel_sent:
-            self._cancel_sent = True
-            try:
-                self._response.cancel()
-            except Exception:
-                pass
+        self._apply_recorded_cancel()
         return {"requested": True}
 
     async def _shutdown(self, params):

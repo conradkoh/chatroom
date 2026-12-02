@@ -17,6 +17,9 @@ const ARGV = process.argv.slice(2);
 const TURN_MODE = process.env.FAKE_TURN ?? 'complete';
 const SHUTDOWN_MODE = process.env.FAKE_SHUTDOWN ?? 'graceful';
 const SECRET = process.env.FAKE_SECRET ?? '';
+const STOP_REASON = process.env.FAKE_STOP_REASON ?? 'QUOTA_EXHAUSTED';
+const STOP_KIND = process.env.FAKE_ERROR_KIND ?? 'quota';
+const STDERR_LINES = Number(process.env.FAKE_STDERR_LINES ?? 12);
 
 function diagnostic(text) {
   process.stderr.write(`${text}\n`);
@@ -228,6 +231,19 @@ function runSession() {
       return;
     }
     writeFrame(response(id, { requested: true }));
+    if (TURN_MODE === 'startup-interrupt') {
+      diagnostic(`fixture:startup-cancel ${turnId}`);
+      activeTurn = null;
+      writeFrame(
+        notification('turn.failed', {
+          turnId,
+          status: 'aborted',
+          error: { kind: 'cancelled', message: 'The Antigravity turn was cancelled.' },
+          sessionUsable: true,
+        })
+      );
+      return;
+    }
     if (TURN_MODE === 'interrupt') {
       activeTurn = null;
       writeFrame(
@@ -371,6 +387,12 @@ function runSession() {
         return;
       }
       case 'interrupt': {
+        return;
+      }
+      case 'startup-interrupt': {
+        // The sidecar accepted the turn and `agent.chat` is still starting: no chunk
+        // and no terminal until the client records its interrupt intent.
+        diagnostic(`fixture:startup-pending ${turnId}`);
         return;
       }
       default: {
