@@ -8,6 +8,7 @@
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, test } from 'vitest';
 
+import type { AgentHarness } from '../src/domain/entities/agent';
 import { BREAKOUT_CREDENTIAL_COMMANDS } from '../src/domain/entities/breakout-room';
 import { t } from '../test.setup';
 import { api } from './_generated/api';
@@ -24,7 +25,8 @@ interface ConvexErrorData {
   fields?: string[];
 }
 
-type Harness = 'claude-sdk' | 'opencode-sdk' | 'pi-sdk' | 'cursor-sdk' | 'codex-sdk';
+/** The canonical harness vocabulary: the guard is fed real ids, never a local copy. */
+type Harness = AgentHarness;
 
 /** Assert the call rejects with `code` and return its payload. */
 async function expectCode(promise: Promise<unknown>, code: string): Promise<ConvexErrorData> {
@@ -537,6 +539,43 @@ describe('room harness rule', () => {
     const room = await createRunningRoom({ sessionId, machineId, parentId, suffix: 'rule-cursor' });
 
     await expectCode(applyConfig(sessionId, room, 'cursor-sdk'), 'BREAKOUT_HARNESS_UNSUPPORTED');
+  });
+
+  test('a main room saves antigravity-sdk when the host reports it', async () => {
+    const { sessionId } = await createTestSession('hs-rule-antigravity-main');
+    const { parentId } = await seedMachine({
+      sessionId,
+      suffix: 'rule-antigravity-main',
+      hostHarnesses: ['antigravity-sdk'],
+      claude: false,
+      opencode: false,
+    });
+
+    const saved = await applyConfig(sessionId, parentId, 'antigravity-sdk', 'gemini-4-hydrogen');
+    expect(saved).toMatchObject({ outcome: 'saved' });
+  });
+
+  test('antigravity-sdk is refused for a room even when the host reports it and both credentials are stored', async () => {
+    const { sessionId } = await createTestSession('hs-rule-antigravity');
+    const { machineId, parentId } = await seedMachine({
+      sessionId,
+      suffix: 'rule-antigravity',
+      hostHarnesses: ['antigravity-sdk'],
+      claude: true,
+      opencode: true,
+    });
+    const room = await createRunningRoom({
+      sessionId,
+      machineId,
+      parentId,
+      suffix: 'rule-antigravity',
+    });
+
+    await expectCode(
+      applyConfig(sessionId, room, 'antigravity-sdk', 'gemini-4-hydrogen'),
+      'BREAKOUT_HARNESS_UNSUPPORTED'
+    );
+    expect(await launchRequestsFor(room)).toHaveLength(0);
   });
 
   test('getAgentModelOptions lists the room image harnesses for a room and the host list for a main room', async () => {

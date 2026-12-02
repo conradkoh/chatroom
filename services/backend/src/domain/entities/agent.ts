@@ -33,6 +33,7 @@ export const AGENT_HARNESSES = [
   'cursor-sdk',
   'claude-sdk',
   'codex-sdk',
+  'antigravity-sdk',
 ] as const;
 
 /** The type of agent harness used to run an agent process. */

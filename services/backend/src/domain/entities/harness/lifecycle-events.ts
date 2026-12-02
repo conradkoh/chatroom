@@ -38,6 +38,7 @@ export const HARNESS_WIRE_EVENT_KINDS = [
   'sdk.pi.session.event',
   'sdk.claude.message',
   'sdk.codex.event',
+  'sdk.antigravity.event',
 ] as const satisfies readonly HarnessWireEventKind[];
 
 export interface HarnessWireEventSpec {
@@ -79,6 +80,11 @@ export const HARNESS_WIRE_EVENT_SPECS: Record<HarnessWireEventKind, HarnessWireE
     kind: 'sdk.codex.event',
     description:
       'Codex SDK thread.runStreamed() event (item.*, turn.completed, turn.failed, error).',
+  },
+  'sdk.antigravity.event': {
+    kind: 'sdk.antigravity.event',
+    description:
+      'Antigravity Python sidecar turn event: text, thought, tool call, or the terminal turn message.',
   },
 };
 
