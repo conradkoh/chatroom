@@ -6,6 +6,10 @@ import { useEffect, useState } from 'react';
  * True when the primary pointer cannot hover (a finger). Defaults to false so
  * SSR and jsdom keep the mouse/keyboard rendering; the effect syncs it after
  * mount, exactly like `useIsMobile`.
+ *
+ * Presentation only (sizing, copy). Never gate an interaction on it: a coarse
+ * device can still have a mouse or trackpad, so removing an affordance here
+ * removes it for those users too.
  */
 export function useIsCoarsePointer(): boolean {
   const [isCoarse, setIsCoarse] = useState(false);
