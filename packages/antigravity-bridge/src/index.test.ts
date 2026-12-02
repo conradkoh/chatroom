@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, renameSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  assertSidecarScript,
   openAntigravitySidecar,
   probeAntigravity,
   reapAntigravityProcessGroup,
@@ -819,17 +820,20 @@ describe('openAntigravitySidecar', () => {
     );
   });
 
-  it('rejects a missing sidecar asset', () => {
-    const scriptPath = fileURLToPath(new URL('./antigravity-sidecar.py', import.meta.url));
-    const stash = `${scriptPath}.disabled`;
-    renameSync(scriptPath, stash);
+  it('rejects a missing sidecar asset without touching the shipped file', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'chatroom-antigravity-asset-'));
     try {
-      expect(() => openAntigravitySidecar({ cwd: process.cwd(), env: baseEnv() })).toThrow(
+      expect(() => assertSidecarScript(join(dir, 'antigravity-sidecar.py'))).toThrow(
         'The Antigravity sidecar script is missing.'
       );
+      expect(() => assertSidecarScript(dir)).toThrow('The Antigravity sidecar script is missing.');
     } finally {
-      renameSync(stash, scriptPath);
+      rmSync(dir, { recursive: true, force: true });
     }
+    // The shipped asset still satisfies the same guard `openAntigravitySidecar` uses.
+    expect(() =>
+      assertSidecarScript(fileURLToPath(new URL('./antigravity-sidecar.py', import.meta.url)))
+    ).not.toThrow();
   });
 
   it('keeps the diagnostic tail bounded and reports only the newest stderr line', async () => {

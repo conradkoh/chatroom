@@ -78,6 +78,15 @@ function sidecarScriptPath(): string {
   return fileURLToPath(new URL('./antigravity-sidecar.py', import.meta.url));
 }
 
+/** The sidecar asset ships beside this module; a missing asset is a Start failure. */
+export function assertSidecarScript(path: string): void {
+  try {
+    if (!statSync(path).isFile()) throw new Error('missing');
+  } catch {
+    throw new Error('The Antigravity sidecar script is missing.');
+  }
+}
+
 function isSupportedPlatform(): boolean {
   return SUPPORTED_PLATFORMS.includes(process.platform);
 }
@@ -253,11 +262,7 @@ export function openAntigravitySidecar(options: {
     throw new Error('The Antigravity working directory is not a directory.');
 
   const scriptPath = sidecarScriptPath();
-  try {
-    if (!statSync(scriptPath).isFile()) throw new Error('missing');
-  } catch {
-    throw new Error('The Antigravity sidecar script is missing.');
-  }
+  assertSidecarScript(scriptPath);
 
   const sessionDir = mkdtempSync(join(tmpdir(), 'chatroom-antigravity-'));
   let sessionDirRemoved = false;
