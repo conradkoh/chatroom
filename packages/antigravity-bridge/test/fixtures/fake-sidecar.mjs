@@ -19,6 +19,8 @@ const SHUTDOWN_MODE = process.env.FAKE_SHUTDOWN ?? 'graceful';
 const SECRET = process.env.FAKE_SECRET ?? '';
 const STOP_REASON = process.env.FAKE_STOP_REASON ?? 'QUOTA_EXHAUSTED';
 const STOP_KIND = process.env.FAKE_ERROR_KIND ?? 'quota';
+const ERROR_KIND = process.env.FAKE_ERROR_KIND ?? 'execution';
+const SESSION_USABLE = process.env.FAKE_SESSION_USABLE === '1';
 const STDERR_LINES = Number(process.env.FAKE_STDERR_LINES ?? 12);
 
 function diagnostic(text) {
@@ -365,6 +367,18 @@ function runSession() {
               httpStatus: 401,
             },
             sessionUsable: true,
+          })
+        );
+        activeTurn = null;
+        return;
+      }
+      case 'failed-terminal': {
+        writeFrame(
+          notification('turn.failed', {
+            turnId,
+            status: 'failed',
+            error: { kind: ERROR_KIND, message: `The Antigravity turn failed (${ERROR_KIND}).` },
+            sessionUsable: SESSION_USABLE,
           })
         );
         activeTurn = null;

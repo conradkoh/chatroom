@@ -57,6 +57,10 @@ DISABLED_TOOL_NAMES = (
 )
 
 SESSION_USABLE_KINDS = frozenset(("quota", "budget", "validation", "cancelled"))
+# A tool that raises inside a live turn is an isolated failure: the SDK handled it
+# and keeps serving, so the session stays. Any other execution error leaves the
+# runtime unusable and the sidecar closes.
+ISOLATED_TOOL_ERROR_NAMES = frozenset(("ToolExecutionError",))
 
 
 class _RpcError(Exception):
@@ -355,6 +359,13 @@ def _classify_error(error):
     return "execution"
 
 
+def _session_usable(kind, error_name=None):
+    """The design keeps the session for a drained idle SDK and closes it otherwise."""
+    if kind in SESSION_USABLE_KINDS:
+        return True
+    return kind == "execution" and error_name in ISOLATED_TOOL_ERROR_NAMES
+
+
 def _stop_reason_error(stop_reason):
     """QUOTA_EXHAUSTED is a quota stop; the MAX_* reasons are budget stops."""
     if stop_reason == "QUOTA_EXHAUSTED":
@@ -554,10 +565,13 @@ class _Session(object):
             # iterator exhausts without raising.
             await self._emit_aborted(turn_id)
         elif recovered is not None:
-            await self._finish_turn(turn_id, recovered, stop_reason)
-        elif stop_reason is not None and stop_reason != "UNSPECIFIED":
             await self._finish_turn(
-                turn_id, _stop_reason_error(stop_reason), stop_reason
+                turn_id, recovered, stop_reason, _session_usable(recovered["kind"])
+            )
+        elif stop_reason is not None and stop_reason != "UNSPECIFIED":
+            stop_error = _stop_reason_error(stop_reason)
+            await self._finish_turn(
+                turn_id, stop_error, stop_reason, _session_usable(stop_error["kind"])
             )
         else:
             await self._complete_turn(turn_id)
@@ -658,12 +672,12 @@ class _Session(object):
         self._active_turn = None
         self._response = None
 
-    async def _finish_turn(self, turn_id, error, stop_reason):
+    async def _finish_turn(self, turn_id, error, stop_reason, session_usable):
         frame = {
             "turnId": turn_id,
             "status": "failed",
             "error": error,
-            "sessionUsable": error["kind"] in SESSION_USABLE_KINDS,
+            "sessionUsable": session_usable,
         }
         if stop_reason is not None:
             frame["stopReason"] = stop_reason
@@ -672,7 +686,13 @@ class _Session(object):
         self._response = None
 
     async def _emit_failure(self, turn_id, error):
-        await self._finish_turn(turn_id, self._sidecar_error(error), None)
+        kind = _classify_error(error)
+        await self._finish_turn(
+            turn_id,
+            self._sidecar_error(error),
+            None,
+            _session_usable(kind, type(error).__name__),
+        )
 
     async def _emit_aborted(self, turn_id):
         self.send(

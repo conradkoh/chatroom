@@ -460,6 +460,41 @@ describe('AntigravitySdkAgentService turns', () => {
     // A busy rejection is not a fault: the session keeps serving.
     await expect(service.resumeTurn(result.pid, 'still busy')).rejects.toThrow('busy');
   });
+
+  it('keeps the session after an isolated execution failure the sidecar reports usable', async () => {
+    const { service } = createHarness({
+      FAKE_TURN: 'failed-terminal',
+      FAKE_ERROR_KIND: 'execution',
+      FAKE_SESSION_USABLE: '1',
+    });
+    const result = await service.spawn(spawnOptions({ deferInitialTurn: true }));
+    track(service, result.pid);
+    const collected = collect(result);
+
+    await service.resumeTurn(result.pid, 'tool failed');
+    await waitUntil(() => collected.turnResults.length === 1, 5000, 'the failed turn');
+    expect(collected.turnResults[0]?.status).toBe('failed');
+    expect(collected.exits).toEqual([]);
+    await expect(service.resumeTurn(result.pid, 'next turn')).resolves.toBeUndefined();
+    await waitUntil(() => collected.turnResults.length === 2, 5000, 'the second terminal');
+  });
+
+  it('closes the session when an execution failure leaves it unusable', async () => {
+    const { service } = createHarness({
+      FAKE_TURN: 'failed-terminal',
+      FAKE_ERROR_KIND: 'execution',
+      FAKE_SESSION_USABLE: '0',
+    });
+    const result = await service.spawn(spawnOptions({ deferInitialTurn: true }));
+    track(service, result.pid);
+    const collected = collect(result);
+
+    await service.resumeTurn(result.pid, 'runtime died');
+    await waitUntil(() => collected.turnResults.length === 1, 5000, 'the failed turn');
+    expect(collected.turnResults[0]?.status).toBe('failed');
+    await waitUntil(() => collected.exits.length === 1, 5000, 'the sidecar exit');
+    await expect(service.resumeTurn(result.pid, 'next turn')).rejects.toThrow();
+  });
 });
 
 describe('AntigravitySdkAgentService stop and exit', () => {
