@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useEffect } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -123,23 +123,36 @@ describe('PromptAvailabilityProvider', () => {
     expect(screen.getByTestId('delivered').textContent).toBe(firstOutput);
   });
 
-  it('clears the delivered set and re-requests when the chatroom changes', async () => {
-    const ids = ['x'];
-    const { rerender } = renderProvider({ ids, chatroomId: 'room-1' }, new Set(['x']));
+  it('starts empty after a remount, so the previous room in-flight batch cannot leak', async () => {
+    let resolveOldRoom!: (value: { messageIds: string[] }) => void;
+    mockQuery.mockReturnValue(
+      new Promise((resolve) => {
+        resolveOldRoom = resolve;
+      })
+    );
 
-    await waitFor(() => expect(screen.getByTestId('delivered')).toHaveTextContent('x'));
-    expect(mockQuery).toHaveBeenCalledTimes(1);
+    const { rerender } = render(
+      <PromptAvailabilityProvider key="room-1" chatroomId="room-1">
+        <Harness ids={['old']} chatroomId="room-1" />
+      </PromptAvailabilityProvider>
+    );
+    await waitFor(() => expect(mockQuery).toHaveBeenCalledTimes(1));
 
-    mockQuery.mockClear();
     mockQuery.mockResolvedValue({ messageIds: [] });
-
     rerender(
-      <PromptAvailabilityProvider chatroomId="room-2">
-        <Harness ids={ids} chatroomId="room-2" />
+      <PromptAvailabilityProvider key="room-2" chatroomId="room-2">
+        <Harness ids={['new']} chatroomId="room-2" />
       </PromptAvailabilityProvider>
     );
 
-    await waitFor(() => expect(mockQuery).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.getByTestId('delivered')).toHaveTextContent(''));
+    await waitFor(() => expect(mockQuery).toHaveBeenCalledTimes(2));
+    expect((mockQuery.mock.calls[1][1] as { chatroomId: string }).chatroomId).toBe('room-2');
+
+    // The old room's batch resolves late; the new provider's set must stay empty.
+    await act(async () => {
+      resolveOldRoom({ messageIds: ['old'] });
+    });
+
+    expect(screen.getByTestId('delivered').textContent).toBe('');
   });
 });

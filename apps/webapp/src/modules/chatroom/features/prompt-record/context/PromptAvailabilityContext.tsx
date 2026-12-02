@@ -21,8 +21,7 @@ const EMPTY: ReadonlySet<string> = new Set();
 // fallow-ignore-next-line unused-export
 export const BATCH_SIZE = 8;
 /** A rejected batch is silent; one explicit re-ask is allowed. */
-// fallow-ignore-next-line unused-export
-export const MAX_ATTEMPTS = 2;
+const MAX_ATTEMPTS = 2;
 
 type AvailabilityStatus = 'queued' | 'delivered' | 'absent' | 'failed';
 
@@ -53,6 +52,11 @@ export interface PromptAvailabilityProviderProps {
  * silent miss (no control, no error text, no retry loop). Prompt text is never
  * part of this request (prd R8); `getRecord` owns that and runs only while a
  * record is open.
+ *
+ * Mounted per room by `ConversationMessageList` with `key={chatroomId}`, so a room change is a
+ * remount: an in-flight batch from the previous room writes into an unmounted instance and can
+ * never merge into the next room's set. Nothing here resets state on a `chatroomId` prop change,
+ * and nothing may: a surviving instance would answer for the old room.
  */
 // fallow-ignore-next-line complexity
 export function PromptAvailabilityProvider({
@@ -67,18 +71,6 @@ export function PromptAvailabilityProvider({
   const attemptsRef = useRef(new Map<string, number>());
   const queueRef = useRef<string[]>([]);
   const pumpingRef = useRef(false);
-  const [roomId, setRoomId] = useState(chatroomId);
-
-  // A different room is a different question: forget every answer and queued id
-  // before the next render, so the child effects that re-ask run against empty
-  // state. A passive effect would clear after those children had already asked.
-  if (roomId !== chatroomId) {
-    statusRef.current.clear();
-    attemptsRef.current.clear();
-    queueRef.current = [];
-    setRoomId(chatroomId);
-    setDeliveredIds(EMPTY);
-  }
 
   // fallow-ignore-next-line complexity
   const requestDeliveredCheck = useCallback((messageIds: readonly string[]) => {
