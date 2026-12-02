@@ -717,9 +717,18 @@ export function openAntigravitySidecar(options: {
       RPC_TIMEOUT_MS
     ).then(
       (result) => {
-        const accepted = readAcceptedTurnId(result);
-        if (accepted !== input.turnId) {
-          throw new Error('The Antigravity sidecar accepted an unexpected turn.');
+        try {
+          const accepted = readAcceptedTurnId(result);
+          if (accepted !== input.turnId) {
+            throw new SidecarProtocolError('The Antigravity sidecar accepted an unexpected turn.');
+          }
+        } catch (error) {
+          // A rejected acknowledgement is a protocol fault: settle this turn once and
+          // close the sidecar. Leaving `activeTurn` set would reject every later turn
+          // as "busy" and never settle this one.
+          const message = messageOf(error);
+          faultSession(message);
+          throw new Error(message);
         }
         turn.deadline = setTimeout(() => {
           settleTurn({

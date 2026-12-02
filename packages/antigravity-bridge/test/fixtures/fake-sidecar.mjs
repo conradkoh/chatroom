@@ -224,6 +224,13 @@ function runSession() {
       writeFrame(errorResponse(id, -32001, 'The Antigravity session is busy.'));
       return;
     }
+    if (TURN_MODE === 'ack-mismatch' || TURN_MODE === 'ack-malformed') {
+      // A mis-answered acknowledgement: the binding must fault, not stay busy.
+      writeFrame(
+        response(id, TURN_MODE === 'ack-mismatch' ? { turnId: turnId + 1 } : { turnId: 0 })
+      );
+      return;
+    }
     diagnostic(`fixture:turn ${turnId}`);
     activeTurn = turnId;
     writeFrame(response(id, { turnId }));

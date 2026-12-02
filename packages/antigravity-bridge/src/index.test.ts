@@ -686,6 +686,27 @@ describe('openAntigravitySidecar', () => {
     expect(rejection).not.toContain(secret);
   });
 
+  it.each([
+    ['ack-mismatch', 'The Antigravity sidecar accepted an unexpected turn.'],
+    ['ack-malformed', 'Antigravity sidecar sent an invalid turn id.'],
+  ])('faults the session on a %s turn acknowledgement', async (mode, expected) => {
+    const { sidecar } = await openStarted({ FAKE_TURN: mode });
+    const exits: SidecarExit[] = [];
+    sidecar.onExit((exit) => exits.push(exit));
+
+    await expect(sidecar.startTurn({ turnId: 1, prompt: 'x', onEvent: () => {} })).rejects.toThrow(
+      expected
+    );
+
+    await waitUntil(() => exits.length === 1);
+    expect(exits).toEqual([{ code: 1, signal: null }]);
+    // Without the fix `activeTurn` stays set and this rejects as "busy" forever.
+    await expect(sidecar.startTurn({ turnId: 2, prompt: 'x', onEvent: () => {} })).rejects.toThrow(
+      'The Antigravity sidecar is not running.'
+    );
+    await expect(sidecar.close()).resolves.toBeUndefined();
+  });
+
   it('closes gracefully and idempotently, removing its scratch directory', async () => {
     const { sidecar, diagnostics } = await openStarted({ FAKE_SHUTDOWN: 'graceful' });
     await waitUntil(() => diagnostics.some((line) => line.includes('fixture:start ')));
