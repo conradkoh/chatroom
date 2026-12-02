@@ -238,8 +238,9 @@ describe('PromptRecordDialog', () => {
     expect(state).toHaveTextContent('Not captured');
     expect(state).toHaveTextContent('No prompt text was saved for this message.');
     expect(
-      screen.getByText(`Delivered to builder · CLI get-next-task · Captured ${STAMP}`)
+      screen.getByText(`Delivered to builder · CLI get-next-task · ${STAMP}`)
     ).toBeInTheDocument();
+    expect(screen.queryByText(/Captured/)).toBeNull();
     expect(screen.getByText(`Sent ${STAMP}`)).toBeInTheDocument();
     expect(screen.queryByTestId('prompt-record-system')).not.toBeInTheDocument();
     expect(document.querySelector('pre')).toBeNull();

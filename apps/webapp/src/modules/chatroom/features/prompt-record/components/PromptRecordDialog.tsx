@@ -9,10 +9,10 @@ import { memo, useRef, useState, type RefObject } from 'react';
 import { PromptRecordArtifactSection } from './PromptRecordArtifactSection';
 import type { Message } from '../../../types/message';
 import {
-  capturedLabel,
   deliveryEmptyMessage,
   deliveryMeta,
   deliveryProvenanceLabel,
+  deliveryProvenanceWithTime,
   PROMPT_RECORD_COPY,
   sentLabel,
   systemEmptyMessage,
@@ -162,7 +162,7 @@ function PromptRecordBody({
         title={PROMPT_RECORD_COPY.sectionDelivery}
         meta={deliveryMeta(record.deliveryPrompt, record.delivery)}
         text={record.deliveryPrompt.kind === 'captured' ? record.deliveryPrompt.text : null}
-        emptyMessage={deliveryEmptyMessage(record.deliveryPrompt)}
+        emptyMessage={deliveryEmptyMessage()}
         copyLabel="delivery prompt"
       />
       <PromptRecordArtifactSection
@@ -248,13 +248,8 @@ function PromptRecordState({
         : {
             title: PROMPT_RECORD_COPY.notCapturedTitle,
             body: PROMPT_RECORD_COPY.notCapturedBody,
-            meta: [
-              `${deliveryProvenanceLabel(record.delivery)} · ${capturedLabel(
-                record.delivery.deliveredAt,
-                'captured'
-              )}`,
-              sentLabel(record.messageCreatedAt),
-            ],
+            // No capture verb here: this state's whole point is that nothing was captured.
+            meta: [deliveryProvenanceWithTime(record.delivery), sentLabel(record.messageCreatedAt)],
           };
 
   return (

@@ -53,7 +53,7 @@ export const PROMPT_RECORD_COPY = {
 } as const;
 
 /** `Captured <time>` for text, `Observed <time>` for an explicit absence. */
-export function capturedLabel(at: number, kind: 'captured' | 'observed'): string {
+function capturedLabel(at: number, kind: 'captured' | 'observed'): string {
   return `${kind === 'captured' ? 'Captured' : 'Observed'} ${formatTimestampFull(at)}`;
 }
 
@@ -68,6 +68,17 @@ export function deliveryProvenanceLabel(delivery: PromptRecordDelivery): string 
   if (delivery.harness) parts.push(delivery.harness);
   parts.push(DELIVERY_KIND_LABEL[delivery.kind]);
   return parts.join(' · ');
+}
+
+/**
+ * `Delivered to builder · CLI get-next-task · 3rd Dec 2026, 9:41am`
+ *
+ * Provenance plus the probe's own time, with **no capture verb**: the terminal `not_captured`
+ * state is the one place this line is used, and `Captured` under a "Not captured" heading
+ * claims the opposite of what happened.
+ */
+export function deliveryProvenanceWithTime(delivery: PromptRecordDelivery): string {
+  return `${deliveryProvenanceLabel(delivery)} · ${formatTimestampFull(delivery.deliveredAt)}`;
 }
 
 /** `''` means "render no meta line". */
@@ -107,7 +118,7 @@ export function systemEmptyMessage(artifact: PromptSystemArtifact): string {
     : PROMPT_RECORD_COPY.emptySystemNotCaptured;
 }
 
-export function deliveryEmptyMessage(_artifact: PromptDeliveryPromptArtifact): string {
+export function deliveryEmptyMessage(): string {
   return PROMPT_RECORD_COPY.emptyDelivery;
 }
 
