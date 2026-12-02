@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, renameSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -729,6 +729,98 @@ describe('openAntigravitySidecar', () => {
 
     expect(pidAlive(descendantPid)).toBe(false);
   }, 15_000);
+
+  it('rejects an over-limit prompt locally and keeps the session usable', async () => {
+    const { sidecar, diagnostics } = await openStarted();
+
+    await expect(
+      sidecar.startTurn({
+        turnId: 1,
+        prompt: 'x'.repeat(1024 * 1024 + 64),
+        onEvent: () => {},
+      })
+    ).rejects.toThrow('The Antigravity request is too large.');
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(diagnostics.filter((line) => line.startsWith('fixture:turn '))).toEqual([]);
+
+    expect((await runTurn(sidecar, 1, 'one')).terminal.status).toBe('completed');
+    expect(diagnostics.filter((line) => line.startsWith('fixture:turn '))).toHaveLength(1);
+  });
+
+  it('rejects a missing and a non-directory working directory', () => {
+    expect(() =>
+      openAntigravitySidecar({
+        cwd: join(tmpdir(), 'chatroom-antigravity-missing-cwd'),
+        env: baseEnv(),
+      })
+    ).toThrow('The Antigravity working directory does not exist.');
+
+    expect(() => openAntigravitySidecar({ cwd: FIXTURE_PATH, env: baseEnv() })).toThrow(
+      'The Antigravity working directory is not a directory.'
+    );
+  });
+
+  it('rejects a missing sidecar asset', () => {
+    const scriptPath = fileURLToPath(new URL('./antigravity-sidecar.py', import.meta.url));
+    const stash = `${scriptPath}.disabled`;
+    renameSync(scriptPath, stash);
+    try {
+      expect(() => openAntigravitySidecar({ cwd: process.cwd(), env: baseEnv() })).toThrow(
+        'The Antigravity sidecar script is missing.'
+      );
+    } finally {
+      renameSync(stash, scriptPath);
+    }
+  });
+
+  it('keeps the diagnostic tail bounded and reports only the newest stderr line', async () => {
+    const { sidecar, diagnostics } = await openStarted({
+      FAKE_TURN: 'stderr-tail',
+      FAKE_STDERR_LINES: '12',
+    });
+    const exits: SidecarExit[] = [];
+    sidecar.onExit((exit) => exits.push(exit));
+
+    const { completion } = await sidecar.startTurn({
+      turnId: 1,
+      prompt: 'x',
+      onEvent: () => {},
+    });
+    const terminal = await completion;
+
+    expect(terminal).toMatchObject({
+      status: 'process_exited',
+      error: { kind: 'process_exit' },
+      sessionUsable: false,
+    });
+    if (terminal.status !== 'process_exited') throw new Error('expected a process exit');
+    const message = terminal.error.message;
+    expect(message).toContain('fixture:tail 12');
+    expect(message).not.toContain('fixture:tail 1 ');
+    expect(message).not.toMatch(/[\r\n]/);
+    expect(message.length).toBeLessThanOrEqual(1024);
+    // The log channel keeps every line; only the diagnostic tail is bounded.
+    expect(diagnostics.filter((line) => line.startsWith('fixture:tail '))).toHaveLength(12);
+    await waitUntil(() => exits.length === 1);
+  });
+
+  it('replays an exit to a subscriber that attaches after the exit', async () => {
+    const sidecar = openAntigravitySidecar({
+      cwd: process.cwd(),
+      env: baseEnv({ FAKE_START: 'exit' }),
+      spawn: fixtureSpawn(),
+    });
+    openSidecars.push(sidecar);
+
+    await expect(sidecar.start({ model: MODEL, systemPrompt: 'x' })).rejects.toThrow(
+      'The Antigravity sidecar exited.'
+    );
+
+    const replayed: SidecarExit[] = [];
+    sidecar.onExit((exit) => replayed.push(exit));
+    await waitUntil(() => replayed.length === 1);
+    expect(replayed[0]).toEqual({ code: 1, signal: null });
+  });
 });
 
 describe('full cycle', () => {

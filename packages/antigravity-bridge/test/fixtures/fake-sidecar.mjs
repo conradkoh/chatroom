@@ -419,6 +419,13 @@ function runSession() {
         activeTurn = null;
         return;
       }
+      case 'stderr-tail': {
+        for (let index = 1; index <= STDERR_LINES; index += 1) {
+          diagnostic(`fixture:tail ${index}`);
+        }
+        scheduleExit(6);
+        return;
+      }
       default: {
         emitComplete(turnId);
       }
