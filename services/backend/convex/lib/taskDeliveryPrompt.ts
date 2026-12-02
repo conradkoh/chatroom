@@ -11,7 +11,7 @@ import type { ConversationMode } from '@workspace/shared/domain/conversation-mod
 
 import { withActiveTeamStructure } from './chatroomTeam';
 import { buildAvailableHandoffRoles } from './handoffRoles';
-import { normalizePersistedTaskEnvelope } from './taskEnvelope';
+import { resolvePersistedModePolicy } from './taskEnvelope';
 import type { CommandSurface } from '../../prompts/cli/command-surface';
 import { generateFullCliOutput } from '../../prompts/cli/get-next-task/fullOutput';
 import { getConfig } from '../../prompts/config/index';
@@ -22,6 +22,7 @@ import {
 import { isNativeHarness } from '../../src/domain/entities/harness/types';
 import type { PrimaryDeliveryAttachments } from '../../src/domain/entities/message-attachments';
 import { isActiveParticipant } from '../../src/domain/entities/participant';
+import type { PromptRecordDeliveryHint } from '../../src/domain/entities/prompt-record';
 import { getActiveStandingInstructions } from '../../src/domain/entities/standing-instructions';
 import { getTeamEntryPoint } from '../../src/domain/entities/team';
 import { getLastSentLaunchRequestForRole } from '../../src/domain/usecase/agent/get-last-sent-launch-request';
@@ -29,6 +30,7 @@ import { getTeamRolesFromChatroom } from '../../src/domain/usecase/chatroom/get-
 import type { TaskStatus } from '../../src/domain/usecase/task/transition-task';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
+import { isPromptRecordCaptureEnabled } from '../promptRecords';
 
 const config = getConfig();
 
@@ -190,11 +192,28 @@ async function resolveDeliverySourceMessage(
  * code mode.
  */
 function resolveDeliveryModePolicy(task: Doc<'chatroom_tasks'>): DeliveryModePolicy {
+  return { conversationMode: resolvePersistedModePolicy(task) };
+}
+
+/**
+ * The optional capture hint. Present only when the resolved source is a concrete
+ * `chatroom_messages` row in this room whose links round-trip through the task:
+ * a queue row, an absent row or a mismatched link yields no hint, so the producer
+ * skips its observation instead of attaching evidence to the wrong row.
+ */
+function resolvePromptRecordHint(input: {
+  task: Doc<'chatroom_tasks'>;
+  message: DeliveryMessage | null;
+}): PromptRecordDeliveryHint | undefined {
+  const { task, message } = input;
+  if (!message || task.sourceMessageId === undefined) return undefined;
+  // A queue-row source can never equal a persisted task link, so this single
+  // comparison rejects queue sources, absent sources and mismatched links.
+  if (message._id !== task.sourceMessageId) return undefined;
   return {
-    conversationMode:
-      task.taskEnvelope === undefined
-        ? 'code'
-        : normalizePersistedTaskEnvelope(task).conversationMode,
+    messageId: task.sourceMessageId,
+    // Offered even when capture is disabled: a new client still confirms delivery metadata.
+    includeText: isPromptRecordCaptureEnabled(),
   };
 }
 
@@ -271,7 +290,7 @@ function resolveDeliveryTeamId(chatroom: Doc<'chatroom_rooms'>) {
 export async function buildTaskDeliveryPrompt(
   ctx: QueryCtx,
   args: BuildTaskDeliveryPromptArgs
-): Promise<{ fullCliOutput: string }> {
+): Promise<{ fullCliOutput: string; promptRecord?: PromptRecordDeliveryHint }> {
   const task = await ctx.db.get('chatroom_tasks', args.taskId);
   if (!task) {
     throw new Error(`Task ${args.taskId} not found`);
@@ -308,5 +327,9 @@ export async function buildTaskDeliveryPrompt(
     standingInstructions: getActiveStandingInstructions(chatroom),
     conversationMode: modePolicy.conversationMode,
   });
-  return { fullCliOutput };
+  const promptRecord = resolvePromptRecordHint({ task, message });
+  return {
+    fullCliOutput,
+    ...(promptRecord !== undefined ? { promptRecord } : {}),
+  };
 }

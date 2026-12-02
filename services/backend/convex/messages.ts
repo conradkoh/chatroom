@@ -23,16 +23,27 @@ import { retireEnhancedTaskEnvelope } from './lib/enhancedModeRetirement';
 import { buildTaskDeliveryPrompt } from './lib/taskDeliveryPrompt';
 import {
   normalizePersistedTaskEnvelope,
+  resolvePersistedModePolicy,
   taskEnvelopeV1Validator,
   type PersistedTaskEnvelopeV1,
 } from './lib/taskEnvelope';
+import { isPromptRecordCaptureEnabled } from './promptRecords';
 import type { BackendErrorCode } from '../config/errorCodes';
+import { getCliInvocation } from '../prompts/cli/command-surface';
 import { getEnforcedHandoffTargets } from '../prompts/cli/handoff-templates';
 import { getConfig } from '../prompts/config/index';
+import type { AgentHarness } from '../src/domain/entities/agent';
 import { resolveCommandSurface } from '../src/domain/entities/breakout-room';
 import { isNativeHarness } from '../src/domain/entities/harness/types';
 import type { Message } from '../src/domain/entities/message';
 import { isActiveParticipant } from '../src/domain/entities/participant';
+import {
+  PROMPT_RECORD_MIN_HEADROOM_BYTES,
+  PROMPT_RECORD_MIN_HEADROOM_READS,
+  PROMPT_RECORD_MIN_HEADROOM_WRITES,
+  PROMPT_TEMPLATE_CAPTURE_LIMITS,
+  type PromptRecordDeliveryHint,
+} from '../src/domain/entities/prompt-record';
 import {
   normalizeSenderAgent,
   senderAgentInputValidator,
@@ -81,6 +92,8 @@ const config = getConfig();
 // Types for task delivery prompt response
 interface TaskDeliveryPromptResponse {
   fullCliOutput: string; // Complete CLI output for task delivery (backend-generated)
+  /** Additive hint: the resolved source row a producer may confirm a delivery for. */
+  promptRecord?: PromptRecordDeliveryHint;
 }
 
 // =============================================================================
@@ -357,7 +370,7 @@ async function _sendMessageHandler(
     lastActivityAt: Date.now(),
   });
 
-  if (isHandoffToAgent) {
+  if (isHandoffToAgent && targetRole !== undefined) {
     const queuePosition = await getAndIncrementQueuePosition(ctx, chatroom);
     const assignedTo = targetRole;
     const { taskId } = await createTaskUsecase(ctx, {
@@ -372,6 +385,17 @@ async function _sendMessageHandler(
       startInNewSession: undefined,
     });
     await linkMessageToTask(ctx, messageId, taskId);
+
+    await captureGoverningTemplate(ctx, {
+      chatroomId: args.chatroomId,
+      chatroom,
+      messageId,
+      fromRole: args.senderRole,
+      targetRole: assignedTo,
+      // This legacy path has no sender snapshot, so it renders the manual command view.
+      conversationMode: args.taskEnvelope?.conversationMode ?? args.conversationMode ?? 'code',
+      senderHarness: undefined,
+    });
   }
 
   // Update unread status for chatroom owner (skip if sender is the owner's "user" role)
@@ -542,6 +566,64 @@ function enforcedHandoffRejection(
     message: `Cannot hand off from "${senderRole}" to "${targetRole}": the ${chatroom.teamName ?? chatroom.teamId} team routes coordination through its handoff contract. Allowed targets for "${normalizedSenderRole}": ${enforcedTargets.join(', ')}.`,
     suggestedTargets: [...enforcedTargets],
   };
+}
+
+/**
+ * Optional governing-template capture for one written handoff (design
+ * "`### Capture moments and failure containment`" items 3 and 5).
+ *
+ * Runs as the final optional operation, after every mandatory handoff write, in its
+ * own bounded subtransaction. A disabled flag, thin transaction headroom or any child
+ * failure leaves the committed handoff, task and participant rows untouched (prd R7).
+ */
+async function captureGoverningTemplate(
+  ctx: MutationCtx,
+  input: {
+    chatroomId: Id<'chatroom_rooms'>;
+    chatroom: Doc<'chatroom_rooms'>;
+    messageId: Id<'chatroom_messages'>;
+    fromRole: string;
+    targetRole: string;
+    conversationMode: ConversationMode;
+    senderHarness: AgentHarness | undefined;
+  }
+): Promise<void> {
+  if (!isPromptRecordCaptureEnabled()) return;
+
+  try {
+    const metrics = await ctx.meta.getTransactionMetrics();
+    if (
+      metrics.bytesRead.remaining < PROMPT_RECORD_MIN_HEADROOM_BYTES ||
+      metrics.bytesWritten.remaining < PROMPT_RECORD_MIN_HEADROOM_BYTES ||
+      metrics.documentsRead.remaining < PROMPT_RECORD_MIN_HEADROOM_READS ||
+      metrics.documentsWritten.remaining < PROMPT_RECORD_MIN_HEADROOM_WRITES
+    ) {
+      return;
+    }
+
+    const commandSurface = resolveCommandSurface(input.chatroom);
+    await ctx.runMutation(
+      internal.promptRecords.writeGoverningTemplate,
+      {
+        chatroomId: input.chatroomId,
+        messageId: input.messageId,
+        fromRole: input.fromRole,
+        targetRole: input.targetRole,
+        ...(input.chatroom.teamId !== undefined ? { teamId: input.chatroom.teamId } : {}),
+        mode: input.conversationMode,
+        nativeIntegration: isNativeHarness(input.senderHarness),
+        cli: getCliInvocation({
+          surface: commandSurface,
+          convexUrl: config.getConvexURLWithFallback(undefined),
+        }),
+        commandSurface,
+      },
+      { transactionLimits: PROMPT_TEMPLATE_CAPTURE_LIMITS }
+    );
+  } catch {
+    // Passive capture: a snapshot failure never fails the handoff (prd R7).
+    return;
+  }
 }
 
 /**
@@ -953,6 +1035,20 @@ export async function runHandoffHandler(
 
     // Link message to task
     await linkMessageToTask(ctx, messageId, newTaskId);
+
+    await captureGoverningTemplate(ctx, {
+      chatroomId: args.chatroomId,
+      chatroom,
+      messageId,
+      fromRole: args.senderRole,
+      targetRole: args.targetRole,
+      // The sender's own task mode, exactly as delivery resolves it.
+      conversationMode: sourceTask ? resolvePersistedModePolicy(sourceTask) : 'code',
+      // Write-time sender snapshot first, then the sender config this handler already loaded.
+      senderHarness:
+        senderAgent?.harness ??
+        (agentConfigResult.found ? agentConfigResult.config.agentHarness : undefined),
+    });
   }
 
   // Step 4: Update sender's participant status to waiting.
@@ -1428,6 +1524,8 @@ export const getInitPrompt = query({
       initialMessage: composed.initMessage,
       /** Whether the agent has system prompt control (remote agents). If true, init prompt can be skipped. */
       hasSystemPromptControl,
+      // Additive: advertise capture so a producer knows to observe the init text.
+      ...(isPromptRecordCaptureEnabled() ? { promptSnapshotsEnabled: true as const } : {}),
     };
   },
 });
