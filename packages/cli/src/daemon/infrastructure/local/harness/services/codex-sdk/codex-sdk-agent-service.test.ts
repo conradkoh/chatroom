@@ -615,6 +615,141 @@ describe('CodexSdkAgentService', () => {
     });
   });
 
+  describe('system prompt and delivery observation', () => {
+    it('observes the inline segment once and the exact accepted runStreamed prompt', async () => {
+      stubStream(completedTurnEvents());
+
+      const child = makeFakeChild();
+      const deps = createMockDeps({ spawn: vi.fn().mockReturnValue(child) });
+      const service = new CodexSdkAgentService(deps);
+      const onSystemPromptObserved = vi.fn();
+      const onDeliveryObserved = vi.fn();
+
+      const result = await service.spawn({
+        workingDir: '/tmp/work',
+        prompt: createSpawnPrompt('bootstrap'),
+        systemPrompt: 'SYS-BYTES',
+        model: TEST_MODEL_CODEX,
+        context: SPAWN_CONTEXT,
+        resolvedConvexUrl: 'http://test:3210',
+        deferInitialTurn: true,
+        onSystemPromptObserved,
+      });
+
+      await service.resumeTurn(result.pid, 'TASK-BYTES', onDeliveryObserved);
+      await vi.waitFor(() => expect(onDeliveryObserved).toHaveBeenCalledTimes(1));
+
+      expect(onSystemPromptObserved).toHaveBeenCalledTimes(1);
+      expect(onSystemPromptObserved).toHaveBeenCalledWith({
+        observedAt: expect.any(Number),
+        body: { kind: 'inline_system', text: 'SYS-BYTES' },
+      });
+      expect(onDeliveryObserved).toHaveBeenCalledWith({
+        text: 'SYS-BYTES\n\nTASK-BYTES',
+        observedAt: expect.any(Number),
+      });
+      expect(onDeliveryObserved.mock.calls[0]![0].text).toBe(mockRunStreamed.mock.calls[0]![0]);
+
+      await service.stop(result.pid);
+    });
+
+    it('reports an explicit none for a blank chatroom system prompt', async () => {
+      stubStream(completedTurnEvents());
+
+      const child = makeFakeChild();
+      const deps = createMockDeps({ spawn: vi.fn().mockReturnValue(child) });
+      const service = new CodexSdkAgentService(deps);
+      const onSystemPromptObserved = vi.fn();
+
+      const result = await service.spawn({
+        workingDir: '/tmp/work',
+        prompt: createSpawnPrompt('bootstrap'),
+        systemPrompt: '',
+        model: TEST_MODEL_CODEX,
+        context: SPAWN_CONTEXT,
+        resolvedConvexUrl: 'http://test:3210',
+        deferInitialTurn: true,
+        onSystemPromptObserved,
+      });
+
+      await service.resumeTurn(result.pid, 'TASK-BYTES', vi.fn());
+      await vi.waitFor(() => expect(onSystemPromptObserved).toHaveBeenCalledTimes(1));
+
+      expect(onSystemPromptObserved).toHaveBeenCalledWith({
+        observedAt: expect.any(Number),
+        body: { kind: 'none' },
+      });
+      expect(mockRunStreamed.mock.calls[0]![0]).toBe('TASK-BYTES');
+
+      await service.stop(result.pid);
+    });
+
+    it('reports nothing when the stream throws before yielding', async () => {
+      stubStream(completedTurnEvents());
+      mockRunStreamed.mockRejectedValueOnce(new Error('stream refused'));
+
+      const child = makeFakeChild();
+      const deps = createMockDeps({ spawn: vi.fn().mockReturnValue(child) });
+      const service = new CodexSdkAgentService(deps);
+      const onSystemPromptObserved = vi.fn();
+      const onDeliveryObserved = vi.fn();
+
+      const result = await service.spawn({
+        workingDir: '/tmp/work',
+        prompt: createSpawnPrompt('bootstrap'),
+        systemPrompt: 'SYS-BYTES',
+        model: TEST_MODEL_CODEX,
+        context: SPAWN_CONTEXT,
+        resolvedConvexUrl: 'http://test:3210',
+        deferInitialTurn: true,
+        onSystemPromptObserved,
+      });
+      const onExit = vi.fn();
+      result.onExit(onExit);
+
+      await service.resumeTurn(result.pid, 'TASK-BYTES', onDeliveryObserved);
+
+      await vi.waitFor(() =>
+        expect(onExit).toHaveBeenCalledWith(expect.objectContaining({ code: 1 }))
+      );
+      expect(onSystemPromptObserved).not.toHaveBeenCalled();
+      expect(onDeliveryObserved).not.toHaveBeenCalled();
+    });
+
+    it('reports a second delivery and no second system observation on the next turn', async () => {
+      stubStream(completedTurnEvents());
+
+      const child = makeFakeChild();
+      const deps = createMockDeps({ spawn: vi.fn().mockReturnValue(child) });
+      const service = new CodexSdkAgentService(deps);
+      const onSystemPromptObserved = vi.fn();
+      const onDeliveryObserved = vi.fn();
+
+      const result = await service.spawn({
+        workingDir: '/tmp/work',
+        prompt: createSpawnPrompt('bootstrap'),
+        systemPrompt: 'SYS-BYTES',
+        model: TEST_MODEL_CODEX,
+        context: SPAWN_CONTEXT,
+        resolvedConvexUrl: 'http://test:3210',
+        deferInitialTurn: true,
+        onSystemPromptObserved,
+      });
+
+      await service.resumeTurn(result.pid, 'first task', onDeliveryObserved);
+      await vi.waitFor(() => expect(onDeliveryObserved).toHaveBeenCalledTimes(1));
+
+      stubStream(completedTurnEvents());
+      await service.resumeTurn(result.pid, 'second task', onDeliveryObserved);
+      await vi.waitFor(() => expect(onDeliveryObserved).toHaveBeenCalledTimes(2));
+
+      expect(onSystemPromptObserved).toHaveBeenCalledTimes(1);
+      expect(onDeliveryObserved.mock.calls[1]![0].text).toBe('second task');
+
+      await service.stop(result.pid);
+    });
+  });
+
   describe('stop', () => {
     it('aborts the turn, kills the keeper, and fires onExit', async () => {
       stubStream(completedTurnEvents());
