@@ -65,7 +65,7 @@ async function main(): Promise<void> {
 
   const managerUrl = `http://localhost:${launchConfig.managerPort}`;
   process.stderr.write(`Local dev manager UI: ${managerUrl}\n`);
-  void openBrowser(managerUrl);
+  if (launchConfig.openBrowser) void openBrowser(managerUrl);
 }
 
 main().catch((err) => {

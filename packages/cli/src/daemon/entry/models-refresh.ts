@@ -9,8 +9,6 @@ import type { ConvexHttpClient } from 'convex/browser';
 import type { FunctionReference } from 'convex/server';
 import { Effect, Ref } from 'effect';
 
-import { prefixCatalogModels } from '@workspace/backend/src/domain/entities/harness/model-provider.js';
-
 import { getDaemonDockerCli, reconcileManagedBreakoutContainers } from './breakout-runtime.js';
 import { harnessCapabilitiesFingerprint } from './capabilities-snapshot.js';
 import { DaemonMutableStateService, DaemonSessionService } from './daemon-services.js';
@@ -51,113 +49,27 @@ function hasEntries(map: Record<string, string[]>): boolean {
   return Object.keys(map).length > 0;
 }
 
+/**
+ * Harnesses whose model list is discovered on the machine, with no server
+ * catalog fallback: a supplied catalog entry must never replace their local
+ * result, and an empty local result is a failed read rather than an
+ * authoritative empty list.
+ */
+const LOCAL_DISCOVERY_ONLY_HARNESSES: ReadonlySet<string> = new Set(['codex-sdk']);
+
+/** Reported when an installed local-discovery harness returns no models. */
+const CODEX_EMPTY_DISCOVERY_MESSAGE =
+  'Codex model discovery returned no visible models. Check the local Codex login and daemon logs, then refresh again.';
+
 // ─── Server model catalog ────────────────────────────────────────────────────
 
-/**
- * Catalog-backed harnesses and their `api.harnesses.<harness>.listModels`
- * endpoints. Claude uses the server catalog directly. Codex prefers its live
- * models.dev discovery and falls back to the server catalog when unavailable.
- *
- * Resolved lazily: `api` may be partially mocked in tests, and accessing a
- * missing module at import time would crash the daemon entry module.
- */
 /** A `listModels` catalog endpoint as invoked by the daemon (plain-string session id). */
 type CatalogListModelsQuery = FunctionReference<'query', 'public', { sessionId: string }, string[]>;
 
-const MODELS_DEV_MODELS_URL = 'https://models.dev/models.json?type=all';
-const MODELS_DEV_CACHE_TTL_MS = 60 * 60 * 1000;
-const MODELS_DEV_MODEL_ID_PREFIX = 'openai/';
-
-interface ModelsDevModel {
-  id?: unknown;
-  type?: unknown;
-  reasoning?: unknown;
-  tool_call?: unknown;
-}
-
-let modelsDevCache:
-  | { expiresAt: number; etag?: string; models: string[] }
-  | undefined;
-let modelsDevRequest: Promise<string[] | undefined> | undefined;
-
 /**
- * Select OpenAI reasoning models that advertise tool calling, then translate
- * the models.dev canonical IDs into Codex model IDs. This catalog is a
- * candidate list: Codex access can still depend on the user's account.
- */
-export function parseModelsDevCodexCatalog(payload: unknown): string[] {
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return [];
-
-  const models: string[] = [];
-  for (const [key, value] of Object.entries(payload)) {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
-    const model = value as ModelsDevModel;
-    const id = typeof model.id === 'string' ? model.id : key;
-    if (
-      !id.startsWith(MODELS_DEV_MODEL_ID_PREFIX) ||
-      (model.type !== undefined && model.type !== 'language') ||
-      model.reasoning !== true ||
-      model.tool_call !== true
-    ) {
-      continue;
-    }
-
-    const openAiModelId = id.slice(MODELS_DEV_MODEL_ID_PREFIX.length);
-    if (
-      !/^gpt-[a-z0-9.-]+$/i.test(openAiModelId) ||
-      openAiModelId.includes('healthcare') ||
-      openAiModelId.endsWith('-pro')
-    ) {
-      continue;
-    }
-    models.push(openAiModelId);
-  }
-
-  const uniqueIds = [...new Set(models)].sort((a, b) => a.localeCompare(b));
-  return prefixCatalogModels('openai', uniqueIds);
-}
-
-/** Fetch and briefly cache models.dev's OpenAI catalog. Returns undefined on failure. */
-async function fetchModelsDevCodexCatalog(): Promise<string[] | undefined> {
-  const now = Date.now();
-  if (modelsDevCache && modelsDevCache.expiresAt > now) return modelsDevCache.models;
-  if (modelsDevRequest) return modelsDevRequest;
-
-  modelsDevRequest = (async () => {
-    try {
-      const headers = new Headers({ accept: 'application/json' });
-      if (modelsDevCache?.etag) headers.set('if-none-match', modelsDevCache.etag);
-      const response = await fetch(MODELS_DEV_MODELS_URL, {
-        headers,
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (response.status === 304 && modelsDevCache) {
-        modelsDevCache.expiresAt = Date.now() + MODELS_DEV_CACHE_TTL_MS;
-        return modelsDevCache.models;
-      }
-      if (!response.ok) throw new Error(`models.dev returned HTTP ${response.status}`);
-      const catalog: unknown = await response.json();
-      const models = parseModelsDevCodexCatalog(catalog);
-      if (models.length === 0) throw new Error('models.dev returned no eligible OpenAI models');
-      const etag = response.headers.get('etag') ?? undefined;
-      modelsDevCache = { expiresAt: Date.now() + MODELS_DEV_CACHE_TTL_MS, etag, models };
-      return models;
-    } catch (error) {
-      console.warn(
-        `[${formatTimestamp()}] ⚠️  models.dev model catalog fetch failed: ${getErrorMessage(error)}`
-      );
-      return modelsDevCache?.models;
-    } finally {
-      modelsDevRequest = undefined;
-    }
-  })();
-  return modelsDevRequest;
-}
-
-/**
- * Catalog-backed harnesses and their `api.harnesses.<harness>.listModels`
- * endpoints. Claude uses the server catalog directly. Codex prefers its live
- * models.dev discovery and falls back to the server catalog when unavailable.
+ * Endpoints for the server-curated harnesses. Claude is the only one left:
+ * Codex models come from the machine's own Codex catalog
+ * (`codex-sdk-model-catalog.ts`), so there is no Codex endpoint to fetch.
  *
  * Resolved lazily: `api` may be partially mocked in tests, and accessing a
  * missing module at import time would crash the daemon entry module. The
@@ -171,15 +83,14 @@ function getCatalogEndpoints(): Record<
 > {
   const harnesses = api.harnesses;
   return {
-    'codex-sdk': harnesses?.codexSdk,
     'claude-sdk': harnesses?.claudeSdk,
   } as unknown as Record<CatalogBackedHarness, { listModels: CatalogListModelsQuery } | undefined>;
 }
 
 /**
  * Fetch the server model catalog — one query per catalog-backed harness, run
- * concurrently. Codex's server catalog is the fallback for models.dev; a
- * failed query skips that harness so a backend hiccup never blocks discovery.
+ * concurrently. A failed query skips that harness so a backend hiccup never
+ * blocks discovery; the harness then keeps its locally discovered result.
  */
 // fallow-ignore-next-line unused-export
 export async function fetchHarnessCatalog(
@@ -193,26 +104,7 @@ export async function fetchHarnessCatalog(
       // Missing endpoint (partially mocked api) — same catch-and-skip as query failures.
       if (!endpoint) return undefined;
       try {
-        const serverModels = await client.query(endpoint, { sessionId });
-        if (harness === 'codex-sdk') {
-          const discoveredModels = await fetchModelsDevCodexCatalog();
-          if (discoveredModels) {
-            const serverVariantsByBase = new Map<string, string[]>();
-            for (const model of serverModels) {
-              const variantStart = model.indexOf('[');
-              if (variantStart === -1) continue;
-              const base = model.slice(0, variantStart);
-              serverVariantsByBase.set(base, [...(serverVariantsByBase.get(base) ?? []), model]);
-            }
-            const catalog = discoveredModels.flatMap((model) => [
-              model,
-              ...(serverVariantsByBase.get(model) ?? []),
-            ]);
-            return [harness, catalog] as const;
-          }
-          return [harness, serverModels] as const;
-        }
-        return [harness, serverModels] as const;
+        return [harness, await client.query(endpoint, { sessionId })] as const;
       } catch (error) {
         console.warn(
           `[${formatTimestamp()}] ⚠️  Server model catalog fetch failed for ${harness}: ${getErrorMessage(error)}`
@@ -227,9 +119,10 @@ export async function fetchHarnessCatalog(
 }
 
 /**
- * Overlay catalog-backed model lists onto local discovery. Codex uses the live
- * models.dev list when available and keeps server-curated variants for known
- * models; Claude uses its server list directly.
+ * Overlay the server catalog onto locally discovered models: for catalog-backed
+ * harnesses the server list (which can grow new variants without a CLI release)
+ * replaces the local result. Harnesses that discover locally are never
+ * overridden, whatever the supplied catalog contains.
  */
 // fallow-ignore-next-line unused-export
 export function applyCatalogOverlay(
@@ -237,6 +130,7 @@ export function applyCatalogOverlay(
   catalog: Record<string, string[]>
 ): Record<string, string[]> {
   for (const [harness, models] of Object.entries(catalog)) {
+    if (LOCAL_DISCOVERY_ONLY_HARNESSES.has(harness)) continue;
     discovered[harness] = models;
   }
   return discovered;
@@ -491,6 +385,80 @@ const commitModelsSnapshotEffect = (
     );
   });
 
+/**
+ * Run one complete discovery cycle with the shared refresh-cycle lock held, so
+ * a slower, older cycle can never publish over a newer one. Harnesses still
+ * discover concurrently inside a cycle; `modelsPushLock` is taken inside this
+ * one by `commitModelsSnapshotEffect` (lock order: cycle lock → push lock).
+ */
+const withModelsRefreshCycleLock = <A, E>(
+  effect: Effect.Effect<A, E, DaemonSessionService | DaemonMutableStateService>
+): Effect.Effect<A, E, DaemonSessionService | DaemonMutableStateService> =>
+  Effect.gen(function* () {
+    const mutable = yield* DaemonMutableStateService;
+    return yield* mutable.modelsRefreshLock.withPermits(1)(effect);
+  });
+
+/** One manual refresh cycle: catalog fetch → discovery → policy → commit. */
+const refreshModelsCycleEffect = (
+  ctxConfig: MachineConfig
+): Effect.Effect<RefreshModelsOutcome, never, DaemonSessionService | DaemonMutableStateService> =>
+  Effect.gen(function* () {
+    const session = yield* DaemonSessionService;
+
+    const outcome = yield* Effect.gen(function* () {
+      const catalog = yield* Effect.promise(() =>
+        fetchHarnessCatalog(session.client, session.sessionId)
+      );
+      const models = yield* Effect.tryPromise({
+        try: async () => discoverModels(session.agentServices),
+        catch: (e) => e,
+      });
+
+      // Installed (present in the map) with no models means the read failed. Fail
+      // the whole refresh before anything is registered or pushed, so the prior
+      // committed snapshot survives; the existing catch below reports this.
+      const emptyLocalDiscovery = Object.entries(models).some(
+        ([harness, list]) => LOCAL_DISCOVERY_ONLY_HARNESSES.has(harness) && list.length === 0
+      );
+      if (emptyLocalDiscovery) {
+        return yield* Effect.fail(new Error(CODEX_EMPTY_DISCOVERY_MESSAGE));
+      }
+
+      applyCatalogOverlay(models, catalog);
+
+      const freshConfig = yield* Effect.tryPromise({
+        try: async () => ensureMachineRegistered(),
+        catch: (e) => e,
+      });
+      ctxConfig.availableHarnesses = freshConfig.availableHarnesses;
+      ctxConfig.harnessVersions = freshConfig.harnessVersions;
+
+      return yield* commitModelsSnapshotEffect(() => models);
+    }).pipe(
+      Effect.catch((error) =>
+        Effect.sync(() => {
+          const message = getErrorMessage(error);
+          console.warn(`[${formatTimestamp()}] ⚠️  Model refresh failed: ${message}`);
+          return { kind: 'failed', message } satisfies RefreshModelsOutcome;
+        })
+      )
+    );
+
+    if (outcome.kind === 'pushed') {
+      return {
+        kind: 'pushed',
+        snapshot: outcome.snapshot,
+      } satisfies RefreshModelsOutcome;
+    }
+
+    if (outcome.kind === 'skipped_no_changes') {
+      return { kind: 'skipped_no_changes' } satisfies RefreshModelsOutcome;
+    }
+
+    return outcome satisfies RefreshModelsOutcome;
+  });
+
 /** Re-discover models and push capability updates when the set has changed. */
 export const refreshModelsEffect: Effect.Effect<
   RefreshModelsOutcome,
@@ -499,57 +467,19 @@ export const refreshModelsEffect: Effect.Effect<
 > = Effect.gen(function* () {
   const session = yield* DaemonSessionService;
 
+  // No config: nothing to discover, and no reason to hold the cycle lock.
   if (!session.config) {
     return { kind: 'noop' } satisfies RefreshModelsOutcome;
   }
-  const ctxConfig = session.config;
 
-  const outcome = yield* Effect.gen(function* () {
-    const catalog = yield* Effect.promise(() =>
-      fetchHarnessCatalog(session.client, session.sessionId)
-    );
-    const models = yield* Effect.tryPromise({
-      try: async () => discoverModels(session.agentServices),
-      catch: (e) => e,
-    });
-    applyCatalogOverlay(models, catalog);
-
-    const freshConfig = yield* Effect.tryPromise({
-      try: async () => ensureMachineRegistered(),
-      catch: (e) => e,
-    });
-    ctxConfig.availableHarnesses = freshConfig.availableHarnesses;
-    ctxConfig.harnessVersions = freshConfig.harnessVersions;
-
-    return yield* commitModelsSnapshotEffect(() => models);
-  }).pipe(
-    Effect.catch((error) =>
-      Effect.sync(() => {
-        const message = getErrorMessage(error);
-        console.warn(`[${formatTimestamp()}] ⚠️  Model refresh failed: ${message}`);
-        return { kind: 'failed', message } satisfies RefreshModelsOutcome;
-      })
-    )
-  );
-
-  if (outcome.kind === 'pushed') {
-    return {
-      kind: 'pushed',
-      snapshot: outcome.snapshot,
-    } satisfies RefreshModelsOutcome;
-  }
-
-  if (outcome.kind === 'skipped_no_changes') {
-    return { kind: 'skipped_no_changes' } satisfies RefreshModelsOutcome;
-  }
-
-  return outcome satisfies RefreshModelsOutcome;
+  return yield* withModelsRefreshCycleLock(refreshModelsCycleEffect(session.config));
 });
 
 /**
  * Merge one harness's discovery result into the previous snapshot, applying
  * the server catalog overlay for catalog-backed harnesses.
  */
+// fallow-ignore-next-line complexity
 function nextSnapshotAfterHarness(
   current: Record<string, string[]> | null,
   harness: string,
@@ -557,11 +487,13 @@ function nextSnapshotAfterHarness(
   catalog: Record<string, string[]>
 ): Record<string, string[]> {
   const next = { ...(current ?? {}) };
-  if (result.installed) {
-    next[harness] = catalog[harness] ?? result.models;
-  } else {
+  if (!result.installed) {
     delete next[harness];
+    return next;
   }
+  next[harness] = LOCAL_DISCOVERY_ONLY_HARNESSES.has(harness)
+    ? result.models
+    : (catalog[harness] ?? result.models);
   return next;
 }
 
@@ -571,13 +503,50 @@ const discoverAndPushHarnessModelsEffect = (
   catalog: Record<string, string[]>
 ): Effect.Effect<void, never, DaemonSessionService | DaemonMutableStateService> =>
   Effect.gen(function* () {
-    // Discovery runs outside the lock so harnesses still discover concurrently.
+    // Discovery runs outside the push lock — but inside the cycle lock — so harnesses still discover concurrently.
     const result = yield* Effect.promise(() => discoverModelsForHarness(harness, service));
+
+    // An installed local-discovery harness that reports no models is a failed
+    // read (expired login, unsupported command), not an authoritative empty
+    // list: keep the previously reported entry and let other harnesses commit.
+    if (
+      result.installed &&
+      result.models.length === 0 &&
+      LOCAL_DISCOVERY_ONLY_HARNESSES.has(harness)
+    ) {
+      console.warn(
+        `[${formatTimestamp()}] ⚠️  ${harness} model discovery returned no visible models — keeping the previous model list`
+      );
+      return;
+    }
+
     yield* commitModelsSnapshotEffect(
       (current) => nextSnapshotAfterHarness(current, harness, result, catalog),
       { logPrefix: `${harness} models updated` }
     );
   });
+
+/**
+ * One background cycle: catalog fetch → concurrent per-harness discovery and
+ * commits — all while the shared refresh-cycle lock is held.
+ */
+const backgroundDiscoveryCycleEffect: Effect.Effect<
+  void,
+  never,
+  DaemonSessionService | DaemonMutableStateService
+> = Effect.gen(function* () {
+  const session = yield* DaemonSessionService;
+
+  const catalog = yield* Effect.promise(() =>
+    fetchHarnessCatalog(session.client, session.sessionId)
+  );
+
+  yield* Effect.forEach(
+    Array.from(session.agentServices.entries()),
+    ([harness, service]) => discoverAndPushHarnessModelsEffect(harness, service, catalog),
+    { concurrency: 'unbounded' }
+  );
+});
 
 /**
  * Discover models for each harness in parallel and push updates independently
@@ -593,13 +562,5 @@ export const startBackgroundModelDiscoveryEffect: Effect.Effect<
 
   if (!session.config) return;
 
-  const catalog = yield* Effect.promise(() =>
-    fetchHarnessCatalog(session.client, session.sessionId)
-  );
-
-  yield* Effect.forEach(
-    Array.from(session.agentServices.entries()),
-    ([harness, service]) => discoverAndPushHarnessModelsEffect(harness, service, catalog),
-    { concurrency: 'unbounded' }
-  );
+  yield* withModelsRefreshCycleLock(backgroundDiscoveryCycleEffect);
 });

@@ -1,17 +1,22 @@
 /**
- * Server-side fallback model catalog for SDK harnesses whose model lists cannot
- * be enumerated locally: the Codex SDK model list and the Claude SDK model list.
+ * Server-side model catalog (SSOT) for the one SDK harness whose model list
+ * cannot be enumerated locally: the Claude SDK model list.
  *
+ * Codex (`codex-sdk`) models are discovered at runtime by the daemon from the
+ * machine's own Codex CLI catalog (`packages/cli/src/daemon/infrastructure/
+ * local/harness/services/codex-sdk/codex-sdk-model-catalog.ts`) — never
+ * curated here, so a new Codex model release needs no Chatroom release.
  * Cursor (`cursor-sdk`) models are discovered at runtime via
- * `Cursor.models.list()` in the daemon — not curated here.
+ * `Cursor.models.list()` in the daemon.
  *
- * The daemon fetches these lists at boot and on manual refresh via
- * `api.harnesses.<harness>.listModels`; the CLI never embeds this data. Updating
- * a list here reaches every daemon on its next refresh — no CLI release needed.
+ * The daemon fetches this list at boot and on manual refresh via
+ * `api.harnesses.<harness>.listModels`; the CLI never embeds this data.
+ * Updating a list here reaches every daemon on its next refresh — no CLI
+ * release needed.
  *
  * Entries are model variant strings (see `model-variant.ts`): plain ids for
  * default behavior plus every variant combination, e.g.
- * `'gpt-5.6-terra[reasoning=high]'`.
+ * `'claude-opus-5-5[effort=high]'`.
  */
 
 import type { AgentHarness } from '../agent';
@@ -19,88 +24,18 @@ import {
   CLAUDE_CATALOG_BASE_MODEL_IDS,
   CLAUDE_MODEL_VARIANT_COMBINATIONS,
 } from './claude.model-variants';
-import {
-  CODEX_MODEL_VARIANT_COMBINATIONS,
-  type CodexReasoningLevel,
-} from './codex-sdk.model-variants';
 import { prefixCatalogModels } from './model-provider';
 import { expandModelVariantCatalog } from './model-variant';
 
 /** Harness ids with a server-curated catalog. */
-export type CatalogBackedHarness = Extract<AgentHarness, 'codex-sdk' | 'claude-sdk'>;
+export type CatalogBackedHarness = Extract<AgentHarness, 'claude-sdk'>;
+
 const claudeModelVariants = () =>
   prefixCatalogModels(
     'anthropic',
     expandModelVariantCatalog(CLAUDE_CATALOG_BASE_MODEL_IDS, CLAUDE_MODEL_VARIANT_COMBINATIONS)
   );
 
-// ─── Codex variants (typed template strings — catalog entries are compile-checked) ───
-
-/**
- * Codex fallback model ids. The daemon prefers live OpenAI model discovery from
- * models.dev and uses this catalog when that request is unavailable.
- */
-export type CodexModelId =
-  | 'gpt-6-astra'
-  | 'gpt-6.1-sol'
-  | 'gpt-6-sol'
-  | 'gpt-6-luna'
-  | 'gpt-5.6-terra'
-  | 'gpt-5.6-luna'
-  | 'gpt-5.6-sol'
-  | 'gpt-5.5'
-  | 'gpt-5.4-mini';
-
-/** Every valid codex variant string: plain id, or id with a reasoning level. */
-export type CodexModelVariantString =
-  CodexModelId | `${CodexModelId}[reasoning=${CodexReasoningLevel}]`;
-
-const CODEX_MODEL_IDS: readonly CodexModelId[] = [
-  'gpt-6-astra',
-  'gpt-6.1-sol',
-  'gpt-6-sol',
-  'gpt-6-luna',
-  'gpt-5.6-terra',
-  'gpt-5.6-luna',
-  'gpt-5.6-sol',
-  'gpt-5.5',
-  'gpt-5.4-mini',
-];
-
-/**
- * Codex models that do not support `reasoning=none`:
- * - GPT-6 Astra: https://developers.openai.com/api/docs/models/gpt-6-astra
- * - GPT-6.1 Sol: https://developers.openai.com/api/docs/models/gpt-6.1-sol
- */
-const CODEX_MODELS_WITHOUT_NONE: ReadonlySet<CodexModelId> = new Set([
-  'gpt-6-astra',
-  'gpt-6.1-sol',
-]);
-const CODEX_MODEL_VARIANTS_WITHOUT_NONE = CODEX_MODEL_VARIANT_COMBINATIONS.filter(
-  (combination) => !('reasoning' in combination && combination.reasoning === 'none')
-);
-
-/**
- * Plain id (harness default) plus each model's supported reasoning levels.
- * Models in `CODEX_MODELS_WITHOUT_NONE` omit `reasoning=none`.
- */
-function codexModelVariants(): CodexModelVariantString[] {
-  return prefixCatalogModels(
-    'openai',
-    CODEX_MODEL_IDS.flatMap((id) =>
-      expandModelVariantCatalog(
-        [id],
-        CODEX_MODELS_WITHOUT_NONE.has(id)
-          ? CODEX_MODEL_VARIANTS_WITHOUT_NONE
-          : CODEX_MODEL_VARIANT_COMBINATIONS
-      )
-    )
-  ) as CodexModelVariantString[];
-}
-
-// ─── Catalog ────────────────────────────────────────────────────────────────
-
 export const HARNESS_MODEL_CATALOG: Record<CatalogBackedHarness, readonly string[]> = {
-  'codex-sdk': codexModelVariants(),
   'claude-sdk': claudeModelVariants(),
 };

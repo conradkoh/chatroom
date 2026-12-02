@@ -14,6 +14,7 @@ import { WorkQueueDeleteButton } from '../shared/WorkQueueDeleteButton';
 import { WorkQueueRow } from '../shared/WorkQueueRow';
 
 import { Button } from '@/components/ui/button';
+import { useIsCoarsePointer } from '@/hooks/useIsCoarsePointer';
 import { cn } from '@/lib/utils';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -105,6 +106,16 @@ function metaFor(elapsed: string, reorder: QueuedItemReorderProps | undefined): 
 
 // ─── Reorder controls ────────────────────────────────────────────────────────
 
+/**
+ * Handle copy for each pointer kind. Native HTML5 drag starts on every pointer;
+ * the touch copy names the tap-to-lift path as well because a finger cannot
+ * hover the grip to discover a drag, and a long press contends with a tap.
+ */
+function reorderHandleTitle(isCoarsePointer: boolean): string {
+  if (isCoarsePointer) return 'Drag to reorder, or tap to pick up and use Up, Down and Done';
+  return 'Drag to reorder, or press Space to pick up';
+}
+
 /** Drag handle: a `<span role="button">` because Firefox will not drag a `<button>`. */
 function ReorderHandle({
   messageId,
@@ -114,22 +125,28 @@ function ReorderHandle({
   reorder: QueuedItemReorderProps;
 }) {
   const state = reorder.state;
+  const isCoarsePointer = useIsCoarsePointer();
+  // `(pointer: coarse)` says the primary pointer is a finger, not that the user has
+  // no mouse: tablets with a trackpad, touchscreen laptops and touch-emulating
+  // browsers still drag. Gating this on the pointer kind took drag-to-reorder away
+  // from those users (PR #1880), so only the interaction phase gates it now.
+  const isDraggable = state === 'idle';
   return (
     <span
       role="button"
       tabIndex={state === 'locked' ? -1 : 0}
-      draggable={state === 'idle'}
+      draggable={isDraggable}
       ref={reorder.registerHandle}
       aria-label={`Reorder: position ${reorder.index + 1} of ${reorder.total}`}
       aria-pressed={state === 'lifted'}
       aria-disabled={state === 'locked' || undefined}
-      title="Drag to reorder, or press Space to pick up"
+      title={reorderHandleTitle(isCoarsePointer)}
       data-testid={`queued-reorder-handle-${messageId}`}
       onDragStart={reorder.onHandleDragStart}
       onDragEnd={reorder.onHandleDragEnd}
       onClick={reorder.onHandleActivate}
       onKeyDown={reorder.onHandleKeyDown}
-      className="flex h-9 w-7 touch-manipulation items-center justify-center text-chatroom-text-muted opacity-60 cursor-grab hover:bg-chatroom-bg-hover hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-chatroom-accent active:cursor-grabbing aria-pressed:bg-chatroom-accent/10 aria-pressed:text-chatroom-accent aria-pressed:opacity-100 aria-disabled:cursor-default aria-disabled:opacity-30"
+      className="flex h-9 w-7 touch-manipulation items-center justify-center text-chatroom-text-muted opacity-60 cursor-grab hover:bg-chatroom-bg-hover hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-chatroom-accent active:cursor-grabbing aria-pressed:bg-chatroom-accent/10 aria-pressed:text-chatroom-accent aria-pressed:opacity-100 aria-disabled:cursor-default aria-disabled:opacity-30 pointer-coarse:size-9 pointer-coarse:border pointer-coarse:border-chatroom-border-strong pointer-coarse:bg-chatroom-bg-tertiary pointer-coarse:text-chatroom-text-primary pointer-coarse:opacity-100"
     >
       <GripVertical size={14} aria-hidden />
     </span>
@@ -150,6 +167,18 @@ function handleSlot(messageId: string, reorder: QueuedItemReorderProps | undefin
     );
   }
   return <ReorderHandle messageId={messageId} reorder={reorder} />;
+}
+
+/** 9px label shown only on coarse pointers, where icons alone are ambiguous. */
+function CoarseLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <span
+      aria-hidden
+      className="hidden text-[9px] font-bold uppercase leading-none pointer-coarse:block"
+    >
+      {children}
+    </span>
+  );
 }
 
 /** Lift-mode actions: move within the list, commit, or cancel. */
@@ -186,31 +215,48 @@ function ReorderActions({ reorder }: { reorder: QueuedItemReorderProps }) {
         type="button"
         variant="ghost"
         size="icon-sm"
-        className="pointer-coarse:size-9"
+        className="pointer-coarse:h-9 pointer-coarse:w-auto pointer-coarse:min-w-9 pointer-coarse:flex-col pointer-coarse:gap-0 pointer-coarse:px-1"
         onClick={reorder.onDone}
         aria-label="Done"
         title="Done"
         data-testid="queued-move-done"
       >
         <Check />
+        <CoarseLabel>Done</CoarseLabel>
       </Button>
       <Button
         type="button"
         variant="ghost"
         size="icon-sm"
-        className="pointer-coarse:size-9"
+        className="pointer-coarse:h-9 pointer-coarse:w-auto pointer-coarse:min-w-9 pointer-coarse:flex-col pointer-coarse:gap-0 pointer-coarse:px-1"
         onClick={reorder.onCancel}
         aria-label="Cancel"
         title="Cancel"
         data-testid="queued-move-cancel"
       >
         <X />
+        <CoarseLabel>Cancel</CoarseLabel>
       </Button>
     </>
   );
 }
 
-/** Trailing controls: reorder actions while lifted, envelope + delete otherwise. */
+/**
+ * Non-interactive label shown in the trailing slot while a reorder write is in
+ * flight — no envelope controls, no delete, so a delete cannot race the write.
+ */
+function SavingLabel() {
+  return (
+    <span
+      className="px-1 text-[9px] font-bold uppercase tracking-wide text-chatroom-text-muted"
+      data-testid="queued-reorder-saving-label"
+    >
+      Saving
+    </span>
+  );
+}
+
+/** Trailing controls: reorder actions while lifted, saving label, envelope + delete otherwise. */
 function rowActions({
   message,
   reorder,
@@ -220,13 +266,19 @@ function rowActions({
   reorder: QueuedItemReorderProps | undefined;
   onDelete: () => Promise<void>;
 }) {
-  if (reorder?.state === 'lifted') return <ReorderActions reorder={reorder} />;
-  return (
-    <>
-      <QueuedMessageEnvelopeControls message={message} compact />
-      <WorkQueueDeleteButton onDelete={onDelete} />
-    </>
-  );
+  switch (reorder?.state) {
+    case 'lifted':
+      return <ReorderActions reorder={reorder} />;
+    case 'saving':
+      return <SavingLabel />;
+    default:
+      return (
+        <>
+          <QueuedMessageEnvelopeControls message={message} compact />
+          <WorkQueueDeleteButton onDelete={onDelete} />
+        </>
+      );
+  }
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────

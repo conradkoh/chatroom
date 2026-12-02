@@ -280,6 +280,17 @@ export interface DaemonMutableStateServiceShape {
   lastPushedModels: Ref.Ref<Record<string, string[]> | null>;
   lastPushedHarnessFingerprint: Ref.Ref<string | null>;
   /**
+   * Single-permit lock held for one complete model-discovery cycle:
+   * catalog fetch → discovery → commit(s). Two cycles must not read sources at
+   * the same time, or a slower older cycle could publish over a newer one.
+   * Harnesses still discover concurrently *inside* a cycle.
+   *
+   * Acquisition order is always this cycle lock first, then `modelsPushLock`.
+   * Nothing outside these cycles acquires `modelsPushLock`, so the order is
+   * never inverted, and no per-harness commit reacquires the cycle lock.
+   */
+  modelsRefreshLock: Semaphore.Semaphore;
+  /**
    * Single-permit lock held for every read → merge → push → commit of the
    * model snapshot. The backend replaces the whole availableModels map on each
    * push, so two pushes built from the same snapshot would drop each other's
@@ -307,6 +318,7 @@ export function DaemonMutableStateServiceLive(init: {
   return Layer.succeed(DaemonMutableStateService, {
     lastPushedModels: Ref.makeUnsafe(init.lastPushedModels),
     lastPushedHarnessFingerprint: Ref.makeUnsafe(init.lastPushedHarnessFingerprint),
+    modelsRefreshLock: Semaphore.makeUnsafe(1),
     modelsPushLock: Semaphore.makeUnsafe(1),
   });
 }
