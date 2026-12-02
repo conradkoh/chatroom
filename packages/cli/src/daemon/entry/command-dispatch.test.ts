@@ -41,6 +41,7 @@ vi.mock('../../api.js', () => ({
       register: 'mock-register',
       daemonHeartbeat: 'mock-daemonHeartbeat',
       refreshCapabilities: 'mock-refreshCapabilities',
+      reportCapabilitiesRefreshResult: 'mock-reportCapabilitiesRefreshResult',
     },
     gitCloneRequests: {
       reportProgress: 'mock-gitCloneReportProgress',
@@ -502,6 +503,86 @@ describe('dispatchCommandEventEffect daemon.gitRefresh', () => {
 
     await runDispatch(dispatchCommandEventEffect(event, tracker, nativeDelivery), overrides);
     expect(workspaceService.refresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('dispatchCommandEventEffect daemon.refreshCapabilities', () => {
+  const REFRESH = 'mock-refreshCapabilities';
+  const REPORT = 'mock-reportCapabilitiesRefreshResult';
+
+  const sessionConfig = {
+    machineId: 'test-machine-id',
+    hostname: 'test-host',
+    os: 'darwin',
+    registeredAt: '2026-01-01T00:00:00Z',
+    lastSyncedAt: '2026-01-01T00:00:00Z',
+    availableHarnesses: [] as any[],
+    harnessVersions: {},
+  } as any;
+
+  const refreshEvent = {
+    _id: 'evt-refresh-1',
+    type: 'daemon.refreshCapabilities',
+    batchId: 'batch-1',
+  } as any;
+
+  /** Dispatch one refresh command through the real handler chain. */
+  async function dispatchRefresh(mutation: ReturnType<typeof vi.fn>) {
+    const { dispatchCommandEventEffect } = await import('./command-dispatch.js');
+    await runDispatch(
+      dispatchCommandEventEffect(refreshEvent, createDedupTracker(), nativeDelivery),
+      withDeps(createMockDaemonDeps({ backend: { mutation, query: vi.fn() } }), {
+        config: sessionConfig,
+        lastPushedModels: null,
+        lastPushedHarnessFingerprint: null,
+      })
+    );
+  }
+
+  it('re-issues the report without modelCounts when an old backend rejects the field', async () => {
+    const reportCalls: Record<string, any>[] = [];
+    const mutation = vi.fn(async (ref: unknown, args: any) => {
+      if (ref === REFRESH) return { modelCounts: { 'codex-sdk': 61 } };
+      if (ref === REPORT) {
+        reportCalls.push(args);
+        if (args.modelCounts !== undefined) {
+          // What Convex throws for an argument the deployed validator lacks.
+          throw new Error(
+            'Object contains extra field `modelCounts` that is not in the validator.'
+          );
+        }
+        return { ok: true, duplicate: false };
+      }
+      return undefined;
+    });
+
+    await dispatchRefresh(mutation);
+
+    expect(reportCalls).toHaveLength(2);
+    expect(reportCalls[0]).toMatchObject({ modelCounts: { 'codex-sdk': 61 } });
+    expect(reportCalls[1]).toMatchObject({ batchId: 'batch-1', status: 'completed' });
+    expect(reportCalls[1]).not.toHaveProperty('modelCounts');
+  });
+
+  it('sends the counts once when the backend accepts them', async () => {
+    const reportCalls: Record<string, any>[] = [];
+    const mutation = vi.fn(async (ref: unknown, args: any) => {
+      if (ref === REFRESH) return { modelCounts: { 'codex-sdk': 61 } };
+      if (ref === REPORT) {
+        reportCalls.push(args);
+        return { ok: true, duplicate: false };
+      }
+      return undefined;
+    });
+
+    await dispatchRefresh(mutation);
+
+    expect(reportCalls).toHaveLength(1);
+    expect(reportCalls[0]).toMatchObject({
+      batchId: 'batch-1',
+      status: 'completed',
+      modelCounts: { 'codex-sdk': 61 },
+    });
   });
 });
 
