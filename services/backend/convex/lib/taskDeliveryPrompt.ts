@@ -30,7 +30,7 @@ import { getTeamRolesFromChatroom } from '../../src/domain/usecase/chatroom/get-
 import type { TaskStatus } from '../../src/domain/usecase/task/transition-task';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
-import { isPromptRecordCaptureEnabled } from '../promptRecords';
+import { isPromptRecordCaptureEnabled, promptRecordIncludesText } from '../promptRecords';
 
 const config = getConfig();
 
@@ -139,6 +139,7 @@ export interface BuildTaskDeliveryPromptArgs {
 
 interface DeliveryMessage extends SourceMessageAttachmentFields {
   _id: Id<'chatroom_messages'> | Id<'chatroom_messageQueue'>;
+  _creationTime: number;
   senderRole: string;
   content: string;
 }
@@ -195,6 +196,10 @@ function resolveDeliveryModePolicy(task: Doc<'chatroom_tasks'>): DeliveryModePol
   return { conversationMode: resolvePersistedModePolicy(task) };
 }
 
+function promptRecordHintIncludeText(message: DeliveryMessage): boolean {
+  return isPromptRecordCaptureEnabled() && promptRecordIncludesText(message._creationTime);
+}
+
 /**
  * The optional capture hint. Present only when the resolved source is a concrete
  * `chatroom_messages` row in this room whose links round-trip through the task:
@@ -212,8 +217,10 @@ function resolvePromptRecordHint(input: {
   if (message._id !== task.sourceMessageId) return undefined;
   return {
     messageId: task.sourceMessageId,
-    // Offered even when capture is disabled: a new client still confirms delivery metadata.
-    includeText: isPromptRecordCaptureEnabled(),
+    // Source **and era** (design `## Shared contracts`): a message written before the
+    // activation cutoff gains nothing from text, because the write discards it. The hint
+    // is still offered, so a new client confirms delivery metadata for that row.
+    includeText: promptRecordHintIncludeText(message),
   };
 }
 

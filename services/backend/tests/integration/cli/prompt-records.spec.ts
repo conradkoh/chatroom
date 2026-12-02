@@ -312,6 +312,36 @@ describe('getTaskDeliveryPrompt hint', () => {
     expect(off.promptRecord).toEqual({ messageId, includeText: false });
   });
 
+  test('offers text only for a message created after the activation cutoff', async () => {
+    const sessionId = await newOwner();
+    const chatroomId = await createRoom(sessionId);
+
+    // Cutoff ahead of "now": the handoff written next predates activation, so the source is
+    // eligible but there is nothing to send. `includeText` must already say so.
+    vi.stubEnv(CAPTURE_ENV, String(Date.now() + 86_400_000));
+    const { messageId, taskId } = await sendHandoff(sessionId, chatroomId, 'planner', 'builder');
+
+    const before = await t.query(api.messages.getTaskDeliveryPrompt, {
+      sessionId,
+      chatroomId,
+      role: 'builder',
+      taskId,
+      messageId,
+    });
+    expect(before.promptRecord).toEqual({ messageId, includeText: false });
+
+    // Capture active and the same message now postdates the cutoff: text is offered.
+    vi.stubEnv(CAPTURE_ENV, '1');
+    const after = await t.query(api.messages.getTaskDeliveryPrompt, {
+      sessionId,
+      chatroomId,
+      role: 'builder',
+      taskId,
+      messageId,
+    });
+    expect(after.promptRecord).toEqual({ messageId, includeText: true });
+  });
+
   test('omits the hint when the resolved source is a queue row', async () => {
     const sessionId = await newOwner();
     const chatroomId = await createRoom(sessionId);
