@@ -1264,6 +1264,138 @@ describe('OpenCodeSdkAgentService', () => {
     });
   });
 
+  describe('system prompt and delivery observation', () => {
+    beforeEach(() => {
+      vi.mocked(OpenCode.make).mockReset();
+    });
+
+    it('observes the dedicated system instruction and the accepted deferred turn', async () => {
+      const child = makeFakeChild(4321);
+      const deps = createMockDeps({ spawn: vi.fn().mockReturnValue(child) });
+      const sdk = stubSdkClient();
+      const service = new OpenCodeSdkAgentService(deps);
+      const onSystemPromptObserved = vi.fn();
+      const onDeliveryObserved = vi.fn();
+
+      const spawnPromise = service.spawn({
+        ...spawnOptions({ systemPrompt: 'SYS-BYTES', prompt: 'bootstrap' }),
+        deferInitialTurn: true,
+        onSystemPromptObserved,
+      });
+      child.stdout.emit('data', Buffer.from('opencode server listening on http://127.0.0.1:1\n'));
+      const result = await spawnPromise;
+
+      expect(onSystemPromptObserved).not.toHaveBeenCalled();
+
+      await service.resumeTurn(result.pid, 'TASK-BYTES', onDeliveryObserved);
+
+      expect(onSystemPromptObserved).toHaveBeenCalledTimes(1);
+      expect(onSystemPromptObserved).toHaveBeenCalledWith({
+        observedAt: expect.any(Number),
+        body: { kind: 'dedicated_system', text: 'SYS-BYTES' },
+      });
+      expect(onSystemPromptObserved.mock.calls[0]![0].body.text).toBe(
+        sdk.instructionPut.mock.calls[0]![0].value
+      );
+
+      expect(onDeliveryObserved).toHaveBeenCalledTimes(1);
+      expect(onDeliveryObserved).toHaveBeenCalledWith({
+        text: 'TASK-BYTES',
+        observedAt: expect.any(Number),
+      });
+      expect(onDeliveryObserved.mock.calls[0]![0].text).toBe(sdk.prompt.mock.calls[0]![0].text);
+      expect(onSystemPromptObserved.mock.invocationCallOrder[0]).toBeLessThan(
+        onDeliveryObserved.mock.invocationCallOrder[0]!
+      );
+
+      void service.stop(result.pid);
+    });
+
+    it('resets to an explicit none on the fresh-session fallback and reports the fallback delivery', async () => {
+      const child = makeFakeChild(4321);
+      const deps = createMockDeps({ spawn: vi.fn().mockReturnValue(child) });
+      const sdk = stubSdkClient();
+      const service = new OpenCodeSdkAgentService(deps);
+      const onSystemPromptObserved = vi.fn();
+      const onDeliveryObserved = vi.fn();
+
+      const spawnPromise = service.spawn({
+        ...spawnOptions({ systemPrompt: 'SYS-BYTES', prompt: 'bootstrap' }),
+        deferInitialTurn: true,
+        onSystemPromptObserved,
+      });
+      child.stdout.emit('data', Buffer.from('opencode server listening on http://127.0.0.1:1\n'));
+      const result = await spawnPromise;
+
+      sharedPromptFn.mockRejectedValueOnce(new Error('session not found')).mockResolvedValue({});
+      sharedCreateFn.mockResolvedValue({ id: 'sess-2' });
+
+      await service.resumeTurn(result.pid, 'FALLBACK-TASK', onDeliveryObserved);
+
+      expect(onSystemPromptObserved.mock.calls.map((call) => call[0].body)).toEqual([
+        { kind: 'dedicated_system', text: 'SYS-BYTES' },
+        { kind: 'none' },
+      ]);
+      expect(onDeliveryObserved).toHaveBeenCalledTimes(1);
+      expect(onDeliveryObserved).toHaveBeenCalledWith({
+        text: 'FALLBACK-TASK',
+        observedAt: expect.any(Number),
+      });
+      expect(onDeliveryObserved.mock.calls[0]![0].text).toBe(sdk.prompt.mock.calls.at(-1)![0].text);
+    });
+
+    it('supplies no evidence when resumeTurn has no session metadata', async () => {
+      const sessionStore = new InMemorySessionMetadataStore();
+      const child = makeFakeChild(4321);
+      const deps = createMockDeps({
+        spawn: vi.fn().mockReturnValue(child),
+        sessionMetadataStore: sessionStore,
+      });
+      stubSdkClient();
+      const service = new OpenCodeSdkAgentService(deps);
+      const onSystemPromptObserved = vi.fn();
+      const onDeliveryObserved = vi.fn();
+
+      const spawnPromise = service.spawn({
+        ...spawnOptions({ systemPrompt: 'SYS-BYTES', prompt: 'bootstrap' }),
+        deferInitialTurn: true,
+        onSystemPromptObserved,
+      });
+      child.stdout.emit('data', Buffer.from('opencode server listening on http://127.0.0.1:1\n'));
+      const result = await spawnPromise;
+
+      sessionStore.remove('sess-1');
+
+      await service.resumeTurn(result.pid, 'TASK-BYTES', onDeliveryObserved);
+
+      expect(onSystemPromptObserved).not.toHaveBeenCalled();
+      expect(onDeliveryObserved).not.toHaveBeenCalled();
+    });
+
+    it('keeps the captured task text out of the opencode session metadata', async () => {
+      const sessionStore = new InMemorySessionMetadataStore();
+      const child = makeFakeChild(4321);
+      const deps = createMockDeps({
+        spawn: vi.fn().mockReturnValue(child),
+        sessionMetadataStore: sessionStore,
+      });
+      stubSdkClient();
+      const service = new OpenCodeSdkAgentService(deps);
+
+      const spawnPromise = service.spawn({
+        ...spawnOptions({ systemPrompt: 'SYS-BYTES', prompt: 'bootstrap' }),
+        deferInitialTurn: true,
+        onSystemPromptObserved: vi.fn(),
+      });
+      child.stdout.emit('data', Buffer.from('opencode server listening on http://127.0.0.1:1\n'));
+      const result = await spawnPromise;
+
+      await service.resumeTurn(result.pid, 'TASK-BYTES', vi.fn());
+
+      expect(JSON.stringify(sessionStore.get('sess-1'))).not.toContain('TASK-BYTES');
+    });
+  });
+
   describe('session event forwarder', () => {
     it('C-E1: spawn happy path calls event.subscribe once after session.create', async () => {
       const child = makeFakeChild(9001);

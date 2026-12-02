@@ -69,7 +69,14 @@ import {
   type BreakoutExecTargetResolver,
 } from '../../../breakout/breakout-exec-target.js';
 import { createDockerCli, type DockerCli } from '../../../breakout/docker-cli.js';
-import type { SpawnContext, SpawnOptions, SpawnResult } from '../remote-agent-service.js';
+import {
+  reportObservation,
+  type DeliveryObservedCallback,
+  type SpawnContext,
+  type SpawnOptions,
+  type SpawnResult,
+  type SystemPromptObservation,
+} from '../remote-agent-service.js';
 import type { TurnCompletionResult } from '../turn-completion.js';
 
 export type OpenCodeSdkAgentServiceDeps = CLIAgentServiceDeps & {
@@ -137,6 +144,11 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
   private readonly outputCallbacksByPid = new Map<number, (() => void)[]>();
   /** Per-pid typed activity emitters — shared across turns and forwarder replacement. */
   private readonly activityEmittersByPid = new Map<number, HarnessActivityEmitter>();
+  /** Per-pid system-observation sink supplied by this launch's spawn options. In memory only. */
+  private readonly systemObserversByPid = new Map<
+    number,
+    (observation: SystemPromptObservation) => void
+  >();
   readonly id = 'opencode-sdk';
   readonly displayName = 'OpenCode (SDK)';
   protected readonly listModelsHarnessId = 'opencode-sdk';
@@ -259,6 +271,7 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
       this.sessionStore.remove(meta.sessionId);
     }
     this.stopContainerServe(pid);
+    this.systemObserversByPid.delete(pid);
     await super.stop(pid);
   }
 
@@ -486,6 +499,7 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
           this.outputCallbacksByPid.delete(pid);
           this.activityEmittersByPid.delete(pid);
           this.containerServeChildren.delete(pid);
+          this.systemObserversByPid.delete(pid);
           this.deleteProcess(pid);
           cb({ code, signal, context });
         });
@@ -643,6 +657,7 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
     args.forwarder?.stop();
     args.childProcess.kill();
     this.containerServeChildren.delete(args.pid);
+    this.systemObserversByPid.delete(args.pid);
     if (args.sessionId) this.sessionStore.remove(args.sessionId);
   }
 
@@ -660,6 +675,7 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
     /** The directory the fresh session is created in: `/workspace` for a room, else the host path. */
     clientDirectory: string | undefined;
     prompt: string;
+    onDeliveryObserved?: DeliveryObservedCallback | undefined;
     oldSessionId?: string | undefined;
   }): Promise<void> {
     const model = requireHarnessModel(args.model, 'opencode-sdk resume fallback');
@@ -687,6 +703,13 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
       throw new Error('Failed to create session during resume fallback');
     }
     const newSessionId = sessionCreateResult.id;
+
+    // A fresh provider session receives the task with no Chatroom instruction entry: reset this
+    // launch's system evidence explicitly instead of letting the abandoned session's text stand.
+    reportObservation(this.systemObserversByPid.get(args.pid), {
+      observedAt: Date.now(),
+      body: { kind: 'none' },
+    });
 
     const { emitLogLine } = this.createLogLineEmitter();
     const pidOutputCallbacks = this.outputCallbacksByPid.get(args.pid) ?? [];
@@ -738,7 +761,12 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
     });
 
     activityEmitter.beginTurn();
+    const dispatchedAt = Date.now();
     await this.promptSession(client, newSessionId, args.prompt);
+    reportObservation(args.onDeliveryObserved, {
+      text: args.prompt,
+      observedAt: dispatchedAt,
+    });
   }
 
   async spawn(options: SpawnOptions): Promise<SpawnResult> {
@@ -762,6 +790,10 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
       resolvedConvexUrl: options.resolvedConvexUrl,
       room,
     });
+
+    if (options.onSystemPromptObserved) {
+      this.systemObserversByPid.set(pid, options.onSystemPromptObserved);
+    }
 
     let sessionId: string | undefined;
     let forwarder: SessionEventForwarderHandle | undefined;
@@ -813,7 +845,12 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
       } else {
         activityEmitter.beginTurn();
         if (roleSystem) {
+          const systemObservedAt = Date.now();
           await this.setSystemInstruction(client, sessionId, roleSystem);
+          reportObservation(this.systemObserversByPid.get(pid), {
+            observedAt: systemObservedAt,
+            body: { kind: 'dedicated_system', text: roleSystem },
+          });
         }
         await this.promptSession(client, sessionId, prompt);
       }
@@ -852,12 +889,17 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
     });
   }
 
-  async resumeTurn(pid: number, prompt: string): Promise<void> {
+  async resumeTurn(
+    pid: number,
+    prompt: string,
+    onDeliveryObserved?: DeliveryObservedCallback
+  ): Promise<void> {
     const meta = this.sessionStore.findByPid(pid);
     if (!meta) {
       process.stderr.write(
         `[${new Date().toISOString()}] opencode-sdk resumeTurn: no metadata for pid=${pid}, skipping\n`
       );
+      // No metadata is no evidence: no system observation and no delivery observation.
       return;
     }
 
@@ -877,12 +919,19 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
 
     try {
       if (deferredSystem) {
+        const systemObservedAt = Date.now();
         await this.setSystemInstruction(client, meta.sessionId, deferredSystem);
+        reportObservation(this.systemObserversByPid.get(pid), {
+          observedAt: systemObservedAt,
+          body: { kind: 'dedicated_system', text: deferredSystem },
+        });
       }
+      const dispatchedAt = Date.now();
       await this.promptSession(client, meta.sessionId, prompt);
       if (deferredSystem) {
         this.sessionStore.upsert({ ...meta, deferredSystemPrompt: undefined });
       }
+      reportObservation(onDeliveryObserved, { text: prompt, observedAt: dispatchedAt });
     } catch (err) {
       this.writeRoleError(meta.role, 'resume-fallback', err, '— starting fresh session');
       await this.startFreshSessionOnServe({
@@ -895,6 +944,7 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
         // `/workspace` for a room, the host path for a host session, older metadata included.
         clientDirectory: meta.clientDirectory ?? meta.workingDir,
         prompt,
+        onDeliveryObserved,
         oldSessionId: meta.sessionId,
       });
     }
