@@ -648,6 +648,44 @@ describe('openAntigravitySidecar', () => {
     }
   });
 
+  it('redacts the credential from a provider failure, a startup detail and stderr', async () => {
+    const secret = 'gemini-key-for-redaction';
+    const { sidecar, diagnostics } = await openStarted({
+      FAKE_SECRET: secret,
+      GEMINI_API_KEY: secret,
+      FAKE_TURN: 'secret-error',
+    });
+
+    const { completion } = await sidecar.startTurn({
+      turnId: 1,
+      prompt: 'x',
+      onEvent: () => {},
+    });
+    const terminal = await completion;
+    if (terminal.status === 'completed') throw new Error('expected a failed turn');
+    expect(terminal.error.message).toContain('[redacted]');
+    expect(terminal.error.message).not.toContain(secret);
+
+    await waitUntil(() => diagnostics.some((line) => line.includes('[redacted]')));
+    for (const line of diagnostics) expect(line).not.toContain(secret);
+
+    const failing = openAntigravitySidecar({
+      cwd: process.cwd(),
+      env: baseEnv({ FAKE_SECRET: secret, GEMINI_API_KEY: secret, FAKE_START: 'secret-fail' }),
+      spawn: fixtureSpawn(),
+    });
+    openSidecars.push(failing);
+    let rejection = '';
+    try {
+      await failing.start({ model: MODEL, systemPrompt: 'x' });
+      throw new Error('expected the startup to fail');
+    } catch (error) {
+      rejection = error instanceof Error ? error.message : String(error);
+    }
+    expect(rejection).toContain('[redacted]');
+    expect(rejection).not.toContain(secret);
+  });
+
   it('closes gracefully and idempotently, removing its scratch directory', async () => {
     const { sidecar, diagnostics } = await openStarted({ FAKE_SHUTDOWN: 'graceful' });
     await waitUntil(() => diagnostics.some((line) => line.includes('fixture:start ')));

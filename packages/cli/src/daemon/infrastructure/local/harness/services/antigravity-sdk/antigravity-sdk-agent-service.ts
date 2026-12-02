@@ -161,7 +161,7 @@ function providerReason(error: SidecarError): string | null {
   return classification === null ? null : providerUnavailableAgentEndReason(classification.reason);
 }
 
-/** Bounded, actionable failure text. The sidecar already redacts the credential. */
+/** Bounded, actionable failure text. The binding redacts the credential from child text. */
 function describeTurnFailure(error: SidecarError, model: string): string {
   switch (error.kind) {
     case 'validation':

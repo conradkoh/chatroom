@@ -342,7 +342,7 @@ export function openAntigravitySidecar(options: {
   }
 
   function emitStderr(raw: string): void {
-    const line = sanitizeDiagnosticLine(raw, secret);
+    const line = redactChildText(raw);
     if (line.length === 0) return;
     stderrTail.push(line);
     while (stderrTail.length > MAX_STDERR_LINES) stderrTail.shift();
@@ -353,6 +353,24 @@ export function openAntigravitySidecar(options: {
         // A subscriber must never break the transport.
       }
     }
+  }
+
+  /**
+   * The design keeps the credential out of every forwarded string. `protocol.ts`
+   * stays secret-free, so the binding — the only place the key is known — applies
+   * it to child-supplied text before that text reaches a log line or a terminal.
+   */
+  function redactChildText(text: string): string {
+    return sanitizeDiagnosticLine(text, secret);
+  }
+
+  /** Terminal text is child-supplied: bound and redact it before it leaves. */
+  function redactTerminal(terminal: TurnTerminal): TurnTerminal {
+    if (terminal.status === 'completed') return terminal;
+    return {
+      ...terminal,
+      error: { ...terminal.error, message: redactChildText(terminal.error.message) },
+    };
   }
 
   // frame decoding is serialized so a fast terminal cannot overtake a turn ACK
@@ -401,7 +419,7 @@ export function openAntigravitySidecar(options: {
     pending.delete(frame.id);
     clearTimeout(entry.timer);
     if (frame.error) {
-      entry.reject(new Error(describeRpcError(frame.error)));
+      entry.reject(new Error(redactChildText(describeRpcError(frame.error))));
       return;
     }
     entry.resolve(frame.result);
@@ -431,7 +449,7 @@ export function openAntigravitySidecar(options: {
       dispatchEvent(notification.event);
       return;
     }
-    settleTurn(notification.terminal);
+    settleTurn(redactTerminal(notification.terminal));
   }
 
   function dispatchEvent(event: TurnEvent): void {
@@ -466,8 +484,8 @@ export function openAntigravitySidecar(options: {
   }
 
   function messageOf(error: unknown): string {
-    if (error instanceof SidecarProtocolError) return sanitizeDiagnosticLine(error.message, secret);
-    if (error instanceof Error) return sanitizeDiagnosticLine(error.message, secret);
+    if (error instanceof SidecarProtocolError) return redactChildText(error.message);
+    if (error instanceof Error) return redactChildText(error.message);
     return 'The Antigravity sidecar protocol failed.';
   }
 

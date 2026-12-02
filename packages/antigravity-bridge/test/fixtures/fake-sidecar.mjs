@@ -194,6 +194,15 @@ function runSession() {
       );
       return;
     }
+    if (mode === 'secret-fail') {
+      writeFrame(
+        errorResponse(id, -32002, 'The Antigravity session could not start.', {
+          kind: 'validation',
+          message: `Antigravity rejected API key ${SECRET}.`,
+        })
+      );
+      return;
+    }
     started = true;
     writeFrame(response(id, { protocolVersion: 1 }));
     if (process.env.FAKE_DESCENDANT === '1') {
@@ -332,6 +341,22 @@ function runSession() {
             status: 'failed',
             error: { kind: 'quota', message: 'Quota exhausted for this project.' },
             stopReason: 'QUOTA_EXHAUSTED',
+            sessionUsable: true,
+          })
+        );
+        activeTurn = null;
+        return;
+      }
+      case 'secret-error': {
+        writeFrame(
+          notification('turn.failed', {
+            turnId,
+            status: 'failed',
+            error: {
+              kind: 'validation',
+              message: `Provider rejected the request: API key ${SECRET} is invalid.`,
+              httpStatus: 401,
+            },
             sessionUsable: true,
           })
         );

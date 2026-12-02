@@ -13,11 +13,6 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { SpawnResult, SpawnOptions } from '../remote-agent-service.js';
-import { createSpawnPrompt } from '../spawn-prompt.js';
-import type { TurnCompletionResult } from '../turn-completion.js';
-import { AntigravitySdkAgentService } from './index.js';
-import type { AntigravitySdkAgentServiceDeps } from './index.js';
 import {
   ANTIGRAVITY_FIXTURE_PATH,
   antigravityFixtureEnv,
@@ -27,6 +22,11 @@ import {
   waitUntil,
   type AntigravityFixtureSpawn,
 } from '../../../../../../testing/antigravity-sidecar-fixture.js';
+import type { SpawnResult, SpawnOptions } from '../remote-agent-service.js';
+import { createSpawnPrompt } from '../spawn-prompt.js';
+import type { TurnCompletionResult } from '../turn-completion.js';
+import type { AntigravitySdkAgentServiceDeps } from './antigravity-sdk-agent-service.js';
+import { AntigravitySdkAgentService } from './index.js';
 
 const MODEL = 'gemini-4-hydrogen';
 const MISSING_KEY_MESSAGE =
@@ -424,6 +424,24 @@ describe('AntigravitySdkAgentService turns', () => {
     await waitUntil(() => collected.turnResults.length === 1, 5000, 'the budget failure');
     expect(collected.turnResults[0]?.status).toBe('failed');
     expect(collected.logLines.filter((line) => line.includes('provider_'))).toEqual([]);
+  });
+
+  it('keeps the credential out of the log lines for a provider failure', async () => {
+    const secret = 'gemini-key-in-room-log';
+    const { service } = createHarness({
+      FAKE_SECRET: secret,
+      GEMINI_API_KEY: secret,
+      FAKE_TURN: 'secret-error',
+    });
+    const result = await service.spawn(spawnOptions({ deferInitialTurn: true }));
+    track(service, result.pid);
+    const collected = collect(result);
+
+    await service.resumeTurn(result.pid, 'x');
+    await waitUntil(() => collected.turnResults.length === 1, 5000, 'the failed turn');
+    expect(collected.logLines.some((line) => line.includes('run-error'))).toBe(true);
+    expect(collected.logLines.some((line) => line.includes('[redacted]'))).toBe(true);
+    for (const line of collected.logLines) expect(line).not.toContain(secret);
   });
 });
 
