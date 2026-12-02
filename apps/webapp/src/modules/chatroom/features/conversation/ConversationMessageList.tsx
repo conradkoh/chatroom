@@ -68,22 +68,34 @@ const ConversationRow = memo(function ConversationRow({
 });
 
 /**
- * Mounts the eligibility provider only when a row could ever ask about a record.
- * The static timeline harness and the pinned conversation-list fixtures render
- * without a Convex provider, so an unconditional provider would break them.
+ * Mounts the eligibility provider when **any** row could ever ask about a record.
+ *
+ * The gate is "any shape candidate", not "any user row": a page made only of agent rows must
+ * still confirm the handoff whose details dialog asks for it (prd R1). Only the page-level
+ * requests are restricted to user ids, so a team row is never requested before its dialog
+ * opens. The static timeline harness (`src/app/test/timeline-handoff-collapse`) and the pinned
+ * conversation-list fixtures render without a Convex provider, so an unconditional provider
+ * would break them.
+ *
+ * `key={chatroomId}` makes a room change a remount, so an in-flight batch from the previous
+ * room can never merge into the next room's availability set.
  */
 function MaybePromptAvailability({
   chatroomId,
-  candidateMessageIds,
+  mountProvider,
   children,
 }: {
   chatroomId: string;
+  mountProvider: boolean;
+  /** Page-level request set, owned by `ConversationRows`; part of the mount contract. */
   candidateMessageIds: readonly string[];
   children: ReactNode;
 }) {
-  if (candidateMessageIds.length === 0) return <>{children}</>;
+  if (!mountProvider) return <>{children}</>;
   return (
-    <PromptAvailabilityProvider chatroomId={chatroomId}>{children}</PromptAvailabilityProvider>
+    <PromptAvailabilityProvider key={chatroomId} chatroomId={chatroomId}>
+      {children}
+    </PromptAvailabilityProvider>
   );
 }
 
@@ -198,15 +210,20 @@ export function ConversationMessageList({
     // The effect keys on the length; `events` itself is not read here.
   }, [events.length, controller]);
 
-  // Shape-only candidates: `listDeliveredMessageIds` remains the authority, and the
-  // provider mounts only when at least one user row could ever show the control.
-  const userCandidateIds = useMemo(
-    () =>
-      events
-        .filter((event) => event.kind === 'user_message' && isPromptRecordCandidate(event.message))
-        .map((event) => event.message._id),
-    [events]
-  );
+  // Two answers from a single pass over the page: whether a provider is needed at all (any
+  // shape candidate, so an agent-only page can still confirm the handoff its dialog opens —
+  // prd R1), and which ids this page itself may ask about (user rows only; a team row is
+  // requested by its own details dialog). `listDeliveredMessageIds` stays the authority.
+  const { mountAvailability, userCandidateIds } = useMemo(() => {
+    const userIds: string[] = [];
+    let mountProvider = false;
+    for (const event of events) {
+      if (!isPromptRecordCandidate(event.message)) continue;
+      mountProvider = true;
+      if (event.kind === 'user_message') userIds.push(event.message._id);
+    }
+    return { mountAvailability: mountProvider, userCandidateIds: userIds };
+  }, [events]);
 
   if (events.length === 0) {
     return (
@@ -230,7 +247,11 @@ export function ConversationMessageList({
         style={TIMELINE_SCROLL_CONTAINER_STYLE}
         data-testid="conversation-message-list"
       >
-        <MaybePromptAvailability chatroomId={chatroomId} candidateMessageIds={userCandidateIds}>
+        <MaybePromptAvailability
+          chatroomId={chatroomId}
+          mountProvider={mountAvailability}
+          candidateMessageIds={userCandidateIds}
+        >
           <ConversationRows
             events={events}
             chatroomId={chatroomId}
