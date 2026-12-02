@@ -1,5 +1,3 @@
-// fallow-ignore-file unused-file
-// Wired into the timeline in the following commits.
 import type { api } from '@workspace/backend/convex/_generated/api';
 import type { FunctionReturnType } from 'convex/server';
 
