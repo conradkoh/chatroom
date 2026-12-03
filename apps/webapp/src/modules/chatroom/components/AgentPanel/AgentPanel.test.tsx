@@ -139,6 +139,56 @@ describe('AgentPanel', () => {
     expect(screen.queryByTestId('team-selector')).toBeNull();
   });
 
+  it('renders the agent-action feedback directly under the toolbar and dismisses it', () => {
+    const onDismiss = vi.fn();
+    render(
+      <AgentPanel
+        {...panelProps}
+        teamStructure={duoStructure}
+        defaultTeamId="duo"
+        teams={[
+          {
+            id: 'duo',
+            name: 'Duo',
+            description: '',
+            roles: ['planner', 'builder'],
+            entryPoint: 'planner',
+          },
+        ]}
+        onTeamChange={() => {}}
+        agentActionFeedback={{
+          id: 1,
+          tone: 'warning',
+          title: 'Started 2 of 3 agents',
+          items: ['builder: No favourite for this team on this machine'],
+        }}
+        onDismissAgentActionFeedback={onDismiss}
+      />
+    );
+
+    const slot = screen.getByTestId('agent-action-feedback');
+    expect(slot).toHaveTextContent('Started 2 of 3 agents');
+    expect(slot).toHaveClass('text-[10px]', 'leading-4', 'mx-3', 'my-2');
+
+    fireEvent.click(within(slot).getByRole('button', { name: 'Dismiss' }));
+
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders the agent-action slot in a read-only panel when a draft exists', () => {
+    render(
+      <AgentPanel
+        {...panelProps}
+        teamStructure={duoStructure}
+        teamName="Duo"
+        agentActionFeedback={{ id: 2, tone: 'info', message: 'Team switched to Duo.' }}
+      />
+    );
+
+    expect(screen.getByTestId('agent-team-read-only')).toBeInTheDocument();
+    expect(screen.getByTestId('agent-action-feedback')).toHaveTextContent('Team switched to Duo.');
+  });
+
   it('groups the apply-top-favourites button with the quick actions in the team toolbar', () => {
     render(
       <AgentPanel

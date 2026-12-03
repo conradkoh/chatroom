@@ -36,6 +36,7 @@ import {
 import { TeamSelectorDropdown } from './AgentPanel/TeamSelectorDropdown';
 import { SIDEBAR_PREVIEW_LIMIT, SidebarSection } from './sidebar/SidebarSection';
 
+import { InlineFeedback, type Feedback } from '@/components/inline-feedback';
 import { ChatroomLoader } from '@/components/ui/chatroom-loader';
 
 interface AgentPanelProps {
@@ -48,7 +49,14 @@ interface AgentPanelProps {
   teamId: string | undefined;
   defaultTeamId: string | undefined;
   teams: readonly TeamConfigEntry[] | undefined;
-  onTeamChange: ((team: TeamConfigEntry) => Promise<void>) | undefined;
+  onTeamChange: ((team: TeamConfigEntry) => void) | undefined;
+  /** The team picker's trigger, so a closed confirmation can return focus to it. */
+  teamTriggerRef?: RefObject<HTMLButtonElement | null>;
+  /** True while the guarded team switch is checking or committing. */
+  isTeamSwitchBusy?: boolean;
+  /** Start-all/switch outcome shown directly under the team toolbar. */
+  agentActionFeedback?: Feedback | null;
+  onDismissAgentActionFeedback?: () => void;
   agentConfigs: AgentConfig[];
   /** Opens the single-agent config modal for this role (any agent row). */
   onOpenAgent: (role: string) => void;
@@ -120,6 +128,7 @@ const AgentSidebarInfo = memo(function AgentSidebarInfo({
 /** A single agent row in the AgentPanel sidebar. Extracted as a proper component so
  *  React can correctly reconcile keyed list items — keys must be on elements directly
  *  returned from `.map()`, not inside helper functions. */
+// fallow-ignore-next-line complexity
 const AgentSidebarRow = memo(function AgentSidebarRow({
   role,
   agentStatus,
@@ -176,6 +185,7 @@ const AgentSidebarRow = memo(function AgentSidebarRow({
 
 // ─── AgentPanel ──────────────────────────────────────────────────────────────
 
+// fallow-ignore-next-line complexity
 export const AgentPanel = memo(function AgentPanel({
   chatroomId,
   machineId,
@@ -187,6 +197,10 @@ export const AgentPanel = memo(function AgentPanel({
   defaultTeamId,
   teams,
   onTeamChange,
+  teamTriggerRef,
+  isTeamSwitchBusy,
+  agentActionFeedback,
+  onDismissAgentActionFeedback,
   agentConfigs,
   onOpenAgent,
   onOpenAgents,
@@ -293,6 +307,8 @@ export const AgentPanel = memo(function AgentPanel({
                 defaultTeamId={defaultTeamId}
                 teams={teams}
                 onTeamChange={onTeamChange}
+                triggerRef={teamTriggerRef}
+                disabled={isTeamSwitchBusy}
               />
             </div>
             {teamStructure && (
@@ -315,18 +331,36 @@ export const AgentPanel = memo(function AgentPanel({
               </div>
             )}
           </SidebarSection.Toolbar>
+          {agentActionFeedback ? (
+            <InlineFeedback
+              feedback={agentActionFeedback}
+              onDismiss={onDismissAgentActionFeedback}
+              data-testid="agent-action-feedback"
+              className="mx-3 my-2 text-[10px] leading-4"
+            />
+          ) : null}
           <ApplyTopFavoritesFeedbackLine feedback={applyFeedback} className="px-3 py-1.5" />
         </>
       ) : teamName ? (
-        <SidebarSection.Toolbar>
-          <div
-            data-testid="agent-team-read-only"
-            aria-label={`Team ${teamName} (read-only)`}
-            className="w-full bg-chatroom-bg-tertiary border border-chatroom-border text-[10px] font-bold uppercase tracking-wider text-chatroom-text-secondary px-2 py-1.5 flex items-center justify-between"
-          >
-            <span className="truncate">{teamName}</span>
-          </div>
-        </SidebarSection.Toolbar>
+        <>
+          <SidebarSection.Toolbar>
+            <div
+              data-testid="agent-team-read-only"
+              aria-label={`Team ${teamName} (read-only)`}
+              className="w-full bg-chatroom-bg-tertiary border border-chatroom-border text-[10px] font-bold uppercase tracking-wider text-chatroom-text-secondary px-2 py-1.5 flex items-center justify-between"
+            >
+              <span className="truncate">{teamName}</span>
+            </div>
+          </SidebarSection.Toolbar>
+          {agentActionFeedback ? (
+            <InlineFeedback
+              feedback={agentActionFeedback}
+              onDismiss={onDismissAgentActionFeedback}
+              data-testid="agent-action-feedback"
+              className="mx-3 my-2 text-[10px] leading-4"
+            />
+          ) : null}
+        </>
       ) : null}
       <CommandQueuePanel machineId={machineId} />
       {/* Agent rows — the right sidebar container scrolls, not this wrapper */}

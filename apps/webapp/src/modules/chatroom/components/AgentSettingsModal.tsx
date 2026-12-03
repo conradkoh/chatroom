@@ -19,7 +19,7 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import Link from 'next/link';
-import React, { useState, useCallback, memo, useEffect, useMemo } from 'react';
+import React, { useState, useCallback, memo, useEffect, useMemo, useRef } from 'react';
 
 import { useDaemonConnected } from '../../../hooks/useDaemonConnected';
 import { ApplyTopFavoriteModelsButton } from '../features/machine-config/components/ApplyTopFavoriteModelsButton';
@@ -35,9 +35,12 @@ import { ResponsivePickerShell, PickerScrollBody, PickerOptionRow } from './pick
 import { SkillsTab } from './SkillsTab';
 import { useChatroomWorkspace } from '../context/ChatroomWorkspaceContext';
 import { useTeamConfigs } from '../hooks/use-team-configs';
+import { useChatroomTeamSwitch } from '../hooks/useChatroomTeamSwitch';
 import { getWorkspaceDisplayHostname } from '../types/workspace';
+import { TeamSwitchConfirmDialog } from './team/TeamSwitchConfirmDialog';
 import { useClearWorkspaceFileTree } from '../workspace/hooks/useClearWorkspaceFileTree';
 
+import { InlineFeedback } from '@/components/inline-feedback';
 import { Button } from '@/components/ui/button';
 import { ChatroomLoader } from '@/components/ui/chatroom-loader';
 import {
@@ -194,37 +197,23 @@ const TeamConfigContent = memo(function TeamConfigContent({
   const { teams, defaultTeamId, getById } = useTeamConfigs();
   const currentTeamSelection = currentTeamId ?? defaultTeamId;
   const [selectedTeam, setSelectedTeam] = useState<string>(currentTeamSelection);
-  const [isSaving, setIsSaving] = useState(false);
-  const [saveResult, setSaveResult] = useState<'success' | 'error' | null>(null);
+  const teamSwitch = useChatroomTeamSwitch({ chatroomId });
+  const saveButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     setSelectedTeam(currentTeamSelection);
   }, [currentTeamSelection]);
 
-  const updateTeam = useSessionMutation(api.chatrooms.updateTeam);
-
   const hasChanges = selectedTeam !== currentTeamSelection;
   const selectedTeamData = getById(selectedTeam);
 
-  const handleSave = useCallback(async () => {
+  const handleSave = useCallback(() => {
     if (!hasChanges || !selectedTeamData) return;
-
-    setIsSaving(true);
-    setSaveResult(null);
-
-    try {
-      await updateTeam({
-        chatroomId: chatroomId as Id<'chatroom_rooms'>,
-        teamStructureId: selectedTeam,
-      });
-      setSaveResult('success');
-      setTimeout(() => setSaveResult(null), 3000);
-    } catch {
-      setSaveResult('error');
-    } finally {
-      setIsSaving(false);
-    }
-  }, [hasChanges, selectedTeamData, updateTeam, chatroomId, selectedTeam]);
+    teamSwitch.requestSwitch({
+      teamStructureId: selectedTeam,
+      teamName: selectedTeamData.name,
+    });
+  }, [hasChanges, selectedTeamData, teamSwitch, selectedTeam]);
 
   return (
     <div className="space-y-6">
@@ -320,26 +309,27 @@ const TeamConfigContent = memo(function TeamConfigContent({
       )}
 
       {/* Save Button */}
-      <div className="flex items-center gap-3">
-        <button
-          onClick={handleSave}
-          disabled={!hasChanges || isSaving}
-          className={`px-4 py-2 text-[10px] font-bold uppercase tracking-wider transition-colors ${
-            hasChanges && !isSaving
-              ? 'bg-chatroom-accent text-chatroom-text-on-accent hover:bg-chatroom-accent/90'
-              : 'bg-chatroom-bg-tertiary text-chatroom-text-muted cursor-not-allowed'
-          }`}
-        >
-          {isSaving ? 'Saving...' : 'Save Changes'}
-        </button>
-        {saveResult === 'success' && (
-          <span className="text-[10px] font-bold text-chatroom-status-success flex items-center gap-1">
-            <Check size={12} /> Saved
-          </span>
-        )}
-        {saveResult === 'error' && (
-          <span className="text-[10px] font-bold text-chatroom-status-error">Failed to save</span>
-        )}
+      <div className="space-y-2">
+        <div className="flex items-center gap-3">
+          <button
+            ref={saveButtonRef}
+            onClick={handleSave}
+            disabled={!hasChanges || teamSwitch.isBusy}
+            className={`px-4 py-2 text-[10px] font-bold uppercase tracking-wider transition-colors ${
+              hasChanges && !teamSwitch.isBusy
+                ? 'bg-chatroom-accent text-chatroom-text-on-accent hover:bg-chatroom-accent/90'
+                : 'bg-chatroom-bg-tertiary text-chatroom-text-muted cursor-not-allowed'
+            }`}
+          >
+            Save Changes
+          </button>
+        </div>
+        <InlineFeedback
+          feedback={teamSwitch.feedback ? { id: 0, ...teamSwitch.feedback } : null}
+          data-testid="team-settings-feedback"
+          className="text-[10px] leading-4"
+        />
+        <TeamSwitchConfirmDialog {...teamSwitch.dialogProps} finalFocusRef={saveButtonRef} />
       </div>
     </div>
   );
