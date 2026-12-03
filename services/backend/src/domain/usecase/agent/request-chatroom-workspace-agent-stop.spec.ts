@@ -19,6 +19,16 @@ describe('requestChatroomWorkspaceAgentStop', () => {
       teamRoles: ['planner', 'builder'],
       teamEntryPoint: 'planner',
     });
+    // The machine stays offline, but it must still be registered to the room
+    // owner: an ordinary stop may only target the owner's machines.
+    await t.mutation(api.machines.register, {
+      sessionId,
+      machineId: 'offline-daemon',
+      hostname: 'test-host',
+      os: 'darwin',
+      availableHarnesses: ['opencode-sdk'],
+      availableModels: { 'opencode-sdk': ['test-model'] },
+    });
 
     await t.run(async (ctx) => {
       const user = await ctx.db.query('users').first();
