@@ -200,7 +200,24 @@ function configError(reason: AgentConfigReason): Error {
   }
 }
 
-/** Running = online per the projected status row for this role in this workspace (daemon-authoritative projection). */
+/**
+ * Running = online per the projected status row for this role in this workspace
+ * (daemon-authoritative projection). Shared with the reviewed apply preflight so
+ * a conditional restart and its rejection use the identical predicate.
+ */
+export function isTargetRunningFromRows(
+  statusRows: readonly Doc<'chatroom_agentRoleStatusReadModel'>[],
+  target: AgentConfigTarget
+): boolean {
+  return (
+    selectWakeableAgentRoles({
+      roles: [target.role],
+      workspaceId: target.workspace._id,
+      statusRows,
+    }).length === 0
+  );
+}
+
 async function isTargetRunning(
   ctx: MutationCtx,
   chatroomId: Id<'chatroom_rooms'>,
@@ -210,11 +227,5 @@ async function isTargetRunning(
     .query('chatroom_agentRoleStatusReadModel')
     .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
     .collect();
-  return (
-    selectWakeableAgentRoles({
-      roles: [target.role],
-      workspaceId: target.workspace._id,
-      statusRows,
-    }).length === 0
-  );
+  return isTargetRunningFromRows(statusRows, target);
 }

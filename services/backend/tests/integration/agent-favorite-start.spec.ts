@@ -12,6 +12,7 @@ import { api } from '../../convex/_generated/api';
 import type { Id } from '../../convex/_generated/dataModel';
 import { buildMachineFavoriteScopeKey } from '../../convex/utils/machineFavoriteScopeKey';
 import { projectAgentRoleStatusReadModel } from '../../src/domain/usecase/agent/project-agent-role-status-read-model';
+import { enqueueMachineCommand } from '../../src/domain/usecase/machine/enqueue-machine-command';
 import { registerWorkspace as registerWorkspaceUseCase } from '../../src/domain/usecase/workspace/register-workspace';
 import { t } from '../../test.setup';
 import { createTestSession, registerMachineWithDaemon } from '../helpers/integration';
@@ -87,6 +88,78 @@ async function plan(seeded: Seeded, mode: 'start' = 'start') {
     sessionId: seeded.sessionId as never,
     chatroomId: seeded.chatroomId,
     mode,
+  });
+}
+
+async function applyPlan(seeded: Seeded, workspaceId: WorkspaceId = seeded.workspaceId) {
+  return t.query(api.agents.getAgentFavoritePlan, {
+    sessionId: seeded.sessionId as never,
+    chatroomId: seeded.chatroomId,
+    mode: 'apply',
+    workspaceId,
+  });
+}
+
+async function enqueueLiveStart(
+  seeded: Seeded,
+  role = 'builder',
+  workingDir = '/repo/trio'
+): Promise<Id<'chatroom_machineCommandInbox'>> {
+  return t.run((ctx) =>
+    enqueueMachineCommand(ctx, {
+      machineId: seeded.machineId,
+      command: {
+        type: 'agent.requestStart',
+        requestId: `live-${role}-${Date.now()}`,
+        chatroomId: seeded.chatroomId,
+        role,
+        agentHarness: 'opencode-sdk',
+        model: TEST_MODEL_OPENCODE,
+        workingDir,
+        reason: 'user.start',
+        wantResume: false,
+      },
+    })
+  );
+}
+
+async function switchTeam(seeded: Seeded, teamStructureId: string) {
+  return t.mutation(api.chatrooms.updateTeam, {
+    sessionId: seeded.sessionId as never,
+    chatroomId: seeded.chatroomId,
+    teamStructureId,
+    confirmation: 'explicit',
+  });
+}
+
+async function seedStatusRow(
+  seeded: Seeded,
+  role: string,
+  status: 'offline' | 'starting' | 'waiting' | 'working' | 'stopping' | 'error',
+  observedPid?: number
+) {
+  await t.run((ctx) =>
+    ctx.db.insert('chatroom_agentRoleStatusReadModel', {
+      chatroomId: seeded.chatroomId,
+      workspaceId: seeded.workspaceId,
+      role,
+      roleKind: 'persistent',
+      status,
+      machineId: seeded.machineId,
+      workingDir: '/repo/trio',
+      projectedAt: Date.now(),
+      ...(observedPid === undefined ? {} : { observedPid }),
+    })
+  );
+}
+
+async function queuedStartCount(seeded: Seeded): Promise<number> {
+  return t.run(async (ctx) => {
+    const rows = await ctx.db
+      .query('chatroom_machineCommandInbox')
+      .withIndex('by_machine_status_deadline', (q) => q.eq('machineId', seeded.machineId))
+      .collect();
+    return rows.filter((row) => row.command.type === 'agent.requestStart').length;
   });
 }
 
@@ -190,12 +263,14 @@ async function favouriteRows(seeded: Seeded) {
 async function applyReviewed(
   seeded: Seeded,
   offers: Awaited<ReturnType<typeof plan>>['offers'],
-  mode: 'start' = 'start'
+  mode: 'start' | 'apply' = 'start',
+  workspaceId: WorkspaceId = seeded.workspaceId
 ) {
   return t.mutation(api.agents.applyTopAgentFavorites, {
     sessionId: seeded.sessionId as never,
     chatroomId: seeded.chatroomId,
     mode,
+    ...(mode === 'apply' ? { workspaceId } : {}),
     expectedTeam: (await plan(seeded)).activeTeam!,
     reviewed: offers.map((offer) => ({
       role: offer.role,
@@ -734,5 +809,179 @@ describe('agent favourite start — public API', () => {
     );
     const preview = await plan(seeded);
     expect(preview).toEqual({ activeTeam: null, workspaceCount: 0, offers: [] });
+  });
+
+  test('apply keeps valid siblings when a stopping retained role waits for the team stop', async () => {
+    const seeded = await seedTrio('fav-apply-stop-pending');
+    await setAllTrioFavourites(seeded);
+    await saveSnapshot(seeded, 'builder', seeded.workspaceId, 'older-model');
+    await saveSnapshot(seeded, 'specifier', seeded.workspaceId, 'older-model');
+    await seedStatusRow(seeded, 'builder', 'working', 900);
+
+    // A real switch leaves the shared `builder` row stopping and keeps the
+    // room-wide marked stop outstanding when the switch returns to trio.
+    await switchTeam(seeded, 'duo@1');
+    await switchTeam(seeded, 'trio@1');
+
+    const preview = await applyPlan(seeded);
+    const builder = preview.offers.find((offer) => offer.role === 'builder');
+    const specifier = preview.offers.find((offer) => offer.role === 'specifier');
+    expect(builder).toMatchObject({ kind: 'candidate' });
+    expect(specifier).toMatchObject({ kind: 'candidate' });
+
+    const applied = await applyReviewed(seeded, [builder!, specifier!], 'apply');
+    expect(applied).toMatchObject({
+      outcome: 'complete',
+      appliedCount: 1,
+      slots: expect.arrayContaining([
+        expect.objectContaining({
+          role: 'builder',
+          outcome: 'failed',
+          reason: expect.objectContaining({ code: 'team_stop_pending' }),
+        }),
+        expect.objectContaining({ role: 'specifier', outcome: 'saved' }),
+      ]),
+    });
+    // The rejected slot keeps its old snapshot; the sibling was saved.
+    expect((await snapshotFor(seeded, 'builder'))?.model).toBe('older-model');
+    expect((await snapshotFor(seeded, 'specifier'))?.model).toBe(TEST_MODEL_OPENCODE);
+  });
+
+  test('apply preview lists an invalid top favourite and apply returns its validator reason', async () => {
+    const seeded = await seedTrio('fav-apply-invalid-top');
+    await setFavourite(seeded, 'builder', 'uninstalled-model', 'codex-sdk');
+
+    const applyPreview = await applyPlan(seeded);
+    const builder = applyPreview.offers.find((offer) => offer.role === 'builder');
+    expect(builder).toMatchObject({
+      kind: 'candidate',
+      favourite: { agentHarness: 'codex-sdk', model: 'uninstalled-model' },
+    });
+    expect((await plan(seeded)).offers.map((offer) => offer.role)).not.toContain('builder');
+
+    const applied = await applyReviewed(seeded, [builder!], 'apply');
+    expect(applied).toMatchObject({
+      outcome: 'complete',
+      appliedCount: 0,
+      slots: [
+        expect.objectContaining({
+          role: 'builder',
+          outcome: 'failed',
+          reason: expect.objectContaining({ code: 'favourite_harness_unavailable' }),
+        }),
+      ],
+    });
+    expect(await snapshotCount(seeded)).toBe(0);
+  });
+
+  test('apply preview surfaces an inactive workspace instead of throwing', async () => {
+    const seeded = await seedTrio('fav-apply-inactive');
+    const removed = await t.run((ctx) =>
+      registerWorkspaceUseCase(ctx, {
+        chatroomId: seeded.chatroomId,
+        machineId: seeded.machineId,
+        workingDir: '/repo/removed',
+        hostname: 'test-host',
+        registeredBy: 'coordinator',
+      })
+    );
+    await t.run((ctx) => ctx.db.patch('chatroom_workspaces', removed, { removedAt: Date.now() }));
+
+    const result = await applyPlan(seeded, removed);
+    expect(result.offers).toEqual([]);
+    expect(result.unavailable).toMatchObject({ code: 'inactive_workspace' });
+  });
+
+  test('start confirmation refuses an unconfigured optional role that preview never offers', async () => {
+    const seeded = await seedTrio('fav-confirm-optional');
+    await setFavourite(seeded, 'architect', TEST_MODEL_OPENCODE);
+
+    const preview = await plan(seeded);
+    expect(preview.offers.map((offer) => offer.role)).not.toContain('architect');
+
+    const applied = await applyReviewed(seeded, [
+      {
+        role: 'architect',
+        workspaceId: seeded.workspaceId,
+        workspaceLabel: 'laptop:/repo',
+        kind: 'configure',
+        favourite: { agentHarness: 'opencode-sdk', model: TEST_MODEL_OPENCODE },
+        previous: null,
+        expectedRequestId: null,
+      },
+    ]);
+    expect(applied).toMatchObject({
+      outcome: 'complete',
+      appliedCount: 0,
+      slots: [
+        expect.objectContaining({
+          role: 'architect',
+          outcome: 'failed',
+          reason: {
+            code: 'no_saved_configuration',
+            message: 'Optional roles are not configured by start-all',
+          },
+        }),
+      ],
+    });
+    expect(await snapshotCount(seeded)).toBe(0);
+  });
+
+  test('a live queued start hides the offer and confirmation refuses the slot', async () => {
+    const seeded = await seedTrio('fav-confirm-live-start');
+    await setAllTrioFavourites(seeded);
+    const preview = await plan(seeded);
+    const builder = preview.offers.find((offer) => offer.role === 'builder');
+    expect(builder).toBeDefined();
+
+    // The slot becomes starting between preview and confirm.
+    const commandId = await enqueueLiveStart(seeded);
+    expect((await plan(seeded)).offers.map((offer) => offer.role)).not.toContain('builder');
+
+    const applied = await applyReviewed(seeded, [builder!]);
+    expect(applied).toMatchObject({
+      outcome: 'complete',
+      appliedCount: 0,
+      slots: [
+        expect.objectContaining({
+          role: 'builder',
+          outcome: 'failed',
+          reason: expect.objectContaining({ code: 'already_online' }),
+        }),
+      ],
+    });
+    expect(
+      await t.run((ctx) => ctx.db.get('chatroom_machineCommandInbox', commandId))
+    ).not.toBeNull();
+    expect(await snapshotFor(seeded, 'builder')).toBeNull();
+  });
+
+  test('an oversize room returns the typed pair-budget error with zero writes', async () => {
+    const seeded = await seedTrio('fav-pair-budget');
+    // Trio has 12 static roles, so 11 workspaces is 132 pairs.
+    for (let i = 1; i < 11; i++) {
+      await t.run((ctx) =>
+        registerWorkspaceUseCase(ctx, {
+          chatroomId: seeded.chatroomId,
+          machineId: seeded.machineId,
+          workingDir: `/repo/pair-${i}`,
+          hostname: 'test-host',
+          registeredBy: 'coordinator',
+        })
+      );
+    }
+
+    await expect(plan(seeded)).rejects.toMatchObject({
+      data: { code: 'AGENT_OPERATION_LIMIT' },
+    });
+    await expect(
+      t.mutation(api.agents.requestChatroomAgentOperation, {
+        sessionId: seeded.sessionId as never,
+        chatroomId: seeded.chatroomId,
+        operation: 'start',
+      })
+    ).rejects.toMatchObject({ data: { code: 'AGENT_OPERATION_LIMIT' } });
+    expect(await snapshotCount(seeded)).toBe(0);
+    expect(await queuedStartCount(seeded)).toBe(0);
   });
 });
