@@ -253,6 +253,50 @@ describe('getAgentViewStatus — stale roles', () => {
   });
 });
 
+describe('getAgentViewStatus — duplicate role projections', () => {
+  test('picks the same live-first newest row for the overview and listStatus', async () => {
+    const { sessionId } = await createTestSession('view-duplicate-role');
+    const machineId = 'view-duplicate-role-machine';
+    await registerMachineWithDaemon(sessionId as any, machineId);
+    const room = await createDuoTeamChatroom(sessionId as any);
+    const insert = (status: string, projectedAt: number) =>
+      t.run((ctx) =>
+        ctx.db.insert('chatroom_agentRoleStatusReadModel', {
+          chatroomId: room,
+          role: 'builder',
+          roleKind: 'persistent',
+          status,
+          machineId,
+          workingDir: '/workspace/dup',
+          projectedAt,
+        })
+      );
+
+    // A live row beats a newer stopping row.
+    await insert('working', 1_000);
+    await insert('stopping', 5_000);
+    let status = await t.query(api.agents.listStatus, {
+      sessionId: sessionId as any,
+      chatroomId: room,
+    });
+    expect(status.find((row) => row.role === 'builder')?.status).toBe('working');
+    expect((await query(room))?.agents.find((agent) => agent.role === 'builder')?.state).toBe(
+      'running'
+    );
+
+    // Within the same live class, the newest observation wins in both readers.
+    await insert('waiting', 6_000);
+    status = await t.query(api.agents.listStatus, {
+      sessionId: sessionId as any,
+      chatroomId: room,
+    });
+    expect(status.find((row) => row.role === 'builder')?.status).toBe('waiting');
+    expect((await query(room))?.agents.find((agent) => agent.role === 'builder')?.state).toBe(
+      'running'
+    );
+  });
+});
+
 describe('getAgentViewStatus — history', () => {
   test('reports history from chatroom messages', async () => {
     const { sessionId } = await createTestSession('view-history-projection');
