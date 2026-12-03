@@ -42,6 +42,8 @@ The handoff message was the only carrier of specialist substance. A specialist w
     decision 9's "no new table" for the list read path only (production Database I/O showed the
     whole-history scan dominated) and corrects decision 13: the old list did read every body.
 
+Decision 15 was never written, so the numbering jumps 14 → 16 by design: the `<!-- prettier-ignore -->` guard directly above decision 16 is load-bearing, because Prettier renumbers ordered-list items by position (16 → 15, 17 → 16) and would falsify the "decision 16" citation in `packages/cli/src/commands/handoff/documents.ts`.
+
 ## Consequences
 
 - Prompts render kind literals from the entity and never restate the author matrix (see [Per-team prompt isolation](/architecture/team-prompt-isolation.md)).

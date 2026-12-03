@@ -26,8 +26,11 @@ function hasExpectedFailureReason(
  * The daemon clears after every delivery and almost every call finds nothing to clear, so
  * the `chatroom_taskDeliveryFailures` projection answers "is there a matching failure?"
  * without reading the task, its launch requests or the team structure. The task is read
- * only when the projection claims a matching failure; task truth then decides, and any
- * drift (deleted task, cleared field, different reason) is repaired before returning.
+ * only when the projection claims a matching failure; task truth then decides, and drift
+ * (deleted task, cleared field, different reason) is repaired before returning — but only
+ * after the projection's reason has passed the expected-reason check, so a row whose
+ * reason matches neither the task's nor `expectedReason` returns `{ cleared: false }`
+ * un-repaired.
  */
 // fallow-ignore-next-line complexity
 export async function clearTaskDeliveryFailure(
