@@ -2754,6 +2754,57 @@ describe('AgentWorkManager', () => {
       service.dispose();
     });
 
+    test('a scheduled restart skips without parking when the worker exits before it runs', async () => {
+      await withFakeTimersAndNeutralJitter(async () => {
+        const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+        try {
+          const decideUncoveredTurnEnd = vi.fn(async (args: { nudgeUnavailable?: boolean }) =>
+            args.nudgeUnavailable
+              ? { action: 'park' as const }
+              : { action: 'restart-session' as const }
+          );
+          let slot: ReturnType<typeof runningSlot> | undefined = runningSlot();
+          const stopAgent = vi.fn(async () => ({ success: true }));
+          const startAgent = vi.fn(async () => ({ success: true }));
+          const service = createService({
+            getSlot: () => slot,
+            stopAgent,
+            startAgent,
+            decideUncoveredTurnEnd,
+            initialTasks: [pendingTask('task-1')],
+            // Config cache empty: the old missing-config branch parked the task.
+          });
+          service.recordTaskDelivered({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' });
+
+          await service.handleAgentTurnEnded(completedTurnEvent() as never);
+
+          // The worker exits naturally before the out-of-band restart runs.
+          slot = undefined;
+          await vi.advanceTimersByTimeAsync(0);
+          await vi.advanceTimersByTimeAsync(0);
+
+          // The initial ladder decision only; no nudgeUnavailable park decision,
+          // so the task service never records redelivery_exhausted.
+          expect(decideUncoveredTurnEnd).toHaveBeenCalledTimes(1);
+          expect(decideUncoveredTurnEnd).not.toHaveBeenCalledWith(
+            expect.objectContaining({ nudgeUnavailable: true })
+          );
+          expect(stopAgent).not.toHaveBeenCalled();
+          expect(startAgent).not.toHaveBeenCalled();
+          // The active task was not parked or cleared.
+          expect(service.agentTaskState.get({ chatroomId: 'room-1', role: 'builder' })).toEqual(
+            expect.objectContaining({ taskId: 'task-1' })
+          );
+          expect(log.mock.calls.join('\n')).toContain(
+            '[NativeDelivery:uncovered-restart-stale] chatroom=room-1 role=builder task=task-1'
+          );
+          service.dispose();
+        } finally {
+          log.mockRestore();
+        }
+      });
+    });
+
     test('a busy delivery mutex retries the nudge a bounded number of times, then escalates', async () => {
       vi.useFakeTimers();
       try {
