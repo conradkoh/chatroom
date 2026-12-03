@@ -1,9 +1,8 @@
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { QueryCtx } from '../../../../convex/_generated/server';
 import type { AgentType } from '../../entities/agent';
-import { getTeamStructure } from '../../entities/team-presets';
 import { pickBestRoleStatusRow } from '../agent/pick-role-status-row';
-import { getActiveTeamStructure } from '../team/active-team-structure';
+import { resolveActiveTeam } from '../team/active-team-structure';
 
 type OperationalState = 'starting' | 'running' | 'stopped' | 'circuit_open';
 
@@ -54,8 +53,8 @@ export async function getAgentViewStatus(
   const chatroom = await ctx.db.get('chatroom_rooms', input.chatroomId);
   if (!chatroom || chatroom.ownerId !== input.userId) return null;
 
-  const active = await getActiveTeamStructure(ctx, input.chatroomId);
-  const structure = active ? getTeamStructure({ teamId: active.teamStructureId }) : null;
+  const resolved = await resolveActiveTeam(ctx, input.chatroomId);
+  const structure = resolved?.structure ?? null;
   if (!structure) return null;
 
   const memberRoles = new Set(structure.roles.map(({ role }) => role.toLowerCase()));

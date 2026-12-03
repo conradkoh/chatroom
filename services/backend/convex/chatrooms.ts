@@ -33,7 +33,7 @@ import {
   clearChatroomUnread,
   markChatroomUnread,
 } from '../src/domain/usecase/chatroom/unread-status';
-import { getActiveTeamStructure } from '../src/domain/usecase/team/active-team-structure';
+import { resolveActiveTeam } from '../src/domain/usecase/team/active-team-structure';
 import { updateTeam as updateTeamUseCase } from '../src/domain/usecase/team/update-team';
 
 /** Creates a new chatroom with the given team configuration. */
@@ -140,10 +140,9 @@ export const getTeamStructureForChatroom = query({
   },
   handler: async (ctx, args) => {
     await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
-    const activeStructure = await getActiveTeamStructure(ctx, args.chatroomId);
-    const teamId = activeStructure?.teamStructureId;
-    if (!teamId) return null;
-    return getTeamStructure({ teamId });
+    const resolved = await resolveActiveTeam(ctx, args.chatroomId);
+    if (!resolved) return null;
+    return resolved.structure;
   },
 });
 
@@ -194,8 +193,8 @@ export const listByUserWithStatus = query({
         // Operational agents/chat status derive from the active team's
         // membership-filtered projection rows. Departed roles contribute
         // nothing, even if a pre-fix row still exists.
-        const active = await getActiveTeamStructure(ctx, chatroom._id);
-        const structure = active ? getTeamStructure({ teamId: active.teamStructureId }) : null;
+        const resolved = await resolveActiveTeam(ctx, chatroom._id);
+        const structure = resolved?.structure ?? null;
         const memberRoles = structure
           ? new Set(structure.roles.map(({ role }) => role.toLowerCase()))
           : null;

@@ -5,7 +5,7 @@ import { BACKEND_ERROR_CODES, type BackendError } from '../../../../config/error
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
 import { getTeamStructure } from '../../entities/team-presets';
-import { getActiveTeamStructure } from '../team/active-team-structure';
+import { resolveActiveTeam } from '../team/active-team-structure';
 import { getPrimaryWorkspaceForChatroom } from '../workspace/get-primary-workspace-for-chatroom';
 
 export interface AgentConfigTarget {
@@ -74,9 +74,9 @@ export async function resolveAgentConfigTarget(
   ctx: QueryCtx | MutationCtx,
   input: ResolveAgentConfigTargetInput
 ): Promise<AgentConfigTarget> {
-  const active = await getActiveTeamStructure(ctx, input.chatroomId);
-  if (!active) throw new Error(`Chatroom ${input.chatroomId} has no team structure`);
-  const structure = getTeamStructure({ teamId: active.teamStructureId });
+  const resolved = await resolveActiveTeam(ctx, input.chatroomId);
+  if (!resolved) throw new Error(`Chatroom ${input.chatroomId} has no team structure`);
+  const { active, structure } = resolved;
 
   if (
     input.teamId !== undefined &&

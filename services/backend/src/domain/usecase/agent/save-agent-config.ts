@@ -6,8 +6,7 @@ import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { validateWorkingDir } from '../../../../convex/workspacePathSecurity';
 import type { AgentHarness } from '../../entities/agent';
-import { getTeamStructure } from '../../entities/team-presets';
-import { getActiveTeamStructure } from '../team/active-team-structure';
+import { getActiveTeamMemberRoles, getActiveTeamStructure } from '../team/active-team-structure';
 
 export interface SaveAgentConfigInput {
   chatroomId: Id<'chatroom_rooms'>;
@@ -40,7 +39,7 @@ export async function saveAgentConfig(
   await requireWorkspaceForConfig(ctx, a);
   await assertHarnessAvailable(ctx, a);
   const activeStructure = await requireTeamStructure(ctx, a.chatroomId);
-  if (a.target) assertReviewedTargetMatches(a, activeStructure.teamStructureId);
+  if (a.target) await assertReviewedTargetMatches(ctx, a, activeStructure.teamStructureId);
 
   const requestId = crypto.randomUUID();
   return recordLastSentLaunchRequest(ctx, {
@@ -67,12 +66,17 @@ export async function saveAgentConfig(
  * team, for the same room/structure/workspace/machine it was resolved against.
  */
 // fallow-ignore-next-line complexity
-function assertReviewedTargetMatches(a: SaveAgentConfigInput, teamStructureId: string): void {
+async function assertReviewedTargetMatches(
+  ctx: MutationCtx,
+  a: SaveAgentConfigInput,
+  teamStructureId: string
+): Promise<void> {
   const target = a.target;
   if (!target) return;
-  const member = getTeamStructure({ teamId: teamStructureId }).roles.some(
-    ({ role }) => role.trim().toLowerCase() === a.role.trim().toLowerCase()
-  );
+  // Membership uses the same room-persisted-role resolution as the plan that
+  // produced this target, so a custom/imported team stays controllable.
+  const members = await getActiveTeamMemberRoles(ctx, a.chatroomId);
+  const member = members === null || members.has(a.role.trim().toLowerCase());
   if (!member) throw new Error(`Role "${a.role}" is not part of the active team`);
   if (
     target.chatroomId !== a.chatroomId ||

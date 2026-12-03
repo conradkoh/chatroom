@@ -65,8 +65,9 @@ async function seedTrio(id: string, options?: { withWorkspace?: boolean }): Prom
   };
 }
 
-async function setFavourite(
+async function setFavouriteForTeam(
   seeded: Seeded,
+  teamId: string,
   role: string,
   model: string,
   agentHarness: 'opencode-sdk' | 'codex-sdk' = 'opencode-sdk'
@@ -74,9 +75,18 @@ async function setFavourite(
   await t.mutation(api.machineConfigFavorites.setMachineConfigFavorites, {
     sessionId: seeded.sessionId as never,
     machineId: seeded.machineId,
-    teamRoleKey: buildMachineFavoriteScopeKey('trio', role),
+    teamRoleKey: buildMachineFavoriteScopeKey(teamId, role),
     favorites: [{ agentHarness, model }],
   });
+}
+
+async function setFavourite(
+  seeded: Seeded,
+  role: string,
+  model: string,
+  agentHarness: 'opencode-sdk' | 'codex-sdk' = 'opencode-sdk'
+): Promise<void> {
+  await setFavouriteForTeam(seeded, 'trio', role, model, agentHarness);
 }
 
 async function setAllTrioFavourites(seeded: Seeded, model = TEST_MODEL_OPENCODE) {
@@ -291,7 +301,169 @@ async function start(seeded: Seeded) {
   });
 }
 
+/**
+ * Replaces a preserved-preset room with an imported/custom assignment whose
+ * roles exist only on the room row, exactly like a legacy imported document.
+ */
+async function switchToCustomTeam(
+  seeded: Seeded,
+  teamStructureId: string,
+  roles: readonly string[],
+  entryPoint: string
+): Promise<void> {
+  await t.run(async (ctx) => {
+    await ctx.db.patch('chatroom_rooms', seeded.chatroomId, {
+      teamRoles: [...roles],
+      teamEntryPoint: entryPoint,
+    });
+    const active = await ctx.db
+      .query('chatroom_activeTeamStructures')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', seeded.chatroomId))
+      .first();
+    if (!active) throw new Error('missing active team structure');
+    await ctx.db.patch('chatroom_activeTeamStructures', active._id, { teamStructureId });
+  });
+}
+
+/** Claims and completes every marked stop the switch queued for this room. */
+async function completeMarkedStops(seeded: Seeded): Promise<void> {
+  const marked = await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_machineCommandInbox')
+      .withIndex('by_team_switch_chatroom_machine', (q) =>
+        q.eq('teamSwitchChatroomId', seeded.chatroomId)
+      )
+      .collect()
+  );
+  for (const row of marked) {
+    await t.mutation(api.daemon.machineCommandInbox.claimNext, {
+      sessionId: seeded.sessionId as never,
+      machineId: row.machineId,
+    });
+    await t.mutation(api.machines.projectAgentLifecycleFact, {
+      sessionId: seeded.sessionId as never,
+      machineId: row.machineId,
+      fact: {
+        kind: 'chatroom_shutdown_complete',
+        chatroomId: seeded.chatroomId,
+        commandId: row._id,
+        revisionKey: `shutdown:${row._id}`,
+        emittedAt: Date.now(),
+      },
+    });
+  }
+}
+
+async function queuedStartCommands(seeded: Seeded) {
+  return t.run(async (ctx) => {
+    const rows = await ctx.db
+      .query('chatroom_machineCommandInbox')
+      .withIndex('by_machine_status_deadline', (q) => q.eq('machineId', seeded.machineId))
+      .collect();
+    return rows
+      .map((row) => row.command)
+      .filter(
+        (command) =>
+          command.type === 'agent.requestStart' && command.chatroomId === seeded.chatroomId
+      );
+  });
+}
+
+async function snapshotForTeam(
+  seeded: Seeded,
+  teamStructureId: string,
+  role: string,
+  workspaceId: WorkspaceId = seeded.workspaceId
+) {
+  return t.run((ctx) =>
+    ctx.db
+      .query('chatroom_agentLastSentLaunchRequests')
+      .withIndex('by_requestKey', (q) =>
+        q.eq(
+          'requestKey',
+          `${seeded.chatroomId}:${teamStructureId}:${workspaceId}:${role.toLowerCase()}`
+        )
+      )
+      .first()
+  );
+}
+
 describe('agent favourite start — public API', () => {
+  test('an imported custom team resolves its persisted roles for plan, save and authorization', async () => {
+    const seeded = await seedTrio('fav-custom-team');
+    await switchToCustomTeam(seeded, 'custom-team@1', ['lead', 'builder'], 'lead');
+    await setFavouriteForTeam(seeded, 'custom-team@1', 'lead', TEST_MODEL_OPENCODE);
+
+    // The plan must be computed from the room's persisted roles, never an empty set.
+    const preview = await plan(seeded);
+    expect(preview.offers.map((offer) => offer.role)).toEqual(['lead']);
+    expect(preview.offers[0]).toMatchObject({
+      kind: 'configure',
+      favourite: { agentHarness: 'opencode-sdk', model: TEST_MODEL_OPENCODE },
+    });
+
+    const applied = await applyReviewed(seeded, preview.offers);
+    expect(applied).toMatchObject({ outcome: 'complete', appliedCount: 1 });
+    const saved = await snapshotForTeam(seeded, 'custom-team@1', 'lead');
+    expect(saved?.model).toBe(TEST_MODEL_OPENCODE);
+
+    // Authorization reads the same membership: the custom role is launchable.
+    const authorization = await t.mutation(api.machines.authorizeAgentStart, {
+      sessionId: seeded.sessionId as never,
+      machineId: seeded.machineId,
+      chatroomId: seeded.chatroomId,
+      role: 'lead',
+      configuration: {
+        agentHarness: 'opencode-sdk',
+        model: TEST_MODEL_OPENCODE,
+        workingDir: '/repo/trio',
+      },
+    });
+    expect(authorization).toEqual({ allowed: true });
+
+    // Lifecycle observations for the custom role are accepted and visible.
+    const observed = await t.mutation(api.machines.projectAgentLifecycleFact, {
+      sessionId: seeded.sessionId as never,
+      machineId: seeded.machineId,
+      fact: {
+        kind: 'status',
+        chatroomId: seeded.chatroomId,
+        role: 'lead',
+        status: 'working',
+        revisionKey: 'custom-lead-working',
+        emittedAt: Date.now(),
+      },
+    });
+    expect(observed.success).toBe(true);
+    const view = await t.query(api.agents.getViewStatus, {
+      sessionId: seeded.sessionId as never,
+      chatroomId: seeded.chatroomId,
+    });
+    expect(view?.teamRoles).toEqual(['lead', 'builder']);
+    expect(view?.agents.map((role) => role.role)).toContain('lead');
+  });
+
+  test('rejects invalid mode/workspace combinations at the endpoint boundary', async () => {
+    const seeded = await seedTrio('fav-endpoint-combo');
+
+    await expect(
+      t.query(api.agents.getAgentFavoritePlan, {
+        sessionId: seeded.sessionId as never,
+        chatroomId: seeded.chatroomId,
+        mode: 'start',
+        workspaceId: seeded.workspaceId,
+      })
+    ).rejects.toThrow('Start mode does not accept a workspace');
+
+    await expect(
+      t.query(api.agents.getAgentFavoritePlan, {
+        sessionId: seeded.sessionId as never,
+        chatroomId: seeded.chatroomId,
+        mode: 'apply',
+      })
+    ).rejects.toThrow('Apply mode requires a workspace');
+  });
+
   test('repeat start publishes no config event across two workspaces on one machine', async () => {
     const seeded = await seedTrio('fav-two-workspaces');
     await t.run((ctx) =>
@@ -757,7 +929,7 @@ describe('agent favourite start — public API', () => {
     expect(await snapshotCount(seeded)).toBe(1);
   });
 
-  test('does not touch favourites rows or another workspace configuration', async () => {
+  test('applying and starting do not change the favourite rows', async () => {
     const seeded = await seedTrio('fav-start-retention');
     await setAllTrioFavourites(seeded);
     const before = await favouriteRows(seeded);
@@ -766,6 +938,93 @@ describe('agent favourite start — public API', () => {
     await start(seeded);
     const after = await favouriteRows(seeded);
     expect(after).toEqual(before);
+  });
+
+  test('trio -> solo -> trio reactivates the trio snapshots and keeps another room intact', async () => {
+    const seeded = await seedTrio('fav-round-trip');
+    const TRIO_MODEL = 'trio/model';
+    const SOLO_MODEL = 'solo/model';
+    const OTHER_MODEL = 'other/model';
+
+    for (const role of TRIO_ROLES) {
+      await setFavourite(seeded, role, TRIO_MODEL);
+      await saveSnapshot(seeded, role, seeded.workspaceId, TRIO_MODEL, '/repo/trio');
+    }
+
+    // A second room on the same machine keeps its own duo favourites and
+    // snapshots; the round trip must not rewrite either.
+    const otherChatroomId = await t.mutation(api.chatrooms.create, {
+      sessionId: seeded.sessionId as never,
+      teamStructureId: 'duo@1',
+    });
+    const otherWorkspaceId = await t.mutation(api.workspaces.registerWorkspace, {
+      sessionId: seeded.sessionId as never,
+      chatroomId: otherChatroomId,
+      machineId: seeded.machineId,
+      workingDir: '/repo/other',
+      hostname: 'test-host',
+      registeredBy: 'planner',
+    });
+    const otherRoom: Seeded = {
+      ...seeded,
+      chatroomId: otherChatroomId,
+      workspaceId: otherWorkspaceId,
+    };
+    for (const role of ['planner', 'builder']) {
+      await setFavouriteForTeam(otherRoom, 'duo', role, OTHER_MODEL);
+      await saveSnapshot(otherRoom, role, otherWorkspaceId, OTHER_MODEL, '/repo/other');
+    }
+    const favouritesBefore = await favouriteRows(seeded);
+    const otherSnapshotsBefore = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_agentLastSentLaunchRequests')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', otherChatroomId))
+        .collect()
+    );
+
+    // trio -> solo, saving a distinct solo snapshot.
+    await switchTeam(seeded, 'solo@1');
+    await completeMarkedStops(seeded);
+    await t.mutation(api.agents.saveConfig, {
+      sessionId: seeded.sessionId as never,
+      chatroomId: seeded.chatroomId,
+      workspaceId: seeded.workspaceId,
+      role: 'solo',
+      machineId: seeded.machineId,
+      agentHarness: 'opencode-sdk',
+      model: SOLO_MODEL,
+      workingDir: '/repo/trio',
+    });
+
+    // solo -> trio: both per-team snapshots stay distinct.
+    await switchTeam(seeded, 'trio@1');
+    await completeMarkedStops(seeded);
+    expect((await snapshotForTeam(seeded, 'trio@1', 'builder'))?.model).toBe(TRIO_MODEL);
+    expect((await snapshotForTeam(seeded, 'solo@1', 'solo'))?.model).toBe(SOLO_MODEL);
+
+    // Reactivation requests exactly the trio roles with the trio configuration,
+    // never the solo team's saved configuration.
+    const report = await start(seeded);
+    expect(report.startReport).toMatchObject({ outcome: 'complete' });
+    const commands = await queuedStartCommands(seeded);
+    expect(
+      commands.map((command) => (command.type === 'agent.requestStart' ? command.role : '')).sort()
+    ).toEqual([...TRIO_ROLES].sort());
+    for (const command of commands) {
+      if (command.type !== 'agent.requestStart') continue;
+      expect(command.agentHarness).toBe('opencode-sdk');
+      expect(command.model).toBe(TRIO_MODEL);
+    }
+
+    // The other room's favourites and snapshots are untouched.
+    expect(await favouriteRows(seeded)).toEqual(favouritesBefore);
+    const otherSnapshotsAfter = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_agentLastSentLaunchRequests')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', otherChatroomId))
+        .collect()
+    );
+    expect(otherSnapshotsAfter).toEqual(otherSnapshotsBefore);
   });
 
   test('classifies an already-online permanent role without queueing or offering it', async () => {

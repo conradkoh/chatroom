@@ -1,5 +1,4 @@
-import { getTeamStructure } from '../../src/domain/entities/team-presets';
-import { getActiveTeamStructure } from '../../src/domain/usecase/team/active-team-structure';
+import { resolveActiveTeam } from '../../src/domain/usecase/team/active-team-structure';
 import type { Doc } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 
@@ -20,12 +19,13 @@ export type ResolvedChatroom = Doc<'chatroom_rooms'> & {
 export async function withActiveTeamStructure(
   ctx: DbCtx,
   chatroom: Doc<'chatroom_rooms'>
-): Promise<
-  ResolvedChatroom
-> {
-  const active = await getActiveTeamStructure(ctx, chatroom._id);
-  if (!active) return chatroom;
-  const structure = getTeamStructure({ teamId: active.teamStructureId });
+): Promise<ResolvedChatroom> {
+  const resolved = await resolveActiveTeam(ctx, chatroom._id);
+  if (!resolved) return chatroom;
+  const structure = resolved.structure;
+  // A custom/imported structure without persisted roles keeps whatever the room
+  // already carries rather than replacing it with an empty role list.
+  if (structure.roles.length === 0 && chatroom.teamRoles !== undefined) return chatroom;
   return {
     ...chatroom,
     teamId: structure.teamId,

@@ -27,10 +27,9 @@ import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import type { AgentHarness, AgentStartReason } from '../../entities/agent';
 import type { MachineCommandPayload } from '../../entities/machine-command';
-import { getTeamStructure } from '../../entities/team-presets';
 import { assertBreakoutAgentTarget } from '../breakout/assert-breakout-agent-target';
 import { enqueueMachineCommand } from '../machine/enqueue-machine-command';
-import { getActiveTeamStructure } from '../team/active-team-structure';
+import { resolveActiveTeam } from '../team/active-team-structure';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -204,10 +203,8 @@ export async function startAgent(
 
   // ── Step 2: Resolve request-only defaults ────────────────────────────
 
-  const activeStructure = await getActiveTeamStructure(ctx, chatroomId);
-  const structure = activeStructure
-    ? getTeamStructure({ teamId: activeStructure.teamStructureId })
-    : null;
+  const resolved = await resolveActiveTeam(ctx, chatroomId);
+  const structure = resolved?.structure ?? null;
   const resolvedWantResume =
     wantResume ?? (structure ? resolveDefaultWantResume(structure.teamId, role) : false);
 

@@ -41,10 +41,9 @@ import { findTeamSwitchStop } from './team-switch-stop';
 import { isSlotLiveOrStarting, loadLiveStartCommands } from './workspace-live-start';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
-import { getTeamStructure } from '../../entities/team-presets';
 import { isActiveWorkspace } from '../../entities/workspace';
 import {
-  getActiveTeamStructure,
+  resolveActiveTeam,
   toAssignmentToken,
   type AssignmentToken,
 } from '../team/active-team-structure';
@@ -82,8 +81,7 @@ export type FavoritePlan = {
  * A configured optional role whose valid configuration differs is still offered
  * a `change`, which is why eligibility depends on `savedUsable`.
  */
-// fallow-ignore-next-line unused-export
-export function canOfferStart(input: { optional: boolean; savedUsable: boolean }): boolean {
+function canOfferStart(input: { optional: boolean; savedUsable: boolean }): boolean {
   return !(input.optional && !input.savedUsable);
 }
 
@@ -129,17 +127,11 @@ export async function getAgentFavoritePlan(
   ctx: QueryCtx,
   args: FavoritePlanArgs & { requestedBy: Id<'users'> }
 ): Promise<FavoritePlan> {
-  const active = await getActiveTeamStructure(ctx, args.chatroomId);
-  if (!active) return { activeTeam: null, workspaceCount: 0, offers: [] };
+  const resolved = await resolveActiveTeam(ctx, args.chatroomId);
+  if (!resolved) return { activeTeam: null, workspaceCount: 0, offers: [] };
+  const { active, structure } = resolved;
   assertModeWorkspaceCombo(args);
 
-  const team = buildTeam(active.teamStructureId);
-  const chatroom = await ctx.db.get('chatroom_rooms', args.chatroomId);
-  const structure = getTeamStructure({
-    teamId: active.teamStructureId,
-    persistedRoles: chatroom?.teamRoles ?? null,
-    persistedEntryPoint: chatroom?.teamEntryPoint ?? null,
-  });
   const workspaces = await loadActiveWorkspaces(ctx, args.chatroomId);
   const scoped =
     args.mode === 'apply'
@@ -203,7 +195,7 @@ export async function getAgentFavoritePlan(
       const favourite = await readTopFavouriteForRole(ctx, {
         userId: args.requestedBy,
         machineId: workspace.machineId,
-        teamId: team.teamId,
+        teamId: structure.teamId,
         role: role.role,
       });
       if (!favourite) continue;
@@ -211,7 +203,7 @@ export async function getAgentFavoritePlan(
       const target = await buildAgentConfigTarget(ctx, {
         chatroomId: args.chatroomId,
         teamStructureId: active.teamStructureId,
-        teamId: team.teamId,
+        teamId: structure.teamId,
         role: role.role,
         workspace,
       });
@@ -315,18 +307,18 @@ export async function applyTopAgentFavorites(
   assertReviewedBudget(args.reviewed);
   assertModeWorkspaceCombo(args);
 
-  const active = await getActiveTeamStructure(ctx, args.chatroomId);
+  const resolved = await resolveActiveTeam(ctx, args.chatroomId);
+  const active = resolved?.active ?? null;
   const currentToken = toAssignmentToken(active);
   if (
+    !resolved ||
     !active ||
     currentToken?.teamStructureId !== args.expectedTeam.teamStructureId ||
     currentToken?.updatedAt !== args.expectedTeam.updatedAt
   ) {
     return { outcome: 'stale_team', activeTeam: currentToken };
   }
-
-  const team = buildTeam(active.teamStructureId);
-  const structure = getTeamStructure({ teamId: active.teamStructureId });
+  const structure = resolved.structure;
   const roleIndex = new Map(
     structure.roles.map((entry, index) => [entry.role.trim().toLowerCase(), { entry, index }])
   );
@@ -393,7 +385,7 @@ export async function applyTopAgentFavorites(
     const target = await buildAgentConfigTarget(ctx, {
       chatroomId: args.chatroomId,
       teamStructureId: active.teamStructureId,
-      teamId: team.teamId,
+      teamId: structure.teamId,
       role: canonicalRole,
       workspace,
     });
@@ -401,7 +393,7 @@ export async function applyTopAgentFavorites(
     const current = await readTopFavouriteForRole(ctx, {
       userId: args.requestedBy,
       machineId: workspace.machineId,
-      teamId: team.teamId,
+      teamId: structure.teamId,
       role: canonicalRole,
     });
     if (!current || !sameFavourite(current, reviewed.favourite)) {
@@ -560,10 +552,6 @@ async function writeAppliedConfig(
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
-
-function buildTeam(teamStructureId: string) {
-  return getTeamStructure({ teamId: teamStructureId });
-}
 
 // fallow-ignore-next-line complexity
 function assertModeWorkspaceCombo(args: FavoritePlanArgs): void {

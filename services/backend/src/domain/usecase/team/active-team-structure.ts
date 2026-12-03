@@ -1,6 +1,6 @@
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
-import { getTeamStructure } from '../../entities/team-presets';
+import { getTeamStructure, type TeamStructure } from '../../entities/team-presets';
 
 type DbCtx = MutationCtx | QueryCtx;
 export type ActiveTeamStructure = Doc<'chatroom_activeTeamStructures'>;
@@ -28,21 +28,59 @@ export async function getActiveTeamStructure(
   );
 }
 
+/** The active assignment together with the team structure it resolves to. */
+export interface ResolvedActiveTeam {
+  active: ActiveTeamStructure;
+  structure: TeamStructure;
+}
+
+/**
+ * Resolves the active team once, with the room's persisted roles as the
+ * compatibility fallback for imported/custom structures. Preset ids ignore the
+ * persisted roles, so preset behaviour is unchanged.
+ *
+ * Callers that need both the assignment token and the role list must use this
+ * helper instead of resolving the bare team twice.
+ */
+export async function resolveActiveTeam(
+  ctx: DbCtx,
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<ResolvedActiveTeam | null> {
+  const active = await getActiveTeamStructure(ctx, chatroomId);
+  if (!active) return null;
+  const room = await ctx.db.get('chatroom_rooms', chatroomId);
+  return { active, structure: resolveStructure(active, room) };
+}
+
+function resolveStructure(
+  active: ActiveTeamStructure,
+  room: Doc<'chatroom_rooms'> | null
+): TeamStructure {
+  if (!room) return getTeamStructure({ teamId: active.teamStructureId });
+  return getTeamStructure({
+    teamId: active.teamStructureId,
+    persistedRoles: room.teamRoles ? room.teamRoles : null,
+    persistedEntryPoint: room.teamEntryPoint ? room.teamEntryPoint : null,
+  });
+}
+
 /**
  * The normalized roles of the active team. `user` is never a member: it is the
  * human participant, not a remotely managed agent slot.
+ *
+ * A custom/imported structure without persisted role metadata must not look
+ * like an empty team: `null` keeps the pre-assignment compatibility behaviour
+ * (every role allowed) instead of dropping its lifecycle observations.
  */
 export async function getActiveTeamMemberRoles(
   ctx: DbCtx,
   chatroomId: Id<'chatroom_rooms'>
 ): Promise<Set<string> | null> {
-  const active = await getActiveTeamStructure(ctx, chatroomId);
-  if (!active) return null;
-  return new Set(
-    getTeamStructure({ teamId: active.teamStructureId }).roles.map(({ role }) =>
-      role.trim().toLowerCase()
-    )
-  );
+  const resolved = await resolveActiveTeam(ctx, chatroomId);
+  if (!resolved) return null;
+  const roles = resolved.structure.roles.filter(({ role }) => role.trim().toLowerCase() !== 'user');
+  if (roles.length === 0) return null;
+  return new Set(roles.map(({ role }) => role.trim().toLowerCase()));
 }
 
 /**

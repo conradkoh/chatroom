@@ -59,7 +59,10 @@ import {
   requestBelongsToWorkspace,
 } from '../src/domain/usecase/agent/workspace-match';
 import { getAgentViewStatus } from '../src/domain/usecase/chatroom/get-agent-view-status';
-import { getActiveTeamStructure } from '../src/domain/usecase/team/active-team-structure';
+import {
+  getActiveTeamStructure,
+  resolveActiveTeam,
+} from '../src/domain/usecase/team/active-team-structure';
 import { getPrimaryWorkspaceForChatroom } from '../src/domain/usecase/workspace/get-primary-workspace-for-chatroom';
 
 const assignmentTokenValidator = v.object({
@@ -486,8 +489,8 @@ export const getAgentModelOptions = query({
 });
 
 async function resolveTeamStructure(ctx: QueryCtx, chatroom: Doc<'chatroom_rooms'>) {
-  const active = await getActiveTeamStructure(ctx, chatroom._id);
-  return active ? getTeamStructure({ teamId: active.teamStructureId }) : null;
+  const resolved = await resolveActiveTeam(ctx, chatroom._id);
+  return resolved?.structure ?? null;
 }
 
 export const getLastSentLaunchRequest = query({
