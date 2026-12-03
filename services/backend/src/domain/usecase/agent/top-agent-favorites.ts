@@ -319,8 +319,13 @@ export async function applyTopAgentFavorites(
     return { outcome: 'stale_team', activeTeam: currentToken };
   }
   const structure = resolved.structure;
+  // One normalized remote role set for preview and confirm. The reserved human
+  // `user` role is never a remote lifecycle target, including for imported
+  // custom teams whose persisted roles may contain it.
   const roleIndex = new Map(
-    structure.roles.map((entry, index) => [entry.role.trim().toLowerCase(), { entry, index }])
+    structure.roles
+      .map((entry, index) => [entry.role.trim().toLowerCase(), { entry, index }] as const)
+      .filter(([role]) => role !== 'user')
   );
   const workspaces = await loadActiveWorkspaces(ctx, args.chatroomId);
   const workspaceById = new Map(workspaces.map((workspace) => [workspace._id, workspace]));

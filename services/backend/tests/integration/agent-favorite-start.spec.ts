@@ -326,6 +326,7 @@ async function switchToCustomTeam(
 }
 
 /** Claims and completes every marked stop the switch queued for this room. */
+let completionSequence = 0;
 async function completeMarkedStops(seeded: Seeded): Promise<void> {
   const marked = await t.run((ctx) =>
     ctx.db
@@ -343,10 +344,12 @@ async function completeMarkedStops(seeded: Seeded): Promise<void> {
     await t.mutation(api.machines.projectAgentLifecycleFact, {
       sessionId: seeded.sessionId as never,
       machineId: row.machineId,
+      outboxOrder: { journalId: 'fav-test-journal', sequence: ++completionSequence },
       fact: {
         kind: 'chatroom_shutdown_complete',
         chatroomId: seeded.chatroomId,
         commandId: row._id,
+        stopProof: 'verified-targets',
         revisionKey: `shutdown:${row._id}`,
         emittedAt: Date.now(),
       },
@@ -441,6 +444,35 @@ describe('agent favourite start — public API', () => {
     });
     expect(view?.teamRoles).toEqual(['lead', 'builder']);
     expect(view?.agents.map((role) => role.role)).toContain('lead');
+  });
+
+  test('apply-mode confirmation never configures the reserved user role', async () => {
+    const seeded = await seedTrio('fav-user-role');
+    await switchToCustomTeam(seeded, 'custom-user@1', ['user', 'lead', 'builder'], 'lead');
+    await setFavouriteForTeam(seeded, 'custom-user@1', 'user', TEST_MODEL_OPENCODE);
+
+    // Preview excludes the human role even though it is persisted on the room.
+    const preview = await plan(seeded);
+    expect(preview.offers.map((offer) => offer.role)).not.toContain('user');
+
+    // A reviewed slot for `user` cannot write configuration.
+    const applied = await t.mutation(api.agents.applyTopAgentFavorites, {
+      sessionId: seeded.sessionId as never,
+      chatroomId: seeded.chatroomId,
+      mode: 'apply',
+      workspaceId: seeded.workspaceId,
+      expectedTeam: preview.activeTeam!,
+      reviewed: [
+        {
+          role: 'user',
+          workspaceId: seeded.workspaceId,
+          favourite: { agentHarness: 'opencode-sdk', model: TEST_MODEL_OPENCODE },
+          expectedRequestId: null,
+        },
+      ],
+    });
+    expect(applied).not.toMatchObject({ outcome: 'complete', appliedCount: 1 });
+    expect(await snapshotForTeam(seeded, 'custom-user@1', 'user')).toBeNull();
   });
 
   test('rejects invalid mode/workspace combinations at the endpoint boundary', async () => {
