@@ -1,4 +1,6 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type * as ConvexReact from 'convex/react';
+import type * as ConvexSessions from 'convex-helpers/react/sessions';
 import type React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -43,6 +45,21 @@ const { rowRenderCounts, rowChatroomIds } = vi.hoisted(() => ({
  * expensive render path after an append.
  */
 const { markdownRenderMock } = vi.hoisted(() => ({ markdownRenderMock: vi.fn() }));
+
+const { promptAvailabilityQuery } = vi.hoisted(() => ({
+  promptAvailabilityQuery: vi.fn(),
+}));
+
+vi.mock('convex/react', async (importOriginal) => ({
+  ...(await importOriginal<typeof ConvexReact>()),
+  useConvex: () => ({ query: promptAvailabilityQuery }),
+}));
+
+vi.mock('convex-helpers/react/sessions', async (importOriginal) => ({
+  ...(await importOriginal<typeof ConvexSessions>()),
+  useSessionId: () => ['session-1', vi.fn()],
+  useSessionQuery: vi.fn(() => undefined),
+}));
 
 vi.mock('../../components/timeline/TimelineMarkdownBody', () => ({
   TimelineMarkdownBody: ({ content }: { content: string }) => {
@@ -820,6 +837,152 @@ describe('jump to top button', () => {
     expect(screen.getByText('No messages yet')).toBeInTheDocument();
     expect(document.querySelector('[data-testid="conversation-jump-to-top"]')).toBeNull();
     expect(document.querySelector('[data-testid="conversation-jump-to-new-messages"]')).toBeNull();
+  });
+});
+
+describe('prompt record availability', () => {
+  beforeEach(() => {
+    promptAvailabilityQuery.mockReset();
+    rowRenderCounts.clear();
+    rowChatroomIds.clear();
+  });
+
+  function promptRow(id: string): HTMLElement {
+    const el = document.querySelector(`[data-testid="event-row-${id}"]`);
+    if (!el) throw new Error(`row ${id} is not rendered`);
+    return el as HTMLElement;
+  }
+
+  const TASK_MESSAGE: Message = {
+    _id: 'msg-user-task',
+    type: 'message',
+    senderRole: 'user',
+    content: 'Task message',
+    taskId: 'task-1',
+    _creationTime: 1,
+  };
+
+  const PLAIN_MESSAGE: Message = {
+    _id: 'msg-user-plain',
+    type: 'message',
+    senderRole: 'user',
+    content: 'Plain message',
+    _creationTime: 2,
+  };
+
+  const HANDOFF_MESSAGE: Message = {
+    _id: 'handoff-1',
+    type: 'handoff',
+    senderRole: 'builder',
+    targetRole: 'planner',
+    content: 'Handoff body',
+    _creationTime: 3,
+  };
+
+  function renderEvents(messages: Message[]) {
+    const events = messages.map((message) => mapMessageToTimelineEvent(message));
+    return renderList(<ConversationMessageList events={events} pageId="a1" chatroomId="room-1" />);
+  }
+
+  it('shows the control only on the delivered user row that created a task', async () => {
+    promptAvailabilityQuery.mockResolvedValue({ messageIds: [TASK_MESSAGE._id] });
+    renderEvents([TASK_MESSAGE, PLAIN_MESSAGE]);
+
+    await waitFor(() =>
+      expect(
+        within(promptRow(TASK_MESSAGE._id)).getByTestId('view-system-prompt')
+      ).toBeInTheDocument()
+    );
+    expect(within(promptRow(PLAIN_MESSAGE._id)).queryByTestId('view-system-prompt')).toBeNull();
+  });
+
+  it('never requests or shows a control on a team handoff row', async () => {
+    promptAvailabilityQuery.mockResolvedValue({ messageIds: [TASK_MESSAGE._id] });
+    renderEvents([TASK_MESSAGE, HANDOFF_MESSAGE]);
+
+    await waitFor(() =>
+      expect(
+        within(promptRow(TASK_MESSAGE._id)).getByTestId('view-system-prompt')
+      ).toBeInTheDocument()
+    );
+
+    expect(within(promptRow(HANDOFF_MESSAGE._id)).queryByTestId('view-system-prompt')).toBeNull();
+    const requested = promptAvailabilityQuery.mock.calls.flatMap(
+      (call) => (call[1] as { messageIds: string[] }).messageIds
+    );
+    expect(requested).toEqual([TASK_MESSAGE._id]);
+  });
+
+  it('does not re-render unaffected rows when the availability set grows', async () => {
+    let resolveBatch!: (value: { messageIds: string[] }) => void;
+    promptAvailabilityQuery.mockReturnValue(
+      new Promise((resolve) => {
+        resolveBatch = resolve;
+      })
+    );
+
+    renderEvents([TASK_MESSAGE, PLAIN_MESSAGE]);
+    rowRenderCounts.clear();
+
+    act(() => {
+      resolveBatch({ messageIds: [TASK_MESSAGE._id] });
+    });
+
+    await waitFor(() =>
+      expect(
+        within(promptRow(TASK_MESSAGE._id)).getByTestId('view-system-prompt')
+      ).toBeInTheDocument()
+    );
+
+    expect([...rowRenderCounts.keys()]).toEqual([TASK_MESSAGE._id]);
+  });
+
+  it('silently misses when the availability query rejects', async () => {
+    promptAvailabilityQuery.mockRejectedValue(new Error('boom'));
+    renderEvents([TASK_MESSAGE, PLAIN_MESSAGE]);
+
+    await waitFor(() => expect(promptAvailabilityQuery).toHaveBeenCalledTimes(1));
+
+    expect(promptRow(TASK_MESSAGE._id)).toBeInTheDocument();
+    expect(promptRow(PLAIN_MESSAGE._id)).toBeInTheDocument();
+    expect(document.querySelectorAll('[data-testid="view-system-prompt"]')).toHaveLength(0);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows the control on an agent-only page once the details dialog asks for it', async () => {
+    promptAvailabilityQuery.mockResolvedValue({ messageIds: [HANDOFF_MESSAGE._id] });
+    renderEvents([HANDOFF_MESSAGE]);
+
+    fireEvent.click(
+      within(promptRow(HANDOFF_MESSAGE._id)).getByRole('button', { name: 'Show full handoff' })
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId('timeline-handoff-prompt-record')).toBeInTheDocument()
+    );
+    expect(
+      within(screen.getByTestId('timeline-handoff-prompt-record')).getByRole('button', {
+        name: 'View system prompt',
+      })
+    ).toBeVisible();
+
+    // The page asked for nothing on its own: the only requested id is the dialog's.
+    const requested = promptAvailabilityQuery.mock.calls.flatMap(
+      (call) => (call[1] as { messageIds: string[] }).messageIds
+    );
+    expect(requested).toEqual([HANDOFF_MESSAGE._id]);
+    expect((promptAvailabilityQuery.mock.calls[0][1] as { chatroomId: string }).chatroomId).toBe(
+      'room-1'
+    );
+  });
+
+  it('does not request a team id until its dialog mounts', async () => {
+    promptAvailabilityQuery.mockResolvedValue({ messageIds: [HANDOFF_MESSAGE._id] });
+    renderEvents([HANDOFF_MESSAGE]);
+
+    await waitFor(() => expect(promptRow(HANDOFF_MESSAGE._id)).toBeInTheDocument());
+    expect(promptAvailabilityQuery).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-testid="view-system-prompt"]')).toBeNull();
   });
 });
 

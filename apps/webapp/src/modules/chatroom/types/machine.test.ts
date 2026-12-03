@@ -22,9 +22,21 @@ const ALL_KNOWN_HARNESSES: string[] = [
   'cursor-sdk',
   'claude-sdk',
   'codex-sdk',
+  'antigravity-sdk',
 ];
 
 describe('HARNESS_DISPLAY_NAMES', () => {
+  it('has the exact harness → label map', () => {
+    expect(HARNESS_DISPLAY_NAMES).toEqual({
+      'opencode-sdk': 'OpenCode (SDK)',
+      'pi-sdk': 'Pi (SDK)',
+      'cursor-sdk': 'Cursor (SDK)',
+      'claude-sdk': 'Claude (SDK)',
+      'codex-sdk': 'Codex (SDK)',
+      'antigravity-sdk': 'Antigravity (SDK)',
+    });
+  });
+
   it.each(ALL_KNOWN_HARNESSES)('should have a display name for the "%s" harness', (harness) => {
     const displayName = HARNESS_DISPLAY_NAMES[harness];
     expect(displayName).toBeDefined();
@@ -54,6 +66,12 @@ describe('formatHarnessLabel', () => {
       'OpenCode (SDK) v1.17.18'
     );
   });
+
+  it('appends the SDK version for antigravity-sdk', () => {
+    expect(formatHarnessLabel('antigravity-sdk', { version: '0.1.24', major: 0 })).toBe(
+      'Antigravity (SDK) v0.1.24'
+    );
+  });
 });
 
 describe('getHarnessDisplayName', () => {
@@ -63,6 +81,7 @@ describe('getHarnessDisplayName', () => {
     expect(getHarnessDisplayName('cursor-sdk')).toBe('Cursor (SDK)');
     expect(getHarnessDisplayName('claude-sdk')).toBe('Claude (SDK)');
     expect(getHarnessDisplayName('codex-sdk')).toBe('Codex (SDK)');
+    expect(getHarnessDisplayName('antigravity-sdk')).toBe('Antigravity (SDK)');
   });
 
   it('returns title-cased fallback for unknown harnesses', () => {

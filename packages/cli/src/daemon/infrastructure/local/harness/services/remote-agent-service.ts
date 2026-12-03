@@ -6,11 +6,64 @@
  * without coupling to a specific runtime.
  */
 
+import type { AgentHarness } from '@workspace/backend/src/domain/entities/agent.js';
+import type { PromptSystemBody } from '@workspace/backend/src/domain/entities/prompt-record.js';
+
 import type { SpawnPrompt } from './spawn-prompt.js';
 import type { TurnCompletionResult } from './turn-completion.js';
 import type { HarnessActivityEmitter } from '../../../../services/service-interfaces.js';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
+
+/**
+ * System bodies a provider adapter can prove it applied. A native adapter never observes the
+ * CLI's `combined_init` text, so that member is excluded rather than duplicated.
+ */
+export type HarnessSystemPromptBody = Exclude<PromptSystemBody, { kind: 'combined_init' }>;
+
+/** One system prompt the adapter proved it applied to this session. */
+export interface SystemPromptObservation {
+  /** Original send/configuration time — never the time the provider finished. */
+  readonly observedAt: number;
+  readonly body: HarnessSystemPromptBody;
+}
+
+/**
+ * Text of one turn the harness proved it accepted, with its original dispatch time.
+ * `observedAt` is the moment the transport call was accepted, not generation end.
+ */
+export interface DeliveryObservedInput {
+  readonly text: string;
+  readonly observedAt: number;
+}
+
+/** `DeliveryObservedInput` enriched by `AgentProcessManager` with the launching session's evidence. */
+export interface AcceptedDeliveryObservation extends DeliveryObservedInput {
+  /** Frozen system observation key of the launching session, when one was observed. */
+  readonly systemKey?: string | undefined;
+  /** Effective harness of the launching session. */
+  readonly harness?: AgentHarness | undefined;
+}
+
+/** Adapter-side callback for one accepted turn. Synchronous and must never throw. */
+export type DeliveryObservedCallback = (observation: DeliveryObservedInput) => void;
+
+/**
+ * Hand one observation to an optional observer. Passive capture (prd R7): a missing observer is
+ * normal, and an observer fault is consumed here so it can never change what the adapter does with
+ * the provider call.
+ */
+export function reportObservation<T>(
+  observer: ((observation: T) => void) | undefined,
+  observation: T
+): void {
+  if (observer === undefined) return;
+  try {
+    observer(observation);
+  } catch {
+    // Passive capture: a capture fault never changes provider behaviour.
+  }
+}
 
 export interface VersionInfo {
   version: string;
@@ -57,6 +110,13 @@ export interface SpawnOptions {
   resolvedConvexUrl: string;
   /** When true, harness creates session but waits for resumeTurn before first user turn. */
   deferInitialTurn?: boolean | undefined;
+  /**
+   * Optional passive capture of the Chatroom instructions this session actually received.
+   * Adapters call it after a proved application (and with `{ kind: 'none' }` when they
+   * provably sent none). Never required, never awaited, never allowed to throw: a capture
+   * fault must not change what the agent receives (prd R7).
+   */
+  onSystemPromptObserved?: ((observation: SystemPromptObservation) => void) | undefined;
 }
 
 /** Provider session identity notifications are retained for active SDK diagnostics. */
@@ -155,7 +215,11 @@ export interface RemoteAgentService {
    * use harness-private helpers (e.g. OpenCode `armTurnEnd`) — those MUST NOT
    * be added to this interface.
    */
-  resumeTurn?(pid: number, prompt: string): Promise<void>;
+  resumeTurn?(
+    pid: number,
+    prompt: string,
+    onDeliveryObserved?: DeliveryObservedCallback
+  ): Promise<void>;
 
   /** Stop an agent by PID (SIGTERM → wait → SIGKILL). */
   stop(pid: number): Promise<void>;

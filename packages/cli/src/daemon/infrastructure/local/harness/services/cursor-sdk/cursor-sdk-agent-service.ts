@@ -35,11 +35,14 @@ import { createHarnessActivityEmitter } from '../../../../../services/service-in
 import { buildAgentLogPrefix, formatAgentLogLine } from '../agent-log-format.js';
 import { BaseCLIAgentService, type CLIAgentServiceDeps } from '../base-cli-agent-service.js';
 import { DetectionResult } from '../detection-result.js';
-import type {
-  SpawnContext,
-  SpawnOptions,
-  SpawnResult,
-  VersionInfo,
+import {
+  reportObservation,
+  type DeliveryObservedCallback,
+  type SpawnContext,
+  type SpawnOptions,
+  type SpawnResult,
+  type VersionInfo,
+  type SystemPromptObservation,
 } from '../remote-agent-service.js';
 import { requireHarnessModel } from '../require-harness-model.js';
 import { tapProcessStreamWrites } from '../tap-process-stream-writes.js';
@@ -97,6 +100,12 @@ function getSdkPackageVersion(): string {
   return cachedSdkPackageVersion;
 }
 
+/** One issued turn with its optional accepted-delivery observer. Single pending entry, as before. */
+interface QueuedTurn {
+  readonly prompt: string;
+  readonly onDeliveryObserved?: DeliveryObservedCallback | undefined;
+}
+
 interface SdkSession {
   agent: SDKAgent;
   run?: Run | undefined;
@@ -108,33 +117,37 @@ interface SdkSession {
   workingDir: string;
   /** System prompt prepended to the first injected turn when deferInitialTurn is set. */
   storedSystemPrompt?: string | undefined;
+  /** This launch's system-observation sink, from its spawn options. */
+  systemObserver?: ((observation: SystemPromptObservation) => void) | undefined;
+  /** True once this launch positively observed the system text it applied. */
+  systemObserved?: boolean | undefined;
   /** Resolves when resumeTurn delivers the next prompt. */
-  resumeResolve?: ((prompt: string) => void) | undefined;
+  resumeResolve?: ((turn: QueuedTurn) => void) | undefined;
   /** Resolves when stop() aborts while waiting for resume. */
   abortResolve?: (() => void) | undefined;
   /** Queued when resumeTurn runs before waitForResumeOrAbort registers a resolver. */
-  pendingResumePrompt?: string | undefined;
+  pendingResumeTurn?: QueuedTurn | undefined;
 }
 
 function buildAgentName(context: SpawnContext): string {
   return `${context.role}@${context.chatroomId.slice(-6)}`;
 }
 
-function waitForResumeOrAbort(session: SdkSession): Promise<string | null> {
+function waitForResumeOrAbort(session: SdkSession): Promise<QueuedTurn | null> {
   if (session.aborted) return Promise.resolve(null);
 
-  const queued = session.pendingResumePrompt;
+  const queued = session.pendingResumeTurn;
   if (queued !== undefined) {
-    session.pendingResumePrompt = undefined;
+    session.pendingResumeTurn = undefined;
     return Promise.resolve(queued);
   }
 
   return Promise.race([
-    new Promise<string>((resolve) => {
-      session.resumeResolve = (prompt) => {
+    new Promise<QueuedTurn>((resolve) => {
+      session.resumeResolve = (turn) => {
         session.resumeResolve = undefined;
         session.abortResolve = undefined;
-        resolve(prompt);
+        resolve(turn);
       };
     }),
     new Promise<null>((resolve) => {
@@ -214,19 +227,24 @@ export class CursorSdkAgentService extends BaseCLIAgentService {
     return fetchCursorSdkModelCatalog();
   }
 
-  async resumeTurn(pid: number, prompt: string): Promise<void> {
+  async resumeTurn(
+    pid: number,
+    prompt: string,
+    onDeliveryObserved?: DeliveryObservedCallback
+  ): Promise<void> {
     const session = this.sessions.get(pid);
     if (!session) {
       throw new Error(`No cursor-sdk session for pid=${pid}`);
     }
+    const turn: QueuedTurn = { prompt, onDeliveryObserved };
     if (session.resumeResolve) {
       const resolve = session.resumeResolve;
       session.resumeResolve = undefined;
       session.abortResolve = undefined;
-      resolve(prompt);
+      resolve(turn);
       return;
     }
-    session.pendingResumePrompt = prompt;
+    session.pendingResumeTurn = turn;
   }
 
   override async stop(pid: number): Promise<void> {
@@ -286,6 +304,7 @@ export class CursorSdkAgentService extends BaseCLIAgentService {
     forceFirstTurn: boolean;
     deferInitialTurn?: boolean | undefined;
     storedSystemPrompt?: string | undefined;
+    onSystemPromptObserved?: ((observation: SystemPromptObservation) => void) | undefined;
   }): SpawnResult {
     const {
       pid,
@@ -299,6 +318,7 @@ export class CursorSdkAgentService extends BaseCLIAgentService {
       forceFirstTurn,
       deferInitialTurn = false,
       storedSystemPrompt,
+      onSystemPromptObserved,
     } = args;
 
     const entry = this.registerProcess(pid, context);
@@ -314,6 +334,7 @@ export class CursorSdkAgentService extends BaseCLIAgentService {
       model,
       workingDir,
       storedSystemPrompt,
+      systemObserver: onSystemPromptObserved,
     };
     this.sessions.set(pid, session);
 
@@ -424,6 +445,10 @@ export class CursorSdkAgentService extends BaseCLIAgentService {
       let exitCode: number | null = 0;
       let exitSignal: string | null = null;
       let nextPrompt: string | null = deferInitialTurn ? null : initialPrompt;
+      // Cursor always composes the segment into the non-deferred first prompt (the directive alone
+      // when the chatroom system prompt is blank).
+      let systemSegmentOnThisTurn = !deferInitialTurn;
+      let onDeliveryObserved: DeliveryObservedCallback | undefined;
       let isFirstTurn = forceFirstTurn;
       let activeAdapter: CursorSdkStreamAdapter | undefined;
       let prependSystemOnNextResume = deferInitialTurn;
@@ -433,18 +458,20 @@ export class CursorSdkAgentService extends BaseCLIAgentService {
         while (!session.aborted) {
           try {
             if (nextPrompt === null) {
-              const deferredResume = await waitForResumeOrAbort(session);
-              if (deferredResume === null || session.aborted) {
+              const deferredTurn = await waitForResumeOrAbort(session);
+              if (deferredTurn === null || session.aborted) {
                 if (session.aborted) {
                   exitCode = 1;
                   exitSignal = 'SIGTERM';
                 }
                 break;
               }
+              onDeliveryObserved = deferredTurn.onDeliveryObserved;
+              systemSegmentOnThisTurn = prependSystemOnNextResume && Boolean(storedSystemPrompt);
               nextPrompt =
-                prependSystemOnNextResume && storedSystemPrompt
-                  ? `${storedSystemPrompt}\n\n${deferredResume}`
-                  : deferredResume;
+                systemSegmentOnThisTurn && storedSystemPrompt
+                  ? `${storedSystemPrompt}\n\n${deferredTurn.prompt}`
+                  : deferredTurn.prompt;
               prependSystemOnNextResume = false;
               if (deferInitialTurn) {
                 isFirstTurn = true;
@@ -470,6 +497,8 @@ export class CursorSdkAgentService extends BaseCLIAgentService {
               // eslint-disable-next-line prefer-const -- closure-captured deferred assignment
               let adapter: CursorSdkStreamAdapter | undefined;
               activeAdapter = adapter;
+              const turnPrompt = nextPrompt;
+              const dispatchedAt = Date.now();
               const run = await withTimeout(
                 agent.send(nextPrompt, {
                   local: { force: isFirstTurn },
@@ -483,6 +512,22 @@ export class CursorSdkAgentService extends BaseCLIAgentService {
               );
               session.run = run;
               isFirstTurn = false;
+
+              // `agent.send` resolved: the prompt was accepted, not merely queued.
+              if (systemSegmentOnThisTurn && session.systemObserved !== true) {
+                session.systemObserved = true;
+                reportObservation(session.systemObserver, {
+                  observedAt: dispatchedAt,
+                  body: {
+                    kind: 'inline_system',
+                    text: storedSystemPrompt ?? NO_SUBAGENT_DIRECTIVE,
+                  },
+                });
+              }
+              reportObservation(onDeliveryObserved, {
+                text: turnPrompt,
+                observedAt: dispatchedAt,
+              });
 
               adapter = new CursorSdkStreamAdapter(logPrefix, emitLogLine, activityEmitter);
               activeAdapter = adapter;
@@ -549,6 +594,8 @@ export class CursorSdkAgentService extends BaseCLIAgentService {
               adapter.finish();
 
               nextPrompt = null;
+              onDeliveryObserved = undefined;
+              systemSegmentOnThisTurn = false;
             } finally {
               restoreStreamTap();
             }
@@ -643,6 +690,7 @@ export class CursorSdkAgentService extends BaseCLIAgentService {
       forceFirstTurn: !deferInitialTurn,
       deferInitialTurn,
       storedSystemPrompt: systemPrompt,
+      onSystemPromptObserved: options.onSystemPromptObserved,
     });
   }
 }

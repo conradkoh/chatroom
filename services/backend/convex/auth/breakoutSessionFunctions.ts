@@ -4,7 +4,8 @@
  * Derived by tracing the agent command implementations (`packages/cli/src/commands/*`) that
  * `registerAgentCommands` exposes: get-next-task, handoff, notify-user, plan, grounding,
  * backlog, task, skill, messages pages/download/send, get-system-prompt, get-role-guidance,
- * document, and handoff file attachments. Only `artifacts.getVersions` still has a webapp caller
+ * document, prompt-record capture (the producers that run through `chatroom breakout`), and
+ * handoff file attachments. Only `artifacts.getVersions` still has a webapp caller
  * (the version-chain read); `artifacts.get`, `getMany` and `listByChatroom` remain for the reserved
  * `attachedArtifactIds` path, which has no renderer. The `artifact` CLI group no longer exists.
  *
@@ -31,6 +32,9 @@ export const BREAKOUT_SESSION_FUNCTIONS: readonly string[] = [
   // handoff / notify-user (policy: 'agent')
   'messages.handoff',
   'messages.notifyUser',
+  // prompt-record capture (producers run through `chatroom breakout` in a breakout room)
+  'promptRecords.writeSystemPrompt',
+  'promptRecords.writeDeliveredPrompt',
   // handoff --attach-file (upload reservation; the upload POST is authorized against the row's room)
   'fileAttachments.beginUpload',
   // prompt fetch (read the room's prompt and skill customization)

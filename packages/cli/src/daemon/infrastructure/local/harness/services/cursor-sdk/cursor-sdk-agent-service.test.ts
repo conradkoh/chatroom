@@ -282,6 +282,128 @@ describe('CursorSdkAgentService', () => {
     });
   });
 
+  describe('system prompt and delivery observation', () => {
+    it('observes the inline system segment and the exact accepted deferred send', async () => {
+      stubSdkAgent();
+      const child = makeFakeChild(8888);
+      const deps = createMockDeps({ spawn: vi.fn().mockReturnValue(child) });
+      const service = new CursorSdkAgentService(deps);
+      const onSystemPromptObserved = vi.fn();
+      const onDeliveryObserved = vi.fn();
+
+      const result = await service.spawn({
+        workingDir: '/tmp/work',
+        prompt: createSpawnPrompt('bootstrap'),
+        systemPrompt: 'SYS-BYTES',
+        model: TEST_MODEL_CURSOR,
+        context: SPAWN_CONTEXT,
+        resolvedConvexUrl: 'http://test:3210',
+        deferInitialTurn: true,
+        onSystemPromptObserved,
+      });
+
+      expect(onSystemPromptObserved).not.toHaveBeenCalled();
+
+      await service.resumeTurn(result.pid, 'TASK-BYTES', onDeliveryObserved);
+      await vi.waitFor(() => expect(onDeliveryObserved).toHaveBeenCalledTimes(1));
+
+      expect(onSystemPromptObserved).toHaveBeenCalledTimes(1);
+      expect(onSystemPromptObserved).toHaveBeenCalledWith({
+        observedAt: expect.any(Number),
+        body: {
+          kind: 'inline_system',
+          text: 'NEVER spawn subagents. Follow the chatroom instructions strictly.\n\nSYS-BYTES',
+        },
+      });
+      expect(onDeliveryObserved).toHaveBeenCalledWith({
+        text: expect.any(String),
+        observedAt: expect.any(Number),
+      });
+      expect(onDeliveryObserved.mock.calls[0]![0].text).toBe(sharedAgentSendFn.mock.calls[0]![0]);
+      expect(
+        onDeliveryObserved.mock.calls[0]![0].text.startsWith(
+          onSystemPromptObserved.mock.calls[0]![0].body.text
+        )
+      ).toBe(true);
+
+      await service.stop(result.pid);
+    });
+
+    it('observes the inline segment on a non-deferred spawn with no delivery observer', async () => {
+      stubSdkAgent();
+      const child = makeFakeChild(8889);
+      const deps = createMockDeps({ spawn: vi.fn().mockReturnValue(child) });
+      const service = new CursorSdkAgentService(deps);
+      const onSystemPromptObserved = vi.fn();
+
+      await service.spawn({
+        workingDir: '/tmp/work',
+        prompt: createSpawnPrompt('do work'),
+        systemPrompt: 'SYS-BYTES',
+        model: TEST_MODEL_CURSOR,
+        context: SPAWN_CONTEXT,
+        resolvedConvexUrl: 'http://test:3210',
+        onSystemPromptObserved,
+      });
+
+      await vi.waitFor(() => expect(onSystemPromptObserved).toHaveBeenCalledTimes(1));
+      expect(onSystemPromptObserved).toHaveBeenCalledWith({
+        observedAt: expect.any(Number),
+        body: {
+          kind: 'inline_system',
+          text: 'NEVER spawn subagents. Follow the chatroom instructions strictly.\n\nSYS-BYTES',
+        },
+      });
+    });
+
+    it('reports no observation for a rejected send and only the accepted turn', async () => {
+      stubSdkAgent();
+      sharedAgentSendFn.mockRejectedValueOnce(new Error('rejected'));
+      const deps = createMockDeps({ spawn: vi.fn().mockReturnValue(makeFakeChild(8891)) });
+      const rejectedService = new CursorSdkAgentService(deps);
+      const rejectedSystem = vi.fn();
+      const rejectedDelivery = vi.fn();
+
+      const rejected = await rejectedService.spawn({
+        workingDir: '/tmp/work',
+        prompt: createSpawnPrompt('do work'),
+        systemPrompt: 'SYS-BYTES',
+        model: TEST_MODEL_CURSOR,
+        context: SPAWN_CONTEXT,
+        resolvedConvexUrl: 'http://test:3210',
+        deferInitialTurn: true,
+        onSystemPromptObserved: rejectedSystem,
+      });
+      await rejectedService.resumeTurn(rejected.pid, 'TASK-BYTES', rejectedDelivery);
+
+      await vi.waitFor(() => expect(sharedAgentSendFn).toHaveBeenCalledTimes(1));
+      expect(rejectedSystem).not.toHaveBeenCalled();
+      expect(rejectedDelivery).not.toHaveBeenCalled();
+
+      stubSdkAgent();
+      const acceptedService = new CursorSdkAgentService(
+        createMockDeps({ spawn: vi.fn().mockReturnValue(makeFakeChild(8892)) })
+      );
+      const acceptedDelivery = vi.fn();
+      const accepted = await acceptedService.spawn({
+        workingDir: '/tmp/work',
+        prompt: createSpawnPrompt('do work'),
+        systemPrompt: 'SYS-BYTES',
+        model: TEST_MODEL_CURSOR,
+        context: SPAWN_CONTEXT,
+        resolvedConvexUrl: 'http://test:3210',
+        deferInitialTurn: true,
+        onSystemPromptObserved: vi.fn(),
+      });
+      await acceptedService.resumeTurn(accepted.pid, 'TASK-BYTES', acceptedDelivery);
+
+      await vi.waitFor(() => expect(acceptedDelivery).toHaveBeenCalledTimes(1));
+      expect(acceptedDelivery.mock.calls[0]![0].text).toBe(sharedAgentSendFn.mock.calls[1]![0]);
+
+      await acceptedService.stop(accepted.pid);
+    });
+  });
+
   describe('stop', () => {
     it('calls agent.close()', async () => {
       stubSdkAgent();

@@ -27,3 +27,29 @@ export const DOCUMENT_VIEWER_PROSE_CLASSES =
 export const DOCUMENT_BODY_REGION =
   'min-w-0 px-4 py-3 focus-visible:outline-none focus-visible:ring-2 ' +
   'focus-visible:ring-inset focus-visible:ring-chatroom-accent';
+
+/** Sticky strip that holds the view tabs and the existing meta row. */
+export const DOCUMENT_VIEW_STRIP =
+  'sticky top-0 z-10 border-b border-chatroom-border bg-chatroom-bg-tertiary';
+
+/**
+ * The two view tabs: chatroom tokens over the Base UI primitive's shadcn defaults.
+ *
+ * The `dark:` and `group-data-[variant=default]/…` overrides are deliberate: twMerge only
+ * drops a default class when the override shares its modifier set, so without them the
+ * primitive's `dark:text-muted-foreground`, `dark:data-active:border-input` and
+ * `group-data-[variant=default]/tabs-list:data-active:shadow-sm` would win in dark mode.
+ */
+export const DOCUMENT_VIEW_TAB =
+  'relative -mb-px h-8 flex-1 shrink-0 rounded-none border-0 border-b-2 border-transparent ' +
+  'bg-transparent px-3 text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted ' +
+  'transition-colors hover:text-chatroom-text-primary ' +
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-chatroom-accent ' +
+  'data-active:border-chatroom-accent data-active:bg-transparent data-active:text-chatroom-text-primary ' +
+  'data-active:shadow-none group-data-[variant=default]/tabs-list:data-active:shadow-none ' +
+  'dark:text-chatroom-text-muted dark:hover:text-chatroom-text-primary ' +
+  'dark:data-active:border-chatroom-accent dark:data-active:bg-transparent ' +
+  'dark:data-active:text-chatroom-text-primary sm:flex-none';
+
+/** Provenance block above the template text. */
+export const DOCUMENT_TEMPLATE_PROVENANCE = 'mb-3 border-b border-chatroom-border pb-3';

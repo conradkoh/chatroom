@@ -1,6 +1,6 @@
 {
   "name": "chatroom-cli",
-  "version": "1.158.6",
+  "version": "1.159.0",
   "description": "CLI for multi-agent chatroom collaboration",
   "type": "module",
   "bin": {
@@ -59,6 +59,7 @@
     "@types/react": "19.2.17",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "^5.1.0",
+    "@workspace/antigravity-bridge": "workspace:*",
     "@workspace/backend": "workspace:*",
     "@workspace/shared": "workspace:*",
     "class-variance-authority": "^0.7.1",
@@ -91,6 +92,7 @@
     "dist/index.js.map",
     "dist/node-launch.js",
     "dist/node-launch.js.map",
+    "dist/antigravity-sidecar.py",
     "dist/client/build",
     "package.json",
     "README.md"

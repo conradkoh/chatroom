@@ -5,12 +5,13 @@
 import { describe, expect, test } from 'vitest';
 
 import { AGENT_HARNESSES } from '../agent';
-import { HARNESS_WIRE_EVENT_KINDS } from './lifecycle-events';
+import { HARNESS_WIRE_EVENT_KINDS, wireEventToLifecycle } from './lifecycle-events';
 import { getHarnessCapabilities, isNativeHarness } from './types';
 
 describe('AGENT_HARNESSES', () => {
-  test('is exactly the five SDK harnesses', () => {
+  test('is exactly the six SDK harnesses', () => {
     expect([...AGENT_HARNESSES].sort()).toEqual([
+      'antigravity-sdk',
       'claude-sdk',
       'codex-sdk',
       'cursor-sdk',
@@ -33,6 +34,19 @@ describe('getHarnessCapabilities', () => {
         expect(HARNESS_WIRE_EVENT_KINDS).toContain(kind);
       }
     }
+  });
+
+  test('antigravity-sdk declares the native lifecycle and its sidecar wire family', () => {
+    expect(getHarnessCapabilities('antigravity-sdk')).toEqual({
+      lifecycle: { turnCompleted: true, outputActivity: true, processExited: true },
+      wireEvents: ['sdk.antigravity.event'],
+    });
+  });
+
+  test('sdk.antigravity.event has no generic lifecycle mapping', () => {
+    // The sidecar's terminal turn message is converted by the CLI stream adapter (package 3),
+    // not by this table — heterogeneous SDK event families stay unmapped here.
+    expect(wireEventToLifecycle('sdk.antigravity.event')).toBeUndefined();
   });
 });
 

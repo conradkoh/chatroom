@@ -8,6 +8,8 @@
  * - Duplicate processing guards
  */
 
+import { generateFullCliOutput } from '@workspace/backend/prompts/cli/get-next-task/fullOutput.js';
+import { getFunctionName } from 'convex/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type SessionParams, GetNextTaskSession } from './session.js';
@@ -511,5 +513,244 @@ describe('GetNextTaskSession', () => {
       expect(output).toContain('--chatroom-id=my_custom_chatroom_id_1234');
       expect(output).toContain('--role=planner');
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Prompt record capture
+// ---------------------------------------------------------------------------
+
+describe('prompt record capture', () => {
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const SYSTEM_KEY = '11111111-1111-4111-8111-111111111111';
+
+  function endpointName(endpoint: unknown): string {
+    return getFunctionName(endpoint as Parameters<typeof getFunctionName>[0]);
+  }
+
+  function allMutationCalls(params: { client: ReturnType<typeof createMockClient> }) {
+    return params.client.mutation.mock.calls as [unknown, Record<string, unknown>][];
+  }
+
+  function captureWriteCalls(params: { client: ReturnType<typeof createMockClient> }) {
+    return allMutationCalls(params).filter(
+      ([endpoint]) => endpointName(endpoint) === 'promptRecords:writeDeliveredPrompt'
+    );
+  }
+
+  async function deliver(
+    response: Record<string, unknown>,
+    overrides?: Partial<SessionParams>
+  ): Promise<{ params: ReturnType<typeof createSessionParams>; logSpy: any }> {
+    const { callbacks, params } = await startSession(overrides);
+    params.client.query.mockResolvedValue(response);
+
+    callbacks.onUpdate({
+      type: 'tasks',
+      tasks: [
+        {
+          task: { _id: 'task_123' as any, status: 'pending' },
+          message: { _id: 'msg_456' as any },
+        },
+      ],
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    return { params, logSpy };
+  }
+
+  it('stores the exact sanitized stdout for a delivery', async () => {
+    const { params } = await deliver(
+      {
+        fullCliOutput: 'line one\nA\u001b[31mred\u001b[0m\u0000 end',
+        promptRecord: { messageId: 'msg_456' },
+      },
+      { systemPromptKey: SYSTEM_KEY }
+    );
+
+    expect(exitSpy).toHaveBeenCalledWith(0);
+    expect(logSpy).toHaveBeenCalledWith('line one\nAred end');
+
+    const calls = captureWriteCalls(params);
+    expect(calls).toHaveLength(1);
+    expect(calls[0][1]).toMatchObject({
+      messageId: 'msg_456',
+      taskId: 'task_123',
+      role: 'builder',
+      deliveryKind: 'cli_get_next_task',
+      text: 'line one\nAred end',
+      systemKey: SYSTEM_KEY,
+      attemptId: expect.stringMatching(UUID_RE),
+      observedAt: expect.any(Number),
+    });
+  });
+
+  it('observes exactly once on the acknowledged recovery path', async () => {
+    const { callbacks, params } = await startSession();
+    params.client.query.mockResolvedValue({
+      fullCliOutput: 'Recovered output',
+      promptRecord: { messageId: 'msg_456' },
+    });
+
+    callbacks.onUpdate({
+      type: 'tasks',
+      tasks: [
+        {
+          task: { _id: 'task_123' as any, status: 'acknowledged' },
+          message: null,
+        },
+      ],
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(exitSpy).toHaveBeenCalledWith(0);
+    expect(captureWriteCalls(params)).toHaveLength(1);
+  });
+
+  it('does not observe without the prompt record hint', async () => {
+    const { params } = await deliver({ fullCliOutput: 'x' });
+
+    expect(exitSpy).toHaveBeenCalledWith(0);
+    expect(captureWriteCalls(params)).toHaveLength(0);
+  });
+
+  it('does not observe when the delivery query fails', async () => {
+    const { callbacks, params } = await startSession();
+    params.client.query.mockRejectedValue(new Error('Network timeout'));
+
+    callbacks.onUpdate({
+      type: 'tasks',
+      tasks: [
+        {
+          task: { _id: 'task_123' as any, status: 'pending' },
+          message: { _id: 'msg_456' as any },
+        },
+      ],
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(captureWriteCalls(params)).toHaveLength(0);
+  });
+
+  it('a capture failure after output changes neither stdout nor the exit code', async () => {
+    const { callbacks, params } = await startSession();
+    params.client.query.mockResolvedValue({
+      fullCliOutput: 'DELIVERY BODY',
+      promptRecord: { messageId: 'msg_456' },
+    });
+    params.client.mutation.mockImplementation((endpoint: unknown) =>
+      endpointName(endpoint) === 'promptRecords:writeDeliveredPrompt'
+        ? Promise.reject(new Error('capture down'))
+        : Promise.resolve(undefined)
+    );
+
+    callbacks.onUpdate({
+      type: 'tasks',
+      tasks: [
+        {
+          task: { _id: 'task_123' as any, status: 'pending' },
+          message: { _id: 'msg_456' as any },
+        },
+      ],
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(exitSpy).toHaveBeenCalledWith(0);
+    expect(logSpy).toHaveBeenCalledWith('DELIVERY BODY');
+
+    for (const spy of [_errorSpy, _warnSpy]) {
+      for (const call of spy.mock.calls) {
+        expect(
+          call.some((arg: unknown) => typeof arg === 'string' && arg.includes('DELIVERY BODY'))
+        ).toBe(false);
+      }
+    }
+  });
+
+  it('bounds a stalled capture before exiting', async () => {
+    const { callbacks, params } = await startSession();
+    params.client.query.mockResolvedValue({
+      fullCliOutput: 'STALLED BODY',
+      promptRecord: { messageId: 'msg_456' },
+    });
+    params.client.mutation.mockImplementation((endpoint: unknown) =>
+      endpointName(endpoint) === 'promptRecords:writeDeliveredPrompt'
+        ? new Promise(() => {})
+        : Promise.resolve(undefined)
+    );
+
+    const started = Date.now();
+    callbacks.onUpdate({
+      type: 'tasks',
+      tasks: [
+        {
+          task: { _id: 'task_123' as any, status: 'pending' },
+          message: { _id: 'msg_456' as any },
+        },
+      ],
+    });
+
+    while (!exitSpy.mock.calls.length && Date.now() - started < 2000) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+
+    expect(exitSpy).toHaveBeenCalledWith(0);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  it('keeps the receipt order and arguments untouched', async () => {
+    const { params } = await deliver({
+      fullCliOutput: 'ORDERED BODY',
+      promptRecord: { messageId: 'msg_456' },
+    });
+
+    const calls = allMutationCalls(params);
+    const receiptIndex = calls.findIndex(
+      ([endpoint]) => endpointName(endpoint) === 'taskDeliveryReceipts:record'
+    );
+    const captureIndex = calls.findIndex(
+      ([endpoint]) => endpointName(endpoint) === 'promptRecords:writeDeliveredPrompt'
+    );
+
+    expect(receiptIndex).toBeGreaterThanOrEqual(0);
+    expect(captureIndex).toBeGreaterThan(receiptIndex);
+    expect(calls[receiptIndex][1]).toEqual({
+      sessionId: 'test-session-id',
+      chatroomId: 'test_chatroom_id_12345678',
+      taskId: 'task_123',
+      role: 'builder',
+      deliveryKind: 'cli_get_next_task',
+    });
+  });
+
+  it('records a real composed delivery prompt byte for byte', async () => {
+    const fullCliOutput = generateFullCliOutput({
+      chatroomId: 'test_chatroom_id_12345678',
+      role: 'builder',
+      convexUrl: 'http://test:3210',
+      commandSurface: 'main',
+      teamId: 'trio',
+      conversationMode: 'chat',
+      task: { _id: 'task_123', content: 'Implement the prompt snapshot viewer' },
+      message: { _id: 'msg_456', senderRole: 'coordinator', content: 'Please implement it' },
+      isEntryPoint: false,
+      availableHandoffTargets: ['coordinator', 'user'],
+    });
+
+    // A chat-mode CLI delivery inlines the recipient's handoff templates *and* names the
+    // `view-template` discovery command, so the stored snapshot carries both.
+    expect(fullCliOutput).toContain('### Handoff template `builder` → `specifier`');
+    expect(fullCliOutput).toContain('handoff view-template');
+
+    const { params } = await deliver({
+      fullCliOutput,
+      promptRecord: { messageId: 'msg_456' },
+    });
+
+    const calls = captureWriteCalls(params);
+    expect(calls).toHaveLength(1);
+    expect(logSpy.mock.calls.some(([line]: [unknown]) => line === fullCliOutput)).toBe(true);
+    expect(calls[0][1].text).toBe(fullCliOutput);
   });
 });

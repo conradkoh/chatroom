@@ -89,10 +89,11 @@ Manage task queues and backlogs within a chatroom.
 
 Configure CLI behavior with these environment variables:
 
-| Variable                         | Description                                                   | Default                               |
-| -------------------------------- | ------------------------------------------------------------- | ------------------------------------- |
-| `CHATROOM_CONVEX_URL`            | Override the default Convex backend URL                       | `https://chatroom-cloud.duskfare.com` |
-| `CHATROOM_ENABLE_CLIENT_LOGGING` | Enable Convex client logs (backend console.log) in CLI output | `false`                               |
+| Variable                         | Description                                                                         | Default                               |
+| -------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------- |
+| `CHATROOM_CONVEX_URL`            | Override the default Convex backend URL                                             | `https://chatroom-cloud.duskfare.com` |
+| `CHATROOM_ENABLE_CLIENT_LOGGING` | Enable Convex client logs (backend console.log) in CLI output                       | `false`                               |
+| `CHATROOM_ANTIGRAVITY_PYTHON`    | Absolute path to the Python 3.10+ interpreter that runs the Antigravity SDK sidecar | `python3`                             |
 
 ### Examples
 
@@ -113,6 +114,66 @@ CHATROOM_ENABLE_CLIENT_LOGGING=true chatroom get-next-task <id> --role=<role>
 ```bash
 CHATROOM_CONVEX_URL=http://127.0.0.1:3210 CHATROOM_ENABLE_CLIENT_LOGGING=true chatroom get-next-task <id> --role=<role>
 ```
+
+---
+
+## Agent Harnesses
+
+The daemon detects which agent harnesses are installed on this machine and reports them to the web app. To see what was detected without opening the app:
+
+```bash
+chatroom machine harness status
+```
+
+The command is offline: it needs no account, no network access and no model call. Run it with the installed `chatroom` binary, or with `node dist/node-launch.js machine harness status` from a built copy of this package.
+
+### Antigravity (SDK)
+
+Google's Antigravity SDK is Python-only, so Chatroom runs it through one Python sidecar process per agent session. The sidecar script ships inside this package, and the TypeScript binding that drives it (`@workspace/antigravity-bridge`) is a private workspace package bundled into the CLI — it is not published on its own.
+
+**Requirements (macOS and Linux only in this release):**
+
+- Python 3.10 or newer on the machine that runs the daemon. The `python3` bundled with macOS is often older than 3.10, so point at a newer interpreter when it is.
+- `google-antigravity==0.1.24` installed into that interpreter: `pip install google-antigravity==0.1.24`. Chatroom only detects the package; it never installs or upgrades it. Exactly `0.1.24` is required — any other version is reported as not installed.
+- Install it into the interpreter's own environment (a virtual environment, or the interpreter's site-packages). The sidecar runs Python in isolated mode, so a `--user` install and `PYTHONPATH` are not visible to it.
+
+If the daemon's `python3` is not the interpreter you want, give the absolute path instead:
+
+```bash
+CHATROOM_ANTIGRAVITY_PYTHON=/path/to/venv/bin/python chatroom machine harness status
+```
+
+The override must be an absolute path to an executable file. An invalid value is reported as a detection error and is never quietly replaced by `python3`. Set the same variable in the environment that starts the daemon, not only in an interactive shell.
+
+**Turn it on:**
+
+1. Export your Gemini API key in the environment that starts the daemon, then restart the daemon so it inherits the key:
+
+   ```bash
+   export GEMINI_API_KEY=...
+   chatroom machine daemon stop
+   chatroom machine daemon start
+   ```
+
+2. Refresh the machine's harness and model list from the web app, or restart the daemon.
+3. In a main (non-breakout) room, choose **Antigravity (SDK)** — shown as `Antigravity (SDK) v0.1.24` — with the `gemini-4-hydrogen` model.
+
+Detection reads only the installed wheel. It does not check your API key, your account, or which models your account may use, so a missing or rejected credential, and a model your account cannot use, surface as a failed start or a failed turn carrying the provider's reason. Streaming output, token usage and sidecar diagnostics stay on the daemon's local log and activity path.
+
+Each agent process starts a fresh SDK conversation. Stopping or restarting the agent ends that conversation, and Chatroom does not resume conversation history across processes.
+
+Not supported in this release: breakout rooms, the direct-harness path, and Windows.
+
+#### Live acceptance check (operator only)
+
+Automated tests cover this harness against a fixture sidecar: they need no Python, no credential and no model call, so they cannot show a real reply. To confirm a real turn end to end, on a machine with the pinned wheel and a real key, in a throwaway development room:
+
+1. `export RUN_ANTIGRAVITY_LIVE=1` in the shell you run the check from. It marks the run as an intentional, paid check; no automated suite reads it.
+2. Start a role with **Antigravity (SDK)** and send two short prompts, the second quoting a harmless word from the first reply.
+3. Confirm the reply streams into the room, each turn ends exactly once, and the second answer shows the first turn's context.
+4. Stop the role and confirm no sidecar survived: `pgrep -f antigravity-sidecar.py` prints nothing.
+
+This check never runs in the test suites or in CI, and it spends real quota on your account.
 
 ---
 

@@ -37,12 +37,15 @@ import { createDockerExecClaudeSpawner } from '../../../breakout/docker-exec-lau
 import { buildAgentLogPrefix, formatAgentLogLine } from '../agent-log-format.js';
 import { BaseCLIAgentService, type CLIAgentServiceDeps } from '../base-cli-agent-service.js';
 import { DetectionResult } from '../detection-result.js';
-import type {
-  SpawnContext,
-  SpawnOptions,
-  SpawnResult,
-  VersionInfo,
-  HarnessSessionIdUpdatedInfo,
+import {
+  reportObservation,
+  type DeliveryObservedCallback,
+  type SpawnContext,
+  type SpawnOptions,
+  type SpawnResult,
+  type VersionInfo,
+  type HarnessSessionIdUpdatedInfo,
+  type SystemPromptObservation,
 } from '../remote-agent-service.js';
 import { requireHarnessModel } from '../require-harness-model.js';
 import { turnCompletionFromError, type TurnCompletionResult } from '../turn-completion.js';
@@ -100,6 +103,12 @@ function getSdkPackageVersion(): string {
   return cachedSdkPackageVersion;
 }
 
+/** One issued turn with its optional accepted-delivery observer. Single pending entry, as before. */
+interface QueuedTurn {
+  readonly prompt: string;
+  readonly onDeliveryObserved?: DeliveryObservedCallback | undefined;
+}
+
 interface SdkSession {
   keeper: ChildProcess;
   aborted: boolean;
@@ -107,28 +116,32 @@ interface SdkSession {
   sessionId?: string | undefined;
   resumeOnFirstQuery?: boolean | undefined;
   storedSystemPrompt?: string | undefined;
-  resumeResolve?: ((prompt: string) => void) | undefined;
+  resumeResolve?: ((turn: QueuedTurn) => void) | undefined;
   abortResolve?: (() => void) | undefined;
-  pendingResumePrompt?: string | undefined;
+  pendingResumeTurn?: QueuedTurn | undefined;
+  /** This launch's system-observation sink, from its spawn options. */
+  systemObserver?: ((observation: SystemPromptObservation) => void) | undefined;
+  /** True once this launch positively observed the system text it applied. */
+  systemObserved?: boolean | undefined;
   /** Set for a breakout room: the Claude child runs inside its container. */
   breakoutTarget?: BreakoutExecTarget | null | undefined;
 }
 
-function waitForResumeOrAbort(session: SdkSession): Promise<string | null> {
+function waitForResumeOrAbort(session: SdkSession): Promise<QueuedTurn | null> {
   if (session.aborted) return Promise.resolve(null);
 
-  const queued = session.pendingResumePrompt;
+  const queued = session.pendingResumeTurn;
   if (queued !== undefined) {
-    session.pendingResumePrompt = undefined;
+    session.pendingResumeTurn = undefined;
     return Promise.resolve(queued);
   }
 
   return Promise.race([
-    new Promise<string>((resolve) => {
-      session.resumeResolve = (prompt) => {
+    new Promise<QueuedTurn>((resolve) => {
+      session.resumeResolve = (turn) => {
         session.resumeResolve = undefined;
         session.abortResolve = undefined;
-        resolve(prompt);
+        resolve(turn);
       };
     }),
     new Promise<null>((resolve) => {
@@ -149,6 +162,32 @@ function writeSpawnError(
   const line = formatAgentLogLine(logPrefix, 'spawn-error', formatClaudeSdkLoadError(err));
   if (emitLogLine) emitLogLine(line);
   else console.error(`[${new Date().toISOString()}] ${logPrefix} spawn-error]`, err);
+}
+
+/**
+ * Report the first streamed message's acceptance: the SDK's own proof that it accepted this query.
+ * The `system`/`init` event is the usual first message and the canonical trigger. At most one system
+ * observation per launch, and one delivery per accepted query; both carry the dispatch time.
+ */
+function reportQueryAccepted(args: {
+  /** True once this query already reported; a later stream event must not report again. */
+  alreadyReported: boolean;
+  sdkSession: SdkSession;
+  suppliedSystemPrompt: string | undefined;
+  turnPrompt: string;
+  onDeliveryObserved: DeliveryObservedCallback | undefined;
+  dispatchedAt: number;
+}): void {
+  if (args.alreadyReported) return;
+  const { sdkSession, suppliedSystemPrompt, turnPrompt, onDeliveryObserved, dispatchedAt } = args;
+  if (suppliedSystemPrompt !== undefined && sdkSession.systemObserved !== true) {
+    sdkSession.systemObserved = true;
+    reportObservation(sdkSession.systemObserver, {
+      observedAt: dispatchedAt,
+      body: { kind: 'dedicated_system', text: suppliedSystemPrompt },
+    });
+  }
+  reportObservation(onDeliveryObserved, { text: turnPrompt, observedAt: dispatchedAt });
 }
 
 // fallow-ignore-next-line complexity
@@ -248,19 +287,24 @@ export class ClaudeSdkAgentService extends BaseCLIAgentService {
     return [];
   }
 
-  async resumeTurn(pid: number, prompt: string): Promise<void> {
+  async resumeTurn(
+    pid: number,
+    prompt: string,
+    onDeliveryObserved?: DeliveryObservedCallback
+  ): Promise<void> {
     const session = this.sessions.get(pid);
     if (!session) {
       throw new Error(`No claude-sdk session for pid=${pid}`);
     }
+    const turn: QueuedTurn = { prompt, onDeliveryObserved };
     if (session.resumeResolve) {
       const resolve = session.resumeResolve;
       session.resumeResolve = undefined;
       session.abortResolve = undefined;
-      resolve(prompt);
+      resolve(turn);
       return;
     }
-    session.pendingResumePrompt = prompt;
+    session.pendingResumeTurn = turn;
   }
 
   // fallow-ignore-next-line complexity
@@ -322,6 +366,7 @@ export class ClaudeSdkAgentService extends BaseCLIAgentService {
     executablePath: string;
     resumedProviderSessionId?: string | undefined;
     breakoutTarget?: BreakoutExecTarget | null | undefined;
+    onSystemPromptObserved?: ((observation: SystemPromptObservation) => void) | undefined;
   }): SpawnResult {
     const {
       pid,
@@ -336,6 +381,7 @@ export class ClaudeSdkAgentService extends BaseCLIAgentService {
       executablePath,
       resumedProviderSessionId,
       breakoutTarget,
+      onSystemPromptObserved,
     } = args;
 
     const entry = this.registerProcess(pid, context);
@@ -347,6 +393,7 @@ export class ClaudeSdkAgentService extends BaseCLIAgentService {
       aborted: false,
       storedSystemPrompt,
       breakoutTarget,
+      systemObserver: onSystemPromptObserved,
       ...(resumedProviderSessionId
         ? { sessionId: resumedProviderSessionId, resumeOnFirstQuery: true }
         : {}),
@@ -577,17 +624,30 @@ export class ClaudeSdkAgentService extends BaseCLIAgentService {
 
       while (!sdkSession.aborted) {
         try {
+          let onDeliveryObserved: DeliveryObservedCallback | undefined;
           if (nextPrompt === null) {
-            const deferredResume = await waitForResumeOrAbort(sdkSession);
-            if (deferredResume === null || sdkSession.aborted) {
+            const deferredTurn = await waitForResumeOrAbort(sdkSession);
+            if (deferredTurn === null || sdkSession.aborted) {
               if (sdkSession.aborted) {
                 exitCode = 1;
                 exitSignal = 'SIGTERM';
               }
               break;
             }
-            nextPrompt = deferredResume;
+            onDeliveryObserved = deferredTurn.onDeliveryObserved;
+            nextPrompt = deferredTurn.prompt;
           }
+
+          const turnPrompt = nextPrompt;
+          const suppliesSystemPrompt =
+            isFirstQuery &&
+            !sdkSession.resumeOnFirstQuery &&
+            sdkSession.storedSystemPrompt !== undefined;
+          /** The exact option value this query hands the SDK, or undefined when it supplies none. */
+          const suppliedSystemPrompt = suppliesSystemPrompt
+            ? sdkSession.storedSystemPrompt
+            : undefined;
+          const dispatchedAt = Date.now();
 
           activityEmitter.beginTurn();
           const adapter = new ClaudeSdkStreamAdapter(logPrefix, emitLogLine, activityEmitter);
@@ -621,11 +681,7 @@ export class ClaudeSdkAgentService extends BaseCLIAgentService {
               maxTurns: DEFAULT_MAX_TURNS,
               pathToClaudeCodeExecutable: executablePath,
               includePartialMessages: true,
-              ...(isFirstQuery &&
-              !sdkSession.resumeOnFirstQuery &&
-              sdkSession.storedSystemPrompt !== undefined
-                ? { systemPrompt: sdkSession.storedSystemPrompt }
-                : {}),
+              ...(suppliedSystemPrompt !== undefined ? { systemPrompt: suppliedSystemPrompt } : {}),
               ...(useResume && sdkSession.sessionId !== undefined
                 ? { resume: sdkSession.sessionId }
                 : {}),
@@ -646,8 +702,18 @@ export class ClaudeSdkAgentService extends BaseCLIAgentService {
 
           await withTimeout(
             (async () => {
+              let reportedAccepted = false;
               for await (const message of queryInstance) {
                 if (sdkSession.aborted) break;
+                reportQueryAccepted({
+                  alreadyReported: reportedAccepted,
+                  sdkSession,
+                  suppliedSystemPrompt,
+                  turnPrompt,
+                  onDeliveryObserved,
+                  dispatchedAt,
+                });
+                reportedAccepted = true;
                 notifyResumableSessionId(
                   message,
                   sdkSession,
@@ -737,6 +803,7 @@ export class ClaudeSdkAgentService extends BaseCLIAgentService {
       storedSystemPrompt: options.systemPrompt,
       executablePath,
       breakoutTarget,
+      onSystemPromptObserved: options.onSystemPromptObserved,
     });
   }
 }

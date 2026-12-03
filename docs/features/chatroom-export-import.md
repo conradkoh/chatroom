@@ -304,6 +304,8 @@ rebuilt decisions into `omitted`, using these exact reasons:
 - `chatroom_skillActivations` — Runtime skill activation log; not portable.
 - `chatroom_taskCounts` — Task counts are derived from imported tasks.
 - `chatroom_taskDeliveryReceipts` — Delivery receipts describe the source run; not portable.
+- `chatroom_promptSnapshots` — Captured prompt text is run evidence for the source room; never portable.
+- `chatroom_promptDeliveries` — Delivery evidence describes the source run; not portable.
 - `chatroom_timelineTaskStatusSignals` — Timeline signals are derived from imported task state.
 - `chatroom_unreadStatus` — Unread markers are per-user runtime state.
 - `chatroom_workflow_steps` — Deprecated workflow feature.

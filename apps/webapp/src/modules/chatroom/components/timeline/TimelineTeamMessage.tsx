@@ -224,7 +224,7 @@ export const TimelineTeamMessage = memo(function TimelineTeamMessage(
 /** Today's implementation, unchanged apart from importing the shared header. */
 const TimelineTeamMessageContent = memo(function TimelineTeamMessageContent({
   message,
-  chatroomId: _chatroomId,
+  chatroomId,
   handoffDurationMs,
   handoffDurationSlow,
   collapsible,
@@ -282,6 +282,7 @@ const TimelineTeamMessageContent = memo(function TimelineTeamMessageContent({
           {detailsMounted && (
             <TimelineHandoffDetailsDialog
               message={message}
+              chatroomId={chatroomId}
               open={detailsOpen}
               onOpenChange={setDetailsOpen}
               finalFocusRef={triggerRef}
