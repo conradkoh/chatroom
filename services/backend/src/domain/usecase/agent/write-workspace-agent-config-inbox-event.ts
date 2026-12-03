@@ -42,10 +42,17 @@ export async function writeWorkspaceAgentConfigInboxEvent(
   await ctx.db.insert('chatroomWorkspaceAgentConfigInbox', fields);
 }
 
+/** Bounded role history scan; the slot's newest event is normally at the top. */
+const LATEST_EVENT_SCAN_LIMIT = 128;
+
 /**
  * Publishes a config event only when the machine's latest event for this
- * room + role is missing or carries a different effective configuration
- * (normalized directory, exact harness, trimmed model).
+ * workspace slot (room + role + normalized directory) is missing or carries a
+ * different effective configuration (exact harness, trimmed model).
+ *
+ * Identity is the workspace slot, not the role: two directories on one
+ * machine each keep their own last-published configuration, so starting
+ * either one cannot make the sibling look stale and append a redundant event.
  *
  * A favourite save already published the event, so starting from that saved
  * snapshot produces neither a config write nor a redundant event.
@@ -55,16 +62,25 @@ export async function ensureWorkspaceAgentConfigInboxEvent(
   input: WorkspaceAgentConfigInboxInput
 ): Promise<void> {
   const role = input.role.trim().toLowerCase();
-  const latest = await ctx.db
+  const recent = await ctx.db
     .query('chatroomWorkspaceAgentConfigInbox')
     .withIndex('by_machine_chatroom_role', (q) =>
       q.eq('machineId', input.machineId).eq('chatroomId', input.chatroomId).eq('role', role)
     )
     .order('desc')
-    .first();
+    .take(LATEST_EVENT_SCAN_LIMIT);
+  const latest = recent.find((event) => isSameSlot(event.workingDir, input.workingDir));
 
   if (latest && isSameEffectiveConfig(latest, input)) return;
   await writeWorkspaceAgentConfigInboxEvent(ctx, input);
+}
+
+function isSameSlot(a: string, b: string): boolean {
+  try {
+    return normalizeWorkingDir(a) === normalizeWorkingDir(b);
+  } catch {
+    return false;
+  }
 }
 
 function isSameEffectiveConfig(

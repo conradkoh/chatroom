@@ -32,6 +32,11 @@ function unrefTimer(timer: ReturnType<typeof setTimeout>): void {
   timer.unref?.();
 }
 
+/** Directory identity ignores surrounding whitespace and trailing slashes. */
+function normalizeDir(value: string): string {
+  return value.trim().replace(/[/\\]+$/, '');
+}
+
 export interface AgentConfigRegistry {
   /**
    * Replays pending inbox events, then follows the live inbox watch. With a
@@ -41,10 +46,14 @@ export interface AgentConfigRegistry {
   start(wsClient?: ConvexClient): Promise<void>;
   /** Detaches the watch and cancels ack retries; applied entries stay readable. */
   stop(): void;
-  /** Latest agent config for one `(chatroomId, role)`; undefined when unknown. */
-  get(chatroomId: string, role: string): AgentConfigEntry | undefined;
+  /**
+   * Agent config for one workspace slot `(chatroomId, role, workingDir)`.
+   * Without a directory the newest config for the role is returned, preserving
+   * legacy callers that only know the role.
+   */
+  get(chatroomId: string, role: string, workingDir?: string): AgentConfigEntry | undefined;
   /** Whether config is ready, still synchronizing, or absent for this machine. */
-  state?(chatroomId: string, role: string): 'ready' | 'syncing' | 'absent';
+  state?(chatroomId: string, role: string, workingDir?: string): 'ready' | 'syncing' | 'absent';
 }
 
 /**
@@ -80,8 +89,28 @@ export function createAgentConfigRegistry(
   let stopWatch: (() => void) | undefined;
 
   /** Roles are case-insensitive across the daemon; keys normalize to lowercase. */
-  const entryKey = (chatroomId: string, role: string): string =>
+  const roleKey = (chatroomId: string, role: string): string =>
     `${chatroomId}:${role.toLowerCase()}`;
+
+  /**
+   * Identity is the workspace slot, not the role: one machine can run the same
+   * role in two directories with different configs, and neither may overwrite
+   * the other's cached entry.
+   */
+  const entryKey = (chatroomId: string, role: string, workingDir: string): string =>
+    `${roleKey(chatroomId, role)}:${normalizeDir(workingDir)}`;
+
+  /** Newest applied slot key per `(chatroomId, role)` for legacy role-only reads. */
+  const latestSlotKeyByRole = new Map<string, string>();
+
+  const slotKeyFor = (
+    chatroomId: string,
+    role: string,
+    workingDir: string | undefined
+  ): string | undefined =>
+    workingDir === undefined
+      ? latestSlotKeyByRole.get(roleKey(chatroomId, role))
+      : entryKey(chatroomId, role, workingDir);
 
   /**
    * Validates and applies one event. Returns false for events that must not
@@ -90,7 +119,7 @@ export function createAgentConfigRegistry(
    */
   // fallow-ignore-next-line complexity
   const applyEvent = (event: AgentConfigInboxEvent): boolean => {
-    const key = entryKey(event.chatroomId, event.role);
+    const key = entryKey(event.chatroomId, event.role, event.workingDir);
     if (event.machineId !== deps.machineId) {
       console.warn(
         `[AgentConfigRegistry] ignoring config event for foreign machine ${event.machineId}`
@@ -105,6 +134,7 @@ export function createAgentConfigRegistry(
     }
     if ((latestEventTimes.get(key) ?? -Infinity) >= event._creationTime) return true;
     latestEventTimes.set(key, event._creationTime);
+    latestSlotKeyByRole.set(roleKey(event.chatroomId, event.role), key);
     configs.set(key, {
       agentHarness: event.agentHarness,
       model: event.model,
@@ -157,7 +187,7 @@ export function createAgentConfigRegistry(
     for (const event of events) {
       if (stopped) return;
       pendingEventIds.add(event.eventId);
-      const key = entryKey(event.chatroomId, event.role);
+      const key = entryKey(event.chatroomId, event.role, event.workingDir);
       pendingEventKeys.set(event.eventId, key);
       pendingConfigKeys.add(key);
       applyEvent(event);
@@ -263,12 +293,17 @@ export function createAgentConfigRegistry(
       for (const timer of ackRetryTimers.values()) clearTimeout(timer);
       ackRetryTimers.clear();
     },
-    get: (chatroomId, role) => configs.get(entryKey(chatroomId, role)),
-    state: (chatroomId, role) => {
-      const key = entryKey(chatroomId, role);
-      if (pendingConfigKeys.has(key) || !initialReplayComplete) return 'syncing';
-      if (configs.has(key)) return 'ready';
-      return 'absent';
+    get: (chatroomId, role, workingDir) => {
+      const key = slotKeyFor(chatroomId, role, workingDir);
+      return key === undefined ? undefined : configs.get(key);
+    },
+    // fallow-ignore-next-line complexity
+    state: (chatroomId, role, workingDir) => {
+      // An empty key is never a real queue/config entry; it only means the
+      // slot is unknown once boot replay has completed.
+      const key = slotKeyFor(chatroomId, role, workingDir) ?? '';
+      if (!initialReplayComplete || pendingConfigKeys.has(key)) return 'syncing';
+      return configs.has(key) ? 'ready' : 'absent';
     },
   };
 }

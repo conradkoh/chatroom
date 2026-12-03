@@ -836,8 +836,8 @@ export class AgentWorkManager {
     task: { taskId: string }
   ): Promise<void> {
     const { chatroomId, role, pid } = event;
-    const config = this.deps.configurationService.get(chatroomId, role);
     const slot = this.deps.agentMgr.getSlot(chatroomId, role);
+    const config = this.deps.configurationService.get(chatroomId, role, slot?.workingDir);
     const harness = config?.agentHarness ?? slot?.harness;
     const model = config?.model ?? slot?.model;
     const workingDir = config?.workingDir ?? slot?.workingDir;
@@ -992,11 +992,13 @@ export class AgentWorkManager {
 
     // Re-resolve configuration every attempt: the user may have changed the
     // model/harness/workspace, or removed the config entirely.
-    const config = this.deps.configurationService.get(chatroomId, role);
+    const config = this.deps.configurationService.get(chatroomId, role, slot?.workingDir);
     if (!config) {
       // The registry loads asynchronously on boot. A missing config while it is
       // still syncing is not a removal: keep the retry armed and wait.
-      if (this.deps.configurationService.state?.(chatroomId, role) === 'syncing') {
+      if (
+        this.deps.configurationService.state?.(chatroomId, role, slot?.workingDir) === 'syncing'
+      ) {
         console.log(
           `[NativeDelivery:uncovered-restart-config-syncing] chatroom=${chatroomId} role=${role} attempts=${pending.attempts}`
         );

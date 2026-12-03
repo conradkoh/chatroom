@@ -157,6 +157,25 @@ async function configEventCount(seeded: Seeded, role: string): Promise<number> {
   });
 }
 
+async function configEventCountForDir(
+  seeded: Seeded,
+  role: string,
+  workingDir: string
+): Promise<number> {
+  return t.run(async (ctx) => {
+    const rows = await ctx.db
+      .query('chatroomWorkspaceAgentConfigInbox')
+      .withIndex('by_machine_chatroom_role', (q) =>
+        q
+          .eq('machineId', seeded.machineId)
+          .eq('chatroomId', seeded.chatroomId)
+          .eq('role', role.toLowerCase())
+      )
+      .collect();
+    return rows.filter((row) => row.workingDir.replace(/[/\\]+$/, '') === workingDir).length;
+  });
+}
+
 async function favouriteRows(seeded: Seeded) {
   return t.run((ctx) =>
     ctx.db
@@ -198,6 +217,43 @@ async function start(seeded: Seeded) {
 }
 
 describe('agent favourite start — public API', () => {
+  test('repeat start publishes no config event across two workspaces on one machine', async () => {
+    const seeded = await seedTrio('fav-two-workspaces');
+    await t.run((ctx) =>
+      registerWorkspaceUseCase(ctx, {
+        chatroomId: seeded.chatroomId,
+        machineId: seeded.machineId,
+        workingDir: '/repo/trio-b',
+        hostname: 'test-host',
+        registeredBy: 'coordinator',
+      })
+    );
+    await setAllTrioFavourites(seeded);
+
+    const preview = await plan(seeded);
+    expect(preview.offers).toHaveLength(TRIO_ROLES.length * 2);
+    const applied = await applyReviewed(seeded, preview.offers);
+    expect(applied).toMatchObject({ outcome: 'complete', appliedCount: 6 });
+
+    // The favourite saves published one event per workspace slot.
+    for (const role of TRIO_ROLES) {
+      expect(await configEventCountForDir(seeded, role, '/repo/trio')).toBe(1);
+      expect(await configEventCountForDir(seeded, role, '/repo/trio-b')).toBe(1);
+    }
+
+    const first = await start(seeded);
+    expect(first.startReport).toMatchObject({ outcome: 'complete', workspaceCount: 2 });
+    const repeat = await start(seeded);
+    expect(repeat.startReport).toMatchObject({ outcome: 'complete', workspaceCount: 2 });
+
+    // Neither the first reconfigured start nor the repeat may append events:
+    // each slot compares against its own most recent published configuration.
+    for (const role of TRIO_ROLES) {
+      expect(await configEventCountForDir(seeded, role, '/repo/trio')).toBe(1);
+      expect(await configEventCountForDir(seeded, role, '/repo/trio-b')).toBe(1);
+    }
+  });
+
   test('configures every permanent role from its top favourite, then starts and repeats without writes', async () => {
     const seeded = await seedTrio('fav-start-happy');
     await setAllTrioFavourites(seeded);
