@@ -12,16 +12,32 @@
  */
 
 import { transitionInFlightTasksToPending } from './release-tasks-on-agent-exit';
+import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
+import { authorizeRoomOwnerMachine } from '../agent/room-owner-machine';
 import { listCurrentRemoteRequests } from '../machine/list-assigned-task-status-for-machine';
 
 export async function releaseTasksOnDaemonShutdown(
   ctx: MutationCtx,
-  args: { machineId: string }
+  args: { machineId: string; actorUserId: Id<'users'> }
 ): Promise<number> {
   const requests = await listCurrentRemoteRequests(ctx, args.machineId);
+  // Verify each distinct room once; only the owner's authorized rooms release
+  // tasks. An unauthorized/absent room is skipped entirely.
+  const authorized = new Map<Id<'chatroom_rooms'>, boolean>();
   let released = 0;
   for (const request of requests) {
+    if (!authorized.has(request.chatroomId)) {
+      authorized.set(
+        request.chatroomId,
+        (await authorizeRoomOwnerMachine(ctx, {
+          actorUserId: args.actorUserId,
+          machineId: args.machineId,
+          chatroomId: request.chatroomId,
+        })) !== null
+      );
+    }
+    if (!authorized.get(request.chatroomId)) continue;
     released += await transitionInFlightTasksToPending(ctx, {
       chatroomId: request.chatroomId,
       trigger: 'releaseTasksOnDaemonShutdown',

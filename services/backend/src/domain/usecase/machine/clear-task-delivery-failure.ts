@@ -1,6 +1,7 @@
 import { isTaskRoutedToMachine } from './is-task-routed-to-machine';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
+import { authorizeRoomOwnerMachine } from '../agent/room-owner-machine';
 import {
   readTaskDeliveryFailure,
   removeTaskDeliveryFailure,
@@ -39,14 +40,29 @@ export async function clearTaskDeliveryFailure(
     taskId: Id<'chatroom_tasks'>;
     machineId: string;
     expectedReason?: ClearableDeliveryFailureReason | undefined;
+    /** Authenticated owner; the task's own room and machine must both be theirs. */
+    actorUserId: Id<'users'>;
   }
 ): Promise<{ cleared: boolean }> {
+  // Gate on the task's actual room before reading or clearing either the raw or
+  // projected failure. Absent and foreign share one result. A deleted task has
+  // no room to authorize; its machine-owned projection drift is still repaired
+  // below without touching task state.
+  const task = await ctx.db.get('chatroom_tasks', args.taskId);
+  if (task) {
+    const scope = await authorizeRoomOwnerMachine(ctx, {
+      actorUserId: args.actorUserId,
+      machineId: args.machineId,
+      chatroomId: task.chatroomId,
+    });
+    if (!scope) return { cleared: false };
+  }
+
   const projected = await readTaskDeliveryFailure(ctx, args.taskId);
   if (!projected || !hasExpectedFailureReason(projected.reason, args.expectedReason)) {
     return { cleared: false };
   }
 
-  const task = await ctx.db.get('chatroom_tasks', args.taskId);
   const failure = task?.deliveryFailure;
   if (!task || !failure || !hasExpectedFailureReason(failure.reason, args.expectedReason)) {
     await syncTaskDeliveryFailure(ctx, args.taskId, failure);

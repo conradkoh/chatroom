@@ -27,11 +27,12 @@ export const clearDeliveryFailure = mutation({
     ),
   },
   handler: async (ctx, args) => {
-    await requireMachineOwner(ctx, args.sessionId, args.machineId);
+    const auth = await requireMachineOwner(ctx, args.sessionId, args.machineId);
     return clearTaskDeliveryFailure(ctx, {
       taskId: args.taskId,
       machineId: args.machineId,
       expectedReason: args.expectedReason,
+      actorUserId: auth.userId,
     });
   },
 });
@@ -52,12 +53,13 @@ export const recordDeliveryFailure = mutation({
     ),
   },
   handler: async (ctx, args) => {
-    await requireMachineOwner(ctx, args.sessionId, args.machineId);
+    const auth = await requireMachineOwner(ctx, args.sessionId, args.machineId);
     return recordTaskDeliveryFailure(ctx, {
       taskId: args.taskId,
       reason: args.reason,
       occurredAt: Date.now(),
       machineId: args.machineId,
+      actorUserId: auth.userId,
     });
   },
 });
@@ -71,7 +73,10 @@ export const recordDeliveryFailure = mutation({
 export const releaseMachineTasks = mutation({
   args: { ...SessionIdArg, machineId: v.string() },
   handler: async (ctx, args) => {
-    await requireMachineOwner(ctx, args.sessionId, args.machineId);
-    return releaseTasksOnDaemonShutdown(ctx, { machineId: args.machineId });
+    const auth = await requireMachineOwner(ctx, args.sessionId, args.machineId);
+    return releaseTasksOnDaemonShutdown(ctx, {
+      machineId: args.machineId,
+      actorUserId: auth.userId,
+    });
   },
 });

@@ -1,4 +1,5 @@
 import { getLastSentLaunchRequestForRole } from './get-last-sent-launch-request';
+import type { RoomOwnerMachineScope } from './room-owner-machine';
 import { findTeamSwitchStop } from './team-switch-stop';
 import { normalizeWorkingDir } from './workspace-match';
 import type { Id } from '../../../../convex/_generated/dataModel';
@@ -18,6 +19,8 @@ export type AuthorizeAgentStartArgs = {
   };
   reason?: string | undefined;
   taskId?: Id<'chatroom_tasks'> | undefined;
+  /** Room-owner scope already verified by the public endpoint this transaction. */
+  scope?: RoomOwnerMachineScope | null | undefined;
 };
 export type AuthorizeAgentStartReason = 'stopped' | 'disabled' | 'not_configured';
 export type AuthorizeAgentStartResult =
@@ -38,8 +41,10 @@ export async function authorizeAgentStart(
   ctx: MutationCtx,
   args: AuthorizeAgentStartArgs
 ): Promise<AuthorizeAgentStartResult> {
-  const room = await ctx.db.get('chatroom_rooms', args.chatroomId);
-  if (!room) return { allowed: false, reason: 'not_configured' };
+  // The owner gate already ran at the public endpoint. Reuse its loaded room to
+  // avoid a duplicate read; internal callers resolve the room directly.
+  const room = args.scope?.room ?? (await ctx.db.get('chatroom_rooms', args.chatroomId));
+  if (!room || room._id !== args.chatroomId) return { allowed: false, reason: 'not_configured' };
 
   const members = await getActiveTeamMemberRoles(ctx, args.chatroomId);
   if (members && !members.has(args.role.trim().toLowerCase()))
