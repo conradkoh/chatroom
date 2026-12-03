@@ -107,6 +107,16 @@ function setup(
         nativeDelivery,
         taskService,
       } as never),
+    runTeamSwitch: (commandId = 'command-1') =>
+      executeChatroomStopCommand({
+        apm,
+        chatroomId: ROOM,
+        commandId,
+        teamSwitch: true,
+        runSerializedForAgent,
+        nativeDelivery,
+        taskService,
+      } as never),
   };
 }
 
@@ -237,5 +247,66 @@ describe('executeChatroomStopCommand working-directory matching', () => {
     await expect(state.run('/Users/me/project')).rejects.toThrow();
     expect(state.alive.has(104)).toBe(true);
     expect(state.nativeDelivery.recoverStoppedRole).not.toHaveBeenCalled();
+  });
+
+  it('a marked team switch stops the same role in every directory', async () => {
+    const state = setup({
+      targets: [
+        buildStopTargetDescriptor({
+          machineId: 'machine-1',
+          chatroomId: ROOM,
+          role: 'builder',
+          pid: 201,
+          agentHarness: 'claude-sdk',
+          workingDir: '/Users/me/project-a',
+        }),
+        buildStopTargetDescriptor({
+          machineId: 'machine-1',
+          chatroomId: ROOM,
+          role: 'builder',
+          pid: 202,
+          agentHarness: 'claude-sdk',
+          workingDir: '/Users/me/project-b',
+        }),
+      ],
+      alivePids: [201, 202],
+    });
+
+    await state.runTeamSwitch();
+
+    expect(state.harnessService.stop).toHaveBeenCalledTimes(2);
+    expect([...state.alive]).toEqual([]);
+    const serializedKeys = state.runSerializedForAgent.mock.calls.map((call) => call[0]);
+    expect(serializedKeys).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ role: 'builder', workingDir: '/Users/me/project-a' }),
+        expect.objectContaining({ role: 'builder', workingDir: '/Users/me/project-b' }),
+      ])
+    );
+  });
+
+  it('a marked team switch does not reconcile after a successful stop', async () => {
+    const state = setup();
+    await state.runTeamSwitch('command-switch');
+    expect(state.nativeDelivery.recoverStoppedRole).toHaveBeenCalledWith(
+      expect.objectContaining({ mode: 'explicit', reconcile: false })
+    );
+    expect(state.lifecycleEnqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'chatroom_shutdown_complete', commandId: 'command-switch' })
+    );
+  });
+
+  it('a failed marked stop throws so the same command can be retried', async () => {
+    const state = setup();
+    const deps = state.apm.getConfirmedStopAdapterDeps();
+    state.apm.getConfirmedStopAdapterDeps = () => ({
+      ...deps,
+      // The force-kill fallback also fails, so the process stays alive.
+      killProcessWithFallback: async () => {},
+    });
+    state.harnessService.stop.mockRejectedValue(new Error('kill failed'));
+
+    await expect(state.runTeamSwitch('retry-command')).rejects.toThrow();
+    expect(state.lifecycleEnqueue).not.toHaveBeenCalled();
   });
 });

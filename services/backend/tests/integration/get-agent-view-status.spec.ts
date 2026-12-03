@@ -223,6 +223,34 @@ describe('getAgentViewStatus — stale roles', () => {
       'verifier',
     ]);
   });
+
+  test('a departed role on pre-fix data contributes nothing to the view or room status', async () => {
+    const { sessionId } = await createTestSession('view-prefix-departed');
+    const machineId = 'view-prefix-departed-machine';
+    await registerMachineWithDaemon(sessionId as any, machineId);
+    const room = await createDuoTeamChatroom(sessionId as any);
+    // `coordinator` is a trio-only role; this row represents pre-fix remnant data.
+    await t.run((ctx) =>
+      ctx.db.insert('chatroom_agentRoleStatusReadModel', {
+        chatroomId: room,
+        role: 'coordinator',
+        roleKind: 'persistent',
+        status: 'working',
+        machineId,
+        observedPid: 999,
+        projectedAt: Date.now(),
+      })
+    );
+
+    const view = await query(room);
+    expect(view!.agents.some((agent) => agent.role === 'coordinator')).toBe(false);
+
+    const roomStatus = await t.query(api.agents.getChatroomStatus, {
+      sessionId: sessionId as any,
+      chatroomId: room,
+    });
+    expect(roomStatus.activityStatus).not.toBe('working');
+  });
 });
 
 describe('getAgentViewStatus — history', () => {

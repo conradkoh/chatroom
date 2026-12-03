@@ -1,0 +1,512 @@
+/**
+ * Team switch ↔ agent lifecycle integration coverage.
+ *
+ * Everything here runs through public Convex mutations/queries (with direct
+ * row seeding only for daemon observations) so the switch transaction, the
+ * inbox lifecycle, the projection gates and the task reroute are exercised as
+ * one system.
+ */
+
+import type { SessionId } from 'convex-helpers/server/sessions';
+import { describe, expect, test } from 'vitest';
+
+import { api, internal } from '../../convex/_generated/api';
+import type { Id } from '../../convex/_generated/dataModel';
+import { enqueueMachineCommand } from '../../src/domain/usecase/machine/enqueue-machine-command';
+import { registerWorkspace as registerWorkspaceUseCase } from '../../src/domain/usecase/workspace/register-workspace';
+import { t } from '../../test.setup';
+import { createTestSession, registerMachineWithDaemon } from '../helpers/integration';
+import { TEST_MODEL_OPENCODE } from '../helpers/test-models';
+
+let counter = 0;
+function unique(prefix: string): string {
+  return `${prefix}-${++counter}-${Date.now()}`;
+}
+
+async function setup(tag: string) {
+  const { sessionId } = await createTestSession(unique(tag));
+  const chatroomId = await t.mutation(api.chatrooms.create, {
+    sessionId,
+    teamStructureId: 'duo@1',
+  });
+  return { sessionId, chatroomId };
+}
+
+async function registerMachine(sessionId: SessionId, machineId: string) {
+  await registerMachineWithDaemon(sessionId, machineId);
+}
+
+async function registerWorkspace(
+  chatroomId: Id<'chatroom_rooms'>,
+  machineId: string,
+  workingDir: string
+) {
+  return await t.run((ctx) =>
+    registerWorkspaceUseCase(ctx, {
+      chatroomId,
+      machineId,
+      workingDir,
+      hostname: 'test-host',
+      registeredBy: 'test',
+    })
+  );
+}
+
+async function seedStatusRow(input: {
+  chatroomId: Id<'chatroom_rooms'>;
+  role: string;
+  status: 'offline' | 'starting' | 'waiting' | 'working' | 'stopping' | 'error';
+  machineId?: string;
+  workspaceId?: Id<'chatroom_workspaces'>;
+  observedPid?: number;
+  lastSeenAt?: number;
+}) {
+  return await t.run(async (ctx) =>
+    ctx.db.insert('chatroom_agentRoleStatusReadModel', {
+      chatroomId: input.chatroomId,
+      role: input.role,
+      roleKind: 'persistent',
+      status: input.status,
+      projectedAt: Date.now(),
+      ...(input.machineId ? { machineId: input.machineId } : {}),
+      ...(input.workspaceId ? { workspaceId: input.workspaceId } : {}),
+      ...(input.observedPid !== undefined ? { observedPid: input.observedPid } : {}),
+      ...(input.lastSeenAt !== undefined ? { lastSeenAt: input.lastSeenAt } : {}),
+    })
+  );
+}
+
+async function enqueueStart(
+  chatroomId: Id<'chatroom_rooms'>,
+  machineId: string,
+  workingDir: string,
+  role = 'builder'
+) {
+  return await t.run((ctx) =>
+    enqueueMachineCommand(ctx, {
+      machineId,
+      command: {
+        type: 'agent.requestStart',
+        requestId: unique('request'),
+        chatroomId,
+        role,
+        agentHarness: 'opencode-sdk',
+        model: TEST_MODEL_OPENCODE,
+        workingDir,
+        reason: 'user.start',
+        wantResume: false,
+      },
+    })
+  );
+}
+
+async function switchTeam(
+  sessionId: SessionId,
+  chatroomId: Id<'chatroom_rooms'>,
+  teamStructureId = 'solo@1'
+) {
+  return await t.mutation(api.chatrooms.updateTeam, {
+    sessionId,
+    chatroomId,
+    teamStructureId,
+    confirmation: 'explicit',
+  });
+}
+
+async function markedCommands(chatroomId: Id<'chatroom_rooms'>) {
+  return await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_machineCommandInbox')
+      .withIndex('by_team_switch_chatroom_machine', (q) => q.eq('teamSwitchChatroomId', chatroomId))
+      .collect()
+  );
+}
+
+async function completeStop(
+  sessionId: SessionId,
+  machineId: string,
+  chatroomId: Id<'chatroom_rooms'>,
+  commandId: Id<'chatroom_machineCommandInbox'>,
+  emittedAt = Date.now()
+) {
+  return await t.mutation(api.machines.projectAgentLifecycleFact, {
+    sessionId,
+    machineId,
+    fact: {
+      kind: 'chatroom_shutdown_complete',
+      chatroomId,
+      commandId,
+      revisionKey: `shutdown:${commandId}`,
+      emittedAt,
+    },
+  });
+}
+
+describe('team switch agent lifecycle', () => {
+  test('queues one marked stop per registered machine and reports unavailable machines', async () => {
+    const { sessionId, chatroomId } = await setup('tsw-registered');
+    const machineA = unique('machine-a');
+    const machineB = unique('machine-b');
+    const foreignMachine = unique('foreign');
+    await registerMachine(sessionId, machineA);
+    await registerMachine(sessionId, machineB);
+    const workspaceA = await registerWorkspace(chatroomId, machineA, '/test/a');
+    await seedStatusRow({
+      chatroomId,
+      role: 'builder',
+      status: 'working',
+      machineId: machineA,
+      workspaceId: workspaceA,
+      observedPid: 101,
+    });
+    await seedStatusRow({
+      chatroomId,
+      role: 'coordinator',
+      status: 'waiting',
+      machineId: machineB,
+    });
+    // Not registered to this owner: no barrier, stale projection cleared.
+    await seedStatusRow({
+      chatroomId,
+      role: 'coordinator',
+      status: 'working',
+      machineId: foreignMachine,
+      observedPid: 999,
+    });
+
+    const result = await switchTeam(sessionId, chatroomId);
+    expect(result.outcome).toBe('switched');
+    if (result.outcome !== 'switched') throw new Error('expected switched');
+    expect(result.commandIds).toHaveLength(2);
+    expect(result.unavailableMachineCount).toBe(1);
+
+    const marked = await markedCommands(chatroomId);
+    expect(new Set(marked.map((row) => row.machineId))).toEqual(new Set([machineA, machineB]));
+    const staleForeign = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_agentRoleStatusReadModel')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .collect()
+    );
+    expect(staleForeign.some((row) => row.machineId === foreignMachine)).toBe(false);
+  });
+
+  test('removes pre-switch pending starts, keeps processing ones, and completes only on shutdown', async () => {
+    const { sessionId, chatroomId } = await setup('tsw-inbox');
+    const machineId = unique('machine');
+    await registerMachine(sessionId, machineId);
+    const workspaceId = await registerWorkspace(chatroomId, machineId, '/test/inbox');
+    await seedStatusRow({
+      chatroomId,
+      role: 'builder',
+      status: 'working',
+      machineId,
+      workspaceId,
+      observedPid: 111,
+    });
+
+    const claimedStart = await enqueueStart(chatroomId, machineId, '/test/inbox');
+    await t.mutation(api.daemon.machineCommandInbox.claimNext, { sessionId, machineId });
+    const pendingStart = await enqueueStart(chatroomId, machineId, '/test/inbox');
+
+    const result = await switchTeam(sessionId, chatroomId);
+    if (result.outcome !== 'switched') throw new Error('expected switched');
+    const [stopId] = result.commandIds;
+
+    expect(await t.run((ctx) => ctx.db.get(pendingStart))).toBeNull();
+    expect(await t.run((ctx) => ctx.db.get(claimedStart))).not.toBeNull();
+    const marked = await markedCommands(chatroomId);
+    expect(marked).toHaveLength(1);
+    expect(marked[0].deadline).toBe(Number.MAX_SAFE_INTEGER);
+
+    // Generic acknowledgement cannot simulate completion.
+    const claimed = await t.mutation(api.daemon.machineCommandInbox.claimNext, {
+      sessionId,
+      machineId,
+    });
+    expect(claimed?.commandId).toBe(stopId);
+    expect(
+      await t.mutation(api.daemon.machineCommandInbox.acknowledge, {
+        sessionId,
+        commandId: stopId,
+      })
+    ).toEqual({ deleted: false });
+    expect(await t.run((ctx) => ctx.db.get(stopId))).not.toBeNull();
+
+    // Lease recovery keeps the same ID, and a reconnecting daemon still claims it.
+    await t.run(async (ctx) => {
+      await ctx.db.patch(stopId, { leaseExpiresAt: Date.now() - 1 });
+    });
+    await t.mutation(internal.machineCommandCleanup.recoverExpiredClaims, {});
+    await registerMachineWithDaemon(sessionId, machineId);
+    const reclaimed = await t.mutation(api.daemon.machineCommandInbox.claimNext, {
+      sessionId,
+      machineId,
+    });
+    expect(reclaimed?.commandId).toBe(stopId);
+
+    await completeStop(sessionId, machineId, chatroomId, stopId);
+    expect(await t.run((ctx) => ctx.db.get(stopId))).toBeNull();
+    // Older processing launch rows are cleared by the final acknowledgement.
+    expect(await t.run((ctx) => ctx.db.get(claimedStart))).toBeNull();
+    const active = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_activeTeamStructures')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .first()
+    );
+    expect(active?.teamStructureId).toBe('solo@1');
+    expect(active?.teamStopWatermarks?.some((mark) => mark.machineId === machineId)).toBe(true);
+  });
+
+  test('reroutes in-flight tasks without emitting a daemon task nudge', async () => {
+    const { sessionId, chatroomId } = await setup('tsw-tasks');
+    const machineId = unique('machine');
+    await registerMachine(sessionId, machineId);
+    await registerWorkspace(chatroomId, machineId, '/test/tasks');
+    await seedStatusRow({
+      chatroomId,
+      role: 'builder',
+      status: 'working',
+      machineId,
+      observedPid: 200,
+    });
+
+    const { taskId } = await t.mutation(api.tasks.createTask, {
+      sessionId,
+      chatroomId,
+      content: 'In-flight task',
+      createdBy: 'user',
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.patch('chatroom_tasks', taskId, {
+        assignedTo: 'builder',
+        status: 'acknowledged',
+      });
+    });
+    const nudgesBefore = await t.run((ctx) =>
+      ctx.db
+        .query('chatroomWorkspaceTaskInbox')
+        .withIndex('by_chatroom_taskId', (q) => q.eq('chatroomId', chatroomId).eq('taskId', taskId))
+        .collect()
+    );
+
+    await switchTeam(sessionId, chatroomId);
+
+    const task = await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId));
+    expect(task?.status).toBe('pending');
+    expect(task?.assignedTo).toBe('solo');
+    const nudgesAfter = await t.run((ctx) =>
+      ctx.db
+        .query('chatroomWorkspaceTaskInbox')
+        .withIndex('by_chatroom_taskId', (q) => q.eq('chatroomId', chatroomId).eq('taskId', taskId))
+        .collect()
+    );
+    expect(nudgesAfter.length).toBe(nudgesBefore.length);
+  });
+
+  test('blocks start, restart authorization and claim during the stop, and admits after', async () => {
+    const { sessionId, chatroomId } = await setup('tsw-gates');
+    const machineId = unique('machine');
+    await registerMachine(sessionId, machineId);
+    await registerWorkspace(chatroomId, machineId, '/test/gates');
+    await seedStatusRow({
+      chatroomId,
+      role: 'builder',
+      status: 'working',
+      machineId,
+      observedPid: 300,
+    });
+
+    const result = await switchTeam(sessionId, chatroomId);
+    if (result.outcome !== 'switched') throw new Error('expected switched');
+    const [stopId] = result.commandIds;
+
+    await expect(
+      t.run((ctx) =>
+        enqueueMachineCommand(ctx, {
+          machineId,
+          command: {
+            type: 'agent.requestStart',
+            requestId: unique('blocked'),
+            chatroomId,
+            role: 'solo',
+            agentHarness: 'opencode-sdk',
+            model: TEST_MODEL_OPENCODE,
+            workingDir: '/test/gates',
+            reason: 'user.start',
+            wantResume: false,
+          },
+        })
+      )
+    ).rejects.toMatchObject({ data: { code: 'TEAM_SWITCH_IN_PROGRESS' } });
+
+    const authorization = await t.mutation(api.machines.authorizeAgentStart, {
+      sessionId,
+      machineId,
+      chatroomId,
+      role: 'solo',
+    });
+    expect(authorization).toEqual({ allowed: false, reason: 'stopped' });
+
+    const { taskId } = await t.mutation(api.tasks.createTask, {
+      sessionId,
+      chatroomId,
+      content: 'Queued while switching',
+      createdBy: 'user',
+    });
+    await t.run((ctx) => ctx.db.patch('chatroom_tasks', taskId, { assignedTo: 'solo' }));
+    await expect(
+      t.mutation(api.tasks.claimTask, { sessionId, chatroomId, role: 'solo', taskId })
+    ).rejects.toMatchObject({ data: { code: 'TEAM_SWITCH_IN_PROGRESS' } });
+
+    await t.mutation(api.daemon.machineCommandInbox.claimNext, { sessionId, machineId });
+    await completeStop(sessionId, machineId, chatroomId, stopId);
+
+    // After confirmation the same claim is admitted for the new entry point.
+    const claimed = await t.mutation(api.tasks.claimTask, {
+      sessionId,
+      chatroomId,
+      role: 'solo',
+      taskId,
+    });
+    expect(claimed.taskId).toBe(taskId);
+  });
+
+  test('late and departed facts cannot revive a role below the floor', async () => {
+    const { sessionId, chatroomId } = await setup('tsw-late');
+    const machineId = unique('machine');
+    await registerMachine(sessionId, machineId);
+    const workspaceId = await registerWorkspace(chatroomId, machineId, '/test/late');
+    await seedStatusRow({
+      chatroomId,
+      role: 'builder',
+      status: 'working',
+      machineId,
+      workspaceId,
+      observedPid: 400,
+    });
+    const soloRow = await seedStatusRow({
+      chatroomId,
+      role: 'solo',
+      status: 'waiting',
+      machineId,
+      workspaceId,
+      observedPid: 401,
+      lastSeenAt: 111,
+    });
+
+    const result = await switchTeam(sessionId, chatroomId);
+    if (result.outcome !== 'switched') throw new Error('expected switched');
+    const [stopId] = result.commandIds;
+    const floor = Date.now();
+    await completeStop(sessionId, machineId, chatroomId, stopId, floor);
+
+    // Departed role: membership wins over the floor.
+    const departed = await t.mutation(api.machines.projectAgentLifecycleFact, {
+      sessionId,
+      machineId,
+      fact: {
+        kind: 'exited',
+        chatroomId,
+        role: 'builder',
+        pid: 400,
+        revisionKey: 'late-builder',
+        emittedAt: floor + 1,
+      },
+    });
+    expect(departed.skipped).toBe(true);
+    expect(departed.rejectionReason).toBe('role_not_in_team');
+
+    // Active role, older than the floor: dropped before it can touch the row.
+    const late = await t.mutation(api.machines.projectAgentLifecycleFact, {
+      sessionId,
+      machineId,
+      fact: {
+        kind: 'activity',
+        chatroomId,
+        role: 'solo',
+        action: 'get-next-task:started',
+        revisionKey: 'late-solo',
+        emittedAt: floor - 1,
+      },
+    });
+    expect(late.success).toBe(true);
+    const row = await t.run((ctx) => ctx.db.get('chatroom_agentRoleStatusReadModel', soloRow));
+    expect(row?.status).toBe('offline');
+    expect(row?.lastSeenAt).toBe(111);
+  });
+
+  test('a mismatched room fact cannot complete the marked stop', async () => {
+    const { sessionId, chatroomId } = await setup('tsw-mismatch');
+    const machineId = unique('machine');
+    await registerMachine(sessionId, machineId);
+    await registerWorkspace(chatroomId, machineId, '/test/mismatch');
+    await seedStatusRow({
+      chatroomId,
+      role: 'builder',
+      status: 'working',
+      machineId,
+      observedPid: 500,
+    });
+    const other = await setup('tsw-mismatch-other');
+
+    const result = await switchTeam(sessionId, chatroomId);
+    if (result.outcome !== 'switched') throw new Error('expected switched');
+    const [stopId] = result.commandIds;
+
+    const rejected = await t.mutation(api.machines.projectAgentLifecycleFact, {
+      sessionId,
+      machineId,
+      fact: {
+        kind: 'chatroom_shutdown_complete',
+        chatroomId: other.chatroomId,
+        commandId: stopId,
+        revisionKey: 'wrong-room',
+        emittedAt: Date.now(),
+      },
+    });
+    expect(rejected.skipped).toBe(true);
+    expect(await t.run((ctx) => ctx.db.get(stopId))).not.toBeNull();
+  });
+
+  test('a preflight limit failure rolls the whole switch back', async () => {
+    const { sessionId, chatroomId } = await setup('tsw-rollback');
+    const machineId = unique('machine');
+    await registerMachine(sessionId, machineId);
+    await registerWorkspace(chatroomId, machineId, '/test/rollback');
+
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 513; i++) {
+        await ctx.db.insert('chatroom_agentRoleStatusReadModel', {
+          chatroomId,
+          role: `role-${i}`,
+          roleKind: 'persistent',
+          status: 'offline',
+          projectedAt: Date.now(),
+          machineId,
+        });
+      }
+    });
+
+    await expect(switchTeam(sessionId, chatroomId)).rejects.toMatchObject({
+      data: { code: 'AGENT_OPERATION_LIMIT' },
+    });
+
+    const active = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_activeTeamStructures')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .first()
+    );
+    expect(active?.teamStructureId).toBe('duo@1');
+    expect(await markedCommands(chatroomId)).toEqual([]);
+    const rows = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_agentRoleStatusReadModel')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .collect()
+    );
+    expect(rows).toHaveLength(513);
+  });
+});

@@ -81,16 +81,27 @@ describe('Participant Routing with Exited Participants', () => {
     expect(room!.agents.some((a: { role: string }) => a.role === 'builder')).toBe(false);
   });
 
-  test('listByUserWithStatus includes active participants in agents array', async () => {
+  test('listByUserWithStatus derives agents from active-member projection rows', async () => {
     const { sessionId } = await createTestSession('test-list-active-1');
     const chatroomId = await createBuilderEntryDuoChatroom(sessionId);
 
     await joinParticipant(sessionId, chatroomId, 'builder');
+    // Participant last-seen is not an operational fact; the projection row is.
+    await t.run(async (ctx) => {
+      await ctx.db.insert('chatroom_agentRoleStatusReadModel', {
+        chatroomId,
+        role: 'builder',
+        roleKind: 'persistent',
+        status: 'waiting',
+        projectedAt: Date.now(),
+      });
+    });
 
     const chatrooms = await t.query(api.chatrooms.listByUserWithStatus, { sessionId });
     const room = chatrooms.find((c: { _id: string }) => c._id === chatroomId);
 
     expect(room).toBeDefined();
     expect(room!.agents.some((a: { role: string }) => a.role === 'builder')).toBe(true);
+    expect(room!.chatStatus).toBe('active');
   });
 });
