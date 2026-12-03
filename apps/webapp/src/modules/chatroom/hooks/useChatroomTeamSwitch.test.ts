@@ -196,11 +196,11 @@ describe('useChatroomTeamSwitch', () => {
     [0, 'Team switched to Solo. Agents are stopping; start the new team when you are ready.'],
     [
       1,
-      'Team switched to Solo. Agents are stopping; 1 machine has not confirmed the stop yet, so its agents show STOPPING until it reconnects.',
+      'Team switched to Solo. Agents are stopping; 1 machine is unavailable, so no stop was queued for its agents and its status was cleared.',
     ],
     [
       3,
-      'Team switched to Solo. Agents are stopping; 3 machines have not confirmed the stop yet, so their agents show STOPPING until they reconnect.',
+      'Team switched to Solo. Agents are stopping; 3 machines are unavailable, so no stop was queued for their agents and their statuses were cleared.',
     ],
   ])('writes the notice for %i unavailable machine(s)', async (count, expected) => {
     mocks.updateTeam.mockResolvedValue(switched(count));

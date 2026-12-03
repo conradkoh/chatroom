@@ -50,16 +50,22 @@ function errorMessage(error: unknown): string {
   return error instanceof Error && error.message ? error.message : DEFAULT_ERROR;
 }
 
-/** The notice written into the initiator's inline slot after a completed switch. */
+/**
+ * The notice written into the initiator's inline slot after a completed switch.
+ *
+ * Unavailable (unregistered/foreign) machines never received a stop: no stop
+ * was queued for them and their stale projections were cleared. They must not
+ * be described as STOPPING or as reconnecting, because neither is true.
+ */
 function switchNotice(teamName: string, unavailableMachineCount: number): string {
   const prefix = `Team switched to ${teamName}. Agents are stopping; `;
   if (unavailableMachineCount === 0) {
     return `${prefix}start the new team when you are ready.`;
   }
   if (unavailableMachineCount === 1) {
-    return `${prefix}1 machine has not confirmed the stop yet, so its agents show STOPPING until it reconnects.`;
+    return `${prefix}1 machine is unavailable, so no stop was queued for its agents and its status was cleared.`;
   }
-  return `${prefix}${unavailableMachineCount} machines have not confirmed the stop yet, so their agents show STOPPING until they reconnect.`;
+  return `${prefix}${unavailableMachineCount} machines are unavailable, so no stop was queued for their agents and their statuses were cleared.`;
 }
 
 /**
