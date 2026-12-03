@@ -179,6 +179,23 @@ export interface AgentSlot {
   stopTargetKey?: string | undefined;
 }
 
+// Every AgentSlot field must be assigned by the runtime reset unless it survives cleanup.
+type AgentSlotRuntimeReset = Required<
+  Omit<
+    AgentSlot,
+    | 'workingDir'
+    | 'recentLogLines'
+    | 'wantResume'
+    | 'terminalProviderFailureHandled'
+    | 'providerUnavailableEmitted'
+    | 'lastOutputAt'
+    | 'stopGeneration'
+    | 'stopRequested'
+    | 'expectedStopReason'
+    | 'expectedStopPid'
+  >
+>;
+
 export type {
   AgentSessionLostEvent,
   AgentStartedEvent,
@@ -587,17 +604,19 @@ export class AgentProcessManager {
   // ── Public API ──────────────────────────────────────────────────────────
 
   private clearSlotRuntimeState(slot: AgentSlot): void {
-    slot.state = AGENT_SLOT_STATE.IDLE;
-    slot.pid = undefined;
-    slot.harness = undefined;
-    slot.harnessSessionId = undefined;
-    slot.model = undefined;
-    slot.startedAt = undefined;
-    slot.pendingOperation = undefined;
-    slot.stoppingSince = undefined;
-    slot.stopCommandId = undefined;
-    slot.stopTargetKey = undefined;
-    slot.nativeTurnPhase = undefined;
+    Object.assign(slot, {
+      state: AGENT_SLOT_STATE.IDLE,
+      pid: undefined,
+      harness: undefined,
+      harnessSessionId: undefined,
+      model: undefined,
+      startedAt: undefined,
+      pendingOperation: undefined,
+      stoppingSince: undefined,
+      stopCommandId: undefined,
+      stopTargetKey: undefined,
+      nativeTurnPhase: undefined,
+    } satisfies AgentSlotRuntimeReset);
     this.notifyAgentPresenceChanged();
   }
 
