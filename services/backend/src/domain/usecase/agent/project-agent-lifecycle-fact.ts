@@ -134,6 +134,12 @@ export async function projectAgentLifecycleFact(
       if (command.status !== 'pending' && command.status !== 'processing') {
         return { success: true, skipped: true, rejectionReason: 'command_not_processing' };
       }
+      // A pending row with no claim is a fresh queue entry, not evidence that a
+      // daemon ever received the stop. Claiming increments `attemptCount`, and
+      // lease recovery preserves it, so a positive count proves a prior claim.
+      if ((command.attemptCount ?? 0) <= 0) {
+        return { success: true, skipped: true, rejectionReason: 'command_not_claimed' };
+      }
       if (
         command.command.type !== 'agent.stop' ||
         command.command.chatroomId !== fact.chatroomId ||

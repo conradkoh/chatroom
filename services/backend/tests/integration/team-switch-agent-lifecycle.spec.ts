@@ -259,6 +259,124 @@ describe('team switch agent lifecycle', () => {
     expect(active?.teamStopWatermarks?.some((mark) => mark.machineId === machineId)).toBe(true);
   });
 
+  test('a fresh pending marked stop cannot be completed before any daemon claim', async () => {
+    const { sessionId, chatroomId } = await setup('tsw-unclaimed');
+    const machineId = unique('machine');
+    await registerMachine(sessionId, machineId);
+    await registerWorkspace(chatroomId, machineId, '/test/unclaimed');
+    await seedStatusRow({
+      chatroomId,
+      role: 'builder',
+      status: 'working',
+      machineId,
+      observedPid: 301,
+    });
+
+    const result = await switchTeam(sessionId, chatroomId);
+    if (result.outcome !== 'switched') throw new Error('expected switched');
+    const [stopId] = result.commandIds;
+    expect((await t.run((ctx) => ctx.db.get(stopId)))?.attemptCount).toBe(0);
+
+    const rejected = await completeStop(sessionId, machineId, chatroomId, stopId);
+    expect(rejected.skipped).toBe(true);
+    expect(rejected.rejectionReason).toBe('command_not_claimed');
+    expect(await t.run((ctx) => ctx.db.get(stopId))).not.toBeNull();
+
+    // Claim, let the finite lease expire, and requeue: the ID and attempt count
+    // survive, so the retried command now carries a prior claim.
+    const claimed = await t.mutation(api.daemon.machineCommandInbox.claimNext, {
+      sessionId,
+      machineId,
+    });
+    expect(claimed?.commandId).toBe(stopId);
+    await t.run(async (ctx) => {
+      await ctx.db.patch(stopId, { leaseExpiresAt: Date.now() - 1 });
+    });
+    await t.mutation(internal.machineCommandCleanup.recoverExpiredClaims, {});
+    const requeued = await t.run((ctx) => ctx.db.get(stopId));
+    expect(requeued?.status).toBe('pending');
+    expect(requeued?.attemptCount).toBe(1);
+
+    await completeStop(sessionId, machineId, chatroomId, stopId);
+    expect(await t.run((ctx) => ctx.db.get(stopId))).toBeNull();
+  });
+
+  test('authorization stays refused while another machine still owes its stop', async () => {
+    const { sessionId, chatroomId } = await setup('tsw-auth-barrier');
+    const machineA = unique('machine-a');
+    const machineB = unique('machine-b');
+    await registerMachine(sessionId, machineA);
+    await registerMachine(sessionId, machineB);
+    const workspaceA = await registerWorkspace(chatroomId, machineA, '/test/auth-a');
+    await registerWorkspace(chatroomId, machineB, '/test/auth-b');
+    await seedStatusRow({
+      chatroomId,
+      role: 'builder',
+      status: 'working',
+      machineId: machineA,
+      workspaceId: workspaceA,
+      observedPid: 311,
+    });
+    await seedStatusRow({
+      chatroomId,
+      role: 'planner',
+      status: 'working',
+      machineId: machineB,
+      observedPid: 312,
+    });
+
+    const result = await switchTeam(sessionId, chatroomId);
+    if (result.outcome !== 'switched') throw new Error('expected switched');
+    const marked = await markedCommands(chatroomId);
+    const stopA = marked.find((row) => row.machineId === machineA);
+    const stopB = marked.find((row) => row.machineId === machineB);
+    if (!stopA || !stopB) throw new Error('missing marked stops');
+
+    // A confirms first. B's marker is still outstanding.
+    await t.mutation(api.daemon.machineCommandInbox.claimNext, { sessionId, machineId: machineA });
+    await completeStop(sessionId, machineA, chatroomId, stopA._id);
+
+    await t.mutation(api.agents.saveConfig, {
+      sessionId,
+      chatroomId,
+      workspaceId: workspaceA,
+      role: 'solo',
+      machineId: machineA,
+      agentHarness: 'opencode-sdk',
+      model: TEST_MODEL_OPENCODE,
+      workingDir: '/test/auth-a',
+    });
+
+    const refused = await t.mutation(api.machines.authorizeAgentStart, {
+      sessionId,
+      machineId: machineA,
+      chatroomId,
+      role: 'solo',
+      configuration: {
+        agentHarness: 'opencode-sdk',
+        model: TEST_MODEL_OPENCODE,
+        workingDir: '/test/auth-a',
+      },
+    });
+    expect(refused).toEqual({ allowed: false, reason: 'stopped' });
+
+    // Once B confirms, the room-wide barrier clears and A may launch.
+    await t.mutation(api.daemon.machineCommandInbox.claimNext, { sessionId, machineId: machineB });
+    await completeStop(sessionId, machineB, chatroomId, stopB._id);
+    const allowed = await t.mutation(api.machines.authorizeAgentStart, {
+      sessionId,
+      machineId: machineA,
+      chatroomId,
+      role: 'solo',
+      configuration: {
+        agentHarness: 'opencode-sdk',
+        model: TEST_MODEL_OPENCODE,
+        workingDir: '/test/auth-a',
+      },
+    });
+    expect(allowed).toEqual({ allowed: true });
+  });
+
   test('reroutes in-flight tasks without emitting a daemon task nudge', async () => {
     const { sessionId, chatroomId } = await setup('tsw-tasks');
     const machineId = unique('machine');
@@ -399,6 +517,7 @@ describe('team switch agent lifecycle', () => {
     const result = await switchTeam(sessionId, chatroomId);
     if (result.outcome !== 'switched') throw new Error('expected switched');
     const [stopId] = result.commandIds;
+    await t.mutation(api.daemon.machineCommandInbox.claimNext, { sessionId, machineId });
     const floor = Date.now();
     await completeStop(sessionId, machineId, chatroomId, stopId, floor);
 

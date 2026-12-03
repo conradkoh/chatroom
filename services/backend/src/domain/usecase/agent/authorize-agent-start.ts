@@ -46,11 +46,9 @@ export async function authorizeAgentStart(
     return { allowed: false, reason: 'not_configured' };
 
   // A marked team-switch stop blocks every process launch for the room, even a
-  // legacy authorize request from a pre-upgrade daemon.
-  const barrier = await findTeamSwitchStop(ctx, {
-    chatroomId: args.chatroomId,
-    machineId: args.machineId,
-  });
+  // legacy authorize request from a pre-upgrade daemon. The barrier is
+  // room-wide: another machine still owing its stop must hold this one too.
+  const barrier = await findTeamSwitchStop(ctx, { chatroomId: args.chatroomId });
   if (barrier) return { allowed: false, reason: 'stopped' };
 
   const active = await getActiveTeamStructure(ctx, args.chatroomId);
