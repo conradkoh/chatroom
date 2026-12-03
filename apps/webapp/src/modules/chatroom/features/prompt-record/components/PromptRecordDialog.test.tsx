@@ -169,7 +169,7 @@ describe('PromptRecordDialog', () => {
   it('renders the three sections in fixed DOM order with verbatim text and provenance', () => {
     renderRecord(BASE_RECORD);
 
-    expect(screen.getByTestId('prompt-record-provenance')).toHaveTextContent(
+    expect(screen.getByTestId('prompt-record-provenance').textContent).toBe(
       'Delivered to builder · claude-sdk'
     );
 
