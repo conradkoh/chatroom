@@ -27,6 +27,7 @@ import {
   ensureMessageReadModelState,
 } from '../src/domain/usecase/message/message-read-model';
 import { syncActiveTaskHeader } from '../src/domain/usecase/task/active-task-header';
+import { syncTaskDeliveryFailure } from '../src/domain/usecase/task/task-delivery-failure-projection';
 import { upsertActiveTeamStructure } from '../src/domain/usecase/team/active-team-structure';
 import { rebuildObservedWorkspaceView } from '../src/domain/usecase/workspace/project-observed-workspace-view';
 
@@ -167,6 +168,21 @@ export const backfillActiveTaskHeaders = migrations.define({
   batchSize: 25, // full docs with content are read
   migrateOne: async (ctx, task) => {
     await syncActiveTaskHeader(ctx, task);
+  },
+});
+
+/**
+ * Migration: Backfill the slim delivery-failure projection.
+ *
+ * Seeds `chatroom_taskDeliveryFailures` from `chatroom_tasks.deliveryFailure`. Idempotent:
+ * `syncTaskDeliveryFailure` inserts, patches, or deletes per task, so re-running also
+ * removes rows for tasks that no longer carry a failure.
+ */
+export const backfillTaskDeliveryFailures = migrations.define({
+  table: 'chatroom_tasks',
+  batchSize: 25, // full docs with content are read
+  migrateOne: async (ctx, task) => {
+    await syncTaskDeliveryFailure(ctx, task._id, task.deliveryFailure);
   },
 });
 
@@ -1037,6 +1053,8 @@ const allMigrationReferences = [
   internal.migrations.purgeRetiredCliHarnessRuntimeStates,
   // Active task header projection backfill (reads full task docs — run last)
   internal.migrations.backfillActiveTaskHeaders,
+  // Delivery-failure projection backfill (reads full task docs — run last)
+  internal.migrations.backfillTaskDeliveryFailures,
 ] as unknown as MigrationFunctionReference[];
 
 export const runAll = migrations.runner(allMigrationReferences);
