@@ -121,6 +121,24 @@ describe('AgentSettingsModal team switch', () => {
     mocks.genericMutation.mockResolvedValue(undefined);
   });
 
+  it('describes the switch as a stop, never an automatic reconnect', () => {
+    renderTeamTab();
+
+    expect(
+      screen.getByText(
+        "Switching stops this chatroom's agents. Start the new team when you're ready."
+      )
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Solo/ }));
+    expect(
+      screen.getAllByText(
+        "Switching stops this chatroom's agents. Start the new team when you're ready."
+      )
+    ).toHaveLength(2);
+    expect(screen.queryByText(/reconnect/i)).toBeNull();
+  });
+
   it('opens the confirmation with the backend count instead of writing immediately', async () => {
     mocks.updateTeam.mockResolvedValue({
       outcome: 'confirmation_required',

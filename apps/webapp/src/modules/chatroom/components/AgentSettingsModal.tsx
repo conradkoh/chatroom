@@ -222,8 +222,7 @@ const TeamConfigContent = memo(function TeamConfigContent({
           Team Configuration
         </h3>
         <p className="text-xs text-chatroom-text-muted">
-          Switch between different team configurations. Active agents will need to reconnect after
-          switching.
+          Switching stops this chatroom&apos;s agents. Start the new team when you&apos;re ready.
         </p>
       </div>
 
@@ -302,8 +301,7 @@ const TeamConfigContent = memo(function TeamConfigContent({
         <div className="flex items-start gap-2 p-3 bg-chatroom-status-warning/10 border border-chatroom-status-warning/30">
           <AlertTriangle size={14} className="text-chatroom-status-warning flex-shrink-0 mt-0.5" />
           <div className="text-[10px] text-chatroom-text-secondary">
-            Switching teams will update the chatroom configuration. Active agents will need to
-            disconnect and reconnect with the new team roles.
+            Switching stops this chatroom&apos;s agents. Start the new team when you&apos;re ready.
           </div>
         </div>
       )}
