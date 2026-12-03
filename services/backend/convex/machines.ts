@@ -44,6 +44,7 @@ import { getAgentConfigForStart } from '../src/domain/usecase/agent/get-agent-co
 import { getLastSentLaunchRequestForRole } from '../src/domain/usecase/agent/get-last-sent-launch-request';
 import { projectAgentLifecycleFact as projectAgentLifecycleFactUseCase } from '../src/domain/usecase/agent/project-agent-lifecycle-fact';
 import { requestAgentRestart } from '../src/domain/usecase/agent/request-agent-restart';
+import { isRoomOwnerMachine } from '../src/domain/usecase/agent/room-owner-machine';
 import { startAgent as startAgentUseCase } from '../src/domain/usecase/agent/start-agent';
 import { startMachineDeletion } from '../src/domain/usecase/machine/delete-machine';
 import { enqueueMachineCommand } from '../src/domain/usecase/machine/enqueue-machine-command';
@@ -1437,6 +1438,17 @@ export const projectAgentLifecycleFact = mutation({
   args: { ...SessionIdArg, machineId: v.string(), fact: agentLifecycleFactValidator },
   handler: async (ctx, args) => {
     await requireMachineOwner(ctx, args.sessionId, args.machineId);
+    // Activity writes shape another owner's room projection, so the machine must
+    // belong to that room's owner before the fact can touch anything.
+    if (
+      args.fact.kind === 'activity' &&
+      !(await isRoomOwnerMachine(ctx, {
+        chatroomId: args.fact.chatroomId,
+        machineId: args.machineId,
+      }))
+    ) {
+      return { success: true, skipped: true, rejectionReason: 'machine_not_room_owner' };
+    }
     return projectAgentLifecycleFactUseCase(ctx, { machineId: args.machineId, fact: args.fact });
   },
 });
@@ -1450,6 +1462,16 @@ export const recordAgentActivityHeartbeat = mutation({
   },
   handler: async (ctx, args) => {
     await requireMachineOwner(ctx, args.sessionId, args.machineId);
+    // A heartbeat can change last-seen and revive a status row. A machine owned
+    // by someone else must never write into this room's projection.
+    if (
+      !(await isRoomOwnerMachine(ctx, {
+        chatroomId: args.fact.chatroomId,
+        machineId: args.machineId,
+      }))
+    ) {
+      return { success: true, skipped: true, rejectionReason: 'machine_not_room_owner' };
+    }
     await applyAgentActivityHeartbeat(ctx, { ...args.fact, machineId: args.machineId });
     return { success: true };
   },

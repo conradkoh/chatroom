@@ -346,7 +346,9 @@ export async function touchAgentRoleStatusLastSeen(
     role,
   });
   if (!existing) return false;
-  if (args.machineId && existing.machineId && existing.machineId !== args.machineId) return false;
+  // A machine may only touch its own row. A legacy row with no machine id is
+  // not claimed by any daemon, so another machine's heartbeat cannot adopt it.
+  if (args.machineId !== undefined && existing.machineId !== args.machineId) return false;
   if (
     args.eventAt !== undefined &&
     existing.lastEventAt !== undefined &&
