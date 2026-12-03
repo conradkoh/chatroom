@@ -1530,9 +1530,14 @@ function ChatroomDashboardContent({
     [sendAction, handleSwitchToSourceControl, dashboardCopySucceeded, showDashboardCopyError]
   );
 
-  // Start all remote agents. The command palette starts unprompted; the agents-sidebar play
-  // control runs the favourites check first. See hooks/useStartAllRemoteAgents.ts.
-  const startAll = useStartAllRemoteAgents({ chatroomId, onFeedback: reportDashboardFeedback });
+  // Start all remote agents. The command palette starts unprompted and reports in the dashboard
+  // strip; the agents-sidebar play control runs the favourites check and reports in the panel slot.
+  // See hooks/useStartAllRemoteAgents.ts.
+  const startAll = useStartAllRemoteAgents({
+    chatroomId,
+    onSidebarFeedback: showAgentAction,
+    onPaletteFeedback: reportDashboardFeedback,
+  });
 
   // Stop-all and restart-all report through the dashboard strip. See hooks/useDashboardAgentBulkActions.ts.
   const isAnyRemoteAgentStarting = agentPanelData.agents.some(

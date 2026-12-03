@@ -3,40 +3,48 @@
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useCallback, useState } from 'react';
 
-import { useChatroomAgentOperations } from './useChatroomAgentOperations';
+import { useChatroomAgentOperations, type AssignmentToken } from './useChatroomAgentOperations';
 import { useStartAgentsWithFavorites } from '../features/machine-config/hooks/useStartAgentsWithFavorites';
 import { describeAgentOperation, type ReportFeedback } from '../utils/describeAgentOperation';
 
 export interface UseStartAllRemoteAgentsOptions {
   chatroomId: string;
-  /** Receives the start outcome. Called with `null` first, so the previous feedback clears. */
-  onFeedback: ReportFeedback;
+  /** The agent-panel slot, used by the sidebar start and its favourites flow. */
+  onSidebarFeedback: ReportFeedback;
+  /** The persistent dashboard strip, used by the command palette. */
+  onPaletteFeedback: ReportFeedback;
+}
+
+interface RunStartAllInput {
+  appliedCount: number;
+  expectedTeam?: AssignmentToken;
+  report: ReportFeedback;
 }
 
 /**
  * Start-all for one chatroom, with two entry points:
  * - `startAllFromPalette`: the command palette. Starts every agent with its last configuration; never prompts.
  * - `requestStartAllFromAgentsSidebar`: the agents-sidebar play control. Runs the favourites check first; may prompt.
- * Both end in the same start + feedback body (`runStartAll`).
+ * Both end in the same start + feedback body (`runStartAll`), but report beside their own control.
  */
 export function useStartAllRemoteAgents({
   chatroomId,
-  onFeedback,
+  onSidebarFeedback,
+  onPaletteFeedback,
 }: UseStartAllRemoteAgentsOptions) {
   const { startAgents } = useChatroomAgentOperations();
   const [isStartingAll, setIsStartingAll] = useState(false);
 
-  // appliedCount > 0 only when the favourites check saved favourites before this start.
   const runStartAll = useCallback(
     // fallow-ignore-next-line complexity
-    async ({ appliedCount }: { appliedCount: number }) => {
-      onFeedback(null);
+    async ({ appliedCount, expectedTeam, report }: RunStartAllInput) => {
+      report(null);
       setIsStartingAll(true);
       try {
-        const result = await startAgents(chatroomId as Id<'chatroom_rooms'>);
-        onFeedback(describeAgentOperation(result, 'start', appliedCount));
+        const result = await startAgents(chatroomId as Id<'chatroom_rooms'>, expectedTeam);
+        report(describeAgentOperation(result, 'start', appliedCount, result.startReport));
       } catch (error) {
-        onFeedback({
+        report({
           tone: 'error',
           message: error instanceof Error ? error.message : 'Failed to start agents',
         });
@@ -44,12 +52,24 @@ export function useStartAllRemoteAgents({
         setIsStartingAll(false);
       }
     },
-    [chatroomId, onFeedback, startAgents]
+    [chatroomId, startAgents]
   );
 
-  const startFlow = useStartAgentsWithFavorites({ chatroomId, start: runStartAll });
+  const startFlow = useStartAgentsWithFavorites({
+    chatroomId,
+    onAttemptStart: () => onSidebarFeedback(null),
+    start: (info) =>
+      runStartAll({
+        appliedCount: info.appliedCount,
+        ...(info.expectedTeam === undefined ? {} : { expectedTeam: info.expectedTeam }),
+        report: onSidebarFeedback,
+      }),
+  });
 
-  const startAllFromPalette = useCallback(() => runStartAll({ appliedCount: 0 }), [runStartAll]);
+  const startAllFromPalette = useCallback(
+    () => runStartAll({ appliedCount: 0, report: onPaletteFeedback }),
+    [onPaletteFeedback, runStartAll]
+  );
 
   return {
     startAllFromPalette,

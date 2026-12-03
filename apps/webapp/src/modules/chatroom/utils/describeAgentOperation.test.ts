@@ -167,4 +167,163 @@ describe('describeAgentOperation', () => {
     });
     expect(result?.message).toBeUndefined();
   });
+
+  describe('startReport', () => {
+    const requested = (role: string, workspaceId = 'ws-1') => ({
+      workspaceId,
+      workspaceLabel: 'host-a:/repo',
+      role,
+      outcome: 'requested' as const,
+    });
+    const alreadyOnline = (role: string, workspaceId = 'ws-1') => ({
+      workspaceId,
+      workspaceLabel: 'host-a:/repo',
+      role,
+      outcome: 'already_online' as const,
+    });
+    const notRequested = (role: string, message: string, workspaceId = 'ws-1') => ({
+      workspaceId,
+      workspaceLabel: 'host-a:/repo',
+      role,
+      outcome: 'not_requested' as const,
+      reason: { code: 'no_favourite' as const, message },
+    });
+    const complete = (permanent: unknown[], workspaceCount = 1) =>
+      ({ outcome: 'complete', workspaceCount, permanent }) as never;
+
+    it('stays silent when every permanent slot was requested or already online', () => {
+      expect(
+        describeAgentOperation(
+          { requested: [{}], skipped: [], failed: [] },
+          'start',
+          0,
+          complete([requested('builder'), alreadyOnline('planner')])
+        )
+      ).toBeNull();
+    });
+
+    it('reports a partial start with one item per permanent not-requested slot', () => {
+      expect(
+        describeAgentOperation(
+          { requested: [{}], skipped: [], failed: [] },
+          'start',
+          0,
+          complete([
+            requested('builder'),
+            notRequested('planner', 'No favourite for this team on this machine'),
+          ])
+        )
+      ).toEqual({
+        tone: 'warning',
+        title: 'Started 1 of 2 agents',
+        items: ['planner: No favourite for this team on this machine'],
+      });
+    });
+
+    it('adds the workspace label only when the plan covers several workspaces', () => {
+      const report = complete(
+        [
+          requested('builder'),
+          notRequested('builder', 'Saved launch configuration is incomplete', 'ws-2'),
+        ],
+        2
+      );
+
+      expect(
+        describeAgentOperation({ requested: [{}], skipped: [], failed: [] }, 'start', 0, report)
+      ).toEqual({
+        tone: 'warning',
+        title: 'Started 1 of 2 agents',
+        items: ['builder (host-a:/repo): Saved launch configuration is incomplete'],
+      });
+    });
+
+    it('keeps the no-configuration headline with permanent reasons when nothing was requested', () => {
+      expect(
+        describeAgentOperation(
+          { requested: [], skipped: [], failed: [] },
+          'start',
+          0,
+          complete([
+            notRequested('planner', 'No favourite for this team on this machine'),
+            notRequested('builder', 'Saved machine is no longer registered', 'ws-2'),
+          ])
+        )
+      ).toEqual({
+        tone: 'error',
+        message: 'No saved agent configuration is available.',
+        items: [
+          'planner: No favourite for this team on this machine',
+          'builder: Saved machine is no longer registered',
+        ],
+      });
+    });
+
+    it('deduplicates a repeated permanent slot by workspace and role', () => {
+      expect(
+        describeAgentOperation(
+          { requested: [{}], skipped: [], failed: [] },
+          'start',
+          0,
+          complete([
+            requested('builder'),
+            notRequested('planner', 'no favourite'),
+            notRequested('Planner', 'no favourite'),
+          ])
+        )
+      ).toEqual({
+        tone: 'warning',
+        title: 'Started 1 of 2 agents',
+        items: ['planner: no favourite'],
+      });
+    });
+
+    it('reports a stale start as one inline error', () => {
+      expect(
+        describeAgentOperation({ requested: [], skipped: [], failed: [] }, 'start', 0, {
+          outcome: 'stale_team',
+          activeTeam: null,
+        })
+      ).toEqual({
+        tone: 'error',
+        message: 'The active team changed before the agents could start. Try again.',
+      });
+    });
+
+    it('appends permanent not-requested items to a hard failure', () => {
+      expect(
+        describeAgentOperation(
+          {
+            requested: [{}],
+            skipped: [],
+            failed: [{ role: 'reviewer', error: 'Machine offline' }],
+          },
+          'start',
+          0,
+          complete([
+            requested('builder'),
+            notRequested('planner', 'No favourite for this team on this machine'),
+          ])
+        )
+      ).toEqual({
+        tone: 'error',
+        title: 'Failed to start 1 agent(s)',
+        message: 'Start requested for 1 agent(s)',
+        items: ['reviewer: Machine offline', 'planner: No favourite for this team on this machine'],
+      });
+    });
+
+    it('ignores a startReport for stop and restart', () => {
+      const report = complete([
+        notRequested('planner', 'No favourite for this team on this machine'),
+      ]);
+
+      expect(
+        describeAgentOperation({ requested: [{}], skipped: [], failed: [] }, 'stop', 0, report)
+      ).toBeNull();
+      expect(
+        describeAgentOperation({ requested: [{}], skipped: [], failed: [] }, 'restart', 0, report)
+      ).toBeNull();
+    });
+  });
 });

@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useMachineConfigFavorites } from './useMachineConfigFavorites';
 import type { AgentHarness } from '../../../types/machine';
 import { pickFavoriteModelForHarness } from '../lib/favoriteDefaults';
-import { resolveTopFavoritePerRole } from '../lib/topFavoriteModels';
 import type { MachineConfigEntry } from '../types/machineConfig';
 
 const mockUseSessionQuery = vi.fn((_query: unknown, _args: unknown) => ({
@@ -118,9 +117,8 @@ describe('useMachineConfigFavorites', () => {
     const saved = setFavorites.mock.calls[0][0].favorites as MachineConfigEntry[];
 
     expect(pickFavoriteModelForHarness(saved, 'claude-sdk', ['opus', 'sonnet'])).toBe('opus');
-    expect(resolveTopFavoritePerRole(['planner'], new Map([['planner', saved]]))).toEqual([
-      { role: 'planner', entry: added },
-    ]);
+    // The newest favourite is stored at index 0, which is the top favourite everywhere.
+    expect(saved[0]).toEqual(added);
   });
 
   it('does not save or reorder when the entry is already a favourite', async () => {

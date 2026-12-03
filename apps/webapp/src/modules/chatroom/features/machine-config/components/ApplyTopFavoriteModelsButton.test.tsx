@@ -5,38 +5,29 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApplyTopFavoriteModelsButton } from './ApplyTopFavoriteModelsButton';
 
 const mocks = vi.hoisted(() => ({
-  /** Key: `${machineId}|${teamRoleKey}`. `undefined` means the query is still loading. */
-  favoritesByKey: {} as Record<string, { agentHarness: string; model: string }[] | undefined>,
-  applyConfig: vi.fn(),
-  saveConfig: vi.fn(),
+  plan: undefined as unknown,
+  applyFavorites: vi.fn(),
+  failRoles: [] as string[],
   teamStructure: undefined as unknown,
   workspaceContext: null as unknown,
 }));
 
-vi.mock('convex/react', () => ({
-  useQueries: (queries: Record<string, { args: { machineId: string; teamRoleKey: string } }>) =>
-    Object.fromEntries(
-      Object.entries(queries).map(([key, { args }]) => {
-        const favorites = mocks.favoritesByKey[`${args.machineId}|${args.teamRoleKey}`];
-        return [key, favorites === undefined ? undefined : { favorites }];
-      })
-    ),
-}));
-
 vi.mock('convex-helpers/react/sessions', () => ({
   useSessionId: () => ['session-1'],
-  useSessionMutation: (ref: unknown) =>
-    ref === 'agents:applyConfig' ? mocks.applyConfig : mocks.saveConfig,
-  useSessionQuery: (ref: unknown) =>
-    ref === 'chatrooms:getTeamStructureForChatroom' ? mocks.teamStructure : undefined,
+  useSessionMutation: () => mocks.applyFavorites,
+  useSessionQuery: (ref: unknown) => {
+    if (ref === 'chatrooms:getTeamStructureForChatroom') return mocks.teamStructure;
+    if (ref === 'agents:getAgentFavoritePlan') return mocks.plan;
+    return undefined;
+  },
 }));
 
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
   api: {
-    machineConfigFavorites: {
-      getMachineConfigFavorites: 'machineConfigFavorites:getMachineConfigFavorites',
+    agents: {
+      getAgentFavoritePlan: 'agents:getAgentFavoritePlan',
+      applyTopAgentFavorites: 'agents:applyTopAgentFavorites',
     },
-    agents: { applyConfig: 'agents:applyConfig', saveConfig: 'agents:saveConfig' },
     chatrooms: { getTeamStructureForChatroom: 'chatrooms:getTeamStructureForChatroom' },
     machines: { listMachines: 'machines:listMachines' },
   },
@@ -67,33 +58,74 @@ const workspaceContext = {
 
 const NO_FAVORITES_REASON =
   "No favourite models for this team on this machine. Star a model in an agent's model picker first.";
+const ACTIVE_TEAM = { teamStructureId: 'duo', updatedAt: 4 };
 
-/** Seeds an empty favourites list for every role of the team, then applies overrides. */
+/** Seeds the apply-mode plan for the team from each role's top favourite. */
 function seedTeam(
   teamId: string,
-  overrides: Record<string, { agentHarness: string; model: string }[]>
+  overrides: Record<string, { agentHarness: string; model: string }>
 ) {
   const structure = getTeamStructure({ teamId });
-  for (const { role } of structure.roles) {
-    mocks.favoritesByKey[`m1|team_${teamId}#role_${role.toLowerCase()}`] = overrides[role] ?? [];
-  }
+  const offers = structure.roles.flatMap(({ role }) => {
+    const top = overrides[role];
+    return top
+      ? [
+          {
+            workspaceId: 'ws-1',
+            workspaceLabel: 'host-a:/repo',
+            role,
+            kind: 'candidate' as const,
+            favourite: top,
+            previous: null,
+            expectedRequestId: `req-${role}`,
+          },
+        ]
+      : [];
+  });
+  mocks.plan = { activeTeam: ACTIVE_TEAM, workspaceCount: 1, offers };
+  mocks.teamStructure = structure;
   return structure;
+}
+
+function defaultApplyResult(reviewed: { role: string; favourite: unknown }[]) {
+  const slots = reviewed.map((entry) =>
+    mocks.failRoles.includes(entry.role)
+      ? {
+          workspaceId: 'ws-1',
+          workspaceLabel: 'host-a:/repo',
+          role: entry.role,
+          outcome: 'failed' as const,
+          reason: { code: 'favourite_harness_unavailable', message: 'harness missing' },
+        }
+      : {
+          workspaceId: 'ws-1',
+          workspaceLabel: 'host-a:/repo',
+          role: entry.role,
+          outcome: 'restarted' as const,
+        }
+  );
+  return Promise.resolve({
+    outcome: 'complete',
+    appliedCount: slots.filter((slot) => slot.outcome !== 'failed').length,
+    slots,
+  });
 }
 
 describe('ApplyTopFavoriteModelsButton', () => {
   beforeEach(() => {
-    mocks.favoritesByKey = {};
-    mocks.applyConfig.mockReset();
-    mocks.saveConfig.mockReset();
-    mocks.applyConfig.mockResolvedValue({ outcome: 'restarted' });
+    mocks.failRoles = [];
+    mocks.applyFavorites.mockReset();
+    mocks.applyFavorites.mockImplementation(({ reviewed }: { reviewed: { role: string }[] }) =>
+      defaultApplyResult(reviewed as { role: string; favourite: unknown }[])
+    );
     mocks.workspaceContext = workspaceContext;
-    mocks.teamStructure = getTeamStructure({ teamId: 'duo' });
+    seedTeam('duo', {});
   });
 
   it('applies both roles top favourites from the labelled button', async () => {
-    mocks.teamStructure = seedTeam('duo', {
-      planner: [{ agentHarness: 'claude-sdk', model: 'opus' }],
-      builder: [{ agentHarness: 'opencode-sdk', model: 'gpt-5' }],
+    seedTeam('duo', {
+      planner: { agentHarness: 'claude-sdk', model: 'opus' },
+      builder: { agentHarness: 'opencode-sdk', model: 'gpt-5' },
     });
 
     render(<ApplyTopFavoriteModelsButton variant="labelled" />);
@@ -103,46 +135,52 @@ describe('ApplyTopFavoriteModelsButton', () => {
 
     fireEvent.click(button);
 
-    await waitFor(() => expect(mocks.applyConfig).toHaveBeenCalledTimes(2));
-    expect(mocks.applyConfig).toHaveBeenCalledWith({
+    await waitFor(() => expect(mocks.applyFavorites).toHaveBeenCalledTimes(1));
+    expect(mocks.applyFavorites).toHaveBeenCalledWith({
       chatroomId: 'room-1',
+      mode: 'apply',
       workspaceId: 'ws-1',
-      role: 'planner',
-      agentHarness: 'claude-sdk',
-      model: 'opus',
-    });
-    expect(mocks.applyConfig).toHaveBeenCalledWith({
-      chatroomId: 'room-1',
-      workspaceId: 'ws-1',
-      role: 'builder',
-      agentHarness: 'opencode-sdk',
-      model: 'gpt-5',
+      expectedTeam: ACTIVE_TEAM,
+      reviewed: [
+        {
+          role: 'planner',
+          workspaceId: 'ws-1',
+          favourite: { agentHarness: 'claude-sdk', model: 'opus' },
+          expectedRequestId: 'req-planner',
+        },
+        {
+          role: 'builder',
+          workspaceId: 'ws-1',
+          favourite: { agentHarness: 'opencode-sdk', model: 'gpt-5' },
+          expectedRequestId: 'req-builder',
+        },
+      ],
     });
     expect(await screen.findByRole('status')).toHaveTextContent(
       'Applied top favourite model to 2 agent(s): 2 restarted.'
     );
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('2 restarted.'));
   });
 
   it('applies the same top favourites from the icon button', async () => {
-    mocks.teamStructure = seedTeam('duo', {
-      planner: [{ agentHarness: 'claude-sdk', model: 'opus' }],
-      builder: [{ agentHarness: 'opencode-sdk', model: 'gpt-5' }],
+    seedTeam('duo', {
+      planner: { agentHarness: 'claude-sdk', model: 'opus' },
+      builder: { agentHarness: 'opencode-sdk', model: 'gpt-5' },
     });
 
     render(<ApplyTopFavoriteModelsButton variant="icon" onFeedbackChange={vi.fn()} />);
 
-    const button = screen.getByRole('button', { name: 'Apply top favourite models' });
-    expect(button).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Apply top favourite models' }));
 
-    fireEvent.click(button);
-
-    await waitFor(() => expect(mocks.applyConfig).toHaveBeenCalledTimes(2));
-    expect(mocks.applyConfig.mock.calls.map(([args]) => args.role)).toEqual(['planner', 'builder']);
-    expect(mocks.applyConfig.mock.calls.map(([args]) => args.model)).toEqual(['opus', 'gpt-5']);
+    await waitFor(() => expect(mocks.applyFavorites).toHaveBeenCalledTimes(1));
+    const reviewed = mocks.applyFavorites.mock.calls[0][0].reviewed as {
+      role: string;
+      favourite: { model: string };
+    }[];
+    expect(reviewed.map((entry) => entry.role)).toEqual(['planner', 'builder']);
+    expect(reviewed.map((entry) => entry.favourite.model)).toEqual(['opus', 'gpt-5']);
   });
 
-  it('is disabled with a visible reason when no role has a favourite', async () => {
+  it('is disabled with a visible reason when no role has a favourite', () => {
     seedTeam('duo', {});
 
     render(<ApplyTopFavoriteModelsButton variant="labelled" />);
@@ -153,23 +191,18 @@ describe('ApplyTopFavoriteModelsButton', () => {
 
     fireEvent.click(button);
 
-    expect(mocks.applyConfig).not.toHaveBeenCalled();
+    expect(mocks.applyFavorites).not.toHaveBeenCalled();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('shows the applying state and ignores a second click until the save resolves', async () => {
-    mocks.teamStructure = seedTeam('duo', {
-      planner: [{ agentHarness: 'claude-sdk', model: 'opus' }],
-      builder: [{ agentHarness: 'opencode-sdk', model: 'gpt-5' }],
+    seedTeam('duo', {
+      planner: { agentHarness: 'claude-sdk', model: 'opus' },
+      builder: { agentHarness: 'opencode-sdk', model: 'gpt-5' },
     });
-    const resolvers: ((value: { outcome: 'restarted' }) => void)[] = [];
-    mocks.applyConfig.mockImplementation(
-      () =>
-        new Promise<{ outcome: 'restarted' }>((resolve) => {
-          resolvers.push(resolve);
-        })
-    );
+    let resolve!: (value: unknown) => void;
+    mocks.applyFavorites.mockReturnValue(new Promise((done) => (resolve = done)));
 
     render(<ApplyTopFavoriteModelsButton variant="labelled" />);
 
@@ -178,14 +211,31 @@ describe('ApplyTopFavoriteModelsButton', () => {
     const applying = screen.getByRole('button', { name: 'Applying…' });
     expect(applying).toBeDisabled();
     expect(applying).toHaveAttribute('aria-busy', 'true');
-    expect(mocks.applyConfig).toHaveBeenCalledTimes(2);
+    expect(mocks.applyFavorites).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('status')).toBeNull();
 
     fireEvent.click(applying);
-    expect(mocks.applyConfig).toHaveBeenCalledTimes(2);
+    expect(mocks.applyFavorites).toHaveBeenCalledTimes(1);
 
-    await waitFor(() => expect(resolvers).toHaveLength(2));
-    resolvers.forEach((resolve) => resolve({ outcome: 'restarted' }));
+    await waitFor(() => expect(resolve).toBeTypeOf('function'));
+    resolve({
+      outcome: 'complete',
+      appliedCount: 2,
+      slots: [
+        {
+          workspaceId: 'ws-1',
+          workspaceLabel: 'host-a:/repo',
+          role: 'planner',
+          outcome: 'restarted',
+        },
+        {
+          workspaceId: 'ws-1',
+          workspaceLabel: 'host-a:/repo',
+          role: 'builder',
+          outcome: 'restarted',
+        },
+      ],
+    });
 
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Apply top favourites' })).toBeEnabled()
@@ -196,15 +246,11 @@ describe('ApplyTopFavoriteModelsButton', () => {
   });
 
   it('shows a partial failure as an inline alert that stays until the next apply', async () => {
-    mocks.teamStructure = seedTeam('duo', {
-      planner: [{ agentHarness: 'claude-sdk', model: 'opus' }],
-      builder: [{ agentHarness: 'opencode-sdk', model: 'gpt-5' }],
+    seedTeam('duo', {
+      planner: { agentHarness: 'claude-sdk', model: 'opus' },
+      builder: { agentHarness: 'opencode-sdk', model: 'gpt-5' },
     });
-    mocks.applyConfig.mockImplementation((args: { role: string }) =>
-      args.role === 'planner'
-        ? Promise.reject(new Error('harness missing'))
-        : Promise.resolve({ outcome: 'restarted' })
-    );
+    mocks.failRoles = ['planner'];
 
     render(<ApplyTopFavoriteModelsButton variant="labelled" />);
 
@@ -216,9 +262,9 @@ describe('ApplyTopFavoriteModelsButton', () => {
   });
 
   it('clears the previous outcome when the next apply starts', async () => {
-    mocks.teamStructure = seedTeam('duo', {
-      planner: [{ agentHarness: 'claude-sdk', model: 'opus' }],
-      builder: [{ agentHarness: 'opencode-sdk', model: 'gpt-5' }],
+    seedTeam('duo', {
+      planner: { agentHarness: 'claude-sdk', model: 'opus' },
+      builder: { agentHarness: 'opencode-sdk', model: 'gpt-5' },
     });
 
     render(<ApplyTopFavoriteModelsButton variant="labelled" />);
@@ -230,7 +276,7 @@ describe('ApplyTopFavoriteModelsButton', () => {
     );
 
     // The second apply never resolves, so the cleared hint is observable while it is in flight.
-    mocks.applyConfig.mockImplementation(() => new Promise(() => {}));
+    mocks.applyFavorites.mockImplementation(() => new Promise(() => {}));
 
     fireEvent.click(screen.getByRole('button', { name: 'Apply top favourites' }));
 
@@ -238,15 +284,11 @@ describe('ApplyTopFavoriteModelsButton', () => {
   });
 
   it('publishes the icon outcome to the caller and renders no inline text', async () => {
-    mocks.teamStructure = seedTeam('duo', {
-      planner: [{ agentHarness: 'claude-sdk', model: 'opus' }],
-      builder: [{ agentHarness: 'opencode-sdk', model: 'gpt-5' }],
+    seedTeam('duo', {
+      planner: { agentHarness: 'claude-sdk', model: 'opus' },
+      builder: { agentHarness: 'opencode-sdk', model: 'gpt-5' },
     });
-    mocks.applyConfig.mockImplementation((args: { role: string }) =>
-      args.role === 'planner'
-        ? Promise.reject(new Error('harness missing'))
-        : Promise.resolve({ outcome: 'restarted' })
-    );
+    mocks.failRoles = ['planner'];
     const onFeedbackChange = vi.fn();
 
     const { container } = render(
@@ -276,30 +318,33 @@ describe('ApplyTopFavoriteModelsButton', () => {
   });
 
   it('re-keys to the new team roles after a team switch', async () => {
-    mocks.teamStructure = seedTeam('duo', {
-      planner: [{ agentHarness: 'claude-sdk', model: 'opus' }],
-      builder: [{ agentHarness: 'opencode-sdk', model: 'gpt-5' }],
+    seedTeam('duo', {
+      planner: { agentHarness: 'claude-sdk', model: 'opus' },
+      builder: { agentHarness: 'opencode-sdk', model: 'gpt-5' },
     });
 
     const { rerender } = render(<ApplyTopFavoriteModelsButton variant="labelled" />);
     expect(screen.getByRole('button', { name: 'Apply top favourites' })).toBeEnabled();
 
-    mocks.teamStructure = seedTeam('solo', {
-      solo: [{ agentHarness: 'claude-sdk', model: 'sonnet' }],
+    seedTeam('solo', {
+      solo: { agentHarness: 'claude-sdk', model: 'sonnet' },
     });
     rerender(<ApplyTopFavoriteModelsButton variant="labelled" />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Apply top favourites' }));
 
-    await waitFor(() => expect(mocks.applyConfig).toHaveBeenCalledTimes(1));
-    expect(mocks.applyConfig).toHaveBeenCalledWith({
-      chatroomId: 'room-1',
-      workspaceId: 'ws-1',
-      role: 'solo',
-      agentHarness: 'claude-sdk',
-      model: 'sonnet',
-    });
-    expect(mocks.applyConfig.mock.calls.map(([args]) => args.role)).not.toContain('planner');
-    expect(mocks.applyConfig.mock.calls.map(([args]) => args.role)).not.toContain('builder');
+    await waitFor(() => expect(mocks.applyFavorites).toHaveBeenCalledTimes(1));
+    const reviewed = mocks.applyFavorites.mock.calls[0][0].reviewed as {
+      role: string;
+      favourite: { model: string };
+    }[];
+    expect(reviewed).toEqual([
+      {
+        role: 'solo',
+        workspaceId: 'ws-1',
+        favourite: { agentHarness: 'claude-sdk', model: 'sonnet' },
+        expectedRequestId: 'req-solo',
+      },
+    ]);
   });
 });

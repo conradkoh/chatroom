@@ -90,6 +90,17 @@ function formatQueuedAt(timestamp: number): string {
   return `${day} ${month} · ${time} UTC`;
 }
 
+/** Flush outcome, including the marked stops the backend refused to delete. */
+function flushSummary(deleted: number, retainedStops: number): string {
+  const removed = deleted === 1 ? 'Removed 1 queued command' : `Removed ${deleted} queued commands`;
+  if (retainedStops === 0) return removed;
+  const kept =
+    retainedStops === 1
+      ? '1 team-switch stop kept until the daemon confirms.'
+      : `${retainedStops} team-switch stops kept until the daemon confirms.`;
+  return deleted === 0 ? kept : `${removed}. ${kept}`;
+}
+
 function statusLabel(command: QueueCommand): string {
   if (command.status === 'processing') return 'Processing';
   if (command.deadline < Date.now()) return 'Expired';
@@ -155,6 +166,8 @@ interface QueuedCommandRowProps {
   onDelete: (commandId: Id<'chatroom_machineCommandInbox'>) => void;
 }
 
+const RETAINED_STOP_TITLE = 'Team-switch stop cannot be cleared until the daemon confirms';
+
 function QueuedCommandMetadata({ command }: { command: QueueCommand }) {
   const detail = getCommandDetail(command.command);
 
@@ -176,6 +189,8 @@ function QueuedCommandMetadata({ command }: { command: QueueCommand }) {
 function QueuedCommandRow({ command, isDeleting, isFlushing, onDelete }: QueuedCommandRowProps) {
   const label = statusLabel(command);
   const isExpired = label === 'Expired';
+  // A marked team-switch stop is a durable barrier: only the daemon's confirmation clears it.
+  const isRetainedStop = command.teamSwitchChatroomId !== undefined;
 
   return (
     <li className="flex items-start gap-3 border-b border-chatroom-border px-5 py-3 last:border-b-0">
@@ -213,10 +228,12 @@ function QueuedCommandRow({ command, isDeleting, isFlushing, onDelete }: QueuedC
       <button
         type="button"
         onClick={() => onDelete(command._id)}
-        disabled={isDeleting || isFlushing}
+        disabled={isRetainedStop || isDeleting || isFlushing}
         className="mt-0.5 flex size-7 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:pointer-events-none disabled:opacity-40"
-        title="Delete command"
-        aria-label={`Delete ${getCommandTitle(command.command)}`}
+        title={isRetainedStop ? RETAINED_STOP_TITLE : 'Delete command'}
+        aria-label={
+          isRetainedStop ? RETAINED_STOP_TITLE : `Delete ${getCommandTitle(command.command)}`
+        }
       >
         {isDeleting ? (
           <Loader2 size={13} className="animate-spin" aria-hidden="true" />
@@ -544,7 +561,15 @@ export const CommandQueuePanel = memo(function CommandQueuePanel({
       clearQueueFeedback();
       setDeletingCommandId(commandId);
       try {
-        await deleteCommandMutation({ commandId });
+        const result = await deleteCommandMutation({ commandId });
+        if (!result.deleted) {
+          showQueueFeedback(
+            'info',
+            'message' in result && result.message
+              ? result.message
+              : 'This team-switch stop cannot be cleared until the daemon confirms.'
+          );
+        }
       } catch (error) {
         console.error('Failed to delete queued command:', error);
         showQueueError('Failed to delete command. Please try again.');
@@ -552,7 +577,7 @@ export const CommandQueuePanel = memo(function CommandQueuePanel({
         setDeletingCommandId(null);
       }
     },
-    [clearQueueFeedback, deleteCommandMutation, showQueueError]
+    [clearQueueFeedback, deleteCommandMutation, showQueueError, showQueueFeedback]
   );
 
   const handleFlush = useCallback(async () => {
@@ -563,12 +588,7 @@ export const CommandQueuePanel = memo(function CommandQueuePanel({
     try {
       const result = await deleteAllMutation({ machineId });
       setIsFlushConfirmOpen(false);
-      showQueueFeedback(
-        'success',
-        result.deletedCount === 1
-          ? 'Removed 1 queued command'
-          : `Removed ${result.deletedCount} queued commands`
-      );
+      showQueueFeedback('success', flushSummary(result.deletedCount, result.retainedStops));
     } catch (error) {
       console.error('Failed to flush command queue:', error);
       showFlushError('Failed to flush command queue. Please try again.');

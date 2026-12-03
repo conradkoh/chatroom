@@ -7,36 +7,45 @@ import {
 } from './useApplyTopFavoriteModels';
 
 const mocks = vi.hoisted(() => ({
-  /** Key: `${machineId}|${teamRoleKey}`. `undefined` means the query is still loading. */
-  favoritesByKey: {} as Record<string, { agentHarness: string; model: string }[] | undefined>,
-  applyConfig: vi.fn(),
-  saveConfig: vi.fn(),
-}));
-
-vi.mock('convex/react', () => ({
-  useQueries: (queries: Record<string, { args: { machineId: string; teamRoleKey: string } }>) =>
-    Object.fromEntries(
-      Object.entries(queries).map(([key, { args }]) => {
-        const favorites = mocks.favoritesByKey[`${args.machineId}|${args.teamRoleKey}`];
-        return [key, favorites === undefined ? undefined : { favorites }];
-      })
-    ),
+  planByWorkspace: {} as Record<string, unknown>,
+  apply: vi.fn(),
 }));
 
 vi.mock('convex-helpers/react/sessions', () => ({
-  useSessionId: () => ['session-1'],
-  useSessionMutation: (ref: unknown) =>
-    ref === 'agents:applyConfig' ? mocks.applyConfig : mocks.saveConfig,
+  useSessionQuery: (_ref: unknown, args: unknown) => {
+    if (args === 'skip') return undefined;
+    const workspaceId = (args as { workspaceId?: string }).workspaceId;
+    return workspaceId ? mocks.planByWorkspace[workspaceId] : undefined;
+  },
+  useSessionMutation: () => mocks.apply,
 }));
 
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
   api: {
-    machineConfigFavorites: {
-      getMachineConfigFavorites: 'machineConfigFavorites:getMachineConfigFavorites',
+    agents: {
+      getAgentFavoritePlan: 'agents:getAgentFavoritePlan',
+      applyTopAgentFavorites: 'agents:applyTopAgentFavorites',
     },
-    agents: { applyConfig: 'agents:applyConfig', saveConfig: 'agents:saveConfig' },
   },
 }));
+
+const TOKEN = { teamStructureId: 'duo', updatedAt: 4 };
+
+function candidate(role: string, model = 'opus') {
+  return {
+    workspaceId: 'ws-1',
+    workspaceLabel: 'm1:/repo',
+    role,
+    kind: 'candidate' as const,
+    favourite: { agentHarness: 'claude-sdk', model },
+    previous: null,
+    expectedRequestId: `req-${role}`,
+  };
+}
+
+function plan(offers: ReturnType<typeof candidate>[] = [], token: unknown = TOKEN) {
+  return { activeTeam: token, workspaceCount: 1, offers };
+}
 
 const duoTarget: ApplyTopFavoritesTarget = {
   chatroomId: 'room-1',
@@ -49,9 +58,8 @@ const duoTarget: ApplyTopFavoritesTarget = {
 
 describe('useApplyTopFavoriteModels', () => {
   beforeEach(() => {
-    mocks.favoritesByKey = {};
-    mocks.applyConfig.mockReset();
-    mocks.saveConfig.mockReset();
+    mocks.planByWorkspace = {};
+    mocks.apply.mockReset();
   });
 
   it('does nothing without a target', async () => {
@@ -66,23 +74,43 @@ describe('useApplyTopFavoriteModels', () => {
     });
 
     expect(applied).toBeNull();
-    expect(mocks.applyConfig).not.toHaveBeenCalled();
-    expect(mocks.saveConfig).not.toHaveBeenCalled();
+    expect(mocks.apply).not.toHaveBeenCalled();
   });
 
-  it('applies each role top favourite with applyConfig and the workspace arguments', async () => {
-    mocks.favoritesByKey['m1|team_duo#role_planner'] = [
-      { agentHarness: 'claude-sdk', model: 'opus' },
-      { agentHarness: 'opencode-sdk', model: 'gpt' },
-    ];
-    mocks.favoritesByKey['m1|team_duo#role_builder'] = [];
-    mocks.applyConfig.mockResolvedValue({ outcome: 'restarted' });
+  it('is loading while the apply-mode plan is pending', () => {
+    const { result } = renderHook(() => useApplyTopFavoriteModels(duoTarget));
+
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.topFavorites).toEqual([]);
+  });
+
+  it('maps plan candidates to role favourites and applies their reviewed offers', async () => {
+    mocks.planByWorkspace['ws-1'] = plan([candidate('planner'), candidate('builder')]);
+    mocks.apply.mockResolvedValue({
+      outcome: 'complete',
+      appliedCount: 2,
+      slots: [
+        {
+          workspaceId: 'ws-1',
+          workspaceLabel: 'm1:/repo',
+          role: 'planner',
+          outcome: 'restarted',
+        },
+        {
+          workspaceId: 'ws-1',
+          workspaceLabel: 'm1:/repo',
+          role: 'builder',
+          outcome: 'unchanged',
+        },
+      ],
+    });
 
     const { result } = renderHook(() => useApplyTopFavoriteModels(duoTarget));
 
     expect(result.current.isLoading).toBe(false);
     expect(result.current.topFavorites).toEqual([
       { role: 'planner', entry: { agentHarness: 'claude-sdk', model: 'opus' } },
+      { role: 'builder', entry: { agentHarness: 'claude-sdk', model: 'opus' } },
     ]);
 
     let applied: unknown;
@@ -90,15 +118,26 @@ describe('useApplyTopFavoriteModels', () => {
       applied = await result.current.apply();
     });
 
-    expect(mocks.applyConfig).toHaveBeenCalledTimes(1);
-    expect(mocks.applyConfig).toHaveBeenCalledWith({
+    expect(mocks.apply).toHaveBeenCalledWith({
       chatroomId: 'room-1',
+      mode: 'apply',
       workspaceId: 'ws-1',
-      role: 'planner',
-      agentHarness: 'claude-sdk',
-      model: 'opus',
+      expectedTeam: TOKEN,
+      reviewed: [
+        {
+          role: 'planner',
+          workspaceId: 'ws-1',
+          favourite: { agentHarness: 'claude-sdk', model: 'opus' },
+          expectedRequestId: 'req-planner',
+        },
+        {
+          role: 'builder',
+          workspaceId: 'ws-1',
+          favourite: { agentHarness: 'claude-sdk', model: 'opus' },
+          expectedRequestId: 'req-builder',
+        },
+      ],
     });
-    expect(mocks.saveConfig).not.toHaveBeenCalled();
     expect(applied).toEqual({
       applied: [
         {
@@ -106,23 +145,37 @@ describe('useApplyTopFavoriteModels', () => {
           entry: { agentHarness: 'claude-sdk', model: 'opus' },
           outcome: 'restarted',
         },
+        {
+          role: 'builder',
+          entry: { agentHarness: 'claude-sdk', model: 'opus' },
+          outcome: 'unchanged',
+        },
       ],
       failed: [],
     });
   });
 
-  it('keeps applying other roles when one apply rejects', async () => {
-    mocks.favoritesByKey['m1|team_duo#role_planner'] = [
-      { agentHarness: 'claude-sdk', model: 'opus' },
-    ];
-    mocks.favoritesByKey['m1|team_duo#role_builder'] = [
-      { agentHarness: 'opencode-sdk', model: 'gpt' },
-    ];
-    mocks.applyConfig.mockImplementation((args: { role: string }) =>
-      args.role === 'planner'
-        ? Promise.reject(new Error('harness missing'))
-        : Promise.resolve({ outcome: 'saved' })
-    );
+  it('maps per-slot failures with the backend reason', async () => {
+    mocks.planByWorkspace['ws-1'] = plan([candidate('planner'), candidate('builder')]);
+    mocks.apply.mockResolvedValue({
+      outcome: 'complete',
+      appliedCount: 1,
+      slots: [
+        {
+          workspaceId: 'ws-1',
+          workspaceLabel: 'm1:/repo',
+          role: 'planner',
+          outcome: 'failed',
+          reason: { code: 'favourite_harness_unavailable', message: 'harness missing' },
+        },
+        {
+          workspaceId: 'ws-1',
+          workspaceLabel: 'm1:/repo',
+          role: 'builder',
+          outcome: 'saved',
+        },
+      ],
+    });
 
     const { result } = renderHook(() => useApplyTopFavoriteModels(duoTarget));
 
@@ -135,7 +188,7 @@ describe('useApplyTopFavoriteModels', () => {
       applied: [
         {
           role: 'builder',
-          entry: { agentHarness: 'opencode-sdk', model: 'gpt' },
+          entry: { agentHarness: 'claude-sdk', model: 'opus' },
           outcome: 'saved',
         },
       ],
@@ -143,20 +196,42 @@ describe('useApplyTopFavoriteModels', () => {
     });
   });
 
+  it('reports a stale team without applying any outcome', async () => {
+    mocks.planByWorkspace['ws-1'] = plan([candidate('planner')]);
+    mocks.apply.mockResolvedValue({ outcome: 'stale_team', activeTeam: TOKEN });
+
+    const { result } = renderHook(() => useApplyTopFavoriteModels(duoTarget));
+
+    let applied: unknown;
+    await act(async () => {
+      applied = await result.current.apply();
+    });
+
+    expect(applied).toEqual({
+      applied: [],
+      failed: [
+        { role: 'planner', message: 'The active team changed while you were applying. Try again.' },
+      ],
+    });
+  });
+
+  it('does not apply when the plan has no candidates or no active team', async () => {
+    mocks.planByWorkspace['ws-1'] = plan([]);
+    const { result } = renderHook(() => useApplyTopFavoriteModels(duoTarget));
+
+    let applied: unknown;
+    await act(async () => {
+      applied = await result.current.apply();
+    });
+
+    expect(applied).toBeNull();
+    expect(mocks.apply).not.toHaveBeenCalled();
+  });
+
   it('guards against a second apply while one is in flight', async () => {
-    mocks.favoritesByKey['m1|team_duo#role_planner'] = [
-      { agentHarness: 'claude-sdk', model: 'opus' },
-    ];
-    mocks.favoritesByKey['m1|team_duo#role_builder'] = [
-      { agentHarness: 'opencode-sdk', model: 'gpt' },
-    ];
-    const resolvers: ((value: { outcome: 'restarted' }) => void)[] = [];
-    mocks.applyConfig.mockImplementation(
-      () =>
-        new Promise<{ outcome: 'restarted' }>((resolve) => {
-          resolvers.push(resolve);
-        })
-    );
+    mocks.planByWorkspace['ws-1'] = plan([candidate('planner')]);
+    let release!: (value: unknown) => void;
+    mocks.apply.mockReturnValue(new Promise((done) => (release = done)));
 
     const { result } = renderHook(() => useApplyTopFavoriteModels(duoTarget));
 
@@ -172,48 +247,18 @@ describe('useApplyTopFavoriteModels', () => {
     });
 
     expect(second).toBeNull();
-    expect(mocks.applyConfig).toHaveBeenCalledTimes(2);
-    expect(mocks.applyConfig.mock.calls.map(([args]) => args.role)).toEqual(['planner', 'builder']);
+    expect(mocks.apply).toHaveBeenCalledTimes(1);
 
-    expect(resolvers).toHaveLength(2);
-    act(() => {
-      for (const resolve of resolvers) resolve({ outcome: 'restarted' });
-    });
+    await act(async () =>
+      release({
+        outcome: 'complete',
+        appliedCount: 1,
+        slots: [
+          { workspaceId: 'ws-1', workspaceLabel: 'm1:/repo', role: 'planner', outcome: 'saved' },
+        ],
+      })
+    );
     await waitFor(() => expect(result.current.isApplying).toBe(false));
     expect(first).not.toBeNull();
-  });
-
-  it('re-keys favourites when the team changes', () => {
-    mocks.favoritesByKey['m1|team_duo#role_planner'] = [
-      { agentHarness: 'claude-sdk', model: 'opus' },
-    ];
-    mocks.favoritesByKey['m1|team_duo#role_builder'] = [];
-    mocks.favoritesByKey['m1|team_solo#role_solo'] = [
-      { agentHarness: 'claude-sdk', model: 'sonnet' },
-    ];
-
-    const { result, rerender } = renderHook(
-      ({ target }: { target: ApplyTopFavoritesTarget }) => useApplyTopFavoriteModels(target),
-      { initialProps: { target: duoTarget } }
-    );
-
-    expect(result.current.topFavorites).toEqual([
-      { role: 'planner', entry: { agentHarness: 'claude-sdk', model: 'opus' } },
-    ]);
-
-    rerender({
-      target: {
-        chatroomId: 'room-1',
-        workspaceId: 'ws-1',
-        machineId: 'm1',
-        workingDir: '/repo',
-        teamId: 'solo',
-        roles: ['solo'],
-      },
-    });
-
-    expect(result.current.topFavorites).toEqual([
-      { role: 'solo', entry: { agentHarness: 'claude-sdk', model: 'sonnet' } },
-    ]);
   });
 });

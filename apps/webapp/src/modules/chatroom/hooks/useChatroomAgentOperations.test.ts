@@ -34,4 +34,17 @@ describe('useChatroomAgentOperations', () => {
     expect(requestOperation).toHaveBeenCalledWith({ chatroomId: 'room', operation });
     requestOperation.mockClear();
   });
+
+  test('forwards the expected team on a guarded start', async () => {
+    const { result } = renderHook(() => useChatroomAgentOperations());
+    const expectedTeam = { teamStructureId: 'trio', updatedAt: 7 };
+
+    await act(() => result.current.startAgents('room' as never, expectedTeam));
+
+    expect(requestOperation).toHaveBeenCalledWith({
+      chatroomId: 'room',
+      operation: 'start',
+      expectedTeam,
+    });
+  });
 });

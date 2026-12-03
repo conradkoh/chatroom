@@ -6,9 +6,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentSettingsModal } from './AgentSettingsModal';
 
 const mocks = vi.hoisted(() => ({
-  favoritesByKey: {} as Record<string, { agentHarness: string; model: string }[] | undefined>,
-  applyConfig: vi.fn(),
-  saveConfig: vi.fn(),
+  plan: undefined as unknown,
+  applyFavorites: vi.fn(),
   genericMutation: vi.fn(),
   teamStructure: undefined as unknown,
   workspaceContext: null as unknown,
@@ -19,22 +18,15 @@ const mocks = vi.hoisted(() => ({
   onClose: vi.fn(),
 }));
 
-vi.mock('convex/react', () => ({
-  useQueries: (queries: Record<string, { args: { machineId: string; teamRoleKey: string } }>) =>
-    Object.fromEntries(
-      Object.entries(queries).map(([key, { args }]) => {
-        const favorites = mocks.favoritesByKey[`${args.machineId}|${args.teamRoleKey}`];
-        return [key, favorites === undefined ? undefined : { favorites }];
-      })
-    ),
-}));
-
 vi.mock('convex-helpers/react/sessions', () => ({
   useSessionId: () => ['session-1'],
-  useSessionQuery: (ref: unknown) =>
-    String(ref).includes('getTeamStructureForChatroom') ? mocks.teamStructure : undefined,
+  useSessionQuery: (ref: unknown) => {
+    if (String(ref).includes('getTeamStructureForChatroom')) return mocks.teamStructure;
+    if (String(ref).includes('getAgentFavoritePlan')) return mocks.plan;
+    return undefined;
+  },
   useSessionMutation: (ref: unknown) =>
-    String(ref).includes('applyConfig') ? mocks.applyConfig : mocks.genericMutation,
+    String(ref).includes('applyTopAgentFavorites') ? mocks.applyFavorites : mocks.genericMutation,
 }));
 
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
@@ -42,7 +34,10 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
     machineConfigFavorites: {
       getMachineConfigFavorites: 'machineConfigFavorites:getMachineConfigFavorites',
     },
-    agents: { applyConfig: 'agents:applyConfig', saveConfig: 'agents:saveConfig' },
+    agents: {
+      getAgentFavoritePlan: 'agents:getAgentFavoritePlan',
+      applyTopAgentFavorites: 'agents:applyTopAgentFavorites',
+    },
     chatrooms: {
       getTeamStructureForChatroom: 'chatrooms:getTeamStructureForChatroom',
       updateTeam: 'chatrooms:updateTeam',
@@ -141,14 +136,30 @@ const activeWorkspace = {
 const NO_FAVORITES_REASON =
   "No favourite models for this team on this machine. Star a model in an agent's model picker first.";
 
+const ACTIVE_TEAM = { teamStructureId: 'duo', updatedAt: 4 };
+
 function seedTeam(
   teamId: string,
   overrides: Record<string, { agentHarness: string; model: string }[]>
 ) {
   const structure = getTeamStructure({ teamId });
-  for (const { role } of structure.roles) {
-    mocks.favoritesByKey[`m1|team_${teamId}#role_${role.toLowerCase()}`] = overrides[role] ?? [];
-  }
+  const offers = structure.roles.flatMap(({ role }) => {
+    const top = overrides[role]?.[0];
+    return top
+      ? [
+          {
+            workspaceId: 'ws-1',
+            workspaceLabel: 'host-a:/repo',
+            role,
+            kind: 'candidate' as const,
+            favourite: top,
+            previous: null,
+            expectedRequestId: `req-${role}`,
+          },
+        ]
+      : [];
+  });
+  mocks.plan = { activeTeam: ACTIVE_TEAM, workspaceCount: 1, offers };
   return structure;
 }
 
@@ -180,8 +191,20 @@ function renderAgentsTab(onClose: (...args: unknown[]) => void) {
 describe('AgentSettingsModal agents apply top favourites', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.favoritesByKey = {};
-    mocks.applyConfig.mockResolvedValue({ outcome: 'restarted' });
+    mocks.applyFavorites.mockReset();
+    mocks.applyFavorites.mockImplementation(({ reviewed }: { reviewed: { role: string }[] }) =>
+      Promise.resolve({
+        outcome: 'complete',
+        appliedCount: reviewed.length,
+        slots: reviewed.map((entry) => ({
+          workspaceId: 'ws-1',
+          workspaceLabel: 'host-a:/repo',
+          role: entry.role,
+          outcome: 'restarted' as const,
+        })),
+      })
+    );
+    mocks.genericMutation.mockReset();
     mocks.genericMutation.mockResolvedValue(undefined);
     mocks.teamStructure = getTeamStructure({ teamId: 'duo' });
     mocks.onClose = vi.fn();
@@ -201,20 +224,26 @@ describe('AgentSettingsModal agents apply top favourites', () => {
 
     fireEvent.click(button);
 
-    await waitFor(() => expect(mocks.applyConfig).toHaveBeenCalledTimes(2));
-    expect(mocks.applyConfig).toHaveBeenCalledWith({
+    await waitFor(() => expect(mocks.applyFavorites).toHaveBeenCalledTimes(1));
+    expect(mocks.applyFavorites).toHaveBeenCalledWith({
       chatroomId: 'room-1',
+      mode: 'apply',
       workspaceId: 'ws-1',
-      role: 'planner',
-      agentHarness: 'claude-sdk',
-      model: 'opus',
-    });
-    expect(mocks.applyConfig).toHaveBeenCalledWith({
-      chatroomId: 'room-1',
-      workspaceId: 'ws-1',
-      role: 'builder',
-      agentHarness: 'opencode-sdk',
-      model: 'gpt-5',
+      expectedTeam: ACTIVE_TEAM,
+      reviewed: [
+        {
+          role: 'planner',
+          workspaceId: 'ws-1',
+          favourite: { agentHarness: 'claude-sdk', model: 'opus' },
+          expectedRequestId: 'req-planner',
+        },
+        {
+          role: 'builder',
+          workspaceId: 'ws-1',
+          favourite: { agentHarness: 'opencode-sdk', model: 'gpt-5' },
+          expectedRequestId: 'req-builder',
+        },
+      ],
     });
     const feedback = await screen.findByText(
       'Applied top favourite model to 2 agent(s): 2 restarted.'
@@ -262,13 +291,14 @@ describe('AgentSettingsModal agents apply top favourites', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Apply top favourites' }));
 
-    await waitFor(() => expect(mocks.applyConfig).toHaveBeenCalledTimes(1));
-    expect(mocks.applyConfig).toHaveBeenCalledWith({
-      chatroomId: 'room-1',
-      workspaceId: 'ws-1',
-      role: 'solo',
-      agentHarness: 'claude-sdk',
-      model: 'sonnet',
-    });
+    await waitFor(() => expect(mocks.applyFavorites).toHaveBeenCalledTimes(1));
+    expect(mocks.applyFavorites.mock.calls[0][0].reviewed).toEqual([
+      {
+        role: 'solo',
+        workspaceId: 'ws-1',
+        favourite: { agentHarness: 'claude-sdk', model: 'sonnet' },
+        expectedRequestId: 'req-solo',
+      },
+    ]);
   });
 });
