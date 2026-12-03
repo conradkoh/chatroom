@@ -13,4 +13,19 @@ describe('UI/UX engineer guidance snapshots', () => {
 
     expect(guidance).toMatchSnapshot();
   });
+
+  test('states invariants as assertions and gives geometry in numbers', () => {
+    const guidance = getUiuxEngineerGuidance({
+      nativeIntegration: false,
+      recipientRole: 'planner',
+      cli: 'chatroom',
+    });
+
+    expect(guidance).toContain(
+      'Write every invariant as an assertion the reviewer can check against the built surface'
+    );
+    expect(guidance).toContain('an adjective such as "full-width column" is not a geometry');
+    expect(guidance).toContain('Name the surface each breakpoint renders');
+    expect(guidance).not.toContain('Also specify responsive breakpoints');
+  });
 });
