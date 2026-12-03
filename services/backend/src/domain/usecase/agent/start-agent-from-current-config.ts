@@ -66,7 +66,12 @@ export async function startAgentFromCurrentWorkspaceConfig(
 
   const online = await findOnlineStatus(ctx, input.chatroomId, target);
   if (online === 'stopping') {
-    return { status: 'skipped', role: targetRole, reason: 'Agent is stopping' };
+    return {
+      status: 'skipped',
+      role: targetRole,
+      reason: 'Agent is stopping',
+      code: 'stopping',
+    };
   }
   if (online === 'online') {
     return { status: 'already_online', role: targetRole, machineId: target.machineId };
@@ -143,7 +148,12 @@ async function resolveTarget(
   });
   const role = input.role.trim();
   if (!team.roles.some((candidate) => candidate.role.toLowerCase() === role.toLowerCase())) {
-    return { status: 'skipped', role, reason: 'Role is not part of the active team' };
+    return {
+      status: 'skipped',
+      role,
+      reason: 'Role is not part of the active team',
+      code: 'role_not_in_team',
+    };
   }
 
   const workspace = input.workspaceId
@@ -157,9 +167,16 @@ async function resolveTarget(
       status: 'skipped',
       role,
       reason: 'Workspace is not active in this chatroom',
+      code: 'inactive_workspace',
     };
   }
-  if (!workspace) return { status: 'skipped', role, reason: 'No active primary workspace' };
+  if (!workspace)
+    return {
+      status: 'skipped',
+      role,
+      reason: 'No active primary workspace',
+      code: 'inactive_workspace',
+    };
 
   const target = await buildAgentConfigTarget(ctx, {
     chatroomId: input.chatroomId,

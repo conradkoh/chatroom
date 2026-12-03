@@ -133,8 +133,13 @@ export async function resolveSavedWorkspaceAgentConfig(
     return unusable(target, 'incomplete_saved_configuration');
   }
 
+  // The preloaded machine describes the workspace's machine. A snapshot that
+  // points at another machine must be judged against that machine, never
+  // assumed equivalent to the workspace's.
   const machine =
-    input.machine === undefined ? await findMachine(ctx, previous.machineId) : input.machine;
+    previous.machineId === target.machineId && input.machine !== undefined
+      ? input.machine
+      : await findMachine(ctx, previous.machineId);
   if (!machine) return unusable(target, 'saved_machine_unregistered');
   if (machine.userId !== input.requestedBy) return unusable(target, 'saved_machine_not_owned');
   if (

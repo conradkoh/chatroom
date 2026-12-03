@@ -132,6 +132,7 @@ export async function getAgentFavoritePlan(
   const machines = await loadWorkspaceMachines(ctx, scoped);
   const labels = buildWorkspaceLabelMap(scoped, machines);
   const availability = new Map<string, HarnessAvailability>();
+  const statusRows = await readStatusRows(ctx, args.chatroomId, args.mode);
   const offers: FavoriteOffer[] = [];
   for (const workspace of scoped) {
     const machine = machines.get(workspace.machineId);
@@ -182,6 +183,18 @@ export async function getAgentFavoritePlan(
         workspaceLabel: labels.get(workspace._id) ?? workspace.workingDir,
         role: role.role,
       };
+      if (
+        args.mode === 'start' &&
+        classifyWorkspaceRoleStatus({
+          statusRows,
+          role: role.role,
+          workspaceId: workspace._id,
+          machineId: workspace.machineId,
+          workingDir: workspace.workingDir,
+        }) !== null
+      ) {
+        continue;
+      }
 
       if (args.mode === 'apply') {
         offers.push({
@@ -272,13 +285,7 @@ export async function applyTopAgentFavorites(
   const labels = buildWorkspaceLabelMap(workspaces, machines);
   const availability = new Map<string, HarnessAvailability>();
   const stopPending = (await findTeamSwitchStop(ctx, { chatroomId: args.chatroomId })) !== null;
-  const statusRows =
-    args.mode === 'start'
-      ? await ctx.db
-          .query('chatroom_agentRoleStatusReadModel')
-          .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId))
-          .collect()
-      : [];
+  const statusRows = await readStatusRows(ctx, args.chatroomId, args.mode);
 
   const results: {
     slot: FavoriteSlot;
@@ -504,6 +511,19 @@ function assertReviewedBudget(reviewed: readonly ReviewedFavorite[]): void {
     if (seen.has(key)) throw new Error('Duplicate reviewed favourite slot');
     seen.add(key);
   }
+}
+
+/** Start mode reads liveness; apply mode is configuration-only. */
+async function readStatusRows(
+  ctx: DbCtx,
+  chatroomId: ChatroomId,
+  mode: 'start' | 'apply'
+): Promise<Doc<'chatroom_agentRoleStatusReadModel'>[]> {
+  if (mode !== 'start') return [];
+  return ctx.db
+    .query('chatroom_agentRoleStatusReadModel')
+    .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+    .collect();
 }
 
 async function loadActiveWorkspaces(
