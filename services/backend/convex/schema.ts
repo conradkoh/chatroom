@@ -52,6 +52,20 @@ const attachedSnippetValidator = v.object({
   selectedContent: v.string(),
 });
 
+/**
+ * Delivery-failure reasons. Shared by `chatroom_tasks.deliveryFailure` (source of truth)
+ * and `chatroom_taskDeliveryFailures` (slim projection) so the two can never drift.
+ */
+const taskDeliveryFailureReasonValidator = v.union(
+  v.literal('no_agent_config'),
+  v.literal('unsupported_harness'),
+  v.literal('injection_not_confirmed'),
+  v.literal('task_not_deliverable'),
+  v.literal('assigned_elsewhere'),
+  v.literal('redelivery_exhausted'),
+  v.literal('delivery_retrying')
+);
+
 // agentHarnessValidator re-exported for backward compatibility
 // Canonical source is entities/agent.ts.
 export { agentHarnessValidator };
@@ -816,15 +830,7 @@ export default defineSchema({
     /** Latest daemon delivery failure surfaced for this task. */
     deliveryFailure: v.optional(
       v.object({
-        reason: v.union(
-          v.literal('no_agent_config'),
-          v.literal('unsupported_harness'),
-          v.literal('injection_not_confirmed'),
-          v.literal('task_not_deliverable'),
-          v.literal('assigned_elsewhere'),
-          v.literal('redelivery_exhausted'),
-          v.literal('delivery_retrying')
-        ),
+        reason: taskDeliveryFailureReasonValidator,
         occurredAt: v.number(),
       })
     ),
@@ -854,6 +860,18 @@ export default defineSchema({
   })
     .index('by_taskId', ['taskId'])
     .index('by_chatroom', ['chatroomId']),
+
+  /**
+   * Slim projection of `chatroom_tasks.deliveryFailure`: one row per task whose
+   * `deliveryFailure` is set; absence means none. `daemon/taskStatus:clearDeliveryFailure`
+   * checks it first so the common no-op clear reads no task document.
+   * Invariant: a row for task T exists iff `T.deliveryFailure` is set, with the same reason.
+   * Only writer: src/domain/usecase/task/task-delivery-failure-projection.ts
+   */
+  chatroom_taskDeliveryFailures: defineTable({
+    taskId: v.id('chatroom_tasks'),
+    reason: taskDeliveryFailureReasonValidator,
+  }).index('by_taskId', ['taskId']),
 
   /**
    * Slim timeline task-status signals — one row per FSM transition.
