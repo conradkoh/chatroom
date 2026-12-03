@@ -299,6 +299,10 @@ export type BackendErrorCode =
   | 'AGENT_CONFIG_MODEL_UNAVAILABLE'
   | 'AGENT_CONFIG_NOT_REMOTE'
 
+  // ── Team switch admission gates ──────────────────────────────────────
+  | 'TEAM_SWITCH_IN_PROGRESS'
+  | 'AGENT_OPERATION_LIMIT'
+
   // ── Machine backups ───────────────────────────────────────────────────
   | 'BACKUP_NOT_FOUND'
   | 'BACKUP_INVALID_FILENAME'
@@ -786,6 +790,12 @@ export const BACKEND_ERROR_CODES = {
   /** The role's stored launch request is not a remote config (custom agent) */
   AGENT_CONFIG_NOT_REMOTE: 'AGENT_CONFIG_NOT_REMOTE',
 
+  // ── Team switch admission gates ──────────────────────────────────────
+  /** A team switch is waiting for the daemon to confirm its stop; starts, restarts and claims wait. */
+  TEAM_SWITCH_IN_PROGRESS: 'TEAM_SWITCH_IN_PROGRESS',
+  /** A switch preflight exceeded a bounded operation limit; no writes were performed. */
+  AGENT_OPERATION_LIMIT: 'AGENT_OPERATION_LIMIT',
+
   // ── Machine backups ───────────────────────────────────────────────────
   /** The machine or the backup request does not exist for this caller */
   BACKUP_NOT_FOUND: 'BACKUP_NOT_FOUND',
@@ -1082,6 +1092,8 @@ export const NON_FATAL_ERROR_CODES: readonly BackendErrorCode[] = [
   BACKEND_ERROR_CODES.AGENT_CONFIG_HARNESS_UNAVAILABLE,
   BACKEND_ERROR_CODES.AGENT_CONFIG_MODEL_UNAVAILABLE,
   BACKEND_ERROR_CODES.AGENT_CONFIG_NOT_REMOTE,
+  BACKEND_ERROR_CODES.TEAM_SWITCH_IN_PROGRESS,
+  BACKEND_ERROR_CODES.AGENT_OPERATION_LIMIT,
 
   // Machine backups
   BACKEND_ERROR_CODES.BACKUP_NOT_FOUND,

@@ -412,6 +412,15 @@ export default defineSchema({
     updatedBy: v.id('users'),
     createdAt: v.number(),
     updatedAt: v.number(),
+    /**
+     * Per-machine low-water marks for the most recent team switch. A daemon
+     * observation emitted at or before its machine's mark is stale and must not
+     * revive a status row. The list is replaced on every switch with just the
+     * target machines, carrying each machine's previous floor forward.
+     */
+    teamStopWatermarks: v.optional(
+      v.array(v.object({ machineId: v.string(), emittedAt: v.number() }))
+    ),
   }).index('by_chatroom', ['chatroomId']),
 
   /**
@@ -1812,6 +1821,8 @@ export default defineSchema({
         deadline: v.number(),
         attemptCount: v.number(),
         status: v.literal('pending'),
+        /** Present on a durable, room-wide team-switch stop barrier. */
+        teamSwitchChatroomId: v.optional(v.id('chatroom_rooms')),
       }),
       v.object({
         machineId: v.string(),
@@ -1822,12 +1833,16 @@ export default defineSchema({
         status: v.literal('processing'),
         claimedBySessionId: v.string(),
         leaseExpiresAt: v.number(),
+        /** Present on a durable, room-wide team-switch stop barrier. */
+        teamSwitchChatroomId: v.optional(v.id('chatroom_rooms')),
       })
     )
   )
     .index('by_machine_status_deadline', ['machineId', 'status', 'deadline'])
     .index('by_status_leaseExpiresAt', ['status', 'leaseExpiresAt'])
-    .index('by_deadline', ['deadline']),
+    .index('by_deadline', ['deadline'])
+    .index('by_team_switch_chatroom_machine', ['teamSwitchChatroomId', 'machineId'])
+    .index('by_machine_status_team_switch', ['machineId', 'status', 'teamSwitchChatroomId']),
 
   /**
    * One-shot task assignment events for workspace daemons. Events are not
@@ -1851,7 +1866,8 @@ export default defineSchema({
    */
   chatroomWorkspaceAgentConfigInbox: defineTable(workspaceAgentConfigInboxEventValidator)
     .index('by_machine_status_createdAt', ['machineId', 'status', 'createdAt'])
-    .index('by_chatroom_role', ['chatroomId', 'role']),
+    .index('by_chatroom_role', ['chatroomId', 'role'])
+    .index('by_machine_chatroom_role', ['machineId', 'chatroomId', 'role']),
 
   /**
    * Pre-aggregated agent restart metrics.
