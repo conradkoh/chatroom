@@ -1,5 +1,6 @@
 import { internal } from './_generated/api';
 import { internalMutation } from './_generated/server';
+import { isRoomOwnerMachine } from '../src/domain/usecase/agent/room-owner-machine';
 import { findTeamSwitchStop } from '../src/domain/usecase/agent/team-switch-stop';
 
 export const recoverExpiredClaims = internalMutation({
@@ -32,9 +33,15 @@ export const recoverExpiredClaims = internalMutation({
       }
 
       // Once a room owes a switch, an expired pre-switch start/restart must not
-      // be requeued: it is superseded by the marked stop.
+      // be requeued: it is superseded by the marked stop. Interpret the room
+      // marker only when this machine is registered to the room's owner; a stale
+      // foreign reference follows ordinary expiry instead.
       if (
         (row.command.type === 'agent.requestStart' || row.command.type === 'agent.restart') &&
+        (await isRoomOwnerMachine(ctx, {
+          chatroomId: row.command.chatroomId,
+          machineId: row.machineId,
+        })) &&
         (await findTeamSwitchStop(ctx, { chatroomId: row.command.chatroomId }))
       ) {
         await ctx.db.delete('chatroom_machineCommandInbox', row._id);

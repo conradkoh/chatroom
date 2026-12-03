@@ -267,3 +267,84 @@ describe.sequential('daemon.machineCommandInbox', () => {
     expect(await t.run((ctx) => ctx.db.get(id))).not.toBeNull();
   });
 });
+
+describe.sequential('daemon.machineCommandInbox owner authentication', () => {
+  test('renew, acknowledge and delete do not disclose an existing foreign command', async () => {
+    await owner();
+    const commandId = await put();
+    const strangerSession = `inbox-stranger-${++n}` as SessionId;
+    await t.mutation(api.auth.loginAnon, { sessionId: strangerSession });
+
+    // An existing id and a missing id are indistinguishable to a nonowner.
+    const absentId = (await t.run(async (ctx) => {
+      const id = await ctx.db.insert('chatroom_machineCommandInbox', {
+        machineId,
+        command: { type: 'daemon.ping' },
+        createdAt: Date.now(),
+        deadline: Date.now() + 60_000,
+        attemptCount: 0,
+        status: 'pending',
+      });
+      await ctx.db.delete(id);
+      return id;
+    })) as unknown as Id<'chatroom_machineCommandInbox'>;
+
+    for (const id of [commandId, absentId]) {
+      await expect(
+        t.mutation(api.daemon.machineCommandInbox.renewClaim, {
+          sessionId: strangerSession,
+          commandId: id,
+        })
+      ).rejects.toMatchObject({ data: { code: 'NOT_FOUND' } });
+      expect(
+        await t.mutation(api.daemon.machineCommandInbox.acknowledge, {
+          sessionId: strangerSession,
+          commandId: id,
+        })
+      ).toEqual({ deleted: false });
+      expect(
+        await t.mutation(api.daemon.machineCommandInbox.deleteCommand, {
+          sessionId: strangerSession,
+          commandId: id,
+        })
+      ).toEqual({ deleted: false });
+    }
+    // The owner's row is untouched by the probing.
+    expect(await t.run((ctx) => ctx.db.get(commandId))).not.toBeNull();
+  });
+
+  test('a marked row whose room belongs to another owner is invisible and unrenewable', async () => {
+    const sessionId = await owner();
+    const otherOwner = `inbox-other-owner-${++n}` as SessionId;
+    await t.mutation(api.auth.loginAnon, { sessionId: otherOwner });
+    const chatroomId = await newRoom(otherOwner);
+    const markedId = await t.run((ctx) =>
+      ctx.db.insert('chatroom_machineCommandInbox', {
+        machineId,
+        command: { type: 'agent.stop', chatroomId },
+        createdAt: Date.now(),
+        deadline: Number.MAX_SAFE_INTEGER,
+        attemptCount: 0,
+        status: 'pending',
+        teamSwitchChatroomId: chatroomId,
+      })
+    );
+
+    expect(
+      await t.query(api.daemon.machineCommandInbox.watchNext, { sessionId, machineId })
+    ).toEqual({ commandId: null });
+    expect(await t.query(api.daemon.machineCommandInbox.list, { sessionId, machineId })).toEqual(
+      []
+    );
+    expect(
+      await t.mutation(api.daemon.machineCommandInbox.claimNext, { sessionId, machineId })
+    ).toBeNull();
+    expect(
+      await t.mutation(api.daemon.machineCommandInbox.deleteCommand, {
+        sessionId,
+        commandId: markedId,
+      })
+    ).toEqual({ deleted: false });
+    expect(await t.run((ctx) => ctx.db.get(markedId))).not.toBeNull();
+  });
+});
