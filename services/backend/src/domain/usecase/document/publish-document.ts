@@ -25,6 +25,7 @@ import {
   assertDocumentWriterActive,
   assertPublishRole,
 } from './document-guards';
+import { syncDocumentHeader } from './document-header';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import type { ResolvedChatroom } from '../../../../convex/lib/chatroomTeam';
@@ -67,7 +68,7 @@ export async function publishDocument(
     filename,
   });
   const groupId = crypto.randomUUID();
-  const documentId = await ctx.db.insert('chatroom_artifacts', {
+  const row = {
     chatroomId,
     artifactGroupId: groupId,
     kind: input.kind,
@@ -80,7 +81,9 @@ export async function publishDocument(
     isLatest: true,
     createdBy: input.sessionId,
     createdAt: Date.now(),
-  });
+  };
+  const documentId = await ctx.db.insert('chatroom_artifacts', row);
+  await syncDocumentHeader(ctx, { ...row, _id: documentId });
 
   await insertChatroomMessage(
     ctx,

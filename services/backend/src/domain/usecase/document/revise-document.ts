@@ -31,6 +31,7 @@ import {
   assertDocumentWriterActive,
   assertPublishRole,
 } from './document-guards';
+import { syncDocumentHeader } from './document-header';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import type { ResolvedChatroom } from '../../../../convex/lib/chatroomTeam';
@@ -168,10 +169,10 @@ export async function reviseDocument(
   const storedContent = input.content.trimEnd();
   const label = resolveDocumentLabel({ content: storedContent, filename: row.filename });
   await ctx.db.patch('chatroom_artifacts', row._id, { isLatest: false });
-  const documentId = await ctx.db.insert(
-    'chatroom_artifacts',
-    nextVersionRow(row, input, storedContent, label)
-  );
+  await syncDocumentHeader(ctx, { ...row, isLatest: false });
+  const next = nextVersionRow(row, input, storedContent, label);
+  const documentId = await ctx.db.insert('chatroom_artifacts', next);
+  await syncDocumentHeader(ctx, { ...next, _id: documentId });
   await insertChatroomMessage(
     ctx,
     documentMessageFields({

@@ -65,6 +65,22 @@ async function buildFixture(): Promise<Fixture> {
     teamStructureId: 'trio@1',
   });
   await insertSourceRows(sourceChatroomId);
+  // A document published and then revised, so the export carries a superseded version
+  // and a latest one: the import must project a header for the latest row only.
+  const published = await t.mutation(api.documents.publish, {
+    sessionId,
+    chatroomId: sourceChatroomId,
+    senderRole: 'reviewer',
+    kind: 'review',
+    content: '# Review\n\nfirst pass\n',
+  });
+  await t.mutation(api.documents.revise, {
+    sessionId,
+    chatroomId: sourceChatroomId,
+    documentId: published.documentId,
+    senderRole: 'reviewer',
+    content: '# Review\n\nsecond pass\n',
+  });
   return { sessionId, userId, targetMachineId, sourceChatroomId };
 }
 
@@ -221,6 +237,24 @@ function headersOf(chatroomId: Id<'chatroom_rooms'>) {
   );
 }
 
+function documentHeadersOf(chatroomId: Id<'chatroom_rooms'>) {
+  return t.run((ctx) =>
+    ctx.db
+      .query('chatroom_documentHeaders')
+      .withIndex('by_chatroom_createdAt', (q) => q.eq('chatroomId', chatroomId))
+      .collect()
+  );
+}
+
+function artifactsOf(chatroomId: Id<'chatroom_rooms'>) {
+  return t.run((ctx) =>
+    ctx.db
+      .query('chatroom_artifacts')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+      .collect()
+  );
+}
+
 function signalsOf(chatroomId: Id<'chatroom_rooms'>) {
   return t.run((ctx) =>
     ctx.db
@@ -280,9 +314,11 @@ describe('derived state after an import', () => {
     const chatroomId = await importFixture(fixture);
 
     // Read models: one per message, with the message's own creation time.
+    // Five messages: the three fixture messages plus the publish and the revise, each of
+    // which writes one `type: 'document'` timeline row.
     const messages = await messagesOf(chatroomId);
     const readModels = await readModelsOf(chatroomId);
-    expect(messages).toHaveLength(3);
+    expect(messages).toHaveLength(5);
     expect(readModels).toHaveLength(messages.length);
     for (const message of messages) {
       const readModel = readModels.filter((row) => row.messageId === message._id);
@@ -315,6 +351,20 @@ describe('derived state after an import', () => {
       expect(header, `header for active task ${task._id}`).toBeDefined();
       expect(header?.status).toBe(task.status);
       expect(header?.assignedTo).toBe(task.assignedTo);
+    }
+
+    // Document headers: one per imported latest artifact, pointing at imported rows only.
+    const artifacts = await artifactsOf(chatroomId);
+    const latestArtifacts = artifacts.filter((row) => row.isLatest);
+    const documentHeaders = await documentHeadersOf(chatroomId);
+    expect(latestArtifacts.length).toBeGreaterThan(0);
+    expect(documentHeaders).toHaveLength(latestArtifacts.length);
+    for (const header of documentHeaders) {
+      expect(
+        latestArtifacts.some((artifact) => artifact._id === header.artifactId),
+        `header for ${header.artifactId} points at a non-latest or foreign artifact`
+      ).toBe(true);
+      expect(header.chatroomId).toBe(chatroomId);
     }
 
     // Timeline signals: one per task, carrying the task's imported status.

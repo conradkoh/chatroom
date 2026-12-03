@@ -55,6 +55,7 @@ import { saveAgentConfig, type SaveAgentConfigInput } from '../agent/save-agent-
 import { insertChatroomWithTeam } from '../chatroom/create-chatroom';
 import { upsertReadCursor } from '../chatroom/read-cursor';
 import { clearChatroomUnread } from '../chatroom/unread-status';
+import { syncDocumentHeader } from '../document/document-header';
 import { insertChatroomMessage, syncMessageReadModel } from '../message/message-read-model';
 import { syncActiveTaskHeader } from '../task/active-task-header';
 import { adjustTaskCount, statusToCountField, type TaskCountField } from '../task/task-counts';
@@ -678,10 +679,23 @@ async function applyLeafRows(
   for (const row of chunk.rows) {
     const doc = await buildRowDoc(ctx, table, chatroomId, ownerId, row.fields, chunk.refs);
     const id = await insertRow(ctx, table, doc);
+    if (table === 'chatroom_artifacts') {
+      await projectImportedArtifact(ctx, id as Id<'chatroom_artifacts'>);
+    }
     created[row.key] = String(id);
   }
 
   return created;
+}
+
+/** Writes the document-list header for an imported artifact row (latest versions only). */
+async function projectImportedArtifact(
+  ctx: MutationCtx,
+  artifactId: Id<'chatroom_artifacts'>
+): Promise<void> {
+  const artifact = await ctx.db.get('chatroom_artifacts', artifactId);
+  if (!artifact) throw chunkFailure(`artifact ${artifactId} was not written`);
+  await syncDocumentHeader(ctx, artifact);
 }
 
 /**
