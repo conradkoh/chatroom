@@ -300,13 +300,22 @@ describe('executeChatroomStopCommand working-directory matching', () => {
   });
 
   it('a marked team switch propagates a persistence read failure and keeps its marker', async () => {
-    const lifecycleEnqueue = vi.fn(async (_fact: unknown) => ({ success: true }));
+    const lifecycleEnqueue = vi.fn(async (_fact: unknown) => ({ success: true as const }));
+    const listAgentEntries = vi.fn(
+      async (): Promise<
+        {
+          chatroomId: string;
+          role: string;
+          entry: { pid: number; harness: 'opencode-sdk'; workingDir?: string };
+        }[]
+      > => {
+        throw new Error('persistence read failed');
+      }
+    );
     const persistence = {
       persistAgentPid: vi.fn(async () => {}),
       clearAgentPid: vi.fn(async () => {}),
-      listAgentEntries: vi.fn(async () => {
-        throw new Error('persistence read failed');
-      }),
+      listAgentEntries,
     };
     // Real discovery: no in-memory slots, so persistence is the only source.
     const apm = new AgentProcessManager({
