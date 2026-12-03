@@ -1,4 +1,5 @@
 import { touchAgentRoleStatusLastSeen } from './project-agent-role-status-read-model';
+import { shouldDropTeamSwitchObservation } from './team-switch-observation';
 import { transitionAgentStatus } from './transition-agent-status';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
@@ -7,7 +8,9 @@ import {
   findActiveAssignedTaskForRole,
   findAcknowledgedTaskForRole,
 } from '../task/find-acknowledged-task-for-role';
+import { isActiveTeamMemberRole } from '../team/active-team-structure';
 
+// fallow-ignore-next-line complexity
 export async function applyAgentActivityHeartbeat(
   ctx: MutationCtx,
   args: {
@@ -20,6 +23,25 @@ export async function applyAgentActivityHeartbeat(
     revisionKey?: string | undefined;
   }
 ): Promise<void> {
+  // A daemon-sourced heartbeat cannot cross an outstanding team switch or a
+  // machine's low-water mark, and a departed role cannot be revived. Reject the
+  // whole fact before any direct or outbox write.
+  if (args.machineId !== undefined) {
+    if (
+      args.role.trim().toLowerCase() !== 'user' &&
+      !(await isActiveTeamMemberRole(ctx, args.chatroomId, args.role))
+    )
+      return;
+    if (
+      await shouldDropTeamSwitchObservation(ctx, {
+        chatroomId: args.chatroomId,
+        machineId: args.machineId,
+        emittedAt: args.emittedAt,
+      })
+    )
+      return;
+  }
+
   // Keep the high-frequency heartbeat path to one targeted read/patch. Status
   // transitions below intentionally fan out into the lifecycle projections.
   const accepted = await touchAgentRoleStatusLastSeen(ctx, {
