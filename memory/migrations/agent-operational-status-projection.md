@@ -89,9 +89,13 @@ Phase 2 wiring must cover the following sources:
 > refuse later starts indefinitely.
 > A marked room-wide `agent.stop` is recorded first; the physical terminal
 > state still comes only from a daemon-confirmed `chatroom_shutdown_complete`
-> fact. On completion, retained active-member rows on that machine are
-> reconciled offline and the machine's emission time becomes a room-local
-> low-water mark that drops reordered or late facts. Readers
+> fact. On completion, retained active-member rows that name that machine (or
+> were resolved to it from their workspace when the switch marked them
+> `stopping`) are reconciled offline, and the machine's emission time becomes a
+> room-local low-water mark that drops reordered or late facts. A row whose
+> machine id cannot be resolved is removed at switch time instead of being
+> reconciled, so offline reconciliation only applies to rows bound to the
+> confirming machine. Readers
 > (`agents.getChatroomStatus`, `agents.listStatus`, `getAgentViewStatus`,
 > `chatrooms.listByUserWithStatus`) derive activity only from active-member
 > rows, so pre-fix remnants of departed roles are invisible until a switch

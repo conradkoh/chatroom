@@ -15,9 +15,10 @@ export const recoverExpiredClaims = internalMutation({
       .take(200);
     for (const row of rows) {
       if (row.teamSwitchChatroomId !== undefined) {
-        // A marked stop is never dropped by lease recovery. Re-insert in place as
-        // pending so the same command ID, marker and attempt count stay valid for
-        // a delayed shutdown fact. The max-safe deadline is preserved untouched.
+        // A marked stop is never dropped by lease recovery. Replace the claimed
+        // row with its pending form to preserve the command ID and attempt count,
+        // so a delayed shutdown fact stays valid. The max-safe deadline is
+        // preserved untouched.
         await ctx.db.replace('chatroom_machineCommandInbox', row._id, {
           machineId: row.machineId,
           command: row.command,
