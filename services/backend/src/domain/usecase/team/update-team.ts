@@ -1,45 +1,213 @@
 /**
- * Use case: record a team-structure switch.
+ * Use case: switch a chatroom's active team structure.
  *
- * Team switching changes the active structural assignment. It does not seed
- * agent configuration, reconcile daemon processes, or start/stop agents. Any
- * lifecycle change must be an explicit command whose payload is sent to the
- * daemon.
+ * A real switch is a lifecycle operation: it records a durable room-wide stop
+ * for every registered owner machine, activates the target team with a
+ * monotonic assignment token, purges departed-role projections, marks retained
+ * live rows as stopping, and reroutes in-flight tasks to the new entry point.
+ * It deliberately starts nothing: the new team waits for an explicit start.
+ *
+ * The physical stop completes later, on an authenticated daemon shutdown fact.
+ * While that marked stop is outstanding, starts, restart authorization and task
+ * claims for the room are refused (see `team-switch-stop.ts`).
  */
 
+import { ConvexError } from 'convex/values';
+
+import {
+  getActiveTeamStructure,
+  toAssignmentToken,
+  upsertActiveTeamStructure,
+} from './active-team-structure';
+import type { AssignmentToken } from './active-team-structure';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
+import { listChatroomTasksByStatus } from '../../entities/list-chatroom-tasks-by-status';
+import { getTeamStructure } from '../../entities/team-presets';
+import {
+  planChatroomTeamSwitchStop,
+  requestChatroomWorkspaceAgentStop,
+} from '../agent/request-chatroom-workspace-agent-stop';
 import { reassignInFlightTasksOnTeamSwitch } from '../task/release-tasks-on-agent-exit';
+
+export type SwitchConfirmation = 'if-idle' | 'confirmed' | 'explicit';
+
+export interface ConfirmContext {
+  activeTeam: AssignmentToken | null;
+  hadRunningOrStarting: boolean;
+  activeAgentCount: number;
+}
+
+export type UpdateTeamResult =
+  | (ConfirmContext & { outcome: 'confirmation_required' | 'conflict' | 'unchanged' })
+  | (ConfirmContext & {
+      outcome: 'switched';
+      activeTeam: AssignmentToken;
+      commandIds: Id<'chatroom_machineCommandInbox'>[];
+      unavailableMachineCount: number;
+      reassignedTaskCount: number;
+    });
 
 export interface UpdateTeamInput {
   chatroomId: Id<'chatroom_rooms'>;
   userId: Id<'users'>;
+  teamStructureId: string;
+  confirmation?: SwitchConfirmation | undefined;
+  /** undefined = no expectation; null = expect the room to be unassigned. */
+  expectedTeam?: AssignmentToken | null | undefined;
 }
 
-export interface UpdateTeamResult {
-  /** No lifecycle commands are issued by a structural switch. */
-  stoppedAgentCount: 0;
-  /** Legacy counters retained while callers migrate away from this result. */
-  preservedCount: 0;
-  restoredCount: 0;
-  seededCount: 0;
-  /** No lifecycle commands are issued by a structural switch. */
-  startedAgentCount: 0;
+type RetainedRowStatus = 'offline' | 'starting' | 'waiting' | 'working' | 'stopping' | 'error';
+
+const RETAINED_LIVE_STATUSES: ReadonlySet<RetainedRowStatus> = new Set([
+  'starting',
+  'waiting',
+  'working',
+  'stopping',
+]);
+
+const ACTIVE_TASK_LIMIT = 256;
+
+function noOpContext(activeTeam: AssignmentToken | null): ConfirmContext {
+  return { activeTeam, hadRunningOrStarting: false, activeAgentCount: 0 };
 }
 
+// fallow-ignore-next-line complexity
+function tokenMatches(
+  expected: AssignmentToken | null | undefined,
+  current: AssignmentToken | null
+): boolean {
+  if (expected === undefined) return true;
+  if (expected === null) return current === null;
+  if (current === null) return false;
+  return (
+    expected.teamStructureId === current.teamStructureId && expected.updatedAt === current.updatedAt
+  );
+}
+
+// fallow-ignore-next-line complexity
 export async function updateTeam(
   ctx: MutationCtx,
   input: UpdateTeamInput
 ): Promise<UpdateTeamResult> {
-  // Task routing is a domain consequence of changing the active entry point;
-  // it is not agent lifecycle reconciliation.
-  await reassignInFlightTasksOnTeamSwitch(ctx, input.chatroomId);
+  const room = await ctx.db.get('chatroom_rooms', input.chatroomId);
+  if (!room) throw new Error(`Chatroom ${input.chatroomId} not found`);
+
+  const previous = await getActiveTeamStructure(ctx, input.chatroomId);
+  const currentToken = toAssignmentToken(previous);
+
+  // 1. Same target as active is a no-op, including a retry after a commit and
+  //    a confirmed call carrying a stale token.
+  if (currentToken?.teamStructureId === input.teamStructureId) {
+    return { outcome: 'unchanged', ...noOpContext(currentToken) };
+  }
+
+  const confirmation: SwitchConfirmation = input.confirmation ?? 'explicit';
+  if (confirmation === 'confirmed' && input.expectedTeam === undefined) {
+    throw new ConvexError({
+      code: 'VALIDATION_ERROR',
+      message: 'A confirmed team switch requires the assignment token it was confirmed against.',
+    });
+  }
+
+  // Compare the expected token before any write. A stale token means the
+  // operator confirmed a different assignment than the room now holds.
+  if (!tokenMatches(input.expectedTeam, currentToken)) {
+    return { outcome: 'conflict', ...noOpContext(currentToken) };
+  }
+
+  const structure = getTeamStructure({ teamId: input.teamStructureId });
+
+  // 2. Preflight reads. These also bound the switch's mutation budget.
+  const plan = await planChatroomTeamSwitchStop(ctx, {
+    chatroomId: input.chatroomId,
+    previousTeamStructureId: previous?.teamStructureId,
+  });
+
+  if (confirmation === 'if-idle' && plan.hadRunningOrStarting) {
+    return {
+      outcome: 'confirmation_required',
+      activeTeam: currentToken,
+      hadRunningOrStarting: true,
+      activeAgentCount: plan.activeAgentCount,
+    };
+  }
+
+  // Validate the pre-switch task set before writes; the reroute binds to this
+  // exact set so it cannot silently touch a different task.
+  const validatedTaskIds: Id<'chatroom_tasks'>[] = [];
+  for (const status of ['acknowledged', 'in_progress', 'pending'] as const) {
+    const tasks = await listChatroomTasksByStatus(ctx, input.chatroomId, status);
+    for (const task of tasks) {
+      if (validatedTaskIds.length >= ACTIVE_TASK_LIMIT) {
+        throw new ConvexError({
+          code: 'AGENT_OPERATION_LIMIT',
+          message: 'Team switch preflight exceeded the active-task limit; nothing was changed.',
+        });
+      }
+      validatedTaskIds.push(task._id);
+    }
+  }
+
+  // 3. Record the stop intent first so the assignment is never active without
+  //    a durable barrier for the previous team's processes.
+  const stop = await requestChatroomWorkspaceAgentStop(ctx, {
+    chatroomId: input.chatroomId,
+    scope: 'team-switch',
+    plan,
+  });
+
+  // 4. Activate the target with a strictly monotonic token. Carry forward only
+  //    the watermarks of this switch's target machines.
+  const updatedAt = Math.max(Date.now(), (previous?.updatedAt ?? 0) + 1);
+  const previousFloors = new Map(
+    (previous?.teamStopWatermarks ?? []).map((mark) => [mark.machineId, mark.emittedAt])
+  );
+  const teamStopWatermarks = plan.registeredMachineIds.flatMap((machineId) => {
+    const floor = previousFloors.get(machineId);
+    return floor === undefined ? [] : [{ machineId, emittedAt: floor }];
+  });
+  const active = await upsertActiveTeamStructure(ctx, {
+    chatroomId: input.chatroomId,
+    teamStructureId: structure.teamStructureId,
+    updatedBy: input.userId,
+    updatedAt,
+    teamStopWatermarks,
+  });
+
+  // 5. Prune departed roles, clear unavailable machines' stale projections,
+  //    and mark retained live rows as stopping.
+  const memberRoles = new Set(structure.roles.map(({ role }) => role.toLowerCase()));
+  const unavailableMachines = new Set(plan.unavailableMachineIds);
+  for (const row of plan.statusRows) {
+    const departed = !memberRoles.has(row.role.trim().toLowerCase());
+    const unavailableMachine =
+      row.machineId !== undefined && unavailableMachines.has(row.machineId);
+    if (departed || unavailableMachine) {
+      await ctx.db.delete('chatroom_agentRoleStatusReadModel', row._id);
+      continue;
+    }
+    if (RETAINED_LIVE_STATUSES.has(row.status)) {
+      await ctx.db.patch('chatroom_agentRoleStatusReadModel', row._id, {
+        status: 'stopping',
+        activeWork: undefined,
+      });
+    }
+  }
+
+  // 6. Reroute in-flight work to the new entry point. No daemon nudge: the
+  //    switch itself must not start anything.
+  const reassignedTaskCount = await reassignInFlightTasksOnTeamSwitch(ctx, input.chatroomId, {
+    validatedTaskIds,
+  });
 
   return {
-    stoppedAgentCount: 0,
-    preservedCount: 0,
-    restoredCount: 0,
-    seededCount: 0,
-    startedAgentCount: 0,
+    outcome: 'switched',
+    activeTeam: { teamStructureId: active.teamStructureId, updatedAt: active.updatedAt },
+    commandIds: stop.commandIds,
+    unavailableMachineCount: plan.unavailableMachineIds.length,
+    reassignedTaskCount,
+    hadRunningOrStarting: plan.hadRunningOrStarting,
+    activeAgentCount: plan.activeAgentCount,
   };
 }

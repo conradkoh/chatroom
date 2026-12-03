@@ -85,6 +85,13 @@ export interface TransitionTaskOptions {
    * Omitted callers keep existing behavior (no source field written).
    */
   source?: TaskTransitionSource | undefined;
+
+  /**
+   * When true, skips the workspace task-inbox `TaskUpdated` nudge. The FSM
+   * transition and timeline/count signals still run. Used by a team switch so
+   * rerouting a task cannot itself wake a daemon.
+   */
+  skipWorkspaceTaskInbox?: boolean | undefined;
 }
 
 // ============================================================================
@@ -124,11 +131,13 @@ export async function transitionTask(
   // 1a. Write timeline task-status signal for live cursor subscription
   const transitionedTask = await ctx.db.get('chatroom_tasks', taskId);
   if (transitionedTask) {
-    await writeWorkspaceTaskInboxEvent(
-      ctx,
-      WorkspaceTaskInboxEventType.TaskUpdated,
-      transitionedTask
-    );
+    if (!options?.skipWorkspaceTaskInbox) {
+      await writeWorkspaceTaskInboxEvent(
+        ctx,
+        WorkspaceTaskInboxEventType.TaskUpdated,
+        transitionedTask
+      );
+    }
     await writeTaskStatusSignals(ctx, transitionedTask, {
       source: options?.source,
     });

@@ -9,7 +9,7 @@ import {
 } from './auth/chatroomAccess';
 import { requireMachineOwner } from './auth/cli/machineAccess';
 import { getSession, requireSession } from './auth/session';
-import { isActiveParticipant, toParticipantPresence } from '../src/domain/entities/participant';
+import { toParticipantPresence } from '../src/domain/entities/participant';
 import {
   DEFAULT_TEAM_PRESET_ID,
   getTeamPreset,
@@ -33,10 +33,7 @@ import {
   clearChatroomUnread,
   markChatroomUnread,
 } from '../src/domain/usecase/chatroom/unread-status';
-import {
-  getActiveTeamStructure,
-  upsertActiveTeamStructure,
-} from '../src/domain/usecase/team/active-team-structure';
+import { getActiveTeamStructure } from '../src/domain/usecase/team/active-team-structure';
 import { updateTeam as updateTeamUseCase } from '../src/domain/usecase/team/update-team';
 
 /** Creates a new chatroom with the given team configuration. */
@@ -177,8 +174,6 @@ export const listByUserWithStatus = query({
     // Fetch chatrooms, most recent activity first
     const chatrooms = sortByLastActivity(await listOwnedChatrooms(ctx, auth.userId));
 
-    const now = Date.now();
-
     // Fetch all favorites and read cursors for this user in parallel
     const [favorites, readCursors] = await Promise.all([
       ctx.db
@@ -196,36 +191,38 @@ export const listByUserWithStatus = query({
     // Fetch all participant data and compute statuses
     const chatroomsWithStatus = await Promise.all(
       chatrooms.map(async (chatroom) => {
-        const participants = await ctx.db
-          .query('chatroom_participants')
-          .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroom._id))
-          .collect();
+        // Operational agents/chat status derive from the active team's
+        // membership-filtered projection rows. Departed roles contribute
+        // nothing, even if a pre-fix row still exists.
+        const active = await getActiveTeamStructure(ctx, chatroom._id);
+        const structure = active ? getTeamStructure({ teamId: active.teamStructureId }) : null;
+        const memberRoles = structure
+          ? new Set(structure.roles.map(({ role }) => role.toLowerCase()))
+          : null;
+        const statusRows = (
+          await ctx.db
+            .query('chatroom_agentRoleStatusReadModel')
+            .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroom._id))
+            .collect()
+        ).filter((row) => !memberRoles || memberRoles.has(row.role.toLowerCase()));
 
-        // Compute agent presence from lastSeenAt (only active participants)
-        const LAST_SEEN_ACTIVE_MS = 600_000; // 10 minutes
-        const agents = participants.filter(isActiveParticipant).map((p) => ({
-          role: p.role,
-          lastSeenAt: p.lastSeenAt ?? null,
+        const agents = statusRows.map((row) => ({
+          role: row.role,
+          lastSeenAt: row.lastSeenAt ?? null,
         }));
 
-        // Compute chat status (single source of truth)
-        const inProgressTask = await ctx.db
-          .query('chatroom_tasks')
-          .withIndex('by_chatroom_status', (q) =>
-            q.eq('chatroomId', chatroom._id).eq('status', 'in_progress')
-          )
-          .first();
-        const hasActive = inProgressTask !== null;
-
-        // Compute chatStatus
+        // Compute chatStatus from the operational rows.
         type ChatStatus = 'working' | 'active' | 'idle' | 'completed';
         let chatStatus: ChatStatus;
         if (chatroom.status === 'completed') {
           chatStatus = 'completed';
-        } else if (hasActive) {
+        } else if (statusRows.some((row) => row.status === 'working')) {
           chatStatus = 'working';
         } else if (
-          agents.some((a) => a.lastSeenAt != null && now - a.lastSeenAt <= LAST_SEEN_ACTIVE_MS)
+          statusRows.some(
+            (row) =>
+              row.status === 'waiting' || row.status === 'starting' || row.status === 'stopping'
+          )
         ) {
           chatStatus = 'active';
         } else {
@@ -328,15 +325,32 @@ export const archive = mutation({
   },
 });
 
-/** Updates the team configuration (roles, entry point) for an existing chatroom. */
+const assignmentTokenValidator = v.object({
+  teamStructureId: v.string(),
+  updatedAt: v.number(),
+});
+
+/**
+ * Updates the team configuration (roles, entry point) for an existing chatroom.
+ *
+ * `confirmation` defaults to `explicit` for clients that predate the guarded
+ * switch. A real switch records the previous team's stop and activates the new
+ * team; the physical stop completes on the daemon's shutdown fact.
+ */
 export const updateTeam = mutation({
   args: {
     ...SessionIdArg,
     chatroomId: v.id('chatroom_rooms'),
     teamStructureId: v.string(),
+    confirmation: v.optional(
+      v.union(v.literal('if-idle'), v.literal('confirmed'), v.literal('explicit'))
+    ),
+    expectedTeam: v.optional(v.union(assignmentTokenValidator, v.null())),
   },
   handler: async (ctx, args) => {
-    const { session } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    const { session, chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    // Breakout rooms share their parent's membership; they cannot switch teams.
+    assertBreakoutFeatureAvailable(chatroom);
 
     const structure = getTeamStructure({ teamId: args.teamStructureId });
     const teamRoles = structure.roles.map((role) => role.role);
@@ -352,14 +366,12 @@ export const updateTeam = mutation({
       );
     }
 
-    await upsertActiveTeamStructure(ctx, {
-      chatroomId: args.chatroomId,
-      teamStructureId: structure.teamStructureId,
-      updatedBy: session.userId,
-    });
-    await updateTeamUseCase(ctx, {
+    return await updateTeamUseCase(ctx, {
       chatroomId: args.chatroomId,
       userId: session.userId,
+      teamStructureId: structure.teamStructureId,
+      confirmation: args.confirmation ?? 'explicit',
+      ...(args.expectedTeam === undefined ? {} : { expectedTeam: args.expectedTeam }),
     });
   },
 });

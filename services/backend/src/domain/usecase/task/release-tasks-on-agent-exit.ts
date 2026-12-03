@@ -13,10 +13,8 @@ import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { withActiveTeamStructure } from '../../../../convex/lib/chatroomTeam';
 import type { TaskStatus } from '../../../../convex/lib/taskStateMachine';
-import { WorkspaceTaskInboxEventType } from '../../entities/chatroom-workspace-task-inbox';
 import { listChatroomTasksByStatus } from '../../entities/list-chatroom-tasks-by-status';
 import { getTeamEntryPoint } from '../../entities/team';
-import { writeWorkspaceTaskInboxEvent } from '../machine/write-workspace-task-inbox-event';
 
 const RELEASE_FROM_STATUSES: TaskStatus[] = ['acknowledged', 'in_progress'];
 
@@ -41,6 +39,10 @@ export async function transitionInFlightTasksToPending(
     trigger: string;
     assignedTo?: string | undefined;
     overrides?: Parameters<typeof transitionTask>[4];
+    /** Bind writes to a preflight-validated set (team switch). */
+    validatedTaskIds?: ReadonlySet<Id<'chatroom_tasks'>> | undefined;
+    /** Suppress the daemon `TaskUpdated` nudge (team switch). */
+    skipWorkspaceTaskInbox?: boolean | undefined;
   }
 ): Promise<number> {
   const matchesRole = makeRoleFilter(args.assignedTo);
@@ -51,8 +53,10 @@ export async function transitionInFlightTasksToPending(
 
     for (const task of tasks) {
       if (!matchesRole(task)) continue;
+      if (args.validatedTaskIds && !args.validatedTaskIds.has(task._id)) continue;
       await transitionTask(ctx, task._id, 'pending', args.trigger, args.overrides, {
         skipAgentStatusUpdate: true,
+        skipWorkspaceTaskInbox: args.skipWorkspaceTaskInbox ?? false,
       });
       released++;
     }
@@ -67,7 +71,8 @@ export async function transitionInFlightTasksToPending(
  */
 export async function reassignInFlightTasksOnTeamSwitch(
   ctx: MutationCtx,
-  chatroomId: Id<'chatroom_rooms'>
+  chatroomId: Id<'chatroom_rooms'>,
+  options?: { validatedTaskIds?: readonly Id<'chatroom_tasks'>[] | undefined }
 ): Promise<number> {
   const rawChatroom = await ctx.db.get('chatroom_rooms', chatroomId);
   if (!rawChatroom) return 0;
@@ -77,6 +82,7 @@ export async function reassignInFlightTasksOnTeamSwitch(
   if (!entryPoint) return 0;
 
   const normalizedEntry = entryPoint.toLowerCase();
+  const validated = options?.validatedTaskIds ? new Set(options.validatedTaskIds) : undefined;
   let reassigned = 0;
 
   // Acknowledged / in_progress → pending, reassigned to the new entry point.
@@ -84,6 +90,8 @@ export async function reassignInFlightTasksOnTeamSwitch(
     chatroomId,
     trigger: 'reassignTaskOnTeamSwitch',
     overrides: { assignedTo: entryPoint },
+    validatedTaskIds: validated,
+    skipWorkspaceTaskInbox: true,
   });
 
   // Already-pending tasks assigned to a now-stale role. transitionTask's no-op
@@ -97,19 +105,16 @@ export async function reassignInFlightTasksOnTeamSwitch(
     .collect();
 
   for (const task of pendingTasks) {
+    if (validated && !validated.has(task._id)) continue;
     if (!task.assignedTo) continue;
     if (task.assignedTo.toLowerCase() === normalizedEntry) continue;
     await ctx.db.patch('chatroom_tasks', task._id, {
       assignedTo: entryPoint,
       updatedAt: Date.now(),
     });
+    // The switch must not nudge the daemon; keep the timeline signal only.
     const reassignedTask = await ctx.db.get('chatroom_tasks', task._id);
     if (reassignedTask) {
-      await writeWorkspaceTaskInboxEvent(
-        ctx,
-        WorkspaceTaskInboxEventType.TaskUpdated,
-        reassignedTask
-      );
       await writeTaskStatusSignals(ctx, reassignedTask);
     }
     reassigned++;
