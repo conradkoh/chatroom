@@ -8,8 +8,8 @@ import {
   type AgentConfigReason,
 } from './resolve-workspace-agent-config';
 import { saveAgentConfig } from './save-agent-config';
-import { selectWakeableAgentRoles } from './select-wakeable-agent-roles';
 import { assertTeamSwitchStopComplete } from './team-switch-stop';
+import { classifyWorkspaceRoleStatus } from './workspace-role-status';
 import { BACKEND_ERROR_CODES, type BackendError } from '../../../../config/errorCodes';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
@@ -201,20 +201,27 @@ function configError(reason: AgentConfigReason): Error {
 }
 
 /**
- * Running = online per the projected status row for this role in this workspace
+ * Running = online or stopping per the workspace-exact status row for this role
  * (daemon-authoritative projection). Shared with the reviewed apply preflight so
  * a conditional restart and its rejection use the identical predicate.
+ *
+ * The exact workspace row wins; a legacy row only qualifies on the same machine
+ * and normalized directory, so an online row from another workspace cannot force
+ * a restart. Stopping rows stay "running" exactly as before: a changed config
+ * still queues the conditional restart rather than silently saving.
  */
 export function isTargetRunningFromRows(
   statusRows: readonly Doc<'chatroom_agentRoleStatusReadModel'>[],
   target: AgentConfigTarget
 ): boolean {
   return (
-    selectWakeableAgentRoles({
-      roles: [target.role],
-      workspaceId: target.workspace._id,
+    classifyWorkspaceRoleStatus({
       statusRows,
-    }).length === 0
+      role: target.role,
+      workspaceId: target.workspace._id,
+      machineId: target.machineId,
+      workingDir: target.workingDir,
+    }) !== null
   );
 }
 

@@ -50,10 +50,6 @@ function plan(offers: ReturnType<typeof candidate>[] = [], token: unknown = TOKE
 const duoTarget: ApplyTopFavoritesTarget = {
   chatroomId: 'room-1',
   workspaceId: 'ws-1',
-  machineId: 'm1',
-  workingDir: '/repo',
-  teamId: 'duo',
-  roles: ['planner', 'builder'],
 };
 
 describe('useApplyTopFavoriteModels', () => {

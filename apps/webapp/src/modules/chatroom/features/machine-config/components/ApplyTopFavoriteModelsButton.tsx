@@ -72,19 +72,12 @@ export function ApplyTopFavoritesFeedbackLine({
 export function ApplyTopFavoriteModelsButton(props: ApplyTopFavoriteModelsButtonProps) {
   const { variant } = props;
   const { chatroomId } = useChatroomWorkspace();
-  const { workspace, agents, isLoading: isLoadingDirectory } = useWorkspaceAgentDirectory();
-  const roles = useMemo(() => agents.map((agent) => agent.role), [agents]);
-  const teamId = agents[0]?.teamId ?? null;
-  const machineId = workspace?.machineId ?? null;
+  const { workspace, isLoading: isLoadingDirectory } = useWorkspaceAgentDirectory();
   const workspaceId = workspace?._registryId ?? null;
-  const workingDir = workspace?.workingDir ?? '';
 
   const target = useMemo<ApplyTopFavoritesTarget | null>(
-    () =>
-      machineId && workspaceId && teamId
-        ? { chatroomId, workspaceId, machineId, workingDir, teamId, roles }
-        : null,
-    [chatroomId, workspaceId, machineId, workingDir, teamId, roles]
+    () => (workspaceId ? { chatroomId, workspaceId } : null),
+    [chatroomId, workspaceId]
   );
   const { topFavorites, isLoading, isApplying, unavailableReason, apply } =
     useApplyTopFavoriteModels(target);
