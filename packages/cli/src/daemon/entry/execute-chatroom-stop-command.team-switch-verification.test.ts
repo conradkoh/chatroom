@@ -19,7 +19,6 @@ import {
   type AgentProcessManagerDeps,
   type AgentProcessManagerService,
   type AgentWorkManager,
-  type SerializedAgentOperations,
 } from '../services/agent-process-service/index.js';
 import type { TaskService } from '../services/service-interfaces.js';
 
@@ -120,22 +119,10 @@ function setup() {
     listMachineTaskRolesForChatroom: vi.fn(async () => []),
   } satisfies Pick<TaskService, 'listMachineTaskRolesForChatroom'>;
 
-  // The marked team-switch branch does not use the serializer. Fail fast if it
-  // ever does, so the fixture cannot silently drift from the real contract.
-  const serializer = {
-    startAgent: async () => {
-      throw new Error('unexpected call');
-    },
-    stopAgent: async () => {
-      throw new Error('unexpected call');
-    },
-  } satisfies SerializedAgentOperations;
-
-  const runSerializedForAgent: AgentProcessManagerService['runSerializedForAgent'] = (
-    _key,
-    _options,
-    operation
-  ) => operation(serializer, { signal: new AbortController().signal });
+  // Marked team-switch stops use the room fence and exact-target stop pipeline.
+  const runSerializedForAgent: AgentProcessManagerService['runSerializedForAgent'] = async () => {
+    throw new Error('Marked team-switch stop unexpectedly used the per-agent serializer');
+  };
 
   return {
     alive,

@@ -2763,7 +2763,12 @@ describe('AgentWorkManager', () => {
               ? { action: 'park' as const }
               : { action: 'restart-session' as const }
           );
-          let slot: ReturnType<typeof runningSlot> | undefined = runningSlot();
+          const slot: {
+            state: 'running' | 'idle';
+            pid?: number;
+            harnessSessionId?: string;
+            nativeTurnPhase?: 'turn_in_flight';
+          } = { ...runningSlot(), nativeTurnPhase: 'turn_in_flight' };
           const stopAgent = vi.fn(async () => ({ success: true }));
           const startAgent = vi.fn(async () => ({ success: true }));
           const service = createService({
@@ -2776,10 +2781,13 @@ describe('AgentWorkManager', () => {
           });
           service.recordTaskDelivered({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' });
 
-          await service.handleAgentTurnEnded(completedTurnEvent() as never);
+          await service.handleAgentTurnEnded(completedTurnEvent({ slot }) as never);
 
-          // The worker exits naturally before the out-of-band restart runs.
-          slot = undefined;
+          // Natural exit clears the slot in place before the scheduled restart runs.
+          slot.state = 'idle';
+          delete slot.pid;
+          delete slot.harnessSessionId;
+          delete slot.nativeTurnPhase;
           await vi.advanceTimersByTimeAsync(0);
           await vi.advanceTimersByTimeAsync(0);
 
