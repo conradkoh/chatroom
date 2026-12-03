@@ -419,7 +419,15 @@ export default defineSchema({
      * target machines, carrying each machine's previous floor forward.
      */
     teamStopWatermarks: v.optional(
-      v.array(v.object({ machineId: v.string(), emittedAt: v.number() }))
+      v.array(
+        v.object({
+          machineId: v.string(),
+          /** Nondecreasing wall maximum for legacy ordering and diagnostics. */
+          emittedAt: v.number(),
+          /** Causal position of the verified completion, when known. */
+          outboxOrder: v.optional(v.object({ journalId: v.string(), sequence: v.number() })),
+        })
+      )
     ),
   }).index('by_chatroom', ['chatroomId']),
 
@@ -1554,6 +1562,12 @@ export default defineSchema({
     revisionKey: v.optional(v.string()),
     /** Latest daemon event timestamp accepted for this role. */
     lastEventAt: v.optional(v.number()),
+    /**
+     * Causal position of the latest accepted daemon fact for this row. Compared
+     * only within the same lifecycle journal; the wall-clock timestamp above is
+     * monotonic display/compatibility data.
+     */
+    lastLifecycleOrder: v.optional(v.object({ journalId: v.string(), sequence: v.number() })),
     activeWork: v.optional(
       v.union(
         v.object({ kind: v.literal('task'), id: v.string() }),

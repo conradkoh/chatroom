@@ -2,6 +2,7 @@
 import type { FunctionArgs } from 'convex/server';
 
 import type { AgentLifecycleDeliveryResult } from './agent-lifecycle-outbox.js';
+import type { LifecycleOutboxOrder } from './outbox-order.js';
 import { api, type Id } from '../../../api.js';
 import {
   normalizeAgentLifecycleFact,
@@ -31,14 +32,23 @@ function toConvexLifecycleFact(fact: AgentLifecycleFact): ConvexLifecycleFact {
   } as ConvexLifecycleFact;
 }
 
+/**
+ * Sends one lifecycle fact. The optional order is the durable outbox position
+ * materialized from the persisted queue row; it travels as a top-level mutation
+ * argument so the inner fact wire shape stays unchanged.
+ */
 export function createAgentLifecycleSend(
   session: Pick<DaemonSessionServiceShape, 'sessionId' | 'machineId' | 'backend'>
 ) {
-  return async (fact: AgentLifecycleFact): Promise<AgentLifecycleDeliveryResult> => {
+  return async (
+    fact: AgentLifecycleFact,
+    order?: LifecycleOutboxOrder | undefined
+  ): Promise<AgentLifecycleDeliveryResult> => {
     const args = {
       sessionId: session.sessionId as ProjectAgentLifecycleFactArgs['sessionId'],
       machineId: session.machineId,
       fact: toConvexLifecycleFact(fact),
+      ...(order === undefined ? {} : { outboxOrder: order }),
     } satisfies ProjectAgentLifecycleFactArgs;
     const result = (await session.backend.mutation(
       fact.kind === 'activity'

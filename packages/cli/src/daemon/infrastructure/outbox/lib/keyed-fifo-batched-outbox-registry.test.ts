@@ -18,7 +18,7 @@ describe('keyed fifo registry', () => {
       batchSize: 1,
       createSend: () => (reconnect ? delivered : blocked),
       serialize: JSON.stringify,
-      deserialize: JSON.parse,
+      deserialize: (s) => JSON.parse(s),
     });
     await registry.enqueue('a', 1);
     await vi.waitFor(() => expect(blocked).toHaveBeenCalledOnce());
@@ -35,7 +35,7 @@ describe('keyed fifo registry', () => {
       batchSize: 1,
       createSend: () => async (xs) => xs,
       serialize: JSON.stringify,
-      deserialize: JSON.parse,
+      deserialize: (s) => JSON.parse(s),
     });
     await expect(r.enqueueAndWait('a', 1)).resolves.toBe(1);
     await expect(r.enqueueAndWait('b', 2)).resolves.toBe(2);

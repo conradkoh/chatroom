@@ -18,7 +18,7 @@ describe('fifo batched outbox', () => {
       deliveryKey: 'k',
       batchSize: 1,
       serialize: JSON.stringify,
-      deserialize: JSON.parse,
+      deserialize: (s) => JSON.parse(s),
       send,
     });
     vi.spyOn(store, 'enqueue').mockImplementationOnce(() => {
@@ -37,7 +37,7 @@ describe('fifo batched outbox', () => {
       deliveryKey: 'k',
       batchSize: 1,
       serialize: JSON.stringify,
-      deserialize: JSON.parse,
+      deserialize: (s) => JSON.parse(s),
       send: async (items: number[]) => items,
     });
     const result = outbox.enqueueAndWait(1).then(() => outbox.enqueueAndWait(2));
@@ -60,7 +60,7 @@ describe('fifo batched outbox', () => {
       deliveryKey: 'k',
       batchSize: 1,
       serialize: JSON.stringify,
-      deserialize: JSON.parse,
+      deserialize: (s) => JSON.parse(s),
       send,
     });
     await expect(outbox.enqueue(1)).resolves.toBeUndefined();
@@ -89,7 +89,7 @@ describe('fifo batched outbox', () => {
       deliveryKey: 'k',
       batchSize: 5,
       serialize: JSON.stringify,
-      deserialize: JSON.parse,
+      deserialize: (s) => JSON.parse(s),
       send,
       logger: { error: vi.fn() },
     });
@@ -113,7 +113,7 @@ describe('fifo batched outbox', () => {
       deliveryKey: 'k',
       batchSize: 5,
       serialize: JSON.stringify,
-      deserialize: JSON.parse,
+      deserialize: (s) => JSON.parse(s),
       isPermanentError: isOutboxArgumentValidationError,
       logger: { error: vi.fn() },
       send: async (items: number[]) => {
@@ -146,7 +146,7 @@ describe('fifo batched outbox', () => {
       deliveryKey: 'k',
       batchSize: 1,
       serialize: JSON.stringify,
-      deserialize: JSON.parse,
+      deserialize: (s) => JSON.parse(s),
       send,
       retryDelayMs: 100,
       onError: () => {
@@ -179,7 +179,7 @@ describe('fifo batched outbox', () => {
       store: s,
       deliveryKey: 'k',
       serialize: JSON.stringify,
-      deserialize: JSON.parse,
+      deserialize: (s) => JSON.parse(s),
       send: async () => {
         attempt++;
         return attempt === 1
@@ -208,7 +208,7 @@ describe('fifo batched outbox', () => {
       store: s,
       deliveryKey: 'k',
       serialize: JSON.stringify,
-      deserialize: JSON.parse,
+      deserialize: (s) => JSON.parse(s),
       retryDelayMs: 100,
       send: async () => {
         calls++;
@@ -234,7 +234,7 @@ describe('fifo batched outbox', () => {
       store: s,
       deliveryKey: 'k',
       serialize: JSON.stringify,
-      deserialize: JSON.parse,
+      deserialize: (s) => JSON.parse(s),
       retryDelayMs: 100,
       maxRetryDelayMs: 1000,
       send: async () => {
@@ -269,7 +269,7 @@ describe('fifo batched outbox', () => {
       store: s,
       deliveryKey: 'k',
       serialize: JSON.stringify,
-      deserialize: JSON.parse,
+      deserialize: (s) => JSON.parse(s),
       send: async (xs) => {
         calls++;
         return calls === 1 ? [xs[0]] : xs;

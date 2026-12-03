@@ -76,8 +76,24 @@ const chatroomShutdownCompleteFact = v.object({
   chatroomId: v.id('chatroom_rooms'),
   commandId: v.id('chatroom_machineCommandInbox'),
   finalizeChatroom: v.optional(v.boolean()),
+  /**
+   * `verified-targets` is a protocol assertion from the marked team-switch
+   * executor: every captured target was verified absent before this fact was
+   * persisted. Only a marked stop may present it.
+   */
+  stopProof: v.optional(v.literal('verified-targets')),
   revisionKey: v.string(),
   emittedAt: v.number(),
+});
+
+/**
+ * Causal position of a daemon lifecycle fact in its durable SQLite outbox.
+ * The endpoint validates a positive safe-integer sequence; the journal id is
+ * opaque and compared only for equality.
+ */
+export const outboxOrderValidator = v.object({
+  journalId: v.string(),
+  sequence: v.number(),
 });
 
 export const agentLifecycleFactValidator = v.union(
