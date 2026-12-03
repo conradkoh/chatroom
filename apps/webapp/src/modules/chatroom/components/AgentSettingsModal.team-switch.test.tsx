@@ -189,7 +189,7 @@ describe('AgentSettingsModal team switch', () => {
     mocks.updateTeam.mockResolvedValueOnce({
       outcome: 'switched',
       activeTeam: { teamStructureId: 'solo', updatedAt: 4 },
-      commandIds: [],
+      commandIds: ['stop-1'],
       unavailableMachineCount: 0,
       reassignedTaskCount: 0,
       hadRunningOrStarting: true,
@@ -227,7 +227,7 @@ describe('AgentSettingsModal team switch', () => {
     mocks.updateTeam.mockResolvedValueOnce({
       outcome: 'switched',
       activeTeam: { teamStructureId: 'solo', updatedAt: 4 },
-      commandIds: [],
+      commandIds: ['stop-1'],
       unavailableMachineCount: 0,
       reassignedTaskCount: 0,
       hadRunningOrStarting: true,

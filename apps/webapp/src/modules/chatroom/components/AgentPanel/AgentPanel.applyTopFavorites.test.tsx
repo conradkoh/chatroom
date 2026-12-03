@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { getTeamStructure } from '@workspace/shared/domain/team-presets';
+import type * as ConvexReact from 'convex/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentPanel } from '../AgentPanel';
@@ -22,6 +23,16 @@ vi.mock('convex-helpers/react/sessions', () => ({
     return undefined;
   },
 }));
+
+vi.mock('convex/react', async (importOriginal) => {
+  const actual = await importOriginal<typeof ConvexReact>();
+  return {
+    ...actual,
+    useQueries: (queries: { plan?: unknown }) => ({
+      plan: queries.plan ? mocks.plan : undefined,
+    }),
+  };
+});
 
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
   api: {
