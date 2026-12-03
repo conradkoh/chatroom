@@ -62,6 +62,13 @@ export async function getTeam(chatroomId: string, deps?: TeamDeps): Promise<void
   console.log(`  Entry point: ${team.teamEntryPoint}`);
 }
 
+interface UpdateTeamResult {
+  outcome: 'confirmation_required' | 'conflict' | 'unchanged' | 'switched';
+  activeAgentCount: number;
+  commandIds?: string[];
+}
+
+// fallow-ignore-next-line complexity
 export async function setTeam(chatroomId: string, teamId: string, deps?: TeamDeps): Promise<void> {
   const preset = getTeamPreset(teamId);
   if (!preset) {
@@ -71,12 +78,30 @@ export async function setTeam(chatroomId: string, teamId: string, deps?: TeamDep
   }
   const d = deps ?? (await createDefaultDeps());
   const sessionId = await requireSession(d);
-  await d.backend.mutation(api.chatrooms.updateTeam, {
+  // A human's explicit `team set` always performs the switch.
+  const result = (await d.backend.mutation(api.chatrooms.updateTeam, {
     sessionId,
     chatroomId: chatroomId as Id<'chatroom_rooms'>,
     teamStructureId: teamId,
-  });
+    confirmation: 'explicit',
+  })) as UpdateTeamResult;
+
+  if (result.outcome === 'unchanged') {
+    console.log(`✅ Team already set to ${teamId} (${preset.name}); nothing changed.`);
+    return;
+  }
+  if (result.outcome === 'conflict') {
+    throw new Error('The chatroom team changed while switching. Re-run `team set`.');
+  }
+  if (result.outcome === 'confirmation_required') {
+    throw new Error('Unexpected confirmation requirement for an explicit team switch.');
+  }
+
   console.log(`✅ Team set to ${teamId} (${preset.name})`);
   console.log(`  Roles: ${preset.roles.join(', ')}`);
   console.log(`  Entry point: ${preset.entryPoint}`);
+  if ((result.commandIds?.length ?? 0) > 0 || result.activeAgentCount > 0) {
+    // Request acceptance is not a physical stop; the daemon confirms separately.
+    console.log('  Stop requested for the previous team; agents stop as each daemon confirms.');
+  }
 }

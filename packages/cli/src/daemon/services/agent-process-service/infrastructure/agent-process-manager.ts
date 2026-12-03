@@ -2092,6 +2092,13 @@ export class AgentProcessManager {
       machineId: this.deps.machineId,
       chatroomId: opts.chatroomId,
       role: opts.role,
+      configuration: {
+        agentHarness: opts.agentHarness,
+        ...(opts.model === undefined ? {} : { model: opts.model }),
+        workingDir: opts.workingDir,
+      },
+      reason: opts.reason,
+      ...(opts.taskId === undefined ? {} : { taskId: opts.taskId as Id<'chatroom_tasks'> }),
     });
     if (!authorization.allowed) {
       this.resetSlotIdle(slot);

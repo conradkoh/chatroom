@@ -375,6 +375,8 @@ export class AgentWorkManager {
     chatroomId: string;
     role: string;
     mode: 'automatic' | 'explicit';
+    /** When false, skip the post-recovery native delivery reconcile (team switch). */
+    reconcile?: boolean | undefined;
   }): Promise<{ released: number }> {
     const key = recoveryKey(args.chatroomId, args.role);
     let gate = this.recoveryGates.get(key);
@@ -409,7 +411,7 @@ export class AgentWorkManager {
         if (gate.retryTimer) clearTimeout(gate.retryTimer);
         this.recoveryGates.delete(key);
         gate.resolveCompletion();
-        if (!this.disposed) {
+        if (!this.disposed && args.reconcile !== false) {
           void this.requestReconcile({
             chatroomId: args.chatroomId,
             role: args.role,

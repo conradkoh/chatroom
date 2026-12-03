@@ -191,6 +191,7 @@ export async function startDaemon(): Promise<void> {
         role?: string;
         workingDir?: string;
         finalizeChatroom?: boolean;
+        teamSwitchChatroomId?: string;
       };
       if (!nativeDelivery)
         throw new Error('native task delivery is not ready; retrying agent.stop command');
@@ -201,6 +202,7 @@ export async function startDaemon(): Promise<void> {
         role: stopCommand.role,
         workingDir: stopCommand.workingDir,
         finalizeChatroom: stopCommand.finalizeChatroom,
+        teamSwitch: stopCommand.teamSwitchChatroomId !== undefined,
         runSerializedForAgent: init.agentProcessManagerService.runSerializedForAgent,
         nativeDelivery,
         taskService: init.taskService,
