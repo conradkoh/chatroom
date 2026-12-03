@@ -12,7 +12,7 @@
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, test } from 'vitest';
 
-import { api } from '../../../../convex/_generated/api';
+import { api, internal } from '../../../../convex/_generated/api';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import { t } from '../../../../test.setup';
 import {
@@ -74,6 +74,18 @@ function seedTaskFailure(taskId: Id<'chatroom_tasks'>, reason: FailureReason) {
     ctx.db.patch('chatroom_tasks', taskId, { deliveryFailure: { reason, occurredAt: 1_000 } })
   );
 }
+
+/** Inserts a projection row directly, modelling drift between the projection and the task. */
+function seedProjectionRow(taskId: Id<'chatroom_tasks'>, reason: FailureReason) {
+  return t.run((ctx) => ctx.db.insert('chatroom_taskDeliveryFailures', { taskId, reason }));
+}
+
+const runBackfill = () =>
+  t.mutation(internal.migrations.backfillTaskDeliveryFailures, {
+    cursor: null,
+    batchSize: 25,
+    reset: true,
+  });
 
 describe('chatroom_taskDeliveryFailures projection', () => {
   test('records one projection row and keeps its reason in step', async () => {
@@ -165,5 +177,153 @@ describe('chatroom_taskDeliveryFailures projection', () => {
     expect((await readProjection(taskId))?.reason).toBe('injection_not_confirmed');
     // The self-heal must not touch task truth.
     expect((await getTask(taskId)).deliveryFailure?.occurredAt).toBe(1_000);
+  });
+
+  test('a clear with nothing to clear leaves the task and the projection untouched', async () => {
+    const { sessionId, machineId, chatroomId } = await setupRoutedChatroom(
+      'projection-noop',
+      'machine-projection-noop'
+    );
+    const taskId = await createAssignedTask(sessionId, chatroomId);
+    const before = await getTask(taskId);
+
+    const result = await t.mutation(api.daemon.taskStatus.clearDeliveryFailure, {
+      sessionId,
+      machineId,
+      taskId,
+    });
+
+    expect(result.cleared).toBe(false);
+    expect(await getTask(taskId)).toEqual(before);
+    expect(await readProjection(taskId)).toBeNull();
+  });
+
+  test('a legacy failure without a row survives clear until the backfill runs', async () => {
+    const { sessionId, machineId, chatroomId } = await setupRoutedChatroom(
+      'projection-legacy',
+      'machine-projection-legacy'
+    );
+    const taskId = await createAssignedTask(sessionId, chatroomId);
+    // Written through the source of truth only, as a pre-projection row would be.
+    await seedTaskFailure(taskId, 'task_not_deliverable');
+    const before = await getTask(taskId);
+
+    const beforeBackfill = await t.mutation(api.daemon.taskStatus.clearDeliveryFailure, {
+      sessionId,
+      machineId,
+      taskId,
+      expectedReason: 'task_not_deliverable',
+    });
+
+    expect(beforeBackfill.cleared).toBe(false);
+    expect(await getTask(taskId)).toEqual(before);
+    expect(await readProjection(taskId)).toBeNull();
+
+    await runBackfill();
+
+    expect((await readProjection(taskId))?.reason).toBe('task_not_deliverable');
+    const afterBackfill = await t.mutation(api.daemon.taskStatus.clearDeliveryFailure, {
+      sessionId,
+      machineId,
+      taskId,
+      expectedReason: 'task_not_deliverable',
+    });
+    expect(afterBackfill.cleared).toBe(true);
+    expect((await getTask(taskId)).deliveryFailure).toBeUndefined();
+    expect(await readProjection(taskId)).toBeNull();
+  });
+
+  test('clear repairs projection drift and never clears on the projection alone', async () => {
+    const { sessionId, machineId, chatroomId } = await setupRoutedChatroom(
+      'projection-drift',
+      'machine-projection-drift'
+    );
+
+    // (a) row present, task has no failure
+    const orphan = await createAssignedTask(sessionId, chatroomId);
+    await seedProjectionRow(orphan, 'injection_not_confirmed');
+    expect(
+      (
+        await t.mutation(api.daemon.taskStatus.clearDeliveryFailure, {
+          sessionId,
+          machineId,
+          taskId: orphan,
+        })
+      ).cleared
+    ).toBe(false);
+    expect(await readProjection(orphan)).toBeNull();
+    expect((await getTask(orphan)).deliveryFailure).toBeUndefined();
+
+    // (b) row present, task deleted
+    const deleted = await createAssignedTask(sessionId, chatroomId);
+    await t.mutation(api.daemon.taskStatus.recordDeliveryFailure, {
+      sessionId,
+      machineId,
+      taskId: deleted,
+      reason: 'injection_not_confirmed',
+    });
+    await t.run((ctx) => ctx.db.delete('chatroom_tasks', deleted));
+    expect(
+      (
+        await t.mutation(api.daemon.taskStatus.clearDeliveryFailure, {
+          sessionId,
+          machineId,
+          taskId: deleted,
+        })
+      ).cleared
+    ).toBe(false);
+    expect(await readProjection(deleted)).toBeNull();
+
+    // (c) row reason disagrees with task truth: repaired to the task's reason
+    const mismatched = await createAssignedTask(sessionId, chatroomId);
+    await t.mutation(api.daemon.taskStatus.recordDeliveryFailure, {
+      sessionId,
+      machineId,
+      taskId: mismatched,
+      reason: 'injection_not_confirmed',
+    });
+    const row = await readProjection(mismatched);
+    if (!row) throw new Error('projection row missing after record');
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_taskDeliveryFailures', row._id, { reason: 'task_not_deliverable' })
+    );
+
+    const repaired = await t.mutation(api.daemon.taskStatus.clearDeliveryFailure, {
+      sessionId,
+      machineId,
+      taskId: mismatched,
+      expectedReason: 'task_not_deliverable',
+    });
+
+    expect(repaired.cleared).toBe(false);
+    expect((await readProjection(mismatched))?.reason).toBe('injection_not_confirmed');
+    expect((await getTask(mismatched)).deliveryFailure?.reason).toBe('injection_not_confirmed');
+  });
+
+  test('a matching row does not clear when the machine is not routed', async () => {
+    const { sessionId, machineId, chatroomId } = await setupRoutedChatroom(
+      'projection-unrouted',
+      'machine-projection-unrouted'
+    );
+    const otherMachineId = 'machine-projection-unrouted-other';
+    await registerMachineWithDaemon(sessionId, otherMachineId);
+
+    const taskId = await createAssignedTask(sessionId, chatroomId);
+    await t.mutation(api.daemon.taskStatus.recordDeliveryFailure, {
+      sessionId,
+      machineId,
+      taskId,
+      reason: 'injection_not_confirmed',
+    });
+
+    const result = await t.mutation(api.daemon.taskStatus.clearDeliveryFailure, {
+      sessionId,
+      machineId: otherMachineId,
+      taskId,
+    });
+
+    expect(result.cleared).toBe(false);
+    expect((await getTask(taskId)).deliveryFailure?.reason).toBe('injection_not_confirmed');
+    expect((await readProjection(taskId))?.reason).toBe('injection_not_confirmed');
   });
 });

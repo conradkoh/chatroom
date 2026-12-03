@@ -1,7 +1,11 @@
 import { isTaskRoutedToMachine } from './is-task-routed-to-machine';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
-import { syncTaskDeliveryFailure } from '../task/task-delivery-failure-projection';
+import {
+  readTaskDeliveryFailure,
+  removeTaskDeliveryFailure,
+  syncTaskDeliveryFailure,
+} from '../task/task-delivery-failure-projection';
 
 type ClearableDeliveryFailureReason = 'task_not_deliverable' | 'delivery_retrying';
 
@@ -18,16 +22,14 @@ function hasExpectedFailureReason(
   return reason === expectedReason;
 }
 
-async function getRoutedTaskDeliveryFailure(
-  ctx: MutationCtx,
-  args: { taskId: Id<'chatroom_tasks'>; machineId: string }
-) {
-  const task = await ctx.db.get('chatroom_tasks', args.taskId);
-  if (!task) return undefined;
-  if (!(await isTaskRoutedToMachine(ctx, task, args.machineId))) return undefined;
-  return task.deliveryFailure;
-}
-
+/**
+ * The daemon clears after every delivery and almost every call finds nothing to clear, so
+ * the `chatroom_taskDeliveryFailures` projection answers "is there a matching failure?"
+ * without reading the task, its launch requests or the team structure. The task is read
+ * only when the projection claims a matching failure; task truth then decides, and any
+ * drift (deleted task, cleared field, different reason) is repaired before returning.
+ */
+// fallow-ignore-next-line complexity
 export async function clearTaskDeliveryFailure(
   ctx: MutationCtx,
   args: {
@@ -36,11 +38,20 @@ export async function clearTaskDeliveryFailure(
     expectedReason?: ClearableDeliveryFailureReason | undefined;
   }
 ): Promise<{ cleared: boolean }> {
-  const deliveryFailure = await getRoutedTaskDeliveryFailure(ctx, args);
-  if (!deliveryFailure || !hasExpectedFailureReason(deliveryFailure.reason, args.expectedReason)) {
+  const projected = await readTaskDeliveryFailure(ctx, args.taskId);
+  if (!projected || !hasExpectedFailureReason(projected.reason, args.expectedReason)) {
     return { cleared: false };
   }
+
+  const task = await ctx.db.get('chatroom_tasks', args.taskId);
+  const failure = task?.deliveryFailure;
+  if (!task || !failure || !hasExpectedFailureReason(failure.reason, args.expectedReason)) {
+    await syncTaskDeliveryFailure(ctx, args.taskId, failure);
+    return { cleared: false };
+  }
+  if (!(await isTaskRoutedToMachine(ctx, task, args.machineId))) return { cleared: false };
+
   await ctx.db.patch('chatroom_tasks', args.taskId, { deliveryFailure: undefined });
-  await syncTaskDeliveryFailure(ctx, args.taskId, undefined);
+  await removeTaskDeliveryFailure(ctx, projected);
   return { cleared: true };
 }
