@@ -13,7 +13,7 @@
  * @see publish-common.ts for the full pipeline rationale
  */
 import { execSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 
@@ -94,6 +94,7 @@ function resolveCodexVendorBinary(dir: string): string {
   return join(dirname(platformPkgJson), 'vendor', targetTriple, 'bin', codexBinaryName);
 }
 
+// fallow-ignore-next-line complexity
 function verifyStagingDir(dir: string): void {
   const pkgPath = join(dir, 'package.json');
   assert(existsSync(pkgPath), `Missing package.json in ${dir}`);
@@ -104,12 +105,23 @@ function verifyStagingDir(dir: string): void {
     'Missing dist/client/build/index.html in publish staging'
   );
 
+  const sidecarPath = join(dir, 'dist', 'antigravity-sidecar.py');
+  assert(
+    existsSync(sidecarPath) && statSync(sidecarPath).size > 0,
+    `Missing or empty dist/antigravity-sidecar.py in ${dir}`
+  );
+
   const pkg = readJson(pkgPath);
   const sdkSpecifier = pkg.dependencies?.['@cursor/sdk'];
   assert(typeof sdkSpecifier === 'string', '@cursor/sdk must be listed in dependencies');
   assert(
     !/^[\^~]/.test(sdkSpecifier),
     `@cursor/sdk must be exact-pinned (found "${sdkSpecifier}")`
+  );
+
+  assert(
+    !pkg.dependencies?.['@workspace/antigravity-bridge'],
+    'Publish manifest must not depend on @workspace/antigravity-bridge at runtime'
   );
 
   assert(
@@ -151,9 +163,11 @@ function verifyStagingDir(dir: string): void {
   console.log(`  @cursor/sdk entry: ${sdkEntry}`);
   console.log(`  @connectrpc/connect-node entry: ${connectNodeEntry}`);
   console.log('  dist/esm/index.js: present');
+  console.log(`  antigravity sidecar: ${sidecarPath}`);
   console.log(`  Codex CLI binary: ${codexVendorBinary}`);
 }
 
+// fallow-ignore-next-line complexity
 function verifyTarball(tarball: string): void {
   assert(existsSync(tarball), `Tarball not found: ${tarball}`);
   const output = execSync(`tar -tzf ${JSON.stringify(tarball)}`, { encoding: 'utf8' });
@@ -174,12 +188,20 @@ function verifyTarball(tarball: string): void {
     ),
     'Tarball missing local-web JavaScript assets'
   );
+  assert(
+    entries.includes('package/dist/antigravity-sidecar.py'),
+    'Tarball missing package/dist/antigravity-sidecar.py'
+  );
 
   const pkgJson = execSync(`tar -xOf ${JSON.stringify(tarball)} package/package.json`, {
     encoding: 'utf8',
   });
   const pkg = JSON.parse(pkgJson) as PublishPackageJson;
   assert(pkg.dependencies?.['@cursor/sdk'], 'Tarball package.json missing @cursor/sdk dependency');
+  assert(
+    !pkg.dependencies?.['@workspace/antigravity-bridge'],
+    'Tarball package.json must not depend on @workspace/antigravity-bridge'
+  );
   assert(
     pkg.dependencies?.['@connectrpc/connect-node'],
     'Tarball package.json missing @connectrpc/connect-node dependency'

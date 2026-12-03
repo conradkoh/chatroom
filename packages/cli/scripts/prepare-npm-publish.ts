@@ -24,7 +24,15 @@
  * re-run hooks that reference pnpm or workspace packages.
  */
 import { execSync, type ExecSyncOptions } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 
 import { cliRoot, type PublishPackageJson } from './publish-common.js';
@@ -80,24 +88,37 @@ function readPublishManifest(): PublishPackageJson {
 }
 
 const REQUIRED_DIST_ARTIFACTS = [
-  join(cliRoot, 'dist', 'index.js'),
-  join(cliRoot, 'dist', 'node-launch.js'),
-  join(cliRoot, 'dist', 'client', 'build', 'index.html'),
+  { path: join(cliRoot, 'dist', 'index.js'), label: 'dist/index.js' },
+  { path: join(cliRoot, 'dist', 'node-launch.js'), label: 'dist/node-launch.js' },
+  {
+    path: join(cliRoot, 'dist', 'client', 'build', 'index.html'),
+    label: 'dist/client/build/index.html',
+  },
+  // The bundled binding resolves this as a sibling of dist/index.js at runtime.
+  { path: join(cliRoot, 'dist', 'antigravity-sidecar.py'), label: 'dist/antigravity-sidecar.py' },
 ] as const;
 
-function distArtifactsExist(): boolean {
-  return REQUIRED_DIST_ARTIFACTS.every((path) => existsSync(path));
+function missingDistArtifacts(): string[] {
+  return REQUIRED_DIST_ARTIFACTS.filter(
+    (artifact) => !existsSync(artifact.path) || statSync(artifact.path).size === 0
+  ).map((artifact) => artifact.label);
 }
 
+// fallow-ignore-next-line complexity
 function ensureBuilt(skipBuild: boolean): void {
-  if (distArtifactsExist()) return;
+  const missing = missingDistArtifacts();
+  if (missing.length === 0) return;
   if (skipBuild) {
     throw new Error(
-      'dist/index.js, dist/node-launch.js, or dist/client/build/index.html is missing. ' +
+      `${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} missing or empty. ` +
         'Build chatroom-cli before publishing.'
     );
   }
   run('pnpm build', { cwd: cliRoot });
+  const stillMissing = missingDistArtifacts();
+  if (stillMissing.length > 0) {
+    throw new Error(`The build did not produce ${stillMissing.join(', ')}.`);
+  }
 }
 
 function prepareStaging(manifest: PublishPackageJson): void {

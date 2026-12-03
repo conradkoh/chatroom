@@ -78,3 +78,14 @@ if (!existsSync(join(clientBuildSrc, 'index.html'))) {
 }
 cpSync(clientBuildSrc, clientBuildDest, { recursive: true });
 console.log(`Copied local-web client build to ${clientBuildDest}`);
+
+const sidecarSrc = join(cliRoot, '..', 'antigravity-bridge', 'src', 'antigravity-sidecar.py');
+const sidecarDest = join(cliRoot, 'dist', 'antigravity-sidecar.py');
+
+if (!existsSync(sidecarSrc)) {
+  throw new Error(
+    `antigravity sidecar source missing at ${sidecarSrc} — the CLI bundle resolves it as a sibling of dist/index.js`
+  );
+}
+cpSync(sidecarSrc, sidecarDest);
+console.log(`Copied antigravity sidecar to ${sidecarDest}`);

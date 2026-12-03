@@ -8,6 +8,7 @@
  */
 
 import { isAgentHarness, type AgentHarness } from '../agent';
+import { antigravitySdkCapabilities } from './antigravity-sdk.config';
 import { claudeSdkCapabilities } from './claude-sdk.config';
 import { codexSdkCapabilities } from './codex-sdk.config';
 import { cursorSdkCapabilities } from './cursor-sdk.config';
@@ -27,7 +28,8 @@ export type HarnessWireEventKind =
   | 'sdk.opencode.session.event'
   | 'sdk.pi.session.event'
   | 'sdk.claude.message'
-  | 'sdk.codex.event';
+  | 'sdk.codex.event'
+  | 'sdk.antigravity.event';
 
 /** Which lifecycle callbacks a harness implements on `SpawnResult`. */
 export interface HarnessLifecycleCapabilities {
@@ -50,6 +52,7 @@ export interface HarnessCapabilities {
 }
 
 const HARNESS_CAPABILITIES: Record<AgentHarness, HarnessCapabilities> = {
+  'antigravity-sdk': antigravitySdkCapabilities,
   'claude-sdk': claudeSdkCapabilities,
   'codex-sdk': codexSdkCapabilities,
   'cursor-sdk': cursorSdkCapabilities,

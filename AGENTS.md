@@ -161,16 +161,17 @@ These cases skip migrations and still start the watcher:
 `version` field in every tracked manifest together.
 
 The set is defined by `pnpm-workspace.yaml` (`apps/*`, `services/*`, `packages/*`)
-plus the root manifest. Currently that is six files, and it is exactly what
+plus the root manifest. Currently that is seven files, and it is exactly what
 `git ls-files '*package.json'` returns:
 
 ```
-package.json                   # root — chatroom
-apps/local/package.json        # @workspace/local
-apps/webapp/package.json       # @workspace/webapp
-packages/cli/package.json      # chatroom-cli (published to npm)
-packages/shared/package.json   # @workspace/shared
-services/backend/package.json  # @workspace/backend
+package.json                             # root — chatroom
+apps/local/package.json                  # @workspace/local
+apps/webapp/package.json                 # @workspace/webapp
+packages/antigravity-bridge/package.json # @workspace/antigravity-bridge (private)
+packages/cli/package.json                # chatroom-cli (published to npm)
+packages/shared/package.json             # @workspace/shared
+services/backend/package.json            # @workspace/backend
 ```
 
 Do **not** bump, and do not add a `version` to:
@@ -186,7 +187,7 @@ and the CLI reads its version at runtime from `packages/cli/package.json`
 Verify before committing — this must print exactly **one** line:
 
 ```bash
-# All six manifests in sync?
+# All seven manifests in sync?
 git ls-files '*package.json' | xargs grep -h '^  "version":' | sort -u
 ```
 

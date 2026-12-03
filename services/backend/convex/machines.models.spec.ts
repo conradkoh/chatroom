@@ -379,3 +379,105 @@ describe('refresh result model counts', () => {
     expect(batch!.machines[0]!.modelCounts).toEqual({ 'pi-sdk': 3 });
   });
 });
+
+describe('antigravity-sdk capability roundtrip', () => {
+  /** The SDK reports its wheel version and its one bare text model id. */
+  const ANTIGRAVITY_VERSION = { version: '0.1.24', major: 0 };
+  const ANTIGRAVITY_MODELS = { 'antigravity-sdk': ['gemini-4-hydrogen'] };
+
+  test('register round-trips the SDK version and its singleton bare model to both projections', async () => {
+    const machineId = 'models-antigravity-machine';
+    const sessionId = await createSession('models-antigravity');
+
+    await t.mutation(api.machines.register, {
+      sessionId,
+      machineId,
+      hostname: 'models-antigravity-host',
+      os: 'darwin',
+      availableHarnesses: ['antigravity-sdk'],
+      harnessVersions: { 'antigravity-sdk': ANTIGRAVITY_VERSION },
+      availableModels: ANTIGRAVITY_MODELS,
+    });
+
+    await expect(t.query(api.machines.getMachineModels, { sessionId, machineId })).resolves.toEqual(
+      { availableModels: ANTIGRAVITY_MODELS }
+    );
+
+    await expect(
+      t.query(api.machines.getMachineCapabilities, { sessionId, machineId })
+    ).resolves.toEqual({
+      availableHarnesses: ['antigravity-sdk'],
+      harnessVersions: { 'antigravity-sdk': ANTIGRAVITY_VERSION },
+      reported: true,
+    });
+  });
+
+  test('a repeated identical refresh never churns the Antigravity model row', async () => {
+    const machineId = 'models-antigravity-noop-machine';
+    const sessionId = await createSession('models-antigravity-noop');
+    await t.mutation(api.machines.register, {
+      sessionId,
+      machineId,
+      hostname: 'models-antigravity-host',
+      os: 'darwin',
+      availableHarnesses: ['antigravity-sdk'],
+    });
+    const refresh = () =>
+      t.mutation(api.machines.refreshCapabilities, {
+        sessionId,
+        machineId,
+        availableHarnesses: ['antigravity-sdk'],
+        harnessVersions: { 'antigravity-sdk': ANTIGRAVITY_VERSION },
+        availableModels: ANTIGRAVITY_MODELS,
+      });
+
+    await refresh();
+    const first = await readModelsRow(machineId);
+    // Guard against a same-millisecond write hiding behind an equal updatedAt.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const result = await refresh();
+    const second = await readModelsRow(machineId);
+
+    expect(result.modelCounts).toEqual({ 'antigravity-sdk': 1 });
+    expect(second!._id).toBe(first!._id);
+    expect(second!.updatedAt).toBe(first!.updatedAt);
+    expect(second!.availableModels).toEqual(ANTIGRAVITY_MODELS);
+  });
+
+  test('dropping Antigravity from the snapshot removes it from both projections', async () => {
+    const machineId = 'models-antigravity-remove-machine';
+    const sessionId = await createSession('models-antigravity-remove');
+    await t.mutation(api.machines.register, {
+      sessionId,
+      machineId,
+      hostname: 'models-antigravity-host',
+      os: 'darwin',
+      availableHarnesses: ['antigravity-sdk', 'claude-sdk'],
+      harnessVersions: { 'antigravity-sdk': ANTIGRAVITY_VERSION },
+      availableModels: { ...ANTIGRAVITY_MODELS, 'claude-sdk': ['anthropic/claude-sonnet-5-5'] },
+    });
+
+    // Next daemon snapshot: the interpreter or pinned wheel is gone, so Antigravity leaves the
+    // report. A full snapshot replaces both projections — it does not merge with the old one.
+    await t.mutation(api.machines.refreshCapabilities, {
+      sessionId,
+      machineId,
+      availableHarnesses: ['claude-sdk'],
+      harnessVersions: { 'claude-sdk': { version: '2.1.0', major: 2 } },
+      availableModels: { 'claude-sdk': ['anthropic/claude-sonnet-5-5'] },
+    });
+
+    const models = await t.query(api.machines.getMachineModels, { sessionId, machineId });
+    expect(models.availableModels).toEqual({ 'claude-sdk': ['anthropic/claude-sonnet-5-5'] });
+
+    const capabilities = await t.query(api.machines.getMachineCapabilities, {
+      sessionId,
+      machineId,
+    });
+    expect(capabilities).toEqual({
+      availableHarnesses: ['claude-sdk'],
+      harnessVersions: { 'claude-sdk': { version: '2.1.0', major: 2 } },
+      reported: true,
+    });
+  });
+});

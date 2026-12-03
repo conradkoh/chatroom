@@ -6,6 +6,7 @@ export const WORKSPACE_PACKAGE_JSON_RELATIVE_PATHS = [
   'package.json',
   'services/backend/package.json',
   'packages/shared/package.json',
+  'packages/antigravity-bridge/package.json',
   'packages/cli/package.json',
   'apps/webapp/package.json',
   'apps/local/package.json',
