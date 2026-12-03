@@ -1,15 +1,13 @@
 /** The single reader for a role's top-ranked machine favourite. */
 
-import type { Id } from '../../../../convex/_generated/dataModel';
+import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
 import { buildMachineFavoriteScopeKey } from '../../../../convex/utils/machineFavoriteScopeKey';
 
 type DbCtx = QueryCtx | MutationCtx;
 
-export interface TopFavourite {
-  agentHarness: string;
-  model: string;
-}
+/** Harness and model vocabulary come from the stored favourite schema. */
+export type TopFavourite = Doc<'chatroom_machineConfigFavorites'>['favorites'][number];
 
 export async function readTopFavouriteForRole(
   ctx: DbCtx,

@@ -3,7 +3,7 @@
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useConvex } from 'convex/react';
-import type { FunctionArgs, FunctionReturnType } from 'convex/server';
+import type { FunctionReturnType } from 'convex/server';
 import { useSessionId, useSessionMutation } from 'convex-helpers/react/sessions';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 
@@ -13,9 +13,6 @@ const DEFAULT_APPLY_ERROR = 'Failed to apply favourites';
 type FavoritePlan = FunctionReturnType<typeof api.agents.getAgentFavoritePlan>;
 export type FavoriteOffer = FavoritePlan['offers'][number];
 type AssignmentToken = NonNullable<FavoritePlan['activeTeam']>;
-type ReviewedFavourite = FunctionArgs<
-  typeof api.agents.applyTopAgentFavorites
->['reviewed'][number]['favourite'];
 
 export type StartFlowPhase =
   | 'idle'
@@ -264,7 +261,7 @@ export function useStartAgentsWithFavorites({
         reviewed: offers.map((offer) => ({
           role: offer.role,
           workspaceId: offer.workspaceId,
-          favourite: offer.favourite as ReviewedFavourite,
+          favourite: offer.favourite,
           expectedRequestId: offer.expectedRequestId,
         })),
       });

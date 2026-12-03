@@ -16,7 +16,7 @@ import type { AgentConfigTarget } from './resolve-agent-config-target';
 import { normalizeWorkingDir } from './workspace-match';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
-import type { AgentHarness } from '../../entities/agent';
+import { isAgentHarness, type AgentHarness } from '../../entities/agent';
 import { assertBreakoutAgentTarget } from '../breakout/assert-breakout-agent-target';
 import { getMachineAvailableModels } from '../machine/machine-available-models';
 
@@ -54,8 +54,21 @@ export type SavedWorkspaceConfig =
   | { usable: true; target: AgentConfigTarget; machine: Doc<'chatroom_machines'> }
   | { usable: false; target: AgentConfigTarget; reason: AgentConfigReason };
 
-/** A favourite candidate: harness + model. Model is compared trimmed. */
+/**
+ * A reviewed favourite: the same vocabulary as the stored favourite schema.
+ * Model is compared trimmed.
+ */
 export interface FavoriteConfig {
+  agentHarness: AgentHarness;
+  model: string;
+}
+
+/**
+ * Free-form input for the manual config surface. Kept separate from
+ * `FavoriteConfig` so an unknown harness can still yield a friendly backend
+ * reason instead of a type-level rejection.
+ */
+export interface ProposedAgentConfigInput {
   agentHarness: string;
   model: string;
 }
@@ -173,7 +186,7 @@ export async function validateProposedWorkspaceAgentConfig(
   ctx: DbCtx,
   input: {
     target: AgentConfigTarget;
-    proposed: FavoriteConfig;
+    proposed: ProposedAgentConfigInput;
     requestedBy: Id<'users'>;
     machine?: Doc<'chatroom_machines'> | null | undefined;
     availability?: HarnessAvailability | undefined;
@@ -196,6 +209,8 @@ export async function validateProposedWorkspaceAgentConfig(
   }
   const harness = input.proposed.agentHarness;
   if (!harness) return proposedFailure('favourite_invalid', 'The favourite has no harness');
+  if (!isAgentHarness(harness))
+    return proposedFailure('favourite_invalid', `Unknown agent harness '${harness}'`);
 
   const availability =
     input.availability ??
@@ -239,7 +254,7 @@ export async function validateProposedWorkspaceAgentConfig(
     usable: true,
     machine,
     effective: {
-      agentHarness: harness as AgentHarness,
+      agentHarness: harness,
       model,
       machineId: target.machineId,
       workingDir: target.workingDir,

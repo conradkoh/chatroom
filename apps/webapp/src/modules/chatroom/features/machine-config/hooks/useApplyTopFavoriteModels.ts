@@ -2,7 +2,7 @@
 
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import type { FunctionArgs, FunctionReturnType } from 'convex/server';
+import type { FunctionReturnType } from 'convex/server';
 import { useSessionMutation, useSessionQuery } from 'convex-helpers/react/sessions';
 import { useCallback, useMemo, useRef, useState } from 'react';
 
@@ -10,19 +10,12 @@ import type { ApplyTopFavoritesResult, RoleTopFavorite } from '../lib/topFavorit
 
 type FavoritePlan = FunctionReturnType<typeof api.agents.getAgentFavoritePlan>;
 type FavoriteOffer = FavoritePlan['offers'][number];
-type ReviewedFavourite = FunctionArgs<
-  typeof api.agents.applyTopAgentFavorites
->['reviewed'][number]['favourite'];
 
-/** Where top favourites are applied: one workspace (machine + working dir) and the team's roles. */
+/** Where top favourites are applied: the room and workspace identity the backend request uses. */
 export interface ApplyTopFavoritesTarget {
   chatroomId: string;
   /** Workspace registry id (`Workspace._registryId`). */
   workspaceId: string;
-  machineId: string;
-  workingDir: string;
-  teamId: string;
-  roles: readonly string[];
 }
 
 const STALE_APPLY_MESSAGE = 'The active team changed while you were applying. Try again.';
@@ -52,7 +45,7 @@ export function useApplyTopFavoriteModels(target: ApplyTopFavoritesTarget | null
   const offers: readonly FavoriteOffer[] = useMemo(() => plan?.offers ?? [], [plan]);
   const topFavorites: RoleTopFavorite[] = offers.map((offer) => ({
     role: offer.role,
-    entry: offer.favourite as RoleTopFavorite['entry'],
+    entry: offer.favourite,
   }));
   const isLoading = target !== null && plan === undefined;
   const unavailableReason = plan?.unavailable?.message ?? null;
@@ -87,7 +80,7 @@ export function useApplyTopFavoriteModels(target: ApplyTopFavoritesTarget | null
         reviewed: offers.map((offer) => ({
           role: offer.role,
           workspaceId: offer.workspaceId,
-          favourite: offer.favourite as ReviewedFavourite,
+          favourite: offer.favourite,
           expectedRequestId: offer.expectedRequestId,
         })),
       });
@@ -105,7 +98,7 @@ export function useApplyTopFavoriteModels(target: ApplyTopFavoritesTarget | null
           return [
             {
               role: slot.role,
-              entry: entry as RoleTopFavorite['entry'],
+              entry,
               outcome: slot.outcome,
             },
           ];

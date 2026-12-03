@@ -222,11 +222,19 @@ const reviewedFavoriteValidator = v.object({
   expectedRequestId: v.union(v.string(), v.null()),
 });
 
+/**
+ * Validate the discriminated mode/workspace pair at the endpoint boundary,
+ * before any read or write. The use case repeats the check defensively, but a
+ * supplied workspace in start mode must never be silently discarded here.
+ */
 function toFavoritePlanArgs(args: {
   mode: 'start' | 'apply';
   workspaceId?: Id<'chatroom_workspaces'> | undefined;
 }) {
-  if (args.mode === 'start') return { mode: 'start' as const };
+  if (args.mode === 'start') {
+    if (args.workspaceId !== undefined) throw new Error('Start mode does not accept a workspace');
+    return { mode: 'start' as const };
+  }
   if (!args.workspaceId) throw new Error('Apply mode requires a workspace');
   return { mode: 'apply' as const, workspaceId: args.workspaceId };
 }
