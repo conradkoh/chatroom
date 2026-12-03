@@ -34,6 +34,7 @@ import {
   getLastSentLaunchRequestForRole,
   listLastSentLaunchRequestsForChatroom,
 } from '../src/domain/usecase/agent/get-last-sent-launch-request';
+import { pickBestRoleStatusRow } from '../src/domain/usecase/agent/pick-role-status-row';
 import { requestAgentRestart } from '../src/domain/usecase/agent/request-agent-restart';
 import { requestChatroomAgentOperation as requestChatroomAgentOperationUseCase } from '../src/domain/usecase/agent/request-chatroom-agent-operation';
 import {
@@ -555,21 +556,39 @@ export const listStatus = query({
   handler: async (ctx, args) => {
     const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     const structure = await resolveTeamStructure(ctx, chatroom);
-    const rows = await ctx.db
+    const allRows = await ctx.db
       .query('chatroom_agentRoleStatusReadModel')
       .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId))
       .collect();
+    const memberRoles = structure
+      ? new Set(structure.roles.map(({ role }) => role.toLowerCase()))
+      : null;
+    // Departed roles never contribute to a per-role status, even on pre-fix data.
+    const rows = memberRoles
+      ? allRows.filter((row) => memberRoles.has(row.role.toLowerCase()))
+      : allRows;
     // Slim projection of active, assigned tasks (no content), the same bounded read as getChatroomStatus.
     const activeTaskHeaders = await ctx.db
       .query('chatroom_activeTaskHeaders')
       .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId))
       .take(ACTIVE_TASK_HEADER_READ_LIMIT);
     const assignedRoles = new Set(
-      activeTaskHeaders.map((header) => normalizeAgentRole(header.assignedTo))
+      activeTaskHeaders
+        .filter((header) => !memberRoles || memberRoles.has(normalizeAgentRole(header.assignedTo)))
+        .map((header) => normalizeAgentRole(header.assignedTo))
     );
-    const byRole = new Map(rows.map((row) => [row.role.toLowerCase(), row]));
+    const rowsByRole = new Map<string, typeof rows>();
+    for (const row of rows) {
+      const key = row.role.toLowerCase();
+      const bucket = rowsByRole.get(key);
+      if (bucket) bucket.push(row);
+      else rowsByRole.set(key, [row]);
+    }
+    const bestByRole = new Map(
+      [...rowsByRole].map(([role, bucket]) => [role, pickBestRoleStatusRow(bucket)] as const)
+    );
     return (structure?.roles ?? []).map(({ role, lifecycle, optional }) => {
-      const row = byRole.get(role.toLowerCase());
+      const row = bestByRole.get(role.toLowerCase());
       return {
         role,
         roleKind: lifecycle === 'ephemeral' ? ('ephemeral' as const) : ('persistent' as const),
@@ -594,15 +613,25 @@ export const getChatroomStatus = query({
   args: { ...SessionIdArg, chatroomId: v.id('chatroom_rooms') },
   handler: async (ctx, args) => {
     const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
-    const rows = await ctx.db
+    const structure = await resolveTeamStructure(ctx, chatroom);
+    const memberRoles = structure
+      ? new Set(structure.roles.map(({ role }) => role.toLowerCase()))
+      : null;
+    const allRows = await ctx.db
       .query('chatroom_agentRoleStatusReadModel')
       .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId))
       .collect();
+    // Departed roles contribute nothing to the room-level activity verdict.
+    const rows = memberRoles
+      ? allRows.filter((row) => memberRoles.has(row.role.toLowerCase()))
+      : allRows;
     // Slim projection of active, assigned tasks (no content). The active queue is small; the bound is deliberate.
-    const activeTaskHeaders = await ctx.db
-      .query('chatroom_activeTaskHeaders')
-      .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId))
-      .take(ACTIVE_TASK_HEADER_READ_LIMIT);
+    const activeTaskHeaders = (
+      await ctx.db
+        .query('chatroom_activeTaskHeaders')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId))
+        .take(ACTIVE_TASK_HEADER_READ_LIMIT)
+    ).filter((header) => !memberRoles || memberRoles.has(normalizeAgentRole(header.assignedTo)));
     const stuck = hasStuckAssignedWork(
       rows.map((row) => ({ role: row.role, status: row.status })),
       activeTaskHeaders.map((header) => ({ assignedTo: header.assignedTo, status: header.status }))

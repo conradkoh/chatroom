@@ -1416,6 +1416,16 @@ export const authorizeAgentStart = mutation({
     machineId: v.string(),
     chatroomId: v.id('chatroom_rooms'),
     role: v.string(),
+    /** Actual intended configuration, supplied by an upgraded daemon. */
+    configuration: v.optional(
+      v.object({
+        agentHarness: agentHarnessValidator,
+        model: v.optional(v.string()),
+        workingDir: v.string(),
+      })
+    ),
+    reason: v.optional(v.string()),
+    taskId: v.optional(v.id('chatroom_tasks')),
   },
   handler: async (ctx, args) => {
     await requireMachineOwner(ctx, args.sessionId, args.machineId);
@@ -1440,7 +1450,7 @@ export const recordAgentActivityHeartbeat = mutation({
   },
   handler: async (ctx, args) => {
     await requireMachineOwner(ctx, args.sessionId, args.machineId);
-    await applyAgentActivityHeartbeat(ctx, args.fact);
+    await applyAgentActivityHeartbeat(ctx, { ...args.fact, machineId: args.machineId });
     return { success: true };
   },
 });

@@ -19,6 +19,7 @@ import { assertAgentHarnessAvailable } from './assert-agent-harness-available';
 import { assertWorkspaceBelongsToAgentRequest } from './assert-workspace-belongs-to-agent-request';
 import { recordLastSentLaunchRequest } from './record-last-sent-launch-request';
 import { resolveDefaultWantResume } from './resolve-default-want-resume';
+import { assertTeamSwitchStopComplete } from './team-switch-stop';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import type { AgentHarness, AgentStartReason } from '../../entities/agent';
@@ -203,6 +204,9 @@ export async function startAgent(
     wantResume: resolvedWantResume,
   };
 
+  // Check the switch barrier before the pending-dedup short circuit: a queued
+  // equivalent start must not absorb a start request across a switch.
+  await assertTeamSwitchStopComplete(ctx, chatroomId);
   if (await hasEquivalentPendingStart(ctx, { ...input, wantResume: resolvedWantResume })) {
     return { agentHarness, model, workingDir };
   }

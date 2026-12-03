@@ -27,6 +27,42 @@ export interface ResolveAgentConfigTargetInput {
   role: string;
   workspaceId?: Id<'chatroom_workspaces'> | undefined;
   teamId?: string | undefined;
+  /** Already-loaded active workspace (skips the precedence lookup). */
+  workspace?: Doc<'chatroom_workspaces'> | undefined;
+}
+
+/**
+ * Assembles the target from an already-validated room assignment and workspace.
+ * Bulk start/favourite code passes its validated inputs here instead of
+ * resolving the team and workspace again.
+ */
+// fallow-ignore-next-line unused-export
+export async function buildAgentConfigTarget(
+  ctx: QueryCtx | MutationCtx,
+  input: {
+    chatroomId: Id<'chatroom_rooms'>;
+    teamStructureId: string;
+    teamId: string;
+    role: string;
+    workspace: Doc<'chatroom_workspaces'>;
+  }
+): Promise<AgentConfigTarget> {
+  const previous = await getLastSentLaunchRequestForRole(ctx, {
+    chatroomId: input.chatroomId,
+    role: input.role,
+    workspaceId: input.workspace._id,
+    workspace: input.workspace,
+  });
+  return {
+    chatroomId: input.chatroomId,
+    teamStructureId: input.teamStructureId,
+    teamId: input.teamId,
+    role: input.role,
+    workspace: input.workspace,
+    machineId: input.workspace.machineId,
+    workingDir: input.workspace.workingDir,
+    previous,
+  };
 }
 
 /**
@@ -64,22 +100,16 @@ export async function resolveAgentConfigTarget(
     });
   }
 
-  const workspace = await resolveWorkspace(ctx, input.chatroomId, role, input.workspaceId);
-  const previous = await getLastSentLaunchRequestForRole(ctx, {
-    chatroomId: input.chatroomId,
-    role,
-    workspaceId: workspace._id,
-  });
-  return {
+  const workspace = input.workspace
+    ? input.workspace
+    : await resolveWorkspace(ctx, input.chatroomId, role, input.workspaceId);
+  return await buildAgentConfigTarget(ctx, {
     chatroomId: input.chatroomId,
     teamStructureId: active.teamStructureId,
     teamId: structure.teamId,
     role,
     workspace,
-    machineId: workspace.machineId,
-    workingDir: workspace.workingDir,
-    previous,
-  };
+  });
 }
 
 /** Case-insensitive match against the team roles; `user` is never a configurable role. */
