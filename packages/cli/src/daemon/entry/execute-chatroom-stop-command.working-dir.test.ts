@@ -102,6 +102,7 @@ function setup(
   });
   const markStopIntent = vi.spyOn(apm, 'markStopIntent');
   vi.spyOn(apm, 'markChatroomStopIntent');
+  const awaitRoomLifecycleSettled = vi.spyOn(apm, 'awaitRoomLifecycleSettled');
   const nativeDelivery = {
     prepareRoleRecovery: vi.fn(async () => {}),
     recoverStoppedRole: vi.fn(async () => {}),
@@ -116,6 +117,7 @@ function setup(
     harnessService,
     lifecycleEnqueue,
     markStopIntent,
+    awaitRoomLifecycleSettled,
     nativeDelivery,
     runSerializedForAgent,
     taskService,
@@ -296,55 +298,76 @@ describe('executeChatroomStopCommand working-directory matching', () => {
 
     await state.runTeamSwitch();
 
+    // The fence drains admitted local work before discovery.
+    expect(state.awaitRoomLifecycleSettled).toHaveBeenCalledWith(ROOM);
     expect(state.harnessService.stop).toHaveBeenCalledTimes(2);
     expect([...state.alive]).toEqual([]);
-    const serializedKeys = state.runSerializedForAgent.mock.calls.map((call) => call[0]);
-    expect(serializedKeys).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ role: 'builder', workingDir: '/Users/me/project-a' }),
-        expect.objectContaining({ role: 'builder', workingDir: '/Users/me/project-b' }),
-      ])
+    // One recovery per role after both directories are stopped.
+    expect(state.nativeDelivery.recoverStoppedRole).toHaveBeenCalledTimes(1);
+    expect(state.nativeDelivery.recoverStoppedRole).toHaveBeenCalledWith(
+      expect.objectContaining({ role: 'builder', reconcile: false })
     );
   });
 
-  it('a marked team switch does not reconcile after a successful stop', async () => {
+  it('a marked team switch does not reconcile after a successful stop and carries the proof', async () => {
     const state = setup();
     await state.runTeamSwitch('command-switch');
     expect(state.nativeDelivery.recoverStoppedRole).toHaveBeenCalledWith(
       expect.objectContaining({ mode: 'explicit', reconcile: false })
     );
     expect(state.lifecycleEnqueue).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: 'chatroom_shutdown_complete', commandId: 'command-switch' })
+      expect.objectContaining({
+        kind: 'chatroom_shutdown_complete',
+        commandId: 'command-switch',
+        stopProof: 'verified-targets',
+      })
     );
   });
 
-  it('a marked team switch propagates a persistence read failure and keeps its marker', async () => {
+  it('a failed strict verification read stops the captured PID but acknowledges nothing until retry', async () => {
     const lifecycleEnqueue = vi.fn(async (_fact: unknown) => ({ success: true as const }));
-    const listAgentEntries = vi.fn(
-      async (): Promise<
-        {
-          chatroomId: string;
-          role: string;
-          entry: { pid: number; harness: 'opencode-sdk'; workingDir?: string };
-        }[]
-      > => {
-        throw new Error('persistence read failed');
-      }
-    );
+    const alive = new Set<number>([55]);
+    const harnessService = {
+      stop: vi.fn(async (pid: number) => {
+        alive.delete(pid);
+      }),
+      untrack: vi.fn(),
+    };
+    const processes = {
+      kill: (pid: number, signal?: number | string) => {
+        if (signal === 0 && !alive.has(pid)) {
+          const error = new Error('ESRCH') as NodeJS.ErrnoException;
+          error.code = 'ESRCH';
+          throw error;
+        }
+      },
+    };
+    const persistedOnly = [
+      {
+        chatroomId: ROOM,
+        role: 'builder',
+        entry: { pid: 55, harness: 'claude-sdk' as const, workingDir: '/Users/me/p' },
+      },
+    ];
+    // First read succeeds and yields a persisted-only PID; the strict final
+    // verification read fails. The captured PID must still be handled.
+    const listAgentEntries = vi
+      .fn()
+      .mockResolvedValueOnce(persistedOnly)
+      .mockRejectedValueOnce(new Error('verification read failed'));
     const persistence = {
       persistAgentPid: vi.fn(async () => {}),
       clearAgentPid: vi.fn(async () => {}),
       listAgentEntries,
     };
-    // Real discovery: no in-memory slots, so persistence is the only source.
     const apm = new AgentProcessManager({
       lifecycleOutbox: { enqueue: lifecycleEnqueue },
       logEvent: vi.fn(async () => {}),
-      agentServices: new Map(),
+      agentServices: new Map([['claude-sdk', harnessService]]) as never,
       backend: { query: vi.fn(), mutation: vi.fn() },
       sessionId: 'session-1',
       machineId: 'machine-1',
-      processes: { kill: vi.fn() },
+      processes,
       clock: { delay: vi.fn(async () => {}), now: () => 1 },
       fs: { stat: vi.fn(async () => ({ isDirectory: () => true })) },
       persistence,
@@ -359,35 +382,67 @@ describe('executeChatroomStopCommand working-directory matching', () => {
     const runSerializedForAgent = vi.fn(async (_key, _options, operation) =>
       operation({}, { signal: new AbortController().signal })
     );
-    const run = (teamSwitch: boolean) =>
+    const run = () =>
       executeChatroomStopCommand({
         apm,
         chatroomId: ROOM,
         commandId: 'switch-command',
-        teamSwitch,
+        teamSwitch: true,
         runSerializedForAgent,
         nativeDelivery,
         taskService,
       } as never);
 
-    await expect(run(true)).rejects.toThrow('persistence read failed');
-    expect(lifecycleEnqueue).not.toHaveBeenCalled();
-    expect(persistence.listAgentEntries).toHaveBeenCalled();
+    await expect(run()).rejects.toThrow('verification read failed');
+    // The captured PID was physically stopped, but no completion was emitted.
+    expect(harnessService.stop).toHaveBeenCalledWith(55);
+    expect([...alive]).toEqual([]);
+    // The exited fact may be persisted, but no shutdown completion is emitted.
+    expect(
+      lifecycleEnqueue.mock.calls.some(
+        ([fact]) =>
+          typeof fact === 'object' &&
+          fact !== null &&
+          (fact as { kind?: string }).kind === 'chatroom_shutdown_complete'
+      )
+    ).toBe(false);
 
-    // A retry with a healthy persistence read completes the same marked stop.
-    persistence.listAgentEntries.mockResolvedValue([]);
-    await run(true);
-    expect(lifecycleEnqueue).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: 'chatroom_shutdown_complete', commandId: 'switch-command' })
+    // Repaired read: a retry emits exactly one completion.
+    listAgentEntries.mockResolvedValue([]);
+    await run();
+    const completions = lifecycleEnqueue.mock.calls.filter(
+      ([fact]) =>
+        typeof fact === 'object' &&
+        fact !== null &&
+        'kind' in fact &&
+        (fact as { kind: string }).kind === 'chatroom_shutdown_complete'
     );
+    expect(completions).toHaveLength(1);
+    expect(completions[0][0]).toEqual(
+      expect.objectContaining({ commandId: 'switch-command', stopProof: 'verified-targets' })
+    );
+  });
 
-    // An unmarked stop keeps the log-and-continue behaviour.
-    lifecycleEnqueue.mockClear();
-    persistence.listAgentEntries.mockRejectedValue(new Error('persistence read failed'));
-    await run(false);
-    expect(lifecycleEnqueue).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: 'chatroom_shutdown_complete', commandId: 'switch-command' })
-    );
+  it('an EPERM liveness probe fails the proof and emits no completion', async () => {
+    const state = setup();
+    const deps = state.apm.getConfirmedStopAdapterDeps();
+    // After the harness reports the stop, the confirmation probe throws EPERM
+    // instead of ESRCH: absence is not established.
+    const eperm = Object.assign(new Error('EPERM'), { code: 'EPERM' });
+    const originalKill = deps.processes.kill;
+    state.apm.getConfirmedStopAdapterDeps = () => ({
+      ...deps,
+      processes: {
+        kill: (pid: number, signal?: number | string) => {
+          if (signal === 0) throw eperm;
+          originalKill(pid, signal as never);
+        },
+      },
+    });
+    state.harnessService.stop.mockImplementation(async () => {});
+
+    await expect(state.runTeamSwitch('eperm-command')).rejects.toThrow(/marked agent stop failed/);
+    expect(state.lifecycleEnqueue).not.toHaveBeenCalled();
   });
 
   it('a failed marked stop throws so the same command can be retried', async () => {

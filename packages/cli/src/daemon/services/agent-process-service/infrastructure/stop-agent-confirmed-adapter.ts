@@ -29,6 +29,26 @@ export interface ConfirmedStopAdapterDeps {
   logEvent: (event: Record<string, unknown>) => Promise<void>;
   clock: { now: () => number };
   killProcessWithFallback: (pid: number) => Promise<void>;
+  /**
+   * Verify liveness for a marked stop proof. Signal 0 success is live, ESRCH is
+   * absent, and every other error (notably EPERM) throws so an uncertain probe
+   * can never acknowledge a stop. Ordinary stops keep the best-effort probe.
+   */
+  strictLiveness?: boolean | undefined;
+}
+
+/** Strict OS liveness probe shared by exact execution and final verification. */
+export function isProcessAliveStrict(
+  kill: (pid: number, signal?: number | Signals) => void,
+  pid: number
+): boolean {
+  try {
+    kill(pid, 0);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false;
+    throw error;
+  }
 }
 
 export function buildStopTargetDescriptor(args: {
@@ -46,7 +66,12 @@ export function createStopAgentConfirmedDeps(
   deps: ConfirmedStopAdapterDeps
 ): StopAgentConfirmedDeps {
   return {
-    liveness: { isAlive: (pid) => isProcessAlive(deps.processes.kill, pid) },
+    liveness: {
+      isAlive: (pid) =>
+        deps.strictLiveness
+          ? isProcessAliveStrict(deps.processes.kill, pid)
+          : isProcessAlive(deps.processes.kill, pid),
+    },
     harnessStop: {
       stop: async (target) => {
         const service = deps.agentServices.get(target.agentHarness);

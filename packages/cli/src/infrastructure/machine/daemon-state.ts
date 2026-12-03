@@ -30,6 +30,8 @@ import * as fs from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+import { isAgentHarness } from '@workspace/backend/src/domain/entities/agent.js';
+
 import type { AgentHarness } from './types.js';
 
 // ---------------------------------------------------------------------------
@@ -73,6 +75,20 @@ export interface DaemonStateFile {
   lastSeenEventId?: string | undefined;
 }
 
+/**
+ * Read strictness for persisted agent state.
+ *
+ * - `best-effort` (default): a missing, unreadable or corrupt file is treated as
+ *   empty state. Ordinary daemon maintenance keeps its historical behaviour.
+ * - `strict`: only ENOENT means empty state. Any other I/O failure, malformed
+ *   JSON, invalid shape, wrong machine, unsupported version or malformed entry
+ *   throws. A marked team-switch stop uses this so an uncertain read can never
+ *   be mistaken for a completed stop.
+ */
+export type AgentStateReadOptions = {
+  failureMode?: 'best-effort' | 'strict';
+};
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -82,6 +98,99 @@ function agentKey(chatroomId: string, role: string, workingDir?: string): string
   return workingDir
     ? `${chatroomId}/${role}/${encodeURIComponent(workingDir)}`
     : `${chatroomId}/${role}`;
+}
+
+/** Normalize a stored/decoded workspace suffix for equality checks. */
+function normalizeSuffix(value: string): string {
+  return value.trim().replace(/[/\\]+$/, '');
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isPositiveSafeInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+function strictStateError(message: string, cause?: unknown): Error {
+  const error = new Error(`Invalid daemon state: ${message}`);
+  if (cause !== undefined) (error as Error & { cause?: unknown }).cause = cause;
+  return error;
+}
+
+/**
+ * Validate one manifest entry and its key. A workspace-qualified key must agree
+ * with any separately stored `workingDir` after normalization. A legacy
+ * `room/role` key is accepted with or without a stored directory.
+ */
+// fallow-ignore-next-line complexity
+function validateEntry(
+  key: string,
+  rawEntry: unknown
+): { chatroomId: string; role: string; entry: DaemonAgentEntry; workingDir?: string } {
+  if (!isRecord(rawEntry)) throw strictStateError(`entry for key "${key}" is not an object`);
+  const { pid, harness, startedAt, workingDir } = rawEntry;
+  if (!isPositiveSafeInteger(pid)) throw strictStateError(`entry "${key}" has an invalid pid`);
+  if (!isAgentHarness(harness)) throw strictStateError(`entry "${key}" has an unsupported harness`);
+  if (typeof startedAt !== 'string')
+    throw strictStateError(`entry "${key}" has an invalid startedAt`);
+  if (workingDir !== undefined && typeof workingDir !== 'string')
+    throw strictStateError(`entry "${key}" has an invalid workingDir`);
+
+  const parts = key.split('/');
+  if (parts.length < 2) throw strictStateError(`malformed key "${key}"`);
+  const [chatroomId, role] = parts;
+  if (!chatroomId || !role) throw strictStateError(`malformed key "${key}"`);
+
+  const entry: DaemonAgentEntry = {
+    pid,
+    harness,
+    startedAt,
+    ...(workingDir === undefined ? {} : { workingDir }),
+  };
+  if (parts.length === 2) return { chatroomId, role, entry };
+
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(parts.slice(2).join('/'));
+  } catch (error) {
+    throw strictStateError(`malformed workspace suffix in "${key}"`, error);
+  }
+  if (!decoded) throw strictStateError(`malformed workspace suffix in "${key}"`);
+  if (workingDir !== undefined && normalizeSuffix(decoded) !== normalizeSuffix(workingDir))
+    throw strictStateError(`workspace suffix disagrees with stored directory in "${key}"`);
+
+  return { chatroomId, role, entry: { ...entry, workingDir: decoded } };
+}
+
+/** Validate a decoded strict manifest end to end, before any room filtering. */
+// fallow-ignore-next-line complexity
+function validateManifest(machineId: string, parsed: unknown): DaemonStateFile {
+  if (!isRecord(parsed)) throw strictStateError('root is not an object');
+  if (parsed.version !== STATE_VERSION)
+    throw strictStateError(`unsupported version ${String(parsed.version)}`);
+  if (parsed.machineId !== machineId) throw strictStateError('machine id mismatch');
+  if (typeof parsed.updatedAt !== 'string') throw strictStateError('invalid updatedAt');
+  if (!isRecord(parsed.agents)) throw strictStateError('agents is not an object');
+  if (parsed.lastSeenEventId !== undefined && typeof parsed.lastSeenEventId !== 'string')
+    throw strictStateError('invalid lastSeenEventId');
+
+  const agents: Record<string, DaemonAgentEntry> = {};
+  for (const [key, rawEntry] of Object.entries(parsed.agents)) {
+    agents[key] = validateEntry(key, rawEntry).entry;
+  }
+  return {
+    version: parsed.version,
+    machineId,
+    updatedAt: parsed.updatedAt,
+    agents,
+    ...(parsed.lastSeenEventId === undefined ? {} : { lastSeenEventId: parsed.lastSeenEventId }),
+  };
+}
+
+function isFailureModeStrict(options: AgentStateReadOptions | undefined): boolean {
+  return options?.failureMode === 'strict';
 }
 
 /** Ensure the state directory tree exists */
@@ -100,22 +209,37 @@ function stateFilePath(machineId: string): string {
 
 /**
  * Load the daemon state file for a machine.
- * Returns null if the file doesn't exist or is unreadable.
+ *
+ * In `best-effort` mode a missing or corrupt file is `null`. In `strict` mode
+ * ENOENT is the only empty-state result; every other failure throws.
  */
-export async function loadDaemonState(machineId: string): Promise<DaemonStateFile | null> {
+// fallow-ignore-next-line complexity
+export async function loadDaemonState(
+  machineId: string,
+  options?: AgentStateReadOptions
+): Promise<DaemonStateFile | null> {
   const filePath = stateFilePath(machineId);
+  const strict = isFailureModeStrict(options);
 
+  let content: string;
   try {
-    const content = await fs.readFile(filePath, 'utf-8');
-    return JSON.parse(content) as DaemonStateFile;
+    content = await fs.readFile(filePath, 'utf-8');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return null;
-    }
-
-    // Corrupted file — caller should treat as empty
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    if (strict) throw strictStateError('read failed', error);
     return null;
   }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content);
+  } catch (error) {
+    if (strict) throw strictStateError('malformed JSON', error);
+    return null;
+  }
+
+  if (!strict) return parsed as DaemonStateFile;
+  return validateManifest(machineId, parsed);
 }
 
 /**
@@ -135,11 +259,31 @@ async function saveDaemonState(state: DaemonStateFile): Promise<void> {
 }
 
 /**
- * Load or create a fresh state file for the given machine.
+ * Serialize read-modify-write operations per machine. Without this a PID write
+ * and a cursor write can both read the same manifest and clobber each other.
  */
-async function loadOrCreate(machineId: string): Promise<DaemonStateFile> {
+const machineWriteChains = new Map<string, Promise<unknown>>();
+
+function serializeMachineWrite<T>(machineId: string, operation: () => Promise<T>): Promise<T> {
+  const previous = machineWriteChains.get(machineId) ?? Promise.resolve();
+  const next = previous.then(operation, operation);
+  machineWriteChains.set(machineId, next);
+  void next
+    .finally(() => {
+      if (machineWriteChains.get(machineId) === next) machineWriteChains.delete(machineId);
+    })
+    // The caller observes the rejection; this branch only cleans the chain map.
+    .catch(() => undefined);
+  return next;
+}
+
+/**
+ * Load or create a fresh state file for the given machine. Mutations must use
+ * the strict decoder so uncertain state is never replaced by an empty file.
+ */
+async function loadStrictOrCreate(machineId: string): Promise<DaemonStateFile> {
   return (
-    (await loadDaemonState(machineId)) ?? {
+    (await loadDaemonState(machineId, { failureMode: 'strict' })) ?? {
       version: STATE_VERSION,
       machineId,
       updatedAt: new Date().toISOString(),
@@ -165,17 +309,19 @@ export async function persistAgentPid(
   harness: AgentHarness,
   workingDir?: string
 ): Promise<void> {
-  const state = await loadOrCreate(machineId);
+  await serializeMachineWrite(machineId, async () => {
+    const state = await loadStrictOrCreate(machineId);
 
-  state.agents[agentKey(chatroomId, role, workingDir)] = {
-    pid,
-    harness,
-    startedAt: new Date().toISOString(),
-    ...(workingDir ? { workingDir } : {}),
-  };
-  state.updatedAt = new Date().toISOString();
+    state.agents[agentKey(chatroomId, role, workingDir)] = {
+      pid,
+      harness,
+      startedAt: new Date().toISOString(),
+      ...(workingDir ? { workingDir } : {}),
+    };
+    state.updatedAt = new Date().toISOString();
 
-  await saveDaemonState(state);
+    await saveDaemonState(state);
+  });
 }
 
 /**
@@ -183,29 +329,36 @@ export async function persistAgentPid(
  *
  * Called after a successful agent stop or when a stale PID is detected.
  */
+// fallow-ignore-next-line complexity
 export async function clearAgentPid(
   machineId: string,
   chatroomId: string,
   role: string,
   workingDir?: string
 ): Promise<void> {
-  const state = await loadDaemonState(machineId);
-  if (!state) return;
+  await serializeMachineWrite(
+    machineId,
+    // fallow-ignore-next-line complexity
+    async () => {
+      const state = await loadDaemonState(machineId, { failureMode: 'strict' });
+      if (!state) return;
 
-  const key = agentKey(chatroomId, role, workingDir);
-  if (!(key in state.agents)) {
-    if (workingDir === undefined) return;
-    const legacyKey = agentKey(chatroomId, role);
-    const legacy = state.agents[legacyKey];
-    if (!legacy || legacy.workingDir !== workingDir) return;
-    delete state.agents[legacyKey];
-  } else {
-    delete state.agents[key];
-  }
+      const key = agentKey(chatroomId, role, workingDir);
+      if (!(key in state.agents)) {
+        if (workingDir === undefined) return;
+        const legacyKey = agentKey(chatroomId, role);
+        const legacy = state.agents[legacyKey];
+        if (!legacy || legacy.workingDir !== workingDir) return;
+        delete state.agents[legacyKey];
+      } else {
+        delete state.agents[key];
+      }
 
-  state.updatedAt = new Date().toISOString();
+      state.updatedAt = new Date().toISOString();
 
-  await saveDaemonState(state);
+      await saveDaemonState(state);
+    }
+  );
 }
 
 /**
@@ -214,15 +367,30 @@ export async function clearAgentPid(
  * Returns an array of { chatroomId, role, entry } for iteration during
  * recovery. Returns an empty array when no state file exists.
  */
+// fallow-ignore-next-line complexity
 export async function listAgentEntries(
-  machineId: string
+  machineId: string,
+  options?: AgentStateReadOptions
 ): Promise<{ chatroomId: string; role: string; entry: DaemonAgentEntry }[]> {
-  const state = await loadDaemonState(machineId);
+  const state = await loadDaemonState(machineId, options);
   if (!state) return [];
 
+  // Strict mode validated the whole manifest (including every key) before this
+  // point. Best-effort mode keeps skipping malformed keys.
+  const strict = isFailureModeStrict(options);
   const results: { chatroomId: string; role: string; entry: DaemonAgentEntry }[] = [];
 
   for (const [key, entry] of Object.entries(state.agents)) {
+    if (strict) {
+      const validated = validateEntry(key, entry);
+      results.push({
+        chatroomId: validated.chatroomId,
+        role: validated.role,
+        entry: validated.entry,
+      });
+      continue;
+    }
+
     const parts = key.split('/');
     if (parts.length < 2) continue; // Malformed key — skip
 
@@ -257,12 +425,16 @@ export async function persistEventCursor(
   lastSeenEventId: string
 ): Promise<void> {
   try {
-    const state = await loadOrCreate(machineId);
-    state.lastSeenEventId = lastSeenEventId;
-    state.updatedAt = new Date().toISOString();
-    await saveDaemonState(state);
+    await serializeMachineWrite(machineId, async () => {
+      const state = await loadStrictOrCreate(machineId);
+      state.lastSeenEventId = lastSeenEventId;
+      state.updatedAt = new Date().toISOString();
+      await saveDaemonState(state);
+    });
   } catch (err) {
-    // Best-effort: log and continue — never block command processing
+    // Best-effort at the caller boundary: log and continue — never block
+    // command processing. The strict read still prevents a corrupt manifest
+    // from being replaced with an empty file.
     console.warn(`⚠️  Failed to persist event cursor: ${(err as Error).message}`);
   }
 }

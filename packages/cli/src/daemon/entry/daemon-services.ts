@@ -14,6 +14,7 @@ import type { MachineStateOps, SpawningOps } from './daemon-deps.js';
 import type { ConvexClient, SessionId } from './daemon-types.js';
 import type { DaemonEventBus } from './events/event-bus.js';
 import type { BackendOps, FsOps } from '../../infrastructure/deps/index.js';
+import type { AgentStateReadOptions } from '../../infrastructure/machine/daemon-state.js';
 import type { AgentHarness, MachineConfig } from '../../infrastructure/machine/types.js';
 import type { TryConsumeResult } from '../../infrastructure/services/harness-spawning/index.js';
 import type { AgentLifecycleFact } from '../domain/entities/agent-lifecycle-fact.js';
@@ -81,12 +82,16 @@ export interface DaemonMachineServiceShape {
     harness: AgentHarness,
     workingDir?: string
   ) => Effect.Effect<void>;
-  listAgentEntries: (machineId: string) => Effect.Effect<
+  listAgentEntries: (
+    machineId: string,
+    options?: AgentStateReadOptions
+  ) => Effect.Effect<
     {
       chatroomId: string;
       role: string;
       entry: { pid: number; harness: AgentHarness; workingDir?: string };
-    }[]
+    }[],
+    Error
   >;
   persistEventCursor: (machineId: string, lastSeenEventId: string) => Effect.Effect<void>;
   loadEventCursor: (machineId: string) => Effect.Effect<string | null>;
@@ -110,7 +115,18 @@ export const DaemonMachineServiceLive = (ops: MachineStateOps): Layer.Layer<Daem
       Effect.promise(() =>
         ops.persistAgentPid(machineId, chatroomId, role, pid, harness, workingDir)
       ),
-    listAgentEntries: (machineId) => Effect.promise(() => ops.listAgentEntries(machineId)),
+    listAgentEntries: (machineId, options) =>
+      // Strict reads must surface as a typed failure, never an empty list.
+      options?.failureMode === 'strict'
+        ? Effect.tryPromise({
+            try: () => ops.listAgentEntries(machineId, options),
+            catch: (error) => (error instanceof Error ? error : new Error(String(error))),
+          })
+        : Effect.promise(() =>
+            options === undefined
+              ? ops.listAgentEntries(machineId)
+              : ops.listAgentEntries(machineId, options)
+          ),
     persistEventCursor: (machineId, lastSeenEventId) =>
       Effect.promise(() => ops.persistEventCursor(machineId, lastSeenEventId)),
     loadEventCursor: (machineId) => Effect.promise(() => ops.loadEventCursor(machineId)),

@@ -64,6 +64,12 @@ export type AgentLifecycleFact =
       chatroomId: string;
       commandId: string;
       finalizeChatroom?: boolean | undefined;
+      /**
+       * Protocol proof from a marked team-switch stop: every captured target was
+       * verified absent before this fact was persisted. Only the marked executor
+       * may set it.
+       */
+      stopProof?: 'verified-targets' | undefined;
       revisionKey: string;
       emittedAt: number;
     }

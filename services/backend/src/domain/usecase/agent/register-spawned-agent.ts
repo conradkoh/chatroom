@@ -1,7 +1,9 @@
+// fallow-ignore-file code-duplication
 import { authorizeAgentStart } from './authorize-agent-start';
 import type { AuthorizeAgentStartReason } from './authorize-agent-start';
 import { getLastSentLaunchRequestForRole } from './get-last-sent-launch-request';
 import { recordAgentSpawnedState } from './record-agent-spawned-state';
+import type { LifecycleOutboxOrder } from './team-switch-observation';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 
@@ -15,6 +17,7 @@ export type RegisterSpawnedAgentArgs = {
   reason?: string | undefined;
   emittedAt?: number | undefined;
   revisionKey?: string | undefined;
+  outboxOrder?: LifecycleOutboxOrder | undefined;
 };
 export type RegisterSpawnedAgentResult =
   { accepted: true } | { accepted: false; reason: AuthorizeAgentStartReason };
@@ -59,6 +62,7 @@ export async function registerSpawnedAgentIfAuthorized(
     reason: args.reason,
     emittedAt: args.emittedAt,
     revisionKey: args.revisionKey,
+    ...(args.outboxOrder === undefined ? {} : { outboxOrder: args.outboxOrder }),
   });
   return { accepted: true };
 }

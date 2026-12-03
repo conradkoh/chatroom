@@ -21,6 +21,7 @@
  * Phase 1: standalone, no caller changes. Built and tested in isolation.
  */
 
+import { AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS } from '@workspace/backend/config/reliability.js';
 import {
   DaemonStartReasonCode,
   isAutonomousDaemonWake,
@@ -40,6 +41,7 @@ import {
 } from '../../../../infrastructure/convex/prompt-record-writer.js';
 import { isProcessAlive } from '../../../../infrastructure/deps/process.js';
 import type { AgentLogSink } from '../../../../infrastructure/log-server/index.js';
+import type { AgentStateReadOptions } from '../../../../infrastructure/machine/daemon-state.js';
 import type { AgentHarness } from '../../../../infrastructure/machine/types.js';
 import { type AgentLifecyclePortAdapterDeps } from '../../../../infrastructure/services/agent-lifecycle/agent-lifecycle-port-adapters.js';
 import type { AgentLifecycleRuntime } from '../../../../infrastructure/services/agent-lifecycle/agent-lifecycle-runtime.js';
@@ -52,6 +54,7 @@ import {
   type OperationResult,
   type StopOpts,
 } from '../../../../infrastructure/services/agent-lifecycle/agent-lifecycle-types.js';
+import { normalizeWorkingDirForLookup } from '../../../../infrastructure/services/workspace/normalize-working-dir.js';
 import type { Signals } from '../../../../infrastructure/types/signals.js';
 import {
   buildAgentLifecycleRevisionKey,
@@ -226,7 +229,10 @@ export interface AgentProcessManagerDeps {
       role: string,
       workingDir?: string
     ) => Promise<void>;
-    listAgentEntries: (machineId: string) => Promise<
+    listAgentEntries: (
+      machineId: string,
+      options?: AgentStateReadOptions
+    ) => Promise<
       {
         chatroomId: string;
         role: string;
@@ -810,45 +816,140 @@ export class AgentProcessManager {
 
   async discoverStopTargets(
     chatroomId: string,
-    options?: { propagateDiscoveryFailure?: boolean | undefined }
+    options?: AgentStateReadOptions
   ): Promise<AgentStopTargetDescriptor[]> {
+    const strict = options?.failureMode === 'strict';
     const targets = new Map<string, AgentStopTargetDescriptor>();
-    for (const { chatroomId: cid, role, slot } of this.listAllSlots()) {
-      if (cid !== chatroomId || !slot.pid || slot.pid <= 0 || !slot.harness) continue;
+    // Physical identity: one OS process cannot serve two slots.
+    const byPid = new Map<string, AgentStopTargetDescriptor>();
+
+    const addTarget = (descriptor: {
+      chatroomId: string;
+      role: string;
+      pid: number;
+      harness: AgentHarness;
+      workingDir?: string | undefined;
+    }): void => {
       const target = buildStopTargetDescriptor({
         machineId: this.deps.machineId,
+        chatroomId: descriptor.chatroomId,
+        role: descriptor.role,
+        pid: descriptor.pid,
+        agentHarness: descriptor.harness,
+        workingDir: descriptor.workingDir,
+      });
+      const pidKey = `${descriptor.chatroomId}|${descriptor.pid}`;
+      const existing = byPid.get(pidKey);
+      if (existing) {
+        // Duplicate memory/persistence entry for the same process. Prefer the
+        // descriptor that knows its directory, but never silently accept a
+        // conflicting harness or directory.
+        if (existing.agentHarness !== target.agentHarness)
+          throw new Error(
+            `conflicting stop descriptors for pid ${descriptor.pid} in room ${descriptor.chatroomId}`
+          );
+        const existingDir = existing.workingDir;
+        const nextDir = target.workingDir;
+        if (
+          existingDir !== undefined &&
+          nextDir !== undefined &&
+          normalizeWorkingDirForLookup(existingDir) !== normalizeWorkingDirForLookup(nextDir)
+        )
+          throw new Error(
+            `conflicting stop descriptors for pid ${descriptor.pid} in room ${descriptor.chatroomId}`
+          );
+        if (existingDir === undefined && nextDir !== undefined) {
+          targets.delete(existing.targetKey);
+          targets.set(target.targetKey, target);
+          byPid.set(pidKey, target);
+        }
+        return;
+      }
+      byPid.set(pidKey, target);
+      targets.set(target.targetKey, target);
+    };
+
+    for (const { chatroomId: cid, role, slot } of this.listAllSlots()) {
+      if (cid !== chatroomId) continue;
+      // A stop-intent placeholder has no harness and never claimed a process;
+      // discovery takes that process from the persisted record instead.
+      if (!slot.harness) continue;
+      if (!slot.pid || slot.pid <= 0) {
+        if (strict) throw new Error(`invalid in-memory stop descriptor for ${role} in room ${cid}`);
+        continue;
+      }
+      addTarget({
         chatroomId: cid,
         role,
         pid: slot.pid,
-        agentHarness: slot.harness,
+        harness: slot.harness,
         workingDir: slot.workingDir,
       });
-      targets.set(target.targetKey, target);
     }
+
     try {
       for (const { chatroomId: cid, role, entry } of await this.deps.persistence.listAgentEntries(
-        this.deps.machineId
+        this.deps.machineId,
+        options
       )) {
-        if (cid !== chatroomId || !entry.pid || entry.pid <= 0 || !entry.harness) continue;
-        const target = buildStopTargetDescriptor({
-          machineId: this.deps.machineId,
+        if (cid !== chatroomId) continue;
+        if (!entry.pid || entry.pid <= 0 || !entry.harness) {
+          if (strict)
+            throw new Error(`invalid persisted stop descriptor for ${role} in room ${cid}`);
+          continue;
+        }
+        addTarget({
           chatroomId: cid,
           role,
           pid: entry.pid,
-          agentHarness: entry.harness,
+          harness: entry.harness,
           workingDir: entry.workingDir,
         });
-        targets.set(target.targetKey, target);
       }
     } catch (error) {
       // An ordinary stop may act on the in-memory subset. A marked team-switch
       // stop owns a durable barrier, so a partial view must fail the command and
       // let the lease retry instead of acknowledging a stop that missed a
       // process known only to persistence.
-      if (options?.propagateDiscoveryFailure) throw error;
+      if (strict) throw error;
       console.warn(`[daemon] failed to discover stop targets: ${(error as Error).message}`);
     }
     return [...targets.values()];
+  }
+
+  /**
+   * Waits for every already-admitted local lifecycle operation in a chatroom to
+   * settle. Called after the room stop fence is acquired so a spawn that began
+   * before the fence cannot finish after discovery and escape the stop.
+   */
+  async awaitRoomLifecycleSettled(chatroomId: string, signal?: AbortSignal): Promise<void> {
+    const pending = [...this.slots.entries()]
+      .filter(([key, slot]) => {
+        if (parseAgentKey(key).chatroomId !== chatroomId) return false;
+        return slot.pendingOperation !== undefined;
+      })
+      .map(([, slot]) => slot.pendingOperation as Promise<OperationResult>);
+    if (pending.length === 0) return;
+    if (signal?.aborted) throw signal.reason;
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () =>
+          reject(
+            new Error(`timed out waiting for admitted lifecycle operations in room ${chatroomId}`)
+          ),
+        AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS
+      );
+      timer.unref?.();
+    });
+    try {
+      // An operation may fail; that is the operation's own outcome. The drain
+      // only requires it to be finished.
+      await Promise.race([Promise.allSettled(pending), timeout]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   getConfirmedStopAdapterDeps(): ConfirmedStopAdapterDeps {
@@ -2124,6 +2225,14 @@ export class AgentProcessManager {
 
       const initPrompt = await this.fetchInitPromptResult(opts, slot);
       if (!initPrompt.ok) return initPrompt.result;
+
+      // Last async boundary before launch: a room stop fence acquired while this
+      // spawn was preparing must not be crossed. The admitted operation is
+      // drained by the stop, and the recheck here is the final gate.
+      if (isChatroomStopScopeActive(opts.chatroomId)) {
+        this.resetSlotIdle(slot);
+        return { success: false, error: 'stop_in_progress' };
+      }
 
       const spawn = await this.spawnAgentForEnsureRunning(slot, opts, initPrompt);
       if (!spawn.ok) return spawn.result;

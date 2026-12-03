@@ -55,6 +55,7 @@ export const agentLifecycleFactSchema = z.discriminatedUnion('kind', [
     chatroomId: z.string(),
     commandId: z.string(),
     finalizeChatroom: z.boolean().optional(),
+    stopProof: z.literal('verified-targets').optional(),
   }),
   z.strictObject({ ...revision, kind: z.literal('cleared_all_pids') }),
 ]) satisfies z.ZodType<AgentLifecycleFact>;
