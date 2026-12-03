@@ -302,6 +302,59 @@ describe('team switch agent lifecycle', () => {
     expect(await t.run((ctx) => ctx.db.get(stopId))).toBeNull();
   });
 
+  test('a legacy stopping row without a machine id recovers and no longer refuses a start', async () => {
+    const { sessionId, chatroomId } = await setup('tsw-legacy-stopping');
+    const machineId = unique('machine');
+    await registerMachine(sessionId, machineId);
+    const workspaceId = await registerWorkspace(chatroomId, machineId, '/test/legacy-stop');
+    const legacyRow = await seedStatusRow({
+      chatroomId,
+      role: 'builder',
+      status: 'working',
+      workspaceId,
+      observedPid: 601,
+    });
+
+    // duo -> trio keeps `builder`, so the row is retained across the switch.
+    const result = await switchTeam(sessionId, chatroomId, 'trio@1');
+    if (result.outcome !== 'switched') throw new Error('expected switched');
+    const stopping = await t.run((ctx) =>
+      ctx.db.get('chatroom_agentRoleStatusReadModel', legacyRow)
+    );
+    expect(stopping?.status).toBe('stopping');
+    expect(stopping?.machineId).toBe(machineId);
+
+    const [stopId] = result.commandIds;
+    await t.mutation(api.daemon.machineCommandInbox.claimNext, { sessionId, machineId });
+    await completeStop(sessionId, machineId, chatroomId, stopId);
+
+    const offline = await t.run((ctx) =>
+      ctx.db.get('chatroom_agentRoleStatusReadModel', legacyRow)
+    );
+    expect(offline?.status).toBe('offline');
+    expect(offline?.observedPid).toBeUndefined();
+
+    await t.mutation(api.agents.saveConfig, {
+      sessionId,
+      chatroomId,
+      workspaceId,
+      role: 'builder',
+      machineId,
+      agentHarness: 'opencode-sdk',
+      model: TEST_MODEL_OPENCODE,
+      workingDir: '/test/legacy-stop',
+    });
+    const started = await t.mutation(api.agents.requestChatroomAgentOperation, {
+      sessionId,
+      chatroomId,
+      operation: 'start',
+    });
+    if (started.startReport?.outcome !== 'complete') throw new Error('missing start report');
+    const builder = started.startReport.permanent.find((slot) => slot.role === 'builder');
+    expect(builder?.outcome).toBe('requested');
+    expect(started.skipped.map((slot) => slot.reason)).not.toContain('Agent is stopping');
+  });
+
   test('only the source team snapshot creates a barrier for an offline machine', async () => {
     const { sessionId, chatroomId } = await setup('tsw-source-snapshots');
     const machineId = unique('machine');

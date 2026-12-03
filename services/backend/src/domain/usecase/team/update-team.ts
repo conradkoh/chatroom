@@ -179,6 +179,9 @@ export async function updateTeam(
   //    and mark retained live rows as stopping.
   const memberRoles = new Set(structure.roles.map(({ role }) => role.toLowerCase()));
   const unavailableMachines = new Set(plan.unavailableMachineIds);
+  const workspaceMachineById = new Map(
+    plan.workspaces.map((workspace) => [workspace._id, workspace.machineId])
+  );
   for (const row of plan.statusRows) {
     const departed = !memberRoles.has(row.role.trim().toLowerCase());
     const unavailableMachine =
@@ -188,9 +191,23 @@ export async function updateTeam(
       continue;
     }
     if (RETAINED_LIVE_STATUSES.has(row.status)) {
+      // Legacy rows may omit the machine id. Resolve it through the row's own
+      // workspace so the daemon's completion can reconcile it; a row whose
+      // machine cannot be resolved would stay stuck in `stopping` and refuse
+      // every later start, so remove the stale projection instead.
+      let machineId = row.machineId;
+      if (machineId === undefined) {
+        machineId =
+          row.workspaceId === undefined ? undefined : workspaceMachineById.get(row.workspaceId);
+        if (machineId === undefined || unavailableMachines.has(machineId)) {
+          await ctx.db.delete('chatroom_agentRoleStatusReadModel', row._id);
+          continue;
+        }
+      }
       await ctx.db.patch('chatroom_agentRoleStatusReadModel', row._id, {
         status: 'stopping',
         activeWork: undefined,
+        ...(row.machineId === undefined ? { machineId } : {}),
       });
     }
   }

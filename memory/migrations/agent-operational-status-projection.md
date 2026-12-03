@@ -84,6 +84,9 @@ Phase 2 wiring must cover the following sources:
 > active team (both workspace-scoped and legacy un-scoped rows), removes rows
 > whose machine is no longer registered to the owner, and patches retained live
 > rows to `stopping` with `activeWork` cleared while keeping the observed PID.
+> A retained row without a machine id resolves it through its own workspace
+> before being marked `stopping`; an unresolvable one is deleted so it cannot
+> refuse later starts indefinitely.
 > A marked room-wide `agent.stop` is recorded first; the physical terminal
 > state still comes only from a daemon-confirmed `chatroom_shutdown_complete`
 > fact. On completion, retained active-member rows on that machine are
