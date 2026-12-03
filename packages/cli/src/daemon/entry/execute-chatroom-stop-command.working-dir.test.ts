@@ -15,7 +15,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { executeChatroomStopCommand } from './execute-chatroom-stop-command.js';
-import { buildStopTargetDescriptor } from '../services/agent-process-service/index.js';
+import {
+  AgentProcessManager,
+  buildStopTargetDescriptor,
+} from '../services/agent-process-service/index.js';
 
 const ROOM = 'room-1';
 const SLOT_WORKING_DIR = '/Users/me/project/';
@@ -293,6 +296,69 @@ describe('executeChatroomStopCommand working-directory matching', () => {
     );
     expect(state.lifecycleEnqueue).toHaveBeenCalledWith(
       expect.objectContaining({ kind: 'chatroom_shutdown_complete', commandId: 'command-switch' })
+    );
+  });
+
+  it('a marked team switch propagates a persistence read failure and keeps its marker', async () => {
+    const lifecycleEnqueue = vi.fn(async (_fact: unknown) => ({ success: true }));
+    const persistence = {
+      persistAgentPid: vi.fn(async () => {}),
+      clearAgentPid: vi.fn(async () => {}),
+      listAgentEntries: vi.fn(async () => {
+        throw new Error('persistence read failed');
+      }),
+    };
+    // Real discovery: no in-memory slots, so persistence is the only source.
+    const apm = new AgentProcessManager({
+      lifecycleOutbox: { enqueue: lifecycleEnqueue },
+      logEvent: vi.fn(async () => {}),
+      agentServices: new Map(),
+      backend: { query: vi.fn(), mutation: vi.fn() },
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      processes: { kill: vi.fn() },
+      clock: { delay: vi.fn(async () => {}), now: () => 1 },
+      fs: { stat: vi.fn(async () => ({ isDirectory: () => true })) },
+      persistence,
+      spawning: { shouldAllowSpawn: () => ({ allowed: true }) },
+      convexUrl: 'http://test:3210',
+    });
+    const nativeDelivery = {
+      prepareRoleRecovery: vi.fn(async () => {}),
+      recoverStoppedRole: vi.fn(async () => {}),
+    };
+    const taskService = { listMachineTaskRolesForChatroom: vi.fn(async () => []) };
+    const runSerializedForAgent = vi.fn(async (_key, _options, operation) =>
+      operation({}, { signal: new AbortController().signal })
+    );
+    const run = (teamSwitch: boolean) =>
+      executeChatroomStopCommand({
+        apm,
+        chatroomId: ROOM,
+        commandId: 'switch-command',
+        teamSwitch,
+        runSerializedForAgent,
+        nativeDelivery,
+        taskService,
+      } as never);
+
+    await expect(run(true)).rejects.toThrow('persistence read failed');
+    expect(lifecycleEnqueue).not.toHaveBeenCalled();
+    expect(persistence.listAgentEntries).toHaveBeenCalled();
+
+    // A retry with a healthy persistence read completes the same marked stop.
+    persistence.listAgentEntries.mockResolvedValue([]);
+    await run(true);
+    expect(lifecycleEnqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'chatroom_shutdown_complete', commandId: 'switch-command' })
+    );
+
+    // An unmarked stop keeps the log-and-continue behaviour.
+    lifecycleEnqueue.mockClear();
+    persistence.listAgentEntries.mockRejectedValue(new Error('persistence read failed'));
+    await run(false);
+    expect(lifecycleEnqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'chatroom_shutdown_complete', commandId: 'switch-command' })
     );
   });
 

@@ -36,7 +36,10 @@ export async function executeChatroomStopCommand(args: {
     (target.workingDir !== undefined &&
       normalizeWorkingDirForLookup(target.workingDir) === scopeDir);
 
-  const targets = await args.apm.discoverStopTargets(args.chatroomId);
+  // A marked team-switch stop must never treat a failed persistence read as an
+  // empty target set: the barrier only clears on a confirmed stop.
+  const discoveryOptions = { propagateDiscoveryFailure: args.teamSwitch === true };
+  const targets = await args.apm.discoverStopTargets(args.chatroomId, discoveryOptions);
   // role + working-dir spelling used for serialization and stop intent. For a
   // workspace-scoped stop this is the matched slot's own spelling (slot keys use
   // the raw launch path), not the command's normalized spelling.
@@ -95,7 +98,10 @@ export async function executeChatroomStopCommand(args: {
           if (args.workingDir && !args.teamSwitch) {
             // Re-discover after stopping so targets stopped by this operation are
             // not mistaken for live processes outside the requested directory.
-            const remainingTargets = await args.apm.discoverStopTargets(args.chatroomId);
+            const remainingTargets = await args.apm.discoverStopTargets(
+              args.chatroomId,
+              discoveryOptions
+            );
             const liveOutsideScope = remainingTargets.some(
               (target) =>
                 target.chatroomId === args.chatroomId &&

@@ -808,7 +808,10 @@ export class AgentProcessManager {
     return { success: true };
   }
 
-  async discoverStopTargets(chatroomId: string): Promise<AgentStopTargetDescriptor[]> {
+  async discoverStopTargets(
+    chatroomId: string,
+    options?: { propagateDiscoveryFailure?: boolean | undefined }
+  ): Promise<AgentStopTargetDescriptor[]> {
     const targets = new Map<string, AgentStopTargetDescriptor>();
     for (const { chatroomId: cid, role, slot } of this.listAllSlots()) {
       if (cid !== chatroomId || !slot.pid || slot.pid <= 0 || !slot.harness) continue;
@@ -838,6 +841,11 @@ export class AgentProcessManager {
         targets.set(target.targetKey, target);
       }
     } catch (error) {
+      // An ordinary stop may act on the in-memory subset. A marked team-switch
+      // stop owns a durable barrier, so a partial view must fail the command and
+      // let the lease retry instead of acknowledging a stop that missed a
+      // process known only to persistence.
+      if (options?.propagateDiscoveryFailure) throw error;
       console.warn(`[daemon] failed to discover stop targets: ${(error as Error).message}`);
     }
     return [...targets.values()];
