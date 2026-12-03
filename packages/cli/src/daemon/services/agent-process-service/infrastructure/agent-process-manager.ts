@@ -874,19 +874,21 @@ export class AgentProcessManager {
       // A stop-intent placeholder has no harness and never claimed a process;
       // discovery takes that process from the persisted record instead.
       if (!slot.harness) continue;
-      // A stopped or exited slot is idle and owns no live process to verify.
-      // Reset helpers clear the live-slot fields, but excluding idle slots here
-      // keeps discovery correct for any residual field on an idle slot. A
-      // non-idle slot without a pid is still an ambiguous descriptor.
-      if (slot.state === AGENT_SLOT_STATE.IDLE) continue;
-      if (!slot.pid || slot.pid <= 0) {
+      const pid = slot.pid;
+      if (!pid || pid <= 0) {
+        // An idle slot with no pid owns no process.
+        if (slot.state === AGENT_SLOT_STATE.IDLE) continue;
+        // A non-idle slot with a harness and no pid is an ambiguous descriptor.
         if (strict) throw new Error(`invalid in-memory stop descriptor for ${role} in room ${cid}`);
         continue;
       }
+      // A positive pid is always captured, in any state: an idle slot can still
+      // hold a live process when a failed stop or denied start reset the state
+      // without clearing the pid.
       addTarget({
         chatroomId: cid,
         role,
-        pid: slot.pid,
+        pid,
         harness: slot.harness,
         workingDir: slot.workingDir,
       });

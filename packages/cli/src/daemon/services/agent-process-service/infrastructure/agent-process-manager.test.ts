@@ -320,8 +320,16 @@ describe('AgentProcessManager', () => {
     deps.agentServices = new Map([['opencode-sdk', service]]);
     manager = new AgentProcessManager(deps);
 
-    await manager.ensureRunning(createOpts());
-    onExit?.({
+    const started = await manager.ensureRunning(createOpts());
+    expect(started).toEqual({ success: true, pid: PID, disposition: 'started' });
+    expect(manager.getSlot(CHATROOM_ID, ROLE)).toMatchObject({
+      state: 'running',
+      pid: PID,
+      harness: 'opencode-sdk',
+      harnessSessionId: 'sess-exit-1',
+    });
+    expect(onExit).toBeDefined();
+    onExit!({
       code: 0,
       signal: null,
       context: { machineId: 'test-machine', chatroomId: CHATROOM_ID, role: ROLE },
@@ -330,10 +338,54 @@ describe('AgentProcessManager', () => {
       expect(manager.getSlot(CHATROOM_ID, ROLE)?.state).toBe('idle');
     });
 
+    // The exit fact is captured before the reset clears the slot metadata.
+    const exitedFacts = (deps.lifecycleOutbox.enqueue as ReturnType<typeof vi.fn>).mock.calls
+      .map((call: unknown[]) => call[0] as { kind?: string; agentHarness?: string })
+      .filter((fact) => fact.kind === 'exited');
+    expect(exitedFacts).toHaveLength(1);
+    expect(exitedFacts[0]).toMatchObject({ agentHarness: 'opencode-sdk' });
+
+    const exitedSlot = manager.getSlot(CHATROOM_ID, ROLE);
+    expect(exitedSlot).toMatchObject({ state: 'idle', pid: undefined });
+    expect(exitedSlot?.harness).toBeUndefined();
+    expect(exitedSlot?.harnessSessionId).toBeUndefined();
+    expect(exitedSlot?.model).toBeUndefined();
+    expect(exitedSlot?.startedAt).toBeUndefined();
+
     // A prior natural exit must not poison the next marked team switch.
     await expect(
       manager.discoverStopTargets(CHATROOM_ID, { failureMode: 'strict' })
     ).resolves.toEqual([]);
+  });
+
+  test('strict stop discovery captures an idle slot that still holds a live pid', async () => {
+    // Real sequence: a failed stop leaves the slot STOPPING with the process
+    // alive, then a start whose authorization is denied resets the slot to idle
+    // without clearing its pid or harness. Strict discovery must still capture
+    // that live PID instead of reporting an empty, "verified" target set.
+    await manager.ensureRunning(createOpts());
+    const service = deps.agentServices.get('opencode-sdk')!;
+    vi.mocked(service.stop).mockRejectedValueOnce(new Error('harness stop failed'));
+    await manager.stop({ chatroomId: CHATROOM_ID, role: ROLE, reason: 'user.stop', pid: PID });
+    expect(manager.getSlot(CHATROOM_ID, ROLE)).toMatchObject({ state: 'stopping', pid: PID });
+
+    (deps.backend.mutation as ReturnType<typeof vi.fn>).mockResolvedValue({
+      allowed: false,
+      reason: 'stop_in_progress',
+    });
+    const denied = await manager.ensureRunning(createOpts());
+    expect(denied).toEqual({ success: false, error: 'stop_in_progress' });
+    expect(manager.getSlot(CHATROOM_ID, ROLE)).toMatchObject({
+      state: 'idle',
+      pid: PID,
+      harness: 'opencode-sdk',
+    });
+
+    await expect(
+      manager.discoverStopTargets(CHATROOM_ID, { failureMode: 'strict' })
+    ).resolves.toEqual([
+      expect.objectContaining({ chatroomId: CHATROOM_ID, role: ROLE, pid: PID }),
+    ]);
   });
 
   test('strict stop discovery rejects a non-idle slot with a harness and no pid', async () => {
