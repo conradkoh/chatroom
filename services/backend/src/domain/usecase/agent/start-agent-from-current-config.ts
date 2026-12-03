@@ -7,6 +7,7 @@ import {
   type HarnessAvailability,
 } from './resolve-workspace-agent-config';
 import { startAgent } from './start-agent';
+import type { LiveStartSet } from './workspace-live-start';
 import { classifyWorkspaceRoleStatus } from './workspace-role-status';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
@@ -45,6 +46,14 @@ export interface StartAgentFromCurrentConfigInput {
   availability?: HarnessAvailability | undefined;
   /** Preloaded room status rows (bulk start reads the table once). */
   statusRows?: readonly Doc<'chatroom_agentRoleStatusReadModel'>[] | undefined;
+  /**
+   * Bounded live start/restart set for the target machines. Bulk start uses the
+   * same workspace-exact liveness as preview/confirm, so a pending restart is
+   * already starting and never enqueues a second launch.
+   */
+  liveStarts?: LiveStartSet | undefined;
+  /** Bounded live rows carried into command dedup (no second unbounded read). */
+  dedupCandidates?: readonly Doc<'chatroom_machineCommandInbox'>[] | undefined;
 }
 
 /**
@@ -104,6 +113,23 @@ export async function startAgentFromCurrentWorkspaceConfig(
     };
   }
 
+  // A queued start or restart already covers this exact slot: report its
+  // command instead of enqueueing a competing launch.
+  const live = input.liveStarts?.find({
+    role: targetRole,
+    machineId: target.machineId,
+    workingDir: previous.workingDir,
+  });
+  if (live) {
+    return {
+      status: 'started',
+      role: targetRole,
+      machineId: target.machineId,
+      commandId: live.commandId,
+      deduplicated: true,
+    };
+  }
+
   const started = await startAgent(
     ctx,
     {
@@ -118,6 +144,7 @@ export async function startAgentFromCurrentWorkspaceConfig(
       reason: AgentStartReasonCode.USER_START,
       wantResume: previous.wantResume,
       configurationSource: 'saved',
+      ...(input.dedupCandidates === undefined ? {} : { dedupCandidates: input.dedupCandidates }),
     },
     saved.machine
   );

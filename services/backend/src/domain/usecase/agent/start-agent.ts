@@ -76,6 +76,12 @@ export interface StartAgentInput {
    * inbox sync event. Manual starts keep their snapshot-publishing semantics.
    */
   configurationSource?: 'saved' | undefined;
+  /**
+   * Preloaded live pending/processing command rows for the target machines. The
+   * bulk start path already bounded them once; reusing them means an overflow
+   * can never masquerade as "no dedup match".
+   */
+  dedupCandidates?: readonly Doc<'chatroom_machineCommandInbox'>[] | undefined;
 }
 
 /** Successful result of a start-agent operation. */
@@ -94,6 +100,7 @@ export interface StartAgentResult {
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
+// fallow-ignore-next-line complexity
 function isEquivalentStartCommand(
   command: MachineCommandPayload,
   input: Pick<StartAgentInput, 'chatroomId' | 'role' | 'agentHarness' | 'model' | 'workingDir'> & {
@@ -120,12 +127,24 @@ async function findEquivalentPendingStart(
   input: Pick<
     StartAgentInput,
     'machineId' | 'chatroomId' | 'role' | 'agentHarness' | 'model' | 'workingDir'
-  > & { wantResume: boolean }
+  > & { wantResume: boolean; dedupCandidates?: readonly Doc<'chatroom_machineCommandInbox'>[] }
 ): Promise<Doc<'chatroom_machineCommandInbox'> | null> {
+  // The bulk path passes rows already bounded once by the shared command
+  // budget; filtering them cannot mistake an overflow for no match. Direct
+  // callers fall back to their own read.
+  if (input.dedupCandidates) {
+    return (
+      input.dedupCandidates.find(
+        (row) =>
+          row.machineId === input.machineId &&
+          (row.status === 'pending' || row.status === 'processing') &&
+          isEquivalentStartCommand(row.command, input)
+      ) ?? null
+    );
+  }
   // Only live commands can satisfy a new request: the daemon inbox skips an
   // ordinary pending row whose deadline has passed, so citing it would report
-  // an accepted start that never runs. The read is an optimisation bound, not a
-  // mutation budget: overflow simply means no dedup match.
+  // an accepted start that never runs.
   const now = Date.now();
   for (const status of ['pending', 'processing'] as const) {
     const rows = await ctx.db
@@ -228,8 +247,14 @@ export async function startAgent(
   // equivalent start must not absorb a start request across a switch.
   await assertTeamSwitchStopComplete(ctx, chatroomId);
   const equivalent = await findEquivalentPendingStart(ctx, {
-    ...input,
+    machineId,
+    chatroomId,
+    role,
+    agentHarness,
+    model,
+    workingDir,
     wantResume: resolvedWantResume,
+    ...(input.dedupCandidates === undefined ? {} : { dedupCandidates: input.dedupCandidates }),
   });
   if (equivalent) {
     return {

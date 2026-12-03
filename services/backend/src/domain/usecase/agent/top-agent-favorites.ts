@@ -16,6 +16,7 @@ import { readTopFavouriteForRole } from './agent-favourite-read';
 import {
   AGENT_OPERATION_BUDGET,
   assertPairBudget,
+  operationLimitError,
   takeWithinLimit,
 } from './agent-operation-limits';
 import { buildWorkspaceLabelMap, loadWorkspaceMachines } from './agent-workspace-labels';
@@ -109,9 +110,6 @@ export type FavoriteApplyResult =
         ))[];
     };
 
-/** Upper bound on reviewed slots, matching the design's 128 start/apply pairs. */
-const MAX_REVIEWED_FAVORITES = 128;
-
 // ─── Plan ────────────────────────────────────────────────────────────────────
 
 /**
@@ -148,13 +146,12 @@ export async function getAgentFavoritePlan(
       },
     };
   }
-  if (args.mode === 'start') {
-    // An oversize room is an expected typed outcome, before any read of pairs.
-    assertPairBudget(
-      scoped.length,
-      structure.roles.filter((entry) => entry.role.trim().toLowerCase() !== 'user').length
-    );
-  }
+  // An oversize room is an expected typed outcome, before any read of pairs.
+  // Both preview modes share the same workspace × remote-role budget.
+  assertPairBudget(
+    scoped.length,
+    structure.roles.filter((entry) => entry.role.trim().toLowerCase() !== 'user').length
+  );
 
   const machines = await loadWorkspaceMachines(ctx, scoped);
   const labels = buildWorkspaceLabelMap(scoped, machines);
@@ -569,8 +566,8 @@ function assertModeWorkspaceCombo(args: FavoritePlanArgs): void {
 }
 
 function assertReviewedBudget(reviewed: readonly ReviewedFavorite[]): void {
-  if (reviewed.length > MAX_REVIEWED_FAVORITES) {
-    throw new Error(`At most ${MAX_REVIEWED_FAVORITES} reviewed favourite slots are allowed`);
+  if (reviewed.length > AGENT_OPERATION_BUDGET.pairs) {
+    throw operationLimitError('reviewed favourite slot');
   }
   const seen = new Set<string>();
   for (const slot of reviewed) {

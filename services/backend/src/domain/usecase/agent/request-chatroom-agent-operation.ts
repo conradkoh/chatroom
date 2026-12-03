@@ -18,6 +18,11 @@ import {
 import { startAgentFromCurrentWorkspaceConfig } from './start-agent-from-current-config';
 import { findTeamSwitchStop } from './team-switch-stop';
 import type { FavoriteSlot } from './top-agent-favorites';
+import {
+  buildLiveStartSet,
+  loadLiveStartCommandRows,
+  type LiveStartSet,
+} from './workspace-live-start';
 import { normalizeWorkingDir } from './workspace-match';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
@@ -153,6 +158,13 @@ export async function requestChatroomAgentOperation(
       AGENT_OPERATION_BUDGET.statusRows,
       'status row'
     );
+    // One aggregate inbox preflight across every target machine and status.
+    // Overflow is the typed limit error before any pair is admitted; the same
+    // bounded rows drive both the already-starting decision and command dedup.
+    const liveCommandRows = await loadLiveStartCommandRows(ctx, {
+      machineIds: workspaces.map((workspace) => workspace.machineId),
+    });
+    const liveStarts = buildLiveStartSet(liveCommandRows, input.chatroomId);
     const permanent = await startAllPermanentRoles(ctx, {
       chatroomId: input.chatroomId,
       activeTeam,
@@ -163,6 +175,8 @@ export async function requestChatroomAgentOperation(
       labels,
       availability,
       statusRows,
+      liveStarts,
+      liveCommandRows,
       requestedBy: input.requestedBy,
       result,
     });
@@ -194,6 +208,10 @@ interface StartAllInput {
   availability: Map<string, HarnessAvailability>;
   /** The room status table read once per operation, shared by every pair. */
   statusRows: readonly Doc<'chatroom_agentRoleStatusReadModel'>[];
+  /** Bounded live start/restart set for these machines. */
+  liveStarts: LiveStartSet;
+  /** The same bounded rows, carried into command dedup. */
+  liveCommandRows: readonly Doc<'chatroom_machineCommandInbox'>[];
   requestedBy: Id<'users'>;
   result: ChatroomAgentOperationResult;
 }
@@ -254,6 +272,8 @@ async function startAllPermanentRoles(
         machine: machineForTarget,
         availability: harnesses,
         statusRows: input.statusRows,
+        liveStarts: input.liveStarts,
+        dedupCandidates: input.liveCommandRows,
       });
 
       if (started.status === 'started') {

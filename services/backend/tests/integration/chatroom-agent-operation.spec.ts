@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 
 import { api } from '../../convex/_generated/api';
 import type { Id } from '../../convex/_generated/dataModel';
+import { enqueueMachineCommand } from '../../src/domain/usecase/machine/enqueue-machine-command';
 import { getActiveTeamStructure } from '../../src/domain/usecase/team/active-team-structure';
 import { registerWorkspace as registerWorkspaceUseCase } from '../../src/domain/usecase/workspace/register-workspace';
 import { t } from '../../test.setup';
@@ -99,6 +100,83 @@ async function startCommandCount(seed: TrioSeed): Promise<number> {
 }
 
 describe('agents.requestChatroomAgentOperation', () => {
+  test('a pending restart counts as already starting for palette and empty preview', async () => {
+    const seed = await seedTrioWorkspaces('bulk-pending-restart', ['/workspace/pending']);
+    const workspaceId = seed.workspaces[0]!;
+    await saveConfig(seed, 'builder', workspaceId, '/workspace/pending');
+
+    const restartId = await t.run((ctx) =>
+      enqueueMachineCommand(ctx, {
+        machineId: seed.machineId,
+        command: {
+          type: 'agent.restart',
+          requestId: 'pending-restart',
+          correlationId: 'pending-restart',
+          chatroomId: seed.chatroomId,
+          role: 'builder',
+          agentHarness: 'opencode-sdk',
+          model: TEST_MODEL_OPENCODE,
+          workingDir: '/workspace/pending',
+          wantResume: false,
+        },
+      })
+    );
+
+    // The preview already sees the slot as starting, so it offers nothing.
+    const preview = await t.query(api.agents.getAgentFavoritePlan, {
+      sessionId: seed.sessionId,
+      chatroomId: seed.chatroomId,
+      mode: 'start',
+    });
+    expect(preview.offers).toEqual([]);
+
+    const withPreview = await requestStart(seed, preview.activeTeam ?? undefined);
+    const builderWithPreview =
+      withPreview.startReport?.outcome === 'complete'
+        ? withPreview.startReport.permanent.find((slot) => slot.role === 'builder')
+        : undefined;
+    expect(builderWithPreview).toMatchObject({ outcome: 'requested', commandId: restartId });
+
+    // Palette start carries no expected team; it must reach the same decision.
+    const palette = await requestStart(seed);
+    const builderPalette =
+      palette.startReport?.outcome === 'complete'
+        ? palette.startReport.permanent.find((slot) => slot.role === 'builder')
+        : undefined;
+    expect(builderPalette).toMatchObject({ outcome: 'requested', commandId: restartId });
+
+    expect(await startCommandCount(seed)).toBe(0);
+    expect(await getInboxCommandsForMachine(seed.machineId, 'agent.restart')).toHaveLength(1);
+  });
+
+  test('an oversized live inbox returns the typed limit with zero writes', async () => {
+    const seed = await seedTrioWorkspaces('bulk-oversize', ['/workspace/oversize']);
+    const workspaceId = seed.workspaces[0]!;
+    await saveConfig(seed, 'builder', workspaceId, '/workspace/oversize');
+
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      for (let index = 0; index < 513; index += 1) {
+        await ctx.db.insert('chatroom_machineCommandInbox', {
+          machineId: seed.machineId,
+          command: { type: 'daemon.gitRefresh', workingDir: `/other/${index}` },
+          createdAt: now + index,
+          deadline: now + 60_000,
+          attemptCount: 0,
+          status: 'pending',
+        });
+      }
+    });
+
+    await expect(requestStart(seed)).rejects.toMatchObject({
+      data: { code: 'AGENT_OPERATION_LIMIT' },
+    });
+    expect(await startCommandCount(seed)).toBe(0);
+    // The saved configuration was not rewritten either.
+    const rows = await snapshots(seed);
+    expect(rows.filter((row) => row.role === 'builder')).toHaveLength(1);
+  });
+
   test('does not start or restart the reserved user role', async () => {
     const { sessionId } = await createTestSession('chatroom-agent-operation-user-role');
     const chatroomId = await t.mutation(api.chatrooms.create, {

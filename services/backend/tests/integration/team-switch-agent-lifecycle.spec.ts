@@ -579,6 +579,43 @@ describe('team switch agent lifecycle', () => {
     expect(nudgesAfter.length).toBe(nudgesBefore.length);
   });
 
+  test('an oversized active task set returns the typed limit with zero switch writes', async () => {
+    const { sessionId, chatroomId } = await setup('tsw-task-limit');
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      for (let index = 0; index < 257; index += 1) {
+        await ctx.db.insert('chatroom_tasks', {
+          chatroomId,
+          createdBy: 'user',
+          content: `task ${index}`,
+          status: 'pending',
+          createdAt: now + index,
+          updatedAt: now + index,
+          queuePosition: index,
+        });
+      }
+    });
+
+    await expect(
+      t.mutation(api.chatrooms.updateTeam, {
+        sessionId,
+        chatroomId,
+        teamStructureId: 'solo@1',
+        confirmation: 'explicit',
+      })
+    ).rejects.toMatchObject({ data: { code: 'AGENT_OPERATION_LIMIT' } });
+
+    // No assignment change and no stop barrier.
+    const active = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_activeTeamStructures')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .first()
+    );
+    expect(active?.teamStructureId).toBe('duo@1');
+    expect(await markedCommands(chatroomId)).toHaveLength(0);
+  });
+
   test('a concurrent start and confirmed switch never leaves a pre-switch start queued', async () => {
     const { sessionId, chatroomId } = await setup('tsw-concurrent');
     const machineId = unique('machine');

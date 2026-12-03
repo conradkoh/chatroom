@@ -489,6 +489,39 @@ describe('agent favourite start — public API', () => {
     expect(await snapshotForTeam(seeded, 'custom-user@1', 'user')).toBeNull();
   });
 
+  test('apply preview and confirm share the pair limit with a typed error and no writes', async () => {
+    const seeded = await seedTrio('fav-apply-oversize');
+    const manyRoles = Array.from({ length: 129 }, (_, index) => `role-${index}`);
+    await switchToCustomTeam(seeded, 'custom-many@1', manyRoles, 'role-0');
+
+    await expect(
+      t.query(api.agents.getAgentFavoritePlan, {
+        sessionId: seeded.sessionId as never,
+        chatroomId: seeded.chatroomId,
+        mode: 'apply',
+        workspaceId: seeded.workspaceId,
+      })
+    ).rejects.toMatchObject({ data: { code: 'AGENT_OPERATION_LIMIT' } });
+
+    const reviewed = manyRoles.map((role) => ({
+      role,
+      workspaceId: seeded.workspaceId,
+      favourite: { agentHarness: 'opencode-sdk' as const, model: TEST_MODEL_OPENCODE },
+      expectedRequestId: null,
+    }));
+    await expect(
+      t.mutation(api.agents.applyTopAgentFavorites, {
+        sessionId: seeded.sessionId as never,
+        chatroomId: seeded.chatroomId,
+        mode: 'apply',
+        workspaceId: seeded.workspaceId,
+        expectedTeam: { teamStructureId: 'custom-many@1', updatedAt: 0 },
+        reviewed,
+      })
+    ).rejects.toMatchObject({ data: { code: 'AGENT_OPERATION_LIMIT' } });
+    expect(await snapshotCount(seeded)).toBe(0);
+  });
+
   test('rejects invalid mode/workspace combinations at the endpoint boundary', async () => {
     const seeded = await seedTrio('fav-endpoint-combo');
 

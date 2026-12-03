@@ -22,9 +22,8 @@ import {
 import type { AssignmentToken } from './active-team-structure';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
-import { listChatroomTasksByStatus } from '../../entities/list-chatroom-tasks-by-status';
 import { getTeamStructure } from '../../entities/team-presets';
-import { operationLimitError } from '../agent/agent-operation-limits';
+import { AGENT_OPERATION_BUDGET, operationLimitError } from '../agent/agent-operation-limits';
 import {
   planChatroomTeamSwitchStop,
   requestChatroomWorkspaceAgentStop,
@@ -66,8 +65,6 @@ const RETAINED_LIVE_STATUSES: ReadonlySet<RetainedRowStatus> = new Set([
   'working',
   'stopping',
 ]);
-
-const ACTIVE_TASK_LIMIT = 256;
 
 function noOpContext(activeTeam: AssignmentToken | null): ConfirmContext {
   return { activeTeam, hadRunningOrStarting: false, activeAgentCount: 0 };
@@ -138,13 +135,17 @@ export async function updateTeam(
   // exact set so it cannot silently touch a different task.
   const validatedTaskIds: Id<'chatroom_tasks'>[] = [];
   for (const status of ['acknowledged', 'in_progress', 'pending'] as const) {
-    const tasks = await listChatroomTasksByStatus(ctx, input.chatroomId, status);
-    for (const task of tasks) {
-      if (validatedTaskIds.length >= ACTIVE_TASK_LIMIT) {
-        throw operationLimitError('active task');
-      }
-      validatedTaskIds.push(task._id);
-    }
+    const remaining = AGENT_OPERATION_BUDGET.activeTasks - validatedTaskIds.length;
+    // Bound each status at the remaining allowance: an extreme historical queue
+    // becomes the typed error instead of a full collection.
+    const tasks = await ctx.db
+      .query('chatroom_tasks')
+      .withIndex('by_chatroom_status', (q) =>
+        q.eq('chatroomId', input.chatroomId).eq('status', status)
+      )
+      .take(remaining + 1);
+    if (tasks.length > remaining) throw operationLimitError('active task');
+    validatedTaskIds.push(...tasks.map((task) => task._id));
   }
 
   // 3. Record the stop intent first so the assignment is never active without

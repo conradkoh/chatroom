@@ -19,6 +19,8 @@ export const AGENT_OPERATION_BUDGET = {
   statusRows: 512,
   snapshots: 512,
   participants: 256,
+  /** Active tasks inspected and rerouted by a switch. */
+  activeTasks: 256,
   /** Start/apply workspace x role pairs. */
   pairs: 128,
   /** Inbox rows total across target machines and both statuses. */
