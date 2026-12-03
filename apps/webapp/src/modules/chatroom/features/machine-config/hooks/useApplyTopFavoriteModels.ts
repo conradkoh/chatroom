@@ -37,8 +37,8 @@ export function useApplyTopFavoriteModels(target: ApplyTopFavoritesTarget | null
   // `useQueries` reports an expected backend rejection (for example the shared
   // workspaces/status operation limit) as an Error value instead of throwing
   // during render, so the control can surface it in its own feedback slot.
-  const queries = useMemo(() => {
-    if (!target || !sessionId) return {};
+  const queries = useMemo<Parameters<typeof useQueries>[0]>(() => {
+    if (!target || !sessionId) return {} as Parameters<typeof useQueries>[0];
     return {
       plan: {
         query: api.agents.getAgentFavoritePlan,
