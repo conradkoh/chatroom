@@ -1,4 +1,9 @@
 import { readTopFavouriteForRole } from './agent-favourite-read';
+import {
+  AGENT_OPERATION_BUDGET,
+  assertPairBudget,
+  takeWithinLimit,
+} from './agent-operation-limits';
 import { buildWorkspaceLabelMap, loadWorkspaceMachines } from './agent-workspace-labels';
 import { resolveAgentHarnessAvailability } from './assert-agent-harness-available';
 import { requestAgentRestart } from './request-agent-restart';
@@ -114,12 +119,20 @@ export async function requestChatroomAgentOperation(
     persistedEntryPoint: room.teamEntryPoint ?? null,
   });
   const roles = team.roles;
-  const workspaces = (
-    await ctx.db
+  const workspaceRows = await takeWithinLimit(
+    ctx.db
       .query('chatroom_workspaces')
-      .withIndex('by_chatroom', (q) => q.eq('chatroomId', input.chatroomId))
-      .collect()
-  ).filter((workspace) => isActiveWorkspace(workspace.removedAt));
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', input.chatroomId)),
+    AGENT_OPERATION_BUDGET.workspaces,
+    'workspace'
+  );
+  const workspaces = workspaceRows.filter((workspace) => isActiveWorkspace(workspace.removedAt));
+  // Bound the fan-out before any write: an oversize room is an expected typed
+  // outcome, not a half-written batch.
+  assertPairBudget(
+    workspaces.length,
+    roles.filter((definition) => definition.role.trim().toLowerCase() !== USER_ROLE).length
+  );
   const machines = await loadWorkspaceMachines(ctx, workspaces);
   const labels = buildWorkspaceLabelMap(workspaces, machines);
   const availability = new Map<string, HarnessAvailability>();
@@ -133,6 +146,13 @@ export async function requestChatroomAgentOperation(
   };
 
   if (input.operation === 'start') {
+    const statusRows = await takeWithinLimit(
+      ctx.db
+        .query('chatroom_agentRoleStatusReadModel')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', input.chatroomId)),
+      AGENT_OPERATION_BUDGET.statusRows,
+      'status row'
+    );
     const permanent = await startAllPermanentRoles(ctx, {
       chatroomId: input.chatroomId,
       activeTeam,
@@ -142,6 +162,7 @@ export async function requestChatroomAgentOperation(
       machines,
       labels,
       availability,
+      statusRows,
       requestedBy: input.requestedBy,
       result,
     });
@@ -171,6 +192,8 @@ interface StartAllInput {
   machines: Map<string, Doc<'chatroom_machines'>>;
   labels: Map<Id<'chatroom_workspaces'>, string>;
   availability: Map<string, HarnessAvailability>;
+  /** The room status table read once per operation, shared by every pair. */
+  statusRows: readonly Doc<'chatroom_agentRoleStatusReadModel'>[];
   requestedBy: Id<'users'>;
   result: ChatroomAgentOperationResult;
 }
@@ -230,6 +253,7 @@ async function startAllPermanentRoles(
         target,
         machine: machineForTarget,
         availability: harnesses,
+        statusRows: input.statusRows,
       });
 
       if (started.status === 'started') {

@@ -515,6 +515,63 @@ describe('agents.requestChatroomAgentOperation — startReport', () => {
     expect(result.started).toContain('builder');
   });
 
+  test('rejects an oversize workspace x role fan-out before any start write', async () => {
+    const workingDirs = Array.from({ length: 11 }, (_, index) => `/workspace/pair-${index}`);
+    const seed = await seedTrioWorkspaces('start-report-pair-budget', workingDirs);
+
+    await expect(requestStart(seed)).rejects.toMatchObject({
+      data: { code: 'AGENT_OPERATION_LIMIT' },
+    });
+    expect(await startCommandCount(seed)).toBe(0);
+    expect(await snapshots(seed)).toEqual([]);
+  });
+
+  test('bounds the room status read before writing', async () => {
+    const seed = await seedTrioWorkspaces('start-report-status-budget', ['/workspace/status']);
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 513; i++) {
+        await ctx.db.insert('chatroom_agentRoleStatusReadModel', {
+          chatroomId: seed.chatroomId,
+          role: `role-${i}`,
+          roleKind: 'persistent',
+          status: 'offline',
+          projectedAt: Date.now(),
+          machineId: seed.machineId,
+        });
+      }
+    });
+
+    await expect(requestStart(seed)).rejects.toMatchObject({
+      data: { code: 'AGENT_OPERATION_LIMIT' },
+    });
+    expect(await startCommandCount(seed)).toBe(0);
+  });
+
+  test('a deduplicated start never cites an expired command', async () => {
+    const seed = await seedTrioWorkspaces('start-report-expired-dedup', ['/workspace/expired']);
+    await saveConfig(seed, 'builder', seed.workspaces[0], '/workspace/expired');
+
+    const first = await requestStart(seed);
+    if (first.startReport?.outcome !== 'complete') throw new Error('missing report');
+    const firstBuilder = first.startReport.permanent.find((slot) => slot.role === 'builder');
+    if (firstBuilder?.outcome !== 'requested') throw new Error('expected requested builder');
+
+    // Expire the equivalent command before the cleanup job removes it.
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_machineCommandInbox', firstBuilder.commandId, {
+        deadline: Date.now() - 1,
+      })
+    );
+
+    const second = await requestStart(seed);
+    if (second.startReport?.outcome !== 'complete') throw new Error('missing report');
+    const secondBuilder = second.startReport.permanent.find((slot) => slot.role === 'builder');
+    expect(secondBuilder).toMatchObject({ outcome: 'requested', deduplicated: false });
+    if (secondBuilder?.outcome !== 'requested') throw new Error('expected requested builder');
+    expect(secondBuilder.commandId).not.toBe(firstBuilder.commandId);
+    expect(await startCommandCount(seed)).toBe(2);
+  });
+
   test('keeps an incomplete sibling visible with its saved-configuration reason while others start', async () => {
     const seed = await seedTrioWorkspaces('start-report-partial', ['/workspace/partial']);
     await saveConfig(seed, 'coordinator', seed.workspaces[0], '/workspace/partial');

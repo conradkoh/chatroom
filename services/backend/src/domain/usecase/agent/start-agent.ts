@@ -15,6 +15,7 @@
  * any mutation handler without being coupled to a specific Convex wrapper.
  */
 
+import { AGENT_OPERATION_BUDGET } from './agent-operation-limits';
 import { assertAgentHarnessAvailable } from './assert-agent-harness-available';
 import { assertWorkspaceBelongsToAgentRequest } from './assert-workspace-belongs-to-agent-request';
 import { recordLastSentLaunchRequest } from './record-last-sent-launch-request';
@@ -122,13 +123,18 @@ async function findEquivalentPendingStart(
     'machineId' | 'chatroomId' | 'role' | 'agentHarness' | 'model' | 'workingDir'
   > & { wantResume: boolean }
 ): Promise<Doc<'chatroom_machineCommandInbox'> | null> {
+  // Only live commands can satisfy a new request: the daemon inbox skips an
+  // ordinary pending row whose deadline has passed, so citing it would report
+  // an accepted start that never runs. The read is an optimisation bound, not a
+  // mutation budget: overflow simply means no dedup match.
+  const now = Date.now();
   for (const status of ['pending', 'processing'] as const) {
     const rows = await ctx.db
       .query('chatroom_machineCommandInbox')
       .withIndex('by_machine_status_deadline', (q) =>
-        q.eq('machineId', input.machineId).eq('status', status)
+        q.eq('machineId', input.machineId).eq('status', status).gt('deadline', now)
       )
-      .collect();
+      .take(AGENT_OPERATION_BUDGET.commands);
     const match = rows.find((row) => isEquivalentStartCommand(row.command, input));
     if (match) return match;
   }

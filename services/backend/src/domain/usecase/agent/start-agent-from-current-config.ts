@@ -1,3 +1,4 @@
+import { AGENT_OPERATION_BUDGET, takeWithinLimit } from './agent-operation-limits';
 import { assertMachineBelongsToChatroom } from './assert-machine-belongs-to-chatroom';
 import { buildAgentConfigTarget, type AgentConfigTarget } from './resolve-agent-config-target';
 import {
@@ -42,6 +43,8 @@ export interface StartAgentFromCurrentConfigInput {
   machine?: Doc<'chatroom_machines'> | null | undefined;
   /** Preloaded harness availability for the target's machine. */
   availability?: HarnessAvailability | undefined;
+  /** Preloaded room status rows (bulk start reads the table once). */
+  statusRows?: readonly Doc<'chatroom_agentRoleStatusReadModel'>[] | undefined;
 }
 
 /**
@@ -64,7 +67,7 @@ export async function startAgentFromCurrentWorkspaceConfig(
   if ('status' in target) return target;
   const { role: targetRole } = target;
 
-  const online = await findOnlineStatus(ctx, input.chatroomId, target);
+  const online = await findOnlineStatus(ctx, input.chatroomId, target, input.statusRows);
   if (online === 'stopping') {
     return {
       status: 'skipped',
@@ -204,12 +207,18 @@ async function resolveTarget(
 async function findOnlineStatus(
   ctx: MutationCtx,
   chatroomId: Id<'chatroom_rooms'>,
-  target: AgentConfigTarget
+  target: AgentConfigTarget,
+  preloaded?: readonly Doc<'chatroom_agentRoleStatusReadModel'>[] | undefined
 ): Promise<'online' | 'stopping' | null> {
-  const statusRows = await ctx.db
-    .query('chatroom_agentRoleStatusReadModel')
-    .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
-    .collect();
+  const statusRows =
+    preloaded ??
+    (await takeWithinLimit(
+      ctx.db
+        .query('chatroom_agentRoleStatusReadModel')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId)),
+      AGENT_OPERATION_BUDGET.statusRows,
+      'status row'
+    ));
   return classifyWorkspaceRoleStatus({
     statusRows,
     role: target.role,
