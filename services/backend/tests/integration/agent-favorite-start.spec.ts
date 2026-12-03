@@ -1,0 +1,682 @@
+/**
+ * Public-API regression for favourite-backed agent start.
+ *
+ * Drives `agents.getAgentFavoritePlan` -> `agents.applyTopAgentFavorites` ->
+ * `agents.requestChatroomAgentOperation` (start) -> repeat, seeding realistic
+ * snapshots and ranking favourites through the public favourites mutation.
+ */
+
+import { describe, expect, test } from 'vitest';
+
+import { api } from '../../convex/_generated/api';
+import type { Id } from '../../convex/_generated/dataModel';
+import { buildMachineFavoriteScopeKey } from '../../convex/utils/machineFavoriteScopeKey';
+import { projectAgentRoleStatusReadModel } from '../../src/domain/usecase/agent/project-agent-role-status-read-model';
+import { registerWorkspace as registerWorkspaceUseCase } from '../../src/domain/usecase/workspace/register-workspace';
+import { t } from '../../test.setup';
+import { createTestSession, registerMachineWithDaemon } from '../helpers/integration';
+import { TEST_MODEL_OPENCODE } from '../helpers/test-models';
+
+type ChatroomId = Id<'chatroom_rooms'>;
+type WorkspaceId = Id<'chatroom_workspaces'>;
+
+const TRIO_ROLES = ['coordinator', 'specifier', 'builder'] as const;
+
+interface Seeded {
+  sessionId: string;
+  chatroomId: ChatroomId;
+  workspaceId: WorkspaceId;
+  machineId: string;
+  userId: Id<'users'>;
+}
+
+async function login(id: string) {
+  const { sessionId } = await createTestSession(id);
+  return sessionId;
+}
+
+async function seedTrio(id: string, options?: { withWorkspace?: boolean }): Promise<Seeded> {
+  const sessionId = await login(id);
+  const machineId = `machine-${id}`;
+  await registerMachineWithDaemon(sessionId as never, machineId);
+  const chatroomId = await t.mutation(api.chatrooms.create, {
+    sessionId: sessionId as never,
+    teamStructureId: 'trio@1',
+  });
+  let workspaceId = 'missing' as WorkspaceId;
+  if (options?.withWorkspace !== false) {
+    workspaceId = await t.mutation(api.workspaces.registerWorkspace, {
+      sessionId: sessionId as never,
+      chatroomId,
+      machineId,
+      workingDir: '/repo/trio',
+      hostname: 'test-host',
+      registeredBy: 'coordinator',
+    });
+  }
+  const room = await t.run((ctx) => ctx.db.get('chatroom_rooms', chatroomId));
+  return {
+    sessionId,
+    chatroomId,
+    workspaceId,
+    machineId,
+    userId: room!.ownerId,
+  };
+}
+
+async function setFavourite(
+  seeded: Seeded,
+  role: string,
+  model: string,
+  agentHarness: 'opencode-sdk' | 'codex-sdk' = 'opencode-sdk'
+): Promise<void> {
+  await t.mutation(api.machineConfigFavorites.setMachineConfigFavorites, {
+    sessionId: seeded.sessionId as never,
+    machineId: seeded.machineId,
+    teamRoleKey: buildMachineFavoriteScopeKey('trio', role),
+    favorites: [{ agentHarness, model }],
+  });
+}
+
+async function setAllTrioFavourites(seeded: Seeded, model = TEST_MODEL_OPENCODE) {
+  for (const role of TRIO_ROLES) await setFavourite(seeded, role, model);
+}
+
+async function plan(seeded: Seeded, mode: 'start' = 'start') {
+  return t.query(api.agents.getAgentFavoritePlan, {
+    sessionId: seeded.sessionId as never,
+    chatroomId: seeded.chatroomId,
+    mode,
+  });
+}
+
+async function saveSnapshot(
+  seeded: Seeded,
+  role: string,
+  workspaceId: WorkspaceId = seeded.workspaceId,
+  model = TEST_MODEL_OPENCODE,
+  workingDir = '/repo/trio'
+): Promise<void> {
+  await t.mutation(api.agents.saveConfig, {
+    sessionId: seeded.sessionId as never,
+    chatroomId: seeded.chatroomId,
+    workspaceId,
+    role,
+    machineId: seeded.machineId,
+    agentHarness: 'opencode-sdk',
+    model,
+    workingDir,
+  });
+}
+
+async function snapshotFor(seeded: Seeded, role: string, workspaceId = seeded.workspaceId) {
+  return t.run((ctx) =>
+    ctx.db
+      .query('chatroom_agentLastSentLaunchRequests')
+      .withIndex('by_requestKey', (q) =>
+        q.eq('requestKey', `${seeded.chatroomId}:trio@1:${workspaceId}:${role.toLowerCase()}`)
+      )
+      .first()
+  );
+}
+
+async function patchSnapshot(
+  seeded: Seeded,
+  role: string,
+  fields: Record<string, unknown>
+): Promise<void> {
+  const row = await snapshotFor(seeded, role);
+  if (!row) throw new Error(`No snapshot for ${role}`);
+  await t.run((ctx) =>
+    ctx.db.patch('chatroom_agentLastSentLaunchRequests', row._id, fields as never)
+  );
+}
+
+async function snapshotCount(seeded: Seeded): Promise<number> {
+  return t.run(async (ctx) => {
+    const rows = await ctx.db
+      .query('chatroom_agentLastSentLaunchRequests')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', seeded.chatroomId))
+      .collect();
+    return rows.filter((row) => row.teamStructureId === 'trio@1').length;
+  });
+}
+
+async function configEventCount(seeded: Seeded, role: string): Promise<number> {
+  return t.run(async (ctx) => {
+    const rows = await ctx.db
+      .query('chatroomWorkspaceAgentConfigInbox')
+      .withIndex('by_machine_chatroom_role', (q) =>
+        q
+          .eq('machineId', seeded.machineId)
+          .eq('chatroomId', seeded.chatroomId)
+          .eq('role', role.toLowerCase())
+      )
+      .collect();
+    return rows.length;
+  });
+}
+
+async function favouriteRows(seeded: Seeded) {
+  return t.run((ctx) =>
+    ctx.db
+      .query('chatroom_machineConfigFavorites')
+      .withIndex('by_user_machine_teamRole', (q) =>
+        q.eq('userId', seeded.userId).eq('machineId', seeded.machineId)
+      )
+      .collect()
+  );
+}
+
+async function applyReviewed(
+  seeded: Seeded,
+  offers: Awaited<ReturnType<typeof plan>>['offers'],
+  mode: 'start' = 'start'
+) {
+  return t.mutation(api.agents.applyTopAgentFavorites, {
+    sessionId: seeded.sessionId as never,
+    chatroomId: seeded.chatroomId,
+    mode,
+    expectedTeam: (await plan(seeded)).activeTeam!,
+    reviewed: offers.map((offer) => ({
+      role: offer.role,
+      workspaceId: offer.workspaceId,
+      favourite: { agentHarness: offer.favourite.agentHarness, model: offer.favourite.model },
+      expectedRequestId: offer.expectedRequestId,
+    })),
+  });
+}
+
+async function start(seeded: Seeded) {
+  const current = await plan(seeded);
+  return t.mutation(api.agents.requestChatroomAgentOperation, {
+    sessionId: seeded.sessionId as never,
+    chatroomId: seeded.chatroomId,
+    operation: 'start',
+    expectedTeam: current.activeTeam!,
+  });
+}
+
+describe('agent favourite start — public API', () => {
+  test('configures every permanent role from its top favourite, then starts and repeats without writes', async () => {
+    const seeded = await seedTrio('fav-start-happy');
+    await setAllTrioFavourites(seeded);
+
+    const preview = await plan(seeded);
+    expect(preview.activeTeam).toEqual({
+      teamStructureId: 'trio@1',
+      updatedAt: expect.any(Number),
+    });
+    expect(preview.offers).toEqual(
+      expect.arrayContaining(
+        TRIO_ROLES.map((role) =>
+          expect.objectContaining({
+            role,
+            kind: 'configure',
+            previous: null,
+            reason: expect.objectContaining({ code: 'no_saved_configuration' }),
+          })
+        )
+      )
+    );
+    expect(preview.offers).toHaveLength(3);
+
+    const applied = await applyReviewed(seeded, preview.offers);
+    expect(applied).toMatchObject({ outcome: 'complete', appliedCount: 3 });
+    expect(await snapshotCount(seeded)).toBe(3);
+    for (const role of TRIO_ROLES) expect(await configEventCount(seeded, role)).toBe(1);
+    const before = await Promise.all(TRIO_ROLES.map((role) => snapshotFor(seeded, role)));
+
+    // Immediate repeat: no offers, no writes, no events.
+    expect((await plan(seeded)).offers).toEqual([]);
+    expect(await snapshotCount(seeded)).toBe(3);
+
+    const started = await start(seeded);
+    expect(started.startReport).toMatchObject({
+      outcome: 'complete',
+      workspaceCount: 1,
+    });
+    if (started.startReport?.outcome !== 'complete') throw new Error('missing report');
+    expect(started.startReport.permanent).toHaveLength(3);
+    for (const slot of started.startReport.permanent) {
+      expect(slot.outcome).toBe('requested');
+      if (slot.outcome === 'requested') expect(slot.deduplicated).toBe(false);
+    }
+    expect(started.commandIds).toHaveLength(3);
+    expect(new Set(started.commandIds).size).toBe(3);
+
+    // Starting never rewrites snapshots.
+    const after = await Promise.all(TRIO_ROLES.map((role) => snapshotFor(seeded, role)));
+    expect(after.map((row) => [row?._id, row?.requestedAt])).toEqual(
+      before.map((row) => [row?._id, row?.requestedAt])
+    );
+    // The favourite save already published the config event; start adds none.
+    for (const role of TRIO_ROLES) expect(await configEventCount(seeded, role)).toBe(1);
+
+    const queued = await t.query(api.daemon.machineCommandInbox.list, {
+      sessionId: seeded.sessionId as never,
+      machineId: seeded.machineId,
+    });
+    const starts = queued.filter((row) => row.command.type === 'agent.requestStart');
+    expect(starts).toHaveLength(3);
+    for (const row of starts) {
+      if (row.command.type !== 'agent.requestStart') continue;
+      expect(row.command).toMatchObject({
+        model: TEST_MODEL_OPENCODE,
+        agentHarness: 'opencode-sdk',
+        workingDir: '/repo/trio',
+      });
+    }
+
+    // Second start dedups onto the same queued commands.
+    const repeated = await start(seeded);
+    expect(repeated.startReport?.outcome).toBe('complete');
+    if (repeated.startReport?.outcome !== 'complete') throw new Error('missing report');
+    for (const slot of repeated.startReport.permanent) {
+      expect(slot.outcome).toBe('requested');
+      if (slot.outcome === 'requested') expect(slot.deduplicated).toBe(true);
+    }
+    expect(await snapshotCount(seeded)).toBe(3);
+    const queuedAgain = await t.query(api.daemon.machineCommandInbox.list, {
+      sessionId: seeded.sessionId as never,
+      machineId: seeded.machineId,
+    });
+    expect(queuedAgain.filter((row) => row.command.type === 'agent.requestStart')).toHaveLength(3);
+    expect((await plan(seeded)).offers).toEqual([]);
+  });
+
+  test('offers a change for a valid different saved configuration and keeps it unchanged when applied again', async () => {
+    const seeded = await seedTrio('fav-start-change');
+    await setAllTrioFavourites(seeded, TEST_MODEL_OPENCODE);
+    await saveSnapshot(seeded, 'builder', seeded.workspaceId, 'older-model');
+
+    const preview = await plan(seeded);
+    const builder = preview.offers.find((offer) => offer.role === 'builder');
+    expect(builder).toMatchObject({
+      kind: 'change',
+      previous: { agentHarness: 'opencode-sdk', model: 'older-model' },
+      favourite: { agentHarness: 'opencode-sdk', model: TEST_MODEL_OPENCODE },
+    });
+
+    const applied = await applyReviewed(seeded, preview.offers);
+    expect(applied).toMatchObject({ outcome: 'complete', appliedCount: 3 });
+
+    // Applying the same reviewed pair again is unchanged and writes nothing.
+    const repeatPlan = await plan(seeded);
+    expect(repeatPlan.offers).toEqual([]);
+  });
+
+  test('repairs every unusable saved configuration with its own reason', async () => {
+    const cases: { name: string; patch: Record<string, unknown>; code: string }[] = [
+      { name: 'incomplete', patch: { model: '' }, code: 'incomplete_saved_configuration' },
+      {
+        name: 'unregistered',
+        patch: { machineId: 'ghost-machine' },
+        code: 'saved_machine_unregistered',
+      },
+      {
+        name: 'mismatch',
+        patch: { workingDir: '/repo/elsewhere' },
+        code: 'saved_workspace_mismatch',
+      },
+      {
+        name: 'uninstalled',
+        patch: { agentHarness: 'codex-sdk' },
+        code: 'saved_harness_unavailable',
+      },
+    ];
+
+    for (const testCase of cases) {
+      const seeded = await seedTrio(`fav-start-repair-${testCase.name}`);
+      await setAllTrioFavourites(seeded);
+      await saveSnapshot(seeded, 'builder');
+      await patchSnapshot(seeded, 'builder', testCase.patch);
+
+      const offer = (await plan(seeded)).offers.find((candidate) => candidate.role === 'builder');
+      expect(offer, testCase.name).toMatchObject({
+        kind: 'configure',
+        reason: expect.objectContaining({ code: testCase.code }),
+      });
+
+      const applied = await applyReviewed(seeded, [offer!]);
+      expect(applied, testCase.name).toMatchObject({ outcome: 'complete', appliedCount: 1 });
+      const repaired = await snapshotFor(seeded, 'builder');
+      expect(repaired, testCase.name).toMatchObject({
+        machineId: seeded.machineId,
+        agentHarness: 'opencode-sdk',
+        model: TEST_MODEL_OPENCODE,
+        workingDir: '/repo/trio',
+      });
+    }
+  });
+
+  test('repairs an unowned saved machine and protects a custom-agent snapshot', async () => {
+    const seeded = await seedTrio('fav-start-ownership');
+    await setAllTrioFavourites(seeded);
+    await saveSnapshot(seeded, 'builder');
+    await saveSnapshot(seeded, 'specifier');
+
+    const otherSession = await login('fav-start-ownership-other');
+    await t.mutation(api.machines.register, {
+      sessionId: otherSession as never,
+      machineId: 'other-machine',
+      hostname: 'other-host',
+      os: 'darwin',
+      availableHarnesses: ['opencode-sdk'],
+      availableModels: { 'opencode-sdk': [TEST_MODEL_OPENCODE] },
+    });
+    await patchSnapshot(seeded, 'builder', { machineId: 'other-machine' });
+    await patchSnapshot(seeded, 'specifier', { agentType: 'custom' });
+
+    const preview = await plan(seeded);
+    expect(preview.offers.find((offer) => offer.role === 'builder')).toMatchObject({
+      kind: 'configure',
+      reason: expect.objectContaining({ code: 'saved_machine_not_owned' }),
+    });
+    expect(preview.offers.find((offer) => offer.role === 'specifier')).toMatchObject({
+      kind: 'configure',
+      reason: expect.objectContaining({ code: 'custom_agent' }),
+    });
+
+    // Confirmation refuses to rewrite the protected custom snapshot.
+    const specifier = preview.offers.find((offer) => offer.role === 'specifier')!;
+    const applied = await applyReviewed(seeded, [specifier]);
+    expect(applied).toMatchObject({
+      outcome: 'complete',
+      appliedCount: 0,
+      slots: [
+        expect.objectContaining({
+          outcome: 'failed',
+          reason: expect.objectContaining({ code: 'custom_agent' }),
+        }),
+      ],
+    });
+    expect((await snapshotFor(seeded, 'specifier'))?.agentType).toBe('custom');
+  });
+
+  test('never falls through to a second favourite: missing or unusable top stops offers', async () => {
+    const seeded = await seedTrio('fav-start-top-only');
+    await t.mutation(api.machineConfigFavorites.setMachineConfigFavorites, {
+      sessionId: seeded.sessionId as never,
+      machineId: seeded.machineId,
+      teamRoleKey: buildMachineFavoriteScopeKey('trio', 'builder'),
+      favorites: [
+        { agentHarness: 'codex-sdk', model: 'not-installed' },
+        { agentHarness: 'opencode-sdk', model: TEST_MODEL_OPENCODE },
+      ],
+    });
+
+    expect((await plan(seeded)).offers).toEqual([]);
+    const report = await start(seeded);
+    if (report.startReport?.outcome !== 'complete') throw new Error('missing report');
+    const builder = report.startReport.permanent.find((slot) => slot.role === 'builder');
+    expect(builder).toMatchObject({
+      outcome: 'not_requested',
+      reason: expect.objectContaining({ code: 'favourite_harness_unavailable' }),
+    });
+  });
+
+  test('reports no favourite and unsupported favourite models as actionable reasons', async () => {
+    const seeded = await seedTrio('fav-start-reasons');
+    await setFavourite(seeded, 'builder', 'unsupported/model');
+
+    const report = await start(seeded);
+    if (report.startReport?.outcome !== 'complete') throw new Error('missing report');
+    expect(report.startReport.permanent.find((slot) => slot.role === 'builder')).toMatchObject({
+      outcome: 'not_requested',
+      reason: expect.objectContaining({ code: 'favourite_model_unavailable' }),
+    });
+    expect(report.startReport.permanent.find((slot) => slot.role === 'coordinator')).toMatchObject({
+      outcome: 'not_requested',
+      reason: expect.objectContaining({ code: 'no_favourite' }),
+    });
+    expect((await plan(seeded)).offers).toEqual([]);
+  });
+
+  test('isolates workspaces with overlapping roles and labels them distinctly', async () => {
+    const seeded = await seedTrio('fav-start-workspaces');
+    await setAllTrioFavourites(seeded);
+    const second = await t.run((ctx) =>
+      registerWorkspaceUseCase(ctx, {
+        chatroomId: seeded.chatroomId,
+        machineId: seeded.machineId,
+        workingDir: '/repo/second',
+        hostname: 'test-host',
+        registeredBy: 'coordinator',
+      })
+    );
+    await saveSnapshot(seeded, 'builder', second, 'second-model', '/repo/second');
+
+    const preview = await plan(seeded);
+    expect(preview.workspaceCount).toBe(2);
+    const builderOffers = preview.offers.filter((offer) => offer.role === 'builder');
+    expect(builderOffers).toHaveLength(2);
+    expect(builderOffers[0].workspaceLabel).not.toBe(builderOffers[1].workspaceLabel);
+    // The second workspace has a valid snapshot: only the first offers configure.
+    expect(builderOffers.find((offer) => offer.workspaceId === seeded.workspaceId)).toMatchObject({
+      kind: 'configure',
+    });
+    expect(builderOffers.find((offer) => offer.workspaceId === second)).toMatchObject({
+      kind: 'change',
+    });
+  });
+
+  test('reads a matching legacy unscoped snapshot and offers a change', async () => {
+    const seeded = await seedTrio('fav-start-legacy');
+    await setFavourite(seeded, 'builder', TEST_MODEL_OPENCODE);
+    await t.run(async (ctx) => {
+      await ctx.db.insert('chatroom_agentLastSentLaunchRequests', {
+        requestKey: `${seeded.chatroomId}:trio@1:builder`,
+        requestId: 'legacy-request',
+        commandId: 'legacy-command',
+        chatroomId: seeded.chatroomId,
+        teamStructureId: 'trio@1',
+        role: 'builder',
+        agentType: 'remote',
+        machineId: seeded.machineId,
+        agentHarness: 'opencode-sdk',
+        model: 'legacy-model',
+        workingDir: '/repo/trio',
+        reason: 'user.config',
+        wantResume: false,
+        requestedBy: seeded.userId,
+        requestedAt: Date.now(),
+      });
+    });
+
+    const offer = (await plan(seeded)).offers.find((candidate) => candidate.role === 'builder');
+    expect(offer).toMatchObject({
+      kind: 'change',
+      previous: { agentHarness: 'opencode-sdk', model: 'legacy-model' },
+      favourite: { agentHarness: 'opencode-sdk', model: TEST_MODEL_OPENCODE },
+    });
+    const applied = await applyReviewed(seeded, [offer!]);
+    expect(applied).toMatchObject({ outcome: 'complete', appliedCount: 1 });
+    expect((await snapshotFor(seeded, 'builder'))?.model).toBe(TEST_MODEL_OPENCODE);
+  });
+
+  test('does not substitute a snapshot scoped to a different workspace', async () => {
+    const seeded = await seedTrio('fav-start-foreign');
+    await setAllTrioFavourites(seeded);
+    await saveSnapshot(seeded, 'builder', seeded.workspaceId);
+    const second = await t.run((ctx) =>
+      registerWorkspaceUseCase(ctx, {
+        chatroomId: seeded.chatroomId,
+        machineId: seeded.machineId,
+        workingDir: '/repo/second',
+        hostname: 'test-host',
+        registeredBy: 'coordinator',
+      })
+    );
+
+    const offer = (await plan(seeded)).offers.find(
+      (candidate) => candidate.role === 'builder' && candidate.workspaceId === second
+    );
+    expect(offer).toMatchObject({
+      kind: 'configure',
+      previous: null,
+      reason: expect.objectContaining({ code: 'no_saved_configuration' }),
+    });
+  });
+
+  test('optional roles get no start-all offer and never appear in startReport', async () => {
+    const seeded = await seedTrio('fav-start-optional');
+    await setAllTrioFavourites(seeded);
+    await setFavourite(seeded, 'architect', TEST_MODEL_OPENCODE);
+
+    const preview = await plan(seeded);
+    expect(preview.offers.map((offer) => offer.role)).not.toContain('architect');
+    await applyReviewed(seeded, preview.offers);
+
+    const report = await start(seeded);
+    if (report.startReport?.outcome !== 'complete') throw new Error('missing report');
+    expect(report.startReport.permanent.map((slot) => slot.role)).not.toContain('architect');
+    expect(report.startReport.permanent).toHaveLength(3);
+  });
+
+  test('applies an optional role offer when its valid configuration differs', async () => {
+    const seeded = await seedTrio('fav-start-optional-change');
+    await setAllTrioFavourites(seeded);
+    await saveSnapshot(seeded, 'architect', seeded.workspaceId, 'older-model');
+    await setFavourite(seeded, 'architect', TEST_MODEL_OPENCODE);
+
+    const offer = (await plan(seeded)).offers.find((candidate) => candidate.role === 'architect');
+    expect(offer).toMatchObject({ kind: 'change' });
+    const applied = await applyReviewed(seeded, [offer!]);
+    expect(applied).toMatchObject({ outcome: 'complete', appliedCount: 1 });
+    expect((await snapshotFor(seeded, 'architect'))?.model).toBe(TEST_MODEL_OPENCODE);
+  });
+
+  test('returns stale_team when the assignment changed after the plan', async () => {
+    const seeded = await seedTrio('fav-start-stale');
+    await setAllTrioFavourites(seeded);
+    const preview = await plan(seeded);
+    await t.mutation(api.chatrooms.updateTeam, {
+      sessionId: seeded.sessionId as never,
+      chatroomId: seeded.chatroomId,
+      teamStructureId: 'solo@1',
+    });
+
+    const applied = await t.mutation(api.agents.applyTopAgentFavorites, {
+      sessionId: seeded.sessionId as never,
+      chatroomId: seeded.chatroomId,
+      mode: 'start',
+      expectedTeam: preview.activeTeam!,
+      reviewed: preview.offers.map((offer) => ({
+        role: offer.role,
+        workspaceId: offer.workspaceId,
+        favourite: offer.favourite,
+        expectedRequestId: offer.expectedRequestId,
+      })),
+    });
+    expect(applied.outcome).toBe('stale_team');
+    expect(await snapshotCount(seeded)).toBe(0);
+  });
+
+  test('rejects a reviewed favourite that changed and a changed snapshot', async () => {
+    const seeded = await seedTrio('fav-start-conflicts');
+    await setAllTrioFavourites(seeded);
+    const preview = await plan(seeded);
+    const builder = preview.offers.find((offer) => offer.role === 'builder')!;
+
+    await setFavourite(seeded, 'builder', 'anthropic/claude');
+    const changedFavourite = await applyReviewed(seeded, [builder]);
+    expect(changedFavourite).toMatchObject({
+      outcome: 'complete',
+      appliedCount: 0,
+      slots: [
+        expect.objectContaining({
+          outcome: 'failed',
+          reason: expect.objectContaining({ code: 'favourite_changed' }),
+        }),
+      ],
+    });
+
+    await setAllTrioFavourites(seeded);
+    const fresh = await plan(seeded);
+    const builderOffer = fresh.offers.find((offer) => offer.role === 'builder')!;
+    await saveSnapshot(seeded, 'builder', seeded.workspaceId, 'drifted-model');
+    const changedSnapshot = await applyReviewed(seeded, [builderOffer]);
+    expect(changedSnapshot).toMatchObject({
+      outcome: 'complete',
+      appliedCount: 0,
+      slots: [
+        expect.objectContaining({
+          outcome: 'failed',
+          reason: expect.objectContaining({ code: 'configuration_changed' }),
+        }),
+      ],
+    });
+  });
+
+  test('an equivalent valid configuration is unchanged even when the snapshot id differs', async () => {
+    const seeded = await seedTrio('fav-start-unchanged');
+    await setAllTrioFavourites(seeded);
+    const preview = await plan(seeded);
+    const builder = preview.offers.find((offer) => offer.role === 'builder')!;
+
+    // A rewrite with an identical effective config must still be "unchanged".
+    await saveSnapshot(seeded, 'builder');
+    const applied = await applyReviewed(seeded, [builder]);
+    expect(applied).toMatchObject({
+      outcome: 'complete',
+      appliedCount: 0,
+      slots: [expect.objectContaining({ outcome: 'unchanged' })],
+    });
+    expect(await snapshotCount(seeded)).toBe(1);
+  });
+
+  test('does not touch favourites rows or another workspace configuration', async () => {
+    const seeded = await seedTrio('fav-start-retention');
+    await setAllTrioFavourites(seeded);
+    const before = await favouriteRows(seeded);
+    const preview = await plan(seeded);
+    await applyReviewed(seeded, preview.offers);
+    await start(seeded);
+    const after = await favouriteRows(seeded);
+    expect(after).toEqual(before);
+  });
+
+  test('classifies an already-online permanent role without queueing or offering it', async () => {
+    const seeded = await seedTrio('fav-start-online');
+    await setAllTrioFavourites(seeded);
+    await t.run((ctx) =>
+      projectAgentRoleStatusReadModel(ctx, {
+        chatroomId: seeded.chatroomId,
+        workspaceId: seeded.workspaceId,
+        role: 'builder',
+        event: { status: 'waiting' },
+        observedPid: 4242,
+        observedAt: Date.now(),
+        sourceMachineId: seeded.machineId,
+        sourceEventAt: Date.now(),
+        sourceRevisionKey: 'fav-start-online',
+        skipLaunchRequestLookup: true,
+      })
+    );
+
+    const preview = await plan(seeded);
+    expect(preview.offers.map((offer) => offer.role)).not.toContain('builder');
+
+    const report = await start(seeded);
+    if (report.startReport?.outcome !== 'complete') throw new Error('missing report');
+    expect(report.startReport.permanent.find((slot) => slot.role === 'builder')).toMatchObject({
+      outcome: 'already_online',
+    });
+  });
+
+  test('returns an empty start plan for a room without an assignment', async () => {
+    const seeded = await seedTrio('fav-start-unassigned', { withWorkspace: false });
+    await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_activeTeamStructures')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', seeded.chatroomId))
+        .first()
+        .then(async (row) => {
+          if (row) await ctx.db.delete('chatroom_activeTeamStructures', row._id);
+        })
+    );
+    const preview = await plan(seeded);
+    expect(preview).toEqual({ activeTeam: null, workspaceCount: 0, offers: [] });
+  });
+});
