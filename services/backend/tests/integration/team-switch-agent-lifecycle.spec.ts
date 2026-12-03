@@ -661,6 +661,52 @@ describe('team switch agent lifecycle', () => {
     expect(await markedCommands(chatroomId)).not.toHaveLength(0);
   });
 
+  test('a confirmed switch carrying a pre-competition token conflicts without writes', async () => {
+    const { sessionId, chatroomId } = await setup('tsw-confirmed-race');
+    const machineId = unique('machine');
+    await registerMachine(sessionId, machineId);
+    const workspaceId = await registerWorkspace(chatroomId, machineId, '/test/confirmed-race');
+    await seedStatusRow({
+      chatroomId,
+      role: 'builder',
+      status: 'working',
+      machineId,
+      workspaceId,
+      observedPid: 777,
+    });
+
+    // The guarded confirmation token is captured while the room is still duo.
+    const idle = await switchIfIdle(sessionId, chatroomId, 'solo@1');
+    expect(idle.outcome).toBe('confirmation_required');
+    if (idle.outcome !== 'confirmation_required') throw new Error('expected confirmation');
+    const token = idle.activeTeam;
+
+    // A competing switch commits first and moves the assignment token.
+    const competing = await switchTeam(sessionId, chatroomId, 'trio@1');
+    expect(competing.outcome).toBe('switched');
+    if (competing.outcome !== 'switched') throw new Error('expected switched');
+
+    // The stale confirmed call is a no-write conflict: the competing switch's
+    // assignment and marker stay exactly as committed.
+    const confirmed = await t.mutation(api.chatrooms.updateTeam, {
+      sessionId,
+      chatroomId,
+      teamStructureId: 'solo@1',
+      confirmation: 'confirmed',
+      expectedTeam: token,
+    });
+    expect(confirmed.outcome).toBe('conflict');
+
+    const active = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_activeTeamStructures')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .first()
+    );
+    expect(active?.teamStructureId).toBe('trio@1');
+    expect(active?.updatedAt).toBe(competing.activeTeam.updatedAt);
+  });
+
   test('both deterministic start/switch orderings hold', async () => {
     // Start then switch: the queued start is removed by the switch.
     const first = await setup('tsw-order-start-first');
