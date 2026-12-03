@@ -149,7 +149,16 @@ export function useStartAgentsWithFavorites({
   );
 
   const finish = useCallback(
-    async (count: number, expectedTeam: AssignmentToken | null, fromDialog: boolean) => {
+    // fallow-ignore-next-line complexity
+    async (
+      count: number,
+      expectedTeam: AssignmentToken | null,
+      fromDialog: boolean,
+      attempt?: number
+    ) => {
+      // A start that settles after unmount, cancel or a room change must not run
+      // against the old surface (or a replacement callback with a stale token).
+      if (attempt !== undefined && attemptRef.current !== attempt) return;
       setStartedFromDialog(fromDialog);
       moveTo('starting');
       try {
@@ -243,6 +252,9 @@ export function useStartAgentsWithFavorites({
       void finish(0, null, true);
       return;
     }
+    // Capture the attempt before awaiting: unmount, cancel or a room change bumps
+    // the generation, and a late result must be dropped before any state change.
+    const attempt = attemptRef.current;
     moveTo('applying');
     try {
       const result = await applyFavourites({
@@ -256,6 +268,7 @@ export function useStartAgentsWithFavorites({
           expectedRequestId: offer.expectedRequestId,
         })),
       });
+      if (attemptRef.current !== attempt) return;
       if (result.outcome === 'stale_team') {
         activeTeamRef.current = result.activeTeam;
         moveTo('stale-team');
@@ -279,8 +292,9 @@ export function useStartAgentsWithFavorites({
         moveTo('apply-error');
         return;
       }
-      void finish(result.appliedCount, token, true);
+      void finish(result.appliedCount, token, true, attempt);
     } catch (error) {
+      if (attemptRef.current !== attempt) return;
       setFailures(
         offers.map((offer) => ({
           role: offer.role,
@@ -296,12 +310,12 @@ export function useStartAgentsWithFavorites({
 
   const startWithCurrent = useCallback(() => {
     if (phaseRef.current !== 'prompt') return;
-    void finish(0, activeTeamRef.current, true);
+    void finish(0, activeTeamRef.current, true, attemptRef.current);
   }, [finish]);
 
   const startAnyway = useCallback(() => {
     if (phaseRef.current !== 'apply-error') return;
-    void finish(appliedRef.current, activeTeamRef.current, true);
+    void finish(appliedRef.current, activeTeamRef.current, true, attemptRef.current);
   }, [finish]);
 
   const recheck = useCallback(() => {

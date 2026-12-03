@@ -422,6 +422,64 @@ describe('useStartAgentsWithFavorites', () => {
     expect(start).not.toHaveBeenCalled();
   });
 
+  it('does not start when the apply resolves after unmount', async () => {
+    mocks.query.mockResolvedValue(plan([offer()]));
+    let resolveApply!: (value: unknown) => void;
+    mocks.apply.mockReturnValue(new Promise((done) => (resolveApply = done)));
+    const { result, start, unmount } = renderFlow();
+    await act(async () => result.current.requestStart());
+    expect(result.current.phase).toBe('prompt');
+
+    act(() => {
+      void result.current.dialogProps.onUseFavourites();
+    });
+    unmount();
+
+    await act(async () =>
+      resolveApply({
+        outcome: 'complete',
+        appliedCount: 1,
+        slots: [
+          {
+            workspaceId: 'ws-1',
+            workspaceLabel: 'laptop:/repo',
+            role: 'builder',
+            outcome: 'saved',
+          },
+        ],
+      })
+    );
+    await act(async () => {});
+
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('does not start when the apply rejects after the chatroom changes', async () => {
+    mocks.query.mockResolvedValue(plan([offer()]));
+    let rejectApply!: (error: unknown) => void;
+    mocks.apply.mockReturnValue(new Promise((_, reject) => (rejectApply = reject)));
+    const start = vi.fn().mockResolvedValue(undefined);
+    const { result, rerender } = renderHook(
+      ({ chatroomId }: { chatroomId: string }) => {
+        const flow = useStartAgentsWithFavorites({ chatroomId, start });
+        return flow;
+      },
+      { initialProps: { chatroomId: 'room-1' } }
+    );
+    await act(async () => result.current.requestStart());
+    expect(result.current.phase).toBe('prompt');
+
+    act(() => {
+      void result.current.dialogProps.onUseFavourites();
+    });
+    rerender({ chatroomId: 'room-2' });
+
+    await act(async () => rejectApply(new Error('network down')));
+    await act(async () => {});
+
+    expect(start).not.toHaveBeenCalled();
+  });
+
   it('returns to idle and logs when the start action rejects', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     mocks.query.mockResolvedValue(plan([]));
