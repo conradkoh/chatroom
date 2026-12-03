@@ -425,6 +425,131 @@ async function spawnIntoRoom(options?: {
   return { service, docker, target, hostSpawn, ...handle, result: await spawning };
 }
 
+describe('pi-sdk system prompt and delivery observation', () => {
+  beforeEach(() => {
+    mockCreateAgentSession.mockReset();
+    mockCreateAgentSession.mockResolvedValue({ session: stubAgentSession() });
+    mockModelRuntimeCreate.mockReset();
+    mockModelRuntimeCreate.mockResolvedValue(makeModelRuntime([BIG_PICKLE]));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  it('observes the host system override and the full transport prompt of the accepted turn', async () => {
+    const agentSession = stubAgentSession();
+    agentSession.prompt.mockResolvedValueOnce(undefined);
+    mockCreateAgentSession.mockResolvedValue({ session: agentSession });
+    const service = new PiSdkAgentService({
+      execSync: vi.fn(),
+      spawn: vi.fn().mockReturnValue(makeFakeChild()),
+      kill: vi.fn(),
+    });
+    const onSystemPromptObserved = vi.fn();
+    const onDeliveryObserved = vi.fn();
+
+    const result = await service.spawn({
+      workingDir: '/tmp',
+      systemPrompt: 'you are a helpful builder',
+      prompt: createSpawnPrompt('bootstrap'),
+      model: 'opencode/big-pickle',
+      context: { machineId: 'm', chatroomId: 'c', role: 'builder' },
+      resolvedConvexUrl: 'http://localhost:3210',
+      deferInitialTurn: true,
+      onSystemPromptObserved,
+    });
+
+    expect(onSystemPromptObserved).toHaveBeenCalledTimes(1);
+    expect(onSystemPromptObserved).toHaveBeenCalledWith({
+      observedAt: expect.any(Number),
+      body: { kind: 'dedicated_system', text: 'you are a helpful builder' },
+    });
+
+    const beforeResume = Date.now();
+    await service.resumeTurn(result.pid, 'TASK', onDeliveryObserved);
+    await vi.waitFor(() => expect(onDeliveryObserved).toHaveBeenCalledTimes(1));
+    const afterSettle = Date.now();
+
+    expect(onDeliveryObserved).toHaveBeenCalledWith({
+      text: 'you are a helpful builder\n\nTASK',
+      observedAt: expect.any(Number),
+    });
+    expect(onDeliveryObserved.mock.calls[0]![0].text).toBe(
+      agentSession.prompt.mock.calls[0]![0] as string
+    );
+    expect(onDeliveryObserved.mock.calls[0]![0].observedAt).toBeGreaterThanOrEqual(beforeResume);
+    expect(onDeliveryObserved.mock.calls[0]![0].observedAt).toBeLessThanOrEqual(afterSettle);
+  });
+
+  it('reports no delivery when the transport prompt rejects, and still surfaces the spawn error', async () => {
+    const agentSession = stubAgentSession();
+    agentSession.prompt.mockRejectedValueOnce(new Error('provider down'));
+    mockCreateAgentSession.mockResolvedValue({ session: agentSession });
+    const service = new PiSdkAgentService({
+      execSync: vi.fn(),
+      spawn: vi.fn().mockReturnValue(makeFakeChild()),
+      kill: vi.fn(),
+    });
+    const onDeliveryObserved = vi.fn();
+
+    const result = await service.spawn({
+      workingDir: '/tmp',
+      systemPrompt: 'sys',
+      prompt: createSpawnPrompt('bootstrap'),
+      model: 'opencode/big-pickle',
+      context: { machineId: 'm', chatroomId: 'c', role: 'builder' },
+      resolvedConvexUrl: 'http://localhost:3210',
+      deferInitialTurn: true,
+    });
+    const onExit = vi.fn();
+    result.onExit(onExit);
+
+    await service.resumeTurn(result.pid, 'TASK', onDeliveryObserved);
+
+    await vi.waitFor(() =>
+      expect(onExit).toHaveBeenCalledWith(expect.objectContaining({ code: 1 }))
+    );
+    expect(onDeliveryObserved).not.toHaveBeenCalled();
+  });
+
+  it('observes the room --system-prompt after get_state readiness', async () => {
+    const onSystemPromptObserved = vi.fn();
+    const { result } = await spawnIntoRoom({ spawnOptions: { onSystemPromptObserved } });
+
+    expect(onSystemPromptObserved).toHaveBeenCalledTimes(1);
+    expect(onSystemPromptObserved).toHaveBeenCalledWith({
+      observedAt: expect.any(Number),
+      body: { kind: 'dedicated_system', text: 'you are a helpful builder' },
+    });
+    expect(result.harnessSessionId).toBe('pi-room-1');
+  });
+
+  it('reports nothing when the room get_state fails', async () => {
+    const docker = createFakeDockerCli();
+    const onSystemPromptObserved = vi.fn();
+    const service = new PiSdkAgentService({
+      execSync: vi.fn(),
+      spawn: vi.fn(),
+      kill: exitingKill(),
+      breakoutTargets: { resolve: async () => roomTarget() },
+      breakoutDocker: docker,
+    });
+
+    const spawning = service.spawn(piSpawnOptions({ onSystemPromptObserved }));
+    await vi.waitFor(() => expect(docker.children).toHaveLength(1));
+    const handle = attachRoomChild(docker);
+    await vi.waitFor(() => expect(handle.sent().at(-1)?.['type']).toBe('get_state'));
+    handle.print({
+      id: handle.sent().at(-1)?.['id'],
+      type: 'response',
+      command: 'get_state',
+      success: false,
+      error: 'not ready',
+    });
+
+    await expect(spawning).rejects.toThrow(/get_state failed/);
+    expect(onSystemPromptObserved).not.toHaveBeenCalled();
+  });
+});
+
 describe('breakout room targets (pi-sdk)', () => {
   /**
    * The room's env is built from the daemon's own environment, so a run inside a Claude Code session

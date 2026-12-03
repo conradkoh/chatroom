@@ -12,12 +12,25 @@ import type { TimelineEvent } from '../../timeline/types';
 export interface TimelineEventRowProps {
   event: TimelineEvent;
   chatroomId: string;
+  /** Confirmed by the availability query; only ever set for an eager user row. */
+  promptRecordAvailable?: boolean;
 }
 
-function renderTimelineEventCell(event: TimelineEvent, chatroomId: string): ReactNode {
+// fallow-ignore-next-line complexity
+function renderTimelineEventCell(
+  event: TimelineEvent,
+  chatroomId: string,
+  promptRecordAvailable?: boolean
+): ReactNode {
   switch (event.kind) {
     case 'user_message':
-      return <TimelineUserMessage message={event.message} chatroomId={chatroomId} />;
+      return (
+        <TimelineUserMessage
+          message={event.message}
+          chatroomId={chatroomId}
+          {...(promptRecordAvailable !== undefined ? { promptRecordAvailable } : {})}
+        />
+      );
     case 'context':
       return <TimelineContextMessage message={event.message} />;
     case 'team_message':
@@ -45,10 +58,11 @@ function renderTimelineEventCell(event: TimelineEvent, chatroomId: string): Reac
 export const TimelineEventRow = memo(function TimelineEventRow({
   event,
   chatroomId,
+  promptRecordAvailable,
 }: TimelineEventRowProps) {
   return (
     <TimelineRowErrorBoundary messageId={event.message._id} content={event.message.content}>
-      {renderTimelineEventCell(event, chatroomId)}
+      {renderTimelineEventCell(event, chatroomId, promptRecordAvailable)}
     </TimelineRowErrorBoundary>
   );
 });

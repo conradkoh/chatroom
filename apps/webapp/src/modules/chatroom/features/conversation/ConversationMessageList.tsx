@@ -3,7 +3,15 @@
 // fallow-ignore-file complexity
 
 import { ChevronDown } from 'lucide-react';
-import { memo, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type ReactNode,
+} from 'react';
 
 import { ConversationJumpToTopButton } from './ConversationJumpToTopButton';
 import { useJumpToTop } from './hooks/useJumpToTop';
@@ -17,6 +25,11 @@ import {
   JUMP_TO_NEW_MESSAGES_GAP_PX,
   JUMP_TO_NEW_MESSAGES_Z_INDEX,
 } from '../../components/timeline/timelineVirtualizerConfig';
+import {
+  PromptAvailabilityProvider,
+  usePromptAvailability,
+} from '../../features/prompt-record/context/PromptAvailabilityContext';
+import { isPromptRecordCandidate } from '../../features/prompt-record/lib/promptRecordCandidate';
 import { useScrollController } from '../../hooks/useScrollController';
 import type { TimelineEvent } from '../../timeline/types';
 
@@ -25,27 +38,98 @@ import { ChatroomLoader } from '@/components/ui/chatroom-loader';
 const LOAD_MORE_THRESHOLD = 120;
 
 /**
- * Memoized timeline row. Its props are only the event and its index, so an append
- * (which leaves existing events and indexes unchanged) re-renders only the new row.
+ * Memoized timeline row. Its props are only the event, its index and a primitive
+ * availability flag, so an append (which leaves existing events and indexes
+ * unchanged) re-renders only the new row.
  */
 const ConversationRow = memo(function ConversationRow({
   event,
   index,
   chatroomId,
+  promptRecordAvailable,
 }: {
   event: TimelineEvent;
   index: number;
   chatroomId: string;
+  promptRecordAvailable?: boolean | undefined;
 }) {
   return (
     <div
       data-message-id={event.id}
       style={{ position: 'relative', zIndex: getTimelineVirtualRowZIndex(index) }}
     >
-      <TimelineEventRow event={event} chatroomId={chatroomId} />
+      <TimelineEventRow
+        event={event}
+        chatroomId={chatroomId}
+        {...(promptRecordAvailable !== undefined ? { promptRecordAvailable } : {})}
+      />
     </div>
   );
 });
+
+/**
+ * Mounts the eligibility provider when **any** row could ever ask about a record.
+ *
+ * The gate is "any shape candidate", not "any user row": a page made only of agent rows must
+ * still confirm the handoff whose details dialog asks for it (prd R1). Only the page-level
+ * requests are restricted to user ids, so a team row is never requested before its dialog
+ * opens. The static timeline harness (`src/app/test/timeline-handoff-collapse`) and the pinned
+ * conversation-list fixtures render without a Convex provider, so an unconditional provider
+ * would break them.
+ *
+ * `key={chatroomId}` makes a room change a remount, so an in-flight batch from the previous
+ * room can never merge into the next room's availability set.
+ */
+function MaybePromptAvailability({
+  chatroomId,
+  mountProvider,
+  children,
+}: {
+  chatroomId: string;
+  mountProvider: boolean;
+  /** Page-level request set, owned by `ConversationRows`; part of the mount contract. */
+  candidateMessageIds: readonly string[];
+  children: ReactNode;
+}) {
+  if (!mountProvider) return <>{children}</>;
+  return (
+    <PromptAvailabilityProvider key={chatroomId} chatroomId={chatroomId}>
+      {children}
+    </PromptAvailabilityProvider>
+  );
+}
+
+function ConversationRows({
+  events,
+  chatroomId,
+  candidateMessageIds,
+}: {
+  events: TimelineEvent[];
+  chatroomId: string;
+  candidateMessageIds: readonly string[];
+}) {
+  const { deliveredIds, requestDeliveredCheck } = usePromptAvailability();
+
+  useEffect(() => {
+    requestDeliveredCheck(candidateMessageIds);
+  }, [candidateMessageIds, requestDeliveredCheck]);
+
+  return (
+    <>
+      {events.map((event, index) => (
+        <ConversationRow
+          key={event.id}
+          event={event}
+          index={index}
+          chatroomId={chatroomId}
+          promptRecordAvailable={
+            event.kind === 'user_message' ? deliveredIds.has(event.message._id) : undefined
+          }
+        />
+      ))}
+    </>
+  );
+}
 
 export function ConversationMessageList({
   events,
@@ -126,6 +210,21 @@ export function ConversationMessageList({
     // The effect keys on the length; `events` itself is not read here.
   }, [events.length, controller]);
 
+  // Two answers from a single pass over the page: whether a provider is needed at all (any
+  // shape candidate, so an agent-only page can still confirm the handoff its dialog opens —
+  // prd R1), and which ids this page itself may ask about (user rows only; a team row is
+  // requested by its own details dialog). `listDeliveredMessageIds` stays the authority.
+  const { mountAvailability, userCandidateIds } = useMemo(() => {
+    const userIds: string[] = [];
+    let mountProvider = false;
+    for (const event of events) {
+      if (!isPromptRecordCandidate(event.message)) continue;
+      mountProvider = true;
+      if (event.kind === 'user_message') userIds.push(event.message._id);
+    }
+    return { mountAvailability: mountProvider, userCandidateIds: userIds };
+  }, [events]);
+
   if (events.length === 0) {
     return (
       <div
@@ -148,9 +247,17 @@ export function ConversationMessageList({
         style={TIMELINE_SCROLL_CONTAINER_STYLE}
         data-testid="conversation-message-list"
       >
-        {events.map((event, index) => (
-          <ConversationRow key={event.id} event={event} index={index} chatroomId={chatroomId} />
-        ))}
+        <MaybePromptAvailability
+          chatroomId={chatroomId}
+          mountProvider={mountAvailability}
+          candidateMessageIds={userCandidateIds}
+        >
+          <ConversationRows
+            events={events}
+            chatroomId={chatroomId}
+            candidateMessageIds={userCandidateIds}
+          />
+        </MaybePromptAvailability>
         {isLoadingMore && (
           <div className="py-2 flex justify-center" data-testid="conversation-loading-more">
             <ChatroomLoader size="sm" />

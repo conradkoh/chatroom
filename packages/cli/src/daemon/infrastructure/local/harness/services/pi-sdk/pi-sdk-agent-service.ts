@@ -40,11 +40,13 @@ import {
   type BreakoutExecTargetResolver,
 } from '../../../breakout/breakout-exec-target.js';
 import { createDockerCli, type DockerCli } from '../../../breakout/docker-cli.js';
-import type {
-  SpawnContext,
-  SpawnOptions,
-  SpawnResult,
-  VersionInfo,
+import {
+  reportObservation,
+  type DeliveryObservedCallback,
+  type SpawnContext,
+  type SpawnOptions,
+  type SpawnResult,
+  type VersionInfo,
 } from '../remote-agent-service.js';
 import { requireHarnessModel } from '../require-harness-model.js';
 import { turnCompletionFromError, type TurnCompletionResult } from '../turn-completion.js';
@@ -113,6 +115,12 @@ interface PiTurnTransport {
   dispose(): void;
 }
 
+/** One issued turn with its optional accepted-delivery observer. Single pending entry, as before. */
+interface QueuedTurn {
+  readonly prompt: string;
+  readonly onDeliveryObserved?: DeliveryObservedCallback | undefined;
+}
+
 interface SdkSession {
   transport: PiTurnTransport;
   model: string;
@@ -124,9 +132,9 @@ interface SdkSession {
   aborted: boolean;
   /** System prompt prepended to the first injected turn when deferInitialTurn is set (host only). */
   storedSystemPrompt?: string | undefined;
-  resumeResolve?: ((prompt: string) => void) | undefined;
+  resumeResolve?: ((turn: QueuedTurn) => void) | undefined;
   abortResolve?: (() => void) | undefined;
-  pendingResumePrompt?: string | undefined;
+  pendingResumeTurn?: QueuedTurn | undefined;
 }
 
 /** The host transport: today's in-process AgentSession, with the same timeouts as before. */
@@ -158,21 +166,21 @@ function forwardPiStderr(
   client.onStderrLine((line) => emitLogLine(formatAgentLogLine(logPrefix, 'stderr', line)));
 }
 
-function waitForResumeOrAbort(session: SdkSession): Promise<string | null> {
+function waitForResumeOrAbort(session: SdkSession): Promise<QueuedTurn | null> {
   if (session.aborted) return Promise.resolve(null);
 
-  const queued = session.pendingResumePrompt;
+  const queued = session.pendingResumeTurn;
   if (queued !== undefined) {
-    session.pendingResumePrompt = undefined;
+    session.pendingResumeTurn = undefined;
     return Promise.resolve(queued);
   }
 
   return Promise.race([
-    new Promise<string>((resolve) => {
-      session.resumeResolve = (prompt) => {
+    new Promise<QueuedTurn>((resolve) => {
+      session.resumeResolve = (turn) => {
         session.resumeResolve = undefined;
         session.abortResolve = undefined;
-        resolve(prompt);
+        resolve(turn);
       };
     }),
     new Promise<null>((resolve) => {
@@ -371,19 +379,24 @@ export class PiSdkAgentService extends BaseCLIAgentService {
     return session;
   }
 
-  async resumeTurn(pid: number, prompt: string): Promise<void> {
+  async resumeTurn(
+    pid: number,
+    prompt: string,
+    onDeliveryObserved?: DeliveryObservedCallback
+  ): Promise<void> {
     const session = this.sessions.get(pid);
     if (!session) {
       throw new Error(`No pi-sdk session for pid=${pid}`);
     }
+    const turn: QueuedTurn = { prompt, onDeliveryObserved };
     if (session.resumeResolve) {
       const resolve = session.resumeResolve;
       session.resumeResolve = undefined;
       session.abortResolve = undefined;
-      resolve(prompt);
+      resolve(turn);
       return;
     }
-    session.pendingResumePrompt = prompt;
+    session.pendingResumeTurn = turn;
   }
 
   override async stop(pid: number): Promise<void> {
@@ -639,19 +652,21 @@ export class PiSdkAgentService extends BaseCLIAgentService {
       try {
         while (!sdkSession.aborted) {
           try {
+            let onDeliveryObserved: DeliveryObservedCallback | undefined;
             if (nextPrompt === null) {
-              const deferredResume = await waitForResumeOrAbort(sdkSession);
-              if (deferredResume === null || sdkSession.aborted) {
+              const deferredTurn = await waitForResumeOrAbort(sdkSession);
+              if (deferredTurn === null || sdkSession.aborted) {
                 if (sdkSession.aborted) {
                   exitCode = 1;
                   exitSignal = 'SIGTERM';
                 }
                 break;
               }
+              onDeliveryObserved = deferredTurn.onDeliveryObserved;
               nextPrompt =
                 prependSystemOnNextResume && storedSystemPrompt
-                  ? `${storedSystemPrompt}\n\n${deferredResume}`
-                  : deferredResume;
+                  ? `${storedSystemPrompt}\n\n${deferredTurn.prompt}`
+                  : deferredTurn.prompt;
               prependSystemOnNextResume = false;
             }
 
@@ -675,7 +690,14 @@ export class PiSdkAgentService extends BaseCLIAgentService {
             sdkSession.unsubscribe?.();
             sdkSession.unsubscribe = sdkSession.transport.subscribe(onSessionEvent);
 
+            const dispatchedAt = Date.now();
             await sdkSession.transport.prompt(nextPrompt);
+            // Accepted: the transport settled this turn (host: session.prompt resolved; room: the
+            // RPC answered and agent_settled arrived). Report the *original* dispatch time.
+            reportObservation(onDeliveryObserved, {
+              text: nextPrompt,
+              observedAt: dispatchedAt,
+            });
 
             if (sdkSession.aborted) {
               exitCode = 1;
@@ -755,6 +777,7 @@ export class PiSdkAgentService extends BaseCLIAgentService {
     const pid = keeper.pid!;
     const fullPrompt = deferInitialTurn ? '' : `${options.systemPrompt}\n\n${options.prompt}`;
 
+    const systemObservedAt = Date.now();
     let session: AgentSession;
     try {
       session = await this.createSession({
@@ -768,6 +791,12 @@ export class PiSdkAgentService extends BaseCLIAgentService {
       this.deleteProcess(pid);
       throw err;
     }
+
+    // The resource-loader override is the exact text this session applies as its system prompt.
+    reportObservation(options.onSystemPromptObserved, {
+      observedAt: systemObservedAt,
+      body: { kind: 'dedicated_system', text: options.systemPrompt },
+    });
 
     return this.startRunningSession({
       pid,
@@ -798,6 +827,7 @@ export class PiSdkAgentService extends BaseCLIAgentService {
     const parsed = parsePiSpawnModel(model);
     const thinking = resolvePiThinkingLevel(parsed.thinking);
 
+    const systemObservedAt = Date.now();
     const child = spawnRoomPi({
       docker: this.getBreakoutDocker(),
       target,
@@ -829,6 +859,12 @@ export class PiSdkAgentService extends BaseCLIAgentService {
       child.kill('SIGTERM');
       throw err;
     }
+
+    // `--system-prompt` is the room's system text; `get_state` proves the session is live.
+    reportObservation(options.onSystemPromptObserved, {
+      observedAt: systemObservedAt,
+      body: { kind: 'dedicated_system', text: options.systemPrompt },
+    });
 
     return this.startRunningSession({
       pid,

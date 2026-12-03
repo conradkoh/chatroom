@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { AgentStartReasonCode } from '@workspace/backend/src/domain/entities/agent.js';
+import { getFunctionName } from 'convex/server';
 import { describe, expect, test, vi, beforeEach, afterEach } from 'vitest';
 
 import { untrackChildPid } from './adapters/orphan-process-tracker.js';
@@ -20,7 +21,10 @@ import {
 } from '../../../../testing/antigravity-sidecar-fixture.js';
 import { NATIVE_DIRECT_HARNESS_NAMES } from '../../../infrastructure/local/harness/bound-harness-registry.js';
 import { AntigravitySdkAgentService } from '../../../infrastructure/local/harness/services/antigravity-sdk/index.js';
-import type { SpawnResult } from '../../../infrastructure/local/harness/services/remote-agent-service.js';
+import type {
+  SpawnOptions,
+  SpawnResult,
+} from '../../../infrastructure/local/harness/services/remote-agent-service.js';
 import { createSpawnPrompt } from '../../../infrastructure/local/harness/services/spawn-prompt.js';
 import {
   createAgentLifecycleOutboxRegistry,
@@ -193,6 +197,55 @@ function createNativeSdkService(harness: NativeSdkHarness) {
     }),
   };
   return { service, resumeTurn, onAgentEndRegistrar };
+}
+
+function promptRecordMutations(
+  deps: AgentProcessManagerDeps,
+  endpoint: 'writeSystemPrompt' | 'writeDeliveredPrompt'
+): Record<string, unknown>[] {
+  return (deps.backend.mutation as ReturnType<typeof vi.fn>).mock.calls
+    .filter(([fn]) => getFunctionName(fn as never) === `promptRecords:${endpoint}`)
+    .map(([, args]) => args as Record<string, unknown>);
+}
+
+function depsWithCapture(): AgentProcessManagerDeps {
+  return createDeps({
+    backend: {
+      mutation: mockBackendMutation(),
+      query: vi.fn().mockResolvedValue({
+        prompt: true,
+        rolePrompt: 'You are a builder',
+        initialMessage: 'Start working',
+        promptSnapshotsEnabled: true,
+      }),
+    },
+  });
+}
+
+/** Launch A captures a system prompt through a cursor-sdk adapter that reports what it applied. */
+async function setupSystemCapture(opts: Partial<EnsureRunningOpts> = {}): Promise<{
+  deps: AgentProcessManagerDeps;
+  manager: AgentProcessManager;
+  service: ReturnType<typeof createNativeSdkService>['service'];
+}> {
+  const { service } = createNativeSdkService('cursor-sdk');
+  service.spawn.mockImplementation(async (options: SpawnOptions) => {
+    options.onSystemPromptObserved?.({
+      observedAt: 111,
+      body: { kind: 'dedicated_system', text: options.systemPrompt },
+    });
+    return {
+      pid: PID,
+      harnessSessionId: 'sess-cursor-1',
+      onExit: vi.fn(),
+      onOutput: vi.fn(),
+    } satisfies SpawnResult;
+  });
+  const deps = depsWithCapture();
+  deps.agentServices = new Map([['cursor-sdk', service]]);
+  const manager = new AgentProcessManager(deps);
+  await manager.ensureRunning(createOpts({ agentHarness: 'cursor-sdk', ...opts }));
+  return { deps, manager, service };
 }
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
@@ -2583,5 +2636,216 @@ describe('stopping slots in the liveness sweep', () => {
     await expect(manager.reapDeadAgentProcesses()).resolves.toBe(0);
 
     expect(exitedFacts()).toHaveLength(1);
+  });
+});
+
+describe('prompt capture', () => {
+  test('attaches no sink and writes nothing without the backend hint', async () => {
+    const deps = createDeps();
+    const manager = new AgentProcessManager(deps);
+
+    await manager.ensureRunning(createOpts());
+
+    const spawnOptions = (deps.agentServices.get('opencode-sdk')!.spawn as ReturnType<typeof vi.fn>)
+      .mock.calls[0][0] as SpawnOptions;
+    expect(spawnOptions.onSystemPromptObserved).toBeUndefined();
+    expect(promptRecordMutations(deps, 'writeSystemPrompt')).toHaveLength(0);
+  });
+
+  test('captures the system prompt the adapter proved it applied', async () => {
+    const { deps } = await setupSystemCapture();
+
+    const calls = promptRecordMutations(deps, 'writeSystemPrompt');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      sessionId: 'test-session',
+      chatroomId: CHATROOM_ID,
+      role: ROLE,
+      observedAt: 111,
+      harness: 'cursor-sdk',
+      body: { kind: 'dedicated_system', text: 'You are a builder' },
+    });
+    expect(calls[0].systemKey).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  test('takes provenance from what the adapter reported, not the init result', async () => {
+    const { deps } = await setupSystemCapture({ systemPrompt: 'OVERRIDE' });
+
+    const calls = promptRecordMutations(deps, 'writeSystemPrompt');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      body: { kind: 'dedicated_system', text: 'OVERRIDE' },
+    });
+  });
+
+  test('stores an explicit no-system observation as evidence', async () => {
+    const { service } = createNativeSdkService('cursor-sdk');
+    service.spawn.mockImplementation(async (options: SpawnOptions) => {
+      options.onSystemPromptObserved?.({
+        observedAt: 222,
+        body: { kind: 'none' },
+      });
+      return {
+        pid: PID,
+        harnessSessionId: 'sess-cursor-1',
+        onExit: vi.fn(),
+        onOutput: vi.fn(),
+      } satisfies SpawnResult;
+    });
+    const deps = depsWithCapture();
+    deps.agentServices = new Map([['cursor-sdk', service]]);
+    const manager = new AgentProcessManager(deps);
+
+    await manager.ensureRunning(createOpts({ agentHarness: 'cursor-sdk' }));
+
+    const calls = promptRecordMutations(deps, 'writeSystemPrompt');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ observedAt: 222, body: { kind: 'none' } });
+  });
+
+  test('freezes the system key and harness into the delivery closure', async () => {
+    const { deps, manager, service } = await setupSystemCapture();
+    const systemKey = promptRecordMutations(deps, 'writeSystemPrompt')[0].systemKey;
+    const onAcceptedDelivery = vi.fn();
+
+    await manager.resumeTurnForSlot({
+      chatroomId: CHATROOM_ID,
+      role: ROLE,
+      prompt: 'P',
+      onAcceptedDelivery,
+    });
+
+    const adapterCallback = service.resumeTurn.mock.calls[0][2];
+    expect(adapterCallback).toBeTypeOf('function');
+    adapterCallback!({ text: 'DELIVERED', observedAt: 333 });
+
+    expect(onAcceptedDelivery).toHaveBeenCalledWith({
+      text: 'DELIVERED',
+      observedAt: 333,
+      systemKey,
+      harness: 'cursor-sdk',
+    });
+  });
+
+  test('passes no delivery observer on non-task resumes', async () => {
+    const { manager, service } = await setupSystemCapture();
+
+    await manager.resumeTurnForSlot({
+      chatroomId: CHATROOM_ID,
+      role: ROLE,
+      prompt: 'NUDGE',
+    });
+
+    expect(service.resumeTurn.mock.calls[0][2]).toBeUndefined();
+  });
+
+  test('a replacement launch does not inherit the previous key', async () => {
+    const liveness = createLivenessAwareProcessKill();
+    const { service } = createNativeSdkService('cursor-sdk');
+    let spawnCount = 0;
+    service.spawn.mockImplementation(async (options: SpawnOptions) => {
+      spawnCount += 1;
+      liveness.markAlive(PID);
+      if (spawnCount === 1) {
+        options.onSystemPromptObserved?.({
+          observedAt: 111,
+          body: { kind: 'dedicated_system', text: options.systemPrompt },
+        });
+      }
+      return {
+        pid: PID,
+        harnessSessionId: `sess-cursor-${spawnCount}`,
+        onExit: vi.fn(),
+        onOutput: vi.fn(),
+      } satisfies SpawnResult;
+    });
+    service.stop.mockImplementation(async (pid: number) => {
+      liveness.markDead(pid);
+    });
+    const deps = depsWithCapture();
+    deps.agentServices = new Map([['cursor-sdk', service]]);
+    deps.processes = { kill: liveness.kill };
+    const manager = new AgentProcessManager(deps);
+
+    await manager.ensureRunning(createOpts({ agentHarness: 'cursor-sdk' }));
+    const firstKey = promptRecordMutations(deps, 'writeSystemPrompt')[0].systemKey;
+    expect(firstKey).toBeDefined();
+
+    await manager.stop({ chatroomId: CHATROOM_ID, role: ROLE, reason: 'user.stop' });
+    await manager.ensureRunning(createOpts({ agentHarness: 'cursor-sdk' }));
+
+    const onAcceptedDelivery = vi.fn();
+    await manager.resumeTurnForSlot({
+      chatroomId: CHATROOM_ID,
+      role: ROLE,
+      prompt: 'P',
+      onAcceptedDelivery,
+    });
+    service.resumeTurn.mock.calls.at(-1)![2]!({ text: 'DELIVERED', observedAt: 444 });
+
+    expect(onAcceptedDelivery).toHaveBeenCalledWith({
+      text: 'DELIVERED',
+      observedAt: 444,
+      harness: 'cursor-sdk',
+    });
+  });
+
+  test('a failing capture never changes spawn or resume', async () => {
+    const { service } = createNativeSdkService('cursor-sdk');
+    service.spawn.mockImplementation(async (options: SpawnOptions) => {
+      options.onSystemPromptObserved?.({
+        observedAt: 111,
+        body: { kind: 'dedicated_system', text: options.systemPrompt },
+      });
+      return {
+        pid: PID,
+        harnessSessionId: 'sess-cursor-1',
+        onExit: vi.fn(),
+        onOutput: vi.fn(),
+      } satisfies SpawnResult;
+    });
+    const deps = depsWithCapture();
+    deps.agentServices = new Map([['cursor-sdk', service]]);
+    (deps.backend.mutation as ReturnType<typeof vi.fn>).mockImplementation((fn: unknown) =>
+      getFunctionName(fn as never).startsWith('promptRecords:')
+        ? Promise.reject(new Error('denied'))
+        : Promise.resolve({ allowed: true })
+    );
+    const manager = new AgentProcessManager(deps);
+
+    await expect(
+      manager.ensureRunning(createOpts({ agentHarness: 'cursor-sdk' }))
+    ).resolves.toMatchObject({ success: true, pid: PID });
+
+    const onAcceptedDelivery = vi.fn();
+    await expect(
+      manager.resumeTurnForSlot({
+        chatroomId: CHATROOM_ID,
+        role: ROLE,
+        prompt: 'P',
+        onAcceptedDelivery,
+      })
+    ).resolves.toBeUndefined();
+
+    expect(service.spawn).toHaveBeenCalledOnce();
+    expect(service.resumeTurn).toHaveBeenCalledOnce();
+    service.resumeTurn.mock.calls[0][2]!({ text: 'DELIVERED', observedAt: 555 });
+    expect(onAcceptedDelivery).toHaveBeenCalledOnce();
+  });
+
+  test('keeps prompt text out of the slot projection', async () => {
+    const { manager } = await setupSystemCapture();
+
+    const slot = manager.getSlot(CHATROOM_ID, ROLE);
+    expect(JSON.stringify(slot)).not.toContain('You are a builder');
+    expect(slot).toEqual(
+      expect.objectContaining({
+        state: 'running',
+        pid: PID,
+        harness: 'cursor-sdk',
+      })
+    );
+    expect(Object.keys(slot!)).not.toContain('launchObservations');
+    expect(Object.keys(slot!)).not.toContain('systemKey');
   });
 });

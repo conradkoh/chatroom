@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { TimelineUserMessage } from './TimelineUserMessage';
@@ -6,6 +6,10 @@ import type { Message } from '../../types/message';
 
 vi.mock('../../features/scheduled-prompts/components/ScheduledPromptDetailDialog', () => ({
   ScheduledPromptDetailDialog: () => <div>DetailDialog</div>,
+}));
+
+vi.mock('../../features/prompt-record/components/PromptRecordDialog', () => ({
+  PromptRecordDialog: () => <div data-testid="prompt-record-dialog" />,
 }));
 
 vi.mock('./TimelineMarkdownBody', () => ({
@@ -132,5 +136,73 @@ describe('TimelineUserMessage', () => {
     const header = screen.getByTestId('timeline-message-header');
     expect(header).not.toHaveTextContent('default header text');
     expect(screen.getByText('default header text')).toBeInTheDocument();
+  });
+});
+
+describe('TimelineUserMessage prompt record control', () => {
+  it('renders no control when availability is omitted', () => {
+    render(<TimelineUserMessage message={createMessage()} chatroomId="room-1" />);
+    expect(screen.queryByTestId('view-system-prompt')).toBeNull();
+  });
+
+  it('renders no control when availability is false', () => {
+    render(
+      <TimelineUserMessage
+        message={createMessage()}
+        chatroomId="room-1"
+        promptRecordAvailable={false}
+      />
+    );
+    expect(screen.queryByTestId('view-system-prompt')).toBeNull();
+  });
+
+  it('renders the control after the footer when available', () => {
+    render(
+      <TimelineUserMessage
+        message={createMessage({ taskId: 'task-1' })}
+        chatroomId="room-1"
+        promptRecordAvailable
+      />
+    );
+
+    const control = screen.getByRole('button', { name: 'View system prompt' });
+    const container = screen.getByTestId('timeline-user-prompt-record');
+    expect(container).toContainElement(control);
+
+    const footer = screen.getByText('Footer');
+    expect(footer.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // Header, body and footer each render exactly once.
+    expect(screen.getAllByTestId('timeline-message-header')).toHaveLength(1);
+    expect(screen.getAllByText('hello')).toHaveLength(1);
+    expect(screen.getAllByText('Footer')).toHaveLength(1);
+  });
+
+  it('mounts the prompt record when the control is clicked', () => {
+    render(
+      <TimelineUserMessage
+        message={createMessage({ taskId: 'task-1' })}
+        chatroomId="room-1"
+        promptRecordAvailable
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'View system prompt' }));
+
+    expect(screen.getByTestId('prompt-record-dialog')).toBeInTheDocument();
+  });
+
+  it('keeps the eager row identity and adds no collapse affordance', () => {
+    render(
+      <TimelineUserMessage
+        message={createMessage({ taskId: 'task-1' })}
+        chatroomId="room-1"
+        promptRecordAvailable
+      />
+    );
+
+    const row = screen.getByTestId('timeline-user-message');
+    expect(within(row).queryByTestId('timeline-handoff-trigger')).not.toBeInTheDocument();
+    expect(within(row).queryByTestId('timeline-handoff-preview')).not.toBeInTheDocument();
   });
 });

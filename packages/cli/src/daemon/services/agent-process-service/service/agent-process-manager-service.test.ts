@@ -505,4 +505,27 @@ describe('AgentProcessManagerService', () => {
     expect(execution.stop).not.toHaveBeenCalled();
     expect(execution.ensureRunning).not.toHaveBeenCalled();
   });
+  it('forwards the optional accepted-delivery observer through the execution port', async () => {
+    const events: string[] = [];
+    const execution = createExecution(events);
+    const service = createAgentProcessManagerService({
+      execution,
+      notifier: new InMemoryCommandNotifier(),
+    });
+    const onAcceptedDelivery = vi.fn();
+
+    await service.resumeTurnForSlot({
+      chatroomId: 'room-1',
+      role: 'builder',
+      prompt: 'DELIVERED',
+      onAcceptedDelivery,
+    });
+
+    expect(execution.resumeTurnForSlot).toHaveBeenCalledWith({
+      chatroomId: 'room-1',
+      role: 'builder',
+      prompt: 'DELIVERED',
+      onAcceptedDelivery,
+    });
+  });
 });

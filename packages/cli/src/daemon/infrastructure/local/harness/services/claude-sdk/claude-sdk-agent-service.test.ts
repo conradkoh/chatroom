@@ -507,6 +507,184 @@ describe('ClaudeSdkAgentService', () => {
     });
   });
 
+  describe('system prompt and delivery observation', () => {
+    beforeEach(() => {
+      resetClaudeSdkModuleCacheForTests();
+      mockQueryFn.mockReset();
+      mockInterruptFn.mockReset();
+    });
+
+    it('observes the supplied system prompt once and the accepted query once', async () => {
+      stubQuery([
+        { type: 'system', subtype: 'init', session_id: 'sess-1' },
+        {
+          type: 'stream_event',
+          session_id: 'sess-1',
+          event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'hi' } },
+        },
+        { type: 'result', subtype: 'success', session_id: 'sess-1', is_error: false },
+      ]);
+
+      const child = makeFakeChild();
+      const deps = createMockDeps({ spawn: vi.fn().mockReturnValue(child) });
+      const service = new ClaudeSdkAgentService(deps);
+      const onSystemPromptObserved = vi.fn();
+      const onDeliveryObserved = vi.fn();
+
+      const result = await service.spawn({
+        workingDir: '/tmp/work',
+        prompt: createSpawnPrompt('bootstrap'),
+        systemPrompt: 'SYS-BYTES',
+        model: TEST_MODEL_CLAUDE,
+        context: SPAWN_CONTEXT,
+        resolvedConvexUrl: 'http://test:3210',
+        deferInitialTurn: true,
+        onSystemPromptObserved,
+      });
+
+      expect(onSystemPromptObserved).not.toHaveBeenCalled();
+
+      await service.resumeTurn(result.pid, 'TASK-BYTES', onDeliveryObserved);
+      await vi.waitFor(() => expect(onDeliveryObserved).toHaveBeenCalledTimes(1));
+
+      expect(onSystemPromptObserved).toHaveBeenCalledTimes(1);
+      expect(onSystemPromptObserved).toHaveBeenCalledWith({
+        observedAt: expect.any(Number),
+        body: { kind: 'dedicated_system', text: 'SYS-BYTES' },
+      });
+      expect(onDeliveryObserved).toHaveBeenCalledWith({
+        text: 'TASK-BYTES',
+        observedAt: expect.any(Number),
+      });
+      expect(onDeliveryObserved.mock.calls[0]![0].text).toBe(mockQueryFn.mock.calls[0]![0].prompt);
+      expect(onSystemPromptObserved.mock.invocationCallOrder[0]).toBeLessThan(
+        onDeliveryObserved.mock.invocationCallOrder[0]!
+      );
+
+      await service.stop(result.pid);
+    });
+
+    it('never observes from speculative iterator construction', async () => {
+      let release: (() => void) | undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      async function* gatedStream(): AsyncGenerator<Record<string, unknown>> {
+        await gate;
+        yield { type: 'system', subtype: 'init', session_id: 'sess-1' };
+        yield { type: 'result', subtype: 'success', session_id: 'sess-1', is_error: false };
+      }
+      mockQueryFn.mockReturnValue(
+        Object.assign(gatedStream(), { interrupt: mockInterruptFn.mockResolvedValue(undefined) })
+      );
+
+      const child = makeFakeChild();
+      const deps = createMockDeps({ spawn: vi.fn().mockReturnValue(child) });
+      const service = new ClaudeSdkAgentService(deps);
+      const onSystemPromptObserved = vi.fn();
+      const onDeliveryObserved = vi.fn();
+
+      const result = await service.spawn({
+        workingDir: '/tmp/work',
+        prompt: createSpawnPrompt('bootstrap'),
+        systemPrompt: 'SYS-BYTES',
+        model: TEST_MODEL_CLAUDE,
+        context: SPAWN_CONTEXT,
+        resolvedConvexUrl: 'http://test:3210',
+        deferInitialTurn: true,
+        onSystemPromptObserved,
+      });
+
+      await service.resumeTurn(result.pid, 'TASK-BYTES', onDeliveryObserved);
+      await vi.waitFor(() => expect(mockQueryFn).toHaveBeenCalledTimes(1));
+      expect(onSystemPromptObserved).not.toHaveBeenCalled();
+      expect(onDeliveryObserved).not.toHaveBeenCalled();
+
+      release!();
+      await vi.waitFor(() => expect(onDeliveryObserved).toHaveBeenCalledTimes(1));
+      expect(onSystemPromptObserved).toHaveBeenCalledTimes(1);
+
+      await service.stop(result.pid);
+    });
+
+    it('reports a second delivery and no second system observation on the next turn', async () => {
+      stubQuery([
+        { type: 'system', subtype: 'init', session_id: 'sess-1' },
+        { type: 'result', subtype: 'success', session_id: 'sess-1', is_error: false },
+      ]);
+
+      const child = makeFakeChild();
+      const deps = createMockDeps({ spawn: vi.fn().mockReturnValue(child) });
+      const service = new ClaudeSdkAgentService(deps);
+      const onSystemPromptObserved = vi.fn();
+      const onDeliveryObserved = vi.fn();
+
+      const result = await service.spawn({
+        workingDir: '/tmp/work',
+        prompt: createSpawnPrompt('bootstrap'),
+        systemPrompt: 'SYS-BYTES',
+        model: TEST_MODEL_CLAUDE,
+        context: SPAWN_CONTEXT,
+        resolvedConvexUrl: 'http://test:3210',
+        deferInitialTurn: true,
+        onSystemPromptObserved,
+      });
+
+      await service.resumeTurn(result.pid, 'first task', onDeliveryObserved);
+      await vi.waitFor(() => expect(onDeliveryObserved).toHaveBeenCalledTimes(1));
+
+      stubQuery([
+        { type: 'system', subtype: 'init', session_id: 'sess-1' },
+        { type: 'result', subtype: 'success', session_id: 'sess-1', is_error: false },
+      ]);
+      await service.resumeTurn(result.pid, 'second task', onDeliveryObserved);
+      await vi.waitFor(() => expect(onDeliveryObserved).toHaveBeenCalledTimes(2));
+
+      expect(onSystemPromptObserved).toHaveBeenCalledTimes(1);
+      expect(onDeliveryObserved.mock.calls[1]![0].text).toBe('second task');
+
+      await service.stop(result.pid);
+    });
+
+    it('reports nothing when the query throws before yielding a message', async () => {
+      mockQueryFn.mockReturnValue(
+        Object.assign(
+          (async function* () {
+            throw new Error('provider rejected');
+          })(),
+          { interrupt: mockInterruptFn.mockResolvedValue(undefined) }
+        )
+      );
+
+      const child = makeFakeChild();
+      const deps = createMockDeps({ spawn: vi.fn().mockReturnValue(child) });
+      const service = new ClaudeSdkAgentService(deps);
+      const onSystemPromptObserved = vi.fn();
+      const onDeliveryObserved = vi.fn();
+
+      const result = await service.spawn({
+        workingDir: '/tmp/work',
+        prompt: createSpawnPrompt('bootstrap'),
+        systemPrompt: 'SYS-BYTES',
+        model: TEST_MODEL_CLAUDE,
+        context: SPAWN_CONTEXT,
+        resolvedConvexUrl: 'http://test:3210',
+        deferInitialTurn: true,
+        onSystemPromptObserved,
+      });
+      const onExit = vi.fn();
+      result.onExit(onExit);
+
+      await service.resumeTurn(result.pid, 'TASK-BYTES', onDeliveryObserved);
+
+      await vi.waitFor(() =>
+        expect(onExit).toHaveBeenCalledWith(expect.objectContaining({ code: 1 }))
+      );
+      expect(onSystemPromptObserved).not.toHaveBeenCalled();
+      expect(onDeliveryObserved).not.toHaveBeenCalled();
+    });
+  });
+
   describe('stop', () => {
     it('cleans up session and kills keeper', async () => {
       stubQuery([{ type: 'result', subtype: 'success', session_id: 'sess-1', is_error: false }]);

@@ -9,6 +9,7 @@ import { Effect } from 'effect';
 
 import { ensureColdSessionBeforeNativeInject } from './native-cold-session-before-inject.js';
 import type {
+  NativeDeliveryPromptRecordHint,
   NativeTaskDeliveryAgentPort,
   NativeTaskDeliveryAuditPort,
   NativeTaskDeliveryGateway,
@@ -19,6 +20,7 @@ import {
   type AgentLifecycleFact,
 } from '../../../domain/entities/agent-lifecycle-fact.js';
 import type { AssignedTaskWithContent } from '../../../domain/entities/assigned-task.js';
+import type { AcceptedDeliveryObservation } from '../../../infrastructure/local/harness/services/remote-agent-service.js';
 import type { AgentKey, SerializedAgentOperations } from '../../agent-process-contracts.js';
 import type { AgentConfigRegistry } from '../../chatroom-workspace-configuration-service/index.js';
 import { buildNativeInjectionPrompt } from '../domain/usecase/native-task-injector-logic.js';
@@ -276,19 +278,72 @@ function emitSessionAugmentationIfNeeded(
   }).pipe(Effect.catch(() => Effect.void));
 }
 
+/**
+ * Include `key: value` only when defined, so an absent observation field is omitted from the
+ * payload rather than sent as `undefined`.
+ */
+function optionalField<K extends string, V>(key: K, value: V | undefined): { [P in K]?: V } {
+  return (value === undefined ? {} : { [key]: value }) as { [P in K]?: V };
+}
+
+/**
+ * One issued turn's observation callback, bound to this task, role and source message. The
+ * manager enriches it with the launching session's frozen system key and harness; the shared
+ * writer allocates exactly one attempt UUID per accepted turn. Synchronous and never throws
+ * (prd R7). Deliberately *not* gated on `isCurrent`: a stop or handoff immediately after the
+ * turn was issued must not discard a genuinely accepted delivery.
+ */
+function buildAcceptedDeliveryObserver(
+  task: AssignedTaskWithContent,
+  deps: NativeInjectorDeps,
+  hint: NativeDeliveryPromptRecordHint
+): (observation: AcceptedDeliveryObservation) => void {
+  const { chatroomId, taskId, agentConfig } = task;
+  const { role } = agentConfig;
+  return (observation) => {
+    try {
+      deps.taskGateway.writeDeliveredPromptObservation({
+        sessionId: deps.sessionId,
+        chatroomId,
+        messageId: hint.messageId,
+        taskId,
+        role,
+        deliveryKind: 'native_inject',
+        observedAt: observation.observedAt,
+        ...optionalField('harness', observation.harness),
+        ...optionalField('systemKey', observation.systemKey),
+        text: observation.text,
+      });
+    } catch {
+      // Passive capture (prd R7).
+    }
+  };
+}
+
 function resumeHarnessWithPrompt(
   task: AssignedTaskWithContent,
   deps: NativeInjectorDeps,
   prompt: string,
-  harnessSessionId: string
+  harnessSessionId: string,
+  promptRecord?: NativeDeliveryPromptRecordHint | undefined
 ): Effect.Effect<void, unknown, never> {
   return Effect.gen(function* () {
     ensureCurrent(deps);
     const { chatroomId, taskId, agentConfig } = task;
     const { role } = agentConfig;
+    const onAcceptedDelivery =
+      promptRecord === undefined
+        ? undefined
+        : buildAcceptedDeliveryObserver(task, deps, promptRecord);
 
     const resumeResult = yield* Effect.tryPromise({
-      try: () => deps.agentMgr.resumeTurnForSlot({ chatroomId, role, prompt }),
+      try: () =>
+        deps.agentMgr.resumeTurnForSlot({
+          chatroomId,
+          role,
+          prompt,
+          ...(onAcceptedDelivery !== undefined ? { onAcceptedDelivery } : {}),
+        }),
       catch: (err) => err,
     }).pipe(Effect.result);
     ensureCurrent(deps);
@@ -331,7 +386,11 @@ function loadNativeInjectionPrompt(
   task: AssignedTaskWithContent,
   deps: NativeInjectorDeps
 ): Effect.Effect<
-  { prompt: string; augmentationMode: ReturnType<typeof resolveSessionAugmentationForTask> },
+  {
+    prompt: string;
+    augmentationMode: ReturnType<typeof resolveSessionAugmentationForTask>;
+    promptRecord?: NativeDeliveryPromptRecordHint | undefined;
+  },
   unknown,
   never
 > {
@@ -348,7 +407,7 @@ function loadNativeInjectionPrompt(
           role,
           taskId,
           ...(deps.convexUrl ? { convexUrl: deps.convexUrl } : {}),
-        }) as Promise<{ fullCliOutput: string }>,
+        }),
       catch: (err) => err,
     }).pipe(Effect.result);
     ensureCurrent(deps);
@@ -378,6 +437,9 @@ function loadNativeInjectionPrompt(
         taskDeliveryOutput: deliveryResult.success.fullCliOutput,
         augmentationMode,
       }),
+      ...(deliveryResult.success.promptRecord !== undefined
+        ? { promptRecord: deliveryResult.success.promptRecord }
+        : {}),
     };
   });
 }
@@ -392,7 +454,7 @@ function injectNativeTaskPrompt(
     ensureCurrent(deps);
     const { chatroomId, taskId, agentConfig } = task;
     const { role } = agentConfig;
-    const { prompt, augmentationMode } = yield* loadNativeInjectionPrompt(task, deps);
+    const { prompt, augmentationMode, promptRecord } = yield* loadNativeInjectionPrompt(task, deps);
 
     yield* Effect.tryPromise({
       try: () =>
@@ -432,7 +494,7 @@ function injectNativeTaskPrompt(
     );
 
     ensureCurrent(deps);
-    yield* resumeHarnessWithPrompt(task, deps, prompt, harnessSessionId);
+    yield* resumeHarnessWithPrompt(task, deps, prompt, harnessSessionId, promptRecord);
   });
 }
 

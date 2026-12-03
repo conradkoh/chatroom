@@ -1118,6 +1118,27 @@ describe('BREAKOUT_SESSION_FUNCTIONS', () => {
         role: 'builder',
         deliveryKind: 'cli_get_next_task',
       }),
+    'promptRecords.writeSystemPrompt': (a, x) =>
+      t.mutation(api.promptRecords.writeSystemPrompt, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        role: 'builder',
+        systemKey: '7d3f2b4a-0c1d-4e5f-8a9b-0c1d2e3f4a5b',
+        observedAt: Date.now(),
+        body: { kind: 'none' },
+      }),
+    'promptRecords.writeDeliveredPrompt': (a, x) =>
+      t.mutation(api.promptRecords.writeDeliveredPrompt, {
+        sessionId: a.breakoutSession,
+        chatroomId: x.chatroomId,
+        messageId: x.messageId,
+        taskId: x.taskId,
+        role: 'builder',
+        deliveryKind: 'cli_get_next_task',
+        attemptId: '7d3f2b4a-0c1d-4e5f-8a9b-0c1d2e3f4a5c',
+        observedAt: Date.now(),
+        text: 'delivery',
+      }),
     'tasks.claimTask': (a, x) =>
       t.mutation(api.tasks.claimTask, {
         sessionId: a.breakoutSession,

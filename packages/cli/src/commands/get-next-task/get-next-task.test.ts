@@ -6,10 +6,11 @@
  * or process.exit.
  */
 
+import { getFunctionName } from 'convex/server';
 import type { SessionId } from 'convex-helpers/server/sessions';
 import type { Exit } from 'effect';
 import { Cause, Effect, Layer } from 'effect';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, test, vi, type Mock } from 'vitest';
 
 import { GetNextTaskSessionService } from './get-next-task-session-service.js';
 import { getNextTaskEffect, type GetNextTaskError } from './index.js';
@@ -411,5 +412,164 @@ describe('getNextTaskEffect', () => {
     expect(mockCreateSession).toHaveBeenCalledWith(
       expect.objectContaining({ cli: expect.stringMatching(/CHATROOM_CONVEX_URL=.*chatroom$/) })
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Prompt record capture
+// ---------------------------------------------------------------------------
+
+describe('prompt record capture', () => {
+  async function captureMutationMock() {
+    const { getConvexClient } = await import('../../infrastructure/convex/client.js');
+    const client = await (getConvexClient as unknown as () => Promise<{ mutation: Mock }>)();
+    const mutation = client.mutation as unknown as Mock;
+    mutation.mockReset();
+    return mutation;
+  }
+
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  function endpointName(endpoint: unknown): string {
+    return getFunctionName(endpoint as Parameters<typeof getFunctionName>[0]);
+  }
+
+  function runEffect(
+    initResponse: QueryResponse | Error,
+    mutation: Mock,
+    setupMutation?: (mutation: Mock) => void
+  ) {
+    vi.clearAllMocks();
+    const sessionLayer = makeTestSessionService({ sessionId: VALID_SESSION_ID });
+    const backendLayer = makeTestBackend({
+      queryResponses: [VALID_CHATROOM, [], initResponse],
+      mutationResponse: undefined,
+    });
+    const { layer: factoryLayer, mockCreateSession } = makeTestSessionFactory();
+    const testLayer = Layer.mergeAll(backendLayer, sessionLayer, factoryLayer);
+    mutation.mockResolvedValue(undefined);
+    setupMutation?.(mutation);
+
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const run = Effect.runPromiseExit(
+      getNextTaskEffect(VALID_CHATROOM_ID, { role: 'builder', silent: true }).pipe(
+        Effect.provide(testLayer)
+      )
+    );
+
+    return { run, mockCreateSession, logSpy, errorSpy, warnSpy };
+  }
+
+  test('prints then captures the combined init prompt', async () => {
+    const mutation = await captureMutationMock();
+    const { run, mockCreateSession, logSpy } = runEffect(
+      { prompt: 'INIT PROMPT TEXT', hasSystemPromptControl: false, promptSnapshotsEnabled: true },
+      mutation
+    );
+
+    const exit = await run;
+    expect(exit._tag).toBe('Success');
+
+    expect(logSpy).toHaveBeenCalledWith('INIT PROMPT TEXT');
+    expect(mutation).toHaveBeenCalledOnce();
+
+    const [endpoint, args] = mutation.mock.calls[0] as [unknown, Record<string, unknown>];
+    expect(endpointName(endpoint)).toBe('promptRecords:writeSystemPrompt');
+    expect(args).toEqual({
+      sessionId: VALID_SESSION_ID,
+      chatroomId: VALID_CHATROOM_ID,
+      role: 'builder',
+      body: { kind: 'combined_init', text: 'INIT PROMPT TEXT' },
+      observedAt: expect.any(Number),
+      systemKey: expect.stringMatching(UUID_RE),
+    });
+    expect(args).not.toHaveProperty('harness');
+
+    expect(mockCreateSession).toHaveBeenCalledWith(
+      expect.objectContaining({ systemPromptKey: args.systemKey })
+    );
+  });
+
+  test('records an explicit none when the remote owns the system prompt', async () => {
+    const mutation = await captureMutationMock();
+    const { run, mockCreateSession, logSpy } = runEffect(
+      { prompt: 'REMOTE OWNS IT', hasSystemPromptControl: true, promptSnapshotsEnabled: true },
+      mutation
+    );
+
+    const exit = await run;
+    expect(exit._tag).toBe('Success');
+
+    expect(mutation).toHaveBeenCalledOnce();
+    const [endpoint, args] = mutation.mock.calls[0] as [unknown, Record<string, unknown>];
+    expect(endpointName(endpoint)).toBe('promptRecords:writeSystemPrompt');
+    expect(args.body).toEqual({ kind: 'none' });
+    expect(args.systemKey).toEqual(expect.stringMatching(UUID_RE));
+    expect(mockCreateSession).toHaveBeenCalledWith(
+      expect.objectContaining({ systemPromptKey: args.systemKey })
+    );
+
+    const output = logSpy.mock.calls.map((call) => String(call[0])).join('\n');
+    expect(output).not.toContain('AGENT INITIALIZATION PROMPT');
+  });
+
+  test('records nothing when the init query fails', async () => {
+    const mutation = await captureMutationMock();
+    const { run, mockCreateSession } = runEffect(new Error('init unavailable'), mutation);
+
+    const exit = await run;
+    expect(exit._tag).toBe('Success');
+
+    expect(mutation).not.toHaveBeenCalled();
+    expect(mockCreateSession.mock.calls[0][0]).not.toHaveProperty('systemPromptKey');
+  });
+
+  test('records nothing when capture is not advertised', async () => {
+    const mutation = await captureMutationMock();
+    const { run, mockCreateSession } = runEffect(
+      { prompt: 'INIT PROMPT TEXT', hasSystemPromptControl: false },
+      mutation
+    );
+
+    const exit = await run;
+    expect(exit._tag).toBe('Success');
+
+    expect(mutation).not.toHaveBeenCalled();
+    expect(mockCreateSession.mock.calls[0][0]).not.toHaveProperty('systemPromptKey');
+  });
+
+  test('records nothing when the query reports no prompt and no control', async () => {
+    const mutation = await captureMutationMock();
+    const { run, mockCreateSession } = runEffect({ promptSnapshotsEnabled: true }, mutation);
+
+    const exit = await run;
+    expect(exit._tag).toBe('Success');
+
+    expect(mutation).not.toHaveBeenCalled();
+    expect(mockCreateSession.mock.calls[0][0]).not.toHaveProperty('systemPromptKey');
+  });
+
+  test('a capture failure after printing changes neither stdout nor the exit code', async () => {
+    const mutation = await captureMutationMock();
+    const { run, logSpy, errorSpy, warnSpy } = runEffect(
+      { prompt: 'INIT PROMPT TEXT', hasSystemPromptControl: false, promptSnapshotsEnabled: true },
+      mutation,
+      (m) => m.mockRejectedValue(new Error('capture endpoint down'))
+    );
+
+    const exit = await run;
+    expect(exit._tag).toBe('Success');
+    expect(logSpy).toHaveBeenCalledWith('INIT PROMPT TEXT');
+
+    for (const spy of [errorSpy, warnSpy]) {
+      for (const call of spy.mock.calls) {
+        expect(
+          call.some((arg) => typeof arg === 'string' && arg.includes('INIT PROMPT TEXT'))
+        ).toBe(false);
+      }
+    }
   });
 });

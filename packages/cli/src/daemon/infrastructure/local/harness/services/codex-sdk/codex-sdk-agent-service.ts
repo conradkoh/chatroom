@@ -54,12 +54,15 @@ import {
 import { buildAgentLogPrefix, formatAgentLogLine } from '../agent-log-format.js';
 import { BaseCLIAgentService, type CLIAgentServiceDeps } from '../base-cli-agent-service.js';
 import { DetectionResult } from '../detection-result.js';
-import type {
-  SpawnContext,
-  SpawnOptions,
-  SpawnResult,
-  VersionInfo,
-  HarnessSessionIdUpdatedInfo,
+import {
+  reportObservation,
+  type DeliveryObservedCallback,
+  type SpawnContext,
+  type SpawnOptions,
+  type SpawnResult,
+  type VersionInfo,
+  type HarnessSessionIdUpdatedInfo,
+  type SystemPromptObservation,
 } from '../remote-agent-service.js';
 import { requireHarnessModel } from '../require-harness-model.js';
 import { turnCompletionFromError, type TurnCompletionResult } from '../turn-completion.js';
@@ -109,6 +112,12 @@ function getSdkPackageVersion(): string {
   return cachedSdkPackageVersion;
 }
 
+/** One issued turn with its optional accepted-delivery observer. Single pending entry, as before. */
+interface QueuedTurn {
+  readonly prompt: string;
+  readonly onDeliveryObserved?: DeliveryObservedCallback | undefined;
+}
+
 interface SdkSession {
   keeper: ChildProcess;
   codex: Codex;
@@ -120,9 +129,13 @@ interface SdkSession {
   /** System prompt prepended to the first injected turn when deferInitialTurn is set. */
   storedSystemPrompt?: string | undefined;
   abortController?: AbortController | undefined;
-  resumeResolve?: ((prompt: string) => void) | undefined;
+  resumeResolve?: ((turn: QueuedTurn) => void) | undefined;
   abortResolve?: (() => void) | undefined;
-  pendingResumePrompt?: string | undefined;
+  pendingResumeTurn?: QueuedTurn | undefined;
+  /** This launch's system-observation sink, from its spawn options. */
+  systemObserver?: ((observation: SystemPromptObservation) => void) | undefined;
+  /** True once this launch positively observed the system text it applied. */
+  systemObserved?: boolean | undefined;
 }
 
 function buildAgentName(context: SpawnContext): string {
@@ -182,21 +195,21 @@ function buildCodexEnv(resolvedConvexUrl: string): Record<string, string> {
   );
 }
 
-function waitForResumeOrAbort(session: SdkSession): Promise<string | null> {
+function waitForResumeOrAbort(session: SdkSession): Promise<QueuedTurn | null> {
   if (session.aborted) return Promise.resolve(null);
 
-  const queued = session.pendingResumePrompt;
+  const queued = session.pendingResumeTurn;
   if (queued !== undefined) {
-    session.pendingResumePrompt = undefined;
+    session.pendingResumeTurn = undefined;
     return Promise.resolve(queued);
   }
 
   return Promise.race([
-    new Promise<string>((resolve) => {
-      session.resumeResolve = (prompt) => {
+    new Promise<QueuedTurn>((resolve) => {
+      session.resumeResolve = (turn) => {
         session.resumeResolve = undefined;
         session.abortResolve = undefined;
-        resolve(prompt);
+        resolve(turn);
       };
     }),
     new Promise<null>((resolve) => {
@@ -302,19 +315,24 @@ export class CodexSdkAgentService extends BaseCLIAgentService {
     return readCodexSdkModelCatalog(resolveCodexExecutablePath(), this.catalogExecFile);
   }
 
-  async resumeTurn(pid: number, prompt: string): Promise<void> {
+  async resumeTurn(
+    pid: number,
+    prompt: string,
+    onDeliveryObserved?: DeliveryObservedCallback
+  ): Promise<void> {
     const session = this.sessions.get(pid);
     if (!session) {
       throw new Error(`No codex-sdk session for pid=${pid}`);
     }
+    const turn: QueuedTurn = { prompt, onDeliveryObserved };
     if (session.resumeResolve) {
       const resolve = session.resumeResolve;
       session.resumeResolve = undefined;
       session.abortResolve = undefined;
-      resolve(prompt);
+      resolve(turn);
       return;
     }
-    session.pendingResumePrompt = prompt;
+    session.pendingResumeTurn = turn;
   }
 
   // fallow-ignore-next-line complexity
@@ -366,6 +384,7 @@ export class CodexSdkAgentService extends BaseCLIAgentService {
     deferInitialTurn?: boolean | undefined;
     storedSystemPrompt?: string | undefined;
     resumedThreadId?: string | undefined;
+    onSystemPromptObserved?: ((observation: SystemPromptObservation) => void) | undefined;
   }): SpawnResult {
     const {
       pid,
@@ -378,6 +397,7 @@ export class CodexSdkAgentService extends BaseCLIAgentService {
       deferInitialTurn = false,
       storedSystemPrompt,
       resumedThreadId,
+      onSystemPromptObserved,
     } = args;
 
     const entry = this.registerProcess(pid, context);
@@ -396,6 +416,7 @@ export class CodexSdkAgentService extends BaseCLIAgentService {
       agentName,
       model,
       storedSystemPrompt,
+      systemObserver: onSystemPromptObserved,
       ...(resumedThreadId ? { threadId: resumedThreadId } : {}),
     };
     this.sessions.set(pid, session);
@@ -597,13 +618,14 @@ export class CodexSdkAgentService extends BaseCLIAgentService {
       let exitSignal: string | null = null;
       let nextPrompt: string | null = deferInitialTurn ? null : initialPrompt;
       let prependSystemOnNextResume = deferInitialTurn;
+      let onDeliveryObserved: DeliveryObservedCallback | undefined;
       const storedSystemPrompt = session.storedSystemPrompt;
 
       try {
         while (!session.aborted) {
           if (nextPrompt === null) {
-            const deferredResume = await waitForResumeOrAbort(session);
-            if (deferredResume === null || session.aborted) {
+            const deferredTurn = await waitForResumeOrAbort(session);
+            if (deferredTurn === null || session.aborted) {
               if (session.aborted) {
                 exitCode = 0;
                 exitSignal = 'SIGTERM';
@@ -612,9 +634,10 @@ export class CodexSdkAgentService extends BaseCLIAgentService {
             }
             nextPrompt =
               prependSystemOnNextResume && storedSystemPrompt
-                ? `${storedSystemPrompt}\n\n${deferredResume}`
-                : deferredResume;
+                ? `${storedSystemPrompt}\n\n${deferredTurn.prompt}`
+                : deferredTurn.prompt;
             prependSystemOnNextResume = false;
+            onDeliveryObserved = deferredTurn.onDeliveryObserved;
           }
 
           try {
@@ -631,8 +654,10 @@ export class CodexSdkAgentService extends BaseCLIAgentService {
               turnResultCallbacks,
               emitLogLine,
               activityEmitter,
+              onDeliveryObserved,
             });
             nextPrompt = null;
+            onDeliveryObserved = undefined;
           } catch (turnErr) {
             if (session.aborted && isAbortError(turnErr)) break;
             exitCode = 1;
@@ -687,6 +712,7 @@ export class CodexSdkAgentService extends BaseCLIAgentService {
     turnResultCallbacks: ((result: TurnCompletionResult) => void)[];
     emitLogLine: (line: string) => void;
     activityEmitter: HarnessActivityEmitter;
+    onDeliveryObserved?: DeliveryObservedCallback | undefined;
   }): Promise<void> {
     const {
       session,
@@ -701,6 +727,7 @@ export class CodexSdkAgentService extends BaseCLIAgentService {
       turnResultCallbacks,
       emitLogLine,
       activityEmitter,
+      onDeliveryObserved,
     } = args;
 
     activityEmitter.beginTurn();
@@ -716,6 +743,7 @@ export class CodexSdkAgentService extends BaseCLIAgentService {
 
     const abortController = new AbortController();
     session.abortController = abortController;
+    const dispatchedAt = Date.now();
 
     try {
       await withTimeout(
@@ -724,8 +752,28 @@ export class CodexSdkAgentService extends BaseCLIAgentService {
           const { events } = await session.thread.runStreamed(prompt, {
             signal: abortController.signal,
           });
+          let reportedAccepted = false;
           for await (const event of events) {
             if (session.aborted) break;
+            if (!reportedAccepted) {
+              reportedAccepted = true;
+              // The first streamed event is this turn's proof of acceptance (`thread.started`).
+              if (session.systemObserved !== true) {
+                session.systemObserved = true;
+                const segment = session.storedSystemPrompt;
+                reportObservation(session.systemObserver, {
+                  observedAt: dispatchedAt,
+                  body:
+                    segment !== undefined && segment.trim().length > 0
+                      ? { kind: 'inline_system', text: segment }
+                      : { kind: 'none' },
+                });
+              }
+              reportObservation(onDeliveryObserved, {
+                text: prompt,
+                observedAt: dispatchedAt,
+              });
+            }
             adapter.handleEvent(event);
             if (event.type === 'thread.started') {
               notifyResumableThreadId(
@@ -799,6 +847,7 @@ export class CodexSdkAgentService extends BaseCLIAgentService {
       initialPrompt: fullPrompt,
       deferInitialTurn,
       storedSystemPrompt: options.systemPrompt,
+      onSystemPromptObserved: options.onSystemPromptObserved,
     });
   }
 }

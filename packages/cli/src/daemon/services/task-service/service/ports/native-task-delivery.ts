@@ -1,9 +1,26 @@
+import type { AgentHarness } from '@workspace/backend/src/domain/entities/agent.js';
+import type { PromptRecordDeliveryHint } from '@workspace/backend/src/domain/entities/prompt-record.js';
+
 import type {
   AssignedTask,
   AssignedTaskWithContent,
 } from '../../../../domain/entities/assigned-task.js';
+import type { AcceptedDeliveryObservation } from '../../../../infrastructure/local/harness/services/remote-agent-service.js';
 import type { AgentProcessSlotView } from '../../../agent-process-contracts.js';
 import type { WorkspaceTaskInboxEvent } from '../task-service.js';
+
+/**
+ * Additive backend hint describing the concrete source row this delivery may be confirmed
+ * against. Absent on a pre-feature backend, and then the daemon submits nothing at all.
+ *
+ * Derived from the backend declaration rather than restated, so renaming a backend field
+ * breaks `native-task-injector.ts` compilation instead of silently degrading capture
+ * (prd R7 hides that failure by design).
+ */
+export type NativeDeliveryPromptRecordHint = Omit<PromptRecordDeliveryHint, 'messageId'> & {
+  /** Opaque to the daemon; the gateway casts to the backend id at the write boundary. */
+  readonly messageId: string;
+};
 
 export type TaskDeliveryFailureReason =
   | 'no_agent_config'
@@ -73,7 +90,7 @@ export interface NativeTaskDeliveryGateway {
     role: string;
     taskId: string;
     convexUrl?: string;
-  }): Promise<{ fullCliOutput: string }>;
+  }): Promise<{ fullCliOutput: string; promptRecord?: NativeDeliveryPromptRecordHint | undefined }>;
   recordReceipt(args: {
     sessionId: string;
     chatroomId: string;
@@ -81,6 +98,24 @@ export interface NativeTaskDeliveryGateway {
     taskId: string;
     harnessSessionId: string;
   }): Promise<void>;
+  /**
+   * Confirms one accepted native turn through the shared writer. Fire-and-forget by
+   * contract: it returns nothing, never throws and is never awaited by a delivery
+   * (prd R7). The writer allocates exactly one attempt UUID per call.
+   */
+  writeDeliveredPromptObservation(args: {
+    sessionId: string;
+    chatroomId: string;
+    messageId: string;
+    taskId: string;
+    role: string;
+    deliveryKind: 'native_inject';
+    observedAt: number;
+    harness?: AgentHarness | undefined;
+    systemKey?: string | undefined;
+    /** Omitted for a metadata-only confirmation. */
+    text?: string | undefined;
+  }): void;
   /**
    * Applies the daemon's read intent for a task (pending/acknowledged →
    * in_progress, idempotent). Ownership is verified server-side.
@@ -127,7 +162,16 @@ export interface NativeTaskDeliveryAuditPort {
 }
 
 export interface NativeTaskDeliveryAgentPort {
-  resumeTurnForSlot(args: { chatroomId: string; role: string; prompt: string }): Promise<void>;
+  resumeTurnForSlot(args: {
+    chatroomId: string;
+    role: string;
+    prompt: string;
+    /**
+     * Optional per-turn observer for the accepted transport text. The manager enriches it
+     * with the launching session's frozen system key and harness before invoking it.
+     */
+    onAcceptedDelivery?: ((observation: AcceptedDeliveryObservation) => void) | undefined;
+  }): Promise<void>;
   getSlot(chatroomId: string, role: string): AgentProcessSlotView | undefined;
   isStopRequested(chatroomId: string, role: string): boolean;
 }

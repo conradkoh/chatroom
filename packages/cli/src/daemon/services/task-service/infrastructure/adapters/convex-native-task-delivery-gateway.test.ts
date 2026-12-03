@@ -3,6 +3,7 @@ import {
   WorkspaceTaskInboxEventType,
 } from '@workspace/backend/src/domain/entities/chatroom-workspace-task-inbox.js';
 import type { FunctionReturnType } from 'convex/server';
+import { getFunctionName } from 'convex/server';
 import { describe, expect, expectTypeOf, test, vi } from 'vitest';
 
 import {
@@ -316,5 +317,153 @@ describe('createConvexNativeTaskDeliveryGateway.listPendingTaskInboxEvents', () 
         },
       },
     ]);
+  });
+});
+
+function promptWrites(mutation: ReturnType<typeof vi.fn>) {
+  return mutation.mock.calls
+    .filter(([fn]) => getFunctionName(fn as never) === 'promptRecords:writeDeliveredPrompt')
+    .map(([, args]) => args as Record<string, unknown>);
+}
+
+describe('prompt observation', () => {
+  test('passes the composer hint through unchanged', async () => {
+    const hint = { messageId: 'msg_1' };
+    const query = vi.fn(async () => ({ fullCliOutput: 'BODY', promptRecord: hint }));
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation: vi.fn(async () => undefined),
+      query,
+    });
+
+    await expect(
+      gateway.loadDeliveryPrompt({
+        sessionId: 'session_1',
+        chatroomId: 'room_1',
+        role: 'builder',
+        taskId: 'task_1',
+      })
+    ).resolves.toEqual({ fullCliOutput: 'BODY', promptRecord: hint });
+  });
+
+  test('submits the exact confirmed text after the receipt', async () => {
+    const mutation = vi.fn(async (_fn: unknown, _args?: Record<string, unknown>) => undefined);
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation,
+      query: vi.fn(async () => ({ fullCliOutput: 'BODY' })),
+    });
+
+    await gateway.recordReceipt({
+      sessionId: 'session_1',
+      chatroomId: 'room_1',
+      role: 'builder',
+      taskId: 'task_1',
+      harnessSessionId: 'sess_1',
+    });
+    gateway.writeDeliveredPromptObservation({
+      sessionId: 'session_1',
+      chatroomId: 'room_1',
+      messageId: 'msg_1',
+      taskId: 'task_1',
+      role: 'builder',
+      deliveryKind: 'native_inject',
+      observedAt: 4242,
+      harness: 'cursor-sdk',
+      systemKey: 'sys-key-1',
+      text: 'EXACT\nTEXT',
+    });
+
+    const receiptCalls = mutation.mock.calls.filter(
+      ([fn]) => getFunctionName(fn as never) === 'taskDeliveryReceipts:record'
+    );
+    expect(receiptCalls).toHaveLength(1);
+    expect(receiptCalls[0][1]).toMatchObject({
+      sessionId: 'session_1',
+      chatroomId: 'room_1',
+      role: 'builder',
+      taskId: 'task_1',
+      harnessSessionId: 'sess_1',
+      deliveryKind: 'native_inject',
+    });
+
+    const calls = promptWrites(mutation);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      sessionId: 'session_1',
+      chatroomId: 'room_1',
+      messageId: 'msg_1',
+      taskId: 'task_1',
+      role: 'builder',
+      deliveryKind: 'native_inject',
+      observedAt: 4242,
+      harness: 'cursor-sdk',
+      systemKey: 'sys-key-1',
+      text: 'EXACT\nTEXT',
+    });
+    expect(calls[0].attemptId).toMatch(/^[0-9a-f-]{36}$/);
+
+    const receiptIndex = mutation.mock.calls.findIndex(
+      ([fn]) => getFunctionName(fn as never) === 'taskDeliveryReceipts:record'
+    );
+    const promptIndex = mutation.mock.calls.findIndex(
+      ([fn]) => getFunctionName(fn as never) === 'promptRecords:writeDeliveredPrompt'
+    );
+    expect(receiptIndex).toBeGreaterThanOrEqual(0);
+    expect(promptIndex).toBeGreaterThan(receiptIndex);
+  });
+
+  test('confirms metadata only when text is omitted', async () => {
+    const mutation = vi.fn(async () => undefined);
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation,
+      query: vi.fn(async () => ({ fullCliOutput: 'BODY' })),
+    });
+
+    gateway.writeDeliveredPromptObservation({
+      sessionId: 'session_1',
+      chatroomId: 'room_1',
+      messageId: 'msg_1',
+      taskId: 'task_1',
+      role: 'builder',
+      deliveryKind: 'native_inject',
+      observedAt: 4242,
+    });
+
+    const calls = promptWrites(mutation);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).not.toHaveProperty('text');
+    expect(calls[0]).toMatchObject({
+      observedAt: 4242,
+      messageId: 'msg_1',
+      taskId: 'task_1',
+      role: 'builder',
+      deliveryKind: 'native_inject',
+    });
+    expect(calls[0].attemptId).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  test('an unavailable endpoint changes nothing and makes one attempt', async () => {
+    const mutation = vi.fn(async (_fn: unknown, _args?: Record<string, unknown>) => {
+      throw new Error('fetch failed');
+    });
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation,
+      query: vi.fn(async () => ({ fullCliOutput: 'BODY' })),
+    });
+
+    expect(
+      gateway.writeDeliveredPromptObservation({
+        sessionId: 'session_1',
+        chatroomId: 'room_1',
+        messageId: 'msg_1',
+        taskId: 'task_1',
+        role: 'builder',
+        deliveryKind: 'native_inject',
+        observedAt: 4242,
+        text: 'TEXT',
+      })
+    ).toBeUndefined();
+
+    await Promise.resolve();
+    expect(mutation).toHaveBeenCalledOnce();
   });
 });

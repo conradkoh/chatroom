@@ -19,6 +19,7 @@ import type {
   AgentProcessNotifier,
 } from './ports/agent-process-notifier.js';
 import { isSlotRunning, isTurnPhaseIdle } from '../../../domain/usecase/check-agent-slot.js';
+import type { AcceptedDeliveryObservation } from '../../../infrastructure/local/harness/services/remote-agent-service.js';
 import type {
   AgentProcessSlotView,
   AgentSessionLostHandler,
@@ -95,6 +96,7 @@ export interface AgentProcessManagerExecutionPort {
     role: string;
     prompt: string;
     workingDir?: string | undefined;
+    onAcceptedDelivery?: ((observation: AcceptedDeliveryObservation) => void) | undefined;
   }): Promise<void>;
   subscribeAgentTurnEnded(handler: AgentTurnEndedHandler): () => void;
   subscribeAgentStarted(handler: AgentStartedHandler): () => void;
@@ -166,6 +168,7 @@ export interface AgentProcessManagerService {
     role: string;
     prompt: string;
     workingDir?: string | undefined;
+    onAcceptedDelivery?: ((observation: AcceptedDeliveryObservation) => void) | undefined;
   }): Promise<void>;
   subscribeAgentTurnEnded(handler: AgentTurnEndedHandler): () => void;
   subscribeAgentStarted(handler: AgentStartedHandler): () => void;
