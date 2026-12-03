@@ -31,10 +31,15 @@ const DELIVERY_KIND_LABEL: Record<PromptRecordDelivery['kind'], string> = {
 
 export const PROMPT_RECORD_COPY = {
   title: 'System prompt record',
-  subtitle: "Read-only record of what the agent was sent. Not today's prompt code.",
+  subtitle: "Read-only record. Not today's prompt code.",
   sectionSystem: 'System prompt',
   sectionDelivery: 'Task delivery prompt',
   sectionTemplate: 'Handoff template',
+  // Mobile switcher only: the group label and the three short segment labels.
+  switcherLabel: 'Prompt record artifacts',
+  switcherSystem: 'System',
+  switcherDelivery: 'Delivery',
+  switcherTemplate: 'Template',
   loading: 'Loading prompt record',
   loadError: "Couldn't load this prompt record.",
   retry: 'Retry',
@@ -62,23 +67,32 @@ export function sentLabel(at: number): string {
   return `Sent ${formatTimestampFull(at)}`;
 }
 
-/** `Delivered to builder · claude-sdk · CLI get-next-task` (harness omitted when unknown). */
+/**
+ * `Delivered to builder · claude-sdk` (harness omitted when unknown).
+ *
+ * Deliberately no delivery kind and no time: the Task delivery prompt section meta
+ * already carries the kind, and the terminal `not_captured` state uses
+ * `deliveryProvenanceWithTime`, which keeps both.
+ */
 export function deliveryProvenanceLabel(delivery: PromptRecordDelivery): string {
   const parts = [`Delivered to ${delivery.role}`];
   if (delivery.harness) parts.push(delivery.harness);
-  parts.push(DELIVERY_KIND_LABEL[delivery.kind]);
   return parts.join(' · ');
 }
 
 /**
  * `Delivered to builder · CLI get-next-task · 3rd Dec 2026, 9:41am`
  *
- * Provenance plus the probe's own time, with **no capture verb**: the terminal `not_captured`
- * state is the one place this line is used, and `Captured` under a "Not captured" heading
- * claims the opposite of what happened.
+ * Provenance plus the delivery kind and the probe's own time, with **no capture verb**: the
+ * terminal `not_captured` state is the one place this line is used, and `Captured` under a
+ * "Not captured" heading claims the opposite of what happened.
  */
 export function deliveryProvenanceWithTime(delivery: PromptRecordDelivery): string {
-  return `${deliveryProvenanceLabel(delivery)} · ${formatTimestampFull(delivery.deliveredAt)}`;
+  return [
+    deliveryProvenanceLabel(delivery),
+    DELIVERY_KIND_LABEL[delivery.kind],
+    formatTimestampFull(delivery.deliveredAt),
+  ].join(' · ');
 }
 
 /** `''` means "render no meta line". */

@@ -103,6 +103,34 @@ function renderRecord(view: PromptRecordView | undefined) {
   return render(<Harness />);
 }
 
+/** `block` below `sm`, `hidden sm:block` when inactive: the class tokens are the contract. */
+function paneTokens(artifact: 'system' | 'delivery' | 'template'): string[] {
+  return screen
+    .getByTestId(`prompt-record-pane-${artifact}`)
+    .className.split(/\s+/)
+    .filter(Boolean);
+}
+
+/** The record with an opener outside it, so a test can close it and open it again. */
+function ReopenHarness() {
+  const [open, setOpen] = useState(false);
+  const finalFocusRef = useRef<HTMLElement | null>(null);
+  return (
+    <>
+      <button type="button" data-testid="open-record" onClick={() => setOpen(true)}>
+        Open record
+      </button>
+      <PromptRecordDialog
+        chatroomId="room-1"
+        message={MESSAGE}
+        open={open}
+        onOpenChange={setOpen}
+        finalFocusRef={finalFocusRef}
+      />
+    </>
+  );
+}
+
 const writeText = vi.fn();
 
 beforeEach(() => {
@@ -142,7 +170,7 @@ describe('PromptRecordDialog', () => {
     renderRecord(BASE_RECORD);
 
     expect(screen.getByTestId('prompt-record-provenance')).toHaveTextContent(
-      'Delivered to builder · claude-sdk · CLI get-next-task'
+      'Delivered to builder · claude-sdk'
     );
 
     const system = screen.getByTestId('prompt-record-system');
@@ -310,5 +338,102 @@ describe('PromptRecordDialog', () => {
 
     await waitFor(() => expect(screen.queryByTestId('prompt-record-dialog')).toBeNull());
     expect(onOpenChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it('renders the mobile switcher with one pressed segment and one visible pane', () => {
+    renderRecord(BASE_RECORD);
+
+    const switcher = screen.getByTestId('prompt-record-switcher');
+    expect(switcher).toHaveAttribute('role', 'group');
+    expect(switcher).toHaveAccessibleName('Prompt record artifacts');
+    expect(switcher.className).toContain('sm:hidden');
+
+    expect(within(switcher).getAllByRole('button')).toHaveLength(3);
+    expect(within(switcher).getByRole('button', { name: 'System prompt' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(within(switcher).getByRole('button', { name: 'Task delivery prompt' })).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
+    expect(within(switcher).getByRole('button', { name: 'Handoff template' })).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
+
+    expect(paneTokens('system')).toEqual(['block']);
+    expect(paneTokens('delivery')).toEqual(['hidden', 'sm:block']);
+    expect(paneTokens('template')).toEqual(['hidden', 'sm:block']);
+  });
+
+  it('switches the visible pane and resets the record body scroll', async () => {
+    const user = userEvent.setup();
+    renderRecord(BASE_RECORD);
+
+    // jsdom has no layout, so the scroll write is observed on the element itself.
+    const body = screen.getByTestId('prompt-record-body');
+    let scrollTop = 900;
+    Object.defineProperty(body, 'scrollTop', {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value;
+      },
+    });
+
+    const switcher = screen.getByTestId('prompt-record-switcher');
+    await user.click(within(switcher).getByRole('button', { name: 'Handoff template' }));
+
+    expect(paneTokens('template')).toEqual(['block']);
+    expect(paneTokens('system')).toEqual(['hidden', 'sm:block']);
+    expect(paneTokens('delivery')).toEqual(['hidden', 'sm:block']);
+    expect(within(switcher).getByRole('button', { name: 'Handoff template' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(within(switcher).getByRole('button', { name: 'System prompt' })).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
+    expect(scrollTop).toBe(0);
+  });
+
+  it('starts on the system artifact after being closed on another one', async () => {
+    const user = userEvent.setup();
+    sessionQuery.mockReturnValue(BASE_RECORD);
+    render(<ReopenHarness />);
+
+    await user.click(screen.getByTestId('open-record'));
+    const switcher = await screen.findByTestId('prompt-record-switcher');
+    await user.click(within(switcher).getByRole('button', { name: 'Task delivery prompt' }));
+    expect(paneTokens('delivery')).toEqual(['block']);
+
+    await user.click(screen.getByTestId('prompt-record-close'));
+    await waitFor(() => expect(screen.queryByTestId('prompt-record-dialog')).toBeNull());
+
+    await user.click(screen.getByTestId('open-record'));
+    await waitFor(() => expect(paneTokens('system')).toEqual(['block']));
+    expect(paneTokens('delivery')).toEqual(['hidden', 'sm:block']);
+  });
+
+  it('renders no switcher or artifact panes outside the record state', () => {
+    renderRecord({
+      kind: 'not_captured',
+      messageCreatedAt: CAPTURED_AT,
+      delivery: {
+        role: 'builder',
+        harness: null,
+        kind: 'cli_get_next_task',
+        deliveredAt: CAPTURED_AT,
+      },
+    });
+
+    expect(screen.queryByTestId('prompt-record-switcher')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('prompt-record-pane-system')).not.toBeInTheDocument();
+    // The terminal state keeps the delivery kind and both times.
+    const meta = screen.getAllByTestId('prompt-record-state-meta');
+    expect(meta[0]).toHaveTextContent(`Delivered to builder · CLI get-next-task · ${STAMP}`);
+    expect(meta[1]).toHaveTextContent(`Sent ${STAMP}`);
   });
 });

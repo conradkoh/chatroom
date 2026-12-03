@@ -4,7 +4,7 @@ import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useSessionQuery } from 'convex-helpers/react/sessions';
 import { FileClock, XIcon } from 'lucide-react';
-import { memo, useRef, useState, type RefObject } from 'react';
+import { memo, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 
 import { PromptRecordArtifactSection } from './PromptRecordArtifactSection';
 import type { Message } from '../../../types/message';
@@ -32,7 +32,30 @@ import {
   DialogScrollBody,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { cn } from '@/lib/utils';
 import { ErrorBoundary } from '@/modules/chatroom/components/ErrorBoundary';
+
+/** Switcher segments in fixed order; `name` reuses the section title as the accessible name. */
+const ARTIFACTS = [
+  {
+    id: 'system',
+    label: PROMPT_RECORD_COPY.switcherSystem,
+    name: PROMPT_RECORD_COPY.sectionSystem,
+  },
+  {
+    id: 'delivery',
+    label: PROMPT_RECORD_COPY.switcherDelivery,
+    name: PROMPT_RECORD_COPY.sectionDelivery,
+  },
+  {
+    id: 'template',
+    label: PROMPT_RECORD_COPY.switcherTemplate,
+    name: PROMPT_RECORD_COPY.sectionTemplate,
+  },
+] as const;
+
+/** Which artifact the mobile reader shows. At `sm+` all three panes render. */
+type ArtifactId = (typeof ARTIFACTS)[number]['id'];
 
 export interface PromptRecordDialogProps {
   chatroomId: string;
@@ -50,6 +73,10 @@ export interface PromptRecordDialogProps {
  * The query body is the only thing inside the retry boundary, so a thrown read
  * leaves the title and close button mounted. `overlayPortalContainer` elevates a
  * nested record to `z-[100]` automatically; this file adds no stacking constant.
+ *
+ * Below `sm` the record is a full-bleed sheet showing one artifact at a time behind
+ * the switcher; at `sm+` the switcher is `display:none` and all three panes render,
+ * which is the desktop stack this record has always had.
  */
 export const PromptRecordDialog = memo(function PromptRecordDialog({
   chatroomId,
@@ -60,15 +87,30 @@ export const PromptRecordDialog = memo(function PromptRecordDialog({
 }: PromptRecordDialogProps) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const [retry, setRetry] = useState(0);
+  // Lives here, above the `retry`-keyed body, so a retry keeps the open artifact.
+  const [activeArtifact, setActiveArtifact] = useState<ArtifactId>('system');
+
+  const selectArtifact = (next: ArtifactId) => {
+    setActiveArtifact(next);
+    // One scrolling pane: a switch starts at the top of the newly shown artifact.
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+  };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        // A closed record reopens on the system artifact.
+        if (!next) setActiveArtifact('system');
+        onOpenChange(next);
+      }}
+    >
       <DialogContent
         data-testid="prompt-record-dialog"
         showCloseButton={false}
         initialFocus={bodyRef}
         finalFocus={finalFocusRef}
-        className="flex! flex-col min-h-0 gap-0! p-0! max-w-[calc(100%-1rem)]! sm:max-w-2xl! max-h-[85dvh] sm:max-h-[80vh] motion-reduce:animate-none! motion-reduce:duration-0!"
+        className="flex! flex-col min-h-0 gap-0! p-0! max-sm:top-0! max-sm:left-0! max-sm:translate-x-0! max-sm:translate-y-0! max-sm:w-full! max-sm:max-w-full! max-sm:h-[100dvh]! max-sm:max-h-[100dvh]! max-sm:border-0! sm:max-w-2xl! sm:max-h-[80vh] motion-reduce:animate-none! motion-reduce:duration-0!"
       >
         <div
           data-testid="prompt-record-header"
@@ -109,6 +151,8 @@ export const PromptRecordDialog = memo(function PromptRecordDialog({
               chatroomId={chatroomId}
               messageId={message._id}
               open={open}
+              activeArtifact={activeArtifact}
+              onSelectArtifact={selectArtifact}
             />
           </ErrorBoundary>
         </DialogScrollBody>
@@ -117,17 +161,95 @@ export const PromptRecordDialog = memo(function PromptRecordDialog({
   );
 });
 
+/**
+ * Mobile-only artifact switcher: a `role="group"` of `aria-pressed` toggles (this repo's
+ * idiom — `SketchColorPicker` uses it; there is no `role="tablist"` precedent) rather than a
+ * tab widget. `sm:hidden` keeps the desktop stack intact and the DOM order unchanged.
+ */
+function PromptRecordSwitcher({
+  activeArtifact,
+  onSelectArtifact,
+  idPrefix,
+}: {
+  activeArtifact: ArtifactId;
+  onSelectArtifact: (next: ArtifactId) => void;
+  idPrefix: string;
+}) {
+  return (
+    <div
+      data-testid="prompt-record-switcher"
+      role="group"
+      aria-label={PROMPT_RECORD_COPY.switcherLabel}
+      className="sticky top-0 z-20 -mx-3 flex h-9 items-stretch gap-1 border-b border-chatroom-border bg-chatroom-bg-primary px-3 sm:hidden"
+    >
+      {ARTIFACTS.map(({ id, label, name }) => (
+        <button
+          key={id}
+          type="button"
+          aria-pressed={activeArtifact === id}
+          aria-controls={`${idPrefix}-pane-${id}`}
+          aria-label={name}
+          data-testid={`prompt-record-tab-${id}`}
+          onClick={() => onSelectArtifact(id)}
+          className={cn(
+            'flex flex-1 items-center justify-center border-b-2 text-[10px] font-bold uppercase tracking-wide transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-chatroom-accent',
+            activeArtifact === id
+              ? 'border-chatroom-accent text-chatroom-accent'
+              : 'border-transparent text-chatroom-text-muted hover:text-chatroom-text-secondary'
+          )}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * One artifact pane. The active pane is `block`; the inactive ones stay mounted as
+ * `hidden sm:block`, so below `sm` only one is shown and at `sm+` all three are. Add no
+ * other class to this wrapper — the component test asserts its exact class tokens.
+ */
+function PromptRecordPane({
+  idPrefix,
+  artifact,
+  active,
+  children,
+}: {
+  idPrefix: string;
+  artifact: ArtifactId;
+  active: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      id={`${idPrefix}-pane-${artifact}`}
+      data-testid={`prompt-record-pane-${artifact}`}
+      className={active ? 'block' : 'hidden sm:block'}
+    >
+      {children}
+    </div>
+  );
+}
+
 /** The only prompt-text read in the app: skipped until a reader opens the record. */
 // fallow-ignore-next-line complexity
 function PromptRecordBody({
   chatroomId,
   messageId,
   open,
+  activeArtifact,
+  onSelectArtifact,
 }: {
   chatroomId: string;
   messageId: string;
   open: boolean;
+  /** Which artifact the mobile reader shows; all three render at `sm+`. */
+  activeArtifact: ArtifactId;
+  onSelectArtifact: (next: ArtifactId) => void;
 }) {
+  // Before the early returns below: a hook may not follow a conditional return.
+  const idPrefix = useId();
   const record = useSessionQuery(
     api.promptRecords.getRecord,
     open
@@ -149,30 +271,51 @@ function PromptRecordBody({
       >
         {deliveryProvenanceLabel(record.delivery)}
       </p>
-      <PromptRecordArtifactSection
-        testId="prompt-record-system"
-        title={PROMPT_RECORD_COPY.sectionSystem}
-        meta={systemMeta(record.systemPrompt)}
-        text={record.systemPrompt.kind === 'captured' ? record.systemPrompt.text : null}
-        emptyMessage={systemEmptyMessage(record.systemPrompt)}
-        copyLabel="system prompt"
+
+      <PromptRecordSwitcher
+        activeArtifact={activeArtifact}
+        onSelectArtifact={onSelectArtifact}
+        idPrefix={idPrefix}
       />
-      <PromptRecordArtifactSection
-        testId="prompt-record-delivery"
-        title={PROMPT_RECORD_COPY.sectionDelivery}
-        meta={deliveryMeta(record.deliveryPrompt, record.delivery)}
-        text={record.deliveryPrompt.kind === 'captured' ? record.deliveryPrompt.text : null}
-        emptyMessage={deliveryEmptyMessage()}
-        copyLabel="delivery prompt"
-      />
-      <PromptRecordArtifactSection
-        testId="prompt-record-template"
-        title={PROMPT_RECORD_COPY.sectionTemplate}
-        meta={templateMeta(record.handoffTemplate)}
-        text={record.handoffTemplate.kind === 'captured' ? record.handoffTemplate.text : null}
-        emptyMessage={templateEmptyMessage(record.handoffTemplate)}
-        copyLabel="handoff template"
-      />
+
+      <PromptRecordPane idPrefix={idPrefix} artifact="system" active={activeArtifact === 'system'}>
+        <PromptRecordArtifactSection
+          testId="prompt-record-system"
+          title={PROMPT_RECORD_COPY.sectionSystem}
+          meta={systemMeta(record.systemPrompt)}
+          text={record.systemPrompt.kind === 'captured' ? record.systemPrompt.text : null}
+          emptyMessage={systemEmptyMessage(record.systemPrompt)}
+          copyLabel="system prompt"
+        />
+      </PromptRecordPane>
+      <PromptRecordPane
+        idPrefix={idPrefix}
+        artifact="delivery"
+        active={activeArtifact === 'delivery'}
+      >
+        <PromptRecordArtifactSection
+          testId="prompt-record-delivery"
+          title={PROMPT_RECORD_COPY.sectionDelivery}
+          meta={deliveryMeta(record.deliveryPrompt, record.delivery)}
+          text={record.deliveryPrompt.kind === 'captured' ? record.deliveryPrompt.text : null}
+          emptyMessage={deliveryEmptyMessage()}
+          copyLabel="delivery prompt"
+        />
+      </PromptRecordPane>
+      <PromptRecordPane
+        idPrefix={idPrefix}
+        artifact="template"
+        active={activeArtifact === 'template'}
+      >
+        <PromptRecordArtifactSection
+          testId="prompt-record-template"
+          title={PROMPT_RECORD_COPY.sectionTemplate}
+          meta={templateMeta(record.handoffTemplate)}
+          text={record.handoffTemplate.kind === 'captured' ? record.handoffTemplate.text : null}
+          emptyMessage={templateEmptyMessage(record.handoffTemplate)}
+          copyLabel="handoff template"
+        />
+      </PromptRecordPane>
     </div>
   );
 }
