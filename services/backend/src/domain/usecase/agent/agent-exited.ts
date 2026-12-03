@@ -60,7 +60,13 @@ export interface AgentExitedInput {
  * @param input - The exit parameters
  */
 export type AgentExitedRejectionReason =
-  'not_configured' | 'pid_mismatch' | 'stale_event' | 'machine_mismatch' | 'room_missing';
+  | 'not_configured'
+  | 'pid_mismatch'
+  | 'stale_event'
+  | 'machine_mismatch'
+  | 'room_missing'
+  | 'role_not_in_team'
+  | 'team_switch';
 
 export type AgentExitedResult = {
   applied: boolean;

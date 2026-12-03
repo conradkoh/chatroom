@@ -2,11 +2,13 @@ import { isEphemeralAgentRole } from '@workspace/shared/domain/agent-role';
 import type { ChatroomAgentActivityStatusValue } from '@workspace/shared/domain/chatroom-agent-activity-status';
 
 import { getLastSentLaunchRequestForRole } from './get-last-sent-launch-request';
+import { shouldDropTeamSwitchObservation } from './team-switch-observation';
 import type { Id, Doc } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { omitUndefined } from '../../../../convex/lib/omitUndefined';
 import { touchBreakoutAttention } from '../breakout/breakout-attention';
 import { findActiveAssignedTaskForRole } from '../task/find-acknowledged-task-for-role';
+import { isActiveTeamMemberRole } from '../team/active-team-structure';
 
 export type AgentRoleStatusReadModelStatus = ChatroomAgentActivityStatusValue;
 
@@ -17,9 +19,11 @@ export type StatusEvent = {
   errorMessage?: string | undefined;
 };
 
+export type RoleStatusDropReason =
+  'room_missing' | 'machine_mismatch' | 'stale_event' | 'role_not_in_team' | 'team_switch';
+
 export type ProjectRoleStatusResult =
-  | { applied: true }
-  | { applied: false; reason: 'room_missing' | 'machine_mismatch' | 'stale_event' };
+  { applied: true } | { applied: false; reason: RoleStatusDropReason };
 
 const TERMINAL_ROLE_STATUSES = new Set<AgentRoleStatusReadModelStatus>(['error', 'offline']);
 
@@ -28,7 +32,7 @@ const TERMINAL_ROLE_STATUSES = new Set<AgentRoleStatusReadModelStatus>(['error',
  * heartbeat drops are frequent and expected, so they stay silent.
  */
 function warnIfDroppedTerminalStatus(
-  reason: 'room_missing' | 'machine_mismatch' | 'stale_event',
+  reason: RoleStatusDropReason,
   details: {
     chatroomId: Id<'chatroom_rooms'>;
     role: string;
@@ -138,6 +142,10 @@ export async function projectAgentRoleStatusReadModel(
     sourceMachineId?: string | undefined;
     sourceEventAt?: number | undefined;
     sourceRevisionKey?: string | undefined;
+    /** Skip the team-switch gate (verified switch-completion reconciliation only). */
+    bypassSwitchGuard?: boolean | undefined;
+    /** Keep the exact workspace row; never reselect a shared role's launch. */
+    skipLaunchRequestLookup?: boolean | undefined;
   }
 ): Promise<ProjectRoleStatusResult> {
   const role = args.role.trim().toLowerCase();
@@ -155,13 +163,51 @@ export async function projectAgentRoleStatusReadModel(
     return { applied: false, reason: 'room_missing' };
   }
 
-  const launchRequest =
-    args.launchRequest ??
-    (await getLastSentLaunchRequestForRole(ctx, {
+  // Final membership guard: with an active assignment only the active team's
+  // roles may be projected. Pre-assignment legacy rooms keep compatibility
+  // behaviour, and `user` stays renderable as a human participant.
+  if (role !== 'user' && !(await isActiveTeamMemberRole(ctx, args.chatroomId, role))) {
+    warnIfDroppedTerminalStatus('role_not_in_team', {
       chatroomId: args.chatroomId,
       role,
-      ...(args.workspaceId ? { workspaceId: args.workspaceId } : {}),
-    }));
+      status,
+      machineId: args.sourceMachineId,
+      sourceEventAt: args.sourceEventAt,
+      lastEventAt: undefined,
+    });
+    return { applied: false, reason: 'role_not_in_team' };
+  }
+
+  // Daemon observations minted during an outstanding switch, or at/below the
+  // machine's low-water mark, cannot revive or overwrite the switch projection.
+  if (
+    !args.bypassSwitchGuard &&
+    args.sourceMachineId !== undefined &&
+    (await shouldDropTeamSwitchObservation(ctx, {
+      chatroomId: args.chatroomId,
+      machineId: args.sourceMachineId,
+      emittedAt: args.sourceEventAt,
+    }))
+  ) {
+    warnIfDroppedTerminalStatus('team_switch', {
+      chatroomId: args.chatroomId,
+      role,
+      status,
+      machineId: args.sourceMachineId,
+      sourceEventAt: args.sourceEventAt,
+      lastEventAt: undefined,
+    });
+    return { applied: false, reason: 'team_switch' };
+  }
+
+  const launchRequest = args.skipLaunchRequestLookup
+    ? undefined
+    : (args.launchRequest ??
+      (await getLastSentLaunchRequestForRole(ctx, {
+        chatroomId: args.chatroomId,
+        role,
+        ...(args.workspaceId ? { workspaceId: args.workspaceId } : {}),
+      })));
   const event = args.event ?? { status: 'offline' as const };
   const now = Date.now();
   const workspaceId = launchRequest?.workspaceId ?? args.workspaceId;
@@ -279,6 +325,16 @@ export async function touchAgentRoleStatusLastSeen(
   }
 ): Promise<boolean> {
   const role = args.role.trim().toLowerCase();
+  if (role !== 'user' && !(await isActiveTeamMemberRole(ctx, args.chatroomId, role))) return false;
+  if (
+    args.machineId !== undefined &&
+    (await shouldDropTeamSwitchObservation(ctx, {
+      chatroomId: args.chatroomId,
+      machineId: args.machineId,
+      emittedAt: args.eventAt,
+    }))
+  )
+    return false;
   const launchRequest = await getLastSentLaunchRequestForRole(ctx, {
     chatroomId: args.chatroomId,
     role,

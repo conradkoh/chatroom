@@ -2,6 +2,7 @@ import { projectAgentRoleStatusReadModel } from './project-agent-role-status-rea
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { normalizeWorkingDir } from '../../../../convex/workspacePathSecurity';
+import { getActiveTeamMemberRoles } from '../team/active-team-structure';
 
 type RoleStatusRow = Doc<'chatroom_agentRoleStatusReadModel'>;
 
@@ -53,12 +54,20 @@ export async function reconcileAgentStatusAfterStop(
     scope: StopScope;
     emittedAt: number;
     revisionKey: string;
+    /**
+     * Verified team-switch completion: reconcile every active-member row on the
+     * reporting machine by its exact workspace key, bypassing the switch gate.
+     */
+    switchCompletion?: boolean | undefined;
   }
 ): Promise<{ reconciledCount: number }> {
   const rows = await ctx.db
     .query('chatroom_agentRoleStatusReadModel')
     .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.scope.chatroomId))
     .collect();
+
+  if (args.switchCompletion) return reconcileSwitchCompletion(ctx, args, rows);
+
   let reconciledCount = 0;
   for (const row of rows) {
     if (row.machineId !== args.machineId) continue;
@@ -74,6 +83,43 @@ export async function reconcileAgentStatusAfterStop(
       sourceRevisionKey: args.revisionKey,
       clearObservedPid: true,
       observedAt: args.emittedAt,
+    });
+    if (result.applied) reconciledCount++;
+  }
+  return { reconciledCount };
+}
+
+// fallow-ignore-next-line complexity
+async function reconcileSwitchCompletion(
+  ctx: MutationCtx,
+  args: {
+    machineId: string;
+    scope: StopScope;
+    emittedAt: number;
+    revisionKey: string;
+  },
+  rows: RoleStatusRow[]
+): Promise<{ reconciledCount: number }> {
+  const members = await getActiveTeamMemberRoles(ctx, args.scope.chatroomId);
+  let reconciledCount = 0;
+  for (const row of rows) {
+    if (row.machineId !== args.machineId) continue;
+    if (members && !members.has(row.role.trim().toLowerCase())) continue;
+    // Use the row's exact workspace key; do not reselect a shared role's latest
+    // launch. Keep the strongest timestamp seen on the row or the shutdown time.
+    const sourceEventAt = Math.max(args.emittedAt, row.lastEventAt ?? 0);
+    const result = await projectAgentRoleStatusReadModel(ctx, {
+      chatroomId: row.chatroomId,
+      workspaceId: row.workspaceId,
+      role: row.role,
+      event: { status: 'offline' },
+      sourceMachineId: args.machineId,
+      sourceEventAt,
+      sourceRevisionKey: args.revisionKey,
+      clearObservedPid: true,
+      observedAt: args.emittedAt,
+      bypassSwitchGuard: true,
+      skipLaunchRequestLookup: true,
     });
     if (result.applied) reconciledCount++;
   }

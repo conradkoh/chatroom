@@ -4,10 +4,41 @@ import { getLastSentLaunchRequestForRole } from './get-last-sent-launch-request'
 import { projectAgentRoleStatusReadModel } from './project-agent-role-status-read-model';
 import { reconcileAgentStatusAfterStop } from './reconcile-agent-status-after-stop';
 import { registerSpawnedAgentIfAuthorized } from './register-spawned-agent';
+import { finishTeamSwitchStop, shouldDropTeamSwitchObservation } from './team-switch-stop';
 import { transitionAgentStatus } from './transition-agent-status';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { onAgentExited } from '../../../events/agent/on-agent-exited';
+import { isActiveTeamMemberRole } from '../team/active-team-structure';
+
+/**
+ * Applies the switch gate and active-membership guard to a daemon room
+ * observation before any side effect. `user` stays allowed for human rendering.
+ */
+async function dropReasonForObservation(
+  ctx: MutationCtx,
+  args: {
+    chatroomId: Id<'chatroom_rooms'>;
+    role: string;
+    machineId: string;
+    emittedAt: number;
+  }
+): Promise<'role_not_in_team' | 'team_switch' | null> {
+  if (
+    args.role.trim().toLowerCase() !== 'user' &&
+    !(await isActiveTeamMemberRole(ctx, args.chatroomId, args.role))
+  )
+    return 'role_not_in_team';
+  if (
+    await shouldDropTeamSwitchObservation(ctx, {
+      chatroomId: args.chatroomId,
+      machineId: args.machineId,
+      emittedAt: args.emittedAt,
+    })
+  )
+    return 'team_switch';
+  return null;
+}
 
 export type AgentLifecycleFactInput =
   | {
@@ -89,6 +120,68 @@ export async function projectAgentLifecycleFact(
   rejectionReason?: string | undefined;
 }> {
   const { machineId, fact } = args;
+
+  // Shutdown facts are handled before the switch/floor guard: they are the only
+  // authority that may complete a marked stop and advance a watermark.
+  if (fact.kind === 'chatroom_shutdown_complete') {
+    const command = await ctx.db.get('chatroom_machineCommandInbox', fact.commandId);
+    if (!command || command.machineId !== machineId) {
+      return { success: true, skipped: true, rejectionReason: 'command_not_found' };
+    }
+
+    if (command.teamSwitchChatroomId !== undefined) {
+      // Only a claimed marked stop for the same room and machine may complete.
+      if (command.status !== 'pending' && command.status !== 'processing') {
+        return { success: true, skipped: true, rejectionReason: 'command_not_processing' };
+      }
+      if (
+        command.command.type !== 'agent.stop' ||
+        command.command.chatroomId !== fact.chatroomId ||
+        command.teamSwitchChatroomId !== fact.chatroomId
+      ) {
+        return { success: true, skipped: true, rejectionReason: 'command_mismatch' };
+      }
+      const result = await finishTeamSwitchStop(ctx, {
+        command,
+        machineId,
+        emittedAt: fact.emittedAt,
+        revisionKey: fact.revisionKey,
+      });
+      return { success: true, reconciledRoleCount: result.reconciledRoleCount };
+    }
+
+    if (command.status !== 'processing') {
+      return { success: true, skipped: true, rejectionReason: 'command_not_processing' };
+    }
+    let reconciledRoleCount = 0;
+    const payload = command.command;
+    if (payload.type === 'agent.stop' && payload.chatroomId === fact.chatroomId) {
+      const reconciled = await reconcileAgentStatusAfterStop(ctx, {
+        machineId,
+        scope: {
+          chatroomId: fact.chatroomId,
+          role: payload.role,
+          workingDir: payload.workingDir,
+        },
+        emittedAt: fact.emittedAt,
+        revisionKey: fact.revisionKey,
+      });
+      reconciledRoleCount = reconciled.reconciledCount;
+    }
+    await ctx.db.delete('chatroom_machineCommandInbox', command._id);
+    return { success: true, reconciledRoleCount };
+  }
+
+  if (fact.kind !== 'cleared_all_pids') {
+    const dropped = await dropReasonForObservation(ctx, {
+      chatroomId: fact.chatroomId,
+      role: fact.role,
+      machineId,
+      emittedAt: fact.emittedAt,
+    });
+    if (dropped) return { success: true, skipped: true, rejectionReason: dropped };
+  }
+
   if (fact.kind === 'activity') {
     await applyAgentActivityHeartbeat(ctx, { ...fact, machineId });
     return { success: true };
@@ -190,32 +283,6 @@ export async function projectAgentLifecycleFact(
       skipped: !result.applied,
       ...(!result.applied ? { rejectionReason: result.reason } : {}),
     };
-  }
-  if (fact.kind === 'chatroom_shutdown_complete') {
-    const command = await ctx.db.get('chatroom_machineCommandInbox', fact.commandId);
-    if (!command || command.machineId !== machineId) {
-      return { success: true, skipped: true, rejectionReason: 'command_not_found' };
-    }
-    if (command.status !== 'processing') {
-      return { success: true, skipped: true, rejectionReason: 'command_not_processing' };
-    }
-    let reconciledRoleCount = 0;
-    const payload = command.command;
-    if (payload.type === 'agent.stop' && payload.chatroomId === fact.chatroomId) {
-      const reconciled = await reconcileAgentStatusAfterStop(ctx, {
-        machineId,
-        scope: {
-          chatroomId: fact.chatroomId,
-          role: payload.role,
-          workingDir: payload.workingDir,
-        },
-        emittedAt: fact.emittedAt,
-        revisionKey: fact.revisionKey,
-      });
-      reconciledRoleCount = reconciled.reconciledCount;
-    }
-    await ctx.db.delete('chatroom_machineCommandInbox', command._id);
-    return { success: true, reconciledRoleCount };
   }
   const registration = await registerSpawnedAgentIfAuthorized(ctx, {
     ...fact,
