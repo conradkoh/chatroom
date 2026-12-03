@@ -8,7 +8,26 @@ import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { mutation, query } from '../_generated/server';
 import { requireMachineOwner } from '../auth/cli/machineAccess';
 
-async function findNextPendingInboxRow(ctx: QueryCtx | MutationCtx, machineId: string) {
+type InboxCtx = QueryCtx | MutationCtx;
+
+/** A marked team-switch stop always wins over ordinary pending work. */
+async function findNextMarkedPending(ctx: InboxCtx, machineId: string) {
+  // The index orders by `teamSwitchChatroomId` after machine+status; unmarked
+  // rows sort first, so scan the pending group for the first marked row.
+  const rows = await ctx.db
+    .query('chatroom_machineCommandInbox')
+    .withIndex('by_machine_status_team_switch', (q) =>
+      q.eq('machineId', machineId).eq('status', 'pending')
+    )
+    .take(513);
+  return rows
+    .filter((row) => row.teamSwitchChatroomId !== undefined)
+    .sort((a, b) => a.createdAt - b.createdAt)[0];
+}
+
+async function findNextPendingInboxRow(ctx: InboxCtx, machineId: string) {
+  const marked = await findNextMarkedPending(ctx, machineId);
+  if (marked) return marked;
   return await ctx.db
     .query('chatroom_machineCommandInbox')
     .withIndex('by_machine_status_deadline', (q) =>
@@ -17,7 +36,7 @@ async function findNextPendingInboxRow(ctx: QueryCtx | MutationCtx, machineId: s
     .first();
 }
 
-async function listMachineInboxRows(ctx: QueryCtx | MutationCtx, machineId: string) {
+async function listMachineInboxRows(ctx: InboxCtx, machineId: string) {
   const [pending, processing] = await Promise.all([
     ctx.db
       .query('chatroom_machineCommandInbox')
@@ -56,6 +75,7 @@ export const watchNext = query({
 
 export const claimNext = mutation({
   args: { ...SessionIdArg, machineId: v.string() },
+  // fallow-ignore-next-line complexity
   handler: async (ctx, args) => {
     await requireMachineOwner(ctx, args.sessionId, args.machineId);
     const row = await findNextPendingInboxRow(ctx, args.machineId);
@@ -73,6 +93,9 @@ export const claimNext = mutation({
       machineId: claimed.machineId,
       deadline: claimed.deadline,
       timestamp: claimed.createdAt,
+      ...(claimed.teamSwitchChatroomId === undefined
+        ? {}
+        : { teamSwitchChatroomId: claimed.teamSwitchChatroomId }),
       ...claimed.command,
     };
   },
@@ -94,12 +117,16 @@ export const renewClaim = mutation({
 
 export const acknowledge = mutation({
   args: { ...SessionIdArg, commandId: v.id('chatroom_machineCommandInbox') },
+  // fallow-ignore-next-line complexity
   handler: async (ctx, args) => {
     const row = await ctx.db.get('chatroom_machineCommandInbox', args.commandId);
     if (!row) return { deleted: false };
     await requireMachineOwner(ctx, args.sessionId, row.machineId);
     if (row.status !== 'processing' || row.claimedBySessionId !== args.sessionId)
       throw new ConvexError({ code: 'NOT_AUTHORIZED', message: 'Not owner of command claim' });
+    // A marked team-switch stop is deleted only by the authenticated shutdown
+    // fact. The generic acknowledgement must never simulate physical completion.
+    if (row.teamSwitchChatroomId !== undefined) return { deleted: false };
     await ctx.db.delete('chatroom_machineCommandInbox', args.commandId);
     return { deleted: true };
   },
@@ -112,6 +139,14 @@ export const deleteCommand = mutation({
     const row = await ctx.db.get('chatroom_machineCommandInbox', args.commandId);
     if (!row) return { deleted: false };
     await requireMachineOwner(ctx, args.sessionId, row.machineId);
+    if (row.teamSwitchChatroomId !== undefined) {
+      return {
+        deleted: false,
+        reason: 'team_switch_in_progress',
+        message:
+          'This stop is a team-switch barrier; it is cleared only by the daemon confirmation.',
+      };
+    }
     await ctx.db.delete('chatroom_machineCommandInbox', args.commandId);
     return { deleted: true };
   },
@@ -123,7 +158,16 @@ export const deleteAll = mutation({
   handler: async (ctx, args) => {
     await requireMachineOwner(ctx, args.sessionId, args.machineId);
     const rows = await listMachineInboxRows(ctx, args.machineId);
-    for (const row of rows) await ctx.db.delete('chatroom_machineCommandInbox', row._id);
-    return { deletedCount: rows.length };
+    let deleted = 0;
+    let retainedStops = 0;
+    for (const row of rows) {
+      if (row.teamSwitchChatroomId !== undefined) {
+        retainedStops++;
+        continue;
+      }
+      await ctx.db.delete('chatroom_machineCommandInbox', row._id);
+      deleted++;
+    }
+    return { deleted, retainedStops, deletedCount: deleted };
   },
 });

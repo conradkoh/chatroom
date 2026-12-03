@@ -1,8 +1,10 @@
 import { internal } from './_generated/api';
 import { internalMutation } from './_generated/server';
+import { findTeamSwitchStop } from '../src/domain/usecase/agent/team-switch-stop';
 
 export const recoverExpiredClaims = internalMutation({
   args: {},
+  // fallow-ignore-next-line complexity
   handler: async (ctx) => {
     const now = Date.now();
     const rows = await ctx.db
@@ -12,6 +14,32 @@ export const recoverExpiredClaims = internalMutation({
       )
       .take(200);
     for (const row of rows) {
+      if (row.teamSwitchChatroomId !== undefined) {
+        // A marked stop is never dropped by lease recovery. Re-insert in place as
+        // pending so the same command ID, marker and attempt count stay valid for
+        // a delayed shutdown fact. The max-safe deadline is preserved untouched.
+        await ctx.db.replace('chatroom_machineCommandInbox', row._id, {
+          machineId: row.machineId,
+          command: row.command,
+          createdAt: row.createdAt,
+          deadline: row.deadline,
+          attemptCount: row.attemptCount,
+          status: 'pending',
+          teamSwitchChatroomId: row.teamSwitchChatroomId,
+        });
+        continue;
+      }
+
+      // Once a room owes a switch, an expired pre-switch start/restart must not
+      // be requeued: it is superseded by the marked stop.
+      if (
+        (row.command.type === 'agent.requestStart' || row.command.type === 'agent.restart') &&
+        (await findTeamSwitchStop(ctx, { chatroomId: row.command.chatroomId }))
+      ) {
+        await ctx.db.delete('chatroom_machineCommandInbox', row._id);
+        continue;
+      }
+
       await ctx.db.delete('chatroom_machineCommandInbox', row._id);
       if (row.deadline > now)
         await ctx.db.insert('chatroom_machineCommandInbox', {
@@ -34,7 +62,12 @@ export const cleanupExpiredMachineCommands = internalMutation({
       .query('chatroom_machineCommandInbox')
       .withIndex('by_deadline', (q) => q.lt('deadline', Date.now()))
       .take(2000);
-    for (const row of rows) await ctx.db.delete('chatroom_machineCommandInbox', row._id);
+    for (const row of rows) {
+      // Marked stops use the max-safe deadline, so this can never match one; keep
+      // the guard so a corrupted sentinel can never erase the barrier.
+      if (row.teamSwitchChatroomId !== undefined) continue;
+      await ctx.db.delete('chatroom_machineCommandInbox', row._id);
+    }
     if (rows.length === 2000)
       await ctx.scheduler.runAfter(0, internal.machineCommandCleanup.cleanupExpiredMachineCommands);
   },
