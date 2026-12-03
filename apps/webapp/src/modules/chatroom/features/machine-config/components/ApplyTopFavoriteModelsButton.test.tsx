@@ -261,6 +261,39 @@ describe('ApplyTopFavoriteModelsButton', () => {
     );
   });
 
+  it('shows an unexpected mutation failure inline beside the button', async () => {
+    seedTeam('duo', {
+      planner: { agentHarness: 'claude-sdk', model: 'opus' },
+    });
+    mocks.applyFavorites.mockRejectedValue(new Error('network down'));
+
+    render(<ApplyTopFavoriteModelsButton variant="labelled" />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Apply top favourites' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('network down');
+  });
+
+  it('is disabled and explains an unavailable apply plan', () => {
+    mocks.plan = {
+      activeTeam: ACTIVE_TEAM,
+      workspaceCount: 1,
+      offers: [],
+      unavailable: {
+        code: 'inactive_workspace',
+        message: 'The requested workspace is not active in this chatroom',
+      },
+    };
+
+    render(<ApplyTopFavoriteModelsButton variant="labelled" />);
+
+    expect(screen.getByRole('button', { name: 'Apply top favourites' })).toBeDisabled();
+    expect(
+      screen.getByText('The requested workspace is not active in this chatroom')
+    ).toBeInTheDocument();
+    expect(screen.queryByText(NO_FAVORITES_REASON)).toBeNull();
+  });
+
   it('clears the previous outcome when the next apply starts', async () => {
     seedTeam('duo', {
       planner: { agentHarness: 'claude-sdk', model: 'opus' },

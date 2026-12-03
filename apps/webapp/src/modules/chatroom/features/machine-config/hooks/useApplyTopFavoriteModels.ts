@@ -55,6 +55,7 @@ export function useApplyTopFavoriteModels(target: ApplyTopFavoritesTarget | null
     entry: offer.favourite as RoleTopFavorite['entry'],
   }));
   const isLoading = target !== null && plan === undefined;
+  const unavailableReason = plan?.unavailable?.message ?? null;
 
   const applyFavourites = useSessionMutation(api.agents.applyTopAgentFavorites);
   const inFlightRef = useRef(false);
@@ -62,7 +63,14 @@ export function useApplyTopFavoriteModels(target: ApplyTopFavoritesTarget | null
 
   // fallow-ignore-next-line complexity
   const apply = useCallback(async (): Promise<ApplyTopFavoritesResult | null> => {
-    if (!target || !plan || !plan.activeTeam || offers.length === 0 || inFlightRef.current) {
+    if (
+      !target ||
+      !plan ||
+      !plan.activeTeam ||
+      plan.unavailable ||
+      offers.length === 0 ||
+      inFlightRef.current
+    ) {
       return null;
     }
     inFlightRef.current = true;
@@ -112,5 +120,5 @@ export function useApplyTopFavoriteModels(target: ApplyTopFavoritesTarget | null
     }
   }, [applyFavourites, offers, plan, target]);
 
-  return { topFavorites, isLoading, isApplying, apply };
+  return { topFavorites, isLoading, isApplying, unavailableReason, apply };
 }

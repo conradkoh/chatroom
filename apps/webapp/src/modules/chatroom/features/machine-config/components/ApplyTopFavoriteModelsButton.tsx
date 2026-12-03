@@ -86,16 +86,19 @@ export function ApplyTopFavoriteModelsButton(props: ApplyTopFavoriteModelsButton
         : null,
     [chatroomId, workspaceId, machineId, workingDir, teamId, roles]
   );
-  const { topFavorites, isLoading, isApplying, apply } = useApplyTopFavoriteModels(target);
+  const { topFavorites, isLoading, isApplying, unavailableReason, apply } =
+    useApplyTopFavoriteModels(target);
 
   const disabledReason =
     isLoadingDirectory || isLoading
       ? 'Loading favourite models…'
       : !target
         ? 'No active workspace'
-        : topFavorites.length === 0
-          ? NO_FAVORITES_REASON
-          : null;
+        : unavailableReason
+          ? unavailableReason
+          : topFavorites.length === 0
+            ? NO_FAVORITES_REASON
+            : null;
   const disabled = disabledReason !== null || isApplying;
   const plan = topFavorites
     .map(({ role, entry }) => `${role} → ${getCompactModelLabel(entry.model)}`)
@@ -109,11 +112,20 @@ export function ApplyTopFavoriteModelsButton(props: ApplyTopFavoriteModelsButton
     else setFeedback(next);
   };
 
+  // fallow-ignore-next-line complexity
   const handleApply = async () => {
     publishFeedback(null); // the next action clears the previous outcome
-    const result = await apply();
-    if (!result) return;
-    publishFeedback(describeApplyTopFavoritesResult(result));
+    try {
+      const result = await apply();
+      if (!result) return;
+      publishFeedback(describeApplyTopFavoritesResult(result));
+    } catch (error) {
+      // Unexpected mutation failures are reported inline beside the button; the
+      // backend already returns expected per-slot failures as a result.
+      const message =
+        error instanceof Error && error.message ? error.message : 'Failed to apply top favourites';
+      publishFeedback({ kind: 'error', message });
+    }
   };
 
   if (variant === 'icon') {

@@ -228,6 +228,26 @@ describe('useApplyTopFavoriteModels', () => {
     expect(mocks.apply).not.toHaveBeenCalled();
   });
 
+  it('exposes an unavailable apply plan and refuses to apply it', async () => {
+    mocks.planByWorkspace['ws-1'] = {
+      ...plan([]),
+      unavailable: { code: 'inactive_workspace', message: 'The workspace is not active' },
+    };
+
+    const { result } = renderHook(() => useApplyTopFavoriteModels(duoTarget));
+
+    expect(result.current.unavailableReason).toBe('The workspace is not active');
+    expect(result.current.topFavorites).toEqual([]);
+
+    let applied: unknown;
+    await act(async () => {
+      applied = await result.current.apply();
+    });
+
+    expect(applied).toBeNull();
+    expect(mocks.apply).not.toHaveBeenCalled();
+  });
+
   it('guards against a second apply while one is in flight', async () => {
     mocks.planByWorkspace['ws-1'] = plan([candidate('planner')]);
     let release!: (value: unknown) => void;
