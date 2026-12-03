@@ -302,6 +302,66 @@ describe('AgentProcessManager', () => {
     ).resolves.toEqual([]);
   });
 
+  test('strict stop discovery ignores a slot whose process exited naturally', async () => {
+    type SpawnExitCallback = Parameters<NonNullable<SpawnResult['onExit']>>[0];
+    let onExit: SpawnExitCallback | undefined;
+    const service = {
+      ...createMockService(),
+      id: 'opencode-sdk',
+      spawn: vi.fn().mockResolvedValue({
+        pid: PID,
+        harnessSessionId: 'sess-exit-1',
+        onExit: (cb: SpawnExitCallback) => {
+          onExit = cb;
+        },
+        onOutput: vi.fn(),
+      }),
+    };
+    deps.agentServices = new Map([['opencode-sdk', service]]);
+    manager = new AgentProcessManager(deps);
+
+    await manager.ensureRunning(createOpts());
+    onExit?.({
+      code: 0,
+      signal: null,
+      context: { machineId: 'test-machine', chatroomId: CHATROOM_ID, role: ROLE },
+    });
+    await vi.waitFor(() => {
+      expect(manager.getSlot(CHATROOM_ID, ROLE)?.state).toBe('idle');
+    });
+
+    // A prior natural exit must not poison the next marked team switch.
+    await expect(
+      manager.discoverStopTargets(CHATROOM_ID, { failureMode: 'strict' })
+    ).resolves.toEqual([]);
+  });
+
+  test('strict stop discovery rejects a non-idle slot with a harness and no pid', async () => {
+    const service = {
+      ...createMockService(),
+      id: 'opencode-sdk',
+      spawn: vi.fn().mockResolvedValue({
+        pid: 0,
+        harnessSessionId: 'sess-ambiguous-1',
+        onExit: vi.fn(),
+        onOutput: vi.fn(),
+      }),
+    };
+    deps.agentServices = new Map([['opencode-sdk', service]]);
+    manager = new AgentProcessManager(deps);
+
+    await manager.ensureRunning(createOpts());
+    expect(manager.getSlot(CHATROOM_ID, ROLE)).toMatchObject({
+      state: 'running',
+      harness: 'opencode-sdk',
+      pid: 0,
+    });
+
+    await expect(
+      manager.discoverStopTargets(CHATROOM_ID, { failureMode: 'strict' })
+    ).rejects.toThrow(`invalid in-memory stop descriptor for ${ROLE} in room ${CHATROOM_ID}`);
+  });
+
   test('stale scoped stop target does not notify or clear a replacement slot', async () => {
     const onSessionLost = vi.fn();
     manager.subscribeAgentSessionLost(onSessionLost);
