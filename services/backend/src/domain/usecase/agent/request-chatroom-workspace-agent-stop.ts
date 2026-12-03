@@ -54,10 +54,10 @@ export interface TeamSwitchStopPlan {
 }
 
 /**
- * Reads every room-local source that can identify a process to stop: active
- * workspaces, all room launch snapshots (including prior teams), observed
- * status rows and participants. Bounds each read and throws the typed limit
- * error before any write. Reused by the switch transaction.
+ * Active workspaces, source-team snapshots, status rows and participants
+ * identify stop targets. Without an assignment, include legacy room snapshots.
+ * Bounds each read and throws the typed limit error before any write. Reused by
+ * the switch transaction.
  */
 // fallow-ignore-next-line complexity
 export async function planChatroomTeamSwitchStop(
