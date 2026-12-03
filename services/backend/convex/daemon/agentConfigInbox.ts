@@ -2,6 +2,7 @@ import { v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
 import { WorkspaceAgentConfigInboxStatus } from '../../src/domain/entities/chatroom-workspace-agent-config-inbox';
+import { normalizeWorkingDir } from '../../src/domain/usecase/agent/workspace-match';
 import { mutation, query } from '../_generated/server';
 import { requireMachineOwner } from '../auth/cli/machineAccess';
 
@@ -9,10 +10,11 @@ export const listPending = query({
   args: { ...SessionIdArg, machineId: v.string() },
   handler: async (ctx, args) => {
     await requireMachineOwner(ctx, args.sessionId, args.machineId);
+    const pending = WorkspaceAgentConfigInboxStatus.Pending;
     return await ctx.db
       .query('chatroomWorkspaceAgentConfigInbox')
       .withIndex('by_machine_status_createdAt', (q) =>
-        q.eq('machineId', args.machineId).eq('status', WorkspaceAgentConfigInboxStatus.Pending)
+        q.eq('machineId', args.machineId).eq('status', pending)
       )
       .order('asc')
       .collect();
@@ -30,9 +32,17 @@ export const listLatest = query({
       )
       .order('desc')
       .collect();
+    // One processed event per workspace slot (room + normalized role +
+    // normalized directory). Deduplicating by role alone dropped every
+    // directory but one, so a restarted daemon could treat a valid saved
+    // config as removed.
     const latest = new Map<string, (typeof rows)[number]>();
     for (const row of rows) {
-      const key = `${row.chatroomId}:${row.role.toLowerCase()}`;
+      const key = [
+        row.chatroomId,
+        row.role.trim().toLowerCase(),
+        normalizeWorkingDir(row.workingDir),
+      ].join('|');
       if (!latest.has(key)) latest.set(key, row);
     }
     return [...latest.values()];

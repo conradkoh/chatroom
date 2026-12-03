@@ -22,6 +22,7 @@ const agentConfigInboxRowSchema = z.strictObject({
   agentHarness: z.string(),
   model: z.string(),
   workingDir: z.string(),
+  slotKey: z.string().optional(),
   status: z.enum(WorkspaceAgentConfigInboxStatus),
   createdAt: z.number(),
   processedAt: z.number().optional(),

@@ -64,18 +64,21 @@ export interface AgentConfigRegistry {
  * Delivery reads this service at decision time; the agent process service
  * never does — it receives config in its start inputs at spawn time.
  *
+ * Configurations are keyed by room, normalized role and directory. Role-only
+ * reads use the newest entry for that role.
+ *
  * Failure boundaries are deliberately split: an event is applied to the local
  * map *before* it is acknowledged, and acknowledgements retry until the
  * backend confirms. A lost ack therefore re-delivers the event on the next
  * boot without re-applying work — applying is idempotent upsert per
- * `(chatroomId, role)`.
+ * `(chatroomId, role, directory)`.
  */
 export function createAgentConfigRegistry(
   deps: AgentConfigRegistryDependencies
 ): AgentConfigRegistry {
   const gateway = createConvexAgentConfigGateway(deps.backend);
 
-  /** Applied agent configs, keyed `chatroomId:role` (role lowercased). */
+  /** Applied agent configs, keyed `chatroomId:role:normalizedDir`. */
   const configs = new Map<string, AgentConfigEntry>();
   /** Creation time of the newest applied event per config key. */
   const latestEventTimes = new Map<string, number>();
@@ -134,7 +137,14 @@ export function createAgentConfigRegistry(
     }
     if ((latestEventTimes.get(key) ?? -Infinity) >= event._creationTime) return true;
     latestEventTimes.set(key, event._creationTime);
-    latestSlotKeyByRole.set(roleKey(event.chatroomId, event.role), key);
+    // The role-only pointer follows the newest applied slot. Replaying an older
+    // directory's event (for example an older pending row behind a newer
+    // processed one) must not move it backwards.
+    const role = roleKey(event.chatroomId, event.role);
+    const currentSlot = latestSlotKeyByRole.get(role);
+    const currentSlotTime =
+      currentSlot === undefined ? -Infinity : (latestEventTimes.get(currentSlot) ?? -Infinity);
+    if (event._creationTime > currentSlotTime) latestSlotKeyByRole.set(role, key);
     configs.set(key, {
       agentHarness: event.agentHarness,
       model: event.model,

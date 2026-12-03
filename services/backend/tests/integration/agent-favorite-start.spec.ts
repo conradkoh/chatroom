@@ -173,6 +173,20 @@ async function queuedStartCount(seeded: Seeded): Promise<number> {
   });
 }
 
+async function clearStartCommands(seeded: Seeded): Promise<void> {
+  await t.run(async (ctx) => {
+    const rows = await ctx.db
+      .query('chatroom_machineCommandInbox')
+      .withIndex('by_machine_status_deadline', (q) => q.eq('machineId', seeded.machineId))
+      .collect();
+    for (const row of rows) {
+      if (row.command.type === 'agent.requestStart') {
+        await ctx.db.delete('chatroom_machineCommandInbox', row._id);
+      }
+    }
+  });
+}
+
 async function saveSnapshot(
   seeded: Seeded,
   role: string,
@@ -531,6 +545,83 @@ describe('agent favourite start — public API', () => {
       expect(await configEventCountForDir(seeded, role, '/repo/trio')).toBe(1);
       expect(await configEventCountForDir(seeded, role, '/repo/trio-b')).toBe(1);
     }
+  });
+
+  test('fresh repeat start publishes no config event behind 128 sibling directory edits', async () => {
+    const seeded = await seedTrio('fav-history-boundary');
+    await t.run((ctx) =>
+      registerWorkspaceUseCase(ctx, {
+        chatroomId: seeded.chatroomId,
+        machineId: seeded.machineId,
+        workingDir: '/repo/trio-b',
+        hostname: 'test-host',
+        registeredBy: 'coordinator',
+      })
+    );
+    await setAllTrioFavourites(seeded);
+
+    const preview = await plan(seeded);
+    await applyReviewed(seeded, preview.offers);
+    expect(await configEventCountForDir(seeded, 'builder', '/repo/trio')).toBe(1);
+
+    // 128 newer events for the same role in the sibling directory. The bounded
+    // room/role history scan can no longer reach this slot's original event.
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      for (let index = 0; index < 128; index += 1) {
+        await ctx.db.insert('chatroomWorkspaceAgentConfigInbox', {
+          machineId: seeded.machineId,
+          chatroomId: seeded.chatroomId,
+          role: 'builder',
+          agentType: 'remote',
+          agentHarness: 'opencode-sdk',
+          model: `sibling-model-${index}`,
+          workingDir: '/repo/trio-b',
+          status: 'processed',
+          createdAt: now + index,
+        });
+      }
+    });
+
+    // No launch row is left to satisfy command dedup, so a repeat start really
+    // re-enters the config publish path.
+    await clearStartCommands(seeded);
+    const repeat = await start(seeded);
+    expect(repeat.startReport?.outcome).toBe('complete');
+
+    expect(await configEventCountForDir(seeded, 'builder', '/repo/trio')).toBe(1);
+    expect(await queuedStartCount(seeded)).toBeGreaterThan(0);
+  });
+
+  test('a legacy event without a slot key still suppresses a repeat config publish', async () => {
+    const seeded = await seedTrio('fav-legacy-event');
+    await setAllTrioFavourites(seeded);
+    const preview = await plan(seeded);
+    await applyReviewed(seeded, preview.offers);
+
+    await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query('chatroomWorkspaceAgentConfigInbox')
+        .withIndex('by_machine_chatroom_role', (q) =>
+          q
+            .eq('machineId', seeded.machineId)
+            .eq('chatroomId', seeded.chatroomId)
+            .eq('role', 'builder')
+        )
+        .order('desc')
+        .first();
+      if (!row) throw new Error('expected a config event');
+      await ctx.db.patch('chatroomWorkspaceAgentConfigInbox', row._id, {
+        slotKey: undefined,
+      });
+    });
+
+    await clearStartCommands(seeded);
+    const repeat = await start(seeded);
+    expect(repeat.startReport?.outcome).toBe('complete');
+
+    // The fallback legacy read recognises the same effective configuration.
+    expect(await configEventCountForDir(seeded, 'builder', '/repo/trio')).toBe(1);
   });
 
   test('configures every permanent role from its top favourite, then starts and repeats without writes', async () => {

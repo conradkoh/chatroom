@@ -1881,7 +1881,11 @@ export default defineSchema({
   chatroomWorkspaceAgentConfigInbox: defineTable(workspaceAgentConfigInboxEventValidator)
     .index('by_machine_status_createdAt', ['machineId', 'status', 'createdAt'])
     .index('by_chatroom_role', ['chatroomId', 'role'])
-    .index('by_machine_chatroom_role', ['machineId', 'chatroomId', 'role']),
+    .index('by_machine_chatroom_role', ['machineId', 'chatroomId', 'role'])
+    // Exact room + normalized role + directory slot identity. Optional so
+    // pre-slot rows stay readable; `ensureWorkspaceAgentConfigInboxEvent` falls
+    // back to the bounded role scan for those legacy events.
+    .index('by_slotKey', ['slotKey']),
 
   /**
    * Pre-aggregated agent restart metrics.

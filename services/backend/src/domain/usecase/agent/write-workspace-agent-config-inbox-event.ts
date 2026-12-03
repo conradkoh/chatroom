@@ -1,5 +1,5 @@
 import { normalizeWorkingDir } from './workspace-match';
-import type { Id } from '../../../../convex/_generated/dataModel';
+import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { WorkspaceAgentConfigInboxStatus } from '../../entities/chatroom-workspace-agent-config-inbox';
 
@@ -19,6 +19,20 @@ export interface WorkspaceAgentConfigInboxInput {
  * history, and the daemon applies config in `createdAt` order so a superseding
  * event always wins.
  */
+/**
+ * Exact slot identity: machine + room + normalized role + normalized directory.
+ * Two directories on one machine keep independent last-published configs, so a
+ * single role-only key would treat a sibling's newer event as this slot's.
+ */
+function configInboxSlotKey(input: WorkspaceAgentConfigInboxInput): string {
+  return [
+    input.machineId,
+    input.chatroomId,
+    input.role.trim().toLowerCase(),
+    normalizeWorkingDir(input.workingDir),
+  ].join('|');
+}
+
 export async function writeWorkspaceAgentConfigInboxEvent(
   ctx: MutationCtx,
   input: WorkspaceAgentConfigInboxInput
@@ -32,6 +46,7 @@ export async function writeWorkspaceAgentConfigInboxEvent(
     agentHarness: input.agentHarness,
     model: input.model,
     workingDir: input.workingDir,
+    slotKey: configInboxSlotKey(input),
     status: WorkspaceAgentConfigInboxStatus.Pending,
     createdAt: Date.now(),
   };
@@ -42,7 +57,7 @@ export async function writeWorkspaceAgentConfigInboxEvent(
   await ctx.db.insert('chatroomWorkspaceAgentConfigInbox', fields);
 }
 
-/** Bounded role history scan; the slot's newest event is normally at the top. */
+/** Bounded legacy history scan; used only when no slot-keyed event exists. */
 const LATEST_EVENT_SCAN_LIMIT = 128;
 
 /**
@@ -54,6 +69,10 @@ const LATEST_EVENT_SCAN_LIMIT = 128;
  * machine each keep their own last-published configuration, so starting
  * either one cannot make the sibling look stale and append a redundant event.
  *
+ * The exact `slotKey` lookup is independent of how many sibling edits exist.
+ * Rows written before the key was introduced are still found by a bounded
+ * legacy role scan, so an older event keeps its no-write behaviour.
+ *
  * A favourite save already published the event, so starting from that saved
  * snapshot produces neither a config write nor a redundant event.
  */
@@ -61,6 +80,25 @@ export async function ensureWorkspaceAgentConfigInboxEvent(
   ctx: MutationCtx,
   input: WorkspaceAgentConfigInboxInput
 ): Promise<void> {
+  const latest =
+    (await ctx.db
+      .query('chatroomWorkspaceAgentConfigInbox')
+      .withIndex('by_slotKey', (q) => q.eq('slotKey', configInboxSlotKey(input)))
+      .order('desc')
+      .first()) ?? (await findLegacyLatestEvent(ctx, input));
+
+  if (latest && isSameEffectiveConfig(latest, input)) return;
+  await writeWorkspaceAgentConfigInboxEvent(ctx, input);
+}
+
+/**
+ * Compatibility read for events that predate `slotKey`. Bounded by the legacy
+ * scan limit and only consulted when the exact keyed lookup misses.
+ */
+async function findLegacyLatestEvent(
+  ctx: MutationCtx,
+  input: WorkspaceAgentConfigInboxInput
+): Promise<Doc<'chatroomWorkspaceAgentConfigInbox'> | null> {
   const role = input.role.trim().toLowerCase();
   const recent = await ctx.db
     .query('chatroomWorkspaceAgentConfigInbox')
@@ -69,10 +107,11 @@ export async function ensureWorkspaceAgentConfigInboxEvent(
     )
     .order('desc')
     .take(LATEST_EVENT_SCAN_LIMIT);
-  const latest = recent.find((event) => isSameSlot(event.workingDir, input.workingDir));
-
-  if (latest && isSameEffectiveConfig(latest, input)) return;
-  await writeWorkspaceAgentConfigInboxEvent(ctx, input);
+  return (
+    recent.find(
+      (event) => event.slotKey === undefined && isSameSlot(event.workingDir, input.workingDir)
+    ) ?? null
+  );
 }
 
 function isSameSlot(a: string, b: string): boolean {
