@@ -61,10 +61,14 @@ describe('UI/UX engineer handoff template snapshots', () => {
       }
       expect(template).toContain('- States:');
       expect(template).toContain('- Responsive:');
+      // The five screen rules are gated on drawing a screen, so a non-visual design does not
+      // appear to leave them unmet.
+      expect(template).toContain('The next five bullets apply only to the screens you draw');
       expect(template).toContain(
-        'first line of primary content that must be visible without scrolling'
+        'Give the same numbers for any larger breakpoint whose chrome differs'
       );
       expect(template).toContain('position, width, height, and whether it is inset or flush');
+      expect(template).toContain('minimum and maximum height in numbers');
       expect(template).toContain('so the reviewer can measure the built surface against it');
       expect(template).toContain(
         'publish a revised `ux-design` document with `chatroom document revise`'
