@@ -24,6 +24,7 @@ import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { listChatroomTasksByStatus } from '../../entities/list-chatroom-tasks-by-status';
 import { getTeamStructure } from '../../entities/team-presets';
+import { operationLimitError } from '../agent/agent-operation-limits';
 import {
   planChatroomTeamSwitchStop,
   requestChatroomWorkspaceAgentStop,
@@ -140,10 +141,7 @@ export async function updateTeam(
     const tasks = await listChatroomTasksByStatus(ctx, input.chatroomId, status);
     for (const task of tasks) {
       if (validatedTaskIds.length >= ACTIVE_TASK_LIMIT) {
-        throw new ConvexError({
-          code: 'AGENT_OPERATION_LIMIT',
-          message: 'Team switch preflight exceeded the active-task limit; nothing was changed.',
-        });
+        throw operationLimitError('active task');
       }
       validatedTaskIds.push(task._id);
     }

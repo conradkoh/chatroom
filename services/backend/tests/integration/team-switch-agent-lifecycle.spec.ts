@@ -114,6 +114,47 @@ async function switchTeam(
   });
 }
 
+async function switchIfIdle(
+  sessionId: SessionId,
+  chatroomId: Id<'chatroom_rooms'>,
+  teamStructureId = 'solo@1'
+) {
+  return await t.mutation(api.chatrooms.updateTeam, {
+    sessionId,
+    chatroomId,
+    teamStructureId,
+    confirmation: 'if-idle',
+  });
+}
+
+async function seedIdleSnapshot(
+  chatroomId: Id<'chatroom_rooms'>,
+  machineId: string,
+  role: string,
+  workingDir: string
+) {
+  const room = await t.run((ctx) => ctx.db.get('chatroom_rooms', chatroomId));
+  if (!room) throw new Error('missing room');
+  await t.run((ctx) =>
+    recordLastSentLaunchRequest(ctx, {
+      requestId: unique('idle-request'),
+      commandId: unique('idle-command'),
+      chatroomId,
+      teamStructureId: 'duo@1',
+      role,
+      agentType: 'remote',
+      machineId,
+      agentHarness: 'opencode-sdk',
+      model: TEST_MODEL_OPENCODE,
+      workingDir,
+      reason: 'user.start',
+      wantResume: false,
+      requestedBy: room.ownerId,
+      requestedAt: Date.now(),
+    })
+  );
+}
+
 async function markedCommands(chatroomId: Id<'chatroom_rooms'>) {
   return await t.run((ctx) =>
     ctx.db
@@ -687,6 +728,118 @@ describe('team switch agent lifecycle', () => {
     });
     expect(rejected.skipped).toBe(true);
     expect(await t.run((ctx) => ctx.db.get(stopId))).not.toBeNull();
+  });
+
+  test('counts one running slot once and ignores idle snapshots or duplicate queue rows', async () => {
+    const { sessionId, chatroomId } = await setup('tsw-count');
+    const machineId = unique('machine');
+    await registerMachine(sessionId, machineId);
+    const workspaceId = await registerWorkspace(chatroomId, machineId, '/test/count');
+    await seedStatusRow({
+      chatroomId,
+      role: 'builder',
+      status: 'working',
+      machineId,
+      workspaceId,
+      observedPid: 700,
+    });
+    // Saved-but-idle snapshots are not agents and must not inflate the count.
+    await seedIdleSnapshot(chatroomId, machineId, 'coordinator', '/test/count');
+    await seedIdleSnapshot(chatroomId, machineId, 'specifier', '/test/count');
+    await seedIdleSnapshot(chatroomId, machineId, 'planner', '/test/count');
+    // A live queued start for the same role/machine/directory is the same slot.
+    await enqueueStart(chatroomId, machineId, '/test/count');
+
+    const result = await switchIfIdle(sessionId, chatroomId);
+    expect(result.outcome).toBe('confirmation_required');
+    if (result.outcome !== 'confirmation_required') throw new Error('expected confirmation');
+    expect(result.activeAgentCount).toBe(1);
+    expect(result.hadRunningOrStarting).toBe(true);
+  });
+
+  test('an expired queued start and idle snapshots alone need no confirmation', async () => {
+    const { sessionId, chatroomId } = await setup('tsw-expired-count');
+    const machineId = unique('machine');
+    await registerMachine(sessionId, machineId);
+    const workspaceId = await registerWorkspace(chatroomId, machineId, '/test/expired-count');
+    await seedStatusRow({
+      chatroomId,
+      role: 'builder',
+      status: 'offline',
+      machineId,
+      workspaceId,
+    });
+    await seedIdleSnapshot(chatroomId, machineId, 'coordinator', '/test/expired-count');
+    await seedIdleSnapshot(chatroomId, machineId, 'specifier', '/test/expired-count');
+    const expiredStart = await enqueueStart(chatroomId, machineId, '/test/expired-count');
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_machineCommandInbox', expiredStart, { deadline: Date.now() - 1 })
+    );
+
+    const result = await switchIfIdle(sessionId, chatroomId);
+    expect(result.outcome).toBe('switched');
+    if (result.outcome !== 'switched') throw new Error('expected switched');
+    expect(result.hadRunningOrStarting).toBe(false);
+    expect(result.activeAgentCount).toBe(0);
+  });
+
+  test('fails the switch preflight when inbox rows exceed the command budget', async () => {
+    const { sessionId, chatroomId } = await setup('tsw-command-budget');
+    const machineA = unique('machine-a');
+    const machineB = unique('machine-b');
+    await registerMachine(sessionId, machineA);
+    await registerMachine(sessionId, machineB);
+    await registerWorkspace(chatroomId, machineA, '/test/command-budget-a');
+    await registerWorkspace(chatroomId, machineB, '/test/command-budget-b');
+
+    const command = (role: string, workingDir: string) => ({
+      type: 'agent.requestStart' as const,
+      requestId: unique('budget-request'),
+      chatroomId,
+      role,
+      agentHarness: 'opencode-sdk' as const,
+      model: TEST_MODEL_OPENCODE,
+      workingDir,
+      reason: 'user.start' as const,
+      wantResume: false,
+    });
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 257; i++) {
+        await ctx.db.insert('chatroom_machineCommandInbox', {
+          machineId: machineA,
+          command: command('builder', '/test/command-budget-a'),
+          createdAt: Date.now(),
+          deadline: Date.now() + 60_000,
+          attemptCount: 0,
+          status: 'pending',
+        });
+      }
+      for (let i = 0; i < 256; i++) {
+        await ctx.db.insert('chatroom_machineCommandInbox', {
+          machineId: machineB,
+          command: command('builder', '/test/command-budget-b'),
+          createdAt: Date.now(),
+          deadline: Date.now() + 60_000,
+          attemptCount: 1,
+          status: 'processing',
+          claimedBySessionId: sessionId,
+          leaseExpiresAt: Date.now() + 60_000,
+        });
+      }
+    });
+
+    await expect(switchTeam(sessionId, chatroomId)).rejects.toMatchObject({
+      data: { code: 'AGENT_OPERATION_LIMIT' },
+    });
+
+    const active = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_activeTeamStructures')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .first()
+    );
+    expect(active?.teamStructureId).toBe('duo@1');
+    expect(await markedCommands(chatroomId)).toEqual([]);
   });
 
   test('a preflight limit failure rolls the whole switch back', async () => {

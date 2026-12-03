@@ -1,32 +1,28 @@
 // fallow-ignore-file code-duplication
-import { ConvexError } from 'convex/values';
-
+import {
+  AGENT_OPERATION_BUDGET,
+  operationLimitError,
+  takeWithinLimit,
+} from './agent-operation-limits';
 import { listLastSentLaunchRequestsForChatroom } from './get-last-sent-launch-request';
 import { isMachineOwnedByUser } from './room-owner-machine';
 import { findTeamSwitchStop } from './team-switch-stop';
-import { BACKEND_ERROR_CODES, type BackendError } from '../../../../config/errorCodes';
+import { normalizeWorkingDir } from './workspace-match';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { isActiveWorkspace } from '../../entities/workspace';
 import { enqueueMachineCommand } from '../machine/enqueue-machine-command';
 import { listActiveWorkspaces } from '../workspace/list-active-workspaces';
 
-/** Bounded switch preflight limits (see the design's reads/limits table). */
-const TEAM_SWITCH_LIMITS = {
-  workspaces: 128,
-  statusRows: 512,
-  snapshots: 512,
-  participants: 256,
-  commands: 512,
-} as const;
-
 const LIVE_ROLES = new Set(['starting', 'waiting', 'working']);
 
-function limitExceeded(what: string): ConvexError<BackendError> {
-  return new ConvexError<BackendError>({
-    code: BACKEND_ERROR_CODES.AGENT_OPERATION_LIMIT,
-    message: `Team switch preflight exceeded the ${what} limit; nothing was changed.`,
-  });
+/**
+ * Confirmation slot identity: normalized role, machine and directory. A status
+ * row (workspace-scoped or legacy) and a queued command for the same physical
+ * slot must produce exactly one key.
+ */
+function slotKey(role: string, machineId: string, workingDir: string): string {
+  return `${role.trim().toLowerCase()}|${machineId}|${normalizeWorkingDir(workingDir)}`;
 }
 
 // fallow-ignore-next-line complexity
@@ -44,22 +40,14 @@ function addObservedMachineIds(
     if (participant.machineId) target.add(participant.machineId);
 }
 
-async function takeBounded<T>(
-  query: { take: (n: number) => Promise<T[]> },
-  limit: number,
-  what: string
-): Promise<T[]> {
-  const rows = await query.take(limit + 1);
-  if (rows.length > limit) throw limitExceeded(what);
-  return rows;
-}
-
 export interface TeamSwitchStopPlan {
   readonly room: Doc<'chatroom_rooms'>;
   readonly workspaces: Doc<'chatroom_workspaces'>[];
   readonly statusRows: Doc<'chatroom_agentRoleStatusReadModel'>[];
   readonly launchRequests: Doc<'chatroom_agentLastSentLaunchRequests'>[];
   readonly participants: Doc<'chatroom_participants'>[];
+  /** Every pending/processing inbox row read while bounding the command budget. */
+  readonly commandRows: Doc<'chatroom_machineCommandInbox'>[];
   /** Machines owned by this room's owner; only these receive a barrier. */
   readonly registeredMachineIds: string[];
   /** Discovered machines that are missing or owned by someone else. */
@@ -82,27 +70,28 @@ export async function planChatroomTeamSwitchStop(
   const room = await ctx.db.get('chatroom_rooms', args.chatroomId);
   if (!room) throw new Error(`Chatroom ${args.chatroomId} not found`);
 
-  const workspaceRows = await takeBounded(
+  const workspaceRows = await takeWithinLimit(
     ctx.db
       .query('chatroom_workspaces')
       .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId)),
-    TEAM_SWITCH_LIMITS.workspaces,
+    AGENT_OPERATION_BUDGET.workspaces,
     'workspace'
   );
   const workspaces = workspaceRows.filter((workspace) => isActiveWorkspace(workspace.removedAt));
+  const workspaceById = new Map(workspaces.map((workspace) => [workspace._id, workspace]));
 
-  const statusRows = await takeBounded(
+  const statusRows = await takeWithinLimit(
     ctx.db
       .query('chatroom_agentRoleStatusReadModel')
       .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId)),
-    TEAM_SWITCH_LIMITS.statusRows,
+    AGENT_OPERATION_BUDGET.statusRows,
     'status row'
   );
-  const allLaunchRequests = await takeBounded(
+  const allLaunchRequests = await takeWithinLimit(
     ctx.db
       .query('chatroom_agentLastSentLaunchRequests')
       .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId)),
-    TEAM_SWITCH_LIMITS.snapshots,
+    AGENT_OPERATION_BUDGET.snapshots,
     'launch snapshot'
   );
   // Only the source team's snapshots describe processes this switch stops.
@@ -114,11 +103,11 @@ export async function planChatroomTeamSwitchStop(
       : allLaunchRequests.filter(
           (request) => request.teamStructureId === args.previousTeamStructureId
         );
-  const participants = await takeBounded(
+  const participants = await takeWithinLimit(
     ctx.db
       .query('chatroom_participants')
       .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId)),
-    TEAM_SWITCH_LIMITS.participants,
+    AGENT_OPERATION_BUDGET.participants,
     'participant'
   );
 
@@ -135,26 +124,33 @@ export async function planChatroomTeamSwitchStop(
   }
 
   // Activity is room-wide: a role outside the source team still holds a process
-  // the switch must stop.
+  // the switch must stop. Only qualifying slots are counted; idle snapshots are
+  // not agents, and a status row plus a queued start for the same physical slot
+  // count once.
   let hadRunningOrStarting = false;
   const slots = new Set<string>();
   for (const row of statusRows) {
     const live = LIVE_ROLES.has(row.status);
     const pidOutsideStopping = row.observedPid !== undefined && row.status !== 'stopping';
-    if (row.status === 'starting') hadRunningOrStarting = true;
-    if (live) hadRunningOrStarting = true;
-    if (pidOutsideStopping) hadRunningOrStarting = true;
-    if (live || pidOutsideStopping) {
-      slots.add(`${row.role}|${row.machineId ?? ''}|${row.workspaceId ?? row.workingDir ?? ''}`);
-    }
-  }
-  for (const request of launchRequests) {
-    slots.add(`${request.role}|${request.machineId}|${request.workspaceId ?? request.workingDir}`);
+    if (!live && !pidOutsideStopping) continue;
+    hadRunningOrStarting = true;
+    const workspace =
+      row.workspaceId === undefined ? undefined : workspaceById.get(row.workspaceId);
+    slots.add(
+      slotKey(
+        row.role,
+        workspace?.machineId ?? row.machineId ?? '',
+        workspace?.workingDir ?? row.workingDir ?? ''
+      )
+    );
   }
 
   // Pending/processing start or restart commands that are still live also count
-  // as "starting" for the confirmation decision.
+  // as "starting" for the confirmation decision. The running total bounds all
+  // target machines and both statuses together.
   const now = Date.now();
+  const commandRows: Doc<'chatroom_machineCommandInbox'>[] = [];
+  let examined = 0;
   for (const machineId of machineIds) {
     for (const status of ['pending', 'processing'] as const) {
       const rows = await ctx.db
@@ -162,15 +158,17 @@ export async function planChatroomTeamSwitchStop(
         .withIndex('by_machine_status_deadline', (q) =>
           q.eq('machineId', machineId).eq('status', status)
         )
-        .take(TEAM_SWITCH_LIMITS.commands + 1);
-      if (rows.length > TEAM_SWITCH_LIMITS.commands) throw limitExceeded('command');
+        .take(AGENT_OPERATION_BUDGET.commands - examined + 1);
+      examined += rows.length;
+      if (examined > AGENT_OPERATION_BUDGET.commands) throw operationLimitError('command');
+      commandRows.push(...rows);
       for (const row of rows) {
         if (row.command.type !== 'agent.requestStart' && row.command.type !== 'agent.restart')
           continue;
         if (row.command.chatroomId !== args.chatroomId) continue;
         if (row.deadline <= now) continue;
         hadRunningOrStarting = true;
-        slots.add(`${row.command.role}|${machineId}|${row.command.workingDir}`);
+        slots.add(slotKey(row.command.role, machineId, row.command.workingDir));
       }
     }
   }
@@ -181,6 +179,7 @@ export async function planChatroomTeamSwitchStop(
     statusRows,
     launchRequests,
     participants,
+    commandRows,
     registeredMachineIds,
     unavailableMachineIds,
     hadRunningOrStarting,
@@ -226,28 +225,18 @@ async function requestTeamSwitchStops(
 
   const commandIds: Id<'chatroom_machineCommandInbox'>[] = [];
   const commands: { commandId: Id<'chatroom_machineCommandInbox'>; machineId: string }[] = [];
-  let examined = 0;
+
+  // Drop pre-switch pending starts/restarts; keep processing rows so the
+  // daemon's serial tail drains them before the stop. The planner already read
+  // and bounded these rows, so this pass reuses them instead of re-reading.
+  for (const row of plan.commandRows) {
+    if (row.status !== 'pending') continue;
+    if (row.command.type !== 'agent.requestStart' && row.command.type !== 'agent.restart') continue;
+    if (row.command.chatroomId !== args.chatroomId) continue;
+    await ctx.db.delete('chatroom_machineCommandInbox', row._id);
+  }
 
   for (const machineId of plan.registeredMachineIds) {
-    // Drop pre-switch pending starts/restarts; keep processing rows so the
-    // daemon's serial tail drains them before the stop.
-    for (const status of ['pending'] as const) {
-      const rows = await ctx.db
-        .query('chatroom_machineCommandInbox')
-        .withIndex('by_machine_status_deadline', (q) =>
-          q.eq('machineId', machineId).eq('status', status)
-        )
-        .take(TEAM_SWITCH_LIMITS.commands + 1);
-      examined += rows.length;
-      if (examined > TEAM_SWITCH_LIMITS.commands) throw limitExceeded('command');
-      for (const row of rows) {
-        if (row.command.type !== 'agent.requestStart' && row.command.type !== 'agent.restart')
-          continue;
-        if (row.command.chatroomId !== args.chatroomId) continue;
-        await ctx.db.delete('chatroom_machineCommandInbox', row._id);
-      }
-    }
-
     const existing = await findTeamSwitchStop(ctx, {
       chatroomId: args.chatroomId,
       machineId,
