@@ -1,6 +1,7 @@
 import { isTaskRoutedToMachine } from './is-task-routed-to-machine';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
+import { syncTaskDeliveryFailure } from '../task/task-delivery-failure-projection';
 
 export type TaskDeliveryFailureReason =
   | 'no_agent_config'
@@ -30,10 +31,14 @@ export async function recordTaskDeliveryFailure(
   if (args.reason === 'delivery_retrying' && task.status === 'completed') {
     return { recorded: false };
   }
-  if (task.deliveryFailure?.reason === args.reason) return { recorded: false };
+  if (task.deliveryFailure?.reason === args.reason) {
+    // Self-heals a task whose failure predates the projection backfill.
+    await syncTaskDeliveryFailure(ctx, task._id, task.deliveryFailure);
+    return { recorded: false };
+  }
 
-  await ctx.db.patch('chatroom_tasks', args.taskId, {
-    deliveryFailure: { reason: args.reason, occurredAt: args.occurredAt },
-  });
+  const deliveryFailure = { reason: args.reason, occurredAt: args.occurredAt };
+  await ctx.db.patch('chatroom_tasks', args.taskId, { deliveryFailure });
+  await syncTaskDeliveryFailure(ctx, args.taskId, deliveryFailure);
   return { recorded: true };
 }

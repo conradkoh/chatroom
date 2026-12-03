@@ -31,7 +31,18 @@ The handoff message was the only carrier of specialist substance. A specialist w
 
 14. **`<documentId>@<version>` names the version it was taken from.** `chatroom document read --document-id <id>` resolves any version id to the group's latest row and prints that row's `Document ID`/`Version`; `--expect-version <version>` is what makes the difference visible. The viewer copies the pinned pair for the version on screen and states the resolution beside it (`Resolves to v<n> (current version)`) without putting the resolution into the copied text. A citation is therefore a pin, not a pointer to the group.
 
+<!-- prettier-ignore -->
 16. **`attachedArtifactIds` is the document-reference field.** `chatroom handoff --attach-document <id>[ @<version>]` stores version-pinned artifact ids (a bare id resolves to the latest version at send time; the backend refuses a missing id with `DOCUMENT_NOT_FOUND` and a foreign one with `ACCESS_DENIED`). References are advisory, confer no authority beyond the document's kind, render as identity plus the read command without a body, and never apply to `user`-targeted handoffs. Plan and grounding ids are listable in the handoff's reference section but not storable, because they are message rows.
+
+17. **`documents.list` reads a header projection.** `chatroom_documentHeaders` holds one slim row per
+    `chatroom_artifacts` row whose `isLatest` is true (kind normalized to `note`), written by
+    `syncDocumentHeader` in the same mutation as publish, revise and import, and seeded by
+    `backfillDocumentHeaders`. `list` reads `.take(limit)` from `by_chatroom_createdAt` /
+    `by_chatroom_kind_createdAt` and never reads `content` or superseded versions. This overturns
+    decision 9's "no new table" for the list read path only (production Database I/O showed the
+    whole-history scan dominated) and corrects decision 13: the old list did read every body.
+
+Decision 15 was never written, so the numbering jumps 14 → 16 by design: the `<!-- prettier-ignore -->` guard directly above decision 16 is load-bearing, because Prettier renumbers ordered-list items by position (16 → 15, 17 → 16) and would falsify the "decision 16" citation in `packages/cli/src/commands/handoff/documents.ts`.
 
 ## Consequences
 

@@ -22,11 +22,13 @@ import type { AgentHarness } from '../src/domain/entities/agent';
 import { migrateFavoriteModelForHarness } from '../src/domain/entities/harness/model-provider';
 import { getTeamStructure } from '../src/domain/entities/team-presets';
 import { isActiveWorkspace } from '../src/domain/entities/workspace';
+import { syncDocumentHeader } from '../src/domain/usecase/document/document-header';
 import {
   upsertMessageReadModel,
   ensureMessageReadModelState,
 } from '../src/domain/usecase/message/message-read-model';
 import { syncActiveTaskHeader } from '../src/domain/usecase/task/active-task-header';
+import { syncTaskDeliveryFailure } from '../src/domain/usecase/task/task-delivery-failure-projection';
 import { upsertActiveTeamStructure } from '../src/domain/usecase/team/active-team-structure';
 import { rebuildObservedWorkspaceView } from '../src/domain/usecase/workspace/project-observed-workspace-view';
 
@@ -167,6 +169,36 @@ export const backfillActiveTaskHeaders = migrations.define({
   batchSize: 25, // full docs with content are read
   migrateOne: async (ctx, task) => {
     await syncActiveTaskHeader(ctx, task);
+  },
+});
+
+/**
+ * Migration: Backfill the slim document list header projection.
+ *
+ * Seeds `chatroom_documentHeaders` from `chatroom_artifacts`. Idempotent:
+ * `syncDocumentHeader` inserts, patches, or deletes per artifact, so re-running also
+ * removes a header whose artifact is no longer the latest version.
+ */
+export const backfillDocumentHeaders = migrations.define({
+  table: 'chatroom_artifacts',
+  batchSize: 10, // full rows with content (up to 1 MiB each) are read
+  migrateOne: async (ctx, artifact) => {
+    await syncDocumentHeader(ctx, artifact);
+  },
+});
+
+/**
+ * Migration: Backfill the slim delivery-failure projection.
+ *
+ * Seeds `chatroom_taskDeliveryFailures` from `chatroom_tasks.deliveryFailure`. Idempotent:
+ * `syncTaskDeliveryFailure` inserts, patches, or deletes per task, so re-running also
+ * removes rows for tasks that no longer carry a failure.
+ */
+export const backfillTaskDeliveryFailures = migrations.define({
+  table: 'chatroom_tasks',
+  batchSize: 25, // full docs with content are read
+  migrateOne: async (ctx, task) => {
+    await syncTaskDeliveryFailure(ctx, task._id, task.deliveryFailure);
   },
 });
 
@@ -1037,6 +1069,10 @@ const allMigrationReferences = [
   internal.migrations.purgeRetiredCliHarnessRuntimeStates,
   // Active task header projection backfill (reads full task docs — run last)
   internal.migrations.backfillActiveTaskHeaders,
+  // Document list header projection backfill (reads full artifact docs — run last)
+  internal.migrations.backfillDocumentHeaders,
+  // Delivery-failure projection backfill (reads full task docs — run last)
+  internal.migrations.backfillTaskDeliveryFailures,
 ] as unknown as MigrationFunctionReference[];
 
 export const runAll = migrations.runner(allMigrationReferences);
