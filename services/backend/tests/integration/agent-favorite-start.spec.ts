@@ -489,6 +489,38 @@ describe('agent favourite start — public API', () => {
     expect(await snapshotForTeam(seeded, 'custom-user@1', 'user')).toBeNull();
   });
 
+  test('an incomplete live snapshot is a typed slot failure while a sibling saves', async () => {
+    const seeded = await seedTrio('fav-incomplete-live');
+    await setFavourite(seeded, 'builder', TEST_MODEL_OPENCODE);
+    await setFavourite(seeded, 'coordinator', TEST_MODEL_OPENCODE);
+    await saveSnapshot(seeded, 'builder');
+    await patchSnapshot(seeded, 'builder', { model: '' });
+    await saveSnapshot(seeded, 'coordinator', seeded.workspaceId, 'old-model');
+    await seedStatusRow(seeded, 'builder', 'working', 4321);
+
+    const preview = await applyPlan(seeded);
+    const offers = preview.offers.filter(
+      (offer) => offer.role === 'builder' || offer.role === 'coordinator'
+    );
+    expect(offers.map((offer) => offer.role)).toEqual(['coordinator', 'builder']);
+
+    const applied = await applyReviewed(seeded, offers, 'apply');
+    expect(applied.outcome).toBe('complete');
+    if (applied.outcome !== 'complete') throw new Error('expected complete');
+    expect(applied.slots.find((slot) => slot.role === 'builder')).toMatchObject({
+      outcome: 'failed',
+      reason: { code: 'incomplete_saved_configuration' },
+    });
+    expect(applied.slots.find((slot) => slot.role === 'coordinator')).toMatchObject({
+      outcome: 'saved',
+    });
+    expect(applied.appliedCount).toBe(1);
+
+    // The incomplete slot was not silently rewritten.
+    expect((await snapshotFor(seeded, 'builder'))?.model).toBe('');
+    expect((await snapshotFor(seeded, 'coordinator'))?.model).toBe(TEST_MODEL_OPENCODE);
+  });
+
   test('apply preview and confirm share the pair limit with a typed error and no writes', async () => {
     const seeded = await seedTrio('fav-apply-oversize');
     const manyRoles = Array.from({ length: 129 }, (_, index) => `role-${index}`);

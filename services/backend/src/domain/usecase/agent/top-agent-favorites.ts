@@ -42,6 +42,7 @@ import { findTeamSwitchStop } from './team-switch-stop';
 import { isSlotLiveOrStarting, loadLiveStartCommands } from './workspace-live-start';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
+import { isRunnableRemoteTeamConfig } from '../../entities/agent-restart';
 import { isActiveWorkspace } from '../../entities/workspace';
 import {
   resolveActiveTeam,
@@ -461,11 +462,28 @@ export async function applyTopAgentFavorites(
         fail(reason('already_online', 'The agent is already online or starting'));
         continue;
       }
-    } else if (stopPending && target.previous && isTargetRunningFromRows(statusRows, target)) {
+    } else if (target.previous && isTargetRunningFromRows(statusRows, target)) {
       // A conditional restart is a launch and waits for the team-switch stop.
       // This is an expected per-slot failure: valid siblings still save.
-      fail(reason('team_stop_pending', 'A team switch is still stopping the previous agents'));
-      continue;
+      if (stopPending) {
+        fail(reason('team_stop_pending', 'A team switch is still stopping the previous agents'));
+        continue;
+      }
+      // The restart path reads the saved snapshot itself. An incomplete prior
+      // snapshot would make it throw and roll back every sibling, so reject
+      // this slot during the read-only preflight instead.
+      if (
+        !isRunnableRemoteTeamConfig({
+          type: target.previous.agentType,
+          machineId: target.previous.machineId,
+          agentHarness: target.previous.agentHarness,
+          model: target.previous.model,
+          workingDir: target.previous.workingDir,
+        })
+      ) {
+        fail(reason('incomplete_saved_configuration', 'Saved launch configuration is incomplete'));
+        continue;
+      }
     }
     writes.push({
       reviewed,
