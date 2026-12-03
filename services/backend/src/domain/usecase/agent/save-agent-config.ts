@@ -1,10 +1,12 @@
 import { assertAgentHarnessAvailable } from './assert-agent-harness-available';
 import { recordLastSentLaunchRequest } from './record-last-sent-launch-request';
+import type { AgentConfigTarget } from './resolve-agent-config-target';
 import { normalizeWorkingDir } from './workspace-match';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { validateWorkingDir } from '../../../../convex/workspacePathSecurity';
 import type { AgentHarness } from '../../entities/agent';
+import { getTeamStructure } from '../../entities/team-presets';
 import { getActiveTeamStructure } from '../team/active-team-structure';
 
 export interface SaveAgentConfigInput {
@@ -16,6 +18,11 @@ export interface SaveAgentConfigInput {
   model: string;
   workingDir: string;
   requestedBy: Id<'users'>;
+  /**
+   * A pre-resolved target from a reviewed plan (same mutation). The explicit save path keeps
+   * resolving the active assignment itself.
+   */
+  target?: AgentConfigTarget | undefined;
 }
 
 /**
@@ -33,6 +40,7 @@ export async function saveAgentConfig(
   await requireWorkspaceForConfig(ctx, a);
   await assertHarnessAvailable(ctx, a);
   const activeStructure = await requireTeamStructure(ctx, a.chatroomId);
+  if (a.target) assertReviewedTargetMatches(a, activeStructure.teamStructureId);
 
   const requestId = crypto.randomUUID();
   return recordLastSentLaunchRequest(ctx, {
@@ -52,6 +60,28 @@ export async function saveAgentConfig(
     requestedBy: a.requestedBy,
     requestedAt: Date.now(),
   });
+}
+
+/**
+ * A reviewed plan may only save a role that is still a member of the active
+ * team, for the same room/structure/workspace/machine it was resolved against.
+ */
+// fallow-ignore-next-line complexity
+function assertReviewedTargetMatches(a: SaveAgentConfigInput, teamStructureId: string): void {
+  const target = a.target;
+  if (!target) return;
+  const member = getTeamStructure({ teamId: teamStructureId }).roles.some(
+    ({ role }) => role.trim().toLowerCase() === a.role.trim().toLowerCase()
+  );
+  if (!member) throw new Error(`Role "${a.role}" is not part of the active team`);
+  if (
+    target.chatroomId !== a.chatroomId ||
+    target.teamStructureId !== teamStructureId ||
+    target.workspace._id !== a.workspaceId ||
+    target.role.trim().toLowerCase() !== a.role.trim().toLowerCase()
+  ) {
+    throw new Error('Reviewed configuration target no longer matches the active team or workspace');
+  }
 }
 
 /** The two input checks, in the order the web mutation has always run them. */

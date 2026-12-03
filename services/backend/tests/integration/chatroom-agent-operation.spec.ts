@@ -170,7 +170,10 @@ describe('agents.requestChatroomAgentOperation', () => {
     expect(result.skipped).toEqual(
       expect.arrayContaining(
         unconfiguredRoles.map((role) =>
-          expect.objectContaining({ role, reason: 'No saved launch configuration' })
+          expect.objectContaining({
+            role,
+            reason: `No favourite is configured for ${role} in this team on this machine`,
+          })
         )
       )
     );

@@ -1,3 +1,4 @@
+import { normalizeWorkingDir } from './workspace-match';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { WorkspaceAgentConfigInboxStatus } from '../../entities/chatroom-workspace-agent-config-inbox';
@@ -39,4 +40,40 @@ export async function writeWorkspaceAgentConfigInboxEvent(
   // acknowledgement for revision A to acknowledge revision B without the
   // daemon ever applying B.
   await ctx.db.insert('chatroomWorkspaceAgentConfigInbox', fields);
+}
+
+/**
+ * Publishes a config event only when the machine's latest event for this
+ * room + role is missing or carries a different effective configuration
+ * (normalized directory, exact harness, trimmed model).
+ *
+ * A favourite save already published the event, so starting from that saved
+ * snapshot produces neither a config write nor a redundant event.
+ */
+export async function ensureWorkspaceAgentConfigInboxEvent(
+  ctx: MutationCtx,
+  input: WorkspaceAgentConfigInboxInput
+): Promise<void> {
+  const role = input.role.trim().toLowerCase();
+  const latest = await ctx.db
+    .query('chatroomWorkspaceAgentConfigInbox')
+    .withIndex('by_machine_chatroom_role', (q) =>
+      q.eq('machineId', input.machineId).eq('chatroomId', input.chatroomId).eq('role', role)
+    )
+    .order('desc')
+    .first();
+
+  if (latest && isSameEffectiveConfig(latest, input)) return;
+  await writeWorkspaceAgentConfigInboxEvent(ctx, input);
+}
+
+function isSameEffectiveConfig(
+  latest: { agentHarness: string; model: string; workingDir: string },
+  input: WorkspaceAgentConfigInboxInput
+): boolean {
+  return (
+    latest.agentHarness === input.agentHarness &&
+    latest.model.trim() === input.model.trim() &&
+    normalizeWorkingDir(latest.workingDir) === normalizeWorkingDir(input.workingDir)
+  );
 }

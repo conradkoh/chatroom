@@ -14,7 +14,7 @@ import { ConvexError } from 'convex/values';
 
 import { BACKEND_ERROR_CODES, type BackendError } from '../../../../config/errorCodes';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
-import type { MutationCtx } from '../../../../convex/_generated/server';
+import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
 import {
   BREAKOUT_CREDENTIAL_COMMANDS,
   BREAKOUT_PROVIDER_FOR_HARNESS,
@@ -31,7 +31,7 @@ export interface AssertBreakoutAgentTargetInput {
 }
 
 export async function assertBreakoutAgentTarget(
-  ctx: MutationCtx,
+  ctx: MutationCtx | QueryCtx,
   input: AssertBreakoutAgentTargetInput
 ): Promise<void> {
   const chatroom = await ctx.db.get('chatroom_rooms', input.chatroomId);
@@ -49,7 +49,7 @@ export async function assertBreakoutAgentTarget(
  * never reaches the backend.
  */
 async function assertHarnessCredential(
-  ctx: MutationCtx,
+  ctx: MutationCtx | QueryCtx,
   machineId: string,
   agentHarness: string
 ): Promise<void> {
@@ -84,7 +84,7 @@ function assertSupportedHarness(agentHarness: string): void {
  * provisioned, and P4/P6 always have one, so it is treated like a retired room.
  */
 async function loadProvisionedRoom(
-  ctx: MutationCtx,
+  ctx: MutationCtx | QueryCtx,
   chatroomId: Id<'chatroom_rooms'>
 ): Promise<Doc<'chatroom_breakoutRooms'>> {
   const room = await ctx.db

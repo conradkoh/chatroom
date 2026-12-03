@@ -1,16 +1,20 @@
 import { ConvexError } from 'convex/values';
 
-import { assertAgentHarnessAvailable } from './assert-agent-harness-available';
 import { requestAgentRestart } from './request-agent-restart';
 import { type AgentConfigTarget } from './resolve-agent-config-target';
+import {
+  resolveSavedWorkspaceAgentConfig,
+  validateProposedWorkspaceAgentConfig,
+  type AgentConfigReason,
+} from './resolve-workspace-agent-config';
 import { saveAgentConfig } from './save-agent-config';
 import { selectWakeableAgentRoles } from './select-wakeable-agent-roles';
+import { assertTeamSwitchStopComplete } from './team-switch-stop';
 import { BACKEND_ERROR_CODES, type BackendError } from '../../../../config/errorCodes';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { AgentStartReasonCode, type AgentHarness } from '../../entities/agent';
 import { assertBreakoutAgentTarget } from '../breakout/assert-breakout-agent-target';
-import { getMachineAvailableModels } from '../machine/machine-available-models';
 
 export interface ApplyAgentConfigInput {
   target: AgentConfigTarget;
@@ -20,6 +24,21 @@ export interface ApplyAgentConfigInput {
   model: string;
   requestedBy: Id<'users'>;
   machine: Doc<'chatroom_machines'>;
+  /**
+   * A prevalidated plan from the reviewed favourite apply path (same mutation).
+   * Direct callers omit it and get the same validation inline.
+   */
+  plan?: PrevalidatedApplyPlan | undefined;
+}
+
+export interface PrevalidatedApplyPlan {
+  machine: Doc<'chatroom_machines'>;
+  effective: {
+    agentHarness: AgentHarness;
+    model: string;
+    machineId: string;
+    workingDir: string;
+  };
 }
 
 type ApplyAgentConfigOutcome = 'unchanged' | 'saved' | 'restarted';
@@ -43,10 +62,12 @@ export interface ApplyAgentConfigResult {
 /**
  * Persists a role's harness and model and decides, in one transaction, whether a restart is needed.
  *
- * - unchanged: nothing is written and nothing is queued.
- * - changed and not running (or no previous config): saved only.
- * - changed and running: `requestAgentRestart` persists the new config and enqueues exactly one
- *   `agent.restart`. It is never combined with `saveAgentConfig`, which would be a second write.
+ * - unchanged: the saved configuration is valid and equals the request — nothing is written or queued.
+ * - saved: changed (or the saved configuration is unusable) and not running.
+ * - restarted: changed and running; exactly one `agent.restart` is enqueued.
+ *
+ * Install/model validation is the shared workspace resolver, so favourites, configured starts and
+ * this direct surface agree on one rule.
  */
 // fallow-ignore-next-line complexity
 export async function applyAgentConfig(
@@ -54,22 +75,16 @@ export async function applyAgentConfig(
   input: ApplyAgentConfigInput
 ): Promise<ApplyAgentConfigResult> {
   const { target } = input;
-  // Breakout guard first: the capability check below would otherwise mask an unsupported harness.
+  // Breakout guard first: the shared capability check would otherwise mask an unsupported harness.
   await assertBreakoutAgentTarget(ctx, {
     chatroomId: input.chatroomId,
     machineId: target.machineId,
     agentHarness: input.agentHarness,
     workingDir: target.workingDir,
   });
-  const model = input.model.trim();
-  await assertAvailableOnMachine(
-    ctx,
-    input.chatroomId,
-    input.machine.machineId,
-    input.agentHarness,
-    model
-  );
-  const harness = input.agentHarness as AgentHarness; // validated against the target's harness availability above
+
+  const plan = input.plan ?? (await validatePlan(ctx, input));
+  const { effective } = plan;
 
   if (target.previous && target.previous.agentType !== 'remote') {
     throw new ConvexError<BackendError>({
@@ -87,17 +102,25 @@ export async function applyAgentConfig(
     running,
     previous,
     effective: {
-      agentHarness: harness,
-      model,
+      agentHarness: effective.agentHarness,
+      model: effective.model,
       machineId: target.machineId,
       workingDir: target.workingDir,
       workspaceId: target.workspace._id,
     },
   };
 
-  const changed =
-    previous === null || previous.agentHarness !== harness || previous.model.trim() !== model;
-  if (!changed) return { ...base, outcome: 'unchanged' };
+  const saved = await resolveSavedWorkspaceAgentConfig(ctx, {
+    target,
+    requestedBy: input.requestedBy,
+    machine: input.machine,
+  });
+  const unchanged =
+    saved.usable &&
+    previous !== null &&
+    previous.agentHarness === effective.agentHarness &&
+    previous.model.trim() === effective.model;
+  if (unchanged) return { ...base, outcome: 'unchanged' };
 
   // Saved only: nothing to restart from (no previous config), or the agent is not running.
   if (!target.previous || !running) {
@@ -106,15 +129,17 @@ export async function applyAgentConfig(
       workspaceId: target.workspace._id,
       role: target.role,
       machineId: target.machineId,
-      agentHarness: harness,
-      model,
+      agentHarness: effective.agentHarness,
+      model: effective.model,
       workingDir: target.workingDir,
       requestedBy: input.requestedBy,
     });
     return { ...base, outcome: 'saved' };
   }
 
-  // Changed and running: requestAgentRestart persists the config and enqueues exactly one agent.restart.
+  // Changed and running: a conditional restart is a launch, so it waits for any
+  // outstanding team-switch stop to complete before writing.
+  await assertTeamSwitchStopComplete(ctx, input.chatroomId);
   const restart = await requestAgentRestart(
     ctx,
     {
@@ -126,42 +151,52 @@ export async function applyAgentConfig(
         reason: AgentStartReasonCode.USER_RESTART,
         overrides: {
           machineId: target.machineId,
-          agentHarness: harness,
-          model,
+          agentHarness: effective.agentHarness,
+          model: effective.model,
           workingDir: target.workingDir,
         },
       },
     },
-    input.machine
+    plan.machine
   );
   if (restart.status === 'skipped') throw new Error(`Cannot restart agent: ${restart.reason}`);
   return { ...base, outcome: 'restarted', correlationId: restart.correlationId };
 }
 
-/** Harness must be on the machine; model must be non-empty and, when the harness catalog is non-empty, listed. */
-// fallow-ignore-next-line complexity
-async function assertAvailableOnMachine(
+/** Validate the requested configuration through the shared resolver. */
+async function validatePlan(
   ctx: MutationCtx,
-  chatroomId: Id<'chatroom_rooms'>,
-  machineId: string,
-  harness: string,
-  model: string
-): Promise<void> {
-  await assertAgentHarnessAvailable(ctx, { chatroomId, machineId, harness });
-  if (!model) throw new Error('Agent model is required');
-  // Keep the existing @deprecated fallback: capability-row models predate chatroom_machineAvailableModels.
-  const capabilities = await ctx.db
-    .query('chatroom_machineCapabilities')
-    .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
-    .first();
-  const catalog =
-    (await getMachineAvailableModels(ctx, machineId)) ?? capabilities?.availableModels ?? {};
-  const models = catalog[harness] ?? [];
-  if (models.length > 0 && !models.includes(model)) {
-    throw new ConvexError<BackendError>({
-      code: BACKEND_ERROR_CODES.AGENT_CONFIG_MODEL_UNAVAILABLE,
-      message: `Model '${model}' is not available for ${harness} on this machine. Run \`chatroom agent config models\` to list the models for this harness.`,
-    });
+  input: ApplyAgentConfigInput
+): Promise<PrevalidatedApplyPlan> {
+  const proposed = await validateProposedWorkspaceAgentConfig(ctx, {
+    target: input.target,
+    proposed: { agentHarness: input.agentHarness, model: input.model },
+    requestedBy: input.requestedBy,
+    machine: input.machine,
+  });
+  if (proposed.usable) return proposed;
+  throw configError(proposed.reason);
+}
+
+function configError(reason: AgentConfigReason): Error {
+  switch (reason.code) {
+    case 'favourite_harness_unavailable':
+      return new ConvexError<BackendError>({
+        code: BACKEND_ERROR_CODES.AGENT_CONFIG_HARNESS_UNAVAILABLE,
+        message: reason.message,
+      });
+    case 'favourite_model_unavailable':
+      return new ConvexError<BackendError>({
+        code: BACKEND_ERROR_CODES.AGENT_CONFIG_MODEL_UNAVAILABLE,
+        message: reason.message,
+      });
+    case 'saved_machine_unregistered':
+      return new ConvexError<BackendError>({
+        code: BACKEND_ERROR_CODES.MACHINE_NOT_FOUND,
+        message: reason.message,
+      });
+    default:
+      return new Error(reason.message);
   }
 }
 

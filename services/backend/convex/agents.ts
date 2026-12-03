@@ -12,7 +12,7 @@ import { hasActiveChatroomAgent } from '@workspace/shared/domain/chatroom-agent-
 import { ConvexError, v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
-import type { Doc } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, mutation, query } from './_generated/server';
 import type { QueryCtx } from './_generated/server';
 import { requireChatroomAccess } from './auth/chatroomAccess';
@@ -51,12 +51,21 @@ import {
   type StartAgentsResult,
 } from '../src/domain/usecase/agent/start-agent-from-current-config';
 import {
+  applyTopAgentFavorites as applyTopAgentFavoritesUseCase,
+  getAgentFavoritePlan as getAgentFavoritePlanUseCase,
+} from '../src/domain/usecase/agent/top-agent-favorites';
+import {
   normalizeWorkingDir,
   requestBelongsToWorkspace,
 } from '../src/domain/usecase/agent/workspace-match';
 import { getAgentViewStatus } from '../src/domain/usecase/chatroom/get-agent-view-status';
 import { getActiveTeamStructure } from '../src/domain/usecase/team/active-team-structure';
 import { getPrimaryWorkspaceForChatroom } from '../src/domain/usecase/workspace/get-primary-workspace-for-chatroom';
+
+const assignmentTokenValidator = v.object({
+  teamStructureId: v.string(),
+  updatedAt: v.number(),
+});
 
 /** Canonical one-time start command from the webapp. */
 export const requestStart = mutation({
@@ -185,12 +194,75 @@ export const requestChatroomAgentOperation = mutation({
     ...SessionIdArg,
     chatroomId: v.id('chatroom_rooms'),
     operation: v.union(v.literal('start'), v.literal('stop'), v.literal('restart')),
+    expectedTeam: v.optional(assignmentTokenValidator),
   },
   handler: async (ctx, args) => {
     const { session } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     return requestChatroomAgentOperationUseCase(ctx, {
       chatroomId: args.chatroomId,
       operation: args.operation,
+      requestedBy: session.userId,
+      ...(args.expectedTeam === undefined ? {} : { expectedTeam: args.expectedTeam }),
+    });
+  },
+});
+
+const favoriteConfigValidator = v.object({
+  agentHarness: agentHarnessValidator,
+  model: v.string(),
+});
+
+const reviewedFavoriteValidator = v.object({
+  role: v.string(),
+  workspaceId: v.id('chatroom_workspaces'),
+  favourite: favoriteConfigValidator,
+  expectedRequestId: v.union(v.string(), v.null()),
+});
+
+function toFavoritePlanArgs(args: {
+  mode: 'start' | 'apply';
+  workspaceId?: Id<'chatroom_workspaces'> | undefined;
+}) {
+  if (args.mode === 'start') return { mode: 'start' as const };
+  if (!args.workspaceId) throw new Error('Apply mode requires a workspace');
+  return { mode: 'apply' as const, workspaceId: args.workspaceId };
+}
+
+/** Read-only reviewed-favourite plan for the start dialog and the apply button. */
+export const getAgentFavoritePlan = query({
+  args: {
+    ...SessionIdArg,
+    chatroomId: v.id('chatroom_rooms'),
+    mode: v.union(v.literal('start'), v.literal('apply')),
+    workspaceId: v.optional(v.id('chatroom_workspaces')),
+  },
+  handler: async (ctx, args) => {
+    const { session } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    return getAgentFavoritePlanUseCase(ctx, {
+      chatroomId: args.chatroomId,
+      ...toFavoritePlanArgs(args),
+      requestedBy: session.userId,
+    });
+  },
+});
+
+/** Confirms a reviewed favourite plan (start = save only, apply = save or restart). */
+export const applyTopAgentFavorites = mutation({
+  args: {
+    ...SessionIdArg,
+    chatroomId: v.id('chatroom_rooms'),
+    mode: v.union(v.literal('start'), v.literal('apply')),
+    workspaceId: v.optional(v.id('chatroom_workspaces')),
+    expectedTeam: assignmentTokenValidator,
+    reviewed: v.array(reviewedFavoriteValidator),
+  },
+  handler: async (ctx, args) => {
+    const { session } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    return applyTopAgentFavoritesUseCase(ctx, {
+      chatroomId: args.chatroomId,
+      ...toFavoritePlanArgs(args),
+      expectedTeam: args.expectedTeam,
+      reviewed: args.reviewed,
       requestedBy: session.userId,
     });
   },

@@ -20,6 +20,8 @@ import { assertWorkspaceBelongsToAgentRequest } from './assert-workspace-belongs
 import { recordLastSentLaunchRequest } from './record-last-sent-launch-request';
 import { resolveDefaultWantResume } from './resolve-default-want-resume';
 import { assertTeamSwitchStopComplete } from './team-switch-stop';
+import { normalizeWorkingDir } from './workspace-match';
+import { ensureWorkspaceAgentConfigInboxEvent } from './write-workspace-agent-config-inbox-event';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import type { AgentHarness, AgentStartReason } from '../../entities/agent';
@@ -63,7 +65,17 @@ export interface StartAgentInput {
    * When true, resume-capable harnesses try to continue from the daemon's last
    * session. For user starts this is runtime-only and is not persisted.
    */
+  /**
+   * Runtime-only resume flag. For configured starts the caller passes the saved
+   * snapshot's own value so a launch never rewrites it.
+   */
   wantResume?: boolean | undefined;
+  /**
+   * `'saved'` starts from an existing launch snapshot: the snapshot is not
+   * rewritten and only a changed effective configuration publishes a config
+   * inbox sync event. Manual starts keep their snapshot-publishing semantics.
+   */
+  configurationSource?: 'saved' | undefined;
 }
 
 /** Successful result of a start-agent operation. */
@@ -74,6 +86,10 @@ export interface StartAgentResult {
   model: string;
   /** The working directory used. */
   workingDir: string;
+  /** The queued command, including an equivalent pending/processing command on dedup. */
+  commandId: Id<'chatroom_machineCommandInbox'>;
+  /** True when an equivalent pending/processing command already covered this request. */
+  deduplicated: boolean;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -89,8 +105,8 @@ function isEquivalentStartCommand(
     command.chatroomId === input.chatroomId &&
     command.role.trim().toLowerCase() === input.role.trim().toLowerCase() &&
     command.agentHarness === input.agentHarness &&
-    command.model === input.model &&
-    command.workingDir === input.workingDir &&
+    command.model.trim() === input.model.trim() &&
+    normalizeWorkingDir(command.workingDir) === normalizeWorkingDir(input.workingDir) &&
     command.wantResume === input.wantResume
   );
 }
@@ -99,13 +115,13 @@ function isEquivalentStartCommand(
  * Convex-side request deduplication. This is only an enqueue optimization;
  * daemon slot state remains authoritative for whether a process is started.
  */
-async function hasEquivalentPendingStart(
+async function findEquivalentPendingStart(
   ctx: MutationCtx,
   input: Pick<
     StartAgentInput,
     'machineId' | 'chatroomId' | 'role' | 'agentHarness' | 'model' | 'workingDir'
   > & { wantResume: boolean }
-): Promise<boolean> {
+): Promise<Doc<'chatroom_machineCommandInbox'> | null> {
   for (const status of ['pending', 'processing'] as const) {
     const rows = await ctx.db
       .query('chatroom_machineCommandInbox')
@@ -113,9 +129,10 @@ async function hasEquivalentPendingStart(
         q.eq('machineId', input.machineId).eq('status', status)
       )
       .collect();
-    if (rows.some((row) => isEquivalentStartCommand(row.command, input))) return true;
+    const match = rows.find((row) => isEquivalentStartCommand(row.command, input));
+    if (match) return match;
   }
-  return false;
+  return null;
 }
 
 // ─── Use Case ────────────────────────────────────────────────────────────────
@@ -207,8 +224,18 @@ export async function startAgent(
   // Check the switch barrier before the pending-dedup short circuit: a queued
   // equivalent start must not absorb a start request across a switch.
   await assertTeamSwitchStopComplete(ctx, chatroomId);
-  if (await hasEquivalentPendingStart(ctx, { ...input, wantResume: resolvedWantResume })) {
-    return { agentHarness, model, workingDir };
+  const equivalent = await findEquivalentPendingStart(ctx, {
+    ...input,
+    wantResume: resolvedWantResume,
+  });
+  if (equivalent) {
+    return {
+      agentHarness,
+      model,
+      workingDir,
+      commandId: equivalent._id,
+      deduplicated: true,
+    };
   }
 
   const commandId = await enqueueMachineCommand(ctx, {
@@ -216,6 +243,28 @@ export async function startAgent(
     now,
     command: startCommand,
   });
+
+  if (input.configurationSource === 'saved') {
+    // Starting from an existing snapshot never rewrites it. The daemon cache is
+    // refreshed only when the last published configuration differs.
+    if (workspaceId) {
+      await ensureWorkspaceAgentConfigInboxEvent(ctx, {
+        machineId,
+        chatroomId,
+        role,
+        agentHarness,
+        model,
+        workingDir,
+      });
+    }
+    return {
+      agentHarness,
+      model,
+      workingDir,
+      commandId,
+      deduplicated: false,
+    };
+  }
 
   const isWebappLaunchRequest =
     reason === 'user.start' || reason === 'user.restart' || reason === 'user.manual_spawn';
@@ -244,5 +293,7 @@ export async function startAgent(
     agentHarness,
     model,
     workingDir,
+    commandId,
+    deduplicated: false,
   };
 }

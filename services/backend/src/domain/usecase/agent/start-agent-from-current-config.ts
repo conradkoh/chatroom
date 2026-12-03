@@ -1,8 +1,13 @@
 import { assertMachineBelongsToChatroom } from './assert-machine-belongs-to-chatroom';
-import { getLastSentLaunchRequestForRole } from './get-last-sent-launch-request';
+import { buildAgentConfigTarget, type AgentConfigTarget } from './resolve-agent-config-target';
+import {
+  resolveSavedWorkspaceAgentConfig,
+  type AgentConfigReasonCode,
+  type HarnessAvailability,
+} from './resolve-workspace-agent-config';
 import { startAgent } from './start-agent';
-import { normalizeWorkingDir } from './workspace-match';
-import type { Id } from '../../../../convex/_generated/dataModel';
+import { classifyWorkspaceRoleStatus } from './workspace-role-status';
+import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { AgentStartReasonCode } from '../../entities/agent';
 import { getTeamStructure } from '../../entities/team-presets';
@@ -10,36 +15,133 @@ import { getActiveTeamStructure } from '../team/active-team-structure';
 import { getPrimaryWorkspaceForChatroom } from '../workspace/get-primary-workspace-for-chatroom';
 
 export type StartAgentFromCurrentConfigResult =
-  | { status: 'started'; role: string; machineId: string }
-  | { status: 'skipped'; role: string; reason: string };
+  | {
+      status: 'started';
+      role: string;
+      machineId: string;
+      commandId: Id<'chatroom_machineCommandInbox'>;
+      /** True when an equivalent pending/processing command already covered the slot. */
+      deduplicated: boolean;
+    }
+  | { status: 'already_online'; role: string; machineId?: string | undefined }
+  | {
+      status: 'skipped';
+      role: string;
+      reason: string;
+      code?: AgentConfigReasonCode | undefined;
+    };
+
+export interface StartAgentFromCurrentConfigInput {
+  chatroomId: Id<'chatroom_rooms'>;
+  workspaceId?: Id<'chatroom_workspaces'> | undefined;
+  role: string;
+  requestedBy: Id<'users'>;
+  /** Pre-resolved workspace-exact target for the bulk start path. */
+  target?: AgentConfigTarget | undefined;
+  /** Preloaded machine for the target's machine (memoized across a bulk start). */
+  machine?: Doc<'chatroom_machines'> | null | undefined;
+  /** Preloaded harness availability for the target's machine. */
+  availability?: HarnessAvailability | undefined;
+}
 
 /**
- * Start a configured role from the last configuration recorded for the
- * chatroom's active workspace. The caller may identify the workspace, while
- * machine identity and launch settings are always resolved from backend state.
+ * Start a configured role from its workspace-exact saved snapshot.
+ *
+ * The saved snapshot is authoritative and is never rewritten: this uses the
+ * snapshot-preserving `startAgent` mode and only refreshes the daemon's config
+ * cache when its last published configuration differs. A role already online
+ * (or stopping) is classified without enqueueing anything.
  */
+// fallow-ignore-next-line complexity
 export async function startAgentFromCurrentWorkspaceConfig(
   ctx: MutationCtx,
-  input: {
-    chatroomId: Id<'chatroom_rooms'>;
-    workspaceId?: Id<'chatroom_workspaces'> | undefined;
-    role: string;
-    requestedBy: Id<'users'>;
-  }
+  input: StartAgentFromCurrentConfigInput
 ): Promise<StartAgentFromCurrentConfigResult> {
   const role = input.role.trim();
   if (!role) return { status: 'skipped', role, reason: 'Role is required' };
 
-  const activeTeam = await getActiveTeamStructure(ctx, input.chatroomId);
-  if (!activeTeam) {
-    return { status: 'skipped', role, reason: 'No active team structure' };
+  const target = input.target ?? (await resolveTarget(ctx, input));
+  if ('status' in target) return target;
+  const { role: targetRole } = target;
+
+  const online = await findOnlineStatus(ctx, input.chatroomId, target);
+  if (online === 'stopping') {
+    return { status: 'skipped', role: targetRole, reason: 'Agent is stopping' };
   }
+  if (online === 'online') {
+    return { status: 'already_online', role: targetRole, machineId: target.machineId };
+  }
+
+  const saved = await resolveSavedWorkspaceAgentConfig(ctx, {
+    target,
+    requestedBy: input.requestedBy,
+    machine: input.machine,
+    availability: input.availability,
+  });
+  if (!saved.usable) {
+    return {
+      status: 'skipped',
+      role: targetRole,
+      reason: saved.reason.message,
+      code: saved.reason.code,
+    };
+  }
+  const previous = saved.target.previous;
+  if (!previous?.agentHarness) {
+    // Narrowing guard only: a usable snapshot always carries a harness.
+    return {
+      status: 'skipped',
+      role: targetRole,
+      reason: 'Saved launch configuration is incomplete',
+    };
+  }
+
+  const started = await startAgent(
+    ctx,
+    {
+      machineId: target.machineId,
+      chatroomId: input.chatroomId,
+      workspaceId: target.workspace._id,
+      role: targetRole,
+      userId: input.requestedBy,
+      model: previous.model,
+      agentHarness: previous.agentHarness,
+      workingDir: previous.workingDir,
+      reason: AgentStartReasonCode.USER_START,
+      wantResume: previous.wantResume,
+      configurationSource: 'saved',
+    },
+    saved.machine
+  );
+
+  return {
+    status: 'started',
+    role: targetRole,
+    machineId: target.machineId,
+    commandId: started.commandId,
+    deduplicated: started.deduplicated,
+  };
+}
+
+/**
+ * Direct/scheduled-wake fallback: explicit workspace → primary workspace, with
+ * the existing team-role and machine-binding rules preserved.
+ */
+// fallow-ignore-next-line complexity
+async function resolveTarget(
+  ctx: MutationCtx,
+  input: StartAgentFromCurrentConfigInput
+): Promise<AgentConfigTarget | StartAgentFromCurrentConfigResult> {
+  const activeTeam = await getActiveTeamStructure(ctx, input.chatroomId);
+  if (!activeTeam)
+    return { status: 'skipped', role: input.role, reason: 'No active team structure' };
   const chatroom = await ctx.db.get('chatroom_rooms', input.chatroomId);
   const team = getTeamStructure({
     teamId: activeTeam.teamStructureId,
     persistedRoles: chatroom?.teamRoles ?? null,
     persistedEntryPoint: chatroom?.teamEntryPoint ?? null,
   });
+  const role = input.role.trim();
   if (!team.roles.some((candidate) => candidate.role.toLowerCase() === role.toLowerCase())) {
     return { status: 'skipped', role, reason: 'Role is not part of the active team' };
   }
@@ -51,74 +153,53 @@ export async function startAgentFromCurrentWorkspaceConfig(
     workspace &&
     (workspace.chatroomId !== input.chatroomId || workspace.removedAt !== undefined)
   ) {
-    return { status: 'skipped', role, reason: 'Workspace is not active in this chatroom' };
-  }
-  if (!workspace) {
-    return { status: 'skipped', role, reason: 'No active primary workspace' };
-  }
-  const request = await getLastSentLaunchRequestForRole(ctx, {
-    chatroomId: input.chatroomId,
-    role,
-    workspaceId: workspace._id,
-  });
-  if (!request) {
-    return { status: 'skipped', role, reason: 'No saved launch configuration' };
-  }
-  if (
-    !request.machineId ||
-    !request.agentHarness ||
-    !request.model?.trim() ||
-    !request.workingDir?.trim()
-  ) {
-    return { status: 'skipped', role, reason: 'Saved launch configuration is incomplete' };
-  }
-
-  const machine = await ctx.db
-    .query('chatroom_machines')
-    .withIndex('by_machineId', (q) => q.eq('machineId', request.machineId))
-    .first();
-  if (!machine) {
-    return { status: 'skipped', role, reason: 'Saved machine is no longer registered' };
-  }
-  if (machine.userId !== input.requestedBy) {
-    return { status: 'skipped', role, reason: 'Saved machine is not owned by the requester' };
-  }
-  if (
-    request.machineId !== workspace.machineId ||
-    normalizeWorkingDir(request.workingDir) !== normalizeWorkingDir(workspace.workingDir)
-  ) {
     return {
       status: 'skipped',
       role,
-      reason: 'Saved launch configuration is not for the active workspace',
+      reason: 'Workspace is not active in this chatroom',
     };
   }
+  if (!workspace) return { status: 'skipped', role, reason: 'No active primary workspace' };
 
-  await assertMachineBelongsToChatroom(ctx, {
+  const target = await buildAgentConfigTarget(ctx, {
     chatroomId: input.chatroomId,
-    machineId: request.machineId,
+    teamStructureId: activeTeam.teamStructureId,
+    teamId: team.teamId,
     role,
-    allowNewMachine: false,
+    workspace,
   });
 
-  await startAgent(
-    ctx,
-    {
-      machineId: request.machineId,
+  if (target.previous?.machineId) {
+    await assertMachineBelongsToChatroom(ctx, {
       chatroomId: input.chatroomId,
-      workspaceId: workspace._id,
+      machineId: target.previous.machineId,
       role,
-      userId: input.requestedBy,
-      model: request.model,
-      agentHarness: request.agentHarness,
-      workingDir: request.workingDir,
-      reason: AgentStartReasonCode.USER_START,
-      wantResume: request.wantResume,
-    },
-    machine
-  );
+      allowNewMachine: false,
+    });
+  }
+  return target;
+}
 
-  return { status: 'started', role, machineId: request.machineId };
+/**
+ * Exact workspace row wins; a legacy row (no workspace id) qualifies only on the
+ * same machine + normalized directory, matching the strict snapshot lookup.
+ */
+async function findOnlineStatus(
+  ctx: MutationCtx,
+  chatroomId: Id<'chatroom_rooms'>,
+  target: AgentConfigTarget
+): Promise<'online' | 'stopping' | null> {
+  const statusRows = await ctx.db
+    .query('chatroom_agentRoleStatusReadModel')
+    .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+    .collect();
+  return classifyWorkspaceRoleStatus({
+    statusRows,
+    role: target.role,
+    workspaceId: target.workspace._id,
+    machineId: target.machineId,
+    workingDir: target.workingDir,
+  });
 }
 
 export type StartAgentsResult = {
@@ -127,6 +208,7 @@ export type StartAgentsResult = {
   failed: { role: string; error: string }[];
 };
 
+// fallow-ignore-next-line complexity
 export async function startAgentsFromCurrentConfig(
   ctx: MutationCtx,
   input: {
@@ -136,40 +218,25 @@ export async function startAgentsFromCurrentConfig(
     requestedBy: Id<'users'>;
   }
 ): Promise<StartAgentsResult> {
-  const outcomes = await Promise.all(
-    input.roles.map(
-      async (
-        role
-      ): Promise<
-        | { kind: 'started'; role: string }
-        | { kind: 'skipped'; role: string; reason: string }
-        | { kind: 'failed'; role: string; error: string }
-      > => {
-        try {
-          const started = await startAgentFromCurrentWorkspaceConfig(ctx, {
-            chatroomId: input.chatroomId,
-            workspaceId: input.workspaceId,
-            role,
-            requestedBy: input.requestedBy,
-          });
-          if (started.status === 'started') return { kind: 'started', role: started.role };
-          return { kind: 'skipped', role: started.role, reason: started.reason };
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          console.warn(`[agents] failed to start ${role}@${input.chatroomId}: ${message}`);
-          return { kind: 'failed', role, error: message };
-        }
-      }
-    )
-  );
-
   const result: StartAgentsResult = { started: [], skipped: [], failed: [] };
-  for (const outcome of outcomes) {
-    if (outcome.kind === 'started') result.started.push(outcome.role);
-    else if (outcome.kind === 'skipped') {
-      result.skipped.push({ role: outcome.role, reason: outcome.reason });
-    } else {
-      result.failed.push({ role: outcome.role, error: outcome.error });
+  for (const role of input.roles) {
+    try {
+      const started = await startAgentFromCurrentWorkspaceConfig(ctx, {
+        chatroomId: input.chatroomId,
+        workspaceId: input.workspaceId,
+        role,
+        requestedBy: input.requestedBy,
+      });
+      if (started.status === 'started') result.started.push(started.role);
+      else if (started.status === 'already_online') {
+        result.skipped.push({ role: started.role, reason: 'Agent is already online' });
+      } else {
+        result.skipped.push({ role: started.role, reason: started.reason });
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn(`[agents] failed to start ${role}@${input.chatroomId}: ${message}`);
+      result.failed.push({ role, error: message });
     }
   }
   return result;

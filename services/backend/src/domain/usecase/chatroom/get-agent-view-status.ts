@@ -25,6 +25,7 @@ export interface AgentViewStatus {
   hasHistory: boolean;
 }
 
+// fallow-ignore-next-line complexity
 function toViewState(status: string | undefined): OperationalState {
   switch (status) {
     case 'starting':
@@ -45,6 +46,7 @@ function toViewState(status: string | undefined): OperationalState {
  * require a launch request, desired-config row, or runtime row for a role to
  * appear.
  */
+// fallow-ignore-next-line complexity
 export async function getAgentViewStatus(
   ctx: QueryCtx,
   input: { chatroomId: Id<'chatroom_rooms'>; userId: Id<'users'> }
@@ -90,6 +92,7 @@ export async function getAgentViewStatus(
       .withIndex('by_chatroom', (q) => q.eq('chatroomId', input.chatroomId))
       .first()) !== null;
 
+  // fallow-ignore-next-line complexity
   const agents = structure.roles.map(({ role }): AgentViewRole => {
     const row = rowByRole.get(role.toLowerCase());
     return {

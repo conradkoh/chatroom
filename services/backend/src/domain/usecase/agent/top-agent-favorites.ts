@@ -1,0 +1,569 @@
+/**
+ * Reviewed favourites plan and apply.
+ *
+ * The single server-side entry point for the two favourite surfaces:
+ *   - `mode: 'start'`  — the sidebar/dialog plan and its confirmation (save only)
+ *   - `mode: 'apply'`  — the Apply Top Favourites button (save-or-restart per row)
+ *
+ * Start mode reads only status/queue facts; apply mode reads no liveness at all.
+ * Both use `resolveWorkspaceAgentConfig`, so preview, confirmation and start
+ * eligibility cannot drift apart. The top entry is the only favourite ever used.
+ */
+
+import { ConvexError } from 'convex/values';
+
+import { readTopFavouriteForRole } from './agent-favourite-read';
+import { buildWorkspaceLabelMap, loadWorkspaceMachines } from './agent-workspace-labels';
+import { applyAgentConfig, type ApplyAgentConfigResult } from './apply-agent-config';
+import { resolveAgentHarnessAvailability } from './assert-agent-harness-available';
+import { buildAgentConfigTarget } from './resolve-agent-config-target';
+import {
+  resolveSavedWorkspaceAgentConfig,
+  resolveWorkspaceAgentConfig,
+  validateProposedWorkspaceAgentConfig,
+  type AgentConfigReason,
+  type FavoriteConfig,
+  type HarnessAvailability,
+  type ProposedWorkspaceConfig,
+  type SavedWorkspaceConfig,
+} from './resolve-workspace-agent-config';
+import { saveAgentConfig } from './save-agent-config';
+import { findTeamSwitchStop } from './team-switch-stop';
+import { classifyWorkspaceRoleStatus } from './workspace-role-status';
+import { BACKEND_ERROR_CODES, type BackendError } from '../../../../config/errorCodes';
+import type { Doc, Id } from '../../../../convex/_generated/dataModel';
+import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
+import { getTeamStructure } from '../../entities/team-presets';
+import { isActiveWorkspace } from '../../entities/workspace';
+import {
+  getActiveTeamStructure,
+  toAssignmentToken,
+  type AssignmentToken,
+} from '../team/active-team-structure';
+
+type DbCtx = QueryCtx | MutationCtx;
+type ChatroomId = Id<'chatroom_rooms'>;
+type WorkspaceId = Id<'chatroom_workspaces'>;
+
+// ─── Shared contracts ────────────────────────────────────────────────────────
+
+export type FavoriteSlot = { workspaceId: WorkspaceId; workspaceLabel: string; role: string };
+
+export type FavoriteOffer = FavoriteSlot & {
+  kind: 'configure' | 'change' | 'candidate';
+  favourite: FavoriteConfig;
+  previous: FavoriteConfig | null;
+  expectedRequestId: string | null;
+  reason?: AgentConfigReason | undefined;
+};
+
+export type FavoritePlanArgs = { chatroomId: ChatroomId } & (
+  { mode: 'start' } | { mode: 'apply'; workspaceId: WorkspaceId }
+);
+
+export type FavoritePlan = {
+  activeTeam: AssignmentToken | null;
+  workspaceCount: number;
+  offers: FavoriteOffer[];
+};
+
+export type ReviewedFavorite = {
+  role: string;
+  workspaceId: WorkspaceId;
+  favourite: FavoriteConfig;
+  expectedRequestId: string | null;
+};
+
+export type ApplyTopAgentFavoritesArgs = FavoritePlanArgs & {
+  expectedTeam: AssignmentToken;
+  reviewed: ReviewedFavorite[];
+};
+
+export type FavoriteApplyResult =
+  | { outcome: 'stale_team'; activeTeam: AssignmentToken | null }
+  | {
+      outcome: 'complete';
+      appliedCount: number;
+      slots: (FavoriteSlot &
+        (
+          | { outcome: 'unchanged' | 'saved' | 'restarted' }
+          | { outcome: 'failed'; reason: AgentConfigReason }
+        ))[];
+    };
+
+/** Upper bound on reviewed slots, matching the design's 128 start/apply pairs. */
+const MAX_REVIEWED_FAVORITES = 128;
+
+// ─── Plan ────────────────────────────────────────────────────────────────────
+
+/**
+ * Read-only plan. Start mode returns configure/change offers for permanent roles
+ * (plus a change for an already-configured optional role); apply mode returns
+ * the named active workspace's candidates without any liveness read.
+ */
+// fallow-ignore-next-line complexity
+export async function getAgentFavoritePlan(
+  ctx: QueryCtx,
+  args: FavoritePlanArgs & { requestedBy: Id<'users'> }
+): Promise<FavoritePlan> {
+  const active = await getActiveTeamStructure(ctx, args.chatroomId);
+  if (!active) return { activeTeam: null, workspaceCount: 0, offers: [] };
+  assertModeWorkspaceCombo(args);
+
+  const team = buildTeam(active.teamStructureId);
+  const chatroom = await ctx.db.get('chatroom_rooms', args.chatroomId);
+  const structure = getTeamStructure({
+    teamId: active.teamStructureId,
+    persistedRoles: chatroom?.teamRoles ?? null,
+    persistedEntryPoint: chatroom?.teamEntryPoint ?? null,
+  });
+  const workspaces = await loadActiveWorkspaces(ctx, args.chatroomId);
+  const scoped =
+    args.mode === 'apply'
+      ? workspaces.filter((workspace) => workspace._id === args.workspaceId)
+      : workspaces;
+  if (args.mode === 'apply' && scoped.length === 0) {
+    throw new ConvexError<BackendError>({
+      code: BACKEND_ERROR_CODES.AGENT_CONFIG_NO_WORKSPACE,
+      message: 'The requested workspace is not active in this chatroom',
+    });
+  }
+
+  const machines = await loadWorkspaceMachines(ctx, scoped);
+  const labels = buildWorkspaceLabelMap(scoped, machines);
+  const availability = new Map<string, HarnessAvailability>();
+  const offers: FavoriteOffer[] = [];
+  for (const workspace of scoped) {
+    const machine = machines.get(workspace.machineId);
+    if (!machine || machine.userId !== args.requestedBy) {
+      if (args.mode === 'apply') {
+        throw new ConvexError<BackendError>({
+          code: BACKEND_ERROR_CODES.MACHINE_NOT_FOUND,
+          message: `Machine ${workspace.machineId} is not registered to this user`,
+        });
+      }
+      continue;
+    }
+    const harnesses = await availabilityFor(
+      ctx,
+      args.chatroomId,
+      workspace.machineId,
+      availability
+    );
+    for (const role of structure.roles) {
+      if (role.role.trim().toLowerCase() === 'user') continue;
+      const favourite = await readTopFavouriteForRole(ctx, {
+        userId: args.requestedBy,
+        machineId: workspace.machineId,
+        teamId: team.teamId,
+        role: role.role,
+      });
+      if (!favourite) continue;
+
+      const target = await buildAgentConfigTarget(ctx, {
+        chatroomId: args.chatroomId,
+        teamStructureId: active.teamStructureId,
+        teamId: team.teamId,
+        role: role.role,
+        workspace,
+      });
+      const { proposed, saved } = await resolveWorkspaceAgentConfig(ctx, {
+        target,
+        favourite,
+        requestedBy: args.requestedBy,
+        machine,
+        availability: harnesses,
+      });
+      // No offer for an invalid or uninstalled favourite; never fall through.
+      if (!proposed?.usable) continue;
+
+      const slot = {
+        workspaceId: workspace._id,
+        workspaceLabel: labels.get(workspace._id) ?? workspace.workingDir,
+        role: role.role,
+      };
+
+      if (args.mode === 'apply') {
+        offers.push({
+          ...slot,
+          kind: 'candidate',
+          favourite,
+          previous: saved.usable ? previousConfig(saved) : rawPrevious(target),
+          expectedRequestId: target.previous?.requestId ?? null,
+          ...(saved.usable ? {} : { reason: saved.reason }),
+        });
+        continue;
+      }
+
+      if (saved.usable) {
+        if (sameConfig(saved, favourite)) continue;
+        offers.push({
+          ...slot,
+          kind: 'change',
+          favourite,
+          previous: previousConfig(saved),
+          expectedRequestId: target.previous?.requestId ?? null,
+        });
+        continue;
+      }
+      // Optional roles are never initialised by start-all.
+      if (role.optional) continue;
+      offers.push({
+        ...slot,
+        kind: 'configure',
+        favourite,
+        previous: rawPrevious(target),
+        expectedRequestId: target.previous?.requestId ?? null,
+        reason: saved.reason,
+      });
+    }
+  }
+
+  return {
+    activeTeam: toAssignmentToken(active),
+    workspaceCount: scoped.length,
+    offers,
+  };
+}
+
+// ─── Apply ───────────────────────────────────────────────────────────────────
+
+interface PlannedWrite {
+  reviewed: ReviewedFavorite;
+  canonicalRole: string;
+  workspace: Doc<'chatroom_workspaces'>;
+  machine: Doc<'chatroom_machines'>;
+  favourite: FavoriteConfig;
+  proposed: Extract<ProposedWorkspaceConfig, { usable: true }>;
+  target: Awaited<ReturnType<typeof buildAgentConfigTarget>>;
+}
+
+/**
+ * Re-resolve every reviewed slot, decide expected failures in a read-only
+ * preflight, then write only the valid rows. Unexpected write errors are not
+ * caught: the batch rolls back.
+ */
+// fallow-ignore-next-line complexity
+export async function applyTopAgentFavorites(
+  ctx: MutationCtx,
+  args: ApplyTopAgentFavoritesArgs & { requestedBy: Id<'users'> }
+): Promise<FavoriteApplyResult> {
+  assertReviewedBudget(args.reviewed);
+  assertModeWorkspaceCombo(args);
+
+  const active = await getActiveTeamStructure(ctx, args.chatroomId);
+  const currentToken = toAssignmentToken(active);
+  if (
+    !active ||
+    currentToken?.teamStructureId !== args.expectedTeam.teamStructureId ||
+    currentToken?.updatedAt !== args.expectedTeam.updatedAt
+  ) {
+    return { outcome: 'stale_team', activeTeam: currentToken };
+  }
+
+  const team = buildTeam(active.teamStructureId);
+  const structure = getTeamStructure({ teamId: active.teamStructureId });
+  const roleIndex = new Map(
+    structure.roles.map((entry, index) => [entry.role.trim().toLowerCase(), { entry, index }])
+  );
+  const workspaces = await loadActiveWorkspaces(ctx, args.chatroomId);
+  const workspaceById = new Map(workspaces.map((workspace) => [workspace._id, workspace]));
+  const machines = await loadWorkspaceMachines(ctx, workspaces);
+  const labels = buildWorkspaceLabelMap(workspaces, machines);
+  const availability = new Map<string, HarnessAvailability>();
+  const stopPending = (await findTeamSwitchStop(ctx, { chatroomId: args.chatroomId })) !== null;
+  const statusRows =
+    args.mode === 'start'
+      ? await ctx.db
+          .query('chatroom_agentRoleStatusReadModel')
+          .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId))
+          .collect()
+      : [];
+
+  const results: {
+    slot: FavoriteSlot;
+    order: { workspace: number; role: number; input: number };
+    outcome: 'unchanged' | 'saved' | 'restarted' | 'failed';
+    reason?: AgentConfigReason | undefined;
+  }[] = [];
+  const writes: PlannedWrite[] = [];
+  const workspaceOrder = new Map(workspaces.map((workspace, index) => [workspace._id, index]));
+
+  for (const [input, reviewed] of args.reviewed.entries()) {
+    const workspace = workspaceById.get(reviewed.workspaceId);
+    const slot: FavoriteSlot = {
+      workspaceId: reviewed.workspaceId,
+      workspaceLabel: labels.get(reviewed.workspaceId) ?? reviewed.workspaceId,
+      role: reviewed.role,
+    };
+    const order = {
+      workspace: workspaceOrder.get(reviewed.workspaceId) ?? Number.MAX_SAFE_INTEGER,
+      role: roleIndex.get(reviewed.role.trim().toLowerCase())?.index ?? Number.MAX_SAFE_INTEGER,
+      input,
+    };
+    const fail = (reason: AgentConfigReason) =>
+      results.push({ slot, order, outcome: 'failed', reason });
+
+    if (!workspace || (args.mode === 'apply' && reviewed.workspaceId !== args.workspaceId)) {
+      fail(reason('inactive_workspace', 'Workspace is not active in this chatroom'));
+      continue;
+    }
+    const member = roleIndex.get(reviewed.role.trim().toLowerCase());
+    if (!member) {
+      fail(reason('role_not_in_team', `Role "${reviewed.role}" is not part of the active team`));
+      continue;
+    }
+    const canonicalRole = member.entry.role;
+    const machine = machines.get(workspace.machineId);
+    if (!machine || machine.userId !== args.requestedBy) {
+      fail(reason('workspace_machine_unavailable', 'The workspace machine is not available'));
+      continue;
+    }
+    const harnesses = await availabilityFor(
+      ctx,
+      args.chatroomId,
+      workspace.machineId,
+      availability
+    );
+    const target = await buildAgentConfigTarget(ctx, {
+      chatroomId: args.chatroomId,
+      teamStructureId: active.teamStructureId,
+      teamId: team.teamId,
+      role: canonicalRole,
+      workspace,
+    });
+
+    const current = await readTopFavouriteForRole(ctx, {
+      userId: args.requestedBy,
+      machineId: workspace.machineId,
+      teamId: team.teamId,
+      role: canonicalRole,
+    });
+    if (!current || !sameFavourite(current, reviewed.favourite)) {
+      fail(reason('favourite_changed', 'The top favourite changed; review it again'));
+      continue;
+    }
+    const proposed = await validateProposedWorkspaceAgentConfig(ctx, {
+      target,
+      proposed: reviewed.favourite,
+      requestedBy: args.requestedBy,
+      machine,
+      availability: harnesses,
+    });
+    if (!proposed.usable) {
+      fail(proposed.reason);
+      continue;
+    }
+    const saved = await resolveSavedWorkspaceAgentConfig(ctx, {
+      target,
+      requestedBy: args.requestedBy,
+      machine,
+      availability: harnesses,
+    });
+    // An already-valid configuration equal to the approved favourite is the one
+    // exception to a revision conflict: it is simply unchanged.
+    if (saved.usable && sameConfig(saved, reviewed.favourite)) {
+      results.push({ slot, order, outcome: 'unchanged' });
+      continue;
+    }
+    if ((target.previous?.requestId ?? null) !== reviewed.expectedRequestId) {
+      fail(reason('configuration_changed', 'The saved configuration changed; review it again'));
+      continue;
+    }
+    if (target.previous && target.previous.agentType !== 'remote') {
+      fail(reason('custom_agent', 'This role runs a custom agent and cannot be reconfigured'));
+      continue;
+    }
+    if (args.mode === 'start') {
+      if (stopPending) {
+        fail(reason('team_stop_pending', 'A team switch is still stopping the previous agents'));
+        continue;
+      }
+      if (
+        classifyWorkspaceRoleStatus({
+          statusRows,
+          role: canonicalRole,
+          workspaceId: workspace._id,
+          machineId: target.machineId,
+          workingDir: target.workingDir,
+        }) !== null
+      ) {
+        fail(reason('already_online', 'The agent is already online'));
+        continue;
+      }
+    }
+    writes.push({
+      reviewed,
+      canonicalRole,
+      workspace,
+      machine,
+      favourite: reviewed.favourite,
+      proposed,
+      target,
+    });
+    results.push({ slot, order, outcome: 'saved', reason: undefined });
+  }
+
+  // Writes happen only after every reviewed slot passed the read-only preflight.
+  let appliedCount = 0;
+  const outcomes = new Map<string, ApplyAgentConfigResult['outcome']>();
+  for (const write of writes) {
+    const outcome =
+      args.mode === 'start'
+        ? await writeSavedConfig(ctx, write, args.requestedBy)
+        : await writeAppliedConfig(ctx, write, args.requestedBy);
+    if (outcome !== 'unchanged') appliedCount += 1;
+    outcomes.set(slotKey(write.workspace._id, write.canonicalRole), outcome);
+  }
+  for (const result of results) {
+    if (result.outcome !== 'saved' || result.reason !== undefined) continue;
+    const outcome = outcomes.get(slotKey(result.slot.workspaceId, result.slot.role));
+    if (outcome === 'restarted') result.outcome = 'restarted';
+  }
+
+  results.sort(
+    (a, b) =>
+      a.order.workspace - b.order.workspace ||
+      a.order.role - b.order.role ||
+      a.order.input - b.order.input
+  );
+  return {
+    outcome: 'complete',
+    appliedCount,
+    slots: results.map(({ slot, outcome, reason: failure }) =>
+      outcome === 'failed'
+        ? { ...slot, outcome, reason: failure ?? reason('favourite_invalid', 'Unable to apply') }
+        : { ...slot, outcome }
+    ),
+  };
+}
+
+function slotKey(workspaceId: WorkspaceId, role: string): string {
+  return `${workspaceId}:${role.trim().toLowerCase()}`;
+}
+
+async function writeSavedConfig(
+  ctx: MutationCtx,
+  write: PlannedWrite,
+  requestedBy: Id<'users'>
+): Promise<'saved'> {
+  await saveAgentConfig(ctx, {
+    chatroomId: write.target.chatroomId,
+    workspaceId: write.workspace._id,
+    role: write.canonicalRole,
+    machineId: write.machine.machineId,
+    agentHarness: write.proposed.effective.agentHarness,
+    model: write.proposed.effective.model,
+    workingDir: write.proposed.effective.workingDir,
+    requestedBy,
+    target: write.target,
+  });
+  return 'saved';
+}
+
+async function writeAppliedConfig(
+  ctx: MutationCtx,
+  write: PlannedWrite,
+  requestedBy: Id<'users'>
+): Promise<ApplyAgentConfigResult['outcome']> {
+  const result = await applyAgentConfig(ctx, {
+    target: write.target,
+    chatroomId: write.target.chatroomId,
+    agentHarness: write.proposed.effective.agentHarness,
+    model: write.proposed.effective.model,
+    requestedBy,
+    machine: write.machine,
+    plan: { machine: write.machine, effective: write.proposed.effective },
+  });
+  return result.outcome;
+}
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+
+function buildTeam(teamStructureId: string) {
+  return getTeamStructure({ teamId: teamStructureId });
+}
+
+// fallow-ignore-next-line complexity
+function assertModeWorkspaceCombo(args: FavoritePlanArgs): void {
+  if (args.mode === 'start' && 'workspaceId' in args && args.workspaceId !== undefined) {
+    throw new Error('Start mode does not accept a workspace');
+  }
+  if (args.mode === 'apply' && !args.workspaceId) {
+    throw new Error('Apply mode requires a workspace');
+  }
+}
+
+function assertReviewedBudget(reviewed: readonly ReviewedFavorite[]): void {
+  if (reviewed.length > MAX_REVIEWED_FAVORITES) {
+    throw new Error(`At most ${MAX_REVIEWED_FAVORITES} reviewed favourite slots are allowed`);
+  }
+  const seen = new Set<string>();
+  for (const slot of reviewed) {
+    const key = `${slot.workspaceId}:${slot.role.trim().toLowerCase()}`;
+    if (seen.has(key)) throw new Error('Duplicate reviewed favourite slot');
+    seen.add(key);
+  }
+}
+
+async function loadActiveWorkspaces(
+  ctx: DbCtx,
+  chatroomId: ChatroomId
+): Promise<Doc<'chatroom_workspaces'>[]> {
+  const rows = await ctx.db
+    .query('chatroom_workspaces')
+    .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+    .collect();
+  return rows
+    .filter((workspace) => isActiveWorkspace(workspace.removedAt))
+    .sort((a, b) => a.registeredAt - b.registeredAt);
+}
+
+// fallow-ignore-next-line complexity
+async function availabilityFor(
+  ctx: DbCtx,
+  chatroomId: ChatroomId,
+  machineId: string,
+  cache: Map<string, HarnessAvailability>
+): Promise<HarnessAvailability> {
+  const cached = cache.get(machineId);
+  if (cached) return cached;
+  const availability = await resolveAgentHarnessAvailability(ctx, { chatroomId, machineId });
+  const value = { harnesses: availability.harnesses };
+  cache.set(machineId, value);
+  return value;
+}
+
+function sameFavourite(a: FavoriteConfig, b: FavoriteConfig): boolean {
+  return a.agentHarness === b.agentHarness && a.model.trim() === b.model.trim();
+}
+
+function sameConfig(
+  saved: Extract<SavedWorkspaceConfig, { usable: true }>,
+  favourite: FavoriteConfig
+): boolean {
+  const previous = saved.target.previous;
+  return (
+    previous !== null &&
+    previous.agentHarness === favourite.agentHarness &&
+    previous.model.trim() === favourite.model.trim()
+  );
+}
+
+function previousConfig(saved: Extract<SavedWorkspaceConfig, { usable: true }>): FavoriteConfig {
+  const previous = saved.target.previous;
+  if (!previous) throw new Error('A usable saved configuration must have a snapshot');
+  return { agentHarness: previous.agentHarness, model: previous.model };
+}
+
+function rawPrevious(target: {
+  previous: Doc<'chatroom_agentLastSentLaunchRequests'> | null;
+}): FavoriteConfig | null {
+  return target.previous
+    ? { agentHarness: target.previous.agentHarness, model: target.previous.model }
+    : null;
+}
+
+function reason(code: AgentConfigReason['code'], message: string): AgentConfigReason {
+  return { code, message };
+}

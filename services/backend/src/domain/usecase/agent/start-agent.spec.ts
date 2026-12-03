@@ -119,13 +119,34 @@ describe('startAgent use case — request snapshots', () => {
     expect(first).toMatchObject({
       started: expect.arrayContaining(['planner', 'builder']),
       skipped: [
-        { role: 'product-manager', reason: 'No saved launch configuration' },
-        { role: 'prompt-engineer', reason: 'No saved launch configuration' },
-        { role: 'researcher', reason: 'No saved launch configuration' },
-        { role: 'triage', reason: 'No saved launch configuration' },
-        { role: 'reviewer', reason: 'No saved launch configuration' },
-        { role: 'game-asset-designer', reason: 'No saved launch configuration' },
-        { role: 'verifier', reason: 'No saved launch configuration' },
+        {
+          role: 'product-manager',
+          reason: 'No favourite is configured for product-manager in this team on this machine',
+        },
+        {
+          role: 'prompt-engineer',
+          reason: 'No favourite is configured for prompt-engineer in this team on this machine',
+        },
+        {
+          role: 'researcher',
+          reason: 'No favourite is configured for researcher in this team on this machine',
+        },
+        {
+          role: 'triage',
+          reason: 'No favourite is configured for triage in this team on this machine',
+        },
+        {
+          role: 'reviewer',
+          reason: 'No favourite is configured for reviewer in this team on this machine',
+        },
+        {
+          role: 'game-asset-designer',
+          reason: 'No favourite is configured for game-asset-designer in this team on this machine',
+        },
+        {
+          role: 'verifier',
+          reason: 'No favourite is configured for verifier in this team on this machine',
+        },
       ],
       failed: [],
     });

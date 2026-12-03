@@ -36,7 +36,6 @@ export interface ResolveAgentConfigTargetInput {
  * Bulk start/favourite code passes its validated inputs here instead of
  * resolving the team and workspace again.
  */
-// fallow-ignore-next-line unused-export
 export async function buildAgentConfigTarget(
   ctx: QueryCtx | MutationCtx,
   input: {
