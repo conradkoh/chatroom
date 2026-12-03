@@ -2828,6 +2828,59 @@ describe('legacy queue-setting mutations edit the complete envelope', () => {
 });
 
 describe('generic configured-role handoff authorization', () => {
+  async function setupSoloWakeableTeam(sessionKey: string) {
+    const { sessionId } = await createTestSession(sessionKey);
+    const chatroomId = await t.mutation(api.chatrooms.create, {
+      sessionId,
+      teamStructureId: 'solo@1',
+    });
+    const machineId = `${sessionKey}-machine`;
+    await t.mutation(api.machines.register, {
+      sessionId,
+      machineId,
+      hostname: 'test-host',
+      os: 'linux',
+      availableHarnesses: ['opencode-sdk'],
+    });
+    const workspaceId = await registerPrimaryWorkspace(
+      sessionId,
+      chatroomId,
+      machineId,
+      '/tmp/test'
+    );
+    await saveRoleConfig(sessionId, chatroomId, workspaceId, machineId, 'solo');
+    await saveRoleConfig(sessionId, chatroomId, workspaceId, machineId, 'verifier');
+    return { sessionId, chatroomId, machineId };
+  }
+
+  async function seedActiveTaskForRole(
+    chatroomId: Id<'chatroom_rooms'>,
+    role: string,
+    content: string
+  ): Promise<Id<'chatroom_tasks'>> {
+    return await t.run(async (ctx) => {
+      const now = Date.now();
+      const sourceMessageId = await ctx.db.insert('chatroom_messages', {
+        chatroomId,
+        senderRole: 'user',
+        content,
+        targetRole: role,
+        type: 'message',
+      });
+      return await ctx.db.insert('chatroom_tasks', {
+        chatroomId,
+        createdBy: 'user',
+        content,
+        status: 'in_progress',
+        assignedTo: role,
+        sourceMessageId,
+        queuePosition: 0,
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+  }
+
   test('configured ephemeral roles use ordinary handoff authorization and envelope propagation', async () => {
     const { sessionId } = await createTestSession('generic-ephemeral-handoff');
     const chatroomId = await createChatroom(sessionId, [
@@ -2883,6 +2936,159 @@ describe('generic configured-role handoff authorization', () => {
       sessionPolicy: 'continue',
       handoffWorkflow: { preset: 'team', phase: 'implementation' },
     });
+  });
+
+  test('starts an offline configured solo verifier after a handoff', async () => {
+    vi.useFakeTimers();
+    try {
+      const { sessionId } = await createTestSession('solo-verifier-handoff-wake');
+      const chatroomId = await t.mutation(api.chatrooms.create, {
+        sessionId,
+        teamStructureId: 'solo@1',
+      });
+      const machineId = 'solo-verifier-handoff-machine';
+      await t.mutation(api.machines.register, {
+        sessionId,
+        machineId,
+        hostname: 'test-host',
+        os: 'linux',
+        availableHarnesses: ['opencode-sdk'],
+      });
+      const workspaceId = await registerPrimaryWorkspace(
+        sessionId,
+        chatroomId,
+        machineId,
+        '/tmp/test'
+      );
+      await saveRoleConfig(sessionId, chatroomId, workspaceId, machineId, 'solo');
+      await saveRoleConfig(sessionId, chatroomId, workspaceId, machineId, 'verifier');
+      const sourceTaskId = await t.run(async (ctx) => {
+        const now = Date.now();
+        const sourceMessageId = await ctx.db.insert('chatroom_messages', {
+          chatroomId,
+          senderRole: 'user',
+          content: 'verify this change',
+          targetRole: 'solo',
+          type: 'message',
+        });
+        return await ctx.db.insert('chatroom_tasks', {
+          chatroomId,
+          createdBy: 'user',
+          content: 'verify this change',
+          status: 'in_progress',
+          assignedTo: 'solo',
+          sourceMessageId,
+          queuePosition: 0,
+          createdAt: now,
+          updatedAt: now,
+        });
+      });
+
+      const result = await t.mutation(api.messages.handoff, {
+        sessionId,
+        chatroomId,
+        senderRole: 'solo',
+        targetRole: 'verifier',
+        content: 'verify this change',
+      });
+      expect(result.success).toBe(true);
+      expect(result.completedTaskIds).toContain(sourceTaskId);
+      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+
+      const targetTask = await t.run((ctx) => ctx.db.get('chatroom_tasks', result.newTaskId!));
+      expect(targetTask).toMatchObject({ status: 'pending', assignedTo: 'verifier' });
+      const verifierInbox = await t.query(api.tasks.getPendingTasksForRole, {
+        sessionId,
+        chatroomId,
+        role: 'verifier',
+      });
+      expect(verifierInbox.type).toBe('tasks');
+      if (verifierInbox.type === 'tasks') {
+        expect(verifierInbox.tasks.map(({ task }) => task._id)).toContain(result.newTaskId);
+      }
+
+      const starts = await getInboxCommandsForMachine(machineId, 'agent.requestStart');
+      expect(starts.map((row) => row.command)).toContainEqual(
+        expect.objectContaining({ type: 'agent.requestStart', chatroomId, role: 'verifier' })
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a handoff to the user starts no agent', async () => {
+    vi.useFakeTimers();
+    try {
+      const { sessionId, chatroomId, machineId } = await setupSoloWakeableTeam('solo-user-handoff');
+      await seedActiveTaskForRole(chatroomId, 'solo', 'work complete');
+
+      const result = await t.mutation(api.messages.handoff, {
+        sessionId,
+        chatroomId,
+        senderRole: 'solo',
+        targetRole: 'user',
+        content: 'work complete',
+      });
+      expect(result.success).toBe(true);
+      expect(result.newTaskId).toBeNull();
+      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+
+      expect(await getInboxCommandsForMachine(machineId, 'agent.requestStart')).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a notify-user notice starts no agent', async () => {
+    vi.useFakeTimers();
+    try {
+      const { sessionId, chatroomId, machineId } = await setupSoloWakeableTeam('solo-notify-user');
+      await seedActiveTaskForRole(chatroomId, 'solo', 'still working');
+
+      const result = await t.mutation(api.messages.notifyUser, {
+        sessionId,
+        chatroomId,
+        senderRole: 'solo',
+        content: 'still working',
+      });
+      expect(result.messageId).toBeDefined();
+      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+
+      expect(await getInboxCommandsForMachine(machineId, 'agent.requestStart')).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('sendMessage handoff to an agent starts the target role', async () => {
+    vi.useFakeTimers();
+    try {
+      const { sessionId, chatroomId, machineId } = await setupSoloWakeableTeam(
+        'solo-send-message-handoff'
+      );
+
+      const messageId = await t.mutation(api.messages.sendMessage, {
+        sessionId,
+        chatroomId,
+        senderRole: 'solo',
+        targetRole: 'verifier',
+        content: 'verify this change',
+        type: 'handoff',
+      });
+      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+
+      const message = await t.run((ctx) => ctx.db.get('chatroom_messages', messageId));
+      expect(message?.taskId).toBeDefined();
+      const targetTask = await t.run((ctx) => ctx.db.get('chatroom_tasks', message!.taskId!));
+      expect(targetTask).toMatchObject({ status: 'pending', assignedTo: 'verifier' });
+
+      const starts = await getInboxCommandsForMachine(machineId, 'agent.requestStart');
+      expect(starts.map((row) => row.command)).toContainEqual(
+        expect.objectContaining({ type: 'agent.requestStart', chatroomId, role: 'verifier' })
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

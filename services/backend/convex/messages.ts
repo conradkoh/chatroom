@@ -394,6 +394,14 @@ async function _sendMessageHandler(
       conversationMode: args.taskEnvelope?.conversationMode ?? args.conversationMode ?? 'code',
       senderHarness: undefined,
     });
+
+    // The target role may be offline (for example the solo team's verifier). A pending
+    // task does not start an agent by itself — the daemon only learns about it once the
+    // role runs — so wake every configured role that is not running, exactly as the
+    // user-message path does. Duplicate start requests are idempotent.
+    await ctx.scheduler.runAfter(0, internal.agents.startNonRunningAgentsForChatroom, {
+      chatroomId: args.chatroomId,
+    });
   }
 
   // Update unread status for chatroom owner (skip if sender is the owner's "user" role)
@@ -1045,6 +1053,14 @@ export async function runHandoffHandler(
       senderHarness:
         senderAgent?.harness ??
         (agentConfigResult.found ? agentConfigResult.config.agentHarness : undefined),
+    });
+
+    // A handoff to an agent creates a pending task for the target role, which may be
+    // offline (for example the solo team's verifier). Wake every configured role that
+    // is not running so the daemon can inject the task, exactly as the user-message
+    // path does. Duplicate start requests are idempotent.
+    await ctx.scheduler.runAfter(0, internal.agents.startNonRunningAgentsForChatroom, {
+      chatroomId: args.chatroomId,
     });
   }
 
