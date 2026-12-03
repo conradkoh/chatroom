@@ -22,6 +22,7 @@ export type RegisterSpawnedAgentArgs = {
 export type RegisterSpawnedAgentResult =
   { accepted: true } | { accepted: false; reason: AuthorizeAgentStartReason };
 
+// fallow-ignore-next-line complexity
 export async function registerSpawnedAgentIfAuthorized(
   ctx: MutationCtx,
   args: RegisterSpawnedAgentArgs

@@ -61,6 +61,8 @@ async function seedStatusRow(input: {
   workspaceId?: Id<'chatroom_workspaces'>;
   observedPid?: number;
   lastSeenAt?: number;
+  lastEventAt?: number;
+  lastLifecycleOrder?: { journalId: string; sequence: number };
 }) {
   return await t.run(async (ctx) =>
     ctx.db.insert('chatroom_agentRoleStatusReadModel', {
@@ -73,6 +75,8 @@ async function seedStatusRow(input: {
       ...(input.workspaceId ? { workspaceId: input.workspaceId } : {}),
       ...(input.observedPid !== undefined ? { observedPid: input.observedPid } : {}),
       ...(input.lastSeenAt !== undefined ? { lastSeenAt: input.lastSeenAt } : {}),
+      ...(input.lastEventAt !== undefined ? { lastEventAt: input.lastEventAt } : {}),
+      ...(input.lastLifecycleOrder ? { lastLifecycleOrder: input.lastLifecycleOrder } : {}),
     })
   );
 }
@@ -169,8 +173,17 @@ async function completeStop(
   machineId: string,
   chatroomId: Id<'chatroom_rooms'>,
   commandId: Id<'chatroom_machineCommandInbox'>,
-  emittedAt = Date.now()
+  emittedAt = Date.now(),
+  options?: {
+    proof?: boolean;
+    /** `null` omits the position entirely; absent uses the default first slot. */
+    order?: { journalId: string; sequence: number } | null | undefined;
+  }
 ) {
+  const order =
+    options?.order === null
+      ? undefined
+      : (options?.order ?? { journalId: 'journal-test', sequence: 1 });
   return await t.mutation(api.machines.projectAgentLifecycleFact, {
     sessionId,
     machineId,
@@ -178,9 +191,11 @@ async function completeStop(
       kind: 'chatroom_shutdown_complete',
       chatroomId,
       commandId,
+      ...(options?.proof === false ? {} : { stopProof: 'verified-targets' }),
       revisionKey: `shutdown:${commandId}`,
       emittedAt,
     },
+    ...(order === undefined ? {} : { outboxOrder: order }),
   });
 }
 
@@ -993,5 +1008,233 @@ describe('team switch agent lifecycle', () => {
         .collect()
     );
     expect(rows).toHaveLength(513);
+  });
+});
+
+describe('verified marked completion and causal ordering', () => {
+  test('an earlier-clock shutdown resets the retained row, deletes the marker and admits a new start', async () => {
+    const { sessionId, chatroomId } = await setup('tsw-order');
+    const machineId = unique('machine');
+    await registerMachine(sessionId, machineId);
+    const workspaceId = await registerWorkspace(chatroomId, machineId, '/test/order');
+    const retained = await seedStatusRow({
+      chatroomId,
+      role: 'builder',
+      status: 'working',
+      machineId,
+      workspaceId,
+      observedPid: 700,
+      lastEventAt: 300,
+      lastLifecycleOrder: { journalId: 'journal-test', sequence: 3 },
+    });
+
+    const switched = await switchTeam(sessionId, chatroomId, 'trio@1');
+    if (switched.outcome !== 'switched') throw new Error('expected switched');
+    const tokenBefore = switched.activeTeam?.updatedAt;
+    const [stopId] = switched.commandIds;
+    await t.mutation(api.daemon.machineCommandInbox.claimNext, { sessionId, machineId });
+
+    // Shutdown wall time (200) is below the retained row's accepted status (300).
+    await completeStop(sessionId, machineId, chatroomId, stopId, 200, {
+      order: { journalId: 'journal-test', sequence: 5 },
+    });
+
+    expect(await t.run((ctx) => ctx.db.get(stopId))).toBeNull();
+    const row = await t.run((ctx) => ctx.db.get('chatroom_agentRoleStatusReadModel', retained));
+    expect(row?.status).toBe('offline');
+    expect(row?.observedPid).toBeUndefined();
+    expect(row?.activeWork).toBeUndefined();
+    // The wall maximum survives and the causal position advances.
+    expect(row?.lastEventAt).toBe(300);
+    expect(row?.lastLifecycleOrder).toEqual({ journalId: 'journal-test', sequence: 5 });
+
+    const active = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_activeTeamStructures')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .first()
+    );
+    // Assignment token is unchanged by a stop acknowledgement.
+    expect(active?.updatedAt).toBe(tokenBefore);
+    expect(
+      active?.teamStopWatermarks?.find((mark) => mark.machineId === machineId)?.outboxOrder
+    ).toEqual({ journalId: 'journal-test', sequence: 5 });
+
+    // A late pre-stop fact with a greater wall time but a lower sequence is rejected.
+    const late = await t.mutation(api.machines.projectAgentLifecycleFact, {
+      sessionId,
+      machineId,
+      outboxOrder: { journalId: 'journal-test', sequence: 4 },
+      fact: {
+        kind: 'activity',
+        chatroomId,
+        role: 'builder',
+        action: 'get-next-task:started',
+        revisionKey: 'late-builder',
+        emittedAt: 350,
+      },
+    });
+    expect(late.skipped).toBe(true);
+    expect(
+      (await t.run((ctx) => ctx.db.get('chatroom_agentRoleStatusReadModel', retained)))?.status
+    ).toBe('offline');
+
+    // A genuinely later fact with a smaller wall time and higher sequence is accepted.
+    const later = await t.mutation(api.machines.projectAgentLifecycleFact, {
+      sessionId,
+      machineId,
+      outboxOrder: { journalId: 'journal-test', sequence: 6 },
+      fact: {
+        kind: 'activity',
+        chatroomId,
+        role: 'builder',
+        action: 'get-next-task:started',
+        revisionKey: 'later-builder',
+        emittedAt: 190,
+      },
+    });
+    expect(later.success).toBe(true);
+    expect(later.skipped).toBeFalsy();
+    const accepted = await t.run((ctx) =>
+      ctx.db.get('chatroom_agentRoleStatusReadModel', retained)
+    );
+    expect(accepted?.status).toBe('waiting');
+    expect(accepted?.lastEventAt).toBe(300);
+    expect(accepted?.lastLifecycleOrder).toEqual({ journalId: 'journal-test', sequence: 6 });
+
+    // The barrier is gone, so a new launch is admitted.
+    const start = await t.run((ctx) =>
+      enqueueMachineCommand(ctx, {
+        machineId,
+        command: {
+          type: 'agent.requestStart',
+          requestId: unique('after-stop'),
+          chatroomId,
+          role: 'builder',
+          agentHarness: 'opencode-sdk',
+          model: TEST_MODEL_OPENCODE,
+          workingDir: '/test/order',
+          reason: 'user.start',
+          wantResume: false,
+        },
+      })
+    );
+    expect(start).toBeTruthy();
+  });
+
+  test('unstamped and proof-less completions leave the marker and rows; completion repeats cleanly', async () => {
+    const { sessionId, chatroomId } = await setup('tsw-proof');
+    const machineId = unique('machine');
+    await registerMachine(sessionId, machineId);
+    const workspaceId = await registerWorkspace(chatroomId, machineId, '/test/proof');
+    const retained = await seedStatusRow({
+      chatroomId,
+      role: 'builder',
+      status: 'working',
+      machineId,
+      workspaceId,
+      observedPid: 800,
+    });
+
+    const switched = await switchTeam(sessionId, chatroomId, 'trio@1');
+    if (switched.outcome !== 'switched') throw new Error('expected switched');
+    const [stopId] = switched.commandIds;
+    await t.mutation(api.daemon.machineCommandInbox.claimNext, { sessionId, machineId });
+
+    const proofLess = await completeStop(sessionId, machineId, chatroomId, stopId, 100, {
+      proof: false,
+      order: { journalId: 'journal-test', sequence: 1 },
+    });
+    expect(proofLess.skipped).toBe(true);
+    expect(await t.run((ctx) => ctx.db.get(stopId))).not.toBeNull();
+
+    const unstamped = await completeStop(sessionId, machineId, chatroomId, stopId, 100, {
+      order: null,
+    });
+    expect(unstamped.skipped).toBe(true);
+    expect(await t.run((ctx) => ctx.db.get(stopId))).not.toBeNull();
+    // The switch already moved the retained live row to `stopping`; a
+    // proof-less completion must not reset it.
+    expect(
+      (await t.run((ctx) => ctx.db.get('chatroom_agentRoleStatusReadModel', retained)))?.status
+    ).toBe('stopping');
+
+    await completeStop(sessionId, machineId, chatroomId, stopId, 100, {
+      order: { journalId: 'journal-test', sequence: 1 },
+    });
+    expect(await t.run((ctx) => ctx.db.get(stopId))).toBeNull();
+
+    const repeated = await completeStop(sessionId, machineId, chatroomId, stopId, 100, {
+      order: { journalId: 'journal-test', sequence: 2 },
+    });
+    expect(repeated.skipped).toBe(true);
+    expect(repeated.rejectionReason).toBe('command_not_found');
+  });
+
+  test('a second switch keeps the wall maximum and leaves another machine marker intact', async () => {
+    const { sessionId, chatroomId } = await setup('tsw-multi');
+    const machineA = unique('machine-a');
+    const machineB = unique('machine-b');
+    await registerMachine(sessionId, machineA);
+    await registerMachine(sessionId, machineB);
+    const workspaceA = await registerWorkspace(chatroomId, machineA, '/test/a');
+    const workspaceB = await registerWorkspace(chatroomId, machineB, '/test/b');
+    await seedStatusRow({
+      chatroomId,
+      role: 'builder',
+      status: 'working',
+      machineId: machineA,
+      workspaceId: workspaceA,
+      observedPid: 901,
+    });
+    await seedStatusRow({
+      chatroomId,
+      role: 'planner',
+      status: 'working',
+      machineId: machineB,
+      workspaceId: workspaceB,
+      observedPid: 902,
+    });
+
+    const first = await switchTeam(sessionId, chatroomId, 'trio@1');
+    if (first.outcome !== 'switched') throw new Error('expected switched');
+    // Complete only machine A.
+    const claimedA = await t.mutation(api.daemon.machineCommandInbox.claimNext, {
+      sessionId,
+      machineId: machineA,
+    });
+    const stopA = first.commandIds.find((id) => String(id).length > 0);
+    if (!stopA) throw new Error('expected command');
+    expect(claimedA?.commandId).toBe(stopA);
+    await completeStop(sessionId, machineA, chatroomId, stopA, 500, {
+      order: { journalId: 'journal-test', sequence: 1 },
+    });
+
+    const markB = (await markedCommands(chatroomId)).find((row) => row.machineId === machineB);
+    expect(markB).toBeDefined();
+
+    // Switch again. Machine A completes with a lower wall value but a later order.
+    const second = await switchTeam(sessionId, chatroomId, 'duo@1');
+    if (second.outcome !== 'switched') throw new Error('expected switched');
+    const claimedASecond = await t.mutation(api.daemon.machineCommandInbox.claimNext, {
+      sessionId,
+      machineId: machineA,
+    });
+    if (!claimedASecond) throw new Error('expected machine A marker');
+    await completeStop(sessionId, machineA, chatroomId, claimedASecond.commandId, 100, {
+      order: { journalId: 'journal-test', sequence: 2 },
+    });
+
+    const active = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_activeTeamStructures')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .first()
+    );
+    const floorA = active?.teamStopWatermarks?.find((mark) => mark.machineId === machineA);
+    expect(floorA?.emittedAt).toBeGreaterThanOrEqual(500);
+    expect(floorA?.outboxOrder).toEqual({ journalId: 'journal-test', sequence: 2 });
+    // Machine B still owes its stop; its marker survived A's completion.
+    expect((await markedCommands(chatroomId)).some((row) => row.machineId === machineB)).toBe(true);
   });
 });

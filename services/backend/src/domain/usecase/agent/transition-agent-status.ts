@@ -12,6 +12,7 @@ import {
   statusEventForAgentEvent,
   type StatusEvent,
 } from './project-agent-role-status-read-model';
+import type { LifecycleOutboxOrder } from './team-switch-observation';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 
@@ -25,6 +26,7 @@ import type { MutationCtx } from '../../../../convex/_generated/server';
  * @param lastStatus - The new event type (e.g. 'agent.requestStart', 'agent.exited')
  * @param lastDesiredState - Optional desired lifecycle state ('running' | 'stopped')
  */
+// fallow-ignore-next-line complexity
 export async function transitionAgentStatus(
   ctx: MutationCtx,
   chatroomId: Id<'chatroom_rooms'>,
@@ -37,6 +39,9 @@ export async function transitionAgentStatus(
     workspaceId?: Id<'chatroom_workspaces'> | undefined;
     emittedAt?: number | undefined;
     revisionKey?: string | undefined;
+    outboxOrder?: LifecycleOutboxOrder | undefined;
+    /** The same accepted heartbeat already advanced the row cursor. */
+    allowEqualOutboxOrder?: boolean | undefined;
   }
 ): Promise<void> {
   const launchRequest = await getLastSentLaunchRequestForRole(ctx, {
@@ -53,5 +58,7 @@ export async function transitionAgentStatus(
     sourceMachineId: projection?.machineId,
     sourceEventAt: projection?.emittedAt,
     sourceRevisionKey: projection?.revisionKey,
+    ...(projection?.outboxOrder === undefined ? {} : { sourceOutboxOrder: projection.outboxOrder }),
+    ...(projection?.allowEqualOutboxOrder === true ? { allowEqualOutboxOrder: true } : {}),
   });
 }

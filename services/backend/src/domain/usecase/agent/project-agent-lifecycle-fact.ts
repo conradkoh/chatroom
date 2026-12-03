@@ -4,7 +4,13 @@ import { getLastSentLaunchRequestForRole } from './get-last-sent-launch-request'
 import { projectAgentRoleStatusReadModel } from './project-agent-role-status-read-model';
 import { reconcileAgentStatusAfterStop } from './reconcile-agent-status-after-stop';
 import { registerSpawnedAgentIfAuthorized } from './register-spawned-agent';
-import { finishTeamSwitchStop, shouldDropTeamSwitchObservation } from './team-switch-stop';
+import { authorizeRoomOwnerMachine, type RoomOwnerMachineScope } from './room-owner-machine';
+import {
+  finishTeamSwitchStop,
+  shouldDropTeamSwitchObservation,
+  isValidOutboxOrder,
+  type LifecycleOutboxOrder,
+} from './team-switch-stop';
 import { transitionAgentStatus } from './transition-agent-status';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
@@ -22,6 +28,7 @@ async function dropReasonForObservation(
     role: string;
     machineId: string;
     emittedAt: number;
+    outboxOrder?: LifecycleOutboxOrder | undefined;
   }
 ): Promise<'role_not_in_team' | 'team_switch' | null> {
   if (
@@ -34,6 +41,7 @@ async function dropReasonForObservation(
       chatroomId: args.chatroomId,
       machineId: args.machineId,
       emittedAt: args.emittedAt,
+      order: args.outboxOrder,
     })
   )
     return 'team_switch';
@@ -103,14 +111,23 @@ export type AgentLifecycleFactInput =
       chatroomId: Id<'chatroom_rooms'>;
       commandId: Id<'chatroom_machineCommandInbox'>;
       finalizeChatroom?: boolean | undefined;
+      stopProof?: 'verified-targets' | undefined;
       revisionKey: string;
       emittedAt: number;
     }
   | { kind: 'cleared_all_pids'; revisionKey: string; emittedAt: number };
 
+// fallow-ignore-next-line complexity
 export async function projectAgentLifecycleFact(
   ctx: MutationCtx,
-  args: { machineId: string; fact: AgentLifecycleFactInput }
+  args: {
+    machineId: string;
+    fact: AgentLifecycleFactInput;
+    /** Authenticated owner; the room/machine scope is resolved from it. */
+    actorUserId: Id<'users'>;
+    /** Durable causal position from the daemon lifecycle outbox. */
+    outboxOrder?: LifecycleOutboxOrder | undefined;
+  }
 ): Promise<{
   success: true;
   skipped?: boolean | undefined;
@@ -120,6 +137,21 @@ export async function projectAgentLifecycleFact(
   rejectionReason?: string | undefined;
 }> {
   const { machineId, fact } = args;
+  const outboxOrder = args.outboxOrder;
+
+  // Owner scope is the precondition for every room-tagged fact. It is resolved
+  // before membership, marker, snapshot or projection reads so a foreign or
+  // absent room behaves identically. `cleared_all_pids` validates each distinct
+  // room below because it has no single room.
+  let scope: RoomOwnerMachineScope | null = null;
+  if (fact.kind !== 'cleared_all_pids') {
+    scope = await authorizeRoomOwnerMachine(ctx, {
+      actorUserId: args.actorUserId,
+      machineId,
+      chatroomId: fact.chatroomId,
+    });
+    if (!scope) return { success: true, skipped: true, rejectionReason: 'not_configured' };
+  }
 
   // Shutdown facts are handled before the switch/floor guard: they are the only
   // authority that may complete a marked stop and advance a watermark.
@@ -147,13 +179,26 @@ export async function projectAgentLifecycleFact(
       ) {
         return { success: true, skipped: true, rejectionReason: 'command_mismatch' };
       }
+      // A marked stop needs both the durable causal position and the executor's
+      // verified-target proof. A proof-less completion (old daemon or a replayed
+      // old payload) leaves the marker and every retained row untouched.
+      if (outboxOrder === undefined || !isValidOutboxOrder(outboxOrder))
+        return { success: true, skipped: true, rejectionReason: 'missing_order' };
+      if (fact.stopProof !== 'verified-targets')
+        return { success: true, skipped: true, rejectionReason: 'missing_stop_proof' };
       const result = await finishTeamSwitchStop(ctx, {
+        scope: scope as RoomOwnerMachineScope,
         command,
-        machineId,
         emittedAt: fact.emittedAt,
-        revisionKey: fact.revisionKey,
+        outboxOrder,
       });
-      return { success: true, reconciledRoleCount: result.reconciledRoleCount };
+      return {
+        success: true,
+        ...(result.skipped ? { skipped: true, rejectionReason: 'stale_order' } : {}),
+        ...(result.reconciledRoleCount === undefined
+          ? {}
+          : { reconciledRoleCount: result.reconciledRoleCount }),
+      };
     }
 
     if (command.status !== 'processing') {
@@ -184,12 +229,13 @@ export async function projectAgentLifecycleFact(
       role: fact.role,
       machineId,
       emittedAt: fact.emittedAt,
+      outboxOrder,
     });
     if (dropped) return { success: true, skipped: true, rejectionReason: dropped };
   }
 
   if (fact.kind === 'activity') {
-    await applyAgentActivityHeartbeat(ctx, { ...fact, machineId });
+    await applyAgentActivityHeartbeat(ctx, { ...fact, machineId, outboxOrder });
     return { success: true };
   }
   if (fact.kind === 'cleared_all_pids') {
@@ -197,10 +243,23 @@ export async function projectAgentLifecycleFact(
       .query('chatroom_agentRoleStatusReadModel')
       .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
       .collect();
+    // Validate each distinct room with the same gate. An unauthorized room is
+    // skipped, and only its own rows are untouched.
+    const scopes = new Map<Id<'chatroom_rooms'>, RoomOwnerMachineScope | null>();
     let clearedCount = 0;
     for (const row of rows) {
-      if (row.observedPid !== undefined) clearedCount++;
-      await projectAgentRoleStatusReadModel(ctx, {
+      if (!scopes.has(row.chatroomId)) {
+        scopes.set(
+          row.chatroomId,
+          await authorizeRoomOwnerMachine(ctx, {
+            actorUserId: args.actorUserId,
+            machineId,
+            chatroomId: row.chatroomId,
+          })
+        );
+      }
+      if (!scopes.get(row.chatroomId)) continue;
+      const result = await projectAgentRoleStatusReadModel(ctx, {
         chatroomId: row.chatroomId,
         workspaceId: row.workspaceId,
         role: row.role,
@@ -208,9 +267,13 @@ export async function projectAgentLifecycleFact(
         sourceMachineId: machineId,
         sourceEventAt: fact.emittedAt,
         sourceRevisionKey: fact.revisionKey,
+        sourceOutboxOrder: outboxOrder,
         clearObservedPid: true,
         observedAt: fact.emittedAt,
+        skipLaunchRequestLookup: true,
       });
+      // Count only PID clears that actually applied.
+      if (result.applied && row.observedPid !== undefined) clearedCount++;
     }
     return { success: true, clearedCount };
   }
@@ -220,6 +283,7 @@ export async function projectAgentLifecycleFact(
       machineId,
       revisionKey: fact.revisionKey,
       emittedAt: fact.emittedAt,
+      outboxOrder,
     });
     // Team-switch task reassignment is a side effect of a real team switch, not of the
     // role-status observation. A `stale_event` drop must not lose it: the daemon treats
@@ -254,7 +318,7 @@ export async function projectAgentLifecycleFact(
         errorCode: fact.status,
         errorMessage: `${fact.source}${fact.error ? `: ${fact.error}` : ''}`,
       },
-      { machineId, emittedAt: fact.emittedAt, revisionKey: fact.revisionKey }
+      { machineId, emittedAt: fact.emittedAt, revisionKey: fact.revisionKey, outboxOrder }
     );
     return { success: true };
   }
@@ -283,6 +347,7 @@ export async function projectAgentLifecycleFact(
       sourceMachineId: machineId,
       sourceEventAt: fact.emittedAt,
       sourceRevisionKey: fact.revisionKey,
+      sourceOutboxOrder: outboxOrder,
     });
     return {
       success: true,
@@ -293,6 +358,7 @@ export async function projectAgentLifecycleFact(
   const registration = await registerSpawnedAgentIfAuthorized(ctx, {
     ...fact,
     machineId,
+    ...(outboxOrder === undefined ? {} : { outboxOrder }),
   });
   if (!registration.accepted)
     return { success: true, skipped: true, rejectionReason: registration.reason };

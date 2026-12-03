@@ -4,6 +4,7 @@
 
 import { getLastSentLaunchRequestForRole } from './get-last-sent-launch-request';
 import { projectAgentRoleStatusReadModel } from './project-agent-role-status-read-model';
+import type { LifecycleOutboxOrder } from './team-switch-observation';
 import { transitionAgentStatus } from './transition-agent-status';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
@@ -66,6 +67,7 @@ export async function recordAgentSpawnedState(
     reason?: string | undefined;
     emittedAt?: number | undefined;
     revisionKey?: string | undefined;
+    outboxOrder?: LifecycleOutboxOrder | undefined;
   }
 ): Promise<void> {
   const launchRequest = await getLastSentLaunchRequestForRole(ctx, {
@@ -94,6 +96,7 @@ export async function recordAgentSpawnedState(
     sourceMachineId: args.machineId,
     sourceEventAt: args.emittedAt,
     sourceRevisionKey: args.revisionKey,
+    sourceOutboxOrder: args.outboxOrder,
   });
 
   await upsertRestartMetricForHour(ctx, {

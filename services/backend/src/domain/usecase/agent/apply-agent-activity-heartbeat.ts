@@ -1,5 +1,8 @@
 import { touchAgentRoleStatusLastSeen } from './project-agent-role-status-read-model';
-import { shouldDropTeamSwitchObservation } from './team-switch-observation';
+import {
+  shouldDropTeamSwitchObservation,
+  type LifecycleOutboxOrder,
+} from './team-switch-observation';
 import { transitionAgentStatus } from './transition-agent-status';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
@@ -21,6 +24,7 @@ export async function applyAgentActivityHeartbeat(
     taskId?: Id<'chatroom_tasks'> | undefined;
     emittedAt?: number | undefined;
     revisionKey?: string | undefined;
+    outboxOrder?: LifecycleOutboxOrder | undefined;
   }
 ): Promise<void> {
   // A daemon-sourced heartbeat cannot cross an outstanding team switch or a
@@ -37,6 +41,7 @@ export async function applyAgentActivityHeartbeat(
         chatroomId: args.chatroomId,
         machineId: args.machineId,
         emittedAt: args.emittedAt,
+        order: args.outboxOrder,
       })
     )
       return;
@@ -52,6 +57,7 @@ export async function applyAgentActivityHeartbeat(
     machineId: args.machineId,
     eventAt: args.emittedAt,
     revisionKey: args.revisionKey,
+    outboxOrder: args.outboxOrder,
   });
   if (!accepted) return;
 
@@ -59,6 +65,9 @@ export async function applyAgentActivityHeartbeat(
     machineId: args.machineId,
     emittedAt: args.emittedAt,
     revisionKey: args.revisionKey,
+    outboxOrder: args.outboxOrder,
+    // The touch above already advanced this row's cursor for the same fact.
+    allowEqualOutboxOrder: true,
   };
 
   if (args.action === 'get-next-task:started') {

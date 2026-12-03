@@ -194,3 +194,29 @@ See also [agent operational status tech debt tracker](../development/agent-opera
 - `aliveRoles` and `runningRoles` have distinct semantics and must remain distinct.
 - Outbox idempotency keys must survive daemon restart.
 - Team switches must delete stale role rows and the corresponding summary.
+
+## Verified team-switch shutdown is terminal only inside one atomic reset (2026-12-03)
+
+A marked team-switch stop is different from an ordinary stop: the daemon proves every
+captured target absent and carries `stopProof: 'verified-targets'` on its shutdown fact.
+The backend treats that combined fact as terminal authority only inside
+`finishTeamSwitchStop`, one Convex mutation that:
+
+- preflights the bounded exact active-member rows for the marker machine (a clipped
+  prefix is never treated as exhaustive) and the superseded same-room launches;
+- patches each retained row by document id to `offline`, clearing `observedPid`,
+  `activeWork` and any stale error — no launch-snapshot reselection and no
+  `shutdown:`/`status:` revision-string comparison;
+- advances the machine's wall floor and causal position;
+- deletes the superseded launches and the marker.
+
+The wall watermark is `max(previous floor, shutdown emittedAt, largest lastEventAt on
+the machine's recognized rows)`. It is compatibility/diagnostic data and must never
+determine whether a later fact is causally newer. Causal order is the durable SQLite
+lifecycle outbox position: a random journal id stored once in `schema_meta` plus the
+AUTOINCREMENT row id, transported as optional `outboxOrder` on both lifecycle
+mutations. Facts in the same journal must have a strictly greater sequence; after a
+stamped floor an ordinary observation from a different journal is dropped, while a new
+verified stop may replace the journal position and preserves the numeric wall maximum.
+A legitimate later fact with a smaller wall-clock time is accepted, and `lastEventAt`
+stays monotonic for display.

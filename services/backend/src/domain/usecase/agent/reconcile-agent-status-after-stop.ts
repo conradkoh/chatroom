@@ -1,8 +1,8 @@
 import { projectAgentRoleStatusReadModel } from './project-agent-role-status-read-model';
+import type { LifecycleOutboxOrder } from './team-switch-observation';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { normalizeWorkingDir } from '../../../../convex/workspacePathSecurity';
-import { getActiveTeamMemberRoles } from '../team/active-team-structure';
 
 type RoleStatusRow = Doc<'chatroom_agentRoleStatusReadModel'>;
 
@@ -41,9 +41,9 @@ function claimsLiveProcess(row: RoleStatusRow): boolean {
 }
 
 /**
- * Resets role status rows that a completed `agent.stop` left claiming a live
- * process. Called only after the daemon confirmed every process in scope is
- * stopped (`chatroom_shutdown_complete`). Ordering and machine guards live in
+ * Resets role status rows that a completed ordinary `agent.stop` left claiming
+ * a live process. Called only after the daemon confirmed every process in scope
+ * is stopped (`chatroom_shutdown_complete`). Ordering and machine guards live in
  * `projectAgentRoleStatusReadModel`.
  */
 // fallow-ignore-next-line complexity
@@ -54,19 +54,12 @@ export async function reconcileAgentStatusAfterStop(
     scope: StopScope;
     emittedAt: number;
     revisionKey: string;
-    /**
-     * Verified team-switch completion: reconcile every active-member row on the
-     * reporting machine by its exact workspace key, bypassing the switch gate.
-     */
-    switchCompletion?: boolean | undefined;
   }
 ): Promise<{ reconciledCount: number }> {
   const rows = await ctx.db
     .query('chatroom_agentRoleStatusReadModel')
     .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.scope.chatroomId))
     .collect();
-
-  if (args.switchCompletion) return reconcileSwitchCompletion(ctx, args, rows);
 
   let reconciledCount = 0;
   for (const row of rows) {
@@ -89,39 +82,47 @@ export async function reconcileAgentStatusAfterStop(
   return { reconciledCount };
 }
 
-// fallow-ignore-next-line complexity
-async function reconcileSwitchCompletion(
+/**
+ * Terminal reset for a verified marked team-switch stop.
+ *
+ * The daemon proof makes this fact terminal: every retained active-member row
+ * on the reporting machine is written `offline` by document id, clearing the
+ * observed PID, active work and stale error, and advancing its causal cursor to
+ * the proved outbox position. It does not reselect a launch snapshot, compare
+ * revision strings, or run the ordinary ordering guard — a wall-clock rollback
+ * must not leave a retained role stuck. Only `finishTeamSwitchStop` may call it.
+ *
+ * `rows` must be the complete bounded set for the room and machine; an
+ * incomplete preflight fails the whole mutation before this runs.
+ */
+export async function reconcileVerifiedTeamSwitchStopRows(
   ctx: MutationCtx,
   args: {
-    machineId: string;
-    scope: StopScope;
+    scope: { chatroomId: Id<'chatroom_rooms'> };
+    rows: readonly RoleStatusRow[];
     emittedAt: number;
-    revisionKey: string;
-  },
-  rows: RoleStatusRow[]
-): Promise<{ reconciledCount: number }> {
-  const members = await getActiveTeamMemberRoles(ctx, args.scope.chatroomId);
-  let reconciledCount = 0;
-  for (const row of rows) {
-    if (row.machineId !== args.machineId) continue;
-    if (members && !members.has(row.role.trim().toLowerCase())) continue;
-    // Use the row's exact workspace key; do not reselect a shared role's latest
-    // launch. Keep the strongest timestamp seen on the row or the shutdown time.
-    const sourceEventAt = Math.max(args.emittedAt, row.lastEventAt ?? 0);
-    const result = await projectAgentRoleStatusReadModel(ctx, {
-      chatroomId: row.chatroomId,
-      workspaceId: row.workspaceId,
-      role: row.role,
-      event: { status: 'offline' },
-      sourceMachineId: args.machineId,
-      sourceEventAt,
-      sourceRevisionKey: args.revisionKey,
-      clearObservedPid: true,
-      observedAt: args.emittedAt,
-      bypassSwitchGuard: true,
-      skipLaunchRequestLookup: true,
-    });
-    if (result.applied) reconciledCount++;
+    outboxOrder: LifecycleOutboxOrder;
   }
-  return { reconciledCount };
+): Promise<{ reconciledRoleCount: number; greatestObservedAt: number }> {
+  const now = Date.now();
+  let reconciledRoleCount = 0;
+  let greatestObservedAt = args.emittedAt;
+
+  for (const row of args.rows) {
+    const lastEventAt = Math.max(args.emittedAt, row.lastEventAt ?? 0);
+    greatestObservedAt = Math.max(greatestObservedAt, row.lastEventAt ?? 0);
+    await ctx.db.patch('chatroom_agentRoleStatusReadModel', row._id, {
+      status: 'offline',
+      observedPid: undefined,
+      observedAt: args.emittedAt,
+      activeWork: undefined,
+      error: undefined,
+      lastEventAt,
+      lastLifecycleOrder: args.outboxOrder,
+      projectedAt: now,
+    });
+    reconciledRoleCount++;
+  }
+
+  return { reconciledRoleCount, greatestObservedAt };
 }

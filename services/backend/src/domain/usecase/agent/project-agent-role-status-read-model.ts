@@ -2,7 +2,11 @@ import { isEphemeralAgentRole } from '@workspace/shared/domain/agent-role';
 import type { ChatroomAgentActivityStatusValue } from '@workspace/shared/domain/chatroom-agent-activity-status';
 
 import { getLastSentLaunchRequestForRole } from './get-last-sent-launch-request';
-import { shouldDropTeamSwitchObservation } from './team-switch-observation';
+import {
+  compareOutboxOrder,
+  shouldDropTeamSwitchObservation,
+  type LifecycleOutboxOrder,
+} from './team-switch-observation';
 import type { Id, Doc } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { omitUndefined } from '../../../../convex/lib/omitUndefined';
@@ -58,6 +62,7 @@ function warnIfDroppedTerminalStatus(
   });
 }
 
+// fallow-ignore-next-line complexity
 export function statusEventForAgentEvent(lastStatus: string): StatusEvent {
   if (lastStatus === 'agent.waiting' || lastStatus === 'task.completed')
     return { status: 'waiting' };
@@ -125,6 +130,49 @@ async function findAgentRoleStatusRow(
         .first();
 }
 
+type ObservationRow = Pick<
+  Doc<'chatroom_agentRoleStatusReadModel'>,
+  'lastEventAt' | 'revisionKey' | 'lastLifecycleOrder'
+>;
+
+/**
+ * One comparison for a stored row cursor. A durable outbox position is the
+ * causal authority: within the same journal a non-increasing sequence is stale.
+ * A position from another journal supersedes the stored cursor (the caller has
+ * already passed the room floor gate). Only when a position is missing does the
+ * legacy timestamp/revision comparison apply.
+ */
+// fallow-ignore-next-line complexity
+function isObservationStale(
+  args: {
+    sourceEventAt?: number | undefined;
+    sourceRevisionKey?: string | undefined;
+    sourceOutboxOrder?: LifecycleOutboxOrder | undefined;
+    allowEqualOutboxOrder?: boolean | undefined;
+  },
+  existing: ObservationRow
+): boolean {
+  const incoming = args.sourceOutboxOrder;
+  const recorded = existing.lastLifecycleOrder;
+  if (incoming !== undefined && recorded !== undefined) {
+    const comparison = compareOutboxOrder(incoming, recorded);
+    if (comparison === 'newer') return false;
+    // A different journal supersedes the stored cursor (the floor gate already
+    // established this fact's standing).
+    if (comparison === 'incomparable') return false;
+    return !(args.allowEqualOutboxOrder === true && incoming.sequence === recorded.sequence);
+  }
+  if (args.sourceEventAt === undefined || existing.lastEventAt === undefined) return false;
+  if (args.sourceEventAt < existing.lastEventAt) return true;
+  return (
+    args.sourceEventAt === existing.lastEventAt &&
+    args.sourceRevisionKey !== undefined &&
+    existing.revisionKey !== undefined &&
+    args.sourceRevisionKey <= existing.revisionKey
+  );
+}
+
+// fallow-ignore-next-line complexity
 export async function projectAgentRoleStatusReadModel(
   ctx: MutationCtx,
   args: {
@@ -142,8 +190,14 @@ export async function projectAgentRoleStatusReadModel(
     sourceMachineId?: string | undefined;
     sourceEventAt?: number | undefined;
     sourceRevisionKey?: string | undefined;
-    /** Skip the team-switch gate (verified switch-completion reconciliation only). */
-    bypassSwitchGuard?: boolean | undefined;
+    /** Causal position from the durable daemon outbox, when the writer has one. */
+    sourceOutboxOrder?: LifecycleOutboxOrder | undefined;
+    /**
+     * Accept a position equal to the row cursor. Used only when the same
+     * accepted heartbeat derives its status transition in the same mutation,
+     * so its own touch does not make the transition look duplicate.
+     */
+    allowEqualOutboxOrder?: boolean | undefined;
     /** Keep the exact workspace row; never reselect a shared role's launch. */
     skipLaunchRequestLookup?: boolean | undefined;
   }
@@ -181,12 +235,12 @@ export async function projectAgentRoleStatusReadModel(
   // Daemon observations minted during an outstanding switch, or at/below the
   // machine's low-water mark, cannot revive or overwrite the switch projection.
   if (
-    !args.bypassSwitchGuard &&
     args.sourceMachineId !== undefined &&
     (await shouldDropTeamSwitchObservation(ctx, {
       chatroomId: args.chatroomId,
       machineId: args.sourceMachineId,
       emittedAt: args.sourceEventAt,
+      order: args.sourceOutboxOrder,
     }))
   ) {
     warnIfDroppedTerminalStatus('team_switch', {
@@ -231,13 +285,7 @@ export async function projectAgentRoleStatusReadModel(
   }
   if (
     existing &&
-    args.sourceEventAt !== undefined &&
-    existing.lastEventAt !== undefined &&
-    (args.sourceEventAt < existing.lastEventAt ||
-      (args.sourceEventAt === existing.lastEventAt &&
-        args.sourceRevisionKey !== undefined &&
-        existing.revisionKey !== undefined &&
-        args.sourceRevisionKey <= existing.revisionKey))
+    isObservationStale({ ...args, allowEqualOutboxOrder: args.allowEqualOutboxOrder }, existing)
   ) {
     warnIfDroppedTerminalStatus('stale_event', {
       chatroomId: args.chatroomId,
@@ -279,8 +327,13 @@ export async function projectAgentRoleStatusReadModel(
         ? { lastSeenAt: existing.lastSeenAt }
         : {}),
     ...(args.lastSeenAction !== undefined ? { lastSeenAction: args.lastSeenAction } : {}),
-    ...(args.sourceEventAt !== undefined ? { lastEventAt: args.sourceEventAt } : {}),
+    // Keep the wall clock monotonic for this row even when a legitimate later
+    // fact arrives with a smaller wall time after a daemon rollback.
+    ...(args.sourceEventAt !== undefined
+      ? { lastEventAt: Math.max(args.sourceEventAt, existing?.lastEventAt ?? 0) }
+      : {}),
     ...(args.sourceRevisionKey !== undefined ? { revisionKey: args.sourceRevisionKey } : {}),
+    ...(args.sourceOutboxOrder !== undefined ? { lastLifecycleOrder: args.sourceOutboxOrder } : {}),
     activeWork: activeTask ? { kind: 'task' as const, id: activeTask._id } : undefined,
     error,
     projectedAt: now,
@@ -311,6 +364,7 @@ export async function projectAgentRoleStatusReadModel(
   return { applied: true };
 }
 
+// fallow-ignore-next-line complexity
 export async function touchAgentRoleStatusLastSeen(
   ctx: MutationCtx,
   args: {
@@ -322,6 +376,7 @@ export async function touchAgentRoleStatusLastSeen(
     machineId?: string | undefined;
     eventAt?: number | undefined;
     revisionKey?: string | undefined;
+    outboxOrder?: LifecycleOutboxOrder | undefined;
   }
 ): Promise<boolean> {
   const role = args.role.trim().toLowerCase();
@@ -332,6 +387,7 @@ export async function touchAgentRoleStatusLastSeen(
       chatroomId: args.chatroomId,
       machineId: args.machineId,
       emittedAt: args.eventAt,
+      order: args.outboxOrder,
     }))
   )
     return false;
@@ -350,18 +406,23 @@ export async function touchAgentRoleStatusLastSeen(
   // not claimed by any daemon, so another machine's heartbeat cannot adopt it.
   if (args.machineId !== undefined && existing.machineId !== args.machineId) return false;
   if (
-    args.eventAt !== undefined &&
-    existing.lastEventAt !== undefined &&
-    (args.eventAt < existing.lastEventAt ||
-      (args.eventAt === existing.lastEventAt &&
-        args.revisionKey !== undefined &&
-        existing.revisionKey !== undefined &&
-        args.revisionKey <= existing.revisionKey))
+    isObservationStale(
+      {
+        sourceEventAt: args.eventAt,
+        sourceRevisionKey: args.revisionKey,
+        sourceOutboxOrder: args.outboxOrder,
+      },
+      existing
+    )
   )
     return false;
   await ctx.db.patch('chatroom_agentRoleStatusReadModel', existing._id, {
     lastSeenAt: args.lastSeenAt ?? Date.now(),
     projectedAt: Date.now(),
+    ...(args.eventAt !== undefined
+      ? { lastEventAt: Math.max(args.eventAt, existing.lastEventAt ?? 0) }
+      : {}),
+    ...(args.outboxOrder !== undefined ? { lastLifecycleOrder: args.outboxOrder } : {}),
     ...(args.lastSeenAction !== undefined ? { lastSeenAction: args.lastSeenAction } : {}),
     ...(args.agentType !== undefined ? { agentType: args.agentType } : {}),
   });

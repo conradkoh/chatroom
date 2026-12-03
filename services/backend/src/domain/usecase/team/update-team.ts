@@ -159,11 +159,12 @@ export async function updateTeam(
   //    the watermarks of this switch's target machines.
   const updatedAt = Math.max(Date.now(), (previous?.updatedAt ?? 0) + 1);
   const previousFloors = new Map(
-    (previous?.teamStopWatermarks ?? []).map((mark) => [mark.machineId, mark.emittedAt])
+    (previous?.teamStopWatermarks ?? []).map((mark) => [mark.machineId, mark])
   );
   const teamStopWatermarks = plan.registeredMachineIds.flatMap((machineId) => {
     const floor = previousFloors.get(machineId);
-    return floor === undefined ? [] : [{ machineId, emittedAt: floor }];
+    // Preserve the complete prior entry, including its causal position.
+    return floor === undefined ? [] : [floor];
   });
   const active = await upsertActiveTeamStructure(ctx, {
     chatroomId: input.chatroomId,
