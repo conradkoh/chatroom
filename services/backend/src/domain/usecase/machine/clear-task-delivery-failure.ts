@@ -1,6 +1,7 @@
 import { isTaskRoutedToMachine } from './is-task-routed-to-machine';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
+import { syncTaskDeliveryFailure } from '../task/task-delivery-failure-projection';
 
 type ClearableDeliveryFailureReason = 'task_not_deliverable' | 'delivery_retrying';
 
@@ -40,5 +41,6 @@ export async function clearTaskDeliveryFailure(
     return { cleared: false };
   }
   await ctx.db.patch('chatroom_tasks', args.taskId, { deliveryFailure: undefined });
+  await syncTaskDeliveryFailure(ctx, args.taskId, undefined);
   return { cleared: true };
 }
