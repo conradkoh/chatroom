@@ -284,6 +284,24 @@ describe('AgentProcessManager', () => {
     );
   });
 
+  test('strict stop discovery succeeds after a scoped stop reset the slot (marked team-switch proof)', async () => {
+    await manager.ensureRunning(createOpts());
+    const captured = await manager.discoverStopTargets(CHATROOM_ID, { failureMode: 'strict' });
+    expect(captured).toHaveLength(1);
+
+    await manager.syncSlotsAfterScopedStop({
+      targets: [
+        { target: { chatroomId: CHATROOM_ID, role: ROLE, pid: PID, workingDir: '/tmp/test' } },
+      ],
+    });
+
+    // Step 8 of executeMarkedTeamSwitchStop: a stopped (idle, pid-less) slot is
+    // not a live target and must not poison strict discovery.
+    await expect(
+      manager.discoverStopTargets(CHATROOM_ID, { failureMode: 'strict' })
+    ).resolves.toEqual([]);
+  });
+
   test('stale scoped stop target does not notify or clear a replacement slot', async () => {
     const onSessionLost = vi.fn();
     manager.subscribeAgentSessionLost(onSessionLost);

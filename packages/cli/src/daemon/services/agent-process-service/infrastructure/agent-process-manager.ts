@@ -874,6 +874,11 @@ export class AgentProcessManager {
       // A stop-intent placeholder has no harness and never claimed a process;
       // discovery takes that process from the persisted record instead.
       if (!slot.harness) continue;
+      // A stopped or exited slot is idle and owns no live process to verify.
+      // Reset helpers clear the live-slot fields, but excluding idle slots here
+      // keeps discovery correct for any residual field on an idle slot. A
+      // non-idle slot without a pid is still an ambiguous descriptor.
+      if (slot.state === AGENT_SLOT_STATE.IDLE) continue;
       if (!slot.pid || slot.pid <= 0) {
         if (strict) throw new Error(`invalid in-memory stop descriptor for ${role} in room ${cid}`);
         continue;
@@ -1219,8 +1224,15 @@ export class AgentProcessManager {
   private resetSlotAfterExit(slot: AgentSlot): void {
     slot.state = AGENT_SLOT_STATE.IDLE;
     slot.pid = undefined;
+    // Clear the live-slot fields so an exited slot cannot look like a live stop
+    // descriptor. Exit context is captured before this runs.
+    slot.harness = undefined;
+    slot.harnessSessionId = undefined;
+    slot.model = undefined;
     slot.startedAt = undefined;
     slot.pendingOperation = undefined;
+    slot.stopCommandId = undefined;
+    slot.stopTargetKey = undefined;
     slot.nativeTurnPhase = undefined;
     this.notifyAgentPresenceChanged();
   }
@@ -2288,9 +2300,16 @@ export class AgentProcessManager {
   private resetSlotAfterStop(slot: AgentSlot): void {
     slot.state = AGENT_SLOT_STATE.IDLE;
     slot.pid = undefined;
+    // Clear the live-slot fields so a stopped slot cannot look like a live stop
+    // descriptor. Stop intent and stopGeneration stay until the next explicit start.
+    slot.harness = undefined;
+    slot.harnessSessionId = undefined;
+    slot.model = undefined;
     slot.startedAt = undefined;
     slot.pendingOperation = undefined;
     slot.stoppingSince = undefined;
+    slot.stopCommandId = undefined;
+    slot.stopTargetKey = undefined;
     this.notifyAgentPresenceChanged();
   }
 
