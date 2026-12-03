@@ -21,11 +21,11 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
 const TARGET = { teamStructureId: 'solo', teamName: 'Solo' };
 const ACTIVE = { teamStructureId: 'trio', updatedAt: 7 };
 
-function switched(unavailableMachineCount = 0) {
+function switched(unavailableMachineCount = 0, acceptedStopCount = 1) {
   return {
     outcome: 'switched' as const,
     activeTeam: { teamStructureId: 'solo', updatedAt: 8 },
-    commandIds: [],
+    commandIds: Array.from({ length: acceptedStopCount }, (_, index) => `stop-${index}`),
     unavailableMachineCount,
     reassignedTaskCount: 0,
     hadRunningOrStarting: true,
@@ -193,23 +193,34 @@ describe('useChatroomTeamSwitch', () => {
   });
 
   it.each([
-    [0, 'Team switched to Solo. Agents are stopping; start the new team when you are ready.'],
+    [0, 1, 'Team switched to Solo. Agents are stopping; start the new team when you are ready.'],
     [
+      1,
       1,
       'Team switched to Solo. Agents are stopping; 1 machine is unavailable, so no stop was queued for its agents and its status was cleared.',
     ],
     [
       3,
+      1,
       'Team switched to Solo. Agents are stopping; 3 machines are unavailable, so no stop was queued for their agents and their statuses were cleared.',
     ],
-  ])('writes the notice for %i unavailable machine(s)', async (count, expected) => {
-    mocks.updateTeam.mockResolvedValue(switched(count));
+    [0, 0, 'Team switched to Solo. Start the new team when you are ready.'],
+    [
+      1,
+      0,
+      'Team switched to Solo. 1 machine is unavailable, so no stop was queued for its agents and its status was cleared.',
+    ],
+  ])(
+    'writes the notice for %i unavailable machine(s) and %i accepted stop(s)',
+    async (count, stops, expected) => {
+      mocks.updateTeam.mockResolvedValue(switched(count, stops));
 
-    const { result } = renderSwitch();
-    await act(async () => result.current.requestSwitch(TARGET));
+      const { result } = renderSwitch();
+      await act(async () => result.current.requestSwitch(TARGET));
 
-    expect(result.current.feedback).toEqual({ tone: 'info', message: expected });
-  });
+      expect(result.current.feedback).toEqual({ tone: 'info', message: expected });
+    }
+  );
 
   it('reports a thrown first call as error feedback and returns idle', async () => {
     mocks.updateTeam.mockRejectedValue(new Error('No access'));
