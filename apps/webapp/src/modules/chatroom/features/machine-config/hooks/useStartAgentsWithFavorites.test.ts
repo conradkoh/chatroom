@@ -477,6 +477,8 @@ describe('useStartAgentsWithFavorites', () => {
     await act(async () => rejectApply(new Error('network down')));
     await act(async () => {});
 
+    expect(result.current.phase).toBe('idle');
+    expect(result.current.dialogProps.failures).toEqual([]);
     expect(start).not.toHaveBeenCalled();
   });
 
