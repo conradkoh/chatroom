@@ -28,10 +28,10 @@ import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { AgentStartReasonCode } from '../../entities/agent';
 import { USER_ROLE } from '../../entities/team';
-import { getTeamStructure } from '../../entities/team-presets';
+import type { getTeamStructure } from '../../entities/team-presets';
 import { isActiveWorkspace } from '../../entities/workspace';
 import {
-  getActiveTeamStructure,
+  resolveActiveTeam,
   toAssignmentToken,
   type ActiveTeamStructure,
   type AssignmentToken,
@@ -86,9 +86,8 @@ export async function requestChatroomAgentOperation(
     };
   }
 
-  const room = await ctx.db.get('chatroom_rooms', input.chatroomId);
-  const activeTeam = await getActiveTeamStructure(ctx, input.chatroomId);
-  if (!room || !activeTeam) {
+  const resolvedTeam = await resolveActiveTeam(ctx, input.chatroomId);
+  if (!resolvedTeam) {
     const startReport: StartReport | undefined =
       input.operation === 'start' ? { outcome: 'stale_team', activeTeam: null } : undefined;
     return {
@@ -100,6 +99,7 @@ export async function requestChatroomAgentOperation(
       ...(startReport ? { startReport } : {}),
     };
   }
+  const { active: activeTeam, structure: team } = resolvedTeam;
 
   if (input.operation === 'start' && input.expectedTeam) {
     const token = toAssignmentToken(activeTeam);
@@ -118,11 +118,6 @@ export async function requestChatroomAgentOperation(
     }
   }
 
-  const team = getTeamStructure({
-    teamId: activeTeam.teamStructureId,
-    persistedRoles: room.teamRoles ?? null,
-    persistedEntryPoint: room.teamEntryPoint ?? null,
-  });
   const roles = team.roles;
   const workspaceRows = await takeWithinLimit(
     ctx.db

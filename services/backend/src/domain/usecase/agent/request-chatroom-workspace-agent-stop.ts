@@ -41,11 +41,8 @@ function addObservedMachineIds(
 }
 
 export interface TeamSwitchStopPlan {
-  readonly room: Doc<'chatroom_rooms'>;
   readonly workspaces: Doc<'chatroom_workspaces'>[];
   readonly statusRows: Doc<'chatroom_agentRoleStatusReadModel'>[];
-  readonly launchRequests: Doc<'chatroom_agentLastSentLaunchRequests'>[];
-  readonly participants: Doc<'chatroom_participants'>[];
   /** Every pending/processing inbox row read while bounding the command budget. */
   readonly commandRows: Doc<'chatroom_machineCommandInbox'>[];
   /** Machines owned by this room's owner; only these receive a barrier. */
@@ -179,11 +176,8 @@ export async function planChatroomTeamSwitchStop(
   }
 
   return {
-    room,
     workspaces,
     statusRows,
-    launchRequests,
-    participants,
     commandRows,
     registeredMachineIds,
     unavailableMachineIds,

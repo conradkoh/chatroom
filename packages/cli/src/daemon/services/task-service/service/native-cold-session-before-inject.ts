@@ -113,6 +113,9 @@ export async function ensureColdSessionBeforeNativeInject(
             workingDir,
             reason: AgentStartReasonCode.PLATFORM_TASK_START_IN_NEW_SESSION,
             wantResume: false,
+            // The replacement is authorized as a task-session wake; without the
+            // task identity the backend refuses it whenever an assignment exists.
+            taskId,
           },
           context.signal
         );

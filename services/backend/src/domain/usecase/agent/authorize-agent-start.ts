@@ -1,3 +1,4 @@
+import { AGENT_OPERATION_BUDGET } from './agent-operation-limits';
 import { getLastSentLaunchRequestForRole } from './get-last-sent-launch-request';
 import type { RoomOwnerMachineScope } from './room-owner-machine';
 import { findTeamSwitchStop } from './team-switch-stop';
@@ -5,7 +6,7 @@ import { normalizeWorkingDir } from './workspace-match';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { AgentStartReasonCode, type AgentHarness } from '../../entities/agent';
-import { getActiveTeamMemberRoles, getActiveTeamStructure } from '../team/active-team-structure';
+import { resolveActiveTeam } from '../team/active-team-structure';
 import { listActiveWorkspaces } from '../workspace/list-active-workspaces';
 
 export type AuthorizeAgentStartArgs = {
@@ -46,8 +47,18 @@ export async function authorizeAgentStart(
   const room = args.scope?.room ?? (await ctx.db.get('chatroom_rooms', args.chatroomId));
   if (!room || room._id !== args.chatroomId) return { allowed: false, reason: 'not_configured' };
 
-  const members = await getActiveTeamMemberRoles(ctx, args.chatroomId);
-  if (members && !members.has(args.role.trim().toLowerCase()))
+  // One assignment resolution supplies both the token and the normalized remote
+  // role set, so this path does not re-read or re-spell the fallback.
+  const resolvedTeam = await resolveActiveTeam(ctx, args.chatroomId);
+  const active = resolvedTeam?.active ?? null;
+  const members = resolvedTeam
+    ? new Set(
+        resolvedTeam.structure.roles
+          .filter(({ role }) => role.trim().toLowerCase() !== 'user')
+          .map(({ role }) => role.trim().toLowerCase())
+      )
+    : null;
+  if (members && members.size > 0 && !members.has(args.role.trim().toLowerCase()))
     return { allowed: false, reason: 'not_configured' };
 
   // A marked team-switch stop blocks every process launch for the room, even a
@@ -56,7 +67,6 @@ export async function authorizeAgentStart(
   const barrier = await findTeamSwitchStop(ctx, { chatroomId: args.chatroomId });
   if (barrier) return { allowed: false, reason: 'stopped' };
 
-  const active = await getActiveTeamStructure(ctx, args.chatroomId);
   const switched = active?.teamStopWatermarks !== undefined;
   const proposed = args.configuration;
 
@@ -117,9 +127,44 @@ export async function authorizeAgentStart(
   if (args.reason && AUTONOMOUS_WAKE_REASONS.has(args.reason) && active) {
     if (!args.taskId) return { allowed: false, reason: 'stopped' };
     const task = await ctx.db.get('chatroom_tasks', args.taskId);
-    if (!task || task.chatroomId !== args.chatroomId || task._creationTime <= active.updatedAt)
-      return { allowed: false, reason: 'stopped' };
+    if (!task || task.chatroomId !== args.chatroomId) return { allowed: false, reason: 'stopped' };
+    if (task._creationTime <= active.updatedAt) {
+      // A pre-assignment task may still be delivered by replacing a worker the
+      // user already has running for this slot (a new-session task delivery).
+      // A stale task after a stop has no live worker and stays refused, so the
+      // task remains pending for a later explicit start.
+      const replacing = await hasLiveWorker(ctx, {
+        chatroomId: args.chatroomId,
+        role: args.role,
+        machineId: args.machineId,
+      });
+      if (!replacing) return { allowed: false, reason: 'stopped' };
+    }
   }
 
   return { allowed: true };
+}
+
+/**
+ * Whether an explicitly started worker is currently projected live for this
+ * role on this machine. This is the only distinction between "replacing an
+ * already started worker" and "waking a stopped slot with a stale task".
+ */
+async function hasLiveWorker(
+  ctx: MutationCtx,
+  input: { chatroomId: Id<'chatroom_rooms'>; role: string; machineId: string }
+): Promise<boolean> {
+  const role = input.role.trim().toLowerCase();
+  const rows = await ctx.db
+    .query('chatroom_agentRoleStatusReadModel')
+    .withIndex('by_chatroom', (q) => q.eq('chatroomId', input.chatroomId))
+    .take(AGENT_OPERATION_BUDGET.statusRows);
+  return rows.some(
+    // fallow-ignore-next-line complexity
+    (row) =>
+      row.role.trim().toLowerCase() === role &&
+      row.machineId === input.machineId &&
+      (row.status === 'starting' || row.status === 'waiting' || row.status === 'working') &&
+      (row.observedPid !== undefined || row.status !== 'starting')
+  );
 }

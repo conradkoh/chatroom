@@ -12,8 +12,7 @@ import { classifyWorkspaceRoleStatus } from './workspace-role-status';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { AgentStartReasonCode } from '../../entities/agent';
-import { getTeamStructure } from '../../entities/team-presets';
-import { getActiveTeamStructure } from '../team/active-team-structure';
+import { resolveActiveTeam } from '../team/active-team-structure';
 import { getPrimaryWorkspaceForChatroom } from '../workspace/get-primary-workspace-for-chatroom';
 
 export type StartAgentFromCurrentConfigResult =
@@ -167,15 +166,10 @@ async function resolveTarget(
   ctx: MutationCtx,
   input: StartAgentFromCurrentConfigInput
 ): Promise<AgentConfigTarget | StartAgentFromCurrentConfigResult> {
-  const activeTeam = await getActiveTeamStructure(ctx, input.chatroomId);
-  if (!activeTeam)
+  const resolvedTeam = await resolveActiveTeam(ctx, input.chatroomId);
+  if (!resolvedTeam)
     return { status: 'skipped', role: input.role, reason: 'No active team structure' };
-  const chatroom = await ctx.db.get('chatroom_rooms', input.chatroomId);
-  const team = getTeamStructure({
-    teamId: activeTeam.teamStructureId,
-    persistedRoles: chatroom?.teamRoles ?? null,
-    persistedEntryPoint: chatroom?.teamEntryPoint ?? null,
-  });
+  const { active: activeTeam, structure: team } = resolvedTeam;
   const role = input.role.trim();
   if (!team.roles.some((candidate) => candidate.role.toLowerCase() === role.toLowerCase())) {
     return {
