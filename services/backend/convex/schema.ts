@@ -1136,6 +1136,33 @@ export default defineSchema({
     .index('by_group_latest', ['artifactGroupId', 'isLatest'])
     .index('by_chatroom_and_filename_latest', ['chatroomId', 'filename', 'isLatest']),
 
+  /**
+   * Slim projection of `chatroom_artifacts` for `documents.list`: one row per artifact row
+   * whose `isLatest` is true, without `content`. The list reads it newest-first with
+   * `.take(limit)`, so its cost is bounded by the page it returns instead of by the room's
+   * whole version history.
+   * Invariant: a header for artifact A exists iff A exists with `isLatest` true, and its
+   * fields equal A's projected fields (`kind` normalized to 'note' for legacy rows).
+   * Only writer: src/domain/usecase/document/document-header.ts
+   */
+  chatroom_documentHeaders: defineTable({
+    artifactId: v.id('chatroom_artifacts'),
+    chatroomId: v.id('chatroom_rooms'),
+    artifactGroupId: v.string(),
+    // Normalized at write time: a legacy artifact without `kind` is projected as 'note'.
+    kind: documentKindValidator,
+    // Absent on legacy rows; the list reads it as 'unknown'.
+    authorRole: v.optional(v.string()),
+    filename: v.string(),
+    description: v.optional(v.string()),
+    version: v.number(),
+    // The latest version's createdAt; the list's ordering key.
+    createdAt: v.number(),
+  })
+    .index('by_artifactId', ['artifactId'])
+    .index('by_chatroom_createdAt', ['chatroomId', 'createdAt'])
+    .index('by_chatroom_kind_createdAt', ['chatroomId', 'kind', 'createdAt']),
+
   // ============================================================================
   // FILE ATTACHMENT TABLES
   // Binary files attached to user-addressed handoffs

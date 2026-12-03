@@ -575,6 +575,13 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
     rebuiltBy: 'syncActiveTaskHeader',
     rollback: byChatroom('chatroom_activeTaskHeaders', 'by_chatroom').rollback(30),
   },
+  chatroom_documentHeaders: {
+    classification: 'rebuilt',
+    keyedBy: 'chatroomId',
+    reason: 'Document list headers are derived from imported artifacts.',
+    rebuiltBy: 'syncDocumentHeader',
+    rollback: byChatroom('chatroom_documentHeaders', 'by_chatroom_createdAt').rollback(30),
+  },
   chatroom_timelineTaskStatusSignals: {
     classification: 'rebuilt',
     keyedBy: 'chatroomId',
@@ -867,6 +874,7 @@ export const ROLLBACK_ORDER: string[] = [
   'chatroom_messageQueue',
   'chatroom_tasks',
   'chatroom_messages',
+  'chatroom_documentHeaders',
   'chatroom_artifacts',
   'chatroom_contexts',
   'chatroom_backlog',

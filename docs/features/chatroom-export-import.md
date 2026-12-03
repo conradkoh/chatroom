@@ -289,6 +289,7 @@ rebuilt decisions into `omitted`, using these exact reasons:
   Runtime capability-refresh bookkeeping; not portable.
 - `chatroom_connectionCloseRequests` — Live connection control messages; not portable.
 - `chatroom_conversationModePreferences` — Per-user conversation mode preference.
+- `chatroom_documentHeaders` — Document list headers are derived from imported artifacts.
 - `chatroom_favorites` — Per-user favorites; the importing user starts fresh.
 - `chatroom_fileAttachments` —
   Binary attachments are not carried; the file records how many were left out.
