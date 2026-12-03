@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { getTeamStructure } from '@workspace/shared/domain/team-presets';
+import type * as ConvexReact from 'convex/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApplyTopFavoriteModelsButton } from './ApplyTopFavoriteModelsButton';
@@ -21,6 +22,16 @@ vi.mock('convex-helpers/react/sessions', () => ({
     return undefined;
   },
 }));
+
+vi.mock('convex/react', async (importOriginal) => {
+  const actual = await importOriginal<typeof ConvexReact>();
+  return {
+    ...actual,
+    useQueries: (queries: { plan?: unknown }) => ({
+      plan: queries.plan ? mocks.plan : undefined,
+    }),
+  };
+});
 
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
   api: {
@@ -178,6 +189,37 @@ describe('ApplyTopFavoriteModelsButton', () => {
     }[];
     expect(reviewed.map((entry) => entry.role)).toEqual(['planner', 'builder']);
     expect(reviewed.map((entry) => entry.favourite.model)).toEqual(['opus', 'gpt-5']);
+  });
+
+  it('publishes an expected plan limit beside the icon control', async () => {
+    mocks.plan = new Error(
+      'Agent operation exceeded the workspace × role pair limit; nothing was changed.'
+    );
+    const onFeedbackChange = vi.fn();
+
+    render(<ApplyTopFavoriteModelsButton variant="icon" onFeedbackChange={onFeedbackChange} />);
+
+    await waitFor(() =>
+      expect(onFeedbackChange).toHaveBeenCalledWith({
+        kind: 'error',
+        message: 'Agent operation exceeded the workspace × role pair limit; nothing was changed.',
+      })
+    );
+  });
+
+  it('shows an expected plan limit visibly beside the labelled control', () => {
+    mocks.plan = new Error(
+      'Agent operation exceeded the workspace × role pair limit; nothing was changed.'
+    );
+
+    render(<ApplyTopFavoriteModelsButton variant="labelled" />);
+
+    expect(screen.getByRole('button', { name: 'Apply top favourites' })).toBeDisabled();
+    expect(
+      screen.getByText(
+        'Agent operation exceeded the workspace × role pair limit; nothing was changed.'
+      )
+    ).toBeInTheDocument();
   });
 
   it('is disabled with a visible reason when no role has a favourite', () => {

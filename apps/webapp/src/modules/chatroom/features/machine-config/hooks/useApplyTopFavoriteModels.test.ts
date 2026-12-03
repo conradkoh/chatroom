@@ -12,12 +12,15 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('convex-helpers/react/sessions', () => ({
-  useSessionQuery: (_ref: unknown, args: unknown) => {
-    if (args === 'skip') return undefined;
-    const workspaceId = (args as { workspaceId?: string }).workspaceId;
-    return workspaceId ? mocks.planByWorkspace[workspaceId] : undefined;
-  },
+  useSessionId: () => ['session-1'],
   useSessionMutation: () => mocks.apply,
+}));
+
+vi.mock('convex/react', () => ({
+  useQueries: (queries: { plan?: { args?: { workspaceId?: string } } }) => {
+    const workspaceId = queries.plan?.args?.workspaceId;
+    return { plan: workspaceId ? mocks.planByWorkspace[workspaceId] : undefined };
+  },
 }));
 
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
@@ -242,6 +245,20 @@ describe('useApplyTopFavoriteModels', () => {
 
     expect(applied).toBeNull();
     expect(mocks.apply).not.toHaveBeenCalled();
+  });
+
+  it('exposes an expected preview rejection instead of throwing on render', () => {
+    mocks.planByWorkspace['ws-1'] = new Error(
+      'Agent operation exceeded the workspace × role pair limit; nothing was changed.'
+    );
+
+    const { result } = renderHook(() => useApplyTopFavoriteModels(duoTarget));
+
+    expect(result.current.unavailableReason).toBe(
+      'Agent operation exceeded the workspace × role pair limit; nothing was changed.'
+    );
+    expect(result.current.topFavorites).toEqual([]);
+    expect(result.current.isLoading).toBe(false);
   });
 
   it('guards against a second apply while one is in flight', async () => {

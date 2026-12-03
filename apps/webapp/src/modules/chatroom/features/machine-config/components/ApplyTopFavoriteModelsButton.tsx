@@ -1,7 +1,7 @@
 'use client';
 
 import { Loader2, Star } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useChatroomWorkspace } from '../../../context/ChatroomWorkspaceContext';
 import { useWorkspaceAgentDirectory } from '../../../hooks/useWorkspaceAgentQueries';
@@ -99,11 +99,34 @@ export function ApplyTopFavoriteModelsButton(props: ApplyTopFavoriteModelsButton
   const tooltip = disabledReason ?? `Apply top favourite model: ${plan}`;
 
   const [feedback, setFeedback] = useState<ApplyTopFavoritesFeedback | null>(null);
+  const onFeedbackChange = props.variant === 'icon' ? props.onFeedbackChange : undefined;
   // Labelled keeps the outcome locally. Icon hands it to the caller, which renders it below the toolbar row.
   const publishFeedback = (next: ApplyTopFavoritesFeedback | null) => {
-    if (props.variant === 'icon') props.onFeedbackChange(next);
+    if (onFeedbackChange) onFeedbackChange(next);
     else setFeedback(next);
   };
+
+  // The icon has no room for the labelled variant's visible reason line, so an
+  // unavailable plan (including an expected preview limit) is published to the
+  // caller's adjacent feedback slot instead of hiding behind a title.
+  const inlineAvailability =
+    unavailableReason ??
+    (!isLoadingDirectory && !isLoading && target && topFavorites.length === 0
+      ? NO_FAVORITES_REASON
+      : null);
+  const lastAvailabilityRef = useRef<string | null>(null);
+  // fallow-ignore-next-line complexity
+  useEffect(() => {
+    if (!onFeedbackChange) return;
+    if (lastAvailabilityRef.current === inlineAvailability) return;
+    const previous = lastAvailabilityRef.current;
+    lastAvailabilityRef.current = inlineAvailability;
+    if (inlineAvailability !== null) {
+      onFeedbackChange({ kind: 'error', message: inlineAvailability });
+    } else if (previous !== null) {
+      onFeedbackChange(null);
+    }
+  }, [inlineAvailability, onFeedbackChange]);
 
   // fallow-ignore-next-line complexity
   const handleApply = async () => {

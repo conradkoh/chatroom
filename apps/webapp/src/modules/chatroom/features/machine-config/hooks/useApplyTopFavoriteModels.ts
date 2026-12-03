@@ -2,8 +2,9 @@
 
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
+import { useQueries } from 'convex/react';
 import type { FunctionReturnType } from 'convex/server';
-import { useSessionMutation, useSessionQuery } from 'convex-helpers/react/sessions';
+import { useSessionId, useSessionMutation } from 'convex-helpers/react/sessions';
 import { useCallback, useMemo, useRef, useState } from 'react';
 
 import type { ApplyTopFavoritesResult, RoleTopFavorite } from '../lib/topFavoriteModels';
@@ -32,23 +33,35 @@ function slotKey(workspaceId: string, role: string): string {
  */
 // fallow-ignore-next-line complexity
 export function useApplyTopFavoriteModels(target: ApplyTopFavoritesTarget | null) {
-  const planArgs = target
-    ? ({
-        chatroomId: target.chatroomId as Id<'chatroom_rooms'>,
-        mode: 'apply' as const,
-        workspaceId: target.workspaceId as Id<'chatroom_workspaces'>,
-      } as const)
-    : ('skip' as const);
-  const plan = useSessionQuery(api.agents.getAgentFavoritePlan, planArgs) as
-    FavoritePlan | undefined;
+  const [sessionId] = useSessionId();
+  // `useQueries` reports an expected backend rejection (for example the shared
+  // workspaces/status operation limit) as an Error value instead of throwing
+  // during render, so the control can surface it in its own feedback slot.
+  const queries = useMemo(() => {
+    if (!target || !sessionId) return {};
+    return {
+      plan: {
+        query: api.agents.getAgentFavoritePlan,
+        args: {
+          sessionId,
+          chatroomId: target.chatroomId as Id<'chatroom_rooms'>,
+          mode: 'apply' as const,
+          workspaceId: target.workspaceId as Id<'chatroom_workspaces'>,
+        },
+      },
+    };
+  }, [target, sessionId]);
+  const planResult = useQueries(queries).plan as FavoritePlan | Error | undefined;
+  const plan = planResult instanceof Error ? undefined : planResult;
+  const planErrorMessage = planResult instanceof Error ? planResult.message : null;
 
   const offers: readonly FavoriteOffer[] = useMemo(() => plan?.offers ?? [], [plan]);
   const topFavorites: RoleTopFavorite[] = offers.map((offer) => ({
     role: offer.role,
     entry: offer.favourite,
   }));
-  const isLoading = target !== null && plan === undefined;
-  const unavailableReason = plan?.unavailable?.message ?? null;
+  const isLoading = target !== null && planResult === undefined;
+  const unavailableReason = plan?.unavailable?.message ?? planErrorMessage;
 
   const applyFavourites = useSessionMutation(api.agents.applyTopAgentFavorites);
   const inFlightRef = useRef(false);
