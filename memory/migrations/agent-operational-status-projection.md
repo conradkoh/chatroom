@@ -78,6 +78,23 @@ Phase 2 wiring must cover the following sources:
 - `transitionAgentStatus`, only for in-flight `starting` inference (`agent.requestStart`, `agent.restart`, `agent.restartPhase`).
 - Team switches and config removal (`update-team.ts`, `config-removal.ts`).
 
+> **Implementation annotation (2026-12-03, team switch).** The switch now
+> implements the invariant above rather than leaving it aspirational. On a
+> real switch `update-team.ts` prunes projection rows for roles outside the new
+> active team (both workspace-scoped and legacy un-scoped rows), removes rows
+> whose machine is no longer registered to the owner, and patches retained live
+> rows to `stopping` with `activeWork` cleared while keeping the observed PID.
+> A marked room-wide `agent.stop` is recorded first; the physical terminal
+> state still comes only from a daemon-confirmed `chatroom_shutdown_complete`
+> fact. On completion, retained active-member rows on that machine are
+> reconciled offline and the machine's emission time becomes a room-local
+> low-water mark that drops reordered or late facts. Readers
+> (`agents.getChatroomStatus`, `agents.listStatus`, `getAgentViewStatus`,
+> `chatrooms.listByUserWithStatus`) derive activity only from active-member
+> rows, so pre-fix remnants of departed roles are invisible until a switch
+> deletes them. There is still no separate active summary table; the
+> room-level verdict remains derived from role rows.
+
 ## Architecture
 
 ```mermaid
@@ -153,12 +170,12 @@ See also [agent operational status tech debt tracker](../development/agent-opera
 
 ## Cleanup plan
 
-| Stage                      | Cleanup                                                                                                                                                                                                                                         |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Stage                      | Cleanup                                                                                                                                                                                                                                                                                          |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | After Phase 3 reader flips | ~~Remove `IN_FLIGHT_START_STATUSES` derivation from `get-agent-view-status.ts`~~ — Done in participant-decoupling PR6 (#1532); remove `runningConfigs` filtering from `list-chatroom-agent-overview.ts`; remove inline `isAgentAlive(config.spawnedAgentPid)` derivation from `participants.ts`. |
-| After all readers migrate  | Keep `is-agent-alive.ts` only for daemon-local use and remove it from Convex query paths.                                                                                                                                                       |
-| After outbox stabilization | Remove direct mutations from `agent-process-manager`; PR #1475 changes are superseded.                                                                                                                                                          |
-| Final archive              | Update this tracker to `status: archived` after operational and projection parity is verified.                                                                                                                                                  |
+| After all readers migrate  | Keep `is-agent-alive.ts` only for daemon-local use and remove it from Convex query paths.                                                                                                                                                                                                        |
+| After outbox stabilization | Remove direct mutations from `agent-process-manager`; PR #1475 changes are superseded.                                                                                                                                                                                                           |
+| Final archive              | Update this tracker to `status: archived` after operational and projection parity is verified.                                                                                                                                                                                                   |
 
 ## Open decisions and risks
 
