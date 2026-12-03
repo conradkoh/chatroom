@@ -40,12 +40,12 @@ async function seedActiveTask(chatroomId: Id<'chatroom_rooms'>, role: string): P
 }
 
 async function setup(
-  suffix: string
+  suffix: string,
+  roles: readonly string[] = ['planner', 'builder']
 ): Promise<{ sessionId: SessionId; chatroomId: Id<'chatroom_rooms'> }> {
   const { sessionId } = await createTestSession(`document-header-${suffix}`);
   const chatroomId = await createPlannerBuilderDuoChatroom(sessionId);
-  await seedActiveTask(chatroomId, 'planner');
-  await seedActiveTask(chatroomId, 'builder');
+  for (const role of roles) await seedActiveTask(chatroomId, role);
   return { sessionId, chatroomId };
 }
 
@@ -173,5 +173,97 @@ describe('document header projection', () => {
     const again = await headerRows(chatroomId);
     expect(again.map((row) => row._id)).toEqual([header._id]);
     expect(again[0]._creationTime).toBe(header._creationTime);
+  });
+
+  test('list reads headers only: a latest artifact without a header is not listed', async () => {
+    const { sessionId, chatroomId } = await setup('list-headers-only', ['planner']);
+    const unheaded = await t.run((ctx) =>
+      ctx.db.insert('chatroom_artifacts', {
+        chatroomId,
+        artifactGroupId: 'unheaded-group',
+        kind: 'note',
+        authorRole: 'planner',
+        filename: 'unheaded.md',
+        content: '# Unheaded\n',
+        version: 1,
+        isLatest: true,
+        createdBy: 'raw-writer',
+        createdAt: Date.now(),
+      })
+    );
+
+    // The row exists: the single-document read finds it through the artifact table.
+    const view = await t.query(api.documents.get, {
+      sessionId,
+      chatroomId,
+      documentId: unheaded,
+    });
+    expect(view.latestVersion).toBe(1);
+
+    // The list reads only headers, so an artifact with no header is absent.
+    const listed = await t.query(api.documents.list, { sessionId, chatroomId });
+    expect(listed.map((row) => row.id)).not.toContain(unheaded);
+  });
+
+  test('orders headers with the same createdAt newest-inserted first', async () => {
+    const { sessionId, chatroomId } = await setup('list-tie', ['planner']);
+    const older = await t.mutation(api.documents.publish, {
+      sessionId,
+      chatroomId,
+      senderRole: 'planner',
+      kind: 'note',
+      content: 'older note',
+    });
+    const newer = await t.mutation(api.documents.publish, {
+      sessionId,
+      chatroomId,
+      senderRole: 'planner',
+      kind: 'note',
+      content: 'newer note',
+    });
+
+    // Force a createdAt tie, then re-sync the headers as the backfill would.
+    await t.run(async (ctx) => {
+      await ctx.db.patch('chatroom_artifacts', older.documentId, { createdAt: 5000 });
+      await ctx.db.patch('chatroom_artifacts', newer.documentId, { createdAt: 5000 });
+      for (const id of [older.documentId, newer.documentId]) {
+        const row = await ctx.db.get('chatroom_artifacts', id);
+        await syncDocumentHeader(ctx, row!);
+      }
+    });
+
+    const listed = await t.query(api.documents.list, { sessionId, chatroomId });
+    expect(listed.map((row) => row.id)).toEqual([newer.documentId, older.documentId]);
+  });
+
+  test('kind filter and limit return the newest matching rows, in order', async () => {
+    const { sessionId, chatroomId } = await setup('list-kind-limit', ['planner', 'architect']);
+    const notes: Id<'chatroom_artifacts'>[] = [];
+    for (const label of ['first', 'second', 'third']) {
+      const note = await t.mutation(api.documents.publish, {
+        sessionId,
+        chatroomId,
+        senderRole: 'planner',
+        kind: 'note',
+        content: `${label} note`,
+      });
+      notes.push(note.documentId);
+    }
+    await t.mutation(api.documents.publish, {
+      sessionId,
+      chatroomId,
+      senderRole: 'architect',
+      kind: 'design',
+      content: '# Design: header limit\n\nBody.\n',
+    });
+
+    const twoNotes = await t.query(api.documents.list, {
+      sessionId,
+      chatroomId,
+      kind: 'note',
+      limit: 2,
+    });
+    expect(twoNotes.map((row) => row.id)).toEqual([notes[2], notes[1]]);
+    expect(twoNotes.every((row) => row.kind === 'note')).toBe(true);
   });
 });

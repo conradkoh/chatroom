@@ -15,6 +15,7 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, test } from 'vitest';
 
 import type { DocumentKind } from '../src/domain/entities/document';
+import { syncDocumentHeader } from '../src/domain/usecase/document/document-header';
 import { t } from '../test.setup';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
@@ -119,6 +120,17 @@ async function setup(
   const chatroomId = await createPlannerBuilderDuoChatroom(sessionId);
   for (const role of roles) await seedActiveTask(chatroomId, role);
   return { sessionId, chatroomId };
+}
+
+/** Direct artifact writes bypass publish/revise; re-sync headers as the backfill would. */
+async function resyncDocumentHeaders(chatroomId: Id<'chatroom_rooms'>): Promise<void> {
+  await t.run(async (ctx) => {
+    const rows = await ctx.db
+      .query('chatroom_artifacts')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+      .collect();
+    for (const row of rows) await syncDocumentHeader(ctx, row);
+  });
 }
 
 async function countArtifacts(chatroomId: Id<'chatroom_rooms'>): Promise<number> {
@@ -226,6 +238,7 @@ describe('documents.publish', () => {
         createdAt: Date.now(),
       })
     );
+    await resyncDocumentHeaders(chatroomId);
 
     const view = await t.query(api.documents.get, { sessionId, chatroomId, documentId: legacyId });
     expect(view).toMatchObject({ id: legacyId, kind: 'note', ownerRole: 'unknown', version: 1 });
@@ -904,6 +917,7 @@ describe('documents.list', () => {
       await ctx.db.patch('chatroom_artifacts', note2.documentId, { createdAt: 2000 });
       await ctx.db.patch('chatroom_artifacts', design.documentId, { createdAt: 3000 });
     });
+    await resyncDocumentHeaders(chatroomId);
 
     const all = await t.query(api.documents.list, { sessionId, chatroomId });
     expect(all.map((row) => row.id)).toEqual([
@@ -941,6 +955,7 @@ describe('documents.list', () => {
         });
       }
     });
+    await resyncDocumentHeaders(chatroomId);
     const clamped = await t.query(api.documents.list, { sessionId, chatroomId, limit: 500 });
     expect(clamped).toHaveLength(100);
   });

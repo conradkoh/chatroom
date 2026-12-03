@@ -26,9 +26,10 @@
  * immutable in production, so a patch is repair work only.
  */
 
-import type { Doc } from '../../../../convex/_generated/dataModel';
-import type { MutationCtx } from '../../../../convex/_generated/server';
+import type { Doc, Id } from '../../../../convex/_generated/dataModel';
+import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
 import { omitUndefined } from '../../../../convex/lib/omitUndefined';
+import type { DocumentKind } from '../../entities/document';
 
 /** The artifact fields the header mirrors; a whole `Doc<'chatroom_artifacts'>` satisfies it. */
 type DocumentHeaderSource = Pick<
@@ -133,4 +134,28 @@ export async function syncDocumentHeader(
   }
 
   await upsertHeaderRow(ctx, existing, artifact);
+}
+
+/**
+ * Newest-first latest headers for a room, optionally one kind. Reads at most `limit` rows:
+ * the list never touches `chatroom_artifacts`, so an artifact without a header is absent
+ * (absence is authoritative; the backfill repairs it).
+ */
+export function listDocumentHeaders(
+  ctx: QueryCtx,
+  input: { chatroomId: Id<'chatroom_rooms'>; kind?: DocumentKind | undefined; limit: number }
+): Promise<Doc<'chatroom_documentHeaders'>[]> {
+  const { chatroomId, kind, limit } = input;
+  if (kind === undefined) {
+    return ctx.db
+      .query('chatroom_documentHeaders')
+      .withIndex('by_chatroom_createdAt', (q) => q.eq('chatroomId', chatroomId))
+      .order('desc')
+      .take(limit);
+  }
+  return ctx.db
+    .query('chatroom_documentHeaders')
+    .withIndex('by_chatroom_kind_createdAt', (q) => q.eq('chatroomId', chatroomId).eq('kind', kind))
+    .order('desc')
+    .take(limit);
 }

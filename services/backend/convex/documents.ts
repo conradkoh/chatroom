@@ -11,11 +11,13 @@
  * id from another room resolves to `DOCUMENT_NOT_FOUND` because every lookup is
  * filtered by the addressed `chatroomId`.
  *
- * Read budget: `list` scans the room's `by_chatroom` rows and filters `isLatest` in
- * memory, so its cost grows with the room's whole version history rather than with
- * the page it returns. That is deliberate — a room holds tens of documents — and the
- * response is capped at `LIST_LIMIT_MAX`, so no `['chatroomId', 'isLatest']` index is
- * added.
+ * Read budget: `list` reads `chatroom_documentHeaders` — one slim row per latest artifact
+ * version, written by `syncDocumentHeader` in the same mutation as the artifact and
+ * backfilled by `backfillDocumentHeaders` — newest first with `.take(limit)`. It never reads
+ * `content` or superseded versions, so its cost is bounded by the page it returns
+ * (≤ LIST_LIMIT_MAX header rows). This replaces the earlier in-memory `isLatest` scan of
+ * `by_chatroom`, whose "a room holds tens of documents" assumption production Database I/O
+ * disproved; `chatroom_artifacts` still gains no index.
  */
 
 import { ConvexError, v } from 'convex/values';
@@ -25,6 +27,7 @@ import { mutation, query } from './_generated/server';
 import { requireChatroomAccess } from './auth/chatroomAccess';
 import { withActiveTeamStructure } from './lib/chatroomTeam';
 import { documentKindValidator } from '../src/domain/entities/document';
+import { listDocumentHeaders } from '../src/domain/usecase/document/document-header';
 import { publishDocument } from '../src/domain/usecase/document/publish-document';
 import { readDocument } from '../src/domain/usecase/document/read-document';
 import { reviseDocument } from '../src/domain/usecase/document/revise-document';
@@ -114,28 +117,21 @@ export const list = query({
   handler: async (ctx, args) => {
     await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
     const limit = Math.min(Math.max(args.limit ?? LIST_LIMIT_DEFAULT, 1), LIST_LIMIT_MAX);
-    const rows = await ctx.db
-      .query('chatroom_artifacts')
-      .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId))
-      .collect();
+    const headers = await listDocumentHeaders(ctx, {
+      chatroomId: args.chatroomId,
+      kind: args.kind,
+      limit,
+    });
 
-    return rows
-      .filter((row) => row.isLatest)
-      .filter((row) => args.kind === undefined || (row.kind ?? 'note') === args.kind)
-      .sort(
-        (left, right) =>
-          right.createdAt - left.createdAt || right._creationTime - left._creationTime
-      )
-      .slice(0, limit)
-      .map((row) => ({
-        id: row._id,
-        groupId: row.artifactGroupId,
-        kind: row.kind ?? 'note',
-        ownerRole: row.authorRole ?? 'unknown',
-        filename: row.filename,
-        ...(row.description !== undefined ? { description: row.description } : {}),
-        version: row.version,
-        createdAt: row.createdAt,
-      }));
+    return headers.map((header) => ({
+      id: header.artifactId,
+      groupId: header.artifactGroupId,
+      kind: header.kind,
+      ownerRole: header.authorRole ?? 'unknown',
+      filename: header.filename,
+      ...(header.description !== undefined ? { description: header.description } : {}),
+      version: header.version,
+      createdAt: header.createdAt,
+    }));
   },
 });
