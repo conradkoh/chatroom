@@ -123,6 +123,8 @@ test.describe('Prompt record', { tag: [TAG_DOWNSTREAM] }, () => {
       await row.getByTestId('view-system-prompt').click();
       await expect(page.getByTestId('prompt-record-dialog')).toBeVisible();
       await expect(page.getByTestId('prompt-record-system')).toBeVisible();
+      // Desktop keeps the stacked reader: all three sections, no switcher.
+      await expect(page.getByTestId('prompt-record-switcher')).toBeHidden();
       expect(await sectionOrder(page)).toEqual([
         'prompt-record-system',
         'prompt-record-delivery',
@@ -248,9 +250,14 @@ test.describe('Prompt record', { tag: [TAG_DOWNSTREAM] }, () => {
   });
 
   test.describe('mobile', () => {
-    test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    test.use({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      permissions: ['clipboard-read', 'clipboard-write'],
+    });
 
-    test('keeps one column and scrolls only the record body', async ({
+    test('is a full-bleed sheet showing one artifact at a time', async ({
       authenticatedPage: page,
     }) => {
       test.setTimeout(120_000);
@@ -271,22 +278,91 @@ test.describe('Prompt record', { tag: [TAG_DOWNSTREAM] }, () => {
 
       const row = page.locator(`[data-message-id="${seeded.userMessageId}"]`);
       await row.getByTestId('view-system-prompt').click();
+
       const dialog = page.getByTestId('prompt-record-dialog');
       await expect(dialog).toBeVisible();
 
-      const box = await readBox(dialog);
-      expect(box.width).toBeLessThanOrEqual(374);
+      // Flush with the viewport: no card inset, no backdrop gap.
+      await readBox(dialog, (box) => {
+        expect(box.x).toBeLessThanOrEqual(1);
+        expect(box.y).toBeLessThanOrEqual(1);
+        expect(box.width).toBeGreaterThanOrEqual(389);
+        expect(box.height).toBeGreaterThanOrEqual(843);
+      });
 
+      // One artifact at a time; the switcher is the only way to reach the others.
+      const switcher = page.getByTestId('prompt-record-switcher');
+      await expect(switcher).toBeVisible();
+      await expect(page.getByTestId('prompt-record-system')).toBeVisible();
+      await expect(page.getByTestId('prompt-record-delivery')).toBeHidden();
+      await expect(page.getByTestId('prompt-record-template')).toBeHidden();
+
+      // The body is the only scroll container.
       const body = page.getByTestId('prompt-record-body');
       await expect.poll(() => body.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
-
       await body.evaluate((el) => {
         el.scrollTop = el.scrollHeight;
       });
       expect(await page.evaluate(() => document.scrollingElement?.scrollTop ?? 0)).toBe(0);
 
+      // Sticky: the switcher pins under the header and the section header stays in view.
+      const header = await readBox(page.getByTestId('prompt-record-header'));
+      const pinned = await readBox(switcher);
+      expect(pinned.y).toBeGreaterThanOrEqual(header.y + header.height - 1);
+      expect(pinned.y).toBeLessThanOrEqual(header.y + header.height + 4);
+      await expect(
+        page.getByTestId('prompt-record-system').getByRole('heading', { name: 'System prompt' })
+      ).toBeInViewport();
+
+      // Switching shows the chosen artifact, resets the pane to its top, keeps the header.
+      await page.getByRole('button', { name: 'Task delivery prompt' }).click();
+      await expect(page.getByTestId('prompt-record-delivery')).toBeVisible();
+      await expect(page.getByTestId('prompt-record-system')).toBeHidden();
+      await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBe(0);
       await expect(page.getByTestId('prompt-record-header')).toBeVisible();
-      await expect(page.getByText('System prompt record')).toBeVisible();
+
+      // Copy still copies exactly the captured string.
+      await page
+        .getByTestId('prompt-record-delivery')
+        .getByRole('button', { name: 'Copy delivery prompt' })
+        .click();
+      await expect
+        .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+        .toBe(DELIVERY_TEXT);
+    });
+
+    test('opens full-bleed from the handoff dialog and returns focus to its control', async ({
+      authenticatedPage: page,
+    }) => {
+      test.setTimeout(120_000);
+      const seeded = await seed(page);
+      await seedRecord(seeded, seeded.handoffMessageId);
+      await openRoom(page, seeded.chatroomId);
+
+      const row = page.locator(`[data-message-id="${seeded.handoffMessageId}"]`);
+      await row.getByTestId('timeline-handoff-trigger').click();
+      await expect(page.getByTestId('timeline-handoff-dialog')).toBeVisible();
+
+      const control = page
+        .getByTestId('timeline-handoff-prompt-record')
+        .getByTestId('view-system-prompt');
+      await expect(control).toBeVisible();
+      await control.click();
+
+      const dialog = page.getByTestId('prompt-record-dialog');
+      await expect(dialog).toBeVisible();
+      await readBox(dialog, (box) => {
+        expect(box.x).toBeLessThanOrEqual(1);
+        expect(box.y).toBeLessThanOrEqual(1);
+        expect(box.width).toBeGreaterThanOrEqual(389);
+        expect(box.height).toBeGreaterThanOrEqual(843);
+      });
+      await expect(page.getByTestId('prompt-record-switcher')).toBeVisible();
+
+      await page.getByTestId('prompt-record-close').click();
+      await expect(dialog).toHaveCount(0);
+      await expect(control).toBeFocused();
+      await expect(page.getByTestId('timeline-handoff-dialog')).toBeVisible();
     });
   });
 });
