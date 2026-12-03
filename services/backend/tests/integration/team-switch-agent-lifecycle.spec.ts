@@ -12,6 +12,7 @@ import { describe, expect, test } from 'vitest';
 
 import { api, internal } from '../../convex/_generated/api';
 import type { Id } from '../../convex/_generated/dataModel';
+import { recordLastSentLaunchRequest } from '../../src/domain/usecase/agent/record-last-sent-launch-request';
 import { enqueueMachineCommand } from '../../src/domain/usecase/machine/enqueue-machine-command';
 import { registerWorkspace as registerWorkspaceUseCase } from '../../src/domain/usecase/workspace/register-workspace';
 import { t } from '../../test.setup';
@@ -299,6 +300,52 @@ describe('team switch agent lifecycle', () => {
 
     await completeStop(sessionId, machineId, chatroomId, stopId);
     expect(await t.run((ctx) => ctx.db.get(stopId))).toBeNull();
+  });
+
+  test('only the source team snapshot creates a barrier for an offline machine', async () => {
+    const { sessionId, chatroomId } = await setup('tsw-source-snapshots');
+    const machineId = unique('machine');
+    const sourceGhost = unique('ghost-source');
+    const olderGhost = unique('ghost-older');
+    await registerMachine(sessionId, machineId);
+    await registerMachine(sessionId, sourceGhost);
+    await registerMachine(sessionId, olderGhost);
+    await registerWorkspace(chatroomId, machineId, '/test/source');
+    const room = await t.run((ctx) => ctx.db.get('chatroom_rooms', chatroomId));
+    if (!room) throw new Error('missing room');
+
+    await t.run(async (ctx) => {
+      for (const [teamStructureId, ghost] of [
+        ['duo@1', sourceGhost],
+        ['trio@1', olderGhost],
+      ] as const) {
+        await recordLastSentLaunchRequest(ctx, {
+          requestId: unique('ghost-request'),
+          commandId: unique('ghost-command'),
+          chatroomId,
+          teamStructureId,
+          role: 'builder',
+          agentType: 'remote',
+          machineId: ghost,
+          agentHarness: 'opencode-sdk',
+          model: TEST_MODEL_OPENCODE,
+          workingDir: `/test/${ghost}`,
+          reason: 'user.start',
+          wantResume: false,
+          requestedBy: room.ownerId,
+          requestedAt: Date.now(),
+        });
+      }
+    });
+
+    const result = await switchTeam(sessionId, chatroomId);
+    if (result.outcome !== 'switched') throw new Error('expected switched');
+    expect(result.unavailableMachineCount).toBe(0);
+    const marked = await markedCommands(chatroomId);
+    // The source team's offline machine keeps a durable barrier; the older
+    // team's leftover snapshot is not a switch target.
+    expect(new Set(marked.map((row) => row.machineId))).toEqual(new Set([machineId, sourceGhost]));
+    expect(marked.some((row) => row.machineId === olderGhost)).toBe(false);
   });
 
   test('authorization stays refused while another machine still owes its stop', async () => {

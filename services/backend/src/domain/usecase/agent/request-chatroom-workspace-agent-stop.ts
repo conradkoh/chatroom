@@ -2,6 +2,7 @@
 import { ConvexError } from 'convex/values';
 
 import { listLastSentLaunchRequestsForChatroom } from './get-last-sent-launch-request';
+import { isMachineOwnedByUser } from './room-owner-machine';
 import { findTeamSwitchStop } from './team-switch-stop';
 import { BACKEND_ERROR_CODES, type BackendError } from '../../../../config/errorCodes';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
@@ -97,13 +98,22 @@ export async function planChatroomTeamSwitchStop(
     TEAM_SWITCH_LIMITS.statusRows,
     'status row'
   );
-  const launchRequests = await takeBounded(
+  const allLaunchRequests = await takeBounded(
     ctx.db
       .query('chatroom_agentLastSentLaunchRequests')
       .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId)),
     TEAM_SWITCH_LIMITS.snapshots,
     'launch snapshot'
   );
+  // Only the source team's snapshots describe processes this switch stops.
+  // An older team's leftover snapshot must not hold the room behind a
+  // permanent barrier for a machine that is offline.
+  const launchRequests =
+    args.previousTeamStructureId === undefined
+      ? allLaunchRequests
+      : allLaunchRequests.filter(
+          (request) => request.teamStructureId === args.previousTeamStructureId
+        );
   const participants = await takeBounded(
     ctx.db
       .query('chatroom_participants')
@@ -119,11 +129,8 @@ export async function planChatroomTeamSwitchStop(
   const registeredMachineIds: string[] = [];
   const unavailableMachineIds: string[] = [];
   for (const machineId of machineIds) {
-    const machine = await ctx.db
-      .query('chatroom_machines')
-      .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
-      .first();
-    if (machine && machine.userId === room.ownerId) registeredMachineIds.push(machineId);
+    if (await isMachineOwnedByUser(ctx, { machineId, ownerId: room.ownerId }))
+      registeredMachineIds.push(machineId);
     else unavailableMachineIds.push(machineId);
   }
 
@@ -292,8 +299,21 @@ async function requestWorkspaceScopedStops(
   ]);
   const machineIds = new Set<string>();
   addObservedMachineIds(machineIds, { launchRequests, statusRows, participants });
+  for (const workspace of workspaces) machineIds.add(workspace.machineId);
 
-  if (machineIds.size === 0 && workspaces.length === 0) {
+  if (machineIds.size === 0) {
+    return { commandIds: [], commands: [] };
+  }
+
+  // The ordinary stop is still a daemon command for this room, so only the
+  // owner's registered machines may receive it. A stale foreign-machine
+  // reference is dropped rather than written to another user's inbox.
+  const ownedMachineIds = new Set<string>();
+  for (const machineId of machineIds) {
+    if (await isMachineOwnedByUser(ctx, { machineId, ownerId: room.ownerId }))
+      ownedMachineIds.add(machineId);
+  }
+  if (ownedMachineIds.size === 0) {
     return { commandIds: [], commands: [] };
   }
 
@@ -307,6 +327,7 @@ async function requestWorkspaceScopedStops(
   // working directory as the concurrency key, so separate workspaces can be
   // stopped in parallel without two rooms sharing a machine-wide barrier.
   for (const workspace of workspaces) {
+    if (!ownedMachineIds.has(workspace.machineId)) continue;
     const commandId = await enqueueMachineCommand(ctx, {
       machineId: workspace.machineId,
       command: {
@@ -324,6 +345,7 @@ async function requestWorkspaceScopedStops(
   // registration was introduced.
   const workspaceMachineIds = new Set(workspaces.map((workspace) => workspace.machineId));
   for (const machineId of machineIds) {
+    if (!ownedMachineIds.has(machineId)) continue;
     if (workspaceMachineIds.has(machineId)) continue;
     const commandId = await enqueueMachineCommand(ctx, {
       machineId,

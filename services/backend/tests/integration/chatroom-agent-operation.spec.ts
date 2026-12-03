@@ -299,6 +299,46 @@ describe('agents.requestChatroomAgentOperation', () => {
       ])
     );
   });
+  test('drops a stale foreign machine from the ordinary stop fan-out', async () => {
+    const { sessionId } = await createTestSession('chatroom-agent-operation-foreign-stop');
+    const chatroomId = await createDuoTeamChatroom(sessionId);
+    const machineId = 'machine-chatroom-agent-operation-foreign-stop';
+    await registerMachineWithDaemon(sessionId, machineId);
+    await t.run((ctx) =>
+      registerWorkspaceUseCase(ctx, {
+        chatroomId,
+        machineId,
+        workingDir: '/workspace/owned',
+        hostname: 'test-host',
+        registeredBy: 'builder',
+      })
+    );
+
+    // Another owner's machine is referenced only by a stale projection row.
+    const outsider = await createTestSession('chatroom-agent-operation-foreign-stop-outsider');
+    const foreignMachine = 'machine-foreign-stop';
+    await registerMachineWithDaemon(outsider.sessionId, foreignMachine);
+    await t.run((ctx) =>
+      ctx.db.insert('chatroom_agentRoleStatusReadModel', {
+        chatroomId,
+        role: 'builder',
+        roleKind: 'persistent',
+        status: 'offline',
+        projectedAt: Date.now(),
+        machineId: foreignMachine,
+      })
+    );
+
+    const result = await t.mutation(api.agents.requestChatroomAgentOperation, {
+      sessionId,
+      chatroomId,
+      operation: 'stop',
+    });
+
+    expect(result.commandIds).toHaveLength(1);
+    expect(await getInboxCommandsForMachine(foreignMachine, 'agent.stop')).toEqual([]);
+    expect(await getInboxCommandsForMachine(machineId, 'agent.stop')).toHaveLength(1);
+  });
 });
 
 describe('agents.requestChatroomAgentOperation — startReport', () => {
