@@ -193,6 +193,9 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
       updatedBy: { rule: 'system', note: 'Assigned to the importing user.' },
       createdAt: dropDeprecated('Server clock; recreated on import.'),
       updatedAt: dropDeprecated('Server clock; recreated on import.'),
+      teamStopWatermarks: dropDeprecated(
+        'Runtime stop-barrier watermark; not exported and rebuilt by later switches.'
+      ),
     },
   },
   chatroom_workspaces: {
