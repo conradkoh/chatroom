@@ -5,7 +5,7 @@ import {
   takeWithinLimit,
 } from './agent-operation-limits';
 import { listLastSentLaunchRequestsForChatroom } from './get-last-sent-launch-request';
-import { isMachineOwnedByUser } from './room-owner-machine';
+import { authorizeRoomOwnerMachine, isMachineOwnedByUser } from './room-owner-machine';
 import { findTeamSwitchStop } from './team-switch-stop';
 import { normalizeWorkingDir } from './workspace-match';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
@@ -115,6 +115,9 @@ export async function planChatroomTeamSwitchStop(
   for (const workspace of workspaces) machineIds.add(workspace.machineId);
   addObservedMachineIds(machineIds, { launchRequests, statusRows, participants });
 
+  // Resolve registration/ownership BEFORE reading any queue partition. A
+  // foreign or unregistered machine has no authorized room claimant, so its
+  // inbox is never read, cancelled or written.
   const registeredMachineIds: string[] = [];
   const unavailableMachineIds: string[] = [];
   for (const machineId of machineIds) {
@@ -151,7 +154,9 @@ export async function planChatroomTeamSwitchStop(
   const now = Date.now();
   const commandRows: Doc<'chatroom_machineCommandInbox'>[] = [];
   let examined = 0;
-  for (const machineId of machineIds) {
+  // Only authorized machines contribute queued launches to confirmation and
+  // cancellation. A foreign partition is never read.
+  for (const machineId of registeredMachineIds) {
     for (const status of ['pending', 'processing'] as const) {
       const rows = await ctx.db
         .query('chatroom_machineCommandInbox')
@@ -357,8 +362,20 @@ export async function requestWorkspaceAgentStop(
     machineId: string;
     role: string;
     workingDir?: string | undefined;
+    /** Authenticated owner; the request is refused for a foreign/absent room. */
+    actorUserId: Id<'users'>;
   }
 ): Promise<{ commandIds: Id<'chatroom_machineCommandInbox'>[] }> {
+  // Same gate as bulk stop: the machine must be the room owner's current
+  // registration. A foreign or absent target returns the existing empty
+  // refusal with no queue write.
+  const scope = await authorizeRoomOwnerMachine(ctx, {
+    actorUserId: args.actorUserId,
+    machineId: args.machineId,
+    chatroomId: args.chatroomId,
+  });
+  if (!scope) return { commandIds: [] };
+
   const commandId = await enqueueMachineCommand(ctx, {
     machineId: args.machineId,
     command: {

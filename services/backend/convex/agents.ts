@@ -748,8 +748,8 @@ export const requestStop = mutation({
   },
   handler: async (ctx, args) => {
     await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
-    await requireMachineOwner(ctx, args.sessionId, args.machineId);
-    return requestWorkspaceAgentStop(ctx, args);
+    const auth = await requireMachineOwner(ctx, args.sessionId, args.machineId);
+    return requestWorkspaceAgentStop(ctx, { ...args, actorUserId: auth.userId });
   },
 });
 
