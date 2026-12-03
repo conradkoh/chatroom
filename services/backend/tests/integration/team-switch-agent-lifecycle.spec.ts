@@ -564,6 +564,119 @@ describe('team switch agent lifecycle', () => {
     expect(nudgesAfter.length).toBe(nudgesBefore.length);
   });
 
+  test('a concurrent start and confirmed switch never leaves a pre-switch start queued', async () => {
+    const { sessionId, chatroomId } = await setup('tsw-concurrent');
+    const machineId = unique('machine');
+    await registerMachine(sessionId, machineId);
+    await registerWorkspace(chatroomId, machineId, '/test/concurrent');
+    await seedIdleSnapshot(chatroomId, machineId, 'planner', '/test/concurrent');
+    await seedIdleSnapshot(chatroomId, machineId, 'builder', '/test/concurrent');
+
+    const [startOutcome, switchOutcome] = await Promise.allSettled([
+      t.mutation(api.agents.requestChatroomAgentOperation, {
+        sessionId,
+        chatroomId,
+        operation: 'start',
+      }),
+      t.mutation(api.chatrooms.updateTeam, {
+        sessionId,
+        chatroomId,
+        teamStructureId: 'solo@1',
+        confirmation: 'explicit',
+      }),
+    ]);
+
+    expect(switchOutcome.status).toBe('fulfilled');
+    if (switchOutcome.status !== 'fulfilled') throw new Error('expected switch');
+    expect(switchOutcome.value.outcome).toBe('switched');
+    if (startOutcome.status === 'rejected') {
+      expect(startOutcome.reason).toMatchObject({ data: { code: 'TEAM_SWITCH_IN_PROGRESS' } });
+    }
+
+    const pendingStarts = await t.run(async (ctx) => {
+      const rows = await ctx.db
+        .query('chatroom_machineCommandInbox')
+        .withIndex('by_machine_status_deadline', (q) => q.eq('machineId', machineId))
+        .collect();
+      return rows.filter(
+        (row) =>
+          row.status === 'pending' &&
+          row.command.type === 'agent.requestStart' &&
+          row.command.chatroomId === chatroomId
+      );
+    });
+    expect(pendingStarts).toHaveLength(0);
+    expect(await markedCommands(chatroomId)).not.toHaveLength(0);
+  });
+
+  test('both deterministic start/switch orderings hold', async () => {
+    // Start then switch: the queued start is removed by the switch.
+    const first = await setup('tsw-order-start-first');
+    const firstMachine = unique('machine');
+    await registerMachine(first.sessionId, firstMachine);
+    await registerWorkspace(first.chatroomId, firstMachine, '/test/order-a');
+    await seedIdleSnapshot(first.chatroomId, firstMachine, 'planner', '/test/order-a');
+    await seedIdleSnapshot(first.chatroomId, firstMachine, 'builder', '/test/order-a');
+
+    await t.mutation(api.agents.requestChatroomAgentOperation, {
+      sessionId: first.sessionId,
+      chatroomId: first.chatroomId,
+      operation: 'start',
+    });
+    const queuedBefore = await t.run(async (ctx) => {
+      const rows = await ctx.db
+        .query('chatroom_machineCommandInbox')
+        .withIndex('by_machine_status_deadline', (q) => q.eq('machineId', firstMachine))
+        .collect();
+      return rows.filter(
+        (row) =>
+          row.command.type === 'agent.requestStart' && row.command.chatroomId === first.chatroomId
+      );
+    });
+    expect(queuedBefore.length).toBeGreaterThan(0);
+
+    const switchedFirst = await switchTeam(first.sessionId, first.chatroomId);
+    expect(switchedFirst.outcome).toBe('switched');
+    const afterSwitch = await t.run(async (ctx) => {
+      const rows = await ctx.db
+        .query('chatroom_machineCommandInbox')
+        .withIndex('by_machine_status_deadline', (q) => q.eq('machineId', firstMachine))
+        .collect();
+      return rows.filter(
+        (row) =>
+          row.status === 'pending' &&
+          row.command.type === 'agent.requestStart' &&
+          row.command.chatroomId === first.chatroomId
+      );
+    });
+    expect(afterSwitch).toHaveLength(0);
+
+    // Switch then start: the start is refused while the stop is outstanding.
+    const second = await setup('tsw-order-switch-first');
+    const secondMachine = unique('machine');
+    await registerMachine(second.sessionId, secondMachine);
+    await registerWorkspace(second.chatroomId, secondMachine, '/test/order-b');
+    await seedIdleSnapshot(second.chatroomId, secondMachine, 'planner', '/test/order-b');
+    await seedIdleSnapshot(second.chatroomId, secondMachine, 'builder', '/test/order-b');
+
+    const switched = await switchTeam(second.sessionId, second.chatroomId);
+    expect(switched.outcome).toBe('switched');
+    const refused = await t.mutation(api.agents.requestChatroomAgentOperation, {
+      sessionId: second.sessionId,
+      chatroomId: second.chatroomId,
+      operation: 'start',
+    });
+    expect(refused.commandIds).toEqual([]);
+    if (refused.startReport?.outcome !== 'complete') throw new Error('missing start report');
+    expect(refused.startReport.permanent.every((slot) => slot.outcome === 'not_requested')).toBe(
+      true
+    );
+    for (const slot of refused.startReport.permanent) {
+      if (slot.outcome !== 'not_requested') continue;
+      expect(slot.reason.code).toBe('team_stop_pending');
+    }
+  });
+
   test('blocks start, restart authorization and claim during the stop, and admits after', async () => {
     const { sessionId, chatroomId } = await setup('tsw-gates');
     const machineId = unique('machine');

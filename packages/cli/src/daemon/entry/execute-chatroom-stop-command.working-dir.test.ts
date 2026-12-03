@@ -66,24 +66,42 @@ function setup(
       }
     },
   };
-  const lifecycleEnqueue = vi.fn(async (_fact: unknown) => ({ success: true }));
-  const apm = {
-    markStopIntent: vi.fn(),
-    markChatroomStopIntent: vi.fn(),
-    discoverStopTargets: vi.fn(async () => targets.filter((target) => alive.has(target.pid))),
-    getConfirmedStopAdapterDeps: () => ({
-      machineId: 'machine-1',
-      sessionId: 'session-1',
-      agentServices: new Map([['claude-sdk', harnessService]]),
-      processes,
-      lifecycleOutbox: { enqueue: lifecycleEnqueue },
-      logEvent: async () => {},
-      clock: { now: () => 1 },
-      killProcessWithFallback: async (pid: number) => {
-        alive.delete(pid);
-      },
-    }),
+  const lifecycleEnqueue = vi.fn(async (_fact: unknown) => ({ success: true as const }));
+  // Real discovery: the persisted rows are the only target source, so a failing
+  // persistence read is a genuine discovery failure rather than a stub result.
+  const persistence = {
+    persistAgentPid: vi.fn(async () => {}),
+    clearAgentPid: vi.fn(async () => {}),
+    listAgentEntries: vi.fn(async () =>
+      targets
+        .filter((target) => alive.has(target.pid))
+        .map((target) => ({
+          chatroomId: target.chatroomId,
+          role: target.role,
+          entry: {
+            pid: target.pid,
+            harness: target.agentHarness,
+            ...(target.workingDir ? { workingDir: target.workingDir } : {}),
+          },
+        }))
+    ),
   };
+  const apm = new AgentProcessManager({
+    lifecycleOutbox: { enqueue: lifecycleEnqueue },
+    logEvent: vi.fn(async () => {}),
+    agentServices: new Map([['claude-sdk', harnessService]]) as never,
+    backend: { query: vi.fn(), mutation: vi.fn() },
+    sessionId: 'session-1',
+    machineId: 'machine-1',
+    processes,
+    clock: { delay: vi.fn(async () => {}), now: () => 1 },
+    fs: { stat: vi.fn(async () => ({ isDirectory: () => true })) },
+    persistence: persistence as never,
+    spawning: { shouldAllowSpawn: () => ({ allowed: true }) },
+    convexUrl: 'http://test:3210',
+  });
+  const markStopIntent = vi.spyOn(apm, 'markStopIntent');
+  vi.spyOn(apm, 'markChatroomStopIntent');
   const nativeDelivery = {
     prepareRoleRecovery: vi.fn(async () => {}),
     recoverStoppedRole: vi.fn(async () => {}),
@@ -97,6 +115,7 @@ function setup(
     apm,
     harnessService,
     lifecycleEnqueue,
+    markStopIntent,
     nativeDelivery,
     runSerializedForAgent,
     taskService,
@@ -174,7 +193,7 @@ describe('executeChatroomStopCommand working-directory matching', () => {
   it('uses the matched slot spelling for stop intent and serialization', async () => {
     const state = setup();
     await state.run(WORKSPACE_WORKING_DIR);
-    const markStopIntentCalls = state.apm.markStopIntent.mock.calls;
+    const markStopIntentCalls = state.markStopIntent.mock.calls;
     expect(markStopIntentCalls.length).toBeGreaterThan(0);
     expect(markStopIntentCalls.map((call) => call[4])).toEqual(
       markStopIntentCalls.map(() => '/Users/me/project/')
