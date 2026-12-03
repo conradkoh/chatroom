@@ -201,6 +201,22 @@ describe('runNativeInjectionEffect', () => {
     expect(deps.agentMgr.resumeTurnForSlot).not.toHaveBeenCalled();
   });
 
+  test('a delivery superseded during prompt loading emits no fact and is not delivered', async () => {
+    let current = true;
+    const deps = createDeps({ isCurrent: () => current });
+    (deps.backend.query as ReturnType<typeof vi.fn>).mockImplementation(async () => {
+      current = false;
+      return { fullCliOutput: 'DELIVERY OUTPUT' };
+    });
+
+    await expect(
+      Effect.runPromise(runNativeInjectionEffect(makeTask(), HARNESS_SESSION_ID, deps))
+    ).rejects.toThrow('cancelled');
+
+    expect(deps.lifecycleOutbox!.enqueue).not.toHaveBeenCalled();
+    expect(deps.agentMgr.resumeTurnForSlot).not.toHaveBeenCalled();
+  });
+
   test('skips claim when task is already acknowledged', async () => {
     const deps = createDeps();
     const task = makeTask({

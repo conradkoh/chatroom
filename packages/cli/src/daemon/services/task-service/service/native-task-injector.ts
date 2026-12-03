@@ -456,6 +456,10 @@ function injectNativeTaskPrompt(
     const { role } = agentConfig;
     const { prompt, augmentationMode, promptRecord } = yield* loadNativeInjectionPrompt(task, deps);
 
+    // Prompt loading is asynchronous; recheck the delivery generation
+    // immediately before the durable activity callback so a delivery already
+    // superseded by a verified stop cannot mint a post-stop fact.
+    ensureCurrent(deps);
     yield* Effect.tryPromise({
       try: () =>
         deps.lifecycleOutbox

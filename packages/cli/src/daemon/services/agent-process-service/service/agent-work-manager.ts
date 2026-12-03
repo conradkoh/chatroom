@@ -401,6 +401,10 @@ export class AgentWorkManager {
 
     gate.recoveryPromise = (async () => {
       await gate.drainPromise;
+      // Capture the delivery generation this recovery belongs to. A stop that
+      // supersedes it while recovery is in flight must not let the late
+      // callback start reconciling (and delivering) for the next generation.
+      const generation = getRoleDeliveryState().getGeneration(args.chatroomId, args.role);
       const result = await this.deps.taskService.recoverInFlightTasks(args);
       // Only after an explicit recovery actually succeeded may its waiting
       // releases be cancelled. A throw above leaves them armed.
@@ -411,7 +415,10 @@ export class AgentWorkManager {
         if (gate.retryTimer) clearTimeout(gate.retryTimer);
         this.recoveryGates.delete(key);
         gate.resolveCompletion();
-        if (!this.disposed && args.reconcile !== false) {
+        const superseded =
+          this.deps.agentMgr.isStopRequested(args.chatroomId, args.role) ||
+          getRoleDeliveryState().getGeneration(args.chatroomId, args.role) !== generation;
+        if (!this.disposed && args.reconcile !== false && !superseded) {
           void this.requestReconcile({
             chatroomId: args.chatroomId,
             role: args.role,
