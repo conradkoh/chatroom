@@ -18,7 +18,7 @@ that shape the feature; the implementation lives in the S1–S8 slices.
 
 1. **Storage.** Blobs live in Convex `_storage`; metadata lives in
    `chatroom_fileAttachments`. Bytes arrive through a Convex HTTP action that
-   checks the session, calls `ctx.storage.store()`, then binds the blob in an
+   checks the session and calls `ctx.storage.store()`. It then binds the blob in an
    internal mutation and deletes the blob if binding fails. Clients never supply
    a `storageId`.
 2. **Message field.** A handoff message carries `attachedFileIds`, mirroring
@@ -47,10 +47,10 @@ that shape the feature; the implementation lives in the S1–S8 slices.
    (`WEB_SESSION_REQUIRED` for CLI, `ACCESS_DENIED` for non-owners). URLs are
    never persisted or returned to the CLI. HTML and SVG are stored as
    `application/octet-stream`; HTML previews as escaped source; SVG renders only
-   inside `<img>`; downloads use an `application/octet-stream` blob; no
+   inside `<img>`. Downloads use an `application/octet-stream` blob; no
    `window.open` on `blob:` URLs.
-7. **Quotas and purge.** Defaults are 1 GiB per user and 256 MiB per chatroom;
-   effective chatroom quota is min(chatroom, user), with a 5 GiB platform ceiling
+7. **Quotas and purge.** Defaults are 1 GiB per user and 256 MiB per chatroom.
+   Effective chatroom quota is min(chatroom, user), with a 5 GiB platform ceiling
    per level as a code constant. Usage is a stored counter
    (`chatroom_fileStorageUsage`) updated in the same transaction as each change.
    Over-quota converges by oldest-first eviction of `attached` rows only,
@@ -71,14 +71,15 @@ that shape the feature; the implementation lives in the S1–S8 slices.
     the 10 MiB maximum is rejected with 413. Both checks run in preflight,
     before the ticket is authorized and before the body is read. After
     authorization, a declared length different from the reserved size is
-    rejected with 400 before the body read; `readUploadBody` then requires the
+    rejected with 400 before the body read. `readUploadBody` then requires the
     bytes actually read to equal the reserved size. Convex gateway pass-through
     of `Content-Length` is covered only by `convex-test`; verify once against a
     real deployment.
-11. **CLI upload origin.** The CLI attaches the session bearer only to: the
-    configured backend origin; a loopback upload host on the Convex local site
-    port (backend port + 1), where any two loopback hosts pair (`localhost`,
-    `127.0.0.1`, `[::1]`); or `https://<name>.convex.site` when the backend is
+11. **CLI upload origin.** The CLI attaches the session bearer only to the
+    configured backend origin. It also attaches it to a loopback upload host on
+    the Convex local site port (backend port + 1). There, any two loopback hosts
+    pair (`localhost`, `127.0.0.1`, `[::1]`). It also attaches it to
+    `https://<name>.convex.site` when the backend is
     `https://<name>.convex.cloud` with no port. HTTPS is required except for
     loopback. Any other origin is refused before a request is sent. Known
     limitation: there is no environment-variable override or configurable
@@ -92,7 +93,7 @@ that shape the feature; the implementation lives in the S1–S8 slices.
 ## Known gaps
 
 - **SVG previews.** The backend stores SVG as `application/octet-stream`, and
-  `<img>` will not render that, so SVG thumbnails and previews show the
+  `<img>` will not render that. So SVG thumbnails and previews show the
   "Preview unavailable" / "Couldn't load this image" state. A fix needs a
   backend retrieval change and is pending a user decision.
 - **Unnamed chatrooms.** The file list used to read "Deleted chatroom" for a live

@@ -17,16 +17,16 @@ to recover a task:
 - periodic reconciliation.
 
 These paths share `processSnapshots`, but they do not share the same readiness
-and activation behavior. Some paths start an agent, some filter on local slot
-state before entering the coordinator, and some silently skip tasks before a
-delivery decision is logged. This makes a live failure difficult to classify:
-the daemon may have observed a task without attempting injection, or may have
+and activation behavior. Some paths start an agent, and some filter on local slot
+state before entering the coordinator. Some silently skip tasks before a
+delivery decision is logged. This makes a live failure difficult to classify. The
+daemon may have observed a task without attempting injection, or may have
 attempted delivery while being blocked by a stale local slot/session state.
 
 This plan introduces one role-scoped reconciliation pipeline. Every trigger
-requests reconciliation for `(chatroomId, role)`; one coordinator reads the
-current task, backend operational state, and local process/session state; one
-pure decision function returns an explicit outcome; one executor performs the
+requests reconciliation for `(chatroomId, role)`. One coordinator reads the
+current task, backend operational state, and local process/session state. One
+pure decision function returns an explicit outcome. One executor performs the
 required lifecycle or injection operation.
 
 The migration must preserve these user-visible behaviors:
@@ -81,7 +81,7 @@ The change is valid only if all of the following are true:
 1. **One delivery decision boundary**
 
    All task-delivery triggers must converge on one role-scoped reconciliation
-   entry point. No trigger may independently implement a second readiness
+   entry point. A trigger must not independently implement a second readiness
    predicate, task filter, agent-start path, or native injection path.
 
    Validation:
@@ -118,8 +118,8 @@ The change is valid only if all of the following are true:
 3. **Clear ownership boundaries**
 
    The task inbox owns task state, the process manager owns process state, the
-   coordinator owns delivery decisions, and executors own side effects. No
-   component may read another component's private state or duplicate its
+   coordinator owns delivery decisions, and executors own side effects. A
+   component must not read another component's private state or duplicate its
    lifecycle logic.
 
    Validation:
@@ -133,7 +133,7 @@ The change is valid only if all of the following are true:
 4. **Recovery is convergent**
 
    Any trigger that causes the coordinator to observe a deliverable task and a
-   ready agent must eventually produce exactly one injection, even if the
+   ready agent must eventually produce exactly one injection. This holds even if the
    trigger is duplicated or arrives out of order.
 
    Validation:
@@ -212,7 +212,7 @@ The current implementation is in:
   `packages/cli/src/daemon/entry/task-inbox-runtime.ts`
 
 The task-inbox runtime supplies infrastructure state and operational signal
-updates; it does not construct the delivery implementation, subscribe it to
+updates. It does not construct the delivery implementation, subscribe it to
 task notifications, or own the periodic reconciliation timer.
 
 The main ambiguity was that `processSnapshots('periodic-reconcile', ...)` logged
@@ -263,7 +263,7 @@ DeliveryExecutor
   └── task service: inject task and record delivery
 ```
 
-The coordinator is the only component that decides what should happen for a
+The coordinator is the only component that decides what happens for a
 role. The process manager remains the only component that starts or stops a
 process. The task service remains the only component that injects task content.
 
@@ -344,7 +344,7 @@ Decision ownership is intentionally one-way:
 
 The oldest pending task is preferred over acknowledged work for a role. A
 completed, closed, deleted, or reassigned task is not deliverable. A spawning
-or stopping slot is a wait state; stop scope, stop intent, circuit-open state,
+or stopping slot is a wait state. Stop scope, stop intent, circuit-open state,
 non-idle native turn, and missing readiness data are blocked states with stable
 reason codes. A duplicate active task or in-flight delivery is a deduplicated
 state.
@@ -547,9 +547,9 @@ Incident diagnostic checklist:
    task receipt/participant signal.
 5. If only `idle reason=no_deliverable_task` appears, verify task snapshot
    hydration and assignment before investigating the agent process.
-6. If a task remains pending after a failed execution, the next task or
-   operational signal, agent lifecycle event, or periodic pass should produce a
-   new attempt with a new attempt ID.
+6. A task can remain pending after a failed execution. In that case, the next
+   task or operational signal, agent lifecycle event, or periodic pass must
+   produce a new attempt. The new attempt carries a new attempt ID.
 
 Acceptance gate:
 
@@ -622,7 +622,7 @@ Acceptance gate:
 - [x] Keep the existing periodic safety trigger during the migration.
 - [x] Make the new coordinator observable before removing old diagnostic logs.
 - [ ] If a staged rollout is needed, gate the coordinator behind a safe default
-      feature flag and compare old/new decisions without executing both side effects.
+      feature flag. Compare old/new decisions without executing both side effects.
 - [x] Do not dual-inject or dual-start agents while comparing behavior.
 - [ ] Confirm the supported daemon/backend version boundary before deploying any
       new decision or signal contract.

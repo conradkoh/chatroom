@@ -79,17 +79,17 @@ cd apps/webapp && pnpm e2e
 
 ### Upstream Flows
 
-Upstream template flows live in `apps/webapp/tests/e2e/specs/upstream/` and are tagged `@upstream`. They cover core auth/navigation flows (home, login, anonymous auth, app dashboard, unauthorized access, profile) and admin flows (`/app/system-admin`, `/app/admin/users`, `/app/system-admin/google-auth`) and form the regression baseline for the upcoming base UI migration.
+Upstream template flows live in `apps/webapp/tests/e2e/specs/upstream/` and are tagged `@upstream`. They cover core auth/navigation flows (home, login, anonymous auth, app dashboard, unauthorized access, profile) and admin flows (`/app/system-admin`, `/app/admin/users`, `/app/system-admin/google-auth`). Together they form the regression baseline for the upcoming base UI migration.
 
 ### Pre-Push Hook
 
-The `.husky/pre-push` hook runs no tests for a branch push — the pull request's CI covers that — and runs every workspace's `typecheck` and suites (`bun run test:scripts`, then `scripts/pre-push-checks.sh`) only when the push updates `master`. It never runs Playwright, including for pushes to `master`. Pull requests targeting `master` run E2E through `.github/workflows/e2e.yml`. A local E2E run against a hosted Convex deployment needs `E2E_SEEDING_ENABLED` set on that disposable deployment — see [apps/webapp/tests/e2e/README.md](../../apps/webapp/tests/e2e/README.md#e2e-admin-seeding).
+The `.husky/pre-push` hook runs no tests for a branch push — the pull request's CI covers that. It runs every workspace's `typecheck` and suites (`bun run test:scripts`, then `scripts/pre-push-checks.sh`) only when the push updates `master`. It never runs Playwright, including for pushes to `master`. Pull requests targeting `master` run E2E through `.github/workflows/e2e.yml`. A local E2E run against a hosted Convex deployment needs `E2E_SEEDING_ENABLED` set on that disposable deployment — see [apps/webapp/tests/e2e/README.md](../../apps/webapp/tests/e2e/README.md#e2e-admin-seeding).
 
 Turbo ignores every `package.json` in `typecheck` and `test` inputs. After a manifest-only edit to `exports`, `types`, `scripts`, `bin`, or `main`, run `pnpm turbo run typecheck test --force` before trusting a cached pass.
 
 ### Policy
 
-New UI changes should include matching e2e tests in the appropriate folder:
+Include matching e2e tests in the appropriate folder for every new UI change:
 
 - Template flows → `apps/webapp/tests/e2e/specs/upstream/` (tagged `@upstream`)
 - Fork-specific flows → `apps/webapp/tests/e2e/specs/downstream/` (tagged `@downstream`)
@@ -148,7 +148,7 @@ describe('ComponentName', () => {
 
 2. **Test user-facing behavior**, not implementation details:
    - ✅ Test what users see and interact with
-   - ❌ Don't test internal state or component structure
+   - ❌ Do not test internal state or component structure
 
 3. **Use `userEvent` for interactions**:
    - Prefer `userEvent` over `fireEvent` for more realistic user interactions
@@ -289,7 +289,7 @@ test('functionName', async () => {
    - `t.mutation(api.module.mutationName, args)` - Test mutations
    - `t.action(api.module.actionName, args)` - Test actions
 
-2. **Test files should match module structure**:
+2. **Test files must match module structure**:
    - `convex/auth.ts` → `convex/auth.spec.ts`
    - Keep tests close to the code they test
 
@@ -362,7 +362,7 @@ test('functionName - throws error when validation fails', async () => {
 1. **Write tests before or alongside code** (TDD/BDD)
 2. **Keep tests simple and focused** - one concept per test
 3. **Use descriptive test names** that explain what is being tested
-4. **Test behavior, not implementation** - tests should survive refactoring
+4. **Test behavior, not implementation** - tests must survive refactoring
 5. **Keep tests fast** - prefer unit tests over integration tests when possible
 
 ### Frontend Specific
@@ -379,7 +379,7 @@ test('functionName - throws error when validation fails', async () => {
 2. **Test with realistic data** - use proper types and valid values
 3. **Test error handling** - verify functions fail gracefully
 4. **Test authentication and authorization** - verify access control
-5. **Isolate tests** - each test should be independent
+5. **Isolate tests** - each test must be independent
 
 ### Test Organization
 
@@ -517,7 +517,7 @@ test('createItem - creates item and updates related data', async () => {
 
 **Issue**: Tests fail with authentication errors
 
-- **Solution**: Ensure you're creating a session with `t.mutation(api.auth.loginAnon, { sessionId })` before testing authenticated functions
+- **Solution**: Ensure you are creating a session with `t.mutation(api.auth.loginAnon, { sessionId })` before testing authenticated functions
 
 ## Resources
 

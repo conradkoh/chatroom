@@ -107,8 +107,8 @@ state-by-state reference.
 - Rescan issue: a failed rescan keeps the previous list and shows a notice above it.
 
 The snapshot is not kept in sync, and it is discarded when the section unmounts (card collapse or
-navigation). Rows are fixed at 72 px, the bulk-create button spans the section below the `sm`
-breakpoint, and the bulk dialog stays inside the viewport on mobile.
+navigation). Rows are fixed at 72 px, and the bulk-create button spans the section below the `sm`
+breakpoint. The bulk dialog stays inside the viewport on mobile.
 
 Entries load in pages of 3 chunks (300 entries). `numItems` counts chunk documents of 100 entries, and the server clamps it to 10 chunks, so the webapp keeps loading until the list is exhausted.
 

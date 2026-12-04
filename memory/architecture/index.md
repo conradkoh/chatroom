@@ -15,14 +15,14 @@
 - [Handoff sender agent snapshot](handoff-sender-agent.md) — point-in-time harness/model on handoffs, defensive webapp normalization, no placeholder for legacy rows
 - [Trio team coordination](trio-team-coordination.md) — coordinator-centred enforced handoff graph and per-edge session policy for the Trio preset
 - [Plan messages](plan-messages.md) — phased plans as immutable `plan` chat messages, one parser, `planId#Pn` references, `--supersedes` revisions, and the distinction from `docs/plans/`
-- [Typed document artifacts](document-artifacts.md) — one typed `kind` on chatroom artifacts, the six publishable kinds and author matrix, `<id>@<version>` citations, the precedence rule and the specifier's authority boundary
-- [Agent role classes](/architecture/agent-role-classes.md) — one authored class per builtin role, the policy table that is the only source of the file-edit rule, the injected class sentence, and the audit that keeps the guidelines document equal to the code
+- [Typed document artifacts](document-artifacts.md) — one typed `kind` on chatroom artifacts. It defines the six publishable kinds and author matrix, `<id>@<version>` citations, the precedence rule and the specifier's authority boundary
+- [Agent role classes](/architecture/agent-role-classes.md) — one authored class per builtin role. It defines the policy table that is the only source of the file-edit rule and the injected class sentence. It also defines the audit that keeps the guidelines document equal to the code
 - [Grounding messages](grounding-messages.md) — neutral, immutable grounding documents published by entry points and referenced from handoff templates
 - [Message page model](message-page-model.md) — one flat message entity, pages derived from existing rows, one page API for webapp and CLI, and no data migration
 - [Per-team prompt isolation](/architecture/team-prompt-isolation.md) — duo, solo, and trio role identity, guidance, and team context live under each team's folder and resolve through one registry
 - [Machine management invariants](machine-management.md) — tombstone-first deletion, MACHINE_SCOPED_TABLES registry rule, lazy roots/ledger, command nudges, per-row action area
 - [Chatroom transfer registry invariants](chatroom-transfer-registry.md) — every chatroom-keyed table is classified in CHATROOM_SCOPED_TABLES, the schema predicate, shared families and the enforcing spec
 - [Harness and model default selection](harness-default-selection.md) — one precedence chain, a `claude-sdk`-first default, permanent-role-only application in the Setup wizard, and the tests that pin it
-- [Codex SDK model discovery](codex-sdk-model-discovery.md) — Codex models come from the machine's own Codex CLI on refresh, so a newly released model needs no Chatroom release; one-time daemon-first rollout before the server catalog retires
-- [Antigravity SDK harness](antigravity-sdk-harness.md) — one Python sidecar per agent session behind a private workspace binding bundled into the CLI, with an offline-pinned wheel and one bare model resolved at the first turn
+- [Codex SDK model discovery](codex-sdk-model-discovery.md) — Codex models come from the machine's own Codex CLI on refresh, so a newly released model needs no Chatroom release. A one-time daemon-first rollout happens before the server catalog retires
+- [Antigravity SDK harness](antigravity-sdk-harness.md) — one Python sidecar per agent session behind a private workspace binding bundled into the CLI. It ships an offline-pinned wheel and one bare model resolved at the first turn
 - [Writing standard in prompts](writing-standard-in-prompts.md) — shared writing guidance delivered through rendered agent prompts across projects

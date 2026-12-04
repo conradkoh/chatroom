@@ -7,8 +7,8 @@
 
 ## What it does
 
-`chatroom generate-3d` turns a prompt or a reference image into one 3D mesh: a
-GLB with its texture baked in, a `.zip` bundle beside it, and a standalone
+`chatroom generate-3d` turns a prompt or a reference image into one 3D mesh.
+The result is a GLB with its texture baked in, a `.zip` bundle beside it, and a standalone
 preview page. The written materials are normalised, and the asset can optionally
 be fitted to a target height and origin. Set `FAL_API_KEY` first; the command
 calls fal directly and needs no chatroom authentication. Prices below are
@@ -75,7 +75,7 @@ Every run writes `<base>.zip` next to `--out` (or in `--package-dir`), where
   material decisions and fit, then reduces textures and simplifies geometry.
 - `<stem>.rigged.glb` and `web/<stem>.rigged.web.glb`, plus
   `<stem>.anim-<id>.glb` and `web/<stem>.anim-<id>.web.glb` per clip — each
-  written rig file is normalised, and all rig files share the fit computed from
+  written rig file is normalised. All rig files share the fit computed from
   the rigged GLB; every entry records that fit.
 - `manifest.json` — the package record: files, sizes, triangle counts, request
   ids, material decisions, fit results (including the wrapper translation), and
@@ -94,21 +94,21 @@ written hash, package link, and any rigging).
 Every written GLB gets the same material normalisation (`material-normalise.ts`):
 
 - A material with a metallic-roughness texture whose metal share is below
-  `NON_METAL_FRACTION_MAX` (0.01, meaning fewer than 1% of texels have metal
-  ≥ 0.5) gets `metallicFactor` 0. The texture is kept, so roughness is
+  `NON_METAL_FRACTION_MAX` gets `metallicFactor` 0. `NON_METAL_FRACTION_MAX` is
+  0.01, meaning fewer than 1% of texels have metal ≥ 0.5. The texture is kept, so roughness is
   unaffected.
 - An untextured material whose `metallicFactor` is 1 becomes 0; a constant metal
   with no texture is almost always a model default.
 - A material with an explicit `metallicFactor` other than 1 is left alone,
   textured or untextured. The normaliser only fills in the default factor.
 - A real metal material keeps `metallicFactor` 1, and its blue channel is
-  masked: blue values below `METAL_MASK_THRESHOLD` (128) become 0, then the map
+  masked. Blue values below `METAL_MASK_THRESHOLD` (128) become 0, then the map
   is saved as lossless PNG. Green (roughness) is never changed.
 - `maskedFraction` is the share of **all** texels whose original blue value was
   between 26 and 127 inclusive. Values from 0 to 25 are also zeroed, but they
   were already non-metal, so they are not counted as masked.
 - A metallic-roughness texture used by more than one material, or by a slot of
-  another material, gets one shared masked copy when a user remains on the
+  another material, gets one shared masked copy. This happens when a user remains on the
   original; otherwise the original is masked in place. Unused textures are
   pruned before the master is written.
 
@@ -129,7 +129,7 @@ output:
 The fit is applied through one wrapper node above the scene roots, so existing
 root transforms and animation channels are untouched. For rigging, the wrapper
 scale and offset are computed once from the rigged GLB and applied to every
-clip; each `rigging.files[]` entry records the same `FitResult`, including its
+clip. Each `rigging.files[]` entry records the same `FitResult`, including its
 `translation`.
 
 With no fit flags, output is unchanged from before this change except for the
@@ -152,7 +152,7 @@ The preview page has three lighting modes:
   of the model.
 
 These modes are for inspecting the asset. Studio is image-based lighting: it is
-the best case, and it is **not evidence** that the asset renders in a game whose
+the best case. It is **not evidence** that the asset renders in a game whose
 scene has no environment map. Directional and Unlit approximate the no-environment
 game case. An asset is not accepted until it has been rendered under the project's
 real rig, or the user explicitly accepts it.
@@ -186,7 +186,7 @@ GLBs in the zip. Existing `<base>.html` is replaced only with `--force`.
 Any fal id is accepted. An unknown id has no capability check and no price, so
 the plan prints `Generation cost unknown`. `--input '<json>'` (or `--input @file`)
 merges model-specific fields into the fal request, for known and unknown models
-alike; `prompt` and `image_url` are reserved for `--prompt` and `--input-image`.
+alike. `prompt` and `image_url` are reserved for `--prompt` and `--input-image`.
 
 ## Flags
 

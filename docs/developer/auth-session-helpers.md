@@ -169,8 +169,8 @@ grep -rl "getAuthUserOptional" convex | while read -r f; do
 done
 ```
 
-Review the diff, then run `pnpm typecheck && pnpm test`. Sites that only need
-`user._id` should be hand-tuned to `getAuthUserId` afterward.
+Review the diff, then run `pnpm typecheck && pnpm test`. Hand-tune sites that only need
+`user._id` to `getAuthUserId` afterward.
 
 ## Error handling
 

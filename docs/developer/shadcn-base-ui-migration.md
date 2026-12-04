@@ -6,7 +6,7 @@ Developer guide for migrating the project's shadcn/ui component library from Rad
 
 ## Background
 
-shadcn/ui originally built its headless primitives on **Radix UI**. The library now offers an alternative backend called **Base UI** (`@base-ui/react`) — developed by the MUI team — which provides similar primitives with a slightly different API surface.
+shadcn/ui originally built its headless primitives on **Radix UI**. The library now offers an alternative backend called **Base UI** (`@base-ui/react`) — developed by the MUI team. It provides similar primitives with a slightly different API surface.
 
 The migration is **opt-in**: your existing Radix-based components continue to work; you migrate components one at a time.
 
@@ -408,7 +408,7 @@ Apply `buttonVariants()` directly on the trigger, or pass styling via `className
 
 ### 7. Type and prop API changes
 
-**Problem:** TypeScript will catch some breaks; JavaScript codebases won't.
+**Problem:** TypeScript will catch some breaks; JavaScript codebases will not.
 
 #### Select `onValueChange` — value can be `null`
 
@@ -475,7 +475,7 @@ Handlers may receive `string | null`. Add guards or narrow types as needed.
 
 ### 9. Recommended test strategy
 
-Older apps should add tests **before** migrating consumers:
+Older apps must add tests **before** migrating consumers:
 
 1. **RTL smoke test per component** — render open/closed states (this repo added 37 test files).
 2. **`waitForOpenContent` helper** — for async portal content (see `apps/webapp/src/test-utils.tsx`).
@@ -491,7 +491,7 @@ pnpm test
 
 ### 10. Keeping the migration branch in sync with master
 
-**Problem:** A long-lived `feat/shadcn-base-ui-migration` branch diverges from `master`. New features merged to `master` after the branch was cut may use Radix patterns (especially `asChild`) that TypeScript rejects on Base UI components — even when the app still runs at runtime.
+**Problem:** A long-lived `feat/shadcn-base-ui-migration` branch diverges from `master`. New features merged to `master` after the branch was cut may use Radix patterns (especially `asChild`) that TypeScript rejects on Base UI components. This holds even when the app still runs at runtime.
 
 **When:** After every `git merge master` (or rebase) into the migration branch.
 
@@ -519,7 +519,7 @@ pnpm e2e                                  # root turbo e2e — run in CI or manu
 
 **Real example (this repo):** Merging master into `feat/shadcn-base-ui-migration` brought `admin/layout.tsx` mobile module switcher (`<DropdownMenuTrigger asChild><Button>…</Button></DropdownMenuTrigger>`). Fixed by applying `buttonVariants()` on the trigger directly.
 
-**Regression gate:** The upstream e2e suite (`apps/webapp/tests/e2e/specs/upstream/`, 11 specs including `admin-interactions.spec.ts`) is the end-to-end regression baseline for the Base UI migration. It is validated in CI and can be run manually with root `pnpm e2e`; the local pre-push gate runs only `pnpm typecheck`, and only for a push that updates `master`.
+**Regression gate:** The upstream e2e suite (`apps/webapp/tests/e2e/specs/upstream/`, 11 specs including `admin-interactions.spec.ts`) is the end-to-end regression baseline for the Base UI migration. It is validated in CI and can be run manually with root `pnpm e2e`. The local pre-push gate runs only `pnpm typecheck`, and only for a push that updates `master`.
 
 ---
 

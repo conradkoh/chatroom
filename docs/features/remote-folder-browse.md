@@ -21,7 +21,7 @@ the machines page add-project-root field. All five share one folder field and on
 One `chatroom_folderBrowseSessions` row per pick and one replaceable
 `chatroom_folderBrowseListings` row. States are `pending | ready | error`.
 `open` creates the session (`navSeq: 1`, pending). `navigate` advances `navSeq` in place and
-returns the session to pending; the daemon applies only the matching `navSeq`, so the latest
+returns the session to pending. The daemon applies only the matching `navSeq`, so the latest
 navigation wins and stale/duplicate/expired reports change nothing. `close` (select or cancel)
 deletes both rows. The selected path is never stored server-side.
 
@@ -68,11 +68,11 @@ which replaces pagination for huge directories.
 
 ## Paths
 
-`normalizeBrowsePath` (shared) trims, requires a leading `/`, caps at 1024 characters, rejects
+`normalizeBrowsePath` (shared) trims, requires a leading `/`, and caps at 1024 characters. It rejects
 any C0 control character or DEL (including `\0`, `\t`, `\r`, `\n`, ESC and `\x7f`) and any `..`
-segment, collapses repeated `/`, drops `.`, and strips a trailing `/` except at root. `/` is
-browsable. Daemon-side, a directory whose name contains a control character or `/` is never listed;
-it is counted with the files, so a report never violates the backend's entry-name rule. The
+segment. It collapses repeated `/`, drops `.`, and strips a trailing `/` except at root. `/` is
+browsable. Daemon-side, a directory whose name contains a control character or `/` is never listed.
+It is counted with the files, so a report never violates the backend's entry-name rule. The
 normalizer deliberately does not apply the working-directory shell blocklist, so names such as
 `My (old) #2` can be browsed. Whether a folder may be _selected_ is
 `listing.selectable`, computed by the backend with `normalizeWorkingDir`, which rejects `/` and the
@@ -81,18 +81,18 @@ shell blocklist. Paths are POSIX only; a Windows daemon reports `UNSUPPORTED_PLA
 ## Security boundary
 
 Owner plus machine only: `userId` is the opener and `machineId` must be owned by the caller
-(`getOwnedMachine`); `daemonPending` serves only rows that the daemon session's user owns, on a
+(`getOwnedMachine`). `daemonPending` serves only rows that the daemon session's user owns, on a
 machine that user owns, and only while they are unexpired. There is
-no containment root — the owner may browse any absolute directory the daemon's OS user can read,
-which is no broader than what that owner's agents already execute on the machine. Exposure is
+no containment root — the owner may browse any absolute directory the daemon's OS user can read.
+That is no broader than what that owner's agents already execute on the machine. Exposure is
 minimal (directory names only, no file names or contents), only on explicit request, and deleted at
 session end.
 
 ## Expiry and cleanup
 
 `expiresAt` is 10 minutes after `open` and after every `navigate`. `close` deletes both rows. The
-`folderBrowse.cleanupExpiredFolderBrowseSessions` cron runs every 5 minutes, deletes 100 sessions
-per run with their listings, and reschedules itself when the batch is full, so an abandoned session
+`folderBrowse.cleanupExpiredFolderBrowseSessions` cron runs every 5 minutes. It deletes 100 sessions
+per run with their listings, and reschedules itself when the batch is full. So an abandoned session
 is gone in about 15 minutes. Machine deletion purges both tables.
 
 ## Failure outcomes

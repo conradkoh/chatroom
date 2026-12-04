@@ -13,10 +13,10 @@ status: stable
 - One use case, `startMachineDeletion` (`services/backend/src/domain/usecase/machine/delete-machine.ts`), serves both callers:
   - user: `machines.deleteMachine` (`services/backend/convex/machines.ts`), offline-only (`requireOffline: true`), first purge slice inline with `MACHINE_PURGE_BUDGET`;
   - system: `chatroomCleanup.cleanupMachines` (90 days since `lastSeenAt`), `requireOffline: false`, `inlineBudget: 0`.
-- Tombstone-first: in one transaction the use case runs the guards (ownership always; offline proof for user-initiated deletes), inserts a `chatroom_machineDeletions` row (`status: 'purging'`) and deletes the `chatroom_machines` row. With `inlineBudget: 0` the purge is only scheduled.
+- Tombstone-first: in one transaction the use case runs the guards (ownership always; offline proof for user-initiated deletes). It inserts a `chatroom_machineDeletions` row (`status: 'purging'`) and deletes the `chatroom_machines` row. With `inlineBudget: 0` the purge is only scheduled.
 - Deleting the machine row revokes daemon authority: every daemon mutation authorizes through `requireMachineOwner` → `checkAccess`, whose `getMachineByMachineId` dependency reads `chatroom_machines` (`services/backend/modules/auth/accessCheck.ts`).
 - `machines.register` only creates a machine when no `purging` tombstone exists for that `machineId`; otherwise it throws `MACHINE_DELETION_IN_PROGRESS`. Repeating a delete after completion returns `already_deleted`.
-- A daemon that is still running but was marked offline by a stale heartbeat can re-register as a new machine after a purge completes, so a "deleted" machine can reappear until the daemon is stopped.
+- A daemon that is still running but was marked offline by a stale heartbeat can re-register as a new machine after a purge completes. So a "deleted" machine can reappear until the daemon is stopped.
 - Purge runs in budgeted batches through `machineDeletion.purgeBatch`; an empty verification pass marks the tombstone `completed`. `machineDeletion.sweepMachineDeletions` (every 5 minutes) restarts dead chains, fails them after `MACHINE_PURGE_MAX_RESTARTS` (10), and prunes completed tombstones after `MACHINE_DELETION_RETENTION_MS` (7 days). Failed tombstones are kept.
 
 ## Machine backup requests
@@ -37,11 +37,11 @@ status: stable
     `services/backend/src/domain/usecase/machine-backup/lifecycle.ts` is the only place that
     computes `expiresAt`.
 - The stored copy is ephemeral. It is deleted when the browser confirms receipt
-  (`writeDownloadConfirmation`), on cancel, when it expires (1 hour after ready or after the last
-  download start), and when the machine is deleted. Terminal rows are retained for 10 minutes so
+  (`writeDownloadConfirmation`), on cancel, and when it expires (1 hour after ready or after the last
+  download start). It is also deleted when the machine is deleted. Terminal rows are retained for 10 minutes so
   the UI can read the final state, then the cron deletes them and any leftover blob.
   - Residual limit: an upload the daemon never reported leaves an unreferenced blob (the row has
-    no `storageId`); no `_storage` sweep runs, so only a later report for that request can delete
+    no `storageId`). No `_storage` sweep runs, so only a later report for that request can delete
     it through the orphan guard.
 - Access is owner-only through `requireMachineOwner`/session checks. No query returns `storageId`,
   `sha256` or a URL. `createDownloadAccess` (a mutation) mints a fresh URL for one attempt; the URL
@@ -65,7 +65,7 @@ status: stable
 - Registry cost is `1` for small rows and `15` for rows that can be hundreds of KB (blobs, shards, diffs, file content, command runs). The batch stops before the budget is exhausted and reschedules.
 - Workspaces are soft-detached (`removedAt`), never hard-deleted. Chatrooms, messages, participants and breakout rooms are preserved.
 - Breakout rooms are retired, never deleted: `chatroom_breakoutRooms` and
-  `chatroom_breakoutAttention` are `MACHINE_SCOPED_EXEMPTIONS`, while the room-scoped sessions
+  `chatroom_breakoutAttention` are `MACHINE_SCOPED_EXEMPTIONS`. The room-scoped sessions
   (`chatroom_breakoutSessions`) and the Docker/credential report
   (`chatroom_machineBreakoutCapabilities`) are plain `byMachine` descriptors on `by_machineId`.
 - See [chatroom transfer registry](./chatroom-transfer-registry.md).
@@ -75,8 +75,8 @@ status: stable
 
 - The purge batch calls `retireBreakoutRoomsForMachine` next to `detachActiveWorkspaces`
   (`machine-scoped-tables.ts`). It walks `by_machine_lifecycle` over non-retired lifecycles within
-  the remaining budget and retires each room with `enqueueStop: false` (the machine row is already
-  gone, so there is no daemon to stop the container).
+  the remaining budget and retires each room with `enqueueStop: false`. The machine row is already
+  gone, so there is no daemon to stop the container.
 - Retirement keeps the room row, its messages, its attention row, its host workspace and its home
   volume. `retiredReason` is `machine_deleted`. The room becomes read-only history.
 - The detached workspaces rule still applies: the room's `scope: 'breakout'` workspace row is
@@ -87,12 +87,12 @@ status: stable
 - Project roots are built. They live in `chatroom_machineProjectRoots` (registered in
   `MACHINE_SCOPED_TABLES` at `services/backend/src/domain/usecase/machine/machine-scoped-tables.ts`),
   are exposed by `api.machineProjectRoots.list/add/remove`, and are managed from the Machines tab's
-  expanded card. Roots are user intent stored in Convex (at most `MAX_PROJECT_ROOTS`, 20 per machine);
+  expanded card. Roots are user intent stored in Convex (at most `MAX_PROJECT_ROOTS`, 20 per machine).
   `add` enqueues at most one coalesced `daemon.syncProjectRoots` nudge and requires the machine online,
   while `remove` works offline.
 - The daemon-local repository ledger is built in the CLI: one ledger service per daemon process
   (`packages/cli/src/daemon/entry/repository-ledger-runtime.ts`), refreshed on daemon boot and on the
-  `daemon.syncProjectRoots` nudge, backed by the atomic local store
+  `daemon.syncProjectRoots` nudge. It is backed by the atomic local store
   (`packages/cli/src/daemon/infrastructure/local/repository-ledger-store.ts`). The ledger is never
   uploaded autonomously.
 - Built: the on-demand ledger snapshot (request row, chunked pages, 10-min snapshot TTL, 5-min
@@ -121,9 +121,9 @@ status: stable
 
 - The Machines tab is built at `apps/webapp/src/app/app/machines/` (feature code in
   `apps/webapp/src/modules/chatroom/features/machines/`). Each card has a header action area
-  (`MachineActionsMenu`, fed by descriptors in `machineActions.ts`) and an expandable body; project
+  (`MachineActionsMenu`, fed by descriptors in `machineActions.ts`) and an expandable body. Project
   roots is the first body section and mounts only while the card is expanded.
-- Future machine-level actions plug into that per-row area and must reuse the backend invariants above: owner check, offline guard where the action mutates a live daemon, and registry registration for any new machine-keyed data.
+- Future machine-level actions plug into that per-row area and must reuse the backend invariants above. These are the owner check, an offline guard where the action mutates a live daemon, and registry registration for any new machine-keyed data.
 
 ## Workspace binding
 

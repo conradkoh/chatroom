@@ -1,6 +1,6 @@
 # Fallow Baseline
 
-This document records the initial fallow findings when the tool replaced knip. Downstream projects should use these findings as a reference to understand which files/dependencies are intentionally unused and should not be fixed in one pass.
+This document records the initial fallow findings when the tool replaced knip. Downstream projects must use these findings as a reference to understand which files/dependencies are intentionally unused. They must not be fixed in one pass.
 
 **Baseline generated:** 2026-07-14
 

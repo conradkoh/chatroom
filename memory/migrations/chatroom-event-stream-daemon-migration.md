@@ -28,7 +28,7 @@ Reduce Convex read/write/sync bandwidth by:
 
 ## End state
 
-All event stream **audit records produced by the daemon process** are written to daemon-local persistent storage (`event_stream_entries` SQLite via `logEvent` → `eventStream.ingest`), not to Convex `chatroom_eventStream`.
+All event stream **audit records produced by the daemon process** are written to daemon-local persistent storage (`event_stream_entries` SQLite via `logEvent` → `eventStream.ingest`). They are not written to Convex `chatroom_eventStream`.
 
 | Stays on Convex                                         | Moves to daemon SQLite                              |
 | ------------------------------------------------------- | --------------------------------------------------- |
@@ -98,7 +98,7 @@ All event stream storage, queries, and UI **must be scoped to a single chatroom*
 - Every ingested event carries `chatroomId` (required for query filtering).
 - `eventStream.history` must accept `chatroomId` and filter by it (mirror `logs.history` pattern).
 - Daemon local-web UI must select or filter by chatroom — no global cross-room event dump.
-- Indexes should support `chatroomId` lookups (e.g. `json_extract(payload_json, '$.chatroomId')`).
+- Indexes must support `chatroomId` lookups (e.g. `json_extract(payload_json, '$.chatroomId')`).
 
 This matches the web event stream, which queries `by_chatroom` index per room.
 
@@ -150,7 +150,7 @@ Renamed from `logs.events.ingest` — events are not agent session logs.
 
 ## Migration conventions
 
-This section is the **SSOT for migrating each event type**. Any agent implementing a tracker row should follow these conventions exactly. Reference implementation: PR [#1465](https://github.com/conradkoh/chatroom/pull/1465), commit `9f7908136`.
+This section is the **SSOT for migrating each event type**. Any agent implementing a tracker row must follow these conventions exactly. Reference implementation: PR [#1465](https://github.com/conradkoh/chatroom/pull/1465), commit `9f7908136`.
 
 ### Terminology
 
@@ -444,7 +444,7 @@ Each guide lists **daemon write sites**, **Convex handler to split**, and **exac
 | **Daemon write sites** | `command-dispatch.ts`, `publishers/command-result.ts` → `machines.ackPing` |
 | **Convex handler**     | `machines.ackPing`                                                         |
 
-**Scope note:** `daemon.pong` has no `chatroomId` (machine-level). Store with `chatroomId` omitted or document as machine-scoped exception; `eventStream.history` requires `chatroomId` so machine events may need a separate query path or synthetic scope — resolve before migrating.
+**Scope note:** `daemon.pong` has no `chatroomId` (machine-level). Store with `chatroomId` omitted or document as machine-scoped exception. `eventStream.history` requires `chatroomId` so machine events may need a separate query path or synthetic scope — resolve before migrating.
 
 #### `daemon.*` command events (out of scope)
 

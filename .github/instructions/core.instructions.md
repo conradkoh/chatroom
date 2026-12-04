@@ -21,7 +21,7 @@ For large complex migrations, make sure you use create a plan, and verify your c
 
 When querying a database, always consider the performance of the query. Use an index when looking up on columns that have large volumes of data, or on well ordered columns.
 
-If you are using a Convex backend, remember that the computations run in the database itself, making it feasible to do large numbers of DB calls and doing n+1 queries efficiently.
+If you are using a Convex backend, remember that the computations run in the database itself. That makes it feasible to do large numbers of DB calls and doing n+1 queries efficiently.
 
 ### Code Quality and Maintainability
 
@@ -29,7 +29,7 @@ Consider the SOLID principles and the DAFT coding principles, applying the right
 
 ### Naming & Semantics
 
-Ensure that function names match their actions, especially functions that mutate data. For example, functions that mutate state should clearly indicate in the name something like "create" or "write" or "update". Methods names with "get" should also not perform mutations.
+Ensure that function names match their actions, especially functions that mutate data. For example, functions that mutate state must clearly indicate in the name something like "create" or "write" or "update". Methods names with "get" must also not perform mutations.
 </coding-rules>
 
 <reference-material>
@@ -57,7 +57,7 @@ In a typical web application, these might be considered common high dimensionali
 2. State Management in the UI
 3. Data Aggregation in the UI
 
-We could use Dependency Injection via React Context to try to contain some of the complex state management and data aggregation so that the overall dimensionality of the UI problem is decreased.
+We could use Dependency Injection via React Context to try to contain some of the complex state management and data aggregation. That would decrease the overall dimensionality of the UI problem.
 
 ## A is for Architecture
 
@@ -81,7 +81,7 @@ The value of an abstraction is amplified by the frequency of modification of the
 
 ## T is for temporal binding of code to the project
 
-Temporal binding is a measure of how relevant the piece of code will continue to be over the growth of the application in the overall architecture. If this piece of code is going to be more and more important, then it is strongly bound temporally to the project.
+Temporal binding is a measure of how relevant the piece of code will continue to be. That relevance is measured over the growth of the application in the overall architecture. If this piece of code is going to be more and more important, then it is strongly bound temporally to the project.
 Examples:
 
 - Highly bound: The entities of the domain in clean architecture

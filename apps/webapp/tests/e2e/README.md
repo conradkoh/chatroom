@@ -14,7 +14,7 @@ cd apps/webapp && pnpm e2e
 
 ## When E2E runs
 
-Playwright never runs in the local hooks, because it needs a live backend. `.husky/pre-push` runs no tests at all for a branch push — the pull request's CI covers it — and runs every workspace's `typecheck` and suites only when the push updates `master` (see [Local gates](../../AGENTS.md#local-gates)).
+Playwright never runs in the local hooks, because it needs a live backend. `.husky/pre-push` runs no tests at all for a branch push, because the pull request's CI covers it. It runs every workspace's `typecheck` and suites only when the push updates `master` (see [Local gates](../../AGENTS.md#local-gates)).
 
 GitHub Actions owns E2E. `.github/workflows/e2e.yml` runs for pull requests targeting `master`. It selects the suite from the repository: the template repository runs `@upstream`, and forks and other repositories run `@downstream`. The discovery step skips the job when the selected suite directory has no spec files.
 
@@ -77,7 +77,7 @@ tests/e2e/
 
 ## Upstream vs Downstream Ownership
 
-- **Upstream** specs (`specs/upstream/`) cover flows owned by the `next-convex-starter-app` template. They mirror the intent of the git `upstream` remote and the `check-upstream-modifications` script: downstream forks should not modify them unless contributing back.
+- **Upstream** specs (`specs/upstream/`) cover flows owned by the `next-convex-starter-app` template. They mirror the intent of the git `upstream` remote and the `check-upstream-modifications` script: downstream forks must not modify them unless contributing back.
 - **Downstream** specs (`specs/downstream/`) are for fork-specific flows. See `specs/downstream/README.md` for conventions.
 
 ## Tagging & Filtering
@@ -110,7 +110,7 @@ cd apps/webapp && pnpm exec playwright test --config=tests/e2e/playwright.config
 - Extend `BasePage`.
 - **All page objects must wait for specific UI signals (visible headings/content), not `networkidle`.** Convex keeps the WebSocket connection active, so `waitForLoad()`/`networkidle` never settles on pages backed by Convex. Override `navigate()` and wait for the content that proves the page actually rendered.
 - Be careful with signals that appear during skeleton/loading states (e.g. the admin google-auth `h1` renders during loading too). Wait for a **loaded-only** signal (e.g. `Google Authentication Control` card title, or a real user-list row rather than a skeleton).
-- `BasePage.waitForLoad()` (networkidle) still exists on the base class but should not be used — it is deprecated for this suite.
+- `BasePage.waitForLoad()` (networkidle) still exists on the base class but must not be used — it is deprecated for this suite.
 
 ## E2E Admin Seeding
 
@@ -139,7 +139,7 @@ test('shows dashboard when authenticated', async ({ authenticatedPage }) => {
 });
 ```
 
-`fixtures/admin.fixture.ts` provides `systemAdminPage` — anonymous login, promotion to `system_admin` (via the seeding mutation), a page reload, and a verification that `/app/system-admin` shows the `Admin Dashboard` heading before the test body runs:
+`fixtures/admin.fixture.ts` provides `systemAdminPage` — anonymous login, promotion to `system_admin` (via the seeding mutation), and a page reload. It also verifies that `/app/system-admin` shows the `Admin Dashboard` heading before the test body runs:
 
 ```typescript
 import { test } from '../../fixtures/admin.fixture';
@@ -155,7 +155,7 @@ test('shows the admin dashboard', async ({ systemAdminPage }) => {
 
 ## Standing Policy
 
-New UI features/changes should add matching e2e tests in the appropriate folder:
+New UI features/changes must add matching e2e tests in the appropriate folder:
 
 - Template flows → `specs/upstream/` (tagged `@upstream`)
 - Fork-specific flows → `specs/downstream/` (tagged `@downstream`)

@@ -6,7 +6,7 @@ This is a post-migration audit of PR #1506's durable agent-stop path. It covers 
 
 ## Executive summary
 
-Agent stopping now has one durable aggregate per logical action. The backend snapshots immutable PID targets and machine executions, the daemon claims and executes only those targets, and lifecycle facts update the projection after physical termination. The UI presents pending, stopping, failed, and stopped state from `agentRoleView.stopState` rather than treating a request as an immediate physical success.
+Agent stopping now has one durable aggregate per logical action. The backend snapshots immutable PID targets and machine executions. The daemon claims and executes only those targets, and lifecycle facts update the projection after physical termination. The UI presents pending, stopping, failed, and stopped state from `agentRoleView.stopState` rather than treating a request as an immediate physical success.
 
 The command-run process path remains a separate lifecycle, but the sidebar coordinates it independently from agent stopping. This makes partial failure visible without allowing one branch to prevent the other from running.
 

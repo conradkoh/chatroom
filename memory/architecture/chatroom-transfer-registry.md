@@ -34,7 +34,7 @@ union member) contain any of:
 
 Every selected table must be covered by a `CHATROOM_SCOPED_TABLES` key or a family member. The spec
 also runs every read and rollback `(table, index)` descriptor against an empty `convex-test`
-database, so a typo in an index name fails instead of silently reading nothing.
+database. So a typo in an index name fails instead of silently reading nothing.
 
 ## Families
 
@@ -49,7 +49,7 @@ that user search/ask history is not carried.
 
 A fifth family, `breakout_rooms`, groups the lifecycle, review state and room-scoped sessions of a
 breakout room (`chatroom_breakoutRooms`, `chatroom_breakoutAttention`,
-`chatroom_breakoutSessions`). It is `excluded`: a room is not independent of its parent, so the
+`chatroom_breakoutSessions`). It is `excluded`: a room is not independent of its parent. So the
 parent export lists it in `omittedManifest` and refuses to export the room itself.
 
 ## Failure messages
@@ -60,7 +60,7 @@ The spec names the decision that is missing, so the fix is local to the registry
   decision.
 - `missing field rule for <table>.<field>`, `rule names unknown field <table>.<field>` — an
   exported table's `fields` map drifted from the schema.
-- `missing rule for id field <table>.<path>`, `<table>.<path> is an id but its rule is <rule>` — a
+- `missing rule for id field <table>.<path>`, `<table>.<path> is an id but its rule is <rule>`. A
   new `v.id()` field needs a `ref`, `system` or `drop` decision.
 - `<table>.<field> refs <target>` — a `ref` rule names a table that is not exported.
 - `<name> needs rebuiltBy`, `<name> needs a reason` — a rebuilt entry or family lacks its

@@ -6,7 +6,7 @@ This document defines the error-handling convention for the Chatroom backend (Co
 
 ### Pattern 1: Throw (default)
 
-Use **`throw new ConvexError({ code, message, fields? })`** for exceptional conditions that callers should not normally branch on.
+Use **`throw new ConvexError({ code, message, fields? })`** for exceptional conditions that callers do not normally branch on.
 
 ```typescript
 // ✅ Correct: structured throw
@@ -53,7 +53,7 @@ type BackendError = {
 1. Add the string literal to the `BackendErrorCode` union type in `errorCodes.ts`
 2. Add the corresponding entry to `BACKEND_ERROR_CODES` with a docstring
 3. Add it to either `FATAL_ERROR_CODES` or `NON_FATAL_ERROR_CODES` (the test suite verifies every code is classified)
-4. When in doubt, choose **non-fatal** — it's easier to promote to fatal later than to demote
+4. When in doubt, choose **non-fatal** — it is easier to promote to fatal later than to demote
 
 ### Using `fields`
 
@@ -75,7 +75,7 @@ When a Convex function throws a `ConvexError`:
 
 - The error arrives at the CLI with `error.data` containing the structured `{ code, message, fields? }` object
 - The CLI's `getErrorMessage()` function extracts `data.message` (or `data.code` as fallback)
-- If `fields` is present, it's appended as `offending fields: <fields joined>`
+- If `fields` is present, it is appended as `offending fields: <fields joined>`
 
 When a non-ConvexError occurs in prod (e.g. arg-validator rejection), Convex sanitizes the response to an opaque `"Server Error"`. The CLI detects this and appends a diagnostic hint:
 
@@ -102,4 +102,4 @@ The baseline is shrinking-only. Once all bare-string throws are migrated, the ba
 
 - ❌ `throw new ConvexError('some message')` — bare-string throws are forbidden (enforced by test)
 - ❌ `throw new ConvexError({ code: 'MY_CUSTOM_CODE', message: '...' })` with an unregistered code — enforced by test
-- ❌ Ad-hoc error shapes that don't match `BackendError` — the type system catches these
+- ❌ Ad-hoc error shapes that do not match `BackendError` — the type system catches these

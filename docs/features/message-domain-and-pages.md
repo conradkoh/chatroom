@@ -8,9 +8,9 @@
 ## Overview
 
 Chatroom history has one canonical message shape and one first-class grouping: the
-**page**. This document defines both, plus the wire projection, the attachment
-model, and which parts of the legacy shape are retained only so existing
-documents still validate.
+**page**. This document defines both, plus the wire projection and the attachment
+model. It also records which parts of the legacy shape are retained only so
+existing documents still validate.
 
 The canonical code lives in:
 
@@ -177,7 +177,7 @@ fresh user message closes the previous latest page by supplying its
 
 The latest page is open: its `endExclusive` is `null` because no later start
 message exists yet. Readers that download it guard against a new start arriving
-mid-read by stopping at the first message where `startsPage(m)` is true and
+mid-read. They stop at the first message where `startsPage(m)` is true and
 `m._id !== pageId` (the CLI download does this). The webapp re-resolves the page
 window reactively, so the selected page flips to the new latest page.
 

@@ -69,7 +69,7 @@ handoffCommand({
 
 ## Guidelines
 
-1. **All CLI commands in prompts must use command generators** - Never hardcode command strings; build every command with `cliCommand(cli, group, rest)` so breakout renders differ only in the invocation token
+1. **All CLI commands in prompts must use command generators** - Never hardcode command strings. Build every command with `cliCommand(cli, group, rest)` so breakout renders differ only in the invocation token
 2. **Colocate command.ts with its command folder** - `cli/<command-name>/command.ts`
 3. **Types go in prompts/types/** - Shared across all command generators
 4. **Use command generators for actual prompts** - Uses real values from context

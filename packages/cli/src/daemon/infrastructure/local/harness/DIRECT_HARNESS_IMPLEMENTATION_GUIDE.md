@@ -1,6 +1,6 @@
 # Direct Harness Implementation Guide
 
-This guide walks through adding a **new native SDK direct harness** end to end — the pattern used by `opencode-sdk`, `cursor-sdk`, and `pi-sdk` on the `feat/direct-harness-native-sdks` branch.
+This guide walks through adding a **new native SDK direct harness** end to end. That is the pattern used by `opencode-sdk`, `cursor-sdk`, and `pi-sdk` on the `feat/direct-harness-native-sdks` branch.
 
 This guide covers only the direct-harness path: a `BoundHarness` / `DirectHarnessSession` pair that the daemon opens for a web-selected session. Adapters reuse SDK helpers under `services/` (for example `services/opencode-sdk/`). For the SDK service pattern those helpers follow, see [`./services/HARNESS_GUIDE.md`](./services/HARNESS_GUIDE.md).
 
@@ -8,7 +8,7 @@ This guide covers only the direct-harness path: a `BoundHarness` / `DirectHarnes
 
 ## What you are building
 
-A **direct harness** runs in-process inside the machine daemon. The web UI creates a Convex session row, the daemon opens a live SDK session, streams assistant output back to Convex, and the user chats without a per-role `get-next-task` loop.
+A **direct harness** runs in-process inside the machine daemon. The web UI creates a Convex session row, the daemon opens a live SDK session, and the daemon streams assistant output back to Convex. The user chats without a per-role `get-next-task` loop.
 
 | Layer                      | Responsibility                                                                                              |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------- |
@@ -297,7 +297,7 @@ If you add new Convex surface area (unlikely for a standard harness), add tests 
 2. Open Direct Harness in webapp, select your harness.
 3. Create session, send message, confirm streaming + turn completion.
 4. Stop session (square button) — status → closed.
-5. Stop daemon — sessions should transition to closed (graceful shutdown path).
+5. Stop daemon — sessions must transition to closed (graceful shutdown path).
 
 ---
 

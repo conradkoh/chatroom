@@ -1,6 +1,6 @@
 # Domain Models — Multi-Shape Pattern
 
-For a pure backend-owned set of string-literal values (such as statuses), use `z.enum(...)` as the **single source of truth** and derive its TypeScript type, tuple, enum object, runtime guard, and Convex validator. Shared metadata-rich domains are a narrow exception: when compile-time unions and structured projections must be shared across packages, author one shared tuple or literal metadata object and derive backend adapters from it.
+For a pure backend-owned set of string-literal values (such as statuses), use `z.enum(...)` as the **single source of truth**. Derive its TypeScript type, tuple, enum object, runtime guard, and Convex validator. Shared metadata-rich domains are a narrow exception. When compile-time unions and structured projections must be shared across packages, author one shared tuple or literal metadata object and derive backend adapters from it.
 
 ## Canonical Pattern: backend-owned literal domains
 
@@ -65,7 +65,7 @@ The backend adapter is not a second authored list. Add team kinds to the shared 
 
 ## Trade-off: mixed-literal domains
 
-Backend-owned string-literal domains use `z.enum(...)` as their source. Mixed-literal domains (numbers, bigints, booleans, or mixed types) cannot use `z.enum` and should use an `as const` tuple as their source instead, deriving the Zod schema from it. The Convex validator pattern (via `VLiteralsOf`) works in both cases.
+Backend-owned string-literal domains use `z.enum(...)` as their source. Mixed-literal domains (numbers, bigints, booleans, or mixed types) cannot use `z.enum`. They must use an `as const` tuple as their source instead, deriving the Zod schema from it. The Convex validator pattern (via `VLiteralsOf`) works in both cases.
 
 ## Rules
 

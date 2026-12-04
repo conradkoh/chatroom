@@ -4,7 +4,7 @@ This document describes the automated TTL-based cleanup crons that prevent unbou
 
 ## Overview
 
-All cleanup functions run as Convex `internalMutation` cron jobs. They process records in batches to stay within Convex mutation time/write limits. Functions that may have large backlogs use **self-rescheduling** — if a batch is fully consumed, the function schedules another immediate run via `ctx.scheduler.runAfter(0, ...)` to continue processing without waiting for the next cron interval.
+All cleanup functions run as Convex `internalMutation` cron jobs. They process records in batches to stay within Convex mutation time/write limits. Functions that may have large backlogs use **self-rescheduling**. If a batch is fully consumed, the function schedules another immediate run via `ctx.scheduler.runAfter(0, ...)` to continue processing without waiting for the next cron interval.
 
 ## Cleanup Schedule
 
@@ -77,8 +77,8 @@ within about 15 minutes.
 ### File attachment upload expiry
 
 Unbound `chatroom_fileAttachments` rows are removed by
-`fileAttachments.expireStaleUploads`: `pending_upload` rows expire 15 minutes
-after creation (no blob, no usage change) and `uploaded` rows expire 60 minutes
+`fileAttachments.expireStaleUploads`. `pending_upload` rows expire 15 minutes
+after creation (no blob, no usage change), and `uploaded` rows expire 60 minutes
 after upload (blob deleted, usage decremented). `attached` rows belong to a
 delivered handoff and are never expired by this job.
 
@@ -99,19 +99,20 @@ This prevents the pathological case where the cron infinitely reschedules to re-
 
 ## Machine Deletion
 
-Deleting a machine — by a user through `machines.deleteMachine` or by the 90-day
-inactive cleanup — always goes through the shared `startMachineDeletion` use case
-in `services/backend/src/domain/usecase/machine/delete-machine.ts`.
+A machine deletion always goes through the shared `startMachineDeletion` use case
+in `services/backend/src/domain/usecase/machine/delete-machine.ts`. That covers
+deletion by a user through `machines.deleteMachine` or by the 90-day inactive
+cleanup.
 
 1. **Tombstone first.** In one transaction the use case writes a
-   `chatroom_machineDeletions` row (`status: 'purging'`) and deletes the
+   `chatroom_machineDeletions` row (`status: 'purging'`). It deletes the
    `chatroom_machines` row together with its status, liveness, capabilities and
    available-models projections. Deleting the machine row revokes daemon authority:
    every daemon mutation authorizes through `requireMachineOwner` → `checkAccess`,
    which reads that row. `machines.register` refuses to create a machine while a
    `purging` tombstone exists.
 2. **Budgeted, resumable purge.** The remaining machine data is purged by
-   `machineDeletion.purgeBatch`, which walks `MACHINE_SCOPED_TABLES` in
+   `machineDeletion.purgeBatch`. It walks `MACHINE_SCOPED_TABLES` in
    `services/backend/src/domain/usecase/machine/machine-scoped-tables.ts` in
    budgeted slices and reschedules itself until a full pass returns no rows. An
    empty verification pass marks the tombstone `completed`.
@@ -129,15 +130,15 @@ in `services/backend/src/domain/usecase/machine/delete-machine.ts`.
    cleaned inline by the 90-day cleanup.
 
 The 90-day cleanup hands each stale machine to `startMachineDeletion` with
-`initiatedBy: 'system'`, `requireOffline: false` and `inlineBudget: 0`, so only the
-tombstone and authority revocation run inline and the purge is always scheduled.
+`initiatedBy: 'system'`, `requireOffline: false` and `inlineBudget: 0`. Only the
+tombstone and authority revocation run inline, and the purge is always scheduled.
 User-initiated deletes run the first purge slice inline within
 `MACHINE_PURGE_BUDGET` and require the machine to be offline.
 
 Behaviour change from the previous inline cascade: the 90-day path used to
-hard-delete workspaces and cover roughly 30 of the ~60 machine-keyed tables, listed
-by hand and already stale. It now soft-detaches workspaces and covers every table
-in `MACHINE_SCOPED_TABLES`.
+hard-delete workspaces and cover roughly 30 of the ~60 machine-keyed tables. Those
+tables were listed by hand and already stale. It now soft-detaches workspaces and
+covers every table in `MACHINE_SCOPED_TABLES`.
 
 Machines are still processed 50 per run by `cleanupMachines`, and the job
 reschedules itself when a full batch was returned. The purge itself is not inline:

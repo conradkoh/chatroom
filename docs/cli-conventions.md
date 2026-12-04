@@ -85,8 +85,8 @@ withPageSelector(
 ```
 
 Defaults are per command: `messages pages` defaults `--before` to 9 (an index of
-recent pages), while `messages download` defaults it to 0 (the latest page
-only). Keep the default visible in the option help text.
+recent pages). `messages download` defaults it to 0 (the latest page only). Keep
+the default visible in the option help text.
 
 ## Multi-Value Patterns
 
@@ -171,7 +171,7 @@ formatChatroomIdError(chatroomId);
 
 ## Authentication Pattern
 
-All commands that require authentication should follow this pattern:
+Follow this pattern for all commands that require authentication:
 
 ```typescript
 // Get session ID for authentication
@@ -244,7 +244,7 @@ Mark required options clearly in descriptions:
 
 ### Optional Options
 
-Show optional options in brackets or indicate they're optional:
+Show optional options in brackets or indicate they are optional:
 
 ```typescript
 .option('--description <text>', 'Optional description of the document')

@@ -1,6 +1,6 @@
 # Setting Up a Progressive Web App (PWA) with Next.js
 
-This guide walks you through setting up a Progressive Web App (PWA) using Next.js, based on the configuration used in this repository.
+This guide walks you through setting up a Progressive Web App (PWA) using Next.js. It follows the configuration used in this repository.
 
 ## Overview
 

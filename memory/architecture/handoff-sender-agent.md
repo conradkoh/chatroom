@@ -23,19 +23,19 @@ captured when the handoff is emitted and never refreshed.
 2. **Display-only.** The snapshot is informational. Nothing routes, filters,
    sorts, or resumes based on it.
 3. **Handoff-only.** `getSenderAgentLabel(type, value)` returns `undefined` for
-   every non-`handoff` type, so the chip cannot appear on notices, messages, or
+   every non-`handoff` type. So the chip cannot appear on notices, messages, or
    user rows even if a stray snapshot is present.
 4. **Defensive normalization in the webapp.** Never trust the backend value:
-   non-object or null snapshots are absent; the harness must be a non-empty
-   string after trimming; whitespace runs collapse to one space; empty segments
-   are dropped and segments longer than 64 characters are clipped with `…`. A
-   non-string model drops only the model.
+   non-object or null snapshots are absent. The harness must be a non-empty
+   string after trimming, whitespace runs collapse to one space, and empty
+   segments are dropped. Segments longer than 64 characters are clipped with
+   `…`. A non-string model drops only the model.
 5. **No placeholder for legacy rows.** A handoff without a usable snapshot
    renders no chip, no "unknown", and no dash. The header and route markup stay
    identical so legacy and new rows measure the same.
 6. **One label, one chip.** The row header and the details dialog both render
-   `TimelineSenderAgentChip`, which calls `getSenderAgentLabel`; the dialog also
-   derives its screen-reader sentence from the same helper so the visible chip
+   `TimelineSenderAgentChip`, which calls `getSenderAgentLabel`. The dialog also
+   derives its screen-reader sentence from the same helper, so the visible chip
    and the accessible description cannot disagree.
 7. **CLI parity.** `chatroom messages download` includes the same snapshot in
    its handoff output, so scripts and the webapp read one backend field. The
@@ -49,11 +49,11 @@ captured when the handoff is emitted and never refreshed.
   configured model, not a live switch.
 - **Ambiguous slot lookup.** The daemon resolves the snapshot with
   `getSlot(chatroomId, role)` and no working directory. When the role has slots in more
-  than one working directory the lookup is ambiguous, returns nothing, and the handoff is
+  than one working directory, the lookup is ambiguous and returns nothing. The handoff is
   stored with no snapshot (no chip). Legacy and unambiguous cases are unaffected.
 - **Backend skew.** If the backend rejects the call because `senderAgent` is an unknown
   argument (a backend older than the CLI), the daemon retries the handoff once without the
-  snapshot and logs `sender-agent fallback`. A snapshot never causes a handoff to fail.
+  snapshot. It logs `sender-agent fallback`. A snapshot never causes a handoff to fail.
 - **Model normalization.** The model is trimmed, then rejected if it contains any Unicode
   control character, U+2028, U+2029, or `|` (the linear header delimiter). Internal
   whitespace runs collapse to one space. Over 200 characters after collapsing is dropped.

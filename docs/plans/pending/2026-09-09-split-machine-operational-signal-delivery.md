@@ -4,7 +4,7 @@
 
 Completely split the daemon-facing use of `chatroom_machineOperationalSignals` into multiple purpose-specific signal tables and inboxes.
 
-The migration should reduce Convex subscription invalidation frequency by ensuring that a change in one operational concern invalidates only the subscribers that consume that concern.
+The migration must reduce Convex subscription invalidation frequency by ensuring that a change in one operational concern invalidates only the subscribers that consume that concern.
 
 The migration must preserve these user-visible behaviors:
 
@@ -24,8 +24,8 @@ The current implementation covers the migration end to end:
 
 - four purpose-specific Convex signal tables, indexes, queries, hydration
   queries, and acknowledgement mutations replace the shared operational feed;
-- each signal table now has its own required, discriminated payload validator:
-  agent-operational, connectivity (including daemon connectivity), agent-stop
+- each signal table now has its own required, discriminated payload validator.
+  The validators cover agent-operational, connectivity (including daemon connectivity), agent-stop
   (including the stop-state union), and agent-removal (including its literal
   removal reason);
 - operational projections write agent state, connectivity, stop state, and
@@ -87,7 +87,7 @@ The migration is valid only if all of the following are true:
 
 4. **Separate daemon endpoints and atomic projections**
 
-   Endpoints used by the daemon must be separate from endpoints used by the webapp. Where the data has different consumers or invalidation characteristics, daemon endpoints should use separate underlying Convex tables. Related daemon tables must be updated atomically in the same Convex mutation when one logical write affects multiple projections.
+   Endpoints used by the daemon must be separate from endpoints used by the webapp. Where the data has different consumers or invalidation characteristics, daemon endpoints must use separate underlying Convex tables. Related daemon tables must be updated atomically in the same Convex mutation when one logical write affects multiple projections.
 
    Validation:
 
@@ -152,7 +152,7 @@ operational inbox or couple the new operational inbox to the task inbox.
 
 ## Target architecture
 
-The exact table names should be finalized during step 1, but the partition should be based on independent daemon use cases rather than backend call sites. A likely shape is:
+Finalize the exact table names during step 1, but base the partition on independent daemon use cases rather than backend call sites. A likely shape is:
 
 ```text
 machine connectivity / availability signals
@@ -312,7 +312,7 @@ Acceptance gate:
 
 - [ ] Update the operational projection layer so each state change emits only to its intended new table(s).
 - [ ] Replace the old `writeMachineOperationalSignal` helper with purpose-specific writers.
-- [ ] Preserve the daemon boundary established on `master`: signal handling
+- [ ] Preserve the daemon boundary established on `master`. Signal handling
       updates the operational read model and requests role reconciliation; it
       does not own task snapshot delivery or native injection.
 - [ ] Update these projection paths deliberately rather than relying on generic fan-out:

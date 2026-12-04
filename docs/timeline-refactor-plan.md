@@ -53,11 +53,11 @@ useEffect(() => {
 
 **Result:** broke three user-observable behaviors:
 
-1. Pinned + send message: view did not fully scroll to include the new message (TanStack's cached `scrollOffset` was stale, so the `wasAtEnd` check in `shouldAdjustScrollPositionOnItemSizeChange` failed to fire as new rows measured in).
+1. Pinned + send message: view did not fully scroll to include the new message. TanStack's cached `scrollOffset` was stale, so the `wasAtEnd` check in `shouldAdjustScrollPositionOnItemSizeChange` failed to fire as new rows measured in.
 2. Scroll-up felt more stuttery (cached offset drift between scroll events).
 3. Agent-response arrival did not show jump-to-new-message chip when user was scrolled up.
 
-**Conclusion:** `syncVirtualizerScrollFromDom()` is load-bearing inside `followTail()`. TanStack's cached `scrollOffset` must be kept in sync with the DOM whenever we write `scrollTop` directly; otherwise downstream callbacks (`shouldAdjustScrollPositionOnItemSizeChange`, range computation, etc.) read stale state. Do not retry this without a different approach (e.g. driving scroll through TanStack only and never via `el.scrollTop = …`).
+**Conclusion:** `syncVirtualizerScrollFromDom()` is load-bearing inside `followTail()`. TanStack's cached `scrollOffset` must be kept in sync with the DOM whenever we write `scrollTop` directly. Otherwise downstream callbacks (`shouldAdjustScrollPositionOnItemSizeChange`, range computation, etc.) read stale state. Do not retry this without a different approach (e.g. driving scroll through TanStack only and never via `el.scrollTop = …`).
 
 **Status:** abandoned.
 
@@ -82,10 +82,10 @@ useEffect(() => {
 
 **Hypotheses:**
 
-1. The deleted `wheel`/`touchmove` listeners' debounced reconciliation (setPinned at the end of the 200 ms timeout) reconciled pin state AFTER the user's scroll gesture ended. TanStack's `isScrolling` debounces too, but no scroll event fires after scrolling stops, so the post-scroll reconciliation never runs. Pin state can become wrong, which then triggers an erroneous `followTail` on the next data update.
+1. The deleted `wheel`/`touchmove` listeners debounced pin reconciliation with `setPinned` at the end of the 200 ms timeout. That reconciliation therefore ran AFTER the user's scroll gesture ended. TanStack's `isScrolling` debounces too, but no scroll event fires after scrolling stops, so the post-scroll reconciliation never runs. Pin state can become wrong, which then triggers an erroneous `followTail` on the next data update.
 2. Removing the wheel/touchmove listeners may have changed event-listener order or removed some side effect TanStack relies on. Unclear without browser debugging.
 
-**Conclusion:** the wheel/touchmove early-gating is structurally needed. Even though TanStack's `isScrolling` exists, it's not a drop-in replacement — the timing and side-effect semantics differ. Do not retry this without re-thinking the pin-state reconciliation as a whole (likely part of Phase 7's tail-follow consolidation, not a standalone change).
+**Conclusion:** the wheel/touchmove early-gating is structurally needed. Even though TanStack's `isScrolling` exists, it is not a drop-in replacement — the timing and side-effect semantics differ. Do not retry this without re-thinking the pin-state reconciliation as a whole (likely part of Phase 7's tail-follow consolidation, not a standalone change).
 
 **Status:** abandoned.
 
@@ -106,7 +106,7 @@ useEffect(() => {
 
 **Tried:** lowered the cap from 24 frames to 6.
 
-**Result:** during real-app testing, user observed that big messages caused noticeable content jumping. It's not certain Phase 6 was the cause — the "competing scroll writers" architectural pattern documented above can produce jumping regardless of cap — but lowering the cap removes the worst-case recovery window that the system relies on when measurements take a long time to converge (font load, large markdown render, image load all contribute).
+**Result:** during real-app testing, user observed that big messages caused noticeable content jumping. It is not certain Phase 6 was the cause. The "competing scroll writers" architectural pattern documented above can produce jumping regardless of cap. But lowering the cap removes the worst-case recovery window that the system relies on when measurements take a long time to converge. Font load, large markdown render, and image load all contribute.
 
 **Conclusion:** the 24-frame cap is doing real work for the worst-case path. With Phases 1+5 in place, the common case settles in 2-3 frames anyway, so the high cap is only paid when needed. Keep the 24-frame cap.
 
@@ -114,7 +114,7 @@ useEffect(() => {
 
 ## Architectural observation — competing scroll writers
 
-During Phase 3 verification, user noted that very tall messages render with a small jump and a brief scroll stutter that "correctly settles." This is a system-level symptom of multiple paths competing for control of the scroll element's `scrollTop`:
+During Phase 3 verification, user noted that very tall messages render with a small jump. They also noted a brief scroll stutter. That stutter "correctly settles." This is a system-level symptom of multiple paths competing for control of the scroll element's `scrollTop`:
 
 1. **`snapDomImmediate` and `applyPrependScrollTop`** — write `el.scrollTop` directly.
 2. **TanStack Virtual** — writes `el.scrollTop` via its `scrollToFn` / `elementScroll` when invoked through `scrollToEnd`, `scrollToOffset`, `scrollToIndex`.
@@ -122,7 +122,7 @@ During Phase 3 verification, user noted that very tall messages render with a sm
 4. **The browser's own scroll updates** — user wheel/touch input.
 5. **The `wasAtEnd` path inside TanStack** — writes scrollTop when `anchorTo:'end'` is active and a size change extends the total length.
 
-Sources 1–3 and 5 are all our own writes; the order they fire and the order they read each other's effects is what produces the visible stutter for tall content. There is no single-phase fix because each write is load-bearing for a different scenario. The synthetic `dispatchEvent('scroll')` in `syncVirtualizerScrollFromDom()` is what keeps sources 1 and 2/3/5 consistent (Phase 2 confirmed this is non-negotiable). A real fix would route ALL scroll writes through TanStack and remove sources 1, but that requires giving up the pixel-precise prepend preservation, which is a behavior change. Out of scope for this refactor.
+Sources 1–3 and 5 are all our own writes. The order they fire and the order they read each other's effects is what produces the visible stutter for tall content. There is no single-phase fix because each write is load-bearing for a different scenario. The synthetic `dispatchEvent('scroll')` in `syncVirtualizerScrollFromDom()` is what keeps sources 1 and 2/3/5 consistent (Phase 2 confirmed this is non-negotiable). A real fix would route ALL scroll writes through TanStack and remove sources 1. But that requires giving up the pixel-precise prepend preservation, which is a behavior change. Out of scope for this refactor.
 
 **Status:** known limitation. Tracked for a future redesign that picks a single scroll authority.
 

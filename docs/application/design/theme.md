@@ -70,7 +70,7 @@ Color is used sparingly and purposefully. Large visual elements (backgrounds, ba
 - Color numeric metrics when indicating state
 - Apply color to small icons
 
-**DON'T:**
+**DO NOT:**
 
 - Color large backgrounds or surfaces
 - Use colored borders on cards/panels
@@ -310,7 +310,7 @@ Enforced by the `local/no-toast` ESLint rule (`eslint-rules/no-toast.mjs`): toas
 ### Border Weight
 
 - Section dividers: 2px (`border-b-2`) — section headers, list top rules, action bars, collapsed-section triggers
-- Row dividers: 1px (`border-b border-chatroom-border`) — compact list rows (chatroom sidebar, breakout rooms); retired breakout rows carry no per-row divider (their list keeps a 1px top rule)
+- Row dividers: 1px (`border-b border-chatroom-border`) — compact list rows (chatroom sidebar, breakout rooms). Retired breakout rows carry no per-row divider (their list keeps a 1px top rule)
 - Surface borders: 1px (`border`)
 - Reduced opacity: 10% (`border-opacity-10`)
 
@@ -325,12 +325,12 @@ Enforced by the `local/no-toast` ESLint rule (`eslint-rules/no-toast.mjs`): toas
 
 Placeholders are the loaded content's structural twin, not a grey box.
 
-- **Row skeletons mirror the row.** Copy the loaded row's box model exactly (`min-h-12`, `px-3 py-2`, the same `border-b`) and the same columns: status dot, name bar, meta bar, status bar, chevron slot. One block per row is a defect — it reads as a slab.
-- **Fill:** `bg-chatroom-text-muted/30` on `bg-chatroom-bg-primary`. Never `bg-muted` on the chatroom panel: it is `#f5f5f5` on `#f5f5f5` in light mode and a flat `#262626` slab in dark mode. Surface tokens (`bg-tertiary`, `bg-hover`) are too weak on the panel to be legible. These are peak values: `animate-pulse` drives opacity to 0.5 at the trough, where the same fill reads ≈1.19:1 light / ≈1.13:1 dark — enough to hold the row shape, not text-level contrast.
-- **Variation:** give consecutive rows different bar widths so the placeholder reads as rows, not a table; never render a count, a status colour, a chip or an action in a placeholder.
-- **Dividers:** the placeholder uses the same tier as the rows it stands in for — 1px `border-b border-chatroom-border` on active rows, none on retired rows (whose loaded rows carry none either). Keep the section's 2px or 1px rule above it.
+- **Row skeletons mirror the row.** Copy the loaded row's box model exactly (`min-h-12`, `px-3 py-2`, the same `border-b`) and the same columns. The columns are status dot, name bar, meta bar, status bar, and chevron slot. One block per row is a defect — it reads as a slab.
+- **Fill:** `bg-chatroom-text-muted/30` on `bg-chatroom-bg-primary`. Never `bg-muted` on the chatroom panel: it is `#f5f5f5` on `#f5f5f5` in light mode and a flat `#262626` slab in dark mode. Surface tokens (`bg-tertiary`, `bg-hover`) are too weak on the panel to be legible. These are peak values. `animate-pulse` drives opacity to 0.5 at the trough, where the same fill reads ≈1.19:1 light / ≈1.13:1 dark. That is enough to hold the row shape, not text-level contrast.
+- **Variation:** give consecutive rows different bar widths so the placeholder reads as rows, not a table. Never render a count, a status colour, a chip or an action in a placeholder.
+- **Dividers:** the placeholder uses the same tier as the rows it stands in for. Use 1px `border-b border-chatroom-border` on active rows and none on retired rows (whose loaded rows carry none either). Keep the section's 2px or 1px rule above it.
 - **Motion:** one `animate-pulse` per block with a per-row `[animation-delay:…]` cascade (150ms steps, as in `WorkingIndicator`), plus `motion-reduce:animate-none`. Never animate a whole row as one element.
-- **Shared classes:** the breakout placeholders own their fill and pulse steps in `apps/webapp/src/modules/chatroom/features/breakout-rooms/lib/breakoutSkeletonClasses.ts`, and the loaded row box they mirror lives in `apps/webapp/src/modules/chatroom/features/breakout-rooms/lib/breakoutRowClasses.ts`; import both rather than re-deriving the strings.
+- **Shared classes:** the breakout placeholders own their fill and pulse steps in `apps/webapp/src/modules/chatroom/features/breakout-rooms/lib/breakoutSkeletonClasses.ts`. The loaded row box they mirror lives in `apps/webapp/src/modules/chatroom/features/breakout-rooms/lib/breakoutRowClasses.ts`; import both rather than re-deriving the strings.
 - **Region:** the `role="status"` + `aria-label="Loading <thing>"` + `aria-busy="true"` wrapper is a plain element (`<div>`); the visual list inside it is `aria-hidden="true"` and no descendant is focusable. Never put `role="status"` on a `<ul>` — that role is not permitted there and it orphans the `listitem` children. Reference implementations: `ChatroomSidebarSkeleton.tsx`, `BreakoutRoomsLoadingState.tsx`.
 
 ## Interactive States
@@ -378,14 +378,14 @@ Placeholders are the loaded content's structural twin, not a grey box.
 
 ### Focus Indicators
 
-- Do **not** rely on the shadcn default global `outline-ring` on all elements — it produces large blue outlines on modals and panels when Radix focus traps activate.
+- Do **not** rely on the shadcn default global `outline-ring` on all elements. It produces large blue outlines on modals and panels when Radix focus traps activate.
 - Chatroom surfaces use `outline-none` on modals, editors, and industrial inputs; use border or background changes for interactive state instead (see `chatroomIndustrialInputClassName`).
 
 ## Implementation Guidelines
 
 ### Canonical chatroom UI primitives (webapp)
 
-Industrial styling for portaled surfaces inside the chatroom module should use these locations — not `@/components/ui/*` defaults (which use `rounded-lg` and shadcn accent colors).
+Use these locations for industrial styling of portaled surfaces inside the chatroom module — not `@/components/ui/*` defaults (which use `rounded-lg` and shadcn accent colors).
 
 | Surface                      | Module path                                                                    |
 | ---------------------------- | ------------------------------------------------------------------------------ |
@@ -512,14 +512,14 @@ const typography = {
 
 ### Don'ts
 
-1. Don't color large backgrounds
-2. Don't use rounded corners on bars/indicators
-3. Don't mix font weights randomly
-4. Don't use color for decoration
-5. Don't add unnecessary spacing
-6. Don't use circles (use squares)
-7. Don't go below the divider tier: 2px for sections, 1px for compact list rows
-8. Don't use toasts, snackbars, or popups for feedback (see Feedback & Notifications)
+1. Do not color large backgrounds
+2. Do not use rounded corners on bars/indicators
+3. Do not mix font weights randomly
+4. Do not use color for decoration
+5. Do not add unnecessary spacing
+6. Do not use circles (use squares)
+7. Do not go below the divider tier: 2px for sections, 1px for compact list rows
+8. Do not use toasts, snackbars, or popups for feedback (see Feedback & Notifications)
 
 ## Overlay stacking
 

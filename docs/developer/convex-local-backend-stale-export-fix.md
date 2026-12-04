@@ -10,7 +10,7 @@ When upgrading the local Convex backend (e.g. via `npx convex dev`), the upgrade
 Error fetching POST http://127.0.0.1:3210/api/export/request/zip?includeStorage=true 400 Bad Request: ExportInProgress: There is already an export requested or in progress.
 ```
 
-This happens when a previous upgrade attempt crashed mid-export, leaving the export state stuck in a non-terminal state (`Requested` or `InProgress`). The state persists across backend restarts because it's stored in SQLite and never auto-cleaned for non-terminal states.
+This happens when a previous upgrade attempt crashed mid-export, leaving the export state stuck in a non-terminal state (`Requested` or `InProgress`). The state persists across backend restarts because it is stored in SQLite and never auto-cleaned for non-terminal states.
 
 ## Repo Information
 
@@ -163,7 +163,7 @@ sqlite3 services/backend/.convex/local/default/convex_local_backend.sqlite3 \
   "DELETE FROM _exports WHERE state IN ('requested', 'in_progress');"
 ```
 
-This removes only stuck non-terminal entries. Terminal states (`completed`, `failed`, `canceled`) are left alone since they're already cleaned up by retention or can be safely ignored.
+This removes only stuck non-terminal entries. Terminal states (`completed`, `failed`, `canceled`) are left alone since they are already cleaned up by retention or can be safely ignored.
 
 ### Verify the fix
 
@@ -172,11 +172,11 @@ sqlite3 services/backend/.convex/local/default/convex_local_backend.sqlite3 \
   "SELECT id, state FROM _exports;"
 ```
 
-No rows with `requested` or `in_progress` should remain. Then run `pnpm dev` again — the upgrade/export will proceed normally.
+Ensure no rows with `requested` or `in_progress` remain. Then run `pnpm dev` again — the upgrade/export will proceed normally.
 
 ### Alternative: Delete all exports (nuclear option)
 
-If you don't care about preserving any export history:
+If you do not care about preserving any export history:
 
 ```bash
 sqlite3 services/backend/.convex/local/default/convex_local_backend.sqlite3 \
@@ -185,7 +185,7 @@ sqlite3 services/backend/.convex/local/default/convex_local_backend.sqlite3 \
 
 ## Prevention
 
-The root cause is that the upgrade process doesn't clean up stale exports before attempting a new one. A fix in `upgrade.ts` could cancel any existing export before calling `startSnapshotExport()`:
+The root cause is that the upgrade process does not clean up stale exports before attempting a new one. A fix in `upgrade.ts` could cancel any existing export before calling `startSnapshotExport()`:
 
 ```ts
 // Before startSnapshotExport, cancel any pending export:
@@ -205,7 +205,7 @@ When Convex or the local backend changes, refresh this document so future reader
 
 1. **Reproduce or confirm the issue** — capture the exact error message and Convex/backend versions in use.
 2. **Re-clone or update the upstream repo** — see [Repo Information](#repo-information) for the clone path and branch used during analysis.
-3. **Trace the code path** — follow the error from CLI → HTTP handler → application layer → `_exports` table (sections above show the last known trace).
+3. **Trace the code path** — follow the error from CLI → HTTP handler → application layer → `_exports` table. Sections above show the last known trace.
 4. **Update the as-of date** at the top of this file to today's date.
-5. **Verify the automated fix still applies** — run `pnpm fix:convex-stale-exports -- --dry-run` against a local database with stuck exports, or inspect `_exports` manually per [How to Fix: Clear Stale Exports via SQLite](#how-to-fix-clear-stale-exports-via-sqlite).
+5. **Verify the automated fix still applies** — run `pnpm fix:convex-stale-exports -- --dry-run` against a local database with stuck exports. Or inspect `_exports` manually per [How to Fix: Clear Stale Exports via SQLite](#how-to-fix-clear-stale-exports-via-sqlite).
 6. **Adjust the script if needed** — implementation lives in [`scripts/fix-convex-stale-exports.ts`](../../scripts/fix-convex-stale-exports.ts); keep its `--help` text in sync with any doc changes.

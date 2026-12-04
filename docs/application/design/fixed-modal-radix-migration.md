@@ -18,7 +18,7 @@ Backlog: `ps7a0dfkef3d9dt7jrysxt18d58akeqt`
 - Render-order rule (detail portals after queue) applies regardless of primitive.
 - Tests added in #976 (`fixed-modal.test.tsx`, `BacklogQueueModal.test.tsx`) become the regression suite for migration.
 
-**After migration:** inline `modalStack` z-index math and most `floating` / `Z_FLOATING` opt-ins should disappear; `overlayDismissStack` may simplify to Radix layer events or stay for portaled menus.
+**After migration:** inline `modalStack` z-index math and most `floating` / `Z_FLOATING` opt-ins must disappear. `overlayDismissStack` may simplify to Radix layer events or stay for portaled menus.
 
 ---
 

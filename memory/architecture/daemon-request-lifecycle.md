@@ -1,7 +1,7 @@
 ---
 type: best-practice
 title: Daemon request lifecycle
-description: Request row, daemon command and report mutations, the pending-row session variant for interactive work, monotonic states, by-id reads, client-derived waiting and timeouts, and the daemon dispatch rule.
+description: Request row, daemon command and report mutations, and the pending-row session variant for interactive work. Monotonic states, by-id reads, client-derived waiting and timeouts, plus the daemon dispatch rule.
 tags: [daemon, convex, requests, lifecycle, git-clone, folder-browse]
 status: stable
 ---
@@ -42,15 +42,15 @@ blob.
   `createUploadUrl` moves the row to `preparing` and counts attempts; `reportUploaded` moves it to
   `ready`, records `sha256` and the `storageId`, and sets the 1-hour expiry.
 - The browser mints a URL with `createDownloadAccess` (a mutation; moves ready → downloading and
-  restarts the 1-hour window), streams the bytes, and calls `writeDownloadConfirmation` with the
+  restarts the 1-hour window) and streams the bytes. It then calls `writeDownloadConfirmation` with the
   received byte count. The confirmation deletes the blob and moves the row to `downloaded`. Cancel
   and expiry delete the blob too.
 - Reads stay by id (`getRequest`), plus one machine-wide `getActiveDownload` so another tab sees
   an active copy. `storageId`, `sha256` and URLs are never returned by a query.
 - Late and duplicate reports are ignored, terminal rows are immutable, and every mutation after a
   terminal state returns an "ignored" result instead of throwing.
-- Failure modes: `daemon_timeout` when the daemon never answers within the command window,
-  `too_large` / `size_mismatch` / `checksum_mismatch` from the upload path, and `file_missing` /
+- Failure modes: `daemon_timeout` when the daemon never answers within the command window, and
+  `too_large` / `size_mismatch` / `checksum_mismatch` from the upload path. Also `file_missing` /
   `not_a_file` / `file_changed` from inventory and re-stat. The UI derives retryability from the
   code.
 
@@ -102,9 +102,9 @@ For `daemon.gitClone` the dedup has two levels:
 ## Folder browse: pending-row session
 
 Interactive work that must feel immediate does not go through the machine command inbox. It uses a
-pending-row session: the webapp writes a session row, the daemon subscribes to pending rows for its
-machine, and it reports the listing for the navigation it was asked for. The subscription is not
-serial and has no claim window, so a navigation can be superseded in place instead of queueing
+pending-row session. The webapp writes a session row, and the daemon subscribes to pending rows for
+its machine. The daemon reports the listing for the navigation it was asked for. The subscription
+is not serial and has no claim window, so a navigation can be superseded in place instead of queueing
 behind a slow command.
 
 - The contract is [folderBrowse.ts](../../services/backend/convex/folderBrowse.ts): `open`,
@@ -113,7 +113,7 @@ behind a slow command.
   `chatroom_folderBrowseListings` row. The selected path is never stored server-side.
 - `open` creates the session at `navSeq: 1` in `pending`. Each `navigate` advances `navSeq` in place
   and returns the session to `pending`, so the latest navigation wins. A report applies only when
-  its `navSeq` matches and the session is still `pending`; `reportListing` returns `applied`,
+  its `navSeq` matches and the session is still `pending`. `reportListing` returns `applied`,
   `stale`, `duplicate`, `expired` or `not_found`, and anything but `applied` changes nothing.
 - `close` (select or cancel) deletes both rows, so a session is ephemeral for the lifetime of the
   pick. `get` reads the header by id and `getListing` reads the one current listing, never history.
@@ -121,8 +121,8 @@ behind a slow command.
   ([start-folder-browse.ts](../../packages/cli/src/daemon/entry/folder-browse/start-folder-browse.ts)):
   it subscribes with `folderBrowse.daemonPending`, lists one directory per navigation through the
   `list-browse-directory` local action, and reports with `reportListing`. It keeps no durable queue:
-  at most one listing per browse runs at a time, a newer navigation waits behind it and replaces any
-  older queued one, and it recovers after a restart because the pending rows are re-delivered.
+  at most one listing per browse runs at a time. A newer navigation waits behind it and replaces any
+  older queued one. It recovers after a restart because the pending rows are re-delivered.
 - An idle session expires 10 minutes after `open` or the last `navigate`
   (`FOLDER_BROWSE_IDLE_TTL_MS`). `folderBrowse.cleanupExpiredFolderBrowseSessions` runs every five
   minutes, deletes 100 sessions per run with their listings, and reschedules itself when the batch
@@ -131,7 +131,7 @@ behind a slow command.
 ### When to use a pending-row session instead of a command
 
 - Use a `daemon.*` command for one-shot or long work where each item must run exactly once, in the
-  machine's order: git clone, git refresh, local actions, agent start.
+  machine's order. Examples are git clone, git refresh, local actions, and agent start.
 - Use a pending-row session for interactive or high-frequency work where only the latest state
   matters: folder browsing. The row is the queue, so superseding a navigation is one in-place write.
 
@@ -142,8 +142,8 @@ acknowledges the event, and nothing enqueues it. The dispatch entry
 ([command-dispatch.ts](../../packages/cli/src/daemon/entry/command-dispatch.ts)), the payload
 literal in
 [machine-command.ts](../../services/backend/src/domain/entities/machine-command.ts), the event-type
-label and the deprecated `chatroom_folderPickerRequests` table remain so historical inbox rows still
-validate and display. The table has no writers or readers; its rows are kept until a later, approved
+label and the deprecated `chatroom_folderPickerRequests` table remain. They are kept so historical
+inbox rows still validate and display. The table has no writers or readers; its rows are kept until a later, approved
 purge. Do not add new work on it.
 
 ## Related

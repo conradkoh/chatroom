@@ -10,9 +10,9 @@ status: completed
 
 ## Context
 
-While `feat/agent-operational-status-projection` landed backend projection tables and projection-only Convex readers, **master** merged PR #1479 (`fix(cli): make task inbox delivery recoverable`) which introduced a **daemon-local workaround** for agent status lag inside the task inbox path.
+`feat/agent-operational-status-projection` landed backend projection tables and projection-only Convex readers. Meanwhile, **master** merged PR #1479 (`fix(cli): make task inbox delivery recoverable`). That PR introduced a **daemon-local workaround** for agent status lag inside the task inbox path.
 
-This document captures the problem, the master workaround, the edge case that motivated it, and the phased plan to replace the workaround with the operational projection as SSOT.
+This document captures the problem, the master workaround, and the edge case that motivated it. It also records the phased plan to replace the workaround with the operational projection as SSOT.
 
 ## Master workaround (#1479) â€” what landed
 
@@ -42,7 +42,7 @@ Documented in master `memory/migrations/task-inbox-machine-level-migration.md` Â
 
 ### Task snapshot embeds agent metadata
 
-`chatroom_machineAssignedTaskSnapshots` projection denormalizes `desiredState`, `spawnedAgentPid`, harness, workingDir, participant status into each task row. Delivery uses the daemon's operational read model and the constructed native delivery service to decide whether pending work should activate an agent or be injected into an existing session.
+`chatroom_machineAssignedTaskSnapshots` projection denormalizes `desiredState`, `spawnedAgentPid`, harness, workingDir, participant status into each task row. Delivery uses the daemon's operational read model and the constructed native delivery service. Together they decide whether pending work must activate an agent or be injected into an existing session.
 
 ## Edge case â€” pending task not picked up on agent restart
 
@@ -59,7 +59,7 @@ Documented in master `memory/migrations/task-inbox-machine-level-migration.md` Â
 - The process manager owns lifecycle execution; there is no separate wake/revive recovery loop.
 - `native-ready-invariant` trusts **local slot PID** over snapshot PID when a slot is healthy (backend lag tolerance).
 
-**User concern:** Storing `desiredState` inside the task snapshot store is a workaround. With authoritative agent operational status + proper status transitions, the daemon should react to operational state changes instead of denormalizing agent config into task rows.
+**User concern:** Storing `desiredState` inside the task snapshot store is a workaround. With authoritative agent operational status + proper status transitions, the daemon must react to operational state changes instead of denormalizing agent config into task rows.
 
 ## Target architecture
 

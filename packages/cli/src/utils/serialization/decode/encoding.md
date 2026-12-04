@@ -2,7 +2,7 @@
 
 ## Goals
 
-1. **No escape characters required** - Content should be written as-is without escaping
+1. **No escape characters required** - Write content as-is without escaping
 2. **Multiple parameters support** - Support commands that need multiple text inputs
 3. **Delimiter collision handling** - Handle cases where content contains the delimiter
 4. **Agent-friendly** - Simple for LLM agents to generate correctly
@@ -207,7 +207,7 @@ CHATROOM_HANDOFF_END
 
 **Note**: This works because:
 
-1. Single-parameter mode doesn't use structured delimiters
+1. Single-parameter mode does not use structured delimiters
 2. Content is read as-is
 
 **Edge case collision** (in multi-parameter mode):

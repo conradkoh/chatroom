@@ -1,7 +1,7 @@
 # Command queue
 
 The command queue is the low-level FIFO transport used by
-`AgentProcessManagerService`. Application callers should use the service API;
+`AgentProcessManagerService`. Application callers must use the service API;
 use this component directly only when implementing or testing queue
 infrastructure.
 
@@ -54,7 +54,7 @@ if (message) {
 }
 ```
 
-Long-running handlers should renew the visibility lease:
+Long-running handlers must renew the visibility lease:
 
 ```ts
 await queue.changeMessageVisibility(message.receiptHandle, 60_000);
@@ -74,7 +74,7 @@ await queue.purge({
 
 The manager service uses a message-group prefix to purge either an entire
 chatroom or one chatroom role during reset. Purging is not a substitute for
-normal command processing and should only be used by reset coordination.
+normal command processing and must only be used by reset coordination.
 
 ## Consumer
 

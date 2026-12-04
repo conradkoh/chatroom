@@ -9,20 +9,20 @@
 
 ### 1.1 Overview
 
-The Chatroom Skills system introduces a new first-class concept — a **skill** — that encapsulates a reusable, named workflow the user can invoke from the CLI. Skills allow agents and users to compose multi-step automation without hardcoding individual commands.
+The Chatroom Skills system introduces a new first-class concept — a **skill**. A skill encapsulates a reusable, named workflow the user can invoke from the CLI. Skills allow agents and users to compose multi-step automation without hardcoding individual commands.
 
 The initial motivation is to replace one-off CLI operations (e.g., manual backlog scoring) with a declarative skill-based approach: `chatroom skill activate <skill-name>`.
 
 ### 1.2 Problem Statement
 
-- Users regularly execute multi-step workflows (e.g., score all backlog items by complexity/value/priority) that currently require either multiple manual CLI commands or custom scripts.
+- Users regularly execute multi-step workflows (e.g., score all backlog items by complexity/value/priority). These currently require either multiple manual CLI commands or custom scripts.
 - There is no canonical way to define, share, or discover reusable workflows inside a chatroom.
 - There is no web UI integration for workflow management.
 
 ### 1.3 Goals
 
 1. **CLI invocation**: A user can run `chatroom skill activate <skill-name> --chatroom-id=<id> --role=<role>` to trigger a named, predefined workflow.
-2. **Backend as source of truth**: Skills are stored in the Convex backend and fetched by the CLI at runtime, so skills can be added/updated without CLI releases.
+2. **Backend as source of truth**: Skills are stored in the Convex backend and fetched by the CLI at runtime. Skills can therefore be added or updated without CLI releases.
 3. **Built-in skills**: Ship one built-in skill out of the box — `backlog-score` — which triggers an agent to score all unscored backlog items.
 4. **Future custom skills**: The data model must support user-created skills via the web UI (future phase, not in MVP scope).
 5. **Discovery**: A user can run `chatroom skill list --chatroom-id=<id>` to see available skills.
@@ -73,7 +73,7 @@ Available skills:
 
 - **Trigger**: CLI runs `chatroom skill activate backlog-score ...`
 - **Effect**: Posts a special message/task to the chatroom that instructs the planner agent to score all unscored backlog items
-- **Agent behavior**: The planner receives the skill activation as a structured task and executes the backlog-scoring workflow (querying unscored items, then calling `backlog score` for each)
+- **Agent behavior**: The planner receives the skill activation as a structured task and executes the backlog-scoring workflow. That workflow queries unscored items, then calls `backlog score` for each.
 
 ---
 
@@ -333,7 +333,7 @@ A missing root is skipped silently. Other read errors are reported as issues. A 
 
 1. **Builtins win.** An installed skill whose id matches a builtin is hidden and reported as `builtin-collision`.
 2. **First root wins.** When two roots contain the same id at different realpaths, the later one is reported as `shadowed`.
-3. **Same realpath is de-duplicated silently.** Only an accepted or shadowed entry claims a realpath, so a rejected alias (for example a symlink whose name doesn't match the frontmatter) never hides the real skill directory.
+3. **Same realpath is de-duplicated silently.** Only an accepted or shadowed entry claims a realpath. A rejected alias (for example a symlink whose name does not match the frontmatter) never hides the real skill directory.
 
 ### Validation
 
@@ -350,7 +350,7 @@ Invalid skills are not listed. They appear in the `Skipped installed skills:` se
 
 ### Listing
 
-`chatroom skill list` prints builtins under `Available skills:`, installed skills under `Installed skills (this machine):` (with each skill directory), and skipped skills under `Skipped installed skills:`. Every external field is sanitized before printing: ANSI sequences and control characters are stripped (OSC sequences end at BEL, ESC `\` or 8-bit ST), carriage returns and U+2028/U+2029 become newlines, and all Unicode default-ignorable characters plus U+FFF9–U+FFFB are stripped, except ALM, ZWNJ, ZWJ, LRM, RLM and VS16; runs of those are capped at 2. Single-line fields (description, directory, skipped path and detail, the not-found id) are collapsed to one line so a multi-line value can't forge rows; the activation body keeps its newlines.
+`chatroom skill list` prints builtins under `Available skills:` and installed skills under `Installed skills (this machine):` (with each skill directory). It prints skipped skills under `Skipped installed skills:`. Every external field is sanitized before printing. ANSI sequences and control characters are stripped (OSC sequences end at BEL, ESC `\` or 8-bit ST). Carriage returns and U+2028/U+2029 become newlines. All Unicode default-ignorable characters plus U+FFF9–U+FFFB are stripped, except ALM, ZWNJ, ZWJ, LRM, RLM and VS16. Runs of those are capped at 2. Single-line fields (description, directory, skipped path and detail, the not-found id) are collapsed to one line so a multi-line value cannot forge rows. The activation body keeps its newlines.
 
 ### Activation
 

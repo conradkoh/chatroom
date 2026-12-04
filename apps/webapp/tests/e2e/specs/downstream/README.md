@@ -9,7 +9,7 @@ Pre-push on fork remotes runs only `@downstream` specs; at least one downstream 
 1. Create specs in this folder with Playwright native tag `TAG_DOWNSTREAM` from `support/tags.ts`.
 2. Extend page objects from `pages/` or add fork-specific page objects in `pages/downstream/`.
 3. Reference `support/upstream-flows.ts` to see which routes are owned by the upstream template.
-4. When you modify an upstream-owned page route, update the corresponding upstream spec via a PR to the template — or override in your fork's downstream spec with a comment explaining the divergence.
+4. When you modify an upstream-owned page route, update the corresponding upstream spec via a PR to the template. Or override in your fork's downstream spec with a comment explaining the divergence.
 
 ## Filtering
 
