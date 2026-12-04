@@ -41,4 +41,6 @@ Use the official writing rules, dictionary, and word-count rules when you check 
 
 The prompt engineer checks the writing rules on each prompt change it designs. Record the shared rule that each affected role receives. Give the exact wording for any gap and a check for the new behavior. Implementers run the repository writing check and review the rendered text. Convert legacy text when you change it. Remove the corresponding baseline entries after conversion.
 
+From the repository root, run `bun scripts/check-writing-standard.ts`.
+
 The checker flags selected mechanical issues. Review vocabulary, meaning, and plain language as part of the text review.

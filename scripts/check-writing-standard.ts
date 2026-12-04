@@ -23,6 +23,8 @@ export type Baseline = Record<string, number>;
 
 type Findings = ReadonlyMap<string, readonly WritingRule[]>;
 type Fence = { readonly char: '`' | '~'; readonly length: number };
+/** A fence with the blockquote depth and list body indentation of the container it opened in. */
+type OpenFence = Fence & { readonly quoteDepth: number; readonly listIndent: number };
 
 const BASELINE_PATH = 'scripts/writing-standard-baseline.json';
 const UPDATE_FLAG = '--update-baseline';
@@ -31,11 +33,19 @@ const MAX_SENTENCE_WORDS = 25;
 
 /** Opening fence: optional indentation, a run of at least three backticks or tildes, info string. */
 const FENCE_OPENER = /^\s*(`{3,}|~{3,})(.*)$/;
+/** One blockquote marker at the start of a line, with at most three spaces of indentation. */
+const FENCE_QUOTE_MARKER = /^ {0,3}>[ \t]?/;
+/** A list marker and its padding when a fence follows it, such as `- ` or `1. `. */
+const LIST_FENCE_PREFIX = /^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]{1,4}(?=[`~])/;
 /** Delimiter row of a GFM table; it must contain a pipe so setext underlines do not match. */
 const TABLE_DELIMITER = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
+const THEMATIC_BREAK = /^ {0,3}(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/;
+const INDENTED_BLOCK = /^(?: {4}|\t)/;
 const INLINE_CODE = /(`+)[\s\S]*?(?<!`)\1(?!`)/g;
-/** Inline link destination such as `(https://example.com "title")`; the label before it is kept. */
-const LINK_DESTINATION = /\]\([^)\s]*(?:\s+"[^"]*")?\)/g;
+/** A character that can end a link destination at depth zero: a closing parenthesis or whitespace. */
+const DESTINATION_END = /[\s)]/;
+/** The close at a `)` or at whitespace: an optional double-quoted title, then the `)`. */
+const LINK_DESTINATION_CLOSE = /^(?:\)|\s+(?:"[^"]*"\s*)?\))/;
 const LINK_LABEL = /\[([^\]]*)\]/g;
 const BARE_URL = /(?:https?|ftp):\/\/[^\s<>]+|www\.[^\s<>]+/gi;
 const TRAILING_PUNCTUATION = /[.,;:!?)\]"'’]*$/;
@@ -69,19 +79,69 @@ function closesFence(line: string, fence: Fence): boolean {
   return trimmed.length >= fence.length && [...trimmed].every((char) => char === fence.char);
 }
 
-/** Advances the fence state past one line. A line inside or opening a fence is blank. */
-function scanFenceLine(line: string, fence: Fence | null): { blank: boolean; fence: Fence | null } {
-  if (fence !== null) {
-    return { blank: true, fence: closesFence(line, fence) ? null : fence };
+/** Removes `depth` blockquote markers, or returns `undefined` when the line lacks one. */
+function stripQuoteMarkers(line: string, depth: number): string | undefined {
+  let rest = line;
+  for (let level = 0; level < depth; level += 1) {
+    const marker = FENCE_QUOTE_MARKER.exec(rest);
+    if (marker === null) return undefined;
+    rest = rest.slice(marker[0].length);
   }
-  const opening = fenceOf(line);
+  return rest;
+}
+
+/** Removes every leading blockquote marker, counting them as the container depth. */
+function consumeQuoteMarkers(line: string): { rest: string; depth: number } {
+  const marker = FENCE_QUOTE_MARKER.exec(line);
+  if (marker === null) return { rest: line, depth: 0 };
+  const inner = consumeQuoteMarkers(line.slice(marker[0].length));
+  return { rest: inner.rest, depth: inner.depth + 1 };
+}
+
+/** The fence a line opens after any blockquote markers and list marker, or `null`. */
+function openFence(line: string): OpenFence | null {
+  const { rest, depth } = consumeQuoteMarkers(line);
+  const listIndent = LIST_FENCE_PREFIX.exec(rest)?.[0].length ?? 0;
+  const fence = fenceOf(rest.slice(listIndent));
+  return fence === null ? null : { ...fence, quoteDepth: depth, listIndent };
+}
+
+function leadingSpaces(text: string): number {
+  return text.length - text.trimStart().length;
+}
+
+/**
+ * The fence container body of one line, or `undefined` when the line leaves the container. A blank
+ * line stays in the container; a list fence keeps only lines indented to the list body.
+ */
+function fenceBody(line: string, fence: OpenFence): string | undefined {
+  const inside = stripQuoteMarkers(line, fence.quoteDepth);
+  if (inside === undefined || inside.trim() === '') return inside;
+  return leadingSpaces(inside) < fence.listIndent ? undefined : inside.slice(fence.listIndent);
+}
+
+/**
+ * Advances the fence state past one line. A line inside or opening a fence is blank. A line that
+ * leaves the container of an open fence closes that fence and is scanned as a new line.
+ */
+function scanFenceLine(
+  line: string,
+  fence: OpenFence | null
+): { blank: boolean; fence: OpenFence | null } {
+  if (fence !== null) {
+    const body = fenceBody(line, fence);
+    if (body !== undefined) {
+      return { blank: true, fence: closesFence(body, fence) ? null : fence };
+    }
+  }
+  const opening = openFence(line);
   return { blank: opening !== null, fence: opening };
 }
 
 /** Blanks fenced code blocks, keeping one blank line in place of each removed line. */
 function stripFencedCode(lines: readonly string[]): string[] {
   const kept: string[] = [];
-  let fence: Fence | null = null;
+  let fence: OpenFence | null = null;
   for (const line of lines) {
     const state = scanFenceLine(line, fence);
     kept.push(state.blank ? '' : line);
@@ -98,14 +158,37 @@ function isTableStart(lines: readonly string[], index: number): boolean {
   return (lines[index] ?? '').includes('|') && isTableDelimiter(lines[index + 1]);
 }
 
-function isTableRow(line: string | undefined): boolean {
-  return line !== undefined && line.trim() !== '' && line.includes('|');
+/** Column count of a GFM delimiter row such as `| --- | :-: |`. */
+function columnCount(delimiter: string): number {
+  return delimiter
+    .trim()
+    .replace(/^\||\|$/g, '')
+    .split('|').length;
+}
+
+/** Patterns for the block starts that end a one-column table body. */
+const BLOCK_STARTS: readonly RegExp[] = [
+  HEADING,
+  LIST_ITEM,
+  QUOTE_PREFIX,
+  THEMATIC_BREAK,
+  INDENTED_BLOCK,
+];
+
+/**
+ * A table body row. A row needs a pipe, except in a one-column table, where pipe-free text up to a
+ * blank line or a new block is still part of the table body.
+ */
+function isTableRow(line: string, columns: number): boolean {
+  if (line.trim() === '') return false;
+  return line.includes('|') || (columns === 1 && !BLOCK_STARTS.some((start) => start.test(line)));
 }
 
 /** Index of the first line after the table that starts at `start`. */
 function tableEnd(lines: readonly string[], start: number): number {
+  const columns = columnCount(lines[start + 1] ?? '');
   let end = start + 2;
-  while (isTableRow(lines[end])) end += 1;
+  while (isTableRow(lines[end] ?? '', columns)) end += 1;
   return end;
 }
 
@@ -161,10 +244,69 @@ function toUnits(lines: readonly string[]): string[] {
 // Prose findings
 // ---------------------------------------------------------------------------
 
+/** The index of the next destination character. An escaped parenthesis is two characters. */
+function nextDestinationIndex(unit: string, index: number): number {
+  const escaped = unit.charAt(index) === '\\' && /[()]/.test(unit.charAt(index + 1));
+  return index + (escaped ? 2 : 1);
+}
+
+/** The parenthesis depth after one destination character. */
+function nextDestinationDepth(char: string, depth: number): number {
+  if (char === '(') return depth + 1;
+  if (char === ')') return depth - 1;
+  return depth;
+}
+
+/** The offset after the destination's close, which starts at `index`, or `undefined` if invalid. */
+function destinationCloseEnd(unit: string, index: number): number | undefined {
+  const close = LINK_DESTINATION_CLOSE.exec(unit.slice(index));
+  return close === null ? undefined : index + close[0].length;
+}
+
+/**
+ * The offset just after the `)` that closes the inline link destination whose text starts at
+ * `start`, or `undefined` when the destination has no complete close or an invalid tail. Nested
+ * parentheses and escaped parentheses belong to the destination.
+ */
+function linkDestinationEnd(unit: string, start: number): number | undefined {
+  let depth = 0;
+  for (let index = start; index < unit.length; index = nextDestinationIndex(unit, index)) {
+    const char = unit.charAt(index);
+    if (depth === 0 && DESTINATION_END.test(char)) return destinationCloseEnd(unit, index);
+    depth = nextDestinationDepth(char, depth);
+  }
+  return undefined;
+}
+
+/**
+ * Removes each link destination, keeping the text up to and including its `]`. Text after the
+ * destination's true close is kept. A candidate without a valid close is kept as written.
+ */
+function stripLinkDestinations(unit: string): string {
+  let kept = '';
+  let copied = 0;
+  let search = 0;
+  for (
+    let opener = unit.indexOf('](', search);
+    opener !== -1;
+    opener = unit.indexOf('](', search)
+  ) {
+    const end = linkDestinationEnd(unit, opener + 2);
+    if (end === undefined) {
+      search = opener + 2;
+    } else {
+      kept += unit.slice(copied, opener + 1);
+      copied = end;
+      search = end;
+    }
+  }
+  return kept + unit.slice(copied);
+}
+
 /** Removes inline code, link destinations and bare URLs, keeping link labels and punctuation. */
 function stripNonProse(unit: string): string {
   const withoutCode = unit.replace(INLINE_CODE, ' ');
-  const withoutDestinations = withoutCode.replace(LINK_DESTINATION, ']');
+  const withoutDestinations = stripLinkDestinations(withoutCode);
   const withoutLabelBrackets = withoutDestinations.replace(LINK_LABEL, '$1');
   return withoutLabelBrackets.replace(BARE_URL, (match) => {
     return TRAILING_PUNCTUATION.exec(match)?.[0] ?? '';

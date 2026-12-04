@@ -271,6 +271,38 @@ describe('collectViolations', () => {
     expect(collectViolations('The shoulder, mayor, considerate, maybe.')).toEqual([]);
   });
 
+  it('skips a tilde fence inside a blockquote', () => {
+    const markdown = ['> ~~~', "> It doesn't compile.", '> ~~~'].join('\n');
+    expect(collectViolations(markdown)).toEqual([]);
+  });
+
+  it('resumes prose scanning after a fence opened on a list item', () => {
+    const markdown = [
+      '- ```text',
+      "  It doesn't compile.",
+      '  ```',
+      '',
+      'The team should review it.',
+    ].join('\n');
+    expect(collectViolations(markdown)).toEqual(['hedged-requirement-verb']);
+  });
+
+  it('skips a pipe-free row in a one-column table', () => {
+    const markdown = [
+      '| Result |',
+      '| --- |',
+      "It doesn't compile.",
+      '',
+      'The team should review it.',
+    ].join('\n');
+    expect(collectViolations(markdown)).toEqual(['hedged-requirement-verb']);
+  });
+
+  it('keeps the label of a link with balanced parentheses in its destination', () => {
+    const markdown = "Read [what doesn't work](https://example.test/article_(old)/should).";
+    expect(collectViolations(markdown)).toEqual(['contraction']);
+  });
+
   it('joins soft-wrapped lines and treats each list item as its own unit', () => {
     expect(collectViolations('Term\nshould wrap\nacross lines.')).toEqual([
       'hedged-requirement-verb',
