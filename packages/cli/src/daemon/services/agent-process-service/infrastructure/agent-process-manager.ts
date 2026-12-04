@@ -132,6 +132,29 @@ export type {
 } from '../../../../infrastructure/services/agent-lifecycle/agent-lifecycle-types.js';
 export type AgentSlotState = AgentProcessSlotState;
 
+/**
+ * Local interpretation of one in-memory slot at the stop-discovery boundary.
+ * The slot is a mutable runtime mirror, so discovery classifies it once instead
+ * of re-reading partial runtime fields in strict and best-effort consumers.
+ */
+type InMemoryStopDescriptor =
+  | { kind: 'placeholder' }
+  | { kind: 'idle_no_process' }
+  | { kind: 'ambiguous' }
+  | { kind: 'target'; pid: number; harness: AgentHarness; workingDir: string | undefined };
+
+/**
+ * A positive PID is a target in any state: an idle slot can still own a live
+ * process after a failed stop followed by a denied start reset the state
+ * without clearing the PID. Only harness-less slots fall back to persistence.
+ */
+function describeInMemoryStopSlot(slot: AgentSlot): InMemoryStopDescriptor {
+  const { harness, pid, state, workingDir } = slot;
+  if (!harness) return { kind: 'placeholder' };
+  if (pid !== undefined && pid > 0) return { kind: 'target', pid, harness, workingDir };
+  return state === AGENT_SLOT_STATE.IDLE ? { kind: 'idle_no_process' } : { kind: 'ambiguous' };
+}
+
 type AgentProcessManagerResetInput =
   | { readonly scope: 'chatroom'; readonly chatroomId: string }
   | { readonly scope: 'chatroom-role'; readonly chatroomId: string; readonly role: string };
@@ -885,26 +908,21 @@ export class AgentProcessManager {
 
     for (const { chatroomId: cid, role, slot } of this.listAllSlots()) {
       if (cid !== chatroomId) continue;
-      // A stop-intent placeholder has no harness and never claimed a process;
-      // discovery takes that process from the persisted record instead.
-      if (!slot.harness) continue;
-      const pid = slot.pid;
-      if (!pid || pid <= 0) {
-        // An idle slot with no pid owns no process.
-        if (slot.state === AGENT_SLOT_STATE.IDLE) continue;
+      const descriptor = describeInMemoryStopSlot(slot);
+      if (descriptor.kind === 'ambiguous') {
         // A non-idle slot with a harness and no pid is an ambiguous descriptor.
         if (strict) throw new Error(`invalid in-memory stop descriptor for ${role} in room ${cid}`);
         continue;
       }
-      // A positive pid is always captured, in any state: an idle slot can still
-      // hold a live process when a failed stop or denied start reset the state
-      // without clearing the pid.
+      // A stop-intent placeholder and an idle slot with no pid own no process;
+      // persistence is the remaining source for a placeholder's process.
+      if (descriptor.kind !== 'target') continue;
       addTarget({
         chatroomId: cid,
         role,
-        pid,
-        harness: slot.harness,
-        workingDir: slot.workingDir,
+        pid: descriptor.pid,
+        harness: descriptor.harness,
+        workingDir: descriptor.workingDir,
       });
     }
 

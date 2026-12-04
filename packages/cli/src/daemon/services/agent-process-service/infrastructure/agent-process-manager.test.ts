@@ -424,6 +424,8 @@ describe('AgentProcessManager', () => {
     await expect(
       manager.discoverStopTargets(CHATROOM_ID, { failureMode: 'strict' })
     ).rejects.toThrow(`invalid in-memory stop descriptor for ${ROLE} in room ${CHATROOM_ID}`);
+    // Best effort at the same public seam skips the ambiguous descriptor instead.
+    await expect(manager.discoverStopTargets(CHATROOM_ID)).resolves.toEqual([]);
   });
 
   test('stale scoped stop target does not notify or clear a replacement slot', async () => {
