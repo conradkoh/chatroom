@@ -65,10 +65,7 @@ describe('useChatroomTeamSwitch', () => {
       confirmation: 'if-idle',
     });
     expect(result.current.dialogProps.open).toBe(false);
-    expect(result.current.feedback).toEqual({
-      tone: 'info',
-      message: 'Team switched to Solo. Agents are stopping; start the new team when you are ready.',
-    });
+    expect(result.current.feedback).toBeNull();
   });
 
   it('stores the backend count and token, then confirms with that token', async () => {
@@ -94,7 +91,7 @@ describe('useChatroomTeamSwitch', () => {
     });
     await waitFor(() => expect(result.current.phase).toBe('idle'));
     expect(result.current.dialogProps.open).toBe(false);
-    expect(result.current.feedback?.tone).toBe('info');
+    expect(result.current.feedback).toBeNull();
   });
 
   it('cancel performs zero further writes', async () => {
@@ -192,8 +189,20 @@ describe('useChatroomTeamSwitch', () => {
     await act(async () => resolve(switched()));
   });
 
+  it.each([0, 1])(
+    'returns no feedback when all machines accepted and %i stops were queued',
+    async (stops) => {
+      mocks.updateTeam.mockResolvedValue(switched(0, stops));
+
+      const { result } = renderSwitch();
+      await act(async () => result.current.requestSwitch(TARGET));
+
+      expect(result.current.phase).toBe('idle');
+      expect(result.current.feedback).toBeNull();
+    }
+  );
+
   it.each([
-    [0, 1, 'Team switched to Solo. Agents are stopping; start the new team when you are ready.'],
     [
       1,
       1,
@@ -204,14 +213,13 @@ describe('useChatroomTeamSwitch', () => {
       1,
       'Team switched to Solo. Agents are stopping; 3 machines are unavailable, so no stop was queued for their agents and their statuses were cleared.',
     ],
-    [0, 0, 'Team switched to Solo. Start the new team when you are ready.'],
     [
       1,
       0,
       'Team switched to Solo. 1 machine is unavailable, so no stop was queued for its agents and its status was cleared.',
     ],
   ])(
-    'writes the notice for %i unavailable machine(s) and %i accepted stop(s)',
+    'writes the warning when %i machine(s) are unavailable and %i stop(s) were accepted',
     async (count, stops, expected) => {
       mocks.updateTeam.mockResolvedValue(switched(count, stops));
 
@@ -241,9 +249,10 @@ describe('useChatroomTeamSwitch', () => {
     expect(result.current.feedback?.message).toBe("Couldn't switch teams.");
   });
 
-  it('clears feedback on dismiss and on a new request', async () => {
-    mocks.updateTeam.mockResolvedValueOnce(switched());
-    mocks.updateTeam.mockResolvedValueOnce(switched());
+  it('clears feedback on dismiss and on a later quiet switch', async () => {
+    mocks.updateTeam.mockResolvedValueOnce(switched(1));
+    mocks.updateTeam.mockResolvedValueOnce(switched(1));
+    mocks.updateTeam.mockResolvedValueOnce(switched(0, 0));
 
     const { result } = renderSwitch();
     await act(async () => result.current.requestSwitch(TARGET));
@@ -254,6 +263,9 @@ describe('useChatroomTeamSwitch', () => {
 
     await act(async () => result.current.requestSwitch(TARGET));
     expect(result.current.feedback).not.toBeNull();
+
+    await act(async () => result.current.requestSwitch(TARGET));
+    expect(result.current.feedback).toBeNull();
   });
 
   it('ignores a late result after the chatroom changes', async () => {
@@ -267,7 +279,7 @@ describe('useChatroomTeamSwitch', () => {
     act(() => result.current.requestSwitch(TARGET));
     rerender({ chatroomId: 'room-2' });
 
-    await act(async () => resolve(switched()));
+    await act(async () => resolve(switched(1)));
 
     expect(result.current.phase).toBe('idle');
     expect(result.current.feedback).toBeNull();

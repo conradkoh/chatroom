@@ -179,7 +179,7 @@ describe('AgentSettingsModal team switch', () => {
     expect(mocks.updateTeam).toHaveBeenCalledTimes(1);
   });
 
-  it('confirm writes with the captured token and shows the notice under Save', async () => {
+  it('confirm writes with the captured token and finishes without feedback', async () => {
     mocks.updateTeam.mockResolvedValueOnce({
       outcome: 'confirmation_required',
       activeTeam: { teamStructureId: 'trio', updatedAt: 3 },
@@ -202,18 +202,14 @@ describe('AgentSettingsModal team switch', () => {
 
     fireEvent.click(screen.getByTestId('team-switch-confirm'));
 
-    await waitFor(() =>
-      expect(screen.getByTestId('team-settings-feedback')).toHaveTextContent(
-        'Team switched to Solo. Agents are stopping; start the new team when you are ready.'
-      )
-    );
+    await waitFor(() => expect(screen.queryByTestId('team-switch-dialog')).toBeNull());
+    expect(screen.queryByTestId('team-settings-feedback')).toBeNull();
     expect(mocks.updateTeam).toHaveBeenLastCalledWith({
       chatroomId: 'room-1',
       teamStructureId: 'solo',
       confirmation: 'confirmed',
       expectedTeam: { teamStructureId: 'trio', updatedAt: 3 },
     });
-    expect(screen.queryByTestId('team-switch-dialog')).toBeNull();
   });
 
   it('shows an inline Retry when the confirmed call throws, and retries it', async () => {
@@ -245,11 +241,28 @@ describe('AgentSettingsModal team switch', () => {
 
     fireEvent.click(screen.getByTestId('team-switch-retry'));
 
-    await waitFor(() =>
-      expect(screen.getByTestId('team-settings-feedback')).toHaveTextContent(
-        'Team switched to Solo.'
-      )
-    );
+    await waitFor(() => expect(screen.queryByTestId('team-switch-dialog')).toBeNull());
+    expect(screen.queryByTestId('team-settings-feedback')).toBeNull();
     expect(mocks.updateTeam).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps the unavailable-machine warning after a switch', async () => {
+    mocks.updateTeam.mockResolvedValue({
+      outcome: 'switched',
+      activeTeam: { teamStructureId: 'solo', updatedAt: 4 },
+      commandIds: [],
+      unavailableMachineCount: 1,
+      reassignedTaskCount: 0,
+      hadRunningOrStarting: false,
+      activeAgentCount: 0,
+    });
+
+    renderTeamTab();
+    selectSoloAndSave();
+
+    const feedback = await screen.findByTestId('team-settings-feedback');
+    expect(feedback).toHaveTextContent(
+      'Team switched to Solo. 1 machine is unavailable, so no stop was queued for its agents and its status was cleared.'
+    );
   });
 });

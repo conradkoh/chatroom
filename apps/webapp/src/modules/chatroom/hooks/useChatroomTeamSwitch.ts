@@ -51,32 +51,26 @@ function errorMessage(error: unknown): string {
 }
 
 /**
- * The notice written into the initiator's inline slot after a completed switch.
+ * Feedback for a completed switch that left unavailable machines behind.
  *
  * Unavailable (unregistered/foreign) machines never received a stop: no stop
  * was queued for them and their stale projections were cleared. They must not
- * be described as STOPPING or as reconnecting, because neither is true.
+ * be described as STOPPING or as reconnecting, because neither is true. When
+ * every machine accepted, the switch is silent and this returns null.
  */
-// fallow-ignore-next-line complexity
 function switchNotice(
   teamName: string,
   unavailableMachineCount: number,
   acceptedStopCount: number
-): string {
-  // Only claim a stop when at least one stop was actually queued. An idle
-  // switch (or one whose only machines were unavailable) has nothing stopping.
-  const head = `Team switched to ${teamName}.`;
-  const stopping = acceptedStopCount > 0 ? ' Agents are stopping;' : '';
-  if (unavailableMachineCount === 0) {
-    return acceptedStopCount > 0
-      ? `${head} Agents are stopping; start the new team when you are ready.`
-      : `${head} Start the new team when you are ready.`;
-  }
+): TeamSwitchFeedback | null {
+  if (unavailableMachineCount === 0) return null;
+
   const unavailable =
     unavailableMachineCount === 1
       ? '1 machine is unavailable, so no stop was queued for its agents and its status was cleared.'
       : `${unavailableMachineCount} machines are unavailable, so no stop was queued for their agents and their statuses were cleared.`;
-  return acceptedStopCount > 0 ? `${head}${stopping} ${unavailable}` : `${head} ${unavailable}`;
+  const stopping = acceptedStopCount > 0 ? ' Agents are stopping;' : '';
+  return { tone: 'info', message: `Team switched to ${teamName}.${stopping} ${unavailable}` };
 }
 
 /**
@@ -148,14 +142,9 @@ export function useChatroomTeamSwitch({
           return;
         }
         if (choice.outcome === 'switched') {
-          setFeedback({
-            tone: 'info',
-            message: switchNotice(
-              request.teamName,
-              choice.unavailableMachineCount,
-              choice.commandIds.length
-            ),
-          });
+          setFeedback(
+            switchNotice(request.teamName, choice.unavailableMachineCount, choice.commandIds.length)
+          );
           moveTo('idle');
           return;
         }
@@ -196,14 +185,13 @@ export function useChatroomTeamSwitch({
         if (generation !== generationRef.current) return;
         switch (result.outcome) {
           case 'switched':
-            setFeedback({
-              tone: 'info',
-              message: switchNotice(
+            setFeedback(
+              switchNotice(
                 target.request.teamName,
                 result.unavailableMachineCount,
                 result.commandIds.length
-              ),
-            });
+              )
+            );
             setPending(null);
             moveTo('idle');
             return;
