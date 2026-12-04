@@ -51,7 +51,7 @@ describe('product-manager guidance snapshots', () => {
     expect(guidance).toContain('scoping coding and development work in this repository');
     expect(guidance).not.toContain('product defaults');
     expect(guidance).not.toMatch(/never list/i);
-    expect(guidance).toContain('(a) **ambiguous or insufficient request:**');
+    expect(guidance).toContain('(a) **ambiguous or insufficient request.**');
     expect(guidance).toContain('(b) **destructive risk:**');
     expect(guidance).not.toContain('belong to the user');
     expect(guidance).not.toContain('List every open question for the user');

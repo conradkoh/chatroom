@@ -56,7 +56,7 @@ ${cliCommand(cli, 'register-agent', `--chatroom-id="${chatroomId}" --role="${rol
 \`\`\`
 
 ### Get Next Task
-Listen for incoming tasks assigned to your role. A foreground \`get-next-task\` blocks until the user or team message is ready, then resolves with that message as a chatroom task—treat the message content as the source of truth for what to do.
+Listen for incoming tasks assigned to your role. A foreground \`get-next-task\` blocks until the user or team message is ready, then resolves with that message as a chatroom task. Treat the message content as the source of truth for what to do.
 
 \`\`\`bash
 ${cliCommand(cli, 'get-next-task', `--chatroom-id="${chatroomId}" --role="${role}"`)}

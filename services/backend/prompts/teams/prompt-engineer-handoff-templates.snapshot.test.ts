@@ -97,7 +97,7 @@ describe('prompt-engineer handoff template snapshots', () => {
     const section = template.slice(start, end);
 
     expect(section).toContain(
-      'write exactly `None observed.` when the change crosses no role boundary'
+      'Write exactly `None observed.` when the change crosses no role boundary'
     );
   });
 });

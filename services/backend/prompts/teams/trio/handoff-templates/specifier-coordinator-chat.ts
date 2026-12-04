@@ -16,7 +16,7 @@ import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contra
 export function getSpecifierCoordinatorChatTemplate(_query: HandoffTemplateQuery): string {
   return `Instructions (not part of the message): chat response for the coordinator —
 \`\`\`markdown
-<write only the concise status the coordinator needs: what this package delivered, status (delivered | partial | blocked), blockers, and decisions it must make; do not add handoff XML sections, proofs, or report headings>
+<write only the concise status the coordinator needs: what this package delivered, status (delivered | partial | blocked), blockers, and decisions it must make. Do not add handoff XML sections, proofs, or report headings>
 
 Plan phases: <Plan ID or None>; met <Pn…>; not met <Pn…>
 \`\`\``;

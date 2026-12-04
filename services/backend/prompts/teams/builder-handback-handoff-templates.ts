@@ -27,7 +27,7 @@ function getVerificationKindTimingRow(kind: VerificationKind): string {
 /** Timing rows: one per activity, so an activity that did not happen is written `not run`, never omitted. */
 function getTimingReportSection(): string {
   return `## Timing report
-<!-- REQUIRED. Record the wall-clock duration of each activity you performed, as m:ss or h:mm:ss. Measure with timestamps (for example \`date +%s\` before and after each step). Write \`not run\` for an activity you did not perform and \`not applicable\` when it does not apply to this brief. Do not omit a row. Typecheck and lint always run, so record their duration; if either cannot run, it is a blocker under \`## Blockers / questions\`, not a \`not run\` row. -->
+<!-- REQUIRED. Record the wall-clock duration of each activity you performed, as m:ss or h:mm:ss. Measure with timestamps (for example \`date +%s\` before and after each step). Write \`not run\` for an activity you did not perform and \`not applicable\` when it does not apply to this brief. Do not omit a row. Typecheck and lint always run, so record their duration. If either cannot run, it is a blocker under \`## Blockers / questions\`, not a \`not run\` row. -->
 <!-- Ordering: sort the rows that have a duration by duration, descending, so the slowest activity is the first data row. Put each \`not run\` and \`not applicable\` row after the timed rows, in the order listed here. Keep \`Total\` as the last row. Replace the Other activity row with one row per other activity you performed, or with \`| Other activities | not applicable |\` when there were none. -->
 | Activity | Duration |
 |---|---|
@@ -46,7 +46,7 @@ Slowest activity and why: <activity name, then one phrase why it was slowest>`;
 function getAnomaliesSection(): string {
   return `## Anomalies
 ${getHandoffNotApplicableSectionComment(
-  'List each anomaly you hit during the run, such as a flaky or retried test, a nondeterministic failure, an unexpected test failure, or an environment or tooling problem; for each one, give the observed evidence (the command, the exact error or failing assertion, and how many runs failed or passed) and a proposed fix, or state why no fix is proposed'
+  'List each anomaly you hit during the run. Examples are a flaky or retried test, a nondeterministic failure, an unexpected test failure, or an environment or tooling problem. For each one, give the observed evidence (the command, the exact error or failing assertion, and how many runs failed or passed). Also give a proposed fix, or state why no fix is proposed'
 )}
 - <anomaly>: <observed evidence>; proposed fix: <fix, or "none proposed: <reason>">`;
 }

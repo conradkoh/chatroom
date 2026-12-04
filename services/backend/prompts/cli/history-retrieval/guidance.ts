@@ -28,7 +28,7 @@ export function getHistoryRetrievalGuidance(params: HistoryRetrievalGuidancePara
 
 **If sources disagree:** \`messages download\` is authoritative for message content.
 
-**Navigating pages:** \`--before=<n>\` adds n earlier pages, \`--after=<n>\` adds n later pages, and \`--page-id=<id>\` starts from a page you picked in the \`messages pages\` output (default: latest). Example: \`${selectedCmd}\` adds the page after it.
+**Navigating pages:** \`--before=<n>\` adds n earlier pages and \`--after=<n>\` adds n later pages. \`--page-id=<id>\` starts from a page you picked in the \`messages pages\` output (default: latest). Example: \`${selectedCmd}\` adds the page after it.
 
 **Truncation:** if output shows \`truncated=true\`, re-run with the \`--max-messages\` value the hint prints.
 

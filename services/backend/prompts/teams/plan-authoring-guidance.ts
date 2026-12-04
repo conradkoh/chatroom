@@ -3,7 +3,7 @@
  *
  * A plan is optional and only the architect publishes one. The coordinator asks
  * for one only when the user asked for a plan or the work is ordered by a
- * release; the architect publishes it before its handoff.
+ * release. The architect publishes it before its handoff.
  */
 
 import { PLAN_AUTHOR_ROLE } from '../../src/domain/entities/document';
@@ -34,7 +34,7 @@ export function getPlanAuthoringInstruction(query: HandoffTemplateQuery): string
     role: PLAN_AUTHOR_ROLE,
   });
 
-  return `When the request says \`Plan: required\`: after the design is complete and BEFORE you run \`handoff\` (publishing needs an active task), run \`${cliCommand(exampleCli, 'plan', 'view-template')}\`, fill it with ordered phases (each phase is a deliverable the coordinator can place in a package; a package carries one or more phases, and a phase is never split across packages; Sources cite the request and your design), publish it with the command below, and write \`Plan ID: <planId>\` as the first line of \`## Summary\`. Do not publish otherwise.
+  return `When the request says \`Plan: required\`: after the design is complete and BEFORE you run \`handoff\` (publishing needs an active task), run \`${cliCommand(exampleCli, 'plan', 'view-template')}\`. Fill it with ordered phases. Each phase is a deliverable the coordinator can place in a package. A package carries one or more phases, and a phase is never split across packages. The Sources section cites the request and your design. Publish it with the command below, and write \`Plan ID: <planId>\` as the first line of \`## Summary\`. Do not publish otherwise.
 
 \`\`\`bash
 ${publishCommand}

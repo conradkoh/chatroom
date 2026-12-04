@@ -387,7 +387,7 @@ chatroom handoff --chatroom-id="audit" --role="architect" --next-role="triage"
           teamId: 'trio',
           fromRole: 'coordinator',
           toRole: 'specifier',
-          tokens: ['## Documents', "cite each specialist's document as `<id>@<version>`"],
+          tokens: ['## Documents', "Cite each specialist's document as `<id>@<version>`"],
         },
         {
           pair: 'trio: specifier → builder',

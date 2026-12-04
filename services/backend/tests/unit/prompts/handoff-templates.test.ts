@@ -250,18 +250,18 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
       - <step 2: concrete artifact or outcome>
 
       ## Proof of Principles
-      <!-- REQUIRED: Complete every principle below. Write an explanation for each, or write exactly "Not Applicable." with no explanation when the principle does not apply — do not omit this section or skip any principle bullet. -->
+      <!-- REQUIRED: Complete every principle below. Write an explanation for each, or write exactly "Not Applicable." with no explanation when the principle does not apply. Do not omit this section or skip any principle bullet. -->
       - **Semantic Consistency:** <how this work demonstrates semantic consistency, or exactly "Not Applicable.">
       <!-- Semantic Consistency: the organization of the code, the code and the functionality of the code use a consistent and well maintained set of terms. -->
 
       - **Organization & Maintainability:** <how this work demonstrates organization & maintainability, or exactly "Not Applicable.">
-      <!-- Organization & Maintainability: a small change in requirements should result in a small change in code in a small number of files and folders. -->
+      <!-- Organization & Maintainability: a small change in requirements must result in a small change in code in a small number of files and folders. -->
 
       - **Reducing Optionality:** <how this work demonstrates reducing optionality, or exactly "Not Applicable.">
       <!-- Reducing Optionality: code contains the minimum number of code paths to support the functionality required presently. -->
 
       - **Static Evaluability and Provability:** <how this work demonstrates static evaluability and provability, or exactly "Not Applicable.">
-      <!-- Static Evaluability and Provability: the system's behavior should be provably correct by looking at the source code, then automated tests, then manual tests, in this order. -->
+      <!-- Static Evaluability and Provability: the system's behavior must be provably correct by looking at the source code, then automated tests, then manual tests, in this order. -->
 
       - **No Revisit:** <how this work demonstrates no revisit, or exactly "Not Applicable.">
       <!-- No Revisit: implemented in a way so the user does not have to revisit this implementation again. -->
@@ -270,7 +270,7 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
       <!-- Leave It Better: leave the code in a slightly better state than before when touching files. -->
 
       - **Documented Constraints:** <how this work demonstrates documented constraints, or exactly "Not Applicable.">
-      <!-- Documented Constraints: the code written should also have documentation in comments that indicate the constraints that the code satisfies. -->
+      <!-- Documented Constraints: the code written must also have documentation in comments that indicate the constraints that the code satisfies. -->
 
       ## Proof of Completion
       <!-- Entry-point proof-of-completion workflow — run before filling this section:
@@ -298,7 +298,7 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
 
       ## Backlog Pending User Review Confirmation
       <!-- REQUIRED. Complete the attestation if no backlog items apply, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-      - [ ] I confirm that every backlog item implemented in this work has been moved to \`pending_user_review\` via \`chatroom backlog mark-for-review\` after the feature was verified end-to-end and a PR was raised for user review
+      - [ ] I confirm that every backlog item implemented in this work has been moved to \`pending_user_review\` via \`chatroom backlog mark-for-review\`. I also confirm that the feature was verified end-to-end and a PR was raised for user review before that move
       - PR URL(s): <link to PR(s)>
 
       ## Code Change Verification
@@ -333,7 +333,7 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
       <!-- REQUIRED. List tech debt, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
       <!-- Severity: prefix each Tech Debt and Unresolved Decision bullet with [high], [medium], or [low] -->
       - [high] <critical issue — blocks correctness, security, or release>
-      - [medium] <meaningful debt — should address soon>
+      - [medium] <meaningful debt — address soon>
       - [low] <minor cleanup — nice to have>
       - <issues noticed but intentionally left out of scope of this change>
 
@@ -341,7 +341,7 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
       <!-- REQUIRED. List open decisions needing user input if none, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
       <!-- Severity: prefix each Tech Debt and Unresolved Decision bullet with [high], [medium], or [low] -->
       - [high] <critical issue — blocks correctness, security, or release>
-      - [medium] <meaningful debt — should address soon>
+      - [medium] <meaningful debt — address soon>
       - [low] <minor cleanup — nice to have>
       - <decision or question — options considered, recommendation if any>
       <Carry forward decisions still open from earlier handoffs in this chatroom. Remove items the user has resolved. Do not decide on the user's behalf unless they explicitly asked you to.>
@@ -381,18 +381,18 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
       <!-- Role guidance is static for your role and does not change between tasks. Run once if needed: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="000000000000010002chatroom_rooms" --role="builder"\`. You do not need to re-read it on every task if you have already read it once. -->
 
       ## Proof of Principles
-      <!-- REQUIRED: Complete every principle below. Write an explanation for each, or write exactly "Not Applicable." with no explanation when the principle does not apply — do not omit this section or skip any principle bullet. -->
+      <!-- REQUIRED: Complete every principle below. Write an explanation for each, or write exactly "Not Applicable." with no explanation when the principle does not apply. Do not omit this section or skip any principle bullet. -->
       - **Semantic Consistency:** <how this work demonstrates semantic consistency, or exactly "Not Applicable.">
       <!-- Semantic Consistency: the organization of the code, the code and the functionality of the code use a consistent and well maintained set of terms. -->
 
       - **Organization & Maintainability:** <how this work demonstrates organization & maintainability, or exactly "Not Applicable.">
-      <!-- Organization & Maintainability: a small change in requirements should result in a small change in code in a small number of files and folders. -->
+      <!-- Organization & Maintainability: a small change in requirements must result in a small change in code in a small number of files and folders. -->
 
       - **Reducing Optionality:** <how this work demonstrates reducing optionality, or exactly "Not Applicable.">
       <!-- Reducing Optionality: code contains the minimum number of code paths to support the functionality required presently. -->
 
       - **Static Evaluability and Provability:** <how this work demonstrates static evaluability and provability, or exactly "Not Applicable.">
-      <!-- Static Evaluability and Provability: the system's behavior should be provably correct by looking at the source code, then automated tests, then manual tests, in this order. -->
+      <!-- Static Evaluability and Provability: the system's behavior must be provably correct by looking at the source code, then automated tests, then manual tests, in this order. -->
 
       - **No Revisit:** <how this work demonstrates no revisit, or exactly "Not Applicable.">
       <!-- No Revisit: implemented in a way so the user does not have to revisit this implementation again. -->
@@ -401,7 +401,7 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
       <!-- Leave It Better: leave the code in a slightly better state than before when touching files. -->
 
       - **Documented Constraints:** <how this work demonstrates documented constraints, or exactly "Not Applicable.">
-      <!-- Documented Constraints: the code written should also have documentation in comments that indicate the constraints that the code satisfies. -->
+      <!-- Documented Constraints: the code written must also have documentation in comments that indicate the constraints that the code satisfies. -->
 
       ## Proof of Completion
       - [ ] I confirm the delegation brief is fully met: all (Required) files done, verified end-to-end, acceptance criteria pass
@@ -422,7 +422,7 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
       - \`e2e\` — <ran: command → result | not run: reason | not applicable: the brief's reason>
 
       ## Timing report
-      <!-- REQUIRED. Record the wall-clock duration of each activity you performed, as m:ss or h:mm:ss. Measure with timestamps (for example \`date +%s\` before and after each step). Write \`not run\` for an activity you did not perform and \`not applicable\` when it does not apply to this brief. Do not omit a row. Typecheck and lint always run, so record their duration; if either cannot run, it is a blocker under \`## Blockers / questions\`, not a \`not run\` row. -->
+      <!-- REQUIRED. Record the wall-clock duration of each activity you performed, as m:ss or h:mm:ss. Measure with timestamps (for example \`date +%s\` before and after each step). Write \`not run\` for an activity you did not perform and \`not applicable\` when it does not apply to this brief. Do not omit a row. Typecheck and lint always run, so record their duration. If either cannot run, it is a blocker under \`## Blockers / questions\`, not a \`not run\` row. -->
       <!-- Ordering: sort the rows that have a duration by duration, descending, so the slowest activity is the first data row. Put each \`not run\` and \`not applicable\` row after the timed rows, in the order listed here. Keep \`Total\` as the last row. Replace the Other activity row with one row per other activity you performed, or with \`| Other activities | not applicable |\` when there were none. -->
       | Activity | Duration |
       |---|---|
@@ -441,7 +441,7 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
       Slowest activity and why: <activity name, then one phrase why it was slowest>
 
       ## Anomalies
-      <!-- REQUIRED. List each anomaly you hit during the run, such as a flaky or retried test, a nondeterministic failure, an unexpected test failure, or an environment or tooling problem; for each one, give the observed evidence (the command, the exact error or failing assertion, and how many runs failed or passed) and a proposed fix, or state why no fix is proposed, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
+      <!-- REQUIRED. List each anomaly you hit during the run. Examples are a flaky or retried test, a nondeterministic failure, an unexpected test failure, or an environment or tooling problem. For each one, give the observed evidence (the command, the exact error or failing assertion, and how many runs failed or passed). Also give a proposed fix, or state why no fix is proposed, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
       - <anomaly>: <observed evidence>; proposed fix: <fix, or "none proposed: <reason>">
 
       ## Blockers / questions
@@ -471,9 +471,9 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
 
       **Delegation Brief** — paste into the handoff message. Include every field that applies. **Omit fields that do not apply** — do not write \`Not Applicable\` as filler.
 
-      **Before you delegate:** if this slice introduces anything not yet grounded in the repository (a new library, API, external platform behavior, or an unresolved choice that depends on missing facts), hand off to \`researcher\` first and delegate only after its brief returns. Skip this when the \`researcher\` template's skip condition applies. The \`researcher\` handoff template defines the criteria.
+      **Before you delegate:** if this slice introduces anything not yet grounded in the repository (a new library, API, external platform behavior, or an unresolved choice that depends on missing facts), hand off to \`researcher\` first. Delegate only after its brief returns. Skip this when the \`researcher\` template's skip condition applies. The \`researcher\` handoff template defines the criteria.
 
-      **Bug fixes:** if this slice fixes a reported bug, delegate only after a \`triage\` report for that bug has returned, and build the brief from its root cause and proposed fix. The \`triage\` handoff template defines the investigation.
+      **Bug fixes:** if this slice fixes a reported bug, delegate only after a \`triage\` report for that bug has returned. Build the brief from its root cause and proposed fix. The \`triage\` handoff template defines the investigation.
 
       **Division of labor:** Clear the architecture gate before delegating work that needs an architect recommendation. You (planner) own slicing and sequencing of builder work. The UI/UX engineer owns UI/UX design. Include its target markup, classes, styles, and screen and flow drawings in UI implementation briefs; the builder implements the components.
 
@@ -481,7 +481,7 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
 
       **Test seams:** Fill \`## Test seams\` in the brief body for each behavior the slice changes. See the \`test-seam\` glossary term for what a seam is.
 
-      Guidance for you (not part of the message): Keep one slice ≈ one focused review surface. Delegate slices incrementally — one at a time, not all at once. In the brief body, set the \`## Verification flags\` scope to \`focused\` for each slice and to \`round-final\` for the final slice, which runs the full pass once.
+      Guidance for you (not part of the message): Keep one slice ≈ one focused review surface. Delegate slices incrementally — one at a time, not all at once. In the brief body, set the \`## Verification flags\` scope to \`focused\` for each slice. Set it to \`round-final\` for the final slice, which runs the full pass once.
 
       \`\`\`\`markdown
       ## Summary
@@ -498,7 +498,7 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
       - Each builder delegation starts a fresh session automatically — the builder does not continue prior context.
 
       ## Files to implement (exhaustive, file-level)
-      List **every** file in this slice. Mark each file **(Required)** or **(Optional)** — all Required files must land before PR. For each file, state the exact change and paste the code the builder should match (no guessing).
+      List **every** file in this slice. Mark each file **(Required)** or **(Optional)** — all Required files must land before PR. For each file, state the exact change and paste the code the builder must match (no guessing).
       <!-- File references (clickable in workspace UI): use repo-relative paths with a file extension — e.g. \`src/path/to/foo.ts\` or [src/foo.ts](src/foo.ts). Avoid absolute paths, file:// prefixes, and paths without / or extension. -->
 
       ### \`src/path/to/file.ts\`
@@ -544,13 +544,13 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
       Mark each kind \`required\` or \`not applicable: <reason>\`. The builder runs every \`required\` kind with the command shown, always runs typecheck and lint, and records each \`not applicable\` kind in its hand-back.
       Scope: <\`focused\` | \`round-final\`> — replace the placeholder with this brief's scope and keep only that definition below.
       - \`focused\` — each run covers only the test files and workspaces that touch this brief's files.
-      - \`round-final\` — each run covers the full scope: the full unit suite and full integration suite of every workspace this brief changed, typecheck and lint of those workspaces (lint across the whole repository), and every e2e spec this brief affects.
+      - \`round-final\` — each run covers the full scope: the full unit suite and full integration suite of every workspace this brief changed. The run also includes typecheck and lint of those workspaces (lint across the whole repository), and every e2e spec this brief affects.
       - \`typecheck\` — **required**. Lightweight: the builder always runs it, so never mark it \`not applicable\`. Command: \`<typecheck command>\`
       - \`lint\` — **required**. Lightweight: the builder always runs it, so never mark it \`not applicable\`. Command: \`<lint command>\`
       - \`unit tests\` — **required** or **not applicable: <reason>**. Command: \`<unit test command> <test files in scope>\`
       - \`integration tests\` — **required** or **not applicable: <reason>**. Command: \`<integration test command> <integration specs in scope>\`
       - \`e2e\` — **required** or **not applicable: <reason>**. Command: \`<e2e test command> <specs in scope>\`
-      \`<workspace>\` and \`<package>\` are placeholders: replace them with the project's own directory and package name. Take every other command, flag, and file list from the target repository's package scripts or its agent guidance files, and do not hand off the brief while it still contains a \`<…>\` placeholder.
+      \`<workspace>\` and \`<package>\` are placeholders: replace them with the project's own directory and package name. Take every other command, flag, and file list from the target repository's package scripts or its agent guidance files. Do not hand off the brief while it still contains a \`<…>\` placeholder.
 
       ## What to avoid
       - <anti-patterns, recurring mistakes, or scope creep for this slice — be explicit>
@@ -594,9 +594,9 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
 
       **Delegation Brief** — paste into the handoff message. Include every field that applies. **Omit fields that do not apply** — do not write \`Not Applicable\` as filler.
 
-      **Before you delegate:** if this slice introduces anything not yet grounded in the repository (a new library, API, external platform behavior, or an unresolved choice that depends on missing facts), hand off to \`researcher\` first and delegate only after its brief returns. Skip this when the \`researcher\` template's skip condition applies. The \`researcher\` handoff template defines the criteria.
+      **Before you delegate:** if this slice introduces anything not yet grounded in the repository (a new library, API, external platform behavior, or an unresolved choice that depends on missing facts), hand off to \`researcher\` first. Delegate only after its brief returns. Skip this when the \`researcher\` template's skip condition applies. The \`researcher\` handoff template defines the criteria.
 
-      **Bug fixes:** if this slice fixes a reported bug, delegate only after a \`triage\` report for that bug has returned, and build the brief from its root cause and proposed fix. The \`triage\` handoff template defines the investigation.
+      **Bug fixes:** if this slice fixes a reported bug, delegate only after a \`triage\` report for that bug has returned. Build the brief from its root cause and proposed fix. The \`triage\` handoff template defines the investigation.
 
       **Division of labor:** Clear the architecture gate before delegating work that needs an architect recommendation. You (planner) own slicing and sequencing of builder work. The UI/UX engineer owns UI/UX design. Include its target markup, classes, styles, and screen and flow drawings in UI implementation briefs; the builder implements the components.
 
@@ -604,7 +604,7 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
 
       **Test seams:** Fill \`## Test seams\` in the brief body for each behavior the slice changes. See the \`test-seam\` glossary term for what a seam is.
 
-      Guidance for you (not part of the message): Keep one slice ≈ one focused review surface. Delegate slices incrementally — one at a time, not all at once. In the brief body, set the \`## Verification flags\` scope to \`focused\` for each slice and to \`round-final\` for the final slice, which runs the full pass once.
+      Guidance for you (not part of the message): Keep one slice ≈ one focused review surface. Delegate slices incrementally — one at a time, not all at once. In the brief body, set the \`## Verification flags\` scope to \`focused\` for each slice. Set it to \`round-final\` for the final slice, which runs the full pass once.
 
       \`\`\`\`markdown
       ## Summary
@@ -621,7 +621,7 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
       - Each builder delegation starts a fresh session automatically — the builder does not continue prior context.
 
       ## Files to implement (exhaustive, file-level)
-      List **every** file in this slice. Mark each file **(Required)** or **(Optional)** — all Required files must land before PR. For each file, state the exact change and paste the code the builder should match (no guessing).
+      List **every** file in this slice. Mark each file **(Required)** or **(Optional)** — all Required files must land before PR. For each file, state the exact change and paste the code the builder must match (no guessing).
       <!-- File references (clickable in workspace UI): use repo-relative paths with a file extension — e.g. \`src/path/to/foo.ts\` or [src/foo.ts](src/foo.ts). Avoid absolute paths, file:// prefixes, and paths without / or extension. -->
 
       ### \`src/path/to/file.ts\`
@@ -667,13 +667,13 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
       Mark each kind \`required\` or \`not applicable: <reason>\`. The builder runs every \`required\` kind with the command shown, always runs typecheck and lint, and records each \`not applicable\` kind in its hand-back.
       Scope: <\`focused\` | \`round-final\`> — replace the placeholder with this brief's scope and keep only that definition below.
       - \`focused\` — each run covers only the test files and workspaces that touch this brief's files.
-      - \`round-final\` — each run covers the full scope: the full unit suite and full integration suite of every workspace this brief changed, typecheck and lint of those workspaces (lint across the whole repository), and every e2e spec this brief affects.
+      - \`round-final\` — each run covers the full scope: the full unit suite and full integration suite of every workspace this brief changed. The run also includes typecheck and lint of those workspaces (lint across the whole repository), and every e2e spec this brief affects.
       - \`typecheck\` — **required**. Lightweight: the builder always runs it, so never mark it \`not applicable\`. Command: \`<typecheck command>\`
       - \`lint\` — **required**. Lightweight: the builder always runs it, so never mark it \`not applicable\`. Command: \`<lint command>\`
       - \`unit tests\` — **required** or **not applicable: <reason>**. Command: \`<unit test command> <test files in scope>\`
       - \`integration tests\` — **required** or **not applicable: <reason>**. Command: \`<integration test command> <integration specs in scope>\`
       - \`e2e\` — **required** or **not applicable: <reason>**. Command: \`<e2e test command> <specs in scope>\`
-      \`<workspace>\` and \`<package>\` are placeholders: replace them with the project's own directory and package name. Take every other command, flag, and file list from the target repository's package scripts or its agent guidance files, and do not hand off the brief while it still contains a \`<…>\` placeholder.
+      \`<workspace>\` and \`<package>\` are placeholders: replace them with the project's own directory and package name. Take every other command, flag, and file list from the target repository's package scripts or its agent guidance files. Do not hand off the brief while it still contains a \`<…>\` placeholder.
 
       ## What to avoid
       - <anti-patterns, recurring mistakes, or scope creep for this slice — be explicit>
@@ -742,18 +742,18 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
       - <step 2: concrete artifact or outcome>
 
       ## Proof of Principles
-      <!-- REQUIRED: Complete every principle below. Write an explanation for each, or write exactly "Not Applicable." with no explanation when the principle does not apply — do not omit this section or skip any principle bullet. -->
+      <!-- REQUIRED: Complete every principle below. Write an explanation for each, or write exactly "Not Applicable." with no explanation when the principle does not apply. Do not omit this section or skip any principle bullet. -->
       - **Semantic Consistency:** <how this work demonstrates semantic consistency, or exactly "Not Applicable.">
       <!-- Semantic Consistency: the organization of the code, the code and the functionality of the code use a consistent and well maintained set of terms. -->
 
       - **Organization & Maintainability:** <how this work demonstrates organization & maintainability, or exactly "Not Applicable.">
-      <!-- Organization & Maintainability: a small change in requirements should result in a small change in code in a small number of files and folders. -->
+      <!-- Organization & Maintainability: a small change in requirements must result in a small change in code in a small number of files and folders. -->
 
       - **Reducing Optionality:** <how this work demonstrates reducing optionality, or exactly "Not Applicable.">
       <!-- Reducing Optionality: code contains the minimum number of code paths to support the functionality required presently. -->
 
       - **Static Evaluability and Provability:** <how this work demonstrates static evaluability and provability, or exactly "Not Applicable.">
-      <!-- Static Evaluability and Provability: the system's behavior should be provably correct by looking at the source code, then automated tests, then manual tests, in this order. -->
+      <!-- Static Evaluability and Provability: the system's behavior must be provably correct by looking at the source code, then automated tests, then manual tests, in this order. -->
 
       - **No Revisit:** <how this work demonstrates no revisit, or exactly "Not Applicable.">
       <!-- No Revisit: implemented in a way so the user does not have to revisit this implementation again. -->
@@ -762,7 +762,7 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
       <!-- Leave It Better: leave the code in a slightly better state than before when touching files. -->
 
       - **Documented Constraints:** <how this work demonstrates documented constraints, or exactly "Not Applicable.">
-      <!-- Documented Constraints: the code written should also have documentation in comments that indicate the constraints that the code satisfies. -->
+      <!-- Documented Constraints: the code written must also have documentation in comments that indicate the constraints that the code satisfies. -->
 
       ## Proof of Completion
       <!-- Entry-point proof-of-completion workflow — run before filling this section:
@@ -790,7 +790,7 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
 
       ## Backlog Pending User Review Confirmation
       <!-- REQUIRED. Complete the attestation if no backlog items apply, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-      - [ ] I confirm that every backlog item implemented in this work has been moved to \`pending_user_review\` via \`chatroom backlog mark-for-review\` after the feature was verified end-to-end and a PR was raised for user review
+      - [ ] I confirm that every backlog item implemented in this work has been moved to \`pending_user_review\` via \`chatroom backlog mark-for-review\`. I also confirm that the feature was verified end-to-end and a PR was raised for user review before that move
       - PR URL(s): <link to PR(s)>
 
       ## Code Change Verification
@@ -825,7 +825,7 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
       <!-- REQUIRED. List tech debt, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
       <!-- Severity: prefix each Tech Debt and Unresolved Decision bullet with [high], [medium], or [low] -->
       - [high] <critical issue — blocks correctness, security, or release>
-      - [medium] <meaningful debt — should address soon>
+      - [medium] <meaningful debt — address soon>
       - [low] <minor cleanup — nice to have>
       - <issues noticed but intentionally left out of scope of this change>
 
@@ -833,7 +833,7 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
       <!-- REQUIRED. List open decisions needing user input if none, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
       <!-- Severity: prefix each Tech Debt and Unresolved Decision bullet with [high], [medium], or [low] -->
       - [high] <critical issue — blocks correctness, security, or release>
-      - [medium] <meaningful debt — should address soon>
+      - [medium] <meaningful debt — address soon>
       - [low] <minor cleanup — nice to have>
       - <decision or question — options considered, recommendation if any>
       <Carry forward decisions still open from earlier handoffs in this chatroom. Remove items the user has resolved. Do not decide on the user's behalf unless they explicitly asked you to.>

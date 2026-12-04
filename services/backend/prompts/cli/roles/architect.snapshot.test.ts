@@ -50,10 +50,10 @@ describe('architect guidance snapshots', () => {
     });
 
     expectFragmentsInOrder(guidance, [
-      'Before writing the design, classify the task from the request and repository evidence as a narrow bug fix in understood code',
+      'Before writing the design, classify the task from the request and repository evidence. The classes are a narrow bug fix in understood code',
       'a bug or small change blocked by a foundational weakness',
       'a contract/API/schema change',
-      'or a large or ambiguous change. Cite the evidence for the classification.',
+      'The final class is a large or ambiguous change. Cite the evidence for the classification.',
     ]);
   });
 

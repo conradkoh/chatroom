@@ -44,7 +44,7 @@ When the user or team is ready, your blocking \`get-next-task\` resolves and del
 
 The harness delivers the next chatroom task only through a single foreground \`get-next-task\` that blocks as a tool call. After completing work and handing off, that blocking listener is what keeps you connected to your team.
 
-Exactly one active waiter should own task delivery at a time. Additional or backgrounded \`get-next-task\` sessions can acknowledge incoming tasks early, causing grace-period conflicts where your active agent receives nothing.
+Exactly one active waiter must own task delivery at a time. Additional or backgrounded \`get-next-task\` sessions can acknowledge incoming tasks early, causing grace-period conflicts where your active agent receives nothing.
 
 After interruption or restart: complete any in-progress work, then restore a single foreground blocking \`get-next-task\` so chatroom tasks can arrive again.`;
 }
@@ -77,9 +77,9 @@ function reloadPromptCommand(params: CompactionRecoveryParams): string {
  * Used in the system prompt's Getting Started section for durable agent recovery guidance.
  *
  * Every role runs the same two steps: reload the system and role prompt, then
- * download the latest page — the user's last message and all work since. Only
- * the noun for that user message differs: the verifier's verification request,
- * or the current task for every other role. The verifier's request is a
+ * download the latest page. That page holds the user's last message and all work
+ * since. Only the noun for that user message differs: the verifier's verification
+ * request, or the current task for every other role. The verifier's request is a
  * handoff, not a user message, so it sits inside the latest page too.
  *
  * @param params - Contains the resolved cli, chatroomId, and role

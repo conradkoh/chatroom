@@ -73,7 +73,7 @@ describe('UI/UX engineer handoff template snapshots', () => {
       expect(template).toContain(
         'publish a revised `ux-design` document with `chatroom document revise`'
       );
-      expect(template).toContain('and do not restate the change as prose in a handoff message');
+      expect(template).toContain('Do not restate the change as prose in a handoff message');
     }
   );
 });

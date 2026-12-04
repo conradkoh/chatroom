@@ -1,7 +1,7 @@
 /**
  * Security Policy Guidelines for Code Review
  *
- * Generic security guidelines that should be adapted to
+ * Generic security guidelines to adapt to
  * the specific codebase conventions and requirements.
  */
 
@@ -38,8 +38,8 @@ These are general security principles. Adapt to your codebase's specific securit
 
 - [ ] Rate limiting considerations for public endpoints
 - [ ] CORS configuration is appropriate
-- [ ] API responses don't leak sensitive information
-- [ ] Error messages don't expose internal details
+- [ ] API responses do not leak sensitive information
+- [ ] Error messages do not expose internal details
 
 ### Common Vulnerabilities to Check
 

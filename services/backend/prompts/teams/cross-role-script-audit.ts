@@ -156,7 +156,7 @@ export const RECIPIENT_CONTEXT_EXPECTATIONS: Readonly<Record<string, RecipientCo
           '## Goal',
           '## User requirements',
           '## Documents',
-          "cite each specialist's document as `<id>@<version>`",
+          "Cite each specialist's document as `<id>@<version>`",
           '## Behaviour changes and pinned tests',
           '## Scope',
           '## Plan phases',

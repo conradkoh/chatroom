@@ -14,7 +14,7 @@ const HANDOFF_QUALITY_PRINCIPLES = [
   {
     name: 'Organization & Maintainability',
     description:
-      'a small change in requirements should result in a small change in code in a small number of files and folders.',
+      'a small change in requirements must result in a small change in code in a small number of files and folders.',
   },
   {
     name: 'Reducing Optionality',
@@ -24,7 +24,7 @@ const HANDOFF_QUALITY_PRINCIPLES = [
   {
     name: 'Static Evaluability and Provability',
     description:
-      "the system's behavior should be provably correct by looking at the source code, then automated tests, then manual tests, in this order.",
+      "the system's behavior must be provably correct by looking at the source code, then automated tests, then manual tests, in this order.",
   },
   {
     name: 'No Revisit',
@@ -38,7 +38,7 @@ const HANDOFF_QUALITY_PRINCIPLES = [
   {
     name: 'Documented Constraints',
     description:
-      'the code written should also have documentation in comments that indicate the constraints that the code satisfies.',
+      'the code written must also have documentation in comments that indicate the constraints that the code satisfies.',
   },
 ] as const;
 
@@ -48,7 +48,7 @@ export const PROOF_OF_PRINCIPLES_HEADING_H2 = '## Proof of Principles';
 /** H3 heading for planner→user and solo→user reports */
 export const PROOF_OF_PRINCIPLES_HEADING_H3 = '### Proof of Principles';
 
-export const PROOF_OF_PRINCIPLES_MANDATORY_COMMENT = `<!-- REQUIRED: Complete every principle below. Write an explanation for each, or write exactly "${HANDOFF_NOT_APPLICABLE_EXACT_TEXT}" with no explanation when the principle does not apply — do not omit this section or skip any principle bullet. -->`;
+export const PROOF_OF_PRINCIPLES_MANDATORY_COMMENT = `<!-- REQUIRED: Complete every principle below. Write an explanation for each, or write exactly "${HANDOFF_NOT_APPLICABLE_EXACT_TEXT}" with no explanation when the principle does not apply. Do not omit this section or skip any principle bullet. -->`;
 
 /**
  * Per-principle template block for handoff "Proof of Principles" sections.

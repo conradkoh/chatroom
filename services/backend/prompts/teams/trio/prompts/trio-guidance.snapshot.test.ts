@@ -68,10 +68,10 @@ describe('trio role guidance', () => {
       '**Handoff budget to `specifier` — one implementation handoff per user task.**'
     );
     expect(guidance).toContain(
-      'Two handoffs are outside the budget: a rework package sent because the `reviewer` or `verifier` found the delivered work incomplete, and a re-scoped package after the specifier handed back `blocked` or `partial`.'
+      'Two handoffs are outside the budget. One is a rework package sent because the `reviewer` or `verifier` found the delivered work incomplete. The other is a re-scoped package after the specifier handed back `blocked` or `partial`.'
     );
     expect(guidance).toContain(
-      'The budget also allows successive dependent packages when an accepted Refactor-first recommendation requires them, or when a larger task is divided by decisions from `architect`, `product-manager`, or `uiux-engineer`.'
+      'The budget also allows successive dependent packages when an accepted Refactor-first recommendation requires them. It also allows them when a larger task is divided by decisions from `architect`, `product-manager`, or `uiux-engineer`.'
     );
     expect(guidance).not.toContain(
       'For a larger task that brings in more members — `architect`, `product-manager`, or `uiux-engineer` — the budget does not apply'
@@ -146,7 +146,7 @@ describe('trio role guidance', () => {
     expect(guidance).toContain(
       '**Scope gaps go to `coordinator`; you never activate `product-manager`.**'
     );
-    expect(guidance).toContain('do not try to contact `product-manager`');
+    expect(guidance).toContain('Do not try to contact `product-manager`');
     expect(guidance).not.toContain('**Product manager before scoping a new ambiguous feature:**');
     expect(guidance).not.toContain('hand off to `product-manager`');
     expect(guidance).toContain('**There is no second builder pass.**');
@@ -203,7 +203,7 @@ describe('trio rework handoff context', () => {
         '**Handoff budget to `specifier` — one implementation handoff per user task.**'
       );
       expect(coordinator).toContain(
-        'Two handoffs are outside the budget: a rework package sent because the `reviewer` or `verifier` found the delivered work incomplete'
+        'Two handoffs are outside the budget. One is a rework package sent because the `reviewer` or `verifier` found the delivered work incomplete'
       );
       expect(specifier).toContain(
         'Every handoff from `coordinator` starts you in a fresh session, including rework'

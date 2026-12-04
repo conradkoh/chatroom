@@ -34,11 +34,11 @@ function getVerificationKindFlagLine(kind: VerificationKind): string {
 }
 
 const PLACEHOLDER_PROSE_LINE =
-  "`<workspace>` and `<package>` are placeholders: replace them with the project's own directory and package name. Take every other command, flag, and file list from the target repository's package scripts or its agent guidance files, and do not hand off the brief while it still contains a `<…>` placeholder.";
+  "`<workspace>` and `<package>` are placeholders: replace them with the project's own directory and package name. Take every other command, flag, and file list from the target repository's package scripts or its agent guidance files. Do not hand off the brief while it still contains a `<…>` placeholder.";
 
 /** Shared tail of the full-scope definition; differs only in the scope label. */
 const FULL_SCOPE_BODY =
-  'each run covers the full scope: the full unit suite and full integration suite of every workspace this brief changed, typecheck and lint of those workspaces (lint across the whole repository), and every e2e spec this brief affects.';
+  'each run covers the full scope: the full unit suite and full integration suite of every workspace this brief changed. The run also includes typecheck and lint of those workspaces (lint across the whole repository), and every e2e spec this brief affects.';
 
 function getScopeLines(singlePass: boolean): string[] {
   if (singlePass) {
@@ -76,7 +76,7 @@ function getBriefVariantFragments(
 ): BriefVariantFragments {
   const roundGuidance = singlePass
     ? "This is the work package's only builder brief — the specifier makes one builder pass and cannot send rework. Cover the whole package: order the ### file blocks by dependency, and set the `## Verification flags` scope to `full`."
-    : 'Keep one slice ≈ one focused review surface. Delegate slices incrementally — one at a time, not all at once. In the brief body, set the `## Verification flags` scope to `focused` for each slice and to `round-final` for the final slice, which runs the full pass once.';
+    : 'Keep one slice ≈ one focused review surface. Delegate slices incrementally — one at a time, not all at once. In the brief body, set the `## Verification flags` scope to `focused` for each slice. Set it to `round-final` for the final slice, which runs the full pass once.';
 
   /** Trio's single pass has one complete brief; the default incremental path keeps slicing/sequencing. */
   const divisionOfLabor = singlePass
@@ -105,12 +105,12 @@ export function getBuilderDelegationBriefTemplate(options: BuilderDelegationBrie
 
   const prelude =
     gatesOwner === 'self'
-      ? `**Before you delegate:** if this slice introduces anything not yet grounded in the repository (a new library, API, external platform behavior, or an unresolved choice that depends on missing facts), hand off to \`researcher\` first and delegate only after its brief returns. Skip this when the \`researcher\` template's skip condition applies. The \`researcher\` handoff template defines the criteria.
+      ? `**Before you delegate:** if this slice introduces anything not yet grounded in the repository (a new library, API, external platform behavior, or an unresolved choice that depends on missing facts), hand off to \`researcher\` first. Delegate only after its brief returns. Skip this when the \`researcher\` template's skip condition applies. The \`researcher\` handoff template defines the criteria.
 
-**Bug fixes:** if this slice fixes a reported bug, delegate only after a \`triage\` report for that bug has returned, and build the brief from its root cause and proposed fix. The \`triage\` handoff template defines the investigation.
+**Bug fixes:** if this slice fixes a reported bug, delegate only after a \`triage\` report for that bug has returned. Build the brief from its root cause and proposed fix. The \`triage\` handoff template defines the investigation.
 
 **Division of labor:** Clear the architecture gate before delegating work that needs an architect recommendation. You (${delegatorRole}) own slicing and sequencing of builder work. The UI/UX engineer owns UI/UX design. Include its target markup, classes, styles, and screen and flow drawings in UI implementation briefs; the builder implements the components.`
-      : `**Before you delegate:** the \`${gatesOwner}\` clears research, triage, architecture, UI/UX, and asset gates before work reaches you. If ${singlePass ? 'the work package' : 'a slice'} depends on a fact, design decision, or bug diagnosis that the work package does not settle, hand back to \`${gatesOwner}\` with the open question instead of guessing. Do not hand off to \`researcher\`, \`triage\`, \`architect\`, or any other specialist yourself.
+      : `**Before you delegate:** the \`${gatesOwner}\` clears research, triage, architecture, UI/UX, and asset gates before work reaches you. If ${singlePass ? 'the work package' : 'a slice'} depends on a fact, design decision, or bug diagnosis that the work package does not settle, hand back to \`${gatesOwner}\` with the open question. Do not guess. Do not hand off to \`researcher\`, \`triage\`, \`architect\`, or any other specialist yourself.
 
 ${divisionOfLabor} Copy any UI/UX target markup, classes, styles, and drawings from the work package into UI implementation briefs; the builder implements the components.`;
 
@@ -139,7 +139,7 @@ Guidance for you (not part of the message): ${roundGuidance}
 - Each builder delegation starts a fresh session automatically — the builder does not continue prior context.
 
 ## Files to implement (exhaustive, file-level)
-List **every** file in this ${unit}. Mark each file **(Required)** or **(Optional)** — all Required files must land before PR. For each file, state the exact change and paste the code the builder should match (no guessing).
+List **every** file in this ${unit}. Mark each file **(Required)** or **(Optional)** — all Required files must land before PR. For each file, state the exact change and paste the code the builder must match (no guessing).
 ${getFileReferenceGuidanceComment()}
 
 ### \`src/path/to/file.ts\`

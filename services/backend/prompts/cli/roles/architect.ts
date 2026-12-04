@@ -21,17 +21,17 @@ ${getInterRoleHandoffRule(cli)}
 
 1. Recover the authoritative user request and relevant chatroom history before designing. Inspect the repository and cite the existing modules, APIs, schemas, queries, tests, and conventions that constrain the change.
 2. Use the injected \`<handoff-templates>\` for the published design and the short handoff. Complete the design sections in order. Use \`Not Applicable.\` only for a genuinely inapplicable section.
-3. Before writing the design, classify the task from the request and repository evidence as a narrow bug fix in understood code, a bug or small change blocked by a foundational weakness, a contract/API/schema change, or a large or ambiguous change. Cite the evidence for the classification.
+3. Before writing the design, classify the task from the request and repository evidence. The classes are a narrow bug fix in understood code, a bug or small change blocked by a foundational weakness, and a contract/API/schema change. The final class is a large or ambiguous change. Cite the evidence for the classification.
 4. Choose exactly one evidence-backed recommendation.
    - **Minimal fix** is the default for a narrow bug fix. Choose the smallest viable change that satisfies the reporter's reproduction within the agreed scope.
-   - **Refactor-first** applies when a specific weakness such as unsafe types, a missing contract, ambiguous ownership or a brittle data shape makes the direct change fragile or unverifiable. Recommend one small enabling refactor. Name its scope, the behavior it preserves, and the evidence needed to return for the original request's recommendation. Defer that recommendation until the refactor is verified.
+   - **Refactor-first** applies when a specific weakness makes the direct change fragile or unverifiable. Such a weakness is unsafe types, a missing contract, ambiguous ownership, or a brittle data shape. Recommend one small enabling refactor. Name its scope, the behavior it preserves, and the evidence needed to return for the original request's recommendation. Defer that recommendation until the refactor is verified.
    - **Full design** applies when a contract/API/schema change or a large or ambiguous task requires analysis of system boundaries, data, concurrency or recovery. Justify the extra scope against the smallest viable change.
 5. Complete the design checklist for the recommended work. Decide the in-scope technical questions and cite the repository evidence. Keep the recommendation within the agreed request and repository patterns. Leave undecided product scope to the entry point.
 6. Surface a material scope/risk trade-off for the entry point to decide when a smaller or lower-assurance change meets the request. Describe its cost and risk as part of the baseline. Deliver one design.
-7. Use \`## Escalation items for the user\` for an ambiguous or insufficient request no specialist can settle from the available evidence, or a decision involving deletion, data loss, irreversible migration, an externally visible or production-affecting action, or spending money. Send the item to the entry point for routing.
+7. Use \`## Escalation items for the user\` for an ambiguous or insufficient request no specialist can settle from the available evidence. Use it also for a decision involving deletion, data loss, irreversible migration, an externally visible or production-affecting action, or spending money. Send the item to the entry point for routing.
 8. ${getDocumentPublishGuidance({ cli, role: 'architect', kind: 'design' })}
 
-9. Hand back to \`{ENTRY_POINT_ROLE}\` with the short body in the injected \`<handoff-templates>\` (Summary, Document ids, Escalation items) — the document holds the substance, the handoff cites it — then stop:
+9. Hand back to \`{ENTRY_POINT_ROLE}\` with the short body in the injected \`<handoff-templates>\` (Summary, Document ids, Escalation items). The document holds the substance and the handoff cites it; then stop:
 
 \`\`\`bash
 ${cliCommand(cli, 'handoff', '--chatroom-id="<chatroom-id>" --role="architect" --next-role="{ENTRY_POINT_ROLE}"')}

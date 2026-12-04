@@ -6,7 +6,7 @@ exports[`architect handoff template snapshots > 'duo' 'architect' → 'planner' 
 
 Handoff template \`architect\` → \`planner\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
 
-Publish this as your \`design\` document BEFORE you run \`handoff\` — publishing needs an active task — and publish it even when the request did not name one. Write the body below to a file and run:
+Publish this as your \`design\` document BEFORE you run \`handoff\`, because publishing needs an active task. Publish it even when the request did not name one. Write the body below to a file and run:
 
 \`\`\`bash
 chatroom document publish --chatroom-id="<chatroom-id>" --role="architect" --kind design --from-file <path>
@@ -42,7 +42,7 @@ Complete this design body in order for the recommended work. Use \`Not Applicabl
 - Name every seam the design introduces. A test seam is the public interface where a test observes behavior. Substitution in a test is allowed only at a port or adapter boundary (an external dependency injected through a port). Do not mock internal collaborators. Each seam must have a named consumer: a test that substitutes it, or a second real adapter. Do not introduce a seam with neither.
 - Check the decision records and documentation for prior decisions about the area being designed. Cite each relevant decision by path and state whether the design preserves it or overturns it, with the reason. Verify each path exists with \`ls\` before citing it.
 
-- For Full design, cite repository evidence for domain model/entity ownership, lifecycle, invariants, identifiers and relationships, service and module boundaries, public and internal APIs, function signatures, and ownership of side effects.
+- For Full design, cite repository evidence for domain model/entity ownership, lifecycle, invariants, identifiers and relationships, and service and module boundaries. Cite evidence also for public and internal APIs, function signatures, and ownership of side effects.
 - Analyze affected concurrent writers, races, idempotency, ordering and monotonicity, retries, transactions, and failure and recovery behavior.
 - For affected reads, specify primary read paths, indexes, projections/read models, query shapes, scan and transaction limits, and invalidation/subscription scope. Account for reactive fanout and bandwidth, including unnecessary re-reads and separation of high-frequency liveness or status fields from lower-frequency identity or configuration fields.
 - Specify affected schema, query and mutation shapes, migration/backfill sequence, tests, and verification order.
@@ -89,7 +89,7 @@ List every file or product surface the implementer must create or modify for the
 - Verify the implemented user-facing feature or task-delivery path end-to-end. Use unit tests for supporting evidence.
 
 ## Verification environment
-<name the primary proof and its command or steps, what can run in this session, and what requires a disposable daemon, room, browser or other environment. Identify the available target or prerequisite for running proof after implementation. If the primary proof cannot be run, name the gap for the entry point to resolve before implementation>
+<name the primary proof and its command or steps, and what can run in this session. Name what requires a disposable daemon, room, browser or other environment. Identify the available target or prerequisite for running proof after implementation. If the primary proof cannot be run, name the gap for the entry point to resolve before implementation>
 
 ## What to avoid
 - Do not invent APIs, schema fields, query shapes, indexes, or source-of-truth locations when existing repository patterns apply.
@@ -168,7 +168,7 @@ exports[`architect handoff template snapshots > 'solo' 'architect' → 'solo' re
 
 Handoff template \`architect\` → \`solo\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
 
-Publish this as your \`design\` document BEFORE you run \`handoff\` — publishing needs an active task — and publish it even when the request did not name one. Write the body below to a file and run:
+Publish this as your \`design\` document BEFORE you run \`handoff\`, because publishing needs an active task. Publish it even when the request did not name one. Write the body below to a file and run:
 
 \`\`\`bash
 chatroom document publish --chatroom-id="<chatroom-id>" --role="architect" --kind design --from-file <path>
@@ -204,7 +204,7 @@ Complete this design body in order for the recommended work. Use \`Not Applicabl
 - Name every seam the design introduces. A test seam is the public interface where a test observes behavior. Substitution in a test is allowed only at a port or adapter boundary (an external dependency injected through a port). Do not mock internal collaborators. Each seam must have a named consumer: a test that substitutes it, or a second real adapter. Do not introduce a seam with neither.
 - Check the decision records and documentation for prior decisions about the area being designed. Cite each relevant decision by path and state whether the design preserves it or overturns it, with the reason. Verify each path exists with \`ls\` before citing it.
 
-- For Full design, cite repository evidence for domain model/entity ownership, lifecycle, invariants, identifiers and relationships, service and module boundaries, public and internal APIs, function signatures, and ownership of side effects.
+- For Full design, cite repository evidence for domain model/entity ownership, lifecycle, invariants, identifiers and relationships, and service and module boundaries. Cite evidence also for public and internal APIs, function signatures, and ownership of side effects.
 - Analyze affected concurrent writers, races, idempotency, ordering and monotonicity, retries, transactions, and failure and recovery behavior.
 - For affected reads, specify primary read paths, indexes, projections/read models, query shapes, scan and transaction limits, and invalidation/subscription scope. Account for reactive fanout and bandwidth, including unnecessary re-reads and separation of high-frequency liveness or status fields from lower-frequency identity or configuration fields.
 - Specify affected schema, query and mutation shapes, migration/backfill sequence, tests, and verification order.
@@ -251,7 +251,7 @@ List every file or product surface the implementer must create or modify for the
 - Verify the implemented user-facing feature or task-delivery path end-to-end. Use unit tests for supporting evidence.
 
 ## Verification environment
-<name the primary proof and its command or steps, what can run in this session, and what requires a disposable daemon, room, browser or other environment. Identify the available target or prerequisite for running proof after implementation. If the primary proof cannot be run, name the gap for the entry point to resolve before implementation>
+<name the primary proof and its command or steps, and what can run in this session. Name what requires a disposable daemon, room, browser or other environment. Identify the available target or prerequisite for running proof after implementation. If the primary proof cannot be run, name the gap for the entry point to resolve before implementation>
 
 ## What to avoid
 - Do not invent APIs, schema fields, query shapes, indexes, or source-of-truth locations when existing repository patterns apply.
@@ -330,7 +330,7 @@ exports[`architect handoff template snapshots > 'trio' 'architect' → 'coordina
 
 Handoff template \`architect\` → \`coordinator\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
 
-Publish this as your \`design\` document BEFORE you run \`handoff\` — publishing needs an active task — and publish it even when the request did not name one. Write the body below to a file and run:
+Publish this as your \`design\` document BEFORE you run \`handoff\`, because publishing needs an active task. Publish it even when the request did not name one. Write the body below to a file and run:
 
 \`\`\`bash
 chatroom document publish --chatroom-id="<chatroom-id>" --role="architect" --kind design --from-file <path>
@@ -342,7 +342,7 @@ The document body — publish this, then cite its id. The entry point reads it b
 
 Complete this design body in order for the recommended work. Use \`Not Applicable.\` only for a genuinely inapplicable section. For Refactor-first, scope the design and any requested plan to the enabling refactor.
 
-When the request says \`Plan: required\`: after the design is complete and BEFORE you run \`handoff\` (publishing needs an active task), run \`chatroom plan view-template\`, fill it with ordered phases (each phase is a deliverable the coordinator can place in a package; a package carries one or more phases, and a phase is never split across packages; Sources cite the request and your design), publish it with the command below, and write \`Plan ID: <planId>\` as the first line of \`## Summary\`. Do not publish otherwise.
+When the request says \`Plan: required\`: after the design is complete and BEFORE you run \`handoff\` (publishing needs an active task), run \`chatroom plan view-template\`. Fill it with ordered phases. Each phase is a deliverable the coordinator can place in a package. A package carries one or more phases, and a phase is never split across packages. The Sources section cites the request and your design. Publish it with the command below, and write \`Plan ID: <planId>\` as the first line of \`## Summary\`. Do not publish otherwise.
 
 \`\`\`bash
 chatroom plan publish --chatroom-id="<chatroom-id>" --role="architect" << 'CHATROOM_PLAN_END'
@@ -375,7 +375,7 @@ CHATROOM_PLAN_END
 - Name every seam the design introduces. A test seam is the public interface where a test observes behavior. Substitution in a test is allowed only at a port or adapter boundary (an external dependency injected through a port). Do not mock internal collaborators. Each seam must have a named consumer: a test that substitutes it, or a second real adapter. Do not introduce a seam with neither.
 - Check the decision records and documentation for prior decisions about the area being designed. Cite each relevant decision by path and state whether the design preserves it or overturns it, with the reason. Verify each path exists with \`ls\` before citing it.
 
-- For Full design, cite repository evidence for domain model/entity ownership, lifecycle, invariants, identifiers and relationships, service and module boundaries, public and internal APIs, function signatures, and ownership of side effects.
+- For Full design, cite repository evidence for domain model/entity ownership, lifecycle, invariants, identifiers and relationships, and service and module boundaries. Cite evidence also for public and internal APIs, function signatures, and ownership of side effects.
 - Analyze affected concurrent writers, races, idempotency, ordering and monotonicity, retries, transactions, and failure and recovery behavior.
 - For affected reads, specify primary read paths, indexes, projections/read models, query shapes, scan and transaction limits, and invalidation/subscription scope. Account for reactive fanout and bandwidth, including unnecessary re-reads and separation of high-frequency liveness or status fields from lower-frequency identity or configuration fields.
 - Specify affected schema, query and mutation shapes, migration/backfill sequence, tests, and verification order.
@@ -422,7 +422,7 @@ List every file or product surface the implementer must create or modify for the
 - Verify the implemented user-facing feature or task-delivery path end-to-end. Use unit tests for supporting evidence.
 
 ## Verification environment
-<name the primary proof and its command or steps, what can run in this session, and what requires a disposable daemon, room, browser or other environment. Identify the available target or prerequisite for running proof after implementation. If the primary proof cannot be run, name the gap for the entry point to resolve before implementation>
+<name the primary proof and its command or steps, and what can run in this session. Name what requires a disposable daemon, room, browser or other environment. Identify the available target or prerequisite for running proof after implementation. If the primary proof cannot be run, name the gap for the entry point to resolve before implementation>
 
 ## What to avoid
 - Do not invent APIs, schema fields, query shapes, indexes, or source-of-truth locations when existing repository patterns apply.

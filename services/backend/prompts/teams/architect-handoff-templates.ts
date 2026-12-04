@@ -15,7 +15,7 @@ import { getFileReferenceGuidanceComment } from '../utils/file-reference-guidanc
 
 function getArchitectRequirements(): string {
   return `
-- For Full design, cite repository evidence for domain model/entity ownership, lifecycle, invariants, identifiers and relationships, service and module boundaries, public and internal APIs, function signatures, and ownership of side effects.
+- For Full design, cite repository evidence for domain model/entity ownership, lifecycle, invariants, identifiers and relationships, and service and module boundaries. Cite evidence also for public and internal APIs, function signatures, and ownership of side effects.
 - Analyze affected concurrent writers, races, idempotency, ordering and monotonicity, retries, transactions, and failure and recovery behavior.
 - For affected reads, specify primary read paths, indexes, projections/read models, query shapes, scan and transaction limits, and invalidation/subscription scope. Account for reactive fanout and bandwidth, including unnecessary re-reads and separation of high-frequency liveness or status fields from lower-frequency identity or configuration fields.
 - Specify affected schema, query and mutation shapes, migration/backfill sequence, tests, and verification order.
@@ -142,7 +142,7 @@ ${sharedContractsHeading}
 - Verify the implemented user-facing feature or task-delivery path end-to-end. Use unit tests for supporting evidence.
 
 ## Verification environment
-<name the primary proof and its command or steps, what can run in this session, and what requires a disposable daemon, room, browser or other environment. Identify the available target or prerequisite for running proof after implementation. If the primary proof cannot be run, name the gap for the entry point to resolve before implementation>
+<name the primary proof and its command or steps, and what can run in this session. Name what requires a disposable daemon, room, browser or other environment. Identify the available target or prerequisite for running proof after implementation. If the primary proof cannot be run, name the gap for the entry point to resolve before implementation>
 
 ## What to avoid
 - Do not invent APIs, schema fields, query shapes, indexes, or source-of-truth locations when existing repository patterns apply.

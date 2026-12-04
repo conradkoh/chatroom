@@ -55,7 +55,7 @@ describe('UI/UX ownership and snapshot-first implementation', () => {
         );
         if (teamId === 'duo')
           expect(guidance).toContain(
-            "Architecture:** You own slicing and sequencing of builder work, using the architect's proposed sequence as input; the UI/UX engineer owns UI/UX design; the prompt engineer owns the wording of agent-facing prompt text, which you paste into the brief verbatim."
+            "Architecture:** You own slicing and sequencing of builder work, using the architect's proposed sequence as input. The UI/UX engineer owns UI/UX design; the prompt engineer owns the wording of agent-facing prompt text, which you paste into the brief verbatim."
           );
       }
   });

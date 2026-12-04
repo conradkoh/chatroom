@@ -22,7 +22,7 @@ export function getEntryPointToProductManagerHandoffTemplate(query: HandoffTempl
   });
   const entryPoint = query.fromRole;
 
-  return `The automatically injected \`<user-message>\` is the authoritative request. Pass the feature request in the user's words, the problem it solves and who it is for, any constraints or decisions already made, and the areas of the app it likely touches. List the domain nouns the product manager must check for existing equivalents in the repository. Ask the product manager for a specification only: do not edit files, implement code, or design the technical architecture.
+  return `The automatically injected \`<user-message>\` is the authoritative request. Pass the feature request in the user's words, the problem it solves, and who it is for. Include any constraints or decisions already made, and the areas of the app it likely touches. List the domain nouns the product manager must check for existing equivalents in the repository. Ask the product manager for a specification only: do not edit files, implement code, or design the technical architecture.
 
 Use this for a new, ambiguous feature request whose scope is not yet decided. Skip it for small bug fixes and for requests whose scope is already unambiguous, unless a bug fix needs a scope decision.
 
@@ -60,14 +60,14 @@ function renderPrdSections(cli: string, entryPoint: string): string {
       `<one \`### R<n> — <title>\` block per requirement, numbered sequentially from R1, at least one bullet each; run \`${cliCommand(cli, 'document', 'view-template --kind prd')}\` for the skeleton the publisher checks>`,
     ].join('\n'),
     inScope:
-      '<every capability, behavior, and state the feature includes, including the states needed to make it feature complete (loading, empty, error, permissions, and migration of existing data where they apply)>',
+      '<every capability, behavior, and state the feature includes. Include the states needed to make it feature complete (loading, empty, error, permissions, and migration of existing data where they apply)>',
     outOfScope:
       '<each excluded or deferred item with a one-line reason; write exactly `None observed.` if nothing is excluded>',
-    consistency: `<the existing capabilities the feature must stay consistent with, with concrete paths and symbols as evidence; where the feature extends or conflicts with existing behavior, say so and record each conflict as a product decision under \`## ${PRD_SECTION_NAMES.decisions}\`; the gaps the feature would leave if the proposed scope is not accepted>`,
-    uiux: `<if the feature has any UI surface (a new screen, panel, flow, interaction, or visible state), state that \`${entryPoint}\` must get a \`uiux-engineer\` design before any UI work on this feature, and name each surface; do not design layout yourself. If the feature has no UI surface, write exactly \`No UI surface: no uiux-engineer design needed.\`>`,
+    consistency: `<the existing capabilities the feature must stay consistent with, with concrete paths and symbols as evidence. Where the feature extends or conflicts with existing behavior, say so and record each conflict as a product decision under \`## ${PRD_SECTION_NAMES.decisions}\`. Include the gaps the feature would leave if the proposed scope is not accepted>`,
+    uiux: `<if the feature has any UI surface (a new screen, panel, flow, interaction, or visible state), state that \`${entryPoint}\` must get a \`uiux-engineer\` design before any UI work on this feature. Name each surface; do not design layout yourself. If the feature has no UI surface, write exactly \`No UI surface: no uiux-engineer design needed.\`>`,
     decisions:
-      '<one `###` per development-scope product decision you made (scope, user stories, in and out of scope, consistency with existing behavior), each with the options considered, the recommended default you chose, and a one-line rationale; write exactly `None observed.` if you made none>',
-    openQuestions: `<only items that meet the escalation criteria: (a) the request is clearly ambiguous or insufficient, and no specialist can settle the question from the request, the code, the decision records, or the documentation; (b) the decision involves deletion, data loss, an irreversible migration, an externally visible or production-affecting action, or spending money. For each, give the options, the consequence of each, and a recommended default. Do not list ordinary product choices here: decide them under \`## ${PRD_SECTION_NAMES.decisions}\`. Write exactly \`None observed.\` if no item meets the criteria>`,
+      '<one `###` per development-scope product decision you made (scope, user stories, in and out of scope, consistency with existing behavior). For each, give the options considered, the recommended default you chose, and a one-line rationale. Write exactly `None observed.` if you made none>',
+    openQuestions: `<only items that meet the escalation criteria. Criterion (a): the request is clearly ambiguous or insufficient. No specialist can settle the question from the request, the code, the decision records, or the documentation. Criterion (b): the decision involves deletion, data loss, an irreversible migration, an externally visible or production-affecting action, or spending money. For each, give the options, the consequence of each, and a recommended default. Do not list ordinary product choices here: decide them under \`## ${PRD_SECTION_NAMES.decisions}\`. Write exactly \`None observed.\` if no item meets the criteria>`,
   };
 
   return PRD_SECTION_ORDER.map((name) => `## ${PRD_SECTION_NAMES[name]}\n${bodies[name]}`).join(
@@ -87,7 +87,7 @@ export function getProductManagerToEntryPointHandoffTemplate(query: HandoffTempl
 
 ${getDocumentBodyIntro('prd')}
 
-The product manager is advisory and read-only: do not edit files, build, or implement. Base every consistency claim on the existing app behavior you inspected, citing concrete repository paths and symbols, documentation, or decision records. Decide every development-scope product decision yourself with a recommended default and rationale; return non-development product questions (copy, pricing, opinions, general product talk) to \`${entryPoint}\` in \`## ${PRD_SECTION_NAMES.summary}\`; list a question for the user only if it meets the escalation criteria. Begin with the \`## ${PRD_SECTION_NAMES.summary}\` section, then use the remaining sections below in order. Use \`###\` for sub-items within a section.
+The product manager is advisory and read-only: do not edit files, build, or implement. Base every consistency claim on the existing app behavior you inspected, citing concrete repository paths and symbols, documentation, or decision records. Decide every development-scope product decision yourself with a recommended default and rationale. Return non-development product questions (copy, pricing, opinions, general product talk) to \`${entryPoint}\` in \`## ${PRD_SECTION_NAMES.summary}\`. List a question for the user only if it meets the escalation criteria. Begin with the \`## ${PRD_SECTION_NAMES.summary}\` section, then use the remaining sections below in order. Use \`###\` for sub-items within a section.
 
 ${renderPrdSections(exampleCli, entryPoint)}
 

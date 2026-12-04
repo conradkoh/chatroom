@@ -15,7 +15,7 @@ export function getEntryPointToPromptEngineerHandoffTemplate(query: HandoffTempl
   });
   const entryPoint = query.fromRole;
 
-  return `The automatically injected \`<user-message>\` is the authoritative request. Pass the agent behavior the prompt must produce, stop producing, or hand off differently; the roles and teams affected, with the responsibility each role owns and the context each role receives through its handoff; observed agent output that motivates the change (quote only the lines that carry the signal and redact secrets as \`<REDACTED>\`); the prompt files or symbols already suspected; and constraints (prior decisions, the specialist decisions already accepted). Ask the prompt engineer for a prompt-change brief only: do not edit files, run builds, tests, or snapshot updates, or publish plans.
+  return `The automatically injected \`<user-message>\` is the authoritative request. Pass the agent behavior the prompt must produce, stop producing, or hand off differently. Name the roles and teams affected, with the responsibility each role owns and the context each role receives through its handoff. Include observed agent output that motivates the change; quote only the lines that carry the signal, and redact secrets as \`<REDACTED>\`. List the prompt files or symbols already suspected. List the constraints: prior decisions and the specialist decisions already accepted. Ask the prompt engineer for a prompt-change brief only: do not edit files, run builds, tests, or snapshot updates, or publish plans.
 
 ### Writing standard context
 
@@ -54,7 +54,7 @@ export function getPromptEngineerToEntryPointHandoffTemplate(query: HandoffTempl
 
 ${getDocumentBodyIntro('design')}
 
-The prompt engineer is advisory: do not edit files, run builds, tests, or snapshot updates, or publish plans. Decide the wording yourself; do not hand \`${entryPoint}\` alternative drafts. Cite concrete paths and symbols. If nothing should change, or the requested change would make a prompt contradict itself or another rule, say so in \`## Summary\`, write exactly \`No change proposed.\` under \`## Proposed text\`, and explain why. Use the exact sections below, in this order.
+The prompt engineer is advisory: do not edit files, run builds, tests, or snapshot updates, or publish plans. Decide the wording yourself; do not hand \`${entryPoint}\` alternative drafts. Cite concrete paths and symbols. If nothing must change, or the requested change would make a prompt contradict itself or another rule, say so in \`## Summary\`. Write exactly \`No change proposed.\` under \`## Proposed text\`, and explain why. Use the exact sections below, in this order.
 
 ## Summary
 <state the behavior change in two to four sentences and whether text is proposed>
@@ -63,25 +63,25 @@ The prompt engineer is advisory: do not edit files, run builds, tests, or snapsh
 <one line per role the change touches: the role, the responsibility it owns, and the outcome it hands to another role>
 
 ## Cross-role interactions
-<the high-level sequence: which role produces work for which other role, in what order, and what each interaction must carry; write exactly \`None observed.\` when the change crosses no role boundary>
+<the high-level sequence: which role produces work for which other role, in what order, and what each interaction must carry. Write exactly \`None observed.\` when the change crosses no role boundary>
 
 ## Handoff context audit
-<for each receiving role: the context it actually gets through the handoff, how it learns the decisions made before it, and where an assumption about missing context can start; write exactly \`None observed.\` when the change crosses no role boundary>
+<for each receiving role, give the context it actually gets through the handoff. Say how it learns the decisions made before it. Name where an assumption about missing context can start. Write exactly \`None observed.\` when the change crosses no role boundary>
 
 ## Prompt surfaces affected
-<one line per changed path: the path, the unit that owns it (for example a team folder or a shared module), and its kind (role identity, role guidance, team context, handoff template, routing or delegation prose)>
+<one line per changed path: the path, the unit that owns it (for example a team folder or a shared module), and its kind. Kinds are role identity, role guidance, team context, handoff template, routing or delegation prose>
 
 ## Proposed text
 <For each path, show the current excerpt. Give the exact replacement text. Use concise, positive instructions. Use a negative rule only for a strict prohibition. For each affected role, name the shared writing rule it receives or give exact text to close the gap.>
 
 ## Structured handoff updates
-<for each grounding document or handoff template that must change: its path, the section names to add, remove, or reword, and the content each receiving role needs; write exactly \`None required.\` when no information must survive a role change>
+<for each grounding document or handoff template that must change, give its path and the section names to add, remove, or reword. Give the content each receiving role needs. Write exactly \`None required.\` when no information must survive a role change>
 
 ## Audit test
-<the cross-role test to add or update: its path, the roles and handoff order it encodes, the context each role receives, and the false assumption it must fail on; write exactly \`None required.\` when the change crosses no role boundary>
+<for the cross-role test to add or update, give its path, the roles and handoff order it encodes, and the context each role receives. Name the false assumption it must fail on. Write exactly \`None required.\` when the change crosses no role boundary>
 
 ## Cross-team effect
-<each team and role whose rendered prompt changes, and why; an edit to one team's own prompt must change no other team; write exactly \`None observed.\` when only the named unit changes>
+<each team and role whose rendered prompt changes, and why. An edit to one team's own prompt must change no other team. Write exactly \`None observed.\` when only the named unit changes>
 
 ## Snapshots and guards affected
 <each snapshot or test that changes or must stay unchanged, and the import or isolation rule the change must respect>
@@ -90,7 +90,7 @@ The prompt engineer is advisory: do not edit files, run builds, tests, or snapsh
 <testable statements, one per bullet, each naming the rendered prompt and the text it must or must not contain>
 
 ## Open questions
-<only a product-scope question for \`product-manager\`, a contract or schema question for \`architect\`, or an item that meets the escalation criteria for \`user\`; write exactly \`None observed.\` if none remain>
+<only a product-scope question for \`product-manager\`, a contract or schema question for \`architect\`, or an item that meets the escalation criteria for \`user\`. Write exactly \`None observed.\` if none remain>
 
 ## Work completed
 <paths, decision records and documentation, and snapshots inspected, with what each showed>

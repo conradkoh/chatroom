@@ -20,7 +20,7 @@ import { getUnresolvedDecisionsSectionBlock } from '../../../utils/unresolved-de
  * Returns the report the specifier hands to the coordinator after one package:
  * the builder delivered its single pass and the specifier reviewed it.
  *
- * This is a package report, not an entry-point report: it carries the standards
+ * This is a package report, not an entry-point report. It carries the standards
  * the coordinator needs to review the delivery and re-package what is missing,
  * without the entry-point verification workflow (`user`-facing reports own that).
  */
@@ -50,7 +50,7 @@ ${getHandoffNotApplicableSectionComment('Describe current state after this packa
 <builder handoff message id, commits, and files changed; for a partial or blocked report, state what did land>
 
 ## Not delivered
-<requirements not met or not run, each with the file, the line where known, and the failing requirement, and what you recommend the coordinator re-package; or \`None.\`>
+<requirements not met or not run, each with the file, the line where known, and the failing requirement. Add what you recommend the coordinator re-package; or \`None.\`>
 
 ## Verification run
 <the builder's reported results per verification kind, with command and result, plus your review; anything that did not run and why (blocked or early stop)>

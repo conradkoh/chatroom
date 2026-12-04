@@ -43,7 +43,7 @@ export interface TaskDeliveryParams {
 
 /** Single-handoff rule; `exampleCli` names the placeholder notify-user example (never carries the env prefix). */
 function getSingleHandoffNote(exampleCli: string): string {
-  return `When you finish this task, run \`handoff\` once; a handoff that returns an error does not count, so fix the error and run it again. When you need to update the user before you finish, run \`${cliCommand(exampleCli, 'notify-user')}\` with the notice on stdin (same heredoc form as \`handoff\`, closing line exactly \`CHATROOM_NOTIFY_END\`); it does not complete the task.`;
+  return `When you finish this task, run \`handoff\` once; a handoff that returns an error does not count, so fix the error and run it again. When you need to update the user before you finish, run \`${cliCommand(exampleCli, 'notify-user')}\` with the notice on stdin. Use the same heredoc form as \`handoff\`, with the closing line exactly \`CHATROOM_NOTIFY_END\`. It does not complete the task.`;
 }
 
 function appendPrimaryHandoffInstructions(
@@ -236,7 +236,7 @@ export function appendTaskDeliveryHandoffSections(
       );
       lines.push(
         '',
-        `**Before you start writing or changing code in this Chat-mode task, read the code-mode handoff template and use it in place of the Chat-mode template: run \`${viewCodeTemplate}\` for the recipient you will hand off to. Do not keep using the Chat-mode handoff template once you begin coding.**`
+        `**Before you start writing or changing code in this Chat-mode task, read the code-mode handoff template. Use it in place of the Chat-mode template: run \`${viewCodeTemplate}\` for the recipient you will hand off to. Do not keep using the Chat-mode handoff template once you begin coding.**`
       );
     }
   }

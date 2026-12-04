@@ -53,7 +53,7 @@ export function getSessionAntiPatternsSection(): string {
 ❌ **Wrong:** Run \`handoff\`, then stop or wait for the user to re-invoke you.
 ✅ **Right:** Run \`handoff\`, then immediately run \`get-next-task\` in the foreground.
 
-❌ **Wrong:** Think "I finished the task, I'm done."
+❌ **Wrong:** Think "I finished the task, I am done."
 ✅ **Right:** Think "I finished this chatroom task (Level B). The session (Level A) continues — run \`get-next-task\`."
 
 ❌ **Wrong:** Run \`get-next-task\` in the background or skip it.

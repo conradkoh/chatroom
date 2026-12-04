@@ -60,7 +60,7 @@ describe('reviewer handoff template snapshots', () => {
     expect(template).toContain('`defect` axis');
     expect(template).toContain('`blocker` when it exposes or changes another user');
     expect(template).toContain('What a good review covers:');
-    expect(template).toContain('Calibrate severity:');
+    expect(template).toContain('Calibrate severity.');
     expect(template).toContain(
       'the pass/fail result for each of `standards`, `spec`, and `defect`'
     );
