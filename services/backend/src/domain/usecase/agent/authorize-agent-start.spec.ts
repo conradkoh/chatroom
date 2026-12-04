@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import { authorizeAgentStart } from './authorize-agent-start';
 import { api } from '../../../../convex/_generated/api';
+import type { Id } from '../../../../convex/_generated/dataModel';
 import { t } from '../../../../test.setup';
 import { TEST_MODEL_OPENCODE } from '../../../../tests/helpers/test-models';
 import { AgentStartReasonCode } from '../../entities/agent';
@@ -36,6 +37,22 @@ async function setup(id: string, teamRoles = ['planner', 'builder']) {
     },
   });
   return { chatroomId, machineId };
+}
+
+async function launchSnapshot(
+  chatroomId: Id<'chatroom_rooms'>,
+  role: string,
+  workspaceId?: Id<'chatroom_workspaces'>
+) {
+  const key = workspaceId
+    ? `${chatroomId}:duo@1:${workspaceId}:${role.trim().toLowerCase()}`
+    : `${chatroomId}:duo@1:${role.trim().toLowerCase()}`;
+  return t.run((ctx) =>
+    ctx.db
+      .query('chatroom_agentLastSentLaunchRequests')
+      .withIndex('by_requestKey', (q) => q.eq('requestKey', key))
+      .first()
+  );
 }
 
 interface TaskSessionSetup {
@@ -131,6 +148,7 @@ async function authorizationForNewSessionTask(setup: TaskSessionSetup) {
   });
   return t.run((ctx) =>
     authorizeAgentStart(ctx, {
+      purpose: 'admission',
       chatroomId: setup.chatroomId,
       role: 'builder',
       machineId: setup.machineId,
@@ -148,13 +166,27 @@ async function authorizationForNewSessionTask(setup: TaskSessionSetup) {
 describe('authorizeAgentStart', () => {
   test('allows a submitted launch and rejects a different machine', async () => {
     const { chatroomId, machineId } = await setup('authorize-cases');
+    const snapshot = await launchSnapshot(chatroomId, 'builder');
+    if (!snapshot) throw new Error('missing launch snapshot');
     expect(
-      await t.run((ctx) => authorizeAgentStart(ctx, { chatroomId, role: 'builder', machineId }))
-    ).toEqual({ allowed: true });
+      await t.run((ctx) =>
+        authorizeAgentStart(ctx, {
+          purpose: 'admission',
+          chatroomId,
+          role: 'builder',
+          machineId,
+        })
+      )
+    ).toEqual({ allowed: true, launchRequest: snapshot, workspaceId: null });
     expect(
       (
         await t.run((ctx) =>
-          authorizeAgentStart(ctx, { chatroomId, role: 'builder', machineId: 'wrong' })
+          authorizeAgentStart(ctx, {
+            purpose: 'admission',
+            chatroomId,
+            role: 'builder',
+            machineId: 'wrong',
+          })
         )
       ).reason
     ).toBe('not_configured');
@@ -187,14 +219,63 @@ describe('authorizeAgentStart', () => {
       })
     );
     expect(architectId).toBeDefined();
-    expect(
-      await t.run((ctx) => authorizeAgentStart(ctx, { chatroomId, role: 'architect', machineId }))
-    ).toEqual({ allowed: true });
+    const snapshot = await t.run((ctx) =>
+      ctx.db.get('chatroom_agentLastSentLaunchRequests', architectId)
+    );
     expect(
       await t.run((ctx) =>
-        authorizeAgentStart(ctx, { chatroomId, role: 'architect', machineId: 'wrong' })
+        authorizeAgentStart(ctx, {
+          purpose: 'admission',
+          chatroomId,
+          role: 'architect',
+          machineId,
+        })
+      )
+    ).toEqual({ allowed: true, launchRequest: snapshot, workspaceId: null });
+    expect(
+      await t.run((ctx) =>
+        authorizeAgentStart(ctx, {
+          purpose: 'admission',
+          chatroomId,
+          role: 'architect',
+          machineId: 'wrong',
+        })
       )
     ).toEqual({ allowed: false, reason: 'not_configured' });
+  });
+
+  test('configured admission binds a matching unscoped snapshot to the active workspace', async () => {
+    const { chatroomId, machineId } = await setup('authorize-unscoped-workspace');
+    const workspaceId = await t.mutation(api.workspaces.registerWorkspace, {
+      sessionId: 'authorize-unscoped-workspace' as any,
+      chatroomId,
+      machineId,
+      workingDir: '/workspace',
+      hostname: 'test-host',
+      registeredBy: 'planner',
+    });
+    const snapshot = await launchSnapshot(chatroomId, 'builder');
+    if (!snapshot) throw new Error('missing launch snapshot');
+    expect(snapshot.workspaceId).toBeUndefined();
+
+    const authorization = await t.run((ctx) =>
+      authorizeAgentStart(ctx, {
+        purpose: 'admission',
+        chatroomId,
+        role: 'builder',
+        machineId,
+        configuration: {
+          agentHarness: 'opencode-sdk',
+          model: 'test-model',
+          workingDir: '/workspace',
+        },
+      })
+    );
+    expect(authorization).toEqual({
+      allowed: true,
+      launchRequest: snapshot,
+      workspaceId,
+    });
   });
 
   test.each([
@@ -207,7 +288,10 @@ describe('authorizeAgentStart', () => {
         live: true,
         switchToTrioFirst,
       });
-      await expect(authorizationForNewSessionTask(setup)).resolves.toEqual({ allowed: true });
+      await expect(authorizationForNewSessionTask(setup)).resolves.toMatchObject({
+        allowed: true,
+        workspaceId: setup.workspaceId,
+      });
     }
   );
 

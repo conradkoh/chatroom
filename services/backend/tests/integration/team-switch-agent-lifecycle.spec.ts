@@ -168,6 +168,59 @@ async function markedCommands(chatroomId: Id<'chatroom_rooms'>) {
   );
 }
 
+/** The exact launch snapshot for one room/structure/role/workspace key. */
+async function exactSnapshot(
+  chatroomId: Id<'chatroom_rooms'>,
+  teamStructureId: string,
+  role: string,
+  workspaceId?: Id<'chatroom_workspaces'>
+) {
+  const key = workspaceId
+    ? `${chatroomId}:${teamStructureId}:${workspaceId}:${role.trim().toLowerCase()}`
+    : `${chatroomId}:${teamStructureId}:${role.trim().toLowerCase()}`;
+  return await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_agentLastSentLaunchRequests')
+      .withIndex('by_requestKey', (q) => q.eq('requestKey', key))
+      .first()
+  );
+}
+
+async function exactStatusRow(
+  chatroomId: Id<'chatroom_rooms'>,
+  workspaceId: Id<'chatroom_workspaces'> | null,
+  role: string
+) {
+  return await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_agentRoleStatusReadModel')
+      .withIndex('by_chatroom_workspace_role', (q) =>
+        q
+          .eq('chatroomId', chatroomId)
+          .eq('workspaceId', workspaceId ?? undefined)
+          .eq('role', role.trim().toLowerCase())
+      )
+      .first()
+  );
+}
+
+/** Full affected state, sorted so a no-write denial is comparable byte-for-byte. */
+async function roomState(chatroomId: Id<'chatroom_rooms'>) {
+  const rows = await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_agentRoleStatusReadModel')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+      .collect()
+  );
+  const metrics = await t.run(async (ctx) => {
+    const all = await ctx.db.query('chatroom_agentRestartMetrics').collect();
+    return all.filter((row) => row.chatroomId === chatroomId);
+  });
+  const sort = <T extends { role: string }>(values: T[]) =>
+    [...values].sort((a, b) => a.role.localeCompare(b.role));
+  return { rows: sort(rows), metrics: sort(metrics) };
+}
+
 async function completeStop(
   sessionId: SessionId,
   machineId: string,
@@ -530,7 +583,16 @@ describe('team switch agent lifecycle', () => {
         workingDir: '/test/auth-a',
       },
     });
-    expect(allowed).toEqual({ allowed: true });
+    const savedSnapshot = await exactSnapshot(chatroomId, 'solo@1', 'solo', workspaceA);
+    if (!savedSnapshot) throw new Error('missing saved snapshot');
+    expect(allowed).toEqual({
+      allowed: true,
+      binding: {
+        snapshotId: savedSnapshot._id,
+        requestId: savedSnapshot.requestId,
+        workspaceId: workspaceA,
+      },
+    });
   });
 
   test('reroutes in-flight tasks without emitting a daemon task nudge', async () => {
@@ -1319,5 +1381,814 @@ describe('verified marked completion and causal ordering', () => {
     expect(floorA?.outboxOrder).toEqual({ journalId: 'journal-test', sequence: 2 });
     // Machine B still owes its stop; its marker survived A's completion.
     expect((await markedCommands(chatroomId)).some((row) => row.machineId === machineB)).toBe(true);
+  });
+});
+
+type StartEntryPoint = 'requestStart' | 'startFromCurrentConfig' | 'bulk';
+
+async function setupSwitchedRoom(tag: string) {
+  const { sessionId, chatroomId } = await setup(tag);
+  const machineId = unique('machine');
+  await registerMachine(sessionId, machineId);
+  const workingDir = `/test/${unique(tag)}`;
+  const workspaceId = await registerWorkspace(chatroomId, machineId, workingDir);
+  await t.mutation(api.workspaces.setPrimaryWorkspaceForChatroom, {
+    sessionId,
+    chatroomId,
+    workspaceId,
+  });
+  // A live role retained across duo -> trio, with a known causal cursor.
+  const retained = await seedStatusRow({
+    chatroomId,
+    role: 'builder',
+    status: 'working',
+    machineId,
+    workspaceId,
+    observedPid: 700,
+    lastEventAt: 300,
+    lastLifecycleOrder: { journalId: 'journal-test', sequence: 3 },
+  });
+
+  const switched = await switchTeam(sessionId, chatroomId, 'trio@1');
+  if (switched.outcome !== 'switched') throw new Error('expected switched');
+  const stopId = switched.commandIds[0];
+  const stopClaim = await t.mutation(api.daemon.machineCommandInbox.claimNext, {
+    sessionId,
+    machineId,
+  });
+  expect(stopClaim?.commandId).toBe(stopId);
+  expect(stopClaim?.type).toBe('agent.stop');
+  await completeStop(sessionId, machineId, chatroomId, stopId, 200, {
+    order: { journalId: 'journal-test', sequence: 5 },
+  });
+  expect(await markedCommands(chatroomId)).toHaveLength(0);
+
+  return { sessionId, chatroomId, machineId, workspaceId, workingDir, retained };
+}
+
+async function invokeStartEndpoint(
+  entry: StartEntryPoint,
+  room: Awaited<ReturnType<typeof setupSwitchedRoom>>
+) {
+  const { sessionId, chatroomId, machineId, workspaceId, workingDir } = room;
+  if (entry === 'requestStart') {
+    await t.mutation(api.agents.requestStart, {
+      sessionId,
+      machineId,
+      chatroomId,
+      workspaceId,
+      role: 'builder',
+      agentHarness: 'opencode-sdk',
+      model: TEST_MODEL_OPENCODE,
+      workingDir,
+    });
+  } else {
+    await t.mutation(api.agents.saveConfig, {
+      sessionId,
+      chatroomId,
+      workspaceId,
+      role: 'builder',
+      machineId,
+      agentHarness: 'opencode-sdk',
+      model: TEST_MODEL_OPENCODE,
+      workingDir,
+    });
+    if (entry === 'startFromCurrentConfig') {
+      await t.mutation(api.agents.startFromCurrentConfig, {
+        sessionId,
+        chatroomId,
+        role: 'builder',
+      });
+    } else {
+      await t.mutation(api.agents.requestChatroomAgentOperation, {
+        sessionId,
+        chatroomId,
+        operation: 'start',
+      });
+    }
+  }
+  const claim = await t.mutation(api.daemon.machineCommandInbox.claimNext, {
+    sessionId,
+    machineId,
+  });
+  if (!claim) throw new Error('missing start claim');
+  if (claim.type !== 'agent.requestStart') throw new Error('expected a start claim');
+  return claim;
+}
+
+async function authorizeFromCommand(
+  room: Awaited<ReturnType<typeof setupSwitchedRoom>>,
+  command: { role: string; agentHarness: 'opencode-sdk'; model: string; workingDir: string }
+) {
+  const intent = {
+    agentHarness: command.agentHarness,
+    model: command.model,
+    workingDir: command.workingDir,
+  };
+  const authorization = await t.mutation(api.machines.authorizeAgentStart, {
+    sessionId: room.sessionId,
+    machineId: room.machineId,
+    chatroomId: room.chatroomId,
+    role: command.role,
+    configuration: intent,
+  });
+  if (!authorization.allowed) throw new Error(`authorization denied: ${authorization.reason}`);
+  return { intent, binding: authorization.binding };
+}
+
+describe('current spawn projection after a verified switch', () => {
+  test.each(['requestStart', 'startFromCurrentConfig', 'bulk'] as const)(
+    'projects the exact workspace and PID after a verified switch (%s)',
+    async (entry) => {
+      const room = await setupSwitchedRoom(`spawn-${entry}`);
+      const command = await invokeStartEndpoint(entry, room);
+      const { intent, binding } = await authorizeFromCommand(room, command);
+
+      const snapshot = await exactSnapshot(room.chatroomId, 'trio@1', 'builder', room.workspaceId);
+      if (!snapshot) throw new Error('missing exact snapshot');
+      expect(binding).toEqual({
+        snapshotId: snapshot._id,
+        requestId: snapshot.requestId,
+        workspaceId: room.workspaceId,
+      });
+
+      const result = await t.mutation(api.machines.projectAgentLifecycleFact, {
+        sessionId: room.sessionId,
+        machineId: room.machineId,
+        outboxOrder: { journalId: 'journal-test', sequence: 6 },
+        fact: {
+          kind: 'spawned',
+          chatroomId: room.chatroomId,
+          role: 'builder',
+          pid: 4123,
+          configuration: { ...intent, binding },
+          revisionKey: 'spawn-6',
+          emittedAt: 190,
+        },
+      });
+      expect(result.success).toBe(true);
+      expect(result.skipped).toBeFalsy();
+
+      const row = await exactStatusRow(room.chatroomId, room.workspaceId, 'builder');
+      expect(row?.status).toBe('starting');
+      expect(row?.observedPid).toBe(4123);
+      expect(row?.revisionKey).toBe('spawn-6');
+      expect(row?.observedAt).toBe(190);
+      // A later journal sequence wins over the reversed wall clock.
+      expect(row?.lastEventAt).toBe(300);
+      expect(row?.lastLifecycleOrder).toEqual({ journalId: 'journal-test', sequence: 6 });
+
+      const view = await t.query(api.agentWorkspaces.getAgentStatusForWorkspaceRole, {
+        sessionId: room.sessionId,
+        workspaceId: room.workspaceId,
+        role: 'builder',
+      });
+      expect(view).toMatchObject({
+        workspaceId: room.workspaceId,
+        role: 'builder',
+        status: 'starting',
+      });
+    }
+  );
+
+  test('a pending same-machine marker drops the fact without any write', async () => {
+    const { sessionId, chatroomId } = await setup('spawn-pending-marker');
+    const machineId = unique('machine');
+    await registerMachine(sessionId, machineId);
+    const workspaceId = await registerWorkspace(chatroomId, machineId, '/test/pending-marker');
+    await seedStatusRow({
+      chatroomId,
+      role: 'builder',
+      status: 'working',
+      machineId,
+      workspaceId,
+      observedPid: 710,
+    });
+    await t.mutation(api.agents.saveConfig, {
+      sessionId,
+      chatroomId,
+      workspaceId,
+      role: 'builder',
+      machineId,
+      agentHarness: 'opencode-sdk',
+      model: TEST_MODEL_OPENCODE,
+      workingDir: '/test/pending-marker',
+    });
+    const intent = {
+      agentHarness: 'opencode-sdk' as const,
+      model: TEST_MODEL_OPENCODE,
+      workingDir: '/test/pending-marker',
+    };
+    const authorized = await t.mutation(api.machines.authorizeAgentStart, {
+      sessionId,
+      machineId,
+      chatroomId,
+      role: 'builder',
+      configuration: intent,
+    });
+    if (!authorized.allowed) throw new Error('expected pre-switch authorization');
+
+    const switched = await switchTeam(sessionId, chatroomId, 'trio@1');
+    if (switched.outcome !== 'switched') throw new Error('expected switched');
+    const before = await roomState(chatroomId);
+
+    const result = await t.mutation(api.machines.projectAgentLifecycleFact, {
+      sessionId,
+      machineId,
+      outboxOrder: { journalId: 'journal-test', sequence: 1 },
+      fact: {
+        kind: 'spawned',
+        chatroomId,
+        role: 'builder',
+        pid: 711,
+        configuration: { ...intent, binding: authorized.binding },
+        revisionKey: 'pending-marker',
+        emittedAt: 400,
+      },
+    });
+    expect(result.skipped).toBe(true);
+    expect(result.rejectionReason).toBe('team_switch');
+    expect(await roomState(chatroomId)).toEqual(before);
+  });
+
+  test('same-journal at/below floor and a different journal never revive', async () => {
+    const room = await setupSwitchedRoom('spawn-floor');
+    await t.mutation(api.agents.saveConfig, {
+      sessionId: room.sessionId,
+      chatroomId: room.chatroomId,
+      workspaceId: room.workspaceId,
+      role: 'builder',
+      machineId: room.machineId,
+      agentHarness: 'opencode-sdk',
+      model: TEST_MODEL_OPENCODE,
+      workingDir: room.workingDir,
+    });
+    const intent = {
+      agentHarness: 'opencode-sdk' as const,
+      model: TEST_MODEL_OPENCODE,
+      workingDir: room.workingDir,
+    };
+    const authorized = await t.mutation(api.machines.authorizeAgentStart, {
+      sessionId: room.sessionId,
+      machineId: room.machineId,
+      chatroomId: room.chatroomId,
+      role: 'builder',
+      configuration: intent,
+    });
+    if (!authorized.allowed) throw new Error('expected authorization');
+    const before = await roomState(room.chatroomId);
+
+    for (const [order, revisionKey] of [
+      [{ journalId: 'journal-test', sequence: 5 }, 'floor-equal'],
+      [{ journalId: 'journal-test', sequence: 4 }, 'floor-below'],
+      [{ journalId: 'other-journal', sequence: 6 }, 'other-journal'],
+    ] as const) {
+      const result = await t.mutation(api.machines.projectAgentLifecycleFact, {
+        sessionId: room.sessionId,
+        machineId: room.machineId,
+        outboxOrder: order,
+        fact: {
+          kind: 'spawned',
+          chatroomId: room.chatroomId,
+          role: 'builder',
+          pid: 712,
+          configuration: { ...intent, binding: authorized.binding },
+          revisionKey,
+          emittedAt: 400,
+        },
+      });
+      expect(result.skipped).toBe(true);
+      expect(result.rejectionReason).toBe('team_switch');
+    }
+    expect(await roomState(room.chatroomId)).toEqual(before);
+  });
+
+  test('an exact duplicate succeeds without writes or a metric increment', async () => {
+    const room = await setupSwitchedRoom('spawn-duplicate');
+    const command = await invokeStartEndpoint('requestStart', room);
+    const { intent, binding } = await authorizeFromCommand(room, command);
+    const fact = {
+      kind: 'spawned' as const,
+      chatroomId: room.chatroomId,
+      role: 'builder',
+      pid: 4123,
+      configuration: { ...intent, binding },
+      revisionKey: 'spawn-6',
+      emittedAt: 190,
+    };
+    const order = { journalId: 'journal-test', sequence: 6 };
+    const first = await t.mutation(api.machines.projectAgentLifecycleFact, {
+      sessionId: room.sessionId,
+      machineId: room.machineId,
+      outboxOrder: order,
+      fact,
+    });
+    expect(first.success).toBe(true);
+    expect(first.skipped).toBeFalsy();
+    const afterFirst = await roomState(room.chatroomId);
+
+    const replay = await t.mutation(api.machines.projectAgentLifecycleFact, {
+      sessionId: room.sessionId,
+      machineId: room.machineId,
+      outboxOrder: order,
+      fact,
+    });
+    expect(replay.success).toBe(true);
+    expect(replay.skipped).toBeFalsy();
+    expect(await roomState(room.chatroomId)).toEqual(afterFirst);
+
+    // A different PID at the row's own cursor is stale above the switch floor:
+    // it passes the room floor but must not overwrite or count.
+    const stale = await t.mutation(api.machines.projectAgentLifecycleFact, {
+      sessionId: room.sessionId,
+      machineId: room.machineId,
+      outboxOrder: order,
+      fact: { ...fact, pid: 4125, revisionKey: 'spawn-6-stale' },
+    });
+    expect(stale.skipped).toBe(true);
+    expect(stale.rejectionReason).toBe('stale_event');
+    expect(await roomState(room.chatroomId)).toEqual(afterFirst);
+  });
+
+  test('a workspace removed after authorization is configuration_changed', async () => {
+    const room = await setupSwitchedRoom('spawn-removed');
+    const command = await invokeStartEndpoint('requestStart', room);
+    const { intent, binding } = await authorizeFromCommand(room, command);
+    await t.mutation(api.workspaces.removeWorkspace, {
+      sessionId: room.sessionId,
+      workspaceId: room.workspaceId,
+    });
+    const before = await roomState(room.chatroomId);
+    const result = await t.mutation(api.machines.projectAgentLifecycleFact, {
+      sessionId: room.sessionId,
+      machineId: room.machineId,
+      outboxOrder: { journalId: 'journal-test', sequence: 6 },
+      fact: {
+        kind: 'spawned',
+        chatroomId: room.chatroomId,
+        role: 'builder',
+        pid: 4124,
+        configuration: { ...intent, binding },
+        revisionKey: 'spawn-removed',
+        emittedAt: 190,
+      },
+    });
+    expect(result.skipped).toBe(true);
+    expect(result.rejectionReason).toBe('configuration_changed');
+    expect(await roomState(room.chatroomId)).toEqual(before);
+  });
+
+  test('a departed role is role_not_in_team even with a valid binding', async () => {
+    const { sessionId, chatroomId } = await setup('spawn-departed');
+    const machineId = unique('machine');
+    await registerMachine(sessionId, machineId);
+    const workspaceId = await registerWorkspace(chatroomId, machineId, '/test/departed');
+    await t.mutation(api.agents.saveConfig, {
+      sessionId,
+      chatroomId,
+      workspaceId,
+      role: 'builder',
+      machineId,
+      agentHarness: 'opencode-sdk',
+      model: TEST_MODEL_OPENCODE,
+      workingDir: '/test/departed',
+    });
+    const intent = {
+      agentHarness: 'opencode-sdk' as const,
+      model: TEST_MODEL_OPENCODE,
+      workingDir: '/test/departed',
+    };
+    const authorized = await t.mutation(api.machines.authorizeAgentStart, {
+      sessionId,
+      machineId,
+      chatroomId,
+      role: 'builder',
+      configuration: intent,
+    });
+    if (!authorized.allowed) throw new Error('expected authorization');
+
+    const switched = await switchTeam(sessionId, chatroomId, 'solo@1');
+    if (switched.outcome !== 'switched') throw new Error('expected switched');
+    const stopId = switched.commandIds[0];
+    await t.mutation(api.daemon.machineCommandInbox.claimNext, { sessionId, machineId });
+    await completeStop(sessionId, machineId, chatroomId, stopId, 200, {
+      order: { journalId: 'journal-test', sequence: 5 },
+    });
+    const before = await roomState(chatroomId);
+
+    const result = await t.mutation(api.machines.projectAgentLifecycleFact, {
+      sessionId,
+      machineId,
+      outboxOrder: { journalId: 'journal-test', sequence: 6 },
+      fact: {
+        kind: 'spawned',
+        chatroomId,
+        role: 'builder',
+        pid: 713,
+        configuration: { ...intent, binding: authorized.binding },
+        revisionKey: 'departed',
+        emittedAt: 400,
+      },
+    });
+    expect(result.skipped).toBe(true);
+    expect(result.rejectionReason).toBe('role_not_in_team');
+    expect(await roomState(chatroomId)).toEqual(before);
+  });
+
+  test('a foreign owner machine is not_configured for admission and projection', async () => {
+    const { sessionId, chatroomId } = await setup('spawn-foreign');
+    const machineId = unique('machine');
+    await registerMachine(sessionId, machineId);
+    const workspaceId = await registerWorkspace(chatroomId, machineId, '/test/foreign');
+    await t.mutation(api.agents.saveConfig, {
+      sessionId,
+      chatroomId,
+      workspaceId,
+      role: 'builder',
+      machineId,
+      agentHarness: 'opencode-sdk',
+      model: TEST_MODEL_OPENCODE,
+      workingDir: '/test/foreign',
+    });
+    const intent = {
+      agentHarness: 'opencode-sdk' as const,
+      model: TEST_MODEL_OPENCODE,
+      workingDir: '/test/foreign',
+    };
+    const authorized = await t.mutation(api.machines.authorizeAgentStart, {
+      sessionId,
+      machineId,
+      chatroomId,
+      role: 'builder',
+      configuration: intent,
+    });
+    if (!authorized.allowed) throw new Error('expected authorization');
+
+    const outsider = await createTestSession(unique('spawn-foreign-owner'));
+    const foreignMachine = unique('foreign-machine');
+    await registerMachine(outsider.sessionId, foreignMachine);
+
+    const admission = await t.mutation(api.machines.authorizeAgentStart, {
+      sessionId: outsider.sessionId,
+      machineId: foreignMachine,
+      chatroomId,
+      role: 'builder',
+      configuration: intent,
+    });
+    expect(admission).toEqual({ allowed: false, reason: 'not_configured' });
+
+    const before = await roomState(chatroomId);
+    const result = await t.mutation(api.machines.projectAgentLifecycleFact, {
+      sessionId: outsider.sessionId,
+      machineId: foreignMachine,
+      fact: {
+        kind: 'spawned',
+        chatroomId,
+        role: 'builder',
+        pid: 714,
+        configuration: { ...intent, binding: authorized.binding },
+        revisionKey: 'foreign',
+        emittedAt: 400,
+      },
+    });
+    expect(result.skipped).toBe(true);
+    expect(result.rejectionReason).toBe('not_configured');
+    expect(await roomState(chatroomId)).toEqual(before);
+  });
+});
+
+describe('workspace binding and compatibility controls', () => {
+  test('a second machine marker refuses admission and an otherwise valid fact', async () => {
+    const { sessionId, chatroomId } = await setup('spawn-other-machine');
+    const machineA = unique('machine-a');
+    const machineB = unique('machine-b');
+    await registerMachine(sessionId, machineA);
+    await registerMachine(sessionId, machineB);
+    const workspaceA = await registerWorkspace(chatroomId, machineA, '/test/other-a');
+    const workspaceB = await registerWorkspace(chatroomId, machineB, '/test/other-b');
+    await seedStatusRow({
+      chatroomId,
+      role: 'builder',
+      status: 'working',
+      machineId: machineA,
+      workspaceId: workspaceA,
+      observedPid: 801,
+    });
+    await seedStatusRow({
+      chatroomId,
+      role: 'planner',
+      status: 'working',
+      machineId: machineB,
+      workspaceId: workspaceB,
+      observedPid: 802,
+    });
+
+    // First switch: both machines confirm, so no barrier remains.
+    const first = await switchTeam(sessionId, chatroomId, 'trio@1');
+    if (first.outcome !== 'switched') throw new Error('expected switched');
+    for (const machine of [machineA, machineB]) {
+      const claimed = await t.mutation(api.daemon.machineCommandInbox.claimNext, {
+        sessionId,
+        machineId: machine,
+      });
+      if (!claimed) throw new Error('missing marker');
+      await completeStop(sessionId, machine, chatroomId, claimed.commandId, 100, {
+        order: { journalId: 'journal-test', sequence: 1 },
+      });
+    }
+
+    // Capture a real destination binding while the room is idle.
+    await t.mutation(api.agents.saveConfig, {
+      sessionId,
+      chatroomId,
+      workspaceId: workspaceA,
+      role: 'builder',
+      machineId: machineA,
+      agentHarness: 'opencode-sdk',
+      model: TEST_MODEL_OPENCODE,
+      workingDir: '/test/other-a',
+    });
+    const intent = {
+      agentHarness: 'opencode-sdk' as const,
+      model: TEST_MODEL_OPENCODE,
+      workingDir: '/test/other-a',
+    };
+    const authorized = await t.mutation(api.machines.authorizeAgentStart, {
+      sessionId,
+      machineId: machineA,
+      chatroomId,
+      role: 'builder',
+      configuration: intent,
+    });
+    if (!authorized.allowed) throw new Error('expected authorization');
+
+    // Second switch back to duo; only machine A confirms.
+    const second = await switchTeam(sessionId, chatroomId, 'duo@1');
+    if (second.outcome !== 'switched') throw new Error('expected switched');
+    const claimedA = await t.mutation(api.daemon.machineCommandInbox.claimNext, {
+      sessionId,
+      machineId: machineA,
+    });
+    if (!claimedA) throw new Error('missing machine A marker');
+    await completeStop(sessionId, machineA, chatroomId, claimedA.commandId, 100, {
+      order: { journalId: 'journal-test', sequence: 2 },
+    });
+    const markedAfterA = await markedCommands(chatroomId);
+    expect(markedAfterA.some((row) => row.machineId === machineA)).toBe(false);
+    expect(markedAfterA.some((row) => row.machineId === machineB)).toBe(true);
+
+    const admission = await t.mutation(api.machines.authorizeAgentStart, {
+      sessionId,
+      machineId: machineA,
+      chatroomId,
+      role: 'builder',
+      configuration: intent,
+    });
+    expect(admission).toEqual({ allowed: false, reason: 'stopped' });
+
+    const before = await roomState(chatroomId);
+    const result = await t.mutation(api.machines.projectAgentLifecycleFact, {
+      sessionId,
+      machineId: machineA,
+      outboxOrder: { journalId: 'journal-test', sequence: 3 },
+      fact: {
+        kind: 'spawned',
+        chatroomId,
+        role: 'builder',
+        pid: 803,
+        configuration: { ...intent, binding: authorized.binding },
+        revisionKey: 'other-machine',
+        emittedAt: 300,
+      },
+    });
+    expect(result.skipped).toBe(true);
+    expect(result.rejectionReason).toBe('stopped');
+    expect(await roomState(chatroomId)).toEqual(before);
+  });
+
+  test('binds the authorized workspace and a same-values save supersedes the version', async () => {
+    const { sessionId, chatroomId } = await setup('spawn-two-workspaces');
+    const machineId = unique('machine');
+    await registerMachine(sessionId, machineId);
+    const workspaceA = await registerWorkspace(chatroomId, machineId, '/test/two-a');
+    const workspaceB = await registerWorkspace(chatroomId, machineId, '/test/two-b');
+    await seedStatusRow({
+      chatroomId,
+      role: 'builder',
+      status: 'offline',
+      machineId,
+      workspaceId: workspaceA,
+    });
+    const rowB = await seedStatusRow({
+      chatroomId,
+      role: 'builder',
+      status: 'offline',
+      machineId,
+      workspaceId: workspaceB,
+    });
+
+    const saveA = () =>
+      t.mutation(api.agents.saveConfig, {
+        sessionId,
+        chatroomId,
+        workspaceId: workspaceA,
+        role: 'builder',
+        machineId,
+        agentHarness: 'opencode-sdk',
+        model: TEST_MODEL_OPENCODE,
+        workingDir: '/test/two-a',
+      });
+    await saveA();
+    await t.mutation(api.agents.saveConfig, {
+      sessionId,
+      chatroomId,
+      workspaceId: workspaceB,
+      role: 'builder',
+      machineId,
+      agentHarness: 'opencode-sdk',
+      model: TEST_MODEL_OPENCODE,
+      workingDir: '/test/two-b',
+    });
+    const snapshotA = await exactSnapshot(chatroomId, 'duo@1', 'builder', workspaceA);
+    const snapshotB = await exactSnapshot(chatroomId, 'duo@1', 'builder', workspaceB);
+    if (!snapshotA || !snapshotB) throw new Error('missing snapshots');
+    // B is the strictly newer snapshot for the same machine/role.
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_agentLastSentLaunchRequests', snapshotB._id, {
+        requestedAt: Math.max(snapshotB.requestedAt, snapshotA.requestedAt + 1),
+      })
+    );
+    const snapshotBNewer = await t.run((ctx) =>
+      ctx.db.get('chatroom_agentLastSentLaunchRequests', snapshotB._id)
+    );
+    if (!snapshotBNewer) throw new Error('missing snapshot B');
+    expect(snapshotBNewer.requestedAt).toBeGreaterThan(snapshotA.requestedAt);
+
+    const intent = {
+      agentHarness: 'opencode-sdk' as const,
+      model: TEST_MODEL_OPENCODE,
+      workingDir: '/test/two-a',
+    };
+    const authorizeA = async () => {
+      const authorization = await t.mutation(api.machines.authorizeAgentStart, {
+        sessionId,
+        machineId,
+        chatroomId,
+        role: 'builder',
+        configuration: intent,
+      });
+      if (!authorization.allowed) throw new Error('expected authorization');
+      return authorization.binding;
+    };
+
+    const bindingA = await authorizeA();
+    expect(bindingA).toEqual({
+      snapshotId: snapshotA._id,
+      requestId: snapshotA.requestId,
+      workspaceId: workspaceA,
+    });
+
+    const firstFact = {
+      kind: 'spawned' as const,
+      chatroomId,
+      role: 'builder',
+      pid: 1001,
+      configuration: { ...intent, binding: bindingA },
+      revisionKey: 'two-a-1',
+      emittedAt: 100,
+    };
+    const firstOrder = { journalId: 'journal-test', sequence: 1 };
+    const first = await t.mutation(api.machines.projectAgentLifecycleFact, {
+      sessionId,
+      machineId,
+      outboxOrder: firstOrder,
+      fact: firstFact,
+    });
+    expect(first.success).toBe(true);
+    expect(first.skipped).toBeFalsy();
+
+    const rowA = await exactStatusRow(chatroomId, workspaceA, 'builder');
+    expect(rowA?.status).toBe('starting');
+    expect(rowA?.observedPid).toBe(1001);
+    const untouchedB = await exactStatusRow(chatroomId, workspaceB, 'builder');
+    expect(untouchedB).toEqual(
+      await t.run((ctx) => ctx.db.get('chatroom_agentRoleStatusReadModel', rowB))
+    );
+    const metricsAfterFirst = await roomState(chatroomId);
+    expect(metricsAfterFirst.metrics).toHaveLength(1);
+    expect(metricsAfterFirst.metrics[0].workingDir).toBe('/test/two-a');
+
+    // Same values, new request version on the same snapshot document.
+    await saveA();
+    const snapshotA2 = await exactSnapshot(chatroomId, 'duo@1', 'builder', workspaceA);
+    if (!snapshotA2) throw new Error('missing rewritten snapshot');
+    expect(snapshotA2._id).toBe(snapshotA._id);
+    expect(snapshotA2.requestId).not.toBe(snapshotA.requestId);
+
+    const beforeReplay = await roomState(chatroomId);
+    const replay = await t.mutation(api.machines.projectAgentLifecycleFact, {
+      sessionId,
+      machineId,
+      outboxOrder: firstOrder,
+      fact: firstFact,
+    });
+    expect(replay.skipped).toBe(true);
+    expect(replay.rejectionReason).toBe('configuration_changed');
+    expect(await roomState(chatroomId)).toEqual(beforeReplay);
+
+    const reauthorized = await authorizeA();
+    expect(reauthorized.snapshotId).toBe(snapshotA._id);
+    expect(reauthorized.requestId).toBe(snapshotA2.requestId);
+    const second = await t.mutation(api.machines.projectAgentLifecycleFact, {
+      sessionId,
+      machineId,
+      outboxOrder: { journalId: 'journal-test', sequence: 2 },
+      fact: {
+        kind: 'spawned',
+        chatroomId,
+        role: 'builder',
+        pid: 1002,
+        configuration: { ...intent, binding: reauthorized },
+        revisionKey: 'two-a-2',
+        emittedAt: 101,
+      },
+    });
+    expect(second.success).toBe(true);
+    expect(second.skipped).toBeFalsy();
+    const updatedA = await exactStatusRow(chatroomId, workspaceA, 'builder');
+    expect(updatedA?.status).toBe('starting');
+    expect(updatedA?.observedPid).toBe(1002);
+    expect(await exactStatusRow(chatroomId, workspaceB, 'builder')).toEqual(untouchedB);
+  });
+
+  test('a config-less unswitched spawn projects while a post-switch legacy fact is stopped', async () => {
+    // Compatibility success: no switch, no configuration, previous fallback applies.
+    const open = await setup('legacy-unswitched');
+    const openMachine = unique('machine');
+    await registerMachine(open.sessionId, openMachine);
+    const openWorkspace = await registerWorkspace(
+      open.chatroomId,
+      openMachine,
+      '/test/legacy-open'
+    );
+    await t.mutation(api.agents.saveConfig, {
+      sessionId: open.sessionId,
+      chatroomId: open.chatroomId,
+      workspaceId: openWorkspace,
+      role: 'builder',
+      machineId: openMachine,
+      agentHarness: 'opencode-sdk',
+      model: TEST_MODEL_OPENCODE,
+      workingDir: '/test/legacy-open',
+    });
+    const projected = await t.mutation(api.machines.projectAgentLifecycleFact, {
+      sessionId: open.sessionId,
+      machineId: openMachine,
+      fact: {
+        kind: 'spawned',
+        chatroomId: open.chatroomId,
+        role: 'builder',
+        pid: 5555,
+        model: TEST_MODEL_OPENCODE,
+        revisionKey: 'legacy-open',
+        emittedAt: 1_000,
+      },
+    });
+    expect(projected.success).toBe(true);
+    expect(projected.skipped).toBeFalsy();
+    const openRow = await exactStatusRow(open.chatroomId, openWorkspace, 'builder');
+    expect(openRow?.status).toBe('starting');
+    expect(openRow?.observedPid).toBe(5555);
+
+    // Compatibility denial: a causally valid post-switch legacy fact stays stopped.
+    const closed = await setupSwitchedRoom('legacy-post-switch');
+    await t.mutation(api.agents.saveConfig, {
+      sessionId: closed.sessionId,
+      chatroomId: closed.chatroomId,
+      workspaceId: closed.workspaceId,
+      role: 'builder',
+      machineId: closed.machineId,
+      agentHarness: 'opencode-sdk',
+      model: TEST_MODEL_OPENCODE,
+      workingDir: closed.workingDir,
+    });
+    const before = await roomState(closed.chatroomId);
+    const legacy = await t.mutation(api.machines.projectAgentLifecycleFact, {
+      sessionId: closed.sessionId,
+      machineId: closed.machineId,
+      outboxOrder: { journalId: 'journal-test', sequence: 6 },
+      fact: {
+        kind: 'spawned',
+        chatroomId: closed.chatroomId,
+        role: 'builder',
+        pid: 5556,
+        model: TEST_MODEL_OPENCODE,
+        revisionKey: 'legacy-post-switch',
+        emittedAt: 400,
+      },
+    });
+    expect(legacy.skipped).toBe(true);
+    expect(legacy.rejectionReason).toBe('stopped');
+    expect(await roomState(closed.chatroomId)).toEqual(before);
   });
 });

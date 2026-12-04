@@ -1,9 +1,14 @@
+import type { Infer } from 'convex/values';
+
 import { agentExited as agentExitedUseCase } from './agent-exited';
 import { applyAgentActivityHeartbeat } from './apply-agent-activity-heartbeat';
 import { getLastSentLaunchRequestForRole } from './get-last-sent-launch-request';
 import { projectAgentRoleStatusReadModel } from './project-agent-role-status-read-model';
 import { reconcileAgentStatusAfterStop } from './reconcile-agent-status-after-stop';
-import { registerSpawnedAgentIfAuthorized } from './register-spawned-agent';
+import {
+  registerLegacySpawnedAgent,
+  registerSpawnedAgentIfAuthorized,
+} from './register-spawned-agent';
 import { authorizeRoomOwnerMachine, type RoomOwnerMachineScope } from './room-owner-machine';
 import {
   finishTeamSwitchStop,
@@ -14,6 +19,7 @@ import {
 import { transitionAgentStatus } from './transition-agent-status';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
+import type { agentLifecycleFactValidator } from '../../../../convex/validators/agent_lifecycle_fact';
 import { onAgentExited } from '../../../events/agent/on-agent-exited';
 import { isActiveTeamMemberRole } from '../team/active-team-structure';
 
@@ -48,74 +54,7 @@ async function dropReasonForObservation(
   return null;
 }
 
-export type AgentLifecycleFactInput =
-  | {
-      kind: 'activity';
-      chatroomId: Id<'chatroom_rooms'>;
-      role: string;
-      action: string;
-      taskId?: Id<'chatroom_tasks'> | undefined;
-      revisionKey: string;
-      emittedAt: number;
-    }
-  | {
-      kind: 'spawned';
-      chatroomId: Id<'chatroom_rooms'>;
-      role: string;
-      pid: number;
-      model?: string | undefined;
-      reason?: string | undefined;
-      harnessSessionId?: string | undefined;
-      revisionKey: string;
-      emittedAt: number;
-    }
-  | {
-      kind: 'exited';
-      chatroomId: Id<'chatroom_rooms'>;
-      role: string;
-      pid: number;
-      stopReason?: string | undefined;
-      stopSignal?: string | undefined;
-      exitCode?: number | undefined;
-      signal?: string | undefined;
-      agentHarness?: string | undefined;
-      revisionKey: string;
-      emittedAt: number;
-    }
-  | {
-      kind: 'turn_failed';
-      chatroomId: Id<'chatroom_rooms'>;
-      role: string;
-      taskId?: Id<'chatroom_tasks'> | undefined;
-      harnessSessionId?: string | undefined;
-      turnId: string;
-      status: string;
-      source: string;
-      error?: string | undefined;
-      revisionKey: string;
-      emittedAt: number;
-    }
-  | {
-      kind: 'status';
-      chatroomId: Id<'chatroom_rooms'>;
-      role: string;
-      status: 'offline' | 'starting' | 'waiting' | 'working' | 'stopping' | 'error';
-      errorSource?: 'configuration' | 'runtime' | 'task' | 'stop' | undefined;
-      errorCode?: string | undefined;
-      errorMessage?: string | undefined;
-      revisionKey: string;
-      emittedAt: number;
-    }
-  | {
-      kind: 'chatroom_shutdown_complete';
-      chatroomId: Id<'chatroom_rooms'>;
-      commandId: Id<'chatroom_machineCommandInbox'>;
-      finalizeChatroom?: boolean | undefined;
-      stopProof?: 'verified-targets' | undefined;
-      revisionKey: string;
-      emittedAt: number;
-    }
-  | { kind: 'cleared_all_pids'; revisionKey: string; emittedAt: number };
+export type AgentLifecycleFactInput = Infer<typeof agentLifecycleFactValidator>;
 
 // fallow-ignore-next-line complexity
 export async function projectAgentLifecycleFact(
@@ -355,11 +294,13 @@ export async function projectAgentLifecycleFact(
       ...(!result.applied ? { rejectionReason: result.reason } : {}),
     };
   }
-  const registration = await registerSpawnedAgentIfAuthorized(ctx, {
-    ...fact,
-    machineId,
-    ...(outboxOrder === undefined ? {} : { outboxOrder }),
-  });
+  // Spawn facts reached the owner guard above; re-require the verified scope
+  // without fabricating it so registration always carries authenticated scope.
+  if (!scope) return { success: true, skipped: true, rejectionReason: 'not_configured' };
+  const registration =
+    'configuration' in fact
+      ? await registerSpawnedAgentIfAuthorized(ctx, { fact, scope, outboxOrder })
+      : await registerLegacySpawnedAgent(ctx, { fact, scope, outboxOrder });
   if (!registration.accepted)
     return { success: true, skipped: true, rejectionReason: registration.reason };
   return { success: true };

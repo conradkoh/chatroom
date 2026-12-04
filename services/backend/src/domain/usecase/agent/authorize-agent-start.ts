@@ -3,29 +3,60 @@ import { getLastSentLaunchRequestForRole } from './get-last-sent-launch-request'
 import type { RoomOwnerMachineScope } from './room-owner-machine';
 import { findTeamSwitchStop } from './team-switch-stop';
 import { normalizeWorkingDir } from './workspace-match';
-import type { Id } from '../../../../convex/_generated/dataModel';
+import type { Id, Doc } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
-import { AgentStartReasonCode, type AgentHarness } from '../../entities/agent';
+import type {
+  AgentLaunchConfiguration,
+  LaunchIntent,
+} from '../../../../convex/validators/agent_lifecycle_fact';
+import { AgentStartReasonCode } from '../../entities/agent';
+import { isActiveWorkspace } from '../../entities/workspace';
 import { resolveActiveTeam } from '../team/active-team-structure';
 import { listActiveWorkspaces } from '../workspace/list-active-workspaces';
 
-export type AuthorizeAgentStartArgs = {
+type StartAuthorizationContext = {
   chatroomId: Id<'chatroom_rooms'>;
   role: string;
   machineId: string;
-  configuration?: {
-    agentHarness: AgentHarness;
-    model?: string | undefined;
-    workingDir: string;
-  };
-  reason?: string | undefined;
-  taskId?: Id<'chatroom_tasks'> | undefined;
   /** Room-owner scope already verified by the public endpoint this transaction. */
-  scope?: RoomOwnerMachineScope | null | undefined;
+  scope?: RoomOwnerMachineScope | undefined;
 };
-export type AuthorizeAgentStartReason = 'stopped' | 'disabled' | 'not_configured';
+
+type ActiveAssignment = NonNullable<Awaited<ReturnType<typeof resolveActiveTeam>>>['active'];
+
+/**
+ * Authorization purpose.
+ *
+ * - `admission` runs before a provider launch. A configured request must match
+ *   the effective launch snapshot; the config-less compatibility path keeps the
+ *   legacy fallback and refuses after a switch.
+ * - `current_spawn` validates a current fact's exact binding and never re-runs
+ *   the mutable autonomous task policy.
+ * - `legacy_spawn` decodes an old config-less fact under the same compatibility
+ *   guards as config-less admission.
+ */
+export type AuthorizeAgentStartArgs = StartAuthorizationContext &
+  (
+    | {
+        purpose: 'admission';
+        configuration?: LaunchIntent | undefined;
+        reason?: string | undefined;
+        taskId?: Id<'chatroom_tasks'> | undefined;
+      }
+    | { purpose: 'current_spawn'; configuration: AgentLaunchConfiguration }
+    | { purpose: 'legacy_spawn' }
+  );
+
+export type AuthorizeAgentStartReason =
+  'stopped' | 'disabled' | 'not_configured' | 'configuration_changed';
+
+type AuthorizedLaunch = {
+  launchRequest: Doc<'chatroom_agentLastSentLaunchRequests'>;
+  workspaceId: Id<'chatroom_workspaces'> | null;
+};
+
 export type AuthorizeAgentStartResult =
-  { allowed: true } | { allowed: false; reason: AuthorizeAgentStartReason };
+  ({ allowed: true } & AuthorizedLaunch) | { allowed: false; reason: AuthorizeAgentStartReason };
 
 const AUTONOMOUS_WAKE_REASONS: ReadonlySet<string> = new Set([
   AgentStartReasonCode.PLATFORM_PENDING_TASK_WAKE,
@@ -35,6 +66,238 @@ const AUTONOMOUS_WAKE_REASONS: ReadonlySet<string> = new Set([
 
 function sameDir(a: string, b: string): boolean {
   return normalizeWorkingDir(a) === normalizeWorkingDir(b);
+}
+
+/**
+ * The exact unscoped snapshot for the active structure. Only this key may
+ * authorize an explicitly unscoped binding; it never selects a scoped row.
+ */
+async function readExactUnscopedSnapshot(
+  ctx: MutationCtx,
+  args: { chatroomId: Id<'chatroom_rooms'>; teamStructureId: string; role: string }
+): Promise<Doc<'chatroom_agentLastSentLaunchRequests'> | null> {
+  const requestKey = `${args.chatroomId}:${args.teamStructureId}:${args.role}`;
+  return await ctx.db
+    .query('chatroom_agentLastSentLaunchRequests')
+    .withIndex('by_requestKey', (q) => q.eq('requestKey', requestKey))
+    .first();
+}
+
+/**
+ * A snapshot may authorize only when it names the requested room, active
+ * structure, normalized role, machine, harness, model and directory. The
+ * checks hold even when a scoped lookup already matched the workspace.
+ */
+// fallow-ignore-next-line complexity
+function snapshotMatchesIntent(
+  snapshot: Doc<'chatroom_agentLastSentLaunchRequests'>,
+  args: {
+    chatroomId: Id<'chatroom_rooms'>;
+    teamStructureId: string;
+    role: string;
+    machineId: string;
+    intent: LaunchIntent;
+  }
+): boolean {
+  return (
+    snapshot.chatroomId === args.chatroomId &&
+    snapshot.teamStructureId === args.teamStructureId &&
+    snapshot.role.trim().toLowerCase() === args.role &&
+    snapshot.machineId === args.machineId &&
+    snapshot.agentHarness === args.intent.agentHarness &&
+    snapshot.model.trim() === (args.intent.model ?? '').trim() &&
+    sameDir(snapshot.workingDir, args.intent.workingDir)
+  );
+}
+
+/**
+ * Compatibility path for config-less admission and decoded legacy spawns.
+ * After a switch the request carries no configuration and cannot be trusted
+ * against the new scope. Otherwise the existing room/role fallback applies.
+ */
+// fallow-ignore-next-line complexity
+async function authorizeConfigless(
+  ctx: MutationCtx,
+  args: {
+    chatroomId: Id<'chatroom_rooms'>;
+    role: string;
+    machineId: string;
+    switched: boolean;
+  }
+): Promise<AuthorizeAgentStartResult> {
+  if (args.switched) return { allowed: false, reason: 'stopped' };
+  const launchRequest = await getLastSentLaunchRequestForRole(ctx, {
+    chatroomId: args.chatroomId,
+    role: args.role,
+  });
+  if (!launchRequest || launchRequest.machineId !== args.machineId)
+    return { allowed: false, reason: 'not_configured' };
+  return { allowed: true, launchRequest, workspaceId: launchRequest.workspaceId ?? null };
+}
+
+/**
+ * Configured admission: match the active room/machine/path workspace, else the
+ * exact unscoped key. Then apply the autonomous wake/task policy.
+ */
+// fallow-ignore-next-line complexity
+async function authorizeConfiguredAdmission(
+  ctx: MutationCtx,
+  args: {
+    chatroomId: Id<'chatroom_rooms'>;
+    role: string;
+    machineId: string;
+    reason?: string | undefined;
+    taskId?: Id<'chatroom_tasks'> | undefined;
+    proposed: LaunchIntent;
+    active: ActiveAssignment | null;
+    normalizedRole: string;
+  }
+): Promise<AuthorizeAgentStartResult> {
+  const workspaces = await listActiveWorkspaces(ctx, args.chatroomId);
+  const workspace = workspaces.find(
+    (ws) => ws.machineId === args.machineId && sameDir(ws.workingDir, args.proposed.workingDir)
+  );
+
+  let launchRequest: Doc<'chatroom_agentLastSentLaunchRequests'> | null = null;
+  let workspaceId: Id<'chatroom_workspaces'> | null = null;
+
+  if (workspace) {
+    if (!args.active) return { allowed: false, reason: 'not_configured' };
+    launchRequest = await getLastSentLaunchRequestForRole(ctx, {
+      chatroomId: args.chatroomId,
+      role: args.role,
+      teamStructureId: args.active.teamStructureId,
+      workspaceId: workspace._id,
+      workspace,
+    });
+    if (
+      !launchRequest ||
+      !snapshotMatchesIntent(launchRequest, {
+        chatroomId: args.chatroomId,
+        teamStructureId: args.active.teamStructureId,
+        role: args.normalizedRole,
+        machineId: args.machineId,
+        intent: args.proposed,
+      })
+    )
+      return { allowed: false, reason: 'not_configured' };
+    // A compatible unscoped fallback is still an admission for this workspace.
+    workspaceId = workspace._id;
+  } else {
+    // Genuinely legacy pre-workspace caller: only its exact unscoped snapshot,
+    // identified by machine and path, may authorize the launch.
+    if (!args.active) return { allowed: false, reason: 'not_configured' };
+    const legacy = await readExactUnscopedSnapshot(ctx, {
+      chatroomId: args.chatroomId,
+      teamStructureId: args.active.teamStructureId,
+      role: args.normalizedRole,
+    });
+    if (
+      !legacy ||
+      !snapshotMatchesIntent(legacy, {
+        chatroomId: args.chatroomId,
+        teamStructureId: args.active.teamStructureId,
+        role: args.normalizedRole,
+        machineId: args.machineId,
+        intent: args.proposed,
+      })
+    )
+      return { allowed: false, reason: 'not_configured' };
+    launchRequest = legacy;
+    workspaceId = null;
+  }
+
+  if (args.reason && AUTONOMOUS_WAKE_REASONS.has(args.reason) && args.active) {
+    if (!args.taskId) return { allowed: false, reason: 'stopped' };
+    const task = await ctx.db.get('chatroom_tasks', args.taskId);
+    if (!task || task.chatroomId !== args.chatroomId) return { allowed: false, reason: 'stopped' };
+    if (task._creationTime <= args.active.updatedAt) {
+      // A pre-assignment task may still be delivered by replacing a worker the
+      // user already has running for this slot (a new-session task delivery).
+      // A stale task after a stop has no live worker and stays refused, so the
+      // task remains pending for a later explicit start.
+      const replacing = await hasLiveWorker(ctx, {
+        chatroomId: args.chatroomId,
+        role: args.role,
+        machineId: args.machineId,
+      });
+      if (!replacing) return { allowed: false, reason: 'stopped' };
+    }
+  }
+
+  return { allowed: true, launchRequest, workspaceId };
+}
+
+/**
+ * Current spawn replay. The bound workspace (or explicit unscoped identity) is
+ * re-read and the exact effective snapshot plus request version must still
+ * match. No workspace scan and no role-only lookup: a replaced config, removed
+ * workspace or superseding scoped snapshot is `configuration_changed`.
+ */
+// fallow-ignore-next-line complexity
+async function authorizeCurrentSpawn(
+  ctx: MutationCtx,
+  args: {
+    chatroomId: Id<'chatroom_rooms'>;
+    role: string;
+    machineId: string;
+    configuration: AgentLaunchConfiguration;
+    active: ActiveAssignment | null;
+    normalizedRole: string;
+  }
+): Promise<AuthorizeAgentStartResult> {
+  if (!args.active) return { allowed: false, reason: 'configuration_changed' };
+
+  const binding = args.configuration.binding;
+  let launchRequest: Doc<'chatroom_agentLastSentLaunchRequests'> | null = null;
+  let workspaceId: Id<'chatroom_workspaces'> | null = null;
+
+  if (binding.workspaceId !== null) {
+    const workspace = await ctx.db.get('chatroom_workspaces', binding.workspaceId);
+    if (
+      !workspace ||
+      workspace.chatroomId !== args.chatroomId ||
+      !isActiveWorkspace(workspace.removedAt) ||
+      workspace.machineId !== args.machineId ||
+      !sameDir(workspace.workingDir, args.configuration.workingDir)
+    )
+      return { allowed: false, reason: 'configuration_changed' };
+    launchRequest = await getLastSentLaunchRequestForRole(ctx, {
+      chatroomId: args.chatroomId,
+      role: args.role,
+      teamStructureId: args.active.teamStructureId,
+      workspaceId: binding.workspaceId,
+      workspace,
+    });
+    workspaceId = binding.workspaceId;
+  } else {
+    // An explicitly unscoped binding keeps unscoped identity regardless of
+    // which workspaces now exist.
+    launchRequest = await readExactUnscopedSnapshot(ctx, {
+      chatroomId: args.chatroomId,
+      teamStructureId: args.active.teamStructureId,
+      role: args.normalizedRole,
+    });
+    if (launchRequest?.workspaceId !== undefined) launchRequest = null;
+    workspaceId = null;
+  }
+
+  if (
+    !launchRequest ||
+    !snapshotMatchesIntent(launchRequest, {
+      chatroomId: args.chatroomId,
+      teamStructureId: args.active.teamStructureId,
+      role: args.normalizedRole,
+      machineId: args.machineId,
+      intent: args.configuration,
+    })
+  )
+    return { allowed: false, reason: 'configuration_changed' };
+
+  if (launchRequest._id !== binding.snapshotId || launchRequest.requestId !== binding.requestId)
+    return { allowed: false, reason: 'configuration_changed' };
+
+  return { allowed: true, launchRequest, workspaceId };
 }
 
 // fallow-ignore-next-line complexity
@@ -58,7 +321,8 @@ export async function authorizeAgentStart(
           .map(({ role }) => role.trim().toLowerCase())
       )
     : null;
-  if (members && members.size > 0 && !members.has(args.role.trim().toLowerCase()))
+  const normalizedRole = args.role.trim().toLowerCase();
+  if (members && members.size > 0 && !members.has(normalizedRole))
     return { allowed: false, reason: 'not_configured' };
 
   // A marked team-switch stop blocks every process launch for the room, even a
@@ -67,82 +331,47 @@ export async function authorizeAgentStart(
   const barrier = await findTeamSwitchStop(ctx, { chatroomId: args.chatroomId });
   if (barrier) return { allowed: false, reason: 'stopped' };
 
+  if (args.purpose === 'current_spawn') {
+    return authorizeCurrentSpawn(ctx, {
+      chatroomId: args.chatroomId,
+      role: args.role,
+      machineId: args.machineId,
+      configuration: args.configuration,
+      active,
+      normalizedRole,
+    });
+  }
+
   const switched = active?.teamStopWatermarks !== undefined;
-  const proposed = args.configuration;
 
-  if (!proposed) {
-    // After a switch, a legacy request carries no configuration and cannot be
-    // trusted against the new active scope; the upgraded daemon must supply it.
-    if (switched) return { allowed: false, reason: 'stopped' };
-    const launchRequest = await getLastSentLaunchRequestForRole(ctx, {
+  if (args.purpose === 'legacy_spawn') {
+    return authorizeConfigless(ctx, {
       chatroomId: args.chatroomId,
       role: args.role,
+      machineId: args.machineId,
+      switched,
     });
-    if (!launchRequest || launchRequest.machineId !== args.machineId)
-      return { allowed: false, reason: 'not_configured' };
-    return { allowed: true };
   }
 
-  const workspaces = await listActiveWorkspaces(ctx, args.chatroomId);
-
-  const workspace = workspaces.find(
-    (ws) => ws.machineId === args.machineId && sameDir(ws.workingDir, proposed.workingDir)
-  );
-
-  if (workspace) {
-    const snapshot = await getLastSentLaunchRequestForRole(ctx, {
+  if (args.configuration === undefined) {
+    return authorizeConfigless(ctx, {
       chatroomId: args.chatroomId,
       role: args.role,
-      workspaceId: workspace._id,
+      machineId: args.machineId,
+      switched,
     });
-    if (!snapshot || snapshot.machineId !== args.machineId)
-      return { allowed: false, reason: 'not_configured' };
-    if (snapshot.agentHarness !== proposed.agentHarness)
-      return { allowed: false, reason: 'not_configured' };
-    if (snapshot.model.trim() !== (proposed.model ?? '').trim())
-      return { allowed: false, reason: 'not_configured' };
-    if (!sameDir(snapshot.workingDir, proposed.workingDir))
-      return { allowed: false, reason: 'not_configured' };
-  } else {
-    // Genuinely legacy pre-workspace caller: only its exact unscoped snapshot,
-    // identified by machine and path, may authorize the launch.
-    if (!active) return { allowed: false, reason: 'not_configured' };
-    const role = args.role.trim().toLowerCase();
-    const legacyKey = `${args.chatroomId}:${active.teamStructureId}:${role}`;
-    const legacy = await ctx.db
-      .query('chatroom_agentLastSentLaunchRequests')
-      .withIndex('by_requestKey', (q) => q.eq('requestKey', legacyKey))
-      .first();
-    if (
-      !legacy ||
-      legacy.workspaceId !== undefined ||
-      legacy.machineId !== args.machineId ||
-      legacy.agentHarness !== proposed.agentHarness ||
-      legacy.model.trim() !== (proposed.model ?? '').trim() ||
-      !sameDir(legacy.workingDir, proposed.workingDir)
-    )
-      return { allowed: false, reason: 'not_configured' };
   }
 
-  if (args.reason && AUTONOMOUS_WAKE_REASONS.has(args.reason) && active) {
-    if (!args.taskId) return { allowed: false, reason: 'stopped' };
-    const task = await ctx.db.get('chatroom_tasks', args.taskId);
-    if (!task || task.chatroomId !== args.chatroomId) return { allowed: false, reason: 'stopped' };
-    if (task._creationTime <= active.updatedAt) {
-      // A pre-assignment task may still be delivered by replacing a worker the
-      // user already has running for this slot (a new-session task delivery).
-      // A stale task after a stop has no live worker and stays refused, so the
-      // task remains pending for a later explicit start.
-      const replacing = await hasLiveWorker(ctx, {
-        chatroomId: args.chatroomId,
-        role: args.role,
-        machineId: args.machineId,
-      });
-      if (!replacing) return { allowed: false, reason: 'stopped' };
-    }
-  }
-
-  return { allowed: true };
+  return authorizeConfiguredAdmission(ctx, {
+    chatroomId: args.chatroomId,
+    role: args.role,
+    machineId: args.machineId,
+    reason: args.reason,
+    taskId: args.taskId,
+    proposed: args.configuration,
+    active,
+    normalizedRole,
+  });
 }
 
 /**

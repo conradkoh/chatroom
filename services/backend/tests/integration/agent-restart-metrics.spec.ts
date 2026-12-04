@@ -56,34 +56,61 @@ async function setupAgentAndSeedMetrics(opts: {
 
   // Record N agent starts through the current daemon-spawn projection path.
   for (let i = 0; i < startCount; i++) {
-    await t.run((ctx) =>
-      recordAgentSpawnedState(ctx, {
-        machineId,
-        chatroomId,
-        role,
-        pid: 10000 + i,
-        model,
-      })
-    );
+    await recordStart({
+      chatroomId,
+      machineId,
+      role,
+      pid: 10000 + i,
+      emittedAt: 1_000 + i,
+      revisionKey: `spawn-setup-${i}`,
+    });
   }
 }
 
+/**
+ * Records one spawn through the current writer shape: the seeded launch
+ * snapshot is the exact document, and its binding is the pinned version.
+ * Each write carries a strictly increasing observation time so the row's
+ * stale guard admits it and the restart metric counts only applied writes.
+ */
 async function recordStart(opts: {
   chatroomId: Id<'chatroom_rooms'>;
   machineId: string;
   role: string;
   pid: number;
   model?: string;
+  emittedAt: number;
+  revisionKey: string;
 }) {
-  await t.run((ctx) =>
-    recordAgentSpawnedState(ctx, {
+  await t.run(async (ctx) => {
+    const rows = await ctx.db
+      .query('chatroom_agentLastSentLaunchRequests')
+      .withIndex('by_chatroom_role', (q) =>
+        q.eq('chatroomId', opts.chatroomId).eq('role', opts.role)
+      )
+      .collect();
+    const launchRequest = rows.sort((a, b) => b.requestedAt - a.requestedAt)[0];
+    if (!launchRequest) throw new Error('missing launch snapshot');
+    await recordAgentSpawnedState(ctx, {
       chatroomId: opts.chatroomId,
       machineId: opts.machineId,
       role: opts.role,
       pid: opts.pid,
-      ...(opts.model ? { model: opts.model } : {}),
-    })
-  );
+      revisionKey: opts.revisionKey,
+      emittedAt: opts.emittedAt,
+      configuration: {
+        agentHarness: launchRequest.agentHarness,
+        model: opts.model ?? launchRequest.model,
+        workingDir: launchRequest.workingDir,
+        binding: {
+          snapshotId: launchRequest._id,
+          requestId: launchRequest.requestId,
+          workspaceId: launchRequest.workspaceId ?? null,
+        },
+      },
+      launchRequest,
+    });
+  });
 }
 
 // ─── Test 1: machine-wide scope returns aggregated counts ─────────────────────
@@ -167,6 +194,8 @@ test("getAgentRestartMetrics chatroomId scope returns only that chatroom's data"
       role: 'builder',
       pid: 20000 + i,
       model: 'model-x',
+      emittedAt: 2_000 + i,
+      revisionKey: `spawn-chatroom-2-${i}`,
     });
   }
 
@@ -281,8 +310,33 @@ test('getAgentRestartMetrics groups multiple models within the same hour', async
       role: 'builder',
       pid: 30000 + i,
       model: 'model-alpha',
+      emittedAt: 3_000 + i,
+      revisionKey: `spawn-alpha-${i}`,
     });
   }
+
+  // Seed the matching snapshot version for model-beta before writing its facts.
+  await t.run(async (ctx) => {
+    const machine = await ctx.db
+      .query('chatroom_machines')
+      .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
+      .first();
+    const user = await ctx.db.query('users').first();
+    return startAgent(
+      ctx,
+      {
+        machineId,
+        chatroomId,
+        role: 'builder',
+        userId: user!._id,
+        model: 'model-beta',
+        agentHarness: 'opencode-sdk',
+        workingDir: '/test/ws',
+        reason: AgentStartReasonCode.USER_MANUAL_SPAWN,
+      },
+      machine!
+    );
+  });
 
   // 3 starts with model-beta
   for (let i = 0; i < 3; i++) {
@@ -292,6 +346,8 @@ test('getAgentRestartMetrics groups multiple models within the same hour', async
       role: 'builder',
       pid: 40000 + i,
       model: 'model-beta',
+      emittedAt: 4_000 + i,
+      revisionKey: `spawn-beta-${i}`,
     });
   }
 

@@ -99,35 +99,35 @@ export function statusEventForAgentEvent(lastStatus: string): StatusEvent {
 }
 
 /**
- * Finds the read-model row for a role. Workspace-scoped rows are looked up
- * through the workspace index; rows without a workspace fall back to the
- * chatroom/role index. Shared by the projection and last-seen touch paths so
- * both resolve the same row.
+ * Finds the read-model row for a role. An explicitly supplied workspace ID —
+ * including null for the exact unscoped row — selects the workspace index.
+ * Omitting the argument falls back to the chatroom/role index for legacy
+ * callers. Shared by the projection, state writer and last-seen touch paths so
+ * all resolve the same row.
  */
-async function findAgentRoleStatusRow(
+export async function findAgentRoleStatusRow(
   ctx: MutationCtx,
   args: {
     chatroomId: Id<'chatroom_rooms'>;
-    workspaceId?: Id<'chatroom_workspaces'> | undefined;
+    workspaceId?: Id<'chatroom_workspaces'> | null | undefined;
     role: string;
   }
 ) {
-  return args.workspaceId
-    ? await ctx.db
-        .query('chatroom_agentRoleStatusReadModel')
-        .withIndex('by_chatroom_workspace_role', (q) =>
-          q
-            .eq('chatroomId', args.chatroomId)
-            .eq('workspaceId', args.workspaceId)
-            .eq('role', args.role)
-        )
-        .first()
-    : await ctx.db
-        .query('chatroom_agentRoleStatusReadModel')
-        .withIndex('by_chatroom_role', (q) =>
-          q.eq('chatroomId', args.chatroomId).eq('role', args.role)
-        )
-        .first();
+  if (args.workspaceId !== undefined) {
+    return await ctx.db
+      .query('chatroom_agentRoleStatusReadModel')
+      .withIndex('by_chatroom_workspace_role', (q) =>
+        q
+          .eq('chatroomId', args.chatroomId)
+          .eq('workspaceId', args.workspaceId ?? undefined)
+          .eq('role', args.role)
+      )
+      .first();
+  }
+  return await ctx.db
+    .query('chatroom_agentRoleStatusReadModel')
+    .withIndex('by_chatroom_role', (q) => q.eq('chatroomId', args.chatroomId).eq('role', args.role))
+    .first();
 }
 
 type ObservationRow = Pick<
@@ -177,7 +177,7 @@ export async function projectAgentRoleStatusReadModel(
   ctx: MutationCtx,
   args: {
     chatroomId: Id<'chatroom_rooms'>;
-    workspaceId?: Id<'chatroom_workspaces'> | undefined;
+    workspaceId?: Id<'chatroom_workspaces'> | null | undefined;
     role: string;
     event?: StatusEvent | undefined;
     launchRequest?: Doc<'chatroom_agentLastSentLaunchRequests'> | undefined;
@@ -264,7 +264,10 @@ export async function projectAgentRoleStatusReadModel(
       })));
   const event = args.event ?? { status: 'offline' as const };
   const now = Date.now();
-  const workspaceId = launchRequest?.workspaceId ?? args.workspaceId;
+  // An explicitly supplied workspace ID or null controls row selection and
+  // persistence; only an omitted argument derives it from the launch snapshot.
+  const workspaceId =
+    args.workspaceId === undefined ? launchRequest?.workspaceId : args.workspaceId;
   const existing = await findAgentRoleStatusRow(ctx, {
     chatroomId: args.chatroomId,
     workspaceId,
@@ -312,7 +315,7 @@ export async function projectAgentRoleStatusReadModel(
       : undefined;
   const fields = omitUndefined({
     chatroomId: args.chatroomId,
-    workspaceId,
+    workspaceId: workspaceId ?? undefined,
     role,
     roleKind: isEphemeralAgentRole(role) ? ('ephemeral' as const) : ('persistent' as const),
     agentType: args.agentType ?? launchRequest?.agentType ?? existing?.agentType,

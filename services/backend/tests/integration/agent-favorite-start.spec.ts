@@ -423,6 +423,7 @@ describe('agent favourite start — public API', () => {
     expect(applied).toMatchObject({ outcome: 'complete', appliedCount: 1 });
     const saved = await snapshotForTeam(seeded, 'custom-team@1', 'lead');
     expect(saved?.model).toBe(TEST_MODEL_OPENCODE);
+    if (!saved) throw new Error('missing saved snapshot');
 
     // Authorization reads the same membership: the custom role is launchable.
     const authorization = await t.mutation(api.machines.authorizeAgentStart, {
@@ -436,7 +437,14 @@ describe('agent favourite start — public API', () => {
         workingDir: '/repo/trio',
       },
     });
-    expect(authorization).toEqual({ allowed: true });
+    expect(authorization).toEqual({
+      allowed: true,
+      binding: {
+        snapshotId: saved._id,
+        requestId: saved.requestId,
+        workspaceId: seeded.workspaceId,
+      },
+    });
 
     // Lifecycle observations for the custom role are accepted and visible.
     const observed = await t.mutation(api.machines.projectAgentLifecycleFact, {

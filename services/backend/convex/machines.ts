@@ -14,6 +14,7 @@ import { str } from './utils/types';
 import {
   agentActivityFactValidator,
   agentLifecycleFactValidator,
+  launchIntentFields,
   outboxOrderValidator,
 } from './validators/agent_lifecycle_fact';
 import { validateWorkingDir } from './workspacePathSecurity';
@@ -1420,13 +1421,7 @@ export const authorizeAgentStart = mutation({
     chatroomId: v.id('chatroom_rooms'),
     role: v.string(),
     /** Actual intended configuration, supplied by an upgraded daemon. */
-    configuration: v.optional(
-      v.object({
-        agentHarness: agentHarnessValidator,
-        model: v.optional(v.string()),
-        workingDir: v.string(),
-      })
-    ),
+    configuration: v.optional(v.object(launchIntentFields)),
     reason: v.optional(v.string()),
     taskId: v.optional(v.id('chatroom_tasks')),
   },
@@ -1441,7 +1436,21 @@ export const authorizeAgentStart = mutation({
       chatroomId: args.chatroomId,
     });
     if (!scope) return { allowed: false, reason: 'not_configured' } as const;
-    return authorizeAgentStartUseCase(ctx, { ...args, scope });
+    const authorization = await authorizeAgentStartUseCase(ctx, {
+      ...args,
+      scope,
+      purpose: 'admission',
+    });
+    if (!authorization.allowed) return authorization;
+    if (args.configuration === undefined) return { allowed: true } as const;
+    return {
+      allowed: true,
+      binding: {
+        snapshotId: authorization.launchRequest._id,
+        requestId: authorization.launchRequest.requestId,
+        workspaceId: authorization.workspaceId,
+      },
+    } as const;
   },
 });
 
