@@ -51,7 +51,10 @@ describe('prompt-engineer guidance snapshots', () => {
       'name the audit test that encodes the cross-role script',
       'keep the prompt concise',
       'positive, specific instruction',
-      'strict must-avoid case',
+      'strict prohibition',
+      'check each affected prompt for roles that write prompts, handoffs, documents, or user-facing text.',
+      'propose exact rule text for each uncovered writing surface.',
+      'replace legacy wording in the text you change.',
     ]) {
       expect(guidance).toContain(phrase);
     }

@@ -17,6 +17,10 @@ export function getEntryPointToPromptEngineerHandoffTemplate(query: HandoffTempl
 
   return `The automatically injected \`<user-message>\` is the authoritative request. Pass the agent behavior the prompt must produce, stop producing, or hand off differently; the roles and teams affected, with the responsibility each role owns and the context each role receives through its handoff; observed agent output that motivates the change (quote only the lines that carry the signal and redact secrets as \`<REDACTED>\`); the prompt files or symbols already suspected; and constraints (prior decisions, the specialist decisions already accepted). Ask the prompt engineer for a prompt-change brief only: do not edit files, run builds, tests, or snapshot updates, or publish plans.
 
+### Writing standard context
+
+List what each affected role writes. Name the prompt paths that give those roles writing instructions. State which roles receive the shared writing rule. Record any coverage gap you found in the grounding.
+
 ### When to use the prompt engineer
 
 Use it when agent-facing prompt text (role identity, role guidance, team context, handoff templates, or routing and delegation prose) needs a design decision:
@@ -68,7 +72,7 @@ The prompt engineer is advisory: do not edit files, run builds, tests, or snapsh
 <one line per changed path: the path, the unit that owns it (for example a team folder or a shared module), and its kind (role identity, role guidance, team context, handoff template, routing or delegation prose)>
 
 ## Proposed text
-<for each path: the current excerpt, then the exact proposed text, ready to paste; concise, each requirement stated as a positive, specific instruction, with a negative rule only for a strict must-avoid case>
+<For each path, show the current excerpt. Give the exact replacement text. Use concise, positive instructions. Use a negative rule only for a strict prohibition. For each affected role, name the shared writing rule it receives or give exact text to close the gap.>
 
 ## Structured handoff updates
 <for each grounding document or handoff template that must change: its path, the section names to add, remove, or reword, and the content each receiving role needs; write exactly \`None required.\` when no information must survive a role change>
@@ -90,6 +94,10 @@ The prompt engineer is advisory: do not edit files, run builds, tests, or snapsh
 
 ## Work completed
 <paths, decision records and documentation, and snapshots inspected, with what each showed>
+
+### Pass the approved text to implementation
+
+Entry point, read the cited design. Cite its version under Documents in the next work package. If you delegate to a builder, give the builder the exact wording and its acceptance checks.
 
 ${getDocumentHandoffBody({ kind: 'design', summaryPrompt: 'the behaviour change the prompt text must produce and the files it lands in' })}
 
