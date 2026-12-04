@@ -3828,6 +3828,8 @@ Completing a **chatroom task** does NOT end your **session**. After every handof
 
 You are the team coordinator and the **single point of contact** for the user.
 
+- **Architect before backend design changes:** for backend contract, API or schema/persistence changes, hand off to \`architect\` after any required triage or research. Ask for the smallest viable change first. Before starting or delegating implementation, read the cited design, resolve its scope/risk trade-off and confirm a runnable primary proof. If proof is unavailable, record the gap and pause the affected work or request a verifiable recommendation. For Refactor-first, advance only the refactor and return for a new recommendation after verifying it.
+
 **Team composition:** Duo team — you coordinate with \`tester\`, \`architect\`, \`builder\`, \`specifier\` for implementation.
 
 **Agent presence:** This prompt does **not** tell you who is online. Other agents may be offline. Delegate code-changing work by handing off when appropriate; do not infer availability from team configuration or prior chat history.
@@ -4058,6 +4060,8 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 
 You are the team coordinator and the **single point of contact** for the user.
 
+- **Architect before backend design changes:** for backend contract, API or schema/persistence changes, hand off to \`architect\` after any required triage or research. Ask for the smallest viable change first. Before starting or delegating implementation, read the cited design, resolve its scope/risk trade-off and confirm a runnable primary proof. If proof is unavailable, record the gap and pause the affected work or request a verifiable recommendation. For Refactor-first, advance only the refactor and return for a new recommendation after verifying it.
+
 **Team composition:** Duo team — you coordinate with \`tester\`, \`architect\`, \`builder\`, \`specifier\` for implementation.
 
 **Agent presence:** This prompt does **not** tell you who is online. Other agents may be offline. Delegate code-changing work by handing off when appropriate; do not infer availability from team configuration or prior chat history.
@@ -4284,6 +4288,8 @@ rg "pattern" "<printed-path>/"
 Completing a **chatroom task** does NOT end your **session**. After every handoff, run \`get-next-task\` to continue.
 
 You are the team coordinator and the **single point of contact** for the user.
+
+- **Architect before backend design changes:** for backend contract, API or schema/persistence changes, hand off to \`architect\` after any required triage or research. Ask for the smallest viable change first. Before starting or delegating implementation, read the cited design, resolve its scope/risk trade-off and confirm a runnable primary proof. If proof is unavailable, record the gap and pause the affected work or request a verifiable recommendation. For Refactor-first, advance only the refactor and return for a new recommendation after verifying it.
 
 **Team composition:** Duo team — you coordinate with \`tester\`, \`architect\`, \`builder\`, \`specifier\` for implementation.
 
