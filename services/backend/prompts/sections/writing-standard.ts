@@ -3,7 +3,7 @@
  *
  * One shared rule for agent-facing prompts, documents, handoffs, and user-facing text.
  * Every render path that delivers role guidance embeds this exact text once.
- * The text follows docs/conventions/writing-standard.md and must stay within 160 words.
+ * Keep the rule within 160 words.
  */
 
 /** Shared writing rule injected into every rendered role prompt and workflow override. */

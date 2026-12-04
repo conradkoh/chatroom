@@ -110,10 +110,6 @@ When adding flags:
 
 ## Core Principles
 
-### Writing standard
-
-Apply the [writing standard](docs/conventions/writing-standard.md) to every new or updated passage. Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in handoffs and documents. Use ISO 24495-1 plain-language principles for user-facing text and for prose in handoffs and documents. The prompt engineer checks coverage and proposes exact wording for each gap its changes affect.
-
 ### Builtin Agent Roles
 
 Builtin role lifecycle and team membership belong in shared role metadata; prompts and handoff contracts are exhaustive capabilities. Verify a role on the actual chatroom sidebar before claiming it is visible. Follow [the builtin agent-role guide](docs/conventions/agent-role-contracts.md) when adding or changing a role.
