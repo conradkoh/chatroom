@@ -5,15 +5,22 @@ import { cliCommand, type CommandSurface, getCliInvocation } from '../cli/comman
  *
  * The single source of truth for the rules a preset team's entry point renders:
  * the answer-first rule, the routing rules, the decision-routing rule, the
- * product-manager activation gate, the verify-before-delivering gate, and the
- * gates only a delegating entry point needs. A team's entry-point module passes
- * its own role names as parameters (`entryPointRole`, and the `implementationRole`
+ * product-manager activation gate, the architecture gate, the verify-before-delivering
+ * gate, and the gates only a delegating entry point needs. A team's entry-point module
+ * passes its own role names as parameters (`entryPointRole`, and the `implementationRole`
  * it delegates to; omitted for a team that implements its own work) and renders
  * no gate prose of its own.
  */
 
 /** A self-implementing entry point attaches the product-manager gate to its own planning. */
 const SELF_IMPLEMENTING_PRODUCT_MANAGER_BEFORE_STEP = 'you plan or implement it';
+
+/**
+ * Architecture gate every entry point clears before it starts or delegates backend design
+ * work. Rendered for delegating and self-implementing entry points alike.
+ */
+const ARCHITECTURE_GATE =
+  '- **Architect before backend design changes:** for backend contract, API or schema/persistence changes, hand off to `architect` after any required triage or research. Ask for the smallest viable change first. Before starting or delegating implementation, read the cited design, resolve its scope/risk trade-off and confirm a runnable primary proof. If proof is unavailable, record the gap and pause the affected work or request a verifiable recommendation. For Refactor-first, advance only the refactor and return for a new recommendation after verifying it.';
 
 /** Gate every entry point clears before it delivers to `user`. */
 const VERIFY_BEFORE_DELIVERING_GATE =
@@ -112,7 +119,11 @@ function getProductManagerGate(options: {
   return `- **Product manager before scoping a new ambiguous feature:** when the user asks for a new feature to be built in this repository and its scope is ambiguous or undecided, the user has not set its in-scope boundary, or its completeness depends on existing behavior you cannot settle from the code you have read, hand off to \`product-manager\` for a product specification before ${beforeStep}. A question, an opinion, or brainstorming about a possible feature is conversation: answer it yourself, without a specialist handoff. Only the entry point (\`${entryPointRole}\`) activates it. Skip it for small bug fixes, for unambiguous requests with an agreed scope, and for pure asset requests that have their own gate; a bug fix activates it only when the fix itself needs a scope decision, and the handoff must say so. When the PRD returns, read the document it cites (\`${cliCommand(exampleCli, 'document', 'read --document-id <id> --expect-version <n>')}\`) and follow its \`## UI and UX review\` section (the new-UI-feature routing rule), check its \`## In scope\`, \`## Out of scope\`, and \`## Consistency with existing functionality\` sections before you delegate, settle any open question it raises under the decision-routing rule (only an item that meets its escalation criteria goes to \`user\`) before you delegate, and use the accepted PRD as the scope of the work you delegate next. The \`product-manager\` handoff template defines the request.`;
 }
 
-/** Gates only a delegating entry point clears: research, architecture, assets, bugs, and viewing a file. */
+/**
+ * Gates only a delegating entry point clears: research, assets, bugs, and viewing a file.
+ * The architecture gate is shared with self-implementing entry points and is rendered by
+ * `getEntryPointCoordinationGates`, in the same slot between research and assets.
+ */
 function getDelegatingGates(options: {
   implementationRole: string;
   commandSurface: CommandSurface;
@@ -122,7 +133,7 @@ function getDelegatingGates(options: {
 
   return [
     '- **Ground new work first:** when a request introduces something not yet grounded in this repository, get a researcher brief before delegating. The `researcher` handoff template defines when research is needed and how to request it.',
-    `- **Architect before backend design changes:** when a backend change involves contracts, APIs, or schema/persistence, hand off to \`architect\` first (after any researcher brief the request needs). Delegate to \`${implementationRole}\` only after the architect's design returns to you. The \`architect\` handoff template defines the request.`,
+    ARCHITECTURE_GATE,
     `- **All asset generation via designer:** when the request creates or changes any asset file (game art or audio, models, textures, sprites, sound, and non-game UI icons or illustrations), or the code that loads them, hand off to \`game-asset-designer\`. The designer generates the asset files itself: 2D assets with \`${cliCommand(exampleCli, 'generate-image', '--platform=fal')}\`, and 3D models (mesh, texture, rig, and animation clips) with \`${cliCommand(exampleCli, 'generate-3d', '--platform=fal')}\`. It edits only the asset-integration paths you name (for example manifests, import settings, loader registration). Do not assign asset generation or those asset-integration edits to \`builder\` or \`uiux-engineer\`; the builder owns application logic outside those paths, and the \`uiux-engineer\` owns UI layout, components, and styling only. The \`game-asset-designer\` handoff template defines the request, including the brief fields, the \`## Lighting contract\`, and the verification-only brief.`,
     `- **Bug reports go to triage first:** when the user reports a bug (something broken or behaving differently than expected), always hand off to \`triage\` to investigate before any ${implementationRole} delegation. Never delegate a bug fix straight to the ${implementationRole}. The \`triage\` handoff template defines what to send.`,
     '- **Show the user an existing file:** to show the user a file that already exists (for example an image), attach it with `--attach-file=<path>` on the handoff to `user`. Viewing a file does not go through `game-asset-designer`. Do not say a file is attached unless your handoff to `user` sent it with `--attach-file`; if you cannot attach it, say so. When the request does not say how the user wants to view a file (inline, as an attachment, or as a path), ask before choosing.',
@@ -132,7 +143,7 @@ function getDelegatingGates(options: {
 /**
  * Every gate this team's entry point renders, in order. `implementationRole`
  * omitted selects the self-implementing preset: its own routing wording, its own
- * product-manager step, and no delegating gates.
+ * product-manager step, and the architecture gate alone among the delegating gates.
  */
 export function getEntryPointCoordinationGates(options: {
   entryPointRole: string;
@@ -152,7 +163,9 @@ export function getEntryPointCoordinationGates(options: {
         : SELF_IMPLEMENTING_PRODUCT_MANAGER_BEFORE_STEP,
       commandSurface,
     }),
-    ...(implementationRole ? getDelegatingGates({ implementationRole, commandSurface }) : []),
+    ...(implementationRole
+      ? getDelegatingGates({ implementationRole, commandSurface })
+      : [ARCHITECTURE_GATE]),
     VERIFY_BEFORE_DELIVERING_GATE,
   ].join('\n');
 }
