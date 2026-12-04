@@ -1,13 +1,266 @@
+// fallow-ignore-file code-duplication
+import {
+  AGENT_OPERATION_BUDGET,
+  operationLimitError,
+  takeWithinLimit,
+} from './agent-operation-limits';
 import { listLastSentLaunchRequestsForChatroom } from './get-last-sent-launch-request';
-import type { Id } from '../../../../convex/_generated/dataModel';
+import { authorizeRoomOwnerMachine, isMachineOwnedByUser } from './room-owner-machine';
+import { findTeamSwitchStop } from './team-switch-stop';
+import { normalizeWorkingDir } from './workspace-match';
+import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { isActiveWorkspace } from '../../entities/workspace';
 import { enqueueMachineCommand } from '../machine/enqueue-machine-command';
+import { listActiveWorkspaces } from '../workspace/list-active-workspaces';
+
+const LIVE_ROLES = new Set(['starting', 'waiting', 'working']);
+
+/**
+ * Confirmation slot identity: normalized role, machine and directory. A status
+ * row (workspace-scoped or legacy) and a queued command for the same physical
+ * slot must produce exactly one key.
+ */
+function slotKey(role: string, machineId: string, workingDir: string): string {
+  return `${role.trim().toLowerCase()}|${machineId}|${normalizeWorkingDir(workingDir)}`;
+}
+
+// fallow-ignore-next-line complexity
+function addObservedMachineIds(
+  target: Set<string>,
+  sources: {
+    launchRequests: readonly Doc<'chatroom_agentLastSentLaunchRequests'>[];
+    statusRows: readonly Doc<'chatroom_agentRoleStatusReadModel'>[];
+    participants: readonly Doc<'chatroom_participants'>[];
+  }
+): void {
+  for (const request of sources.launchRequests) target.add(request.machineId);
+  for (const status of sources.statusRows) if (status.machineId) target.add(status.machineId);
+  for (const participant of sources.participants)
+    if (participant.machineId) target.add(participant.machineId);
+}
+
+export interface TeamSwitchStopPlan {
+  readonly workspaces: Doc<'chatroom_workspaces'>[];
+  readonly statusRows: Doc<'chatroom_agentRoleStatusReadModel'>[];
+  /** Every pending/processing inbox row read while bounding the command budget. */
+  readonly commandRows: Doc<'chatroom_machineCommandInbox'>[];
+  /** Machines owned by this room's owner; only these receive a barrier. */
+  readonly registeredMachineIds: string[];
+  /** Discovered machines that are missing or owned by someone else. */
+  readonly unavailableMachineIds: string[];
+  readonly hadRunningOrStarting: boolean;
+  readonly activeAgentCount: number;
+}
+
+/**
+ * Active workspaces, source-team snapshots, status rows and participants
+ * identify stop targets. Without an assignment, include legacy room snapshots.
+ * Bounds each read and throws the typed limit error before any write. Reused by
+ * the switch transaction.
+ */
+// fallow-ignore-next-line complexity
+export async function planChatroomTeamSwitchStop(
+  ctx: MutationCtx,
+  args: { chatroomId: Id<'chatroom_rooms'>; previousTeamStructureId?: string | undefined }
+): Promise<TeamSwitchStopPlan> {
+  const room = await ctx.db.get('chatroom_rooms', args.chatroomId);
+  if (!room) throw new Error(`Chatroom ${args.chatroomId} not found`);
+
+  const workspaceRows = await takeWithinLimit(
+    ctx.db
+      .query('chatroom_workspaces')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId)),
+    AGENT_OPERATION_BUDGET.workspaces,
+    'workspace'
+  );
+  const workspaces = workspaceRows.filter((workspace) => isActiveWorkspace(workspace.removedAt));
+  const workspaceById = new Map(workspaces.map((workspace) => [workspace._id, workspace]));
+
+  const statusRows = await takeWithinLimit(
+    ctx.db
+      .query('chatroom_agentRoleStatusReadModel')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId)),
+    AGENT_OPERATION_BUDGET.statusRows,
+    'status row'
+  );
+  const allLaunchRequests = await takeWithinLimit(
+    ctx.db
+      .query('chatroom_agentLastSentLaunchRequests')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId)),
+    AGENT_OPERATION_BUDGET.snapshots,
+    'launch snapshot'
+  );
+  // Only the source team's snapshots describe processes this switch stops.
+  // An older team's leftover snapshot must not hold the room behind a
+  // permanent barrier for a machine that is offline.
+  const launchRequests =
+    args.previousTeamStructureId === undefined
+      ? allLaunchRequests
+      : allLaunchRequests.filter(
+          (request) => request.teamStructureId === args.previousTeamStructureId
+        );
+  const participants = await takeWithinLimit(
+    ctx.db
+      .query('chatroom_participants')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId)),
+    AGENT_OPERATION_BUDGET.participants,
+    'participant'
+  );
+
+  const machineIds = new Set<string>();
+  for (const workspace of workspaces) machineIds.add(workspace.machineId);
+  addObservedMachineIds(machineIds, { launchRequests, statusRows, participants });
+
+  // Resolve registration/ownership BEFORE reading any queue partition. A
+  // foreign or unregistered machine has no authorized room claimant, so its
+  // inbox is never read, cancelled or written.
+  const registeredMachineIds: string[] = [];
+  const unavailableMachineIds: string[] = [];
+  for (const machineId of machineIds) {
+    if (await isMachineOwnedByUser(ctx, { machineId, ownerId: room.ownerId }))
+      registeredMachineIds.push(machineId);
+    else unavailableMachineIds.push(machineId);
+  }
+
+  // Activity is room-wide: a role outside the source team still holds a process
+  // the switch must stop. Only qualifying slots are counted; idle snapshots are
+  // not agents, and a status row plus a queued start for the same physical slot
+  // count once.
+  let hadRunningOrStarting = false;
+  const slots = new Set<string>();
+  for (const row of statusRows) {
+    const live = LIVE_ROLES.has(row.status);
+    const pidOutsideStopping = row.observedPid !== undefined && row.status !== 'stopping';
+    if (!live && !pidOutsideStopping) continue;
+    hadRunningOrStarting = true;
+    const workspace =
+      row.workspaceId === undefined ? undefined : workspaceById.get(row.workspaceId);
+    slots.add(
+      slotKey(
+        row.role,
+        workspace?.machineId ?? row.machineId ?? '',
+        workspace?.workingDir ?? row.workingDir ?? ''
+      )
+    );
+  }
+
+  // Pending/processing start or restart commands that are still live also count
+  // as "starting" for the confirmation decision. The running total bounds all
+  // target machines and both statuses together.
+  const now = Date.now();
+  const commandRows: Doc<'chatroom_machineCommandInbox'>[] = [];
+  let examined = 0;
+  // Only authorized machines contribute queued launches to confirmation and
+  // cancellation. A foreign partition is never read.
+  for (const machineId of registeredMachineIds) {
+    for (const status of ['pending', 'processing'] as const) {
+      const rows = await ctx.db
+        .query('chatroom_machineCommandInbox')
+        .withIndex('by_machine_status_deadline', (q) =>
+          q.eq('machineId', machineId).eq('status', status)
+        )
+        .take(AGENT_OPERATION_BUDGET.commands - examined + 1);
+      examined += rows.length;
+      if (examined > AGENT_OPERATION_BUDGET.commands) throw operationLimitError('command');
+      commandRows.push(...rows);
+      for (const row of rows) {
+        if (row.command.type !== 'agent.requestStart' && row.command.type !== 'agent.restart')
+          continue;
+        if (row.command.chatroomId !== args.chatroomId) continue;
+        if (row.deadline <= now) continue;
+        hadRunningOrStarting = true;
+        slots.add(slotKey(row.command.role, machineId, row.command.workingDir));
+      }
+    }
+  }
+
+  return {
+    workspaces,
+    statusRows,
+    commandRows,
+    registeredMachineIds,
+    unavailableMachineIds,
+    hadRunningOrStarting,
+    activeAgentCount: slots.size,
+  };
+}
 
 // fallow-ignore-next-line complexity
 export async function requestChatroomWorkspaceAgentStop(
   ctx: MutationCtx,
-  args: { chatroomId: Id<'chatroom_rooms'>; finalizeChatroom?: boolean }
+  args: {
+    chatroomId: Id<'chatroom_rooms'>;
+    finalizeChatroom?: boolean;
+    /** `team-switch` records one marked room-wide stop per registered owner machine. */
+    scope?: 'team-switch' | undefined;
+    plan?: TeamSwitchStopPlan | undefined;
+  }
+): Promise<{
+  commandIds: Id<'chatroom_machineCommandInbox'>[];
+  commands: {
+    commandId: Id<'chatroom_machineCommandInbox'>;
+    machineId: string;
+    workingDir?: string;
+  }[];
+}> {
+  if (args.scope === 'team-switch') return requestTeamSwitchStops(ctx, args);
+  return requestWorkspaceScopedStops(ctx, args);
+}
+
+// fallow-ignore-next-line complexity
+async function requestTeamSwitchStops(
+  ctx: MutationCtx,
+  args: {
+    chatroomId: Id<'chatroom_rooms'>;
+    plan?: TeamSwitchStopPlan | undefined;
+  }
+): Promise<{
+  commandIds: Id<'chatroom_machineCommandInbox'>[];
+  commands: { commandId: Id<'chatroom_machineCommandInbox'>; machineId: string }[];
+}> {
+  const plan =
+    args.plan ?? (await planChatroomTeamSwitchStop(ctx, { chatroomId: args.chatroomId }));
+
+  const commandIds: Id<'chatroom_machineCommandInbox'>[] = [];
+  const commands: { commandId: Id<'chatroom_machineCommandInbox'>; machineId: string }[] = [];
+
+  // Drop pre-switch pending starts/restarts; keep processing rows so the
+  // daemon's serial tail drains them before the stop. The planner already read
+  // and bounded these rows, so this pass reuses them instead of re-reading.
+  for (const row of plan.commandRows) {
+    if (row.status !== 'pending') continue;
+    if (row.command.type !== 'agent.requestStart' && row.command.type !== 'agent.restart') continue;
+    if (row.command.chatroomId !== args.chatroomId) continue;
+    await ctx.db.delete('chatroom_machineCommandInbox', row._id);
+  }
+
+  for (const machineId of plan.registeredMachineIds) {
+    const existing = await findTeamSwitchStop(ctx, {
+      chatroomId: args.chatroomId,
+      machineId,
+    });
+    if (existing) {
+      commandIds.push(existing._id);
+      commands.push({ commandId: existing._id, machineId });
+      continue;
+    }
+    const commandId = await enqueueMachineCommand(ctx, {
+      machineId,
+      teamSwitchChatroomId: args.chatroomId,
+      command: { type: 'agent.stop', chatroomId: args.chatroomId },
+    });
+    commandIds.push(commandId);
+    commands.push({ commandId, machineId });
+  }
+
+  return { commandIds, commands };
+}
+
+// fallow-ignore-next-line complexity
+async function requestWorkspaceScopedStops(
+  ctx: MutationCtx,
+  args: { chatroomId: Id<'chatroom_rooms'>; finalizeChatroom?: boolean | undefined }
 ): Promise<{
   commandIds: Id<'chatroom_machineCommandInbox'>[];
   commands: {
@@ -19,12 +272,7 @@ export async function requestChatroomWorkspaceAgentStop(
   const room = await ctx.db.get('chatroom_rooms', args.chatroomId);
   if (!room) return { commandIds: [], commands: [] };
 
-  const workspaces = (
-    await ctx.db
-      .query('chatroom_workspaces')
-      .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId))
-      .collect()
-  ).filter((workspace) => isActiveWorkspace(workspace.removedAt));
+  const workspaces = await listActiveWorkspaces(ctx, args.chatroomId);
 
   const [launchRequests, statusRows, participants] = await Promise.all([
     listLastSentLaunchRequestsForChatroom(ctx, { chatroomId: args.chatroomId }),
@@ -38,12 +286,22 @@ export async function requestChatroomWorkspaceAgentStop(
       .collect(),
   ]);
   const machineIds = new Set<string>();
-  for (const request of launchRequests) machineIds.add(request.machineId);
-  for (const status of statusRows) if (status.machineId) machineIds.add(status.machineId);
-  for (const participant of participants)
-    if (participant.machineId) machineIds.add(participant.machineId);
+  addObservedMachineIds(machineIds, { launchRequests, statusRows, participants });
+  for (const workspace of workspaces) machineIds.add(workspace.machineId);
 
-  if (machineIds.size === 0 && workspaces.length === 0) {
+  if (machineIds.size === 0) {
+    return { commandIds: [], commands: [] };
+  }
+
+  // The ordinary stop is still a daemon command for this room, so only the
+  // owner's registered machines may receive it. A stale foreign-machine
+  // reference is dropped rather than written to another user's inbox.
+  const ownedMachineIds = new Set<string>();
+  for (const machineId of machineIds) {
+    if (await isMachineOwnedByUser(ctx, { machineId, ownerId: room.ownerId }))
+      ownedMachineIds.add(machineId);
+  }
+  if (ownedMachineIds.size === 0) {
     return { commandIds: [], commands: [] };
   }
 
@@ -57,6 +315,7 @@ export async function requestChatroomWorkspaceAgentStop(
   // working directory as the concurrency key, so separate workspaces can be
   // stopped in parallel without two rooms sharing a machine-wide barrier.
   for (const workspace of workspaces) {
+    if (!ownedMachineIds.has(workspace.machineId)) continue;
     const commandId = await enqueueMachineCommand(ctx, {
       machineId: workspace.machineId,
       command: {
@@ -74,6 +333,7 @@ export async function requestChatroomWorkspaceAgentStop(
   // registration was introduced.
   const workspaceMachineIds = new Set(workspaces.map((workspace) => workspace.machineId));
   for (const machineId of machineIds) {
+    if (!ownedMachineIds.has(machineId)) continue;
     if (workspaceMachineIds.has(machineId)) continue;
     const commandId = await enqueueMachineCommand(ctx, {
       machineId,
@@ -96,8 +356,20 @@ export async function requestWorkspaceAgentStop(
     machineId: string;
     role: string;
     workingDir?: string | undefined;
+    /** Authenticated owner; the request is refused for a foreign/absent room. */
+    actorUserId: Id<'users'>;
   }
 ): Promise<{ commandIds: Id<'chatroom_machineCommandInbox'>[] }> {
+  // Same gate as bulk stop: the machine must be the room owner's current
+  // registration. A foreign or absent target returns the existing empty
+  // refusal with no queue write.
+  const scope = await authorizeRoomOwnerMachine(ctx, {
+    actorUserId: args.actorUserId,
+    machineId: args.machineId,
+    chatroomId: args.chatroomId,
+  });
+  if (!scope) return { commandIds: [] };
+
   const commandId = await enqueueMachineCommand(ctx, {
     machineId: args.machineId,
     command: {

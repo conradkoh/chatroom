@@ -19,20 +19,6 @@ export interface ApplyTopFavoritesFeedback {
   message: string;
 }
 
-/**
- * Top favourite (index 0) for each role, in `roles` order. Roles with no favourites are omitted.
- * Pure: no React or Convex imports.
- */
-export function resolveTopFavoritePerRole(
-  roles: readonly string[],
-  favoritesByRole: ReadonlyMap<string, readonly MachineConfigEntry[]>
-): RoleTopFavorite[] {
-  return roles.flatMap((role) => {
-    const top = favoritesByRole.get(role)?.[0];
-    return top ? [{ role, entry: top }] : [];
-  });
-}
-
 /** Outcome breakdown of applied entries in a fixed order; zero counts are omitted. */
 function describeOutcomes(applied: ApplyTopFavoritesResult['applied']): string[] {
   const count = (outcome: ApplyConfigOutcome) =>

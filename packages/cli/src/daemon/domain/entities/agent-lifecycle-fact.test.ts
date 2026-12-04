@@ -2,6 +2,28 @@ import { describe, expect, it } from 'vitest';
 
 import { buildExitedLifecycleFact, normalizeAgentLifecycleFact } from './agent-lifecycle-fact.js';
 
+/** A complete, valid current spawn payload; tests clone and mutate it. */
+function currentSpawn() {
+  return {
+    kind: 'spawned',
+    chatroomId: 'room',
+    role: 'builder',
+    pid: 42,
+    configuration: {
+      agentHarness: 'opencode-sdk',
+      model: 'claude-sonnet-4',
+      workingDir: '/workspace/app',
+      binding: {
+        snapshotId: 'snapshot-1',
+        requestId: 'request-7',
+        workspaceId: 'workspace-3',
+      },
+    },
+    revisionKey: 'spawned:current',
+    emittedAt: 5_000,
+  };
+}
+
 describe('agent lifecycle fact helpers', () => {
   it('buildExitedLifecycleFact omits audit-only fields', () => {
     const fact = buildExitedLifecycleFact(
@@ -73,5 +95,102 @@ describe('agent lifecycle fact helpers', () => {
       emittedAt: 4_000,
     };
     expect(normalizeAgentLifecycleFact(raw)).toEqual(raw);
+  });
+
+  it('accepts an explicit current spawn payload with its complete binding', () => {
+    const raw = currentSpawn();
+    expect(normalizeAgentLifecycleFact(raw)).toEqual(raw);
+  });
+
+  it('accepts a current spawn without a model and an explicitly unscoped binding', () => {
+    const raw = currentSpawn();
+    const { model: _model, ...configuration } = raw.configuration;
+    const payload = {
+      ...raw,
+      configuration: {
+        ...configuration,
+        binding: { ...raw.configuration.binding, workspaceId: null },
+      },
+    };
+    expect(normalizeAgentLifecycleFact(payload)).toEqual(payload);
+  });
+
+  it('accepts a legacy spawn with a top-level model and no configuration', () => {
+    const raw = {
+      kind: 'spawned',
+      chatroomId: 'room',
+      role: 'builder',
+      pid: 7,
+      model: 'gpt-4',
+      revisionKey: 'spawned:legacy',
+      emittedAt: 6_000,
+    };
+    expect(normalizeAgentLifecycleFact(raw)).toEqual(raw);
+  });
+
+  it.each([
+    {
+      label: 'null configuration',
+      mutate: (raw: ReturnType<typeof currentSpawn>) => ({ ...raw, configuration: null }),
+    },
+    {
+      label: 'incomplete configuration',
+      mutate: (raw: ReturnType<typeof currentSpawn>) => ({
+        ...raw,
+        configuration: {
+          agentHarness: raw.configuration.agentHarness,
+          workingDir: raw.configuration.workingDir,
+        },
+      }),
+    },
+    {
+      label: 'missing requestId',
+      mutate: (raw: ReturnType<typeof currentSpawn>) => ({
+        ...raw,
+        configuration: {
+          ...raw.configuration,
+          binding: {
+            snapshotId: raw.configuration.binding.snapshotId,
+            workspaceId: raw.configuration.binding.workspaceId,
+          },
+        },
+      }),
+    },
+    {
+      label: 'missing workspaceId',
+      mutate: (raw: ReturnType<typeof currentSpawn>) => ({
+        ...raw,
+        configuration: {
+          ...raw.configuration,
+          binding: {
+            snapshotId: raw.configuration.binding.snapshotId,
+            requestId: raw.configuration.binding.requestId,
+          },
+        },
+      }),
+    },
+    {
+      label: 'unsupported harness',
+      mutate: (raw: ReturnType<typeof currentSpawn>) => ({
+        ...raw,
+        configuration: { ...raw.configuration, agentHarness: 'unknown-harness' },
+      }),
+    },
+    {
+      label: 'extra nested field',
+      mutate: (raw: ReturnType<typeof currentSpawn>) => ({
+        ...raw,
+        configuration: {
+          ...raw.configuration,
+          binding: { ...raw.configuration.binding, nestedExtra: 'nope' },
+        },
+      }),
+    },
+    {
+      label: 'current payload carrying a top-level model',
+      mutate: (raw: ReturnType<typeof currentSpawn>) => ({ ...raw, model: 'gpt-4' }),
+    },
+  ])('rejects a current spawn payload with $label', ({ mutate }) => {
+    expect(() => normalizeAgentLifecycleFact(mutate(currentSpawn()))).toThrow();
   });
 });

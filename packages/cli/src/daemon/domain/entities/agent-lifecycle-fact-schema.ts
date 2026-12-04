@@ -1,20 +1,48 @@
+import { AGENT_HARNESSES } from '@workspace/backend/src/domain/entities/agent.js';
 import { z } from 'zod';
 
-import type { AgentLifecycleFact } from './agent-lifecycle-fact.js';
+import type { AgentLifecycleFact, DecodedAgentLifecycleFact } from './agent-lifecycle-fact.js';
+import type { Id } from '../../../api.js';
 
 const revision = { revisionKey: z.string(), emittedAt: z.number() };
 const agent = { ...revision, chatroomId: z.string(), role: z.string() };
 
+const spawned = {
+  ...agent,
+  kind: z.literal('spawned'),
+  pid: z.number(),
+  reason: z.string().optional(),
+  harnessSessionId: z.string().optional(),
+};
+
+/**
+ * Current-daemon spawn: the exact configuration admitted by pre-spawn
+ * authorization. Branding happens only for the SQLite-parsed nested IDs; the
+ * runtime table identity is validated by Convex.
+ */
+const currentSpawn = z.strictObject({
+  ...spawned,
+  configuration: z.strictObject({
+    agentHarness: z.enum(AGENT_HARNESSES),
+    model: z.string().optional(),
+    workingDir: z.string(),
+    binding: z.strictObject({
+      snapshotId: z.string().transform((id) => id as Id<'chatroom_agentLastSentLaunchRequests'>),
+      requestId: z.string(),
+      workspaceId: z
+        .string()
+        .transform((id) => id as Id<'chatroom_workspaces'>)
+        .nullable(),
+    }),
+  }),
+});
+
+/** Compatibility shape for historical/outstanding rows written before 2B. */
+const legacySpawn = z.strictObject({ ...spawned, model: z.string().optional() });
+
 /** Wire shape shared by new writes and recovery; Convex validates table IDs. */
 export const agentLifecycleFactSchema = z.discriminatedUnion('kind', [
-  z.strictObject({
-    ...agent,
-    kind: z.literal('spawned'),
-    pid: z.number(),
-    model: z.string().optional(),
-    reason: z.string().optional(),
-    harnessSessionId: z.string().optional(),
-  }),
+  currentSpawn,
   z.strictObject({
     ...agent,
     kind: z.literal('exited'),
@@ -55,6 +83,17 @@ export const agentLifecycleFactSchema = z.discriminatedUnion('kind', [
     chatroomId: z.string(),
     commandId: z.string(),
     finalizeChatroom: z.boolean().optional(),
+    stopProof: z.literal('verified-targets').optional(),
   }),
   z.strictObject({ ...revision, kind: z.literal('cleared_all_pids') }),
 ]) satisfies z.ZodType<AgentLifecycleFact>;
+
+/**
+ * Read boundary for persisted outbox rows. A same-key historical legacy spawn
+ * may precede a current row, so delivery decodes either wire form; a malformed
+ * row matches neither variant and is quarantined.
+ */
+export const decodedAgentLifecycleFactSchema = z.union([
+  agentLifecycleFactSchema,
+  legacySpawn,
+]) satisfies z.ZodType<DecodedAgentLifecycleFact>;

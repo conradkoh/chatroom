@@ -10,8 +10,11 @@ export type FifoBatchedOutboxOptions<TItem, TResult> = {
   store: DurableFifoQueueStore;
   deliveryKey: string;
   serialize: (item: TItem) => string;
-  /** Must throw for unsupported persisted payloads. */
-  deserialize: (json: string) => TItem;
+  /**
+   * Must throw for unsupported persisted payloads. `queueEntryId` is the durable
+   * row id on dequeue/replay and is absent for enqueue validation.
+   */
+  deserialize: (json: string, queueEntryId?: number) => TItem;
   retryDelayMs?: number | undefined;
   maxRetryDelayMs?: number | undefined;
   onError?: ((error: unknown) => void) | undefined;
@@ -92,7 +95,7 @@ export function createFifoBatchedOutbox<TItem, TResult>(
           const items: TItem[] = [];
           for (const row of claimed) {
             try {
-              items.push(o.deserialize(row.payloadJson));
+              items.push(o.deserialize(row.payloadJson, row.id));
               rows.push(row);
             } catch (error) {
               quarantine(row, error);

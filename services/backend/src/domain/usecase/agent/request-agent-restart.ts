@@ -10,9 +10,8 @@ import {
   type AgentRestartResult,
   type RunnableRemoteAgentConfig,
 } from '../../entities/agent-restart';
-import { getTeamStructure } from '../../entities/team-presets';
 import { enqueueMachineCommand } from '../machine/enqueue-machine-command';
-import { getActiveTeamStructure } from '../team/active-team-structure';
+import { resolveActiveTeam } from '../team/active-team-structure';
 
 // fallow-ignore-next-line complexity
 export async function requestAgentRestart(
@@ -107,10 +106,8 @@ async function persistRestartAndEmit(
       wantResume: resolved.wantResume,
     },
   });
-  const activeStructure = await getActiveTeamStructure(ctx, input.chatroomId);
-  const structure = activeStructure
-    ? getTeamStructure({ teamId: activeStructure.teamStructureId })
-    : null;
+  const resolvedTeam = await resolveActiveTeam(ctx, input.chatroomId);
+  const structure = resolvedTeam?.structure ?? null;
   if (!structure) throw new Error(`Chatroom ${input.chatroomId} has no team structure`);
   await recordLastSentLaunchRequest(ctx, {
     requestId,

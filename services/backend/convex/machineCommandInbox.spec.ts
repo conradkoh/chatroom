@@ -5,6 +5,7 @@ import { describe, expect, test } from 'vitest';
 import { enqueueMachineCommand } from '../src/domain/usecase/machine/enqueue-machine-command';
 import { t } from '../test.setup';
 import { api, internal } from './_generated/api';
+import type { Id } from './_generated/dataModel';
 
 let machineId = 'inbox-test-machine';
 let n = 0;
@@ -25,6 +26,47 @@ async function put(now = Date.now()) {
   return t.run((ctx) =>
     enqueueMachineCommand(ctx, { machineId, now, command: { type: 'daemon.ping' } })
   );
+}
+
+async function newRoom(sessionId: SessionId) {
+  return await t.mutation(api.chatrooms.create, { sessionId, teamStructureId: 'duo@1' });
+}
+
+/** Every inbox row for the current test machine, regardless of status. */
+async function rowsForMachine() {
+  return await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_machineCommandInbox')
+      .withIndex('by_machine_status_team_switch', (q) => q.eq('machineId', machineId))
+      .collect()
+  );
+}
+
+/** Remove setup-induced rows so a post-setup assertion isolates the call under test. */
+async function clearRowsForMachine() {
+  await t.run(async (ctx) => {
+    const rows = await ctx.db
+      .query('chatroom_machineCommandInbox')
+      .withIndex('by_machine_status_team_switch', (q) => q.eq('machineId', machineId))
+      .collect();
+    for (const row of rows) await ctx.db.delete(row._id);
+  });
+}
+
+async function putMarked(
+  sessionId: SessionId,
+  now = Date.now()
+): Promise<{ id: Id<'chatroom_machineCommandInbox'>; chatroomId: Id<'chatroom_rooms'> }> {
+  const chatroomId = await newRoom(sessionId);
+  const id = await t.run((ctx) =>
+    enqueueMachineCommand(ctx, {
+      machineId,
+      now,
+      teamSwitchChatroomId: chatroomId,
+      command: { type: 'agent.stop', chatroomId },
+    })
+  );
+  return { id, chatroomId };
 }
 
 describe.sequential('daemon.machineCommandInbox', () => {
@@ -155,9 +197,220 @@ describe.sequential('daemon.machineCommandInbox', () => {
 
     expect(
       await t.mutation(api.daemon.machineCommandInbox.deleteAll, { sessionId, machineId })
-    ).toEqual({ deletedCount: 2 });
+    ).toEqual({ deleted: 2, retainedStops: 0, deletedCount: 2 });
     expect(await t.query(api.daemon.machineCommandInbox.list, { sessionId, machineId })).toEqual(
       []
     );
+  });
+
+  test('a marked stop carrying a workspace id is rejected before any insert', async () => {
+    const sessionId = await owner();
+    const chatroomId = await newRoom(sessionId);
+    const workspaceId = await t.mutation(api.workspaces.registerWorkspace, {
+      sessionId,
+      chatroomId,
+      machineId,
+      workingDir: '/tmp/inbox-marked-workspace',
+      hostname: 'test',
+      registeredBy: 'test',
+    });
+    // Registering a workspace enqueues a git refresh; isolate the call under test.
+    await clearRowsForMachine();
+    // Historical rows can carry a scope beside the marker. The typed input
+    // forbids it; this fixture exercises the runtime guard on the wire shape.
+    const malformed = {
+      machineId,
+      now: Date.now(),
+      teamSwitchChatroomId: chatroomId,
+      command: { type: 'agent.stop', chatroomId, workspaceId },
+    } as unknown as Parameters<typeof enqueueMachineCommand>[1];
+
+    await expect(t.run((ctx) => enqueueMachineCommand(ctx, malformed))).rejects.toThrow(
+      'teamSwitchChatroomId is only valid on a room-wide agent.stop for the same room'
+    );
+    expect(await rowsForMachine()).toEqual([]);
+  });
+
+  test('a marked stop whose room differs from the marker is rejected before any insert', async () => {
+    const sessionId = await owner();
+    const chatroomId = await newRoom(sessionId);
+    const markerRoomId = await newRoom(sessionId);
+    const malformed = {
+      machineId,
+      now: Date.now(),
+      teamSwitchChatroomId: markerRoomId,
+      command: { type: 'agent.stop', chatroomId },
+    } as const;
+
+    await expect(t.run((ctx) => enqueueMachineCommand(ctx, malformed))).rejects.toThrow(
+      'teamSwitchChatroomId is only valid on a room-wide agent.stop for the same room'
+    );
+    expect(await rowsForMachine()).toEqual([]);
+  });
+
+  test('a marked team-switch stop claims before ordinary pending work', async () => {
+    const sessionId = await owner();
+    const { id, chatroomId } = await putMarked(sessionId);
+    await put();
+
+    const claimed = await t.mutation(api.daemon.machineCommandInbox.claimNext, {
+      sessionId,
+      machineId,
+    });
+    expect(claimed?.commandId).toBe(id);
+    expect(claimed?.type).toBe('agent.stop');
+    expect(claimed?.teamSwitchChatroomId).toBe(chatroomId);
+  });
+
+  test('lease recovery re-inserts a marked stop in place with the same id', async () => {
+    const sessionId = await owner();
+    const { id } = await putMarked(sessionId);
+    await t.mutation(api.daemon.machineCommandInbox.claimNext, { sessionId, machineId });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(id, { leaseExpiresAt: Date.now() - 1 });
+    });
+
+    await t.mutation(internal.machineCommandCleanup.recoverExpiredClaims, {});
+
+    const row = await t.run((ctx) => ctx.db.get(id));
+    expect(row?.status).toBe('pending');
+    expect(row?.teamSwitchChatroomId).toBeDefined();
+    const reclaimed = await t.mutation(api.daemon.machineCommandInbox.claimNext, {
+      sessionId,
+      machineId,
+    });
+    expect(reclaimed?.commandId).toBe(id);
+  });
+
+  test('renewal of a marked stop stays finite', async () => {
+    const sessionId = await owner();
+    await putMarked(sessionId);
+    const claimed = await t.mutation(api.daemon.machineCommandInbox.claimNext, {
+      sessionId,
+      machineId,
+    });
+    const renewed = await t.mutation(api.daemon.machineCommandInbox.renewClaim, {
+      sessionId,
+      commandId: claimed!.commandId,
+    });
+    expect(renewed.leaseExpiresAt).toBeLessThan(claimed!.deadline);
+    expect(Number.isFinite(renewed.leaseExpiresAt)).toBe(true);
+  });
+
+  test('generic acknowledgement does not delete a marked stop', async () => {
+    const sessionId = await owner();
+    const { id } = await putMarked(sessionId);
+    await t.mutation(api.daemon.machineCommandInbox.claimNext, { sessionId, machineId });
+
+    expect(
+      await t.mutation(api.daemon.machineCommandInbox.acknowledge, {
+        sessionId,
+        commandId: id,
+      })
+    ).toEqual({ deleted: false });
+    expect(await t.run((ctx) => ctx.db.get(id))).not.toBeNull();
+  });
+
+  test('maintenance deletion refuses markers and reports retained stops', async () => {
+    const sessionId = await owner();
+    const { id } = await putMarked(sessionId);
+    const ordinary = await put();
+
+    const single = await t.mutation(api.daemon.machineCommandInbox.deleteCommand, {
+      sessionId,
+      commandId: id,
+    });
+    expect(single.deleted).toBe(false);
+    expect(single.reason).toBe('team_switch_in_progress');
+    expect(await t.run((ctx) => ctx.db.get(id))).not.toBeNull();
+
+    const bulk = await t.mutation(api.daemon.machineCommandInbox.deleteAll, {
+      sessionId,
+      machineId,
+    });
+    expect(bulk).toEqual({ deleted: 1, retainedStops: 1, deletedCount: 1 });
+    expect(await t.run((ctx) => ctx.db.get(ordinary))).toBeNull();
+    expect(await t.run((ctx) => ctx.db.get(id))).not.toBeNull();
+  });
+});
+
+describe.sequential('daemon.machineCommandInbox owner authentication', () => {
+  test('renew, acknowledge and delete do not disclose an existing foreign command', async () => {
+    await owner();
+    const commandId = await put();
+    const strangerSession = `inbox-stranger-${++n}` as SessionId;
+    await t.mutation(api.auth.loginAnon, { sessionId: strangerSession });
+
+    // An existing id and a missing id are indistinguishable to a nonowner.
+    const absentId = (await t.run(async (ctx) => {
+      const id = await ctx.db.insert('chatroom_machineCommandInbox', {
+        machineId,
+        command: { type: 'daemon.ping' },
+        createdAt: Date.now(),
+        deadline: Date.now() + 60_000,
+        attemptCount: 0,
+        status: 'pending',
+      });
+      await ctx.db.delete(id);
+      return id;
+    })) as unknown as Id<'chatroom_machineCommandInbox'>;
+
+    for (const id of [commandId, absentId]) {
+      await expect(
+        t.mutation(api.daemon.machineCommandInbox.renewClaim, {
+          sessionId: strangerSession,
+          commandId: id,
+        })
+      ).rejects.toMatchObject({ data: { code: 'NOT_FOUND' } });
+      expect(
+        await t.mutation(api.daemon.machineCommandInbox.acknowledge, {
+          sessionId: strangerSession,
+          commandId: id,
+        })
+      ).toEqual({ deleted: false });
+      expect(
+        await t.mutation(api.daemon.machineCommandInbox.deleteCommand, {
+          sessionId: strangerSession,
+          commandId: id,
+        })
+      ).toEqual({ deleted: false });
+    }
+    // The owner's row is untouched by the probing.
+    expect(await t.run((ctx) => ctx.db.get(commandId))).not.toBeNull();
+  });
+
+  test('a marked row whose room belongs to another owner is invisible and unrenewable', async () => {
+    const sessionId = await owner();
+    const otherOwner = `inbox-other-owner-${++n}` as SessionId;
+    await t.mutation(api.auth.loginAnon, { sessionId: otherOwner });
+    const chatroomId = await newRoom(otherOwner);
+    const markedId = await t.run((ctx) =>
+      ctx.db.insert('chatroom_machineCommandInbox', {
+        machineId,
+        command: { type: 'agent.stop', chatroomId },
+        createdAt: Date.now(),
+        deadline: Number.MAX_SAFE_INTEGER,
+        attemptCount: 0,
+        status: 'pending',
+        teamSwitchChatroomId: chatroomId,
+      })
+    );
+
+    expect(
+      await t.query(api.daemon.machineCommandInbox.watchNext, { sessionId, machineId })
+    ).toEqual({ commandId: null });
+    expect(await t.query(api.daemon.machineCommandInbox.list, { sessionId, machineId })).toEqual(
+      []
+    );
+    expect(
+      await t.mutation(api.daemon.machineCommandInbox.claimNext, { sessionId, machineId })
+    ).toBeNull();
+    expect(
+      await t.mutation(api.daemon.machineCommandInbox.deleteCommand, {
+        sessionId,
+        commandId: markedId,
+      })
+    ).toEqual({ deleted: false });
+    expect(await t.run((ctx) => ctx.db.get(markedId))).not.toBeNull();
   });
 });

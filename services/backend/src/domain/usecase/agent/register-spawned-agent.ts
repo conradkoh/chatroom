@@ -1,64 +1,101 @@
+// fallow-ignore-file code-duplication
 import { authorizeAgentStart } from './authorize-agent-start';
 import type { AuthorizeAgentStartReason } from './authorize-agent-start';
-import { getLastSentLaunchRequestForRole } from './get-last-sent-launch-request';
+import type { RoleStatusDropReason } from './project-agent-role-status-read-model';
 import { recordAgentSpawnedState } from './record-agent-spawned-state';
-import type { Id } from '../../../../convex/_generated/dataModel';
+import type { RoomOwnerMachineScope } from './room-owner-machine';
+import type { LifecycleOutboxOrder } from './team-switch-observation';
 import type { MutationCtx } from '../../../../convex/_generated/server';
+import type {
+  AgentLaunchConfiguration,
+  CurrentSpawnedFact,
+  LegacySpawnedFact,
+} from '../../../../convex/validators/agent_lifecycle_fact';
 
-export type RegisterSpawnedAgentArgs = {
-  chatroomId: Id<'chatroom_rooms'>;
-  role: string;
-  machineId: string;
-  pid: number;
-  model?: string | undefined;
-  harnessSessionId?: string | undefined;
-  reason?: string | undefined;
-  emittedAt?: number | undefined;
-  revisionKey?: string | undefined;
+type SpawnRegistrationInput<F> = {
+  fact: F;
+  scope: RoomOwnerMachineScope;
+  outboxOrder?: LifecycleOutboxOrder | undefined;
 };
-export type RegisterSpawnedAgentResult =
-  { accepted: true } | { accepted: false; reason: AuthorizeAgentStartReason };
 
+export type RegisterSpawnedAgentResult =
+  | { accepted: true }
+  | { accepted: false; reason: AuthorizeAgentStartReason | RoleStatusDropReason };
+
+/**
+ * Current spawn registration: the fact's exact configuration is the wire
+ * contract. Authorization resolves the snapshot document once; the writer
+ * forwards that same document and the unchanged configuration.
+ */
+// fallow-ignore-next-line complexity
 export async function registerSpawnedAgentIfAuthorized(
   ctx: MutationCtx,
-  args: RegisterSpawnedAgentArgs
+  input: SpawnRegistrationInput<CurrentSpawnedFact>
 ): Promise<RegisterSpawnedAgentResult> {
-  const auth = await authorizeAgentStart(ctx, args);
-  if (!auth.allowed) return { accepted: false, reason: auth.reason };
-  const launchRequest = await getLastSentLaunchRequestForRole(ctx, {
-    chatroomId: args.chatroomId,
-    role: args.role,
+  const { fact, scope, outboxOrder } = input;
+  const machineId = scope.machine.machineId;
+  const authorization = await authorizeAgentStart(ctx, {
+    purpose: 'current_spawn',
+    chatroomId: fact.chatroomId,
+    role: fact.role,
+    machineId,
+    scope,
+    configuration: fact.configuration,
   });
-  if (!launchRequest || launchRequest.machineId !== args.machineId)
-    return { accepted: false, reason: 'not_configured' };
-  const normalizedRole = args.role.trim().toLowerCase();
-  const existingStatus = launchRequest.workspaceId
-    ? await ctx.db
-        .query('chatroom_agentRoleStatusReadModel')
-        .withIndex('by_chatroom_workspace_role', (q) =>
-          q
-            .eq('chatroomId', args.chatroomId)
-            .eq('workspaceId', launchRequest.workspaceId)
-            .eq('role', normalizedRole)
-        )
-        .first()
-    : await ctx.db
-        .query('chatroom_agentRoleStatusReadModel')
-        .withIndex('by_chatroom_role', (q) =>
-          q.eq('chatroomId', args.chatroomId).eq('role', normalizedRole)
-        )
-        .first();
-  if (existingStatus?.observedPid === args.pid) return { accepted: true };
-  await recordAgentSpawnedState(ctx, {
-    chatroomId: args.chatroomId,
-    role: args.role,
-    machineId: args.machineId,
-    pid: args.pid,
-    model: args.model,
-    harnessSessionId: args.harnessSessionId,
-    reason: args.reason,
-    emittedAt: args.emittedAt,
-    revisionKey: args.revisionKey,
+  if (!authorization.allowed) return { accepted: false, reason: authorization.reason };
+
+  const { kind: _kind, ...observation } = fact;
+  const result = await recordAgentSpawnedState(ctx, {
+    ...observation,
+    machineId,
+    launchRequest: authorization.launchRequest,
+    outboxOrder,
   });
+  if (!result.applied) return { accepted: false, reason: result.reason };
+  return { accepted: true };
+}
+
+/**
+ * Legacy compatibility boundary: a decoded pre-2B fact carries no
+ * configuration, so authorization selects the snapshot under the existing
+ * compatibility guards and this function derives the writer configuration from
+ * that one resolved document.
+ */
+// fallow-ignore-next-line complexity
+export async function registerLegacySpawnedAgent(
+  ctx: MutationCtx,
+  input: SpawnRegistrationInput<LegacySpawnedFact>
+): Promise<RegisterSpawnedAgentResult> {
+  const { fact, scope, outboxOrder } = input;
+  const machineId = scope.machine.machineId;
+  const authorization = await authorizeAgentStart(ctx, {
+    purpose: 'legacy_spawn',
+    chatroomId: fact.chatroomId,
+    role: fact.role,
+    machineId,
+    scope,
+  });
+  if (!authorization.allowed) return { accepted: false, reason: authorization.reason };
+
+  const { kind: _kind, model, ...observation } = fact;
+  const launchRequest = authorization.launchRequest;
+  const configuration: AgentLaunchConfiguration = {
+    agentHarness: launchRequest.agentHarness,
+    model: model ?? launchRequest.model,
+    workingDir: launchRequest.workingDir,
+    binding: {
+      snapshotId: launchRequest._id,
+      requestId: launchRequest.requestId,
+      workspaceId: authorization.workspaceId,
+    },
+  };
+  const result = await recordAgentSpawnedState(ctx, {
+    ...observation,
+    configuration,
+    machineId,
+    launchRequest,
+    outboxOrder,
+  });
+  if (!result.applied) return { accepted: false, reason: result.reason };
   return { accepted: true };
 }

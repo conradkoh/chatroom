@@ -5,11 +5,16 @@ import {
 } from './lib/keyed-fifo-batched-outbox-registry.js';
 import { isOutboxArgumentValidationError, type OutboxErrorLogger } from './lib/outbox-failure.js';
 import { resolveOutboxDbPath } from './outbox-db-path.js';
+import type { LifecycleOutboxOrder } from './outbox-order.js';
+import { agentLifecycleFactSchema } from '../../domain/entities/agent-lifecycle-fact-schema.js';
 import {
   agentLifecycleDeliveryKey,
   normalizeAgentLifecycleFact,
 } from '../../domain/entities/agent-lifecycle-fact.js';
-import type { AgentLifecycleFact } from '../../domain/entities/agent-lifecycle-fact.js';
+import type {
+  AgentLifecycleFact,
+  DecodedAgentLifecycleFact,
+} from '../../domain/entities/agent-lifecycle-fact.js';
 
 export const AGENT_LIFECYCLE_OUTBOX_BATCH_SIZE = 1;
 /** Durable local acknowledgement, not confirmation of backend delivery. */
@@ -19,16 +24,35 @@ export type AgentLifecycleDeliveryResult = {
   skipped?: boolean | undefined;
   clearedCount?: number | undefined;
 };
-export type AgentLifecycleOutboxRegistry = Omit<
-  KeyedFifoBatchedOutboxRegistry<AgentLifecycleFact, AgentLifecycleDeliveryResult>,
-  'enqueue'
-> & {
+
+/**
+ * A queued lifecycle fact together with its materialized causal position.
+ * Enqueue carries no order; the durable row id supplies it at dequeue.
+ */
+export type QueuedAgentLifecycleFact = {
+  fact: DecodedAgentLifecycleFact;
+  order?: LifecycleOutboxOrder | undefined;
+};
+
+/** One send call: the persisted fact plus its durable outbox position. */
+export type AgentLifecycleSend = (
+  fact: DecodedAgentLifecycleFact,
+  order?: LifecycleOutboxOrder | undefined
+) => Promise<AgentLifecycleDeliveryResult>;
+
+type LifecycleRegistry = KeyedFifoBatchedOutboxRegistry<
+  QueuedAgentLifecycleFact,
+  AgentLifecycleDeliveryResult
+>;
+
+export type AgentLifecycleOutboxRegistry = Omit<LifecycleRegistry, 'enqueue' | 'enqueueAndWait'> & {
   enqueue(key: string, fact: AgentLifecycleFact): Promise<AgentLifecycleOutboxResult>;
+  enqueueAndWait(key: string, fact: AgentLifecycleFact): Promise<AgentLifecycleDeliveryResult>;
 };
 
 export function createAgentLifecycleOutboxRegistry(
   machineId: string,
-  createSend: (key: string) => (fact: AgentLifecycleFact) => Promise<AgentLifecycleDeliveryResult>,
+  createSend: (key: string) => AgentLifecycleSend,
   options?: {
     onError?: ((key: string, error: unknown) => void) | undefined;
     logger?: OutboxErrorLogger | undefined;
@@ -38,13 +62,23 @@ export function createAgentLifecycleOutboxRegistry(
   const registry = createKeyedFifoBatchedOutboxRegistry({
     store,
     batchSize: AGENT_LIFECYCLE_OUTBOX_BATCH_SIZE,
-    createSend: (key) => async (facts) => {
+    createSend: (key) => async (items: QueuedAgentLifecycleFact[]) => {
       const results: AgentLifecycleDeliveryResult[] = [];
-      for (const fact of facts) results.push(await createSend(key)(fact));
+      for (const item of items) results.push(await createSend(key)(item.fact, item.order));
       return results;
     },
-    serialize: JSON.stringify,
-    deserialize: (serialized) => normalizeAgentLifecycleFact(JSON.parse(serialized)),
+    serialize: (item) => JSON.stringify(item.fact),
+    deserialize: (serialized, queueEntryId) => {
+      const raw: unknown = JSON.parse(serialized);
+      // A fresh enqueue is a producer write: it must already be a current fact.
+      // A persisted row may be a legacy spawn, so it decodes at the read boundary
+      // and carries the durable row id as its causal position.
+      if (queueEntryId === undefined) return { fact: agentLifecycleFactSchema.parse(raw) };
+      return {
+        fact: normalizeAgentLifecycleFact(raw),
+        order: { journalId: store.getOrCreateJournalId(), sequence: queueEntryId },
+      };
+    },
     retryDelayMs: 500,
     maxRetryDelayMs: 5 * 60_000,
     onError: options?.onError,
@@ -55,9 +89,10 @@ export function createAgentLifecycleOutboxRegistry(
   return {
     ...registry,
     enqueue: async (key, fact) => {
-      await registry.enqueue(key, fact);
+      await registry.enqueue(key, { fact });
       return { success: true };
     },
+    enqueueAndWait: async (key, fact) => registry.enqueueAndWait(key, { fact }),
   };
 }
 

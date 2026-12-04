@@ -33,7 +33,6 @@ import {
 import { ActivityBar, type ActivityView } from './components/ActivityBar';
 import { AgentPanel } from './components/AgentPanel';
 import { ThemeToggleButton } from '../theme/ThemeToggleButton';
-import { teamConfigToUpdateArgs } from './components/AgentPanel/TeamSelectorDropdown';
 import {
   ChatroomTitleEditor,
   type ChatroomTitleEditorProps,
@@ -54,6 +53,7 @@ import { PanelLoadingSpinner } from './components/PanelLoadingSpinner';
 import { PromptModal } from './components/PromptModal';
 import { SavedCommandModal } from './components/SavedCommandModal';
 import { Z_LAYOUT_CHROME, Z_PANEL } from './components/shared/overlayLayers';
+import { TeamSwitchConfirmDialog } from './components/team/TeamSwitchConfirmDialog';
 import { TerminalOutputPanel } from './components/TerminalOutputPanel';
 import { ChatroomMessagesPanel } from './components/timeline/ChatroomMessagesPanel';
 import { WorkQueue } from './components/WorkQueue';
@@ -88,11 +88,12 @@ import { useExplorerSidebarVisible } from './hooks/persistence/useExplorerSideba
 import { useExplorerSidebarWidth } from './hooks/persistence/useExplorerSidebarWidth';
 import { useExplorerSplitPanelSizes } from './hooks/persistence/useExplorerSplitPanelSizes';
 import { isValidTwoPaneLayout } from './hooks/twoPaneLayout';
-import { useTeamConfigs, type TeamConfigEntry } from './hooks/use-team-configs';
+import { useTeamConfigs } from './hooks/use-team-configs';
 import { useAgentPanelData } from './hooks/useAgentPanelData';
 import { useAgentSidebarOpen } from './hooks/useAgentSidebarOpen';
 import { useChatroomLifecycle } from './hooks/useChatroomLifecycle';
 import { useChatroomStatus } from './hooks/useChatroomStatus';
+import { useChatroomTeamSwitch } from './hooks/useChatroomTeamSwitch';
 import { useCommandRunner } from './hooks/useCommandRunner';
 import { useCommandRunOutputV2 } from './hooks/useCommandRunOutputV2';
 import { useDashboardAgentBulkActions } from './hooks/useDashboardAgentBulkActions';
@@ -105,6 +106,7 @@ import { useTwoTapConfirm } from './hooks/useTwoTapConfirm';
 import { getLatestAgentConfigByRole } from './lib/latestAgentConfigByRole';
 import type { SavedCommand, SavedCommandScope } from './types/savedCommand';
 import { ensureRestartAgentRolesConfigured, runAgentRestartBatch } from './utils/agentBulkStart';
+import type { ReportFeedback } from './utils/describeAgentOperation';
 import { isFocusModeActive } from './utils/focusMode';
 import {
   getSelectionPrefillNotice,
@@ -148,7 +150,7 @@ import type { FileLocation } from './workspace/utils/fileLocation';
 import { pendingHighlightForLocation } from './workspace/utils/openFileLocation';
 import { resolveWorkspaceFileLinkOpenTarget } from './workspace/utils/workspaceFileLink';
 
-import { InlineFeedback } from '@/components/inline-feedback';
+import { InlineFeedback, type Feedback } from '@/components/inline-feedback';
 import { ChatroomLoader } from '@/components/ui/chatroom-loader';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { PromptsProvider } from '@/contexts/PromptsContext';
@@ -1167,15 +1169,20 @@ function ChatroomDashboardContent({
     [savedCommands]
   );
 
-  // Update team mutation (for switching teams)
-  const updateTeam = useSessionMutation(api.chatrooms.updateTeam);
+  // Guarded team switch, shared by the picker and Settings → Team. The picker closes
+  // before the request; this hook owns busy, confirmation, conflict and the notice.
+  const teamSwitch = useChatroomTeamSwitch({ chatroomId });
+  const teamTriggerRef = useRef<HTMLButtonElement>(null);
+  const [agentActionFeedback, setAgentActionFeedback] = useState<Feedback | null>(null);
 
-  const handleTeamChange = useCallback(
-    async (team: TeamConfigEntry) => {
-      await updateTeam(teamConfigToUpdateArgs(chatroomId, team));
-    },
-    [updateTeam, chatroomId]
-  );
+  const showAgentAction = useCallback<ReportFeedback>((draft) => {
+    setAgentActionFeedback(draft ? { id: Date.now(), ...draft } : null);
+  }, []);
+
+  // A completed switch replaces whatever the panel slot was showing.
+  useEffect(() => {
+    if (teamSwitch.feedback) showAgentAction(teamSwitch.feedback);
+  }, [teamSwitch.feedback, showAgentAction]);
 
   // Mark chatroom as read mutation (for unread indicators)
   const markAsRead = useSessionMutation(api.chatrooms.markAsRead);
@@ -1523,9 +1530,14 @@ function ChatroomDashboardContent({
     [sendAction, handleSwitchToSourceControl, dashboardCopySucceeded, showDashboardCopyError]
   );
 
-  // Start all remote agents. The command palette starts unprompted; the agents-sidebar play
-  // control runs the favourites check first. See hooks/useStartAllRemoteAgents.ts.
-  const startAll = useStartAllRemoteAgents({ chatroomId, onFeedback: reportDashboardFeedback });
+  // Start all remote agents. The command palette starts unprompted and reports in the dashboard
+  // strip; the agents-sidebar play control runs the favourites check and reports in the panel slot.
+  // See hooks/useStartAllRemoteAgents.ts.
+  const startAll = useStartAllRemoteAgents({
+    chatroomId,
+    onSidebarFeedback: showAgentAction,
+    onPaletteFeedback: reportDashboardFeedback,
+  });
 
   // Stop-all and restart-all report through the dashboard strip. See hooks/useDashboardAgentBulkActions.ts.
   const isAnyRemoteAgentStarting = agentPanelData.agents.some(
@@ -2229,8 +2241,18 @@ function ChatroomDashboardContent({
                         defaultTeamId={defaultTeamId}
                         teams={teams}
                         onTeamChange={
-                          breakoutRoomContext?.isReadOnly ? undefined : handleTeamChange
+                          breakoutRoomContext?.isReadOnly
+                            ? undefined
+                            : (team) =>
+                                teamSwitch.requestSwitch({
+                                  teamStructureId: team.id,
+                                  teamName: team.name,
+                                })
                         }
+                        teamTriggerRef={teamTriggerRef}
+                        isTeamSwitchBusy={teamSwitch.isBusy}
+                        agentActionFeedback={agentActionFeedback}
+                        onDismissAgentActionFeedback={() => setAgentActionFeedback(null)}
                         agentConfigs={agentPanelData.machineConfigs}
                         onOpenAgent={handleOpenAgent}
                         onOpenAgents={handleOpenAgents}
@@ -2264,6 +2286,10 @@ function ChatroomDashboardContent({
                 <StartWithFavoritesDialog
                   {...startAll.dialogProps}
                   finalFocusRef={startAllButtonRef}
+                />
+                <TeamSwitchConfirmDialog
+                  {...teamSwitch.dialogProps}
+                  finalFocusRef={teamTriggerRef}
                 />
                 <PromptModal
                   isOpen={modalState.isOpen}

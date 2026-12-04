@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
+import type { LaunchBinding } from '@workspace/backend/convex/validators/agent_lifecycle_fact.js';
 import { AgentStartReasonCode } from '@workspace/backend/src/domain/entities/agent.js';
 import { getFunctionName } from 'convex/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -26,7 +27,7 @@ import {
   type WorkspaceAgentPresenceSource,
   type WorkspaceService,
 } from './workspace-service.js';
-import { api } from '../../../../api.js';
+import { api, type Id } from '../../../../api.js';
 import type { BackendOps } from '../../../../infrastructure/deps/index.js';
 import type { SessionId } from '../../../entry/daemon-types.js';
 import {
@@ -66,6 +67,12 @@ const SESSION_ID = 'session-integration' as SessionId;
 const CHATROOM_ID = 'chatroom-integration';
 /** The pid the first fake agent process gets. Later spawns get the following pids. */
 const FIRST_AGENT_PID = 42;
+/** The exact binding the fake authorization admits for a launched agent. */
+const LAUNCH_BINDING: LaunchBinding = {
+  snapshotId: 'snapshot-workspace' as Id<'chatroom_agentLastSentLaunchRequests'>,
+  requestId: 'request-workspace',
+  workspaceId: 'workspace-workspace' as Id<'chatroom_workspaces'>,
+};
 
 /** Probe, settle, and outbox windows short enough for a fast end-to-end run. */
 const POLICY: WorkspaceSyncPolicy = resolveWorkspaceSyncPolicy({
@@ -291,7 +298,7 @@ function createAgentProcessFixture() {
         !('action' in args) &&
         !('pid' in args) &&
         !('fact' in args)
-          ? { allowed: true }
+          ? { allowed: true, binding: LAUNCH_BINDING }
           : {}
       ),
     },

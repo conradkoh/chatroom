@@ -12,6 +12,7 @@
  */
 
 import type { BackendOps, ClockOps, FsOps, ProcessOps } from '../../infrastructure/deps/index.js';
+import type { AgentStateReadOptions } from '../../infrastructure/machine/daemon-state.js';
 import type { AgentHarness } from '../../infrastructure/machine/types.js';
 import type { TryConsumeResult } from '../../infrastructure/services/harness-spawning/index.js';
 import type { AgentProcessManager } from '../services/service-interfaces.js';
@@ -38,8 +39,11 @@ export interface MachineStateOps {
     harness: AgentHarness,
     workingDir?: string
   ) => Promise<void>;
-  /** List all persisted agent entries for a machine */
-  listAgentEntries: (machineId: string) => Promise<
+  /** List all persisted agent entries for a machine. Strict mode throws on uncertain state. */
+  listAgentEntries: (
+    machineId: string,
+    options?: AgentStateReadOptions
+  ) => Promise<
     {
       chatroomId: string;
       role: string;

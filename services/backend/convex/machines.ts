@@ -14,6 +14,8 @@ import { str } from './utils/types';
 import {
   agentActivityFactValidator,
   agentLifecycleFactValidator,
+  launchIntentFields,
+  outboxOrderValidator,
 } from './validators/agent_lifecycle_fact';
 import { validateWorkingDir } from './workspacePathSecurity';
 import { BACKEND_ERROR_CODES } from '../config/errorCodes';
@@ -44,7 +46,9 @@ import { getAgentConfigForStart } from '../src/domain/usecase/agent/get-agent-co
 import { getLastSentLaunchRequestForRole } from '../src/domain/usecase/agent/get-last-sent-launch-request';
 import { projectAgentLifecycleFact as projectAgentLifecycleFactUseCase } from '../src/domain/usecase/agent/project-agent-lifecycle-fact';
 import { requestAgentRestart } from '../src/domain/usecase/agent/request-agent-restart';
+import { authorizeRoomOwnerMachine } from '../src/domain/usecase/agent/room-owner-machine';
 import { startAgent as startAgentUseCase } from '../src/domain/usecase/agent/start-agent';
+import { isValidOutboxOrder } from '../src/domain/usecase/agent/team-switch-observation';
 import { startMachineDeletion } from '../src/domain/usecase/machine/delete-machine';
 import { enqueueMachineCommand } from '../src/domain/usecase/machine/enqueue-machine-command';
 import { getAssignedTaskForAction as getAssignedTaskForActionForMachine } from '../src/domain/usecase/machine/get-assigned-task-for-action';
@@ -1416,18 +1420,60 @@ export const authorizeAgentStart = mutation({
     machineId: v.string(),
     chatroomId: v.id('chatroom_rooms'),
     role: v.string(),
+    /** Actual intended configuration, supplied by an upgraded daemon. */
+    configuration: v.optional(v.object(launchIntentFields)),
+    reason: v.optional(v.string()),
+    taskId: v.optional(v.id('chatroom_tasks')),
   },
   handler: async (ctx, args) => {
-    await requireMachineOwner(ctx, args.sessionId, args.machineId);
-    return authorizeAgentStartUseCase(ctx, args);
+    const auth = await requireMachineOwner(ctx, args.sessionId, args.machineId);
+    // Room-owner scope is resolved before the room-wide marker, active
+    // assignment or launch validation, so a foreign or absent room receives the
+    // same `not_configured` refusal and cannot observe switch state.
+    const scope = await authorizeRoomOwnerMachine(ctx, {
+      actorUserId: auth.userId,
+      machineId: args.machineId,
+      chatroomId: args.chatroomId,
+    });
+    if (!scope) return { allowed: false, reason: 'not_configured' } as const;
+    const authorization = await authorizeAgentStartUseCase(ctx, {
+      ...args,
+      scope,
+      purpose: 'admission',
+    });
+    if (!authorization.allowed) return authorization;
+    if (args.configuration === undefined) return { allowed: true } as const;
+    return {
+      allowed: true,
+      binding: {
+        snapshotId: authorization.launchRequest._id,
+        requestId: authorization.launchRequest.requestId,
+        workspaceId: authorization.workspaceId,
+      },
+    } as const;
   },
 });
 
 export const projectAgentLifecycleFact = mutation({
-  args: { ...SessionIdArg, machineId: v.string(), fact: agentLifecycleFactValidator },
+  args: {
+    ...SessionIdArg,
+    machineId: v.string(),
+    fact: agentLifecycleFactValidator,
+    outboxOrder: v.optional(outboxOrderValidator),
+  },
   handler: async (ctx, args) => {
-    await requireMachineOwner(ctx, args.sessionId, args.machineId);
-    return projectAgentLifecycleFactUseCase(ctx, { machineId: args.machineId, fact: args.fact });
+    const auth = await requireMachineOwner(ctx, args.sessionId, args.machineId);
+    if (args.outboxOrder !== undefined && !isValidOutboxOrder(args.outboxOrder))
+      throw new ConvexError({
+        code: BACKEND_ERROR_CODES.VALIDATION_ERROR,
+        message: 'outboxOrder.sequence must be a positive safe integer',
+      });
+    return projectAgentLifecycleFactUseCase(ctx, {
+      machineId: args.machineId,
+      fact: args.fact,
+      actorUserId: auth.userId,
+      ...(args.outboxOrder === undefined ? {} : { outboxOrder: args.outboxOrder }),
+    });
   },
 });
 
@@ -1437,10 +1483,28 @@ export const recordAgentActivityHeartbeat = mutation({
     ...SessionIdArg,
     machineId: v.string(),
     fact: agentActivityFactValidator,
+    outboxOrder: v.optional(outboxOrderValidator),
   },
   handler: async (ctx, args) => {
-    await requireMachineOwner(ctx, args.sessionId, args.machineId);
-    await applyAgentActivityHeartbeat(ctx, args.fact);
+    const auth = await requireMachineOwner(ctx, args.sessionId, args.machineId);
+    if (args.outboxOrder !== undefined && !isValidOutboxOrder(args.outboxOrder))
+      throw new ConvexError({
+        code: BACKEND_ERROR_CODES.VALIDATION_ERROR,
+        message: 'outboxOrder.sequence must be a positive safe integer',
+      });
+    // A heartbeat can change last-seen and revive a status row. A foreign or
+    // absent room returns the same skipped envelope as any other lifecycle fact.
+    const scope = await authorizeRoomOwnerMachine(ctx, {
+      actorUserId: auth.userId,
+      machineId: args.machineId,
+      chatroomId: args.fact.chatroomId,
+    });
+    if (!scope) return { success: true, skipped: true, rejectionReason: 'not_configured' };
+    await applyAgentActivityHeartbeat(ctx, {
+      ...args.fact,
+      machineId: args.machineId,
+      ...(args.outboxOrder === undefined ? {} : { outboxOrder: args.outboxOrder }),
+    });
     return { success: true };
   },
 });

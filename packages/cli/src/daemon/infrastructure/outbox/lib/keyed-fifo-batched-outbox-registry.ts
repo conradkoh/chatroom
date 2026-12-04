@@ -18,7 +18,8 @@ export function createKeyedFifoBatchedOutboxRegistry<TItem, TResult>(o: {
   batchSize: number;
   createSend: (key: string) => (items: TItem[]) => Promise<TResult[]>;
   serialize: (i: TItem) => string;
-  deserialize: (s: string) => TItem;
+  /** Optionally receives the durable queue row id on dequeue/replay. */
+  deserialize: (s: string, queueEntryId?: number) => TItem;
   retryDelayMs?: number | undefined;
   maxRetryDelayMs?: number | undefined;
   onError?: ((key: string, e: unknown) => void) | undefined;

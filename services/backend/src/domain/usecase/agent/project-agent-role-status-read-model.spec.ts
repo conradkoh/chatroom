@@ -31,7 +31,7 @@ describe('projectAgentRoleStatusReadModel', () => {
       sessionId,
       teamId: 'duo',
       teamName: 'Duo',
-      teamRoles: ['planner', 'enhancer', 'builder'],
+      teamRoles: ['planner', 'architect', 'builder'],
       teamEntryPoint: 'planner',
     });
 
@@ -42,7 +42,7 @@ describe('projectAgentRoleStatusReadModel', () => {
         commandId: 'role-status-command',
         chatroomId,
         teamStructureId: 'duo@1',
-        role: 'enhancer',
+        role: 'architect',
         agentType: 'remote',
         machineId: 'configured-machine',
         agentHarness: 'opencode-sdk',
@@ -57,7 +57,7 @@ describe('projectAgentRoleStatusReadModel', () => {
         chatroomId,
         createdBy: 'planner',
         content: 'enhance',
-        assignedTo: 'enhancer',
+        assignedTo: 'architect',
         status: 'in_progress',
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -65,7 +65,7 @@ describe('projectAgentRoleStatusReadModel', () => {
       });
       await projectAgentRoleStatusReadModel(ctx, {
         chatroomId,
-        role: 'enhancer',
+        role: 'architect',
         event: { status: 'working' },
       });
     });
@@ -73,7 +73,9 @@ describe('projectAgentRoleStatusReadModel', () => {
     const row = await t.run((ctx) =>
       ctx.db
         .query('chatroom_agentRoleStatusReadModel')
-        .withIndex('by_chatroom_role', (q) => q.eq('chatroomId', chatroomId).eq('role', 'enhancer'))
+        .withIndex('by_chatroom_role', (q) =>
+          q.eq('chatroomId', chatroomId).eq('role', 'architect')
+        )
         .first()
     );
     expect(row?.machineId).toBe('configured-machine');
@@ -81,7 +83,7 @@ describe('projectAgentRoleStatusReadModel', () => {
     expect(row?.lastSeenAt).toBeUndefined();
 
     await t.run((ctx) =>
-      touchAgentRoleStatusLastSeen(ctx, { chatroomId, role: 'enhancer', lastSeenAt: 123 })
+      touchAgentRoleStatusLastSeen(ctx, { chatroomId, role: 'architect', lastSeenAt: 123 })
     );
     const touched = await t.run((ctx) => ctx.db.get('chatroom_agentRoleStatusReadModel', row!._id));
     expect(touched?.lastSeenAt).toBe(123);

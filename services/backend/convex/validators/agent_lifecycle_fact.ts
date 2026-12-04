@@ -1,16 +1,71 @@
-import { v } from 'convex/values';
+import { v, type Infer } from 'convex/values';
 
-const spawnedFact = v.object({
+import { agentHarnessValidator } from '../../src/domain/entities/agent';
+
+/**
+ * Launch intent admitted before a provider process starts: the harness, an
+ * optional model override and the normalized working directory. This is the
+ * configuration the daemon sent to `machines.authorizeAgentStart`.
+ */
+export const launchIntentFields = {
+  agentHarness: agentHarnessValidator,
+  model: v.optional(v.string()),
+  workingDir: v.string(),
+};
+const launchIntentValidator = v.object(launchIntentFields);
+export { launchIntentValidator };
+
+/**
+ * Exact launch snapshot admitted by authorization. `snapshotId` identifies the
+ * row and `requestId` identifies its version; `workspaceId` is null only for a
+ * genuinely unscoped launch. The IDs are independent of the causal journal.
+ */
+export const launchBindingValidator = v.object({
+  snapshotId: v.id('chatroom_agentLastSentLaunchRequests'),
+  requestId: v.string(),
+  workspaceId: v.union(v.id('chatroom_workspaces'), v.null()),
+});
+
+/** Full launch configuration: the admitted intent plus its exact binding. */
+export const agentLaunchConfigurationValidator = v.object({
+  ...launchIntentFields,
+  binding: launchBindingValidator,
+});
+
+export type LaunchIntent = Readonly<Infer<typeof launchIntentValidator>>;
+export type LaunchBinding = Readonly<Infer<typeof launchBindingValidator>>;
+export type AgentLaunchConfiguration = Readonly<Infer<typeof agentLaunchConfigurationValidator>>;
+
+/** Fields shared by the current and legacy spawned wire variants. */
+const spawnedFields = {
   kind: v.literal('spawned'),
   chatroomId: v.id('chatroom_rooms'),
   role: v.string(),
   pid: v.number(),
-  model: v.optional(v.string()),
   reason: v.optional(v.string()),
   harnessSessionId: v.optional(v.string()),
   revisionKey: v.string(),
   emittedAt: v.number(),
+};
+
+/**
+ * Current-daemon spawn: carries the exact configuration that passed pre-spawn
+ * authorization. It has no top-level model; a mixed payload fails validation.
+ */
+const currentSpawnedFact = v.object({
+  ...spawnedFields,
+  configuration: agentLaunchConfigurationValidator,
 });
+
+/** Compatibility shape for historical/outstanding facts written before 2B. */
+const legacySpawnedFact = v.object({
+  ...spawnedFields,
+  model: v.optional(v.string()),
+});
+
+export type CurrentSpawnedFact = Readonly<Infer<typeof currentSpawnedFact>>;
+export type LegacySpawnedFact = Readonly<Infer<typeof legacySpawnedFact>>;
+
 const exitedFact = v.object({
   kind: v.literal('exited'),
   chatroomId: v.id('chatroom_rooms'),
@@ -76,12 +131,29 @@ const chatroomShutdownCompleteFact = v.object({
   chatroomId: v.id('chatroom_rooms'),
   commandId: v.id('chatroom_machineCommandInbox'),
   finalizeChatroom: v.optional(v.boolean()),
+  /**
+   * `verified-targets` is a protocol assertion from the marked team-switch
+   * executor: every captured target was verified absent before this fact was
+   * persisted. Only a marked stop may present it.
+   */
+  stopProof: v.optional(v.literal('verified-targets')),
   revisionKey: v.string(),
   emittedAt: v.number(),
 });
 
+/**
+ * Causal position of a daemon lifecycle fact in its durable SQLite outbox.
+ * The endpoint validates a positive safe-integer sequence; the journal id is
+ * opaque and compared only for equality.
+ */
+export const outboxOrderValidator = v.object({
+  journalId: v.string(),
+  sequence: v.number(),
+});
+
 export const agentLifecycleFactValidator = v.union(
-  spawnedFact,
+  currentSpawnedFact,
+  legacySpawnedFact,
   exitedFact,
   clearedAllPidsFact,
   agentActivityFactValidator,

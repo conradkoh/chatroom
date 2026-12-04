@@ -21,11 +21,17 @@
  * Phase 1: standalone, no caller changes. Built and tested in isolation.
  */
 
+import { AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS } from '@workspace/backend/config/reliability.js';
+import type {
+  AgentLaunchConfiguration,
+  LaunchIntent,
+} from '@workspace/backend/convex/validators/agent_lifecycle_fact.js';
 import {
   DaemonStartReasonCode,
   isAutonomousDaemonWake,
   isExplicitDaemonStart,
 } from '@workspace/backend/src/domain/entities/agent.js';
+import type { FunctionArgs, FunctionReturnType } from 'convex/server';
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { Effect } from 'effect';
 
@@ -40,6 +46,7 @@ import {
 } from '../../../../infrastructure/convex/prompt-record-writer.js';
 import { isProcessAlive } from '../../../../infrastructure/deps/process.js';
 import type { AgentLogSink } from '../../../../infrastructure/log-server/index.js';
+import type { AgentStateReadOptions } from '../../../../infrastructure/machine/daemon-state.js';
 import type { AgentHarness } from '../../../../infrastructure/machine/types.js';
 import { type AgentLifecyclePortAdapterDeps } from '../../../../infrastructure/services/agent-lifecycle/agent-lifecycle-port-adapters.js';
 import type { AgentLifecycleRuntime } from '../../../../infrastructure/services/agent-lifecycle/agent-lifecycle-runtime.js';
@@ -52,6 +59,7 @@ import {
   type OperationResult,
   type StopOpts,
 } from '../../../../infrastructure/services/agent-lifecycle/agent-lifecycle-types.js';
+import { normalizeWorkingDirForLookup } from '../../../../infrastructure/services/workspace/normalize-working-dir.js';
 import type { Signals } from '../../../../infrastructure/types/signals.js';
 import {
   buildAgentLifecycleRevisionKey,
@@ -124,9 +132,41 @@ export type {
 } from '../../../../infrastructure/services/agent-lifecycle/agent-lifecycle-types.js';
 export type AgentSlotState = AgentProcessSlotState;
 
+/**
+ * Local interpretation of one in-memory slot at the stop-discovery boundary.
+ * The slot is a mutable runtime mirror, so discovery classifies it once instead
+ * of re-reading partial runtime fields in strict and best-effort consumers.
+ */
+type InMemoryStopDescriptor =
+  | { kind: 'placeholder' }
+  | { kind: 'idle_no_process' }
+  | { kind: 'ambiguous' }
+  | { kind: 'target'; pid: number; harness: AgentHarness; workingDir: string | undefined };
+
+/**
+ * A positive PID is a target in any state: an idle slot can still own a live
+ * process after a failed stop followed by a denied start reset the state
+ * without clearing the PID. Only harness-less slots fall back to persistence.
+ */
+function describeInMemoryStopSlot(slot: AgentSlot): InMemoryStopDescriptor {
+  const { harness, pid, state, workingDir } = slot;
+  if (!harness) return { kind: 'placeholder' };
+  if (pid !== undefined && pid > 0) return { kind: 'target', pid, harness, workingDir };
+  return state === AGENT_SLOT_STATE.IDLE ? { kind: 'idle_no_process' } : { kind: 'ambiguous' };
+}
+
 type AgentProcessManagerResetInput =
   | { readonly scope: 'chatroom'; readonly chatroomId: string }
   | { readonly scope: 'chatroom-role'; readonly chatroomId: string; readonly role: string };
+
+/**
+ * The authorized launch plus the surrounding start context. The harness, model
+ * and directory are read from `configuration` so the values admitted by
+ * authorization are the ones spawned, persisted and projected.
+ */
+type AuthorizedAgentStart = Omit<EnsureRunningOpts, keyof LaunchIntent> & {
+  readonly configuration: AgentLaunchConfiguration;
+};
 
 interface ExitContext {
   harness: AgentHarness | undefined;
@@ -226,7 +266,10 @@ export interface AgentProcessManagerDeps {
       role: string,
       workingDir?: string
     ) => Promise<void>;
-    listAgentEntries: (machineId: string) => Promise<
+    listAgentEntries: (
+      machineId: string,
+      options?: AgentStateReadOptions
+    ) => Promise<
       {
         chatroomId: string;
         role: string;
@@ -808,39 +851,144 @@ export class AgentProcessManager {
     return { success: true };
   }
 
-  async discoverStopTargets(chatroomId: string): Promise<AgentStopTargetDescriptor[]> {
+  async discoverStopTargets(
+    chatroomId: string,
+    options?: AgentStateReadOptions
+  ): Promise<AgentStopTargetDescriptor[]> {
+    const strict = options?.failureMode === 'strict';
     const targets = new Map<string, AgentStopTargetDescriptor>();
-    for (const { chatroomId: cid, role, slot } of this.listAllSlots()) {
-      if (cid !== chatroomId || !slot.pid || slot.pid <= 0 || !slot.harness) continue;
+    // Physical identity: one OS process cannot serve two slots.
+    const byPid = new Map<string, AgentStopTargetDescriptor>();
+
+    const addTarget = (descriptor: {
+      chatroomId: string;
+      role: string;
+      pid: number;
+      harness: AgentHarness;
+      workingDir?: string | undefined;
+    }): void => {
       const target = buildStopTargetDescriptor({
         machineId: this.deps.machineId,
+        chatroomId: descriptor.chatroomId,
+        role: descriptor.role,
+        pid: descriptor.pid,
+        agentHarness: descriptor.harness,
+        workingDir: descriptor.workingDir,
+      });
+      const pidKey = `${descriptor.chatroomId}|${descriptor.pid}`;
+      const existing = byPid.get(pidKey);
+      if (existing) {
+        // Duplicate memory/persistence entry for the same process. Prefer the
+        // descriptor that knows its directory, but never silently accept a
+        // conflicting harness or directory.
+        if (existing.agentHarness !== target.agentHarness)
+          throw new Error(
+            `conflicting stop descriptors for pid ${descriptor.pid} in room ${descriptor.chatroomId}`
+          );
+        const existingDir = existing.workingDir;
+        const nextDir = target.workingDir;
+        if (
+          existingDir !== undefined &&
+          nextDir !== undefined &&
+          normalizeWorkingDirForLookup(existingDir) !== normalizeWorkingDirForLookup(nextDir)
+        )
+          throw new Error(
+            `conflicting stop descriptors for pid ${descriptor.pid} in room ${descriptor.chatroomId}`
+          );
+        if (existingDir === undefined && nextDir !== undefined) {
+          targets.delete(existing.targetKey);
+          targets.set(target.targetKey, target);
+          byPid.set(pidKey, target);
+        }
+        return;
+      }
+      byPid.set(pidKey, target);
+      targets.set(target.targetKey, target);
+    };
+
+    for (const { chatroomId: cid, role, slot } of this.listAllSlots()) {
+      if (cid !== chatroomId) continue;
+      const descriptor = describeInMemoryStopSlot(slot);
+      if (descriptor.kind === 'ambiguous') {
+        // A non-idle slot with a harness and no pid is an ambiguous descriptor.
+        if (strict) throw new Error(`invalid in-memory stop descriptor for ${role} in room ${cid}`);
+        continue;
+      }
+      // A stop-intent placeholder and an idle slot with no pid own no process;
+      // persistence is the remaining source for a placeholder's process.
+      if (descriptor.kind !== 'target') continue;
+      addTarget({
         chatroomId: cid,
         role,
-        pid: slot.pid,
-        agentHarness: slot.harness,
-        workingDir: slot.workingDir,
+        pid: descriptor.pid,
+        harness: descriptor.harness,
+        workingDir: descriptor.workingDir,
       });
-      targets.set(target.targetKey, target);
     }
+
     try {
       for (const { chatroomId: cid, role, entry } of await this.deps.persistence.listAgentEntries(
-        this.deps.machineId
+        this.deps.machineId,
+        options
       )) {
-        if (cid !== chatroomId || !entry.pid || entry.pid <= 0 || !entry.harness) continue;
-        const target = buildStopTargetDescriptor({
-          machineId: this.deps.machineId,
+        if (cid !== chatroomId) continue;
+        if (!entry.pid || entry.pid <= 0 || !entry.harness) {
+          if (strict)
+            throw new Error(`invalid persisted stop descriptor for ${role} in room ${cid}`);
+          continue;
+        }
+        addTarget({
           chatroomId: cid,
           role,
           pid: entry.pid,
-          agentHarness: entry.harness,
+          harness: entry.harness,
           workingDir: entry.workingDir,
         });
-        targets.set(target.targetKey, target);
       }
     } catch (error) {
+      // An ordinary stop may act on the in-memory subset. A marked team-switch
+      // stop owns a durable barrier, so a partial view must fail the command and
+      // let the lease retry instead of acknowledging a stop that missed a
+      // process known only to persistence.
+      if (strict) throw error;
       console.warn(`[daemon] failed to discover stop targets: ${(error as Error).message}`);
     }
     return [...targets.values()];
+  }
+
+  /**
+   * Waits for every already-admitted local lifecycle operation in a chatroom to
+   * settle. Called after the room stop fence is acquired so a spawn that began
+   * before the fence cannot finish after discovery and escape the stop.
+   */
+  async awaitRoomLifecycleSettled(chatroomId: string, signal?: AbortSignal): Promise<void> {
+    const pending = [...this.slots.entries()]
+      .filter(([key, slot]) => {
+        if (parseAgentKey(key).chatroomId !== chatroomId) return false;
+        return slot.pendingOperation !== undefined;
+      })
+      .map(([, slot]) => slot.pendingOperation as Promise<OperationResult>);
+    if (pending.length === 0) return;
+    if (signal?.aborted) throw signal.reason;
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () =>
+          reject(
+            new Error(`timed out waiting for admitted lifecycle operations in room ${chatroomId}`)
+          ),
+        AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS
+      );
+      timer.unref?.();
+    });
+    try {
+      // An operation may fail; that is the operation's own outcome. The drain
+      // only requires it to be finished.
+      await Promise.race([Promise.allSettled(pending), timeout]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   getConfirmedStopAdapterDeps(): ConfirmedStopAdapterDeps {
@@ -1660,27 +1808,28 @@ export class AgentProcessManager {
   }
 
   private async validateWorkingDirGate(
-    opts: EnsureRunningOpts,
+    start: AuthorizedAgentStart,
     slot: AgentSlot
   ): Promise<OperationResult | null> {
+    const { workingDir } = start.configuration;
     try {
-      const dirStat = await this.deps.fs.stat(opts.workingDir);
+      const dirStat = await this.deps.fs.stat(workingDir);
       if (!dirStat.isDirectory()) {
         this.resetSlotIdle(slot);
         return {
           success: false,
-          error: `Working directory is not a directory: ${opts.workingDir}`,
+          error: `Working directory is not a directory: ${workingDir}`,
         };
       }
     } catch {
       this.resetSlotIdle(slot);
-      return { success: false, error: `Working directory does not exist: ${opts.workingDir}` };
+      return { success: false, error: `Working directory does not exist: ${workingDir}` };
     }
     return null;
   }
 
   private async fetchInitPromptResult(
-    opts: EnsureRunningOpts,
+    context: { chatroomId: string; role: string },
     slot: AgentSlot
   ): Promise<
     | {
@@ -1695,8 +1844,8 @@ export class AgentProcessManager {
     try {
       initPromptResult = await this.deps.backend.query(api.messages.getInitPrompt, {
         sessionId: this.deps.sessionId,
-        chatroomId: opts.chatroomId,
-        role: opts.role,
+        chatroomId: context.chatroomId,
+        role: context.role,
         convexUrl: this.deps.convexUrl,
       });
     } catch (e) {
@@ -1736,10 +1885,10 @@ export class AgentProcessManager {
    * previous launch's system key; the sink is only attached to the spawn when capture is on.
    */
   private beginLaunchCapture(
-    opts: EnsureRunningOpts,
+    start: AuthorizedAgentStart,
     slot: AgentSlot
   ): { launch: LaunchObservation; onSystemPromptObserved: (o: SystemPromptObservation) => void } {
-    const launch: LaunchObservation = { harness: opts.agentHarness };
+    const launch: LaunchObservation = { harness: start.configuration.agentHarness };
     this.launchObservations.set(slot, launch);
     return {
       launch,
@@ -1748,11 +1897,14 @@ export class AgentProcessManager {
           const observed = createPromptRecordWriter({
             port: this.promptRecordPort,
             sessionId: this.deps.sessionId as SessionId,
-            chatroomId: opts.chatroomId as Id<'chatroom_rooms'>,
-            role: opts.role,
+            chatroomId: start.chatroomId as Id<'chatroom_rooms'>,
+            role: start.role,
             // The adapter's dispatch time is the capture time, not the persistence time.
             now: () => observation.observedAt,
-          }).observeSystemPrompt({ body: observation.body, harness: opts.agentHarness });
+          }).observeSystemPrompt({
+            body: observation.body,
+            harness: start.configuration.agentHarness,
+          });
           launch.systemKey = observed.systemKey;
           observed.observation.detach();
         } catch {
@@ -1764,41 +1916,42 @@ export class AgentProcessManager {
 
   private async spawnAgentForEnsureRunning(
     slot: AgentSlot,
-    opts: EnsureRunningOpts,
+    start: AuthorizedAgentStart,
     initPrompt: {
       initialMessage: string;
       rolePrompt: string;
       promptSnapshotsEnabled: boolean;
     }
   ): Promise<{ ok: true; spawnResult: SpawnResult } | { ok: false; result: OperationResult }> {
-    const service = this.deps.agentServices.get(opts.agentHarness);
+    const { configuration } = start;
+    const service = this.deps.agentServices.get(configuration.agentHarness);
     if (!service) {
       this.resetSlotIdle(slot);
       return {
         ok: false,
-        result: { success: false, error: `Unknown agent harness: ${opts.agentHarness}` },
+        result: { success: false, error: `Unknown agent harness: ${configuration.agentHarness}` },
       };
     }
 
     let spawnResult: SpawnResult | undefined;
-    const initialMessage = opts.initPrompt ?? initPrompt.initialMessage;
-    const systemPrompt = opts.systemPrompt ?? initPrompt.rolePrompt;
+    const initialMessage = start.initPrompt ?? initPrompt.initialMessage;
+    const systemPrompt = start.systemPrompt ?? initPrompt.rolePrompt;
     const { deferInitialTurn, prompt } = resolveNativeSpawnPolicy(
-      opts.agentHarness,
+      configuration.agentHarness,
       initialMessage
     );
     // Always bind a fresh launch context; only publish the sink when capture is advertised.
-    const capture = this.beginLaunchCapture(opts, slot);
+    const capture = this.beginLaunchCapture(start, slot);
     try {
       spawnResult = await service.spawn({
-        workingDir: opts.workingDir,
+        workingDir: configuration.workingDir,
         prompt,
         systemPrompt,
-        model: opts.model,
+        model: configuration.model,
         context: {
           machineId: this.deps.machineId,
-          chatroomId: opts.chatroomId,
-          role: opts.role,
+          chatroomId: start.chatroomId,
+          role: start.role,
         },
         resolvedConvexUrl: this.deps.convexUrl,
         deferInitialTurn,
@@ -1820,18 +1973,18 @@ export class AgentProcessManager {
   private assignRunningSlotState(
     key: string,
     slot: AgentSlot,
-    opts: EnsureRunningOpts,
+    start: AuthorizedAgentStart,
     spawnResult: SpawnResult,
     wantResume: boolean,
     pid: number
   ): void {
     slot.state = AGENT_SLOT_STATE.RUNNING;
     slot.pid = pid;
-    slot.harness = opts.agentHarness;
+    slot.harness = start.configuration.agentHarness;
     slot.harnessSessionId = spawnResult.harnessSessionId;
-    slot.model = opts.model;
+    slot.model = start.configuration.model;
     slot.wantResume = wantResume;
-    slot.workingDir = opts.workingDir;
+    slot.workingDir = start.configuration.workingDir;
     slot.startedAt = this.deps.clock.now();
     slot.lastOutputAt = slot.startedAt;
     slot.pendingOperation = undefined;
@@ -1841,21 +1994,21 @@ export class AgentProcessManager {
   }
 
   private emitSpawnedAgentUpdate(
-    slot: AgentSlot,
-    opts: EnsureRunningOpts,
+    start: AuthorizedAgentStart,
     spawnResult: SpawnResult,
     pid: number
   ): Promise<void> {
+    const { configuration } = start;
     void logDaemonAuditEvent(this.deps.logEvent, {
       type: 'agent.started',
-      chatroomId: opts.chatroomId,
-      role: opts.role,
+      chatroomId: start.chatroomId,
+      role: start.role,
       machineId: this.deps.machineId,
-      agentHarness: opts.agentHarness,
-      model: opts.model,
-      workingDir: opts.workingDir,
+      agentHarness: configuration.agentHarness,
+      model: configuration.model,
+      workingDir: configuration.workingDir,
       pid,
-      reason: opts.reason,
+      reason: start.reason,
       ...(spawnResult.harnessSessionId ? { harnessSessionId: spawnResult.harnessSessionId } : {}),
     }).catch((err: Error) => {
       console.log(`   ⚠️  Failed to record agent.started event: ${err.message}`);
@@ -1866,17 +2019,17 @@ export class AgentProcessManager {
       .then(() =>
         this.deps.lifecycleOutbox.enqueue({
           kind: 'spawned',
-          chatroomId: opts.chatroomId,
-          role: opts.role,
+          chatroomId: start.chatroomId,
+          role: start.role,
           pid,
-          model: opts.model,
-          reason: opts.reason,
+          configuration,
+          reason: start.reason,
           ...(spawnResult.harnessSessionId
             ? { harnessSessionId: spawnResult.harnessSessionId }
             : {}),
           revisionKey: buildAgentLifecycleRevisionKey('spawned', {
-            chatroomId: opts.chatroomId,
-            role: opts.role,
+            chatroomId: start.chatroomId,
+            role: start.role,
             pid,
             emittedAt,
           }),
@@ -1891,10 +2044,11 @@ export class AgentProcessManager {
 
   private registerSpawnCallbacks(
     slot: AgentSlot,
-    opts: EnsureRunningOpts,
+    start: AuthorizedAgentStart,
     spawnResult: SpawnResult,
     pid: number
   ): void {
+    const { configuration } = start;
     if (spawnResult.onLogLine) {
       spawnResult.onLogLine((line) => {
         slot.lastOutputAt = this.deps.clock.now();
@@ -1903,14 +2057,14 @@ export class AgentProcessManager {
         this.deps.logSink?.write({
           timestamp: this.deps.clock.now(),
           level: 'info',
-          source: `harness:${opts.agentHarness}`,
+          source: `harness:${configuration.agentHarness}`,
           stream: entry.stream,
           message: entry.message,
           metadata: {
-            chatroomId: opts.chatroomId,
-            role: opts.role,
+            chatroomId: start.chatroomId,
+            role: start.role,
             pid,
-            harness: opts.agentHarness,
+            harness: configuration.agentHarness,
           },
         });
       });
@@ -1923,7 +2077,7 @@ export class AgentProcessManager {
       const reconcileExit = async (): Promise<void> => {
         const currentSlot = [...this.slots.entries()].find(
           ([candidateKey, candidate]) =>
-            candidateKey === agentKey(opts.chatroomId, opts.role, opts.workingDir) &&
+            candidateKey === agentKey(start.chatroomId, start.role, configuration.workingDir) &&
             candidate.pid === pid
         )?.[1];
         const hasUnresolvedNativeTurn =
@@ -1933,14 +2087,18 @@ export class AgentProcessManager {
 
         if (hasUnresolvedNativeTurn) {
           await this.runSerializedForAgent(
-            { chatroomId: opts.chatroomId, role: opts.role, workingDir: opts.workingDir },
+            {
+              chatroomId: start.chatroomId,
+              role: start.role,
+              workingDir: configuration.workingDir,
+            },
             () =>
               this.runHandleAgentEnd({
-                chatroomId: opts.chatroomId,
-                role: opts.role,
-                workingDir: opts.workingDir,
+                chatroomId: start.chatroomId,
+                role: start.role,
+                workingDir: configuration.workingDir,
                 pid,
-                harness: opts.agentHarness,
+                harness: configuration.agentHarness,
                 completion: {
                   turnId: `${pid}:process-exit`,
                   status: 'process_exited',
@@ -1955,9 +2113,9 @@ export class AgentProcessManager {
 
         this.typedCompletionSeenPids.delete(pid);
         await this.handleExit({
-          chatroomId: opts.chatroomId,
-          role: opts.role,
-          workingDir: opts.workingDir,
+          chatroomId: start.chatroomId,
+          role: start.role,
+          workingDir: configuration.workingDir,
           pid,
           code,
           signal,
@@ -1965,7 +2123,7 @@ export class AgentProcessManager {
       };
       void reconcileExit().catch((error: unknown) => {
         console.warn(
-          `[AgentProcessManager] process-exit reconciliation failed for ${opts.role}@${opts.chatroomId}: ${error instanceof Error ? error.message : String(error)}`
+          `[AgentProcessManager] process-exit reconciliation failed for ${start.role}@${start.chatroomId}: ${error instanceof Error ? error.message : String(error)}`
         );
       });
     });
@@ -1974,45 +2132,53 @@ export class AgentProcessManager {
       spawnResult.onTurnResult((completion) => {
         this.typedCompletionSeenPids.add(pid);
         void this.runSerializedForAgent(
-          { chatroomId: opts.chatroomId, role: opts.role, workingDir: opts.workingDir },
+          {
+            chatroomId: start.chatroomId,
+            role: start.role,
+            workingDir: configuration.workingDir,
+          },
           () =>
             this.runHandleAgentEnd({
-              chatroomId: opts.chatroomId,
-              role: opts.role,
-              workingDir: opts.workingDir,
+              chatroomId: start.chatroomId,
+              role: start.role,
+              workingDir: configuration.workingDir,
               pid,
-              harness: opts.agentHarness,
+              harness: configuration.agentHarness,
               completion,
             })
         ).catch((error: unknown) => {
           console.warn(
-            `[AgentProcessManager] typed turn-result handling failed for ${opts.role}@${opts.chatroomId}: ${error instanceof Error ? error.message : String(error)}`
+            `[AgentProcessManager] typed turn-result handling failed for ${start.role}@${start.chatroomId}: ${error instanceof Error ? error.message : String(error)}`
           );
         });
       });
     } else if (spawnResult.onAgentEnd) {
       spawnResult.onAgentEnd(() => {
         void this.runSerializedForAgent(
-          { chatroomId: opts.chatroomId, role: opts.role, workingDir: opts.workingDir },
+          {
+            chatroomId: start.chatroomId,
+            role: start.role,
+            workingDir: configuration.workingDir,
+          },
           () =>
             this.runHandleAgentEnd({
-              chatroomId: opts.chatroomId,
-              role: opts.role,
-              workingDir: opts.workingDir,
+              chatroomId: start.chatroomId,
+              role: start.role,
+              workingDir: configuration.workingDir,
               pid,
-              harness: opts.agentHarness,
+              harness: configuration.agentHarness,
             })
         ).catch((error: unknown) => {
           console.warn(
-            `[AgentProcessManager] turn-end handling failed for ${opts.role}@${opts.chatroomId}: ${error instanceof Error ? error.message : String(error)}`
+            `[AgentProcessManager] turn-end handling failed for ${start.role}@${start.chatroomId}: ${error instanceof Error ? error.message : String(error)}`
           );
         });
       });
     }
 
     wireTokenActivityReporting({
-      chatroomId: opts.chatroomId,
-      role: opts.role,
+      chatroomId: start.chatroomId,
+      role: start.role,
       spawnResult,
       now: () => this.deps.clock.now(),
       activityEmitter: spawnResult.activityEmitter,
@@ -2023,40 +2189,42 @@ export class AgentProcessManager {
   private async finalizeRunningSlot(
     key: string,
     slot: AgentSlot,
-    opts: EnsureRunningOpts,
+    start: AuthorizedAgentStart,
     spawnResult: SpawnResult,
     wantResume: boolean
   ): Promise<void> {
     const { pid } = spawnResult;
 
-    this.assignRunningSlotState(key, slot, opts, spawnResult, wantResume, pid);
+    this.assignRunningSlotState(key, slot, start, spawnResult, wantResume, pid);
     // Enqueue acknowledges the local durable write, never backend delivery.
-    await this.emitSpawnedAgentUpdate(slot, opts, spawnResult, pid);
+    await this.emitSpawnedAgentUpdate(start, spawnResult, pid);
 
     try {
       await this.deps.persistence.persistAgentPid(
         this.deps.machineId,
-        opts.chatroomId,
-        opts.role,
+        start.chatroomId,
+        start.role,
         pid,
-        opts.agentHarness,
-        opts.workingDir
+        start.configuration.agentHarness,
+        start.configuration.workingDir
       );
     } catch {
       // Non-critical
     }
 
-    this.registerSpawnCallbacks(slot, opts, spawnResult, pid);
+    this.registerSpawnCallbacks(slot, start, spawnResult, pid);
     setNativeTurnPhase(slot, defaultNativeTurnPhase());
-    await this.emitNativeWaiting(opts.chatroomId, opts.role);
+    await this.emitNativeWaiting(start.chatroomId, start.role);
     for (const handler of this.agentStartedHandlers) {
-      void handler({ chatroomId: opts.chatroomId, role: opts.role, reason: opts.reason }).catch(
-        (error: unknown) => {
-          console.warn(
-            `[AgentProcessManager] native delivery after start failed for ${opts.role}@${opts.chatroomId}: ${error instanceof Error ? error.message : String(error)}`
-          );
-        }
-      );
+      void handler({
+        chatroomId: start.chatroomId,
+        role: start.role,
+        reason: start.reason,
+      }).catch((error: unknown) => {
+        console.warn(
+          `[AgentProcessManager] native delivery after start failed for ${start.role}@${start.chatroomId}: ${error instanceof Error ? error.message : String(error)}`
+        );
+      });
     }
   }
 
@@ -2087,33 +2255,63 @@ export class AgentProcessManager {
     const rateLimit = this.checkRateLimitGate(opts, slot);
     if (rateLimit) return rateLimit;
 
-    const authorization = await this.deps.backend.mutation(api.machines.authorizeAgentStart, {
-      sessionId: this.deps.sessionId,
+    const { agentHarness, model, workingDir, ...startOptions } = opts;
+    const intent: LaunchIntent = {
+      agentHarness,
+      workingDir,
+      ...(model === undefined ? {} : { model }),
+    };
+    const args = {
+      sessionId: this.deps.sessionId as SessionId,
       machineId: this.deps.machineId,
-      chatroomId: opts.chatroomId,
+      chatroomId: opts.chatroomId as Id<'chatroom_rooms'>,
       role: opts.role,
-    });
+      reason: opts.reason,
+      configuration: intent,
+      ...(opts.taskId === undefined ? {} : { taskId: opts.taskId as Id<'chatroom_tasks'> }),
+    } satisfies FunctionArgs<typeof api.machines.authorizeAgentStart>;
+    const authorization: FunctionReturnType<typeof api.machines.authorizeAgentStart> =
+      await this.deps.backend.mutation(api.machines.authorizeAgentStart, args);
     if (!authorization.allowed) {
       this.resetSlotIdle(slot);
       return { success: false, error: authorization.reason };
     }
-    const wantResume = opts.wantResume;
+    // Fail closed against an older backend that admits a configured launch
+    // without naming the exact snapshot it authorized.
+    if (!('binding' in authorization) || authorization.binding === undefined) {
+      this.resetSlotIdle(slot);
+      return { success: false, error: 'launch_binding_unavailable' };
+    }
+    const configuration: AgentLaunchConfiguration = { ...intent, binding: authorization.binding };
+    const start: AuthorizedAgentStart = { ...startOptions, configuration };
+    const wantResume = start.wantResume;
 
     console.log(
-      `[AgentProcessManager] harness start: role=${opts.role} harness=${opts.agentHarness} wantResume=${wantResume} reason=${opts.reason}`
+      `[AgentProcessManager] harness start: role=${start.role} harness=${configuration.agentHarness} wantResume=${wantResume} reason=${start.reason}`
     );
 
     try {
-      const workingDir = await this.validateWorkingDirGate(opts, slot);
-      if (workingDir) return workingDir;
+      const workingDirGate = await this.validateWorkingDirGate(start, slot);
+      if (workingDirGate) return workingDirGate;
 
-      const initPrompt = await this.fetchInitPromptResult(opts, slot);
+      const initPrompt = await this.fetchInitPromptResult(
+        { chatroomId: start.chatroomId, role: start.role },
+        slot
+      );
       if (!initPrompt.ok) return initPrompt.result;
 
-      const spawn = await this.spawnAgentForEnsureRunning(slot, opts, initPrompt);
+      // Last async boundary before launch: a room stop fence acquired while this
+      // spawn was preparing must not be crossed. The admitted operation is
+      // drained by the stop, and the recheck here is the final gate.
+      if (isChatroomStopScopeActive(start.chatroomId)) {
+        this.resetSlotIdle(slot);
+        return { success: false, error: 'stop_in_progress' };
+      }
+
+      const spawn = await this.spawnAgentForEnsureRunning(slot, start, initPrompt);
       if (!spawn.ok) return spawn.result;
 
-      await this.finalizeRunningSlot(key, slot, opts, spawn.spawnResult, wantResume);
+      await this.finalizeRunningSlot(key, slot, start, spawn.spawnResult, wantResume);
       return {
         success: true,
         pid: spawn.spawnResult.pid,

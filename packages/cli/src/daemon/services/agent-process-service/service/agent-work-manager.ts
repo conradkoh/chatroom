@@ -375,6 +375,8 @@ export class AgentWorkManager {
     chatroomId: string;
     role: string;
     mode: 'automatic' | 'explicit';
+    /** When false, skip the post-recovery native delivery reconcile (team switch). */
+    reconcile?: boolean | undefined;
   }): Promise<{ released: number }> {
     const key = recoveryKey(args.chatroomId, args.role);
     let gate = this.recoveryGates.get(key);
@@ -399,6 +401,10 @@ export class AgentWorkManager {
 
     gate.recoveryPromise = (async () => {
       await gate.drainPromise;
+      // Capture the delivery generation this recovery belongs to. A stop that
+      // supersedes it while recovery is in flight must not let the late
+      // callback start reconciling (and delivering) for the next generation.
+      const generation = getRoleDeliveryState().getGeneration(args.chatroomId, args.role);
       const result = await this.deps.taskService.recoverInFlightTasks(args);
       // Only after an explicit recovery actually succeeded may its waiting
       // releases be cancelled. A throw above leaves them armed.
@@ -409,7 +415,10 @@ export class AgentWorkManager {
         if (gate.retryTimer) clearTimeout(gate.retryTimer);
         this.recoveryGates.delete(key);
         gate.resolveCompletion();
-        if (!this.disposed) {
+        const superseded =
+          this.deps.agentMgr.isStopRequested(args.chatroomId, args.role) ||
+          getRoleDeliveryState().getGeneration(args.chatroomId, args.role) !== generation;
+        if (!this.disposed && args.reconcile !== false && !superseded) {
           void this.requestReconcile({
             chatroomId: args.chatroomId,
             role: args.role,
@@ -834,8 +843,8 @@ export class AgentWorkManager {
     task: { taskId: string }
   ): Promise<void> {
     const { chatroomId, role, pid } = event;
-    const config = this.deps.configurationService.get(chatroomId, role);
     const slot = this.deps.agentMgr.getSlot(chatroomId, role);
+    const config = this.deps.configurationService.get(chatroomId, role, slot?.workingDir);
     const harness = config?.agentHarness ?? slot?.harness;
     const model = config?.model ?? slot?.model;
     const workingDir = config?.workingDir ?? slot?.workingDir;
@@ -990,11 +999,13 @@ export class AgentWorkManager {
 
     // Re-resolve configuration every attempt: the user may have changed the
     // model/harness/workspace, or removed the config entirely.
-    const config = this.deps.configurationService.get(chatroomId, role);
+    const config = this.deps.configurationService.get(chatroomId, role, slot?.workingDir);
     if (!config) {
       // The registry loads asynchronously on boot. A missing config while it is
       // still syncing is not a removal: keep the retry armed and wait.
-      if (this.deps.configurationService.state?.(chatroomId, role) === 'syncing') {
+      if (
+        this.deps.configurationService.state?.(chatroomId, role, slot?.workingDir) === 'syncing'
+      ) {
         console.log(
           `[NativeDelivery:uncovered-restart-config-syncing] chatroom=${chatroomId} role=${role} attempts=${pending.attempts}`
         );

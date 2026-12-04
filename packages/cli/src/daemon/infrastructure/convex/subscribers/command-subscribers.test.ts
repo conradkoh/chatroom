@@ -147,6 +147,76 @@ describe('machine command inbox subscriber', () => {
     await handle.stop();
   });
 
+  it('drains an in-progress start before a marked room-wide stop', async () => {
+    const mock = createInboxMockWsClient();
+    const seen: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    mock.queueClaims(
+      {
+        ...CLAIMED,
+        commandId: 'old-start',
+        type: 'agent.requestStart',
+        chatroomId: 'room-1',
+        role: 'builder',
+        workingDir: '/workspace/a',
+      },
+      {
+        ...CLAIMED,
+        commandId: 'room-stop',
+        type: 'agent.stop',
+        chatroomId: 'room-1',
+        teamSwitchChatroomId: 'room-1',
+      }
+    );
+    const handle = startMachineCommandInboxSubscriber(
+      { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
+      alwaysReady,
+      async (c) => {
+        seen.push(c.commandId);
+        if (c.commandId === 'old-start') await gate;
+      }
+    );
+    await tick();
+    mock.emitWatch({ commandId: 'old-start' });
+    mock.emitWatch({ commandId: 'room-stop' });
+    await tick();
+    // The room-wide stop waits for the in-progress start to finish.
+    expect(seen).toEqual(['old-start']);
+    release();
+    await tick();
+    expect(seen).toEqual(['old-start', 'room-stop']);
+    await handle.stop();
+  });
+
+  it('runs a queued marked stop when readiness turns on after reconnect', async () => {
+    const mock = createInboxMockWsClient();
+    const gate = createReadinessGate(false);
+    mock.queueClaims({
+      ...CLAIMED,
+      commandId: 'marked-stop',
+      type: 'agent.stop',
+      chatroomId: 'room-1',
+      teamSwitchChatroomId: 'room-1',
+    });
+    const onClaimed = vi.fn(async () => {});
+    const handle = startMachineCommandInboxSubscriber(
+      { wsClient: mock.wsClient, sessionId: SESSION_ID, machineId: MACHINE_ID },
+      gate.port,
+      onClaimed
+    );
+    await tick();
+    expect(onClaimed).not.toHaveBeenCalled();
+    gate.open();
+    await tick();
+    expect(onClaimed).toHaveBeenCalledWith(
+      expect.objectContaining({ commandId: 'marked-stop', teamSwitchChatroomId: 'room-1' })
+    );
+    await handle.stop();
+  });
+
   it('claims nothing and acknowledges nothing while the command handler is not registered', async () => {
     const mock = createInboxMockWsClient();
     const gate = createReadinessGate(false);

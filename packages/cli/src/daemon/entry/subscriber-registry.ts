@@ -16,12 +16,12 @@ import { startFileWriteRequestSubscriber } from '../infrastructure/convex/subscr
 import { startGitRequestSubscriber } from '../infrastructure/convex/subscribers/git-request.js';
 import {
   startMachineCommandInboxSubscriber,
-  type ClaimedMachineCommand,
+  type ClaimedStopCommand,
 } from '../infrastructure/convex/subscribers/machine-command-inbox.js';
 
 export type SubscriberRegistryDeps = ConvexSubscriberDeps & {
   router: EventRouterDeps;
-  onAgentStopCommand?: ((command: ClaimedMachineCommand) => Promise<void>) | undefined;
+  onAgentStopCommand?: ((command: ClaimedStopCommand) => Promise<void>) | undefined;
 };
 
 export type SubscriberRegistryHandle = { stopAll(): Promise<void> };

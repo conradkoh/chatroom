@@ -1,3 +1,4 @@
+import { AgentStartReasonCode } from '@workspace/backend/src/domain/entities/agent.js';
 import { NATIVE_WAITING_ACTION } from '@workspace/backend/src/domain/entities/participant.js';
 import { createTaskEnvelope } from '@workspace/shared/domain/task-envelope';
 import { describe, expect, test, vi } from 'vitest';
@@ -153,6 +154,30 @@ describe('ensureColdSessionBeforeNativeInject', () => {
 
     expect(serializedStop).toHaveBeenCalledOnce();
     expect(serializedStart).toHaveBeenCalledOnce();
+  });
+
+  test('passes the task identity into the replacement start', async () => {
+    const serializedStart = vi.fn().mockResolvedValue(undefined);
+    const deps = createDeps({
+      runSerializedForAgent: vi.fn(async (_key, _options, operation) =>
+        operation(
+          { startAgent: serializedStart, stopAgent: vi.fn().mockResolvedValue(undefined) },
+          { signal: new AbortController().signal }
+        )
+      ),
+    });
+
+    await expect(
+      ensureColdSessionBeforeNativeInject(makeTask({ startInNewSession: true }), deps)
+    ).resolves.toBe('sess_after_cold');
+
+    expect(serializedStart).toHaveBeenCalledWith(
+      expect.objectContaining({
+        taskId: 'task_1',
+        reason: AgentStartReasonCode.PLATFORM_TASK_START_IN_NEW_SESSION,
+      }),
+      expect.anything()
+    );
   });
 
   test('does not replace a process stopped before the serialized callback', async () => {

@@ -5,11 +5,11 @@ import { useEffect, useRef, type RefObject, type SyntheticEvent } from 'react';
 
 import { getCompactModelLabel } from '../../../types/machine';
 import type {
+  FavoriteOffer,
   StartFavoriteFailure,
   StartFlowPhase,
   StartWithFavoritesDialogProps,
 } from '../hooks/useStartAgentsWithFavorites';
-import type { FavoriteMismatch } from '../lib/favoriteStartMismatches';
 
 import {
   AlertDialog,
@@ -34,116 +34,110 @@ const EXPLANATION =
   "Use favourites saves them as these agents' configuration, so future starts use them too. Start with current keeps every agent as it is.";
 
 function isBusyPhase(phase: StartFlowPhase): boolean {
-  return phase === 'applying' || phase === 'starting';
-}
-
-function introCopy(count: number): string {
-  return count === 1
-    ? '1 agent is not using its top favourite model.'
-    : `${count} agents are not using their top favourite models.`;
+  return phase === 'applying' || phase === 'starting' || phase === 'rechecking';
 }
 
 function describeModel(entry: { agentHarness: string; model: string }): string {
   return `${entry.agentHarness} · ${getCompactModelLabel(entry.model)}`;
 }
 
-function isSameSlot(mismatch: FavoriteMismatch, failure: StartFavoriteFailure): boolean {
-  return mismatch.role === failure.role && mismatch.workspaceLabel === failure.workspaceLabel;
+/** Copy for the prompt intro, composed from the two kinds of offer. */
+// fallow-ignore-next-line complexity
+function introCopy(changes: number, configures: number): string {
+  if (changes > 0 && configures === 0) {
+    return changes === 1
+      ? '1 agent is not using its top favourite model.'
+      : `${changes} agents are not using their top favourite models.`;
+  }
+  if (configures > 0 && changes === 0) {
+    return configures === 1
+      ? '1 agent is not configured from your top favourite yet.'
+      : `${configures} agents are not configured from your top favourite yet.`;
+  }
+  const agents = changes === 1 ? '1 agent' : `${changes} agents`;
+  const pronoun = changes === 1 ? 'its' : 'their';
+  return `${agents} will change to ${pronoun} top favourite; ${configures} will be configured from it.`;
 }
 
-/** "a, b now uses ..." style sentence; empty when there are no roles. */
-function sentence(roles: string[], one: string, many: string): string {
-  if (roles.length === 0) return '';
-  return `${roles.join(', ')} ${roles.length === 1 ? one : many}.`;
-}
-
-function savedSummary(
-  mismatches: readonly FavoriteMismatch[],
-  failures: readonly StartFavoriteFailure[]
-): string {
-  const saved = mismatches
-    .filter((mismatch) => !failures.some((failure) => isSameSlot(mismatch, failure)))
-    .map((mismatch) => mismatch.role);
-  const kept = failures.map((failure) => failure.role);
-  return [
-    sentence(saved, 'now uses its favourite', 'now use their favourites'),
-    sentence(kept, 'keeps its previous configuration', 'keep their previous configuration'),
-  ]
-    .filter(Boolean)
-    .join(' ');
-}
-
-function PrimaryLabel({ phase, idle }: { phase: StartFlowPhase; idle: string }) {
-  if (phase === 'applying')
-    return (
-      <>
-        <Loader2 size={14} className="mr-1 animate-spin" />
-        Applying…
-      </>
-    );
-  if (phase === 'starting')
-    return (
-      <>
-        <Loader2 size={14} className="mr-1 animate-spin" />
-        Starting…
-      </>
-    );
-  return idle;
-}
-
-function MismatchRow({
-  mismatch,
+// fallow-ignore-next-line complexity
+function OfferRow({
+  offer,
   showWorkspaceLabel,
 }: {
-  mismatch: FavoriteMismatch;
+  offer: FavoriteOffer;
   showWorkspaceLabel: boolean;
 }) {
+  const favourite = (
+    <span className="flex items-center gap-1 font-mono text-chatroom-text-primary">
+      <Star
+        size={12}
+        fill="currentColor"
+        aria-hidden
+        className="shrink-0 text-chatroom-status-warning"
+      />
+      {describeModel(offer.favourite)}
+    </span>
+  );
+
   return (
     <li
       data-testid="start-favourites-row"
-      className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-2"
+      className="flex flex-col gap-0.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2"
     >
       <span className="font-bold uppercase tracking-wide text-chatroom-text-primary">
-        {mismatch.role}
+        {offer.role}
+        {showWorkspaceLabel ? (
+          <span className="ml-1 font-normal normal-case tracking-normal text-chatroom-text-muted">
+            · {offer.workspaceLabel}
+          </span>
+        ) : null}
       </span>
-      <span className="font-mono text-chatroom-text-muted">{describeModel(mismatch.current)}</span>
-      <ArrowRight
-        size={12}
-        aria-hidden
-        className="hidden shrink-0 text-chatroom-text-muted sm:block"
-      />
-      <span className="flex items-center gap-1 font-mono text-chatroom-text-primary">
-        <Star
-          size={12}
-          fill="currentColor"
-          aria-hidden
-          className="shrink-0 text-chatroom-status-warning"
-        />
-        {describeModel(mismatch.favorite)}
-      </span>
-      {showWorkspaceLabel && (
-        <span className="text-chatroom-text-muted">· {mismatch.workspaceLabel}</span>
+      {offer.kind === 'change' && offer.previous ? (
+        <>
+          <span className="font-mono text-chatroom-text-muted">
+            {describeModel(offer.previous)}
+          </span>
+          <ArrowRight size={12} aria-hidden className="shrink-0 text-chatroom-text-muted" />
+          {favourite}
+        </>
+      ) : (
+        <>
+          <span className="text-chatroom-text-muted">
+            will be configured from your top favourite:
+          </span>
+          {favourite}
+          {offer.reason ? (
+            <span
+              data-testid="start-favourites-reason"
+              className="w-full text-[10px] leading-4 text-chatroom-text-muted"
+            >
+              {offer.reason.message}
+            </span>
+          ) : null}
+        </>
       )}
     </li>
   );
 }
 
 function PromptBody({
-  mismatches,
-  showWorkspaceLabels,
+  offers,
+  planWorkspaceCount,
 }: {
-  mismatches: readonly FavoriteMismatch[];
-  showWorkspaceLabels: boolean;
+  offers: readonly FavoriteOffer[];
+  planWorkspaceCount: number;
 }) {
+  const changes = offers.filter((offer) => offer.kind === 'change').length;
+  const configures = offers.length - changes;
   return (
     <>
-      <p>{introCopy(mismatches.length)}</p>
-      <ul className="max-h-[40dvh] space-y-1.5 overflow-y-auto border border-chatroom-border bg-chatroom-bg-tertiary p-3 text-xs">
-        {mismatches.map((mismatch) => (
-          <MismatchRow
-            key={`${mismatch.workspaceId}|${mismatch.role}`}
-            mismatch={mismatch}
-            showWorkspaceLabel={showWorkspaceLabels}
+      <p>{introCopy(changes, configures)}</p>
+      <ul className="max-h-[32dvh] space-y-1.5 overflow-y-auto border border-chatroom-border bg-chatroom-bg-tertiary p-3 text-xs sm:max-h-[40dvh]">
+        {offers.map((offer) => (
+          <OfferRow
+            key={`${offer.workspaceId}|${offer.role.toLowerCase()}`}
+            offer={offer}
+            showWorkspaceLabel={planWorkspaceCount > 1}
           />
         ))}
       </ul>
@@ -152,12 +146,44 @@ function PromptBody({
   );
 }
 
+function failureKey(failure: StartFavoriteFailure): string {
+  return `${failure.workspaceId}|${failure.role.toLowerCase()}`;
+}
+
+// fallow-ignore-next-line complexity
+function savedSummary(
+  offers: readonly FavoriteOffer[],
+  failures: readonly StartFavoriteFailure[]
+): string {
+  const failed = new Set(failures.map(failureKey));
+  const saved = offers.filter(
+    (offer) => !failed.has(`${offer.workspaceId}|${offer.role.toLowerCase()}`)
+  ).length;
+  const kept = failures.length;
+  const parts: string[] = [];
+  if (saved > 0) {
+    parts.push(
+      saved === 1 ? '1 agent now uses its favourite.' : `${saved} agents now use their favourites.`
+    );
+  }
+  if (kept > 0) {
+    parts.push(
+      kept === 1
+        ? '1 agent keeps its previous configuration.'
+        : `${kept} agents keep their previous configuration.`
+    );
+  }
+  return parts.join(' ');
+}
+
 function ApplyErrorBody({
-  mismatches,
+  offers,
   failures,
+  planWorkspaceCount,
 }: {
-  mismatches: readonly FavoriteMismatch[];
+  offers: readonly FavoriteOffer[];
   failures: readonly StartFavoriteFailure[];
+  planWorkspaceCount: number;
 }) {
   return (
     <>
@@ -166,19 +192,39 @@ function ApplyErrorBody({
         className="space-y-1.5 border border-chatroom-status-error/40 bg-chatroom-status-error/10 p-3 text-xs text-chatroom-status-error"
       >
         <p className="font-bold">
-          {`Could not apply ${failures.length} of ${mismatches.length} favourites`}
+          {`Could not apply ${failures.length} of ${offers.length} favourites`}
         </p>
         <ul className="space-y-1">
           {failures.map((failure) => (
-            <li key={`${failure.workspaceLabel}|${failure.role}`}>
-              {`${failure.role} (${failure.workspaceLabel}): ${failure.message}`}
+            <li key={failureKey(failure)}>
+              {`${failure.role}${
+                planWorkspaceCount > 1 ? ` (${failure.workspaceLabel})` : ''
+              }: ${failure.message}`}
             </li>
           ))}
         </ul>
       </div>
-      <p className="text-xs text-chatroom-text-muted">{savedSummary(mismatches, failures)}</p>
+      <p className="text-xs text-chatroom-text-muted">{savedSummary(offers, failures)}</p>
     </>
   );
+}
+
+function PrimaryLabel({ phase, idle }: { phase: StartFlowPhase; idle: string }) {
+  if (phase === 'applying')
+    return (
+      <>
+        <Loader2 size={14} className="mr-1 animate-spin" aria-hidden />
+        Applying…
+      </>
+    );
+  if (phase === 'starting')
+    return (
+      <>
+        <Loader2 size={14} className="mr-1 animate-spin" aria-hidden />
+        Starting…
+      </>
+    );
+  return idle;
 }
 
 interface PromptFooterProps {
@@ -260,72 +306,41 @@ function ErrorFooter({ phase, busy, startAnywayRef, onStartAnyway }: ErrorFooter
   );
 }
 
-interface PromptVariantProps {
+interface StaleFooterProps {
   phase: StartFlowPhase;
-  busy: boolean;
-  mismatches: readonly FavoriteMismatch[];
-  showWorkspaceLabels: boolean;
-  primaryRef: RefObject<HTMLButtonElement | null>;
-  onUseFavourites: () => void;
-  onStartWithCurrent: () => void;
+  recheckRef: RefObject<HTMLButtonElement | null>;
+  onRecheck: () => void;
 }
 
-/** Confirmation variant: mismatches, explanation and the three-way choice. */
-function PromptVariant({
-  phase,
-  busy,
-  mismatches,
-  showWorkspaceLabels,
-  primaryRef,
-  onUseFavourites,
-  onStartWithCurrent,
-}: PromptVariantProps) {
+function StaleFooter({ phase, recheckRef, onRecheck }: StaleFooterProps) {
+  const busy = phase === 'rechecking';
   return (
-    <>
-      <AlertDialogDescription render={<div className="space-y-3 text-left" />}>
-        <PromptBody mismatches={mismatches} showWorkspaceLabels={showWorkspaceLabels} />
-      </AlertDialogDescription>
-      <PromptFooter
-        phase={phase}
-        busy={busy}
-        primaryRef={primaryRef}
-        onUseFavourites={onUseFavourites}
-        onStartWithCurrent={onStartWithCurrent}
-      />
-    </>
-  );
-}
-
-interface ErrorVariantProps {
-  phase: StartFlowPhase;
-  busy: boolean;
-  mismatches: readonly FavoriteMismatch[];
-  failures: readonly StartFavoriteFailure[];
-  startAnywayRef: RefObject<HTMLButtonElement | null>;
-  onStartAnyway: () => void;
-}
-
-/** Partial-failure variant: what failed, what was kept, and a single forward action. */
-function ErrorVariant({
-  phase,
-  busy,
-  mismatches,
-  failures,
-  startAnywayRef,
-  onStartAnyway,
-}: ErrorVariantProps) {
-  return (
-    <>
-      <AlertDialogDescription render={<div className="space-y-3 text-left" />}>
-        <ApplyErrorBody mismatches={mismatches} failures={failures} />
-      </AlertDialogDescription>
-      <ErrorFooter
-        phase={phase}
-        busy={busy}
-        startAnywayRef={startAnywayRef}
-        onStartAnyway={onStartAnyway}
-      />
-    </>
+    <AlertDialogFooter>
+      <AlertDialogCancel
+        className={FOOTER_BUTTON_CLASS}
+        disabled={busy}
+        data-testid="start-favourites-cancel"
+      >
+        Cancel
+      </AlertDialogCancel>
+      <Button
+        ref={recheckRef}
+        type="button"
+        className={PRIMARY_CLASS}
+        disabled={busy}
+        onClick={onRecheck}
+        data-testid="start-favourites-recheck"
+      >
+        {busy ? (
+          <>
+            <Loader2 size={14} className="mr-1 animate-spin" aria-hidden />
+            Checking…
+          </>
+        ) : (
+          'Recheck'
+        )}
+      </Button>
+    </AlertDialogFooter>
   );
 }
 
@@ -334,27 +349,37 @@ function stopPropagation(event: SyntheticEvent) {
   event.stopPropagation();
 }
 
+/**
+ * Prompt, busy, apply-error, stale-team and rechecking states for the favourites-backed start.
+ * Rows are read-only evidence; every offer is keyed by workspace + role, never by label.
+ */
+// fallow-ignore-next-line complexity
 export function StartWithFavoritesDialog({
   open,
   phase,
-  mismatches,
+  offers,
+  planWorkspaceCount,
   failures,
-  showWorkspaceLabels,
   onUseFavourites,
   onStartWithCurrent,
   onStartAnyway,
+  onRecheck,
   onCancel,
   finalFocusRef,
 }: StartWithFavoritesDialogProps) {
   const busy = isBusyPhase(phase);
-  const hasFailures = failures.length > 0;
+  const stale = phase === 'stale-team' || phase === 'rechecking';
+  const hasFailures = phase === 'apply-error' && failures.length > 0;
   const primaryRef = useRef<HTMLButtonElement>(null);
   const startAnywayRef = useRef<HTMLButtonElement>(null);
+  const recheckRef = useRef<HTMLButtonElement>(null);
 
   // When a failed apply replaces the buttons while open, move focus to the surviving action.
   useEffect(() => {
     if (open && hasFailures) startAnywayRef.current?.focus();
   }, [open, hasFailures]);
+
+  const initialFocus = hasFailures ? startAnywayRef : stale ? recheckRef : primaryRef;
 
   return (
     // Portal events bubble through React to the sidebar row: contain them here. Escape must still reach onOpenChange.
@@ -378,32 +403,46 @@ export function StartWithFavoritesDialog({
         <AlertDialogContent
           data-testid="start-favourites-dialog"
           className="data-[size=default]:max-w-[calc(100%-2rem)]"
-          initialFocus={hasFailures ? startAnywayRef : primaryRef}
+          initialFocus={initialFocus}
           finalFocus={finalFocusRef}
         >
           <AlertDialogHeader>
             <AlertDialogTitle>Start agents with your favourite models?</AlertDialogTitle>
-            {hasFailures ? (
-              <ErrorVariant
-                phase={phase}
-                busy={busy}
-                mismatches={mismatches}
-                failures={failures}
-                startAnywayRef={startAnywayRef}
-                onStartAnyway={onStartAnyway}
-              />
-            ) : (
-              <PromptVariant
-                phase={phase}
-                busy={busy}
-                mismatches={mismatches}
-                showWorkspaceLabels={showWorkspaceLabels}
-                primaryRef={primaryRef}
-                onUseFavourites={onUseFavourites}
-                onStartWithCurrent={onStartWithCurrent}
-              />
-            )}
+            <AlertDialogDescription render={<div className="space-y-3 text-left" />}>
+              {stale ? (
+                <p>
+                  The active team changed while you were reviewing. Your favourites were not
+                  applied.
+                </p>
+              ) : hasFailures ? (
+                <ApplyErrorBody
+                  offers={offers}
+                  failures={failures}
+                  planWorkspaceCount={planWorkspaceCount}
+                />
+              ) : (
+                <PromptBody offers={offers} planWorkspaceCount={planWorkspaceCount} />
+              )}
+            </AlertDialogDescription>
           </AlertDialogHeader>
+          {stale ? (
+            <StaleFooter phase={phase} recheckRef={recheckRef} onRecheck={onRecheck} />
+          ) : hasFailures ? (
+            <ErrorFooter
+              phase={phase}
+              busy={busy}
+              startAnywayRef={startAnywayRef}
+              onStartAnyway={onStartAnyway}
+            />
+          ) : (
+            <PromptFooter
+              phase={phase}
+              busy={busy}
+              primaryRef={primaryRef}
+              onUseFavourites={onUseFavourites}
+              onStartWithCurrent={onStartWithCurrent}
+            />
+          )}
         </AlertDialogContent>
       </AlertDialog>
     </div>

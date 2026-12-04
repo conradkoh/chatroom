@@ -2,50 +2,48 @@
 
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { useQueries, type RequestForQueries } from 'convex/react';
+import { useConvex } from 'convex/react';
+import type { FunctionReturnType } from 'convex/server';
 import { useSessionId, useSessionMutation } from 'convex-helpers/react/sessions';
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-
-import type { AgentHarness } from '../../../types/machine';
-import { applyFavoriteConfigs, type ApplyFavoriteConfigItem } from '../lib/applyFavoriteConfigs';
-import {
-  favoritesKey,
-  findFavoriteMismatches,
-  type FavoriteMismatch,
-  type StartCheckLaunchRequest,
-  type StartCheckWorkspace,
-} from '../lib/favoriteStartMismatches';
-import { buildMachineFavoriteScopeKey } from '../lib/machineConfigScopeKey';
-import type { MachineConfigEntry } from '../types/machineConfig';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 
 const START_FAVORITES_CHECK_TIMEOUT_MS = 4000;
+const DEFAULT_APPLY_ERROR = 'Failed to apply favourites';
 
-/**
- * Shared empty query map for idle renders. `useQueries` re-subscribes whenever the identity of the
- * map changes, so passing a fresh `{}` on each render loops ("Too many re-renders"). Never replace
- * this with a literal `{}`.
- */
-const NO_QUERIES: RequestForQueries = {};
+type FavoritePlan = FunctionReturnType<typeof api.agents.getAgentFavoritePlan>;
+export type FavoriteOffer = FavoritePlan['offers'][number];
+type AssignmentToken = NonNullable<FavoritePlan['activeTeam']>;
 
 export type StartFlowPhase =
-  'idle' | 'checking' | 'prompt' | 'applying' | 'apply-error' | 'starting';
+  | 'idle'
+  | 'checking'
+  | 'prompt'
+  | 'applying'
+  | 'apply-error'
+  | 'starting'
+  | 'stale-team'
+  | 'rechecking';
 
 export interface StartFavoriteFailure {
   role: string;
+  workspaceId: string;
   workspaceLabel: string;
   message: string;
 }
 
-/** Props of `components/StartWithFavoritesDialog.tsx` (built in a later slice). Lives here so the controller compiles alone. */
+/** Props of `components/StartWithFavoritesDialog.tsx`. */
 export interface StartWithFavoritesDialogProps {
   open: boolean;
   phase: StartFlowPhase;
-  mismatches: readonly FavoriteMismatch[];
+  /** Configure/change offers from the backend plan, in team order. */
+  offers: readonly FavoriteOffer[];
+  /** Number of active workspaces the plan covered; labels render only above one. */
+  planWorkspaceCount: number;
   failures: readonly StartFavoriteFailure[];
-  showWorkspaceLabels: boolean;
   onUseFavourites: () => void;
   onStartWithCurrent: () => void;
   onStartAnyway: () => void;
+  onRecheck: () => void;
   onCancel: () => void;
   /** Element focus returns to when the dialog closes: the play button that started the flow. */
   finalFocusRef?: RefObject<HTMLElement | null>;
@@ -53,12 +51,13 @@ export interface StartWithFavoritesDialogProps {
 
 export interface UseStartAgentsWithFavoritesOptions {
   chatroomId: string;
+  /** Called before every check (initial and recheck) so the caller clears its report slot. */
+  onAttemptStart?: () => void;
   /**
-   * The caller's start action, including its user-facing error feedback; the caller owns that feedback.
-   * Resolves when the start request has finished. If it rejects, the controller catches and logs the
-   * error once and always returns the flow to `idle`, so no path produces an unhandled rejection.
+   * The caller's start action. `expectedTeam` is absent when the check itself failed or
+   * timed out, because the client cannot prove which team it is starting.
    */
-  start: (info: { appliedCount: number }) => Promise<void>;
+  start: (info: { appliedCount: number; expectedTeam?: AssignmentToken }) => Promise<void>;
 }
 
 export interface UseStartAgentsWithFavoritesResult {
@@ -68,220 +67,106 @@ export interface UseStartAgentsWithFavoritesResult {
   dialogProps: StartWithFavoritesDialogProps;
 }
 
-// ── Query result shapes (only the fields read here) ─────────────────────────
-type TeamStructureResult = { teamId: string; roles: { role: string }[] } | null;
-type WorkspaceRow = {
-  _id: string;
-  machineId: string;
-  workingDir: string;
-  hostname: string;
-  machineAlias?: string;
-};
-type StatusRow = { role: string; isRunning: boolean };
-type CapabilitiesResult = { availableHarnesses: AgentHarness[] };
-type FavoritesResult = { favorites?: MachineConfigEntry[] };
-
-// ── Pure helpers ────────────────────────────────────────────────────────────
-type Settled = 'pending' | 'error' | 'ready';
-
-/** Any `Error` wins; any `undefined` means pending; an empty set is ready. */
-function settle(results: Record<string, unknown>): Settled {
-  let state: Settled = 'ready';
-  for (const value of Object.values(results)) {
-    if (value instanceof Error) return 'error';
-    if (value === undefined) state = 'pending';
-  }
-  return state;
+function errorMessage(error: unknown): string {
+  return error instanceof Error && error.message ? error.message : DEFAULT_APPLY_ERROR;
 }
 
-/** Stage 1 keys exist (the request was made), even if their values are still `undefined`. */
-function hasCoreKeys(core: Record<string, unknown>): boolean {
-  return 'structure' in core && 'workspaces' in core && 'status' in core;
+function activeTeamArgument(token: AssignmentToken | null): AssignmentToken | undefined {
+  return token ?? undefined;
 }
 
-function coreQueries(sessionId: string, chatroomId: string): RequestForQueries {
-  const args = { sessionId, chatroomId: chatroomId as Id<'chatroom_rooms'> };
-  return {
-    structure: { query: api.chatrooms.getTeamStructureForChatroom, args },
-    workspaces: { query: api.workspaces.listWorkspacesForChatroom, args },
-    status: { query: api.agents.listStatus, args },
-  };
-}
-
-function rolesOf(structure: NonNullable<TeamStructureResult>): string[] {
-  return structure.roles.map(({ role }) => role.toLowerCase()).filter((role) => role !== 'user');
-}
-
-function machineIdsOf(workspaces: readonly WorkspaceRow[]): string[] {
-  return [...new Set(workspaces.map((ws) => ws.machineId))];
-}
-
-// Flat builder of query descriptors (one per workspace, machine and role); the loops are the request set.
-// fallow-ignore-next-line complexity
-function detailQueries(
-  sessionId: string,
-  chatroomId: string,
-  structure: TeamStructureResult,
-  workspaces: readonly WorkspaceRow[]
-): RequestForQueries {
-  if (!structure) return {};
-  const roles = rolesOf(structure);
-  const entries: [string, RequestForQueries[string]][] = [];
-  for (const ws of workspaces) {
-    entries.push([
-      `requests:${ws._id}`,
-      {
-        query: api.agents.listLastSentLaunchRequests,
-        args: {
-          sessionId,
-          chatroomId: chatroomId as Id<'chatroom_rooms'>,
-          workspaceId: ws._id as Id<'chatroom_workspaces'>,
-        },
-      },
-    ]);
-  }
-  for (const machineId of machineIdsOf(workspaces)) {
-    entries.push([
-      `caps:${machineId}`,
-      { query: api.machines.getMachineCapabilities, args: { sessionId, machineId } },
-    ]);
-    for (const role of roles) {
-      entries.push([
-        `favs:${favoritesKey(machineId, role)}`,
-        {
-          query: api.machineConfigFavorites.getMachineConfigFavorites,
-          args: {
-            sessionId,
-            machineId,
-            teamRoleKey: buildMachineFavoriteScopeKey(structure.teamId, role),
-          },
-        },
-      ]);
-    }
-  }
-  return Object.fromEntries(entries);
-}
-
-function toStartCheckWorkspace(ws: WorkspaceRow): StartCheckWorkspace {
-  return {
-    id: ws._id,
-    machineId: ws.machineId,
-    workingDir: ws.workingDir,
-    label: `${ws.machineAlias ?? ws.hostname}:${ws.workingDir}`,
-  };
-}
-
-/** Builds the detector input from settled results and runs it. Call only when both stages are `ready`. */
-// Flat adapter from settled query results to the pure detector: each line is a null-coalescing default.
-// fallow-ignore-next-line complexity
-function findMismatches(
-  core: Record<string, any>,
-  detail: Record<string, any>
-): FavoriteMismatch[] {
-  const structure = core.structure as TeamStructureResult;
-  const workspaces = core.workspaces as WorkspaceRow[];
-  const statuses = core.status as StatusRow[];
-  const roles = structure ? rolesOf(structure) : [];
-  const machineIds = machineIdsOf(workspaces);
-
-  const requestsByWorkspace = new Map<string, StartCheckLaunchRequest[]>();
-  for (const ws of workspaces) {
-    requestsByWorkspace.set(
-      ws._id,
-      (detail[`requests:${ws._id}`] as StartCheckLaunchRequest[] | undefined) ?? []
-    );
-  }
-
-  const favoritesByMachineRole = new Map<string, MachineConfigEntry[]>();
-  const availableHarnessesByMachine = new Map<string, AgentHarness[]>();
-  for (const machineId of machineIds) {
-    availableHarnessesByMachine.set(
-      machineId,
-      (detail[`caps:${machineId}`] as CapabilitiesResult | undefined)?.availableHarnesses ?? []
-    );
-    for (const role of roles) {
-      const key = favoritesKey(machineId, role);
-      favoritesByMachineRole.set(
-        key,
-        (detail[`favs:${key}`] as FavoritesResult | undefined)?.favorites ?? []
-      );
-    }
-  }
-
-  return findFavoriteMismatches({
-    roles,
-    workspaces: workspaces.map(toStartCheckWorkspace),
-    requestsByWorkspace,
-    favoritesByMachineRole,
-    availableHarnessesByMachine,
-    runningRoles: new Set(
-      statuses.filter((row) => row.isRunning).map((row) => row.role.toLowerCase())
-    ),
-  });
-}
-
-type CheckResult =
-  { status: 'pending' } | { status: 'error' } | { status: 'ready'; mismatches: FavoriteMismatch[] };
-
-// Pure reducer over the two query stages: each branch is one settled state the controller must distinguish.
-// fallow-ignore-next-line complexity
-function readCheck(core: Record<string, unknown>, detail: Record<string, unknown>): CheckResult {
-  if (!hasCoreKeys(core)) return { status: 'pending' };
-  const coreState = settle(core);
-  if (coreState === 'error') return { status: 'error' };
-  if (coreState === 'pending') return { status: 'pending' };
-  const detailState = settle(detail);
-  if (detailState === 'error') return { status: 'error' };
-  if (detailState === 'pending') return { status: 'pending' };
-  return { status: 'ready', mismatches: findMismatches(core, detail) };
-}
-
-function toApplyItem(chatroomId: string, mismatch: FavoriteMismatch): ApplyFavoriteConfigItem {
-  return {
-    chatroomId: chatroomId as Id<'chatroom_rooms'>,
-    workspaceId: mismatch.workspaceId as Id<'chatroom_workspaces'>,
-    machineId: mismatch.machineId,
-    workingDir: mismatch.workingDir,
-    role: mismatch.role,
-    entry: mismatch.favorite,
-  };
-}
-
-// ── Controller ──────────────────────────────────────────────────────────────
-// Composition root of the start-flow state machine: one phase table plus query gating. Splitting it scatters the transitions the controller tests pin.
+/**
+ * One-shot favourites-backed start flow.
+ *
+ * The plan is read once per attempt through the Convex client (not a subscription). A
+ * counter plus a 4000 ms timer means a late response after a timeout, cancel, room change
+ * or unmount cannot re-enter the flow. `expectedTeam` travels from the plan through apply
+ * and into the start request; the error/timeout fallback has no trustworthy token.
+ */
 // fallow-ignore-next-line complexity
 export function useStartAgentsWithFavorites({
   chatroomId,
+  onAttemptStart,
   start,
 }: UseStartAgentsWithFavoritesOptions): UseStartAgentsWithFavoritesResult {
   const [sessionId] = useSessionId();
-  const saveConfig = useSessionMutation(api.agents.saveConfig);
+  const convex = useConvex();
+  const applyFavourites = useSessionMutation(api.agents.applyTopAgentFavorites);
 
   const [phase, setPhase] = useState<StartFlowPhase>('idle');
-  // Mirrors `phase` synchronously so a second click or a stale timer cannot start a second flow.
-  const phaseRef = useRef<StartFlowPhase>('idle');
-  const [mismatches, setMismatches] = useState<readonly FavoriteMismatch[]>([]);
+  const [offers, setOffers] = useState<readonly FavoriteOffer[]>([]);
+  const [planWorkspaceCount, setPlanWorkspaceCount] = useState(0);
   const [failures, setFailures] = useState<readonly StartFavoriteFailure[]>([]);
-  const [appliedCount, setAppliedCount] = useState(0);
   const [startedFromDialog, setStartedFromDialog] = useState(false);
+
+  // Synchronous mirrors so two clicks in one tick cannot start two attempts.
+  const phaseRef = useRef<StartFlowPhase>('idle');
+  const attemptRef = useRef(0);
+  const appliedRef = useRef(0);
+  const activeTeamRef = useRef<AssignmentToken | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const previousChatroomIdRef = useRef(chatroomId);
+
   const startRef = useRef(start);
   useEffect(() => {
     startRef.current = start;
   }, [start]);
+  const onAttemptStartRef = useRef(onAttemptStart);
+  useEffect(() => {
+    onAttemptStartRef.current = onAttemptStart;
+  }, [onAttemptStart]);
 
   const moveTo = useCallback((next: StartFlowPhase) => {
     phaseRef.current = next;
     setPhase(next);
   }, []);
 
+  const clearTimer = useCallback(() => {
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  // Any result that settles after a room change or unmount must be ignored.
+  useEffect(() => {
+    if (previousChatroomIdRef.current === chatroomId) return;
+    previousChatroomIdRef.current = chatroomId;
+    attemptRef.current += 1;
+    clearTimer();
+    moveTo('idle');
+  }, [chatroomId, clearTimer, moveTo]);
+
+  useEffect(
+    () => () => {
+      attemptRef.current += 1;
+      if (timerRef.current !== null) clearTimeout(timerRef.current);
+    },
+    []
+  );
+
   const finish = useCallback(
-    async (count: number, fromDialog: boolean) => {
+    // fallow-ignore-next-line complexity
+    async (
+      count: number,
+      expectedTeam: AssignmentToken | null,
+      fromDialog: boolean,
+      attempt?: number
+    ) => {
+      // A start that settles after unmount, cancel or a room change must not run
+      // against the old surface (or a replacement callback with a stale token).
+      if (attempt !== undefined && attemptRef.current !== attempt) return;
       setStartedFromDialog(fromDialog);
       moveTo('starting');
       try {
-        await startRef.current({ appliedCount: count });
+        await startRef.current({
+          appliedCount: count,
+          ...(activeTeamArgument(expectedTeam) === undefined
+            ? {}
+            : { expectedTeam: expectedTeam as AssignmentToken }),
+        });
       } catch (error) {
-        // The caller owns user-facing error feedback. The controller only logs, so a rejected start never escapes as an unhandled rejection.
+        // The caller owns user-facing error feedback; the controller only logs.
         console.error('Start-all request failed; the start flow returned to idle.', error);
       } finally {
         setStartedFromDialog(false);
@@ -291,123 +176,189 @@ export function useStartAgentsWithFavorites({
     [moveTo]
   );
 
-  // Subscriptions exist only while a flow is active. Each map is memoized, or is the shared
-  // NO_QUERIES while idle, so `useQueries` sees one object per set of inputs. A fresh map on each
-  // render re-subscribes on each render and loops.
-  const active = phase !== 'idle' && Boolean(sessionId);
-  const coreMap = useMemo<RequestForQueries>(
-    () => (active && sessionId ? coreQueries(sessionId, chatroomId) : NO_QUERIES),
-    [active, sessionId, chatroomId]
+  const runCheck = useCallback(
+    // fallow-ignore-next-line complexity
+    async (mode: 'checking' | 'rechecking') => {
+      if (!sessionId) {
+        console.warn(
+          'Start-all favourite check has no session; starting with the current configuration.'
+        );
+        void finish(0, null, false);
+        return;
+      }
+      const attempt = attemptRef.current + 1;
+      attemptRef.current = attempt;
+      setFailures([]);
+      setOffers([]);
+      setPlanWorkspaceCount(0);
+      appliedRef.current = 0;
+      activeTeamRef.current = null;
+      onAttemptStartRef.current?.();
+      moveTo(mode);
+      clearTimer();
+      timerRef.current = setTimeout(() => {
+        if (attemptRef.current !== attempt) return;
+        attemptRef.current += 1;
+        console.warn(
+          `Start-all favourite check timed out after ${START_FAVORITES_CHECK_TIMEOUT_MS}ms; starting with the current configuration.`
+        );
+        void finish(0, null, false);
+      }, START_FAVORITES_CHECK_TIMEOUT_MS);
+
+      try {
+        const plan = await convex.query(api.agents.getAgentFavoritePlan, {
+          sessionId,
+          chatroomId: chatroomId as Id<'chatroom_rooms'>,
+          mode: 'start',
+        });
+        if (attemptRef.current !== attempt) return;
+        clearTimer();
+        activeTeamRef.current = plan.activeTeam;
+        const dialogOffers = plan.offers.filter((offer) => offer.kind !== 'candidate');
+        if (dialogOffers.length === 0) {
+          void finish(0, plan.activeTeam, false);
+          return;
+        }
+        setOffers(dialogOffers);
+        setPlanWorkspaceCount(plan.workspaceCount);
+        moveTo('prompt');
+      } catch (error) {
+        if (attemptRef.current !== attempt) return;
+        clearTimer();
+        console.warn(
+          'Start-all favourite check failed; starting with the current configuration.',
+          error
+        );
+        void finish(0, null, false);
+      }
+    },
+    [chatroomId, clearTimer, convex, finish, moveTo, sessionId]
   );
-  const core = useQueries(coreMap);
-  const coreReady = active && hasCoreKeys(core) && settle(core) === 'ready';
-  const detailMap = useMemo<RequestForQueries>(
-    () =>
-      coreReady && sessionId
-        ? detailQueries(sessionId, chatroomId, core.structure, core.workspaces)
-        : NO_QUERIES,
-    // `core` is a new object each render; its `structure` and `workspaces` values are the real inputs.
-    [coreReady, sessionId, chatroomId, core.structure, core.workspaces]
-  );
-  const detail = useQueries(detailMap);
-
-  const check = phase === 'checking' ? readCheck(core, detail) : null;
-
-  // Routes a settled check to start, prompt or the error fallback: each branch is a controller outcome the tests pin.
-  // fallow-ignore-next-line complexity
-  useEffect(() => {
-    if (phaseRef.current !== 'checking' || check === null || check.status === 'pending') return;
-    if (check.status === 'error') {
-      console.warn('Start-all favourite check failed; starting with the current configuration.');
-      void finish(0, false);
-      return;
-    }
-    if (check.mismatches.length === 0) {
-      void finish(0, false);
-      return;
-    }
-    setMismatches(check.mismatches);
-    moveTo('prompt');
-  }, [check, finish, moveTo]);
-
-  useEffect(() => {
-    if (phase !== 'checking') return;
-    const timer = setTimeout(() => {
-      if (phaseRef.current !== 'checking') return;
-      console.warn(
-        `Start-all favourite check timed out after ${START_FAVORITES_CHECK_TIMEOUT_MS}ms; starting with the current configuration.`
-      );
-      void finish(0, false);
-    }, START_FAVORITES_CHECK_TIMEOUT_MS);
-    return () => clearTimeout(timer);
-  }, [phase, finish]);
 
   const requestStart = useCallback(() => {
     if (phaseRef.current !== 'idle') return;
-    setFailures([]);
-    moveTo('checking');
-  }, [moveTo]);
+    void runCheck('checking');
+  }, [runCheck]);
 
+  // fallow-ignore-next-line complexity
   const confirmFavourites = useCallback(async () => {
     if (phaseRef.current !== 'prompt') return;
-    moveTo('applying');
-    const outcomes = await Promise.all(
-      mismatches.map(async (mismatch) => ({
-        mismatch,
-        result: await applyFavoriteConfigs(saveConfig, [toApplyItem(chatroomId, mismatch)]),
-      }))
-    );
-    const applied = outcomes.reduce((count, { result }) => count + result.applied.length, 0);
-    const failed = outcomes.flatMap(({ mismatch, result }) =>
-      result.failed.map((failure) => ({
-        role: failure.role,
-        workspaceLabel: mismatch.workspaceLabel,
-        message: failure.message,
-      }))
-    );
-    if (failed.length === 0) {
-      await finish(applied, true);
+    const token = activeTeamRef.current;
+    if (!token) {
+      // The backend returns an empty plan without an assignment; this is defensive only.
+      void finish(0, null, true);
       return;
     }
-    setAppliedCount(applied);
-    setFailures(failed);
-    moveTo('apply-error');
-  }, [chatroomId, finish, mismatches, moveTo, saveConfig]);
+    // Capture the attempt before awaiting: unmount, cancel or a room change bumps
+    // the generation, and a late result must be dropped before any state change.
+    const attempt = attemptRef.current;
+    moveTo('applying');
+    try {
+      const result = await applyFavourites({
+        chatroomId: chatroomId as Id<'chatroom_rooms'>,
+        mode: 'start',
+        expectedTeam: token,
+        reviewed: offers.map((offer) => ({
+          role: offer.role,
+          workspaceId: offer.workspaceId,
+          favourite: offer.favourite,
+          expectedRequestId: offer.expectedRequestId,
+        })),
+      });
+      if (attemptRef.current !== attempt) return;
+      if (result.outcome === 'stale_team') {
+        activeTeamRef.current = result.activeTeam;
+        moveTo('stale-team');
+        return;
+      }
+      const failed = result.slots.flatMap((slot) =>
+        slot.outcome === 'failed'
+          ? [
+              {
+                role: slot.role,
+                workspaceId: slot.workspaceId,
+                workspaceLabel: slot.workspaceLabel,
+                message: slot.reason.message,
+              },
+            ]
+          : []
+      );
+      appliedRef.current = result.appliedCount;
+      if (failed.length > 0) {
+        setFailures(failed);
+        moveTo('apply-error');
+        return;
+      }
+      void finish(result.appliedCount, token, true, attempt);
+    } catch (error) {
+      if (attemptRef.current !== attempt) return;
+      setFailures(
+        offers.map((offer) => ({
+          role: offer.role,
+          workspaceId: offer.workspaceId,
+          workspaceLabel: offer.workspaceLabel,
+          message: errorMessage(error),
+        }))
+      );
+      appliedRef.current = 0;
+      moveTo('apply-error');
+    }
+  }, [applyFavourites, chatroomId, finish, moveTo, offers]);
 
   const startWithCurrent = useCallback(() => {
     if (phaseRef.current !== 'prompt') return;
-    void finish(0, true);
+    void finish(0, activeTeamRef.current, true, attemptRef.current);
   }, [finish]);
 
   const startAnyway = useCallback(() => {
     if (phaseRef.current !== 'apply-error') return;
-    void finish(appliedCount, true);
-  }, [appliedCount, finish]);
+    void finish(appliedRef.current, activeTeamRef.current, true, attemptRef.current);
+  }, [finish]);
+
+  const recheck = useCallback(() => {
+    if (phaseRef.current !== 'stale-team') return;
+    void runCheck('rechecking');
+  }, [runCheck]);
 
   const cancel = useCallback(() => {
-    if (phaseRef.current !== 'prompt' && phaseRef.current !== 'apply-error') return;
+    if (
+      phaseRef.current !== 'prompt' &&
+      phaseRef.current !== 'apply-error' &&
+      phaseRef.current !== 'stale-team'
+    ) {
+      return;
+    }
+    attemptRef.current += 1;
+    clearTimer();
     moveTo('idle');
-  }, [moveTo]);
+  }, [clearTimer, moveTo]);
 
   const dialogOpen =
     phase === 'prompt' ||
     phase === 'applying' ||
     phase === 'apply-error' ||
+    phase === 'stale-team' ||
+    phase === 'rechecking' ||
     (phase === 'starting' && startedFromDialog);
 
   return {
     phase,
-    isBusy: phase === 'checking' || phase === 'applying' || phase === 'starting',
+    isBusy:
+      phase === 'checking' ||
+      phase === 'applying' ||
+      phase === 'starting' ||
+      phase === 'rechecking',
     requestStart,
     dialogProps: {
       open: dialogOpen,
       phase,
-      mismatches,
+      offers,
+      planWorkspaceCount,
       failures,
-      showWorkspaceLabels: new Set(mismatches.map((m) => m.workspaceId)).size > 1,
       onUseFavourites: () => void confirmFavourites(),
       onStartWithCurrent: startWithCurrent,
       onStartAnyway: startAnyway,
+      onRecheck: recheck,
       onCancel: cancel,
     },
   };

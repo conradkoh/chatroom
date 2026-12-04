@@ -412,6 +412,23 @@ export default defineSchema({
     updatedBy: v.id('users'),
     createdAt: v.number(),
     updatedAt: v.number(),
+    /**
+     * Per-machine low-water marks for the most recent team switch. A daemon
+     * observation emitted at or before its machine's mark is stale and must not
+     * revive a status row. The list is replaced on every switch with just the
+     * target machines, carrying each machine's previous floor forward.
+     */
+    teamStopWatermarks: v.optional(
+      v.array(
+        v.object({
+          machineId: v.string(),
+          /** Nondecreasing wall maximum for legacy ordering and diagnostics. */
+          emittedAt: v.number(),
+          /** Causal position of the verified completion, when known. */
+          outboxOrder: v.optional(v.object({ journalId: v.string(), sequence: v.number() })),
+        })
+      )
+    ),
   }).index('by_chatroom', ['chatroomId']),
 
   /**
@@ -1545,6 +1562,12 @@ export default defineSchema({
     revisionKey: v.optional(v.string()),
     /** Latest daemon event timestamp accepted for this role. */
     lastEventAt: v.optional(v.number()),
+    /**
+     * Causal position of the latest accepted daemon fact for this row. Compared
+     * only within the same lifecycle journal; the wall-clock timestamp above is
+     * monotonic display/compatibility data.
+     */
+    lastLifecycleOrder: v.optional(v.object({ journalId: v.string(), sequence: v.number() })),
     activeWork: v.optional(
       v.union(
         v.object({ kind: v.literal('task'), id: v.string() }),
@@ -1812,6 +1835,8 @@ export default defineSchema({
         deadline: v.number(),
         attemptCount: v.number(),
         status: v.literal('pending'),
+        /** Present on a durable, room-wide team-switch stop barrier. */
+        teamSwitchChatroomId: v.optional(v.id('chatroom_rooms')),
       }),
       v.object({
         machineId: v.string(),
@@ -1822,12 +1847,16 @@ export default defineSchema({
         status: v.literal('processing'),
         claimedBySessionId: v.string(),
         leaseExpiresAt: v.number(),
+        /** Present on a durable, room-wide team-switch stop barrier. */
+        teamSwitchChatroomId: v.optional(v.id('chatroom_rooms')),
       })
     )
   )
     .index('by_machine_status_deadline', ['machineId', 'status', 'deadline'])
     .index('by_status_leaseExpiresAt', ['status', 'leaseExpiresAt'])
-    .index('by_deadline', ['deadline']),
+    .index('by_deadline', ['deadline'])
+    .index('by_team_switch_chatroom_machine', ['teamSwitchChatroomId', 'machineId'])
+    .index('by_machine_status_team_switch', ['machineId', 'status', 'teamSwitchChatroomId']),
 
   /**
    * One-shot task assignment events for workspace daemons. Events are not
@@ -1851,7 +1880,12 @@ export default defineSchema({
    */
   chatroomWorkspaceAgentConfigInbox: defineTable(workspaceAgentConfigInboxEventValidator)
     .index('by_machine_status_createdAt', ['machineId', 'status', 'createdAt'])
-    .index('by_chatroom_role', ['chatroomId', 'role']),
+    .index('by_chatroom_role', ['chatroomId', 'role'])
+    .index('by_machine_chatroom_role', ['machineId', 'chatroomId', 'role'])
+    // Exact room + normalized role + directory slot identity. Optional so
+    // pre-slot rows stay readable; `ensureWorkspaceAgentConfigInboxEvent` falls
+    // back to the bounded role scan for those legacy events.
+    .index('by_slotKey', ['slotKey']),
 
   /**
    * Pre-aggregated agent restart metrics.

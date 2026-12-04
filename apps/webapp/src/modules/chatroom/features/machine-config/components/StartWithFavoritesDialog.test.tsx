@@ -2,22 +2,39 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { StartWithFavoritesDialog } from './StartWithFavoritesDialog';
-import type { StartWithFavoritesDialogProps } from '../hooks/useStartAgentsWithFavorites';
-import type { FavoriteMismatch } from '../lib/favoriteStartMismatches';
+import type {
+  FavoriteOffer,
+  StartWithFavoritesDialogProps,
+} from '../hooks/useStartAgentsWithFavorites';
 
 const EXPLANATION =
   "Use favourites saves them as these agents' configuration, so future starts use them too. Start with current keeps every agent as it is.";
 
-const mismatch = (overrides: Partial<FavoriteMismatch> = {}): FavoriteMismatch => ({
-  workspaceId: 'ws-1',
+const WS_1 = 'ws-1' as FavoriteOffer['workspaceId'];
+const WS_2 = 'ws-2' as FavoriteOffer['workspaceId'];
+
+const offer = (overrides: Partial<FavoriteOffer> = {}): FavoriteOffer => ({
+  workspaceId: WS_1,
   workspaceLabel: 'host-a:/repo',
-  machineId: 'm1',
-  workingDir: '/repo',
   role: 'builder',
-  current: { agentHarness: 'opencode-sdk', model: 'claude-opus-4-8[effort=high]' },
-  favorite: { agentHarness: 'pi-sdk', model: 'gpt-5.6-terra[reasoning=high]' },
+  kind: 'change',
+  favourite: { agentHarness: 'pi-sdk', model: 'gpt-5.6-terra[reasoning=high]' },
+  previous: { agentHarness: 'opencode-sdk', model: 'claude-opus-4-8[effort=high]' },
+  expectedRequestId: 'req-1',
   ...overrides,
 });
+
+const configureOffer = (overrides: Partial<FavoriteOffer> = {}): FavoriteOffer =>
+  offer({
+    kind: 'configure',
+    previous: null,
+    expectedRequestId: null,
+    reason: {
+      code: 'incomplete_saved_configuration',
+      message: 'Saved launch configuration is incomplete',
+    },
+    ...overrides,
+  });
 
 /** Default props with a fresh mock for every callback. */
 function makeProps(
@@ -26,12 +43,13 @@ function makeProps(
   return {
     open: true,
     phase: 'prompt',
-    mismatches: [mismatch()],
+    offers: [offer()],
+    planWorkspaceCount: 1,
     failures: [],
-    showWorkspaceLabels: false,
     onUseFavourites: vi.fn(),
     onStartWithCurrent: vi.fn(),
     onStartAnyway: vi.fn(),
+    onRecheck: vi.fn(),
     onCancel: vi.fn(),
     ...overrides,
   };
@@ -44,65 +62,96 @@ function renderDialog(overrides: Partial<StartWithFavoritesDialogProps> = {}) {
   return { ...view, props };
 }
 
+const arrowIn = (row: HTMLElement) => row.querySelector('svg.lucide-arrow-right');
+
 describe('StartWithFavoritesDialog', () => {
-  it('shows the singular intro for one mismatch', () => {
+  it('keeps the singular change-only intro', () => {
     renderDialog();
 
     expect(screen.getByText('1 agent is not using its top favourite model.')).toBeInTheDocument();
   });
 
-  it('shows the plural intro for two mismatches', () => {
-    renderDialog({ mismatches: [mismatch(), mismatch({ role: 'reviewer' })] });
+  it('keeps the plural change-only intro', () => {
+    renderDialog({ offers: [offer(), offer({ role: 'reviewer' })] });
 
     expect(
       screen.getByText('2 agents are not using their top favourite models.')
     ).toBeInTheDocument();
   });
 
-  it('renders one row per mismatch as current → favourite', () => {
-    renderDialog({ mismatches: [mismatch(), mismatch({ role: 'reviewer' })] });
+  it('describes configure-only offers', () => {
+    renderDialog({ offers: [configureOffer()] });
 
-    const rows = screen.getAllByTestId('start-favourites-row');
-    expect(rows).toHaveLength(2);
-    expect(rows[0]).toHaveTextContent('builder');
-    expect(rows[0]).toHaveTextContent('opencode-sdk · Claude Opus 4.8 [high]');
-    expect(rows[0]).toHaveTextContent('pi-sdk · Gpt 5.6 Terra [high]');
+    expect(
+      screen.getByText('1 agent is not configured from your top favourite yet.')
+    ).toBeInTheDocument();
   });
 
-  it('shows the workspace suffix only when showWorkspaceLabels is true', () => {
-    const twoMismatches = { mismatches: [mismatch(), mismatch({ role: 'reviewer' })] };
-    const { props, unmount } = renderDialog(twoMismatches);
+  it('describes a mixed plan from its two counts', () => {
+    renderDialog({ offers: [offer(), configureOffer({ role: 'planner' })] });
+
+    expect(
+      screen.getByText('1 agent will change to its top favourite; 1 will be configured from it.')
+    ).toBeInTheDocument();
+  });
+
+  it('renders a change row as previous → star favourite', () => {
+    renderDialog();
+
+    const row = screen.getByTestId('start-favourites-row');
+    expect(row).toHaveTextContent('builder');
+    expect(row).toHaveTextContent('opencode-sdk · Claude Opus 4.8 [high]');
+    expect(row).toHaveTextContent('pi-sdk · Gpt 5.6 Terra [high]');
+    expect(arrowIn(row)).not.toBeNull();
+  });
+
+  it('renders a configure row with its reason verbatim and no arrow', () => {
+    renderDialog({ offers: [configureOffer()] });
+
+    const row = screen.getByTestId('start-favourites-row');
+    expect(row).toHaveTextContent('will be configured from your top favourite:');
+    expect(row).toHaveTextContent('pi-sdk · Gpt 5.6 Terra [high]');
+    expect(screen.getByTestId('start-favourites-reason')).toHaveTextContent(
+      'Saved launch configuration is incomplete'
+    );
+    expect(arrowIn(row)).toBeNull();
+  });
+
+  it('shows workspace labels only when the plan covers more than one workspace', () => {
+    const two = {
+      offers: [offer(), offer({ role: 'reviewer', workspaceId: WS_2 })],
+    };
+    const { props, unmount } = renderDialog(two);
 
     expect(screen.queryByText('· host-a:/repo')).toBeNull();
     unmount();
 
-    render(<StartWithFavoritesDialog {...props} showWorkspaceLabels />);
+    render(<StartWithFavoritesDialog {...props} planWorkspaceCount={2} />);
 
     expect(screen.getAllByText('· host-a:/repo')).toHaveLength(2);
   });
 
-  it('renders the explanation and the three actions', () => {
-    renderDialog();
-
-    expect(screen.getByText(EXPLANATION)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Start with current' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Use favourites & start' })).toBeInTheDocument();
-    expect(screen.getByTestId('start-favourites-cancel')).toHaveClass('w-full');
-    expect(screen.getByTestId('start-favourites-current')).toHaveClass('w-full');
-    expect(screen.getByTestId('start-favourites-use')).toHaveClass('w-full');
-  });
-
-  it('uses the design width on phones and keeps the sm breakpoint width', () => {
+  it('uses the design widths and scrolls only the offer list', () => {
     renderDialog();
 
     const content = screen.getByTestId('start-favourites-dialog');
     expect(content).toHaveClass('data-[size=default]:max-w-[calc(100%-2rem)]');
     expect(content).toHaveClass('data-[size=default]:sm:max-w-lg');
-    expect(content).not.toHaveClass('data-[size=default]:max-w-xs');
+
+    const list = screen.getByRole('list');
+    expect(list).toHaveClass('max-h-[32dvh]', 'sm:max-h-[40dvh]', 'overflow-y-auto');
   });
 
-  it('calls the matching callback for each action', () => {
+  it('renders the explanation and the three prompt actions', () => {
+    renderDialog();
+
+    expect(screen.getByText(EXPLANATION)).toBeInTheDocument();
+    expect(screen.getByTestId('start-favourites-cancel')).toHaveClass('w-full');
+    expect(screen.getByTestId('start-favourites-current')).toHaveClass('w-full');
+    expect(screen.getByTestId('start-favourites-use')).toHaveClass('w-full');
+  });
+
+  it('calls the matching callback for each prompt action', () => {
     const { props } = renderDialog();
 
     fireEvent.click(screen.getByTestId('start-favourites-use'));
@@ -115,12 +164,10 @@ describe('StartWithFavoritesDialog', () => {
     expect(props.onCancel).toHaveBeenCalledTimes(1);
 
     expect(props.onStartAnyway).not.toHaveBeenCalled();
-    expect(props.onUseFavourites).toHaveBeenCalledTimes(1);
-    expect(props.onStartWithCurrent).toHaveBeenCalledTimes(1);
-    expect(props.onCancel).toHaveBeenCalledTimes(1);
+    expect(props.onRecheck).not.toHaveBeenCalled();
   });
 
-  it('puts initial focus on the primary action', async () => {
+  it('puts initial focus on the primary prompt action', async () => {
     renderDialog();
 
     await waitFor(() =>
@@ -136,9 +183,9 @@ describe('StartWithFavoritesDialog', () => {
     expect(props.onCancel).toHaveBeenCalledTimes(1);
   });
 
-  it('Escape is ignored while applying and starting', () => {
-    for (const phase of ['applying', 'starting'] as const) {
-      const { props, unmount } = renderDialog({ phase });
+  it('Escape is ignored while applying, starting or rechecking', () => {
+    for (const phase of ['applying', 'starting', 'rechecking'] as const) {
+      const { props, unmount } = renderDialog({ phase, offers: [offer()] });
 
       fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
 
@@ -164,13 +211,43 @@ describe('StartWithFavoritesDialog', () => {
     expect(screen.getByTestId('start-favourites-cancel')).toBeDisabled();
   });
 
-  it('apply-error replaces the list with failures and offers only Cancel and Start anyway', () => {
+  it('swaps the body to the stale-team message with Cancel and Recheck', () => {
+    const { props } = renderDialog({ phase: 'stale-team' });
+
+    expect(
+      screen.getByText(
+        'The active team changed while you were reviewing. Your favourites were not applied.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryAllByTestId('start-favourites-row')).toHaveLength(0);
+    expect(screen.getByTestId('start-favourites-recheck')).toHaveTextContent('Recheck');
+    expect(screen.getByTestId('start-favourites-cancel')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('start-favourites-recheck'));
+    expect(props.onRecheck).toHaveBeenCalledTimes(1);
+    expect(props.onCancel).not.toHaveBeenCalled();
+  });
+
+  it('disables both stale actions and shows Checking… while rechecking', async () => {
+    renderDialog({ phase: 'rechecking' });
+
+    expect(screen.getByTestId('start-favourites-recheck')).toHaveTextContent('Checking…');
+    expect(screen.getByTestId('start-favourites-recheck')).toBeDisabled();
+    expect(screen.getByTestId('start-favourites-cancel')).toBeDisabled();
+
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByTestId('start-favourites-recheck'))
+    );
+  });
+
+  it('apply-error lists failures without workspace labels for one workspace', () => {
     renderDialog({
       phase: 'apply-error',
-      mismatches: [mismatch(), mismatch({ role: 'reviewer' })],
+      offers: [offer(), offer({ role: 'reviewer' })],
       failures: [
         {
           role: 'reviewer',
+          workspaceId: 'ws-1',
           workspaceLabel: 'host-a:/repo',
           message: "Agent harness 'cursor-sdk' is not available on this machine",
         },
@@ -179,21 +256,41 @@ describe('StartWithFavoritesDialog', () => {
 
     expect(screen.getByText('Could not apply 1 of 2 favourites')).toBeInTheDocument();
     expect(
-      screen.getByText(
-        "reviewer (host-a:/repo): Agent harness 'cursor-sdk' is not available on this machine"
-      )
+      screen.getByText("reviewer: Agent harness 'cursor-sdk' is not available on this machine")
     ).toBeInTheDocument();
-    expect(screen.queryAllByTestId('start-favourites-row')).toHaveLength(0);
     expect(screen.queryByTestId('start-favourites-use')).toBeNull();
     expect(screen.queryByTestId('start-favourites-current')).toBeNull();
     expect(screen.getByTestId('start-favourites-start-anyway')).toHaveTextContent('Start anyway');
-    expect(screen.getByTestId('start-favourites-cancel')).toBeInTheDocument();
+  });
+
+  it('apply-error adds the workspace label when several workspaces are covered', () => {
+    renderDialog({
+      phase: 'apply-error',
+      planWorkspaceCount: 2,
+      failures: [
+        {
+          role: 'reviewer',
+          workspaceId: 'ws-2',
+          workspaceLabel: 'host-a:/repo',
+          message: 'boom',
+        },
+      ],
+    });
+
+    expect(screen.getByText('reviewer (host-a:/repo): boom')).toBeInTheDocument();
   });
 
   it('apply-error initial focus is Start anyway', async () => {
     renderDialog({
       phase: 'apply-error',
-      failures: [{ role: 'reviewer', workspaceLabel: 'host-a:/repo', message: 'boom' }],
+      failures: [
+        {
+          role: 'reviewer',
+          workspaceId: 'ws-1',
+          workspaceLabel: 'host-a:/repo',
+          message: 'boom',
+        },
+      ],
     });
 
     await waitFor(() =>
@@ -204,7 +301,14 @@ describe('StartWithFavoritesDialog', () => {
   it('clicking Start anyway calls onStartAnyway', () => {
     const { props } = renderDialog({
       phase: 'apply-error',
-      failures: [{ role: 'reviewer', workspaceLabel: 'host-a:/repo', message: 'boom' }],
+      failures: [
+        {
+          role: 'reviewer',
+          workspaceId: 'ws-1',
+          workspaceLabel: 'host-a:/repo',
+          message: 'boom',
+        },
+      ],
     });
 
     fireEvent.click(screen.getByTestId('start-favourites-start-anyway'));

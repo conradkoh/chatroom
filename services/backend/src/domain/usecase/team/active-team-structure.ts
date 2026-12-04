@@ -1,8 +1,20 @@
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
+import { getTeamStructure, type TeamStructure } from '../../entities/team-presets';
 
 type DbCtx = MutationCtx | QueryCtx;
 export type ActiveTeamStructure = Doc<'chatroom_activeTeamStructures'>;
+
+/** The optimistic token the UI echoes back when confirming a switch. */
+export interface AssignmentToken {
+  teamStructureId: string;
+  updatedAt: number;
+}
+
+/** Projects a row to its assignment token, or `null` when the room is unassigned. */
+export function toAssignmentToken(row: ActiveTeamStructure | null): AssignmentToken | null {
+  return row ? { teamStructureId: row.teamStructureId, updatedAt: row.updatedAt } : null;
+}
 
 export async function getActiveTeamStructure(
   ctx: DbCtx,
@@ -16,6 +28,76 @@ export async function getActiveTeamStructure(
   );
 }
 
+/** The active assignment together with the team structure it resolves to. */
+export interface ResolvedActiveTeam {
+  active: ActiveTeamStructure;
+  structure: TeamStructure;
+}
+
+/**
+ * Resolves the active team once, with the room's persisted roles as the
+ * compatibility fallback for imported/custom structures. Preset ids ignore the
+ * persisted roles, so preset behaviour is unchanged.
+ *
+ * Callers that need both the assignment token and the role list must use this
+ * helper instead of resolving the bare team twice.
+ */
+export async function resolveActiveTeam(
+  ctx: DbCtx,
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<ResolvedActiveTeam | null> {
+  const active = await getActiveTeamStructure(ctx, chatroomId);
+  if (!active) return null;
+  const room = await ctx.db.get('chatroom_rooms', chatroomId);
+  return { active, structure: resolveStructure(active, room) };
+}
+
+function resolveStructure(
+  active: ActiveTeamStructure,
+  room: Doc<'chatroom_rooms'> | null
+): TeamStructure {
+  if (!room) return getTeamStructure({ teamId: active.teamStructureId });
+  return getTeamStructure({
+    teamId: active.teamStructureId,
+    persistedRoles: room.teamRoles ? room.teamRoles : null,
+    persistedEntryPoint: room.teamEntryPoint ? room.teamEntryPoint : null,
+  });
+}
+
+/**
+ * The normalized roles of the active team. `user` is never a member: it is the
+ * human participant, not a remotely managed agent slot.
+ *
+ * A custom/imported structure without persisted role metadata must not look
+ * like an empty team: `null` keeps the pre-assignment compatibility behaviour
+ * (every role allowed) instead of dropping its lifecycle observations.
+ */
+export async function getActiveTeamMemberRoles(
+  ctx: DbCtx,
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<Set<string> | null> {
+  const resolved = await resolveActiveTeam(ctx, chatroomId);
+  if (!resolved) return null;
+  const roles = resolved.structure.roles.filter(({ role }) => role.trim().toLowerCase() !== 'user');
+  if (roles.length === 0) return null;
+  return new Set(roles.map(({ role }) => role.trim().toLowerCase()));
+}
+
+/**
+ * True when `role` may be projected while an active assignment exists. Rooms
+ * with no assignment keep the pre-assignment compatibility behaviour (all roles
+ * allowed). `user` is excluded only from remote-agent lifecycle decisions.
+ */
+export async function isActiveTeamMemberRole(
+  ctx: DbCtx,
+  chatroomId: Id<'chatroom_rooms'>,
+  role: string
+): Promise<boolean> {
+  const members = await getActiveTeamMemberRoles(ctx, chatroomId);
+  if (!members) return true;
+  return members.has(role.trim().toLowerCase());
+}
+
 export async function upsertActiveTeamStructure(
   ctx: MutationCtx,
   input: {
@@ -23,15 +105,23 @@ export async function upsertActiveTeamStructure(
     teamStructureId: string;
     updatedBy: Id<'users'>;
     now?: number;
+    /** Explicit monotonic token time. Defaults to `now`. */
+    updatedAt?: number;
+    /** Replaces the per-machine watermark list when provided. */
+    teamStopWatermarks?: ActiveTeamStructure['teamStopWatermarks'];
   }
 ): Promise<ActiveTeamStructure> {
   const now = input.now ?? Date.now();
+  const updatedAt = input.updatedAt ?? now;
   const existing = await getActiveTeamStructure(ctx, input.chatroomId);
   if (existing) {
     await ctx.db.patch('chatroom_activeTeamStructures', existing._id, {
       teamStructureId: input.teamStructureId,
       updatedBy: input.updatedBy,
-      updatedAt: now,
+      updatedAt,
+      ...(input.teamStopWatermarks === undefined
+        ? {}
+        : { teamStopWatermarks: input.teamStopWatermarks }),
     });
     const updated = await ctx.db.get('chatroom_activeTeamStructures', existing._id);
     if (!updated) throw new Error('Failed to update active team structure');
@@ -43,7 +133,10 @@ export async function upsertActiveTeamStructure(
     teamStructureId: input.teamStructureId,
     updatedBy: input.updatedBy,
     createdAt: now,
-    updatedAt: now,
+    updatedAt,
+    ...(input.teamStopWatermarks === undefined
+      ? {}
+      : { teamStopWatermarks: input.teamStopWatermarks }),
   });
   const created = await ctx.db.get('chatroom_activeTeamStructures', id);
   if (!created) throw new Error('Failed to create active team structure');

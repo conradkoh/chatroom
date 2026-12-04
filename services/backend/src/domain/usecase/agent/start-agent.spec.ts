@@ -5,6 +5,7 @@
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, test } from 'vitest';
 
+import { startAgent as startAgentUseCase } from './start-agent';
 import { api } from '../../../../convex/_generated/api';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import { t } from '../../../../test.setup';
@@ -119,13 +120,34 @@ describe('startAgent use case — request snapshots', () => {
     expect(first).toMatchObject({
       started: expect.arrayContaining(['planner', 'builder']),
       skipped: [
-        { role: 'product-manager', reason: 'No saved launch configuration' },
-        { role: 'prompt-engineer', reason: 'No saved launch configuration' },
-        { role: 'researcher', reason: 'No saved launch configuration' },
-        { role: 'triage', reason: 'No saved launch configuration' },
-        { role: 'reviewer', reason: 'No saved launch configuration' },
-        { role: 'game-asset-designer', reason: 'No saved launch configuration' },
-        { role: 'verifier', reason: 'No saved launch configuration' },
+        {
+          role: 'product-manager',
+          reason: 'No favourite is configured for product-manager in this team on this machine',
+        },
+        {
+          role: 'prompt-engineer',
+          reason: 'No favourite is configured for prompt-engineer in this team on this machine',
+        },
+        {
+          role: 'researcher',
+          reason: 'No favourite is configured for researcher in this team on this machine',
+        },
+        {
+          role: 'triage',
+          reason: 'No favourite is configured for triage in this team on this machine',
+        },
+        {
+          role: 'reviewer',
+          reason: 'No favourite is configured for reviewer in this team on this machine',
+        },
+        {
+          role: 'game-asset-designer',
+          reason: 'No favourite is configured for game-asset-designer in this team on this machine',
+        },
+        {
+          role: 'verifier',
+          reason: 'No favourite is configured for verifier in this team on this machine',
+        },
       ],
       failed: [],
     });
@@ -321,5 +343,141 @@ describe('startAgent use case — wantResume runtime behavior', () => {
     if (start?.command.type === 'agent.requestStart') {
       expect(start.command.wantResume).toBe(true);
     }
+  });
+});
+
+describe('startAgent use case — saved configuration starts', () => {
+  async function seedSavedConfig(id: string) {
+    const { sessionId, userId } = await createTestSession(`start-saved-${id}`);
+    const chatroomId = await createChatroom(sessionId);
+    const machineId = `start-saved-machine-${id}`;
+    await registerMachine(sessionId, machineId);
+    const workspaceId = await t.mutation(api.workspaces.registerWorkspace, {
+      sessionId,
+      chatroomId,
+      machineId,
+      workingDir: '/tmp/test',
+      hostname: 'test-host',
+      registeredBy: 'planner',
+    });
+    await t.mutation(api.agents.saveConfig, {
+      sessionId,
+      chatroomId,
+      workspaceId,
+      role: 'builder',
+      machineId,
+      agentHarness: 'opencode-sdk',
+      model: TEST_MODEL_OPENCODE,
+      workingDir: '/tmp/test',
+    });
+    const machine = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_machines')
+        .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
+        .first()
+    );
+    if (!machine) throw new Error('machine not seeded');
+    const snapshot = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_agentLastSentLaunchRequests')
+        .withIndex('by_requestKey', (q) =>
+          q.eq('requestKey', `${chatroomId}:duo@1:${workspaceId}:builder`)
+        )
+        .first()
+    );
+    return { sessionId, userId, chatroomId, machineId, workspaceId, machine, snapshot };
+  }
+
+  async function configEvents(machineId: string, chatroomId: Id<'chatroom_rooms'>, role: string) {
+    return t.run((ctx) =>
+      ctx.db
+        .query('chatroomWorkspaceAgentConfigInbox')
+        .withIndex('by_machine_chatroom_role', (q) =>
+          q.eq('machineId', machineId).eq('chatroomId', chatroomId).eq('role', role)
+        )
+        .collect()
+    );
+  }
+
+  test('never rewrites the snapshot, deduplicates repeats and syncs the config event once', async () => {
+    const seeded = await seedSavedConfig('no-rewrite');
+    const before = seeded.snapshot!;
+    // Clear the save's config event so we observe the saved start's sync.
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db
+        .query('chatroomWorkspaceAgentConfigInbox')
+        .withIndex('by_machine_chatroom_role', (q) =>
+          q
+            .eq('machineId', seeded.machineId)
+            .eq('chatroomId', seeded.chatroomId)
+            .eq('role', 'builder')
+        )
+        .collect())
+        await ctx.db.delete('chatroomWorkspaceAgentConfigInbox', row._id);
+    });
+
+    const startInput = {
+      machineId: seeded.machineId,
+      chatroomId: seeded.chatroomId,
+      workspaceId: seeded.workspaceId,
+      role: 'builder',
+      userId: seeded.userId,
+      model: TEST_MODEL_OPENCODE,
+      agentHarness: 'opencode-sdk' as const,
+      workingDir: '/tmp/test',
+      reason: AgentStartReasonCode.USER_START,
+      wantResume: false,
+      configurationSource: 'saved' as const,
+    };
+    const first = await t.run((ctx) => startAgentUseCase(ctx, startInput, seeded.machine));
+    expect(first.deduplicated).toBe(false);
+    expect(await configEvents(seeded.machineId, seeded.chatroomId, 'builder')).toHaveLength(1);
+
+    const afterFirst = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_agentLastSentLaunchRequests')
+        .withIndex('by_requestKey', (q) =>
+          q.eq('requestKey', `${seeded.chatroomId}:duo@1:${seeded.workspaceId}:builder`)
+        )
+        .first()
+    );
+    expect([afterFirst?._id, afterFirst?.requestedAt]).toEqual([before._id, before.requestedAt]);
+
+    const second = await t.run((ctx) => startAgentUseCase(ctx, startInput, seeded.machine));
+    expect(second.deduplicated).toBe(true);
+    expect(second.commandId).toBe(first.commandId);
+    expect(await configEvents(seeded.machineId, seeded.chatroomId, 'builder')).toHaveLength(1);
+  });
+
+  test('refreshes the config event when the last published configuration differs', async () => {
+    const seeded = await seedSavedConfig('changed-event');
+    const [event] = await configEvents(seeded.machineId, seeded.chatroomId, 'builder');
+    await t.run((ctx) =>
+      ctx.db.patch('chatroomWorkspaceAgentConfigInbox', event._id, { model: 'stale-model' })
+    );
+
+    const result = await t.run((ctx) =>
+      startAgentUseCase(
+        ctx,
+        {
+          machineId: seeded.machineId,
+          chatroomId: seeded.chatroomId,
+          workspaceId: seeded.workspaceId,
+          role: 'builder',
+          userId: seeded.userId,
+          model: TEST_MODEL_OPENCODE,
+          agentHarness: 'opencode-sdk',
+          workingDir: '/tmp/test',
+          reason: AgentStartReasonCode.USER_START,
+          wantResume: false,
+          configurationSource: 'saved',
+        },
+        seeded.machine
+      )
+    );
+    expect(result.deduplicated).toBe(false);
+    const events = await configEvents(seeded.machineId, seeded.chatroomId, 'builder');
+    expect(events).toHaveLength(2);
+    expect(events.at(-1)?.model).toBe(TEST_MODEL_OPENCODE);
   });
 });

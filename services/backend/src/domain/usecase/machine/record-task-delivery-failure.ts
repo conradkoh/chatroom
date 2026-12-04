@@ -1,6 +1,7 @@
 import { isTaskRoutedToMachine } from './is-task-routed-to-machine';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
+import { authorizeRoomOwnerMachine } from '../agent/room-owner-machine';
 import { syncTaskDeliveryFailure } from '../task/task-delivery-failure-projection';
 
 export type TaskDeliveryFailureReason =
@@ -20,10 +21,20 @@ export async function recordTaskDeliveryFailure(
     reason: TaskDeliveryFailureReason;
     occurredAt: number;
     machineId: string;
+    /** Authenticated owner; the task's own room and machine must both be theirs. */
+    actorUserId: Id<'users'>;
   }
 ): Promise<{ recorded: boolean }> {
   const task = await ctx.db.get('chatroom_tasks', args.taskId);
-  if (!task || !(await isTaskRoutedToMachine(ctx, task, args.machineId))) {
+  if (!task) return { recorded: false };
+  // Gate before routing checks or writes. Absent and foreign share one result.
+  const scope = await authorizeRoomOwnerMachine(ctx, {
+    actorUserId: args.actorUserId,
+    machineId: args.machineId,
+    chatroomId: task.chatroomId,
+  });
+  if (!scope) return { recorded: false };
+  if (!(await isTaskRoutedToMachine(ctx, task, args.machineId))) {
     return { recorded: false };
   }
   // A completed task has nothing left to warn about; refusing here prevents a stale

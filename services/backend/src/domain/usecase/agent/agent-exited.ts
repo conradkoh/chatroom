@@ -17,6 +17,7 @@
 
 import { getLastSentLaunchRequestForRole } from './get-last-sent-launch-request';
 import { projectAgentRoleStatusReadModel } from './project-agent-role-status-read-model';
+import type { LifecycleOutboxOrder } from './team-switch-observation';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { PARTICIPANT_EXITED_ACTION } from '../../entities/participant';
@@ -46,6 +47,8 @@ export interface AgentExitedInput {
   agentHarness?: string | undefined;
   /** Daemon outbox ordering metadata. */
   emittedAt?: number | undefined;
+  /** Durable causal position from the daemon lifecycle outbox. */
+  outboxOrder?: LifecycleOutboxOrder | undefined;
 }
 
 // ─── Use Case ────────────────────────────────────────────────────────────────
@@ -60,7 +63,13 @@ export interface AgentExitedInput {
  * @param input - The exit parameters
  */
 export type AgentExitedRejectionReason =
-  'not_configured' | 'pid_mismatch' | 'stale_event' | 'machine_mismatch' | 'room_missing';
+  | 'not_configured'
+  | 'pid_mismatch'
+  | 'stale_event'
+  | 'machine_mismatch'
+  | 'room_missing'
+  | 'role_not_in_team'
+  | 'team_switch';
 
 export type AgentExitedResult = {
   applied: boolean;
@@ -116,6 +125,7 @@ export async function agentExited(
     sourceMachineId: machineId,
     sourceEventAt: input.emittedAt,
     sourceRevisionKey: input.revisionKey,
+    sourceOutboxOrder: input.outboxOrder,
   });
   if (!projection.applied) return { applied: false, reason: projection.reason };
 

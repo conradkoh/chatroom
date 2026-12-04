@@ -241,6 +241,43 @@ describe('agents.applyConfig', () => {
     expect(launchAfter?.requestedAt).toBe(requestedAtBefore);
   });
 
+  test.each([
+    ['workspace mismatch', { workingDir: '/work/elsewhere' }],
+    ['unregistered machine', { machineId: 'ghost-machine' }],
+  ] as const)(
+    'repairs an identical-but-unusable remote config (%s) instead of reporting unchanged',
+    async (_label, patch) => {
+      const seeded = await setup(`unusable-repair-${_label.replaceAll(' ', '-')}`);
+      await saveAs(seeded, { agentHarness: 'opencode-sdk', model: 'openai/gpt-4' });
+      const launchId = await storedLaunchRequestRowId(seeded);
+      await t.run((ctx) => ctx.db.patch('chatroom_agentLastSentLaunchRequests', launchId, patch));
+
+      const result = await applyConfig(seeded, {
+        agentHarness: 'opencode-sdk',
+        model: 'openai/gpt-4',
+      });
+
+      // The remote config equals the request but is no longer usable, so it is
+      // repaired (rewritten) rather than treated as unchanged.
+      expect(result.outcome).toBe('saved');
+      const latest = await t.run(async (ctx) => {
+        const rows = await ctx.db
+          .query('chatroom_agentLastSentLaunchRequests')
+          .withIndex('by_chatroom_role', (q) =>
+            q.eq('chatroomId', seeded.chatroomId).eq('role', 'builder')
+          )
+          .collect();
+        return rows.sort((a, b) => b.requestedAt - a.requestedAt)[0];
+      });
+      expect(latest).toMatchObject({
+        machineId: seeded.machineId,
+        agentHarness: 'opencode-sdk',
+        model: 'openai/gpt-4',
+        workingDir: '/work/repo',
+      });
+    }
+  );
+
   test.each(['working', 'waiting', 'starting', 'stopping'] as const)(
     'changed config on a %s agent restarts exactly once',
     async (status) => {
@@ -273,6 +310,37 @@ describe('agents.applyConfig', () => {
       });
     }
   );
+
+  test('a legacy online row from another workspace does not force a restart', async () => {
+    const seeded = await setup('legacy-other-workspace');
+    await saveAs(seeded, { agentHarness: 'opencode-sdk', model: 'openai/gpt-4' });
+    // Legacy shape: no workspace id, same machine, a different directory. It must
+    // not qualify as this workspace's liveness.
+    await t.run((ctx) =>
+      ctx.db.insert('chatroom_agentRoleStatusReadModel', {
+        chatroomId: seeded.chatroomId,
+        role: 'builder',
+        roleKind: 'persistent',
+        status: 'working',
+        machineId: seeded.machineId,
+        workingDir: '/work/elsewhere',
+        projectedAt: Date.now(),
+      })
+    );
+
+    const result = await applyConfig(seeded, {
+      agentHarness: 'codex-sdk',
+      model: 'gpt-5.6-luna[reasoning=low]',
+    });
+
+    expect(result.outcome).toBe('saved');
+    expect(result.running).toBe(false);
+    expect(await restartCommands(seeded)).toHaveLength(0);
+    expect(await storedConfig(seeded)).toEqual({
+      agentHarness: 'codex-sdk',
+      model: 'gpt-5.6-luna[reasoning=low]',
+    });
+  });
 
   test.each(['offline', 'error', 'none'] as const)(
     'changed config on a %s agent saves only',

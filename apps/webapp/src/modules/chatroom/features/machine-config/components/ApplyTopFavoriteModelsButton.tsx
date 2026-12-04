@@ -1,7 +1,7 @@
 'use client';
 
 import { Loader2, Star } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useChatroomWorkspace } from '../../../context/ChatroomWorkspaceContext';
 import { useWorkspaceAgentDirectory } from '../../../hooks/useWorkspaceAgentQueries';
@@ -72,30 +72,26 @@ export function ApplyTopFavoritesFeedbackLine({
 export function ApplyTopFavoriteModelsButton(props: ApplyTopFavoriteModelsButtonProps) {
   const { variant } = props;
   const { chatroomId } = useChatroomWorkspace();
-  const { workspace, agents, isLoading: isLoadingDirectory } = useWorkspaceAgentDirectory();
-  const roles = useMemo(() => agents.map((agent) => agent.role), [agents]);
-  const teamId = agents[0]?.teamId ?? null;
-  const machineId = workspace?.machineId ?? null;
+  const { workspace, isLoading: isLoadingDirectory } = useWorkspaceAgentDirectory();
   const workspaceId = workspace?._registryId ?? null;
-  const workingDir = workspace?.workingDir ?? '';
 
   const target = useMemo<ApplyTopFavoritesTarget | null>(
-    () =>
-      machineId && workspaceId && teamId
-        ? { chatroomId, workspaceId, machineId, workingDir, teamId, roles }
-        : null,
-    [chatroomId, workspaceId, machineId, workingDir, teamId, roles]
+    () => (workspaceId ? { chatroomId, workspaceId } : null),
+    [chatroomId, workspaceId]
   );
-  const { topFavorites, isLoading, isApplying, apply } = useApplyTopFavoriteModels(target);
+  const { topFavorites, isLoading, isApplying, unavailableReason, apply } =
+    useApplyTopFavoriteModels(target);
 
   const disabledReason =
     isLoadingDirectory || isLoading
       ? 'Loading favourite models…'
       : !target
         ? 'No active workspace'
-        : topFavorites.length === 0
-          ? NO_FAVORITES_REASON
-          : null;
+        : unavailableReason
+          ? unavailableReason
+          : topFavorites.length === 0
+            ? NO_FAVORITES_REASON
+            : null;
   const disabled = disabledReason !== null || isApplying;
   const plan = topFavorites
     .map(({ role, entry }) => `${role} → ${getCompactModelLabel(entry.model)}`)
@@ -103,17 +99,49 @@ export function ApplyTopFavoriteModelsButton(props: ApplyTopFavoriteModelsButton
   const tooltip = disabledReason ?? `Apply top favourite model: ${plan}`;
 
   const [feedback, setFeedback] = useState<ApplyTopFavoritesFeedback | null>(null);
+  const onFeedbackChange = props.variant === 'icon' ? props.onFeedbackChange : undefined;
   // Labelled keeps the outcome locally. Icon hands it to the caller, which renders it below the toolbar row.
   const publishFeedback = (next: ApplyTopFavoritesFeedback | null) => {
-    if (props.variant === 'icon') props.onFeedbackChange(next);
+    if (onFeedbackChange) onFeedbackChange(next);
     else setFeedback(next);
   };
 
+  // The icon has no room for the labelled variant's visible reason line, so an
+  // unavailable plan (including an expected preview limit) is published to the
+  // caller's adjacent feedback slot instead of hiding behind a title.
+  const inlineAvailability =
+    unavailableReason ??
+    (!isLoadingDirectory && !isLoading && target && topFavorites.length === 0
+      ? NO_FAVORITES_REASON
+      : null);
+  const lastAvailabilityRef = useRef<string | null>(null);
+  // fallow-ignore-next-line complexity
+  useEffect(() => {
+    if (!onFeedbackChange) return;
+    if (lastAvailabilityRef.current === inlineAvailability) return;
+    const previous = lastAvailabilityRef.current;
+    lastAvailabilityRef.current = inlineAvailability;
+    if (inlineAvailability !== null) {
+      onFeedbackChange({ kind: 'error', message: inlineAvailability });
+    } else if (previous !== null) {
+      onFeedbackChange(null);
+    }
+  }, [inlineAvailability, onFeedbackChange]);
+
+  // fallow-ignore-next-line complexity
   const handleApply = async () => {
     publishFeedback(null); // the next action clears the previous outcome
-    const result = await apply();
-    if (!result) return;
-    publishFeedback(describeApplyTopFavoritesResult(result));
+    try {
+      const result = await apply();
+      if (!result) return;
+      publishFeedback(describeApplyTopFavoritesResult(result));
+    } catch (error) {
+      // Unexpected mutation failures are reported inline beside the button; the
+      // backend already returns expected per-slot failures as a result.
+      const message =
+        error instanceof Error && error.message ? error.message : 'Failed to apply top favourites';
+      publishFeedback({ kind: 'error', message });
+    }
   };
 
   if (variant === 'icon') {

@@ -1,8 +1,8 @@
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { QueryCtx } from '../../../../convex/_generated/server';
 import type { AgentType } from '../../entities/agent';
-import { getTeamStructure } from '../../entities/team-presets';
-import { getActiveTeamStructure } from '../team/active-team-structure';
+import { pickBestRoleStatusRow } from '../agent/pick-role-status-row';
+import { resolveActiveTeam } from '../team/active-team-structure';
 
 type OperationalState = 'starting' | 'running' | 'stopped' | 'circuit_open';
 
@@ -24,6 +24,7 @@ export interface AgentViewStatus {
   hasHistory: boolean;
 }
 
+// fallow-ignore-next-line complexity
 function toViewState(status: string | undefined): OperationalState {
   switch (status) {
     case 'starting':
@@ -44,6 +45,7 @@ function toViewState(status: string | undefined): OperationalState {
  * require a launch request, desired-config row, or runtime row for a role to
  * appear.
  */
+// fallow-ignore-next-line complexity
 export async function getAgentViewStatus(
   ctx: QueryCtx,
   input: { chatroomId: Id<'chatroom_rooms'>; userId: Id<'users'> }
@@ -51,15 +53,27 @@ export async function getAgentViewStatus(
   const chatroom = await ctx.db.get('chatroom_rooms', input.chatroomId);
   if (!chatroom || chatroom.ownerId !== input.userId) return null;
 
-  const active = await getActiveTeamStructure(ctx, input.chatroomId);
-  const structure = active ? getTeamStructure({ teamId: active.teamStructureId }) : null;
+  const resolved = await resolveActiveTeam(ctx, input.chatroomId);
+  const structure = resolved?.structure ?? null;
   if (!structure) return null;
 
-  const rows = await ctx.db
+  const memberRoles = new Set(structure.roles.map(({ role }) => role.toLowerCase()));
+  const allRows = await ctx.db
     .query('chatroom_agentRoleStatusReadModel')
     .withIndex('by_chatroom', (q) => q.eq('chatroomId', input.chatroomId))
     .collect();
-  const rowByRole = new Map(rows.map((row) => [row.role.toLowerCase(), row]));
+  // Departed roles are invisible before machine-label lookups.
+  const rows = allRows.filter((row) => memberRoles.has(row.role.toLowerCase()));
+  const rowsByRole = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const key = row.role.toLowerCase();
+    const bucket = rowsByRole.get(key);
+    if (bucket) bucket.push(row);
+    else rowsByRole.set(key, [row]);
+  }
+  const rowByRole = new Map(
+    [...rowsByRole].map(([role, bucket]) => [role, pickBestRoleStatusRow(bucket)] as const)
+  );
   const machineIds = [...new Set(rows.flatMap((row) => (row.machineId ? [row.machineId] : [])))];
   const machines = await Promise.all(
     machineIds.map(async (machineId) => {
@@ -77,6 +91,7 @@ export async function getAgentViewStatus(
       .withIndex('by_chatroom', (q) => q.eq('chatroomId', input.chatroomId))
       .first()) !== null;
 
+  // fallow-ignore-next-line complexity
   const agents = structure.roles.map(({ role }): AgentViewRole => {
     const row = rowByRole.get(role.toLowerCase());
     return {

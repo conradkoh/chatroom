@@ -3,7 +3,10 @@ import { Effect } from 'effect';
 import { describe, expect, test, vi } from 'vitest';
 
 import { AgentWorkManager } from './agent-work-manager.js';
-import type { AgentLifecycleFact } from '../../../domain/entities/agent-lifecycle-fact.js';
+import {
+  buildActivityLifecycleFact,
+  type AgentLifecycleFact,
+} from '../../../domain/entities/agent-lifecycle-fact.js';
 import type { AssignedTask } from '../../../domain/entities/assigned-task.js';
 import { TaskInboxState } from '../../../infrastructure/inbox/task-inbox-state.js';
 import {
@@ -264,14 +267,9 @@ describe('AgentWorkManager', () => {
     const registry = createAgentLifecycleOutboxRegistry(machineId, () => send);
     const enqueue = (fact: AgentLifecycleFact) =>
       registry.enqueue(agentLifecycleKey(machineId, fact), fact);
-    await enqueue({
-      kind: 'spawned',
-      chatroomId: 'room-1',
-      role: 'builder',
-      pid: 42,
-      emittedAt: Date.now(),
-      revisionKey: 'spawn:1',
-    });
+    await enqueue(
+      buildActivityLifecycleFact({ chatroomId: 'room-1', role: 'builder', action: 'heartbeat' })
+    );
     await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
     const service = createService({
       enqueueFact: (fact) => enqueue(fact as AgentLifecycleFact),
@@ -1574,6 +1572,32 @@ describe('AgentWorkManager', () => {
       });
       service.dispose();
     });
+  });
+
+  test('a stop during recovery suppresses the late reconcile callback', async () => {
+    let stopRequested = false;
+    const recoverInFlightTasks = vi.fn(async () => {
+      // A verified stop lands while recovery is in flight.
+      stopRequested = true;
+      return { released: 0, skipped: 0 };
+    });
+    const service = createService({
+      isStopRequested: () => stopRequested,
+      recoverInFlightTasks,
+    });
+    const requestReconcile = vi.spyOn(service, 'requestReconcile').mockResolvedValue([]);
+    await service.prepareRoleRecovery({ chatroomId: 'room-1', role: 'builder' });
+
+    await service.recoverStoppedRole({
+      chatroomId: 'room-1',
+      role: 'builder',
+      mode: 'automatic',
+    });
+    await Promise.resolve();
+
+    expect(recoverInFlightTasks).toHaveBeenCalledTimes(1);
+    expect(requestReconcile).not.toHaveBeenCalled();
+    service.dispose();
   });
 
   test('an explicit recovery without a gate does not cancel the waiting release', async () => {

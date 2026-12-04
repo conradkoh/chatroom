@@ -2,11 +2,26 @@
  * Convex state updates when a daemon-spawned agent starts (no event-stream insert).
  */
 
-import { getLastSentLaunchRequestForRole } from './get-last-sent-launch-request';
-import { projectAgentRoleStatusReadModel } from './project-agent-role-status-read-model';
-import { transitionAgentStatus } from './transition-agent-status';
-import type { Id } from '../../../../convex/_generated/dataModel';
+import {
+  findAgentRoleStatusRow,
+  projectAgentRoleStatusReadModel,
+  type ProjectRoleStatusResult,
+} from './project-agent-role-status-read-model';
+import type { LifecycleOutboxOrder } from './team-switch-observation';
+import type { Id, Doc } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
+import type { CurrentSpawnedFact } from '../../../../convex/validators/agent_lifecycle_fact';
+
+/**
+ * The resolved spawn observation handed to the state writer: the current fact
+ * without its discriminant, plus the verified machine, the launch document
+ * authorization selected and the durable causal position.
+ */
+export type ResolvedSpawnWrite = Omit<CurrentSpawnedFact, 'kind'> & {
+  machineId: string;
+  launchRequest: Doc<'chatroom_agentLastSentLaunchRequests'>;
+  outboxOrder?: LifecycleOutboxOrder | undefined;
+};
 
 async function upsertRestartMetricForHour(
   ctx: MutationCtx,
@@ -54,55 +69,56 @@ async function upsertRestartMetricForHour(
   });
 }
 
+// fallow-ignore-next-line complexity
 export async function recordAgentSpawnedState(
   ctx: MutationCtx,
-  args: {
-    chatroomId: Id<'chatroom_rooms'>;
-    role: string;
-    machineId: string;
-    pid: number;
-    model?: string | undefined;
-    harnessSessionId?: string | undefined;
-    reason?: string | undefined;
-    emittedAt?: number | undefined;
-    revisionKey?: string | undefined;
-  }
-): Promise<void> {
-  const launchRequest = await getLastSentLaunchRequestForRole(ctx, {
-    chatroomId: args.chatroomId,
-    role: args.role,
-  });
+  args: ResolvedSpawnWrite
+): Promise<ProjectRoleStatusResult> {
+  const role = args.role.trim().toLowerCase();
+  // The bound workspace is authoritative: never re-derive it from the room's
+  // latest role snapshot. Null selects the exact unscoped row.
+  const workspaceId = args.configuration.binding.workspaceId;
 
-  if (!launchRequest || launchRequest.machineId !== args.machineId) {
-    throw new Error('Last-sent agent launch request not found');
+  // A replayed same-PID fact on this machine's exact row is already applied.
+  // A same-number PID on another machine or workspace is never a duplicate.
+  const existing = await findAgentRoleStatusRow(ctx, {
+    chatroomId: args.chatroomId,
+    workspaceId,
+    role,
+  });
+  if (existing?.machineId === args.machineId && existing.observedPid === args.pid) {
+    return { applied: true };
   }
 
   const now = Date.now();
-  const harness = launchRequest.agentHarness;
-  const configWorkingDir = launchRequest.workingDir;
-  const model = args.model ?? launchRequest.model;
-
-  await transitionAgentStatus(ctx, args.chatroomId, args.role, 'agent.started');
-  await projectAgentRoleStatusReadModel(ctx, {
+  const result = await projectAgentRoleStatusReadModel(ctx, {
     chatroomId: args.chatroomId,
+    workspaceId,
     role: args.role,
-    launchRequest,
+    launchRequest: args.launchRequest,
     event: { status: 'starting' },
-    agentType: launchRequest.agentType,
+    agentType: args.launchRequest.agentType,
     observedPid: args.pid,
-    observedAt: args.emittedAt ?? now,
+    observedAt: args.emittedAt,
     sourceMachineId: args.machineId,
     sourceEventAt: args.emittedAt,
     sourceRevisionKey: args.revisionKey,
+    sourceOutboxOrder: args.outboxOrder,
   });
+
+  // Count only an applied projection. A stale or mismatched observation is
+  // acknowledged as a skip and writes no metric.
+  if (!result.applied) return result;
 
   await upsertRestartMetricForHour(ctx, {
     machineId: args.machineId,
-    role: args.role,
+    role,
     chatroomId: args.chatroomId,
-    workingDir: configWorkingDir,
-    model,
-    agentType: harness as string,
+    workingDir: args.launchRequest.workingDir,
+    model: args.configuration.model ?? args.launchRequest.model,
+    agentType: args.launchRequest.agentHarness as string,
     hourBucket: Math.floor(now / 3_600_000) * 3_600_000,
   });
+
+  return result;
 }

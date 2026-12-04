@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'vitest';
 
-import { registerSpawnedAgentIfAuthorized } from './register-spawned-agent';
 import { api } from '../../../../convex/_generated/api';
 import { t } from '../../../../test.setup';
 
@@ -33,27 +32,55 @@ async function setup(id: string) {
       workingDir: '/workspace',
     },
   });
-  return { chatroomId, machineId };
+  return { sessionId: id, chatroomId, machineId };
 }
 
 describe('registerSpawnedAgentIfAuthorized', () => {
-  test('accepts matching revision and records PID', async () => {
-    const { chatroomId, machineId } = await setup('register-accept');
-    const result = await t.run((ctx) =>
-      registerSpawnedAgentIfAuthorized(ctx, {
+  test('accepts a current fact with its authorized binding and records PID', async () => {
+    const { sessionId, chatroomId, machineId } = await setup('register-accept');
+    const intent = {
+      agentHarness: 'opencode-sdk' as const,
+      model: 'test-model',
+      workingDir: '/workspace',
+    };
+    const authorization = await t.mutation(api.machines.authorizeAgentStart, {
+      sessionId: sessionId as never,
+      machineId,
+      chatroomId,
+      role: 'builder',
+      configuration: intent,
+    });
+    expect(authorization).toMatchObject({
+      allowed: true,
+      binding: { workspaceId: null },
+    });
+    if (!('binding' in authorization)) throw new Error('missing binding');
+    const binding = authorization.binding;
+
+    const result = await t.mutation(api.machines.projectAgentLifecycleFact, {
+      sessionId: sessionId as never,
+      machineId,
+      fact: {
+        kind: 'spawned',
         chatroomId,
         role: 'builder',
-        machineId,
         pid: 12345,
-      })
-    );
-    expect(result).toEqual({ accepted: true });
+        configuration: { ...intent, binding },
+        revisionKey: 'spawn-register-accept',
+        emittedAt: 1000,
+      },
+    });
+    expect(result).toEqual({ success: true });
+
     const status = await t.run((ctx) =>
       ctx.db
         .query('chatroom_agentRoleStatusReadModel')
-        .withIndex('by_chatroom_role', (q) => q.eq('chatroomId', chatroomId).eq('role', 'builder'))
+        .withIndex('by_chatroom_workspace_role', (q) =>
+          q.eq('chatroomId', chatroomId).eq('workspaceId', undefined).eq('role', 'builder')
+        )
         .first()
     );
     expect(status?.observedPid).toBe(12345);
+    expect(status?.workspaceId).toBeUndefined();
   });
 });

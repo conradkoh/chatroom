@@ -8,7 +8,9 @@ function deps() {
   return {
     backend: {
       query: vi.fn(),
-      mutation: vi.fn().mockResolvedValue(undefined),
+      mutation: vi
+        .fn()
+        .mockResolvedValue({ outcome: 'switched', activeAgentCount: 0, commandIds: [] }),
     },
     session: { getSessionId: vi.fn().mockResolvedValue('session_1') },
   };
@@ -68,6 +70,7 @@ describe('team commands', () => {
         sessionId: 'session_1',
         chatroomId: 'room_1',
         teamStructureId: 'solo',
+        confirmation: 'explicit',
       })
     );
     log.mockRestore();
@@ -83,8 +86,39 @@ describe('team commands', () => {
         sessionId: 'session_1',
         chatroomId: 'room_1',
         teamStructureId: 'trio',
+        confirmation: 'explicit',
       })
     );
+    log.mockRestore();
+  });
+
+  test('reports a requested stop without claiming a physical stop', async () => {
+    const d = deps();
+    d.backend.mutation.mockResolvedValue({
+      outcome: 'switched',
+      activeAgentCount: 2,
+      commandIds: ['cmd-1'],
+    });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await setTeam('room_1', 'solo', d);
+    const output = log.mock.calls.join('\n');
+    expect(output).toContain('Stop requested');
+    expect(output).not.toContain('Agents stopped');
+    log.mockRestore();
+  });
+
+  test('reports an unchanged team without a stop', async () => {
+    const d = deps();
+    d.backend.mutation.mockResolvedValue({
+      outcome: 'unchanged',
+      activeAgentCount: 0,
+      commandIds: [],
+    });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await setTeam('room_1', 'solo', d);
+    const output = log.mock.calls.join('\n');
+    expect(output).toContain('already set');
+    expect(output).not.toContain('Stop requested');
     log.mockRestore();
   });
 

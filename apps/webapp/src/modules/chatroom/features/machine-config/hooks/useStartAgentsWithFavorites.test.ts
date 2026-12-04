@@ -4,128 +4,62 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useStartAgentsWithFavorites, type StartFlowPhase } from './useStartAgentsWithFavorites';
 
 const mocks = vi.hoisted(() => ({
-  /** Query fixtures. A key left out (or `undefined`) means the query is still loading. */
-  data: {} as Record<string, any>,
-  saveConfig: vi.fn(),
-  /** Key count of every `useQueries` call, in order. */
-  queryCalls: [] as number[],
-  /** The map object passed to every `useQueries` call, in order. */
-  queryMaps: [] as Record<string, unknown>[],
-  resolve: (query: string, args: Record<string, any>): unknown => {
-    const d = mocks.data;
-    switch (query) {
-      case 'chatrooms:getTeamStructureForChatroom':
-        return d.structure;
-      case 'workspaces:listWorkspacesForChatroom':
-        return d.workspaces;
-      case 'agents:listStatus':
-        return d.status;
-      case 'agents:listLastSentLaunchRequests':
-        return d.requests?.[args.workspaceId];
-      case 'machines:getMachineCapabilities':
-        return d.capabilities?.[args.machineId];
-      case 'machineConfigFavorites:getMachineConfigFavorites':
-        return d.favorites?.[`${args.machineId}|${args.teamRoleKey}`];
-      default:
-        return undefined;
-    }
-  },
+  query: vi.fn(),
+  apply: vi.fn(),
 }));
 
 vi.mock('convex/react', () => ({
-  useQueries: (queries: Record<string, { query: string; args: Record<string, any> }>) => {
-    mocks.queryMaps.push(queries);
-    mocks.queryCalls.push(Object.keys(queries).length);
-    return Object.fromEntries(
-      Object.entries(queries).map(([key, { query, args }]) => [key, mocks.resolve(query, args)])
-    );
-  },
+  useConvex: () => ({ query: mocks.query }),
 }));
 
 vi.mock('convex-helpers/react/sessions', () => ({
   useSessionId: () => ['session-1'],
-  useSessionMutation: () => mocks.saveConfig,
+  useSessionMutation: () => mocks.apply,
 }));
 
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
   api: {
-    chatrooms: { getTeamStructureForChatroom: 'chatrooms:getTeamStructureForChatroom' },
-    workspaces: { listWorkspacesForChatroom: 'workspaces:listWorkspacesForChatroom' },
     agents: {
-      listStatus: 'agents:listStatus',
-      listLastSentLaunchRequests: 'agents:listLastSentLaunchRequests',
-      saveConfig: 'agents:saveConfig',
-    },
-    machines: { getMachineCapabilities: 'machines:getMachineCapabilities' },
-    machineConfigFavorites: {
-      getMachineConfigFavorites: 'machineConfigFavorites:getMachineConfigFavorites',
+      getAgentFavoritePlan: 'agents:getAgentFavoritePlan',
+      applyTopAgentFavorites: 'agents:applyTopAgentFavorites',
+      requestChatroomAgentOperation: 'agents:requestChatroomAgentOperation',
     },
   },
 }));
 
-/** One builder workspace on machine `m1`, whose launch request uses `claude-sdk`/`opus`. */
-function fixture() {
+const TOKEN_A = { teamStructureId: 'trio', updatedAt: 1 };
+const TOKEN_B = { teamStructureId: 'trio', updatedAt: 9 };
+
+function offer(overrides: Record<string, unknown> = {}) {
   return {
-    structure: { teamId: 'trio', roles: [{ role: 'builder' }, { role: 'user' }] },
-    workspaces: [{ _id: 'ws-1', machineId: 'm1', workingDir: '/repo', hostname: 'laptop' }],
-    status: [{ role: 'builder', isRunning: false }],
-    capabilities: { m1: { availableHarnesses: ['claude-sdk', 'opencode-sdk'] } },
-    favorites: {
-      'm1|team_trio#role_builder': {
-        favorites: [{ agentHarness: 'opencode-sdk', model: 'gpt' }],
-      },
-    },
-    requests: {
-      'ws-1': [{ role: 'builder', agentHarness: 'claude-sdk', model: 'opus', workingDir: '/repo' }],
-    },
+    workspaceId: 'ws-1',
+    workspaceLabel: 'laptop:/repo',
+    role: 'builder',
+    kind: 'change' as const,
+    favourite: { agentHarness: 'opencode-sdk', model: 'gpt' },
+    previous: { agentHarness: 'claude-sdk', model: 'opus' },
+    expectedRequestId: 'req-1',
+    ...overrides,
   };
 }
 
-/** Same fixture, but the launch request already uses the favourite. */
-function matchingFixture() {
-  const data = fixture();
-  data.requests['ws-1'] = [
-    { role: 'builder', agentHarness: 'opencode-sdk', model: 'gpt', workingDir: '/repo' },
-  ];
-  return data;
+function plan(offers: ReturnType<typeof offer>[] = [], activeTeam: unknown = TOKEN_A) {
+  return { activeTeam, workspaceCount: 1, offers };
 }
 
-/** Two roles, so one save can fail while the other succeeds. */
-function twoRoleFixture() {
-  return {
-    structure: {
-      teamId: 'trio',
-      roles: [{ role: 'builder' }, { role: 'reviewer' }, { role: 'user' }],
-    },
-    workspaces: [{ _id: 'ws-1', machineId: 'm1', workingDir: '/repo', hostname: 'laptop' }],
-    status: [
-      { role: 'builder', isRunning: false },
-      { role: 'reviewer', isRunning: false },
-    ],
-    capabilities: { m1: { availableHarnesses: ['claude-sdk', 'opencode-sdk'] } },
-    favorites: {
-      'm1|team_trio#role_builder': {
-        favorites: [{ agentHarness: 'opencode-sdk', model: 'gpt' }],
-      },
-      'm1|team_trio#role_reviewer': {
-        favorites: [{ agentHarness: 'opencode-sdk', model: 'opus' }],
-      },
-    },
-    requests: {
-      'ws-1': [
-        { role: 'builder', agentHarness: 'claude-sdk', model: 'opus', workingDir: '/repo' },
-        { role: 'reviewer', agentHarness: 'claude-sdk', model: 'sonnet', workingDir: '/repo' },
-      ],
-    },
-  };
-}
+type StartInfo = {
+  appliedCount: number;
+  expectedTeam?: { teamStructureId: string; updatedAt: number };
+};
+type StartAction = (info: StartInfo) => Promise<void>;
 
-type StartAction = (info: { appliedCount: number }) => Promise<void>;
-
-function renderFlow(start: StartAction = vi.fn().mockResolvedValue(undefined)) {
+function renderFlow(
+  start: StartAction = vi.fn().mockResolvedValue(undefined),
+  onAttemptStart?: () => void
+) {
   const phases: StartFlowPhase[] = [];
   const view = renderHook(() => {
-    const flow = useStartAgentsWithFavorites({ chatroomId: 'room-1', start });
+    const flow = useStartAgentsWithFavorites({ chatroomId: 'room-1', start, onAttemptStart });
     phases.push(flow.phase);
     return flow;
   });
@@ -134,186 +68,162 @@ function renderFlow(start: StartAction = vi.fn().mockResolvedValue(undefined)) {
 
 describe('useStartAgentsWithFavorites', () => {
   beforeEach(() => {
-    mocks.data = {};
-    mocks.saveConfig.mockReset();
-    mocks.saveConfig.mockResolvedValue(undefined);
-    mocks.queryCalls = [];
-    mocks.queryMaps = [];
+    mocks.query.mockReset();
+    mocks.apply.mockReset();
+    mocks.apply.mockResolvedValue({
+      outcome: 'complete',
+      appliedCount: 1,
+      slots: [
+        {
+          workspaceId: 'ws-1',
+          workspaceLabel: 'laptop:/repo',
+          role: 'builder',
+          outcome: 'saved',
+        },
+      ],
+    });
   });
 
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  it('runs no queries while idle', () => {
-    const { result, start } = renderFlow();
+  it('queries nothing while idle', () => {
+    const { result } = renderFlow();
 
-    expect(mocks.queryCalls.length).toBeGreaterThan(0);
-    expect(mocks.queryCalls.every((count) => count === 0)).toBe(true);
     expect(result.current.phase).toBe('idle');
     expect(result.current.isBusy).toBe(false);
-    expect(start).not.toHaveBeenCalled();
+    expect(mocks.query).not.toHaveBeenCalled();
   });
 
-  it('starts once without prompting when the launch request matches the favourite', async () => {
-    mocks.data = matchingFixture();
-    const { result, phases, start } = renderFlow();
+  it('renders configure and change offers from the backend plan', async () => {
+    mocks.query.mockResolvedValue(
+      plan([
+        offer(),
+        offer({
+          role: 'planner',
+          kind: 'configure',
+          previous: null,
+          expectedRequestId: null,
+          reason: {
+            code: 'incomplete_saved_configuration',
+            message: 'Saved launch configuration is incomplete',
+          },
+        }),
+      ])
+    );
+    const { result } = renderFlow();
 
-    await act(async () => {
-      result.current.requestStart();
-    });
-
-    expect(start).toHaveBeenCalledTimes(1);
-    expect(start).toHaveBeenCalledWith({ appliedCount: 0 });
-    expect(phases).not.toContain('prompt');
-    expect(result.current.phase).toBe('idle');
-    expect(mocks.saveConfig).not.toHaveBeenCalled();
-  });
-
-  it('opens the prompt on a mismatch and does not start', async () => {
-    mocks.data = fixture();
-    const { result, start } = renderFlow();
-
-    await act(async () => {
-      result.current.requestStart();
-    });
+    await act(async () => result.current.requestStart());
 
     expect(result.current.phase).toBe('prompt');
     expect(result.current.dialogProps.open).toBe(true);
-    expect(result.current.dialogProps.mismatches).toHaveLength(1);
-    expect(result.current.dialogProps.mismatches[0].current).toEqual({
-      agentHarness: 'claude-sdk',
-      model: 'opus',
-    });
-    expect(result.current.dialogProps.mismatches[0].favorite).toEqual({
-      agentHarness: 'opencode-sdk',
-      model: 'gpt',
-    });
-    expect(start).not.toHaveBeenCalled();
-  });
-
-  it('starts with the current configuration without saving', async () => {
-    mocks.data = fixture();
-    const { result, start } = renderFlow();
-    await act(async () => {
-      result.current.requestStart();
-    });
-
-    await act(async () => {
-      result.current.dialogProps.onStartWithCurrent();
-    });
-
-    expect(start).toHaveBeenCalledWith({ appliedCount: 0 });
-    expect(mocks.saveConfig).not.toHaveBeenCalled();
-  });
-
-  it('saves each mismatch, then starts with the applied count', async () => {
-    mocks.data = fixture();
-    const { result, start } = renderFlow();
-    await act(async () => {
-      result.current.requestStart();
-    });
-
-    await act(async () => {
-      result.current.dialogProps.onUseFavourites();
-    });
-
-    await waitFor(() => expect(start).toHaveBeenCalledWith({ appliedCount: 1 }));
-    expect(mocks.saveConfig).toHaveBeenCalledTimes(1);
-    expect(mocks.saveConfig).toHaveBeenCalledWith({
+    expect(result.current.dialogProps.offers).toHaveLength(2);
+    expect(result.current.dialogProps.offers[1].reason?.message).toBe(
+      'Saved launch configuration is incomplete'
+    );
+    expect(mocks.query).toHaveBeenCalledWith('agents:getAgentFavoritePlan', {
+      sessionId: 'session-1',
       chatroomId: 'room-1',
-      workspaceId: 'ws-1',
-      role: 'builder',
-      machineId: 'm1',
-      agentHarness: 'opencode-sdk',
-      model: 'gpt',
-      workingDir: '/repo',
+      mode: 'start',
     });
   });
 
-  it('enters apply-error on a partial failure, and startAnyway starts with the applied count', async () => {
-    mocks.data = twoRoleFixture();
-    mocks.saveConfig.mockImplementation((args: { role: string }) =>
-      args.role === 'reviewer'
-        ? Promise.reject(new Error('harness missing'))
-        : Promise.resolve(undefined)
-    );
-    const { result, start } = renderFlow();
-    await act(async () => {
-      result.current.requestStart();
-    });
-
-    await act(async () => {
-      result.current.dialogProps.onUseFavourites();
-    });
-
-    expect(result.current.phase).toBe('apply-error');
-    expect(start).not.toHaveBeenCalled();
-    expect(result.current.dialogProps.failures).toEqual([
-      { role: 'reviewer', workspaceLabel: 'laptop:/repo', message: 'harness missing' },
-    ]);
-
-    await act(async () => {
-      result.current.dialogProps.onStartAnyway();
-    });
-
-    expect(start).toHaveBeenCalledWith({ appliedCount: 1 });
-  });
-
-  it('clears apply failures when a new flow starts', async () => {
-    mocks.data = twoRoleFixture();
-    mocks.saveConfig.mockImplementation((args: { role: string }) =>
-      args.role === 'reviewer'
-        ? Promise.reject(new Error('harness missing'))
-        : Promise.resolve(undefined)
-    );
-    const { result } = renderFlow();
-    await act(async () => {
-      result.current.requestStart();
-    });
-
-    await act(async () => {
-      result.current.dialogProps.onUseFavourites();
-    });
-    expect(result.current.phase).toBe('apply-error');
-
-    await act(async () => {
-      result.current.dialogProps.onCancel();
-    });
-    expect(result.current.phase).toBe('idle');
-
-    await act(async () => {
-      result.current.requestStart();
-    });
-
-    await waitFor(() => expect(result.current.phase).toBe('prompt'));
-    expect(result.current.dialogProps.failures).toEqual([]);
-  });
-
-  it('returns to idle on cancel without saving or starting', async () => {
-    mocks.data = fixture();
-    const { result, start } = renderFlow();
-    await act(async () => {
-      result.current.requestStart();
-    });
-
-    await act(async () => {
-      result.current.dialogProps.onCancel();
-    });
-
-    expect(result.current.phase).toBe('idle');
-    expect(start).not.toHaveBeenCalled();
-    expect(mocks.saveConfig).not.toHaveBeenCalled();
-  });
-
-  it('falls back to starting with a warning when a query errors', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    mocks.data = { ...fixture(), status: new Error('boom') };
+  it('starts directly with the plan token when the plan has no offers', async () => {
+    mocks.query.mockResolvedValue(plan([]));
     const { result, phases, start } = renderFlow();
 
-    await act(async () => {
-      result.current.requestStart();
+    await act(async () => result.current.requestStart());
+
+    expect(start).toHaveBeenCalledWith({ appliedCount: 0, expectedTeam: TOKEN_A });
+    expect(phases).not.toContain('prompt');
+    expect(mocks.apply).not.toHaveBeenCalled();
+    expect(result.current.phase).toBe('idle');
+  });
+
+  it('filters candidate offers out of the start dialog', async () => {
+    mocks.query.mockResolvedValue(plan([offer({ kind: 'candidate' })]));
+    const { result, start } = renderFlow();
+
+    await act(async () => result.current.requestStart());
+
+    expect(result.current.phase).toBe('idle');
+    expect(start).toHaveBeenCalledWith({ appliedCount: 0, expectedTeam: TOKEN_A });
+  });
+
+  it('starts directly with no token when the plan has no active team', async () => {
+    mocks.query.mockResolvedValue(plan([], null));
+    const { result, start } = renderFlow();
+
+    await act(async () => result.current.requestStart());
+
+    expect(start).toHaveBeenCalledWith({ appliedCount: 0 });
+  });
+
+  it('confirms only the reviewed slots with the plan token, then starts with the same token', async () => {
+    mocks.query.mockResolvedValue(plan([offer(), offer({ role: 'planner', workspaceId: 'ws-2' })]));
+    const { result, start } = renderFlow();
+    await act(async () => result.current.requestStart());
+
+    await act(async () => result.current.dialogProps.onUseFavourites());
+
+    await waitFor(() =>
+      expect(start).toHaveBeenCalledWith({ appliedCount: 1, expectedTeam: TOKEN_A })
+    );
+    expect(mocks.apply).toHaveBeenCalledWith({
+      chatroomId: 'room-1',
+      mode: 'start',
+      expectedTeam: TOKEN_A,
+      reviewed: [
+        {
+          role: 'builder',
+          workspaceId: 'ws-1',
+          favourite: { agentHarness: 'opencode-sdk', model: 'gpt' },
+          expectedRequestId: 'req-1',
+        },
+        {
+          role: 'planner',
+          workspaceId: 'ws-2',
+          favourite: { agentHarness: 'opencode-sdk', model: 'gpt' },
+          expectedRequestId: 'req-1',
+        },
+      ],
     });
+  });
+
+  it('starts with the current configuration without applying', async () => {
+    mocks.query.mockResolvedValue(plan([offer()]));
+    const { result, start } = renderFlow();
+    await act(async () => result.current.requestStart());
+
+    await act(async () => result.current.dialogProps.onStartWithCurrent());
+
+    expect(start).toHaveBeenCalledWith({ appliedCount: 0, expectedTeam: TOKEN_A });
+    expect(mocks.apply).not.toHaveBeenCalled();
+  });
+
+  it('does not prompt on an immediate repeat after the backend reports no offers', async () => {
+    mocks.query.mockResolvedValueOnce(plan([offer()]));
+    const { result, start } = renderFlow();
+    await act(async () => result.current.requestStart());
+    await act(async () => result.current.dialogProps.onUseFavourites());
+    await waitFor(() => expect(result.current.phase).toBe('idle'));
+    vi.mocked(start).mockClear();
+    mocks.query.mockResolvedValueOnce(plan([]));
+
+    await act(async () => result.current.requestStart());
+
+    expect(result.current.phase).toBe('idle');
+    expect(mocks.apply).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledWith({ appliedCount: 0, expectedTeam: TOKEN_A });
+  });
+
+  it('falls back to starting without a token when the plan query errors', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mocks.query.mockRejectedValue(new Error('boom'));
+    const { result, phases, start } = renderFlow();
+
+    await act(async () => result.current.requestStart());
 
     expect(start).toHaveBeenCalledWith({ appliedCount: 0 });
     expect(phases).not.toContain('prompt');
@@ -321,36 +231,14 @@ describe('useStartAgentsWithFavorites', () => {
     warn.mockRestore();
   });
 
-  it('starts with the current configuration without prompting when a detail query errors', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    mocks.data = {
-      ...fixture(),
-      favorites: { 'm1|team_trio#role_builder': new Error('forbidden') },
-    };
-    const { result, phases, start } = renderFlow();
-
-    await act(async () => {
-      result.current.requestStart();
-    });
-
-    expect(start).toHaveBeenCalledTimes(1);
-    expect(start).toHaveBeenCalledWith({ appliedCount: 0 });
-    expect(phases).not.toContain('prompt');
-    expect(result.current.dialogProps.open).toBe(false);
-    expect(mocks.saveConfig).not.toHaveBeenCalled();
-    expect(warn).toHaveBeenCalledTimes(1);
-    warn.mockRestore();
-  });
-
-  it('falls back to starting without a prompt after the 4s timeout', async () => {
+  it('falls back after 4000 ms and suppresses a late plan result', async () => {
     vi.useFakeTimers();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    mocks.data = { ...fixture(), requests: {} };
-    const { result, phases, start } = renderFlow();
+    let resolve!: (value: unknown) => void;
+    mocks.query.mockReturnValue(new Promise((done) => (resolve = done)));
+    const { result, start } = renderFlow();
 
-    await act(async () => {
-      result.current.requestStart();
-    });
+    act(() => result.current.requestStart());
     expect(start).not.toHaveBeenCalled();
 
     await act(async () => {
@@ -363,20 +251,25 @@ describe('useStartAgentsWithFavorites', () => {
     });
     expect(start).toHaveBeenCalledTimes(1);
     expect(start).toHaveBeenCalledWith({ appliedCount: 0 });
-    expect(phases).not.toContain('prompt');
+
+    await act(async () => resolve(plan([offer()])));
+    await act(async () => {});
+
+    expect(result.current.phase).toBe('idle');
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(mocks.apply).not.toHaveBeenCalled();
     warn.mockRestore();
   });
 
-  it('clears the timer on unmount', async () => {
+  it('clears the timeout on unmount', async () => {
     vi.useFakeTimers();
-    mocks.data = { ...fixture(), requests: {} };
+    let resolve!: (value: unknown) => void;
+    mocks.query.mockReturnValue(new Promise((done) => (resolve = done)));
     const { result, start, unmount } = renderFlow();
 
-    await act(async () => {
-      result.current.requestStart();
-    });
+    act(() => result.current.requestStart());
     unmount();
-
+    await act(async () => resolve(plan([offer()])));
     await act(async () => {
       vi.advanceTimersByTime(4000);
     });
@@ -384,137 +277,222 @@ describe('useStartAgentsWithFavorites', () => {
     expect(start).not.toHaveBeenCalled();
   });
 
-  it('ignores requestStart while a start is still in flight', async () => {
-    mocks.data = matchingFixture();
-    let releaseStart!: () => void;
-    const start = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          releaseStart = resolve;
-        })
-    );
-    const { result } = renderFlow(start);
-
-    await act(async () => {
-      result.current.requestStart();
+  it('enters apply-error with the applied count and starts anyway with the same token', async () => {
+    mocks.query.mockResolvedValue(plan([offer(), offer({ role: 'planner', kind: 'configure' })]));
+    mocks.apply.mockResolvedValue({
+      outcome: 'complete',
+      appliedCount: 1,
+      slots: [
+        {
+          workspaceId: 'ws-1',
+          workspaceLabel: 'laptop:/repo',
+          role: 'builder',
+          outcome: 'saved',
+        },
+        {
+          workspaceId: 'ws-1',
+          workspaceLabel: 'laptop:/repo',
+          role: 'planner',
+          outcome: 'failed',
+          reason: { code: 'favourite_harness_unavailable', message: 'harness missing' },
+        },
+      ],
     });
-    expect(result.current.phase).toBe('starting');
-    expect(start).toHaveBeenCalledTimes(1);
+    const { result, start } = renderFlow();
+    await act(async () => result.current.requestStart());
+    await act(async () => result.current.dialogProps.onUseFavourites());
+
+    expect(result.current.phase).toBe('apply-error');
+    expect(result.current.dialogProps.failures).toEqual([
+      {
+        role: 'planner',
+        workspaceId: 'ws-1',
+        workspaceLabel: 'laptop:/repo',
+        message: 'harness missing',
+      },
+    ]);
+    expect(start).not.toHaveBeenCalled();
+
+    await act(async () => result.current.dialogProps.onStartAnyway());
+
+    expect(start).toHaveBeenCalledWith({ appliedCount: 1, expectedTeam: TOKEN_A });
+  });
+
+  it('enters apply-error when the apply call throws, then allows starting anyway', async () => {
+    mocks.query.mockResolvedValue(plan([offer()]));
+    mocks.apply.mockRejectedValue(new Error('network down'));
+    const { result, start } = renderFlow();
+    await act(async () => result.current.requestStart());
+    await act(async () => result.current.dialogProps.onUseFavourites());
+
+    expect(result.current.phase).toBe('apply-error');
+    expect(result.current.dialogProps.failures).toEqual([
+      {
+        role: 'builder',
+        workspaceId: 'ws-1',
+        workspaceLabel: 'laptop:/repo',
+        message: 'network down',
+      },
+    ]);
+
+    await act(async () => result.current.dialogProps.onStartAnyway());
+
+    expect(start).toHaveBeenCalledWith({ appliedCount: 0, expectedTeam: TOKEN_A });
+  });
+
+  it('enters stale-team, and Recheck re-runs the plan', async () => {
+    mocks.query.mockResolvedValueOnce(plan([offer()]));
+    mocks.apply.mockResolvedValueOnce({ outcome: 'stale_team', activeTeam: TOKEN_B });
+    const { result, start } = renderFlow();
+    await act(async () => result.current.requestStart());
+    await act(async () => result.current.dialogProps.onUseFavourites());
+
+    expect(result.current.phase).toBe('stale-team');
+    expect(result.current.dialogProps.open).toBe(true);
+
+    mocks.query.mockResolvedValueOnce(plan([]));
+    await act(async () => result.current.dialogProps.onRecheck());
+
+    await waitFor(() => expect(result.current.phase).toBe('idle'));
+    expect(start).toHaveBeenCalledWith({ appliedCount: 0, expectedTeam: TOKEN_A });
+    expect(mocks.query).toHaveBeenCalledTimes(2);
+  });
+
+  it('calls onAttemptStart at every attempt, including recheck', async () => {
+    const onAttemptStart = vi.fn();
+    mocks.query.mockResolvedValueOnce(plan([offer()]));
+    mocks.apply.mockResolvedValueOnce({ outcome: 'stale_team', activeTeam: TOKEN_B });
+    const { result } = renderFlow(vi.fn().mockResolvedValue(undefined), onAttemptStart);
+    await act(async () => result.current.requestStart());
+    await act(async () => result.current.dialogProps.onUseFavourites());
+
+    mocks.query.mockResolvedValueOnce(plan([offer()]));
+    await act(async () => result.current.dialogProps.onRecheck());
+    await waitFor(() => expect(result.current.phase).toBe('prompt'));
+
+    expect(onAttemptStart).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores a second request while a check is in flight', async () => {
+    let resolve!: (value: unknown) => void;
+    mocks.query.mockReturnValue(new Promise((done) => (resolve = done)));
+    const { result } = renderFlow();
 
     act(() => {
       result.current.requestStart();
+      result.current.requestStart();
     });
-    expect(result.current.phase).toBe('starting');
-    expect(start).toHaveBeenCalledTimes(1);
 
-    await act(async () => {
-      releaseStart();
-    });
-    expect(result.current.phase).toBe('idle');
-    expect(start).toHaveBeenCalledTimes(1);
+    expect(mocks.query).toHaveBeenCalledTimes(1);
+    await act(async () => resolve(plan([])));
   });
 
-  it('returns to idle, logs once, and never rejects unhandled when start rejects', async () => {
+  it('cancel returns to idle without applying or starting', async () => {
+    mocks.query.mockResolvedValue(plan([offer()]));
+    const { result, start } = renderFlow();
+    await act(async () => result.current.requestStart());
+
+    await act(async () => result.current.dialogProps.onCancel());
+
+    expect(result.current.phase).toBe('idle');
+    expect(result.current.dialogProps.open).toBe(false);
+    expect(mocks.apply).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('ignores a late plan result after the chatroom changes', async () => {
+    let resolve!: (value: unknown) => void;
+    mocks.query.mockReturnValue(new Promise((done) => (resolve = done)));
+    const start = vi.fn().mockResolvedValue(undefined);
+    const { result, rerender } = renderHook(
+      ({ chatroomId }: { chatroomId: string }) => {
+        const flow = useStartAgentsWithFavorites({ chatroomId, start });
+        return flow;
+      },
+      { initialProps: { chatroomId: 'room-1' } }
+    );
+    act(() => result.current.requestStart());
+    rerender({ chatroomId: 'room-2' });
+
+    await act(async () => resolve(plan([offer()])));
+    await act(async () => {});
+
+    expect(result.current.phase).toBe('idle');
+    expect(mocks.apply).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('does not start when the apply resolves after unmount', async () => {
+    mocks.query.mockResolvedValue(plan([offer()]));
+    let resolveApply!: (value: unknown) => void;
+    mocks.apply.mockReturnValue(new Promise((done) => (resolveApply = done)));
+    const { result, start, unmount } = renderFlow();
+    await act(async () => result.current.requestStart());
+    expect(result.current.phase).toBe('prompt');
+
+    act(() => {
+      void result.current.dialogProps.onUseFavourites();
+    });
+    unmount();
+
+    await act(async () =>
+      resolveApply({
+        outcome: 'complete',
+        appliedCount: 1,
+        slots: [
+          {
+            workspaceId: 'ws-1',
+            workspaceLabel: 'laptop:/repo',
+            role: 'builder',
+            outcome: 'saved',
+          },
+        ],
+      })
+    );
+    await act(async () => {});
+
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('does not start when the apply rejects after the chatroom changes', async () => {
+    mocks.query.mockResolvedValue(plan([offer()]));
+    let rejectApply!: (error: unknown) => void;
+    mocks.apply.mockReturnValue(new Promise((_, reject) => (rejectApply = reject)));
+    const start = vi.fn().mockResolvedValue(undefined);
+    const { result, rerender } = renderHook(
+      ({ chatroomId }: { chatroomId: string }) => {
+        const flow = useStartAgentsWithFavorites({ chatroomId, start });
+        return flow;
+      },
+      { initialProps: { chatroomId: 'room-1' } }
+    );
+    await act(async () => result.current.requestStart());
+    expect(result.current.phase).toBe('prompt');
+
+    act(() => {
+      void result.current.dialogProps.onUseFavourites();
+    });
+    rerender({ chatroomId: 'room-2' });
+
+    await act(async () => rejectApply(new Error('network down')));
+    await act(async () => {});
+
+    expect(result.current.phase).toBe('idle');
+    expect(result.current.dialogProps.failures).toEqual([]);
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('returns to idle and logs when the start action rejects', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const unhandled = vi.fn();
-    process.on('unhandledRejection', unhandled);
-    mocks.data = matchingFixture();
+    mocks.query.mockResolvedValue(plan([]));
     const start = vi.fn().mockRejectedValue(new Error('start failed'));
     const { result } = renderFlow(start);
 
-    await act(async () => {
-      result.current.requestStart();
-    });
-    // Let Node deliver any unhandledRejection event before asserting on it.
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
+    await act(async () => result.current.requestStart());
 
     expect(start).toHaveBeenCalledTimes(1);
     expect(result.current.phase).toBe('idle');
     expect(error).toHaveBeenCalledTimes(1);
-    expect(unhandled).not.toHaveBeenCalled();
-    process.off('unhandledRejection', unhandled);
     error.mockRestore();
-  });
-
-  it('reports busy while checking', async () => {
-    vi.useFakeTimers();
-    mocks.data = { ...fixture(), requests: {} };
-    const { result, unmount } = renderFlow();
-
-    await act(async () => {
-      result.current.requestStart();
-    });
-
-    expect(result.current.phase).toBe('checking');
-    expect(result.current.isBusy).toBe(true);
-    unmount();
-  });
-
-  it('never prompts for a running role', async () => {
-    mocks.data = { ...fixture(), status: [{ role: 'builder', isRunning: true }] };
-    const { result, phases, start } = renderFlow();
-
-    await act(async () => {
-      result.current.requestStart();
-    });
-
-    expect(start).toHaveBeenCalledWith({ appliedCount: 0 });
-    expect(phases).not.toContain('prompt');
-  });
-
-  it('passes one shared map to useQueries on every idle render', () => {
-    const { rerender } = renderFlow();
-    mocks.queryMaps = [];
-
-    rerender();
-    rerender();
-
-    expect(mocks.queryMaps.length).toBeGreaterThanOrEqual(2);
-    expect(new Set(mocks.queryMaps).size).toBe(1);
-  });
-
-  it('keeps each active query map stable across renders while the check is pending', () => {
-    mocks.data = {}; // core stage pending: no structure, workspaces or status yet
-    const { result, rerender } = renderFlow();
-    act(() => result.current.requestStart());
-    expect(result.current.phase).toBe('checking');
-    mocks.queryMaps = [];
-
-    rerender();
-    // Core map has three keys; the detail stage is still the idle map.
-    expect(mocks.queryCalls.slice(-2)).toEqual([3, 0]);
-    const first = [...mocks.queryMaps];
-    mocks.queryMaps = [];
-    rerender();
-
-    expect(first.length).toBeGreaterThan(0);
-    expect(mocks.queryMaps).toHaveLength(first.length);
-    mocks.queryMaps.forEach((map, index) => expect(map).toBe(first[index]));
-  });
-
-  it('keeps the detail query map stable across renders while the detail stage is pending', () => {
-    mocks.data = {
-      ...fixture(),
-      capabilities: undefined,
-      favorites: undefined,
-      requests: undefined,
-    };
-    const { result, rerender } = renderFlow();
-    act(() => result.current.requestStart());
-    expect(result.current.phase).toBe('checking');
-    mocks.queryMaps = [];
-
-    rerender();
-    // Core is ready; the detail map has three keys, all still pending.
-    expect(mocks.queryCalls.slice(-2)).toEqual([3, 3]);
-    const first = [...mocks.queryMaps];
-    mocks.queryMaps = [];
-    rerender();
-
-    expect(first.length).toBeGreaterThan(0);
-    expect(mocks.queryMaps).toHaveLength(first.length);
-    mocks.queryMaps.forEach((map, index) => expect(map).toBe(first[index]));
   });
 });

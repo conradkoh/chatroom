@@ -1,8 +1,7 @@
 'use client';
 
-import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { Check, ChevronDown } from 'lucide-react';
-import { memo, useState } from 'react';
+import { memo, useState, type RefObject } from 'react';
 
 import type { TeamConfigEntry } from '../../hooks/use-team-configs';
 import {
@@ -21,6 +20,10 @@ export interface TeamSelectorDropdownProps {
   defaultTeamId: string;
   teams: readonly TeamConfigEntry[];
   onTeamChange: (team: TeamConfigEntry) => void | Promise<void>;
+  /** The trigger button, so a closed confirmation can return focus to it. */
+  triggerRef?: RefObject<HTMLButtonElement | null>;
+  /** Busy while the guarded switch checks or commits. */
+  disabled?: boolean;
 }
 
 /** Team picker — lives in its own row below the Agents header. Styled like AgentControls selects. */
@@ -30,6 +33,8 @@ export const TeamSelectorDropdown = memo(function TeamSelectorDropdown({
   defaultTeamId,
   teams,
   onTeamChange,
+  triggerRef,
+  disabled = false,
 }: TeamSelectorDropdownProps) {
   const activeTeamId = teamId || defaultTeamId;
   const [open, setOpen] = useState(false);
@@ -50,8 +55,11 @@ export const TeamSelectorDropdown = memo(function TeamSelectorDropdown({
       contentClassName="w-72"
       trigger={
         <button
+          ref={triggerRef}
           type="button"
-          className="w-full bg-chatroom-bg-tertiary border border-chatroom-border text-[10px] font-bold uppercase tracking-wider text-chatroom-text-primary px-2 py-1.5 h-auto hover:border-chatroom-border-strong focus:outline-none focus:border-chatroom-accent flex items-center justify-between"
+          disabled={disabled}
+          aria-busy={disabled}
+          className="w-full bg-chatroom-bg-tertiary border border-chatroom-border text-[10px] font-bold uppercase tracking-wider text-chatroom-text-primary px-2 py-1.5 h-auto hover:border-chatroom-border-strong focus:outline-none focus:border-chatroom-accent flex items-center justify-between disabled:opacity-50 disabled:cursor-not-allowed"
           title="Switch team"
         >
           <span className="truncate">{teamName}</span>
@@ -72,13 +80,12 @@ export const TeamSelectorDropdown = memo(function TeamSelectorDropdown({
                 type="button"
                 role="option"
                 aria-selected={isActive}
-                onClick={async () => {
-                  if (isActive) {
-                    handleOpenChange(false);
-                    return;
-                  }
-                  await onTeamChange(teamData);
+                onClick={() => {
+                  // Close the popover/drawer first: no picker may sit under the confirmation.
                   handleOpenChange(false);
+                  if (isActive) return;
+                  // Fire-and-forget: the guarded controller owns busy, error and the dialog.
+                  onTeamChange(teamData);
                 }}
                 className={cn(
                   'w-full text-left px-3 py-2.5 border-b border-chatroom-border last:border-b-0 transition-colors duration-100 flex items-center justify-between',
@@ -104,17 +111,3 @@ export const TeamSelectorDropdown = memo(function TeamSelectorDropdown({
     </ResponsivePickerShell>
   );
 });
-
-/** Builds the updateTeam mutation args from a team config entry. */
-export function teamConfigToUpdateArgs(
-  chatroomId: string,
-  team: TeamConfigEntry
-): {
-  chatroomId: Id<'chatroom_rooms'>;
-  teamStructureId: string;
-} {
-  return {
-    chatroomId: chatroomId as Id<'chatroom_rooms'>,
-    teamStructureId: team.id,
-  };
-}

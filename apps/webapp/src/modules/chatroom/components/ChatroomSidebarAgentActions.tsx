@@ -177,7 +177,6 @@ function runSidebarAgentAction(
     })
     .finally(() => setBusy(false));
 }
-
 export const ChatroomSidebarAgentActions = memo(function ChatroomSidebarAgentActions({
   chatroomId,
   canStop,
@@ -194,9 +193,16 @@ export const ChatroomSidebarAgentActions = memo(function ChatroomSidebarAgentAct
 
   // Runs after the favourites check resolves or is skipped. The controller does not catch errors, so this does.
   const start = useCallback(
-    async ({ appliedCount }: { appliedCount: number }) => {
+    async ({
+      appliedCount,
+      expectedTeam,
+    }: {
+      appliedCount: number;
+      expectedTeam?: Parameters<typeof startAgents>[1];
+    }) => {
       try {
-        report(describeAgentOperation(await startAgents(id), 'start', appliedCount));
+        const result = await startAgents(id, expectedTeam);
+        report(describeAgentOperation(result, 'start', appliedCount, result.startReport));
       } catch (error) {
         report({
           tone: 'error',
@@ -208,6 +214,7 @@ export const ChatroomSidebarAgentActions = memo(function ChatroomSidebarAgentAct
   );
   const { phase, isBusy, requestStart, dialogProps } = useStartAgentsWithFavorites({
     chatroomId,
+    onAttemptStart: () => report(null),
     start,
   });
 
@@ -227,10 +234,9 @@ export const ChatroomSidebarAgentActions = memo(function ChatroomSidebarAgentAct
     (event: React.MouseEvent) => {
       event.stopPropagation();
       event.preventDefault();
-      report(null);
       requestStart();
     },
-    [report, requestStart]
+    [requestStart]
   );
 
   const handleRestart = useCallback(

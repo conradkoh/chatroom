@@ -25,6 +25,12 @@ export const workspaceAgentConfigInboxEventValidator = v.object({
   agentHarness: v.string(),
   model: v.string(),
   workingDir: v.string(),
+  /**
+   * Exact workspace slot identity (`machine|chatroom|normalized role|normalized
+   * directory`). Optional because events written before this field existed have
+   * no key; readers use a bounded legacy fallback for those rows.
+   */
+  slotKey: v.optional(v.string()),
   status: workspaceAgentConfigInboxStatusValidator,
   createdAt: v.number(),
   processedAt: v.optional(v.number()),

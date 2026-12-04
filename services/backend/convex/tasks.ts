@@ -22,6 +22,7 @@ import {
   withMarkdownContent,
 } from '../src/domain/entities/markdown-content';
 import { getTeamEntryPoint } from '../src/domain/entities/team';
+import { assertTeamSwitchStopComplete } from '../src/domain/usecase/agent/team-switch-stop';
 import { writeWorkspaceTaskInboxEvent } from '../src/domain/usecase/machine/write-workspace-task-inbox-event';
 import { acknowledgePendingTask } from '../src/domain/usecase/task/acknowledge-pending-task';
 import {
@@ -209,6 +210,10 @@ export const claimTask = mutation({
   handler: async (ctx, args) => {
     // Validate session and check chatroom access (chatroom not needed)
     await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
+
+    // A room that still owes the previous team's stop cannot hand work to an
+    // old process, including an idempotent re-claim of an already-held task.
+    await assertTeamSwitchStopComplete(ctx, args.chatroomId);
 
     const rawChatroom = await ctx.db.get('chatroom_rooms', args.chatroomId);
     if (!rawChatroom) {

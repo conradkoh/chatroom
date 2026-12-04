@@ -5,30 +5,78 @@ import { describe, expect, it, vi } from 'vitest';
 import { createAgentLifecycleOutboxRegistry } from './agent-lifecycle-outbox.js';
 import { openDurableFifoQueueStore } from './lib/durable-fifo-queue-store.js';
 import { resolveOutboxDbPath } from './outbox-db-path.js';
-import type { AgentLifecycleFact } from '../../domain/entities/agent-lifecycle-fact.js';
+import type { LifecycleOutboxOrder } from './outbox-order.js';
+import type { Id } from '../../../api.js';
+import type {
+  AgentLifecycleFact,
+  DecodedAgentLifecycleFact,
+} from '../../domain/entities/agent-lifecycle-fact.js';
 
-const fact = (role: string): AgentLifecycleFact => ({
+const snapshotId = 'fixture-snapshot' as Id<'chatroom_agentLastSentLaunchRequests'>;
+const workspaceId = 'fixture-workspace' as Id<'chatroom_workspaces'>;
+
+/** A current producer fact: explicit configuration with an exact binding. */
+const currentFact = (role: string): AgentLifecycleFact => ({
   kind: 'spawned',
   chatroomId: 'room',
   role,
   pid: 1,
+  configuration: {
+    agentHarness: 'opencode-sdk',
+    model: 'fixture-model',
+    workingDir: '/workspace/fixture',
+    binding: { snapshotId, requestId: 'fixture-request', workspaceId },
+  },
   revisionKey: `${role}:1`,
-  emittedAt: Date.now(),
+  emittedAt: 1_000,
+});
+
+const legacySpawnFact = (): DecodedAgentLifecycleFact => ({
+  kind: 'spawned',
+  chatroomId: 'room',
+  role: 'builder',
+  pid: 1,
+  model: 'legacy-model',
+  revisionKey: 'builder:legacy',
+  emittedAt: 500,
 });
 
 describe('agent lifecycle outbox', () => {
   it('replays durable facts after restart without another enqueue or explicit flush', async () => {
     const machineId = `test-auto-replay-${Date.now()}-${Math.random()}`;
     const key = 'machine:room:builder';
-    const send = vi.fn(() => new Promise<{ success: true }>(() => {}));
+    const delivered: { fact: DecodedAgentLifecycleFact; order?: LifecycleOutboxOrder }[] = [];
+    const send = vi.fn((fact: DecodedAgentLifecycleFact, order?: LifecycleOutboxOrder) => {
+      delivered.push({ fact, ...(order === undefined ? {} : { order }) });
+      return new Promise<{ success: true }>(() => {});
+    });
     const registry = createAgentLifecycleOutboxRegistry(machineId, () => send);
-    await expect(registry.enqueue(key, fact('builder'))).resolves.toEqual({ success: true });
+    await expect(registry.enqueue(key, currentFact('builder'))).resolves.toEqual({ success: true });
     await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+    const first = delivered[0];
     await registry.stopAll();
-    const recoveredSend = vi.fn(async () => ({ success: true as const }));
+
+    const recoveredSend = vi.fn(
+      async (fact: DecodedAgentLifecycleFact, order?: LifecycleOutboxOrder) => {
+        delivered.push({ fact, ...(order === undefined ? {} : { order }) });
+        return { success: true as const };
+      }
+    );
     const recovered = createAgentLifecycleOutboxRegistry(machineId, () => recoveredSend);
     await vi.waitFor(() => expect(recoveredSend).toHaveBeenCalledOnce());
     await recovered.stopAll();
+
+    // The durable replay preserves the exact nested binding, revision, journal and sequence.
+    const replayed = delivered[1];
+    expect(replayed.fact).toEqual(first.fact);
+    expect(replayed.fact).toMatchObject({
+      kind: 'spawned',
+      revisionKey: 'builder:1',
+      configuration: {
+        binding: { snapshotId, requestId: 'fixture-request', workspaceId },
+      },
+    });
+    expect(replayed.order).toEqual(first.order);
     const store = openDurableFifoQueueStore(resolveOutboxDbPath(machineId, 'agent-lifecycle'));
     expect(store.listPendingForRecovery(key)).toEqual([]);
     store.close();
@@ -36,24 +84,34 @@ describe('agent lifecycle outbox', () => {
 
   it.each([
     { kind: 'obsolete' },
-    { ...fact('builder'), pid: 'not-a-number' },
-    { ...fact('builder'), obsoleteField: 'old-schema' },
+    { ...currentFact('builder'), pid: 'not-a-number' },
+    { ...currentFact('builder'), obsoleteField: 'old-schema' },
+    { ...currentFact('builder'), configuration: { agentHarness: 'opencode-sdk' } },
   ])(
     'quarantines an unsupported persisted schema and delivers its successor: %j',
     async (invalid) => {
       const machineId = `test-invalid-${Date.now()}-${Math.random()}`;
       const path = resolveOutboxDbPath(machineId, 'agent-lifecycle');
       const key = 'machine:room:builder';
+      const successor = currentFact('builder');
       const store = openDurableFifoQueueStore(path);
       store.enqueue(key, JSON.stringify(invalid));
-      store.enqueue(key, JSON.stringify(fact('builder')));
+      store.enqueue(key, JSON.stringify(successor));
       store.close();
-      const send = vi.fn(async () => ({ success: true as const }));
+      const received: { fact: DecodedAgentLifecycleFact; order?: LifecycleOutboxOrder }[] = [];
+      const send = vi.fn(async (fact: DecodedAgentLifecycleFact, order?: LifecycleOutboxOrder) => {
+        received.push({ fact, ...(order === undefined ? {} : { order }) });
+        return { success: true as const };
+      });
       const registry = createAgentLifecycleOutboxRegistry(machineId, () => send, {
         logger: { error: vi.fn() },
       });
       await registry.flushNow();
       expect(send).toHaveBeenCalledOnce();
+      // The successor is delivered exactly, at a positive causal position.
+      expect(received[0].fact).toEqual(successor);
+      expect(received[0].order?.journalId.length).toBeGreaterThan(0);
+      expect(received[0].order?.sequence).toBeGreaterThan(0);
       await registry.stopAll();
       const db = new DatabaseSync(path);
       expect(db.prepare('SELECT status, payload_json FROM fifo_outbox_entries').all()).toEqual([
@@ -69,8 +127,8 @@ describe('agent lifecycle outbox', () => {
       () => send
     );
     await Promise.all([
-      registry.enqueue('machine:room:builder', fact('builder')),
-      registry.enqueue('machine:room:planner', fact('planner')),
+      registry.enqueue('machine:room:builder', currentFact('builder')),
+      registry.enqueue('machine:room:planner', currentFact('planner')),
     ]);
     await registry.flushNow();
     expect(send).toHaveBeenCalledTimes(2);
@@ -108,7 +166,7 @@ describe('agent lifecycle outbox', () => {
         return { success: true };
       }
     );
-    const result = registry.enqueue('machine:room:builder', fact('builder'));
+    const result = registry.enqueue('machine:room:builder', currentFact('builder'));
     await expect(result).resolves.toEqual({ success: true });
     await vi.runOnlyPendingTimersAsync();
     expect(attempts).toBe(1);
@@ -135,7 +193,7 @@ describe('agent lifecycle outbox', () => {
     store.enqueue('machine:room:builder', JSON.stringify(legacyFact));
     store.close();
 
-    const send = vi.fn(async (item: AgentLifecycleFact) => {
+    const send = vi.fn(async (item: DecodedAgentLifecycleFact) => {
       expect(item).not.toHaveProperty('sessionId');
       expect(item).not.toHaveProperty('machineId');
       return { success: true as const };
@@ -146,11 +204,59 @@ describe('agent lifecycle outbox', () => {
     await registry.stopAll();
   });
 
+  it('replays a persisted legacy spawn with its original top-level model and order', async () => {
+    const machineId = `test-legacy-spawn-${Date.now()}-${Math.random()}`;
+    const key = 'machine:room:builder';
+    const path = resolveOutboxDbPath(machineId, 'agent-lifecycle');
+    const legacy = legacySpawnFact();
+    const store = openDurableFifoQueueStore(path);
+    const journalId = store.getOrCreateJournalId();
+    const sequence = store.enqueue(key, JSON.stringify(legacy));
+    store.close();
+
+    const received: { fact: DecodedAgentLifecycleFact; order?: LifecycleOutboxOrder }[] = [];
+    const registry = createAgentLifecycleOutboxRegistry(machineId, () => async (fact, order) => {
+      received.push({ fact, ...(order === undefined ? {} : { order }) });
+      return { success: true as const };
+    });
+    await registry.flushNow();
+    await registry.stopAll();
+
+    expect(received).toEqual([{ fact: legacy, order: { journalId, sequence } }]);
+  });
+
+  it('rejects a configuration-less producer fact at both public enqueue methods', async () => {
+    const machineId = `test-configless-${Date.now()}-${Math.random()}`;
+    const key = 'machine:room:builder';
+    const send = vi.fn(async () => ({ success: true as const }));
+    const registry = createAgentLifecycleOutboxRegistry(machineId, () => send);
+    const configurationless = {
+      kind: 'spawned' as const,
+      chatroomId: 'room',
+      role: 'builder',
+      pid: 9,
+      model: 'legacy-model',
+      revisionKey: 'builder:legacy',
+      emittedAt: 500,
+    };
+
+    // @ts-expect-error current producer facts require configuration
+    await expect(registry.enqueue(key, configurationless)).rejects.toThrow();
+    // @ts-expect-error current producer facts require configuration
+    await expect(registry.enqueueAndWait(key, configurationless)).rejects.toThrow();
+
+    expect(send).not.toHaveBeenCalled();
+    const store = openDurableFifoQueueStore(resolveOutboxDbPath(machineId, 'agent-lifecycle'));
+    expect(store.listPendingForRecovery(key)).toEqual([]);
+    store.close();
+    await registry.stopAll();
+  });
+
   it('replays a persisted fact after reconnect and acknowledges it only after delivery', async () => {
     const machineId = `test-reconnect-${Date.now()}-${Math.random()}`;
     const key = 'machine:room:builder';
     const store = openDurableFifoQueueStore(resolveOutboxDbPath(machineId, 'agent-lifecycle'));
-    store.enqueue(key, JSON.stringify(fact('builder')));
+    store.enqueue(key, JSON.stringify(currentFact('builder')));
     store.close();
 
     const send = vi.fn(async () => ({ success: true as const }));
@@ -162,5 +268,109 @@ describe('agent lifecycle outbox', () => {
     const reopened = openDurableFifoQueueStore(resolveOutboxDbPath(machineId, 'agent-lifecycle'));
     expect(reopened.listPendingForRecovery(key)).toEqual([]);
     reopened.close();
+  });
+});
+
+describe('agent lifecycle outbox causal order', () => {
+  it('materializes one stable journal and a strictly increasing durable sequence across keys', async () => {
+    const machineId = `test-order-${Date.now()}-${Math.random()}`;
+    const received: { key: string; order?: { journalId: string; sequence: number } }[] = [];
+    const registry = createAgentLifecycleOutboxRegistry(
+      machineId,
+      (key) => async (_fact, order) => {
+        received.push({ key, ...(order ? { order } : {}) });
+        return { success: true as const };
+      }
+    );
+    await registry.enqueue('machine:room:builder', {
+      ...currentFact('builder'),
+      emittedAt: 500,
+    });
+    await registry.enqueue('machine:room:planner', {
+      ...currentFact('planner'),
+      emittedAt: 400,
+    });
+    await registry.flushNow();
+    await registry.stopAll();
+
+    expect(received).toHaveLength(2);
+    expect(received[0].order?.journalId).toBe(received[1].order?.journalId);
+    expect(received[0].order!.sequence).toBeLessThan(received[1].order!.sequence);
+    // A wall-clock rollback cannot lower the durable position.
+    expect(received[1].order!.sequence).toBeGreaterThan(received[0].order!.sequence);
+  });
+
+  it('keeps the journal id across a process reopen', async () => {
+    const machineId = `test-order-reopen-${Date.now()}-${Math.random()}`;
+    const path = resolveOutboxDbPath(machineId, 'agent-lifecycle');
+    const first = openDurableFifoQueueStore(path);
+    const journalId = first.getOrCreateJournalId();
+    first.close();
+    const second = openDurableFifoQueueStore(path);
+    expect(second.getOrCreateJournalId()).toBe(journalId);
+    second.close();
+  });
+
+  it('keeps the persisted payload bytes unchanged when attaching the order', async () => {
+    const machineId = `test-order-bytes-${Date.now()}-${Math.random()}`;
+    const path = resolveOutboxDbPath(machineId, 'agent-lifecycle');
+    const store = openDurableFifoQueueStore(path);
+    const payload = JSON.stringify(currentFact('builder'));
+    store.enqueue('machine:room:builder', payload);
+    store.close();
+
+    const received: { order?: { sequence: number } }[] = [];
+    const registry = createAgentLifecycleOutboxRegistry(machineId, () => async (_fact, order) => {
+      received.push({ ...(order ? { order } : {}) });
+      return { success: true as const };
+    });
+    await registry.flushNow();
+    await registry.stopAll();
+    expect(received[0].order?.sequence).toBeGreaterThan(0);
+    // The row is delivered (deleted) and was never rewritten to carry the order.
+    const db = new DatabaseSync(path);
+    expect(db.prepare('SELECT payload_json FROM fifo_outbox_entries').all()).toEqual([]);
+    db.close();
+  });
+
+  it('keeps the same position on retry', async () => {
+    const machineId = `test-order-retry-${Date.now()}-${Math.random()}`;
+    const positions: number[] = [];
+    let attempts = 0;
+    const registry = createAgentLifecycleOutboxRegistry(machineId, () => async (_fact, order) => {
+      positions.push(order?.sequence ?? -1);
+      attempts++;
+      if (attempts === 1) throw new Error('transient');
+      return { success: true as const };
+    });
+    await registry.enqueue('machine:room:builder', currentFact('builder'));
+    await expect(registry.flushNow()).rejects.toThrow('transient');
+    await registry.flushNow();
+    await registry.stopAll();
+    expect(positions).toHaveLength(2);
+    expect(positions[0]).toBe(positions[1]);
+  });
+
+  it('gives a direct heartbeat the same journal position at the sender', async () => {
+    const machineId = `test-order-heartbeat-${Date.now()}-${Math.random()}`;
+    const orders: { journalId: string; sequence: number }[] = [];
+    const registry = createAgentLifecycleOutboxRegistry(machineId, () => async (_fact, order) => {
+      if (order) orders.push(order);
+      return { success: true as const };
+    });
+    const heartbeat: AgentLifecycleFact = {
+      kind: 'activity',
+      chatroomId: 'room',
+      role: 'builder',
+      action: 'get-next-task:started',
+      revisionKey: 'heartbeat:1',
+      emittedAt: 100,
+    };
+    await registry.enqueue('machine:room:builder', heartbeat);
+    await registry.flushNow();
+    await registry.stopAll();
+    expect(orders).toHaveLength(1);
+    expect(orders[0].journalId.length).toBeGreaterThan(0);
+    expect(orders[0].sequence).toBeGreaterThan(0);
   });
 });

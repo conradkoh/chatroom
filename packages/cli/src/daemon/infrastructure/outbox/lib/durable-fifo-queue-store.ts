@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -11,6 +12,12 @@ export type DurableFifoQueueEntry = {
   attempts: number;
 };
 export type DurableFifoQueueStore = {
+  /**
+   * Stable random identifier for this durable queue's lifecycle journal.
+   * Inserted once under `schema_meta` and preserved across process restarts so
+   * a reader can compare causal positions within the same journal.
+   */
+  getOrCreateJournalId(): string;
   enqueue(key: string, payloadJson: string): number;
   claimNextBatch(key: string, limit: number): DurableFifoQueueEntry[];
   markDone(id: number): void;
@@ -30,6 +37,21 @@ export function openDurableFifoQueueStore(dbPath: string): DurableFifoQueueStore
     "UPDATE fifo_outbox_entries SET status='pending', updated_at=? WHERE status='in_flight'"
   ).run(Date.now());
   return {
+    getOrCreateJournalId: () => {
+      const existing = db
+        .prepare("SELECT value FROM schema_meta WHERE key='lifecycle_journal_id'")
+        .get() as { value: string } | undefined;
+      if (existing) return existing.value;
+      const journalId = randomUUID();
+      db.prepare(
+        "INSERT OR IGNORE INTO schema_meta(key,value) VALUES('lifecycle_journal_id',?)"
+      ).run(journalId);
+      return (
+        db.prepare("SELECT value FROM schema_meta WHERE key='lifecycle_journal_id'").get() as {
+          value: string;
+        }
+      ).value;
+    },
     enqueue: (key, payloadJson) => {
       const now = Date.now();
       return Number(

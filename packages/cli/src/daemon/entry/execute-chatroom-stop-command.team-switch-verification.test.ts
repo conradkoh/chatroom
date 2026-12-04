@@ -1,0 +1,322 @@
+/**
+ * Regression: a marked team-switch stop stops a live in-memory slot, then runs
+ * strict discovery again. Before the fix, `resetSlotAfterStop` left `harness` on
+ * the idle slot, so strict discovery threw `invalid in-memory stop descriptor`
+ * and the `chatroom_shutdown_complete` proof was never enqueued.
+ *
+ * This is the end-to-end seam: the claimed stop adapter drives the real process
+ * manager and the real stop pipeline, with fakes only at ports (harness service,
+ * OS process table, persistence, lifecycle outbox, native delivery).
+ */
+import type { LaunchBinding } from '@workspace/backend/convex/validators/agent_lifecycle_fact.js';
+import { AgentStartReasonCode } from '@workspace/backend/src/domain/entities/agent.js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { executeClaimedChatroomStopCommand } from './execute-chatroom-stop-command.js';
+import type { Id } from '../../api.js';
+import type { ClaimedStopCommand } from '../infrastructure/convex/subscribers/machine-command-inbox.js';
+import type { RemoteAgentService } from '../infrastructure/local/harness/services/remote-agent-service.js';
+import {
+  AgentProcessManager,
+  type AgentProcessManagerDeps,
+  type AgentProcessManagerService,
+  type AgentWorkManager,
+  isChatroomStopScopeActive,
+  resetChatroomScopeBarrierForTests,
+} from '../services/agent-process-service/index.js';
+import type { TaskService } from '../services/service-interfaces.js';
+
+const ROOM = 'room-1';
+const ROOM_ID = ROOM as Id<'chatroom_rooms'>;
+const ROLE = 'builder';
+const PID = 4242;
+const LAUNCH_BINDING: LaunchBinding = {
+  snapshotId: 'snapshot-team-switch' as Id<'chatroom_agentLastSentLaunchRequests'>,
+  requestId: 'request-team-switch',
+  workspaceId: 'workspace-team-switch' as Id<'chatroom_workspaces'>,
+};
+
+type PersistedProcess = { role: string; pid: number; workingDir: string };
+
+function markedClaim(overrides: Partial<ClaimedStopCommand> = {}): ClaimedStopCommand {
+  return {
+    commandId: 'switch-command',
+    machineId: 'machine-1',
+    deadline: Date.now() + 60_000,
+    timestamp: Date.now(),
+    type: 'agent.stop',
+    chatroomId: ROOM_ID,
+    teamSwitchChatroomId: ROOM_ID,
+    ...overrides,
+  } as ClaimedStopCommand;
+}
+
+function isShutdownCompleteFact(fact: unknown): fact is { kind: 'chatroom_shutdown_complete' } {
+  return (
+    typeof fact === 'object' &&
+    fact !== null &&
+    'kind' in fact &&
+    fact.kind === 'chatroom_shutdown_complete'
+  );
+}
+
+function setup(options: { persisted?: PersistedProcess[] } = {}) {
+  const persisted = options.persisted ?? [];
+  const alive = new Set<number>([PID, ...persisted.map((entry) => entry.pid)]);
+  const events: string[] = [];
+  const completionStates: number[][] = [];
+  let authorizeStart = true;
+
+  const harnessService = {
+    id: 'opencode-sdk',
+    displayName: 'OpenCode',
+    command: 'opencode',
+    isInstalled: vi.fn(async () => true),
+    getVersion: vi.fn(async () => ({ version: '1.0.0', major: 1 })),
+    listModels: vi.fn(async () => []),
+    spawn: vi.fn(async () => {
+      alive.add(PID);
+      return { pid: PID, onExit: vi.fn(), onOutput: vi.fn(), onAgentEnd: vi.fn() };
+    }),
+    stop: vi.fn(async (pid: number) => {
+      alive.delete(pid);
+      events.push(`stopped:${pid}`);
+    }),
+    isAlive: vi.fn((pid: number) => alive.has(pid)),
+    getTrackedProcesses: vi.fn(() => []),
+    untrack: vi.fn(),
+  } satisfies RemoteAgentService;
+
+  const processes = {
+    kill: vi.fn((pid: number, signal?: number | string) => {
+      if (signal === 0 && !alive.has(pid)) {
+        const error = new Error('ESRCH') as NodeJS.ErrnoException;
+        error.code = 'ESRCH';
+        throw error;
+      }
+    }),
+  } satisfies AgentProcessManagerDeps['processes'];
+
+  const lifecycleEnqueue = vi.fn(async (fact: unknown) => {
+    if (isShutdownCompleteFact(fact)) {
+      events.push('completed');
+      completionStates.push([...alive]);
+    }
+    return { success: true as const };
+  });
+
+  const persistence = {
+    persistAgentPid: vi.fn(async () => {}),
+    clearAgentPid: vi.fn(async () => {}),
+    listAgentEntries: vi.fn(async () =>
+      persisted
+        .filter((entry) => alive.has(entry.pid))
+        .map((entry) => ({
+          chatroomId: ROOM,
+          role: entry.role,
+          entry: { pid: entry.pid, harness: 'opencode-sdk' as const, workingDir: entry.workingDir },
+        }))
+    ),
+  } satisfies AgentProcessManagerDeps['persistence'];
+
+  const deps = {
+    lifecycleOutbox: { enqueue: lifecycleEnqueue },
+    logEvent: vi.fn(async () => {}),
+    agentServices: new Map([['opencode-sdk', harnessService]]),
+    backend: {
+      query: vi.fn(async () => ({
+        prompt: true,
+        rolePrompt: 'You are a builder',
+        initialMessage: 'Start working',
+      })),
+      mutation: vi.fn(async () =>
+        authorizeStart
+          ? { allowed: true, binding: LAUNCH_BINDING }
+          : { allowed: false, reason: 'stop_in_progress' }
+      ),
+    },
+    sessionId: 'session-1',
+    machineId: 'machine-1',
+    processes,
+    clock: { delay: vi.fn(async () => {}), now: () => 1 },
+    fs: { stat: vi.fn(async () => ({ isDirectory: () => true })) },
+    persistence,
+    spawning: { shouldAllowSpawn: () => ({ allowed: true }) },
+    convexUrl: 'http://test:3210',
+  } satisfies AgentProcessManagerDeps;
+  const apm = new AgentProcessManager(deps);
+
+  const nativeDelivery = {
+    prepareRoleRecovery: vi.fn(async () => {}),
+    recoverStoppedRole: vi.fn(async () => ({ released: 0 })),
+  } satisfies Pick<AgentWorkManager, 'prepareRoleRecovery' | 'recoverStoppedRole'>;
+
+  const taskService = {
+    listMachineTaskRolesForChatroom: vi.fn(async () => []),
+  } satisfies Pick<TaskService, 'listMachineTaskRolesForChatroom'>;
+
+  // Marked team-switch stops use the room fence and exact-target stop pipeline.
+  const runSerializedForAgent: AgentProcessManagerService['runSerializedForAgent'] = async () => {
+    throw new Error('Marked team-switch stop unexpectedly used the per-agent serializer');
+  };
+
+  return {
+    alive,
+    events,
+    completionStates,
+    apm,
+    harnessService,
+    lifecycleEnqueue,
+    nativeDelivery,
+    processes,
+    setAuthorizeStart: (allowed: boolean) => {
+      authorizeStart = allowed;
+    },
+    run: (claim: ClaimedStopCommand = markedClaim()) =>
+      executeClaimedChatroomStopCommand({
+        apm,
+        claim,
+        runSerializedForAgent,
+        nativeDelivery,
+        taskService,
+      }),
+  };
+}
+
+function startInput() {
+  return {
+    chatroomId: ROOM,
+    role: ROLE,
+    agentHarness: 'opencode-sdk' as const,
+    model: 'gpt-4',
+    workingDir: '/tmp/test',
+    reason: AgentStartReasonCode.USER_START,
+    wantResume: true,
+  };
+}
+
+function shutdownCompletions(lifecycleEnqueue: ReturnType<typeof setup>['lifecycleEnqueue']) {
+  return lifecycleEnqueue.mock.calls.map(([fact]) => fact).filter(isShutdownCompleteFact);
+}
+
+beforeEach(() => {
+  resetChatroomScopeBarrierForTests();
+});
+
+describe('executeChatroomStopCommand marked team-switch verification', () => {
+  it('emits verified-targets after stopping a live in-memory slot', async () => {
+    const state = setup();
+    await state.apm.ensureRunning(startInput());
+    expect(state.apm.getSlot(ROOM, ROLE)).toMatchObject({ state: 'running', pid: PID });
+
+    const running = state.run();
+    expect(isChatroomStopScopeActive(ROOM)).toBe(true);
+    await running;
+
+    expect(state.harnessService.stop).toHaveBeenCalledWith(PID);
+    expect([...state.alive]).toEqual([]);
+    const completions = shutdownCompletions(state.lifecycleEnqueue);
+    expect(completions).toHaveLength(1);
+    expect(completions[0]).toEqual(
+      expect.objectContaining({
+        commandId: 'switch-command',
+        stopProof: 'verified-targets',
+      })
+    );
+    expect(isChatroomStopScopeActive(ROOM)).toBe(false);
+  });
+
+  it('captures and stops a live idle pid held only in memory before proving completion', async () => {
+    const state = setup();
+    await state.apm.ensureRunning(startInput());
+    expect(state.apm.getSlot(ROOM, ROLE)).toMatchObject({ state: 'running', pid: PID });
+
+    // A failed stop leaves the slot STOPPING while the process is still alive.
+    state.harnessService.stop.mockRejectedValueOnce(new Error('harness stop failed'));
+    await state.apm.stop({ chatroomId: ROOM, role: ROLE, reason: 'user.stop', pid: PID });
+    expect(state.apm.getSlot(ROOM, ROLE)).toMatchObject({ state: 'stopping', pid: PID });
+
+    // A start that the backend denies resets the slot to idle without clearing
+    // the live pid or harness — the descriptor strict discovery must capture.
+    state.setAuthorizeStart(false);
+    const denied = await state.apm.ensureRunning(startInput());
+    expect(denied).toEqual({ success: false, error: 'stop_in_progress' });
+    expect(state.apm.getSlot(ROOM, ROLE)).toMatchObject({
+      state: 'idle',
+      pid: PID,
+      harness: 'opencode-sdk',
+    });
+    expect([...state.alive]).toEqual([PID]);
+
+    await state.run();
+
+    expect(state.harnessService.stop).toHaveBeenCalledWith(PID);
+    expect([...state.alive]).toEqual([]);
+    expect(state.completionStates).toEqual([[]]);
+    expect(state.events).toEqual([`stopped:${PID}`, 'completed']);
+
+    const completions = shutdownCompletions(state.lifecycleEnqueue);
+    expect(completions).toHaveLength(1);
+    expect(completions[0]).toEqual(
+      expect.objectContaining({
+        commandId: 'switch-command',
+        stopProof: 'verified-targets',
+      })
+    );
+  });
+
+  it('captures and stops two pids across directories before proving completion', async () => {
+    const state = setup({
+      persisted: [{ role: 'reviewer', pid: 4343, workingDir: '/tmp/second' }],
+    });
+    await state.apm.ensureRunning(startInput());
+    expect(state.apm.getSlot(ROOM, ROLE)).toMatchObject({ state: 'running', pid: PID });
+
+    await state.run();
+
+    expect(state.harnessService.stop).toHaveBeenCalledWith(PID);
+    expect(state.harnessService.stop).toHaveBeenCalledWith(4343);
+    expect([...state.alive]).toEqual([]);
+    expect(state.completionStates).toEqual([[]]);
+    const completions = shutdownCompletions(state.lifecycleEnqueue);
+    expect(completions).toHaveLength(1);
+    expect(completions[0]).toEqual(
+      expect.objectContaining({ commandId: 'switch-command', stopProof: 'verified-targets' })
+    );
+  });
+
+  it.each([
+    ['a different marker room', { teamSwitchChatroomId: 'other-room' as Id<'chatroom_rooms'> }],
+    ['a populated role', { role: 'builder' }],
+    ['a populated working directory', { workingDir: '/tmp/test' }],
+    [
+      'a populated workspace id',
+      { workspaceId: 'workspace-team-switch' as Id<'chatroom_workspaces'> },
+    ],
+  ])(
+    'rejects a malformed historical claim with %s before any stop side effect',
+    async (_name, mutation) => {
+      const state = setup();
+      await state.apm.ensureRunning(startInput());
+      expect(state.apm.getSlot(ROOM, ROLE)).toMatchObject({ state: 'running', pid: PID });
+      state.harnessService.stop.mockClear();
+      state.lifecycleEnqueue.mockClear();
+      state.nativeDelivery.recoverStoppedRole.mockClear();
+      state.processes.kill.mockClear();
+      state.nativeDelivery.prepareRoleRecovery.mockClear();
+
+      const rejected = state.run(markedClaim(mutation));
+      // Validation precedes the fence: acquisition never starts for a malformed claim.
+      expect(isChatroomStopScopeActive(ROOM)).toBe(false);
+      await expect(rejected).rejects.toThrow(
+        'teamSwitchChatroomId is only valid on a room-wide agent.stop for the same room'
+      );
+      expect(state.harnessService.stop).not.toHaveBeenCalled();
+      expect(state.nativeDelivery.recoverStoppedRole).not.toHaveBeenCalled();
+      expect(state.lifecycleEnqueue).not.toHaveBeenCalled();
+      expect(state.processes.kill).not.toHaveBeenCalled();
+      expect(state.nativeDelivery.prepareRoleRecovery).not.toHaveBeenCalled();
+      expect(state.alive.has(PID)).toBe(true);
+    }
+  );
+});

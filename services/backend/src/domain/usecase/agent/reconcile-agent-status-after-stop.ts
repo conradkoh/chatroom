@@ -1,4 +1,5 @@
 import { projectAgentRoleStatusReadModel } from './project-agent-role-status-read-model';
+import type { LifecycleOutboxOrder } from './team-switch-observation';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { normalizeWorkingDir } from '../../../../convex/workspacePathSecurity';
@@ -40,9 +41,9 @@ function claimsLiveProcess(row: RoleStatusRow): boolean {
 }
 
 /**
- * Resets role status rows that a completed `agent.stop` left claiming a live
- * process. Called only after the daemon confirmed every process in scope is
- * stopped (`chatroom_shutdown_complete`). Ordering and machine guards live in
+ * Resets role status rows that a completed ordinary `agent.stop` left claiming
+ * a live process. Called only after the daemon confirmed every process in scope
+ * is stopped (`chatroom_shutdown_complete`). Ordering and machine guards live in
  * `projectAgentRoleStatusReadModel`.
  */
 // fallow-ignore-next-line complexity
@@ -59,6 +60,7 @@ export async function reconcileAgentStatusAfterStop(
     .query('chatroom_agentRoleStatusReadModel')
     .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.scope.chatroomId))
     .collect();
+
   let reconciledCount = 0;
   for (const row of rows) {
     if (row.machineId !== args.machineId) continue;
@@ -78,4 +80,49 @@ export async function reconcileAgentStatusAfterStop(
     if (result.applied) reconciledCount++;
   }
   return { reconciledCount };
+}
+
+/**
+ * Terminal reset for a verified marked team-switch stop.
+ *
+ * The daemon proof makes this fact terminal: every retained active-member row
+ * on the reporting machine is written `offline` by document id, clearing the
+ * observed PID, active work and stale error, and advancing its causal cursor to
+ * the proved outbox position. It does not reselect a launch snapshot, compare
+ * revision strings, or run the ordinary ordering guard — a wall-clock rollback
+ * must not leave a retained role stuck. Only `finishTeamSwitchStop` may call it.
+ *
+ * `rows` must be the complete bounded set for the room and machine; an
+ * incomplete preflight fails the whole mutation before this runs.
+ */
+export async function reconcileVerifiedTeamSwitchStopRows(
+  ctx: MutationCtx,
+  args: {
+    scope: { chatroomId: Id<'chatroom_rooms'> };
+    rows: readonly RoleStatusRow[];
+    emittedAt: number;
+    outboxOrder: LifecycleOutboxOrder;
+  }
+): Promise<{ reconciledRoleCount: number; greatestObservedAt: number }> {
+  const now = Date.now();
+  let reconciledRoleCount = 0;
+  let greatestObservedAt = args.emittedAt;
+
+  for (const row of args.rows) {
+    const lastEventAt = Math.max(args.emittedAt, row.lastEventAt ?? 0);
+    greatestObservedAt = Math.max(greatestObservedAt, row.lastEventAt ?? 0);
+    await ctx.db.patch('chatroom_agentRoleStatusReadModel', row._id, {
+      status: 'offline',
+      observedPid: undefined,
+      observedAt: args.emittedAt,
+      activeWork: undefined,
+      error: undefined,
+      lastEventAt,
+      lastLifecycleOrder: args.outboxOrder,
+      projectedAt: now,
+    });
+    reconciledRoleCount++;
+  }
+
+  return { reconciledRoleCount, greatestObservedAt };
 }

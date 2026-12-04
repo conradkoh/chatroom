@@ -176,6 +176,90 @@ describe('workspace-scoped agent queries', () => {
     expect(statusForConfiguredWorkspace?.role).toBe('builder');
   });
 
+  test('never substitutes a snapshot scoped to another workspace by path', async () => {
+    const { sessionId } = await createTestSession('test-wsq-strict-snapshot');
+    const chatroomId = await createDuoTeamChatroom(sessionId as any);
+    const machineId = 'machine-wsq-strict-snapshot';
+    await registerMachineWithDaemon(sessionId as any, machineId);
+    const workspaceA = await registerWorkspace(sessionId, chatroomId, machineId, '/workspace/a');
+    const workspaceB = await seedAdditionalWorkspace(chatroomId, machineId, '/workspace/b');
+
+    await t.mutation(api.agents.saveConfig, {
+      sessionId: sessionId as any,
+      chatroomId,
+      workspaceId: workspaceA,
+      role: 'builder',
+      machineId,
+      agentHarness: 'opencode-sdk',
+      model: 'model-a',
+      workingDir: '/workspace/a',
+    });
+    // Make A's scoped snapshot share B's path. It still belongs to A by id, so
+    // B must never substitute it by path.
+    await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query('chatroom_agentLastSentLaunchRequests')
+        .withIndex('by_chatroom_role', (q) => q.eq('chatroomId', chatroomId).eq('role', 'builder'))
+        .first();
+      if (row)
+        await ctx.db.patch('chatroom_agentLastSentLaunchRequests', row._id, {
+          workingDir: '/workspace/b',
+        });
+    });
+
+    const configB = await t.query(api.agentWorkspaces.getAgentConfigForWorkspaceRole, {
+      sessionId: sessionId as any,
+      workspaceId: workspaceB,
+      role: 'builder',
+    });
+    expect(configB).toBeNull();
+    const configA = await t.query(api.agentWorkspaces.getAgentConfigForWorkspaceRole, {
+      sessionId: sessionId as any,
+      workspaceId: workspaceA,
+      role: 'builder',
+    });
+    expect(configA).toMatchObject({ model: 'model-a' });
+
+    // A legacy unscoped snapshot is usable only when its machine and path
+    // identify the requested workspace and the row has no workspace id.
+    const ownerId = await t.run(
+      async (ctx) => (await ctx.db.get('chatroom_rooms', chatroomId))!.ownerId
+    );
+    await t.run(async (ctx) => {
+      await ctx.db.insert('chatroom_agentLastSentLaunchRequests', {
+        requestKey: `${chatroomId}:duo@1:builder`,
+        requestId: 'legacy-request-b',
+        commandId: 'legacy-command-b',
+        chatroomId,
+        teamStructureId: 'duo@1',
+        role: 'builder',
+        agentType: 'remote',
+        machineId,
+        agentHarness: 'opencode-sdk',
+        model: 'legacy-model-b',
+        workingDir: '/workspace/b',
+        reason: 'user.config',
+        wantResume: false,
+        requestedBy: ownerId,
+        requestedAt: Date.now(),
+      });
+    });
+
+    const legacyForB = await t.query(api.agentWorkspaces.getAgentConfigForWorkspaceRole, {
+      sessionId: sessionId as any,
+      workspaceId: workspaceB,
+      role: 'builder',
+    });
+    expect(legacyForB).toMatchObject({ model: 'legacy-model-b', workingDir: '/workspace/b' });
+    // The scoped row still wins for its own workspace; the legacy row is not used.
+    const stillScopedForA = await t.query(api.agentWorkspaces.getAgentConfigForWorkspaceRole, {
+      sessionId: sessionId as any,
+      workspaceId: workspaceA,
+      role: 'builder',
+    });
+    expect(stillScopedForA).toMatchObject({ model: 'model-a' });
+  });
+
   test('keeps the last configuration separate for the same role in different workspaces', async () => {
     const { sessionId } = await createTestSession('test-wsq-config-isolation');
     const chatroomId = await createDuoTeamChatroom(sessionId as any);

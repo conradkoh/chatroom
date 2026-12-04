@@ -223,6 +223,78 @@ describe('getAgentViewStatus — stale roles', () => {
       'verifier',
     ]);
   });
+
+  test('a departed role on pre-fix data contributes nothing to the view or room status', async () => {
+    const { sessionId } = await createTestSession('view-prefix-departed');
+    const machineId = 'view-prefix-departed-machine';
+    await registerMachineWithDaemon(sessionId as any, machineId);
+    const room = await createDuoTeamChatroom(sessionId as any);
+    // `coordinator` is a trio-only role; this row represents pre-fix remnant data.
+    await t.run((ctx) =>
+      ctx.db.insert('chatroom_agentRoleStatusReadModel', {
+        chatroomId: room,
+        role: 'coordinator',
+        roleKind: 'persistent',
+        status: 'working',
+        machineId,
+        observedPid: 999,
+        projectedAt: Date.now(),
+      })
+    );
+
+    const view = await query(room);
+    expect(view!.agents.some((agent) => agent.role === 'coordinator')).toBe(false);
+
+    const roomStatus = await t.query(api.agents.getChatroomStatus, {
+      sessionId: sessionId as any,
+      chatroomId: room,
+    });
+    expect(roomStatus.activityStatus).not.toBe('working');
+  });
+});
+
+describe('getAgentViewStatus — duplicate role projections', () => {
+  test('picks the same live-first newest row for the overview and listStatus', async () => {
+    const { sessionId } = await createTestSession('view-duplicate-role');
+    const machineId = 'view-duplicate-role-machine';
+    await registerMachineWithDaemon(sessionId as any, machineId);
+    const room = await createDuoTeamChatroom(sessionId as any);
+    const insert = (status: string, projectedAt: number) =>
+      t.run((ctx) =>
+        ctx.db.insert('chatroom_agentRoleStatusReadModel', {
+          chatroomId: room,
+          role: 'builder',
+          roleKind: 'persistent',
+          status,
+          machineId,
+          workingDir: '/workspace/dup',
+          projectedAt,
+        })
+      );
+
+    // A live row beats a newer stopping row.
+    await insert('working', 1_000);
+    await insert('stopping', 5_000);
+    let status = await t.query(api.agents.listStatus, {
+      sessionId: sessionId as any,
+      chatroomId: room,
+    });
+    expect(status.find((row) => row.role === 'builder')?.status).toBe('working');
+    expect((await query(room))?.agents.find((agent) => agent.role === 'builder')?.state).toBe(
+      'running'
+    );
+
+    // Within the same live class, the newest observation wins in both readers.
+    await insert('waiting', 6_000);
+    status = await t.query(api.agents.listStatus, {
+      sessionId: sessionId as any,
+      chatroomId: room,
+    });
+    expect(status.find((row) => row.role === 'builder')?.status).toBe('waiting');
+    expect((await query(room))?.agents.find((agent) => agent.role === 'builder')?.state).toBe(
+      'running'
+    );
+  });
 });
 
 describe('getAgentViewStatus — history', () => {
