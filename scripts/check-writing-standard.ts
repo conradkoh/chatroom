@@ -31,12 +31,15 @@ const UPDATE_FLAG = '--update-baseline';
 const IGNORED_PREFIX = '.chatroom/';
 const MAX_SENTENCE_WORDS = 25;
 
-/** Opening fence: optional indentation, a run of at least three backticks or tildes, info string. */
-const FENCE_OPENER = /^\s*(`{3,}|~{3,})(.*)$/;
-/** One blockquote marker at the start of a line, with at most three spaces of indentation. */
-const FENCE_QUOTE_MARKER = /^ {0,3}>[ \t]?/;
-/** A list marker and its padding when a fence follows it, such as `- ` or `1. `. */
-const LIST_FENCE_PREFIX = /^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]{1,4}(?=[`~])/;
+/**
+ * Opening fence: up to three spaces of indentation, a run of at least three backticks or tildes,
+ * then the info string. Tabs are expanded before this runs, so four spaces is indented code.
+ */
+const FENCE_OPENER = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+/** One blockquote marker at the start of a line, with its optional following space. */
+const FENCE_QUOTE_MARKER = /^ {0,3}> ?/;
+/** A list marker and its one to four spaces of padding when a fence follows, such as `- ` or `1. `. */
+const LIST_FENCE_PREFIX = /^ {0,3}(?:[-*+]|\d{1,9}[.)]) {1,4}(?=[`~])/;
 /** Delimiter row of a GFM table; it must contain a pipe so setext underlines do not match. */
 const TABLE_DELIMITER = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
 const THEMATIC_BREAK = /^ {0,3}(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/;
@@ -44,8 +47,12 @@ const INDENTED_BLOCK = /^(?: {4}|\t)/;
 const INLINE_CODE = /(`+)[\s\S]*?(?<!`)\1(?!`)/g;
 /** A character that can end a link destination at depth zero: a closing parenthesis or whitespace. */
 const DESTINATION_END = /[\s)]/;
-/** The close at a `)` or at whitespace: an optional double-quoted title, then the `)`. */
-const LINK_DESTINATION_CLOSE = /^(?:\)|\s+(?:"[^"]*"\s*)?\))/;
+/**
+ * The close after a link destination: a `)`, or whitespace, an optional double-quoted, single-quoted,
+ * or parenthesized title, and a `)`. Backslash pairs stay inside the quoted text.
+ */
+const LINK_DESTINATION_CLOSE =
+  /^(?:\)|\s+(?:(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\))\s*)?\))/;
 const LINK_LABEL = /\[([^\]]*)\]/g;
 const BARE_URL = /(?:https?|ftp):\/\/[^\s<>]+|www\.[^\s<>]+/gi;
 const TRAILING_PUNCTUATION = /[.,;:!?)\]"'’]*$/;
@@ -74,9 +81,10 @@ function fenceOf(line: string): Fence | null {
   return match === null ? null : fenceFromRun(match[1] ?? '', match[2] ?? '');
 }
 
+/** Whether a line closes the fence: up to three spaces, a run as long as the opener, nothing else. */
 function closesFence(line: string, fence: Fence): boolean {
-  const trimmed = line.trim();
-  return trimmed.length >= fence.length && [...trimmed].every((char) => char === fence.char);
+  const run = /^ {0,3}(`{3,}|~{3,}) *$/.exec(line)?.[1];
+  return run !== undefined && run.startsWith(fence.char) && run.length >= fence.length;
 }
 
 /** Removes `depth` blockquote markers, or returns `undefined` when the line lacks one. */
@@ -106,13 +114,25 @@ function openFence(line: string): OpenFence | null {
   return fence === null ? null : { ...fence, quoteDepth: depth, listIndent };
 }
 
+/** Expands each tab to the next four-column stop, so indentation is measured in columns. */
+function expandTabs(line: string): string {
+  let added = 0;
+  return line.replace(/\t/g, (_tab: string, offset: number) => {
+    const width = 4 - ((offset + added) % 4);
+    added += width - 1;
+    return ' '.repeat(width);
+  });
+}
+
+/** The count of leading spaces. Tabs are expanded before this runs. */
 function leadingSpaces(text: string): number {
-  return text.length - text.trimStart().length;
+  return text.length - text.replace(/^ +/, '').length;
 }
 
 /**
  * The fence container body of one line, or `undefined` when the line leaves the container. A blank
- * line stays in the container; a list fence keeps only lines indented to the list body.
+ * line stays in the container. A list fence removes exactly its list indent from lines indented to
+ * the list body, and any other line leaves the container.
  */
 function fenceBody(line: string, fence: OpenFence): string | undefined {
   const inside = stripQuoteMarkers(line, fence.quoteDepth);
@@ -138,57 +158,89 @@ function scanFenceLine(
   return { blank: opening !== null, fence: opening };
 }
 
-/** Blanks fenced code blocks, keeping one blank line in place of each removed line. */
+/**
+ * Blanks fenced code blocks, keeping one blank line in place of each removed line. The fence scan
+ * reads the tab-expanded line; the kept prose is the original line.
+ */
 function stripFencedCode(lines: readonly string[]): string[] {
   const kept: string[] = [];
   let fence: OpenFence | null = null;
   for (const line of lines) {
-    const state = scanFenceLine(line, fence);
+    const state = scanFenceLine(expandTabs(line), fence);
     kept.push(state.blank ? '' : line);
     fence = state.fence;
   }
   return kept;
 }
 
-function isTableDelimiter(line: string | undefined): boolean {
-  return line !== undefined && line.includes('|') && TABLE_DELIMITER.test(line);
+/** A GFM delimiter row. It must contain a pipe so a setext underline is not a table. */
+function isTableDelimiter(line: string): boolean {
+  return line.includes('|') && TABLE_DELIMITER.test(line);
 }
 
-function isTableStart(lines: readonly string[], index: number): boolean {
-  return (lines[index] ?? '').includes('|') && isTableDelimiter(lines[index + 1]);
+/**
+ * Cell count of a table row after its optional outer pipes. Escaped pipes and escaped backslashes
+ * are not cell separators.
+ */
+function countTableColumns(line: string): number {
+  const row = line.trim().replace(/\\[\\|]/g, 'x');
+  return row.replace(/^\||\|$/g, '').split('|').length;
 }
 
-/** Column count of a GFM delimiter row such as `| --- | :-: |`. */
-function columnCount(delimiter: string): number {
-  return delimiter
-    .trim()
-    .replace(/^\||\|$/g, '')
-    .split('|').length;
-}
-
-/** Patterns for the block starts that end a one-column table body. */
+/** Block starts that end a table: heading, list item, quote, thematic break, indented, or HTML. */
 const BLOCK_STARTS: readonly RegExp[] = [
-  HEADING,
-  LIST_ITEM,
+  /^ {0,3}#{1,6}(?:[ \t]|$)/,
+  /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/,
   QUOTE_PREFIX,
   THEMATIC_BREAK,
   INDENTED_BLOCK,
+  /^ {0,3}<(?:!--|\?|!\[CDATA\[|![A-Z]|\/?[A-Za-z][\w-]*(?=[ \t/>]|$))/,
 ];
+
+function startsBlock(line: string): boolean {
+  return BLOCK_STARTS.some((start) => start.test(line));
+}
+
+/** A line that can be a table header: text that is not a lone pipe and does not start a block. */
+function isTableHeader(line: string): boolean {
+  const text = line.trim();
+  return text !== '' && text !== '|' && !startsBlock(line);
+}
+
+/** Whether a header line and the line after it start a table: a pipe delimiter and equal counts. */
+function startsTable(header: string, delimiter: string): boolean {
+  return (
+    isTableHeader(header) &&
+    isTableDelimiter(delimiter) &&
+    countTableColumns(header) === countTableColumns(delimiter)
+  );
+}
 
 /**
  * A table body row. A row needs a pipe, except in a one-column table, where pipe-free text up to a
- * blank line or a new block is still part of the table body.
+ * blank line or a new block is still part of the table body. A block start ends the table first.
  */
 function isTableRow(line: string, columns: number): boolean {
-  if (line.trim() === '') return false;
-  return line.includes('|') || (columns === 1 && !BLOCK_STARTS.some((start) => start.test(line)));
+  if (line.trim() === '' || startsBlock(line)) return false;
+  return columns === 1 || line.includes('|');
 }
 
-/** Index of the first line after the table that starts at `start`. */
-function tableEnd(lines: readonly string[], start: number): number {
-  const columns = columnCount(lines[start + 1] ?? '');
+/** Index of the first line after the table whose header is at `start`. */
+function tableEnd(lines: readonly string[], start: number, columns: number): number {
   let end = start + 2;
   while (isTableRow(lines[end] ?? '', columns)) end += 1;
+  return end;
+}
+
+/**
+ * Blanks the table that starts at `index`, if one does. Returns the index where scanning resumes:
+ * the first line after the blanked table, or the next line when no table starts at `index`.
+ */
+function skipTableAt(kept: string[], index: number): number {
+  const delimiter = kept[index + 1] ?? '';
+  if (!startsTable(kept[index] ?? '', delimiter)) return index + 1;
+  const end = tableEnd(kept, index, countTableColumns(delimiter));
+  kept.fill('', index, end);
   return end;
 }
 
@@ -196,15 +248,7 @@ function tableEnd(lines: readonly string[], start: number): number {
 function stripTables(lines: readonly string[]): string[] {
   const kept = [...lines];
   let index = 0;
-  while (index < kept.length - 1) {
-    if (isTableStart(kept, index)) {
-      const end = tableEnd(kept, index);
-      kept.fill('', index, end);
-      index = end;
-    } else {
-      index += 1;
-    }
-  }
+  while (index < kept.length - 1) index = skipTableAt(kept, index);
   return kept;
 }
 
@@ -244,9 +288,12 @@ function toUnits(lines: readonly string[]): string[] {
 // Prose findings
 // ---------------------------------------------------------------------------
 
-/** The index of the next destination character. An escaped parenthesis is two characters. */
+/**
+ * The index of the next destination character. A backslash escape of a parenthesis or of a
+ * backslash is two characters, so an escaped backslash cannot escape the destination's close.
+ */
 function nextDestinationIndex(unit: string, index: number): number {
-  const escaped = unit.charAt(index) === '\\' && /[()]/.test(unit.charAt(index + 1));
+  const escaped = unit.charAt(index) === '\\' && /[\\()]/.test(unit.charAt(index + 1));
   return index + (escaped ? 2 : 1);
 }
 

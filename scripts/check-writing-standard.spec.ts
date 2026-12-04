@@ -97,11 +97,15 @@ function createCheckout(): string {
       `${sentenceOf(26)} don't should`,
       '```',
       '',
+      'The team should review it.',
+      '',
       "Use `should` and `don't` inline code here.",
       '',
       '| Column | Notes |',
       '| --- | --- |',
       "| x | you don't should may |",
+      '',
+      'The team should review it.',
       '',
       "See [the label](https://example.com/should-not-count?don't) and https://example.com/may.",
       '',
@@ -148,6 +152,19 @@ describe('check-writing-standard', () => {
       `${JSON.stringify({ 'docs/legacy.md': 4, 'docs/lower.md': 4 }, null, 2)}\n`
     );
 
+    // The clean file has two trailing hedges after its fence and table; no baseline entry yet.
+    const unbaselined = runChecker(root);
+    expect(unbaselined.status).toBe(1);
+    expect(unbaselined.output).toContain(
+      'docs/clean.md: 2 findings, baseline 0 (hedged-requirement-verb: 2)'
+    );
+
+    writeRepoFile(
+      root,
+      BASELINE,
+      `${JSON.stringify({ 'docs/clean.md': 2, 'docs/legacy.md': 4, 'docs/lower.md': 4 }, null, 2)}\n`
+    );
+
     const result = runChecker(root);
 
     expect(result.status).toBe(0);
@@ -163,7 +180,7 @@ describe('check-writing-standard', () => {
     writeRepoFile(
       root,
       BASELINE,
-      `${JSON.stringify({ 'docs/legacy.md': 4, 'docs/lower.md': 4 }, null, 2)}\n`
+      `${JSON.stringify({ 'docs/clean.md': 2, 'docs/legacy.md': 4, 'docs/lower.md': 4 }, null, 2)}\n`
     );
 
     writeRepoFile(
@@ -187,7 +204,7 @@ describe('check-writing-standard', () => {
 
     expect(result.status).toBe(1);
     expect(result.output).toContain(
-      'docs/clean.md: 6 findings, baseline 0 (contraction: 3, hedged-requirement-verb: 2, sentence-over-25-words: 1)'
+      'docs/clean.md: 6 findings, baseline 2 (contraction: 3, hedged-requirement-verb: 2, sentence-over-25-words: 1)'
     );
     expect(result.output).not.toContain('docs/legacy.md:');
     expect(result.output).not.toContain('docs/lower.md:');
@@ -199,16 +216,20 @@ describe('check-writing-standard', () => {
     const update = runChecker(root, ['--update-baseline']);
 
     expect(update.status).toBe(0);
-    expect(parseBaseline(root)).toEqual({ 'docs/legacy.md': 4, 'docs/lower.md': 2 });
+    expect(parseBaseline(root)).toEqual({
+      'docs/clean.md': 2,
+      'docs/legacy.md': 4,
+      'docs/lower.md': 2,
+    });
 
     const raw = readFileSync(join(root, BASELINE), 'utf8');
-    expect(raw).toBe('{\n  "docs/legacy.md": 4,\n  "docs/lower.md": 2\n}\n');
+    expect(raw).toBe('{\n  "docs/clean.md": 2,\n  "docs/legacy.md": 4,\n  "docs/lower.md": 2\n}\n');
 
     // Fix the legacy file; its entry must disappear on regeneration.
     writeRepoFile(root, 'docs/legacy.md', '# Legacy notes\n\nThis note is clean.\n');
     const regenerated = runChecker(root, ['--update-baseline']);
     expect(regenerated.status).toBe(0);
-    expect(parseBaseline(root)).toEqual({ 'docs/lower.md': 2 });
+    expect(parseBaseline(root)).toEqual({ 'docs/clean.md': 2, 'docs/lower.md': 2 });
 
     const normal = runChecker(root);
     expect(normal.status).toBe(0);
@@ -244,10 +265,13 @@ describe('collectViolations', () => {
   });
 
   it('skips fenced code, inline code, tables, and URL text and keeps link labels', () => {
+    const hedge = 'The team should review it.';
     const markdown = [
       '```md',
       `${sentenceOf(26)} don't should`,
       '```',
+      '',
+      hedge,
       '',
       "Use `should` and `don't` here.",
       '',
@@ -255,10 +279,15 @@ describe('collectViolations', () => {
       '| --- | --- |',
       "| x | don't should |",
       '',
+      hedge,
+      '',
       "See [the label](https://example.com/should?don't) and https://example.com/may.",
     ].join('\n');
 
-    expect(collectViolations(markdown)).toEqual([]);
+    expect(collectViolations(markdown)).toEqual([
+      'hedged-requirement-verb',
+      'hedged-requirement-verb',
+    ]);
   });
 
   it('counts each contraction and hedge occurrence and ignores possessives and word fragments', () => {
@@ -272,8 +301,74 @@ describe('collectViolations', () => {
   });
 
   it('skips a tilde fence inside a blockquote', () => {
-    const markdown = ['> ~~~', "> It doesn't compile.", '> ~~~'].join('\n');
-    expect(collectViolations(markdown)).toEqual([]);
+    const markdown = [
+      '> ~~~',
+      "> It doesn't compile.",
+      '> ~~~',
+      '>',
+      '> The team should review it.',
+    ].join('\n');
+    expect(collectViolations(markdown)).toEqual(['hedged-requirement-verb']);
+  });
+
+  it('skips a tab-separated list fence and reads the prose after it', () => {
+    const markdown = [
+      '-\t```text',
+      '\tIt doesn’t compile.',
+      '\t```',
+      '',
+      'The team should review it.',
+    ].join('\n');
+    expect(collectViolations(markdown)).toEqual(['hedged-requirement-verb']);
+  });
+
+  it('treats indented code inside a blockquote as code and reads the quoted prose', () => {
+    const markdown = ['>     ~~~', '>', '> The team should review it.'].join('\n');
+    expect(collectViolations(markdown)).toEqual(['hedged-requirement-verb']);
+  });
+
+  it('skips a one-column table with pipe-free header and body and reads the prose after it', () => {
+    const markdown = [
+      'Result',
+      '---|',
+      'It doesn’t compile.',
+      '',
+      'The team should review it.',
+    ].join('\n');
+    expect(collectViolations(markdown)).toEqual(['hedged-requirement-verb']);
+  });
+
+  it('ends a table at a heading that contains a pipe and reads the heading text', () => {
+    const markdown = ['| Result |', '| --- |', 'Valid row', '# You should check | now'].join('\n');
+    expect(collectViolations(markdown)).toEqual(['hedged-requirement-verb']);
+  });
+
+  it('ends a table at an HTML comment and reads the paragraph after it', () => {
+    const markdown = [
+      '| Result |',
+      '| --- |',
+      'Valid row',
+      '<!-- note -->',
+      'The team should review it.',
+    ].join('\n');
+    expect(collectViolations(markdown)).toEqual(['hedged-requirement-verb']);
+  });
+
+  it('reads rows as prose when the header and delimiter cell counts differ', () => {
+    const markdown = ['| A | B |', '| --- |', 'The team should review it.'].join('\n');
+    expect(collectViolations(markdown)).toEqual(['hedged-requirement-verb']);
+  });
+
+  it('keeps the label of a relative link with a titled destination', () => {
+    expect(collectViolations("[what doesn’t work](/article_(old)/should 'Reference')")).toEqual([
+      'contraction',
+    ]);
+  });
+
+  it('keeps the label of a relative link whose destination ends in an escaped backslash', () => {
+    // An ordinary string: `String.raw` under Bun 1.3.9 escapes the non-ASCII apostrophe.
+    const markdown = '[what doesn’t work](/article_(old)/should\\\\)';
+    expect(collectViolations(markdown)).toEqual(['contraction']);
   });
 
   it('resumes prose scanning after a fence opened on a list item', () => {

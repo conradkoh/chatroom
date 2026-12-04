@@ -43,4 +43,4 @@ The prompt engineer checks the writing rules on each prompt change it designs. R
 
 From the repository root, run `bun scripts/check-writing-standard.ts`.
 
-The checker flags selected mechanical issues. Review vocabulary, meaning, and plain language as part of the text review.
+The checker skips backtick and tilde fences at the top level, in blockquotes, and on list marker lines. It skips pipe-delimited tables with matching header and delimiter counts. One-column tables can have rows without pipes. The checker skips inline code, bare URLs, and inline link destinations with balanced parentheses and optional titles. It reads link labels. Other Markdown forms can produce inaccurate findings. Use the checker as an aid. Review vocabulary, meaning, and plain language.
