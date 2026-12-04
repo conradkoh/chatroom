@@ -51,6 +51,10 @@ const REPORT_CONTEXT_BY_SENDER = {
     '## Proposed text',
     '## Acceptance criteria',
     '## Document ids',
+    '`<documentId>@<version>` — `design`',
+    '### Pass the approved text to implementation',
+    'Cite its version under Documents in the next work package.',
+    'If you delegate to a builder, give the builder the exact wording and its acceptance checks.',
   ],
   researcher: ['## Summary', '## Research questions', '## Answers', '## Document ids'],
   reviewer: ['## Summary', '## Review scope', '## Issues', '## Not reviewed', '## Document ids'],
@@ -96,7 +100,12 @@ export const RECIPIENT_CONTEXT_EXPECTATIONS: Readonly<Record<string, RecipientCo
     builder: {
       guidanceAnchors: ['## Verification flags'],
       requiredBySender: {
-        '*': ['## Files to implement', '## Test seams', '## Verification flags'],
+        '*': [
+          '## Files to implement',
+          '## Requirements (acceptance criteria)',
+          '## Test seams',
+          '## Verification flags',
+        ],
       },
     },
     'game-asset-designer': {
@@ -110,9 +119,20 @@ export const RECIPIENT_CONTEXT_EXPECTATIONS: Readonly<Record<string, RecipientCo
       requiredBySender: { '*': ['authoritative request', 'the problem it solves'] },
     },
     'prompt-engineer': {
-      guidanceAnchors: ['authoritative request', 'behavior the prompt must produce'],
+      guidanceAnchors: [
+        'authoritative request',
+        'behavior the prompt must produce',
+        'Propose exact rule text for each uncovered writing surface.',
+        'Replace legacy wording in the text you change.',
+      ],
       requiredBySender: {
-        '*': ['agent behavior the prompt must produce', 'the roles and teams affected'],
+        '*': [
+          'agent behavior the prompt must produce',
+          'the roles and teams affected',
+          '### Writing standard context',
+          'List what each affected role writes.',
+          'State which roles receive the shared writing rule.',
+        ],
       },
     },
     researcher: {
@@ -136,6 +156,7 @@ export const RECIPIENT_CONTEXT_EXPECTATIONS: Readonly<Record<string, RecipientCo
           '## Goal',
           '## User requirements',
           '## Documents',
+          "cite each specialist's document as `<id>@<version>`",
           '## Behaviour changes and pinned tests',
           '## Scope',
           '## Plan phases',

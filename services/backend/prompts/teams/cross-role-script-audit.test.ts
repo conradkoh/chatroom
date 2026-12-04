@@ -1,3 +1,7 @@
+import {
+  CONVERSATION_MODES,
+  type ConversationMode,
+} from '@workspace/shared/domain/conversation-mode';
 import { describe, expect, test } from 'vitest';
 
 import {
@@ -72,6 +76,47 @@ function violationFor(input: CrossRoleAuditInput, pair: string, kind: CrossRoleV
     (violation) => violation.pair === pair && violation.kind === kind
   );
 }
+
+function renderedTemplateText(
+  input: CrossRoleAuditInput,
+  teamId: string,
+  fromRole: string,
+  toRole: string,
+  mode: ConversationMode
+): string {
+  const template = input.templates.find(
+    (candidate) =>
+      candidate.teamId === teamId &&
+      candidate.fromRole === fromRole &&
+      candidate.toRole === toRole &&
+      candidate.mode === mode
+  );
+  if (!template) {
+    throw new Error(`no rendered template for ${teamId}: ${fromRole} → ${toRole} (${mode})`);
+  }
+  return template.text;
+}
+
+/** Entry point that delegates to the prompt engineer, and the team it belongs to. */
+const PROMPT_ENGINEER_ENTRY_ROUTES = [
+  { teamId: 'trio', entryRole: 'coordinator' },
+  { teamId: 'duo', entryRole: 'planner' },
+  { teamId: 'solo', entryRole: 'solo' },
+] as const;
+
+/** Return-path instructions the entry point requires from the prompt engineer. */
+const PROMPT_ENGINEER_RETURN_SENTENCES = [
+  'Cite its version under Documents in the next work package.',
+  'If you delegate to a builder, give the builder the exact wording and its acceptance checks.',
+  '`<documentId>@<version>` — `design`',
+] as const;
+
+const RETURN_SECTION_HEADINGS = [
+  '## Summary',
+  '## Proposed text',
+  '## Document ids',
+  '### Pass the approved text to implementation',
+] as const;
 
 describe('cross-role script audit', () => {
   test('every preset team role prompt and handoff template honours the cross-role script', () => {
@@ -303,6 +348,113 @@ chatroom handoff --chatroom-id="audit" --role="architect" --next-role="triage"
     expect(violations.every((violation) => violation.pair.endsWith('→ builder'))).toBe(true);
     expect(violations.every((violation) => violation.message.startsWith(violation.pair))).toBe(
       true
+    );
+  });
+
+  test.each(CONVERSATION_MODES)(
+    '%s mode renders the prompt-engineer propagation edges in both directions',
+    (mode) => {
+      const input = collectedInput();
+      for (const { teamId, entryRole } of PROMPT_ENGINEER_ENTRY_ROUTES) {
+        const incoming = renderedTemplateText(input, teamId, entryRole, 'prompt-engineer', mode);
+        expect(incoming, `${teamId}: ${entryRole} → prompt-engineer (${mode})`).toContain(
+          '### Writing standard context'
+        );
+
+        const returned = renderedTemplateText(input, teamId, 'prompt-engineer', entryRole, mode);
+        for (const sentence of PROMPT_ENGINEER_RETURN_SENTENCES) {
+          expect(returned, `${teamId}: prompt-engineer → ${entryRole} (${mode})`).toContain(
+            sentence
+          );
+        }
+      }
+    }
+  );
+
+  test.each(CONVERSATION_MODES)(
+    '%s mode carries the Trio and Duo builder brief sections and the Trio document citation',
+    (mode) => {
+      const input = collectedInput();
+      const edges: readonly {
+        readonly pair: string;
+        readonly teamId: string;
+        readonly fromRole: string;
+        readonly toRole: string;
+        readonly tokens: readonly string[];
+      }[] = [
+        {
+          pair: 'trio: coordinator → specifier',
+          teamId: 'trio',
+          fromRole: 'coordinator',
+          toRole: 'specifier',
+          tokens: ['## Documents', "cite each specialist's document as `<id>@<version>`"],
+        },
+        {
+          pair: 'trio: specifier → builder',
+          teamId: 'trio',
+          fromRole: 'specifier',
+          toRole: 'builder',
+          tokens: ['## Files to implement', '## Requirements (acceptance criteria)'],
+        },
+        {
+          pair: 'duo: planner → builder',
+          teamId: 'duo',
+          fromRole: 'planner',
+          toRole: 'builder',
+          tokens: ['## Files to implement', '## Requirements (acceptance criteria)'],
+        },
+      ];
+      for (const edge of edges) {
+        const text = renderedTemplateText(input, edge.teamId, edge.fromRole, edge.toRole, mode);
+        for (const token of edge.tokens) {
+          expect(text, `${edge.pair} (${mode})`).toContain(token);
+        }
+      }
+    }
+  );
+
+  describe('prompt-engineer return instructions', () => {
+    const cases = PROMPT_ENGINEER_ENTRY_ROUTES.flatMap((route) =>
+      CONVERSATION_MODES.flatMap((mode) =>
+        PROMPT_ENGINEER_RETURN_SENTENCES.map((sentence) => ({
+          pair: `${route.teamId}: prompt-engineer → ${route.entryRole}`,
+          teamId: route.teamId,
+          toRole: route.entryRole,
+          mode,
+          sentence,
+        }))
+      )
+    );
+
+    test.each(cases)(
+      '$pair ($mode) names the edge when "$sentence" is removed',
+      ({ pair, teamId, toRole, mode, sentence }) => {
+        const input = collectedInput();
+        const before = renderedTemplateText(input, teamId, 'prompt-engineer', toRole, mode);
+        expect(before).toContain(sentence);
+
+        const mutated = withTemplate(
+          input,
+          (template) =>
+            template.teamId === teamId &&
+            template.fromRole === 'prompt-engineer' &&
+            template.toRole === toRole &&
+            template.mode === mode,
+          (template) => ({ ...template, text: template.text.replace(sentence, '') })
+        );
+
+        const after = renderedTemplateText(mutated, teamId, 'prompt-engineer', toRole, mode);
+        expect(after).not.toContain(sentence);
+        for (const heading of RETURN_SECTION_HEADINGS) {
+          expect(after).toContain(heading);
+        }
+
+        const violation = violationFor(mutated, pair, 'missing-context');
+        expect(violation).toBeDefined();
+        expect(violation?.message).toContain(sentence);
+        // The omitted token is the only failure; the rest of the fixture stays legitimate.
+        expect(auditCrossRoleScript(mutated)).toEqual([violation]);
+      }
     );
   });
 });
