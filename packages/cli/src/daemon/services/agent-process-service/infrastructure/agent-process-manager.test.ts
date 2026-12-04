@@ -294,6 +294,11 @@ describe('AgentProcessManager', () => {
         { target: { chatroomId: CHATROOM_ID, role: ROLE, pid: PID, workingDir: '/tmp/test' } },
       ],
     });
+    expect(manager.getSlot(CHATROOM_ID, ROLE)).toMatchObject({
+      state: 'idle',
+      pid: undefined,
+      harness: 'opencode-sdk',
+    });
 
     // Step 8 of executeMarkedTeamSwitchStop: a stopped (idle, pid-less) slot is
     // not a live target and must not poison strict discovery.
@@ -338,7 +343,7 @@ describe('AgentProcessManager', () => {
       expect(manager.getSlot(CHATROOM_ID, ROLE)?.state).toBe('idle');
     });
 
-    // The exit fact is captured before the reset clears the slot metadata.
+    // The exit fact identifies the harness of the process that exited.
     const exitedFacts = (deps.lifecycleOutbox.enqueue as ReturnType<typeof vi.fn>).mock.calls
       .map((call: unknown[]) => call[0] as { kind?: string; agentHarness?: string })
       .filter((fact) => fact.kind === 'exited');
@@ -347,9 +352,6 @@ describe('AgentProcessManager', () => {
 
     const exitedSlot = manager.getSlot(CHATROOM_ID, ROLE);
     expect(exitedSlot).toMatchObject({ state: 'idle', pid: undefined });
-    expect(exitedSlot?.harness).toBeUndefined();
-    expect(exitedSlot?.harnessSessionId).toBeUndefined();
-    expect(exitedSlot?.model).toBeUndefined();
     expect(exitedSlot?.startedAt).toBeUndefined();
 
     // A prior natural exit must not poison the next marked team switch.

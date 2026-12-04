@@ -179,23 +179,6 @@ export interface AgentSlot {
   stopTargetKey?: string | undefined;
 }
 
-// Every AgentSlot field must be assigned by the runtime reset unless it survives cleanup.
-type AgentSlotRuntimeReset = Required<
-  Omit<
-    AgentSlot,
-    | 'workingDir'
-    | 'recentLogLines'
-    | 'wantResume'
-    | 'terminalProviderFailureHandled'
-    | 'providerUnavailableEmitted'
-    | 'lastOutputAt'
-    | 'stopGeneration'
-    | 'stopRequested'
-    | 'expectedStopReason'
-    | 'expectedStopPid'
-  >
->;
-
 export type {
   AgentSessionLostEvent,
   AgentStartedEvent,
@@ -604,19 +587,17 @@ export class AgentProcessManager {
   // ── Public API ──────────────────────────────────────────────────────────
 
   private clearSlotRuntimeState(slot: AgentSlot): void {
-    Object.assign(slot, {
-      state: AGENT_SLOT_STATE.IDLE,
-      pid: undefined,
-      harness: undefined,
-      harnessSessionId: undefined,
-      model: undefined,
-      startedAt: undefined,
-      pendingOperation: undefined,
-      stoppingSince: undefined,
-      stopCommandId: undefined,
-      stopTargetKey: undefined,
-      nativeTurnPhase: undefined,
-    } satisfies AgentSlotRuntimeReset);
+    slot.state = AGENT_SLOT_STATE.IDLE;
+    slot.pid = undefined;
+    slot.harness = undefined;
+    slot.harnessSessionId = undefined;
+    slot.model = undefined;
+    slot.startedAt = undefined;
+    slot.pendingOperation = undefined;
+    slot.stoppingSince = undefined;
+    slot.stopCommandId = undefined;
+    slot.stopTargetKey = undefined;
+    slot.nativeTurnPhase = undefined;
     this.notifyAgentPresenceChanged();
   }
 
@@ -1243,10 +1224,12 @@ export class AgentProcessManager {
   }
 
   private resetSlotAfterExit(slot: AgentSlot): void {
-    // Clear the runtime fields so an exited slot cannot look like a live stop
-    // descriptor. Exit context is captured before this runs. Stop intent and
-    // stopGeneration stay until the next explicit start.
-    this.clearSlotRuntimeState(slot);
+    slot.state = AGENT_SLOT_STATE.IDLE;
+    slot.pid = undefined;
+    slot.startedAt = undefined;
+    slot.pendingOperation = undefined;
+    slot.nativeTurnPhase = undefined;
+    this.notifyAgentPresenceChanged();
   }
 
   private emitExitEvent(slot: AgentSlot, opts: HandleExitOpts, ctx: ExitContext): Promise<void> {
@@ -2310,9 +2293,12 @@ export class AgentProcessManager {
   }
 
   private resetSlotAfterStop(slot: AgentSlot): void {
-    // Clear the runtime fields so a stopped slot cannot look like a live stop
-    // descriptor. Stop intent and stopGeneration stay until the next explicit start.
-    this.clearSlotRuntimeState(slot);
+    slot.state = AGENT_SLOT_STATE.IDLE;
+    slot.pid = undefined;
+    slot.startedAt = undefined;
+    slot.pendingOperation = undefined;
+    slot.stoppingSince = undefined;
+    this.notifyAgentPresenceChanged();
   }
 
   private async forceClearStuckStoppingSlot(

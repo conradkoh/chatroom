@@ -844,21 +844,6 @@ export class AgentWorkManager {
   ): Promise<void> {
     const { chatroomId, role, pid } = event;
     const slot = this.deps.agentMgr.getSlot(chatroomId, role);
-    // The worker can exit naturally between scheduling and running this restart.
-    // A stale slot has no session to restart, and falling through to the
-    // missing-config branch would record a terminal park after the restart
-    // budget was already committed. Skip instead; automatic recovery owns the task.
-    if (
-      this.deps.agentMgr.isStopRequested(chatroomId, role) ||
-      !slot ||
-      slot.pid !== pid ||
-      slot.harnessSessionId !== event.slot.harnessSessionId
-    ) {
-      console.log(
-        `[NativeDelivery:uncovered-restart-stale] chatroom=${chatroomId} role=${role} task=${task.taskId}`
-      );
-      return;
-    }
     const config = this.deps.configurationService.get(chatroomId, role, slot?.workingDir);
     const harness = config?.agentHarness ?? slot?.harness;
     const model = config?.model ?? slot?.model;
