@@ -19,9 +19,16 @@ import type { ConvexSubscriberDeps } from '../subscriber-deps.js';
 type RawClaimedMachineCommand = NonNullable<
   FunctionReturnType<typeof api.daemon.machineCommandInbox.claimNext>
 >;
-export type ClaimedMachineCommand = Omit<RawClaimedMachineCommand, 'commandId'> & {
-  commandId: string;
-};
+/**
+ * Distribute the local `commandId` over each claimed-command variant. A plain
+ * `Omit` on the union would collapse the variants and lose the discriminant, so
+ * a stop callback could not be narrowed to its actual fields.
+ */
+type ClaimedWithLocalId<T> = T extends { commandId: string }
+  ? Omit<T, 'commandId'> & { commandId: string }
+  : never;
+export type ClaimedMachineCommand = ClaimedWithLocalId<RawClaimedMachineCommand>;
+export type ClaimedStopCommand = Extract<ClaimedMachineCommand, { type: 'agent.stop' }>;
 export type SubscriberHandle = { stop(): Promise<void> };
 
 /** Port: claiming waits until the daemon can run what it claims. */

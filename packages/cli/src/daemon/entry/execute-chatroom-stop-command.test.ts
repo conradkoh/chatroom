@@ -1,219 +1,363 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+/**
+ * Ordinary (unmarked) chatroom stop execution through the real process manager.
+ *
+ * Only ports are substituted: the harness service, the OS process table,
+ * persistence (the manifest), native delivery and the lifecycle outbox. The real
+ * `runRoleScopedStop` / `stopAgentTargets` pipeline runs, so these tests observe
+ * the same physical stop, scoping and recovery behavior the daemon uses.
+ */
+import { describe, expect, it, vi } from 'vitest';
 
-import { executeChatroomStopCommand } from './execute-chatroom-stop-command.js';
+import {
+  executeChatroomStopCommand,
+  executeClaimedChatroomStopCommand,
+} from './execute-chatroom-stop-command.js';
+import type { Id } from '../../api.js';
+import type { ClaimedStopCommand } from '../infrastructure/convex/subscribers/machine-command-inbox.js';
+import {
+  AgentProcessManager,
+  type AgentProcessManagerDeps,
+  type AgentProcessManagerService,
+  type SerializedAgentOperations,
+} from '../services/agent-process-service/index.js';
 
-const runRoleScopedStop = vi.hoisted(() => vi.fn());
-vi.mock('../services/agent-process-service/index.js', () => ({ runRoleScopedStop }));
+const ROOM = 'room-1';
+const MACHINE = 'machine-1';
+const HARNESS = 'claude-sdk';
+const ROOM_ID = 'room-1' as Id<'chatroom_rooms'>;
 
-function target(role: string, workingDir = '/workspace') {
-  return { chatroomId: 'room-1', role, workingDir, pid: 42 } as never;
+type PhysicalProcess = {
+  role: string;
+  pid: number;
+  workingDir?: string | undefined;
+};
+
+function process_(role: string, pid: number, workingDir?: string): PhysicalProcess {
+  return { role, pid, ...(workingDir === undefined ? {} : { workingDir }) };
 }
 
-function setup(
-  options: {
-    targets?: unknown[];
-    feedRoles?: readonly string[];
-    stopResult?: { targets: unknown[]; failures: { error: unknown }[] };
-  } = {}
-) {
+function isShutdownComplete(fact: unknown): fact is { kind: 'chatroom_shutdown_complete' } {
+  return (
+    typeof fact === 'object' &&
+    fact !== null &&
+    'kind' in fact &&
+    (fact as { kind?: string }).kind === 'chatroom_shutdown_complete'
+  );
+}
+
+type SetupOptions = {
+  /** Physical processes known to the fake manifest. */
+  physical?: PhysicalProcess[];
+  /** Backend task roles with no local process. */
+  feedRoles?: readonly string[];
+  /** PIDs whose harness stop does not remove them from the live set. */
+  nonConfirmingPids?: number[];
+};
+
+function setup(options: SetupOptions = {}) {
+  const physical = options.physical ?? [];
+  const nonConfirming = new Set(options.nonConfirmingPids ?? []);
+  const alive = new Set<number>(physical.map((entry) => entry.pid));
   const events: string[] = [];
-  const roleOperations: string[] = [];
-  const startAgent = vi.fn();
-  const stopAgent = vi.fn();
-  const outboxEnqueue = vi.fn(async () => {
-    events.push('ack');
+  const serializedScopes: { chatroomId: string; role: string; workingDir?: string | undefined }[] =
+    [];
+  const recoveredRoles: string[] = [];
+
+  const harnessService = {
+    stop: vi.fn(async (pid: number) => {
+      events.push('stop');
+      if (!nonConfirming.has(pid)) alive.delete(pid);
+    }),
+    untrack: vi.fn(),
+  };
+
+  const processes: AgentProcessManagerDeps['processes'] = {
+    kill: (pid: number, signal?: number | string) => {
+      if (signal === 0) {
+        if (!alive.has(pid)) {
+          const error = new Error('ESRCH') as NodeJS.ErrnoException;
+          error.code = 'ESRCH';
+          throw error;
+        }
+        return;
+      }
+      // Group termination is a no-op: liveness is owned by the `alive` set.
+    },
+  };
+
+  const lifecycleEnqueue = vi.fn(async (fact: unknown) => {
+    if (isShutdownComplete(fact)) events.push('ack');
+    return { success: true as const };
   });
-  const discoverStopTargets = vi.fn(async () => options.targets ?? []);
-  const apm = {
-    markStopIntent: vi.fn(),
-    markChatroomStopIntent: vi.fn(),
-    getConfirmedStopAdapterDeps: vi.fn(() => ({ lifecycleOutbox: { enqueue: outboxEnqueue } })),
-    discoverStopTargets,
-  } as never;
+
+  const persistence = {
+    persistAgentPid: vi.fn(async () => {}),
+    clearAgentPid: vi.fn(async () => {}),
+    listAgentEntries: vi.fn(async () =>
+      physical
+        .filter((entry) => alive.has(entry.pid))
+        .map((entry) => ({
+          chatroomId: ROOM,
+          role: entry.role,
+          entry: {
+            pid: entry.pid,
+            harness: HARNESS,
+            ...(entry.workingDir === undefined ? {} : { workingDir: entry.workingDir }),
+          },
+        }))
+    ),
+  };
+
+  const apm = new AgentProcessManager({
+    lifecycleOutbox: { enqueue: lifecycleEnqueue },
+    logEvent: vi.fn(async () => {}),
+    agentServices: new Map([[HARNESS, harnessService]]) as never,
+    backend: { query: vi.fn(), mutation: vi.fn() },
+    sessionId: 'session-1',
+    machineId: MACHINE,
+    processes,
+    clock: { delay: vi.fn(async () => {}), now: () => 1 },
+    fs: { stat: vi.fn(async () => ({ isDirectory: () => true })) },
+    persistence: persistence as never,
+    spawning: { shouldAllowSpawn: () => ({ allowed: true }) },
+    convexUrl: 'http://test:3210',
+  });
+
   const nativeDelivery = {
     prepareRoleRecovery: vi.fn(async () => {
       events.push('prepare');
     }),
     recoverStoppedRole: vi.fn(async ({ role }: { role: string }) => {
+      recoveredRoles.push(role);
       events.push('recover');
-      roleOperations.push(`recover:${role}`);
+      return { released: 0 };
     }),
   };
+
   const taskService = {
     listMachineTaskRolesForChatroom: vi.fn(async () => options.feedRoles ?? []),
   };
-  const runSerializedForAgent = vi.fn(async (_key, _options, operation) =>
-    operation({ startAgent, stopAgent }, { signal: new AbortController().signal })
-  );
-  runRoleScopedStop.mockImplementation(async ({ role }: { role: string }) => {
-    events.push('stop');
-    roleOperations.push(`stop:${role}`);
-    return options.stopResult ?? { targets: [], failures: [] };
-  });
+
+  const runSerializedForAgent: AgentProcessManagerService['runSerializedForAgent'] = async (
+    key,
+    _options,
+    operation
+  ) => {
+    serializedScopes.push(key);
+    return operation({} as SerializedAgentOperations, {
+      signal: new AbortController().signal,
+    });
+  };
+
   return {
+    alive,
     events,
-    roleOperations,
-    startAgent,
-    outboxEnqueue,
-    discoverStopTargets,
+    serializedScopes,
+    recoveredRoles,
     apm,
+    harnessService,
+    lifecycleEnqueue,
     nativeDelivery,
     taskService,
     runSerializedForAgent,
-    run: (extra: Record<string, unknown> = {}) =>
+    run: (scope: { role?: string; workingDir?: string } = {}) =>
       executeChatroomStopCommand({
         apm,
-        chatroomId: 'room-1',
-        commandId: 'command-1',
+        command: {
+          kind: 'ordinary',
+          chatroomId: ROOM,
+          commandId: 'command-1',
+          ...(scope.role === undefined ? {} : { role: scope.role }),
+          ...(scope.workingDir === undefined ? {} : { workingDir: scope.workingDir }),
+        },
         runSerializedForAgent,
         nativeDelivery,
         taskService,
-        ...extra,
-      } as never),
+      }),
+    runClaimed: (claim: ClaimedStopCommand) =>
+      executeClaimedChatroomStopCommand({
+        apm,
+        claim,
+        runSerializedForAgent,
+        nativeDelivery,
+        taskService,
+      }),
+    shutdownCompletions: () =>
+      lifecycleEnqueue.mock.calls.map(([fact]) => fact).filter(isShutdownComplete),
   };
 }
 
 describe('executeChatroomStopCommand', () => {
-  beforeEach(() => {
-    runRoleScopedStop.mockReset();
-  });
-
-  it('orders delivery fencing, confirmed stop, explicit recovery, and acknowledgement', async () => {
-    const state = setup({ targets: [target('Builder')] });
+  it('orders preparation, physical stop, explicit recovery and durable acknowledgement', async () => {
+    const state = setup({ physical: [process_('Builder', 101, '/work')] });
     await state.run();
     expect(state.events).toEqual(['prepare', 'stop', 'recover', 'ack']);
     expect(state.nativeDelivery.recoverStoppedRole).toHaveBeenCalledWith({
-      chatroomId: 'room-1',
+      chatroomId: ROOM,
       role: 'builder',
       mode: 'explicit',
     });
-    expect(state.roleOperations).toEqual(['stop:builder', 'recover:builder']);
-    expect(state.startAgent).not.toHaveBeenCalled();
+    expect(state.recoveredRoles).toEqual(['builder']);
+    expect(state.harnessService.stop).toHaveBeenCalledWith(101);
+    expect([...state.alive]).toEqual([]);
   });
 
-  it('recovers an explicitly requested role even when there is no local PID', async () => {
+  it('recovers an explicitly requested role with no PID and sends no signal', async () => {
     const state = setup();
     await state.run({ role: 'NoPid' });
     expect(state.nativeDelivery.prepareRoleRecovery).toHaveBeenCalledWith({
-      chatroomId: 'room-1',
+      chatroomId: ROOM,
       role: 'nopid',
     });
-    expect(state.nativeDelivery.recoverStoppedRole).toHaveBeenCalledTimes(1);
-    expect(state.roleOperations).toEqual(['stop:nopid', 'recover:nopid']);
-    expect(state.startAgent).not.toHaveBeenCalled();
+    expect(state.recoveredRoles).toEqual(['nopid']);
+    expect(state.harnessService.stop).not.toHaveBeenCalled();
     expect(state.taskService.listMachineTaskRolesForChatroom).not.toHaveBeenCalled();
-    expect(state.outboxEnqueue).toHaveBeenCalledTimes(1);
+    expect(state.events).toEqual(['prepare', 'recover', 'ack']);
   });
 
-  it('uses deduplicated backend roles and discovered roles for a full chatroom stop', async () => {
+  it('serializes and recovers a task-only role without signalling it', async () => {
+    const state = setup({ feedRoles: ['Tester'] });
+    await state.run();
+    expect(state.serializedScopes).toEqual([
+      { chatroomId: ROOM, role: 'tester', workingDir: undefined },
+    ]);
+    expect(state.recoveredRoles).toEqual(['tester']);
+    expect(state.harnessService.stop).not.toHaveBeenCalled();
+    expect(state.shutdownCompletions()).toHaveLength(1);
+  });
+
+  it('deduplicates discovered and task-only roles for a full stop', async () => {
     const state = setup({
-      targets: [target('Builder'), target('Reviewer')],
+      physical: [process_('Builder', 111, '/a'), process_('Reviewer', 112, '/b')],
       feedRoles: ['BUILDER', 'tester'],
     });
     await state.run();
-    expect(state.nativeDelivery.recoverStoppedRole).toHaveBeenCalledTimes(3);
-    for (const role of ['builder', 'reviewer', 'tester']) {
-      expect(state.roleOperations.indexOf(`stop:${role}`)).toBeLessThan(
-        state.roleOperations.indexOf(`recover:${role}`)
-      );
-    }
-    expect(state.startAgent).not.toHaveBeenCalled();
+    expect(state.recoveredRoles.sort()).toEqual(['builder', 'reviewer', 'tester']);
     for (const role of ['builder', 'reviewer', 'tester'])
       expect(state.nativeDelivery.recoverStoppedRole).toHaveBeenCalledWith({
-        chatroomId: 'room-1',
+        chatroomId: ROOM,
         role,
         mode: 'explicit',
       });
+    expect(state.harnessService.stop).toHaveBeenCalledTimes(2);
     expect(state.taskService.listMachineTaskRolesForChatroom).toHaveBeenCalledOnce();
-    expect(state.outboxEnqueue).toHaveBeenCalledOnce();
+    expect(state.shutdownCompletions()).toHaveLength(1);
   });
 
-  it('limits roles for explicit role and working directory targeting', async () => {
-    const state = setup({
-      targets: [
-        target('Builder', '/selected'),
-        target('Builder', '/other'),
-        target('Reviewer', '/selected'),
-      ],
-      feedRoles: ['ignored'],
-    });
-    // The post-stop discovery sees only a live process outside the selected scope.
-    state.discoverStopTargets
-      .mockResolvedValueOnce([
-        target('Builder', '/selected'),
-        target('Builder', '/other'),
-        target('Reviewer', '/selected'),
-      ])
-      .mockResolvedValueOnce([target('Builder', '/other')]);
-    await expect(state.run({ role: 'BUILDER', workingDir: '/selected' })).rejects.toThrow(
-      'chatroom stop failed'
-    );
-    expect(state.nativeDelivery.recoverStoppedRole).not.toHaveBeenCalled();
-    expect(state.roleOperations).toEqual(['stop:builder']);
-    expect(state.startAgent).not.toHaveBeenCalled();
-    expect(runRoleScopedStop).toHaveBeenCalledWith(
-      expect.objectContaining({ role: 'builder', workingDir: '/selected' })
-    );
-    expect(state.taskService.listMachineTaskRolesForChatroom).not.toHaveBeenCalled();
-    expect(state.outboxEnqueue).not.toHaveBeenCalled();
-    expect(state.runSerializedForAgent).toHaveBeenCalledOnce();
-  });
-
-  it('rejects partial process stop failure without releasing backend tasks or acknowledging', async () => {
-    const failure = new Error('pid did not exit');
-    const state = setup({
-      targets: [target('Builder')],
-      stopResult: { targets: [], failures: [{ error: failure }] },
-    });
-    await expect(state.run()).rejects.toThrow('chatroom stop failed');
-    expect(state.nativeDelivery.prepareRoleRecovery).toHaveBeenCalledOnce();
-    expect(state.nativeDelivery.recoverStoppedRole).not.toHaveBeenCalled();
-    expect(state.outboxEnqueue).not.toHaveBeenCalled();
-  });
-
-  it('rejects recovery failure without acknowledging, then retry succeeds', async () => {
-    const state = setup({ targets: [target('Builder')] });
-    state.nativeDelivery.recoverStoppedRole
-      .mockRejectedValueOnce(new Error('backend release failed'))
-      .mockImplementationOnce(async () => {
-        state.events.push('recover');
-      });
-    await expect(state.run()).rejects.toThrow('chatroom stop failed');
-    expect(state.outboxEnqueue).not.toHaveBeenCalled();
-    state.events.length = 0;
-    await state.run();
-    expect(state.events).toEqual(['prepare', 'stop', 'recover', 'ack']);
-    expect(state.outboxEnqueue).toHaveBeenCalledOnce();
-  });
-
-  it('acknowledges a chatroom stop with zero discovered targets and no slots', async () => {
+  it('acknowledges an empty room without recovering anything', async () => {
     const state = setup();
     await state.run();
-    expect(runRoleScopedStop).not.toHaveBeenCalled();
     expect(state.nativeDelivery.prepareRoleRecovery).not.toHaveBeenCalled();
     expect(state.nativeDelivery.recoverStoppedRole).not.toHaveBeenCalled();
-    expect(state.outboxEnqueue).toHaveBeenCalledOnce();
-    expect(state.outboxEnqueue).toHaveBeenCalledWith(
+    expect(state.harnessService.stop).not.toHaveBeenCalled();
+    expect(state.shutdownCompletions()).toHaveLength(1);
+    expect(state.shutdownCompletions()[0]).toEqual(
       expect.objectContaining({
         kind: 'chatroom_shutdown_complete',
-        chatroomId: 'room-1',
+        chatroomId: ROOM,
         commandId: 'command-1',
         revisionKey: 'shutdown:command-1',
-        emittedAt: expect.any(Number),
       })
     );
   });
 
-  it('does not acknowledge shutdown when one role stop rejects', async () => {
-    const state = setup({ targets: [target('Builder'), target('Reviewer')] });
-    runRoleScopedStop.mockImplementation(async ({ role }: { role: string }) => {
-      if (role === 'builder') throw new Error('stop crashed');
-      return { targets: [], failures: [] };
+  it('stops only the selected role and directory, and blocks recovery while a same-role worker lives outside it', async () => {
+    const state = setup({
+      physical: [
+        process_('Builder', 121, '/selected'),
+        process_('Builder', 122, '/other'),
+        process_('Reviewer', 123, '/selected'),
+      ],
+    });
+    await expect(state.run({ role: 'BUILDER', workingDir: '/selected' })).rejects.toThrow(
+      'chatroom stop failed'
+    );
+    expect(state.harnessService.stop).toHaveBeenCalledTimes(1);
+    expect(state.harnessService.stop).toHaveBeenCalledWith(121);
+    expect([...state.alive].sort()).toEqual([122, 123]);
+    expect(state.recoveredRoles).toEqual([]);
+    expect(state.shutdownCompletions()).toEqual([]);
+    expect(state.serializedScopes).toEqual([
+      { chatroomId: ROOM, role: 'builder', workingDir: '/selected' },
+    ]);
+    expect(state.taskService.listMachineTaskRolesForChatroom).not.toHaveBeenCalled();
+  });
+
+  it('suppresses recovery for a PID that a non-confirming harness and probe never report dead', async () => {
+    const state = setup({
+      physical: [process_('Builder', 131, '/a')],
+      nonConfirmingPids: [131],
     });
     await expect(state.run()).rejects.toThrow('chatroom stop failed');
-    expect(state.nativeDelivery.recoverStoppedRole).not.toHaveBeenCalledWith(
-      expect.objectContaining({ role: 'builder' })
+    expect(state.harnessService.stop).toHaveBeenCalledWith(131);
+    expect(state.recoveredRoles).toEqual([]);
+    expect(state.shutdownCompletions()).toEqual([]);
+    expect(state.alive.has(131)).toBe(true);
+  });
+
+  it('suppresses only the failing role recovery in a two-role stop and never completes', async () => {
+    const state = setup({
+      physical: [process_('Builder', 141, '/a'), process_('Reviewer', 142, '/b')],
+      nonConfirmingPids: [141],
+    });
+    await expect(state.run()).rejects.toThrow('chatroom stop failed');
+    expect(state.harnessService.stop).toHaveBeenCalledWith(141);
+    expect(state.harnessService.stop).toHaveBeenCalledWith(142);
+    expect([...state.alive]).toEqual([141]);
+    expect(state.recoveredRoles).toEqual(['reviewer']);
+    expect(state.shutdownCompletions()).toEqual([]);
+  });
+
+  it('retries a failed recovery from an explicit role without signalling twice', async () => {
+    const state = setup({ physical: [process_('Builder', 151, '/selected')] });
+    state.nativeDelivery.recoverStoppedRole.mockRejectedValueOnce(
+      new Error('backend release failed')
     );
-    expect(state.outboxEnqueue).not.toHaveBeenCalled();
+    await expect(state.run({ role: 'Builder', workingDir: '/selected' })).rejects.toThrow(
+      'chatroom stop failed'
+    );
+    expect(state.shutdownCompletions()).toEqual([]);
+    expect(state.harnessService.stop).toHaveBeenCalledTimes(1);
+
+    await state.run({ role: 'Builder', workingDir: '/selected' });
+    expect(state.harnessService.stop).toHaveBeenCalledTimes(1);
+    expect(state.shutdownCompletions()).toHaveLength(1);
+  });
+
+  it('forwards a claimed ordinary command through the adapter with its metadata and finalize flag', async () => {
+    const state = setup({
+      physical: [process_('Builder', 161, '/selected'), process_('Reviewer', 162, '/other')],
+    });
+    const claim: ClaimedStopCommand = {
+      commandId: 'claimed-command-1',
+      machineId: MACHINE,
+      deadline: Date.now() + 60_000,
+      timestamp: Date.now(),
+      type: 'agent.stop',
+      chatroomId: ROOM_ID,
+      role: 'Builder',
+      workingDir: '/selected',
+      workspaceId: 'workspace-1' as Id<'chatroom_workspaces'>,
+      finalizeChatroom: false,
+    };
+
+    await state.runClaimed(claim);
+
+    expect(state.harnessService.stop).toHaveBeenCalledTimes(1);
+    expect(state.harnessService.stop).toHaveBeenCalledWith(161);
+    expect(state.alive.has(162)).toBe(true);
+    expect(state.recoveredRoles).toEqual(['builder']);
+    expect(state.serializedScopes).toEqual([
+      { chatroomId: ROOM, role: 'builder', workingDir: '/selected' },
+    ]);
+    const completions = state.shutdownCompletions();
+    expect(completions).toHaveLength(1);
+    expect(completions[0]).toEqual(
+      expect.objectContaining({
+        commandId: 'claimed-command-1',
+        finalizeChatroom: false,
+      })
+    );
+    expect(completions[0]).not.toHaveProperty('stopProof');
   });
 });

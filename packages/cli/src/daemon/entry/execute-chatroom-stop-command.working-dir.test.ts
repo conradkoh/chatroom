@@ -105,7 +105,7 @@ function setup(
   const awaitRoomLifecycleSettled = vi.spyOn(apm, 'awaitRoomLifecycleSettled');
   const nativeDelivery = {
     prepareRoleRecovery: vi.fn(async () => {}),
-    recoverStoppedRole: vi.fn(async () => {}),
+    recoverStoppedRole: vi.fn(async () => ({ released: 0 })),
   };
   const taskService = { listMachineTaskRolesForChatroom: vi.fn(async () => []) };
   const runSerializedForAgent = vi.fn(async (_key, _options, operation) =>
@@ -124,23 +124,19 @@ function setup(
     run: (workingDir: string) =>
       executeChatroomStopCommand({
         apm,
-        chatroomId: ROOM,
-        commandId: 'command-1',
-        workingDir,
+        command: { kind: 'ordinary', chatroomId: ROOM, commandId: 'command-1', workingDir },
         runSerializedForAgent,
         nativeDelivery,
         taskService,
-      } as never),
+      }),
     runTeamSwitch: (commandId = 'command-1') =>
       executeChatroomStopCommand({
         apm,
-        chatroomId: ROOM,
-        commandId,
-        teamSwitch: true,
+        command: { kind: 'team-switch', chatroomId: ROOM, commandId },
         runSerializedForAgent,
         nativeDelivery,
         taskService,
-      } as never),
+      }),
   };
 }
 
@@ -376,7 +372,7 @@ describe('executeChatroomStopCommand working-directory matching', () => {
     });
     const nativeDelivery = {
       prepareRoleRecovery: vi.fn(async () => {}),
-      recoverStoppedRole: vi.fn(async () => {}),
+      recoverStoppedRole: vi.fn(async () => ({ released: 0 })),
     };
     const taskService = { listMachineTaskRolesForChatroom: vi.fn(async () => []) };
     const runSerializedForAgent = vi.fn(async (_key, _options, operation) =>
@@ -385,13 +381,11 @@ describe('executeChatroomStopCommand working-directory matching', () => {
     const run = () =>
       executeChatroomStopCommand({
         apm,
-        chatroomId: ROOM,
-        commandId: 'switch-command',
-        teamSwitch: true,
+        command: { kind: 'team-switch', chatroomId: ROOM, commandId: 'switch-command' },
         runSerializedForAgent,
         nativeDelivery,
         taskService,
-      } as never);
+      });
 
     await expect(run()).rejects.toThrow('verification read failed');
     // The captured PID was physically stopped, but no completion was emitted.

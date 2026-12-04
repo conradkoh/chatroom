@@ -32,6 +32,27 @@ async function newRoom(sessionId: SessionId) {
   return await t.mutation(api.chatrooms.create, { sessionId, teamStructureId: 'duo@1' });
 }
 
+/** Every inbox row for the current test machine, regardless of status. */
+async function rowsForMachine() {
+  return await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_machineCommandInbox')
+      .withIndex('by_machine_status_team_switch', (q) => q.eq('machineId', machineId))
+      .collect()
+  );
+}
+
+/** Remove setup-induced rows so a post-setup assertion isolates the call under test. */
+async function clearRowsForMachine() {
+  await t.run(async (ctx) => {
+    const rows = await ctx.db
+      .query('chatroom_machineCommandInbox')
+      .withIndex('by_machine_status_team_switch', (q) => q.eq('machineId', machineId))
+      .collect();
+    for (const row of rows) await ctx.db.delete(row._id);
+  });
+}
+
 async function putMarked(
   sessionId: SessionId,
   now = Date.now()
@@ -180,6 +201,51 @@ describe.sequential('daemon.machineCommandInbox', () => {
     expect(await t.query(api.daemon.machineCommandInbox.list, { sessionId, machineId })).toEqual(
       []
     );
+  });
+
+  test('a marked stop carrying a workspace id is rejected before any insert', async () => {
+    const sessionId = await owner();
+    const chatroomId = await newRoom(sessionId);
+    const workspaceId = await t.mutation(api.workspaces.registerWorkspace, {
+      sessionId,
+      chatroomId,
+      machineId,
+      workingDir: '/tmp/inbox-marked-workspace',
+      hostname: 'test',
+      registeredBy: 'test',
+    });
+    // Registering a workspace enqueues a git refresh; isolate the call under test.
+    await clearRowsForMachine();
+    // Historical rows can carry a scope beside the marker. The typed input
+    // forbids it; this fixture exercises the runtime guard on the wire shape.
+    const malformed = {
+      machineId,
+      now: Date.now(),
+      teamSwitchChatroomId: chatroomId,
+      command: { type: 'agent.stop', chatroomId, workspaceId },
+    } as unknown as Parameters<typeof enqueueMachineCommand>[1];
+
+    await expect(t.run((ctx) => enqueueMachineCommand(ctx, malformed))).rejects.toThrow(
+      'teamSwitchChatroomId is only valid on a room-wide agent.stop for the same room'
+    );
+    expect(await rowsForMachine()).toEqual([]);
+  });
+
+  test('a marked stop whose room differs from the marker is rejected before any insert', async () => {
+    const sessionId = await owner();
+    const chatroomId = await newRoom(sessionId);
+    const markerRoomId = await newRoom(sessionId);
+    const malformed = {
+      machineId,
+      now: Date.now(),
+      teamSwitchChatroomId: markerRoomId,
+      command: { type: 'agent.stop', chatroomId },
+    } as const;
+
+    await expect(t.run((ctx) => enqueueMachineCommand(ctx, malformed))).rejects.toThrow(
+      'teamSwitchChatroomId is only valid on a room-wide agent.stop for the same room'
+    );
+    expect(await rowsForMachine()).toEqual([]);
   });
 
   test('a marked team-switch stop claims before ordinary pending work', async () => {

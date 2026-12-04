@@ -2,6 +2,7 @@ import { AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS } from '@workspace/backend/config/
 
 // fallow-ignore-file complexity
 import { normalizeWorkingDirForLookup } from '../../infrastructure/services/workspace/normalize-working-dir.js';
+import type { ClaimedStopCommand } from '../infrastructure/convex/subscribers/machine-command-inbox.js';
 import {
   createChatroomScopeBarrier,
   isProcessAliveStrict,
@@ -15,6 +16,70 @@ import type {
   TaskService,
 } from '../services/service-interfaces.js';
 
+type StopCommandDeps = {
+  apm: AgentProcessManager;
+  runSerializedForAgent: AgentProcessManagerService['runSerializedForAgent'];
+  nativeDelivery: Pick<AgentWorkManager, 'prepareRoleRecovery' | 'recoverStoppedRole'>;
+  taskService: Pick<TaskService, 'listMachineTaskRolesForChatroom'>;
+};
+
+/**
+ * One daemon stop command. The `kind` discriminant is the only way to express a
+ * marked team switch, and a marked switch carries no per-agent scope.
+ */
+export type ChatroomStopCommand = {
+  chatroomId: string;
+  commandId: string;
+  finalizeChatroom?: boolean | undefined;
+} & (
+  | { kind: 'ordinary'; role?: string; workingDir?: string; workspaceId?: string }
+  | { kind: 'team-switch'; role?: never; workingDir?: never; workspaceId?: never }
+);
+
+/**
+ * Adapts a claimed inbox command to the executor. Historical inbox rows may
+ * carry a marker beside scope fields, so validity is enforced here exactly once
+ * before the executor can take a fence, signal a process or enqueue a fact.
+ */
+export async function executeClaimedChatroomStopCommand({
+  claim,
+  ...deps
+}: StopCommandDeps & { claim: ClaimedStopCommand }): Promise<void> {
+  const {
+    chatroomId,
+    commandId,
+    finalizeChatroom,
+    teamSwitchChatroomId,
+    role,
+    workingDir,
+    workspaceId,
+  } = claim;
+  const common = { chatroomId, commandId, finalizeChatroom };
+  if (teamSwitchChatroomId !== undefined) {
+    if (
+      teamSwitchChatroomId !== chatroomId ||
+      role !== undefined ||
+      workingDir !== undefined ||
+      workspaceId !== undefined
+    ) {
+      throw new Error(
+        'teamSwitchChatroomId is only valid on a room-wide agent.stop for the same room'
+      );
+    }
+    return executeChatroomStopCommand({ ...deps, command: { ...common, kind: 'team-switch' } });
+  }
+  return executeChatroomStopCommand({
+    ...deps,
+    command: {
+      ...common,
+      kind: 'ordinary',
+      ...(role === undefined ? {} : { role }),
+      ...(workingDir === undefined ? {} : { workingDir }),
+      ...(workspaceId === undefined ? {} : { workspaceId }),
+    },
+  });
+}
+
 /**
  * Executes one daemon stop command.
  *
@@ -24,35 +89,38 @@ import type {
  * only then enqueues the durable shutdown completion with `stopProof`.
  * The ordinary branch keeps its per-role discovery and recovery semantics.
  */
-export async function executeChatroomStopCommand(args: {
-  apm: AgentProcessManager;
-  chatroomId: string;
-  commandId: string;
-  role?: string | undefined;
-  workingDir?: string | undefined;
-  finalizeChatroom?: boolean | undefined;
-  /** A marked team-switch stop: room-wide strict proof across every directory. */
-  teamSwitch?: boolean | undefined;
-  runSerializedForAgent: AgentProcessManagerService['runSerializedForAgent'];
-  nativeDelivery: Pick<AgentWorkManager, 'prepareRoleRecovery' | 'recoverStoppedRole'>;
-  taskService: Pick<TaskService, 'listMachineTaskRolesForChatroom'>;
-}): Promise<void> {
-  if (args.teamSwitch) return executeMarkedTeamSwitchStop(args);
+// Tests drive the ordinary executor directly; the daemon entry uses the claimed adapter.
+// fallow-ignore-next-line unused-export
+export async function executeChatroomStopCommand({
+  command,
+  ...deps
+}: StopCommandDeps & { command: ChatroomStopCommand }): Promise<void> {
+  if (command.kind === 'team-switch') return executeMarkedTeamSwitchStop({ ...deps, ...command });
 
-  if (args.role)
-    args.apm.markStopIntent(args.chatroomId, args.role, 'user.stop', undefined, args.workingDir);
-  else if (!args.workingDir) {
-    args.apm.markChatroomStopIntent(args.chatroomId, 'user.stop');
+  const {
+    chatroomId,
+    commandId,
+    finalizeChatroom,
+    role: requestedRole,
+    workingDir: requestedWorkingDir,
+  } = command;
+
+  if (requestedRole)
+    deps.apm.markStopIntent(chatroomId, requestedRole, 'user.stop', undefined, requestedWorkingDir);
+  else if (!requestedWorkingDir) {
+    deps.apm.markChatroomStopIntent(chatroomId, 'user.stop');
   }
 
-  const confirmedDeps = args.apm.getConfirmedStopAdapterDeps();
-  const scopeDir = args.workingDir ? normalizeWorkingDirForLookup(args.workingDir) : undefined;
+  const confirmedDeps = deps.apm.getConfirmedStopAdapterDeps();
+  const scopeDir = requestedWorkingDir
+    ? normalizeWorkingDirForLookup(requestedWorkingDir)
+    : undefined;
   const isInScope = (target: { workingDir?: string | undefined }) =>
     scopeDir === undefined ||
     (target.workingDir !== undefined &&
       normalizeWorkingDirForLookup(target.workingDir) === scopeDir);
 
-  const targets = await args.apm.discoverStopTargets(args.chatroomId);
+  const targets = await deps.apm.discoverStopTargets(chatroomId);
   // role + working-dir spelling used for serialization and stop intent. For a
   // workspace-scoped stop this is the matched slot's own spelling (slot keys use
   // the raw launch path), not the command's normalized spelling.
@@ -62,18 +130,17 @@ export async function executeChatroomStopCommand(args: {
     if (!stopScopes.has(key)) stopScopes.set(key, { role, workingDir });
   };
   for (const target of targets) {
-    if (target.chatroomId !== args.chatroomId) continue;
+    if (target.chatroomId !== chatroomId) continue;
     const role = target.role.toLowerCase();
-    if (args.role && role !== args.role.toLowerCase()) continue;
+    if (requestedRole && role !== requestedRole.toLowerCase()) continue;
     if (!isInScope(target)) continue;
-    // A room-wide stop stops the same role in every directory it runs in.
-    if (args.teamSwitch) addScope(role, target.workingDir);
-    else if (![...stopScopes.values()].some((scope) => scope.role.toLowerCase() === role))
-      addScope(role, args.workingDir ? target.workingDir : undefined);
+    if (![...stopScopes.values()].some((scope) => scope.role.toLowerCase() === role))
+      addScope(role, requestedWorkingDir ? target.workingDir : undefined);
   }
-  if (args.role && stopScopes.size === 0) addScope(args.role.toLowerCase(), args.workingDir);
-  if (!args.role && !args.workingDir) {
-    for (const role of await args.taskService.listMachineTaskRolesForChatroom(args.chatroomId))
+  if (requestedRole && stopScopes.size === 0)
+    addScope(requestedRole.toLowerCase(), requestedWorkingDir);
+  if (!requestedRole && !requestedWorkingDir) {
+    for (const role of await deps.taskService.listMachineTaskRolesForChatroom(chatroomId))
       if (
         ![...stopScopes.values()].some((scope) => scope.role.toLowerCase() === role.toLowerCase())
       )
@@ -84,20 +151,19 @@ export async function executeChatroomStopCommand(args: {
   const recoveryClaimed = new Set<string>();
   const results = await Promise.allSettled(
     [...stopScopes.values()].map(({ role, workingDir }) =>
-      args.runSerializedForAgent(
-        { chatroomId: args.chatroomId, role, workingDir },
+      deps.runSerializedForAgent(
+        { chatroomId, role, workingDir },
         { timeoutMs: AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS },
         async (_ops, context) => {
           if (context.signal.aborted) throw context.signal.reason;
           const normalizedRole = role.toLowerCase();
           const doRecover = !recoveryClaimed.has(normalizedRole);
           if (doRecover) recoveryClaimed.add(normalizedRole);
-          if (doRecover)
-            await args.nativeDelivery.prepareRoleRecovery({ chatroomId: args.chatroomId, role });
+          if (doRecover) await deps.nativeDelivery.prepareRoleRecovery({ chatroomId, role });
           const result = await runRoleScopedStop({
-            apm: args.apm,
+            apm: deps.apm,
             confirmedDeps,
-            chatroomId: args.chatroomId,
+            chatroomId,
             role,
             reason: 'user.stop',
             workingDir,
@@ -105,31 +171,30 @@ export async function executeChatroomStopCommand(args: {
           if (result.failures.length > 0)
             throw new AggregateError(
               result.failures.map((failure) => failure.error),
-              `agent stop failed room=${args.chatroomId} role=${role}`
+              `agent stop failed room=${chatroomId} role=${role}`
             );
 
-          if (args.workingDir && !args.teamSwitch) {
+          if (requestedWorkingDir) {
             // Re-discover after stopping so targets stopped by this operation are
             // not mistaken for live processes outside the requested directory.
-            const remainingTargets = await args.apm.discoverStopTargets(args.chatroomId);
+            const remainingTargets = await deps.apm.discoverStopTargets(chatroomId);
             const liveOutsideScope = remainingTargets.some(
               (target) =>
-                target.chatroomId === args.chatroomId &&
+                target.chatroomId === chatroomId &&
                 target.role.toLowerCase() === role &&
                 !isInScope(target)
             );
             if (liveOutsideScope)
               throw new Error(
-                `cannot recover role with a live process outside working directory room=${args.chatroomId} role=${role}`
+                `cannot recover role with a live process outside working directory room=${chatroomId} role=${role}`
               );
           }
 
           if (doRecover)
-            await args.nativeDelivery.recoverStoppedRole({
-              chatroomId: args.chatroomId,
+            await deps.nativeDelivery.recoverStoppedRole({
+              chatroomId,
               role,
               mode: 'explicit',
-              ...(args.teamSwitch ? { reconcile: false } : {}),
             });
         }
       )
@@ -140,16 +205,16 @@ export async function executeChatroomStopCommand(args: {
   );
   for (const error of failures) console.warn('[daemon] chatroom stop attempt failed', error);
   if (failures.length > 0)
-    throw new AggregateError(failures, `chatroom stop failed room=${args.chatroomId}`);
+    throw new AggregateError(failures, `chatroom stop failed room=${chatroomId}`);
 
   // Persist the backend acknowledgement only after every process stop and role
   // recovery has succeeded. Delivery can finish after reconnect.
   await confirmedDeps.lifecycleOutbox.enqueue({
     kind: 'chatroom_shutdown_complete',
-    chatroomId: args.chatroomId,
-    commandId: args.commandId,
-    ...(args.finalizeChatroom === undefined ? {} : { finalizeChatroom: args.finalizeChatroom }),
-    revisionKey: `shutdown:${args.commandId}`,
+    chatroomId,
+    commandId,
+    ...(finalizeChatroom === undefined ? {} : { finalizeChatroom }),
+    revisionKey: `shutdown:${commandId}`,
     emittedAt: Date.now(),
   });
 }

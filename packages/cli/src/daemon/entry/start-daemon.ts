@@ -9,7 +9,7 @@ import { createDaemonRuntime } from './daemon-runtime.js';
 import { asConvexSessionId } from './daemon-types.js';
 import { createDefaultEventRouterDeps } from './default-router-deps.js';
 import { createDaemonDeps } from './deps.js';
-import { executeChatroomStopCommand } from './execute-chatroom-stop-command.js';
+import { executeClaimedChatroomStopCommand } from './execute-chatroom-stop-command.js';
 import { initDaemon } from './init-daemon.js';
 import { resolvePersistenceDbPath } from './persistence-path.js';
 import { resolveLocalWebPort } from './resolve-local-web-port.js';
@@ -19,7 +19,6 @@ import { getConvexWsClient } from '../../infrastructure/convex/client.js';
 import { createLogServer, resolveLogsDbPath } from '../../infrastructure/log-server/index.js';
 import { loadDaemonState } from '../../infrastructure/machine/daemon-state.js';
 import { startBackgroundMachineCapabilitiesDiscovery } from '../domain/usecase/refresh-machine-capabilities.js';
-import type { ClaimedMachineCommand } from '../infrastructure/convex/subscribers/machine-command-inbox.js';
 import {
   formatClaudeSdkLoadError,
   resolvePathToClaudeCodeExecutable,
@@ -184,25 +183,12 @@ export async function startDaemon(): Promise<void> {
     sessionId: asConvexSessionId(init.sessionId),
     machineId: init.machineId,
     router: createDefaultEventRouterDeps(),
-    onAgentStopCommand: (command) => {
-      const stopCommand = command as ClaimedMachineCommand & {
-        type: 'agent.stop';
-        chatroomId: string;
-        role?: string;
-        workingDir?: string;
-        finalizeChatroom?: boolean;
-        teamSwitchChatroomId?: string;
-      };
+    onAgentStopCommand: (claim) => {
       if (!nativeDelivery)
         throw new Error('native task delivery is not ready; retrying agent.stop command');
-      return executeChatroomStopCommand({
+      return executeClaimedChatroomStopCommand({
         apm: init.agentProcessManager,
-        chatroomId: stopCommand.chatroomId,
-        commandId: stopCommand.commandId,
-        role: stopCommand.role,
-        workingDir: stopCommand.workingDir,
-        finalizeChatroom: stopCommand.finalizeChatroom,
-        teamSwitch: stopCommand.teamSwitchChatroomId !== undefined,
+        claim,
         runSerializedForAgent: init.agentProcessManagerService.runSerializedForAgent,
         nativeDelivery,
         taskService: init.taskService,
