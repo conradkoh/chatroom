@@ -326,7 +326,7 @@ describe('executeChatroomStopCommand', () => {
 
   it('forwards a claimed ordinary command through the adapter with its metadata and finalize flag', async () => {
     const state = setup({
-      physical: [process_('Builder', 161, '/selected'), process_('Reviewer', 162, '/other')],
+      physical: [process_('Builder', 161, '/selected'), process_('Reviewer', 162, '/selected')],
     });
     const claim: ClaimedStopCommand = {
       commandId: 'claimed-command-1',

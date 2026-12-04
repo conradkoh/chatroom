@@ -88,13 +88,13 @@ function setup(options: { persisted?: PersistedProcess[] } = {}) {
   } satisfies RemoteAgentService;
 
   const processes = {
-    kill: (pid: number, signal?: number | string) => {
+    kill: vi.fn((pid: number, signal?: number | string) => {
       if (signal === 0 && !alive.has(pid)) {
         const error = new Error('ESRCH') as NodeJS.ErrnoException;
         error.code = 'ESRCH';
         throw error;
       }
-    },
+    }),
   } satisfies AgentProcessManagerDeps['processes'];
 
   const lifecycleEnqueue = vi.fn(async (fact: unknown) => {
@@ -168,6 +168,7 @@ function setup(options: { persisted?: PersistedProcess[] } = {}) {
     harnessService,
     lifecycleEnqueue,
     nativeDelivery,
+    processes,
     setAuthorizeStart: (allowed: boolean) => {
       authorizeStart = allowed;
     },
@@ -301,6 +302,8 @@ describe('executeChatroomStopCommand marked team-switch verification', () => {
       state.harnessService.stop.mockClear();
       state.lifecycleEnqueue.mockClear();
       state.nativeDelivery.recoverStoppedRole.mockClear();
+      state.processes.kill.mockClear();
+      state.nativeDelivery.prepareRoleRecovery.mockClear();
 
       const rejected = state.run(markedClaim(mutation));
       // Validation precedes the fence: acquisition never starts for a malformed claim.
@@ -311,6 +314,8 @@ describe('executeChatroomStopCommand marked team-switch verification', () => {
       expect(state.harnessService.stop).not.toHaveBeenCalled();
       expect(state.nativeDelivery.recoverStoppedRole).not.toHaveBeenCalled();
       expect(state.lifecycleEnqueue).not.toHaveBeenCalled();
+      expect(state.processes.kill).not.toHaveBeenCalled();
+      expect(state.nativeDelivery.prepareRoleRecovery).not.toHaveBeenCalled();
       expect(state.alive.has(PID)).toBe(true);
     }
   );
