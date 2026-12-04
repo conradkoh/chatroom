@@ -14,15 +14,15 @@ import { getDelegationBriefIntro } from '../../../utils/handoff-section-guidance
  * Returns the work-package brief the coordinator sends to the specifier.
  * The specifier cannot contact specialists, so the package must cite every
  * document it depends on; the specifier reads each by id. The specifier makes
- * exactly one builder pass, so the package must be deliverable in one brief;
- * the coordinator cites only the plan phases this package carries.
+ * exactly one builder pass, so the package must be deliverable in one brief.
+ * The coordinator cites only the plan phases this package carries.
  */
 export function getCoordinatorSpecifierCodeTemplate(query: HandoffTemplateQuery): string {
   const exampleCli = getCliInvocation({
     surface: query.commandSurface ?? 'main',
     convexUrl: undefined,
   });
-  return `Instructions (not part of the message): Delegate one work package to the \`specifier\`. A package is a group of requirements one builder pass can deliver and verify: the specifier writes ONE builder brief, makes one builder handoff, reviews, and reports. It cannot run more passes or plan phases; you own grouping, sequencing and rework. State the outcome, the grouped requirements, specialist decisions, delivery expectations and what earlier packages delivered. Builder passes are slow — it may be a while before you hear back. Do not size passes or write file-level code instructions. Clear every required gate first (researcher, triage, architect, uiux-engineer, game-asset-designer) and cite each specialist's document as \`<id>@<version>\` — the specifier reads it and cannot contact those roles. Each package starts the specifier in a fresh session: cite every document the package depends on; the \`## Documents\` list is what it reads.
+  return `Instructions (not part of the message): Delegate one work package to the \`specifier\`. A package is a group of requirements one builder pass can deliver and verify. The specifier writes ONE builder brief, makes one builder handoff, reviews, and reports. It cannot run more passes or plan phases; you own grouping, sequencing and rework. State the outcome, the grouped requirements, specialist decisions, delivery expectations and what earlier packages delivered. Builder passes are slow — it may be a while before you hear back. Do not size passes or write file-level code instructions. Clear every required gate first (researcher, triage, architect, uiux-engineer, game-asset-designer). Cite each specialist's document as \`<id>@<version>\` — the specifier reads it and cannot contact those roles. Each package starts the specifier in a fresh session: cite every document the package depends on; the \`## Documents\` list is what it reads.
 
 ${getDelegationBriefIntro()}
 
@@ -64,6 +64,6 @@ ${getFileReferenceGuidanceComment()}
 <commit, branch, push, and PR expectations from the user; or \`None stated.\`>
 
 ## History pointers
-<message ids or a \`--page-id\` the specifier should download (page ids come from \`${cliCommand(exampleCli, 'messages', 'pages')}\`), including the latest package report when this package continues a task; or \`None.\`>
+<message ids or a \`--page-id\` the specifier must download (page ids come from \`${cliCommand(exampleCli, 'messages', 'pages')}\`), including the latest package report when this package continues a task; or \`None.\`>
 \`\`\``;
 }

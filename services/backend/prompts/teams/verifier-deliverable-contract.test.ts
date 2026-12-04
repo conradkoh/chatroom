@@ -71,7 +71,7 @@ describe('verifier request deliverable contract', () => {
       const pendingRule = request.indexOf('`pending after verdict: <step>`');
 
       expect(request).toContain(
-        'record its command and result in a message listed under Log message ids'
+        'Record its command and result in a message listed under Log message ids'
       );
       expect(request).toContain('`chatroom backlog mark-for-review`');
       expect(pendingRule).toBeGreaterThan(-1);
@@ -128,7 +128,7 @@ describe('coordinator gate deliverable contract', () => {
 
   test('states the record-before-request and pending-after-verdict rules', () => {
     expect(gate).toContain(
-      'record its command and result in a message listed under Log message ids'
+      'Record its command and result in a message listed under Log message ids'
     );
     expect(gate).toContain('`pending after verdict: <step>`');
     expect(gate).toContain(

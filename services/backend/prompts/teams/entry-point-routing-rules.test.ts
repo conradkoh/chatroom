@@ -403,10 +403,10 @@ describe.each(ENTRY_POINT_FIXTURES)(
     test('routes every behaviour question to the role that owns it', () => {
       expect(guidance).toContain(`**Decision routing (\`${entryPoint}\`):**`);
       expect(guidance).toContain('every behaviour question');
-      expect(guidance).toContain('`product-manager` for *what* and *whether*');
-      expect(guidance).toContain('`architect` for *how* and contracts');
-      expect(guidance).toContain('`uiux-engineer` for *how it looks and behaves*');
-      expect(guidance).toContain('`prompt-engineer` for agent-facing prompt text');
+      expect(guidance).toContain('Route *what* and *whether* to `product-manager`');
+      expect(guidance).toContain('Route *how* and contracts to `architect`');
+      expect(guidance).toContain('Route *how it looks and behaves* to `uiux-engineer`');
+      expect(guidance).toContain('Route agent-facing prompt text to `prompt-engineer`');
     });
 
     test('scopes routing to delegated development work and leaves conversation with the entry point', () => {
@@ -435,7 +435,7 @@ describe.each(ENTRY_POINT_FIXTURES)(
 
     test('product-manager gate triggers on a request to build, not on feature talk', () => {
       expect(guidance).toContain(
-        'when the user asks for a new feature to be built in this repository and its scope is ambiguous or undecided'
+        "when the user asks for a new feature to be built in this repository. When the feature's scope is ambiguous or undecided"
       );
       expect(guidance).toContain(
         'A question, an opinion, or brainstorming about a possible feature is conversation: answer it yourself, without a specialist handoff.'
@@ -449,13 +449,13 @@ describe.each(ENTRY_POINT_FIXTURES)(
       );
       expect(guidance).not.toContain('Reach `user` only for a decision the user owns');
       expect(guidance).toContain(
-        'an irreversible or destructive action (deletion, data loss, an irreversible migration, an externally visible or production-affecting action, or spending money)'
+        'an irreversible or destructive action: deletion, data loss, an irreversible migration, an externally visible or production-affecting action, or spending money'
       );
     });
 
     test('a what/whether question reaches user only when the team has no product-manager', () => {
       expect(guidance).toContain(
-        'or a *what*/`whether` question when your team composition has no `product-manager`'
+        'a *what*/`whether` question when your team composition has no `product-manager`'
       );
     });
 
@@ -469,7 +469,7 @@ describe.each(ENTRY_POINT_FIXTURES)(
       );
       expect(guidance).not.toContain('put any open question that blocks planning to `user`');
       expect(guidance).toContain(
-        'settle any open question it raises under the decision-routing rule'
+        'Settle any open question it raises under the decision-routing rule'
       );
     });
   }
@@ -545,7 +545,7 @@ describe('specifier UI rule', () => {
       '**No UI implementation of a new UI feature without a named design.**'
     );
     expect(guidance).toContain('cites a `ux-design` document under `## Documents`');
-    expect(guidance).toContain('report the gap to `coordinator`');
+    expect(guidance).toContain('Report the gap to `coordinator`');
   });
 
   test('does not tell the specifier to contact uiux-engineer or product-manager', () => {

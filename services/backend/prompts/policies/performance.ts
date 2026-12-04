@@ -1,7 +1,7 @@
 /**
  * Performance Policy Guidelines for Code Review
  *
- * Generic performance guidelines that should be adapted to
+ * Generic performance guidelines to adapt to
  * the specific codebase and runtime environment.
  */
 
@@ -43,7 +43,7 @@ These are general performance principles. Adapt to your codebase's specific requ
 - [ ] Expensive queries are cached where appropriate
 
 **API Design:**
-- [ ] Responses don't include unnecessary data
+- [ ] Responses do not include unnecessary data
 - [ ] Batch endpoints available for bulk operations
 - [ ] Expensive operations are async/background where possible
 - [ ] Rate limiting considered for resource-intensive endpoints

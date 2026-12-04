@@ -67,12 +67,12 @@ describe('product manager handoff template snapshots', () => {
     expect(template).toContain('## Product decisions made');
     expect(template).toContain('development-scope product decision');
     expect(template).toContain(
-      'return non-development product questions (copy, pricing, opinions, general product talk)'
+      'Return non-development product questions (copy, pricing, opinions, general product talk)'
     );
     expect(template).not.toContain('product defaults');
     expect(template).toContain('the recommended default you chose, and a one-line rationale');
     expect(openQuestions).toContain('only items that meet the escalation criteria');
-    expect(openQuestions).toContain('(b) the decision involves deletion, data loss');
+    expect(openQuestions).toContain('(b): the decision involves deletion, data loss');
     expect(openQuestions).toContain('`None observed.`');
     expect(template).not.toContain('mark each conflict as a decision for the user');
     expect(template).not.toContain('List open questions instead of guessing');

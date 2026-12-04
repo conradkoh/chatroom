@@ -51,7 +51,7 @@ describe('handoff-quality-principles', () => {
     expect(PROOF_OF_PRINCIPLES_MANDATORY_COMMENT).toContain('REQUIRED');
     expect(PROOF_OF_PRINCIPLES_MANDATORY_COMMENT).toContain('Not Applicable.');
     expect(PROOF_OF_PRINCIPLES_MANDATORY_COMMENT).toContain('with no explanation');
-    expect(PROOF_OF_PRINCIPLES_MANDATORY_COMMENT).toContain('do not omit');
+    expect(PROOF_OF_PRINCIPLES_MANDATORY_COMMENT).toContain('Do not omit');
   });
 
   test('getHandoffQualityPrinciplesSectionBlock includes mandatory comment and all 7 principles', () => {

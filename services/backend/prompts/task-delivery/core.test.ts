@@ -110,7 +110,7 @@ describe('appendTaskDeliveryHandoffSections — generic workflow', () => {
 
 describe('appendTaskDeliveryHandoffSections — chat→code template instruction', () => {
   const CHAT_TO_CODE_SENTENCE =
-    'Before you start writing or changing code in this Chat-mode task, read the code-mode handoff template and use it in place of the Chat-mode template';
+    'Before you start writing or changing code in this Chat-mode task, read the code-mode handoff template. Use it in place of the Chat-mode template';
 
   test('duo planner chat entry-point user task names the code-mode template command', () => {
     const output = renderHandoffSections({ conversationMode: 'chat' });

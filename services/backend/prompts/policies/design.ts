@@ -1,7 +1,7 @@
 /**
  * Design Policy Guidelines for Code Review
  *
- * Generic design and UI/UX guidelines that should be adapted to
+ * Generic design and UI/UX guidelines to adapt to
  * the specific codebase's design system and conventions.
  */
 
@@ -22,13 +22,13 @@ These are general design principles. Adapt to your codebase's specific design sy
 
 ### Color Usage
 
-**Semantic colors should be preferred:**
+**Prefer semantic colors:**
 - Use \`text-foreground\` not \`text-black\`
 - Use \`bg-card\` not \`bg-white\`
 - Use \`border-border\` not \`border-gray-200\`
 
 **Dark mode support:**
-- All UI should work in both light and dark mode
+- All UI must work in both light and dark mode
 - Brand/status colors need dark variants (e.g., \`bg-red-50 dark:bg-red-950/20\`)
 
 ### Component Patterns

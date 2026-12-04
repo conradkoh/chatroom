@@ -11,7 +11,7 @@ import { documentPublishCommand, documentReadCommand, documentReviseCommand } fr
  * `chatroom breakout document revise` like every other emitted command.
  */
 export function getDocumentPrecedenceLine(cli: string): string {
-  return `Precedence is by kind, never by prose: user message > \`prd\` > plan > \`design\` | \`ux-design\` > the package scope. \`research\` is evidence, never authority; \`review\` findings report defects and create no requirement; a \`note\` is a record, never an authority: it decides no scope, design or requirement. A lower-authority document that must contradict a higher one records the conflict in its own decisions section, and the coordinator asks the higher-authority owner for a revision with \`${cliCommand(cli, 'document', 'revise')}\`.`;
+  return `Precedence is by kind, never by prose: user message > \`prd\` > plan > \`design\` | \`ux-design\` > the package scope. \`research\` is evidence, never authority. \`review\` findings report defects and create no requirement. A \`note\` is a record, never an authority: it decides no scope, design, or requirement. A lower-authority document that must contradict a higher one records the conflict in its own decisions section. The coordinator then asks the higher-authority owner for a revision with \`${cliCommand(cli, 'document', 'revise')}\`.`;
 }
 
 export interface DocumentGuidanceParams {
@@ -36,7 +36,7 @@ export function getDocumentPublishGuidance(params: DocumentGuidanceParams): stri
       : `\`${viewTemplateCommand}\` for the \`${kind}\` template the publisher checks`;
 
   return [
-    `Publish this as your \`${kind}\` document BEFORE you run \`handoff\` — publishing needs an active task — and publish it even when the request did not name one. Write the body below to a file and run:`,
+    `Publish this as your \`${kind}\` document BEFORE you run \`handoff\`, because publishing needs an active task. Publish it even when the request did not name one. Write the body below to a file and run:`,
     ['```bash', publishCommand, '```'].join('\n'),
     `It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`${reviseCommand}\` when the owner asks you to update it, and ${viewTemplateHint}.`,
   ].join('\n\n');
@@ -83,5 +83,5 @@ export function getDocumentReadGuidance(params: {
     documentId: params.documentIdPlaceholder ?? '<documentId>',
   });
 
-  return `- **Read each cited document before you act on it:** \`${readCommand}\`. The command prints \`⚠ Revised since the package: version <n>\` when the document changed after the package was written: read it again and follow the latest version. ${getDocumentPrecedenceLine(params.cli)}`;
+  return `- **Read each cited document before you act on it:** \`${readCommand}\`. The command prints \`⚠ Revised since the package: version <n>\` when the document changed after the package was written. Read it again and follow the latest version. ${getDocumentPrecedenceLine(params.cli)}`;
 }

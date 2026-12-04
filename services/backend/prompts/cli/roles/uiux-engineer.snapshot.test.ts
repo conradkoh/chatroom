@@ -24,7 +24,7 @@ describe('UI/UX engineer guidance snapshots', () => {
     expect(guidance).toContain(
       'Write every invariant as an assertion the reviewer can check against the built surface'
     );
-    expect(guidance).toContain('an adjective such as "full-width column" is not a geometry');
+    expect(guidance).toContain('An adjective such as "full-width column" is not a geometry');
     expect(guidance).toContain('Name the surface each breakpoint renders');
     expect(guidance).not.toContain('Also specify responsive breakpoints');
   });

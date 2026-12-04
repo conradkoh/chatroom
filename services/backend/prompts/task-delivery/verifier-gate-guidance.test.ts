@@ -143,7 +143,9 @@ describe('appendVerifierGateGuidance', () => {
     (reworkRole) => {
       const output = renderGate(reworkRole);
 
-      expect(output).toContain('the log message ids (every message carrying the claimed work');
+      expect(output).toContain(
+        'the log message ids. The log message ids cover every message carrying the claimed work'
+      );
       expect(output).not.toMatch(/context id|chatroom context|context read/i);
     }
   );
@@ -169,7 +171,7 @@ describe('appendVerifierGateGuidance', () => {
   test('states the pending-step rule exactly once, before item 2', () => {
     const output = renderGate();
     const rule =
-      'If you deliver without `ACHIEVED`, do not run a `pending after verdict:` step that depends on verified work (the backlog `mark-for-review` example); list each as unresolved / action required.';
+      'If you deliver without `ACHIEVED`, do not run a `pending after verdict:` step that depends on verified work (the backlog `mark-for-review` example). List each as unresolved / action required.';
 
     expect(output.split(rule)).toHaveLength(2);
     expect(output.indexOf(rule)).toBeLessThan(output.indexOf('\n2. '));

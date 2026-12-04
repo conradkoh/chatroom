@@ -6,6 +6,6 @@
 export function getHandoffSeverityGuidanceBlock(): string {
   return `<!-- Severity: prefix each Tech Debt and Unresolved Decision bullet with [high], [medium], or [low] -->
 - [high] <critical issue — blocks correctness, security, or release>
-- [medium] <meaningful debt — should address soon>
+- [medium] <meaningful debt — address soon>
 - [low] <minor cleanup — nice to have>`;
 }

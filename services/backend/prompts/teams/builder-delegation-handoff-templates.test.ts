@@ -19,7 +19,7 @@ describe('getBuilderDelegationBriefTemplate', () => {
       '- `round-final` — each run covers the full scope: the full unit suite and full integration suite of every workspace this brief changed'
     );
     expect(body).toContain(
-      'set the `## Verification flags` scope to `focused` for each slice and to `round-final` for the final slice, which runs the full pass once.'
+      'In the brief body, set the `## Verification flags` scope to `focused` for each slice. Set it to `round-final` for the final slice, which runs the full pass once.'
     );
     expect(body).not.toContain('## Verification scope');
     expect(body).toContain('Keep one slice ≈ one focused review surface.');
@@ -107,7 +107,7 @@ describe('getBuilderDelegationBriefTemplate', () => {
 
       expect(body).toContain("target repository's package scripts or its agent guidance files");
       expect(body).toContain(
-        'do not hand off the brief while it still contains a `<…>` placeholder'
+        'Do not hand off the brief while it still contains a `<…>` placeholder'
       );
     }
   );

@@ -125,7 +125,7 @@ describe('game asset designer handoff template snapshots', () => {
     expect(template).toContain('`Not specified.` is not allowed');
     expect(template).toContain('Unknown: designer to read <path>');
     expect(template).toContain(
-      'do not author prompts, material treatment, style, or lighting art direction'
+      'Do not author prompts, material treatment, style, or lighting art direction'
     );
     expect(template).toContain('## Perspective');
     expect(template).toContain('## Spec consumer');
@@ -168,7 +168,7 @@ describe('game asset designer handoff template snapshots', () => {
     expect(template).toContain(
       "Lighting verified under the brief's Lighting contract with an **asset-in-rig render**"
     );
-    expect(template).toContain('otherwise the Summary starts `Delivered, lighting not verified:`.');
+    expect(template).toContain('Otherwise the Summary starts `Delivered, lighting not verified:`.');
     expect(template).toContain('`None failed.`');
     expect(template).toContain('`None.`');
     expect(template).toContain('next-role="planner"');

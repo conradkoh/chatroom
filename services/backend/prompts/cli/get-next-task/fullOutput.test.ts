@@ -191,7 +191,7 @@ describe('generateFullCliOutput — conversation mode', () => {
       expect(output).toContain('<chat-mode>');
       expect(output).toContain('Answer the user directly and concisely');
       expect(output).toContain(
-        'read the code-mode handoff template and use it in place of the Chat-mode template'
+        'read the code-mode handoff template. Use it in place of the Chat-mode template'
       );
       expect(output).toContain('--mode="code"');
       expect(output).toContain('--next-role="user"');

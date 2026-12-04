@@ -64,7 +64,7 @@ export function getVerifierDeliverableEvidenceList(): string {
  * does not judge it.
  */
 export function getVerifierBookkeepingRule(cli: string): string {
-  return `Finish every other user-required step first (for example a push, or a PR the user asked for), and record its command and result in a message listed under Log message ids. A step that can only follow the verdict, such as backlog \`${cliCommand(cli, 'backlog', 'mark-for-review')}\` for an attached backlog item, goes under Known gaps as \`pending after verdict: <step>\`; the verifier does not count it as unmet or unverified.`;
+  return `Finish every other user-required step first (for example a push, or a PR the user asked for). Record its command and result in a message listed under Log message ids. Some steps can only follow the verdict. For example, backlog \`${cliCommand(cli, 'backlog', 'mark-for-review')}\` for an attached backlog item goes under Known gaps as \`pending after verdict: <step>\`. The verifier does not count it as unmet or unverified.`;
 }
 
 const [ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE] = VERIFIER_VERDICTS;
@@ -77,7 +77,7 @@ export function getEntryPointToVerifierHandoffTemplate(query: HandoffTemplateQue
   });
   const entryPoint = query.fromRole;
 
-  return `Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It ${VERIFIER_TEST_RULE}; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence: the verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. Request this review whenever the task produced a deliverable (code, docs, review, research, or asset), in any conversation mode; skip it only for pure conversation with no deliverable. ${getVerifierBookkeepingRule(exampleCli)}
+  return `Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It ${VERIFIER_TEST_RULE}; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. Request this review whenever the task produced a deliverable (code, docs, review, research, or asset), in any conversation mode. Skip it only for pure conversation with no deliverable. ${getVerifierBookkeepingRule(exampleCli)}
 
 Evidence to record for each deliverable type you name, in a message before you send this request, and list that message under Log message ids:
 ${getVerifierDeliverableEvidenceList()}
@@ -135,7 +135,7 @@ export function getVerifierToEntryPointHandoffTemplate(query: HandoffTemplateQue
 
 ${getDocumentBodyIntro('review')}
 
-This review is non-binding: it uses chatroom logs, plus the requested test runs listed in the request, if any, deciding every requirement from the evidence those logs and runs actually contain. It also checks the work against the user's expectations (\`## User Expectations\`) under the same logs-only, claim-is-not-evidence rule. It ${VERIFIER_TEST_RULE}. Never accept the claimed outcome as proof. Use the exact sections below, in this order.
+This review is non-binding. It uses chatroom logs, plus the requested test runs listed in the request, if any. It decides every requirement from the evidence those logs and runs actually contain. It also checks the work against the user's expectations (\`## User Expectations\`) under the same logs-only, claim-is-not-evidence rule. It ${VERIFIER_TEST_RULE}. Never accept the claimed outcome as proof. Use the exact sections below, in this order.
 
 ## Verdict
 <exactly one of ${VERIFIER_VERDICTS.join(', ')} as the value; ${ACHIEVED} only if every requirement and user expectation is met; ${NOT_ACHIEVED} if any requirement or user expectation is unmet (logs show it was not done, or contradict it); ${INCONCLUSIVE} if none is unmet but any is unverified (logs are silent)>

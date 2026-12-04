@@ -13,7 +13,7 @@ describe('getDocumentPublishGuidance', () => {
     const text = getDocumentPublishGuidance({ cli: 'chatroom', role: 'researcher' });
 
     expect(text).toContain(
-      'Publish this as your `research` document BEFORE you run `handoff` — publishing needs an active task'
+      'Publish this as your `research` document BEFORE you run `handoff`, because publishing needs an active task'
     );
     expect(text).toContain(
       '```bash\nchatroom document publish --chatroom-id="<chatroom-id>" --role="researcher" --kind research --from-file <path>\n```'
@@ -90,7 +90,7 @@ describe('getDocumentPrecedenceLine', () => {
       'user message > `prd` > plan > `design` | `ux-design` > the package scope'
     );
     expect(main).toContain(
-      'a `note` is a record, never an authority: it decides no scope, design or requirement'
+      'A `note` is a record, never an authority: it decides no scope, design, or requirement'
     );
     expect(main).toContain('`chatroom document revise`');
     expect(getDocumentPrecedenceLine('chatroom breakout')).toContain(

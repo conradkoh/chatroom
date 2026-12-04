@@ -25,7 +25,7 @@ ${getInterRoleHandoffRule(cli)}
 4. Write the report using the sections in the injected \`<handoff-templates>\`, in the order given, beginning with the \`## Summary\` section.
 5. ${getDocumentPublishGuidance({ cli, role: 'triage', kind: 'research' })}
 
-6. Hand back to \`{ENTRY_POINT_ROLE}\` with the short body in the injected \`<handoff-templates>\` (Summary, Document ids, Escalation items) — the document holds the substance, the handoff cites it — then stop:
+6. Hand back to \`{ENTRY_POINT_ROLE}\` with the short body in the injected \`<handoff-templates>\` (Summary, Document ids, Escalation items). The document holds the substance, and the handoff cites it. Then stop:
 
 \`\`\`bash
 ${cliCommand(cli, 'handoff', '--chatroom-id="<chatroom-id>" --role="triage" --next-role="{ENTRY_POINT_ROLE}"')}

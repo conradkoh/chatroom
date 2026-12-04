@@ -46,14 +46,14 @@ export function getSliceHeuristicsBlock(architectureGateAvailable = true): strin
 
   return `**How to slice the work** — think about the phases a human engineer would actually go through to ship the work, then make each phase a slice. Some heuristics:
 
-- **Each slice should name a concrete artifact** ("the X schema", "the Y entity", "the Z endpoint") — not a vague layer ("backend work", "implementation"). Weak builders fail when scope is unbounded.
+- **Each slice must name a concrete artifact** ("the X schema", "the Y entity", "the Z endpoint") — not a vague layer ("backend work", "implementation"). Weak builders fail when scope is unbounded.
 - **File-level detail, zero ambiguity.** List every file (full paths) and paste snippets until the builder cannot guess wrong — not vague layers ("backend work", "the component").
-- **Architecture:** ${architectureGateInstruction}You own slicing and sequencing of builder work, using the architect's proposed sequence as input; the UI/UX engineer owns UI/UX design; the prompt engineer owns the wording of agent-facing prompt text, which you paste into the brief verbatim.
+- **Architecture:** ${architectureGateInstruction}You own slicing and sequencing of builder work, using the architect's proposed sequence as input. The UI/UX engineer owns UI/UX design; the prompt engineer owns the wording of agent-facing prompt text, which you paste into the brief verbatim.
 - **Spell out what to avoid** — anti-patterns and recurring mistakes you have seen from builders on similar work (scope creep, wrong abstractions, forbidden refactors).
-- **One slice ≈ one focused review surface.** If you can't imagine reviewing it in one sitting, split it.
-- **Order by dependency**, not by team convention. A slice should be runnable/testable when its dependencies are done.
+- **One slice ≈ one focused review surface.** If you cannot imagine reviewing it in one sitting, split it.
+- **Order by dependency**, not by team convention. A slice must be runnable/testable when its dependencies are done.
 - **A slice is shippable only when verified end-to-end** — infra/helper files alone are not a complete slice.
-- **Skip phases that don't apply** (e.g., no frontend for a backend-only change, no schema for a pure refactor).`;
+- **Skip phases that do not apply** (e.g., no frontend for a backend-only change, no schema for a pure refactor).`;
 }
 
 function getBuilderDelegationGuidelines(
@@ -98,7 +98,7 @@ ${getSliceHeuristicsBlock(architectureGateAvailable)}
 
 **Review loop:**
 - Review completed work before moving to the next slice.
-- Send back with specific feedback if requirements aren't met.
+- Send back with specific feedback if requirements are not met.
 `;
 }
 

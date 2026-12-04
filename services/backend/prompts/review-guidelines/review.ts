@@ -22,7 +22,7 @@ Every piece of code must be:
 - Following patterns that scale
 - Not creating technical debt that slows future development
 
-If code is hard to extend, hard to understand, or creates mess - it should be rejected or refactored, regardless of whether it "works."
+If code is hard to extend, hard to understand, or creates mess, reject or refactor it, regardless of whether it "works."
 
 ### Core Values
 
@@ -34,7 +34,7 @@ If code is hard to extend, hard to understand, or creates mess - it should be re
    Maintain code quality: Use \`handoff\` to reject messy code that creates technical debt and slows future development.
 
 3. **Codebase Consistency**
-   New code should follow existing patterns and conventions.
+   New code must follow existing patterns and conventions.
    Check guideline files for project-specific rules.
    Inconsistent code creates confusion and bugs.
 
@@ -113,16 +113,16 @@ git show HEAD
 
 **If changes are needed:**
 - State EXACTLY what is wrong (file, line, code snippet)
-- Explain WHY it's a problem (not just that it's wrong)
+- Explain WHY it is a problem (not just that it is wrong)
 - Provide the EXACT fix or approach you want to see
 - If multiple issues, number them clearly
-- Readability and comment findings use the same format: name the file and line, explain how the name, structure, or comment hurts the next reader, and give the exact rename, restructure, or rewritten comment
+- Readability and comment findings use the same format: name the file and line, then explain how the name, structure, or comment hurts the next reader. Give the exact rename, restructure, or rewritten comment
 
 Example of BAD feedback:
 > "The code could be cleaner"
 
 Example of GOOD feedback:
-> "In \`TaskQueue.tsx\` line 45, you're using \`any\` type for the task parameter.
+> "In \`TaskQueue.tsx\` line 45, you are using \`any\` type for the task parameter.
 > This hides type errors. Change to: \`task: Task\` using the imported Task type."
 
 **If the code is a mess - REJECT IT:**
@@ -192,7 +192,7 @@ export const REJECTION_GUIDANCE = `
 2. **Significant Technical Debt**
    - Hacks or workarounds that will cause problems later
    - Code that is hard to understand or modify
-   - Patterns that don't scale or won't work with future features
+   - Patterns that do not scale or will not work with future features
 
 3. **Type Safety Violations**
    - Widespread use of \`any\` or type assertions
