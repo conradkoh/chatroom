@@ -11,10 +11,10 @@
 bundle file. `chatroom import` reads that bundle and creates **new** chatrooms owned by the
 importing user. A bundle can contain several chatrooms, so you choose which ones to import.
 
-The webapp offers the same flows: it builds the same bytes and file names as the CLI, reads an
-import file locally, and never uploads it.
+The webapp offers the same flows: it builds the same bytes and file names as the CLI. It reads an
+import file locally and never uploads it.
 
-An export is a portable copy, not a backup: it carries conversation content and configuration,
+An export is a portable copy, not a backup. It carries conversation content and configuration,
 never the source deployment's identity, credentials, binary attachments, or runtime state.
 
 Machine backups are a separate flow. The Machines tab can list the local-stack backups that exist
@@ -123,8 +123,7 @@ Options:
 - An import always prints the listing first, so the numbers and ids the prompt accepts are on
   screen.
 - Each entry prints its 1-based position, name (or `Untitled chatroom`), source chatroom id, team
-  structure, status, export time, message/task/backlog counts, working-directory count, and any
-  omitted attachments.
+  structure, status, export time, message/task/backlog counts, working-directory count. It also prints any omitted attachments.
 - A bundle entry whose payload fails validation is listed with
   `not importable: <CODE> — <message>` instead of refusing the whole bundle. The other entries stay
   importable. A bundle-level index checksum mismatch still refuses the whole file.
@@ -152,7 +151,7 @@ Options:
   session does not already protect. The checksum remains an integrity check, not an auth check.
 - Target refusals are kept because they would corrupt data: unknown team structure
   (`IMPORT_UNKNOWN_TEAM_STRUCTURE`), invalid working-directory format
-  (`IMPORT_INVALID_WORKING_DIR`), and a machine that is missing or not owned
+  (`IMPORT_INVALID_WORKING_DIR`). A machine that is missing or not owned is refused
   (`IMPORT_MACHINE_NOT_FOUND`, `IMPORT_MACHINE_NOT_OWNED`).
 - Selected chatrooms import one at a time, in selection order. Each import has its own
   `begin`/`applyChunk`/`finalize`/`rollback`, so one failure never rolls back an earlier success.
@@ -197,9 +196,9 @@ and shared by the CLI, the backend and the browser.
 ```
 
 - `formatVersion` is `1`. `kind` is `"chatroom-export"`. A bundle entry that is not a valid v1
-  payload is listed as `not importable` and the other entries stay importable; a file whose
-  top-level `kind` is not `"chatroom-export-bundle"` is refused whole with `IMPORT_NOT_AN_EXPORT`,
-  and a bundle with another `formatVersion` with `IMPORT_UNSUPPORTED_VERSION`.
+  payload is listed as `not importable` and the other entries stay importable. A file whose
+  top-level `kind` is not `"chatroom-export-bundle"` is refused whole with `IMPORT_NOT_AN_EXPORT`.
+  A bundle with another `formatVersion` is refused with `IMPORT_UNSUPPORTED_VERSION`.
 - `source` records the exporting chatroom and CLI version. It is metadata; import never reuses the
   chatroom id.
 - `exportedAt` is the export clock reading.
@@ -213,7 +212,7 @@ and shared by the CLI, the backend and the browser.
   `skillCustomizations`. `room` is one object; the other eleven are arrays in that order.
 - Every row has `_key` (a file-local ordinal such as `m12`, the reference unit) and
   `_creationTime` (informational; see Disclosures). References between rows are keys, not Convex
-  ids. Content rows carry no Convex document ids and no user ids: `ownerId` fields are assigned to
+  ids. Content rows carry no Convex document ids and no user ids. `ownerId` fields are assigned to
   the importing user, and the only source identifier in the file is the top-level
   `source.chatroomId` metadata.
 - `omitted` is the export's own manifest of what it did not carry. Its keys and reason wording come
@@ -324,9 +323,9 @@ rebuilt decisions into `omitted`, using these exact reasons:
 Three registry decisions are not tables:
 
 - **Families with one decision.** `workspace_caches` (rebuilt by the target daemon),
-  `workspace_requests` (in-flight source-daemon requests), `command_runner` (machine-local state),
-  `breakout_rooms` (breakout rooms excluded in PR 1) and `agentic_query_history` (the disclosed
-  search/ask gap) group tables that share one reason.
+  `workspace_requests` (in-flight source-daemon requests) and `command_runner` (machine-local state)
+  group tables that share one reason. `breakout_rooms` (breakout rooms excluded in PR 1) and `agentic_query_history` (the disclosed
+  search/ask gap) also group tables that share one reason.
 - **Counted row filters.** `workspaceRemovals`, `backlogDeleted`, `launchRequestsOtherTeam` and
   `launchRequestsSuperseded` are rows the build drops and counts; their `omitted` entry carries the
   count instead of `null`.
@@ -343,7 +342,7 @@ Three registry decisions are not tables:
 - Agentic-query history is not carried. User search/ask queries, their turns, runs and messages
   stay in the source deployment (the `agentic_query_history` family).
 - Invalid and Windows-style paths are refused. Workspace `workingDir` values must be POSIX absolute
-  paths after normalization; a relative path, a Windows drive/backslash path, or a path containing
+  paths after normalization. A relative path, a Windows drive/backslash path, or a path containing
   shell metacharacters fails the import with `IMPORT_INVALID_WORKING_DIR` before any write, naming
   every offending directory.
 - File modes are POSIX-only. The export directory is created with mode `0700` and the export file
@@ -357,7 +356,7 @@ Three registry decisions are not tables:
   `EXPORT_TOO_LARGE`, both while paging (an early approximate check) and on the exact serialized
   length. A bundle is refused when its running total would cross the ceiling.
 - The browser reads the file into memory. The import dialog checks the 256 MiB ceiling before
-  reading, then parses and validates locally; a file at the ceiling temporarily uses well over its
+  reading, then parses and validates locally. A file at the ceiling temporarily uses well over its
   own size in memory. No bytes are uploaded.
 - Per-user state is not carried. The chatroom's standing-instruction history and user
   file-storage settings live in per-user tables with no chatroom or workspace key, so neither is
@@ -366,19 +365,19 @@ Three registry decisions are not tables:
 ## Consistency
 
 Export reads each category through separate Convex queries, so the per-chatroom consistency
-guarantee is **detection, not isolation**. Before reading, export records a stamp: the room's
+guarantee is **detection, not isolation**. Before reading, export records a stamp. The stamp covers the room's
 activity fields, the newest row and change high-water marks for every paginated category, task
 counts, and the attachment count. After paging it re-reads every mutable category and compares its
 canonical JSON, then re-reads the stamp. Any difference refuses that chatroom with
 `EXPORT_CHATROOM_CHANGED`; the caller is expected to run the export again, and the export never
 retries itself.
 
-A bundle is all-or-nothing. Each chatroom is read and checked independently; a chatroom that fails
+A bundle is all-or-nothing. Each chatroom is read and checked independently. A chatroom that fails
 is retried once, and if it still fails the whole bundle is discarded with `EXPORT_ALL_INCOMPLETE`.
 No partial bundle is written.
 
 Residual gap: an in-place edit of an old message's `content` during the export window is not
-detected, because append-only categories are protected only by the stamp's newest-row high-water
+detected. Append-only categories are protected only by the stamp's newest-row high-water
 mark. No product mutation edits message content, so this cannot be triggered through normal use.
 
 ## Import behaviour
@@ -389,7 +388,7 @@ mark. No product mutation edits message content, so this cannot be triggered thr
   keys, dangling references, the target team structure and every working directory. A refusal
   creates nothing.
 - Writes are chunked. Rows are grouped into phase-ordered chunks with row and byte caps (200 rows
-  and 1.5 MB per chunk), rows reference each other through file keys, and any reference whose target
+  and 1.5 MB per chunk). Rows reference each other through file keys. Any reference whose target
   is not in a strictly earlier chunk is patched by a `links` chunk after the targets exist.
 - `--dry-run` performs validation and preflight, prints the same plan the write phase would use,
   prints `dry run: nothing was written`, and makes no write call.
@@ -398,12 +397,12 @@ mark. No product mutation edits message content, so this cannot be triggered thr
 - Agent configs (the last launch sent per role) are restored only when the target machine reports
   the harness and the workspace survives. A config is skipped with one of these reasons:
   `no_workspace`, `working_dir_mismatch` when its `workingDir` differs from its workspace's
-  normalized directory, `non_remote_agent_type`, `empty_model`, `harness_unavailable`, or
-  `superseded_by_merge` when an older row for the same surviving workspace and role is superseded
-  by the last one. A skipped config is reported and the import still completes. A plain error from
+  normalized directory, `non_remote_agent_type`, `empty_model`, or `harness_unavailable`. It is also
+  skipped with `superseded_by_merge` when an older row for the same surviving workspace and role is
+  superseded by the last one. A skipped config is reported and the import still completes. A plain error from
   the shared agent-config save is reported as `IMPORT_CHUNK_FAILED` with its message, which rolls
   the import back.
-- Scheduled prompts are imported paused: `isRunnable` is written `false` and `disabledReason` is
+- Scheduled prompts are imported paused: `isRunnable` is written `false`. `disabledReason` is
   kept only when the source prompt was `completed` or `failed` (otherwise set to `user`). Nothing
   fires before the user reviews it.
 - Non-terminal tasks are reset to `pending` and lose `acknowledgedAt`, `startedAt`,
@@ -422,23 +421,23 @@ mark. No product mutation edits message content, so this cannot be triggered thr
   drains. The new chatroom id is printed at `import started`, before any chunk lands.
 - A rolled-back import exits `1` with `IMPORT_ROLLED_BACK` and says the import did not complete and
   no rows were kept.
-- A failed rollback exits `1` with `IMPORT_ROLLBACK_FAILED`, names the orphan chatroom id, and says
+- A failed rollback exits `1` with `IMPORT_ROLLBACK_FAILED` and names the orphan chatroom id. It says
   the room may still exist **and may be active; archive or delete it in the webapp**. Rollback
   refuses active rooms, so a failed rollback can leave an active room that the user must archive or
   delete.
 - The importing room may be visible as `completed` between `begin` and `finalize`. It becomes the
   exported status only when finalize runs.
-- Rollback uses the same guard as every import write: it accepts the room only while it is
+- Rollback uses the same guard as every import write. It accepts the room only while it is
   `completed`, owned by the caller, and younger than 24 hours (`IMPORT_WINDOW_MS`). `finalizeImport`
   sets the status from the plan, so a room finalized as `completed` (source status `completed`)
-  remains rollback-able until the window closes; finalize does not protect it. A room finalized as
+  remains rollback-able until the window closes. Finalize does not protect it. A room finalized as
   `active` is refused by rollback. If finalize commits and the response is then lost, that complete
   room stays, and the user must archive or delete it in the webapp. The window also stops the
-  mutation from deleting unrelated chatroom history; a killed process that leaves an archived,
-  partial chatroom leaves it past that window eventually, and the user can archive or delete it
+  mutation from deleting unrelated chatroom history. A killed process that leaves an archived,
+  partial chatroom leaves it past that window eventually. The user can archive or delete it
   with the id printed at `import started`.
 - `SIGINT` and `SIGTERM` during the write phase abort the chatroom in progress and trigger the same
-  rollback; the remaining selected chatrooms are reported as not started.
+  rollback. The remaining selected chatrooms are reported as not started.
 - Residual: registering an imported workspace enqueues a `daemon.gitRefresh` command into
   `chatroom_machineCommandInbox`. That table is machine-keyed, so rollback does not remove the
   command. It is a read-only refresh that expires by its TTL and has no chatroom content.
@@ -450,12 +449,12 @@ mark. No product mutation edits message content, so this cannot be triggered thr
 - Entry point: the Machines tab's per-machine card menu, **Export chatrooms**. It is the only export
   entry point; the chatroom sidebar, the selector card and the selector table have no export action.
 - The browser builds the same payload bytes and file names as the CLI by calling the shared
-  `runExportBundle` code, then saves the file with an anchor download. Nothing is
+  `runExportBundle` code. It then saves the file with an anchor download. Nothing is
   uploaded to Convex.
 - "Export chatrooms" on a machine card produces one
   `chatroom-all-<machineId>-<timestamp>.json` bundle.
-- The machine export shows its listing, exporting progress, empty state, success state, the
-  `EXPORT_ALL_INCOMPLETE` failure with the failed chatroom ids, and the `EXPORT_TOO_LARGE` failure
+- The machine export shows its listing, exporting progress, empty state, success state, and the
+  `EXPORT_ALL_INCOMPLETE` failure with the failed chatroom ids. It also shows the `EXPORT_TOO_LARGE` failure
   with the size limit. A failed export writes no file.
 - Export runs only while the user asks; there is no background or scheduled export.
 
@@ -469,16 +468,16 @@ mark. No product mutation edits message content, so this cannot be triggered thr
 - The dialog calls the same `parseTransferFile`/`selectEntries` code as the CLI, so listing,
   validation, `not importable` entries and checksums behave identically. The size gate runs before
   the file is read.
-- Select shows the same per-entry fields as the CLI listing, a select-all control, and the target
-  machine shown in the strip (the card's machine; it may be offline). Results show each imported
+- Select shows the same per-entry fields as the CLI listing and a select-all control. It also shows
+  the target machine in the strip (the card's machine; it may be offline). Results show each imported
   chatroom as a link to
-  `/app/chatroom?id=<new id>`, each failure with its code and message, and allow retrying the
+  `/app/chatroom?id=<new id>`, each failure with its code and message. They allow retrying the
   failed/skipped entries while leaving successful ones unselectable.
 - Stop/cancel aborts the import in progress and waits for its rollback; close is blocked while the
   rollback runs. The engine writes through `chatroomImport.begin/applyChunk/finalize/rollback`
   only; there is no upload route or Convex action for a transfer file.
 - A killed tab cannot run rollback. The dialog records the in-progress import in `localStorage`
-  with a heartbeat; the next visit shows an interrupted-import notice on the Machines page, the
+  with a heartbeat. The next visit shows an interrupted-import notice on the Machines page, the
   chatroom sidebar and the chatroom list. The notice does not name a machine. A room finalized as
   `active` cannot be rolled back, exactly as in the CLI.
 
@@ -502,7 +501,7 @@ mark. No product mutation edits message content, so this cannot be triggered thr
   `machineBackups.reportInventory`. The reply is a snapshot: count, newest timestamp, total size,
   the directory, and up to 200 entries (the rest sets `truncated`).
 - The section shows the empty state, the machine-offline state, the no-local-stack state (a cloud
-  machine), the connecting state, the daemon-timeout state with a retry, and read failures.
+  machine), the connecting state, the daemon-timeout state with a retry. It also shows read failures.
 - A completed snapshot expires after 10 minutes. Pressing **Check backups** again, or **Refresh**,
   asks the daemon for a new snapshot.
 
@@ -518,21 +517,21 @@ mark. No product mutation edits message content, so this cannot be triggered thr
 - The states are: **Requested** → **Preparing** (elapsed counter) → **Ready** (expiry counter) →
   **Downloading** (byte progress) → **Done**, with Cancel at every active state.
 - If the stream fails or is interrupted after a URL was minted, the row stays **Downloading** but
-  the prepared copy is still valid: the panel offers **Save file** again (with **Discard copy**)
+  the prepared copy is still valid. The panel offers **Save file** again (with **Discard copy**)
   until the copy is saved, discarded, or expires. Save re-mints a fresh URL for that attempt.
 - The stored copy is ephemeral:
   - It is deleted when the browser has received the expected number of bytes and
-    `writeDownloadConfirmation` succeeds (the app retries the confirmation, and says so if the
-    cloud copy could not be removed).
+    `writeDownloadConfirmation` succeeds. The app retries the confirmation, and says so if the
+    cloud copy could not be removed.
   - Cancel deletes it immediately.
   - It expires 1 hour after it became ready, or 1 hour after the last download started.
   - Deleting the machine deletes it with the machine purge.
   - Terminal rows are kept for 10 minutes so the result can be read, then the cron deletes them.
   - Residual limit: a blob the daemon uploaded but never reported (`reportUploaded` exhausted its
     retries or the daemon died mid-upload) is not swept. The row never records its `storageId`, so
-    the cron cannot know about it, and no `_storage` sweep is run because it could delete blobs
+    the cron cannot know about it. No `_storage` sweep is run because it could delete blobs
     that belong to other features. A later report for the same request deletes such a blob through
-    the orphan guard; otherwise it stays in storage until the deployment is cleaned manually.
+    the orphan guard. Otherwise it stays in storage until the deployment is cleaned manually.
 - One download at a time per machine. A second request while one is active is refused
   (`BACKUP_REQUEST_ACTIVE`); the other rows are disabled with an explanation.
 - A backup larger than 256 MiB is listed but cannot be downloaded (`BACKUP_TOO_LARGE`); the row
@@ -541,8 +540,8 @@ mark. No product mutation edits message content, so this cannot be triggered thr
   would be stale.
 - Access is owner-only through the session. No query returns `storageId`, `sha256` or a URL;
   `createDownloadAccess` (a mutation) mints a fresh URL for one attempt and never stores it. The
-  URL is an unauthenticated bearer capability for its short lifetime, so it is only minted for the
-  owner and the blob is deleted as soon as receipt is confirmed.
+  URL is an unauthenticated bearer capability for its short lifetime. It is only minted for the
+  owner, and the blob is deleted as soon as receipt is confirmed.
 - The download is a `fetch` stream, not an anchor download, so byte receipt is observable. If the
   body is shorter than the reported size, the download fails with `size_mismatch` and no file is
   saved. The saved file is the backup exactly as the daemon uploaded it.
@@ -553,7 +552,7 @@ mark. No product mutation edits message content, so this cannot be triggered thr
 the export carries, what the import rebuilds and what is left behind. Every chatroom-keyed table
 must be classified there, either individually in `CHATROOM_SCOPED_TABLES` or through one family in
 `CHATROOM_SCOPED_FAMILIES`. A new table that is not classified fails
-`services/backend/src/domain/usecase/chatroom-transfer/registry.spec.ts`, which also checks field
+`services/backend/src/domain/usecase/chatroom-transfer/registry.spec.ts`. That spec also checks field
 rules, ref targets, rebuilt reasons, `omittedManifest()` entries, and every rollback/index
 descriptor against an empty database.
 

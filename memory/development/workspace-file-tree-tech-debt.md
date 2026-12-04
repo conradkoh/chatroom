@@ -4,7 +4,7 @@ Living checklist for file-tree sync, explorer hydration, and debug tooling. Upda
 
 ## Open
 
-- [ ] **useWorkspaceFileTreeEntries loading SSOT** — entries hook still computes `isLoading = !hasTree` independently; explorer should not rely on it (partially addressed via `useWorkspaceFileTree.isLoading`).
+- [ ] **useWorkspaceFileTreeEntries loading SSOT** — entries hook still computes `isLoading = !hasTree` independently; the explorer must not rely on it (partially addressed via `useWorkspaceFileTree.isLoading`).
 - [ ] **FileTreeSyncStatus in UI** — deferred; user declined a debug panel.
 - [ ] **workspaceFiles decomposition** — transport/repos extracted but `workspaceFiles.ts` convex module remains large; continue phased extraction per memory/architecture/workspace-file-tree-sync-strategies.md.
 

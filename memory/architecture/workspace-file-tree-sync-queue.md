@@ -10,7 +10,7 @@ status: stable
 
 ## Context
 
-Workspace file-tree sync from daemon → Convex was producing checkpoint floods: dozens of identical `File tree checkpoint` lines (same workspace, same entry count, `revision 1`) within seconds. Root causes:
+Workspace file-tree sync from daemon → Convex was producing checkpoint floods. There were dozens of identical `File tree checkpoint` lines (same workspace, same entry count, `revision 1`) within seconds. Root causes:
 
 1. **Orphan daemons** — `machine daemon start` with `detached: true` left many processes (PPID 1) after local restarts. The PID file tracked only one; each orphan independently fulfilled file-tree requests and uploaded full checkpoints.
 2. **Unbounded parallel sync** — `enqueueFileTreeSync` existed but was never wired into file-tree subscription; every Convex request could trigger a parallel full-tree upload.

@@ -17,8 +17,8 @@ import { createCommandNotifier } from './index.js';
 const notifier = createCommandNotifier<AgentProcessManagerCommand>();
 ```
 
-Most application callers should subscribe through
-`AgentProcessManagerService.subscribe()` rather than using the notifier
+Most application callers must subscribe through
+`AgentProcessManagerService.subscribe()` rather than use the notifier
 directly.
 
 ## Subscribing

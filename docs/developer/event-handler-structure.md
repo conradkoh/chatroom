@@ -107,7 +107,7 @@ Currently empty. Event handlers in the frontend live inline in components and ho
 2. **Export a single function** named `on<EventName>` (e.g. `onAgentExited`, `onTaskCompleted`)
 3. **Add a JSDoc comment** explaining which event it handles and what it does
 4. **Keep it focused** — one file per event type; no shared state between handlers
-5. **Best-effort errors** — wrap external calls in try/catch; log warnings but don't throw
+5. **Best-effort errors** — wrap external calls in try/catch; log warnings but do not throw
 
 ```ts
 /**

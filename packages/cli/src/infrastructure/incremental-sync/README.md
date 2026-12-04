@@ -12,7 +12,7 @@ Use this document when adding or changing a daemon feed (tasks, commands, events
 
 The daemon runs long-lived processes that need timely updates from Convex. Two approaches fail in production:
 
-1. **Fat `onUpdate` on a snapshot query** — Convex re-pushes the full result whenever any dependency document changes (e.g. participant `lastSeenAt` heartbeats), including large fields the consumer never uses.
+1. **Fat `onUpdate` on a snapshot query** — Convex re-pushes the full result whenever any dependency document changes (e.g. participant `lastSeenAt` heartbeats). That includes large fields the consumer never uses.
 2. **Fixed-interval HTTP polling** — small responses, but query invocations accrue while idle (~1.3M/month at a 2s interval per daemon).
 
 The standard pattern is **cursor-pinned incremental (delta) subscription** plus a **consumer working snapshot**:
@@ -63,7 +63,7 @@ Task delivery uses the workspace task inbox (slim, indexed event rows). The daem
 
 ## Canonical flow
 
-Every new daemon feed should implement these steps:
+Every new daemon feed must implement these steps:
 
 ### Transport (this library)
 
@@ -250,12 +250,12 @@ task snapshots from the backend and reconciles delivery from local lifecycle eve
 1. Incremental signal rows are **small** — IDs and volatile fields only.
 2. Blobs only in the action query.
 3. `revisionKey` from meaningful changes only; exclude noise (e.g. pure `lastSeenAt` ticks).
-   For assigned-task signals, any participant field encoded in `revisionKey` (`lastSeenAction`, `lastStatus`) must also appear on the incremental signal payload, not only on the hydrate snapshot. Pure heartbeats (`lastSeenAt`) use the **presence** channel instead.
+   For assigned-task signals, any participant field encoded in `revisionKey` (`lastSeenAction`, `lastStatus`) must also appear on the incremental signal payload. It must not appear only on the hydrate snapshot. Pure heartbeats (`lastSeenAt`) use the **presence** channel instead.
 4. Prefer index-backed cursor scans.
 
 ### Signal projection tables (future backend optimization)
 
-If the subscribe query re-runs too often because it reads high-churn tables, write signals to a **projection table** on meaningful mutations and subscribe to that table instead. Consumer snapshot pattern stays the same.
+If the subscribe query re-runs too often because it reads high-churn tables, write signals to a **projection table** on meaningful mutations. Subscribe to that table instead. The consumer snapshot pattern stays the same.
 
 ---
 

@@ -2,7 +2,7 @@
 
 ## Executive Summary
 
-**Resolved (2026-08):** Skill activations are persisted per chatroom and role in `chatroom_skillActivations`, and subsequent init and role prompts include the full activated skill prompt in an `# Activated Skills` section.
+**Resolved (2026-08):** Skill activations are persisted per chatroom and role in `chatroom_skillActivations`. Subsequent init and role prompts include the full activated skill prompt in an `# Activated Skills` section.
 
 > **Implementation note (2026-08):** Activation rows are upserted by `(chatroomId, role, skillId)` and prompt reads are role-scoped, preventing cross-role disclosure.
 
@@ -87,7 +87,7 @@ ActivateSkillResult = {
 
 ## The Disclosure Gap (Resolved 2026-08)
 
-### What's Missing
+### What is Missing
 
 **In the current flow:**
 
@@ -100,7 +100,7 @@ Agent manually discovers and activates skills via CLI
 → But activation is not persisted or injected into agent init prompt
 ```
 
-**What should happen:**
+**What must happen:**
 
 ```
 Agent starts → receives system prompt
@@ -119,7 +119,7 @@ System prompt includes:
 
 2. **Glossary Section** is generic
    - Same glossary shown to all agents regardless of activated skills
-   - Doesn't reflect chatroom-specific skill activation state
+   - Does not reflect chatroom-specific skill activation state
 
 3. **Skill Activation** is ephemeral
    - Mutation returns prompt to caller only
@@ -128,7 +128,7 @@ System prompt includes:
 4. **No Activated Skills Registry**
    - Can query all skills from registry
    - Can activate a skill (returns prompt)
-   - But can't query "which skills are activated for this chatroom?"
+   - But cannot query "which skills are activated for this chatroom?"
 
 ## Required Changes for Auto-Disclosure
 
@@ -186,9 +186,9 @@ Check these test files for disclosure scenarios:
 - Glossary: 4 skills (backlog, software-engineering, code-review, workflow)
 - Missing: development-workflow
 
-This means agents won't see development-workflow in the glossary section of their system prompt, even though:
+This means agents will not see development-workflow in the glossary section of their system prompt, even though:
 
-- It's in the registry
+- It is in the registry
 - It can be listed via `chatroom skill list`
 - It can be activated via `chatroom skill activate development-workflow`
 
@@ -204,14 +204,14 @@ Significant gaps in test coverage for skill disclosure:
    - `skills.spec.ts` tests activation return value but NOT init-prompt injection
 
 3. **Limited Prompt Generation Tests**
-   - `agent-system-prompt.spec.ts` has snapshot tests but doesn't verify skill coverage
+   - `agent-system-prompt.spec.ts` has snapshot tests but does not verify skill coverage
    - No test checks "all registry skills appear somewhere in prompt"
    - No test for development-workflow skill
 
 4. **No Role-Specific Skill Tests**
    - `skill.activated` event includes `role` field
    - But no test verifies role-specific disclosure behavior
-   - No test verifies same skill isn't duplicated for multiple roles
+   - No test verifies same skill is not duplicated for multiple roles
 
 5. **No Individual Skill Prompt Tests**
    - Only `workflow-skill.spec.ts` exists

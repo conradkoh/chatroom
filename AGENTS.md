@@ -64,7 +64,7 @@ export default async function MyPage({ params }: { params: Promise<{ id: string 
 
 ### Reactive local state (Legend State)
 
-For **real-time local stores** and coordination that would otherwise use `useEffect` to sync Convex data into `useState`, use [Legend State signals](docs/developer/legend-state-signals.md) (`observable` / `computed` / `useObserve`) — keep Convex as server SSOT and `useEffect` for DOM/timers only.
+For **real-time local stores** and coordination that would otherwise use `useEffect` to sync Convex data into `useState`, use [Legend State signals](docs/developer/legend-state-signals.md). Those signals are `observable` / `computed` / `useObserve`. Keep Convex as server SSOT and `useEffect` for DOM/timers only.
 
 ### Authentication (Frontend)
 
@@ -120,11 +120,11 @@ Builtin role lifecycle and team membership belong in shared role metadata; promp
 
 **Performance**: Use indexes for large volume lookups or ordered columns. In Convex, computations run in the DB — n+1 queries are often fine.
 
-**Naming**: Function names should match their actions. Mutations: `create`, `write`, `update`. Queries: `get`, `list`, `fetch`. No mutations in "get" methods.
+**Naming**: Function names must match their actions. Mutations: `create`, `write`, `update`. Queries: `get`, `list`, `fetch`. No mutations in "get" methods.
 
 ### DAFT Abstraction Principles
 
-- **Dimensionality**: High-dimension problems (UI layer) can't be solved by abstraction alone
+- **Dimensionality**: High-dimension problems (UI layer) cannot be solved by abstraction alone
 - **Atomicity**: One responsibility per abstraction
 - **Friction**: Good defaults with few props beat many mandatory props
 - **Testing**: Simple functions are easier to test than complex classes
@@ -145,10 +145,10 @@ pnpm setup
 
 `pnpm dev` starts the backend dev wrapper (`services/backend` → `scripts/start-convex-dev.ts`) alongside the webapp. The wrapper resolves the development deployment from the process environment first, then `services/backend/.env.local`, and then:
 
-1. **Refuses to start** when `CONVEX_DEPLOYMENT` selects a `prod:` deployment (dev never runs against production), or when `CONVEX_DEPLOY_KEY` is set in the process environment or in `services/backend/.env.local`. It prints the reason, exits non-zero, and starts nothing.
+1. **Refuses to start** when `CONVEX_DEPLOYMENT` selects a `prod:` deployment (dev never runs against production). It also refuses when `CONVEX_DEPLOY_KEY` is set in the process environment or in `services/backend/.env.local`. It prints the reason, exits non-zero, and starts nothing.
 2. Runs `convex dev --once` to push the code. If the push fails, it skips migrations with a warning and still starts the watcher.
 3. Starts the `convex dev` watcher.
-4. Runs pending migrations against that same deployment in the background, once the deployment accepts `convex run` (bounded wait of 120 seconds). It prints the migration plan and the result. A failed migration prints a warning naming the migration and the target; the watcher keeps running. For a local deployment the wait probes the target URL (`CONVEX_URL`), or else `ports.cloud` in `services/backend/.convex/local/default/config.json`; if neither is known, migrations are skipped with a warning and nothing is run.
+4. Runs pending migrations against that same deployment in the background, once the deployment accepts `convex run` (bounded wait of 120 seconds). It prints the migration plan and the result. A failed migration prints a warning naming the migration and the target; the watcher keeps running. For a local deployment the wait probes the target URL (`CONVEX_URL`), or else `ports.cloud` in `services/backend/.convex/local/default/config.json`. If neither is known, migrations are skipped with a warning and nothing is run.
 
 These cases skip migrations and still start the watcher:
 
@@ -180,9 +180,7 @@ Do **not** bump, and do not add a `version` to:
 - `packages/cli/.npm-publish/package.json` — gitignored build artifact, rewritten by
   `packages/cli/scripts/prepare-npm-publish.ts`
 
-Nothing else needs updating: `pnpm-lock.yaml` does not record workspace versions,
-and the CLI reads its version at runtime from `packages/cli/package.json`
-(`packages/cli/src/version.ts`), so there is no version constant to keep in sync.
+Nothing else needs updating. `pnpm-lock.yaml` does not record workspace versions, and the CLI reads its version at runtime from `packages/cli/package.json` (`packages/cli/src/version.ts`). So there is no version constant to keep in sync.
 
 Verify before committing — this must print exactly **one** line:
 
@@ -196,7 +194,7 @@ Bumping only a subset (for example just the npm publish set: root, `packages/cli
 A new workspace package under `apps/`, `services/`, or `packages/` must adopt the
 same version.
 
-**CLI publishing:** `chatroom-cli` is published to npm only by `.github/workflows/publish-cli.yml`, which runs on every push to `master` and publishes when the `packages/cli/package.json` version is newer than npm's (it packs and publishes the tarball from `packages/cli/.npm-publish`) — never run `npm publish` from `packages/cli`.
+**CLI publishing:** `chatroom-cli` is published to npm only by `.github/workflows/publish-cli.yml`. That workflow runs on every push to `master` and publishes when the `packages/cli/package.json` version is newer than npm's. It packs and publishes the tarball from `packages/cli/.npm-publish`. Never run `npm publish` from `packages/cli`.
 
 ### Daemon Debugging
 
@@ -209,7 +207,7 @@ chatroom debug --chatroom-id <id>
 
 `pnpm dev` runs pending Convex data migrations for you, against the development deployment it uses (see [Running the Project](#running-the-project)). After pulling schema changes, start `pnpm dev` and let it run them.
 
-Use `pnpm migrate` as a manual one-off runner: to re-run migrations after a failure reported by `pnpm dev`, or to run them without restarting the dev server. For a local deployment, run it while `pnpm dev` is already running.
+Use `pnpm migrate` as a manual one-off runner. Use it to re-run migrations after a failure reported by `pnpm dev`, or to run them without restarting the dev server. For a local deployment, run it while `pnpm dev` is already running.
 
 ```bash
 # From repo root — targets the same deployment `convex dev` uses
@@ -223,7 +221,7 @@ pnpm migrate
 
 **Writing a migration:**
 
-- A purge migration (`migrations.define({ table })` that deletes rows) is valid only while its table is still in `services/backend/convex/schema.ts`. A table missing from the schema makes the backend reject the migration's paginated read (`Index <table>.by_creation_time not found`), which stops `runAll` and blocks every later migration.
+- A purge migration (`migrations.define({ table })` that deletes rows) is valid only while its table is still in `services/backend/convex/schema.ts`. A table missing from the schema makes the backend reject the migration's paginated read (`Index <table>.by_creation_time not found`). That stops `runAll` and blocks every later migration.
 - When you drop a table from the schema, remove its purge migration and its `allMigrationReferences` entry in `services/backend/convex/migrations.ts` in the same change. Do not replace it with a no-op.
 - Dropping a table does not delete its rows. Leftover rows in a dropped table can only be cleared from the deployment dashboard, because no migration can read that table.
 - Name the table with a single-quoted string literal and do not cast it (`as never` or otherwise). `services/backend/convex/migrations.schemaTables.spec.ts` fails when a migration names a table missing from the schema, uses a non-literal `table` value, or casts one.
@@ -265,7 +263,7 @@ Hooks are destination-aware — a branch is cheap, `master` is fully checked:
 
 `.husky/pre-push` decides by reading git's ref-update lines (`scripts/push-target.ts`), so a push that updates `master` runs the gate and a branch push does not. E2E never runs locally — it needs a live backend, and `.github/workflows/e2e.yml` owns it for pull requests targeting `master`.
 
-`fallow` is a pre-commit gate on changed files only (`new-only`): a finding it reports is new debt, so fix it or delete the code. Its full report is `pnpm code-quality`.
+`fallow` is a pre-commit gate on changed files only (`new-only`). A finding it reports is new debt, so fix it or delete the code. Its full report is `pnpm code-quality`.
 
 ### Turbo Commands
 

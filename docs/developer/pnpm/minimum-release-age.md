@@ -1,6 +1,6 @@
 # pnpm minimum release age
 
-This workspace delays installing **newly published** npm package versions so compromised releases are more likely to be removed from the registry before they land in the tree.
+This workspace delays installing **newly published** npm package versions. Compromised releases are therefore more likely to be removed from the registry before they land in the tree.
 
 ## Configuration
 
@@ -29,7 +29,7 @@ minimumReleaseAgeExclude:
 
 `pnpm audit --fix` can add entries here automatically for patched versions.
 
-To bypass temporarily (local only), use a one-off install with `minimumReleaseAge` set to `0` via CLI or env — prefer exclusions in the repo for audited exceptions.
+To bypass temporarily (local only), use a one-off install with `minimumReleaseAge` set to `0` via CLI or env. Prefer exclusions in the repo for audited exceptions.
 
 ## References
 

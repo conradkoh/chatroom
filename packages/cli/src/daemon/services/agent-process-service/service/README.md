@@ -1,7 +1,7 @@
 # Agent Process Manager Service
 
 `AgentProcessManagerService` is the application-facing API for controlling
-agents. Callers should depend on this interface rather than on
+agents. Callers must depend on this interface rather than on
 `AgentProcessManager`, `CommandQueue`, or `CommandQueueConsumer` directly.
 
 The service owns command submission, per-agent FIFO ordering, command
@@ -90,14 +90,14 @@ unsubscribe();
 ```
 
 Notifications are in-memory and are not replayed to late subscribers. A
-command caller should await the returned promise when it owns the command;
+command caller must await the returned promise when it owns the command;
 subscriptions are for decoupled observation.
 
 ## Resetting state
 
 Reset is a control-plane operation, not a queued lifecycle command. It stops
 polling, allows an already-dispatched command to settle, stops and clears the
-selected manager state, purges queued commands in the selected scope, and
+selected manager state. It purges queued commands in the selected scope, and
 publishes `cancelled` notifications for purged commands. Processing resumes if
 it was running before the reset.
 
@@ -126,6 +126,6 @@ their queued commands and state.
 
 ## Migration guidance
 
-New lifecycle callers must use this service. Existing direct manager callers
-should be migrated incrementally behind this boundary. The queue and notifier
+New lifecycle callers must use this service. Migrate existing direct manager callers
+incrementally behind this boundary. The queue and notifier
 are implementation components, not alternate lifecycle entry points.

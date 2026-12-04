@@ -10,7 +10,7 @@ The setup script (`pnpm run setup`) includes an intelligent branding detection a
 
 ### 🔍 Automatic Detection
 
-The script automatically detects whether you're using template branding by checking for these default values:
+The script automatically detects whether you are using template branding by checking for these default values:
 
 - **App Name**: "Next Convex App"
 - **Short Name**: "Next Convex"
@@ -20,7 +20,7 @@ The script automatically detects whether you're using template branding by check
 
 ### 📋 Status Display
 
-When you run `pnpm run setup`, you'll see a status report like this:
+When you run `pnpm run setup`, you will see a status report like this:
 
 ```
 📋 Current Branding Status:
@@ -131,7 +131,7 @@ Run the setup script without any flags to use interactive mode with prompts:
 pnpm run setup
 ```
 
-When `origin` already points to a non-template GitHub repository, GitHub repository setup is skipped automatically; the existing repository is still configured as the `gh` CLI default when available.
+When `origin` already points to a non-template GitHub repository, GitHub repository setup is skipped automatically. The existing repository is still configured as the `gh` CLI default when available.
 
 ### Non-Interactive Mode
 
@@ -340,7 +340,7 @@ After manual updates, running `pnpm run setup` again will show them as "CONFIGUR
 
 ### Script detects template values after manual update
 
-Make sure you've replaced ALL occurrences of the template values. The script checks for exact matches.
+Make sure you have replaced ALL occurrences of the template values. The script checks for exact matches.
 
 ### Want to reset branding
 

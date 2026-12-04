@@ -1,7 +1,7 @@
 ---
 type: decision-log
 title: Per-team prompt isolation
-description: Duo, solo, and trio role identity, guidance, and team context live under each team's folder and resolve through one registry; shared-mechanics exceptions and the test that guards each rule.
+description: Duo, solo, and trio role identity, guidance, and team context live under each team's folder and resolve through one registry. Shared-mechanics exceptions and the test that guards each rule.
 tags: [agents, prompts, teams, isolation, registry, testing]
 status: active
 ---
@@ -10,11 +10,11 @@ status: active
 
 ## Context
 
-Role prompts for the duo, solo, and trio presets were built from one global role-template catalogue and three separate team if-chains: role guidance in `services/backend/prompts/selector-context.ts`, team context in `services/backend/prompts/sections/team-context.ts`, and role identity in the global catalogue. A wording change for one team's role could change what another team received, and no check showed which teams a change reached. This decision makes each preset team's role prompts depend on that team's own folder, so an edit for one team cannot silently regress another. The handoff graph and session rules are a separate decision: see [Trio team coordination](/architecture/trio-team-coordination.md).
+Role prompts for the duo, solo, and trio presets were built from one global role-template catalogue and three separate team if-chains. Role guidance lived in `services/backend/prompts/selector-context.ts`, team context in `services/backend/prompts/sections/team-context.ts`, and role identity in the global catalogue. A wording change for one team's role could change what another team received. No check showed which teams a change reached. This decision makes each preset team's role prompts depend on that team's own folder, so an edit for one team cannot silently regress another. The handoff graph and session rules are a separate decision: see [Trio team coordination](/architecture/trio-team-coordination.md).
 
 ## Invariant
 
-Every role prompt a preset team renders comes from that team's own module under `services/backend/prompts/teams/<team>/` and the registry, so no file under one team folder imports another team folder, and nothing outside `prompts/teams/` reaches team code except through `prompts/teams/registry.ts` or a pinned exception. Every rule that applies to all entry points is authored once in `prompts/teams/entry-point-coordination-gates.ts` and rendered through `getEntryPointCoordinationGates`; a preset team's entry-point module passes its role names as parameters and renders no gate prose of its own.
+Every role prompt a preset team renders comes from that team's own module under `services/backend/prompts/teams/<team>/` and the registry. No file under one team folder imports another team folder, and nothing outside `prompts/teams/` reaches team code except through `prompts/teams/registry.ts` or a pinned exception. Every rule that applies to all entry points is authored once in `prompts/teams/entry-point-coordination-gates.ts` and rendered through `getEntryPointCoordinationGates`. A preset team's entry-point module passes its role names as parameters and renders no gate prose of its own.
 
 ## Decisions
 
@@ -44,7 +44,7 @@ The invariant has one declared exception: mechanics shared across teams stay out
 | Package barrels                                              | `prompts/index.ts` → `prompts/teams/index.ts`                                                                                                                                                                           | The package barrel re-exports the duo team config and guidance.                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Solo base-guidance mapping (documented exception, not fixed) | `prompts/cli/roles/fromContext.ts` → `prompts/teams/solo/prompts/fromContext.ts`                                                                                                                                        | The base guidance table maps the solo role to solo guidance for rooms outside a preset team. Removing it changes behaviour for those rooms and needs its own snapshot-backed decision.                                                                                                                                                                                                                                                                                                           |
 
-The import-boundary guard pins exactly ten outside-to-team imports in `ALLOWED_TEAM_IMPORTS`: the three CLI handoff-template index imports (duo, solo, trio), the solo base-guidance mapping, the two game-asset imports, the three verifier-family imports (verifier, verifier gate guidance, and proof-of-verification), and the package barrel. The guard is in `prompts/teams/team-isolation.test.ts`.
+The import-boundary guard pins exactly ten outside-to-team imports in `ALLOWED_TEAM_IMPORTS`. These are the three CLI handoff-template index imports (duo, solo, trio), the solo base-guidance mapping, and the two game-asset imports. They also include the three verifier-family imports (verifier, verifier gate guidance, and proof-of-verification), and the package barrel. The guard is in `prompts/teams/team-isolation.test.ts`.
 
 **Known gap.** The guard checks imports from files outside `prompts/teams/` and imports between team folders. It does not check imports made by root-level files directly under `prompts/teams/`. `registry.ts` imports every team by design, and `teams/index.ts` re-exports the duo and solo barrels.
 
@@ -66,7 +66,7 @@ The import-boundary guard pins exactly ten outside-to-team imports in `ALLOWED_T
 ## Consequences
 
 - A prompt edit for one team touches that team's folder and its snapshot. An edit to a shared mechanic changes every team's snapshots, which is intended.
-- A new builtin role needs an identity entry in each supported team's catalogue, and also an entry in the frozen custom catalogue, because that type covers every builtin role.
+- A new builtin role needs an identity entry in each supported team's catalogue. It also needs an entry in the frozen custom catalogue. That catalogue type covers every builtin role.
 - Duplicate titles and descriptions across teams are accepted.
 - Team structures are not versioned. Prompts change in place, and the snapshot diff is the review surface.
-- A rule added to the shared entry-point composer changes every entry point's prompt: trio `coordinator`, duo `planner`, solo `solo`, the `solo` entries of every team's characterisation snapshot through the base-guidance pin, and the `planner` and `solo` inline snapshots in `services/backend/tests/integration/teams/duo/planner/system-prompt.spec.ts` and `services/backend/tests/integration/teams/solo/solo/system-prompt.spec.ts`. That whole set is the intended review surface for such a rule.
+- A rule added to the shared entry-point composer changes every entry point's prompt. Those entry points are trio `coordinator`, duo `planner`, solo `solo`, and the `solo` entries of every team's characterisation snapshot through the base-guidance pin. It also changes the `planner` and `solo` inline snapshots in `services/backend/tests/integration/teams/duo/planner/system-prompt.spec.ts` and `services/backend/tests/integration/teams/solo/solo/system-prompt.spec.ts`. These inline snapshots are the intended review surface for such a rule.

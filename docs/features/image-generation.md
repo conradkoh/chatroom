@@ -133,7 +133,7 @@ data for them. The manifest records exactly the input that was sent.
 
 ### Check a request first (`--dry-run`)
 
-`--dry-run` runs every check the real command runs, then prints the model, the
+`--dry-run` runs every check the real command runs. It then prints the model, the
 output paths, the exact request JSON, the model's constraints, and a `Cost`
 block. It makes no upload and no fal generation call. Without `FAL_API_KEY` it
 makes no network call at all; with the key set it may make one read-only GET to
@@ -143,15 +143,16 @@ Because it runs the same checks, a dry run also refuses an existing `--out` or
 manifest unless you pass `--force`. `--dry-run --force` prints the plan and
 still writes nothing, which is the way to price a run that would overwrite.
 
-Each constraint line is `unsupported` (the model does not take that parameter),
-`unknown` (the CLI has no data for it), `default` (an unset parameter where the
-model's default applies), or `note`. A real call still sends an `unsupported`
-parameter and prints it as a warning, because fal's schema can change; only the
+Each constraint line is one of `unsupported`, `unknown`, `default`, or `note`.
+`unsupported` means the model does not take that parameter. `unknown` means the
+CLI has no data for it. `default` means an unset parameter where the model's
+default applies. A real call still sends an `unsupported`
+parameter and prints it as a warning, because fal's schema can change. Only the
 model and flag pairing checks are errors.
 
 The `Cost` block is an estimate, never the billed amount: fal returns no billed
 cost. The unit price is the live rate for your account when the pricing lookup
-succeeds, otherwise the list price as of 2026-10-25, labelled with which one was
+succeeds, otherwise the list price as of 2026-10-25. It is labelled with which one was
 used. The quantity comes from `image_size` (or the model default) for
 text-to-image models:
 
@@ -168,7 +169,7 @@ dimensions may be reported for context, but they do not change the number. The
 block labels the formula `unverified` against a billing line item.
 
 MP is computed as `width × height / 1,000,000`. fal does not document its
-divisor; its 1024×1024 example implies `2^20`, so estimates may be up to ~5%
+divisor; its 1024×1024 example implies `2^20`. Estimates may be up to ~5%
 high for 1024-based sizes, which is the safe direction. If the model has no rate
 data the block says `Cost: unknown`; if a preset is unrecognized it prints the
 rate only and the reason. Check the fal dashboard for the actual bill.
@@ -221,20 +222,20 @@ chatroom generate-image \
   --out assets/sprites/hero-stormy.png
 ```
 
-The manifest records the input in `inputImage`: `source` is the local absolute
+The manifest records the input in `inputImage`. `source` is the local absolute
 path or the URL exactly as given, and `url` is the value sent to fal in
 `image_urls`. Without `--input-image`, `inputImage` is `null`. `image_urls` is
 reserved in `--input`; pass the input image with `--input-image` instead.
 
 The URL is written verbatim to `<out>.json` in both `inputImage.url` and
-`input.image_urls`, so do not use presigned or credential-bearing URLs for
+`input.image_urls`. Do not use presigned or credential-bearing URLs for
 assets that will be committed. An uploaded file's URL expires after one day, so
 the recorded `inputImage.url` and `input.image_urls` stop working after that.
 
 ## Keep one perspective across a set
 
-Assets used together, such as the tiles of one level or the sprites of one
-character, should share one camera perspective. Consistency comes from the
+Give assets used together, such as the tiles of one level or the sprites of one
+character, one shared camera perspective. Consistency comes from the
 prompt and from sending the same request settings on every call. Run the first
 command of a set with `--dry-run` and follow its constraints. Check every result
 by eye, generate several variations, and keep only the ones that match.
@@ -311,8 +312,8 @@ The default `bria` engine calls
 The command estimates one generation at the live rate when the pricing lookup
 succeeds, otherwise at the list price of $0.018 (as of 2026-10-25). The optional
 prompt mode is not exposed, so that per-call estimate is the one this command
-uses. The estimate is printed before the paid call and again after it; fal
-returns no billed cost, so check the fal dashboard for the actual bill.
+uses. The estimate is printed before the paid call and again after it. Since fal
+returns no billed cost, check the fal dashboard for the actual bill.
 
 Pass `--engine birefnet` to run the previous backend,
 [fal-ai/birefnet/v2](https://fal.ai/models/fal-ai/birefnet/v2) in `Matting` mode:
@@ -326,7 +327,7 @@ chatroom remove-image-background-fal \
 
 birefnet is billed per compute-second rather than per call. The command prints
 the live rate, or the list price of $0.000575 per compute second (as of
-2026-10-25) when the lookup is unavailable, but does not estimate a total
+2026-10-25) when the lookup is unavailable. It does not estimate a total
 because runtime is unknown.
 
 The source is sent as a base64 data URI, so there is no separate upload step.
@@ -358,7 +359,7 @@ keying fails.
 - **No segmentation.** Segment-anything (SAM) style masks and cutouts are not
   supported.
 - **`--aspect-ratio` is checked against the model.** It is refused for models
-  the CLI knows do not take it, including both FLUX 2 Flash ids; `--dry-run`
+  the CLI knows do not take it, including both FLUX 2 Flash ids. `--dry-run`
   names the size parameter to use instead.
 - **Paid calls.** Every real generation or background-removal call is billed to
   your fal account. The command prints an estimated cost and its rate source,

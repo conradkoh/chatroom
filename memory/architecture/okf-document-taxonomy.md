@@ -32,7 +32,7 @@ Every concept file MUST set `type` in YAML frontmatter to exactly one of:
 | Type            | Use when                                              |
 | --------------- | ----------------------------------------------------- |
 | `decision-log`  | Recording a decision, its context, and consequences   |
-| `best-practice` | Recommended patterns the team should follow           |
+| `best-practice` | Recommended patterns the team must follow             |
 | `guide`         | How-to instructions or explanatory reference material |
 | `tech-debt`     | Known debt, tradeoffs accepted, and remediation notes |
 

@@ -12,8 +12,8 @@ are repo-root paths.
 
 - **Built** in `initDaemonEffect` (`packages/cli/src/daemon/entry/init-daemon.ts`) through
   `assembleDaemonSessionInit` and `createWorkspaceSync`. The service gets a `WorkspaceMembershipSource`
-  over the daemon's Convex WebSocket client, a `WorkspaceAgentPresenceSource` over the agent process
-  manager (`listWorkspacePresences` and `subscribeAgentPresenceChanged`), and a `WorkspaceServiceOutbox`
+  over the daemon's Convex WebSocket client, and a `WorkspaceAgentPresenceSource` over the agent process
+  manager (`listWorkspacePresences` and `subscribeAgentPresenceChanged`). It also gets a `WorkspaceServiceOutbox`
   adapter over the `workspace-state` outbox registry.
 - **Started** in `packages/cli/src/daemon/entry/daemon-runtime.ts` after the task inbox starts. The
   agent process manager's liveness sweep starts just before the service (see Liveness below).
@@ -32,7 +32,7 @@ are repo-root paths.
   first, so no new membership or presence input arrives while the monitors stop.
 
 Membership follows the registered-directory snapshot from `listRegisteredWorkingDirsForMachine`. A
-removed directory leaves the monitor map before any `await`, so `isRegistered` is false at once, and a
+removed directory leaves the monitor map before any `await`, so `isRegistered` is false at once. A
 re-added directory never shares state with the old monitor (`service/workspace-service.ts`). Once
 retired, a monitor cannot enqueue units or schedule remote polls. After `stopKeys(workingDir)` the
 outbox gets no more writes for that directory (`service/workspace-service.ts`, `createEntry`).
@@ -95,8 +95,8 @@ directory that is not a member creates no monitor. The same active-agent rule de
   read is not a monitor loop, so idle does not stop it (see Root file-tree read).
 - **Idle → active** runs a full local recompute of every local kind (`tierUp`). It then schedules an
   immediate remote poll, and arms the probe unless the recompute found no git repo.
-- **Active → idle** runs a final flush. It cancels pending local and remote work, runs one full local
-  recompute (hash-deduped, so an unchanged state sends nothing), and schedules one remote poll that does
+- **Active → idle** runs a final flush. It cancels pending local and remote work and runs one full local
+  recompute (hash-deduped, so an unchanged state sends nothing). It schedules one remote poll that does
   not reschedule.
 
 Each transition is logged as `[workspace-service] <directory> active` or `... idle`. Activity is
@@ -106,7 +106,7 @@ one reconcile, so no counter can drift.
 ## Liveness and stopping agents
 
 Presence is only as current as the agent process manager's slots. The manager publishes presence on
-each slot transition and filters dead pids on every read, so a running agent whose process has died
+each slot transition and filters dead pids on every read. A running agent whose process has died
 stops counting as present. The liveness sweep (in the agent process service) then clears the slot, so the
 backend reflects the death. A stop whose harness call never resolves is cleared by the same sweep once
 `STOPPING_TIMEOUT_MS` has elapsed. The details, and the exactly-once rule for the `exited` fact, are in
@@ -144,7 +144,7 @@ once per tick for the root node.
   (30s at the default policy). A `status.renameLimit` or `diff.renameLimit` change reaches the root
   projection within that window.
 - **Declined ticks.** The reader resolves `undefined` for a tick whose projection cannot be proven equal
-  to v1: a pathspec with glob or magic syntax, a rename or copy in the snapshot, or a rename limit that
+  to v1. Examples are a pathspec with glob or magic syntax, a rename or copy in the snapshot, or a rename limit that
   may skip rename detection. The change source then reads git directly for that tick, which is v1.
 - **No monitor.** A directory with no monitor resolves `undefined`, so its coordinator reads v1 for its
   whole lifetime. The reader is resolved once per coordinator start.
@@ -163,8 +163,8 @@ Bounds below are at the default policy (`DEFAULT_WORKSPACE_SYNC_POLICY`).
   `probeIntervalMs` (3s). The cache is not shortened to close this gap.
 - **Rename-limit window.** A `status.renameLimit` or `diff.renameLimit` change reaches the root
   projection within 10 probe intervals (30s). Both are explained under [Root file-tree read](#root-file-tree-read).
-- **Hung stop on a dead agent.** A stop whose harness call never resolves, for a process that has died,
-  is cleared by the liveness sweep once `STOPPING_TIMEOUT_MS` (30s) has elapsed. The sweep runs every
+- **Hung stop on a dead agent.** A stop whose harness call never resolves
+  is cleared by the liveness sweep for a process that has died, once `STOPPING_TIMEOUT_MS` (30s) has elapsed. The sweep runs every
   10s, so the UI may show the agent online for up to about 40s after the hung stop began.
 - **Daemon offline.** While the daemon process is not running, the UI keeps the last statuses it received.
   When the daemon starts again, `initDaemonEffect` queues a `cleared_all_pids` lifecycle fact to clear stale pids.
@@ -192,7 +192,7 @@ The labels below are the architect's design invariants. The source cites I4 and 
   adapter's chain. Initial snapshots enqueue head first. (`packages/cli/src/daemon/infrastructure/outbox/workspace-state-send.ts`,
   `runInWorkingDirChain`; head-first order in `infrastructure/local-unit-collector.ts`, `collectLocalUnits`)
 - **I3: Only head defines `status`.** Units other than head never store `status`. `patchWorkspaceGitState`
-  no longer inserts a default `status: 'available'` for a non-head unit; a non-head row without a head row
+  no longer inserts a default `status: 'available'` for a non-head unit. A non-head row without a head row
   is stored but invisible, so the view stays `loading` until head arrives. The daemon only emits non-head
   git units after a head `available` in the same recompute. (`infrastructure/local-unit-collector.ts`,
   `collectLocalUnits`; `services/backend/src/domain/usecase/workspace/workspace-git-unit-rows.ts`,

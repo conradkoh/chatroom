@@ -80,7 +80,7 @@ spawnedAgentPid:   85668
 lifecycleRevision: 103
 ```
 
-There was an older `agent.sessionResumeFailed` error retained in the status read model. That error was stale: the same read model was subsequently projected as `working`, but the projection does not clear the previous error field when a healthy status arrives.
+There was an older `agent.sessionResumeFailed` error retained in the status read model. That error was stale: the same read model was subsequently projected as `working`. The projection does not clear the previous error field when a healthy status arrives.
 
 ### Daemon logs
 
@@ -236,7 +236,7 @@ if (completionStatus !== 'completed') {
 
 See [agent-process-manager.ts](/Users/conradkoh/Documents/Repos/chatroom/packages/cli/src/daemon/services/agent-process-service/infrastructure/agent-process-manager.ts:678).
 
-This means `turn.failed` and top-level SDK errors do not enter the same handler path as successful turn completion, and they do not invoke the backend `agent.exited` cleanup path.
+This means `turn.failed` and top-level SDK errors do not enter the same handler path as successful turn completion. They do not invoke the backend `agent.exited` cleanup path.
 
 ### 4. Process-exit recovery is not applicable when the process remains alive
 
@@ -261,7 +261,7 @@ if (lastStatus === 'task.inProgress') return { status: 'working' };
 
 See [project-agent-role-status-read-model.ts](/Users/conradkoh/Documents/Repos/chatroom/services/backend/src/domain/usecase/agent/project-agent-role-status-read-model.ts:19).
 
-Because no later event changed the task or agent status, the UI’s `working` state was a faithful projection of stale backend state, not proof that the planner was actively doing work.
+Because no later event changed the task or agent status, the UI’s `working` state was a faithful projection of stale backend state. It was not proof that the planner was actively doing work.
 
 ## Root cause
 
@@ -314,13 +314,13 @@ flowchart TD
 
 Extend [native-delivery-service.ts](/Users/conradkoh/Documents/Repos/chatroom/packages/cli/src/daemon/services/task-service/service/native-delivery/native-delivery-service.ts:129) to pass a turn outcome and associated task/session identity into a task-attempt reconciliation step.
 
-It should not immediately mark every `agent_end` as failure. A normal native turn can end after a valid handoff or completion. Instead, it should check whether the task state changed within a short, bounded grace period.
+It must not immediately mark every `agent_end` as failure. A normal native turn can end after a valid handoff or completion. Instead, it must check whether the task state changed within a short, bounded grace period.
 
 #### 2. Agent process manager
 
 Extend [agent-process-manager.ts](/Users/conradkoh/Documents/Repos/chatroom/packages/cli/src/daemon/services/agent-process-service/infrastructure/agent-process-manager.ts:678) so failed native turns do not disappear after local phase reset.
 
-The manager should emit a structured event containing:
+The manager must emit a structured event containing:
 
 ```text
 chatroomId
@@ -342,7 +342,7 @@ Add a backend operation near the existing agent-exit recovery path:
 - record the failure reason and attempt metadata;
 - update the agent status to `waiting` or `error`.
 
-This should be separate from `agent.exited`, because a turn can fail while the native process remains alive.
+This must be separate from `agent.exited`, because a turn can fail while the native process remains alive.
 
 Relevant existing code:
 
@@ -429,6 +429,6 @@ At minimum, add tests for:
 
 The current implementation successfully handles task discovery, assignment, delivery receipts, and ordinary turn-ended reconciliation. It does not yet handle the semantic outcome of a native turn when the task remains active.
 
-The planner was not truly working, despite the UI saying `working`. The UI reflected `task.inProgress`; it did not have an independent proof-of-life or task-progress signal. The harness supplied enough signals to detect the problem, especially `turn.failed`, `turn.completed`, output activity, and process exit, but those signals were not connected to the task state machine.
+The planner was not truly working, despite the UI saying `working`. The UI reflected `task.inProgress`; it did not have an independent proof-of-life or task-progress signal. The harness supplied enough signals to detect the problem, especially `turn.failed`, `turn.completed`, output activity, and process exit. Those signals were not connected to the task state machine.
 
 The highest-value fix is therefore a native turn outcome reconciliation path that closes the gap between harness lifecycle events and Convex task/agent state.

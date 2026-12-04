@@ -10,9 +10,9 @@ status: archived
 
 ## Context
 
-The daemon is moving from the existing task monitor and local task snapshot flow to an inbox that receives task-status signals and hydrates full task records only when work changes. A machine-level inbox is preferred because subscribing to the full task list at machine scope would create too much bandwidth and update churn.
+The daemon is moving from the existing task monitor and local task snapshot flow to an inbox. That inbox receives task-status signals and hydrates full task records only when work changes. A machine-level inbox is preferred because subscribing to the full task list at machine scope would create too much bandwidth and update churn.
 
-The inbox should therefore subscribe only to `chatroom_timelineTaskStatusSignals` routed to its machine, keep one cursor per machine, and fetch snapshot rows imperatively for the signal range. The daemon now wires this feed through the existing native delivery coordinator.
+The inbox must therefore subscribe only to `chatroom_timelineTaskStatusSignals` routed to its machine and keep one cursor per machine. Fetch snapshot rows imperatively for the signal range. The daemon now wires this feed through the existing native delivery coordinator.
 
 ## Decision
 
@@ -34,7 +34,7 @@ The machine-level inbox foundation is staged on branch `feat/task-inbox`:
 - `packages/cli/src/daemon/entry/task-inbox-runtime.ts` owns the daemon inbox lifecycle, machine cursor startup policy, persistence, and native delivery wiring.
 - Task creation, reassignment, release-on-agent-exit, and in-progress recovery now emit routed status signals.
 
-The inbox persistence store is restored and uses `{ inboxType: 'task', scopeKey: machineId }` with a durable `afterSignalKey`; first startup bootstraps from daemon start time rather than replaying all history.
+The inbox persistence store is restored and uses `{ inboxType: 'task', scopeKey: machineId }` with a durable `afterSignalKey`. First startup bootstraps from daemon start time rather than replaying all history.
 
 Assigned-task signal/presence subscribers are unregistered from `subscriber-registry.ts`; the task inbox is the sole discovery path. Integration tests cover reassignment ownership re-check, restart snapshot bootstrap, and cold-start agent revive via `ensureRunning`.
 
@@ -47,7 +47,7 @@ The task inbox has two distinct pieces of daemon-local state:
 
 The backend machine-assigned-task snapshot projection intentionally combines task data with delivery-related agent metadata: `desiredState`, `spawnedAgentPid`, harness, working directory, and participant status. Delivery uses this projection to decide whether to wake, revive, nudge, or inject a task.
 
-This creates an important boundary for the agent-status transition refactor: agent configuration changes do not necessarily emit task-status signals. For example, stopping an agent clears its PID and sets `desiredState: stopped`; starting it sets `desiredState: running` and dispatches `agent.requestStart`, but the task inbox may not receive a corresponding task signal. The daemon therefore updates its local snapshot state when it accepts a start request, and native delivery trusts a healthy local process slot while backend PID propagation catches up.
+This creates an important boundary for the agent-status transition refactor: agent configuration changes do not necessarily emit task-status signals. For example, stopping an agent clears its PID and sets `desiredState: stopped`. Starting it sets `desiredState: running` and dispatches `agent.requestStart`, but the task inbox may not receive a corresponding task signal. The daemon therefore updates its local snapshot state when it accepts a start request. Native delivery trusts a healthy local process slot while backend PID propagation catches up.
 
 Any future agent-status architecture must explicitly choose one of these contracts:
 
@@ -84,7 +84,7 @@ Do not assume that a task-status signal alone keeps agent metadata current. The 
 
 - [x] Restore the stashed inbox persistence refactor.
 - [x] Store state extensibly for multiple inboxes, with machine identity and a durable signal cursor.
-- [x] Decide startup should bootstrap from the daemon start time when no durable cursor exists.
+- [x] Decide that startup must bootstrap from the daemon start time when no durable cursor exists.
 - [x] Handle legacy signals that predate `targetMachineId`. They are excluded from the machine index; startup snapshot bootstrap via `listMachineAssignedTaskSnapshots` is the compatibility path.
 - [x] Test cursor advancement, crash/retry behavior, and database initialization. Cursor non-advance on handler throw + DB reopen are tested; the full crash/retry loop is deferred.
 
@@ -136,7 +136,7 @@ Create `packages/cli/src/daemon/entry/native-delivery/task-delivery-processor.ts
 
 ### Stage 3 — Snapshot store removal
 
-Completed in commits `3d2b3014e` and `54ee436b6`. Deleted `assigned-task-snapshot-store.ts` and its tests, removed `mergeSnapshotsIntoStore`, rehydrated delivery decisions from `listMachineAssignedTaskSnapshots`, and added a spawn-complete retry hook so pending native tasks inject immediately after `ensureRunning`.
+Completed in commits `3d2b3014e` and `54ee436b6`. Deleted `assigned-task-snapshot-store.ts` and its tests and removed `mergeSnapshotsIntoStore`. Delivery decisions were rehydrated from `listMachineAssignedTaskSnapshots`, and a spawn-complete retry hook was added so pending native tasks inject immediately after `ensureRunning`.
 
 ### Stage 4 — Backend cleanup, daemon follow-ups, and docs
 
@@ -147,7 +147,7 @@ Completed in commits `3d2b3014e` and `54ee436b6`. Deleted `assigned-task-snapsho
 
 **Daemon follow-ups (from post-Stage-3 tech debt):**
 
-- [x] **Duplicate native re-delivery guard** — Fixed in `c8c03213f` / `82efdad7c`: reset native turn phase on agent exit; block re-inject of acknowledged tasks matching `slot.lastInFlightTaskId` (survives harness session change); clear marker on successful agent_end or pending reclaim.
+- [x] **Duplicate native re-delivery guard** — Fixed in `c8c03213f` / `82efdad7c`. Reset native turn phase on agent exit. Block re-inject of acknowledged tasks matching `slot.lastInFlightTaskId` (survives harness session change); clear marker on successful agent_end or pending reclaim.
 - [medium] **Turn-phase stuck monitoring** — If task-received stuck recurs while agent output continues (distinct from duplicate delivery), investigate `session-event-forwarder` idle path and `claimTask` timing. Prior fix: `session.status idle` → agent_end in session-event-forwarder. Add regression test only if issue recurs.
 - [x] **Rename `task-monitor-logic.ts` → `task-delivery-logic.ts`** — Done in `060895ba4`.
 - [x] **Remove `NudgeCooldown` alias** — Done in `20797a19e`.

@@ -2,7 +2,7 @@
 
 ## Goal
 
-Verify a fresh planner spawn against a real `opencode serve` reaches `session.idle` without any `Agent not found:` line in the daemon log, and that the planner observably acts on the chatroom role (not as a plain `build` agent).
+Verify a fresh planner spawn against a real `opencode serve` reaches `session.idle` without any `Agent not found:` line in the daemon log. Verify that the planner observably acts on the chatroom role (not as a plain `build` agent).
 
 ## How agent selection works (current)
 
@@ -45,10 +45,10 @@ ALL of the following must hold:
 
 ## Fail signatures
 
-- `Agent not found: "<name>"` — selection picked an agent the server doesn't have. Re-check `client.agent.list()` response and `selectAgent` logic.
+- `Agent not found: "<name>"` — selection picked an agent the server does not have. Re-check `client.agent.list()` response and `selectAgent` logic.
 - `role:<role> spawn-error] No usable opencode agent available` — server returned an empty (or all-subagent) list. Check the operator's `opencode` config.
 - `role:<role> spawn-error] agent.list timed out after 10000ms` — server is unresponsive on `/agent`. Check serve health.
-- Generic, role-agnostic reply with no `Agent not found` errors — the role instruction entry reached the model but the role context didn't take. Inspect the `session.instructions.entry.put` call and its `value`.
+- Generic, role-agnostic reply with no `Agent not found` errors — the role instruction entry reached the model but the role context did not take. Inspect the `session.instructions.entry.put` call and its `value`.
 
 ## What this smoke test does NOT cover
 

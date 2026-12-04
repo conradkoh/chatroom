@@ -1,6 +1,6 @@
 # iOS Native Date/Time Input Width Overflow
 
-Developer guide for diagnosing and fixing horizontal overflow of native HTML date/time inputs (`type="date"`, `datetime-local`, `time`, `month`, `week`) on iOS Safari — especially in dark mode.
+This guide diagnoses and fixes horizontal overflow of native HTML date/time inputs (`type="date"`, `datetime-local`, `time`, `month`, `week`) on iOS Safari. It focuses especially on dark mode.
 
 ---
 
@@ -10,9 +10,9 @@ Developer guide for diagnosing and fixing horizontal overflow of native HTML dat
 
 - **Width:** Dark mode does not respect parent width constraints.
 - **Text alignment:** Selected values are not properly centered vertically or horizontally.
-- **Auto-modification:** Values may change without user interaction.
+- **Auto-modification:** Values might change without user interaction.
 
-Use custom Popover + Calendar pickers (see the date-picker story in the Component Storybook at `/developer/components/date-picker`) instead. Native inputs in this doc are documented for diagnosis and regression comparison only.
+Use custom Popover + Calendar pickers instead (see the date-picker story in the Component Storybook at `/developer/components/date-picker`). Native inputs in this doc are documented for diagnosis and regression comparison only.
 
 ---
 
@@ -20,10 +20,10 @@ Use custom Popover + Calendar pickers (see the date-picker story in the Componen
 
 The policy is enforced in four layers:
 
-- **CI** — `.github/workflows/ci.yml` runs `pnpm lint` and `pnpm typecheck` on pull requests to `master`. Whether a failure blocks a merge depends on branch protection requiring the `tests` check; branch protection has not been verified.
-- **Raw inputs** — `react/forbid-elements` in `eslint.config.mjs` reports raw `<input>` elements as a **warning**, not an error. Render new inputs through `Input` from `@/components/ui/input`, or `DateInput` / `DateTimeField` from `@/components/ui/date-picker` for dates. Existing raw inputs for file, range, radio, checkbox, search and text controls, plus `Input` test mocks, are tracked tech debt. `Input` bakes industrial styling into every render, so those controls are not migrated by this policy. Do not add new raw inputs.
-- **Imports** — `no-restricted-imports` bans `@base-ui/react/input`, the `Input` and `Field` exports of the `@base-ui/react` root barrel, and `@base-ui/react/field`, outside `input.tsx`. It also bans importing `NativeTemporalInput` from `@/components/ui/input` or any relative path that resolves to it, outside the developer harness. `NativeTemporalInput` is only for the developer harness and diagnostics and must not appear in product UI.
-- **Temporal types** — `no-restricted-syntax` rejects literal temporal `type` values (`date`, `datetime-local`, `month`, `time`, `week`) on any JSX element, including the `type={'date'}` expression form. `Input`'s `type` union also excludes them at compile time. This rule is an **error**. Use `DateInput`, `DateTimeField`, or `DatePickerField` from `@/components/ui/date-picker` instead. Exempted files are listed under [Exemptions](#exemptions).
+- **CI** — `.github/workflows/ci.yml` runs `pnpm lint` and `pnpm typecheck` on pull requests to `master`. Whether a failure blocks a merge depends on branch protection requiring the `tests` check. Branch protection has not been verified.
+- **Raw inputs** — `react/forbid-elements` in `eslint.config.mjs` reports raw `<input>` elements as a **warning**, not an error. Render new inputs through `Input` from `@/components/ui/input`. For dates, render them through `DateInput` / `DateTimeField` from `@/components/ui/date-picker`. Existing raw inputs for file, range, radio, checkbox, search and text controls, plus `Input` test mocks, are tracked tech debt. `Input` bakes industrial styling into every render, so those controls are not migrated by this policy. Do not add new raw inputs.
+- **Imports** — `no-restricted-imports` bans `@base-ui/react/input`, the `Input` and `Field` exports of the `@base-ui/react` root barrel, and `@base-ui/react/field`, outside `input.tsx`. It also bans importing `NativeTemporalInput` from `@/components/ui/input` or any relative path that resolves to it. This ban applies outside the developer harness.
+- **Temporal types** — `no-restricted-syntax` rejects literal temporal `type` values (`date`, `datetime-local`, `month`, `time`, `week`) on any JSX element. This includes the `type={'date'}` expression form. `Input`'s `type` union also excludes them at compile time. This rule is an **error**. Use `DateInput`, `DateTimeField`, or `DatePickerField` from `@/components/ui/date-picker` instead. Exempted files are listed under [Exemptions](#exemptions).
 
 ### Known gaps
 
@@ -68,7 +68,7 @@ Relevant code: `apps/webapp/src/modules/theme/ThemeProvider.tsx` — `enableColo
 
 ### 2. WebKit ignores `width: 100%` on native temporal inputs
 
-iOS Safari treats `input[type="date"]` and `input[type="datetime-local"]` as special controls. Standard Tailwind classes (`w-full`, `min-w-0`, `max-w-full`) on the `<input>` element are **not sufficient** — WebKit applies its own internal layout for the datetime edit fields and calendar picker indicator.
+iOS Safari treats `input[type="date"]` and `input[type="datetime-local"]` as special controls. Standard Tailwind classes (`w-full`, `min-w-0`, `max-w-full`) on the `<input>` element are **not sufficient**. WebKit applies its own internal layout for the datetime edit fields and calendar picker indicator.
 
 This is a long-standing WebKit quirk; see [Stack Overflow #26573346](https://stackoverflow.com/questions/26573346/ios-safari-messes-up-input-type-date).
 
@@ -146,9 +146,9 @@ These approaches were tested and **did not reliably fix** overflow on a real iPh
 
 ## Durable Alternative: Custom Date Picker
 
-If native inputs remain problematic for a specific form, replace with a custom picker (e.g. the app's existing `DateRangePicker` / calendar component pattern). This trades native OS picker UX for fully controlled layout.
+If native inputs remain problematic for a specific form, replace it with a custom picker (e.g. the app's existing `DateRangePicker` / calendar component pattern). This trades native OS picker UX for fully controlled layout.
 
-**Default to custom pickers.** Native temporal inputs should not be used in production forms. The framework CSS below may partially address width overflow but does not fix alignment or auto-selection issues.
+**Default to custom pickers.** Do not use native temporal inputs in production forms. The framework CSS below may partially address width overflow but does not fix alignment or auto-selection issues.
 
 ---
 

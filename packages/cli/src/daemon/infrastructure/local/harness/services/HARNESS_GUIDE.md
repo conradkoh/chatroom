@@ -22,14 +22,14 @@ Agents without a harness (`agentType: 'custom'`) are not native. They keep the `
 
 **Current native harnesses:** `cursor-sdk`, `opencode-sdk`, `pi-sdk`, `claude-sdk`.
 
-**Turn-end policy:** Native harnesses idle in-process after each turn; the daemon emits `native:waiting` without calling `resumeTurn` when the agent has no active assigned work (`task.acknowledged` / `task.inProgress`). Task injection uses `resumeTurn` only when delivering user work.
+**Turn-end policy:** Native harnesses idle in-process after each turn. The daemon emits `native:waiting` without calling `resumeTurn` when the agent has no active assigned work (`task.acknowledged` / `task.inProgress`). Task injection uses `resumeTurn` only when delivering user work.
 
 **Participant heartbeat actions** (emitted by the daemon):
 
 - **Native harnesses:** `native:waiting` → WAITING; `native:task-injected` when a task is injected → ACKNOWLEDGED (`task.acknowledged`)
 - **All harnesses:** first harness activity via `recordHarnessActivity` when the task is `acknowledged` → `readTask()` → `task.inProgress` / UI **WORKING**
 
-Native SDK harnesses with a typed activity emitter report once per turn via `wireTokenActivityReporting`. Used by `AgentProcessManager` (multi-agent team roles only). The enhancer daemon is a one-off worker. It registers an ephemeral `enhancer` participant when `claimForSpawn` starts the job, then task `pending → in_progress` happens through the same task lifecycle use cases as team agents. Team agents do **not** need to run `task read` to mark work as in progress — producing harness output is the signal.
+Native SDK harnesses with a typed activity emitter report once per turn via `wireTokenActivityReporting`. Used by `AgentProcessManager` (multi-agent team roles only). The enhancer daemon is a one-off worker. It registers an ephemeral `enhancer` participant when `claimForSpawn` starts the job. Then task `pending → in_progress` happens through the same task lifecycle use cases as team agents. Team agents do **not** need to run `task read` to mark work as in progress — producing harness output is the signal.
 
 `task read` remains available as an optional recovery command (e.g. backlog attachments not shown in delivery).
 
@@ -42,7 +42,7 @@ Native SDK harnesses with a typed activity emitter report once per turn via `wir
 | **Trigger/source** | Task/operational signals, lifecycle events, restart completion, bootstrap, or safety timer; the source is recorded on the decision line | `[NativeDelivery:decision]`  |
 | **Execution**      | Process start/recovery or serialized task injection                                                                                     | `[NativeDelivery:execution]` |
 
-Eligibility is gated by local `slot.nativeTurnPhase === 'idle'` (not backend participant snapshots). The periodic timer remains a bounded safety trigger for daemon restart or missed events; it uses the same role-scoped decision and execution path as every event-driven trigger.
+Eligibility is gated by local `slot.nativeTurnPhase === 'idle'` (not backend participant snapshots). The periodic timer remains a bounded safety trigger for daemon restart or missed events. It uses the same role-scoped decision and execution path as every event-driven trigger.
 
 Injection wiring:
 
@@ -69,7 +69,7 @@ How current native SDKs satisfy (3):
 
 Do **not** add `armTurnEnd` to `RemoteAgentService`.
 
-Regression coverage: unit tests titled `native multi-turn invariant: two resumeTurns each emit onAgentEnd` in `cursor-sdk` and `claude-sdk` agent-service tests; OpenCode covered by `session-event-forwarder` multi-turn `armTurnEnd` tests.
+Regression coverage: unit tests titled `native multi-turn invariant: two resumeTurns each emit onAgentEnd` in `cursor-sdk` and `claude-sdk` agent-service tests. OpenCode is covered by `session-event-forwarder` multi-turn `armTurnEnd` tests.
 
 ### Builder delegation: always a fresh session
 
@@ -124,9 +124,7 @@ Defined in `remote-agent-service.ts`. Every harness must provide:
 - `onAgentEnd?(cb)` — optional; fires when the agent completes a turn (see capabilities)
 - `onLogLine?(cb)` — formatted harness output for daemon and UI observability
 
-`onLogLine` is an observability callback. Implementations should forward the
-same formatted lines written to stdout/stderr, including spawn and session
-errors. It is not used to classify or trigger automatic recovery.
+`onLogLine` is an observability callback. Implementations must forward the same formatted lines written to stdout/stderr, including spawn and session errors. It is not used to classify or trigger automatic recovery.
 
 ### Lifecycle vs wire events
 
@@ -329,7 +327,7 @@ Inject optional deps (`sessionMetadataStore`, etc.) for opencode-sdk isolation t
 
 ## 8. Kill / replace matrix (requestStart and daemon lifecycle)
 
-When a new `agent.requestStart` arrives for the same chatroom+role, the daemon treats it as an idempotent ensure request: a live tracked process is kept and the request returns `already_started`. The existing kill/replace path is reserved for explicit restart operations and for recovering persisted orphan processes after a daemon restart.
+When a new `agent.requestStart` arrives for the same chatroom+role, the daemon treats it as an idempotent ensure request. A live tracked process is kept, and the request returns `already_started`. The existing kill/replace path is reserved for explicit restart operations and for recovering persisted orphan processes after a daemon restart.
 
 | Harness        | Tracked PID              | Process model                     | `stop()` behavior                                                                                         | requestStart behavior                                       | Persisted orphan                       |
 | -------------- | ------------------------ | --------------------------------- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------- |
@@ -352,4 +350,4 @@ Roles are split into two execution kinds, defined in `src/domain/execution-kind.
 | `team_agent`    | planner, builder, enhancer (default for unknown) | Yes — standard native presence wiring       | Persistent and ephemeral team roles |
 | `daemon_worker` | (none currently)                       | N/A                                         | Reserved for non-participant workers |
 
-The enhancer is an ephemeral team role. Its participant row is registered by the backend when an enhancer job is claimed, while native harness presence helpers may report subsequent activity using the same participant lifecycle. The enhancer job subscriber does not duplicate that registration or run long-lived token activity.
+The enhancer is an ephemeral team role. Its participant row is registered by the backend when an enhancer job is claimed. Native harness presence helpers may report subsequent activity using the same participant lifecycle. The enhancer job subscriber does not duplicate that registration or run long-lived token activity.

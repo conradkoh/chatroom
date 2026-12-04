@@ -81,20 +81,20 @@ Phase 2 wiring must cover the following sources:
 > **Implementation annotation (2026-12-03, team switch).** The switch now
 > implements the invariant above rather than leaving it aspirational. On a
 > real switch `update-team.ts` prunes projection rows for roles outside the new
-> active team (both workspace-scoped and legacy un-scoped rows), removes rows
-> whose machine is no longer registered to the owner, and patches retained live
-> rows to `stopping` with `activeWork` cleared while keeping the observed PID.
+> active team (both workspace-scoped and legacy un-scoped rows). It removes rows
+> whose machine is no longer registered to the owner. It also patches retained
+> live rows to `stopping` with `activeWork` cleared while keeping the observed PID.
 > A retained row without a machine id resolves it through its own workspace
-> before being marked `stopping`; an unresolvable one is deleted so it cannot
+> before being marked `stopping`. An unresolvable one is deleted so it cannot
 > refuse later starts indefinitely.
 > A marked room-wide `agent.stop` is recorded first; the physical terminal
 > state still comes only from a daemon-confirmed `chatroom_shutdown_complete`
-> fact. On completion, retained active-member rows that name that machine (or
-> were resolved to it from their workspace when the switch marked them
-> `stopping`) are reconciled offline, and the machine's emission time becomes a
+> fact. On completion, retained active-member rows that name that machine are
+> reconciled offline. This includes rows resolved to it from their workspace
+> when the switch marked them `stopping`. The machine's emission time becomes a
 > room-local low-water mark that drops reordered or late facts. A row whose
 > machine id cannot be resolved is removed at switch time instead of being
-> reconciled, so offline reconciliation only applies to rows bound to the
+> reconciled. Offline reconciliation therefore only applies to rows bound to the
 > confirming machine. Readers
 > (`agents.getChatroomStatus`, `agents.listStatus`, `getAgentViewStatus`,
 > `chatrooms.listByUserWithStatus`) derive activity only from active-member
@@ -179,7 +179,7 @@ See also [agent operational status tech debt tracker](../development/agent-opera
 
 | Stage                      | Cleanup                                                                                                                                                                                                                                                                                          |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| After Phase 3 reader flips | ~~Remove `IN_FLIGHT_START_STATUSES` derivation from `get-agent-view-status.ts`~~ — Done in participant-decoupling PR6 (#1532); remove `runningConfigs` filtering from `list-chatroom-agent-overview.ts`; remove inline `isAgentAlive(config.spawnedAgentPid)` derivation from `participants.ts`. |
+| After Phase 3 reader flips | ~~Remove `IN_FLIGHT_START_STATUSES` derivation from `get-agent-view-status.ts`~~ — Done in participant-decoupling PR6 (#1532). Remove `runningConfigs` filtering from `list-chatroom-agent-overview.ts`. Remove inline `isAgentAlive(config.spawnedAgentPid)` derivation from `participants.ts`. |
 | After all readers migrate  | Keep `is-agent-alive.ts` only for daemon-local use and remove it from Convex query paths.                                                                                                                                                                                                        |
 | After outbox stabilization | Remove direct mutations from `agent-process-manager`; PR #1475 changes are superseded.                                                                                                                                                                                                           |
 | Final archive              | Update this tracker to `status: archived` after operational and projection parity is verified.                                                                                                                                                                                                   |
@@ -213,10 +213,10 @@ The backend treats that combined fact as terminal authority only inside
 The wall watermark is `max(previous floor, shutdown emittedAt, largest lastEventAt on
 the machine's recognized rows)`. It is compatibility/diagnostic data and must never
 determine whether a later fact is causally newer. Causal order is the durable SQLite
-lifecycle outbox position: a random journal id stored once in `schema_meta` plus the
+lifecycle outbox position. It is a random journal id stored once in `schema_meta` plus the
 AUTOINCREMENT row id, transported as optional `outboxOrder` on both lifecycle
-mutations. Facts in the same journal must have a strictly greater sequence; after a
-stamped floor an ordinary observation from a different journal is dropped, while a new
+mutations. Facts in the same journal must have a strictly greater sequence. After a
+stamped floor an ordinary observation from a different journal is dropped. A new
 verified stop may replace the journal position and preserves the numeric wall maximum.
 A legitimate later fact with a smaller wall-clock time is accepted, and `lastEventAt`
 stays monotonic for display.

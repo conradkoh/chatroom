@@ -15,7 +15,7 @@ The user has explicitly defined what constitutes "main info" vs. "on-demand":
 3. **Focus/refresh triggered:** git diff (diffStat), full diff
 4. **Event-driven:** status checks may also be refreshed by specific events
 
-This means the eager observed summary must be **much slimmer** than today's full payload. The current UI shows more data in the bottom bar, but that is an implementation detail to adapt — the contract should serve the user's stated requirements.
+This means the eager observed summary must be **much slimmer** than today's full payload. The current UI shows more data in the bottom bar. That is an implementation detail to adapt — the contract must serve the user's stated requirements.
 
 ---
 
@@ -84,9 +84,9 @@ Driven by user's explicitly stated core data:
 
 ### Event-Triggered Immediate Summary Refresh
 
-These are needed for the bottom bar but should follow focus/visibility or explicit refresh events, not every observed-sync safety poll:
+These are needed for the bottom bar but must follow focus/visibility or explicit refresh events, not every observed-sync safety poll:
 
-- `diffStat` — visible in bottom bar, but user said diff should follow focus/refresh behavior
+- `diffStat` — visible in bottom bar, but user said diff must follow focus/refresh behavior
 - `commitsAhead` — push indicator, can be refreshed on focus/visibility
 - `remotes` — needed for GitHub links, but can be fetched on first focus or when repo actions are needed
 
@@ -94,7 +94,7 @@ These are needed for the bottom bar but should follow focus/visibility or explic
 
 ### On-Demand Heavy Metadata
 
-These are only needed in specific UI contexts and should be fetched on-demand:
+These are only needed in specific UI contexts and must be fetched on-demand:
 
 - `allPullRequests` — only shown when user opens the PRs tab. Requires `gh pr list --limit 20 --state all`. **No existing on-demand path.**
 - `recentCommits` — only shown in log tab. Currently 20 commits on every push. **No existing on-demand path for initial load** (only `requestMoreCommits` for pagination).
@@ -109,7 +109,7 @@ These fields exist in the schema and type but are **not consumed by any UI compo
 
 ### Behavior to Gate for Observed Sync
 
-- `prefetchMissingCommitDetails` — currently runs after every `pushSingleWorkspaceGitState`. For observed sync, this should be skipped or made on-demand to reduce daemon load.
+- `prefetchMissingCommitDetails` — currently runs after every `pushSingleWorkspaceGitState`. For observed sync, this must be skipped or made on-demand to reduce daemon load.
 
 ---
 

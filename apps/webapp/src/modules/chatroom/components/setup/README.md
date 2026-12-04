@@ -90,8 +90,8 @@ Five optional props extend the field without changing the defaults above:
 | `browserPresentation` | `'inline'` (default) renders the browser under the input row. `'dialog'` renders it in the chatroom `Dialog`. Only the new-chatroom wizard uses `'dialog'` today. |
 
 Browse opens the remote browser under the field by default, or in the chatroom `Dialog` when the
-field is given `browserPresentation="dialog"` — never a native dialog. The typed input is disabled
-only by the caller's `inputDisabled`; browsing never changes it, and typing while the browser is open
+field is given `browserPresentation="dialog"`. It is never a native dialog. The typed input is disabled
+only by the caller's `inputDisabled`. Browsing never changes it, and typing while the browser is open
 neither navigates nor closes it. `waitingText` is the browser's first-load caption. `picker.error` is
 the only field-level status line: a browser error shows inside the browser panel.
 
@@ -104,7 +104,7 @@ the only field-level status line: a browser error shows inside the browser panel
 
 `RemoteFolderBrowser.tsx` and its parts (`RemoteFolderBrowserNav`, `RemoteFolderBrowserToolbar`,
 `RemoteFolderBrowserList`, `RemoteFolderBrowserNotice`) render the selected machine's directories
-under the field, or inside `FolderPickerDialog` when the field is in dialog presentation. The pure
+under the field. That rendering goes inside `FolderPickerDialog` when the field is in dialog presentation. The pure
 copy and derivations live in `remoteFolderBrowserCopy.ts`.
 
 - `picker.browser` is `null` while closed and a `RemoteFolderBrowserState` while open. Only
@@ -117,7 +117,7 @@ copy and derivations live in `remoteFolderBrowserCopy.ts`.
   wizard or the switch dialog. Escape with a non-empty filter clears the filter instead. In dialog
   presentation the same handler closes the dialog after clearing a non-empty filter.
 - Inline is the default. `browserPresentation="dialog"` puts the same session and parts in the
-  chatroom `Dialog` (`apps/webapp/src/components/ui/dialog.tsx`); the new-chatroom wizard uses it so
+  chatroom `Dialog` (`apps/webapp/src/components/ui/dialog.tsx`). The new-chatroom wizard uses it so
   the folder list is not a second scroll region inside the step body. The setup checklist,
   switch-workspace and machine project-root flows stay inline. No sheet, no toast, no stored history,
   no `daemon.pickFolder` and no native picker.
@@ -125,8 +125,8 @@ copy and derivations live in `remoteFolderBrowserCopy.ts`.
 ## Folder picker dialog
 
 `FolderPickerDialog.tsx` owns the modal shell and nothing else. It renders the browser with
-`layout="fill"`, caps the dialog at `max-h-[min(90dvh,40rem)]`, keeps the browser body as the only
-scroll region, and uses the browser's footer for Cancel/Select. The dialog has no close button; the
+`layout="fill"`, caps the dialog at `max-h-[min(90dvh,40rem)]`, and keeps the browser body as the only
+scroll region. It uses the browser's footer for Cancel/Select. The dialog has no close button; the
 footer is the dismiss action. Initial focus is the browser heading (the browser focuses it), and
 final focus returns to the input after Select or to Browse after Cancel/escape. The wizard card
 height is unchanged.

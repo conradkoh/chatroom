@@ -4,7 +4,7 @@
 
 Separate the daemon’s task-delivery signal path from the webapp’s chatroom timeline task-status path.
 
-The current implementation already has two tables, but the daemon endpoint is still defined in `messageList.ts`, and task-status writes share a common writer that fans out to both webapp and daemon projections. This plan makes the daemon task-delivery model, endpoint, inbox, cursor, hydration path, and acknowledgement lifecycle explicit and independently evolvable.
+The current implementation already has two tables, but the daemon endpoint is still defined in `messageList.ts`. Task-status writes share a common writer that fans out to both webapp and daemon projections. This plan makes the daemon task-delivery model, endpoint, inbox, cursor, hydration path, and acknowledgement lifecycle explicit and independently evolvable.
 
 The migration must preserve these user-visible behaviors:
 
@@ -29,7 +29,7 @@ The migration is valid only if all of the following are true:
    - [x] The daemon task-delivery use case has one clearly identified primary signal table: `chatroom_machineTaskDeliverySignals`.
    - [x] The webapp timeline continues to use `chatroom_timelineTaskStatusSignals` independently.
    - [x] The daemon subscription does not read the webapp timeline table.
-   - [x] A webapp-only timeline write does not invalidate daemon task-delivery subscriptions: the writer test proves timeline-only writes create no delivery row, and the two subscriptions use different tables/indexes.
+   - [x] A webapp-only timeline write does not invalidate daemon task-delivery subscriptions. The writer test proves timeline-only writes create no delivery row, and the two subscriptions use different tables/indexes.
    - [x] A daemon task-delivery write does not invalidate unrelated operational or heartbeat subscriptions: delivery writes touch only the delivery projection and its scoped indexes.
 
 2. **High-frequency updates are isolated**
@@ -108,7 +108,7 @@ task transition mutation
                                         └── native task delivery
 ```
 
-The target table name is provisional. Final naming should make the consumer and purpose obvious. The daemon table should contain only:
+The target table name is provisional. Final naming must make the consumer and purpose obvious. The daemon table must contain only:
 
 - machine ID;
 - chatroom ID;
@@ -241,7 +241,7 @@ Acceptance gate:
 
 ### 6. Delete the old daemon task-status table
 
-- [x] Confirm repository-wide search finds no production schema, query, writer, test, or generated reference to `chatroom_machineTaskStatusSignals`; the only remaining code references are the two bounded untyped purge migrations.
+- [x] Confirm repository-wide search finds no production schema, query, writer, test, or generated reference to `chatroom_machineTaskStatusSignals`. The only remaining code references are the two bounded untyped purge migrations.
 - [x] Confirm no supported daemon binary still requires the old table.
 - [x] Remove `chatroom_machineTaskStatusSignals` from `services/backend/convex/schema.ts`.
 - [x] Remove the obsolete head-table code tied to the old signal table.
@@ -264,7 +264,7 @@ Acceptance gate:
 - [x] Run task inbox and task service unit tests.
 - [x] Run message-list and task-transition backend tests.
 - [x] Run integration tests for task delivery, assignment, reassignment, completion, and restart recovery.
-- [x] Run the full repository test suite: backend 299 files/1,985 tests, webapp 439 files/2,775 tests, CLI 320 files/2,441 tests, local 18 files/83 tests, shared 9 files/55 tests.
+- [x] Run the full repository test suite. Backend 299 files/1,985 tests, webapp 439 files/2,775 tests, CLI 320 files/2,441 tests, local 18 files/83 tests, shared 9 files/55 tests.
 - [x] Run lint and formatting checks; changed-file lint and Prettier pass, while the repository-wide lint baseline reports unrelated pre-existing errors documented below.
 - [x] Search for stale endpoint/table/writer identifiers; no stale production references remain, and only bounded untyped purge migration boundaries retain retired table names.
 - [x] Verify a fresh daemon bootstraps assigned-task snapshots correctly.

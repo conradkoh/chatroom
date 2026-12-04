@@ -1,7 +1,7 @@
 ---
 type: decision-log
 title: Grounding messages
-description: Neutral, immutable grounding documents published by entry points as type grounding chat messages, validated by one skeleton validator, read back by id, and referenced from handoff templates.
+description: Neutral, immutable grounding documents published by entry points as type grounding chat messages, validated by one skeleton validator. They are read back by id and referenced from handoff templates.
 tags: [chatroom, grounding, messages, handoff, cli, prompts]
 status: active
 ---
@@ -21,8 +21,8 @@ is described in
 
 ## Decisions
 
-1. **A grounding is a `type: 'grounding'` message.** The message kind is added to both literal unions (`chatroom_messages.type` and the read-model `type`). A grounding is a row in the existing message table, not a new table or attachment, so it sits in the timeline order and flows through existing read paths. The row is `{ chatroomId, senderRole, content, type: 'grounding' }`: no `taskId`, no `targetRole`, no attachments and no new field. Publishing does not patch `lastActivityAt`, mark the chatroom unread, or create tasks.
-2. **Dedicated publish use case and Convex surface, mirroring plans.** `publishGrounding` in `src/domain/usecase/message/publish-grounding.ts` reuses `assertValidSenderRole`, `senderHasActiveTask` and `insertChatroomMessage`. `convex/groundings.ts` exposes `publish` and `get`. There _is_ now a generic typed-document layer (six kinds, one table with a `kind` discriminator, one read façade; see [Typed document artifacts](/architecture/document-artifacts.md)), and it overturns the earlier "two document types do not pay back the abstraction" call. A grounding stays a message because it is an immutable observation with a handoff-template reference rule, not a versioned author-owned document.
+1. **A grounding is a `type: 'grounding'` message.** The message kind is added to both literal unions (`chatroom_messages.type` and the read-model `type`). A grounding is a row in the existing message table, not a new table or attachment. It sits in the timeline order and flows through existing read paths. The row is `{ chatroomId, senderRole, content, type: 'grounding' }`: no `taskId`, no `targetRole`, no attachments and no new field. Publishing does not patch `lastActivityAt`, mark the chatroom unread, or create tasks.
+2. **Dedicated publish use case and Convex surface, mirroring plans.** `publishGrounding` in `src/domain/usecase/message/publish-grounding.ts` reuses `assertValidSenderRole`, `senderHasActiveTask` and `insertChatroomMessage`. `convex/groundings.ts` exposes `publish` and `get`. There _is_ now a generic typed-document layer: six kinds, one table with a `kind` discriminator, and one read façade (see [Typed document artifacts](/architecture/document-artifacts.md)). It overturns the earlier "two document types do not pay back the abstraction" call. A grounding stays a message because it is an immutable observation with a handoff-template reference rule, not a versioned author-owned document.
 3. **Immutable; republish with no `--supersedes`.** There is no update or delete path. A grounding has no internal references and no consumer of a revision link, so it needs no successor field and no successor scan. The sender cites the newest id in each handoff. Publishing is not idempotent: a retry after a lost response creates a second row, and the printed id is the one the author cites.
 4. **A validator, not a parser.** `validateGrounding` is a pure function in `src/domain/grounding/validate-grounding.ts`. Nothing extracts structure from a grounding; a reader consumes it as markdown. The CLI pre-checks with the validator, the backend re-checks authoritatively on publish. Neutrality ("no conclusions") cannot be machine-checked: it is enforced by the template text and the publish guidance, and stated as a prompt rule.
 5. **Template: six sections, all facts.** Request, Relevant files, Entry points, Flow, Prior records and Not inspected, in that fixed order. `Request` and `Relevant files` must have content; the other four may be exactly `None observed.` (or `- None observed.`). There is no Recommendations, Risks or Design section: a risk is a conclusion.
@@ -40,7 +40,7 @@ There is no `--supersedes` and no update or delete command.
 
 ## Template
 
-Six required sections in fixed order: Request, Relevant files, Entry points, Flow, Prior records, Not inspected. The H1 title is required; the `Grounding: ` prefix is guidance in the skeleton, not enforced. Headings inside fenced code blocks are ignored, so the sequence diagram is content. `Request` and `Relevant files` must have content. Entry points, Flow, Prior records and Not inspected may be `None observed.` (or the bullet form); content that only repeats the none token in a content-required section is rejected. The limit is 20 000 characters. The skeleton and the rules block both come from `grounding-template-spec.ts`.
+Six required sections in fixed order: Request, Relevant files, Entry points, Flow, Prior records, Not inspected. The H1 title is required; the `Grounding: ` prefix is guidance in the skeleton, not enforced. Headings inside fenced code blocks are ignored, so the sequence diagram is content. `Request` and `Relevant files` must have content. Entry points, Flow, Prior records and Not inspected may be `None observed.` (or the bullet form). Content that only repeats the none token in a content-required section is rejected. The limit is 20 000 characters. The skeleton and the rules block both come from `grounding-template-spec.ts`.
 
 ## Error codes
 
@@ -60,7 +60,7 @@ A rejected publish stores no row.
 
 ## Reference block
 
-The resolver appends one `### Grounding reference` block after the handoff body when the pair carries it. The carrier predicate is `getTeamPreset(teamId)?.entryPoint === fromRole && toRole !== 'user'`, or `trio:specifier→builder`. The block contains a fenced `## Grounding` section with the grounding id line and the `chatroom grounding read` command for the recipient, plus one neutral sentence describing the document's contents. It is appended once in `renderHandoffTemplate`; getter files are not edited.
+The resolver appends one `### Grounding reference` block after the handoff body when the pair carries it. The carrier predicate is `getTeamPreset(teamId)?.entryPoint === fromRole && toRole !== 'user'`, or `trio:specifier→builder`. The block contains a fenced `## Grounding` section with the grounding id line and the `chatroom grounding read` command for the recipient. It also has one neutral sentence describing the document's contents. It is appended once in `renderHandoffTemplate`; getter files are not edited.
 
 ## Rollback caution
 

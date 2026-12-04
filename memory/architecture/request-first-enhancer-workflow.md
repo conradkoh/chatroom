@@ -10,9 +10,9 @@ status: stable
 
 ## Context
 
-The original enhancer reviewed planner-authored grounding and a draft builder handoff. That made the enhancer depend on context already compressed by the planner and required it to understand planner→builder and planner→user templates. Repeating the review before builder slices also spent tokens after the planner's context had begun to rot.
+The original enhancer reviewed planner-authored grounding and a draft builder handoff. That made the enhancer depend on context already compressed by the planner. It also required the enhancer to understand planner→builder and planner→user templates. Repeating the review before builder slices also spent tokens after the planner's context had begun to rot.
 
-The persistent team entry point and enhancer have different useful properties: the `planner` in Duo and `solo` in Solo preserve memory across the task, while the enhancer provides stronger but memoryless single-turn analysis.
+The persistent team entry point and enhancer have different useful properties. The `planner` in Duo and `solo` in Solo preserve memory across the task, while the enhancer provides stronger but memoryless single-turn analysis.
 
 ## Decision
 
@@ -22,13 +22,13 @@ When enabled, enhancement is the first action for a new user task:
 2. The backend links the job to `originUserMessageId` and permits one enhancer job for that origin.
 3. The enhancer downloads authoritative chatroom history from that origin, widens it when needed, and independently inspects the repository.
 4. The enhancer returns structured planning input, not critique of a planner draft or a finished builder brief.
-5. The stateful entry point uses that input as the starting point for its final plan and retains responsibility for implementation or delegation, verification, and user delivery.
+5. The stateful entry point uses that input as the starting point for its final plan. It retains responsibility for implementation or delegation, verification, and user delivery.
 
 Later implementation and builder handbacks never retrigger the enhancer.
 
 ## Boundaries
 
-The enhancer receives its output contract, stripped request, origin identifier, role instructions, and a **handoff** completion command (`chatroom handoff --role=enhancer`). It does not receive entry-point grounding, a draft, downstream handoff templates, or user-report requirements. The deprecated `chatroom enhancer complete` CLI was removed; daemon salvage may still call the deprecated backend complete mutation when the agent exits without handoff.
+The enhancer receives its output contract, stripped request, origin identifier, role instructions, and a **handoff** completion command (`chatroom handoff --role=enhancer`). It does not receive entry-point grounding, a draft, downstream handoff templates, or user-report requirements. The deprecated `chatroom enhancer complete` CLI was removed. Daemon salvage may still call the deprecated backend complete mutation when the agent exits without handoff.
 
 Supported team capability is defined once in `packages/shared/src/domain/enhancer-team-capability.ts`, which is consumed by the web controls, prompt delivery, and backend handoff authorization. The enhancer remains transient and returns to the configured persistent entry point; it is never added to `teamRoles`.
 

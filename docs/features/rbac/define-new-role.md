@@ -4,7 +4,7 @@ This guide explains how to define application permissions and roles, enforce the
 
 ## Reference implementation (Phase 1b)
 
-Forks and downstream repos adopting multi-role assignment should use [**PR #94 — feat(rbac): add users.roleNames for multi-role assignment (Phase 1b)**](https://github.com/conradkoh/next-convex-starter-app/pull/94) as the canonical change set. That PR introduces:
+Forks and downstream repos adopting multi-role assignment must use [**PR #94**](https://github.com/conradkoh/next-convex-starter-app/pull/94) as the canonical change set. Its title is **feat(rbac): add users.roleNames for multi-role assignment (Phase 1b)**. That PR introduces:
 
 - `roleNames` optional array on `users` (Convex schema)
 - `getRolesForUser` resolution: `accessLevel: 'system_admin'` first (no migration required for system admins), then `roleNames`, then default `['user']`
@@ -38,7 +38,7 @@ Permissions flow to the client via `auth.getState`, which includes `permissions:
 
 **Authorization gates must use permission keys**, not role names (`system_admin`, `manager`, etc.) or `accessLevel`. Roles are how grants are grouped; permissions are what you enforce.
 
-| Do                                                 | Don't                                                 |
+| Do                                                 | Do not                                                |
 | -------------------------------------------------- | ----------------------------------------------------- |
 | `requireSystemAdminAccess(user)`                   | `if (getRolesForUser(user).includes('system_admin'))` |
 | `useHasPermission(SYSTEM_ADMIN_ACCESS_PERMISSION)` | `authState.accessLevel === 'system_admin'`            |
@@ -57,7 +57,7 @@ Permissions flow to the client via `auth.getState`, which includes `permissions:
 | **System administrator**            | Platform operator with access to system-wide configuration  | Role `system_admin`, `accessLevel: 'system_admin'`, permission `system_admin:access`, `<RequirePermission>` |
 | **Business administrator** (future) | Org-scoped admin for product features — not implemented yet | Prefer names like `org_admin`, `workspace:admin`, or `attendance:admin` — never `admin` alone               |
 
-The route `/app/admin` is historical URL naming for the **system admin portal**; new code should say “system admin” in UI copy, types, and permissions.
+The route `/app/admin` is historical URL naming for the **system admin portal**; new code must say “system admin” in UI copy, types, and permissions.
 
 ---
 
@@ -113,7 +113,7 @@ The `Permission` type is `keyof typeof permissions` — TypeScript will require 
 
 ### 2. Grant it to roles (both `roles.ts` files)
 
-**Default `user` role** — add to that role’s `permissions` array if all signed-in users should have it:
+**Default `user` role** — add to that role’s `permissions` array if all signed-in users must have it:
 
 ```typescript
 {
@@ -251,7 +251,7 @@ permissions: ['users:*', 'attendance:read'] as const satisfies readonly RolePerm
 
 Run `npx convex run migrations:run '{fn: "migrations:backfillUserRoleNames"}'` to backfill `roleNames` for non-admin users (optional for system admins).
 
-The starter admin UI at `/app/admin/users` exposes **Standard User** and **System Administrator** presets. Forks that add custom roles should extend both `roleDefinitions` and the admin assignment UI/API.
+The starter admin UI at `/app/admin/users` exposes **Standard User** and **System Administrator** presets. Forks that add custom roles must extend both `roleDefinitions` and the admin assignment UI/API.
 
 ### 3. Use the same backend and frontend patterns
 

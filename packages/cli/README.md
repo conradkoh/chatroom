@@ -1,6 +1,6 @@
 # Chatroom CLI
 
-A command-line tool for multi-agent chatroom collaboration. Enables users and AI agents to interact in real-time with role-based turn management and team coordination.
+A command-line tool for multi-agent chatroom collaboration. It enables users and AI agents to interact in real-time with role-based turn management and team coordination.
 
 ## Quick Start
 
@@ -129,11 +129,11 @@ The command is offline: it needs no account, no network access and no model call
 
 ### Antigravity (SDK)
 
-Google's Antigravity SDK is Python-only, so Chatroom runs it through one Python sidecar process per agent session. The sidecar script ships inside this package, and the TypeScript binding that drives it (`@workspace/antigravity-bridge`) is a private workspace package bundled into the CLI — it is not published on its own.
+Google's Antigravity SDK is Python-only, so Chatroom runs it through one Python sidecar process per agent session. The sidecar script ships inside this package. The TypeScript binding that drives it (`@workspace/antigravity-bridge`) is a private workspace package bundled into the CLI. That binding is not published on its own.
 
 **Requirements (macOS and Linux only in this release):**
 
-- Python 3.10 or newer on the machine that runs the daemon. The `python3` bundled with macOS is often older than 3.10, so point at a newer interpreter when it is.
+- Python 3.10 or newer on the machine that runs the daemon. The `python3` bundled with macOS is often older than 3.10. Point at a newer interpreter when it is.
 - `google-antigravity==0.1.24` installed into that interpreter: `pip install google-antigravity==0.1.24`. Chatroom only detects the package; it never installs or upgrades it. Exactly `0.1.24` is required — any other version is reported as not installed.
 - Install it into the interpreter's own environment (a virtual environment, or the interpreter's site-packages). The sidecar runs Python in isolated mode, so a `--user` install and `PYTHONPATH` are not visible to it.
 
@@ -158,7 +158,7 @@ The override must be an absolute path to an executable file. An invalid value is
 2. Refresh the machine's harness and model list from the web app, or restart the daemon.
 3. In a main (non-breakout) room, choose **Antigravity (SDK)** — shown as `Antigravity (SDK) v0.1.24` — with the `gemini-4-hydrogen` model.
 
-Detection reads only the installed wheel. It does not check your API key, your account, or which models your account may use, so a missing or rejected credential, and a model your account cannot use, surface as a failed start or a failed turn carrying the provider's reason. Streaming output, token usage and sidecar diagnostics stay on the daemon's local log and activity path.
+Detection reads only the installed wheel. It does not check your API key, your account, or which models your account may use. A missing or rejected credential, and a model your account cannot use, surface as a failed start or a failed turn carrying the provider's reason. Streaming output, token usage and sidecar diagnostics stay on the daemon's local log and activity path.
 
 Each agent process starts a fresh SDK conversation. Stopping or restarting the agent ends that conversation, and Chatroom does not resume conversation history across processes.
 
@@ -166,7 +166,7 @@ Not supported in this release: breakout rooms, the direct-harness path, and Wind
 
 #### Live acceptance check (operator only)
 
-Automated tests cover this harness against a fixture sidecar: they need no Python, no credential and no model call, so they cannot show a real reply. To confirm a real turn end to end, on a machine with the pinned wheel and a real key, in a throwaway development room:
+Automated tests cover this harness against a fixture sidecar: they need no Python, no credential and no model call, so they cannot show a real reply. To confirm a real turn end to end, use a machine with the pinned wheel and a real key, in a throwaway development room:
 
 1. `export RUN_ANTIGRAVITY_LIVE=1` in the shell you run the check from. It marks the run as an intentional, paid check; no automated suite reads it.
 2. Start a role with **Antigravity (SDK)** and send two short prompts, the second quoting a harmless word from the first reply.
@@ -259,11 +259,11 @@ The correct session loop is:
 
 The todo list is for _tracking_, not _executing_. The `bash` tool is what actually runs the command. Both must be used — add the task to the todo list AND call `bash` to execute it.
 
-To ensure that you always get this right, even after compaction, you should always add executing the get-next-task as a todo item, with the full command example so that you never forget.
+To ensure that you always get this right, even after compaction, always add executing the get-next-task as a todo item. Include the full command example so that you never forget.
 
 ### Context Recovery After Compaction
 
-**If you suspect context compaction or summarization has occurred** — for example, if your context window appears to contain only a high-level summary with next steps rather than the full conversation history — re-fetch your system prompt immediately before continuing:
+**If you suspect context compaction or summarization has occurred** — for example, if your context window appears to contain only a high-level summary with next steps rather than the full conversation history — re-fetch your system prompt immediately. Do this before continuing:
 
 ```
 chatroom get-system-prompt --chatroom-id=<chatroom-id> --role=<role>

@@ -19,17 +19,17 @@ The current system has a meaningful project-count-dependent bandwidth baseline e
 
 The task-signal and command-inbox subscriptions are comparatively well-shaped for idle operation: they are cursor- or event-oriented and return empty results when there is no work.
 
-This assessment combines repository inspection with a bandwidth screenshot supplied on 2026-08-28. The screenshot is an aggregate by Convex function; it does not establish the exact idle transfer rate or distinguish response bytes from other Convex bandwidth accounting. The scaling conclusions below are based on query scope, returned shape, and invalidation dependencies in the code.
+This assessment combines repository inspection with a bandwidth screenshot supplied on 2026-08-28. The screenshot is an aggregate by Convex function. It does not establish the exact idle transfer rate or distinguish response bytes from other Convex bandwidth accounting. The scaling conclusions below are based on query scope, returned shape, and invalidation dependencies in the code.
 
 ## Status overview
 
 Track remediation progress here. Update status and PR links as work lands.
 
-| Status   | Meaning                                        |
-| -------- | ---------------------------------------------- |
-| `open`   | Identified; not yet completed                  |
-| `closed` | Won't pursue or superseded by another approach |
-| `done`   | Remediated and verified                        |
+| Status   | Meaning                                           |
+| -------- | ------------------------------------------------- |
+| `open`   | Identified; not yet completed                     |
+| `closed` | Will not pursue or superseded by another approach |
+| `done`   | Remediated and verified                           |
 
 | Item                                                                | Status | PR      |
 | ------------------------------------------------------------------- | ------ | ------- |
@@ -70,9 +70,9 @@ This directly matches the largest screenshot entries:
 | Prod        | `workspaces.listRecentlyObservedWorkspacesForMachine` | 203.36 MB |
 | Dev         | `workspaces.listRecentlyObservedWorkspacesForMachine` | 190.92 MB |
 
-The web app records an observation for a visible chatroom approximately every 45 seconds. The daemon subscriber deduplicates the returned directory array before triggering downstream Git work, so an unchanged directory set does not necessarily cause a Git resynchronization. That optimization does not make the live query active-project-only: the query still depends on a potentially large machine-wide projection and can re-evaluate when observation/projection rows change.
+The web app records an observation for a visible chatroom approximately every 45 seconds. The daemon subscriber deduplicates the returned directory array before triggering downstream Git work, so an unchanged directory set does not necessarily cause a Git resynchronization. That optimization does not make the live query active-project-only. The query still depends on a potentially large machine-wide projection and can re-evaluate when observation/projection rows change.
 
-Phase 1 and Phase 2 landed in PRs #1544 and #1545. The later workspace-refresh nudge path was removed because it added work to the daemon's serial machine command consumer; membership changes are now picked up on daemon restart.
+Phase 1 and Phase 2 landed in PRs #1544 and #1545. The later workspace-refresh nudge path was removed because it added work to the daemon's serial machine command consumer. Membership changes are now picked up on daemon restart.
 
 ### 2. Machine operational status is returned for all projects and roles
 
@@ -101,13 +101,13 @@ The global `listAgentRoleStatusReadModel` query first loads every chatroom owned
 
 The global `listByUser` query also returns complete chatroom documents rather than a narrow sidebar projection. Optional fields such as `standingInstructions` can make the baseline larger than the number of chatrooms alone suggests.
 
-The compact `listAgentOverview` query is a better shape for a sidebar: it returns one summary per chatroom. The global per-role subscription appears unnecessary for a project list and should be scoped to the currently open chatroom or replaced with a compact per-chatroom summary.
+The compact `listAgentOverview` query is a better shape for a sidebar: it returns one summary per chatroom. The global per-role subscription appears unnecessary for a project list. Scope it to the currently open chatroom, or replace it with a compact per-chatroom summary.
 
 ### 4. Current-chatroom subscriptions are mostly appropriately scoped
 
 When a chatroom is open, the dashboard subscribes to current-room data such as tasks, queued messages, agent status, daemon status, workspaces, and file-tree state. These paths generally scale with the active chatroom rather than with every project on the machine.
 
-There are several `useAgentPanelData` call sites in dashboard children. Identical Convex queries may be client-deduplicated, so this is not proven to be duplicate network traffic, but centralizing the data at the dashboard/context boundary would make observer count and invalidation behavior easier to verify.
+There are several `useAgentPanelData` call sites in dashboard children. Identical Convex queries may be client-deduplicated, so this is not proven to be duplicate network traffic. Centralizing the data at the dashboard/context boundary would make observer count and invalidation behavior easier to verify.
 
 One definite duplicate observer exists in `apps/webapp/src/modules/chatroom/components/AgentSettingsModal.tsx`: a machine row calls `useDaemonConnected(machine.machineId)` and separately calls `getDaemonStatus` for the same machine. The settings UI is conditional, so this is a secondary issue rather than the primary idle source.
 
@@ -117,11 +117,11 @@ One definite duplicate observer exists in `apps/webapp/src/modules/chatroom/comp
 
 `daemon/machineCommandInbox.watchNext` returns only a pending command identifier and is empty when there is no command. These are good patterns for idle operation.
 
-The screenshot's `conversation.subscribePageTail` and `daemon/machineCommandInbox.watchNext` totals are therefore more likely to represent active task transitions, reconnect/catch-up traffic, or aggregate traffic over time than a large steady-state payload.
+The screenshot's `conversation.subscribePageTail` and `daemon/machineCommandInbox.watchNext` totals are therefore more likely to represent active task transitions, reconnect/catch-up traffic, or aggregate traffic over time. They are less likely to represent a large steady-state payload.
 
 ### 6. Heartbeats are a fixed machine/activity cost, not a project-count multiplier
 
-Daemon heartbeats are throttled and separated from the larger machine/list queries. `daemonHeartbeat` should scale mainly with the number of machines and reconnects, not with the number of projects on a machine.
+Daemon heartbeats are throttled and separated from the larger machine/list queries. `daemonHeartbeat` is expected to scale mainly with the number of machines and reconnects, not with the number of projects on a machine.
 
 Frontend chatroom observations are also throttled, but each observation can update the projection that feeds the workspace-list subscription. This makes observation frequency relevant to workspace-list invalidation even when the returned directory set is unchanged.
 
@@ -129,15 +129,15 @@ Frontend chatroom observations are also throttled, but each observation can upda
 
 `projectAgentRoleStatusReadModel` patches an existing role-status row on projection, including `projectedAt`, without an equality check. An active status transition can therefore invalidate the global all-project role-status subscription, whose result is sized by every project and role.
 
-The operational-status projection has stronger no-op suppression. The role-status read model should receive equivalent equality suppression for fields that are not meaningfully changed.
+The operational-status projection has stronger no-op suppression. Give the role-status read model equivalent equality suppression for fields that are not meaningfully changed.
 
 ### 8. Workspace task inbox carried full task snapshots
 
 `chatroomWorkspaceTaskInbox.listPending` used 133.36 MB of production bandwidth because each inbox row copied the complete `chatroom_tasks` document, including `content` and `taskEnvelope`. The delivery path only needs a small header; the daemon loads task content on demand through `machines.getAssignedTaskForAction` and `messages.getTaskDeliveryPrompt`.
 
-Status: inbox rows store only the slim header, `listPending` returns a header-only view so legacy fat rows are also stripped on the wire, and the daemon contract is narrowed to the header (`#1726`). Legacy snapshot fields in `task` are `@deprecated` in code and are read only for pre-slim rows.
+Status: inbox rows store only the slim header. `listPending` returns a header-only view, so legacy fat rows are also stripped on the wire. The daemon contract is narrowed to the header (`#1726`). Legacy snapshot fields in `task` are `@deprecated` in code and are read only for pre-slim rows.
 
-Residual cost: while a machine drains pending work, the delivery loop re-runs `listPending` after each acknowledgement, giving an O(N²) re-read at roughly 0.5 KB per pending row. Pending sets are normally 0–3 rows, so this is small relative to the removed snapshot payload.
+Residual cost: while a machine drains pending work, the delivery loop re-runs `listPending` after each acknowledgement. That gives an O(N²) re-read at roughly 0.5 KB per pending row. Pending sets are normally 0–3 rows, so this is small relative to the removed snapshot payload.
 
 Follow-ups (recorded only, not implemented here):
 
@@ -146,7 +146,7 @@ Follow-ups (recorded only, not implemented here):
 
 ### 9. Machine-row legacy capability fields are cleaned up in small batches
 
-A `chatroom_machines` row can still carry a large legacy `availableModels` payload (~147 KB in dev), which is re-sent on every machine-owner read. The `unsetMachineLegacyCapabilityFields` migration unsets the legacy `availableModels`, `availableHarnesses`, `harnessVersions`, and `lastSeenAt` fields, and Fix 1 caps it at `batchSize: 10`, because the library default of 100 rows would read ~15 MB in a single mutation against Convex's 16 MiB per-mutation read limit. Running the cleanup against dev is an ops step and is not performed by this change.
+A `chatroom_machines` row can still carry a large legacy `availableModels` payload (~147 KB in dev), which is re-sent on every machine-owner read. The `unsetMachineLegacyCapabilityFields` migration unsets the legacy `availableModels`, `availableHarnesses`, `harnessVersions`, and `lastSeenAt` fields. Fix 1 caps it at `batchSize: 10`. The library default of 100 rows would read ~15 MB in a single mutation against Convex's 16 MiB per-mutation read limit. Running the cleanup against dev is an ops step and is not performed by this change.
 
 ## Screenshot interpretation
 
@@ -157,14 +157,14 @@ The screenshot is consistent with the following priority order:
 3. `getAgentOverviewForChatroom`: current-chatroom data; large totals may indicate repeated observers, reconnects, or a busy chatroom rather than all-machine scaling.
 4. `getDaemonStatus` and `listMachineConnectivity`: compact payloads; high totals likely indicate observer/invocation frequency rather than payload size.
 5. `daemonHeartbeat`: periodic machine cost, largely independent of project count.
-6. `conversation.subscribePageTail` and `machineCommandInbox.watchNext`: event-driven paths that should be quiet when idle.
+6. `conversation.subscribePageTail` and `machineCommandInbox.watchNext`: event-driven paths that stay quiet when idle.
 7. Cleanup functions: backend maintenance traffic, not a primary client idle-bandwidth concern.
 
 ## Recommended remediation order
 
 ### Priority 1: separate durable workspace history from the live daemon set
 
-Use a short-lived active/leased workspace set for the daemon, aligned with the observation/session TTL, while retaining longer-term workspace history separately if the product needs it.
+Use a short-lived active/leased workspace set for the daemon, aligned with the observation/session TTL. Retain longer-term workspace history separately if the product needs it.
 
 Prefer a small machine-level membership revision or change signal over a subscription that returns the full workspace array. The daemon can fetch the full list imperatively only when membership changes.
 

@@ -88,7 +88,7 @@ making collisions extremely unlikely even with parallel execution.
 
 ### File Naming Convention
 
-Agents should use these patterns with unique IDs in `tmp/chatroom/`:
+Use these patterns with unique IDs in `tmp/chatroom/`:
 
 ```bash
 tmp/chatroom/message-<unique-id>.md      # For handoff messages
@@ -99,7 +99,7 @@ tmp/chatroom/feedback-<unique-id>.md     # For review feedback
 tmp/chatroom/approval-<unique-id>.md     # For approval messages
 ```
 
-**Note:** The `tmp/` directory should be added to `.gitignore` to avoid committing temporary files.
+**Note:** The `tmp/` directory must be added to `.gitignore` to avoid committing temporary files.
 
 ### Implementation Date
 

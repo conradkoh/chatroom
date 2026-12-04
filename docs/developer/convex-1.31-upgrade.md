@@ -12,7 +12,7 @@ Starting from Convex 1.31.0, the `db.get`, `db.patch`, `db.replace`, and `db.del
 
 ## Will This Break My Code?
 
-**No, your existing code will continue to work.** The old APIs are still supported for backward compatibility, but they will be deprecated in the future. It's recommended to migrate your code proactively.
+**No, your existing code will continue to work.** The old APIs are still supported for backward compatibility, but they will be deprecated in the future. It is recommended to migrate your code proactively.
 
 ## Migration Methods
 
@@ -22,7 +22,7 @@ The best way to update is using the Convex ESLint plugin, which also helps enfor
 
 #### Step 1: Install/Update the ESLint Plugin
 
-If you haven't installed it yet, follow the instructions at [docs.convex.dev/eslint](https://docs.convex.dev/eslint).
+If you have not installed it yet, follow the instructions at [docs.convex.dev/eslint](https://docs.convex.dev/eslint).
 
 If already installed, update to version 1.1.0 or later:
 
@@ -40,7 +40,7 @@ This will automatically add the missing table name arguments throughout your cod
 
 ### Option 2: Standalone Codemod Tool
 
-If you can't use ESLint, use the standalone codemod tool:
+If you cannot use ESLint, use the standalone codemod tool:
 
 ```bash
 npx @convex-dev/codemod@latest explicit-ids
@@ -187,17 +187,17 @@ await ctx.db.replace('messages', id, {
 
 ## Migration Checklist
 
-Use this checklist to ensure you've covered all the changes:
+Use this checklist to ensure you have covered all the changes:
 
 - [ ] Update `convex` package to version 1.31.0 or later
 - [ ] Update `convex-helpers` to version 0.1.107 or later (if using row-level security)
 - [ ] Update `convex-test` to version 0.0.39 or later (if using for testing)
 - [ ] Run ESLint auto-fix or codemod tool
 - [ ] Search for remaining instances of:
-  - [ ] `ctx.db.get(` - should have 2 arguments
-  - [ ] `ctx.db.delete(` - should have 2 arguments
-  - [ ] `ctx.db.patch(` - should have 3 arguments
-  - [ ] `ctx.db.replace(` - should have 3 arguments
+  - [ ] `ctx.db.get(` - must have 2 arguments
+  - [ ] `ctx.db.delete(` - must have 2 arguments
+  - [ ] `ctx.db.patch(` - must have 3 arguments
+  - [ ] `ctx.db.replace(` - must have 3 arguments
 - [ ] Run TypeScript type checking: `pnpm typecheck`
 - [ ] Run tests to ensure everything works: `pnpm test`
 
@@ -245,11 +245,11 @@ await ctx.db.delete('attendanceRecords', args.recordId);
 
 ### Type Errors After Migration
 
-If you encounter type errors after running the migration tools, it's usually because:
+If you encounter type errors after running the migration tools, it is usually because:
 
-1. **Union types**: Your ID type is a union (e.g., `Id<"users" | "admins">`). You'll need to refactor to disambiguate the types.
+1. **Union types**: Your ID type is a union (e.g., `Id<"users" | "admins">`). You will need to refactor to disambiguate the types.
 
-2. **Any types**: Your types aren't precise enough. The tools emit warnings like:
+2. **Any types**: Your types are not precise enough. The tools emit warnings like:
 
    ```
    Sorry, we can't infer the table type of `row._id` (which is a `any`)
@@ -261,7 +261,7 @@ If you encounter type errors after running the migration tools, it's usually bec
 
 ### Migration Tool Limitations
 
-Both ESLint and the codemod tool use TypeScript types to determine table names. If your types aren't precise enough, you'll need to manually add the table names where the tools couldn't infer them.
+Both ESLint and the codemod tool use TypeScript types to determine table names. If your types are not precise enough, you will need to manually add the table names where the tools could not infer them.
 
 ## Why This Change?
 
@@ -280,7 +280,7 @@ This change prepares for the upcoming "Bring Your Own ID" (BYO-ID) feature, whic
 - Migrate data from other databases with existing IDs
 - Generate IDs optimistically on clients for offline-first apps
 
-With custom IDs, the Convex ID encoding won't contain table information, so the API needs to explicitly specify the table name.
+With custom IDs, the Convex ID encoding will not contain table information, so the API needs to explicitly specify the table name.
 
 ## Additional Resources
 

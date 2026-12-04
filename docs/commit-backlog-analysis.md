@@ -29,13 +29,13 @@ This document analyzes unpushed commits and verifies they achieved their intende
 
 ### 1. ❌ Local Title Header (`ca5cdbd`)
 
-**Backlog Task #21:** UX: When both the chatroom and convex backend are started locally, the webapp page title should show (Local)
+**Backlog Task #21:** UX: When both the chatroom and convex backend are started locally, the webapp page title must show (Local)
 
 **Expected Behavior:** Use configured URLs to determine if running locally (comparing webapp URL vs production URL)
 
 **Actual Implementation:** Uses `NODE_ENV === 'development'` check
 
-**Problem:** The `NODE_ENV` approach doesn't actually detect local vs production based on URLs. It only checks if running in development mode, which could be misleading in some deployment scenarios.
+**Problem:** The `NODE_ENV` approach does not actually detect local vs production based on URLs. It only checks if running in development mode, which could be misleading in some deployment scenarios.
 
 **Fix Required:**
 
@@ -75,9 +75,9 @@ title: process.env.NODE_ENV === 'development' ? 'Chatroom (Local)' : 'Chatroom';
 
 **Commit:** docs: add CLI development guidelines
 
-**Issue:** This commit adds `docs/cli-conventions.md` (359 lines) but there's no corresponding backlog task requesting this documentation.
+**Issue:** This commit adds `docs/cli-conventions.md` (359 lines) but there is no corresponding backlog task requesting this documentation.
 
-**Assessment:** The document appears valuable for maintaining CLI consistency, but should have been tracked in the backlog. This may have been created as part of the CLI Convention Improvements feature but wasn't explicitly requested.
+**Assessment:** The document appears valuable for maintaining CLI consistency, but must have been tracked in the backlog. This may have been created as part of the CLI Convention Improvements feature but was not explicitly requested.
 
 **Action:** No code fix needed, but process improvement - ensure all significant work is tracked in backlog.
 

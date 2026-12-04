@@ -30,7 +30,7 @@ There is no mutable desired-state row for the daemon to reconcile.
 
 The daemon is authoritative for process and lifecycle state. It emits durable
 outbox facts. Convex accepts those facts monotonically into a thin role-status
-read model and never infers status from a participant, launch snapshot, task
+read model. It never infers status from a participant, launch snapshot, task
 transition, PID, or machine connectivity row.
 
 Participant rows retain presence and task-routing coordination only. Lifecycle
@@ -42,7 +42,7 @@ status model.
 
 The target architecture and the deployed Convex schema have different
 lifecycles. Existing deployments may still contain documents written by older
-versions, so deprecated fields on populated tables remain registered as
+versions. So deprecated fields on populated tables remain registered as
 optional validators until their data has been migrated or retired. Legacy
 tables that may still contain documents remain registered as compatibility-only
 schema definitions where deployment compatibility requires it. The desired and
@@ -59,10 +59,11 @@ compatibility tables; their data now uses the canonical launch-request and
 machine-favorites stores.
 
 This remaining compatibility layer includes the old room/team fields,
-participant lifecycle mirrors, embedded machine capability fields, role-status
-aliases (`teamId`, `operationalState`, `viewState`, and `isAlive`), and the
-retained desired/runtime tables. The six removed projection tables no longer
-need deployment-compatibility definitions because their rows were purged first.
+participant lifecycle mirrors, and embedded machine capability fields. It also
+includes role-status aliases (`teamId`, `operationalState`, `viewState`, and
+`isAlive`) and the retained desired/runtime tables. The six removed projection
+tables no longer need deployment-compatibility definitions because their rows
+were purged first.
 
 ## Final table design
 
@@ -125,7 +126,7 @@ pending a historical-data audit and purge:
 - `chatroom_agentRuntimeStates`
 
 The following six retired projection tables were purged by migration and
-removed from the schema (the purge migrations for these tables were later removed from `services/backend/convex/migrations.ts`; see `AGENTS.md`, Database migrations):
+removed from the schema. The purge migrations for these tables were later removed from `services/backend/convex/migrations.ts`; see `AGENTS.md`, Database migrations:
 
 - `chatroom_agentOperationalSummary`
 - `chatroom_agentViewMetadata`
@@ -269,12 +270,12 @@ Mark each item done only after the corresponding validation is true.
 
 ## Long-term direction
 
-Future agent features should first identify whether a new datum is:
+Future agent features must first identify whether a new datum is:
 
 1. a web-owned configuration/request fact;
 2. a daemon-owned fact projected for presentation; or
 3. an inbox transport event.
 
-If it does not fit one category, it should not become another agent table by
+If it does not fit one category, it must not become another agent table by
 default. In particular, do not add a Convex desired-state row merely to make
 daemon reconciliation convenient.

@@ -6,7 +6,7 @@
 
 ## Executive Summary
 
-The chatroom system has **strong authentication and authorization** with session-based access control. However, several **input validation** and **authorization** issues were identified that should be addressed.
+The chatroom system has **strong authentication and authorization** with session-based access control. However, several **input validation** and **authorization** issues were identified that must be addressed.
 
 **Risk Level:** Medium  
 **Overall Security Posture:** Good foundation, needs hardening
@@ -28,7 +28,7 @@ The chatroom system has **strong authentication and authorization** with session
 
 **Location:** `lib/cliSessionAuth.ts:validateWebSession()`
 
-**Issue:** Web sessions don't validate expiration. CLI sessions are intentionally non-expiring
+**Issue:** Web sessions do not validate expiration. CLI sessions are intentionally non-expiring
 and rely on explicit revocation.
 
 **Risk:** Expired web sessions could remain valid indefinitely.
@@ -294,7 +294,7 @@ if (args.teamEntryPoint && !args.teamRoles.includes(args.teamEntryPoint)) {
 
 **Location:** `messages.claimMessage`
 
-**Issue:** While there's a check for `claimedByRole`, there's a potential race condition between checking and updating.
+**Issue:** While there is a check for `claimedByRole`, there is a potential race condition between checking and updating.
 
 **Risk:** Low (Convex provides ACID guarantees, but worth noting)
 
@@ -328,12 +328,12 @@ if (args.teamEntryPoint && !args.teamRoles.includes(args.teamEntryPoint)) {
 
 ## 7. Security Best Practices Already Implemented
 
-✅ **Session-based authentication** on all endpoints  
-✅ **Ownership-based access control** consistently enforced  
-✅ **Type-safe validation** using Convex validators  
-✅ **ACID transactions** via Convex (prevents race conditions)  
-✅ **No SQL injection risk** (Convex uses parameterized queries)  
-✅ **No direct database access** from clients
+- ✅ **Session-based authentication** on all endpoints
+- ✅ **Ownership-based access control** consistently enforced
+- ✅ **Type-safe validation** using Convex validators
+- ✅ **ACID transactions** via Convex (prevents race conditions)
+- ✅ **No SQL injection risk** (Convex uses parameterized queries)
+- ✅ **No direct database access** from clients
 
 ---
 
