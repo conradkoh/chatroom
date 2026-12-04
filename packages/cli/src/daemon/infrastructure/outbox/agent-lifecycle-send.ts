@@ -1,5 +1,5 @@
 // fallow-ignore-file complexity
-import type { AgentLaunchConfiguration } from '@workspace/backend/convex/validators/agent_lifecycle_fact.js';
+import type { CurrentSpawnedFact } from '@workspace/backend/convex/validators/agent_lifecycle_fact.js';
 import type { FunctionArgs } from 'convex/server';
 
 import type { AgentLifecycleDeliveryResult } from './agent-lifecycle-outbox.js';
@@ -15,23 +15,6 @@ type RecordAgentActivityHeartbeatArgs = FunctionArgs<
 type ConvexLifecycleFact = ProjectAgentLifecycleFactArgs['fact'];
 
 type NonActivityFact = Exclude<DecodedAgentLifecycleFact, { kind: 'activity' }>;
-type CurrentSpawnFact = Extract<DecodedAgentLifecycleFact, { configuration: unknown }>;
-
-/**
- * The decoded read boundary may carry explicit `undefined` for optional
- * properties; Convex's generated args do not. Rebuild the configuration so the
- * nested launch binding is forwarded whole with only its existing brands.
- */
-function toConvexLaunchConfiguration(
-  configuration: CurrentSpawnFact['configuration']
-): AgentLaunchConfiguration {
-  return {
-    agentHarness: configuration.agentHarness,
-    workingDir: configuration.workingDir,
-    ...(configuration.model === undefined ? {} : { model: configuration.model }),
-    binding: configuration.binding,
-  };
-}
 
 /**
  * Map decoded CLI lifecycle facts to Convex mutation args. Only the top-level
@@ -93,6 +76,20 @@ function toConvexLifecycleFact(fact: NonActivityFact): ConvexLifecycleFact {
         ...(fact.errorMessage === undefined ? {} : { errorMessage: fact.errorMessage }),
       };
     case 'spawned': {
+      if ('configuration' in fact) {
+        const { configuration, reason, harnessSessionId, ...observation } = fact;
+        const { model, ...launchConfiguration } = configuration;
+        return {
+          ...observation,
+          chatroomId,
+          ...(reason === undefined ? {} : { reason }),
+          ...(harnessSessionId === undefined ? {} : { harnessSessionId }),
+          configuration: {
+            ...launchConfiguration,
+            ...(model === undefined ? {} : { model }),
+          },
+        } satisfies CurrentSpawnedFact;
+      }
       const base = {
         kind: 'spawned' as const,
         chatroomId,
@@ -103,9 +100,7 @@ function toConvexLifecycleFact(fact: NonActivityFact): ConvexLifecycleFact {
         ...(fact.reason === undefined ? {} : { reason: fact.reason }),
         ...(fact.harnessSessionId === undefined ? {} : { harnessSessionId: fact.harnessSessionId }),
       };
-      return 'configuration' in fact
-        ? { ...base, configuration: toConvexLaunchConfiguration(fact.configuration) }
-        : { ...base, ...(fact.model === undefined ? {} : { model: fact.model }) };
+      return { ...base, ...(fact.model === undefined ? {} : { model: fact.model }) };
     }
   }
 }
