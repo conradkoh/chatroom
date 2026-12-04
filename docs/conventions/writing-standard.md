@@ -39,8 +39,6 @@ Use the official writing rules, dictionary, and word-count rules when you check 
 
 ## Maintain the standard
 
-The prompt engineer checks the writing rules on each prompt change it designs. Record the shared rule that each affected role receives. Give the exact wording for any gap and a check for the new behavior. Implementers run the repository writing check and review the rendered text. Convert legacy text when you change it. Remove the corresponding baseline entries after conversion.
+The prompt engineer checks the writing rules on each prompt change it designs. Record the shared rule that each affected role receives. Give the exact wording for any gap and a check for the new behavior. Convert legacy text when you change it.
 
-From the repository root, run `bun scripts/check-writing-standard.ts`.
-
-The checker skips backtick and tilde fences at the top level, in blockquotes, and on list marker lines. It skips pipe-delimited tables with matching header and delimiter counts. One-column tables can have rows without pipes. The checker skips inline code, bare URLs, and inline link destinations with balanced parentheses and optional titles. It reads link labels. Other Markdown forms can produce inaccurate findings. Use the checker as an aid. Review vocabulary, meaning, and plain language.
+Review the changed source text and each affected rendered prompt. Check active voice and sentence length in technical text. Check that the text uses approved project terms and defines abbreviations at first use. Check that readers get the information they need and can find, understand, and use it.
