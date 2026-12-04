@@ -136,6 +136,13 @@ function renderEntryPointGuidance(teamId: TeamPresetId): string {
   );
 }
 
+/** Asserts the architecture gate orders proof before implementation, not merely mentions proof. */
+function expectProofBeforeImplementation(gate: string): void {
+  expect(gate).toContain(
+    'Before starting or delegating implementation, read the cited design, resolve its scope/risk trade-off and confirm a runnable primary proof.'
+  );
+}
+
 const REFACTOR_FIRST_AUDIT_CASES = TEAM_PRESET_IDS.flatMap((teamId) =>
   (['chat', 'code'] as const).map((mode) => ({ teamId, mode }))
 );
@@ -257,9 +264,14 @@ describe.each(REFACTOR_FIRST_AUDIT_CASES)(
         .filter((line) => line.includes('**Architect before backend design changes:**'));
       expect(gateLines, 'architecture gate lines').toHaveLength(1);
       const gate = gateLines[0] ?? '';
-      expect(gate).toContain(
-        'read the cited design, resolve its scope/risk trade-off and confirm a runnable primary proof'
+      expectProofBeforeImplementation(gate);
+
+      const lateProofGate = gate.replace(
+        'Before starting or delegating implementation,',
+        'After starting or delegating implementation,'
       );
+      expect(lateProofGate).not.toBe(gate);
+      expect(() => expectProofBeforeImplementation(lateProofGate)).toThrow();
       expect(gate).toContain(
         'If proof is unavailable, record the gap and pause the affected work or request a verifiable recommendation.'
       );
