@@ -288,7 +288,7 @@ describe('Native task delivery prompt (integration)', () => {
     expect(fullCliOutput).toContain('<chat-mode>');
     expect(fullCliOutput).toContain('Answer the user directly and concisely by default');
     expect(fullCliOutput).toContain(
-      'read the code-mode handoff template and use it in place of the Chat-mode template'
+      'read the code-mode handoff template. Use it in place of the Chat-mode template'
     );
     expect(fullCliOutput).toContain('--mode="code"');
     expect(fullCliOutput).toContain('--team-id="duo"');
@@ -345,7 +345,7 @@ describe('Native task delivery prompt (integration)', () => {
 
     expect(fullCliOutput).not.toContain('<chat-mode>');
     expect(fullCliOutput).not.toContain(
-      'read the code-mode handoff template and use it in place of the Chat-mode template'
+      'read the code-mode handoff template. Use it in place of the Chat-mode template'
     );
     expect(fullCliOutput).not.toContain('<enhance-mode>');
   });
@@ -388,7 +388,7 @@ describe('Native task delivery prompt (integration)', () => {
     });
 
     expect(fullCliOutput).toContain(
-      'read the code-mode handoff template and use it in place of the Chat-mode template'
+      'read the code-mode handoff template. Use it in place of the Chat-mode template'
     );
     expect(fullCliOutput).toContain('--from="builder"');
     expect(fullCliOutput).toContain('--mode="code"');

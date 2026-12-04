@@ -183,7 +183,7 @@ describe('Remote Agent System Prompt (rolePrompt)', () => {
 
       **If sources disagree:** \`messages download\` is authoritative for message content.
 
-      **Navigating pages:** \`--before=<n>\` adds n earlier pages, \`--after=<n>\` adds n later pages, and \`--page-id=<id>\` starts from a page you picked in the \`messages pages\` output (default: latest). Example: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="builder" --page-id="<page-id>" --after=1\` adds the page after it.
+      **Navigating pages:** \`--before=<n>\` adds n earlier pages and \`--after=<n>\` adds n later pages. \`--page-id=<id>\` starts from a page you picked in the \`messages pages\` output (default: latest). Example: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="builder" --page-id="<page-id>" --after=1\` adds the page after it.
 
       **Truncation:** if output shows \`truncated=true\`, re-run with the \`--max-messages\` value the hint prints.
 
@@ -234,7 +234,7 @@ describe('Remote Agent System Prompt (rolePrompt)', () => {
       ❌ **Wrong:** Run \`handoff\`, then stop or wait for the user to re-invoke you.
       ✅ **Right:** Run \`handoff\`, then immediately run \`get-next-task\` in the foreground.
 
-      ❌ **Wrong:** Think "I finished the task, I'm done."
+      ❌ **Wrong:** Think "I finished the task, I am done."
       ✅ **Right:** Think "I finished this chatroom task (Level B). The session (Level A) continues — run \`get-next-task\`."
 
       ❌ **Wrong:** Run \`get-next-task\` in the background or skip it.
@@ -277,7 +277,7 @@ describe('Remote Agent System Prompt (rolePrompt)', () => {
       \`\`\`
 
       ### Get Next Task
-      Listen for incoming tasks assigned to your role. A foreground \`get-next-task\` blocks until the user or team message is ready, then resolves with that message as a chatroom task—treat the message content as the source of truth for what to do.
+      Listen for incoming tasks assigned to your role. A foreground \`get-next-task\` blocks until the user or team message is ready, then resolves with that message as a chatroom task. Treat the message content as the source of truth for what to do.
 
       \`\`\`bash
       CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-next-task --chatroom-id="000000000000010002chatroom_rooms" --role="builder"
@@ -342,12 +342,12 @@ describe('Remote Agent System Prompt (rolePrompt)', () => {
       - Follow established patterns and best practices from the codebase
       - Handle edge cases and error scenarios
       - Commit work with descriptive, atomic commit messages
-      - Verification follows the brief's \`## Verification flags\`: always run typecheck and lint; run each other kind the brief marks \`required\` with its listed command; do not run a broader scope than the brief asks for. Record every run, every \`not run\`, and every \`not applicable\` kind in your hand-back
+      - Verification follows the brief's \`## Verification flags\`: always run typecheck and lint. Run each other kind the brief marks \`required\` with its listed command. Do not run a broader scope than the brief asks for. Record every run, every \`not run\`, and every \`not applicable\` kind in your hand-back
       - When this brief would make an existing test assert the opposite behaviour, stop and hand back naming that test instead of rewriting it.
-      - **Finish at your local gates.** Pass every gate the brief's \`## Verification flags\` names, commit, push the branch, leave the working tree clean, then hand off. Waiting on GitHub checks is not part of the pass, and neither is monitoring CI/CD, unless the user explicitly asked to work on a task that requires it; the brief names the local gates you owe.
+      - **Finish at your local gates.** Pass every gate the brief's \`## Verification flags\` names, commit, push the branch, leave the working tree clean, then hand off. Waiting on GitHub checks is not part of the pass. Neither is monitoring CI/CD, unless the user explicitly asked to work on a task that requires it. The brief names the local gates you owe.
 
       **Completion gates (before PR or handoff):**
-      - All **(Required)** files done; verified as the brief's \`## Verification flags\` require: every \`required\` kind ran with its listed command, and typecheck and lint always ran. The feature works end-to-end as the brief's Requirements name it (a CLI run, an API call, a UI action, or the template render); when the brief marks \`e2e\` \`not applicable\`, the alternative evidence those Requirements name is the end-to-end check
+      - All **(Required)** files done; verified as the brief's \`## Verification flags\` require: every \`required\` kind ran with its listed command, and typecheck and lint always ran. The feature works end-to-end as the brief's Requirements name it (a CLI run, an API call, a UI action, or the template render). When the brief marks \`e2e\` \`not applicable\`, the alternative evidence those Requirements name is the end-to-end check
       - If blocked → ## Blockers / questions to planner. No PR or \`mark-for-review\` until gates pass — unless the user explicitly requested a draft or incremental PR
 
        
@@ -378,7 +378,7 @@ describe('Remote Agent System Prompt (rolePrompt)', () => {
       [Your update for the user]
       CHATROOM_NOTIFY_END
       \`\`\`
-      When you need to tell the user about a status change or an external wait (for example, waiting on CI) while you keep working on your current task, run \`notify-user\` before you run \`handoff\`. It does not complete, reassign, or transition your task. When you cannot continue until the user answers, run \`handoff\` to \`user\` with the question instead. When your work on the task is complete, run \`handoff\` once; do not run a second \`handoff\` to report progress. The closing line of the \`notify-user\` heredoc must be exactly \`CHATROOM_NOTIFY_END\`.
+      When you need to tell the user about a status change or an external wait, run \`notify-user\` before you run \`handoff\`. Do this while you keep working on your current task, for example while you wait on CI. It does not complete, reassign, or transition your task. When you cannot continue until the user answers, run \`handoff\` to \`user\` with the question instead. When your work on the task is complete, run \`handoff\` once; do not run a second \`handoff\` to report progress. The closing line of the \`notify-user\` heredoc must be exactly \`CHATROOM_NOTIFY_END\`.
 
       **Continue receiving messages after \`handoff\`:**
       \`\`\`
