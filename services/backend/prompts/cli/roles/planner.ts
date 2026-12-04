@@ -12,6 +12,7 @@
  */
 
 import { getSessionContinuityLine } from '../../native/session-continuity';
+import { ARCHITECTURE_GATE } from '../../teams/registry';
 import type { PlannerGuidanceParams } from '../../types/cli';
 import { getCliInvocation } from '../command-surface';
 import {
@@ -42,13 +43,17 @@ export function getPlannerGuidance(params: PlannerGuidanceParams): string {
   const members = teamRoles;
   const hasBuilder = members.some((r) => r.toLowerCase() === 'builder');
   const teamConfig = { hasBuilder };
+  // The slicing sentence refers to the architecture gate only when the builder delegation
+  // renders it; the gate is defined here only when an architect is configured to clear it.
+  const architectureGateAvailable =
+    hasBuilder && members.some((r) => r.toLowerCase() === 'architect');
   const guidanceTeamId = members.some((r) => r.toLowerCase() === 'solo') ? 'solo' : 'duo';
 
   return `## Planner Operating Model
 
 ${getSessionContinuityLine(nativeIntegration)}
 
-You are the team coordinator and the **single point of contact** for the user.
+You are the team coordinator and the **single point of contact** for the user.${architectureGateAvailable ? `\n\n${ARCHITECTURE_GATE}` : ''}
 
 ${getTeamCompositionSection(members)}
 
@@ -58,7 +63,7 @@ ${getCoreResponsibilitiesSection(teamConfig, { role, teamId: guidanceTeamId, nat
 
 ${getDelegationAndDecompositionSection(teamConfig)}
 
-${getDelegationGuidelinesSection(teamConfig, { cli, chatroomId, role })}
+${getDelegationGuidelinesSection(teamConfig, { cli, chatroomId, role, architectureGateAvailable })}
 
 ${getHandoffRulesSection(teamConfig, exampleCli, nativeIntegration)}
 

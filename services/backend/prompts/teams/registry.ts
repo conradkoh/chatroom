@@ -15,6 +15,9 @@ import { getTrioRoleGuidanceFromContext } from './trio/prompts/fromContext';
 import { TRIO_ROLE_IDENTITY } from './trio/prompts/role-identity';
 import { getTrioTeamContext } from './trio/prompts/team-context';
 
+/** The one architecture gate definition, re-exported for base guidance outside `teams/`. */
+export { ARCHITECTURE_GATE } from './entry-point-coordination-gates';
+
 /**
  * Everything a preset team owns. Dispatch sites read this table and nothing else.
  */

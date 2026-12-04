@@ -4,10 +4,8 @@ import type { RoleIdentity } from '../../../types/role-identity';
 
 /**
  * Frozen legacy identities for unknown/custom teams and for roles outside a
- * preset team's membership (for example, a legacy persisted role). Verbatim copy
- * of the former global catalogue, except the two Trio role descriptions, which
- * were updated for the single-pass specifier contract. Do not edit any other
- * entry: preset teams own their own identity files.
+ * preset team's membership (for example, a legacy persisted role).
+ * Copied from the former global catalogue with targeted updates for the single-pass Trio contract and the shared architect guidance. Preset teams own their own identity files.
  */
 export const CUSTOM_TEAM_ROLE_IDENTITY: { readonly [R in BuiltinAgentRole]: RoleIdentity } = {
   builder: {
@@ -37,7 +35,7 @@ export const CUSTOM_TEAM_ROLE_IDENTITY: { readonly [R in BuiltinAgentRole]: Role
   architect: {
     title: 'Architect',
     description:
-      'You are the architect responsible for producing one complete implementation design for the request; you are not an implementer.',
+      'You are the architect responsible for classifying the task and returning one evidence-backed technical recommendation in an advisory role.',
   },
   researcher: {
     title: 'Researcher',

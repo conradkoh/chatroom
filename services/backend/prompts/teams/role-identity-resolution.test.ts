@@ -69,10 +69,21 @@ describe('per-team role identity catalogues', () => {
     );
   });
 
-  test('literal titles and descriptions keep their text', () => {
-    expect(resolveRoleIdentity({ team: 'trio', role: 'architect' }).description).toBe(
-      'You are the architect responsible for producing one complete implementation design for the request; you are not an implementer.'
+  test('architect describes the advisory classification role in every preset and the custom fallback', () => {
+    const description =
+      'You are the architect responsible for classifying the task and returning one evidence-backed technical recommendation in an advisory role.';
+    for (const teamId of PRESET_IDS) {
+      expect(resolveRoleIdentity({ team: teamId, role: 'architect' }).description, teamId).toBe(
+        description
+      );
+    }
+    expect(resolveRoleIdentity({ team: 'unknown', role: 'architect' }).description).toBe(
+      description
     );
+  });
+
+  test('literal titles and descriptions keep their text', () => {
+    expect(resolveRoleIdentity({ team: 'trio', role: 'architect' }).title).toBe('Architect');
     expect(resolveRoleIdentity({ team: 'trio', role: 'uiux-engineer' }).title).toBe(
       'UI/UX Engineer'
     );

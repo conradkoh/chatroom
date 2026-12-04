@@ -71,8 +71,23 @@ describe('trio role guidance', () => {
       'Two handoffs are outside the budget: a rework package sent because the `reviewer` or `verifier` found the delivered work incomplete, and a re-scoped package after the specifier handed back `blocked` or `partial`.'
     );
     expect(guidance).toContain(
-      'For a larger task that brings in more members — `architect`, `product-manager`, or `uiux-engineer` — the budget does not apply, because their decisions divide the work into several packages.'
+      'The budget also allows successive dependent packages when an accepted Refactor-first recommendation requires them, or when a larger task is divided by decisions from `architect`, `product-manager`, or `uiux-engineer`.'
     );
+    expect(guidance).not.toContain(
+      'For a larger task that brings in more members — `architect`, `product-manager`, or `uiux-engineer` — the budget does not apply'
+    );
+    expect(guidance).toContain(
+      'For an architect recommendation, clear the architecture gate before packaging. When the recommendation is Refactor-first, send a refactor-only package with the cited design and preservation checks. Put its report and proof in the reassessment handoff to the architect before packaging the original request.'
+    );
+    const refactorOnlyAt = guidance.indexOf(
+      'send a refactor-only package with the cited design and preservation checks'
+    );
+    const reassessmentAt = guidance.indexOf(
+      'Put its report and proof in the reassessment handoff to the architect before packaging the original request.'
+    );
+    expect(refactorOnlyAt).toBeGreaterThan(-1);
+    expect(reassessmentAt).toBeGreaterThan(refactorOnlyAt);
+    expect(guidance).toContain('when an accepted Refactor-first recommendation requires them');
     expect(guidance).toContain(
       'When the task spans several packages, send them one at a time, in dependency order, and review each report before sending the next.'
     );

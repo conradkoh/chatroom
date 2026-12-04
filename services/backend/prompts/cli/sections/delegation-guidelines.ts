@@ -33,13 +33,22 @@ Break complex features into small, focused slices. For code review guidance, act
 - ${feedingNote}.`;
 }
 
-/** Slice heuristics block shared by delegation-guidelines renderers. */
-export function getSliceHeuristicsBlock(): string {
+/**
+ * Slice heuristics block shared by delegation-guidelines renderers.
+ *
+ * The architecture sentence refers to the architecture gate only when the gate is rendered
+ * alongside it (`architectureGateAvailable`); a fallback team without an architect omits it.
+ */
+export function getSliceHeuristicsBlock(architectureGateAvailable = true): string {
+  const architectureGateInstruction = architectureGateAvailable
+    ? 'clear the architecture gate before delegating work that needs an architect recommendation. '
+    : '';
+
   return `**How to slice the work** — think about the phases a human engineer would actually go through to ship the work, then make each phase a slice. Some heuristics:
 
 - **Each slice should name a concrete artifact** ("the X schema", "the Y entity", "the Z endpoint") — not a vague layer ("backend work", "implementation"). Weak builders fail when scope is unbounded.
 - **File-level detail, zero ambiguity.** List every file (full paths) and paste snippets until the builder cannot guess wrong — not vague layers ("backend work", "the component").
-- **Architecture:** for backend contract, API, or schema/persistence changes, the architect designs first and you delegate only after its design returns. You own slicing and sequencing of builder work, using the architect's proposed sequence as input; the UI/UX engineer owns UI/UX design; the prompt engineer owns the wording of agent-facing prompt text, which you paste into the brief verbatim.
+- **Architecture:** ${architectureGateInstruction}You own slicing and sequencing of builder work, using the architect's proposed sequence as input; the UI/UX engineer owns UI/UX design; the prompt engineer owns the wording of agent-facing prompt text, which you paste into the brief verbatim.
 - **Spell out what to avoid** — anti-patterns and recurring mistakes you have seen from builders on similar work (scope creep, wrong abstractions, forbidden refactors).
 - **One slice ≈ one focused review surface.** If you can't imagine reviewing it in one sitting, split it.
 - **Order by dependency**, not by team convention. A slice should be runnable/testable when its dependencies are done.
@@ -47,7 +56,11 @@ export function getSliceHeuristicsBlock(): string {
 - **Skip phases that don't apply** (e.g., no frontend for a backend-only change, no schema for a pure refactor).`;
 }
 
-function getBuilderDelegationGuidelines(cmd: CmdHelper, delegationBriefRef: string): string {
+function getBuilderDelegationGuidelines(
+  cmd: CmdHelper,
+  delegationBriefRef: string,
+  architectureGateAvailable: boolean
+): string {
   return `**Delegation Guidelines:**
 
 Break features into small, focused slices, then delegate them to the builder one at a time.
@@ -73,7 +86,7 @@ flowchart TD
 
 **Default: delegate with a Delegation Brief.** ${delegationBriefRef}
 
-${getSliceHeuristicsBlock()}
+${getSliceHeuristicsBlock(architectureGateAvailable)}
 
 **Code review:** Review each builder slice yourself with the code-review skill (${cmd('skill activate code-review')}); hand off to \`reviewer\` before delivery when the \`reviewer\` template's criteria apply.
 
@@ -99,6 +112,8 @@ export function getDelegationGuidelinesSection(
     cli?: string | undefined;
     chatroomId?: string | undefined;
     role?: string | undefined;
+    /** Whether the architecture gate is rendered in the same prompt. Defaults to true. */
+    architectureGateAvailable?: boolean | undefined;
   }
 ): string {
   const feedingNote = config.hasBuilder
@@ -114,5 +129,9 @@ export function getDelegationGuidelinesSection(
     return getSoloImplementationGuidelines(cmd, feedingNote);
   }
 
-  return getBuilderDelegationGuidelines(cmd, getDelegationBriefReference());
+  return getBuilderDelegationGuidelines(
+    cmd,
+    getDelegationBriefReference(),
+    options?.architectureGateAvailable ?? true
+  );
 }

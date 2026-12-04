@@ -14,10 +14,18 @@ import { getCoordinatorGuidance } from './trio/prompts/coordinator';
 import { getSpecifierGuidance } from './trio/prompts/specifier';
 import { getProductManagerGuidance } from '../cli/roles/product-manager';
 import { buildSelectorContext, getRoleGuidanceFromContext } from '../selector-context';
+import {
+  type CharacterisationTeam,
+  renderInitSystemPrompt,
+  renderRolePrompt,
+} from './role-prompt-characterisation';
 
 /** The approved rule text, pinned as a known-good literal so a helper edit cannot silently change it. */
 const ANSWER_FIRST_RULE =
   "- **Answer first, then work:** when the user's message asks a question, seeks information, or asks for clarification, answer it in a handoff to `user` and ask them to confirm nothing is left unclear. Start the work that message implies — delegating, briefing, or editing — after the answer has settled it. When the answer is all the message asked for, the answer is the deliverable and no work starts.";
+
+/** Start of the shared architecture gate line, pinned so its one rendering site cannot drift. */
+const ARCHITECTURE_GATE_PREFIX = '- **Architect before backend design changes:**';
 
 /** The approved verify gate, pinned so its one rendering site cannot drift. */
 const VERIFY_BEFORE_DELIVERING_GATE =
@@ -162,6 +170,154 @@ describe.each(ENTRY_POINT_FIXTURES)(
       expect(guidance.indexOf(VERIFY_BEFORE_DELIVERING_GATE)).toBeGreaterThan(
         guidance.indexOf('**Product manager before scoping')
       );
+    });
+
+    test('renders the architecture gate once, as a whole line, before the verify gate', () => {
+      const gateLines = guidance
+        .split('\n')
+        .filter((line) => line.startsWith(ARCHITECTURE_GATE_PREFIX));
+      expect(gateLines).toHaveLength(1);
+      expect(guidance.indexOf(gateLines[0] ?? '')).toBeLessThan(
+        guidance.indexOf(VERIFY_BEFORE_DELIVERING_GATE)
+      );
+    });
+
+    test('keeps bug-first routing ahead of the backend-contract marker and the architecture gate', () => {
+      const bugFirst = guidance.indexOf('1. **Bug report:** goes to `triage` first.');
+      const backendContract = guidance.indexOf(
+        '5. **Backend contract, API, or schema change:** goes to `architect` first.'
+      );
+      const architectureGate = guidance.indexOf(ARCHITECTURE_GATE_PREFIX);
+      expect(bugFirst).toBeGreaterThan(-1);
+      expect(backendContract).toBeGreaterThan(bugFirst);
+      expect(architectureGate).toBeGreaterThan(backendContract);
+    });
+  }
+);
+
+describe('every preset entry point renders the architecture gate once', () => {
+  test.each([...TEAM_PRESET_IDS])('%s', (teamId) => {
+    const guidance = renderPresetEntryPoint(teamId);
+    const gateLines = guidance
+      .split('\n')
+      .filter((line) => line.startsWith(ARCHITECTURE_GATE_PREFIX));
+
+    expect(gateLines).toHaveLength(1);
+    expect(guidance.indexOf(gateLines[0] ?? '')).toBeLessThan(
+      guidance.indexOf(VERIFY_BEFORE_DELIVERING_GATE)
+    );
+    expect(gateLines[0]).toContain(
+      'read the cited design, resolve its scope/risk trade-off and confirm a runnable primary proof'
+    );
+  });
+});
+
+/** Reference to the architecture gate, as the slicing sentence names it. */
+const ARCHITECTURE_GATE_REFERENCE = /\bclear the architecture gate\b/i;
+
+/** Acceptance text the rendered gate line must carry, so a bare heading cannot satisfy the guard. */
+const ARCHITECTURE_GATE_ACCEPTANCE =
+  'Before starting or delegating implementation, read the cited design, resolve its scope/risk trade-off and confirm a runnable primary proof.';
+
+/** True when the prompt refers to the architecture gate without a rendered gate line that defines it. */
+function hasUnresolvedArchitectureGate(prompt: string): boolean {
+  return (
+    ARCHITECTURE_GATE_REFERENCE.test(prompt) &&
+    !prompt
+      .split('\n')
+      .some(
+        (line) =>
+          line.startsWith(ARCHITECTURE_GATE_PREFIX) && line.includes(ARCHITECTURE_GATE_ACCEPTANCE)
+      )
+  );
+}
+
+/** Planner fixtures: preset planners, and custom identities whose membership decides the gate. */
+const PLANNER_GATE_ROWS: readonly {
+  label: string;
+  team: CharacterisationTeam;
+  expectsGate: boolean;
+}[] = [
+  {
+    label: 'Duo preset planner',
+    team: {
+      teamId: 'duo',
+      teamName: TEAM_PRESETS.duo.name,
+      teamRoles: [...TEAM_PRESETS.duo.roles],
+    },
+    expectsGate: true,
+  },
+  {
+    label: 'Trio preset planner',
+    team: {
+      teamId: 'trio',
+      teamName: TEAM_PRESETS.trio.name,
+      teamRoles: [...TEAM_PRESETS.trio.roles],
+    },
+    expectsGate: true,
+  },
+  {
+    label: 'Solo preset planner',
+    team: {
+      teamId: 'solo',
+      teamName: TEAM_PRESETS.solo.name,
+      teamRoles: [...TEAM_PRESETS.solo.roles],
+    },
+    expectsGate: false,
+  },
+  {
+    label: 'custom planner with architect and builder',
+    team: {
+      teamId: 'characterisation-custom-team',
+      teamName: 'Custom Team',
+      teamRoles: ['tester', 'architect', 'builder', 'specifier'],
+    },
+    expectsGate: true,
+  },
+  {
+    label: 'custom planner with builder and no architect',
+    team: {
+      teamId: 'characterisation-custom-team',
+      teamName: 'Custom Team',
+      teamRoles: ['tester', 'builder', 'specifier'],
+    },
+    expectsGate: false,
+  },
+  {
+    label: 'custom planner with architect and no builder',
+    team: {
+      teamId: 'characterisation-custom-team',
+      teamName: 'Custom Team',
+      teamRoles: ['tester', 'architect', 'specifier'],
+    },
+    expectsGate: false,
+  },
+];
+
+describe.each(PLANNER_GATE_ROWS)(
+  '$label renders the architecture gate pair',
+  ({ team, expectsGate }) => {
+    test.each([
+      ['per-message prompt', () => renderRolePrompt(team, 'planner')],
+      ['CLI init prompt', () => renderInitSystemPrompt(team, 'planner')],
+      ['native init prompt', () => renderInitSystemPrompt(team, 'planner', 'claude-sdk')],
+    ])('%s', (_surface, render) => {
+      const prompt = render();
+
+      expect(hasUnresolvedArchitectureGate(prompt)).toBe(false);
+      expect(ARCHITECTURE_GATE_REFERENCE.test(prompt)).toBe(expectsGate);
+      const gateLines = prompt
+        .split('\n')
+        .filter((line) => line.startsWith(ARCHITECTURE_GATE_PREFIX));
+      expect(gateLines).toHaveLength(expectsGate ? 1 : 0);
+      if (expectsGate) {
+        // Removing the gate line must leave the reference unresolved: the guard reads the real definition.
+        const withoutGate = prompt
+          .split('\n')
+          .filter((line) => !line.startsWith(ARCHITECTURE_GATE_PREFIX))
+          .join('\n');
+        expect(hasUnresolvedArchitectureGate(withoutGate)).toBe(true);
+      }
     });
   }
 );

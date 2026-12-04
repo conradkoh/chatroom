@@ -86,6 +86,10 @@ describe('handoff-templates > resolver', () => {
     expect(template).toMatch(/high-frequency|low-frequency/i);
     expect(template).toMatch(/migration\/backfill|schema.*query.*mutation/i);
     expect(template).toMatch(/tests|verification order/i);
+    expect(template).toContain('For Full design, cite repository evidence');
+    expect(template).toContain(
+      'Apply the deletion test to every new module, class, or abstraction'
+    );
   });
 
   test('UI/UX design brief requires complete flows, interaction detail, concrete styling, and tests', () => {
@@ -167,10 +171,10 @@ describe('handoff-templates > resolver', () => {
 
   test('architect and UI/UX pairs resolve role-specific design templates', () => {
     expect(getHandoffTemplate({ fromRole: 'planner', toRole: 'architect' })).toMatch(
-      /module boundaries|schemas/i
+      /## Request and evidence/
     );
     expect(getHandoffTemplate({ fromRole: 'architect', toRole: 'planner' })).toMatch(
-      /implementation sequence/i
+      /## Task classification and recommendation/
     );
     expect(getHandoffTemplate({ fromRole: 'planner', toRole: 'uiux-engineer' })).toMatch(
       /complete user flows|responsive details/i
@@ -471,7 +475,7 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
 
       **Bug fixes:** if this slice fixes a reported bug, delegate only after a \`triage\` report for that bug has returned, and build the brief from its root cause and proposed fix. The \`triage\` handoff template defines the investigation.
 
-      **Division of labor:** For backend contract, API, or schema/persistence changes, the architect designs first and you delegate only after its design returns. You (planner) own slicing and sequencing of builder work. The UI/UX engineer owns UI/UX design. Include its target markup, classes, styles, and screen and flow drawings in UI implementation briefs; the builder implements the components.
+      **Division of labor:** Clear the architecture gate before delegating work that needs an architect recommendation. You (planner) own slicing and sequencing of builder work. The UI/UX engineer owns UI/UX design. Include its target markup, classes, styles, and screen and flow drawings in UI implementation briefs; the builder implements the components.
 
       **Detail bar:** Specify down to **every file** the builder will create or modify (full repo paths). Include code snippets — types, signatures, stubs, or target implementations — until a competent builder **cannot misinterpret** what to write. Vague layers ("update the backend", "fix the component") are not acceptable.
 
@@ -594,7 +598,7 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
 
       **Bug fixes:** if this slice fixes a reported bug, delegate only after a \`triage\` report for that bug has returned, and build the brief from its root cause and proposed fix. The \`triage\` handoff template defines the investigation.
 
-      **Division of labor:** For backend contract, API, or schema/persistence changes, the architect designs first and you delegate only after its design returns. You (planner) own slicing and sequencing of builder work. The UI/UX engineer owns UI/UX design. Include its target markup, classes, styles, and screen and flow drawings in UI implementation briefs; the builder implements the components.
+      **Division of labor:** Clear the architecture gate before delegating work that needs an architect recommendation. You (planner) own slicing and sequencing of builder work. The UI/UX engineer owns UI/UX design. Include its target markup, classes, styles, and screen and flow drawings in UI implementation briefs; the builder implements the components.
 
       **Detail bar:** Specify down to **every file** the builder will create or modify (full repo paths). Include code snippets — types, signatures, stubs, or target implementations — until a competent builder **cannot misinterpret** what to write. Vague layers ("update the backend", "fix the component") are not acceptable.
 

@@ -99,17 +99,19 @@ describe('getHandoffTemplate — role-owned catalog compatibility', () => {
   });
 
   test('resolves architect and UI/UX pairs for duo and solo', () => {
-    expect(getHandoffTemplate(duoQuery('planner', 'architect'))).toMatch(/module boundaries/i);
-    expect(getHandoffTemplate(duoQuery('architect', 'planner'))).toMatch(/schemas/i);
+    expect(getHandoffTemplate(duoQuery('planner', 'architect'))).toMatch(/## Request and evidence/);
+    expect(getHandoffTemplate(duoQuery('architect', 'planner'))).toMatch(
+      /## Task classification and recommendation/
+    );
     expect(getHandoffTemplate(duoQuery('planner', 'uiux-engineer'))).toMatch(
       /complete user flows|responsive details/i
     );
     expect(getHandoffTemplate(duoQuery('uiux-engineer', 'planner'))).toMatch(/UI\/UX/i);
     expect(getHandoffTemplate({ teamId: 'solo', fromRole: 'solo', toRole: 'architect' })).toMatch(
-      /module boundaries/i
+      /## Request and evidence/
     );
     expect(getHandoffTemplate({ teamId: 'solo', fromRole: 'architect', toRole: 'solo' })).toMatch(
-      /schemas/i
+      /## Task classification and recommendation/
     );
     expect(
       getHandoffTemplate({ teamId: 'solo', fromRole: 'solo', toRole: 'uiux-engineer' })
