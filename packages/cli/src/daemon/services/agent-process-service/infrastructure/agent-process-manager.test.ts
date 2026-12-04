@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import type { LaunchBinding } from '@workspace/backend/convex/validators/agent_lifecycle_fact.js';
 import { AgentStartReasonCode } from '@workspace/backend/src/domain/entities/agent.js';
 import { getFunctionName } from 'convex/server';
 import { describe, expect, test, vi, beforeEach, afterEach } from 'vitest';
@@ -14,11 +15,13 @@ import {
   type EnsureRunningOpts,
   STOPPING_TIMEOUT_MS,
 } from './agent-process-manager.js';
+import { type Id } from '../../../../api.js';
 import {
   antigravityFixtureEnv,
   createAntigravityFixtureSpawn,
   type AntigravityFixtureSpawn,
 } from '../../../../testing/antigravity-sidecar-fixture.js';
+import type { AgentLifecycleFact } from '../../../domain/entities/agent-lifecycle-fact.js';
 import { NATIVE_DIRECT_HARNESS_NAMES } from '../../../infrastructure/local/harness/bound-harness-registry.js';
 import { AntigravitySdkAgentService } from '../../../infrastructure/local/harness/services/antigravity-sdk/index.js';
 import type {
@@ -30,6 +33,7 @@ import {
   createAgentLifecycleOutboxRegistry,
   agentLifecycleKey,
 } from '../../../infrastructure/outbox/agent-lifecycle-outbox.js';
+import { createAgentLifecycleSend } from '../../../infrastructure/outbox/agent-lifecycle-send.js';
 
 type NativeSdkHarness = (typeof NATIVE_DIRECT_HARNESS_NAMES)[number];
 
@@ -43,6 +47,11 @@ vi.mock('./adapters/orphan-process-tracker.js', () => ({
 const CHATROOM_ID = 'test-chatroom';
 const ROLE = 'builder';
 const PID = 42;
+const LAUNCH_BINDING: LaunchBinding = {
+  snapshotId: 'snapshot-manager-fixture' as Id<'chatroom_agentLastSentLaunchRequests'>,
+  requestId: 'request-manager-fixture',
+  workspaceId: 'workspace-manager-fixture' as Id<'chatroom_workspaces'>,
+};
 
 function createLivenessAwareProcessKill() {
   const deadPids = new Set<number>();
@@ -93,6 +102,7 @@ function mockBackendMutation(defaultResult: Record<string, unknown> = {}) {
     ) {
       return Promise.resolve({
         allowed: true,
+        binding: LAUNCH_BINDING,
       });
     }
     return Promise.resolve(defaultResult);
@@ -454,6 +464,179 @@ describe('AgentProcessManager', () => {
       });
       expect(manager.getSlot(CHATROOM_ID, ROLE)?.state).toBe('running');
       await registry.stopAll();
+    });
+
+    test('forwards the authorized launch configuration through spawn and the durable outbox', async () => {
+      const machineId = `test-launch-binding-${Date.now()}-${Math.random()}`;
+      const { service } = createNativeSdkService('cursor-sdk' as NativeSdkHarness);
+      const spawn = service.spawn as ReturnType<typeof vi.fn>;
+      const events: string[] = [];
+      spawn.mockImplementation(async () => {
+        events.push('spawn');
+        return {
+          pid: PID,
+          harnessSessionId: 'sess-cursor-binding',
+          onExit: vi.fn(),
+          onOutput: vi.fn(),
+        } satisfies SpawnResult;
+      });
+      const binding: LaunchBinding = {
+        snapshotId: 'snapshot-launch' as Id<'chatroom_agentLastSentLaunchRequests'>,
+        requestId: 'request-launch',
+        workspaceId: 'workspace-launch' as Id<'chatroom_workspaces'>,
+      };
+      const authorizationCalls: Record<string, unknown>[] = [];
+      const lifecycleFacts: {
+        fact: Record<string, unknown>;
+        order?: { journalId: string; sequence: number };
+      }[] = [];
+      const backend = {
+        query: vi.fn().mockResolvedValue({
+          prompt: true,
+          rolePrompt: 'You are a builder',
+          initialMessage: 'Start working',
+        }),
+        mutation: vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
+          const name = getFunctionName(fn as never);
+          if (name === 'machines:authorizeAgentStart') {
+            events.push('authorize');
+            authorizationCalls.push(args);
+            return { allowed: true, binding };
+          }
+          if (
+            name === 'machines:projectAgentLifecycleFact' ||
+            name === 'machines:recordAgentActivityHeartbeat'
+          ) {
+            lifecycleFacts.push({
+              fact: args.fact as Record<string, unknown>,
+              ...(args.outboxOrder === undefined
+                ? {}
+                : { order: args.outboxOrder as { journalId: string; sequence: number } }),
+            });
+          }
+          return { success: true, skipped: false };
+        }),
+      };
+      const registry = createAgentLifecycleOutboxRegistry(machineId, () =>
+        createAgentLifecycleSend({ sessionId: 'test-session', machineId, backend })
+      );
+      const enqueuedFacts: AgentLifecycleFact[] = [];
+      const deps = createDeps({
+        backend,
+        sessionId: 'test-session',
+        machineId,
+        agentServices: new Map([['cursor-sdk', service]]),
+        lifecycleOutbox: {
+          enqueue: (fact) => {
+            enqueuedFacts.push(fact);
+            return registry.enqueue(agentLifecycleKey(machineId, fact), fact);
+          },
+        },
+      });
+      const manager = new AgentProcessManager(deps);
+      const reason = AgentStartReasonCode.USER_START;
+      const workingDir = '/workspace/launch';
+
+      try {
+        const result = await manager.ensureRunning(
+          createOpts({
+            agentHarness: 'cursor-sdk',
+            model: 'composer-1',
+            workingDir,
+            reason,
+            taskId: 'task-launch',
+          })
+        );
+
+        expect(result).toEqual({ success: true, pid: PID, disposition: 'started' });
+        expect(authorizationCalls).toHaveLength(1);
+        expect(authorizationCalls[0]).toMatchObject({
+          sessionId: 'test-session',
+          machineId,
+          chatroomId: CHATROOM_ID,
+          role: ROLE,
+          reason,
+          taskId: 'task-launch',
+          configuration: {
+            agentHarness: 'cursor-sdk',
+            model: 'composer-1',
+            workingDir,
+          },
+        });
+        expect(events).toEqual(['authorize', 'spawn']);
+        expect(spawn).toHaveBeenCalledOnce();
+        expect(spawn.mock.calls[0][0]).toMatchObject({
+          workingDir,
+          model: 'composer-1',
+        });
+        expect(manager.getSlot(CHATROOM_ID, ROLE, workingDir)).toMatchObject({
+          state: 'running',
+          pid: PID,
+          harness: 'cursor-sdk',
+          model: 'composer-1',
+          workingDir,
+        });
+        expect(deps.persistence.persistAgentPid).toHaveBeenCalledWith(
+          machineId,
+          CHATROOM_ID,
+          ROLE,
+          PID,
+          'cursor-sdk',
+          workingDir
+        );
+
+        await registry.flushNow();
+        await vi.waitFor(() =>
+          expect(lifecycleFacts.some((entry) => entry.fact.kind === 'spawned')).toBe(true)
+        );
+        const enqueuedSpawn = enqueuedFacts.find((fact) => fact.kind === 'spawned');
+        const projectedSpawn = lifecycleFacts.find((entry) => entry.fact.kind === 'spawned');
+        expect(projectedSpawn?.fact).toEqual(enqueuedSpawn);
+        expect(projectedSpawn?.fact).toMatchObject({
+          kind: 'spawned',
+          chatroomId: CHATROOM_ID,
+          role: ROLE,
+          pid: PID,
+          configuration: {
+            agentHarness: 'cursor-sdk',
+            model: 'composer-1',
+            workingDir,
+            binding,
+          },
+        });
+        expect(projectedSpawn?.fact).not.toHaveProperty('model');
+        expect(projectedSpawn?.order?.journalId.length).toBeGreaterThan(0);
+        expect(projectedSpawn?.order?.sequence).toBeGreaterThan(0);
+      } finally {
+        await registry.stopAll();
+      }
+    });
+
+    test('fails closed when authorization admits the launch without a binding', async () => {
+      const service = createMockService();
+      const spawn = service.spawn as ReturnType<typeof vi.fn>;
+      const deps = createDeps({
+        agentServices: new Map([['opencode-sdk', service]]),
+        lifecycleOutbox: { enqueue: vi.fn().mockResolvedValue({ success: true }) },
+        backend: {
+          query: vi.fn().mockResolvedValue({
+            prompt: true,
+            rolePrompt: 'You are a builder',
+            initialMessage: 'Start working',
+          }),
+          mutation: vi.fn(async (fn: unknown) =>
+            getFunctionName(fn as never) === 'machines:authorizeAgentStart' ? { allowed: true } : {}
+          ),
+        },
+      });
+      const manager = new AgentProcessManager(deps);
+
+      const result = await manager.ensureRunning(createOpts());
+
+      expect(result).toEqual({ success: false, error: 'launch_binding_unavailable' });
+      expect(manager.getSlot(CHATROOM_ID, ROLE)?.state).toBe('idle');
+      expect(spawn).not.toHaveBeenCalled();
+      expect(deps.lifecycleOutbox.enqueue).not.toHaveBeenCalled();
     });
 
     test('keeps the same role independent across workspaces', async () => {
@@ -2941,7 +3124,7 @@ describe('prompt capture', () => {
     (deps.backend.mutation as ReturnType<typeof vi.fn>).mockImplementation((fn: unknown) =>
       getFunctionName(fn as never).startsWith('promptRecords:')
         ? Promise.reject(new Error('denied'))
-        : Promise.resolve({ allowed: true })
+        : Promise.resolve({ allowed: true, binding: LAUNCH_BINDING })
     );
     const manager = new AgentProcessManager(deps);
 

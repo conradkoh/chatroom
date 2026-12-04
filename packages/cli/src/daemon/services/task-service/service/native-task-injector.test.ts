@@ -1,3 +1,4 @@
+import type { LaunchBinding } from '@workspace/backend/convex/validators/agent_lifecycle_fact.js';
 import { AgentStartReasonCode } from '@workspace/backend/src/domain/entities/agent.js';
 import { createTaskEnvelope } from '@workspace/shared/domain/task-envelope';
 import { getFunctionName } from 'convex/server';
@@ -5,10 +6,10 @@ import { Effect } from 'effect';
 import { describe, expect, test, vi } from 'vitest';
 
 import { runNativeInjectionEffect, type NativeInjectorDeps } from './native-task-injector.js';
-import {
-  TaskAssigneeType,
-  type AssignedTaskWithContent,
-} from '../../../domain/entities/assigned-task.js';
+import type { Id } from '../../../../api.js';
+import { buildActivityLifecycleFact } from '../../../domain/entities/agent-lifecycle-fact.js';
+import type { AssignedTaskWithContent } from '../../../domain/entities/assigned-task.js';
+import { TaskAssigneeType } from '../../../domain/entities/assigned-task.js';
 import type {
   RemoteAgentService,
   SpawnOptions,
@@ -25,6 +26,12 @@ import { createConvexNativeTaskDeliveryGateway } from '../infrastructure/adapter
 import { createDaemonAuditPort } from '../infrastructure/adapters/daemon-audit-port.js';
 
 const HARNESS_SESSION_ID = 'sess_1';
+
+const E2E_LAUNCH_BINDING: LaunchBinding = {
+  snapshotId: 'snapshot-e2e' as Id<'chatroom_agentLastSentLaunchRequests'>,
+  requestId: 'request-e2e',
+  workspaceId: 'workspace-e2e' as Id<'chatroom_workspaces'>,
+};
 
 function makeTask(overrides: Partial<AssignedTaskWithContent> = {}): AssignedTaskWithContent {
   return {
@@ -113,14 +120,9 @@ describe('runNativeInjectionEffect', () => {
         enqueue: (fact) => registry.enqueue(agentLifecycleKey(machineId, fact), fact),
       },
     });
-    await deps.lifecycleOutbox!.enqueue({
-      kind: 'spawned',
-      chatroomId: 'room_1',
-      role: 'builder',
-      pid: 42,
-      emittedAt: Date.now(),
-      revisionKey: 'spawn:1',
-    });
+    await deps.lifecycleOutbox!.enqueue(
+      buildActivityLifecycleFact({ chatroomId: 'room_1', role: 'builder', action: 'heartbeat' })
+    );
     await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
     try {
       await Effect.runPromise(runNativeInjectionEffect(makeTask(), HARNESS_SESSION_ID, deps));
@@ -585,7 +587,8 @@ function createE2eBackend() {
       return undefined;
     }),
     mutation: vi.fn(async (fn: unknown) => {
-      if (getFunctionName(fn as never) === 'machines:authorizeAgentStart') return { allowed: true };
+      if (getFunctionName(fn as never) === 'machines:authorizeAgentStart')
+        return { allowed: true, binding: E2E_LAUNCH_BINDING };
       return undefined;
     }),
   };

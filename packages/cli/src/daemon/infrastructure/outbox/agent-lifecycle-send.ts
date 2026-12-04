@@ -1,13 +1,11 @@
 // fallow-ignore-file complexity
+import type { AgentLaunchConfiguration } from '@workspace/backend/convex/validators/agent_lifecycle_fact.js';
 import type { FunctionArgs } from 'convex/server';
 
 import type { AgentLifecycleDeliveryResult } from './agent-lifecycle-outbox.js';
 import type { LifecycleOutboxOrder } from './outbox-order.js';
 import { api, type Id } from '../../../api.js';
-import {
-  normalizeAgentLifecycleFact,
-  type AgentLifecycleFact,
-} from '../../domain/entities/agent-lifecycle-fact.js';
+import type { DecodedAgentLifecycleFact } from '../../domain/entities/agent-lifecycle-fact.js';
 import type { DaemonSessionServiceShape } from '../../entry/daemon-services.js';
 
 type ProjectAgentLifecycleFactArgs = FunctionArgs<typeof api.machines.projectAgentLifecycleFact>;
@@ -16,20 +14,100 @@ type RecordAgentActivityHeartbeatArgs = FunctionArgs<
 >;
 type ConvexLifecycleFact = ProjectAgentLifecycleFactArgs['fact'];
 
-/** Map CLI lifecycle facts to Convex mutation args (Id-branded fields at the boundary). */
-function toConvexLifecycleFact(fact: AgentLifecycleFact): ConvexLifecycleFact {
-  const normalized = normalizeAgentLifecycleFact(fact);
-  if (normalized.kind === 'cleared_all_pids') return normalized;
+type NonActivityFact = Exclude<DecodedAgentLifecycleFact, { kind: 'activity' }>;
+type CurrentSpawnFact = Extract<DecodedAgentLifecycleFact, { configuration: unknown }>;
+
+/**
+ * The decoded read boundary may carry explicit `undefined` for optional
+ * properties; Convex's generated args do not. Rebuild the configuration so the
+ * nested launch binding is forwarded whole with only its existing brands.
+ */
+function toConvexLaunchConfiguration(
+  configuration: CurrentSpawnFact['configuration']
+): AgentLaunchConfiguration {
   return {
-    ...normalized,
-    chatroomId: normalized.chatroomId as Id<'chatroom_rooms'>,
-    ...(normalized.kind === 'chatroom_shutdown_complete'
-      ? { commandId: normalized.commandId as Id<'chatroom_machineCommandInbox'> }
-      : {}),
-    ...((normalized.kind === 'activity' || normalized.kind === 'turn_failed') && normalized.taskId
-      ? { taskId: normalized.taskId as Id<'chatroom_tasks'> }
-      : {}),
-  } as ConvexLifecycleFact;
+    agentHarness: configuration.agentHarness,
+    workingDir: configuration.workingDir,
+    ...(configuration.model === undefined ? {} : { model: configuration.model }),
+    binding: configuration.binding,
+  };
+}
+
+/**
+ * Map decoded CLI lifecycle facts to Convex mutation args. Only the top-level
+ * IDs the CLI holds as plain strings are branded here; a current spawn's nested
+ * launch binding already carries its brands and is forwarded whole.
+ */
+function toConvexLifecycleFact(fact: NonActivityFact): ConvexLifecycleFact {
+  if (fact.kind === 'cleared_all_pids') return fact;
+  const chatroomId = fact.chatroomId as Id<'chatroom_rooms'>;
+  switch (fact.kind) {
+    case 'chatroom_shutdown_complete':
+      return {
+        kind: 'chatroom_shutdown_complete',
+        chatroomId,
+        commandId: fact.commandId as Id<'chatroom_machineCommandInbox'>,
+        revisionKey: fact.revisionKey,
+        emittedAt: fact.emittedAt,
+        ...(fact.finalizeChatroom === undefined ? {} : { finalizeChatroom: fact.finalizeChatroom }),
+        ...(fact.stopProof === undefined ? {} : { stopProof: fact.stopProof }),
+      };
+    case 'turn_failed':
+      return {
+        kind: 'turn_failed',
+        chatroomId,
+        role: fact.role,
+        turnId: fact.turnId,
+        status: fact.status,
+        source: fact.source,
+        revisionKey: fact.revisionKey,
+        emittedAt: fact.emittedAt,
+        ...(fact.taskId ? { taskId: fact.taskId as Id<'chatroom_tasks'> } : {}),
+        ...(fact.harnessSessionId === undefined ? {} : { harnessSessionId: fact.harnessSessionId }),
+        ...(fact.error === undefined ? {} : { error: fact.error }),
+      };
+    case 'exited':
+      return {
+        kind: 'exited',
+        chatroomId,
+        role: fact.role,
+        pid: fact.pid,
+        revisionKey: fact.revisionKey,
+        emittedAt: fact.emittedAt,
+        ...(fact.stopReason === undefined ? {} : { stopReason: fact.stopReason }),
+        ...(fact.stopSignal === undefined ? {} : { stopSignal: fact.stopSignal }),
+        ...(fact.exitCode === undefined ? {} : { exitCode: fact.exitCode }),
+        ...(fact.signal === undefined ? {} : { signal: fact.signal }),
+        ...(fact.agentHarness === undefined ? {} : { agentHarness: fact.agentHarness }),
+      };
+    case 'status':
+      return {
+        kind: 'status',
+        chatroomId,
+        role: fact.role,
+        status: fact.status,
+        revisionKey: fact.revisionKey,
+        emittedAt: fact.emittedAt,
+        ...(fact.errorSource === undefined ? {} : { errorSource: fact.errorSource }),
+        ...(fact.errorCode === undefined ? {} : { errorCode: fact.errorCode }),
+        ...(fact.errorMessage === undefined ? {} : { errorMessage: fact.errorMessage }),
+      };
+    case 'spawned': {
+      const base = {
+        kind: 'spawned' as const,
+        chatroomId,
+        role: fact.role,
+        pid: fact.pid,
+        revisionKey: fact.revisionKey,
+        emittedAt: fact.emittedAt,
+        ...(fact.reason === undefined ? {} : { reason: fact.reason }),
+        ...(fact.harnessSessionId === undefined ? {} : { harnessSessionId: fact.harnessSessionId }),
+      };
+      return 'configuration' in fact
+        ? { ...base, configuration: toConvexLaunchConfiguration(fact.configuration) }
+        : { ...base, ...(fact.model === undefined ? {} : { model: fact.model }) };
+    }
+  }
 }
 
 /**
@@ -41,21 +119,30 @@ export function createAgentLifecycleSend(
   session: Pick<DaemonSessionServiceShape, 'sessionId' | 'machineId' | 'backend'>
 ) {
   return async (
-    fact: AgentLifecycleFact,
+    fact: DecodedAgentLifecycleFact,
     order?: LifecycleOutboxOrder | undefined
   ): Promise<AgentLifecycleDeliveryResult> => {
-    const args = {
+    const common = {
       sessionId: session.sessionId as ProjectAgentLifecycleFactArgs['sessionId'],
       machineId: session.machineId,
-      fact: toConvexLifecycleFact(fact),
       ...(order === undefined ? {} : { outboxOrder: order }),
+    };
+    if (fact.kind === 'activity') {
+      const { taskId, ...rest } = fact;
+      const args = {
+        ...common,
+        fact: {
+          ...rest,
+          chatroomId: fact.chatroomId as Id<'chatroom_rooms'>,
+          ...(taskId ? { taskId: taskId as Id<'chatroom_tasks'> } : {}),
+        },
+      } satisfies RecordAgentActivityHeartbeatArgs;
+      return session.backend.mutation(api.machines.recordAgentActivityHeartbeat, args);
+    }
+    const args = {
+      ...common,
+      fact: toConvexLifecycleFact(fact),
     } satisfies ProjectAgentLifecycleFactArgs;
-    const result = (await session.backend.mutation(
-      fact.kind === 'activity'
-        ? api.machines.recordAgentActivityHeartbeat
-        : api.machines.projectAgentLifecycleFact,
-      args as ProjectAgentLifecycleFactArgs & RecordAgentActivityHeartbeatArgs
-    )) as AgentLifecycleDeliveryResult;
-    return result;
+    return session.backend.mutation(api.machines.projectAgentLifecycleFact, args);
   };
 }

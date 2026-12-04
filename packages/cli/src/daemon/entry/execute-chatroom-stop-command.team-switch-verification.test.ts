@@ -9,10 +9,12 @@
  * (harness service, OS process table, persistence, lifecycle outbox, native
  * delivery).
  */
+import type { LaunchBinding } from '@workspace/backend/convex/validators/agent_lifecycle_fact.js';
 import { AgentStartReasonCode } from '@workspace/backend/src/domain/entities/agent.js';
 import { describe, expect, it, vi } from 'vitest';
 
 import { executeChatroomStopCommand } from './execute-chatroom-stop-command.js';
+import type { Id } from '../../api.js';
 import type { RemoteAgentService } from '../infrastructure/local/harness/services/remote-agent-service.js';
 import {
   AgentProcessManager,
@@ -25,6 +27,11 @@ import type { TaskService } from '../services/service-interfaces.js';
 const ROOM = 'room-1';
 const ROLE = 'builder';
 const PID = 4242;
+const LAUNCH_BINDING: LaunchBinding = {
+  snapshotId: 'snapshot-team-switch' as Id<'chatroom_agentLastSentLaunchRequests'>,
+  requestId: 'request-team-switch',
+  workspaceId: 'workspace-team-switch' as Id<'chatroom_workspaces'>,
+};
 
 function isShutdownCompleteFact(fact: unknown): fact is { kind: 'chatroom_shutdown_complete' } {
   return (
@@ -96,7 +103,9 @@ function setup() {
         initialMessage: 'Start working',
       })),
       mutation: vi.fn(async () =>
-        authorizeStart ? { allowed: true } : { allowed: false, reason: 'stop_in_progress' }
+        authorizeStart
+          ? { allowed: true, binding: LAUNCH_BINDING }
+          : { allowed: false, reason: 'stop_in_progress' }
       ),
     },
     sessionId: 'session-1',

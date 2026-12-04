@@ -6,11 +6,15 @@ import {
 import { isOutboxArgumentValidationError, type OutboxErrorLogger } from './lib/outbox-failure.js';
 import { resolveOutboxDbPath } from './outbox-db-path.js';
 import type { LifecycleOutboxOrder } from './outbox-order.js';
+import { agentLifecycleFactSchema } from '../../domain/entities/agent-lifecycle-fact-schema.js';
 import {
   agentLifecycleDeliveryKey,
   normalizeAgentLifecycleFact,
 } from '../../domain/entities/agent-lifecycle-fact.js';
-import type { AgentLifecycleFact } from '../../domain/entities/agent-lifecycle-fact.js';
+import type {
+  AgentLifecycleFact,
+  DecodedAgentLifecycleFact,
+} from '../../domain/entities/agent-lifecycle-fact.js';
 
 export const AGENT_LIFECYCLE_OUTBOX_BATCH_SIZE = 1;
 /** Durable local acknowledgement, not confirmation of backend delivery. */
@@ -26,13 +30,13 @@ export type AgentLifecycleDeliveryResult = {
  * Enqueue carries no order; the durable row id supplies it at dequeue.
  */
 export type QueuedAgentLifecycleFact = {
-  fact: AgentLifecycleFact;
+  fact: DecodedAgentLifecycleFact;
   order?: LifecycleOutboxOrder | undefined;
 };
 
 /** One send call: the persisted fact plus its durable outbox position. */
 export type AgentLifecycleSend = (
-  fact: AgentLifecycleFact,
+  fact: DecodedAgentLifecycleFact,
   order?: LifecycleOutboxOrder | undefined
 ) => Promise<AgentLifecycleDeliveryResult>;
 
@@ -65,12 +69,15 @@ export function createAgentLifecycleOutboxRegistry(
     },
     serialize: (item) => JSON.stringify(item.fact),
     deserialize: (serialized, queueEntryId) => {
-      const fact = normalizeAgentLifecycleFact(JSON.parse(serialized));
-      // Attach the durable position only at dequeue. Enqueue validation has no
-      // row id, and a persisted payload is never rewritten to carry one.
-      return queueEntryId === undefined
-        ? { fact }
-        : { fact, order: { journalId: store.getOrCreateJournalId(), sequence: queueEntryId } };
+      const raw: unknown = JSON.parse(serialized);
+      // A fresh enqueue is a producer write: it must already be a current fact.
+      // A persisted row may be a legacy spawn, so it decodes at the read boundary
+      // and carries the durable row id as its causal position.
+      if (queueEntryId === undefined) return { fact: agentLifecycleFactSchema.parse(raw) };
+      return {
+        fact: normalizeAgentLifecycleFact(raw),
+        order: { journalId: store.getOrCreateJournalId(), sequence: queueEntryId },
+      };
     },
     retryDelayMs: 500,
     maxRetryDelayMs: 5 * 60_000,

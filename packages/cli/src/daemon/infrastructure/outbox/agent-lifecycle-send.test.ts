@@ -1,9 +1,77 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createAgentLifecycleSend } from './agent-lifecycle-send.js';
-import { api } from '../../../api.js';
+import { api, type Id } from '../../../api.js';
+import type {
+  AgentLifecycleFact,
+  DecodedAgentLifecycleFact,
+} from '../../domain/entities/agent-lifecycle-fact.js';
+
+const snapshotId = 'snapshot-send' as Id<'chatroom_agentLastSentLaunchRequests'>;
+const workspaceId = 'workspace-send' as Id<'chatroom_workspaces'>;
+const taskId = 'task-send' as Id<'chatroom_tasks'>;
 
 describe('createAgentLifecycleSend', () => {
+  it('sends a current spawn with its exact configuration, binding and order', async () => {
+    const mutation = vi.fn().mockResolvedValue({ success: true, skipped: false });
+    const session = { sessionId: 'session', machineId: 'machine', backend: { mutation } } as never;
+    const fact = {
+      kind: 'spawned',
+      chatroomId: 'room',
+      role: 'builder',
+      pid: 42,
+      configuration: {
+        agentHarness: 'cursor-sdk',
+        model: 'composer-1',
+        workingDir: '/workspace/current',
+        binding: {
+          snapshotId,
+          requestId: 'request-current',
+          workspaceId,
+        },
+      },
+      reason: 'user.start',
+      harnessSessionId: 'harness-session',
+      revisionKey: 'spawned:current',
+      emittedAt: 123,
+    } satisfies AgentLifecycleFact;
+    const outboxOrder = { journalId: 'test-journal', sequence: 17 };
+
+    const result = await createAgentLifecycleSend(session)(fact, outboxOrder);
+
+    expect(mutation).toHaveBeenCalledWith(api.machines.projectAgentLifecycleFact, {
+      sessionId: 'session',
+      machineId: 'machine',
+      fact,
+      outboxOrder,
+    });
+    expect(result).toEqual({ success: true, skipped: false });
+  });
+
+  it('sends a legacy spawn with its top-level model and original order', async () => {
+    const mutation = vi.fn().mockResolvedValue({ success: true });
+    const session = { sessionId: 'session', machineId: 'machine', backend: { mutation } } as never;
+    const fact = {
+      kind: 'spawned',
+      chatroomId: 'room',
+      role: 'builder',
+      pid: 7,
+      model: 'gpt-4',
+      revisionKey: 'spawned:legacy',
+      emittedAt: 55,
+    } satisfies DecodedAgentLifecycleFact;
+    const outboxOrder = { journalId: 'legacy-journal', sequence: 4 };
+
+    await createAgentLifecycleSend(session)(fact, outboxOrder);
+
+    expect(mutation).toHaveBeenCalledWith(api.machines.projectAgentLifecycleFact, {
+      sessionId: 'session',
+      machineId: 'machine',
+      fact,
+      outboxOrder,
+    });
+  });
+
   it('sends non-activity facts through projectAgentLifecycleFact', async () => {
     const mutation = vi.fn().mockResolvedValue({ skipped: false });
     const session = { sessionId: 'session', machineId: 'machine', backend: { mutation } } as never;
@@ -32,6 +100,30 @@ describe('createAgentLifecycleSend', () => {
       sessionId: 'session',
       machineId: 'machine',
       fact,
+    });
+  });
+
+  it('forwards the activity task brand and causal order', async () => {
+    const mutation = vi.fn().mockResolvedValue({ success: true });
+    const session = { sessionId: 'session', machineId: 'machine', backend: { mutation } } as never;
+    const fact = {
+      kind: 'activity',
+      chatroomId: 'room',
+      role: 'builder',
+      action: 'native:task-injected',
+      taskId,
+      revisionKey: 'activity:task',
+      emittedAt: 9,
+    } satisfies AgentLifecycleFact;
+    const outboxOrder = { journalId: 'test-journal', sequence: 23 };
+
+    await createAgentLifecycleSend(session)(fact, outboxOrder);
+
+    expect(mutation).toHaveBeenCalledWith(api.machines.recordAgentActivityHeartbeat, {
+      sessionId: 'session',
+      machineId: 'machine',
+      fact: { ...fact, chatroomId: 'room', taskId },
+      outboxOrder,
     });
   });
 });
