@@ -278,6 +278,51 @@ describe('authorizeAgentStart', () => {
     });
   });
 
+  test('refuses a workspace-tagged snapshot under the unscoped key', async () => {
+    const sessionId = 'authorize-unscoped-key-mismatch';
+    const { chatroomId, machineId } = await setup(sessionId);
+    const workspaceId = await t.mutation(api.workspaces.registerWorkspace, {
+      sessionId: sessionId as any,
+      chatroomId,
+      machineId,
+      workingDir: '/other-workspace',
+      hostname: 'test-host',
+      registeredBy: 'planner',
+    });
+    const snapshot = await launchSnapshot(chatroomId, 'builder');
+    if (!snapshot) throw new Error('missing launch snapshot');
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_agentLastSentLaunchRequests', snapshot._id, { workspaceId })
+    );
+
+    const configuration = {
+      agentHarness: 'opencode-sdk' as const,
+      model: 'test-model',
+      workingDir: '/workspace',
+    };
+    const scope = { chatroomId, machineId, role: 'builder' };
+    const admission = await t.run((ctx) =>
+      authorizeAgentStart(ctx, { ...scope, purpose: 'admission', configuration })
+    );
+    expect(admission).toEqual({ allowed: false, reason: 'not_configured' });
+
+    const replay = await t.run((ctx) =>
+      authorizeAgentStart(ctx, {
+        ...scope,
+        purpose: 'current_spawn',
+        configuration: {
+          ...configuration,
+          binding: {
+            snapshotId: snapshot._id,
+            requestId: snapshot.requestId,
+            workspaceId: null,
+          },
+        },
+      })
+    );
+    expect(replay).toEqual({ allowed: false, reason: 'configuration_changed' });
+  });
+
   test.each([
     ['never switched', false],
     ['after a switch and explicit start', true],

@@ -2058,6 +2058,8 @@ describe('workspace binding and compatibility controls', () => {
       emittedAt: 100,
     };
     const firstOrder = { journalId: 'journal-test', sequence: 1 };
+    const rowBBefore = await t.run((ctx) => ctx.db.get('chatroom_agentRoleStatusReadModel', rowB));
+    if (!rowBBefore) throw new Error('missing workspace B status row');
     const first = await t.mutation(api.machines.projectAgentLifecycleFact, {
       sessionId,
       machineId,
@@ -2070,10 +2072,7 @@ describe('workspace binding and compatibility controls', () => {
     const rowA = await exactStatusRow(chatroomId, workspaceA, 'builder');
     expect(rowA?.status).toBe('starting');
     expect(rowA?.observedPid).toBe(1001);
-    const untouchedB = await exactStatusRow(chatroomId, workspaceB, 'builder');
-    expect(untouchedB).toEqual(
-      await t.run((ctx) => ctx.db.get('chatroom_agentRoleStatusReadModel', rowB))
-    );
+    expect(await exactStatusRow(chatroomId, workspaceB, 'builder')).toEqual(rowBBefore);
     const metricsAfterFirst = await roomState(chatroomId);
     expect(metricsAfterFirst.metrics).toHaveLength(1);
     expect(metricsAfterFirst.metrics[0].workingDir).toBe('/test/two-a');
@@ -2118,7 +2117,7 @@ describe('workspace binding and compatibility controls', () => {
     const updatedA = await exactStatusRow(chatroomId, workspaceA, 'builder');
     expect(updatedA?.status).toBe('starting');
     expect(updatedA?.observedPid).toBe(1002);
-    expect(await exactStatusRow(chatroomId, workspaceB, 'builder')).toEqual(untouchedB);
+    expect(await exactStatusRow(chatroomId, workspaceB, 'builder')).toEqual(rowBBefore);
   });
 
   test('a config-less unswitched spawn projects while a post-switch legacy fact is stopped', async () => {

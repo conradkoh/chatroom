@@ -44,15 +44,9 @@ export async function registerSpawnedAgentIfAuthorized(
   });
   if (!authorization.allowed) return { accepted: false, reason: authorization.reason };
 
+  const { kind: _kind, ...observation } = fact;
   const result = await recordAgentSpawnedState(ctx, {
-    chatroomId: fact.chatroomId,
-    role: fact.role,
-    pid: fact.pid,
-    ...(fact.reason === undefined ? {} : { reason: fact.reason }),
-    ...(fact.harnessSessionId === undefined ? {} : { harnessSessionId: fact.harnessSessionId }),
-    revisionKey: fact.revisionKey,
-    emittedAt: fact.emittedAt,
-    configuration: fact.configuration,
+    ...observation,
     machineId,
     launchRequest: authorization.launchRequest,
     outboxOrder,
@@ -83,10 +77,11 @@ export async function registerLegacySpawnedAgent(
   });
   if (!authorization.allowed) return { accepted: false, reason: authorization.reason };
 
+  const { kind: _kind, model, ...observation } = fact;
   const launchRequest = authorization.launchRequest;
   const configuration: AgentLaunchConfiguration = {
     agentHarness: launchRequest.agentHarness,
-    model: fact.model ?? launchRequest.model,
+    model: model ?? launchRequest.model,
     workingDir: launchRequest.workingDir,
     binding: {
       snapshotId: launchRequest._id,
@@ -94,15 +89,8 @@ export async function registerLegacySpawnedAgent(
       workspaceId: authorization.workspaceId,
     },
   };
-
   const result = await recordAgentSpawnedState(ctx, {
-    chatroomId: fact.chatroomId,
-    role: fact.role,
-    pid: fact.pid,
-    ...(fact.reason === undefined ? {} : { reason: fact.reason }),
-    ...(fact.harnessSessionId === undefined ? {} : { harnessSessionId: fact.harnessSessionId }),
-    revisionKey: fact.revisionKey,
-    emittedAt: fact.emittedAt,
+    ...observation,
     configuration,
     machineId,
     launchRequest,

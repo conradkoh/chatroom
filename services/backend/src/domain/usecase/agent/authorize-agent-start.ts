@@ -77,10 +77,12 @@ async function readExactUnscopedSnapshot(
   args: { chatroomId: Id<'chatroom_rooms'>; teamStructureId: string; role: string }
 ): Promise<Doc<'chatroom_agentLastSentLaunchRequests'> | null> {
   const requestKey = `${args.chatroomId}:${args.teamStructureId}:${args.role}`;
-  return await ctx.db
+  const snapshot = await ctx.db
     .query('chatroom_agentLastSentLaunchRequests')
     .withIndex('by_requestKey', (q) => q.eq('requestKey', requestKey))
     .first();
+  if (snapshot?.workspaceId !== undefined) return null;
+  return snapshot;
 }
 
 /**
@@ -278,7 +280,6 @@ async function authorizeCurrentSpawn(
       teamStructureId: args.active.teamStructureId,
       role: args.normalizedRole,
     });
-    if (launchRequest?.workspaceId !== undefined) launchRequest = null;
     workspaceId = null;
   }
 
