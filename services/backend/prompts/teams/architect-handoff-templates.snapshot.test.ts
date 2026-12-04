@@ -143,6 +143,13 @@ function expectProofBeforeImplementation(gate: string): void {
   );
 }
 
+/** Asserts the revisit obligation: delivery evidence is mandatory after Refactor-first. Test-only literal. */
+function expectMandatoryRefactorDeliveryEvidence(reassessment: string): void {
+  expect(reassessment).toContain(
+    'After Refactor-first, include what landed, the exact revision, proof of preserved behavior, and the original outcome still pending.'
+  );
+}
+
 const REFACTOR_FIRST_AUDIT_CASES = TEAM_PRESET_IDS.flatMap((teamId) =>
   (['chat', 'code'] as const).map((mode) => ({ teamId, mode }))
 );
@@ -330,9 +337,14 @@ describe.each(REFACTOR_FIRST_AUDIT_CASES)(
       // 5. The revisit returns to the same request with prior citation, delivered revision and proof.
       const reassessment = wholeLineSection(request, '## Reassessment');
       expect(reassessment).toContain('cite the prior design and state what changed');
-      expect(reassessment).toContain(
-        'include what landed, the exact revision, proof of preserved behavior, and the original outcome still pending'
+      expectMandatoryRefactorDeliveryEvidence(reassessment);
+      // Negative: every evidence term stays in order; only the lead-in makes evidence optional.
+      const optionalEvidence = reassessment.replace(
+        'After Refactor-first, include',
+        'After Refactor-first, use the prior recommendation as evidence of completion or include'
       );
+      expect(optionalEvidence).not.toBe(reassessment);
+      expect(() => expectMandatoryRefactorDeliveryEvidence(optionalEvidence)).toThrow();
       expect(reassessment).toContain(
         'If the primary proof or scope/risk decision changed, include the decision and the resulting constraint'
       );

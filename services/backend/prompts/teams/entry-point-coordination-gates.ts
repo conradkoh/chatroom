@@ -16,8 +16,8 @@ import { cliCommand, type CommandSurface, getCliInvocation } from '../cli/comman
 const SELF_IMPLEMENTING_PRODUCT_MANAGER_BEFORE_STEP = 'you plan or implement it';
 
 /**
- * Architecture gate every entry point clears before it starts or delegates backend design
- * work. Rendered for delegating and self-implementing entry points alike.
+ * Architecture gate for implementation that depends on a backend design.
+ * Both delegating and self-implementing entry points render it.
  */
 export const ARCHITECTURE_GATE =
   '- **Architect before backend design changes:** for backend contract, API or schema/persistence changes, hand off to `architect` after any required triage or research. Ask for the smallest viable change first. Before starting or delegating implementation, read the cited design, resolve its scope/risk trade-off and confirm a runnable primary proof. If proof is unavailable, record the gap and pause the affected work or request a verifiable recommendation. For Refactor-first, advance only the refactor and return for a new recommendation after verifying it.';
