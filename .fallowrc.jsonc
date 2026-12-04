@@ -4,7 +4,13 @@
   // Entry points fallow cannot resolve: package.json scripts reach these through `../../scripts/`.
   // Local ESLint plugin sources are loaded by eslint.config.mjs, not imported by app entry points.
   // `push-target` is executed by .husky/pre-push, and hook files are not part of the import graph.
-  "entry": ["scripts/convex-codegen.ts", "scripts/push-target.ts", "eslint-rules/*.spec.mjs"],
+  // `check-writing-standard.ts` runs as `bun scripts/check-writing-standard.ts` (see docs/conventions/writing-standard.md); no import or package script reaches it.
+  "entry": [
+    "scripts/convex-codegen.ts",
+    "scripts/push-target.ts",
+    "scripts/check-writing-standard.ts",
+    "eslint-rules/*.spec.mjs",
+  ],
   "ignoreDependencies": [
     // Run through `pnpm exec vercel` in the deployment docs and the optional Vercel Actions path.
     "vercel",
