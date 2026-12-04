@@ -284,6 +284,12 @@ describe('Solo Team > Solo > System Prompt', () => {
 
       Begin working from the task content above. The daemon detects harness output (stdout tokens) and marks the task \`in_progress\` automatically — **do not run \`task read\`** unless you need backlog items not shown in the delivery.
 
+      ## Writing standard
+
+      Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+      Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
+
       ## Solo Operating Model
 
       Completing a **chatroom task** does NOT end your **session**. After every handoff, run \`get-next-task\` to continue.

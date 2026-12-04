@@ -6,6 +6,7 @@ import { SessionIdArg } from 'convex-helpers/server/sessions';
 import { generateAgentPrompt } from '../../prompts/base/webapp/init/generator';
 import type { CommandSurface } from '../../prompts/cli/command-surface';
 import { composeRoleGuidance } from '../../prompts/role-guidance';
+import { WRITING_STANDARD } from '../../prompts/sections/writing-standard';
 import { resolveCommandSurface } from '../../src/domain/entities/breakout-room';
 import { DEVELOPMENT_WORKFLOW_CUSTOMIZATION_TYPE } from '../../src/domain/types/skills';
 import { getAgentConfig } from '../../src/domain/usecase/agent/get-agent-config';
@@ -61,7 +62,10 @@ export const getAgentPrompt = query({
     });
 
     if (customization && customization.isEnabled) {
-      return customization.content;
+      // Saved workflow text replaces the base prompt; the shared writing standard is appended once.
+      return customization.content.includes(WRITING_STANDARD)
+        ? customization.content
+        : `${customization.content}\n\n${WRITING_STANDARD}`;
     }
 
     return basePrompt;

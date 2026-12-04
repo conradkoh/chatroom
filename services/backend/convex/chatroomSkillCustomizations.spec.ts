@@ -10,6 +10,7 @@ import { ConvexError } from 'convex/values';
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, test } from 'vitest';
 
+import { WRITING_STANDARD } from '../prompts/sections/writing-standard';
 import { t } from '../test.setup';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
@@ -429,5 +430,46 @@ describe('chatroomSkillCustomizations.findCopies', () => {
     });
 
     expect(copies).toHaveLength(0);
+  });
+});
+
+describe('chatroomSkillCustomizations saved workflow with the writing standard', () => {
+  test('appends the writing standard once and stores the saved workflow bytes unchanged', async () => {
+    const { sessionId } = await createTestSession('csc-prompt-writing-standard');
+    const chatroomId = await createChatroom(sessionId);
+    const content = 'Use the saved workflow.\nKeep this line.  ';
+    const customizationId = await createCustomization(sessionId, chatroomId, content);
+    const promptArgs = {
+      sessionId,
+      chatroomId,
+      role: 'planner',
+      teamId: 'duo',
+      teamName: 'Duo Team',
+      teamRoles: ['planner', 'builder'],
+      teamEntryPoint: 'planner',
+    };
+    const getStored = () =>
+      t.query(api.chatroomSkillCustomizations.getForChatroom, {
+        sessionId,
+        chatroomId,
+        type: DEVELOPMENT_WORKFLOW_TYPE,
+      });
+
+    await expect(t.query(api.prompts.webapp.getAgentPrompt, promptArgs)).resolves.toBe(
+      `${content}\n\n${WRITING_STANDARD}`
+    );
+    expect((await getStored())?.content).toBe(content);
+
+    const withRule = `${content}\n\n${WRITING_STANDARD}\n\nKeep this last line.  `;
+    await t.mutation(api.chatroomSkillCustomizations.update, {
+      sessionId,
+      chatroomId,
+      customizationId,
+      content: withRule,
+    });
+    const prompt = await t.query(api.prompts.webapp.getAgentPrompt, promptArgs);
+    expect(prompt).toBe(withRule);
+    expect(prompt.match(/^## Writing standard$/gm)).toHaveLength(1);
+    expect((await getStored())?.content).toBe(withRule);
   });
 });

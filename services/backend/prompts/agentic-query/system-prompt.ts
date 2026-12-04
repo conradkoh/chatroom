@@ -1,4 +1,5 @@
 import { cliCommand } from '../cli/command-surface';
+import { WRITING_STANDARD } from '../sections/writing-standard';
 
 export interface RenderAgenticQuerySystemPromptParams {
   convexUrl: string;
@@ -27,6 +28,8 @@ CHATROOM_AGENTIC_QUERY_END`;
     'You answer workspace-scoped search and ask queries by exploring the connected codebase.',
     'Use tools to read and search files. Prefer evidence over speculation.',
     'When done, submit results with the CLI heredoc below (markdown body only — no protocol markers like ---RESULT---).',
+    '',
+    WRITING_STANDARD,
     '',
     '## Required markdown sections',
     '- ## Summary',
