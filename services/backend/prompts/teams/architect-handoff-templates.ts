@@ -13,19 +13,13 @@ import { handoffCommand } from '../cli/handoff/command';
 import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
 import { getFileReferenceGuidanceComment } from '../utils/file-reference-guidance';
 
-function getArchitectFocus(): string {
-  return 'module boundaries, APIs, schemas, indexes and queries, invariants, failure and recovery handling, tests, and implementation sequence';
-}
-
 function getArchitectRequirements(): string {
   return `
-- Cite repository evidence for domain model/entity ownership, lifecycle, invariants, identifiers, and relationships.
-- Define service and module boundaries, public and internal APIs, function signatures, and ownership of side effects.
-- Analyze concurrency and races: concurrent writers, idempotency, ordering and monotonicity, retries, transactions, and failure/recovery behavior.
-- Design read patterns first: primary read paths, indexes, projections/read models, query shapes, scan and transaction limits, and invalidation/subscription scope.
-- Account for reactive query fanout and bandwidth: query invalidation patterns, avoiding unnecessary reactive re-reads, and separating high-frequency liveness or status fields from low-frequency identity or configuration fields.
-- Specify concrete schema, query, and mutation changes; migration/backfill sequence; tests; and verification order.
-- Make every new or changed interface complete: list each method or field with its callers, its inputs and outputs, and the failure modes it must signal to those callers. An interface with an unnamed caller or an unspecified failure mode is incomplete.
+- For Full design, cite repository evidence for domain model/entity ownership, lifecycle, invariants, identifiers and relationships, service and module boundaries, public and internal APIs, function signatures, and ownership of side effects.
+- Analyze affected concurrent writers, races, idempotency, ordering and monotonicity, retries, transactions, and failure and recovery behavior.
+- For affected reads, specify primary read paths, indexes, projections/read models, query shapes, scan and transaction limits, and invalidation/subscription scope. Account for reactive fanout and bandwidth, including unnecessary re-reads and separation of high-frequency liveness or status fields from lower-frequency identity or configuration fields.
+- Specify affected schema, query and mutation shapes, migration/backfill sequence, tests, and verification order.
+- For every new or changed interface, name callers, inputs, outputs and the failures each caller must receive. Account for every changed field through the contract propagation map.
 - Apply the deletion test to every new module, class, or abstraction: name what complexity would reappear across its callers if it were deleted. A module that fails the test (its callers would be no more complex without it) must be removed from the design.`;
 }
 
@@ -41,13 +35,18 @@ export function getEntryPointToArchitectHandoffTemplate(
   const entryPoint = query.fromRole;
   const planParagraph = options.planPublishing ? `\n\n${getPlanRequestParagraph()}` : '';
 
-  return `The automatically injected \`<user-message>\` is the authoritative request. Add only concise context that the Architect needs to design within the existing repository and team scope.
+  return `The injected \`<user-message>\` is the authoritative request. Use this handoff for a backend contract, API or schema/persistence decision or when the work needs an architect recommendation. Ask for the smallest viable change first, including when revisiting an earlier recommendation. Ask the architect to classify the task and recommend one option.
 
-Use this before any backend contract, API, or schema/persistence change.
+## Request and evidence
+<give the requested outcome and constraints, the reporter's reproduction and expected result for a bug, and the relevant files, decisions and evidence citations>
 
-Provide the request, relevant constraints, and the files or product surfaces that need inspection. Name any prior decision in the decision records or documentation the design must respect, and name the known test constraints (for example, an existing fake, or a rule that tests run against a real database). Ask for one evidence-backed design focused on ${getArchitectFocus()}.
+## Verification constraints
+<name the checks and fixtures available in the current session and any environment or access the primary proof will need>
 
-After completing the design, the \`architect\` must hand it back to \`${entryPoint}\` with the normal handoff command, then stop; it must not implement the design or delegate further work.${planParagraph}
+## Reassessment
+<for a return visit, cite the prior design and state what changed. After Refactor-first, include what landed, the exact revision, proof of preserved behavior, and the original outcome still pending. If the primary proof or scope/risk decision changed, include the decision and the resulting constraint. Otherwise write \`None.\`>
+
+Publish the design and hand back to \`${entryPoint}\` for coordination.${planParagraph}
 
 \`\`\`bash
 ${handoffCommand({
@@ -76,17 +75,28 @@ export function getArchitectToEntryPointHandoffTemplate(
 
 ${getDocumentBodyIntro('design')}
 
-This is an advisory handback: do not implement code, edit files, spawn subagents, present alternatives, or expand scope. Decide every open repository technical-design decision for the development work yourself inside the one design; do not return open technical questions. List an item for the user only if it meets the escalation criteria. The injected \`<handoff-templates>\` block is the authoritative structure for this handoff; complete every section in order. Use \`Not Applicable.\` only when a section is genuinely inapplicable, with no explanation or filler.${planInstruction}
+Complete this design body in order for the recommended work. Use \`Not Applicable.\` only for a genuinely inapplicable section. For Refactor-first, scope the design and any requested plan to the enabling refactor.${planInstruction}
 
 ## Summary
-<describe the design problem being solved, the repository/product surface where it fits, and the evidence-backed context; do not refer to hidden session text>
+<state the original outcome, affected surface, and evidence the entry point needs to understand the recommendation>
+
+## Task classification and recommendation
+<name the task kind and the repository evidence for it. Name one recommendation from Minimal fix, Refactor-first, or Full design, and explain the match. For Refactor-first, identify the blocking weakness, the bounded refactor and the behavior it preserves. Ask the entry point to return for the original request's recommendation after verifying the refactor>
+
+## Smallest viable change
+<state the smallest change that could satisfy the request, the files or surfaces it would touch, and what it leaves uncovered. If a direct change is fragile or unverifiable, name the specific blocker. If your recommendation goes beyond the baseline, state why and name its added cost. For new durable state, tables, indexes or background work, cite the existing mechanism's limitation and the operational cost>
+
+## Scope/risk trade-off
+<when a materially smaller or lower-assurance approach meets the request, state its cost and risk and the recommendation's cost and risk. Ask the entry point to decide which risk to accept. Write exactly \`None observed.\` when there is no material trade-off>
 
 ## Goal
-<state the one-sentence outcome this design delivers>
+<state the one-sentence outcome the recommended work delivers. For Refactor-first, state the refactor outcome>
+
+## Reproduction path
+<for a bug, restate the reporter's reproduction and trace the affected path through its post-action writer and reader. Cite the evidence for each step and identify any step you could not confirm. For Refactor-first, identify which part the refactor changes and which behavior it preserves>
 
 ## Key Knowledge for High Quality Bar
-<cite the inspected repository patterns and complete the architect checklist below; do not provide a high-level essay>
-- Produce exactly one recommended design for ${getArchitectFocus()}.
+<cite the inspected repository patterns and apply the checklist to the recommended work>
 - Name concrete repository paths, existing abstractions, APIs/types, state/data flow, acceptance criteria, risks, and verification steps.
 - Name every seam the design introduces. A test seam is the public interface where a test observes behavior. Substitution in a test is allowed only at a port or adapter boundary (an external dependency injected through a port). Do not mock internal collaborators. Each seam must have a named consumer: a test that substitutes it, or a second real adapter. Do not introduce a seam with neither.
 - Check the decision records and documentation for prior decisions about the area being designed. Cite each relevant decision by path and state whether the design preserves it or overturns it, with the reason. Verify each path exists with \`ls\` before citing it.
@@ -96,8 +106,11 @@ ${getArchitectRequirements()}
 <name the existing abstractions, patterns, utilities, and platform conventions to reuse, and state why each reduces implementation risk or duplication>
 - Keep the design within the repository's established source-of-truth boundaries and avoid introducing a new registry or abstraction without evidence.
 
+## Contract propagation
+<for every new or changed field, give a producer → transformer → consumer → test row with concrete files or symbols. Name the writer, each transformation or direct pass-through, the reader, and the test that observes the propagated value. A field without a named producer is incomplete>
+
 ## Files to implement (exhaustive, file-level)
-List every file or product surface the implementer must create or modify. Mark each \`(Required)\` or \`(Optional)\`. For every file, give the exact responsibility, exported types/signatures/query shape, state/data/event boundaries, and target code detailed enough to implement without guessing.
+List every file or product surface the implementer must create or modify for the recommended work. Include all required writers and readers from the reproduction path and contract propagation map. Mark each \`(Required)\` or \`(Optional)\`. Give each file's responsibility, affected types or signatures, data boundaries and target code detailed enough to implement without guessing.
 ${getFileReferenceGuidanceComment()}
 
 ### \`<repo-relative/path.ext>\` (Required)
@@ -124,14 +137,14 @@ ${sharedContractsHeading}
 \`\`\`
 
 ## Requirements (acceptance criteria)
-- <one concrete, verifiable requirement per bullet; include exact data shape, API contract, migration result, and failure behavior>
-- Include repository test coverage for domain, concurrency, read-pattern, migration, and recovery risk areas.
-- Verify the implemented user-facing feature or task-delivery path end-to-end; unit tests alone are insufficient.
+- State one concrete, verifiable outcome per bullet for the recommended work. Include applicable contract, migration and failure behavior. For Refactor-first, pin the behavior the refactor preserves.
+- Cover the affected domain, concurrency, read-path, migration and recovery risks with repository tests.
+- Verify the implemented user-facing feature or task-delivery path end-to-end. Use unit tests for supporting evidence.
+
+## Verification environment
+<name the primary proof and its command or steps, what can run in this session, and what requires a disposable daemon, room, browser or other environment. Identify the available target or prerequisite for running proof after implementation. If the primary proof cannot be run, name the gap for the entry point to resolve before implementation>
 
 ## What to avoid
-- Do not implement code or edit files as the architect; this handoff is advisory only.
-- Do not present alternative designs, generic advice, or requirements without concrete evidence and file-level consequences.
-- Do not hand the entry point a list of open technical questions: decide those that concern repository technical design for development work in the design, with the evidence you used. Escalate only an item that meets the escalation criteria, in \`## Escalation items for the user\`.
 - Do not invent APIs, schema fields, query shapes, indexes, or source-of-truth locations when existing repository patterns apply.
 - <explicit task-specific anti-patterns, scope boundaries, and migration/source-of-truth pitfalls>
 
@@ -139,12 +152,12 @@ ${sharedContractsHeading}
 - <relevant repository skills and why they apply, or write exactly \`Not Applicable.\` when none apply>
 
 ## Out of scope
-- <explicit files, flows, behavior, or migration work the implementer must not touch>
+<name excluded files, flows or behavior. For Refactor-first, name the deferred original work>
 
 ## Escalation items for the user
-<only items that meet the escalation criteria: (a) the request is clearly ambiguous or insufficient, and no specialist can settle the question from the request, the code, the decision records, or the documentation; (b) the decision involves deletion, data loss, an irreversible migration, an externally visible or production-affecting action, or spending money. For each, give the item, why it meets the criteria, the options with the consequence of each, and a recommended default. Do not list technical choices here: decide them in the design. Write exactly \`None observed.\` if no item meets the criteria>
+<list only user-owned escalations from the architect guidance. For each, give the decision, why it meets the criteria, the consequences and the recommended default. Write exactly \`None observed.\` when none qualify>
 
-${getDocumentHandoffBody({ kind: 'design', summaryPrompt: 'what the design decides, and the one plan decision (whether a plan exists and its id)' })}
+${getDocumentHandoffBody({ kind: 'design', summaryPrompt: 'name the recommendation and its scope. Flag any scope/risk decision or primary proof gap for the entry point. For Refactor-first, state the condition for returning. If plan publishing applies, state whether a plan exists and give its id' })}
 
 \`\`\`bash
 ${handoffCommand({
