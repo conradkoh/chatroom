@@ -2,8 +2,7 @@
  * Role guidance composer — shared by native init and get-role-guidance CLI.
  */
 
-import { getRoleClassConstraintSection } from './cli/sections';
-import { buildSelectorContext, getRoleGuidanceFromContext } from './selector-context';
+import { buildSelectorContext, getRoleGuidanceSection } from './sections/role-guidance';
 import type { InitPromptInput } from './types/init-prompt';
 import { isNativeHarness } from '../src/domain/entities/harness/types';
 
@@ -34,7 +33,5 @@ export function composeRoleGuidance(input: InitPromptInput): string {
     nativeIntegration,
   });
 
-  const guidance = getRoleGuidanceFromContext(selectorCtx);
-  const classConstraint = getRoleClassConstraintSection(role);
-  return classConstraint ? `${guidance}\n\n${classConstraint}` : guidance;
+  return getRoleGuidanceSection(selectorCtx).content;
 }

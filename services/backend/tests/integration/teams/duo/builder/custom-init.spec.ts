@@ -11,6 +11,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { generateAgentPrompt } from '../../../../../prompts/base/webapp/init/generator';
+import { WRITING_STANDARD } from '../../../../../prompts/sections/writing-standard';
 
 describe('Duo Team > Builder > Custom Init Prompt', () => {
   test('custom agent init prompt', () => {
@@ -32,5 +33,11 @@ describe('Duo Team > Builder > Custom Init Prompt', () => {
     expect(prompt).toContain('### Commands');
     // Builder should NOT hand off to user
     expect(prompt).toContain('NEVER hand off directly');
+    // The shared writing standard renders once, before the operating model.
+    expect(prompt).toContain(WRITING_STANDARD);
+    expect(prompt.match(/^## Writing standard$/gm)).toHaveLength(1);
+    expect(prompt.indexOf(WRITING_STANDARD)).toBeLessThan(
+      prompt.indexOf('## Builder Operating Model')
+    );
   });
 });

@@ -15,6 +15,7 @@ import { FILE_ATTACHMENT_UPLOAD_PATH } from '@workspace/shared/domain/file-attac
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { WRITING_STANDARD } from '../prompts/sections/writing-standard';
 import { startAgent } from '../src/domain/usecase/agent/start-agent';
 import { insertChatroomWithTeam } from '../src/domain/usecase/chatroom/create-chatroom';
 import { t } from '../test.setup';
@@ -1045,7 +1046,7 @@ describe('prompt reads are room-scoped', () => {
         teamRoles: ['planner', 'builder'],
         teamEntryPoint: 'planner',
       })
-    ).resolves.toBe('secret customization');
+    ).resolves.toBe(`secret customization\n\n${WRITING_STANDARD}`);
   });
 });
 

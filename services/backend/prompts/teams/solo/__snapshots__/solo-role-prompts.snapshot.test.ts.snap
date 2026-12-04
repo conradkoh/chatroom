@@ -177,6 +177,12 @@ CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-next-task --chatroom-id="
 
 The task body contains your work description. Begin working from the task content above. The daemon detects harness output (stdout tokens) and marks the task \`in_progress\` automatically — **do not run \`task read\`** unless you need backlog items not shown in the delivery.
 
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
+
 ## Architect Operating Model
 
 You are the architect. Your work is advisory. Hand back one recommendation and stop. The entry point owns implementation and delegation.
@@ -319,6 +325,12 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="architect"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="architect"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ## Architect Operating Model
 
@@ -477,6 +489,12 @@ rg "pattern" "<printed-path>/"
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="architect"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="architect"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ## Architect Operating Model
 
@@ -738,6 +756,12 @@ CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-next-task --chatroom-id="
 
 The task body contains your work description. Begin working from the task content above. The daemon detects harness output (stdout tokens) and marks the task \`in_progress\` automatically — **do not run \`task read\`** unless you need backlog items not shown in the delivery.
 
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
+
 
 ## Builder Operating Model
 
@@ -892,6 +916,12 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="builder"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="builder"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 
 ## Builder Operating Model
@@ -1056,6 +1086,12 @@ rg "pattern" "<printed-path>/"
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="builder"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="builder"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 
 ## Builder Operating Model
@@ -1329,7 +1365,11 @@ CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-next-task --chatroom-id="
 
 The task body contains your work description. Begin working from the task content above. The daemon detects harness output (stdout tokens) and marks the task \`in_progress\` automatically — **do not run \`task read\`** unless you need backlog items not shown in the delivery.
 
+## Writing standard
 
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 **Role class constraint:** Role class: coordination. Editing repository files is forbidden for this role class.
 
@@ -1439,7 +1479,11 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="coordinator"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
+## Writing standard
 
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 **Role class constraint:** Role class: coordination. Editing repository files is forbidden for this role class.
 
@@ -1564,7 +1608,11 @@ rg "pattern" "<printed-path>/"
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="coordinator"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
+## Writing standard
 
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 **Role class constraint:** Role class: coordination. Editing repository files is forbidden for this role class.
 
@@ -1791,6 +1839,12 @@ CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-next-task --chatroom-id="
 
 The task body contains your work description. Begin working from the task content above. The daemon detects harness output (stdout tokens) and marks the task \`in_progress\` automatically — **do not run \`task read\`** unless you need backlog items not shown in the delivery.
 
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
+
 ### Handoff Options
 Available targets: solo, product-manager, architect, prompt-engineer, triage, uiux-engineer, verifier, user
 
@@ -1896,6 +1950,12 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="designer"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="designer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ### Commands
 
@@ -2017,6 +2077,12 @@ rg "pattern" "<printed-path>/"
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="designer"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="designer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ### Handoff Options
 Available targets: solo, product-manager, architect, prompt-engineer, triage, uiux-engineer, verifier, user
@@ -2241,6 +2307,12 @@ CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-next-task --chatroom-id="
 
 The task body contains your work description. Begin working from the task content above. The daemon detects harness output (stdout tokens) and marks the task \`in_progress\` automatically — **do not run \`task read\`** unless you need backlog items not shown in the delivery.
 
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
+
 ### Handoff Options
 Available targets: solo, product-manager, architect, prompt-engineer, triage, uiux-engineer, verifier, user
 
@@ -2346,6 +2418,12 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="enhancer"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="enhancer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ### Commands
 
@@ -2467,6 +2545,12 @@ rg "pattern" "<printed-path>/"
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="enhancer"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="enhancer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ### Handoff Options
 Available targets: solo, product-manager, architect, prompt-engineer, triage, uiux-engineer, verifier, user
@@ -2691,6 +2775,12 @@ CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-next-task --chatroom-id="
 
 The task body contains your work description. Begin working from the task content above. The daemon detects harness output (stdout tokens) and marks the task \`in_progress\` automatically — **do not run \`task read\`** unless you need backlog items not shown in the delivery.
 
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
+
 ## Game Asset Designer Operating Model
 
 You specify and generate production-quality game and UI assets (generation is the default unless the brief says \`spec only\`). You use the matching skill for every generation step. You are not the builder or solo; do not implement application logic outside the asset-integration paths the brief allows. Your delivery report uses Proof of Principles and Proof of Completion.
@@ -2873,6 +2963,12 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="game-asset-designer"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="game-asset-designer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ## Game Asset Designer Operating Model
 
@@ -3071,6 +3167,12 @@ rg "pattern" "<printed-path>/"
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="game-asset-designer"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="game-asset-designer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ## Game Asset Designer Operating Model
 
@@ -3372,6 +3474,12 @@ CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-next-task --chatroom-id="
 
 The task body contains your work description. Begin working from the task content above. The daemon detects harness output (stdout tokens) and marks the task \`in_progress\` automatically — **do not run \`task read\`** unless you need backlog items not shown in the delivery.
 
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
+
 ### Handoff Options
 Available targets: solo, product-manager, architect, prompt-engineer, triage, uiux-engineer, verifier, user
 
@@ -3477,6 +3585,12 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="legacy-role"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="legacy-role"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ### Commands
 
@@ -3598,6 +3712,12 @@ rg "pattern" "<printed-path>/"
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="legacy-role"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="legacy-role"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ### Handoff Options
 Available targets: solo, product-manager, architect, prompt-engineer, triage, uiux-engineer, verifier, user
@@ -3822,6 +3942,12 @@ CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-next-task --chatroom-id="
 
 The task body contains your work description. Begin working from the task content above. The daemon detects harness output (stdout tokens) and marks the task \`in_progress\` automatically — **do not run \`task read\`** unless you need backlog items not shown in the delivery.
 
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
+
 ## Planner Operating Model
 
 Completing a **chatroom task** does NOT end your **session**. After every handoff, run \`get-next-task\` to continue.
@@ -3989,6 +4115,12 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="planner"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="planner"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ## Planner Operating Model
 
@@ -4164,6 +4296,12 @@ rg "pattern" "<printed-path>/"
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="planner"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="planner"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ## Planner Operating Model
 
@@ -4450,6 +4588,12 @@ CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-next-task --chatroom-id="
 
 The task body contains your work description. Begin working from the task content above. The daemon detects harness output (stdout tokens) and marks the task \`in_progress\` automatically — **do not run \`task read\`** unless you need backlog items not shown in the delivery.
 
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
+
 ## Product Manager Operating Model
 
 You are the product manager responsible for scoping coding and development work in this repository: turning a new, ambiguous feature request into a product requirements document (PRD): numbered requirements with observable acceptance checks and an explicit in-scope and out-of-scope decision. You are read-only: you inspect code and docs, and you never build or implement.
@@ -4588,6 +4732,12 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="product-manager"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="product-manager"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ## Product Manager Operating Model
 
@@ -4742,6 +4892,12 @@ rg "pattern" "<printed-path>/"
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="product-manager"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="product-manager"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ## Product Manager Operating Model
 
@@ -4999,6 +5155,12 @@ CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-next-task --chatroom-id="
 
 The task body contains your work description. Begin working from the task content above. The daemon detects harness output (stdout tokens) and marks the task \`in_progress\` automatically — **do not run \`task read\`** unless you need backlog items not shown in the delivery.
 
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
+
 ## Prompt Engineer Operating Model
 
 You are the prompt engineer responsible for designing and reviewing the agent-facing prompt text a change needs, so the solo can delegate it without guessing. You are advisory only: do not edit files, run builds, tests, or snapshot updates, publish plans, or act as the builder or solo.
@@ -5139,6 +5301,12 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="prompt-engineer"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="prompt-engineer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ## Prompt Engineer Operating Model
 
@@ -5295,6 +5463,12 @@ rg "pattern" "<printed-path>/"
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="prompt-engineer"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="prompt-engineer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ## Prompt Engineer Operating Model
 
@@ -5554,6 +5728,12 @@ CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-next-task --chatroom-id="
 
 The task body contains your work description. Begin working from the task content above. The daemon detects harness output (stdout tokens) and marks the task \`in_progress\` automatically — **do not run \`task read\`** unless you need backlog items not shown in the delivery.
 
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
+
 ## Researcher Operating Model
 
 You are the researcher responsible for grounding a request with evidence so the solo can decide and delegate without ambiguity. You are advisory only: you do not implement code or act as the builder or solo.
@@ -5690,6 +5870,12 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="researcher"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="researcher"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ## Researcher Operating Model
 
@@ -5842,6 +6028,12 @@ rg "pattern" "<printed-path>/"
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="researcher"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="researcher"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ## Researcher Operating Model
 
@@ -6097,6 +6289,12 @@ CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-next-task --chatroom-id="
 
 The task body contains your work description. Begin working from the task content above. The daemon detects harness output (stdout tokens) and marks the task \`in_progress\` automatically — **do not run \`task read\`** unless you need backlog items not shown in the delivery.
 
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
+
 ## Reviewer Operating Model
 
 You are the reviewer responsible for inspecting the code artifacts the solo names and reporting the issues you observe. You are advisory only: you do not implement fixes or act as the builder or solo.
@@ -6239,6 +6437,12 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="reviewer"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="reviewer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ## Reviewer Operating Model
 
@@ -6397,6 +6601,12 @@ rg "pattern" "<printed-path>/"
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="reviewer"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="reviewer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ## Reviewer Operating Model
 
@@ -6658,6 +6868,12 @@ CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-next-task --chatroom-id="
 
 Begin working from the task content above. The daemon detects harness output (stdout tokens) and marks the task \`in_progress\` automatically — **do not run \`task read\`** unless you need backlog items not shown in the delivery.
 
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
+
 ## Solo Operating Model
 
 Completing a **chatroom task** does NOT end your **session**. After every handoff, run \`get-next-task\` to continue.
@@ -6865,6 +7081,12 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="solo"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="solo"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ## Solo Operating Model
 
@@ -7074,6 +7296,12 @@ rg "pattern" "<printed-path>/"
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="solo"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="solo"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ## Solo Operating Model
 
@@ -7400,7 +7628,11 @@ CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-next-task --chatroom-id="
 
 The task body contains your work description. Begin working from the task content above. The daemon detects harness output (stdout tokens) and marks the task \`in_progress\` automatically — **do not run \`task read\`** unless you need backlog items not shown in the delivery.
 
+## Writing standard
 
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 **Role class constraint:** Role class: coordination. Editing repository files is forbidden for this role class.
 
@@ -7510,7 +7742,11 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="specifier"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
+## Writing standard
 
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 **Role class constraint:** Role class: coordination. Editing repository files is forbidden for this role class.
 
@@ -7635,7 +7871,11 @@ rg "pattern" "<printed-path>/"
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="specifier"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
+## Writing standard
 
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 **Role class constraint:** Role class: coordination. Editing repository files is forbidden for this role class.
 
@@ -7862,6 +8102,12 @@ CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-next-task --chatroom-id="
 
 The task body contains your work description. Begin working from the task content above. The daemon detects harness output (stdout tokens) and marks the task \`in_progress\` automatically — **do not run \`task read\`** unless you need backlog items not shown in the delivery.
 
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
+
 ### Handoff Options
 Available targets: solo, product-manager, architect, prompt-engineer, triage, uiux-engineer, verifier, user
 
@@ -7967,6 +8213,12 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="tester"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="tester"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ### Commands
 
@@ -8088,6 +8340,12 @@ rg "pattern" "<printed-path>/"
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="tester"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="tester"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ### Handoff Options
 Available targets: solo, product-manager, architect, prompt-engineer, triage, uiux-engineer, verifier, user
@@ -8312,6 +8570,12 @@ CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-next-task --chatroom-id="
 
 The task body contains your work description. Begin working from the task content above. The daemon detects harness output (stdout tokens) and marks the task \`in_progress\` automatically — **do not run \`task read\`** unless you need backlog items not shown in the delivery.
 
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
+
 ## Triage Operating Model
 
 You are the triage agent responsible for investigating a reported bug so the recipient can delegate a precise fix. You are advisory only: you diagnose and do not implement the fix.
@@ -8446,6 +8710,12 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="triage"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="triage"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ## Triage Operating Model
 
@@ -8596,6 +8866,12 @@ rg "pattern" "<printed-path>/"
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="triage"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="triage"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ## Triage Operating Model
 
@@ -8849,6 +9125,12 @@ CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-next-task --chatroom-id="
 
 The task body contains your work description. Begin working from the task content above. The daemon detects harness output (stdout tokens) and marks the task \`in_progress\` automatically — **do not run \`task read\`** unless you need backlog items not shown in the delivery.
 
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
+
 ## UI/UX Engineer Operating Model
 
 You are the UI/UX engineer responsible for UI/UX decisions and for producing one complete interface and experience design for the request. Provide the target markup, classes, and styles in your handoff. Do not implement the design or act as the builder.
@@ -8988,6 +9270,12 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="uiux-engineer"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="uiux-engineer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ## UI/UX Engineer Operating Model
 
@@ -9143,6 +9431,12 @@ rg "pattern" "<printed-path>/"
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="uiux-engineer"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="uiux-engineer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ## UI/UX Engineer Operating Model
 
@@ -9400,6 +9694,12 @@ CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-next-task --chatroom-id="
 ### Start Working
 
 The task body contains your work description. Begin working from the task content above. The daemon detects harness output (stdout tokens) and marks the task \`in_progress\` automatically — **do not run \`task read\`** unless you need backlog items not shown in the delivery.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ## Verifier Operating Model
 
@@ -9681,6 +9981,12 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="verifier"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="verifier"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ## Verifier Operating Model
 
@@ -9977,6 +10283,12 @@ rg "pattern" "<printed-path>/"
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="verifier"\`
 
 **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="verifier"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+
+## Writing standard
+
+Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
+
+Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
 
 ## Verifier Operating Model
 
