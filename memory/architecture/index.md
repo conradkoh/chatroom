@@ -25,3 +25,4 @@
 - [Harness and model default selection](harness-default-selection.md) — one precedence chain, a `claude-sdk`-first default, permanent-role-only application in the Setup wizard, and the tests that pin it
 - [Codex SDK model discovery](codex-sdk-model-discovery.md) — Codex models come from the machine's own Codex CLI on refresh, so a newly released model needs no Chatroom release; one-time daemon-first rollout before the server catalog retires
 - [Antigravity SDK harness](antigravity-sdk-harness.md) — one Python sidecar per agent session behind a private workspace binding bundled into the CLI, with an offline-pinned wheel and one bare model resolved at the first turn
+- [Writing standard in prompts](writing-standard-in-prompts.md) — shared writing guidance delivered through rendered agent prompts across projects
