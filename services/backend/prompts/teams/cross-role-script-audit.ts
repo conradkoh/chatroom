@@ -91,7 +91,7 @@ export const RECIPIENT_CONTEXT_EXPECTATIONS: Readonly<Record<string, RecipientCo
         'relevant chatroom history',
         'constrain the change',
       ],
-      requiredBySender: { '*': ['authoritative request', 'relevant constraints'] },
+      requiredBySender: { '*': ['authoritative request', 'requested outcome and constraints'] },
     },
     builder: {
       guidanceAnchors: ['## Verification flags'],
