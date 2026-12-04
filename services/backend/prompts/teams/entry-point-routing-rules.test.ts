@@ -19,6 +19,9 @@ import { buildSelectorContext, getRoleGuidanceFromContext } from '../selector-co
 const ANSWER_FIRST_RULE =
   "- **Answer first, then work:** when the user's message asks a question, seeks information, or asks for clarification, answer it in a handoff to `user` and ask them to confirm nothing is left unclear. Start the work that message implies — delegating, briefing, or editing — after the answer has settled it. When the answer is all the message asked for, the answer is the deliverable and no work starts.";
 
+/** Start of the shared architecture gate line, pinned so its one rendering site cannot drift. */
+const ARCHITECTURE_GATE_PREFIX = '- **Architect before backend design changes:**';
+
 /** The approved verify gate, pinned so its one rendering site cannot drift. */
 const VERIFY_BEFORE_DELIVERING_GATE =
   '- **Verify before delivering:** when task delivery includes a `<verifier-gate>` block, follow it after any review and before handing off to `user`. The `verifier` handoff template defines the request.';
@@ -163,8 +166,46 @@ describe.each(ENTRY_POINT_FIXTURES)(
         guidance.indexOf('**Product manager before scoping')
       );
     });
+
+    test('renders the architecture gate once, as a whole line, before the verify gate', () => {
+      const gateLines = guidance
+        .split('\n')
+        .filter((line) => line.startsWith(ARCHITECTURE_GATE_PREFIX));
+      expect(gateLines).toHaveLength(1);
+      expect(guidance.indexOf(gateLines[0] ?? '')).toBeLessThan(
+        guidance.indexOf(VERIFY_BEFORE_DELIVERING_GATE)
+      );
+    });
+
+    test('keeps bug-first routing ahead of the backend-contract marker and the architecture gate', () => {
+      const bugFirst = guidance.indexOf('1. **Bug report:** goes to `triage` first.');
+      const backendContract = guidance.indexOf(
+        '5. **Backend contract, API, or schema change:** goes to `architect` first.'
+      );
+      const architectureGate = guidance.indexOf(ARCHITECTURE_GATE_PREFIX);
+      expect(bugFirst).toBeGreaterThan(-1);
+      expect(backendContract).toBeGreaterThan(bugFirst);
+      expect(architectureGate).toBeGreaterThan(backendContract);
+    });
   }
 );
+
+describe('every preset entry point renders the architecture gate once', () => {
+  test.each([...TEAM_PRESET_IDS])('%s', (teamId) => {
+    const guidance = renderPresetEntryPoint(teamId);
+    const gateLines = guidance
+      .split('\n')
+      .filter((line) => line.startsWith(ARCHITECTURE_GATE_PREFIX));
+
+    expect(gateLines).toHaveLength(1);
+    expect(guidance.indexOf(gateLines[0] ?? '')).toBeLessThan(
+      guidance.indexOf(VERIFY_BEFORE_DELIVERING_GATE)
+    );
+    expect(gateLines[0]).toContain(
+      'read the cited design, resolve its scope/risk trade-off and confirm a runnable primary proof'
+    );
+  });
+});
 
 describe('every preset entry point renders the answer-first gate', () => {
   test.each([...TEAM_PRESET_IDS])('%s', (teamId) => {

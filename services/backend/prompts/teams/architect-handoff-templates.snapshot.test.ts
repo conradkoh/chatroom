@@ -21,6 +21,18 @@ function renderPair(pair: HandoffTemplatePair): string {
   return template;
 }
 
+/** The whole-line body of a `## ` section, from its heading line to the next `## ` heading. */
+function wholeLineSection(markdown: string, heading: string): string {
+  const lines = markdown.split('\n');
+  const start = lines.indexOf(heading);
+  if (start === -1) throw new Error(`missing heading line: ${heading}`);
+  const end = lines.findIndex((line, index) => index > start && line.startsWith('## '));
+  return lines.slice(start, end === -1 ? lines.length : end).join('\n');
+}
+
+/** The published design precedes the short handoff, which begins at this intro line. */
+const SHORT_HANDOFF_INTRO = 'The handoff body — this is the whole message.';
+
 describe('architect handoff template snapshots', () => {
   test.each(architectPairs)('$teamId $fromRole → $toRole renders the complete contract', (pair) => {
     expect(renderPair(pair)).toMatchSnapshot();
@@ -36,12 +48,18 @@ describe('architect handoff template — escalation contract', () => {
       const template = renderPair(pair);
       const headings = [
         '## Summary',
+        '## Task classification and recommendation',
+        '## Smallest viable change',
+        '## Scope/risk trade-off',
         '## Goal',
+        '## Reproduction path',
         '## Key Knowledge for High Quality Bar',
         '## Force Multipliers',
+        '## Contract propagation',
         '## Files to implement (exhaustive, file-level)',
         `## Shared contracts (${pair.toRole}-owned)`,
         '## Requirements (acceptance criteria)',
+        '## Verification environment',
         '## What to avoid',
         '## Skills to activate',
         '## Out of scope',
@@ -53,28 +71,28 @@ describe('architect handoff template — escalation contract', () => {
       let previousIndex = -1;
       for (const heading of headings) {
         const index = headingLines.indexOf(heading);
-        expect(index).toBeGreaterThan(previousIndex);
+        expect(index, heading).toBeGreaterThan(-1);
+        expect(index, heading).toBeGreaterThan(previousIndex);
         previousIndex = index;
       }
     }
   );
 
   test.each(architectToEntryPointPairs)(
-    '$teamId architect → $toRole decides technical decisions and escalates only by criteria',
+    '$teamId architect → $toRole leaves scope/risk to the entry point and escalates to the user by criteria',
     (pair) => {
       const template = renderPair(pair);
-      const escalation = template.slice(template.indexOf('## Escalation items for the user'));
+      const publishedDesign = template.slice(0, template.indexOf(SHORT_HANDOFF_INTRO));
+      const scopeRisk = wholeLineSection(publishedDesign, '## Scope/risk trade-off');
+      const escalation = wholeLineSection(publishedDesign, '## Escalation items for the user');
 
-      expect(template).toContain(
-        'Decide every open repository technical-design decision for the development work yourself'
+      expect(scopeRisk).toContain('Ask the entry point to decide which risk to accept.');
+      expect(scopeRisk).toContain(
+        'Write exactly `None observed.` when there is no material trade-off'
       );
-      expect(template).toContain(
-        'decide those that concern repository technical design for development work'
-      );
-      expect(template).not.toMatch(/never hand[^.]*list/i);
-      expect(template).toContain('(b) the decision involves deletion, data loss');
-      expect(escalation).toContain('Do not list technical choices here');
-      expect(escalation).toContain('`None observed.`');
+      expect(escalation).toContain('list only user-owned escalations from the architect guidance');
+      expect(escalation).toContain('Write exactly `None observed.` when none qualify');
+      expect(escalation).not.toContain('Ask the entry point to decide which risk to accept');
     }
   );
 });

@@ -38,7 +38,7 @@ const ROWS: readonly EditStanceRow[] = [
   {
     role: 'architect',
     roleClass: AgentRoleClass.Planning,
-    survives: 'you hand back one design and do not implement it or act as the builder',
+    survives: 'Your work is advisory. Hand back one recommendation and stop.',
   },
   {
     role: 'product-manager',

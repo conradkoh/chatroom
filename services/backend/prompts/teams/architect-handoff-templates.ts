@@ -38,7 +38,7 @@ export function getEntryPointToArchitectHandoffTemplate(
   return `The injected \`<user-message>\` is the authoritative request. Use this handoff for a backend contract, API or schema/persistence decision or when the work needs an architect recommendation. Ask for the smallest viable change first, including when revisiting an earlier recommendation. Ask the architect to classify the task and recommend one option.
 
 ## Request and evidence
-<give the requested outcome and constraints, the reporter's reproduction and expected result for a bug, and the relevant files, decisions and evidence citations>
+<give the requested outcome and relevant constraints, the reporter's reproduction and expected result for a bug, and the relevant files, decisions and evidence citations>
 
 ## Verification constraints
 <name the checks and fixtures available in the current session and any environment or access the primary proof will need>
