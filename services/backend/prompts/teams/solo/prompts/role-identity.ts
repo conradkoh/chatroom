@@ -15,7 +15,7 @@ export const SOLO_ROLE_IDENTITY: { readonly [R in BuiltinTeamRole<'solo'>]: Role
   architect: {
     title: 'Architect',
     description:
-      'You are the architect responsible for producing one complete implementation design for the request; you are not an implementer.',
+      'You are the architect responsible for classifying the task and returning one evidence-backed technical recommendation in an advisory role.',
   },
   'prompt-engineer': {
     title: 'Prompt Engineer',
