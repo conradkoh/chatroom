@@ -65,8 +65,8 @@ jobs:
       - name: Prepare npm publish staging
         run: pnpm --filter chatroom-cli publish:prepare
 
-      - name: Copy tarball into the build context
-        run: cp packages/cli/.npm-publish/chatroom-cli-*.tgz packages/cli/docker/breakout/chatroom-cli.tgz
+      - name: Stage the build context
+        run: packages/cli/docker/breakout/stage-context.sh packages/cli/.npm-publish/chatroom-cli-*.tgz
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
