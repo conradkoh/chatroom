@@ -75,6 +75,18 @@ const NO_SYSTEM_RECORD: PromptRecord = {
   },
 };
 
+const NO_MODE_RECORD: PromptRecord = {
+  ...BASE_RECORD,
+  handoffTemplate: {
+    kind: 'captured',
+    capturedAt: CAPTURED_AT,
+    fromRole: 'planner',
+    targetRole: 'builder',
+    teamId: 'trio',
+    text: TEMPLATE_TEXT,
+  },
+};
+
 function Harness({
   onOpenChange = vi.fn(),
   open: initialOpen = true,
@@ -197,6 +209,15 @@ describe('PromptRecordDialog', () => {
     expect(screen.getByTestId('prompt-record-template-meta')).toHaveTextContent(
       `planner → builder · Mode code · Team trio · Captured ${STAMP}`
     );
+  });
+
+  it('omits the mode from captured template metadata when no mode was stored', () => {
+    renderRecord(NO_MODE_RECORD);
+
+    const meta = screen.getByTestId('prompt-record-template-meta');
+    expect(meta).toHaveTextContent('planner → builder');
+    expect(meta).not.toHaveTextContent('Mode');
+    expect(meta).not.toHaveTextContent('undefined');
   });
 
   it('copies exactly the captured string from each section', async () => {
