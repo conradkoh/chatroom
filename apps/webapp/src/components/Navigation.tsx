@@ -44,9 +44,9 @@ export function Navigation() {
       }}
       className="relative z-50 w-full shrink-0 border-b-2 border-border/15 bg-background/95 dark:bg-zinc-950/95 backdrop-blur-xl supports-[backdrop-filter]:bg-background/80 dark:supports-[backdrop-filter]:bg-zinc-950/80 outline-none focus:outline-none focus-visible:outline-none"
     >
-      <div className="flex h-14 items-center justify-between px-4 sm:px-6">
+      <div className="flex h-14 items-center gap-3 px-4 sm:px-6">
         {/* Left section: Logo and portal content */}
-        <div className="flex h-full items-center gap-4">
+        <div className="flex h-full shrink-0 items-center gap-4" data-testid="header-slot-left">
           {!hideAppTitle && (
             <Link
               href={authStatus.isAuthenticated ? '/app' : '/'}
@@ -61,15 +61,21 @@ export function Navigation() {
           {portalContent.left}
         </div>
 
-        {/* Center section: Portal content (absolutely centered; visible on all breakpoints) */}
+        {/* Center section: Portal content, constrained between the side sections */}
         {portalContent.center && (
-          <div className="pointer-events-none absolute inset-x-0 top-1/2 flex -translate-y-1/2 items-center justify-center px-16 sm:px-24">
-            <div className="pointer-events-auto min-w-0 max-w-full">{portalContent.center}</div>
+          <div
+            data-testid="header-slot-center"
+            className="flex min-w-0 flex-1 items-center justify-center"
+          >
+            <div className="min-w-0 max-w-full">{portalContent.center}</div>
           </div>
         )}
 
         {/* Right section: Portal content and auth */}
-        <div className="flex h-full items-center gap-3">
+        <div
+          className="ml-auto flex h-full shrink-0 items-center gap-3"
+          data-testid="header-slot-right"
+        >
           {portalContent.right}
           {!hideUserMenu && _renderAuthSection(authStatus.isLoading, authStatus.isAuthenticated)}
         </div>

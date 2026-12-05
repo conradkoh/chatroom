@@ -127,6 +127,14 @@ async function ensureImage(
   onStep('pulling_image');
   const pull = await docker.run(['pull', imageRef], { timeoutMs: DOCKER_TIMEOUT_MS.pull });
   if (pull.exitCode === 0) return null;
+  if (pull.timedOut) {
+    const minutes = Math.round(DOCKER_TIMEOUT_MS.pull / 60_000);
+    return {
+      ok: false,
+      code: 'BREAKOUT_IMAGE_UNAVAILABLE',
+      message: `Pulling ${imageRef} timed out after ${minutes} minutes and was stopped. Run \`docker pull ${imageRef}\` once in a terminal, then restart the room.`,
+    };
+  }
   return {
     ok: false,
     code: 'BREAKOUT_IMAGE_UNAVAILABLE',

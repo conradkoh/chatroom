@@ -24,9 +24,10 @@ export interface BreakoutRoomHeaderProps {
 }
 
 /**
- * The breakout room header. Left is the parent link, centre the read-only room name and
- * status, right the restart action (stopped/failed only) and the room-actions menu
- * (never in a retired room). Restart and retire failures land inline, never in a toast.
+ * The breakout room header. Left is the parent link, centre the read-only room name with
+ * status under the name, right the restart action (stopped/failed only) and the room-actions menu
+ * (never in a retired room). Restart is icon-only below `sm`. Restart and retire failures land
+ * inline, never in a toast.
  */
 // fallow-ignore-next-line complexity
 export function BreakoutRoomHeader({
@@ -71,13 +72,13 @@ export function BreakoutRoomHeader({
       </span>
 
       <div className="flex min-w-0 flex-1 flex-col">
+        <span
+          data-testid="breakout-room-name"
+          className="truncate text-xs font-bold uppercase tracking-wide text-chatroom-text-primary"
+        >
+          {roomName}
+        </span>
         <span className="flex min-w-0 items-center gap-2">
-          <span
-            data-testid="breakout-room-name"
-            className="truncate text-xs font-bold uppercase tracking-wide text-chatroom-text-primary"
-          >
-            {roomName}
-          </span>
           <span aria-hidden className={breakoutDotClass(context.displayStatus)} />
           <span
             data-testid="breakout-room-status"
@@ -95,7 +96,7 @@ export function BreakoutRoomHeader({
         {statusDetail ? (
           <span
             data-testid="breakout-room-status-detail"
-            className={`truncate text-[10px] ${detailClass}`}
+            className={`break-words text-[10px] ${detailClass}`}
           >
             {statusDetail}
           </span>
@@ -117,13 +118,14 @@ export function BreakoutRoomHeader({
           <button
             type="button"
             data-testid="breakout-header-restart"
+            aria-label="Restart room"
             onClick={onRestart}
             disabled={restartDisabledReason !== null}
             title={restartDisabledReason ?? 'Restart room'}
-            className={BREAKOUT_ROOM_ACTION_CLASS}
+            className={`${BREAKOUT_ROOM_ACTION_CLASS} max-sm:w-8 max-sm:justify-center max-sm:px-0`}
           >
             <RotateCw size={12} aria-hidden />
-            Restart room
+            <span className="hidden sm:inline">Restart room</span>
           </button>
         ) : null}
 

@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Navigation } from './Navigation';
 
 import { useAuthState } from '@/modules/auth/AuthProvider';
+import { useHeaderPortal } from '@/modules/header/HeaderPortalProvider';
 
 // Mock the auth module
 vi.mock('@/modules/auth/AuthProvider', () => ({
@@ -48,6 +49,28 @@ vi.mock('@/modules/header/HeaderPortalProvider', () => ({
 }));
 
 describe('Navigation', () => {
+  it('keeps the center header slot between fixed side slots', () => {
+    vi.mocked(useAuthState).mockReturnValue(undefined);
+    vi.mocked(useHeaderPortal).mockReturnValue({
+      left: null,
+      center: <div>Room name</div>,
+      right: <button type="button">Right</button>,
+      hideAppTitle: false,
+      hideUserMenu: false,
+    });
+
+    render(<Navigation />);
+
+    const left = screen.getByTestId('header-slot-left');
+    const center = screen.getByTestId('header-slot-center');
+    const right = screen.getByTestId('header-slot-right');
+    expect(center).not.toHaveClass('absolute');
+    expect(center).toHaveClass('min-w-0', 'flex-1');
+    expect(right).toHaveClass('shrink-0');
+    expect(left.compareDocumentPosition(center) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(center.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('renders login button when user is not authenticated', () => {
     vi.mocked(useAuthState).mockReturnValue({
       sessionId: 'test-session',
