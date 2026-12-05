@@ -14,7 +14,7 @@ type AuditFlow = {
 
 const PLANNING_AUDIT = 'planning-audit@2';
 const BUILDER_AUDIT = 'implementation-audit@1';
-const AUDIT_CITATION = /[\w-]+@\d+/g;
+const AUDIT_CITATION = /\b[a-z][a-z0-9-]*-audit@\d+/g;
 
 function renderPair(teamId: TeamPresetId, fromRole: string, toRole: string): string {
   const text = renderHandoffTemplate({ teamId, fromRole, toRole }, { chatroomId: 'audit-test' });
@@ -45,6 +45,9 @@ function citations(text: string | null): string[] {
 /** Finds audit citations that disappear or appear without support in the handoff chain. */
 function findAuditContinuityGaps(flow: AuditFlow): string[] {
   const gaps: string[] = [];
+  if (!sectionBody(flow.specifierBrief, '## Coding standards audit')) {
+    gaps.push('specifier brief is missing its audit section');
+  }
   const brief = citations(sectionBody(flow.specifierBrief, '## Coding standards audit'));
   const handback = citations(sectionBody(flow.builderHandback, '## Coding standards audit'));
   const reportSection = sectionBody(flow.packageReport, '## Coding standards audit');
@@ -139,6 +142,21 @@ describe('coding standards audit handoff contract', () => {
 
     expect(findAuditContinuityGaps(broken)).toContain(
       'builder hand-back is missing its audit section'
+    );
+  });
+
+  test('rejects a specifier brief without its audit section', () => {
+    const flow = renderedFlow();
+    const broken = {
+      ...flow,
+      specifierBrief: flow.specifierBrief.replace(
+        /\n## Coding standards audit[\s\S]*?(?=\n## |$)/,
+        ''
+      ),
+    };
+
+    expect(findAuditContinuityGaps(broken)).toContain(
+      'specifier brief is missing its audit section'
     );
   });
 
