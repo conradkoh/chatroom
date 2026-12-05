@@ -57,10 +57,6 @@ describe('ConversationJumpToTopButton', () => {
     expect(className).toContain('text-chatroom-text-on-accent');
     expect(className).toContain('right-3');
     expect(className).toContain('md:right-4');
-    expect(className).toContain('h-10');
-    expect(className).toContain('w-10');
-    expect(className).toContain('md:h-9');
-    expect(className).toContain('md:w-9');
     expect(className).toContain('motion-reduce:animate-none');
 
     /** Any Tailwind palette colour utility that is not a chatroom token, or a raw colour literal. */
@@ -76,6 +72,16 @@ describe('ConversationJumpToTopButton', () => {
     expect('ring-offset-orange-500').toMatch(HARD_CODED_COLOUR);
     expect('focus-visible:ring-offset-amber-300').toMatch(HARD_CODED_COLOUR);
     expect('focus-visible:ring-offset-2').not.toMatch(HARD_CODED_COLOUR);
+  });
+
+  it('matches the jump-to-new-messages chip height (28px) at every width', () => {
+    const { button } = renderButton();
+    const className = button.className;
+
+    expect(className).toContain('h-7');
+    expect(className).toContain('w-7');
+    expect(className).not.toMatch(/\bmd:[hw]-\d+\b/);
+    expect(className).not.toMatch(/\bh-(?:9|10)\b/);
   });
 
   it('uses the shared chip gap and z-index', () => {
