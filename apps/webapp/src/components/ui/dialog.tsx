@@ -11,7 +11,8 @@
  * **Scroll (flex column):** For scrollable body content:
  * 1. Pass `flex flex-col min-h-0` (and optional max-h) on DialogContent className
  * 2. Wrap scrollable region in `<DialogScrollBody>`
- * Passing `flex flex-col` overrides industrial `grid` — this is intentional.
+ * Consumer classes override industrial defaults. Use `flex flex-col` to replace
+ * `grid`. Use `sm:max-w-*` to replace the industrial `sm:max-w-lg` at `sm:`.
  *
  * ## Overflow
  * Do not pass overflow-* classes to DialogContent — use DialogScrollBody.
@@ -161,12 +162,14 @@ function DialogContent({
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
-          stripOverflowFromClassName(className),
           isFloating
             ? chatroomIndustrialFloatingModalContentClassName
             : chatroomIndustrialModalContentClassName,
+          // Consumer layout classes come after industrial defaults so they win (tailwind-merge
+          // keeps the last conflicting token): flex over grid, sm:max-w-* over sm:max-w-lg.
+          stripOverflowFromClassName(className),
           // Keep overflow-visible for portaled popovers. Never add position/display
-          // utilities here — tailwind-merge will strip industrial fixed/grid (445ae39b5 regression).
+          // utilities to this internal suffix — tailwind-merge would strip consumer layout (445ae39b5).
           'overflow-visible'
         )}
         onKeyDown={handleKeyDown}
