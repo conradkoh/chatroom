@@ -349,6 +349,7 @@ test.describe('Breakout rooms', { tag: [TAG_DOWNSTREAM] }, () => {
       },
     });
     await page.goto(`/app/chatroom?id=${roomId}`);
+    await dismissSetupChecklist(page, { expectOpen: true });
     await expect(page.getByTestId('breakout-setup-panel')).toHaveAttribute('data-state', 'failed');
     await expect(page.getByTestId('breakout-setup-failure')).toContainText('Docker is not ready');
     await expect(page.getByTestId('breakout-setup-daemon-message')).toContainText(
@@ -378,7 +379,7 @@ test.describe('Breakout rooms', { tag: [TAG_DOWNSTREAM] }, () => {
       type: 'message',
     });
     await page.goto(`/app/chatroom?id=${roomId}`);
-    await dismissSetupChecklist(page, { expectOpen: true });
+    await dismissSetupChecklist(page);
     await expect(page.getByTestId('breakout-setup-panel')).toBeVisible();
     await expect(page.getByTestId('timeline-user-message').getByText(queuedMessage)).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
