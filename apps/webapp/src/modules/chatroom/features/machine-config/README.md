@@ -30,7 +30,11 @@ Start and apply use only the backend's reviewed plans:
   `change` offers plus the active assignment token.
 - `agents.getAgentFavoritePlan({ mode: 'apply', workspaceId })` returns the Apply Top Favourites
   candidates for that workspace.
-- `agents.getAgentFavoritePlan({ mode: 'wake' })` returns offers for the primary-workspace roles a user message will start. `MessageInput` checks before each send and saves reviewed favourites with `mode: 'start'`.
+- `agents.getAgentFavoritePlan({ mode: 'wake' })` returns offers for the primary-workspace roles a user
+  message will start. `MessageInput` checks before each send and saves reviewed favourites with
+  `mode: 'start'`.
+- Message-wake review is shown only to the workspace machine owner, because the wake starts as the
+  room owner. A member who does not own the machine sends with no review.
 - `agents.applyTopAgentFavorites` re-validates every reviewed slot against the active team,
   workspace, favourite and saved snapshot before writing anything. The client never recomputes
   eligibility, rank, or the save/restart decision.
