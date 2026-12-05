@@ -29,8 +29,10 @@ describe('delivery report handoffs', () => {
     const output = render(team, from, to);
     const shortBody = output.slice(output.indexOf('The handoff body —'));
     expect(output).toContain('chatroom document publish');
+    expect(output).toContain(`--role="${from}"`);
     expect(output).toContain('--kind note');
     expect(output).toContain('# Delivery report: ');
+    expect(output).toContain('The handoff body —');
     expect(shortBody).toContain('## Summary');
     expect(shortBody).toContain('## Document ids');
     expect(shortBody).toContain('## Escalation items');

@@ -19,6 +19,7 @@ describe('getBuilderHandbackTemplate', () => {
     expect(body).toContain('--kind note');
     expect(body).toContain('# Delivery report: ');
     expect(body).toContain('## Document ids');
+    expect(body).toContain('The handoff body —');
     const shortBody = body.slice(body.indexOf('The handoff body —'));
     expect(shortBody).not.toContain('## Proof of Completion');
     expect(shortBody).not.toContain('## Timing report');
