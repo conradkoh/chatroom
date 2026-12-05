@@ -9931,7 +9931,7 @@ Read the template with \`chatroom document view-template --kind coding-standards
 
 The user receives this concise reply template:
 
-Instructions (not part of the message): concise reply. Keep the structured detail in the delivery reports and cite them. Do not paste report sections, handoff XML, proofs, or placeholder text. Fill **Decisions and risks** from the delivery reports. Use the specifier report sections: Key Technical Decisions, Key Tradeoffs, Deviations, Tech Debt Observed, Unresolved Decisions, and Manual steps. Take only \`[high]\` and \`[medium]\` tech debt. Use the builder report sections: Anomalies and Blockers / questions. Use the verifier's Missing or unmet items and each specialist Escalation item. Skip a section that does not exist. write only the concise response the user should see in the opening paragraph.
+Instructions (not part of the message): concise reply. Keep the structured detail in the delivery reports and cite them. Do not paste report sections, handoff XML, proofs, or placeholder text. Fill **Decisions and risks** from the delivery reports. Use the specifier report sections: Key Technical Decisions, Key Tradeoffs, Deviations, Tech Debt Observed, Unresolved Decisions, and Manual steps. Take only \`[high]\` and \`[medium]\` tech debt. Use the builder report sections: Anomalies and Blockers / questions. Use the verifier's Missing or unmet items and each specialist Escalation item. Skip a section that does not exist. Write only the concise response the user should see in the opening paragraph.
 \`\`\`markdown
 <the concise response the user should see: the outcome in plain conversational sentences>
 
@@ -10105,7 +10105,7 @@ Read the template with \`chatroom document view-template --kind coding-standards
 
 The user receives this concise reply template:
 
-Instructions (not part of the message): concise reply. Keep the structured detail in the delivery reports and cite them. Do not paste report sections, handoff XML, proofs, or placeholder text. Fill **Decisions and risks** from the delivery reports. Use the specifier report sections: Key Technical Decisions, Key Tradeoffs, Deviations, Tech Debt Observed, Unresolved Decisions, and Manual steps. Take only \`[high]\` and \`[medium]\` tech debt. Use the builder report sections: Anomalies and Blockers / questions. Use the verifier's Missing or unmet items and each specialist Escalation item. Skip a section that does not exist. write only the concise response the user should see in the opening paragraph.
+Instructions (not part of the message): concise reply. Keep the structured detail in the delivery reports and cite them. Do not paste report sections, handoff XML, proofs, or placeholder text. Fill **Decisions and risks** from the delivery reports. Use the specifier report sections: Key Technical Decisions, Key Tradeoffs, Deviations, Tech Debt Observed, Unresolved Decisions, and Manual steps. Take only \`[high]\` and \`[medium]\` tech debt. Use the builder report sections: Anomalies and Blockers / questions. Use the verifier's Missing or unmet items and each specialist Escalation item. Skip a section that does not exist. Write only the concise response the user should see in the opening paragraph.
 \`\`\`markdown
 <the concise response the user should see: the outcome in plain conversational sentences>
 
@@ -10292,7 +10292,7 @@ Read the template with \`chatroom document view-template --kind coding-standards
 
 The user receives this concise reply template:
 
-Instructions (not part of the message): concise reply. Keep the structured detail in the delivery reports and cite them. Do not paste report sections, handoff XML, proofs, or placeholder text. Fill **Decisions and risks** from the delivery reports. Use the specifier report sections: Key Technical Decisions, Key Tradeoffs, Deviations, Tech Debt Observed, Unresolved Decisions, and Manual steps. Take only \`[high]\` and \`[medium]\` tech debt. Use the builder report sections: Anomalies and Blockers / questions. Use the verifier's Missing or unmet items and each specialist Escalation item. Skip a section that does not exist. write only the concise response the user should see in the opening paragraph.
+Instructions (not part of the message): concise reply. Keep the structured detail in the delivery reports and cite them. Do not paste report sections, handoff XML, proofs, or placeholder text. Fill **Decisions and risks** from the delivery reports. Use the specifier report sections: Key Technical Decisions, Key Tradeoffs, Deviations, Tech Debt Observed, Unresolved Decisions, and Manual steps. Take only \`[high]\` and \`[medium]\` tech debt. Use the builder report sections: Anomalies and Blockers / questions. Use the verifier's Missing or unmet items and each specialist Escalation item. Skip a section that does not exist. Write only the concise response the user should see in the opening paragraph.
 \`\`\`markdown
 <the concise response the user should see: the outcome in plain conversational sentences>
 
