@@ -33,7 +33,8 @@ export async function resolveMessageWakeTarget(
   if (!workspace) return null;
   const configuredRoles = resolved.structure.roles
     .map(({ role }) => role)
-    .filter((role) => role !== 'user');
+    // Match the plan filter and getActiveTeamMemberRoles.
+    .filter((role) => role.trim().toLowerCase() !== 'user');
   const statusRows = await ctx.db
     .query('chatroom_agentRoleStatusReadModel')
     .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))

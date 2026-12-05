@@ -246,7 +246,7 @@ describe('message wake favourites plan', () => {
         expectedTeam: plan.activeTeam!,
         reviewed: [],
       } as never)
-    ).rejects.toThrow();
+    ).rejects.toThrow(/mode.*wake|wake.*mode/i);
   });
 
   test('an empty wake returns the active assignment and no offers', async () => {

@@ -248,7 +248,12 @@ function toFavoriteApplyArgs(args: {
   mode: 'start' | 'apply';
   workspaceId?: Id<'chatroom_workspaces'> | undefined;
 }): FavoriteApplyModeArgs {
-  return toFavoritePlanArgs(args) as FavoriteApplyModeArgs;
+  if (args.mode === 'start') {
+    if (args.workspaceId !== undefined) throw new Error('Start mode does not accept a workspace');
+    return { mode: 'start' };
+  }
+  if (!args.workspaceId) throw new Error('Apply mode requires a workspace');
+  return { mode: 'apply', workspaceId: args.workspaceId };
 }
 
 /** Read-only reviewed-favourite plan for the start dialog, the message-wake dialog and the apply button. */
