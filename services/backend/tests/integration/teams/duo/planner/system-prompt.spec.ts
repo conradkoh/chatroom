@@ -412,7 +412,7 @@ describe('Duo Team > Planner > System Prompt', () => {
 
       \`\`\`
 
-      **Coding standards audit:** publish a \`coding-standards-audit\` document before code briefs. Cite \`<documentId>@<version>\` under \`## Coding standards audit\` in brief and verifier request. Use \`Not Applicable.\` if no code.
+      **Coding standards audit:** Publish a \`coding-standards-audit\` document before code briefs. Cite \`<documentId>@<version>\` under \`## Coding standards audit\` in brief and verifier request. Use \`Not Applicable.\` if no code.
 
       **Delivery reports:** When the builder hands back, collect its delivery report citation. Relay it under \`## Delivery reports\` in the verifier request. When you reply to \`user\`, read the builder delivery report. Fill \`**Decisions and risks**\` from it.
 
