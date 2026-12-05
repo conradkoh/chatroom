@@ -437,7 +437,7 @@ describe('Duo Team > Planner > System Prompt', () => {
       3. If the download is truncated, re-run with the \`--max-messages\` value the hint prints
       4. Validate commits and PRs against **all** requirements (not just the last slice)
       5. Incomplete → continue next phase or rework; **do not** hand off to user
-      6. Complete → hand off to \`user\` with a concise reply that names each requirement and its evidence
+      6. Complete → hand off to \`user\` with a concise reply that names the outcome of each requirement. Report the evidence in the message before the handoff
 
       **Role class constraint:** Role class: coordination. Editing repository files is forbidden for this role class.
 

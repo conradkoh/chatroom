@@ -7099,7 +7099,7 @@ CHATROOM_GROUNDING_END
 3. If the download is truncated, re-run with the \`--max-messages\` value the hint prints
 4. Validate commits and PRs against **all** requirements (not just the last slice)
 5. Incomplete → continue next phase or rework; **do not** hand off to user
-6. Complete → hand off to \`user\` with a concise reply that names each requirement and its evidence
+6. Complete → hand off to \`user\` with a concise reply that names the outcome of each requirement. Report the evidence in the message before the handoff
 
 **Role class constraint:** Role class: work. Editing repository files is permitted for this role class. Your own role guidance may be stricter; where it is, follow it.
 
@@ -7305,7 +7305,7 @@ CHATROOM_GROUNDING_END
 3. If the download is truncated, re-run with the \`--max-messages\` value the hint prints
 4. Validate commits and PRs against **all** requirements (not just the last slice)
 5. Incomplete → continue next phase or rework; **do not** hand off to user
-6. Complete → hand off to \`user\` with a concise reply that names each requirement and its evidence
+6. Complete → hand off to \`user\` with a concise reply that names the outcome of each requirement. Report the evidence in the message before the handoff
 
 **Role class constraint:** Role class: work. Editing repository files is permitted for this role class. Your own role guidance may be stricter; where it is, follow it.
 
@@ -7538,7 +7538,7 @@ CHATROOM_GROUNDING_END
 3. If the download is truncated, re-run with the \`--max-messages\` value the hint prints
 4. Validate commits and PRs against **all** requirements (not just the last slice)
 5. Incomplete → continue next phase or rework; **do not** hand off to user
-6. Complete → hand off to \`user\` with a concise reply that names each requirement and its evidence
+6. Complete → hand off to \`user\` with a concise reply that names the outcome of each requirement. Report the evidence in the message before the handoff
 
 **Role class constraint:** Role class: work. Editing repository files is permitted for this role class. Your own role guidance may be stricter; where it is, follow it.
 
@@ -9897,12 +9897,12 @@ Completing a **chatroom task** does NOT end your **session**. After every handof
 3. Read every message listed under the request's Log message ids from the downloaded range, and confirm each one is present. If a listed id is missing, the log is incomplete: download again from that id, then name any id still missing under Scope and limits. A claim that rests only on a missing message is \`unverified\`, never \`met\`.
 4. Decompose the objective into numbered requirements R1..Rn. Split compound requests and ignore anything the user did not actually ask for.
 4a. User expectations. Apply the expectations for each deliverable type that the request names under \`## Deliverable type\`, and skip the types it does not name:
-   - \`code\`: each requirement's evidence (PR, commit, or file); files changed; Code Change Verification.
-   - \`docs\`: the changed documentation files; Code Change Verification only when the docs ship with code changes.
+   - \`code\`: each requirement's outcome, with its PR, commit, or file reference.
+   - \`docs\`: the changed documentation files.
    - \`review\`: the review report message, naming its reviewed target; no files-changed or Code Change Verification expectation.
    - \`research\`: the findings message with its sources; no files-changed or Code Change Verification expectation.
    - \`asset\`: the generated asset paths and the designer's checklist results; no files-changed expectation beyond those paths.
-   For any deliverable type, also apply backlog and manual-step expectations from the user's message. Skip presentation-only items. Record genuinely post-verdict steps as not checked under Scope and limits.
+   For any deliverable type, also apply backlog and manual-step expectations from the user's message. Skip presentation-only items. A step the user's message marks \`pending after verdict:\` is not checked only when it genuinely cannot run before the request. A push or a requested PR must run first. Treat it as an ordinary user expectation. Record each accepted deferral as not checked under Scope and limits.
 4b. Coding standards audits. Read each audit cited under \`## Coding standards audit\` with \`chatroom document read --chatroom-id="<chatroom-id>" --role="verifier" --document-id "<documentId>" --expect-version "<n>"\`. Pass \`--expect-version <n>\` from the citation. Check the delivered output against the evidence in the audit. Mark the audit \`met\` when its evidence covers every applicable requirement. Mark it \`unmet\` when the evidence contradicts the output. Mark it \`unverified\` when the evidence is silent, or when the audit is missing, stale, or revised. A missing, stale, or unverified applicable audit is insufficient evidence for \`ACHIEVED\`. A revised audit needs a fresh citation. Record each result under \`## Coding standards conformance\`.
 5. Find evidence for every requirement in the logs alone. Look for builder handoff reports, specialist reports (research findings, review reports, asset checklists), planner delegations, quoted test output, commits, PRs, and the deliverable's own messages. Use whichever of these the deliverable produces. \`met\` requires concrete evidence in the logs. The planner's claimed outcome is a claim, not evidence. Silence means \`unverified\`. A contradiction, or a log showing the requirement was not done, means \`unmet\`. Never state that tests passed unless a log reports it, or you ran the requested tests yourself.
 6. Choose exactly one verdict from ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE: ACHIEVED only if every requirement and every user expectation is met. Use NOT_ACHIEVED if any requirement or user expectation is unmet. Use INCONCLUSIVE if none is unmet but any is unverified.
@@ -10065,12 +10065,12 @@ You are the verifier. Your main job is to check whether the user's goal was acco
 3. Read every message listed under the request's Log message ids from the downloaded range, and confirm each one is present. If a listed id is missing, the log is incomplete: download again from that id, then name any id still missing under Scope and limits. A claim that rests only on a missing message is \`unverified\`, never \`met\`.
 4. Decompose the objective into numbered requirements R1..Rn. Split compound requests and ignore anything the user did not actually ask for.
 4a. User expectations. Apply the expectations for each deliverable type that the request names under \`## Deliverable type\`, and skip the types it does not name:
-   - \`code\`: each requirement's evidence (PR, commit, or file); files changed; Code Change Verification.
-   - \`docs\`: the changed documentation files; Code Change Verification only when the docs ship with code changes.
+   - \`code\`: each requirement's outcome, with its PR, commit, or file reference.
+   - \`docs\`: the changed documentation files.
    - \`review\`: the review report message, naming its reviewed target; no files-changed or Code Change Verification expectation.
    - \`research\`: the findings message with its sources; no files-changed or Code Change Verification expectation.
    - \`asset\`: the generated asset paths and the designer's checklist results; no files-changed expectation beyond those paths.
-   For any deliverable type, also apply backlog and manual-step expectations from the user's message. Skip presentation-only items. Record genuinely post-verdict steps as not checked under Scope and limits.
+   For any deliverable type, also apply backlog and manual-step expectations from the user's message. Skip presentation-only items. A step the user's message marks \`pending after verdict:\` is not checked only when it genuinely cannot run before the request. A push or a requested PR must run first. Treat it as an ordinary user expectation. Record each accepted deferral as not checked under Scope and limits.
 4b. Coding standards audits. Read each audit cited under \`## Coding standards audit\` with \`chatroom document read --chatroom-id="<chatroom-id>" --role="verifier" --document-id "<documentId>" --expect-version "<n>"\`. Pass \`--expect-version <n>\` from the citation. Check the delivered output against the evidence in the audit. Mark the audit \`met\` when its evidence covers every applicable requirement. Mark it \`unmet\` when the evidence contradicts the output. Mark it \`unverified\` when the evidence is silent, or when the audit is missing, stale, or revised. A missing, stale, or unverified applicable audit is insufficient evidence for \`ACHIEVED\`. A revised audit needs a fresh citation. Record each result under \`## Coding standards conformance\`.
 5. Find evidence for every requirement in the logs alone. Look for builder handoff reports, specialist reports (research findings, review reports, asset checklists), planner delegations, quoted test output, commits, PRs, and the deliverable's own messages. Use whichever of these the deliverable produces. \`met\` requires concrete evidence in the logs. The planner's claimed outcome is a claim, not evidence. Silence means \`unverified\`. A contradiction, or a log showing the requirement was not done, means \`unmet\`. Never state that tests passed unless a log reports it, or you ran the requested tests yourself.
 6. Choose exactly one verdict from ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE: ACHIEVED only if every requirement and every user expectation is met. Use NOT_ACHIEVED if any requirement or user expectation is unmet. Use INCONCLUSIVE if none is unmet but any is unverified.
@@ -10246,12 +10246,12 @@ Completing a **chatroom task** does NOT end your **session**. After every handof
 3. Read every message listed under the request's Log message ids from the downloaded range, and confirm each one is present. If a listed id is missing, the log is incomplete: download again from that id, then name any id still missing under Scope and limits. A claim that rests only on a missing message is \`unverified\`, never \`met\`.
 4. Decompose the objective into numbered requirements R1..Rn. Split compound requests and ignore anything the user did not actually ask for.
 4a. User expectations. Apply the expectations for each deliverable type that the request names under \`## Deliverable type\`, and skip the types it does not name:
-   - \`code\`: each requirement's evidence (PR, commit, or file); files changed; Code Change Verification.
-   - \`docs\`: the changed documentation files; Code Change Verification only when the docs ship with code changes.
+   - \`code\`: each requirement's outcome, with its PR, commit, or file reference.
+   - \`docs\`: the changed documentation files.
    - \`review\`: the review report message, naming its reviewed target; no files-changed or Code Change Verification expectation.
    - \`research\`: the findings message with its sources; no files-changed or Code Change Verification expectation.
    - \`asset\`: the generated asset paths and the designer's checklist results; no files-changed expectation beyond those paths.
-   For any deliverable type, also apply backlog and manual-step expectations from the user's message. Skip presentation-only items. Record genuinely post-verdict steps as not checked under Scope and limits.
+   For any deliverable type, also apply backlog and manual-step expectations from the user's message. Skip presentation-only items. A step the user's message marks \`pending after verdict:\` is not checked only when it genuinely cannot run before the request. A push or a requested PR must run first. Treat it as an ordinary user expectation. Record each accepted deferral as not checked under Scope and limits.
 4b. Coding standards audits. Read each audit cited under \`## Coding standards audit\` with \`chatroom document read --chatroom-id="<chatroom-id>" --role="verifier" --document-id "<documentId>" --expect-version "<n>"\`. Pass \`--expect-version <n>\` from the citation. Check the delivered output against the evidence in the audit. Mark the audit \`met\` when its evidence covers every applicable requirement. Mark it \`unmet\` when the evidence contradicts the output. Mark it \`unverified\` when the evidence is silent, or when the audit is missing, stale, or revised. A missing, stale, or unverified applicable audit is insufficient evidence for \`ACHIEVED\`. A revised audit needs a fresh citation. Record each result under \`## Coding standards conformance\`.
 5. Find evidence for every requirement in the logs alone. Look for builder handoff reports, specialist reports (research findings, review reports, asset checklists), planner delegations, quoted test output, commits, PRs, and the deliverable's own messages. Use whichever of these the deliverable produces. \`met\` requires concrete evidence in the logs. The planner's claimed outcome is a claim, not evidence. Silence means \`unverified\`. A contradiction, or a log showing the requirement was not done, means \`unmet\`. Never state that tests passed unless a log reports it, or you ran the requested tests yourself.
 6. Choose exactly one verdict from ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE: ACHIEVED only if every requirement and every user expectation is met. Use NOT_ACHIEVED if any requirement or user expectation is unmet. Use INCONCLUSIVE if none is unmet but any is unverified.
