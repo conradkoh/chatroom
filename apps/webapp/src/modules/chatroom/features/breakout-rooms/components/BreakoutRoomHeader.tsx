@@ -26,7 +26,8 @@ export interface BreakoutRoomHeaderProps {
 /**
  * The breakout room header. Left is the parent link, centre the read-only room name and
  * status, right the restart action (stopped/failed only) and the room-actions menu
- * (never in a retired room). Restart and retire failures land inline, never in a toast.
+ * (never in a retired room). Restart is icon-only below `sm`. Restart and retire failures land
+ * inline, never in a toast.
  */
 // fallow-ignore-next-line complexity
 export function BreakoutRoomHeader({
@@ -117,13 +118,14 @@ export function BreakoutRoomHeader({
           <button
             type="button"
             data-testid="breakout-header-restart"
+            aria-label="Restart room"
             onClick={onRestart}
             disabled={restartDisabledReason !== null}
             title={restartDisabledReason ?? 'Restart room'}
-            className={BREAKOUT_ROOM_ACTION_CLASS}
+            className={`${BREAKOUT_ROOM_ACTION_CLASS} max-sm:w-8 max-sm:justify-center max-sm:px-0`}
           >
             <RotateCw size={12} aria-hidden />
-            Restart room
+            <span className="hidden sm:inline">Restart room</span>
           </button>
         ) : null}
 
