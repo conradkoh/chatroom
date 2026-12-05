@@ -356,4 +356,48 @@ describe('StartWithFavoritesDialog', () => {
 
     expect(screen.queryByTestId('start-favourites-dialog')).toBeNull();
   });
+
+  describe('message context', () => {
+    it('shows message copy and reassurance', () => {
+      renderDialog({ context: 'message' });
+      expect(screen.getByText('Send with your favourite models?')).toBeInTheDocument();
+      expect(screen.getByTestId('start-favourites-cancel')).toHaveTextContent('Cancel');
+      expect(screen.getByTestId('start-favourites-current')).toHaveTextContent('Send with current');
+      expect(screen.getByTestId('start-favourites-use')).toHaveTextContent('Use favourites & send');
+      expect(
+        screen.getByText(
+          'Your message is not sent until you choose. Cancel keeps it in the composer.'
+        )
+      ).toBeInTheDocument();
+      expect(screen.getByText(/1 agent starts when you send this message\./)).toBeInTheDocument();
+    });
+
+    it('counts all message wake offers in the intro', () => {
+      renderDialog({ context: 'message', offers: [offer(), offer({ role: 'specifier' })] });
+      expect(screen.getByText(/2 agents start when you send this message\./)).toBeInTheDocument();
+    });
+
+    it('uses send labels while saving and starts the message after partial apply failure', () => {
+      const { rerender } = renderDialog({ context: 'message', phase: 'applying' });
+      expect(screen.getByTestId('start-favourites-use')).toHaveTextContent('Saving favourites…');
+      rerender(
+        <StartWithFavoritesDialog
+          {...makeProps({
+            context: 'message',
+            phase: 'apply-error',
+            failures: [
+              {
+                role: 'builder',
+                workspaceId: WS_1,
+                workspaceLabel: 'host-a:/repo',
+                message: 'unavailable',
+              },
+            ],
+          })}
+        />
+      );
+      expect(screen.getByTestId('start-favourites-start-anyway')).toHaveTextContent('Send anyway');
+      expect(screen.getByText(/Your message is not sent yet\./)).toBeInTheDocument();
+    });
+  });
 });

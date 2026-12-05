@@ -15,14 +15,23 @@ vi.mock('../workspace/hooks/useWorkspaceFileUpload', () => ({
   useWorkspaceFileUpload: () => ({ uploadFile: mockUploadFile }),
 }));
 
+vi.mock('convex/react', () => ({
+  useConvex: () => ({ query: async () => ({ activeTeam: null, workspaceCount: 0, offers: [] }) }),
+}));
+
 vi.mock('convex-helpers/react/sessions', () => ({
   useSessionMutation: () => mockSendMessage,
+  useSessionId: () => ['test-session'],
 }));
 
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
   api: {
     messages: {
       sendMessage: 'messages:sendMessage',
+    },
+    agents: {
+      getAgentFavoritePlan: 'agents:getAgentFavoritePlan',
+      applyTopAgentFavorites: 'agents:applyTopAgentFavorites',
     },
   },
 }));
