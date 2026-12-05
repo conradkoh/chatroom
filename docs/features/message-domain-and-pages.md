@@ -207,7 +207,7 @@ Surviving message endpoints in `services/backend/convex/messages.ts`:
 - `messages.listQueued`
 - `messages.enqueueMessageAtFront`
 - `messages.updateQueuedMessageEnvelope`
-- `messages.updateQueuedMessageConversationMode`
+- `messages.updateQueuedMessageConversationMode` — Deprecated compatibility endpoint for older clients; mode does not select delivery templates.
 - `messages.deleteUserMessageOrTask`
 - `messages.updateUserMessageOrTask`
 - `messages.claimMessage`
