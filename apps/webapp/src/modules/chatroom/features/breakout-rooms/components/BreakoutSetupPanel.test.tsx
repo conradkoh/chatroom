@@ -131,7 +131,7 @@ describe('BreakoutSetupPanel', () => {
     expect(screen.getByRole('button', { name: 'Restart room' })).toBeInTheDocument();
   });
 
-  it('shows the copyable credential command and refresh action', () => {
+  it('shows the unconfigured provider command and refresh action', () => {
     renderPanel({
       lifecycle: 'failed',
       displayStatus: 'failed',
@@ -141,10 +141,36 @@ describe('BreakoutSetupPanel', () => {
         occurredAt: 1,
       },
     });
-    expect(screen.getByText('chatroom machine breakout-credential set')).toBeInTheDocument();
+    expect(
+      screen.getByText('chatroom machine breakout-credential set --provider opencode')
+    ).toBeInTheDocument();
+    expect(screen.queryByText('chatroom machine breakout-credential set')).toBeNull();
+    expect(screen.getByTestId('breakout-credential-command-opencode')).toBeInTheDocument();
     expect(screen.getByTitle('Copy Command')).toBeInTheDocument();
     expect(screen.getByText('Refresh capabilities')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Restart room' })).toBeInTheDocument();
+  });
+
+  it('shows a command for each unconfigured provider', () => {
+    mocks.availability = availability({
+      credentials: { anthropic: { configured: false }, opencode: { configured: false } },
+    });
+    renderPanel({
+      lifecycle: 'failed',
+      displayStatus: 'failed',
+      lifecycleError: {
+        code: 'BREAKOUT_HARNESS_CREDENTIAL_MISSING',
+        message: 'missing',
+        occurredAt: 1,
+      },
+    });
+
+    expect(screen.getByText('chatroom machine breakout-credential set')).toBeInTheDocument();
+    expect(
+      screen.getByText('chatroom machine breakout-credential set --provider opencode')
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('breakout-credential-command-anthropic')).toBeInTheDocument();
+    expect(screen.getByTestId('breakout-credential-command-opencode')).toBeInTheDocument();
   });
 
   it('opens the parent to free capacity', () => {

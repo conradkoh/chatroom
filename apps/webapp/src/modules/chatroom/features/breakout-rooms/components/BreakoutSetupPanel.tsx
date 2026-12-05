@@ -1,6 +1,9 @@
 'use client';
 
-import { isBreakoutProvisioningStalled } from '@workspace/backend/src/domain/entities/breakout-room';
+import {
+  BREAKOUT_PROVIDERS,
+  isBreakoutProvisioningStalled,
+} from '@workspace/backend/src/domain/entities/breakout-room';
 import { RotateCw } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 
@@ -26,8 +29,6 @@ import { BREAKOUT_STATUS_DOT_BASE } from '../lib/breakoutStatusDisplay';
 
 import { InlineFeedback } from '@/components/inline-feedback';
 import { Button } from '@/components/ui/button';
-
-const CREDENTIAL_COMMAND = 'chatroom machine breakout-credential set';
 
 const SETUP_DOT: Record<'starting' | 'stalled' | 'failed' | 'machine_offline', string> = {
   starting: 'bg-chatroom-status-info animate-chatroom-status-pulse',
@@ -190,17 +191,25 @@ function SetupRemedyActions({
           />
         </div>
       ) : null}
-      {remedy === 'store_credential' ? (
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <code className="break-all border border-chatroom-border bg-chatroom-bg-tertiary px-2 py-1.5 font-mono text-xs text-chatroom-status-success">
-            {CREDENTIAL_COMMAND}
-          </code>
-          <CopyButton
-            text={CREDENTIAL_COMMAND}
-            label="Command"
-            copiedLabel="Copied"
-            variant="compact"
-          />
+      {remedy === 'store_credential' && availability ? (
+        <div className="space-y-2 min-w-0">
+          {BREAKOUT_PROVIDERS.filter(
+            (provider) => !availability.credentials[provider].configured
+          ).map((provider) => {
+            const command = availability.credentialCommands[provider];
+            return (
+              <div
+                key={provider}
+                data-testid={`breakout-credential-command-${provider}`}
+                className="flex min-w-0 flex-wrap items-center gap-2"
+              >
+                <code className="break-all border border-chatroom-border bg-chatroom-bg-tertiary px-2 py-1.5 font-mono text-xs text-chatroom-status-success">
+                  {command}
+                </code>
+                <CopyButton text={command} label="Command" copiedLabel="Copied" variant="compact" />
+              </div>
+            );
+          })}
         </div>
       ) : null}
       {remedy === 'free_capacity' ? (
