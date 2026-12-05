@@ -908,7 +908,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
     .description('Print the document template (static; no chatroom required)')
     .requiredOption(
       '--kind <kind>',
-      'Document kind (prd prints the PRD skeleton; other kinds print the kind header)'
+      'Document kind (prd and coding-standards-audit print skeletons; other kinds print the kind header)'
     )
     .option('--chatroom-id <id>', 'Ignored (accepted for copy-paste compatibility)')
     .option('--role <role>', 'Ignored (accepted for copy-paste compatibility)')
@@ -924,7 +924,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
     .requiredOption('--role <role>', 'Your role')
     .option(
       '--kind <kind>',
-      'Document kind: prd, design, ux-design, research, review, note (default: the kind your role owns)'
+      'Document kind: prd, design, ux-design, research, review, note, coding-standards-audit (default: the kind your role owns)'
     )
     .requiredOption('--from-file <path>', 'Markdown file to publish, or - to read stdin')
     .option('--filename <filename>', 'Display filename (default: <kind>.md)')
@@ -1035,7 +1035,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
     .option('--role <role>', 'Accepted for compatibility; listing documents does not need it')
     .option(
       '--kind <kind>',
-      'Only documents of this kind: prd, design, ux-design, research, review, note'
+      'Only documents of this kind: prd, design, ux-design, research, review, note, coding-standards-audit'
     )
     .option('--limit <n>', 'Maximum rows to print (the backend caps it at 100)')
     .action(

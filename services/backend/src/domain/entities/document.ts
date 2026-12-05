@@ -21,7 +21,15 @@ import { v } from 'convex/values';
 import { toLiteralValidators } from './_shared/v-literals-of';
 
 /** Publishable document kinds (stored in `chatroom_artifacts.kind`). */
-export const DOCUMENT_KINDS = ['prd', 'design', 'ux-design', 'research', 'review', 'note'] as const;
+export const DOCUMENT_KINDS = [
+  'prd',
+  'design',
+  'ux-design',
+  'research',
+  'review',
+  'note',
+  'coding-standards-audit',
+] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 
 /** Argument/schema validator derived from DOCUMENT_KINDS, with literal types preserved. */
@@ -42,6 +50,14 @@ export const DOCUMENT_AUTHORS: Record<DocumentKind, readonly string[]> = {
   research: ['researcher', 'triage'],
   review: ['reviewer', 'verifier'],
   note: [ANY_AGENT_ROLE],
+  'coding-standards-audit': [
+    'architect',
+    'prompt-engineer',
+    'planner',
+    'specifier',
+    'builder',
+    'solo',
+  ],
 };
 
 /** The kind a role publishes by default; roles with no owned kind publish `note`. */

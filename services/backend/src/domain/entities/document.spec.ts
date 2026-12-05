@@ -53,6 +53,9 @@ describe('DOCUMENT_AUTHORS', () => {
     ['note', 'specifier'],
     ['note', 'builder'],
     ['note', 'planner'],
+    ...(['architect', 'prompt-engineer', 'planner', 'specifier', 'builder', 'solo'] as const).map(
+      (role) => ['coding-standards-audit', role] as const
+    ),
   ];
   it.each(allowed)('lets %s be published by %s', (kind, role) => {
     expect(isDocumentAuthor(kind, role)).toBe(true);
@@ -69,6 +72,9 @@ describe('DOCUMENT_AUTHORS', () => {
     ['review', 'researcher'],
     ['note', 'user'],
     ['note', ''],
+    ...(['verifier', 'reviewer', 'researcher', 'coordinator', 'user', ''] as const).map(
+      (role) => ['coding-standards-audit', role] as const
+    ),
   ];
   it.each(refused)('refuses %s for %s', (kind, role) => {
     expect(isDocumentAuthor(kind, role)).toBe(false);
