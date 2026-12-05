@@ -123,11 +123,11 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
   handoffCommandGroup
     .command('view-template')
     .description(
-      'Print the handoff template for one sender → recipient pair in one conversation mode (requires --from, --to, and --mode)'
+      'Print the handoff template for one sender → recipient pair (requires --from and --to)'
     )
     .option('--from <role>', 'Sending role (the role that runs the handoff)')
     .option('--to <role>', 'Receiving role (the --next-role of the handoff)')
-    .option('--mode <mode>', 'Conversation mode: chat | code (required)')
+    .option('--mode <mode>', 'Deprecated; ignored')
     .option('--team-id <teamId>', 'Team id (solo, duo, trio); defaults to duo')
     // --role / --next-role stay declared on the handoff group: when present they
     // are forwarded as legacy flags so the backend can emit the rewritten command.
@@ -155,11 +155,11 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
   handoffCommandGroup
     .command('list-templates')
     .description(
-      'Show the pair descriptor and handoff template for one sender → recipient pair in one conversation mode (requires --from, --to, and --mode; static, no chatroom required)'
+      'Show the pair descriptor and handoff template for one sender → recipient pair (requires --from and --to; static, no chatroom required)'
     )
     .option('--from <role>', 'Sending role (the role that runs the handoff)')
     .option('--to <role>', 'Receiving role (the --next-role of the handoff)')
-    .option('--mode <mode>', 'Conversation mode: chat | code (required)')
+    .option('--mode <mode>', 'Deprecated; ignored')
     .option('--team-id <teamId>', 'Team id (solo, duo, trio); defaults to duo')
     // --role / --next-role stay declared on the handoff group: when present they
     // are forwarded as legacy flags so the backend can emit the rewritten command.
