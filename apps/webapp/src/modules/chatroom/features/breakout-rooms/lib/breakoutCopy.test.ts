@@ -1,3 +1,4 @@
+import { BREAKOUT_LIFECYCLE_ERROR_CODES } from '@workspace/backend/src/domain/entities/breakout-room';
 import { ConvexError } from 'convex/values';
 import { describe, expect, it } from 'vitest';
 
@@ -27,7 +28,11 @@ import {
   stageElapsedCopy,
   stalledReasonCopy,
 } from './breakoutCopy';
-import type { BreakoutAvailability, BreakoutRoomRow } from './breakoutCopy';
+import type {
+  BreakoutAvailability,
+  BreakoutLifecycleRemedy,
+  BreakoutRoomRow,
+} from './breakoutCopy';
 
 const MACHINE = 'laptop-m2';
 const CAP_INPUT = {
@@ -244,35 +249,33 @@ describe('lifecycleErrorCopy', () => {
 });
 
 describe('setup copy', () => {
-  it('maps every lifecycle code to its remedy', () => {
-    expect([
-      lifecycleErrorRemedy('BREAKOUT_SEED_FAILED'),
-      lifecycleErrorRemedy('BREAKOUT_IMAGE_UNAVAILABLE'),
-      lifecycleErrorRemedy('BREAKOUT_CONTAINER_START_FAILED'),
-      lifecycleErrorRemedy('BREAKOUT_CONTAINER_NAME_CONFLICT'),
-      lifecycleErrorRemedy('BREAKOUT_GATEWAY_UNAVAILABLE'),
-      lifecycleErrorRemedy('BREAKOUT_DOCKER_NOT_READY'),
-      lifecycleErrorRemedy('BREAKOUT_HARNESS_CREDENTIAL_MISSING'),
-      lifecycleErrorRemedy('BREAKOUT_RUNNING_CAP_REACHED'),
-      lifecycleErrorRemedy(undefined),
-      lifecycleErrorRemedy('UNKNOWN'),
-    ]).toEqual([
-      'retry',
-      'check_image',
-      'retry',
-      'remove_container',
-      'retry',
-      'fix_docker',
-      'store_credential',
-      'free_capacity',
-      'retry',
-      'retry',
-    ]);
-    expect(lifecycleErrorCopy('BREAKOUT_DOCKER_NOT_READY')).not.toBe(LIFECYCLE_ERROR_FALLBACK);
-    expect(lifecycleErrorCopy('BREAKOUT_HARNESS_CREDENTIAL_MISSING')).not.toBe(
-      LIFECYCLE_ERROR_FALLBACK
-    );
-    expect(lifecycleErrorCopy('BREAKOUT_RUNNING_CAP_REACHED')).not.toBe(LIFECYCLE_ERROR_FALLBACK);
+  const EXPECTED_REMEDY: Record<
+    (typeof BREAKOUT_LIFECYCLE_ERROR_CODES)[number],
+    BreakoutLifecycleRemedy
+  > = {
+    BREAKOUT_SEED_FAILED: 'retry',
+    BREAKOUT_IMAGE_UNAVAILABLE: 'check_image',
+    BREAKOUT_CONTAINER_START_FAILED: 'retry',
+    BREAKOUT_CONTAINER_NAME_CONFLICT: 'remove_container',
+    BREAKOUT_GATEWAY_UNAVAILABLE: 'retry',
+    BREAKOUT_DOCKER_NOT_READY: 'fix_docker',
+    BREAKOUT_HARNESS_CREDENTIAL_MISSING: 'store_credential',
+    BREAKOUT_RUNNING_CAP_REACHED: 'free_capacity',
+  };
+
+  const FALLBACK_COPY_CODES: readonly string[] = [
+    'BREAKOUT_GATEWAY_UNAVAILABLE', // The design keeps gateway and future codes on retry fallback copy.
+  ];
+
+  it('maps every lifecycle code to a remedy and copy', () => {
+    for (const code of BREAKOUT_LIFECYCLE_ERROR_CODES) {
+      expect(lifecycleErrorRemedy(code)).toBe(EXPECTED_REMEDY[code]);
+      if (!FALLBACK_COPY_CODES.includes(code)) {
+        expect(lifecycleErrorCopy(code)).not.toBe(LIFECYCLE_ERROR_FALLBACK);
+      }
+    }
+    expect(lifecycleErrorRemedy(undefined)).toBe('retry');
+    expect(lifecycleErrorRemedy('UNKNOWN')).toBe('retry');
   });
 
   it('renders headline and failure-stage copy', () => {
