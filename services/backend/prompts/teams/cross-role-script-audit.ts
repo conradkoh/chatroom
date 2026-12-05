@@ -123,7 +123,6 @@ export const RECIPIENT_CONTEXT_EXPECTATIONS: Readonly<Record<string, RecipientCo
           '## Test seams',
           '## Verification flags',
           '## Coding standards audit',
-          '## Delivery reports',
         ],
       },
     },
@@ -207,6 +206,7 @@ export const RECIPIENT_CONTEXT_EXPECTATIONS: Readonly<Record<string, RecipientCo
         '*': [
           '## Round',
           '## Coding standards audit',
+          '## Delivery reports',
           '## Deliverable type',
           '## User message id',
           '## Log message ids',

@@ -40,4 +40,12 @@ describe('delivery report handoffs', () => {
       expect(shortBody).toContain('delivered | partial | blocked');
     }
   });
+
+  test.each([
+    ['trio', 'coordinator'],
+    ['duo', 'planner'],
+    ['solo', 'solo'],
+  ])('%s %s verifier request relays delivery reports', (teamId, fromRole) => {
+    expect(render(teamId, fromRole, 'verifier')).toContain('## Delivery reports');
+  });
 });

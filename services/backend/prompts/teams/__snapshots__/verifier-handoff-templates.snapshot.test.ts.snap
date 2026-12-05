@@ -6,10 +6,10 @@ exports[`verifier handoff template snapshots > 'duo' 'planner' → 'verifier' re
 
 Handoff template \`planner\` → \`verifier\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
 
-Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It runs no test the user did not ask for, and never builds, lints, or edits; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. Request this review whenever the task produced a deliverable (code, docs, review, research, or asset). Read each \`coding-standards-audit\` document you cite and check the delivered output against its evidence. A missing, stale, or unverified applicable audit is insufficient evidence for \`ACHIEVED\`. A revised audit needs a fresh citation. Finish every other user-required step first (for example a push, or a PR the user asked for). Record its command and result in a message listed under Log message ids. Some steps can only follow the verdict. For example, backlog \`chatroom backlog mark-for-review\` for an attached backlog item goes under Known gaps as \`pending after verdict: <step>\`. The verifier does not count it as unmet or unverified.
+Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It runs no test the user did not ask for, and never builds, lints, or edits; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. Request this review whenever the task produced a deliverable (code, docs, review, research, or asset). Read each \`coding-standards-audit\` document you cite and check the delivered output against its evidence. A missing, stale, or unverified applicable audit is insufficient evidence for \`ACHIEVED\`. A revised audit needs a fresh citation. List each delivery report under \`## Delivery reports\`. The verifier reads each report by id. Finish every other user-required step first (for example a push, or a PR the user asked for). Record its command and result in a message listed under Log message ids. Some steps can only follow the verdict. For example, backlog \`chatroom backlog mark-for-review\` for an attached backlog item goes under Known gaps as \`pending after verdict: <step>\`. The verifier does not count it as unmet or unverified.
 
-Evidence to record for each deliverable type you name, in a message before you send this request, and list that message under Log message ids:
-- \`code\`: commit hashes; pushed and clean-tree evidence (a push result, or a clean \`git status\`, quoted in a message); the PR URL when a PR was raised; typecheck, lint, and test results quoted in a message
+Record the evidence for each deliverable type you name before this request. Record it in a message or under \`## Delivery reports\`. List that message under Log message ids:
+- \`code\`: commit hashes; pushed and clean-tree evidence (a push result, or a clean \`git status\`, quoted in a message or under \`## Delivery reports\`); the PR URL when a PR was raised; typecheck, lint, and test results quoted in a message or under \`## Delivery reports\`
 - \`docs\`: the changed documentation file paths; commit and push evidence when the docs are tracked in the repository; the PR URL when a PR was raised
 - \`review\`: the review report message, naming the reviewed target (commit range, PR, or file list) and each finding
 - \`research\`: the findings message that answers each research question, with its sources (URLs, file paths, or message ids)
@@ -23,6 +23,9 @@ The verdict returns to \`planner\`.
 ## Coding standards audit
 Relay each applicable \`coding-standards-audit\` citation as \`<documentId>@<version> — <role> — <what it covers>\`, or write exactly \`Not Applicable.\` when the work produces no code.
 
+## Delivery reports
+Relay each delivery report citation you received as \`<documentId>@<version> — <role> — <what it covers>\`. Write \`None.\` only when you received no report.
+
 ## Deliverable type
 <code | docs | review | research | asset; comma-separated when the work produced more than one>
 
@@ -30,7 +33,7 @@ Relay each applicable \`coding-standards-audit\` citation as \`<documentId>@<ver
 <id of the user's last message: the origin message id of the user task, or from the \`[latest]\` row of \`chatroom messages pages\`>
 
 ## Log message ids
-<one per line as \`<message id> — <sender role> — <what it shows>\`: every message that carries the claimed work, in order: builder and specialist handoff reports, the reviewer report, and the evidence messages for each deliverable type; or exactly \`None beyond the user message.\`>
+<one per line as \`<message id> — <sender role> — <what it shows>\`: every message that carries the claimed work, in order: builder and specialist handoff messages, the reviewer report, and the evidence messages for each deliverable type; or exactly \`None beyond the user message.\`>
 
 ## Requested test runs
 <the test commands the user explicitly asked for, one per line, or exactly \`None requested.\`>
@@ -39,7 +42,7 @@ Relay each applicable \`coding-standards-audit\` citation as \`<documentId>@<ver
 <requirement-by-requirement what you believe is complete>
 
 ## Evidence pointers
-<the evidence for each deliverable type named above, as quoted in the messages listed under Log message ids>
+<the evidence for each deliverable type named above, as quoted in the messages listed under Log message ids or under \`## Delivery reports\`>
 
 ## Known gaps
 <anything incomplete, including each \`pending after verdict: <step>\` line, or exactly \`None.\`>
@@ -133,10 +136,10 @@ exports[`verifier handoff template snapshots > 'solo' 'solo' → 'verifier' rend
 
 Handoff template \`solo\` → \`verifier\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
 
-Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It runs no test the user did not ask for, and never builds, lints, or edits; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. Request this review whenever the task produced a deliverable (code, docs, review, research, or asset). Read each \`coding-standards-audit\` document you cite and check the delivered output against its evidence. A missing, stale, or unverified applicable audit is insufficient evidence for \`ACHIEVED\`. A revised audit needs a fresh citation. Finish every other user-required step first (for example a push, or a PR the user asked for). Record its command and result in a message listed under Log message ids. Some steps can only follow the verdict. For example, backlog \`chatroom backlog mark-for-review\` for an attached backlog item goes under Known gaps as \`pending after verdict: <step>\`. The verifier does not count it as unmet or unverified.
+Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It runs no test the user did not ask for, and never builds, lints, or edits; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. Request this review whenever the task produced a deliverable (code, docs, review, research, or asset). Read each \`coding-standards-audit\` document you cite and check the delivered output against its evidence. A missing, stale, or unverified applicable audit is insufficient evidence for \`ACHIEVED\`. A revised audit needs a fresh citation. List each delivery report under \`## Delivery reports\`. The verifier reads each report by id. Finish every other user-required step first (for example a push, or a PR the user asked for). Record its command and result in a message listed under Log message ids. Some steps can only follow the verdict. For example, backlog \`chatroom backlog mark-for-review\` for an attached backlog item goes under Known gaps as \`pending after verdict: <step>\`. The verifier does not count it as unmet or unverified.
 
-Evidence to record for each deliverable type you name, in a message before you send this request, and list that message under Log message ids:
-- \`code\`: commit hashes; pushed and clean-tree evidence (a push result, or a clean \`git status\`, quoted in a message); the PR URL when a PR was raised; typecheck, lint, and test results quoted in a message
+Record the evidence for each deliverable type you name before this request. Record it in a message or under \`## Delivery reports\`. List that message under Log message ids:
+- \`code\`: commit hashes; pushed and clean-tree evidence (a push result, or a clean \`git status\`, quoted in a message or under \`## Delivery reports\`); the PR URL when a PR was raised; typecheck, lint, and test results quoted in a message or under \`## Delivery reports\`
 - \`docs\`: the changed documentation file paths; commit and push evidence when the docs are tracked in the repository; the PR URL when a PR was raised
 - \`review\`: the review report message, naming the reviewed target (commit range, PR, or file list) and each finding
 - \`research\`: the findings message that answers each research question, with its sources (URLs, file paths, or message ids)
@@ -150,6 +153,9 @@ The verdict returns to \`solo\`.
 ## Coding standards audit
 Relay each applicable \`coding-standards-audit\` citation as \`<documentId>@<version> — <role> — <what it covers>\`, or write exactly \`Not Applicable.\` when the work produces no code.
 
+## Delivery reports
+Relay each delivery report citation you received as \`<documentId>@<version> — <role> — <what it covers>\`. Write \`None.\` only when you received no report.
+
 ## Deliverable type
 <code | docs | review | research | asset; comma-separated when the work produced more than one>
 
@@ -157,7 +163,7 @@ Relay each applicable \`coding-standards-audit\` citation as \`<documentId>@<ver
 <id of the user's last message: the origin message id of the user task, or from the \`[latest]\` row of \`chatroom messages pages\`>
 
 ## Log message ids
-<one per line as \`<message id> — <sender role> — <what it shows>\`: every message that carries the claimed work, in order: builder and specialist handoff reports, the reviewer report, and the evidence messages for each deliverable type; or exactly \`None beyond the user message.\`>
+<one per line as \`<message id> — <sender role> — <what it shows>\`: every message that carries the claimed work, in order: builder and specialist handoff messages, the reviewer report, and the evidence messages for each deliverable type; or exactly \`None beyond the user message.\`>
 
 ## Requested test runs
 <the test commands the user explicitly asked for, one per line, or exactly \`None requested.\`>
@@ -166,7 +172,7 @@ Relay each applicable \`coding-standards-audit\` citation as \`<documentId>@<ver
 <requirement-by-requirement what you believe is complete>
 
 ## Evidence pointers
-<the evidence for each deliverable type named above, as quoted in the messages listed under Log message ids>
+<the evidence for each deliverable type named above, as quoted in the messages listed under Log message ids or under \`## Delivery reports\`>
 
 ## Known gaps
 <anything incomplete, including each \`pending after verdict: <step>\` line, or exactly \`None.\`>
@@ -260,10 +266,10 @@ exports[`verifier handoff template snapshots > 'trio' 'coordinator' → 'verifie
 
 Handoff template \`coordinator\` → \`verifier\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
 
-Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It runs no test the user did not ask for, and never builds, lints, or edits; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. Request this review whenever the task produced a deliverable (code, docs, review, research, or asset). Read each \`coding-standards-audit\` document you cite and check the delivered output against its evidence. A missing, stale, or unverified applicable audit is insufficient evidence for \`ACHIEVED\`. A revised audit needs a fresh citation. Finish every other user-required step first (for example a push, or a PR the user asked for). Record its command and result in a message listed under Log message ids. Some steps can only follow the verdict. For example, backlog \`chatroom backlog mark-for-review\` for an attached backlog item goes under Known gaps as \`pending after verdict: <step>\`. The verifier does not count it as unmet or unverified.
+Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It runs no test the user did not ask for, and never builds, lints, or edits; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. Request this review whenever the task produced a deliverable (code, docs, review, research, or asset). Read each \`coding-standards-audit\` document you cite and check the delivered output against its evidence. A missing, stale, or unverified applicable audit is insufficient evidence for \`ACHIEVED\`. A revised audit needs a fresh citation. List each delivery report under \`## Delivery reports\`. The verifier reads each report by id. Finish every other user-required step first (for example a push, or a PR the user asked for). Record its command and result in a message listed under Log message ids. Some steps can only follow the verdict. For example, backlog \`chatroom backlog mark-for-review\` for an attached backlog item goes under Known gaps as \`pending after verdict: <step>\`. The verifier does not count it as unmet or unverified.
 
-Evidence to record for each deliverable type you name, in a message before you send this request, and list that message under Log message ids:
-- \`code\`: commit hashes; pushed and clean-tree evidence (a push result, or a clean \`git status\`, quoted in a message); the PR URL when a PR was raised; typecheck, lint, and test results quoted in a message
+Record the evidence for each deliverable type you name before this request. Record it in a message or under \`## Delivery reports\`. List that message under Log message ids:
+- \`code\`: commit hashes; pushed and clean-tree evidence (a push result, or a clean \`git status\`, quoted in a message or under \`## Delivery reports\`); the PR URL when a PR was raised; typecheck, lint, and test results quoted in a message or under \`## Delivery reports\`
 - \`docs\`: the changed documentation file paths; commit and push evidence when the docs are tracked in the repository; the PR URL when a PR was raised
 - \`review\`: the review report message, naming the reviewed target (commit range, PR, or file list) and each finding
 - \`research\`: the findings message that answers each research question, with its sources (URLs, file paths, or message ids)
@@ -277,6 +283,9 @@ The verdict returns to \`coordinator\`.
 ## Coding standards audit
 Relay each applicable \`coding-standards-audit\` citation as \`<documentId>@<version> — <role> — <what it covers>\`, or write exactly \`Not Applicable.\` when the work produces no code.
 
+## Delivery reports
+Relay each delivery report citation you received as \`<documentId>@<version> — <role> — <what it covers>\`. Write \`None.\` only when you received no report.
+
 ## Deliverable type
 <code | docs | review | research | asset; comma-separated when the work produced more than one>
 
@@ -284,7 +293,7 @@ Relay each applicable \`coding-standards-audit\` citation as \`<documentId>@<ver
 <id of the user's last message: the origin message id of the user task, or from the \`[latest]\` row of \`chatroom messages pages\`>
 
 ## Log message ids
-<one per line as \`<message id> — <sender role> — <what it shows>\`: every message that carries the claimed work, in order: builder and specialist handoff reports, the reviewer report, and the evidence messages for each deliverable type; or exactly \`None beyond the user message.\`>
+<one per line as \`<message id> — <sender role> — <what it shows>\`: every message that carries the claimed work, in order: builder and specialist handoff messages, the reviewer report, and the evidence messages for each deliverable type; or exactly \`None beyond the user message.\`>
 
 ## Requested test runs
 <the test commands the user explicitly asked for, one per line, or exactly \`None requested.\`>
@@ -293,7 +302,7 @@ Relay each applicable \`coding-standards-audit\` citation as \`<documentId>@<ver
 <requirement-by-requirement what you believe is complete>
 
 ## Evidence pointers
-<the evidence for each deliverable type named above, as quoted in the messages listed under Log message ids>
+<the evidence for each deliverable type named above, as quoted in the messages listed under Log message ids or under \`## Delivery reports\`>
 
 ## Known gaps
 <anything incomplete, including each \`pending after verdict: <step>\` line, or exactly \`None.\`>
