@@ -65,6 +65,7 @@ function getSpecifierBriefGuidelines(): string {
 - Specialist decisions arrive as cited documents: read each one before you brief and translate it into file-level instructions for the builder.
 - Because there is no second pass, cover edge cases, ordering, and the verification the package needs in this one brief. The coordinator owns regrouping and rework.
 - When the package plans code, publish a \`coding-standards-audit\` document before the brief. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\` in the brief and the package report. Relay the builder's audit citation in the package report. Write exactly \`Not Applicable.\` there when the package plans no code.
+- Publish the package report as a \`note\` delivery report before the hand-back. Relay the builder delivery report citation under \`## Delivery reports\`.
 - A builder round trip is slow and breaks your prompt cache; one complete brief is cheaper than several partial ones.`;
 }
 
