@@ -20,6 +20,7 @@ import {
 import { BACKEND_ERROR_CODES, type BackendError } from '../config/errorCodes';
 import { requireMachineOwner } from './auth/cli/machineAccess';
 import {
+  isBreakoutProvisioningStalled,
   breakoutCredentialKindValidator,
   breakoutProviderValidator,
   type BreakoutProvider,
@@ -125,7 +126,7 @@ export const updateBreakoutRoomRetire = mutation({
   },
 });
 
-/** Re-provision a failed or stopped room under a new generation. Same gate as create. */
+/** Re-provision a failed, stopped or stalled room under a new generation. Same gate as create. */
 export const updateBreakoutRoomRestart = mutation({
   args: { ...SessionIdArg, chatroomId: v.id('chatroom_rooms') },
   // fallow-ignore-next-line complexity
@@ -138,10 +139,12 @@ export const updateBreakoutRoomRestart = mutation({
         'This breakout room is retired.'
       );
     }
-    if (row.lifecycle !== 'failed' && row.lifecycle !== 'stopped') {
+    const now = Date.now();
+    const stalled = isBreakoutProvisioningStalled(row, now);
+    if (row.lifecycle !== 'failed' && row.lifecycle !== 'stopped' && !stalled) {
       throw breakoutError(
         BACKEND_ERROR_CODES.INVALID_STATE,
-        `Only a failed or stopped breakout room can be restarted (current state: ${row.lifecycle}).`
+        `Only a failed, stopped or stalled breakout room can be restarted (current state: ${row.lifecycle}).`
       );
     }
     const parent = await ctx.db.get('chatroom_rooms', row.parentChatroomId);
@@ -157,9 +160,12 @@ export const updateBreakoutRoomRestart = mutation({
       ownerId: session.userId,
     });
     // The room's clone and container live on its own machine, so it must still be the seed machine.
-    assertBreakoutAvailable(availability, { intent: 'restart', requestedMachineId: row.machineId });
+    assertBreakoutAvailable(availability, {
+      intent: 'restart',
+      requestedMachineId: row.machineId,
+      selfCountedAsRunning: row.lifecycle === 'provisioning',
+    });
 
-    const now = Date.now();
     const generation = row.runtimeGeneration + 1;
     await ctx.db.patch('chatroom_breakoutRooms', row._id, {
       lifecycle: 'provisioning',

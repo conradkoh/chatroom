@@ -183,7 +183,7 @@ async function loadSeedWorkspace(
   return { workspaceId: workspace._id, machineId: workspace.machineId };
 }
 
-/** Names of rooms in `provisioning` or `running` on the machine, at most the cap per lifecycle. */
+/** Names of rooms in `provisioning` or `running`, plus one row to detect an exceeded cap. */
 // fallow-ignore-next-line complexity
 async function listRunningRoomNamesOnMachine(ctx: DbCtx, machineId: string): Promise<string[]> {
   const names: string[] = [];
@@ -193,7 +193,7 @@ async function listRunningRoomNamesOnMachine(ctx: DbCtx, machineId: string): Pro
       .withIndex('by_machine_lifecycle', (q) =>
         q.eq('machineId', machineId).eq('lifecycle', lifecycle)
       )
-      .take(BREAKOUT_RUNNING_CAP_PER_MACHINE);
+      .take(BREAKOUT_RUNNING_CAP_PER_MACHINE + 1);
     for (const row of rows) {
       const room = await ctx.db.get('chatroom_rooms', row.chatroomId);
       names.push(room?.name ?? DEFAULT_BREAKOUT_ROOM_NAME);
@@ -213,6 +213,8 @@ export interface BreakoutGateOptions {
    * room's own machine, because its clone and container cannot move.
    */
   requestedMachineId?: string | undefined;
+  /** The restarted room is itself provisioning, so its count already includes it. */
+  selfCountedAsRunning?: boolean | undefined;
 }
 
 /**
@@ -267,7 +269,10 @@ export function assertBreakoutAvailable(
       `No breakout credential is stored on this machine. Run one of: ${availability.credentialCommands.anthropic} | ${availability.credentialCommands.opencode}`
     );
   }
-  if (reason === 'running_cap_reached') {
+  if (
+    reason === 'running_cap_reached' &&
+    !(options.selfCountedAsRunning && availability.runningCount - 1 < availability.runningCap)
+  ) {
     throw new ConvexError<BackendError>({
       code: BACKEND_ERROR_CODES.BREAKOUT_RUNNING_CAP_REACHED,
       message: `A machine can run at most ${BREAKOUT_RUNNING_CAP_PER_MACHINE} breakout rooms at once. Running: ${availability.runningRoomNames.join(', ')}.`,
