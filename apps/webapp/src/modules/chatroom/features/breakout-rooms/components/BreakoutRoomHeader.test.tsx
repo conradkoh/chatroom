@@ -109,6 +109,23 @@ describe('BreakoutRoomHeader', () => {
     );
   });
 
+  it('places the failed status on a row below the room name', () => {
+    renderHeader({ lifecycle: 'failed', displayStatus: 'failed' });
+
+    expect(screen.getByTestId('breakout-room-name').parentElement).not.toBe(
+      screen.getByTestId('breakout-room-status').parentElement
+    );
+  });
+
+  it('allows the status detail to wrap', () => {
+    renderHeader(
+      { lifecycle: 'failed', displayStatus: 'failed' },
+      { statusDetail: 'Docker engine is not reachable from this machine.' }
+    );
+
+    expect(screen.getByTestId('breakout-room-status-detail')).not.toHaveClass('truncate');
+  });
+
   it('shows Restart and warning detail for a stalled start', () => {
     renderHeader(
       { lifecycle: 'provisioning', displayStatus: 'starting' },
