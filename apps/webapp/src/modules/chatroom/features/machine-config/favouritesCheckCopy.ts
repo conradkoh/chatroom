@@ -1,5 +1,9 @@
 import type { StartFavoritesCheckFailure } from './hooks/useStartAgentsWithFavorites';
-import { describeAgentOperation, type ReportFeedback } from '../../utils/describeAgentOperation';
+import {
+  describeAgentOperation,
+  type FeedbackDraft,
+  type ReportFeedback,
+} from '../../utils/describeAgentOperation';
 
 const REASON: Record<StartFavoritesCheckFailure, string> = {
   timeout: 'The favourites check timed out.',
@@ -16,12 +20,14 @@ export function composerCheckFailureLine(failure: StartFavoritesCheckFailure): s
 }
 
 /** Line in the start-control feedback slot after a start whose favourites check did not run. */
-function startControlCheckFailureLine(failure: StartFavoritesCheckFailure): string {
+// fallow-ignore-next-line unused-export
+export function startControlCheckFailureLine(failure: StartFavoritesCheckFailure): string {
   return `${REASON[failure]} ${STARTED_CURRENT}`;
 }
 
 /** Append the check warning to an existing start report, or create a warning report. */
-function withCheckFailure(
+// fallow-ignore-next-line unused-export
+export function withCheckFailure(
   draft: FeedbackDraft | null,
   failure: StartFavoritesCheckFailure | undefined,
   line: string

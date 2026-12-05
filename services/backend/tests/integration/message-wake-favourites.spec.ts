@@ -246,7 +246,7 @@ describe('message wake favourites plan', () => {
         expectedTeam: plan.activeTeam!,
         reviewed: [],
       } as never)
-    ).rejects.toThrow(/mode.*wake|wake.*mode/i);
+    ).rejects.toThrow(/Validator error: Expected one of literal, literal, got `.*wake.*`/);
   });
 
   test('an empty wake returns the active assignment and no offers', async () => {
