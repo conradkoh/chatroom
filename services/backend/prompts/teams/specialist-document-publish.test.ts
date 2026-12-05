@@ -23,9 +23,8 @@ const ENTRY_POINT_BY_TEAM = { duo: 'planner', solo: 'solo', trio: 'coordinator' 
 
 type HandoffPair = ReturnType<typeof listHandoffTemplatePairs>[number];
 
-function renderCode(pair: HandoffPair): string {
+function renderReport(pair: HandoffPair): string {
   const template = renderHandoffTemplate(pair, {
-    conversationMode: 'code',
     chatroomId: 'test-chatroom-id',
   });
   if (!template) throw new Error(`no template for ${pair.teamId}:${pair.fromRole}->${pair.toRole}`);
@@ -50,7 +49,7 @@ describe('specialist report templates publish their document', () => {
   test.each(reportPairs.map((pair) => [`${pair.teamId} ${pair.fromRole}`, pair] as const))(
     '%s publishes with its own kind and hands back a document id list',
     (_label, pair) => {
-      const body = renderCode(pair);
+      const body = renderReport(pair);
       const kind = defaultDocumentKindForRole(pair.fromRole);
 
       expect(body).toContain('chatroom document publish');
@@ -61,9 +60,18 @@ describe('specialist report templates publish their document', () => {
     }
   );
 
+  test('architect and prompt-engineer reports cite coding standards audits', () => {
+    for (const role of ['architect', 'prompt-engineer']) {
+      const pair = reportPairs.find((candidate) => candidate.fromRole === role)!;
+      const report = renderReport(pair);
+      expect(report).toContain('## Coding standards audit');
+      expect(report).toContain('Cite the applicable `coding-standards-audit` document');
+    }
+  });
+
   test('the product-manager report is a PRD with numbered requirements and no user stories', () => {
     const pair = reportPairs.find((candidate) => candidate.fromRole === 'product-manager')!;
-    const body = renderCode(pair);
+    const body = renderReport(pair);
 
     expect(body).toContain('--kind prd');
     expect(body).toContain('### R1 — ');
@@ -77,8 +85,8 @@ describe('specialist report templates publish their document', () => {
       (candidate) => candidate.fromRole === 'product-manager'
     )!;
 
-    expect(renderCode(architect)).toContain('chatroom plan publish');
-    expect(renderCode(productManager)).not.toContain('chatroom plan');
-    expect(renderCode(productManager)).not.toContain('Plan: required');
+    expect(renderReport(architect)).toContain('chatroom plan publish');
+    expect(renderReport(productManager)).not.toContain('chatroom plan');
+    expect(renderReport(productManager)).not.toContain('Plan: required');
   });
 });

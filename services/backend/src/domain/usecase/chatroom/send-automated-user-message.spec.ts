@@ -2,7 +2,7 @@
  * Tests for sendAutomatedUserMessage use case.
  * Verifies that explicit conversationMode snapshots are persisted correctly
  * on both direct (non-queued) and queued message/task paths, and that
- * legacy/no-mode callers retain the persisted code-mode default.
+ * legacy/no-mode callers use the fresh-write chat compatibility value.
  */
 
 import type { SessionId } from 'convex-helpers/server/sessions';
@@ -142,7 +142,7 @@ describe('sendAutomatedUserMessage — explicit conversationMode', () => {
     expect(queuedMsg?.conversationMode).toBe('chat');
   });
 
-  test('legacy send without mode uses the persisted code-mode default', async () => {
+  test('legacy send without mode uses the fresh-write default', async () => {
     const { sessionId } = await createTestSession('auto-legacy-direct');
     const chatroomId = await createChatroom(sessionId);
 
@@ -152,7 +152,7 @@ describe('sendAutomatedUserMessage — explicit conversationMode', () => {
       senderRole: 'user',
       content: 'legacy mode message',
       type: 'message',
-      // No conversationMode — use the historical code-mode default.
+      // No conversationMode — use the shared fresh-write default.
     });
 
     const task = await t.run(async (ctx) => {
@@ -161,8 +161,8 @@ describe('sendAutomatedUserMessage — explicit conversationMode', () => {
         .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
         .first();
     });
-    // Canonical persistence stores the derived code-mode projection.
-    expect(task?.conversationMode).toBe('code');
+    // Canonical persistence stores the shared chat compatibility projection.
+    expect(task?.conversationMode).toBe('chat');
   });
 });
 
@@ -282,7 +282,7 @@ describe('sendAutomatedUserMessage — persisted taskEnvelope', () => {
     expect(omittedSessionTask?.startInNewSession).toBe(false);
   });
 
-  test('legacy no-mode send still yields a complete code-mode envelope', async () => {
+  test('legacy no-mode send yields a complete fresh-write envelope', async () => {
     const { sessionId } = await createTestSession('auto-env-legacy');
     const chatroomId = await createChatroom(sessionId);
 
@@ -301,16 +301,14 @@ describe('sendAutomatedUserMessage — persisted taskEnvelope', () => {
         .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
         .first();
     });
-    // No explicit user mode → the default envelope mode is code.
+    // No explicit user mode means the shared fresh-write default.
     expect(task?.taskEnvelope).toEqual({
       version: 1,
-      conversationMode: 'code',
+      conversationMode: 'chat',
       sessionPolicy: 'continue',
-      handoffWorkflow: { preset: 'team', phase: 'entry' },
+      handoffWorkflow: { preset: 'direct', phase: 'entry' },
     });
-    // Legacy scalar projections are derived from the envelope (code) on the
-    // newly created task.
-    expect(task?.conversationMode).toBe('code');
+    expect(task?.conversationMode).toBe('chat');
   });
 
   test('supplied explicit taskEnvelope wins over stale mode/enhancer/session scalars', async () => {

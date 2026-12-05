@@ -74,7 +74,7 @@ describe('generic task delivery compatibility', () => {
     expect(output).toContain('--next-role="user"');
   });
 
-  test('chat send stays direct even when an ephemeral config exists', async () => {
+  test('user delivery stays concise when an ephemeral config exists', async () => {
     const { sessionId, chatroomId, machineId } =
       await setupPlannerWorkspaceForSession('chat-with-config');
     await enableArchitectTeamAgent(sessionId, chatroomId, machineId);
@@ -94,7 +94,8 @@ describe('generic task delivery compatibility', () => {
     const output = await getPlannerDeliveryOutput(sessionId, chatroomId, task._id, messageIdTyped);
 
     expect(output).not.toContain('<handoff-enhancer>');
-    expect(output).toContain('<chat-mode>');
+    expect(output).toContain('concise response the user should see');
+    expect(output).not.toMatch(/--mode(?:\s|=|\")/);
     expect(output).toContain('--next-role="user"');
   });
 

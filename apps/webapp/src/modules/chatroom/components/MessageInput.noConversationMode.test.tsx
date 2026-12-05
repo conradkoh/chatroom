@@ -1,5 +1,5 @@
 /**
- * MessageInput — conversationMode integration tests
+ * MessageInput — mode-free send tests
  */
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -32,14 +32,6 @@ vi.mock('convex-helpers/react/sessions', () => ({
 
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
   api: { messages: { sendMessage: 'messages:sendMessage' } },
-}));
-
-vi.mock('../hooks/useConversationMode', () => ({
-  useConversationMode: () => ({
-    mode: 'code',
-    setMode: vi.fn(),
-    hasUserSelected: false,
-  }),
 }));
 
 vi.mock('../hooks/useTriggerAutocomplete', () => ({
@@ -112,7 +104,7 @@ function renderMessageInput(chatroomId: string) {
   );
 }
 
-describe('MessageInput conversationMode', () => {
+describe('MessageInput mode-free workflow', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -134,43 +126,13 @@ describe('MessageInput conversationMode', () => {
     expect(args).not.toHaveProperty('startInNewSession');
     expect(args.taskEnvelope).toEqual({
       version: 1,
-      conversationMode: 'code',
+      conversationMode: 'chat',
       sessionPolicy: 'continue',
-      handoffWorkflow: { preset: 'team', phase: 'entry' },
+      handoffWorkflow: { preset: 'direct', phase: 'entry' },
     });
   });
 
-  it('retains selected mode after successful send', async () => {
-    mockSendMessage.mockClear();
-    renderMessageInput('room-1');
-
-    const textarea = screen.getByPlaceholderText('Type a message...');
-    fireEvent.change(textarea, { target: { value: 'first message' } });
-    fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: false });
-
-    await waitFor(() => {
-      expect(mockSendMessage).toHaveBeenCalledTimes(1);
-    });
-
-    // Mode should still be code for the next send
-    const currentFirst = mockSendMessage.mock.calls[0][0] as Record<string, unknown>;
-    expect((currentFirst.taskEnvelope as { conversationMode: string }).conversationMode).toBe(
-      'code'
-    );
-
-    fireEvent.change(textarea, { target: { value: 'second message' } });
-    fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: false });
-
-    await waitFor(() => {
-      expect(mockSendMessage).toHaveBeenCalledTimes(2);
-    });
-    const currentSecond = mockSendMessage.mock.calls[1][0] as Record<string, unknown>;
-    expect((currentSecond.taskEnvelope as { conversationMode: string }).conversationMode).toBe(
-      'code'
-    );
-  });
-
-  it('retains mode on failed send', async () => {
+  it('shows send errors without reading a mode preference', async () => {
     mockSendMessage.mockReset();
     mockSendMessage.mockRejectedValue(new Error('network error'));
 
@@ -191,6 +153,6 @@ describe('MessageInput conversationMode', () => {
 
     // The failed-send call still carried the correct complete envelope.
     const args = mockSendMessage.mock.calls[0][0] as Record<string, unknown>;
-    expect((args.taskEnvelope as { conversationMode: string }).conversationMode).toBe('code');
+    expect((args.taskEnvelope as { conversationMode: string }).conversationMode).toBe('chat');
   });
 });

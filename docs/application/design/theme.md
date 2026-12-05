@@ -552,18 +552,19 @@ Non-chatroom pages keep inline `z-50` on `components/ui/dialog`, `dropdown-menu`
 
 ### Dialog layout contracts
 
-Chatroom Dialog (`modules/chatroom/components/ui/dialog.tsx`) has two consumer layout patterns:
+`components/ui/dialog.tsx` has two consumer layout patterns for chatroom dialogs:
 
 | Pattern        | DialogContent className                                | Body scroll                     | When to use                                     |
 | -------------- | ------------------------------------------------------ | ------------------------------- | ----------------------------------------------- |
-| Grid (default) | Industrial default only, or sizing tokens (`max-w-lg`) | None — content fits             | Short forms, confirmations, pickers             |
+| Grid (default) | Industrial default only, or `sm:max-w-*` sizing tokens | None — content fits             | Short forms, confirmations, pickers             |
 | Flex scroll    | `flex flex-col min-h-0 max-h-[...]`                    | `<DialogScrollBody>` wraps body | Long lists, settings panels, mobile full-height |
 
 **Rules:**
 
 - `DialogContent` must stay `overflow-visible` (enforced internally) for portaled popovers
 - Never pass `overflow-*` on DialogContent — stripped silently; use DialogScrollBody
-- `flex flex-col` on DialogContent overrides industrial `grid gap-4` via tailwind-merge — only use with DialogScrollBody
+- Consumer utilities win over industrial defaults because tailwind-merge keeps the last conflicting class. `flex flex-col` replaces `grid gap-4`; use it only with DialogScrollBody.
+- `sm:max-w-*` replaces `sm:max-w-lg`. A bare `max-w-*` replaces the mobile inset `max-w-[calc(100%-2rem)]` and applies below `sm:` only. Pass both only when you want that behavior.
 - For sidebar layouts use `FixedModal` (row flex at root), not Dialog
 
 **Canonical scroll example:** `ScheduledPromptsDialog.tsx`

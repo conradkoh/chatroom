@@ -2,10 +2,8 @@
 
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { nextConversationMode } from '@workspace/shared/domain/conversation-mode';
 import {
   normalizeTaskEnvelope,
-  withTaskEnvelopeConversationMode,
   withTaskEnvelopeSessionPolicy,
   type TaskEnvelopeV1,
 } from '@workspace/shared/domain/task-envelope';
@@ -13,7 +11,7 @@ import { useSessionMutation } from 'convex-helpers/react/sessions';
 import { useCallback } from 'react';
 
 import type { Message } from '../types/message';
-import { ConversationModeButton, SessionPolicyButton } from './shared/EnvelopePolicyButtons';
+import { SessionPolicyButton } from './shared/EnvelopePolicyButtons';
 import { useGuardedWrite } from './shared/useGuardedWrite';
 
 import { cn } from '@/lib/utils';
@@ -75,16 +73,7 @@ export function QueuedMessageEnvelopeControls({
     [run, update, message._id]
   );
 
-  const handleModeCycle = useCallback(() => {
-    // withTaskEnvelopeConversationMode preserves session policy and resets the
-    // workflow to the new mode's default preset + entry phase.
-    void applyEnvelope(
-      withTaskEnvelopeConversationMode(current, nextConversationMode(current.conversationMode))
-    );
-  }, [applyEnvelope, current]);
-
   const handleSessionToggle = useCallback(() => {
-    // withTaskEnvelopeSessionPolicy preserves mode and current workflow.
     const next = current.sessionPolicy === 'new' ? 'continue' : 'new';
     void applyEnvelope(withTaskEnvelopeSessionPolicy(current, next));
   }, [applyEnvelope, current]);
@@ -102,13 +91,6 @@ export function QueuedMessageEnvelopeControls({
         pending={isUpdating}
         onToggle={handleSessionToggle}
         compact={compact}
-      />
-
-      <ConversationModeButton
-        testId="queued-message-mode-toggle"
-        mode={current.conversationMode}
-        pending={isUpdating}
-        onCycle={handleModeCycle}
       />
 
       {error && (

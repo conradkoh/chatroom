@@ -7,6 +7,7 @@ import { useDocumentTemplate } from './useDocumentTemplate';
 
 const EXPECTED_SHAPE: Record<string, 'skeleton' | 'guidance'> = {
   prd: 'skeleton',
+  'coding-standards-audit': 'skeleton',
   plan: 'skeleton',
   grounding: 'skeleton',
   design: 'guidance',
@@ -17,7 +18,7 @@ const EXPECTED_SHAPE: Record<string, 'skeleton' | 'guidance'> = {
 };
 
 describe('useDocumentTemplate', () => {
-  it('returns ready on the first render for all eight readable kinds', () => {
+  it('returns ready on the first render for all nine readable kinds', () => {
     for (const kind of DOCUMENT_READ_KINDS) {
       const { result } = renderHook(() => useDocumentTemplate(kind));
 

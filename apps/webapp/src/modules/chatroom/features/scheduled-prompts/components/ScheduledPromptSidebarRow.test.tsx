@@ -125,19 +125,6 @@ describe('ScheduledPromptSidebarRow', () => {
     });
   });
 
-  it('cycles only the conversation mode', () => {
-    renderRow();
-    const mode = screen.getByRole('button', { name: 'Mode: Code' });
-
-    fireEvent.click(mode);
-
-    expect(mocks.updatePolicy).toHaveBeenCalledTimes(1);
-    expect(mocks.updatePolicy).toHaveBeenCalledWith({
-      scheduledPromptId: 'sp-1',
-      conversationMode: 'chat',
-    });
-  });
-
   it('disables the policy controls while a write is pending and re-enables after', async () => {
     let resolveUpdate: (() => void) | undefined;
     mocks.updatePolicy.mockImplementationOnce(
@@ -148,11 +135,10 @@ describe('ScheduledPromptSidebarRow', () => {
     );
     renderRow();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Mode: Code' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start in new session' }));
 
     const session = screen.getByRole('button', { name: 'Start in new session' });
-    const mode = screen.getByRole('button', { name: 'Mode: Code' });
-    for (const button of [session, mode]) {
+    for (const button of [session]) {
       expect(button).toBeDisabled();
       expect(button).toHaveAttribute('aria-busy', 'true');
     }
@@ -162,7 +148,6 @@ describe('ScheduledPromptSidebarRow', () => {
       await Promise.resolve();
     });
 
-    await waitFor(() => expect(mode).not.toBeDisabled());
     expect(session).not.toBeDisabled();
   });
 
@@ -175,7 +160,7 @@ describe('ScheduledPromptSidebarRow', () => {
     mocks.updatePolicy.mockRejectedValueOnce({ data: { code, message: 'ignored' } });
     renderRow();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Mode: Code' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start in new session' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(message);
   });
@@ -183,14 +168,14 @@ describe('ScheduledPromptSidebarRow', () => {
   it('falls back for a plain Error and retries on the next press', async () => {
     mocks.updatePolicy.mockRejectedValueOnce(new Error('boom'));
     renderRow();
-    const mode = screen.getByRole('button', { name: 'Mode: Code' });
+    const session = screen.getByRole('button', { name: 'Start in new session' });
 
-    fireEvent.click(mode);
+    fireEvent.click(session);
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Could not update the schedule. Try again.'
     );
 
-    fireEvent.click(mode);
+    fireEvent.click(session);
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     expect(mocks.updatePolicy).toHaveBeenCalledTimes(2);
   });
@@ -199,10 +184,8 @@ describe('ScheduledPromptSidebarRow', () => {
     const { onOpen } = renderRow();
 
     fireEvent.click(screen.getByRole('button', { name: 'Start in new session' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Mode: Code' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start in new session' }));
     fireEvent.click(deleteButton());
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Mode: Code' }), { key: 'Enter' });
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Mode: Code' }), { key: ' ' });
 
     expect(onOpen).not.toHaveBeenCalled();
   });
@@ -269,7 +252,7 @@ describe('ScheduledPromptSidebarRow', () => {
     const row = defaultRow();
 
     expect(row.querySelector('[data-testid="scheduled-prompt-session-toggle"]')).not.toBeNull();
-    expect(row.querySelector('[data-testid="scheduled-prompt-mode-toggle"]')).not.toBeNull();
+    expect(row.querySelector('[data-testid="scheduled-prompt-mode-toggle"]')).toBeNull();
     expect(deleteButton()).toBeDefined();
   });
 });

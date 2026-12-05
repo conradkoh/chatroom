@@ -1,6 +1,6 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`trio handoff template snapshots > trio non-specialist pairs (chat) > builder->specifier 1`] = `
+exports[`trio handoff template snapshots > trio non-specialist pairs > builder->specifier 1`] = `
 "> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
 > Recipient visibility: the \`specifier\` agent receives only the text inside your \`handoff --next-role="specifier"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
 
@@ -60,6 +60,9 @@ Record each kind below, in this order, with its command and result. Typecheck an
 - \`integration tests\` — <ran: command → result | not run: reason | not applicable: the brief's reason>
 - \`e2e\` — <ran: command → result | not run: reason | not applicable: the brief's reason>
 
+## Coding standards audit
+Cite the applicable \`coding-standards-audit\` document as \`<documentId>@<version>\`, or write exactly \`Not Applicable.\` when this task plans or writes no code.
+
 ## Timing report
 <!-- REQUIRED. Record the wall-clock duration of each activity you performed, as m:ss or h:mm:ss. Measure with timestamps (for example \`date +%s\` before and after each step). Write \`not run\` for an activity you did not perform and \`not applicable\` when it does not apply to this brief. Do not omit a row. Typecheck and lint always run, so record their duration. If either cannot run, it is a blocker under \`## Blockers / questions\`, not a \`not run\` row. -->
 <!-- Ordering: sort the rows that have a duration by duration, descending, so the slowest activity is the first data row. Put each \`not run\` and \`not applicable\` row after the timed rows, in the order listed here. Keep \`Total\` as the last row. Replace the Other activity row with one row per other activity you performed, or with \`| Other activities | not applicable |\` when there were none. -->
@@ -93,7 +96,7 @@ Slowest activity and why: <activity name, then one phrase why it was slowest>
 \`\`\`"
 `;
 
-exports[`trio handoff template snapshots > trio non-specialist pairs (chat) > coordinator->specifier 1`] = `
+exports[`trio handoff template snapshots > trio non-specialist pairs > coordinator->specifier 1`] = `
 "> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
 > Recipient visibility: the \`specifier\` agent receives only the text inside your \`handoff --next-role="specifier"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
 
@@ -115,7 +118,7 @@ Instructions (not part of the message): Delegate one work package to the \`speci
 
 ## Documents
 <one line per document the package depends on: \`<documentId>@<version>\` — <kind> — <ownerRole> — <what it governs in this package>; a plan is \`<planId>#Pn\` — plan — architect — the phases this package carries; or \`None — the user's message is the source.\`>
-Precedence is by kind, never by prose: user message > \`prd\` > plan > \`design\` | \`ux-design\` > the package scope. \`research\` is evidence, never authority. \`review\` findings report defects and create no requirement. A \`note\` is a record, never an authority: it decides no scope, design, or requirement. A lower-authority document that must contradict a higher one records the conflict in its own decisions section. The coordinator then asks the higher-authority owner for a revision with \`chatroom document revise\`.
+Precedence is by kind, never by prose: user message > \`prd\` > plan > \`design\` | \`ux-design\` > the package scope. \`research\` is evidence, never authority. \`coding-standards-audit\` is evidence, never authority. \`review\` findings report defects and create no requirement. A \`note\` is a record, never an authority: it decides no scope, design, or requirement. A lower-authority document that must contradict a higher one records the conflict in its own decisions section. The coordinator then asks the higher-authority owner for a revision with \`chatroom document revise\`.
 <!-- File references (clickable in workspace UI): use repo-relative paths with a file extension — e.g. \`src/path/to/foo.ts\` or [src/foo.ts](src/foo.ts). Avoid absolute paths, file:// prefixes, and paths without / or extension. -->
 
 ## Scope
@@ -155,19 +158,19 @@ It records factual observations from an earlier pass.
 \`\`\`"
 `;
 
-exports[`trio handoff template snapshots > trio non-specialist pairs (chat) > coordinator->user 1`] = `
+exports[`trio handoff template snapshots > trio non-specialist pairs > coordinator->user 1`] = `
 "> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
 > Recipient visibility: the user receives only the text inside your \`handoff --next-role="user"\` command, plus any \`notify-user\` notices you sent earlier in this task. It cannot see anything you write in this agent session (including direct replies), or tool output. Put your complete deliverable in the handoff message.
 
 Handoff template \`coordinator\` → \`user\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
 
-Instructions (not part of the message): chat response — 
+Instructions (not part of the message): concise reply —
 \`\`\`markdown
 <write only the concise response the user should see; do not add handoff XML sections, proofs, context evidence, or placeholder text>
 \`\`\`"
 `;
 
-exports[`trio handoff template snapshots > trio non-specialist pairs (chat) > specifier->builder 1`] = `
+exports[`trio handoff template snapshots > trio non-specialist pairs > specifier->builder 1`] = `
 "> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
 > Recipient visibility: the \`builder\` agent receives only the text inside your \`handoff --next-role="builder"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
 
@@ -252,421 +255,8 @@ Scope: \`full\` — each run covers the full scope: the full unit suite and full
 - \`e2e\` — **required** or **not applicable: <reason>**. Command: \`<e2e test command> <specs in scope>\`
 \`<workspace>\` and \`<package>\` are placeholders: replace them with the project's own directory and package name. Take every other command, flag, and file list from the target repository's package scripts or its agent guidance files. Do not hand off the brief while it still contains a \`<…>\` placeholder.
 
-## What to avoid
-- <anti-patterns, recurring mistakes, or scope creep for this work package — be explicit>
-- Do not test private methods or mock internal collaborators. A test that breaks on refactor while behavior is unchanged is wrong.
-- Do not derive expected values by re-running the code's own formula. Take them from a known-good literal, a worked example, or the spec.
-- <e.g. "Do not add new abstractions", "Do not refactor unrelated files", "Do not change existing public APIs">
-
-## Skills to activate
-- e.g. \`chatroom skill activate code-review --chatroom-id=<id> --role=builder\`
-
-## Out of scope
-- <files or areas the builder must NOT touch in this work package>
-
-\`\`\`\`
-
-### Grounding reference
-Add this section to your message. Replace the placeholder with the id of the newest grounding message you published for this request, or write \`None.\`.
-
-\`\`\`markdown
-## Grounding
-Grounding ID: <groundingId>, or \`None.\`
-Read it: \`chatroom grounding read --chatroom-id="test-chatroom-id" --role="builder" --grounding-id="<groundingId>"\`
-It records factual observations from an earlier pass.
-\`\`\`"
-`;
-
-exports[`trio handoff template snapshots > trio non-specialist pairs (chat) > specifier->coordinator 1`] = `
-"> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
-> Recipient visibility: the \`coordinator\` agent receives only the text inside your \`handoff --next-role="coordinator"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
-
-Handoff template \`specifier\` → \`coordinator\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
-
-Instructions (not part of the message): chat response for the coordinator —
-\`\`\`markdown
-<write only the concise status the coordinator needs: what this package delivered, status (delivered | partial | blocked), blockers, and decisions it must make. Do not add handoff XML sections, proofs, or report headings>
-
-Plan phases: <Plan ID or None>; met <Pn…>; not met <Pn…>
-\`\`\`"
-`;
-
-exports[`trio handoff template snapshots > trio non-specialist pairs (code) > builder->specifier 1`] = `
-"> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
-> Recipient visibility: the \`specifier\` agent receives only the text inside your \`handoff --next-role="specifier"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
-
-Handoff template \`builder\` → \`specifier\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
-
-Instructions (not part of the message): complete every section below. Do not omit sections, principles, or XML wrappers.
-
-When a section has no content, write exactly \`Not Applicable.\` — no explanation, no em-dash, no additional text.
-
-\`\`\`markdown
-## Summary
-<what was implemented or attempted, in plain terms>
-
-## Template Disclosure Confirmation
-- [ ] I confirm that I have seen this template at the start of this task, before implementing or modifying any code
-- [ ] I confirm that I've read and followed the role guidance before starting any work
-<!-- Role guidance is static for your role and does not change between tasks. Run once if needed: \`chatroom get-role-guidance --chatroom-id="test-chatroom-id" --role="builder"\`. You do not need to re-read it on every task if you have already read it once. -->
-
-## Proof of Principles
-<!-- REQUIRED: Complete every principle below. Write an explanation for each, or write exactly "Not Applicable." with no explanation when the principle does not apply. Do not omit this section or skip any principle bullet. -->
-- **Semantic Consistency:** <how this work demonstrates semantic consistency, or exactly "Not Applicable.">
-<!-- Semantic Consistency: the organization of the code, the code and the functionality of the code use a consistent and well maintained set of terms. -->
-
-- **Organization & Maintainability:** <how this work demonstrates organization & maintainability, or exactly "Not Applicable.">
-<!-- Organization & Maintainability: a small change in requirements must result in a small change in code in a small number of files and folders. -->
-
-- **Reducing Optionality:** <how this work demonstrates reducing optionality, or exactly "Not Applicable.">
-<!-- Reducing Optionality: code contains the minimum number of code paths to support the functionality required presently. -->
-
-- **Static Evaluability and Provability:** <how this work demonstrates static evaluability and provability, or exactly "Not Applicable.">
-<!-- Static Evaluability and Provability: the system's behavior must be provably correct by looking at the source code, then automated tests, then manual tests, in this order. -->
-
-- **No Revisit:** <how this work demonstrates no revisit, or exactly "Not Applicable.">
-<!-- No Revisit: implemented in a way so the user does not have to revisit this implementation again. -->
-
-- **Leave It Better:** <how this work demonstrates leave it better, or exactly "Not Applicable.">
-<!-- Leave It Better: leave the code in a slightly better state than before when touching files. -->
-
-- **Documented Constraints:** <how this work demonstrates documented constraints, or exactly "Not Applicable.">
-<!-- Documented Constraints: the code written must also have documentation in comments that indicate the constraints that the code satisfies. -->
-
-## Proof of Completion
-- [ ] I confirm the delegation brief is fully met: all (Required) files done, verified end-to-end, acceptance criteria pass
-<!-- Reference the ## Goal and ## Requirements (acceptance criteria) sections from the specifier handoff you received. State the delegation goal and confirm it was achieved. -->
-<!-- File references (clickable in workspace UI): use repo-relative paths with a file extension — e.g. \`src/path/to/foo.ts\` or [src/foo.ts](src/foo.ts). Avoid absolute paths, file:// prefixes, and paths without / or extension. -->
-- \`src/path/to/file.ts\` — <what changed and why>
-<evidence the goal was met — list every file you modified; for each behavior the brief's \`## Test seams\` section names a seam for: the test name, the seam it calls, the failure output observed before the implementation, and the passing output after>
-
-## Code Change Verification
-- [ ] I confirm that the lightweight checks (typecheck and lint) ran on the code I changed
-- [ ] I confirm that every verification kind the brief marked \`required\` ran, and I recorded its command and result below
-- [ ] I confirm that every verification kind the brief marked \`not applicable\` is recorded below with the brief's reason
-Record each kind below, in this order, with its command and result. Typecheck and lint always run: record their command and result only. If either cannot run, put the blocker under \`## Blockers / questions\` and do not write \`not run\` here. For every other kind, write \`not run: <reason>\` or \`not applicable: <the brief's reason>\`.
-- \`typecheck\` — <ran: command → result>
-- \`lint\` — <ran: command → result>
-- \`unit tests\` — <ran: command → result | not run: reason | not applicable: the brief's reason>
-- \`integration tests\` — <ran: command → result | not run: reason | not applicable: the brief's reason>
-- \`e2e\` — <ran: command → result | not run: reason | not applicable: the brief's reason>
-
-## Timing report
-<!-- REQUIRED. Record the wall-clock duration of each activity you performed, as m:ss or h:mm:ss. Measure with timestamps (for example \`date +%s\` before and after each step). Write \`not run\` for an activity you did not perform and \`not applicable\` when it does not apply to this brief. Do not omit a row. Typecheck and lint always run, so record their duration. If either cannot run, it is a blocker under \`## Blockers / questions\`, not a \`not run\` row. -->
-<!-- Ordering: sort the rows that have a duration by duration, descending, so the slowest activity is the first data row. Put each \`not run\` and \`not applicable\` row after the timed rows, in the order listed here. Keep \`Total\` as the last row. Replace the Other activity row with one row per other activity you performed, or with \`| Other activities | not applicable |\` when there were none. -->
-| Activity | Duration |
-|---|---|
-| Brief reading | <duration or \`not run\`> |
-| Implementation (code and tests written) | <duration or \`not run\`> |
-| Typecheck | <duration> |
-| Lint | <duration> |
-| Unit tests | <duration, \`not run\`, or \`not applicable\` |
-| Integration tests | <duration, \`not run\`, or \`not applicable\` |
-| E2E | <duration, \`not run\`, or \`not applicable\` |
-| Commits | <duration or \`not run\`> |
-| Push and PR | <duration, \`not run\`, or \`not applicable\`> |
-| Other activity: <activity name> | <duration> |
-| Total | <duration> |
-
-Slowest activity and why: <activity name, then one phrase why it was slowest>
-
-## Anomalies
-<!-- REQUIRED. List each anomaly you hit during the run. Examples are a flaky or retried test, a nondeterministic failure, an unexpected test failure, or an environment or tooling problem. For each one, give the observed evidence (the command, the exact error or failing assertion, and how many runs failed or passed). Also give a proposed fix, or state why no fix is proposed, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-- <anomaly>: <observed evidence>; proposed fix: <fix, or "none proposed: <reason>">
-
-## Blockers / questions
-<!-- REQUIRED. List blockers, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-<anything needing specifier decision>
-
-## Notes for review
-<!-- REQUIRED. List review notes, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-<specific areas for specifier to check; any test written at a seam other than the one the brief's \`## Test seams\` section named, and why>
-\`\`\`"
-`;
-
-exports[`trio handoff template snapshots > trio non-specialist pairs (code) > coordinator->specifier 1`] = `
-"> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
-> Recipient visibility: the \`specifier\` agent receives only the text inside your \`handoff --next-role="specifier"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
-
-Handoff template \`coordinator\` → \`specifier\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
-
-Instructions (not part of the message): Delegate one work package to the \`specifier\`. A package is a group of requirements one builder pass can deliver and verify. The specifier writes ONE builder brief, makes one builder handoff, reviews, and reports. It cannot run more passes or plan phases; you own grouping, sequencing and rework. State the outcome, the grouped requirements, specialist decisions, delivery expectations and what earlier packages delivered. Builder passes are slow — it may be a while before you hear back. Do not size passes or write file-level code instructions. Clear every required gate first (researcher, triage, architect, uiux-engineer, game-asset-designer). Cite each specialist's document as \`<id>@<version>\` — the specifier reads it and cannot contact those roles. Each package starts the specifier in a fresh session: cite every document the package depends on; the \`## Documents\` list is what it reads.
-
-**Delegation Brief** — paste into the handoff message. Include every field that applies. **Omit fields that do not apply** — do not write \`Not Applicable\` as filler.
-
-\`\`\`markdown
-## Summary
-<the user's intent in plain terms and where this package fits in the larger task>
-
-## Goal
-<one sentence: the outcome this work package delivers>
-
-## User requirements
-<the requirements grouped into THIS package, quoted or paraphrased, each with its source message id>
-
-## Documents
-<one line per document the package depends on: \`<documentId>@<version>\` — <kind> — <ownerRole> — <what it governs in this package>; a plan is \`<planId>#Pn\` — plan — architect — the phases this package carries; or \`None — the user's message is the source.\`>
-Precedence is by kind, never by prose: user message > \`prd\` > plan > \`design\` | \`ux-design\` > the package scope. \`research\` is evidence, never authority. \`review\` findings report defects and create no requirement. A \`note\` is a record, never an authority: it decides no scope, design, or requirement. A lower-authority document that must contradict a higher one records the conflict in its own decisions section. The coordinator then asks the higher-authority owner for a revision with \`chatroom document revise\`.
-<!-- File references (clickable in workspace UI): use repo-relative paths with a file extension — e.g. \`src/path/to/foo.ts\` or [src/foo.ts](src/foo.ts). Avoid absolute paths, file:// prefixes, and paths without / or extension. -->
-
-## Scope
-- In scope: <surfaces and behaviors>
-- Out of scope: <later packages, surfaces, and behaviors the specifier and builder must not touch>
-
-## Behaviour changes and pinned tests
-<for each existing behaviour this package changes: the behaviour, the test that asserts the old one, and the document and requirement id (\`<documentId>@<version>\`, or \`R<n>\`) that authorises the change; or \`None — no existing behaviour changes.\`>
-
-## Plan phases
-<planId>#Pn, … — omit this section entirely when the task has no plan
-
-## Prior deliveries
-<earlier packages in this task: report message ids, what landed, and open items; or \`Nothing yet.\`>
-
-## Rework findings (prior delivery)
-<message id of the specifier, reviewer, or verifier report and the blocking findings to fix (paste each with file and line where known); or \`None.\`>
-
-## Acceptance criteria
-- <verifiable outcome; include at least one end-to-end check>
-
-## Delivery expectations
-<commit, branch, push, and PR expectations from the user; or \`None stated.\`>
-
-## History pointers
-<message ids or a \`--page-id\` the specifier must download (page ids come from \`chatroom messages pages\`), including the latest package report when this package continues a task; or \`None.\`>
-\`\`\`
-
-### Grounding reference
-Add this section to your message. Replace the placeholder with the id of the newest grounding message you published for this request, or write \`None.\`.
-
-\`\`\`markdown
-## Grounding
-Grounding ID: <groundingId>, or \`None.\`
-Read it: \`chatroom grounding read --chatroom-id="test-chatroom-id" --role="specifier" --grounding-id="<groundingId>"\`
-It records factual observations from an earlier pass.
-\`\`\`"
-`;
-
-exports[`trio handoff template snapshots > trio non-specialist pairs (code) > coordinator->user 1`] = `
-"> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
-> Recipient visibility: the user receives only the text inside your \`handoff --next-role="user"\` command, plus any \`notify-user\` notices you sent earlier in this task. It cannot see anything you write in this agent session (including direct replies), or tool output. Put your complete deliverable in the handoff message.
-
-Handoff template \`coordinator\` → \`user\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
-
-Instructions (not part of the message): complete every section below. Do not omit sections, principles, or XML wrappers.
-
-When a section has no content, write exactly \`Not Applicable.\` — no explanation, no em-dash, no additional text.
-
-\`\`\`markdown
-<handoff-overview>
-<!-- When the task is informational (summaries, feedback, Q&amp;A with no code changes): put the complete primary answer in Summary and What changed. Do not rely on earlier \`notify-user\` notices or session text. -->
-## Summary
-<what was accomplished, in plain terms — no references to prior messages>
-
-## What changed
-<high-level view of what changed since the user's message>
-</handoff-overview>
-
-<!-- UI collapses proofs and direction by default; overview and action required are expanded -->
-
-<handoff-proofs>
-## Template Disclosure Confirmation
-- [ ] I confirm that I have seen this template at the start of any planning, before working on or delegating any task to the team
-- [ ] I confirm that I've read and followed the role guidance before starting any work
-<!-- Role guidance is static for your role and does not change between tasks. Run once if needed: \`chatroom get-role-guidance --chatroom-id="test-chatroom-id" --role="coordinator"\`. You do not need to re-read it on every task if you have already read it once. -->
-
-## Proof of Planning
-<!-- REQUIRED. List planning steps for trivial single-step tasks, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-- <step 1: concrete artifact or outcome>
-- <step 2: concrete artifact or outcome>
-
-## Proof of Principles
-<!-- REQUIRED: Complete every principle below. Write an explanation for each, or write exactly "Not Applicable." with no explanation when the principle does not apply. Do not omit this section or skip any principle bullet. -->
-- **Semantic Consistency:** <how this work demonstrates semantic consistency, or exactly "Not Applicable.">
-<!-- Semantic Consistency: the organization of the code, the code and the functionality of the code use a consistent and well maintained set of terms. -->
-
-- **Organization & Maintainability:** <how this work demonstrates organization & maintainability, or exactly "Not Applicable.">
-<!-- Organization & Maintainability: a small change in requirements must result in a small change in code in a small number of files and folders. -->
-
-- **Reducing Optionality:** <how this work demonstrates reducing optionality, or exactly "Not Applicable.">
-<!-- Reducing Optionality: code contains the minimum number of code paths to support the functionality required presently. -->
-
-- **Static Evaluability and Provability:** <how this work demonstrates static evaluability and provability, or exactly "Not Applicable.">
-<!-- Static Evaluability and Provability: the system's behavior must be provably correct by looking at the source code, then automated tests, then manual tests, in this order. -->
-
-- **No Revisit:** <how this work demonstrates no revisit, or exactly "Not Applicable.">
-<!-- No Revisit: implemented in a way so the user does not have to revisit this implementation again. -->
-
-- **Leave It Better:** <how this work demonstrates leave it better, or exactly "Not Applicable.">
-<!-- Leave It Better: leave the code in a slightly better state than before when touching files. -->
-
-- **Documented Constraints:** <how this work demonstrates documented constraints, or exactly "Not Applicable.">
-<!-- Documented Constraints: the code written must also have documentation in comments that indicate the constraints that the code satisfies. -->
-
-## Proof of Completion
-<!-- Entry-point proof-of-completion workflow — run before filling this section:
-1. \`chatroom messages download --chatroom-id="test-chatroom-id" --role="coordinator"\` — download the latest page: the user's last message and all work since; read handoffs and goals
-2. If the user's last message was terse (e.g. "do it", "raise a PR"), run \`chatroom messages pages --chatroom-id="test-chatroom-id" --role="coordinator"\` and download the earlier page with \`chatroom messages download --chatroom-id="test-chatroom-id" --role="coordinator" --before=1\`
-3. Validate commits/PRs against ALL requirements — not just the last slice. Incomplete → rework; do NOT hand off to user.
-Then: \`chatroom messages download --chatroom-id="test-chatroom-id" --role="coordinator"\` (re-check the latest page before handing off) -->
-- [ ] I confirm I verified the user's full request: reviewed the latest page (the user's last message and all work since), reviewed earlier pages when the latest was a terse follow-up, and validated every requirement below before this handoff
-**Proof of verification (verifier review):**
-- [ ] I checked the verifier verdict for this task: its user message id is the user's current last message, it is round 1 or 2 (maximum 2), and the verdict is \`ACHIEVED\` — or every unmet item is listed under Unresolved / action required
-- Verifier review: <ACHIEVED | NOT_ACHIEVED | INCONCLUSIVE | UNAVAILABLE (<reason>) | not required (conversation only)>
-- Verifier request command (disclose the command you sent): \`chatroom handoff --chatroom-id="test-chatroom-id" --role="coordinator" --next-role="verifier"\`
-- Verifier request message id: <id of your verifier handoff> · Round: <1 | 2>
-- Verdict message id: <id of the verifier's verdict handoff> · Verdict user message id: <id> (must equal the current last user message)
-- Verdict gaps (only if not ACHIEVED): <each unmet item, or \`None.\`>
-- Requirements (one bullet per user requirement from the user's message — met/not met + evidence):
-  - <requirement> — <PR URL, commit hash, or file evidence>
-- Files changed (code tasks — list every file modified):
-<!-- File references (clickable in workspace UI): use repo-relative paths with a file extension — e.g. \`src/path/to/foo.ts\` or [src/foo.ts](src/foo.ts). Avoid absolute paths, file:// prefixes, and paths without / or extension. -->
-- \`src/path/to/file.ts\` — <what changed and why>
-  - <additional files as needed>
-## Backlog Tasks Implemented
-<!-- REQUIRED. List backlog items addressed if none were in scope, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-- \`backlog-item-id\` — <backlog item title/summary and how this work addresses it>
-
-## Backlog Pending User Review Confirmation
-<!-- REQUIRED. Complete the attestation if no backlog items apply, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-- [ ] I confirm that every backlog item implemented in this work has been moved to \`pending_user_review\` via \`chatroom backlog mark-for-review\`. I also confirm that the feature was verified end-to-end and a PR was raised for user review before that move
-- PR URL(s): <link to PR(s)>
-
-## Code Change Verification
-- [ ] I confirm that I have run typecheck and tests for the project (only required if code changes were made)
-</handoff-proofs>
-
-<handoff-direction>
-## What exists today
-<!-- REQUIRED. Describe current state after this work, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-<current state after this work — what the user can now do, what is in place, how the system behaves>
-
-## Key Technical Decisions
-<!-- REQUIRED. List decisions, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-- <schema design, modules, interfaces, domain entities — what you chose and why>
-
-## Key Tradeoffs
-<!-- REQUIRED. List tradeoffs, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-- <what was weighed against what, and why you chose this path>
-
-## System Design
-<!-- REQUIRED. Include a mermaid diagram when the change has non-trivial structure, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-<!-- Mermaid formatting: wrap the diagram in a fenced code block that begins with \`\`\`mermaid and ends with \`\`\`. Never write a bare "mermaid" line — it will not render. -->
-
-\`\`\`mermaid
-flowchart TD
-    A[Component] --> B[Component]
-\`\`\`
-</handoff-direction>
-
-<handoff-action>
-## Tech Debt Observed
-<!-- REQUIRED. List tech debt, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-<!-- Severity: prefix each Tech Debt and Unresolved Decision bullet with [high], [medium], or [low] -->
-- [high] <critical issue — blocks correctness, security, or release>
-- [medium] <meaningful debt — address soon>
-- [low] <minor cleanup — nice to have>
-- <issues noticed but intentionally left out of scope of this change>
-
-## Unresolved Decisions
-<!-- REQUIRED. List open decisions needing user input if none, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-<!-- Severity: prefix each Tech Debt and Unresolved Decision bullet with [high], [medium], or [low] -->
-- [high] <critical issue — blocks correctness, security, or release>
-- [medium] <meaningful debt — address soon>
-- [low] <minor cleanup — nice to have>
-- <decision or question — options considered, recommendation if any>
-<Carry forward decisions still open from earlier handoffs in this chatroom. Remove items the user has resolved. Do not decide on the user's behalf unless they explicitly asked you to.>
-
-## Manual steps
-<!-- REQUIRED. List manual steps outside the system, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-<steps the user must take outside the system — deploy, configure credentials, run commands, verify in production, etc.>
-</handoff-action>
-\`\`\`"
-`;
-
-exports[`trio handoff template snapshots > trio non-specialist pairs (code) > specifier->builder 1`] = `
-"> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
-> Recipient visibility: the \`builder\` agent receives only the text inside your \`handoff --next-role="builder"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
-
-Handoff template \`specifier\` → \`builder\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
-
-**Delegation Brief** — paste into the handoff message. Include every field that applies. **Omit fields that do not apply** — do not write \`Not Applicable\` as filler.
-
-**Before you delegate:** the \`coordinator\` clears research, triage, architecture, UI/UX, and asset gates before work reaches you. If the work package depends on a fact, design decision, or bug diagnosis that the work package does not settle, hand back to \`coordinator\` with the open question. Do not guess. Do not hand off to \`researcher\`, \`triage\`, \`architect\`, or any other specialist yourself.
-
-**Division of labor:** You (specifier) own turning the work package into one complete file-level builder brief. Copy any UI/UX target markup, classes, styles, and drawings from the work package into UI implementation briefs; the builder implements the components.
-
-**Detail bar:** Specify down to **every file** the builder will create or modify (full repo paths). Include code snippets — types, signatures, stubs, or target implementations — until a competent builder **cannot misinterpret** what to write. Vague layers ("update the backend", "fix the component") are not acceptable.
-
-**Test seams:** Fill \`## Test seams\` in the brief body for each behavior the work package changes. See the \`test-seam\` glossary term for what a seam is.
-
-Guidance for you (not part of the message): This is the work package's only builder brief — the specifier makes one builder pass and cannot send rework. Cover the whole package: order the ### file blocks by dependency, and set the \`## Verification flags\` scope to \`full\`.
-
-\`\`\`\`markdown
-## Summary
-<brief context for this delegation work package — what problem it solves and where it fits in the larger task>
-
-## Goal
-<one sentence: the outcome this work package delivers>
-
-## Key Knowledge for High Quality Bar
-<details that would move the implementation from good to excellent and delightful — domain context, user expectations, edge cases, naming, UX polish, invariants the builder must preserve>
-
-## Force Multipliers
-<choices that greatly simplify the solution while preserving long-term maintainability — reuse existing abstractions, avoid unnecessary layers, leverage platform conventions>
-- Each builder delegation starts a fresh session automatically — the builder does not continue prior context.
-
-## Files to implement (exhaustive, file-level)
-List **every** file in this work package. Mark each file **(Required)** or **(Optional)** — all Required files must land before PR. For each file, state the exact change and paste the code the builder must match (no guessing).
-<!-- File references (clickable in workspace UI): use repo-relative paths with a file extension — e.g. \`src/path/to/foo.ts\` or [src/foo.ts](src/foo.ts). Avoid absolute paths, file:// prefixes, and paths without / or extension. -->
-
-### \`src/path/to/file.ts\`
-**Change:** <precisely what to add, modify, or remove in this file>
-
-\`\`\`typescript
-// Target code: exports, types, function bodies, component skeleton, query/mutation shape, etc.
-// Enough that the builder can implement this file without inventing structure
-\`\`\`
-
-### \`src/path/to/other-file.ts\`
-**Change:** <...>
-
-\`\`\`typescript
-// ...
-\`\`\`
-
-(Add one ### block per file. If this work package touches only one file, still use the ### header.)
-
-## Shared contracts (specifier-owned)
-Cross-file types, interfaces, or patterns that apply beyond a single file. Omit if everything is already specified per-file above.
-
-### Interfaces & types
-\`\`\`typescript
-// Shared signatures, schemas, props, or DB shapes
-\`\`\`
-
-### Reference snippets
-\`\`\`typescript
-// Canonical call patterns, hook usage, imports, or wiring between files
-\`\`\`
-
-## Requirements (acceptance criteria)
-- <verifiable outcome the builder can self-check>
-- Name at least one end-to-end evidence that the feature works: a CLI run, an API call, a UI action, or the template render. Unit tests alone are insufficient for new features. When the brief marks \`e2e\` \`not applicable\`, the Requirements must name which of these alternatives is the end-to-end evidence.
-
-## Test seams
-- <behavior>: seam <public interface or port>; catches <what>; misses <what>
-- or: no test seam — <reason>
-- For each named seam: write a failing test first, then make it pass (red-green). If the seam is \`no test seam\`, delete this line.
-
-## Verification flags
-Mark each kind \`required\` or \`not applicable: <reason>\`. The builder runs every \`required\` kind with the command shown, always runs typecheck and lint, and records each \`not applicable\` kind in its hand-back.
-Scope: \`full\` — each run covers the full scope: the full unit suite and full integration suite of every workspace this brief changed. The run also includes typecheck and lint of those workspaces (lint across the whole repository), and every e2e spec this brief affects.
-- \`typecheck\` — **required**. Lightweight: the builder always runs it, so never mark it \`not applicable\`. Command: \`<typecheck command>\`
-- \`lint\` — **required**. Lightweight: the builder always runs it, so never mark it \`not applicable\`. Command: \`<lint command>\`
-- \`unit tests\` — **required** or **not applicable: <reason>**. Command: \`<unit test command> <test files in scope>\`
-- \`integration tests\` — **required** or **not applicable: <reason>**. Command: \`<integration test command> <integration specs in scope>\`
-- \`e2e\` — **required** or **not applicable: <reason>**. Command: \`<e2e test command> <specs in scope>\`
-\`<workspace>\` and \`<package>\` are placeholders: replace them with the project's own directory and package name. Take every other command, flag, and file list from the target repository's package scripts or its agent guidance files. Do not hand off the brief while it still contains a \`<…>\` placeholder.
+## Coding standards audit
+Cite the applicable \`coding-standards-audit\` document as \`<documentId>@<version>\`, or write exactly \`Not Applicable.\` when this task plans or writes no code.
 
 ## What to avoid
 - <anti-patterns, recurring mistakes, or scope creep for this work package — be explicit>
@@ -693,7 +283,7 @@ It records factual observations from an earlier pass.
 \`\`\`"
 `;
 
-exports[`trio handoff template snapshots > trio non-specialist pairs (code) > specifier->coordinator 1`] = `
+exports[`trio handoff template snapshots > trio non-specialist pairs > specifier->coordinator 1`] = `
 "> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
 > Recipient visibility: the \`coordinator\` agent receives only the text inside your \`handoff --next-role="coordinator"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
 
@@ -727,6 +317,9 @@ When a section has no content, write exactly \`Not Applicable.\` — no explanat
 
 ## Verification run
 <the builder's reported results per verification kind, with command and result, plus your review; anything that did not run and why (blocked or early stop)>
+
+## Coding standards audit
+Relay each applicable \`coding-standards-audit\` citation as \`<documentId>@<version> — <role> — <what it covers>\`, or write exactly \`Not Applicable.\` when the work produces no code.
 
 ## Plan phases
 Plan ID: <planId, or \`None\`>; Phases met: <Pn…>; Phases not met: <Pn…>

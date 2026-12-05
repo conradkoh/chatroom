@@ -69,6 +69,8 @@ ${getDelegationGuidelinesSection(DUO_TEAM_CONFIG, {
 
 ${getGroundingPublishGuidance({ cli, chatroomId, role, commandSurface })}
 
+**Coding standards audit:** When a slice plans code, publish a \`coding-standards-audit\` document before the builder brief. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\` in the brief. Relay each applicable audit citation under \`## Coding standards audit\` in the verifier request. Write exactly \`Not Applicable.\` when the work produces no code.
+
 ${getHandoffRulesSection(DUO_TEAM_CONFIG, exampleCli, nativeIntegration)}
 
 ${getWhenWorkComesBackSection(DUO_TEAM_CONFIG)}

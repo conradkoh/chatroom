@@ -4,20 +4,14 @@
  */
 
 import { isRetiredAgentRole } from '@workspace/shared/domain/agent-role';
-import type { ConversationMode } from '@workspace/shared/domain/conversation-mode';
 
-import { isChatModeEntryPointUserTask } from './chat-mode-policy.js';
 import { appendVerifierGateGuidance, shouldIncludeVerifierGate } from './verifier-gate-guidance.js';
 import type { PrimaryDeliveryAttachments } from '../../src/domain/entities/message-attachments.js';
 import { inferPrimaryHandoffTarget } from '../../src/domain/handoff/infer-primary-handoff-target';
 import { cliCommand, type CommandSurface, getCliInvocation } from '../cli/command-surface';
 import { handoffCommand } from '../cli/handoff/command';
-import { getEnforcedHandoffTargets, listHandoffTemplatePairs } from '../cli/handoff-templates';
-import {
-  DEFAULT_HANDOFF_TEAM_ID,
-  formatHandoffPairLabel,
-  formatHandoffTemplateCommand,
-} from '../cli/handoff-templates/pair';
+import { getEnforcedHandoffTargets } from '../cli/handoff-templates';
+import { formatHandoffPairLabel } from '../cli/handoff-templates/pair';
 import {
   appendNativeDeliveryHandoffTemplates as appendTaskDeliveryHandoffTemplates,
   formatDeliveredHandoffTemplateHeading,
@@ -38,7 +32,6 @@ export interface TaskDeliveryParams {
   isEntryPoint?: boolean | undefined;
   sourceAttachments?: PrimaryDeliveryAttachments | undefined;
   standingInstructions?: string | null | undefined;
-  conversationMode?: ConversationMode | undefined;
 }
 
 /** Single-handoff rule; `exampleCli` names the placeholder notify-user example (never carries the env prefix). */
@@ -210,56 +203,12 @@ export function appendTaskDeliveryHandoffSections(
     | 'message'
     | 'availableHandoffTargets'
     | 'isEntryPoint'
-    | 'conversationMode'
   >
 ): void {
   const activeHandoffTargets = params.availableHandoffTargets.filter(
     (target) => !isRetiredAgentRole(target)
   );
   const activeParams = { ...params, availableHandoffTargets: activeHandoffTargets };
-
-  // Every chat-mode task gets the code-template instruction, regardless of the
-  // sender, role, or entry-point status. Custom teams without catalog pairs
-  // skip it because there is no template command to run.
-  if (params.conversationMode === 'chat') {
-    const hasCatalogPairs = listHandoffTemplatePairs(params.teamId, params.role).length > 0;
-    if (hasCatalogPairs) {
-      const viewCodeTemplate = formatHandoffTemplateCommand(
-        'view-template',
-        {
-          teamId: params.teamId ?? DEFAULT_HANDOFF_TEAM_ID,
-          fromRole: params.role,
-          toRole: '<recipient-role>',
-        },
-        params.cli,
-        'code'
-      );
-      lines.push(
-        '',
-        `**Before you start writing or changing code in this Chat-mode task, read the code-mode handoff template. Use it in place of the Chat-mode template: run \`${viewCodeTemplate}\` for the recipient you will hand off to. Do not keep using the Chat-mode handoff template once you begin coding.**`
-      );
-    }
-  }
-
-  if (
-    isChatModeEntryPointUserTask({
-      conversationMode: params.conversationMode,
-      isEntryPoint: params.isEntryPoint,
-      senderRole: params.message?.senderRole,
-    })
-  ) {
-    lines.push('');
-    lines.push('<chat-mode>');
-    lines.push('## Conversational Mode (Chat)');
-    lines.push('');
-    lines.push(
-      '**Answer the user directly and concisely by default. Chat mode changes the recommended ceremony, not your team capabilities or handoff authority, and it does not skip the *Answer first, then work* rule. If the request requires team work, you may hand off to any advertised team target (for example, builder).**'
-    );
-    lines.push(
-      'When your response is ready, run the final handoff command below to deliver it to the user.'
-    );
-    lines.push('</chat-mode>');
-  }
 
   if (
     shouldIncludeVerifierGate({
@@ -283,7 +232,6 @@ export function appendTaskDeliveryHandoffSections(
     chatroomId: params.chatroomId,
     cli: params.cli,
     commandSurface: params.commandSurface,
-    conversationMode: params.conversationMode,
   });
   appendTaskDeliveryHandoffTargets(lines, activeParams);
 }

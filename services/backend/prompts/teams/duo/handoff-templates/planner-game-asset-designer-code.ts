@@ -1,6 +1,6 @@
 /**
- * Key: `duo:planner->game-asset-designer@code` (bucket `code`).
- * Duo planner → game asset designer code-bucket body. Delegates to the shared body getter; the chat file re-exports this.
+ * Key: `duo:planner->game-asset-designer`.
+ * Duo planner → game asset designer handoff body. Delegates to the shared body getter.
  */
 import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 import { getEntryPointToGameAssetDesignerHandoffTemplate } from '../../game-asset-designer-handoff-templates';

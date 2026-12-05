@@ -39,12 +39,12 @@ describe('verifier request deliverable contract', () => {
   });
 
   test.each(requestPairs)(
-    '$teamId $fromRole → verifier names the deliverable type between Mode and User message id',
+    '$teamId $fromRole → verifier names the deliverable type before User message id',
     (pair) => {
       const request = renderPair(pair);
       const typeSection = request.indexOf('\n## Deliverable type\n');
 
-      expect(typeSection).toBeGreaterThan(request.indexOf('\n## Mode\n'));
+      expect(typeSection).toBeGreaterThan(request.indexOf('\n## Round\n'));
       expect(typeSection).toBeLessThan(request.indexOf('\n## User message id\n'));
     }
   );
@@ -88,14 +88,11 @@ describe('verifier request deliverable contract', () => {
     }
   );
 
-  test.each(requestPairs)(
-    '$teamId $fromRole → verifier request covers every deliverable type in any mode',
-    (pair) => {
-      expect(renderPair(pair)).toContain(
-        'whenever the task produced a deliverable (code, docs, review, research, or asset), in any conversation mode'
-      );
-    }
-  );
+  test.each(requestPairs)('$teamId $fromRole → verifier request names deliverables', (pair) => {
+    expect(renderPair(pair)).toContain(
+      'whenever the task produced a deliverable (code, docs, review, research, or asset).'
+    );
+  });
 
   test.each(verdictPairs)(
     '$teamId $fromRole → verifier verdict reads user expectations by deliverable type',
@@ -104,6 +101,10 @@ describe('verifier request deliverable contract', () => {
 
       expect(verdict).toContain('the deliverable type(s) named in the request');
       expect(verdict).toContain('None applicable.');
+      expect(verdict).toContain('## Coding standards conformance');
+      expect(verdict).toContain('missing');
+      expect(verdict).toContain('stale');
+      expect(verdict).toContain('revised');
       expect(verdict).toContain(
         'each `pending after verdict` step the request listed that you accepted under step 4a'
       );
@@ -155,14 +156,19 @@ describe('verifier guidance deliverable contract', () => {
     commandSurface: 'main',
   });
 
-  test('step 4a states the chat-mode exclusion before the deliverable-type rules', () => {
-    const chatRule = guidance.indexOf("when the request's `## Mode` is `chat`");
-    const typeRule = guidance.indexOf('Apply the expectations for each deliverable type');
-
-    expect(chatRule).toBeGreaterThan(-1);
-    expect(typeRule).toBeGreaterThan(-1);
-    expect(chatRule).toBeLessThan(typeRule);
-    expect(guidance).toContain('add no user expectations');
+  test('guidance has no mode-dependent user expectations', () => {
+    expect(guidance).not.toContain(['##', 'Mode'].join(' '));
+    expect(guidance).not.toContain(['In code', 'modes'].join(' '));
+    expect(guidance).not.toContain(['In', '`chat`', 'mode'].join(' '));
+    expect(guidance).not.toContain('chat mode');
+    expect(guidance).toContain('4b. Coding standards audits');
+    expect(guidance).toContain('A revised audit needs a fresh citation');
+    expect(guidance).toContain(
+      'A missing, stale, or unverified applicable audit is insufficient evidence for `ACHIEVED`.'
+    );
+    expect(guidance).toContain(
+      'Apply the expectations for each deliverable type that the request names'
+    );
   });
 
   test.each(VERIFIER_DELIVERABLE_TYPES)('step 4a names the %s deliverable expectations', (type) => {
@@ -178,14 +184,8 @@ describe('verifier guidance deliverable contract', () => {
     );
   });
 
-  test('step 4a rejects a pending-after-verdict deferral that could have run before the request', () => {
-    expect(guidance).toContain('genuinely post-verdict');
-    expect(guidance).toContain('could have run before the request');
-    expect(guidance).toContain('do not accept the deferral');
-    expect(guidance).toContain('mark it `unmet` or `unverified` for lack of evidence');
-  });
-
-  test('chat mode keeps the deliverable type as the evidence guide for step 5', () => {
-    expect(guidance).toContain('still tells you which evidence to look for in step 5');
+  test('step 5 requires logged evidence for each requirement', () => {
+    expect(guidance).toContain('Find evidence for every requirement in the logs alone.');
+    expect(guidance).toContain('Never state that tests passed unless a log reports it');
   });
 });

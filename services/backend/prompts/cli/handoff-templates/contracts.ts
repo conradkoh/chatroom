@@ -9,7 +9,6 @@
 
 import type { BuiltinTeamRole } from '@workspace/shared/domain/agent-role';
 import { CHATROOM_ROLE_USER, type ChatroomUserRole } from '@workspace/shared/domain/chatroom-role';
-import type { ConversationMode } from '@workspace/shared/domain/conversation-mode';
 import type { TeamPresetId } from '@workspace/shared/domain/team-kind';
 import { TEAM_PRESETS } from '@workspace/shared/domain/team-presets';
 
@@ -27,24 +26,9 @@ export interface HandoffTemplateQuery {
   cli?: string | undefined;
   /** Surface for placeholder examples, which never carry the env prefix (default `main`). */
   commandSurface?: CommandSurface | undefined;
-  conversationMode?: ConversationMode | undefined;
 }
 
 export type HandoffTemplateGetter = (query: HandoffTemplateQuery) => string | null;
-
-/**
- * Selects the chat or code key file by the query's conversation mode.
- *
- * Missing mode is treated as code (the historical default). Key files are named
- * `<from>-<to>-<bucket>.ts`; the chat file re-exports the code getter for
- * mode-agnostic pairs, so the body renders identically in both modes.
- */
-export function handoffTemplateByMode(getters: {
-  chat: HandoffTemplateGetter;
-  code: HandoffTemplateGetter;
-}): HandoffTemplateGetter {
-  return (query) => (query.conversationMode === 'chat' ? getters.chat(query) : getters.code(query));
-}
 
 /** Role-owned declaration of who a role hands off to / receives from. */
 export interface RoleHandoffContract<R extends string = string, Target extends string = string> {

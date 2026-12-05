@@ -1,7 +1,3 @@
-import {
-  CONVERSATION_MODES,
-  type ConversationMode,
-} from '@workspace/shared/domain/conversation-mode';
 import { describe, expect, test } from 'vitest';
 
 import {
@@ -81,18 +77,14 @@ function renderedTemplateText(
   input: CrossRoleAuditInput,
   teamId: string,
   fromRole: string,
-  toRole: string,
-  mode: ConversationMode
+  toRole: string
 ): string {
   const template = input.templates.find(
     (candidate) =>
-      candidate.teamId === teamId &&
-      candidate.fromRole === fromRole &&
-      candidate.toRole === toRole &&
-      candidate.mode === mode
+      candidate.teamId === teamId && candidate.fromRole === fromRole && candidate.toRole === toRole
   );
   if (!template) {
-    throw new Error(`no rendered template for ${teamId}: ${fromRole} → ${toRole} (${mode})`);
+    throw new Error(`no rendered template for ${teamId}: ${fromRole} → ${toRole}`);
   }
   return template.text;
 }
@@ -121,6 +113,63 @@ const RETURN_SECTION_HEADINGS = [
 describe('cross-role script audit', () => {
   test('every preset team role prompt and handoff template honours the cross-role script', () => {
     expect(auditCrossRoleScript(collectedInput())).toEqual([]);
+  });
+
+  test('every built-in role prompt exposes the audit template commands', () => {
+    for (const prompt of collectedInput().rolePrompts) {
+      expect(prompt.text, `${prompt.teamId}: ${prompt.role}`).toContain(
+        'View the coding standards audit template:'
+      );
+      expect(prompt.text, `${prompt.teamId}: ${prompt.role}`).toContain(
+        'document view-template --kind coding-standards-audit'
+      );
+    }
+  });
+
+  test('planning and work prompts publish coding standards audits', () => {
+    const prompts = collectedInput().rolePrompts;
+    for (const role of [
+      'architect',
+      'prompt-engineer',
+      'planner',
+      'specifier',
+      'builder',
+      'solo',
+    ]) {
+      const prompt = prompts.find((candidate) => candidate.role === role);
+      expect(prompt, role).toBeDefined();
+      expect(prompt?.text).toContain('publish a `coding-standards-audit` document');
+    }
+  });
+
+  test('audit sections cover required handoff pairs without mode buckets', () => {
+    const input = collectedInput();
+    for (const pair of [
+      ['architect', 'planner'],
+      ['prompt-engineer', 'planner'],
+      ['planner', 'builder'],
+      ['specifier', 'builder'],
+      ['builder', 'specifier'],
+      ['specifier', 'coordinator'],
+      ['coordinator', 'verifier'],
+    ] as const) {
+      const teamId =
+        pair[0] === 'specifier' || pair[0] === 'coordinator' || pair[1] === 'specifier'
+          ? 'trio'
+          : 'duo';
+      const template = input.templates.find(
+        (candidate) =>
+          candidate.teamId === teamId &&
+          candidate.fromRole === pair[0] &&
+          candidate.toRole === pair[1]
+      );
+      expect(template, `${teamId}: ${pair[0]} → ${pair[1]}`).toBeDefined();
+      expect(template?.text).toContain('## Coding standards audit');
+    }
+    expect(input.templates.every((template) => !('mode' in template))).toBe(true);
+    expect(input.templates.some((template) => /(?:^|\n)## Mode(?:\n|$)/.test(template.text))).toBe(
+      false
+    );
   });
 
   test('audits every preset team', () => {
@@ -215,8 +264,7 @@ describe('cross-role script audit', () => {
       (template) =>
         template.teamId === 'trio' &&
         template.fromRole === 'specifier' &&
-        template.toRole === 'builder' &&
-        template.mode === 'code',
+        template.toRole === 'builder',
       (template) => ({
         ...template,
         text: template.text.replaceAll('## Verification flags', '## Verification notes'),
@@ -235,8 +283,7 @@ describe('cross-role script audit', () => {
       (template) =>
         template.teamId === 'duo' &&
         template.fromRole === 'planner' &&
-        template.toRole === 'architect' &&
-        template.mode === 'code',
+        template.toRole === 'architect',
       (template) => ({
         ...template,
         text: `${template.text}
@@ -263,8 +310,7 @@ chatroom handoff --chatroom-id="audit" --role="architect" --next-role="triage"
         (template) =>
           template.teamId === teamId &&
           template.fromRole === fromRole &&
-          template.toRole === toRole &&
-          template.mode === 'code',
+          template.toRole === toRole,
         (template) => ({
           ...template,
           text: template.text.replaceAll(GROUNDING_REFERENCE_HEADING, '### Reference'),
@@ -284,8 +330,7 @@ chatroom handoff --chatroom-id="audit" --role="architect" --next-role="triage"
       (template) =>
         template.teamId === 'duo' &&
         template.fromRole === 'planner' &&
-        template.toRole === 'builder' &&
-        template.mode === 'code',
+        template.toRole === 'builder',
       (template) => {
         const headingIndex = template.text.indexOf(GROUNDING_REFERENCE_HEADING);
         expect(headingIndex).toBeGreaterThan(-1);
@@ -351,86 +396,75 @@ chatroom handoff --chatroom-id="audit" --role="architect" --next-role="triage"
     );
   });
 
-  test.each(CONVERSATION_MODES)(
-    '%s mode renders the prompt-engineer propagation edges in both directions',
-    (mode) => {
-      const input = collectedInput();
-      for (const { teamId, entryRole } of PROMPT_ENGINEER_ENTRY_ROUTES) {
-        const incoming = renderedTemplateText(input, teamId, entryRole, 'prompt-engineer', mode);
-        expect(incoming, `${teamId}: ${entryRole} → prompt-engineer (${mode})`).toContain(
-          '### Writing standard context'
-        );
+  test('renders prompt-engineer propagation edges in both directions', () => {
+    const input = collectedInput();
+    for (const { teamId, entryRole } of PROMPT_ENGINEER_ENTRY_ROUTES) {
+      const incoming = renderedTemplateText(input, teamId, entryRole, 'prompt-engineer');
+      expect(incoming, `${teamId}: ${entryRole} → prompt-engineer`).toContain(
+        '### Writing standard context'
+      );
 
-        const returned = renderedTemplateText(input, teamId, 'prompt-engineer', entryRole, mode);
-        for (const sentence of PROMPT_ENGINEER_RETURN_SENTENCES) {
-          expect(returned, `${teamId}: prompt-engineer → ${entryRole} (${mode})`).toContain(
-            sentence
-          );
-        }
+      const returned = renderedTemplateText(input, teamId, 'prompt-engineer', entryRole);
+      for (const sentence of PROMPT_ENGINEER_RETURN_SENTENCES) {
+        expect(returned, `${teamId}: prompt-engineer → ${entryRole}`).toContain(sentence);
       }
     }
-  );
+  });
 
-  test.each(CONVERSATION_MODES)(
-    '%s mode carries the Trio and Duo builder brief sections and the Trio document citation',
-    (mode) => {
-      const input = collectedInput();
-      const edges: readonly {
-        readonly pair: string;
-        readonly teamId: string;
-        readonly fromRole: string;
-        readonly toRole: string;
-        readonly tokens: readonly string[];
-      }[] = [
-        {
-          pair: 'trio: coordinator → specifier',
-          teamId: 'trio',
-          fromRole: 'coordinator',
-          toRole: 'specifier',
-          tokens: ['## Documents', "Cite each specialist's document as `<id>@<version>`"],
-        },
-        {
-          pair: 'trio: specifier → builder',
-          teamId: 'trio',
-          fromRole: 'specifier',
-          toRole: 'builder',
-          tokens: ['## Files to implement', '## Requirements (acceptance criteria)'],
-        },
-        {
-          pair: 'duo: planner → builder',
-          teamId: 'duo',
-          fromRole: 'planner',
-          toRole: 'builder',
-          tokens: ['## Files to implement', '## Requirements (acceptance criteria)'],
-        },
-      ];
-      for (const edge of edges) {
-        const text = renderedTemplateText(input, edge.teamId, edge.fromRole, edge.toRole, mode);
-        for (const token of edge.tokens) {
-          expect(text, `${edge.pair} (${mode})`).toContain(token);
-        }
+  test('carries the Trio and Duo builder brief sections and the Trio document citation', () => {
+    const input = collectedInput();
+    const edges: readonly {
+      readonly pair: string;
+      readonly teamId: string;
+      readonly fromRole: string;
+      readonly toRole: string;
+      readonly tokens: readonly string[];
+    }[] = [
+      {
+        pair: 'trio: coordinator → specifier',
+        teamId: 'trio',
+        fromRole: 'coordinator',
+        toRole: 'specifier',
+        tokens: ['## Documents', "Cite each specialist's document as `<id>@<version>`"],
+      },
+      {
+        pair: 'trio: specifier → builder',
+        teamId: 'trio',
+        fromRole: 'specifier',
+        toRole: 'builder',
+        tokens: ['## Files to implement', '## Requirements (acceptance criteria)'],
+      },
+      {
+        pair: 'duo: planner → builder',
+        teamId: 'duo',
+        fromRole: 'planner',
+        toRole: 'builder',
+        tokens: ['## Files to implement', '## Requirements (acceptance criteria)'],
+      },
+    ];
+    for (const edge of edges) {
+      const text = renderedTemplateText(input, edge.teamId, edge.fromRole, edge.toRole);
+      for (const token of edge.tokens) {
+        expect(text, edge.pair).toContain(token);
       }
     }
-  );
+  });
 
   describe('prompt-engineer return instructions', () => {
     const cases = PROMPT_ENGINEER_ENTRY_ROUTES.flatMap((route) =>
-      CONVERSATION_MODES.flatMap((mode) =>
-        PROMPT_ENGINEER_RETURN_SENTENCES.map((sentence) => ({
-          pair: `${route.teamId}: prompt-engineer → ${route.entryRole}`,
-          teamId: route.teamId,
-          toRole: route.entryRole,
-          mode,
-          sentence,
-        }))
-      )
+      PROMPT_ENGINEER_RETURN_SENTENCES.map((sentence) => ({
+        pair: `${route.teamId}: prompt-engineer → ${route.entryRole}`,
+        teamId: route.teamId,
+        toRole: route.entryRole,
+        sentence,
+      }))
     );
 
     test.each(cases)(
-      '$pair ($mode) names the edge when "$sentence" is removed',
-      ({ pair, teamId, toRole, mode, sentence }) => {
+      '$pair names the edge when "$sentence" is removed',
+      ({ pair, teamId, toRole, sentence }) => {
         const input = collectedInput();
-        const before = renderedTemplateText(input, teamId, 'prompt-engineer', toRole, mode);
+        const before = renderedTemplateText(input, teamId, 'prompt-engineer', toRole);
         expect(before).toContain(sentence);
 
         const mutated = withTemplate(
@@ -438,12 +472,11 @@ chatroom handoff --chatroom-id="audit" --role="architect" --next-role="triage"
           (template) =>
             template.teamId === teamId &&
             template.fromRole === 'prompt-engineer' &&
-            template.toRole === toRole &&
-            template.mode === mode,
+            template.toRole === toRole,
           (template) => ({ ...template, text: template.text.replace(sentence, '') })
         );
 
-        const after = renderedTemplateText(mutated, teamId, 'prompt-engineer', toRole, mode);
+        const after = renderedTemplateText(mutated, teamId, 'prompt-engineer', toRole);
         expect(after).not.toContain(sentence);
         for (const heading of RETURN_SECTION_HEADINGS) {
           expect(after).toContain(heading);

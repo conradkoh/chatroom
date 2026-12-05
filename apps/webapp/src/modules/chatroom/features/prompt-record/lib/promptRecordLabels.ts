@@ -118,7 +118,8 @@ export function deliveryMeta(
 // fallow-ignore-next-line complexity
 export function templateMeta(artifact: PromptTemplateArtifact): string {
   if (artifact.kind !== 'captured' && artifact.kind !== 'no_template') return '';
-  const parts = [`${artifact.fromRole} → ${artifact.targetRole}`, `Mode ${artifact.mode}`];
+  const parts = [`${artifact.fromRole} → ${artifact.targetRole}`];
+  if (artifact.mode) parts.push(`Mode ${artifact.mode}`);
   if (artifact.teamId) parts.push(`Team ${artifact.teamId}`);
   parts.push(
     capturedLabel(artifact.capturedAt, artifact.kind === 'captured' ? 'captured' : 'observed')

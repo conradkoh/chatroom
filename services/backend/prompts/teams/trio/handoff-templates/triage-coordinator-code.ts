@@ -1,6 +1,6 @@
 /**
- * Key: `trio:triage->coordinator@code` (bucket `code`).
- * Trio triage → coordinator code-bucket body. Delegates to the shared body getter; the chat file re-exports this.
+ * Key: `trio:triage->coordinator`.
+ * Trio triage → coordinator handoff body. Delegates to the shared body getter.
  */
 import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 import { getTriageToEntryPointHandoffTemplate } from '../../triage-handoff-templates';

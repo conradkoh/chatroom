@@ -1,6 +1,6 @@
 /**
- * Key: `trio:coordinator->product-manager@code` (bucket `code`).
- * Trio coordinator → product manager code-bucket body. Delegates to the shared body getter; the chat file re-exports this.
+ * Key: `trio:coordinator->product-manager`.
+ * Trio coordinator → product manager handoff body. Delegates to the shared body getter.
  */
 import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 import { getEntryPointToProductManagerHandoffTemplate } from '../../product-manager-handoff-templates';

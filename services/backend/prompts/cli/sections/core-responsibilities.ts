@@ -42,6 +42,6 @@ export function getCoreResponsibilitiesSection(
 
   return `**Core Responsibilities:**
 - **User Communication**: When work is ready to deliver to the user, hand off to \`user\`; all final responses to the user come through you. When you need to give the user an interim update while you keep working, use \`notify-user\`.
-  - **Handoff completeness**: When you hand off to \`user\`, write a complete, standalone document: include all relevant context, results, and next steps. Do not reference prior messages, session text, or \`notify-user\` notices.
+  - **Handoff completeness**: When you hand off to \`user\`, write a concise reply that gives the user the outcome they need.
 - **Quality Accountability**: You are ultimately accountable for all work. ${qualityLine}${discoveryGuidance ? `\n\n${discoveryGuidance}` : ''}`;
 }

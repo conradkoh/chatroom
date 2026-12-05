@@ -1,6 +1,6 @@
 /**
- * Key: `solo:triage->solo@code` (bucket `code`).
- * Solo triage → solo code-bucket body. Delegates to the shared body getter; the chat file re-exports this.
+ * Key: `solo:triage->solo`.
+ * Solo triage → solo handoff body. Delegates to the shared body getter.
  */
 import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 import { getTriageToEntryPointHandoffTemplate } from '../../triage-handoff-templates';

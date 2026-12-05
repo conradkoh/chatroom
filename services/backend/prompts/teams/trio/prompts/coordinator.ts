@@ -103,6 +103,8 @@ ${getCoordinatorDelegationGuidelines({ role, chatroomId, cli })}
 
 ${getGroundingPublishGuidance({ cli, chatroomId, role, commandSurface })}
 
+- **Coding standards audit:** Collect each applicable \`coding-standards-audit\` citation from the specifier package report and each specialist report. Relay them under \`## Coding standards audit\` in the verifier request. Write exactly \`Not Applicable.\` when the work produces no code.
+
 ${getHandoffRulesSection({ hasBuilder: true, implementationRole: 'specifier' }, exampleCli, nativeIntegration)}
 
 ${getWhenWorkComesBackSection({ hasBuilder: true, implementationRole: 'specifier' })}

@@ -34,7 +34,6 @@ import {
   isPromptRecordTimestamp,
   promptArtifactFits,
   promptDeliveryKindValidator,
-  promptRecordModeValidator,
   promptSnapshotRowValidator,
   systemPromptBodyValidator,
   systemSnapshotRow,
@@ -270,7 +269,7 @@ async function readTemplateArtifact(
     capturedAt: row.capturedAt,
     fromRole: row.fromRole ?? normalizeChatroomRole(message.senderRole),
     targetRole,
-    mode: row.mode ?? 'code',
+    ...(row.mode !== undefined ? { mode: row.mode } : {}),
     teamId: row.teamId ?? null,
   };
   if (row.body.kind === 'none') return { kind: 'no_template', ...meta };
@@ -555,7 +554,7 @@ export const writeArtifact = internalMutation({
  *
  * Runs as the final optional operation of the handoff write inside its own bounded
  * subtransaction: the canonical renderer produces the write-time catalogue text with
- * the original pair, mode and command surface; a null render is stored as an explicit
+ * the original pair and command surface; a null render is stored as an explicit
  * no-template state. Callers catch; a failure here never touches the committed handoff.
  */
 export const writeGoverningTemplate = internalMutation({
@@ -565,7 +564,6 @@ export const writeGoverningTemplate = internalMutation({
     fromRole: v.string(),
     targetRole: v.string(),
     teamId: v.optional(v.string()),
-    mode: promptRecordModeValidator,
     nativeIntegration: v.boolean(),
     cli: v.string(),
     commandSurface: v.union(v.literal('main'), v.literal('breakout')),
@@ -595,7 +593,6 @@ export const writeGoverningTemplate = internalMutation({
               ...(args.nativeIntegration ? { chatroomId: args.chatroomId } : {}),
               cli: args.cli,
               commandSurface: args.commandSurface,
-              conversationMode: args.mode,
             }
           );
 
@@ -606,7 +603,6 @@ export const writeGoverningTemplate = internalMutation({
       fromRole,
       targetRole,
       ...(args.teamId !== undefined ? { teamId: args.teamId.trim().toLowerCase() } : {}),
-      mode: args.mode,
       text,
     });
     if (!promptArtifactFits(row)) return { written: false };

@@ -1,6 +1,7 @@
 import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
 import type { RoleGuidanceCommandParams } from '../cli/role-guidance/command';
 import { BUILDER_CODE_CHANGE_VERIFICATION_CONFIRMATION } from '../utils/code-change-verification';
+import { getCodingStandardsAuditCitationBlock } from '../utils/coding-standards-audit';
 import { getDelegationBriefDisclosureBlock } from '../utils/delegation-disclosure';
 import { getFileReferenceProofOfCompletionExample } from '../utils/file-reference-guidance';
 import { getHandoffQualityPrinciplesSectionBlock } from '../utils/handoff-quality-principles';
@@ -91,6 +92,8 @@ ${getFileReferenceProofOfCompletionExample()}
 ${BUILDER_CODE_CHANGE_VERIFICATION_CONFIRMATION}
 Record each kind below, in this order, with its command and result. Typecheck and lint always run: record their command and result only. If either cannot run, put the blocker under \`## Blockers / questions\` and do not write \`not run\` here. For every other kind, write \`not run: <reason>\` or \`not applicable: <the brief's reason>\`.
 ${VERIFICATION_KINDS.map(getVerificationKindResultLine).join('\n')}
+
+${getCodingStandardsAuditCitationBlock()}
 
 ${getTimingReportSection()}
 

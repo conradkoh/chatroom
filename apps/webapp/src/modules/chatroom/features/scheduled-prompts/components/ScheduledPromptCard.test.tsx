@@ -182,7 +182,7 @@ describe('ScheduledPromptCard', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('shows the session and mode', () => {
+  it('shows the session policy without a mode label', () => {
     const { rerender } = render(
       <ScheduledPromptCard
         prompt={BASE_PROMPT}
@@ -192,9 +192,7 @@ describe('ScheduledPromptCard', () => {
       />
     );
 
-    expect(screen.getByTestId('scheduled-prompt-card-policy')).toHaveTextContent(
-      'New session · Code'
-    );
+    expect(screen.getByTestId('scheduled-prompt-card-policy')).toHaveTextContent('New session');
 
     rerender(
       <ScheduledPromptCard
@@ -214,7 +212,7 @@ describe('ScheduledPromptCard', () => {
     );
 
     expect(screen.getByTestId('scheduled-prompt-card-policy')).toHaveTextContent(
-      'Existing session · Chat'
+      'Existing session'
     );
   });
 });

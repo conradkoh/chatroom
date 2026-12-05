@@ -1,6 +1,6 @@
 /**
- * Key: `trio:architect->coordinator@code` (bucket `code`).
- * Trio architect → coordinator code-bucket body. Delegates to the shared body getter; the chat file re-exports this.
+ * Key: `trio:architect->coordinator`.
+ * Trio architect → coordinator handoff body. Delegates to the shared body getter.
  */
 import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 import { getArchitectToEntryPointHandoffTemplate } from '../../architect-handoff-templates';

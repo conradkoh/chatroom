@@ -6,6 +6,7 @@ import {
 } from '../cli/document/guidance';
 import { handoffCommand } from '../cli/handoff/command';
 import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
+import { getCodingStandardsAuditCitationBlock } from '../utils/coding-standards-audit';
 
 /** Body for an entry point delegating a prompt-text design to the prompt engineer. */
 export function getEntryPointToPromptEngineerHandoffTemplate(query: HandoffTemplateQuery): string {
@@ -99,7 +100,7 @@ The prompt engineer is advisory: do not edit files, run builds, tests, or snapsh
 
 Entry point, read the cited design. Cite its version under Documents in the next work package. If you delegate to a builder, give the builder the exact wording and its acceptance checks.
 
-${getDocumentHandoffBody({ kind: 'design', summaryPrompt: 'the behaviour change the prompt text must produce and the files it lands in' })}
+${getDocumentHandoffBody({ kind: 'design', summaryPrompt: 'the behaviour change the prompt text must produce and the files it lands in', auditCitation: getCodingStandardsAuditCitationBlock() })}
 
 \`\`\`bash
 ${handoffCommand({

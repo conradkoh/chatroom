@@ -10,6 +10,7 @@
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { beforeEach, describe, expect, test } from 'vitest';
 
+import { BREAKOUT_PROVISIONING_STALL_MS } from '../src/domain/entities/breakout-room';
 import { transitionAgentStatus } from '../src/domain/usecase/agent/transition-agent-status';
 import { insertChatroomWithTeam } from '../src/domain/usecase/chatroom/create-chatroom';
 import { runMachinePurgeBatch } from '../src/domain/usecase/machine/delete-machine';
@@ -777,6 +778,103 @@ describe('restart', () => {
       'INVALID_STATE'
     );
   });
+
+  test('a stalled provisioning room restarts under a new generation and ignores old reports', async () => {
+    const { sessionId } = await createTestSession('bk-restart-stalled');
+    const { parentId, machineId } = await seedReadyParent({ sessionId, suffix: 'restart-stalled' });
+    const chatroomId = await createRoom(sessionId, parentId, 'req-restart-stalled');
+    await t.mutation(api.breakoutRooms.writeBreakoutRuntimeReport, {
+      sessionId,
+      machineId,
+      chatroomId,
+      generation: 1,
+      report: { kind: 'progress', step: 'seeding' },
+    });
+    const oldTime = Date.now() - BREAKOUT_PROVISIONING_STALL_MS.seeding - 1;
+    await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query('chatroom_breakoutRooms')
+        .withIndex('by_chatroomId', (q) => q.eq('chatroomId', chatroomId))
+        .first();
+      if (!row) throw new Error('Expected breakout row');
+      await ctx.db.patch('chatroom_breakoutRooms', row._id, { lifecycleUpdatedAt: oldTime });
+    });
+
+    await t.mutation(api.breakoutRooms.updateBreakoutRoomRestart, { sessionId, chatroomId });
+    const restartedRow = await breakoutRowFor(chatroomId);
+    expect(restartedRow).toMatchObject({ lifecycle: 'provisioning', runtimeGeneration: 2 });
+    expect(restartedRow.provisioningStep).toBeUndefined();
+    expect(restartedRow.lifecycleError).toBeUndefined();
+    const ensures = (await commandsOfType(machineId, 'daemon.breakoutEnsure')).filter(
+      (event) => event.breakoutChatroomId === chatroomId
+    );
+    expect(ensures.map((event) => event.generation)).toEqual([1, 2]);
+
+    await expect(
+      t.mutation(api.breakoutRooms.writeBreakoutRuntimeReport, {
+        sessionId,
+        machineId,
+        chatroomId,
+        generation: 1,
+        report: { kind: 'running', workingDir: '/workspace', imageRef: 'old-image' },
+      })
+    ).resolves.toEqual({ ignored: true, reason: 'stale_generation' });
+    expect(await breakoutRowFor(chatroomId)).toMatchObject({
+      lifecycle: 'provisioning',
+      runtimeGeneration: 2,
+    });
+  });
+
+  test('a stalled room is excluded from its own running cap, but other rooms still fill it', async () => {
+    const { sessionId } = await createTestSession('bk-restart-cap');
+    const { parentId, machineId } = await seedReadyParent({ sessionId, suffix: 'restart-cap' });
+    const first = await createRoom(sessionId, parentId, 'req-restart-cap-a');
+    const second = await createRoom(sessionId, parentId, 'req-restart-cap-b');
+    const target = await createRoom(sessionId, parentId, 'req-restart-cap-target');
+    const targetRow = await breakoutRowFor(target);
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_breakoutRooms', targetRow._id, {
+        lifecycleUpdatedAt: Date.now() - BREAKOUT_PROVISIONING_STALL_MS.pending - 1,
+      })
+    );
+
+    await t.mutation(api.breakoutRooms.updateBreakoutRoomRestart, {
+      sessionId,
+      chatroomId: target,
+    });
+    expect(await breakoutRowFor(target)).toMatchObject({
+      lifecycle: 'provisioning',
+      runtimeGeneration: 2,
+    });
+
+    await t.mutation(api.breakoutRooms.writeBreakoutRuntimeReport, {
+      sessionId,
+      machineId,
+      chatroomId: first,
+      generation: 1,
+      report: { kind: 'failed', code: daemonFailureCode, message: 'free one slot' },
+    });
+    const fourth = await createRoom(sessionId, parentId, 'req-restart-cap-fourth');
+    const firstRow = await breakoutRowFor(first);
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_breakoutRooms', firstRow._id, {
+        lifecycle: 'provisioning',
+        lifecycleUpdatedAt: Date.now(),
+      })
+    );
+    const targetAfterRestart = await breakoutRowFor(target);
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_breakoutRooms', targetAfterRestart._id, {
+        lifecycleUpdatedAt: Date.now() - BREAKOUT_PROVISIONING_STALL_MS.pending - 1,
+      })
+    );
+    await expectCode(
+      t.mutation(api.breakoutRooms.updateBreakoutRoomRestart, { sessionId, chatroomId: target }),
+      'BREAKOUT_RUNNING_CAP_REACHED'
+    );
+    expect(await breakoutRowFor(second)).toMatchObject({ lifecycle: 'provisioning' });
+    expect(await breakoutRowFor(fourth)).toMatchObject({ lifecycle: 'provisioning' });
+  });
 });
 
 // ─── Parent archive and machine deletion ─────────────────────────────────────
@@ -1333,8 +1431,57 @@ describe('getBreakoutRoomContext', () => {
       isReadOnly: false,
       canSend: true,
       supportedHarnesses: ['claude-sdk', 'opencode-sdk', 'pi-sdk'],
+      machineId,
+      machineName: expect.any(String),
+      lifecycleUpdatedAt: expect.any(Number),
     });
+    expect(liveContext?.provisioningStep).toBeUndefined();
+    expect(liveContext?.lifecycleError).toBeUndefined();
     expect(liveContext?.cannotSendReason).toBeUndefined();
+
+    await t.mutation(api.breakoutRooms.writeBreakoutRuntimeReport, {
+      sessionId,
+      machineId,
+      chatroomId: live,
+      generation: 1,
+      report: { kind: 'progress', step: 'pulling_image' },
+    });
+    expect(
+      await t.query(api.breakoutRooms.getBreakoutRoomContext, { sessionId, chatroomId: live })
+    ).toMatchObject({ lifecycle: 'provisioning', provisioningStep: 'pulling_image' });
+
+    await t.mutation(api.breakoutRooms.writeBreakoutRuntimeReport, {
+      sessionId,
+      machineId,
+      chatroomId: live,
+      generation: 1,
+      report: {
+        kind: 'failed',
+        code: 'BREAKOUT_DOCKER_NOT_READY',
+        message: 'Docker is down',
+      },
+    });
+    expect(
+      await t.query(api.breakoutRooms.getBreakoutRoomContext, { sessionId, chatroomId: live })
+    ).toMatchObject({
+      lifecycle: 'failed',
+      provisioningStep: 'pulling_image',
+      lifecycleError: { code: 'BREAKOUT_DOCKER_NOT_READY', message: 'Docker is down' },
+    });
+
+    await t.mutation(api.breakoutRooms.writeBreakoutRuntimeReport, {
+      sessionId,
+      machineId,
+      chatroomId: live,
+      generation: 1,
+      report: { kind: 'running', workingDir: '/workspace', imageRef: 'test-image' },
+    });
+    const runningContext = await t.query(api.breakoutRooms.getBreakoutRoomContext, {
+      sessionId,
+      chatroomId: live,
+    });
+    expect(runningContext?.provisioningStep).toBeUndefined();
+    expect(runningContext?.lifecycleError).toBeUndefined();
 
     await t.mutation(api.machines.markDaemonOffline, { sessionId, machineId });
     const offline = await t.query(api.breakoutRooms.getBreakoutRoomContext, {

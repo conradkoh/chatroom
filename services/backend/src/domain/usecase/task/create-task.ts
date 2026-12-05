@@ -20,7 +20,11 @@
 
 import type { ConversationMode } from '@workspace/shared/domain/conversation-mode';
 import { hasActiveWorkQueueTask } from '@workspace/shared/domain/entities/work-queue';
-import { normalizeTaskEnvelope, type TaskEnvelopeV1 } from '@workspace/shared/domain/task-envelope';
+import {
+  DEFAULT_NEW_TASK_CONVERSATION_MODE,
+  normalizeTaskEnvelope,
+  type TaskEnvelopeV1,
+} from '@workspace/shared/domain/task-envelope';
 
 import {
   adjustTaskCount,
@@ -154,7 +158,7 @@ export async function createTask(
   // derived scalar projections.
   const taskEnvelope = normalizeTaskEnvelope({
     taskEnvelope: args.taskEnvelope,
-    conversationMode: args.conversationMode,
+    conversationMode: args.conversationMode ?? DEFAULT_NEW_TASK_CONVERSATION_MODE,
     startInNewSession: args.startInNewSession,
   });
   const policyProjection = deriveTaskPolicyProjection(taskEnvelope);

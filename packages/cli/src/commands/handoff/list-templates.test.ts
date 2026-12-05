@@ -38,7 +38,7 @@ describe('handoff list-templates', () => {
     expect(exitSpy).not.toHaveBeenCalled();
     const output = getLogOutput();
     expect(output).toContain(
-      'Handoff template `planner` → `builder` (team: `duo`, mode: `code`, key: `duo:planner->builder@code`)'
+      'Handoff template `planner` → `builder` (team: `duo`, key: `duo:planner->builder`)'
     );
     expect(output).toContain('Send with: chatroom handoff');
     expect(output).toContain('Reply pair: `builder` → `planner`');
@@ -52,13 +52,14 @@ describe('handoff list-templates', () => {
     expect(getLogOutput()).toContain('Reply pair: none');
   });
 
-  it('errors when --mode is missing after the pair resolves', () => {
+  it('works without mode and ignores any legacy mode value', () => {
     printHandoffListTemplates({ from: 'planner', to: 'user', teamId: 'duo' });
 
-    expect(exitSpy).toHaveBeenCalledWith(1);
-    expect(getErrorOutput()).toContain(
-      '❌ handoff list-templates requires --mode (missing: --mode).'
-    );
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(getLogOutput()).toContain('Handoff template');
+    expect(getErrorOutput()).toBe('');
+    printHandoffListTemplates({ from: 'planner', to: 'user', mode: 'anything', teamId: 'duo' });
+    expect(exitSpy).not.toHaveBeenCalled();
   });
 
   it('errors when --to is missing', () => {
@@ -75,9 +76,7 @@ describe('handoff list-templates', () => {
 
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(getErrorOutput()).toContain('no longer accepts --role/--next-role');
-    expect(getErrorOutput()).toContain(
-      '--from="planner" --to="builder" --mode="<chat|code>" --team-id="duo"'
-    );
+    expect(getErrorOutput()).toContain('--from="planner" --to="builder" --team-id="duo"');
   });
 
   it('errors with nonzero exit for an unknown team', () => {
@@ -92,11 +91,7 @@ describe('handoff list-templates', () => {
 
     expect(exitSpy).toHaveBeenCalledWith(1);
     const output = getErrorOutput();
-    expect(output).toContain(
-      '--from="specifier" --to="coordinator" --mode="<chat|code>" --team-id="trio"'
-    );
-    expect(output).toContain(
-      '--from="specifier" --to="builder" --mode="<chat|code>" --team-id="trio"'
-    );
+    expect(output).toContain('--from="specifier" --to="coordinator" --team-id="trio"');
+    expect(output).toContain('--from="specifier" --to="builder" --team-id="trio"');
   });
 });

@@ -24,7 +24,6 @@ function renderPair(pair: HandoffTemplatePair): string {
 
 const requestHeadings = [
   '## Round',
-  '## Mode',
   '## Deliverable type',
   '## User message id',
   '## Log message ids',
@@ -57,10 +56,9 @@ describe('verifier handoff template snapshots', () => {
     expect(template).toContain('runs no test the user did not ask for');
     expect(template).toContain('a claim, not as evidence');
     expect(template).toContain(
-      'whenever the task produced a deliverable (code, docs, review, research, or asset), in any conversation mode'
+      'whenever the task produced a deliverable (code, docs, review, research, or asset).'
     );
-    expect(template).not.toContain('never in `chat` mode');
-    expect(template).toContain('<chat | code>');
+    expect(template).not.toContain(['##', 'Mode'].join(' '));
     expect(template).toContain('The verdict returns to `planner`');
     expect(template).toContain('next-role="verifier"');
   });

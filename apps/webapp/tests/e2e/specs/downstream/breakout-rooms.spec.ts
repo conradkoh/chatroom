@@ -238,6 +238,16 @@ test.describe('Breakout rooms', { tag: [TAG_DOWNSTREAM] }, () => {
     await expect(page.getByTestId('breakout-room-name')).toHaveText(roomName);
     await expect(page.getByTestId('breakout-room-status')).toHaveText('Starting');
     await expect(page.getByTestId('breakout-header-restart')).toHaveCount(0);
+    const setupPanel = page.getByTestId('breakout-setup-panel');
+    await expect(setupPanel).toBeVisible();
+    await expect(setupPanel).toHaveAttribute('data-state', 'starting');
+    await expect(page.getByTestId('breakout-setup-stage')).toHaveText(
+      /Copying workspace…|Pulling runtime image…|Starting container…|Starting…/
+    );
+    await expect(page.getByTestId('breakout-setup-elapsed')).toContainText('In this stage for');
+    await expect(
+      page.getByTestId('breakout-setup-actions').getByRole('button', { name: 'Restart room' })
+    ).toHaveCount(0);
 
     // A provisioning room still accepts user messages (they are queued until it runs), so the
     // composer stays mounted here. The notice replaces it only when the room cannot send at all,
@@ -248,6 +258,14 @@ test.describe('Breakout rooms', { tag: [TAG_DOWNSTREAM] }, () => {
     // The room renders its own conversation and never the parent's. The queued-message strip
     // repeats pending text, so the timeline element is the unambiguous target.
     await expect(page.getByTestId('timeline-user-message').getByText(roomMessage)).toBeVisible();
+    const panelBottom = await setupPanel.evaluate(
+      (element) => element.getBoundingClientRect().bottom
+    );
+    const messageTop = await page
+      .getByTestId('timeline-user-message')
+      .first()
+      .evaluate((element) => element.getBoundingClientRect().top);
+    expect(messageTop).toBeGreaterThanOrEqual(panelBottom);
     await expect(page.getByText(parentMessage)).toHaveCount(0);
 
     // The backlog lives in the parent; the room shows a link instead.
@@ -307,6 +325,69 @@ test.describe('Breakout rooms', { tag: [TAG_DOWNSTREAM] }, () => {
     await page.getByTestId('breakout-retired-trigger').click();
     await expect(page.getByTestId('breakout-retired-row')).toHaveCount(1);
     await expect(page.getByTestId('breakout-retired-row')).toContainText(roomName);
+  });
+
+  test('shows actionable Docker remedy after a failed runtime report', async ({
+    authenticatedPage: page,
+  }) => {
+    const sessionId = await readSessionId(page);
+    const client = new ConvexHttpClient(getConvexUrl());
+    const { parentChatroomId, machineId } = await seedReadyParent(client, sessionId);
+    await page.goto(`/app/chatroom?id=${parentChatroomId}`);
+    await dismissSetupChecklist(page);
+    await openBreakoutList(page);
+    const { roomId } = await createBreakoutRoom(page, client, sessionId, parentChatroomId);
+    await client.mutation(api.breakoutRooms.writeBreakoutRuntimeReport, {
+      sessionId,
+      machineId,
+      chatroomId: roomId,
+      generation: 1,
+      report: {
+        kind: 'failed',
+        code: 'BREAKOUT_DOCKER_NOT_READY',
+        message: 'Docker engine is not reachable: e2e',
+      },
+    });
+    await page.goto(`/app/chatroom?id=${roomId}`);
+    await dismissSetupChecklist(page, { expectOpen: true });
+    await expect(page.getByTestId('breakout-setup-panel')).toHaveAttribute('data-state', 'failed');
+    await expect(page.getByTestId('breakout-setup-failure')).toContainText('Docker is not ready');
+    await expect(page.getByTestId('breakout-setup-daemon-message')).toContainText(
+      'Docker engine is not reachable: e2e'
+    );
+    await expect(page.getByText('Refresh capabilities')).toBeVisible();
+    await expect(
+      page.getByTestId('breakout-setup-actions').getByRole('button', { name: 'Restart room' })
+    ).toBeVisible();
+  });
+
+  test('keeps the setup band and queued message within a narrow viewport', async ({
+    authenticatedPage: page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 664 });
+    const sessionId = await readSessionId(page);
+    const client = new ConvexHttpClient(getConvexUrl());
+    const { parentChatroomId } = await seedReadyParent(client, sessionId);
+    await page.goto(`/app/chatroom?id=${parentChatroomId}`);
+    await dismissSetupChecklist(page);
+    await openBreakoutList(page);
+    const { roomId } = await createBreakoutRoom(page, client, sessionId, parentChatroomId);
+    const queuedMessage = `mobile-room-${crypto.randomUUID()}`;
+    await client.mutation(api.messages.sendMessage, {
+      sessionId,
+      chatroomId: roomId,
+      senderRole: 'user',
+      content: queuedMessage,
+      type: 'message',
+    });
+    await page.goto(`/app/chatroom?id=${roomId}`);
+    await dismissSetupChecklist(page);
+    await expect(page.getByTestId('breakout-setup-panel')).toBeVisible();
+    await expect(page.getByTestId('timeline-user-message').getByText(queuedMessage)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      390
+    );
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
   });
 
   test('sends from the room composer and keeps the parent conversation separate', async ({

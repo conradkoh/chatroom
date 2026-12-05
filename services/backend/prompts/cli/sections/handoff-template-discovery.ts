@@ -30,7 +30,7 @@ export function getHandoffTemplateDiscoveryGuidance(
   const cli = getCliInvocation({ surface: params.commandSurface, convexUrl: undefined });
   const pairs = listHandoffTemplatePairs(teamId, params.role);
   const commands = pairs.length
-    ? pairs.map((pair) => formatHandoffTemplateCommand('view-template', pair, cli, '<chat|code>'))
+    ? pairs.map((pair) => formatHandoffTemplateCommand('view-template', pair, cli))
     : [
         // Custom team/role: no catalog pairs, so show the placeholder command.
         formatHandoffTemplateCommand(
@@ -40,8 +40,7 @@ export function getHandoffTemplateDiscoveryGuidance(
             fromRole: '<your-role>',
             toRole: '<recipient-role>',
           },
-          cli,
-          '<chat|code>'
+          cli
         ),
       ];
 
@@ -49,5 +48,5 @@ export function getHandoffTemplateDiscoveryGuidance(
 \`\`\`bash
 ${commands.join('\n')}
 \`\`\`
-All of --from, --to, and --mode are required; use the mode of your current task. This lists who you receive work from, who you return to, and every outbound handoff template you can use.`;
+All of --from and --to are required. This lists who you receive work from, who you return to, and every outbound handoff template you can use.`;
 }

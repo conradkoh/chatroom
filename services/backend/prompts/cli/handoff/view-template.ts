@@ -23,12 +23,11 @@ export interface ViewHandoffTemplateParams extends HandoffTemplatePairInput {
 }
 
 export function viewHandoffTemplate(params: ViewHandoffTemplateParams): string {
-  const { pair, mode } = resolveHandoffTemplateSelection(params, 'view-template');
+  const { pair } = resolveHandoffTemplateSelection(params, 'view-template');
   const template = renderHandoffTemplate(pair, {
     nativeIntegration: params.nativeIntegration ?? true,
     cli: params.cli,
     commandSurface: params.commandSurface,
-    conversationMode: mode,
   });
   if (!template) {
     throw new HandoffTemplatePairError('UNKNOWN_PAIR', unrenderablePairMessage(pair));

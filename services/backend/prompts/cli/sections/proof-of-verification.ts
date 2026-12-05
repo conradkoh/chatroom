@@ -23,5 +23,5 @@ export function getProofOfVerificationSection(params: HistoryRetrievalGuidancePa
 3. If the download is truncated, re-run with the \`--max-messages\` value the hint prints
 4. Validate commits and PRs against **all** requirements (not just the last slice)
 5. Incomplete → continue next phase or rework; **do not** hand off to user
-6. Complete → hand off to user with Proof of Completion verified (requirements + evidence attested) (in \`chat\` mode, verify the same way and reply concisely)`;
+6. Complete → hand off to \`user\` with a concise reply that names the outcome of each requirement. Report the evidence in the message before the handoff`;
 }

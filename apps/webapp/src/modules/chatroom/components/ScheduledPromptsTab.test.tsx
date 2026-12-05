@@ -308,7 +308,6 @@ describe('ScheduledPromptsTab', () => {
         prompt: 'Ping me',
         scheduleKind: 'once',
         runAt: futureRunAt,
-        conversationMode: 'code',
         sessionPolicy: 'new',
       });
     });
@@ -469,7 +468,7 @@ describe('ScheduledPromptsTab', () => {
         pendingPrefill={{
           prompt: '  Draft from composer  ',
           hasAttachments: true,
-          policy: { conversationMode: 'chat', sessionPolicy: 'continue' },
+          policy: { sessionPolicy: 'continue' },
         }}
       />
     );
@@ -490,7 +489,7 @@ describe('ScheduledPromptsTab', () => {
         pendingPrefill={{
           prompt: 'No attachments',
           hasAttachments: false,
-          policy: { conversationMode: 'chat', sessionPolicy: 'continue' },
+          policy: { sessionPolicy: 'continue' },
         }}
       />
     );
@@ -510,7 +509,7 @@ describe('ScheduledPromptsTab', () => {
         pendingPrefill={{
           prompt: '  Draft from composer  ',
           hasAttachments: false,
-          policy: { conversationMode: 'chat', sessionPolicy: 'continue' },
+          policy: { sessionPolicy: 'continue' },
         }}
         onScheduled={onScheduled}
         onPendingPrefillCleared={onPendingPrefillCleared}
@@ -543,7 +542,7 @@ describe('ScheduledPromptsTab', () => {
         pendingPrefill={{
           prompt: 'Keep me',
           hasAttachments: false,
-          policy: { conversationMode: 'chat', sessionPolicy: 'continue' },
+          policy: { sessionPolicy: 'continue' },
         }}
         onScheduled={onScheduled}
         onPendingPrefillCleared={onPendingPrefillCleared}
@@ -581,7 +580,6 @@ describe('ScheduledPromptsTab', () => {
       prompt: 'Ping me',
       scheduleKind: 'interval',
       intervalMinutes: 30,
-      conversationMode: 'code',
       sessionPolicy: 'new',
     });
   });
@@ -610,7 +608,6 @@ describe('ScheduledPromptsTab', () => {
       prompt: 'Ctrl shortcut',
       scheduleKind: 'interval',
       intervalMinutes: 30,
-      conversationMode: 'code',
       sessionPolicy: 'new',
     });
   });
@@ -684,22 +681,19 @@ describe('ScheduledPromptsTab', () => {
     expect(submit.getAttribute('title')).toContain('Ctrl+Enter');
   });
 
-  it('a fresh create form defaults to code + new session and sends the toggled policy', async () => {
+  it('a fresh create form sends only the toggled session policy', async () => {
     mocks.list.mockReturnValue([]);
     mocks.create.mockResolvedValue(undefined);
     render(<ScheduledPromptsTab chatroomId="room-1" />);
 
     fireEvent.click(await screen.findByText('Add Scheduled Prompt'));
 
-    expect(screen.getByTestId('scheduled-prompt-form-policy')).toHaveTextContent(
-      'New session · Code'
-    );
+    expect(screen.getByTestId('scheduled-prompt-form-policy')).toHaveTextContent('New session');
 
     fireEvent.click(screen.getByTestId('scheduled-prompt-form-session-toggle'));
-    fireEvent.click(screen.getByTestId('scheduled-prompt-form-mode-toggle'));
 
     expect(screen.getByTestId('scheduled-prompt-form-policy')).toHaveTextContent(
-      'Existing session · Chat'
+      'Existing session'
     );
 
     fireEvent.change(screen.getByPlaceholderText('What should the prompt say?'), {
@@ -711,7 +705,6 @@ describe('ScheduledPromptsTab', () => {
       expect(mocks.create).toHaveBeenCalledTimes(1);
     });
     expect(mocks.create.mock.calls[0]?.[0]).toMatchObject({
-      conversationMode: 'chat',
       sessionPolicy: 'continue',
     });
   });
@@ -725,13 +718,13 @@ describe('ScheduledPromptsTab', () => {
         pendingPrefill={{
           prompt: 'Seeded draft',
           hasAttachments: false,
-          policy: { conversationMode: 'chat', sessionPolicy: 'new' },
+          policy: { sessionPolicy: 'new' },
         }}
       />
     );
 
     expect(await screen.findByTestId('scheduled-prompt-form-policy')).toHaveTextContent(
-      'New session · Chat'
+      'New session'
     );
 
     fireEvent.click(screen.getByText('Create Prompt'));
@@ -740,7 +733,6 @@ describe('ScheduledPromptsTab', () => {
       expect(mocks.create).toHaveBeenCalledTimes(1);
     });
     expect(mocks.create.mock.calls[0]?.[0]).toMatchObject({
-      conversationMode: 'chat',
       sessionPolicy: 'new',
     });
   });
@@ -755,7 +747,7 @@ describe('ScheduledPromptsTab', () => {
     fireEvent.click(await screen.findByText('Edit'));
 
     expect(await screen.findByTestId('scheduled-prompt-form-policy')).toHaveTextContent(
-      'New session · Code'
+      'New session'
     );
 
     fireEvent.click(screen.getByTestId('scheduled-prompt-form-session-toggle'));

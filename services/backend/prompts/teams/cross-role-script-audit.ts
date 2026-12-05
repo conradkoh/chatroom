@@ -13,10 +13,6 @@
 
 import { CHATROOM_ROLE_USER } from '@workspace/shared/domain/chatroom-role';
 import {
-  CONVERSATION_MODES,
-  type ConversationMode,
-} from '@workspace/shared/domain/conversation-mode';
-import {
   TEAM_PRESET_IDS,
   TEAM_PRESETS,
   type TeamPresetId,
@@ -42,8 +38,14 @@ const REPORT_CONTEXT_BY_SENDER = {
     '## Requirements (acceptance criteria)',
     '## Shared contracts',
     '## Document ids',
+    '## Coding standards audit',
   ],
-  builder: ['## Summary', '## Proof of Completion', '## Code Change Verification'],
+  builder: [
+    '## Summary',
+    '## Proof of Completion',
+    '## Code Change Verification',
+    '## Coding standards audit',
+  ],
   'game-asset-designer': ['## Summary', '## Asset manifest', '## Quality checklist results'],
   'product-manager': ['## Summary', '## In scope', '## Out of scope', '## Document ids'],
   'prompt-engineer': [
@@ -51,6 +53,7 @@ const REPORT_CONTEXT_BY_SENDER = {
     '## Proposed text',
     '## Acceptance criteria',
     '## Document ids',
+    '## Coding standards audit',
     '`<documentId>@<version>` — `design`',
     '### Pass the approved text to implementation',
     'Cite its version under Documents in the next work package.',
@@ -58,8 +61,8 @@ const REPORT_CONTEXT_BY_SENDER = {
   ],
   researcher: ['## Summary', '## Research questions', '## Answers', '## Document ids'],
   reviewer: ['## Summary', '## Review scope', '## Issues', '## Not reviewed', '## Document ids'],
-  // Chat-mode report has no headings; both modes carry the status line and Plan phases.
-  specifier: ['delivered | partial | blocked', 'Plan phases'],
+  // Specifier reports carry the status line and Plan phases.
+  specifier: ['delivered | partial | blocked', '## Coding standards audit', 'Plan phases'],
   triage: ['## Summary', '## Reported behavior', '## Root cause', '## Document ids'],
   'uiux-engineer': [
     '## Summary',
@@ -67,7 +70,14 @@ const REPORT_CONTEXT_BY_SENDER = {
     '## Requirements (acceptance criteria)',
     '## Document ids',
   ],
-  verifier: ['## Verdict', '## Objective', '## Requirements', '## Evidence', '## Document ids'],
+  verifier: [
+    '## Verdict',
+    '## Objective',
+    '## Requirements',
+    '## Coding standards conformance',
+    '## Evidence',
+    '## Document ids',
+  ],
 } as const satisfies Record<string, readonly string[]>;
 
 /**
@@ -105,6 +115,7 @@ export const RECIPIENT_CONTEXT_EXPECTATIONS: Readonly<Record<string, RecipientCo
           '## Requirements (acceptance criteria)',
           '## Test seams',
           '## Verification flags',
+          '## Coding standards audit',
         ],
       },
     },
@@ -187,7 +198,7 @@ export const RECIPIENT_CONTEXT_EXPECTATIONS: Readonly<Record<string, RecipientCo
       requiredBySender: {
         '*': [
           '## Round',
-          '## Mode',
+          '## Coding standards audit',
           '## Deliverable type',
           '## User message id',
           '## Log message ids',
@@ -254,7 +265,6 @@ export interface RenderedHandoffTemplate {
   readonly teamId: string;
   readonly fromRole: string;
   readonly toRole: string;
-  readonly mode: ConversationMode;
   readonly text: string;
 }
 
@@ -318,20 +328,16 @@ function collectRolePrompts(teamId: TeamPresetId): RenderedRolePrompt[] {
 }
 
 function collectTemplates(teamId: TeamPresetId): RenderedHandoffTemplate[] {
-  return listHandoffTemplatePairs(teamId).flatMap((pair) =>
-    CONVERSATION_MODES.map((mode) => ({
-      teamId,
-      fromRole: pair.fromRole,
-      toRole: pair.toRole,
-      mode,
-      text:
-        renderHandoffTemplate(pair, {
-          chatroomId: CHARACTERISATION_CHATROOM_ID,
-          cli: 'CHATROOMchatroom',
-          conversationMode: mode,
-        }) ?? '',
-    }))
-  );
+  return listHandoffTemplatePairs(teamId).map((pair) => ({
+    teamId,
+    fromRole: pair.fromRole,
+    toRole: pair.toRole,
+    text:
+      renderHandoffTemplate(pair, {
+        chatroomId: CHARACTERISATION_CHATROOM_ID,
+        cli: 'CHATROOMchatroom',
+      }) ?? '',
+  }));
 }
 
 /** Renders every preset team's role prompts and handoff templates into audit input. */
@@ -515,7 +521,7 @@ function auditGroundingReference(
       {
         kind: 'grounding-mismatch',
         pair,
-        message: `${pair} — the ${template.mode} template ${carries ? 'carries' : 'does not carry'} the grounding reference it ${mustCarry ? 'must' : 'must not'} carry`,
+        message: `${pair} — the template ${carries ? 'carries' : 'does not carry'} the grounding reference it ${mustCarry ? 'must' : 'must not'} carry`,
       },
     ];
   }

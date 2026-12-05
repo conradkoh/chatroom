@@ -1,9 +1,8 @@
 /**
  * Shared code-change verification attestation for non-builder handoff templates.
- * Consumers: `utils/handoff-report-template-body.ts` (generic report body) and
- * `teams/trio/handoff-templates/specifier-coordinator-code.ts` (specifier → coordinator
- * code report). The builder hand-back uses BUILDER_CODE_CHANGE_VERIFICATION_CONFIRMATION
- * instead. Changing this text changes those consumers' output; keep them in step.
+ * Consumers: the specifier hand-back and package report. The builder hand-back
+ * uses BUILDER_CODE_CHANGE_VERIFICATION_CONFIRMATION instead. Changing this text
+ * changes those consumers' output; keep them in step.
  */
 export const CODE_CHANGE_VERIFICATION_CONFIRMATION =
   '- [ ] I confirm that I have run typecheck and tests for the project (only required if code changes were made)';

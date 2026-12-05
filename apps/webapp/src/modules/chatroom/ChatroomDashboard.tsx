@@ -3,6 +3,7 @@
 
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
+import { isBreakoutProvisioningStalled } from '@workspace/backend/src/domain/entities/breakout-room';
 import { useSessionMutation, useSessionQuery } from 'convex-helpers/react/sessions';
 import {
   ArrowLeft,
@@ -74,16 +75,25 @@ import {
 import { BreakoutFeatureNotice } from './features/breakout-rooms/components/BreakoutFeatureNotice';
 import { BreakoutRoomHeader } from './features/breakout-rooms/components/BreakoutRoomHeader';
 import { BreakoutRoomsView } from './features/breakout-rooms/components/BreakoutRoomsView';
+import { BreakoutSetupPanel } from './features/breakout-rooms/components/BreakoutSetupPanel';
 import { RetireBreakoutRoomDialog } from './features/breakout-rooms/components/RetireBreakoutRoomDialog';
 import { useBreakoutRoomActions } from './features/breakout-rooms/hooks/useBreakoutRoomActions';
-import { useBreakoutRoomContext } from './features/breakout-rooms/hooks/useBreakoutRooms';
+import {
+  useBreakoutAvailability,
+  useBreakoutRoomContext,
+} from './features/breakout-rooms/hooks/useBreakoutRooms';
 import { useClearBreakoutAttentionOnOpen } from './features/breakout-rooms/hooks/useClearBreakoutAttentionOnOpen';
 import {
   breakoutErrorCode,
+  breakoutSetupHeadline,
+  lifecycleErrorRemedy,
+  provisioningStepCopy,
+  restartDisabledReason,
   restartErrorCopy,
   type BreakoutRoomContext,
 } from './features/breakout-rooms/lib/breakoutCopy';
 import { StartWithFavoritesDialog } from './features/machine-config/components/StartWithFavoritesDialog';
+import { useNow } from './features/machines/lib/useNow';
 import { useExplorerSidebarVisible } from './hooks/persistence/useExplorerSidebarVisible';
 import { useExplorerSidebarWidth } from './hooks/persistence/useExplorerSidebarWidth';
 import { useExplorerSplitPanelSizes } from './hooks/persistence/useExplorerSplitPanelSizes';
@@ -796,6 +806,23 @@ function ChatroomDashboardContent({
   const isBreakoutRoom = isBreakoutRoomContext(breakoutRoomContext);
   const breakoutParentId = (breakoutRoomContext?.parentChatroomId ??
     (chatroomId as Id<'chatroom_rooms'>)) as Id<'chatroom_rooms'>;
+  const breakoutAvailability = useBreakoutAvailability(breakoutParentId);
+  const breakoutNow = useNow(15_000);
+  const breakoutStalled = breakoutRoomContext
+    ? isBreakoutProvisioningStalled(breakoutRoomContext, breakoutNow)
+    : false;
+  const breakoutStatusDetail = breakoutRoomContext
+    ? breakoutRoomContext.displayStatus === 'failed'
+      ? breakoutSetupHeadline(lifecycleErrorRemedy(breakoutRoomContext.lifecycleError?.code))
+      : breakoutRoomContext.displayStatus === 'starting'
+        ? breakoutStalled
+          ? 'Setup stalled'
+          : provisioningStepCopy(breakoutRoomContext.provisioningStep)
+        : null
+    : null;
+  const breakoutSetupVisible =
+    breakoutRoomContext?.displayStatus === 'starting' ||
+    breakoutRoomContext?.displayStatus === 'failed';
   const openBreakoutParent = useCallback(() => {
     router.push(`/app/chatroom?id=${breakoutParentId}`);
   }, [router, breakoutParentId]);
@@ -1865,7 +1892,9 @@ function ChatroomDashboardContent({
           <BreakoutRoomHeader
             context={breakoutRoomContext}
             roomName={displayName}
-            restartDisabledReason={null}
+            statusDetail={breakoutStatusDetail}
+            stalled={breakoutStalled}
+            restartDisabledReason={restartDisabledReason(breakoutRoomContext, breakoutAvailability)}
             restartError={breakoutRestartError}
             onOpenParent={openBreakoutParent}
             onRestart={handleBreakoutRestart}
@@ -1933,6 +1962,9 @@ function ChatroomDashboardContent({
     activeWorkspace,
     isBreakoutRoom,
     breakoutRoomContext?.displayStatus,
+    breakoutStatusDetail,
+    breakoutStalled,
+    breakoutAvailability,
     breakoutRoomContext?.isReadOnly,
     breakoutRoomContext?.parentName,
     breakoutRoomContext?.canSend,
@@ -2031,6 +2063,13 @@ function ChatroomDashboardContent({
                         data-testid="dashboard-feedback"
                         className="m-2 shrink-0"
                       />
+                      {isBreakoutRoom && breakoutRoomContext && breakoutSetupVisible ? (
+                        <BreakoutSetupPanel
+                          key={chatroomId}
+                          context={breakoutRoomContext}
+                          onOpenParent={openBreakoutParent}
+                        />
+                      ) : null}
                       {/* Content Toolbar — shown only for workspace views */}
                       {(activeView === 'explorer' || activeView === 'source-control') && (
                         <WorkspaceHeaderRow className="justify-between gap-2 px-2">

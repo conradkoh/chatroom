@@ -19,21 +19,16 @@ import type { HandoffTemplateQuery, RoleHandoffContract } from './contracts';
 import {
   DEFAULT_HANDOFF_TEAM_ID,
   HandoffTemplatePairError,
-  isConversationMode,
   isTeamPresetId,
   legacyRoleFlagsMessage,
-  missingModeMessage,
   missingPairMessage,
-  normalizeHandoffMode,
   normalizeHandoffRole,
   unknownFromRoleMessage,
-  unknownModeMessage,
   unknownPairMessage,
   unknownTeamMessage,
   type HandoffTemplateCommandName,
   type HandoffTemplatePair,
   type HandoffTemplatePairInput,
-  type HandoffTemplateSelection,
 } from './pair';
 import { getHandoffRecipientVisibilityCallout } from '../../native/handoff-visibility';
 import { listDuoRoleHandoffContracts } from '../../teams/duo/handoff-templates';
@@ -160,7 +155,6 @@ function resolveHandoffTemplatePair(
         teamId: team,
         legacyRole,
         legacyNextRole,
-        mode: normalizeHandoffMode(input.mode),
         rolePairs:
           legacyRole === undefined ? undefined : listHandoffTemplatePairs(team, legacyRole),
       })
@@ -177,25 +171,13 @@ function resolveHandoffTemplatePair(
 }
 
 /**
- * Resolves the pair (existing rules), then the conversation mode.
- *
- * Missing mode → `MISSING_MODE`; unknown mode → `UNKNOWN_MODE`. Pair errors
- * keep precedence because the pair resolves first. Throws
- * {@link HandoffTemplatePairError}.
+ * Resolves the requested pair and throws a descriptive pair error when needed.
  */
 export function resolveHandoffTemplateSelection(
   input: HandoffTemplatePairInput,
   command: HandoffTemplateCommandName
-): HandoffTemplateSelection {
-  const pair = resolveHandoffTemplatePair(input, command);
-  const mode = normalizeHandoffMode(input.mode);
-  if (mode === undefined) {
-    throw new HandoffTemplatePairError('MISSING_MODE', missingModeMessage(command));
-  }
-  if (!isConversationMode(mode)) {
-    throw new HandoffTemplatePairError('UNKNOWN_MODE', unknownModeMessage(mode));
-  }
-  return { pair, mode };
+): { pair: HandoffTemplatePair } {
+  return { pair: resolveHandoffTemplatePair(input, command) };
 }
 
 /**
@@ -275,6 +257,5 @@ export function getHandoffTemplate(query: HandoffTemplateQuery): string | null {
     chatroomId: query.chatroomId,
     cli: query.cli,
     commandSurface: query.commandSurface,
-    conversationMode: query.conversationMode,
   });
 }

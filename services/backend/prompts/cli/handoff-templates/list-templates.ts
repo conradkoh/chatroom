@@ -35,13 +35,12 @@ export function listHandoffTemplatesCommand(
   }
 ): string {
   const cli = params.cli ?? 'chatroom';
-  const { pair, mode } = resolveHandoffTemplateSelection(params, 'list-templates');
+  const { pair } = resolveHandoffTemplateSelection(params, 'list-templates');
   const reply = getReplyHandoffTemplatePair(pair);
   const template = renderHandoffTemplate(pair, {
     nativeIntegration: true,
     cli,
     commandSurface: params.commandSurface,
-    conversationMode: mode,
   });
   if (!template) {
     throw new HandoffTemplatePairError('UNKNOWN_PAIR', unrenderablePairMessage(pair));
@@ -55,10 +54,10 @@ export function listHandoffTemplatesCommand(
   }).split('\n')[0];
 
   return [
-    `Handoff template ${formatHandoffPairLabel(pair)} (team: \`${pair.teamId}\`, mode: \`${mode}\`, key: \`${formatHandoffTemplateKey({ pair, mode })}\`)`,
+    `Handoff template ${formatHandoffPairLabel(pair)} (team: \`${pair.teamId}\`, key: \`${formatHandoffTemplateKey(pair)}\`)`,
     `Send with: ${sendCommand}`,
     reply
-      ? `Reply pair: ${formatHandoffPairLabel(reply)} (view: ${formatHandoffTemplateCommand('view-template', reply, cli, mode)})`
+      ? `Reply pair: ${formatHandoffPairLabel(reply)} (view: ${formatHandoffTemplateCommand('view-template', reply, cli)})`
       : `Reply pair: none (\`${pair.toRole}\` replies free-form)`,
     '',
     template,

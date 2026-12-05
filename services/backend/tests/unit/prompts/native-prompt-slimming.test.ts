@@ -3,7 +3,6 @@ import { describe, expect, test } from 'vitest';
 import { composeNativeSystemPrompt } from '../../../prompts/native/system-prompt';
 import { generateNativeTaskDeliveryOutput } from '../../../prompts/native/task-delivery';
 import {
-  getNativeChatTaskStartedPrompt,
   getNativeTaskStartedPrompt,
   getNativeTaskStartedPromptForHandoffRecipient,
 } from '../../../prompts/native/task-started-content';
@@ -123,7 +122,7 @@ describe('native task delivery', () => {
     expect(output).toContain('you MUST run the handoff command');
     expect(output).toContain('<handoff-templates>');
     expect(output).toContain('### Handoff template `planner` → `user`');
-    expect(output).toContain('get-role-guidance --chatroom-id="room-id"');
+    expect(output).toContain('concise response the user should see');
     expect(output).toContain('<handoffs>');
     expect(output).toContain('**user**');
     expect(output).toContain('**builder**');
@@ -158,100 +157,28 @@ describe('native task delivery', () => {
     expect(output).toContain('# Shadcn');
   });
 
-  test('chat task started prompt contains direct-answer default, no context commands, and no delegation prohibition', () => {
-    const prompt = getNativeChatTaskStartedPrompt();
-    expect(prompt).toContain('Chat-mode task from the user');
-    expect(prompt).toContain('Answer the user directly and concisely by default');
-    // Should not contain actual context command invocations (with --chatroom-id)
-    expect(prompt).not.toContain('context read --chatroom-id');
-    expect(prompt).not.toContain('context new --chatroom-id');
-    expect(prompt).not.toContain('Do not run `chatroom context read`');
-    // No blanket delegation prohibition; advertised team handoffs remain available
-    expect(prompt).not.toContain('delegate to another agent');
-    expect(prompt).toContain('you may hand off to any advertised team target');
-    expect(prompt).toContain('does not skip the *Answer first, then work* rule');
-  });
+  test('native delivery uses one concise user reply and keeps team handoffs', () => {
+    const outputs = ['chat', 'code', 'code:enhanced', undefined].map((conversationMode) =>
+      generateNativeTaskDeliveryOutput({
+        chatroomId: 'room-id',
+        role: 'planner',
+        teamId: 'duo',
+        cli: 'CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom',
+        task: { _id: 'task-id', content: 'Hello there' },
+        message: { _id: 'msg-id', senderRole: 'user' },
+        availableHandoffTargets: ['builder', 'user'],
+        isEntryPoint: true,
+        ...(conversationMode !== undefined ? { conversationMode } : {}),
+      })
+    );
 
-  test('native chat delivery keeps advertised handoffs without special ceremony', () => {
-    const output = generateNativeTaskDeliveryOutput({
-      chatroomId: 'room-id',
-      role: 'planner',
-      teamId: 'duo',
-      cli: 'CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom',
-      task: { _id: 'task-id', content: 'Hello there' },
-      message: { _id: 'msg-id', senderRole: 'user' },
-      availableHandoffTargets: ['builder', 'user'],
-      isEntryPoint: true,
-      conversationMode: 'chat',
-    });
-
-    // Chat intake present
-    expect(output).toContain('Chat-mode task from the user');
-    // No actual context command invocations (with --chatroom-id)
-    expect(output).not.toContain('context new --chatroom-id');
-    expect(output).not.toContain('context read --chatroom-id');
-    // Advertised team capabilities remain (builder template + plain handoff)
-    expect(output).toContain('<handoffs>');
-    expect(output).toContain('**builder**');
+    expect(new Set(outputs).size).toBe(1);
+    const output = outputs[0]!;
+    expect(output).toContain('concise response the user should see');
     expect(output).toContain('### Handoff template `planner` → `builder`');
     expect(output).toContain('Delegation Brief');
-    // Ephemeral capability remains ordinary advertised data when supplied.
-    expect(output).not.toContain('### Handoff template `planner` → `enhancer`');
-    expect(output).not.toContain('<handoff-enhancer>');
-    // Direct primary user command
-    expect(output).toContain('--next-role="user"');
-    // Advertised-handoff wording, not a blanket prohibition
-    expect(output).not.toContain('delegate to another agent');
-    expect(output).toContain('you may hand off to any advertised team target');
-    // No proof-rich sections
-    expect(output).not.toContain('<handoff-proofs>');
-    expect(output).not.toContain('<handoff-direction>');
-    expect(output).not.toContain('<handoff-action>');
-  });
-
-  test('solo native chat delivery keeps advertised ephemeral targets', () => {
-    const output = generateNativeTaskDeliveryOutput({
-      chatroomId: 'room-id',
-      role: 'solo',
-      teamId: 'solo',
-      cli: 'CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom',
-      task: { _id: 'task-id', content: 'Hello there' },
-      message: { _id: 'msg-id', senderRole: 'user' },
-      availableHandoffTargets: ['user', 'architect', 'uiux-engineer'],
-      isEntryPoint: true,
-      conversationMode: 'chat',
-    });
-
-    expect(output).toContain('Chat-mode task from the user');
-    expect(output).not.toContain('context new --chatroom-id');
-    expect(output).not.toContain('context read --chatroom-id');
     expect(output).toContain('<handoffs>');
-    expect(output).toContain('**user**');
-    expect(output).toContain('**architect**');
-    expect(output).not.toContain('<handoff-enhancer>');
-    expect(output).toContain('--next-role="user"');
-    expect(output).toContain('--next-role="architect"');
-  });
-
-  test('code mode native delivery retains proof-rich report template without a context prompt', () => {
-    const output = generateNativeTaskDeliveryOutput({
-      chatroomId: 'room-id',
-      role: 'planner',
-      teamId: 'duo',
-      cli: 'CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom',
-      task: { _id: 'task-id', content: 'Implement feature' },
-      message: { _id: 'msg-id', senderRole: 'user' },
-      availableHandoffTargets: ['builder', 'user'],
-      isEntryPoint: true,
-      conversationMode: 'code',
-    });
-
-    // Context creation was removed from the code-mode intake too
-    expect(output).not.toContain('chatroom context new');
-    // Proof-rich report template present
-    expect(output).toContain('### Handoff template `planner` → `user`');
-    expect(output).toContain('Delegation Brief');
-    // No chat-mode guidance
     expect(output).not.toContain('<chat-mode>');
+    expect(output).not.toMatch(/--mode(?:\s|=|\")/);
   });
 });

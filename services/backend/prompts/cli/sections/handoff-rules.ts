@@ -24,7 +24,7 @@ function buildHandoffRuleLines(config: TeamCompositionConfig, cli: string): stri
   }
   lines.push(getInterRoleHandoffRule(cli));
   lines.push(
-    `- **When the work is complete and ready for the user** → Hand off to \`user\` with a complete, standalone summary\n  ⚠️ ${getUserHandoffVisibilityNote()}`
+    `- **When the work is complete and ready for the user** → Hand off to \`user\` with a concise reply\n  ⚠️ ${getUserHandoffVisibilityNote()}`
   );
   return lines.join('\n');
 }

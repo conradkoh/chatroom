@@ -58,8 +58,7 @@ const SELF_IMPLEMENTING_ROUTING_WORDING: RoutingWording = {
 
 /**
  * Answer-first gate: a question in the user's message is answered and settled
- * before any work starts. Rendered for every team's entry point, in every
- * conversation mode.
+ * before any work starts. Rendered for every team's entry point.
  */
 function getAnswerFirstRule(): string {
   return "- **Answer first, then work:** when the user's message asks a question, seeks information, or asks for clarification, answer it in a handoff to `user` and ask them to confirm nothing is left unclear. Start the work that message implies — delegating, briefing, or editing — after the answer has settled it. When the answer is all the message asked for, the answer is the deliverable and no work starts.";

@@ -1,6 +1,6 @@
 /**
- * Key: `duo:planner->triage@code` (bucket `code`).
- * Duo planner → triage code-bucket body. Delegates to the shared body getter; the chat file re-exports this.
+ * Key: `duo:planner->triage`.
+ * Duo planner → triage handoff body. Delegates to the shared body getter.
  */
 import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 import { getEntryPointToTriageHandoffTemplate } from '../../triage-handoff-templates';

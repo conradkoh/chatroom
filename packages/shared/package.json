@@ -1,6 +1,6 @@
 {
   "name": "@workspace/shared",
-  "version": "1.159.4",
+  "version": "1.160.0",
   "private": true,
   "type": "module",
   "exports": {

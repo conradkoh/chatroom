@@ -72,7 +72,12 @@ export interface BreakoutRoomContext {
   chatroomId: Id<'chatroom_rooms'>;
   parentChatroomId: Id<'chatroom_rooms'>;
   parentName: string;
+  machineId: string;
+  machineName: string;
   lifecycle: BreakoutLifecycle;
+  provisioningStep?: BreakoutProvisioningStep;
+  lifecycleError?: { code: string; message: string; occurredAt: number };
+  lifecycleUpdatedAt: number;
   displayStatus: BreakoutDisplayStatus;
   isReadOnly: boolean;
   canSend: boolean;
@@ -297,7 +302,12 @@ export async function loadBreakoutRoomContext(
     chatroomId: chatroom._id,
     parentChatroomId: chatroom.breakoutParentId,
     parentName: parent?.name ?? 'Untitled chatroom',
+    machineId: row.machineId,
+    machineName: machine.machineName,
     lifecycle: row.lifecycle,
+    ...(row.provisioningStep ? { provisioningStep: row.provisioningStep } : {}),
+    ...(row.lifecycleError ? { lifecycleError: row.lifecycleError } : {}),
+    lifecycleUpdatedAt: row.lifecycleUpdatedAt,
     displayStatus: deriveBreakoutDisplayStatus({
       lifecycle: row.lifecycle,
       machineOnline: machine.machineOnline,

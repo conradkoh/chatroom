@@ -15,6 +15,8 @@
 
 import { v } from 'convex/values';
 
+import { MACHINE_COMMAND_DAEMON_ROUTINE_TTL_MS } from '../../../config/reliability';
+
 /** Lifecycle of one breakout room. `retired` is terminal. */
 export const BREAKOUT_LIFECYCLES = [
   'provisioning',
@@ -139,8 +141,38 @@ export const BREAKOUT_LIFECYCLE_ERROR_CODES = [
   'BREAKOUT_CONTAINER_START_FAILED',
   'BREAKOUT_CONTAINER_NAME_CONFLICT',
   'BREAKOUT_GATEWAY_UNAVAILABLE',
+  // Admission refusals the daemon reports before setup starts.
+  'BREAKOUT_DOCKER_NOT_READY',
+  'BREAKOUT_HARNESS_CREDENTIAL_MISSING',
+  'BREAKOUT_RUNNING_CAP_REACHED',
 ] as const;
 export type BreakoutLifecycleErrorCode = (typeof BREAKOUT_LIFECYCLE_ERROR_CODES)[number];
+
+export type BreakoutSetupStage = 'seeding' | 'pulling_image' | 'starting_container';
+
+/** Longest gap between lifecycle writes, plus margin, for each setup stage. */
+export const BREAKOUT_PROVISIONING_STALL_MS: Record<BreakoutSetupStage | 'pending', number> = {
+  pending: MACHINE_COMMAND_DAEMON_ROUTINE_TTL_MS + 60_000,
+  seeding: 10 * 60_000,
+  pulling_image: 15 * 60_000,
+  starting_container: 3 * 60_000,
+};
+
+/** True when a provisioning room has had no lifecycle write for longer than its stage allows. */
+export function isBreakoutProvisioningStalled(
+  room: {
+    lifecycle: BreakoutLifecycle;
+    provisioningStep?: BreakoutSetupStage | undefined;
+    lifecycleUpdatedAt: number;
+  },
+  now: number
+): boolean {
+  if (room.lifecycle !== 'provisioning') return false;
+  return (
+    now - room.lifecycleUpdatedAt >
+    BREAKOUT_PROVISIONING_STALL_MS[room.provisioningStep ?? 'pending']
+  );
+}
 
 /** Docker container name for a room. Stable across restarts; also the container's identity. */
 export function breakoutContainerName(chatroomId: string): string {

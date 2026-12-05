@@ -1,26 +1,13 @@
 'use client';
 
-import type { ConversationMode } from '@workspace/shared/domain/conversation-mode';
-import { nextConversationMode } from '@workspace/shared/domain/conversation-mode';
-import { Code2, MessageCircle, RotateCcw } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 
 /**
- * Presentational session-policy and conversation-mode buttons shared by the
- * scheduled-prompt sidebar row. Stateless: the caller owns the mutation and
- * passes the pending flag, so no optimistic policy state exists here.
+ * Presentational session-policy button for the scheduled-prompt sidebar row.
+ * The caller owns the mutation and passes the pending flag.
  */
-
-const MODE_LABEL: Record<ConversationMode, string> = {
-  chat: 'Chat',
-  code: 'Code',
-};
-
-function ModeIcon({ mode }: { mode: ConversationMode }) {
-  if (mode === 'chat') return <MessageCircle size={14} aria-hidden />;
-  return <Code2 size={14} aria-hidden />;
-}
 
 const BUTTON_BASE_CLASS =
   'p-1.5 rounded transition-colors cursor-pointer disabled:cursor-default disabled:opacity-50';
@@ -69,37 +56,6 @@ export function SessionPolicyButton({
       className={sessionButtonClass(isNewSession, compact)}
     >
       <RotateCcw size={14} aria-hidden />
-    </button>
-  );
-}
-
-export interface ConversationModeButtonProps {
-  mode: ConversationMode;
-  pending: boolean;
-  onCycle: () => void;
-  testId: string;
-}
-
-export function ConversationModeButton({
-  mode,
-  pending,
-  onCycle,
-  testId,
-}: ConversationModeButtonProps) {
-  const label = MODE_LABEL[mode];
-  const nextLabel = MODE_LABEL[nextConversationMode(mode)];
-  return (
-    <button
-      type="button"
-      data-testid={testId}
-      aria-label={`Mode: ${label}`}
-      aria-busy={pending || undefined}
-      disabled={pending}
-      title={`Mode: ${label} — click to switch to ${nextLabel}.`}
-      onClick={onCycle}
-      className={cn(BUTTON_BASE_CLASS, 'text-chatroom-text-muted hover:bg-chatroom-bg-hover')}
-    >
-      <ModeIcon mode={mode} />
     </button>
   );
 }

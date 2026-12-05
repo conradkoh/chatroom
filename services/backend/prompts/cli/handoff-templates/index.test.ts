@@ -21,9 +21,8 @@ import { HandoffTemplatePairError, type HandoffTemplatePairErrorCode } from './p
 import { getHandoffRecipientVisibilityCallout } from '../../native/handoff-visibility';
 import { getBuilderPlannerCodeTemplate } from '../../teams/duo/handoff-templates/builder-planner-code';
 import { getPlannerBuilderCodeTemplate } from '../../teams/duo/handoff-templates/planner-builder-code';
-import { getPlannerUserCodeTemplate } from '../../teams/duo/handoff-templates/planner-user-code';
-import { getSoloUserCodeTemplate } from '../../teams/solo/handoff-templates/solo-user-code';
 import { getHandoffTemplateTitleLine } from '../../utils/handoff-section-guidance';
+import { getUserReplyTemplate } from '../../utils/user-reply-template';
 import { pairCarriesGroundingReference, getGroundingReferenceBlock } from '../grounding/reference';
 
 const duoQuery = (fromRole: string, toRole: string): HandoffTemplateQuery => ({
@@ -84,7 +83,7 @@ describe('getHandoffTemplate — role-owned catalog compatibility', () => {
     expect(getHandoffTemplate(duoQuery('planner', 'user'))).toBe(
       composePairTemplate(
         { teamId: 'duo', fromRole: 'planner', toRole: 'user' },
-        getPlannerUserCodeTemplate({ role: 'planner' })
+        getUserReplyTemplate({ fromRole: 'planner', toRole: 'user', role: 'planner' })
       )
     );
   });
@@ -93,7 +92,7 @@ describe('getHandoffTemplate — role-owned catalog compatibility', () => {
     expect(getHandoffTemplate({ teamId: 'solo', fromRole: 'solo', toRole: 'user' })).toBe(
       composePairTemplate(
         { teamId: 'solo', fromRole: 'solo', toRole: 'user' },
-        getSoloUserCodeTemplate({ role: 'solo' })
+        getUserReplyTemplate({ fromRole: 'solo', toRole: 'user', role: 'solo' })
       )
     );
   });
@@ -138,7 +137,7 @@ describe('getHandoffTemplate — role-owned catalog compatibility', () => {
     expect(getHandoffTemplate(duoQuery('planner', 'USER'))).toBe(
       composePairTemplate(
         { teamId: 'duo', fromRole: 'planner', toRole: 'user' },
-        getPlannerUserCodeTemplate({ role: 'planner' })
+        getUserReplyTemplate({ fromRole: 'planner', toRole: 'user', role: 'planner' })
       )
     );
   });
@@ -258,7 +257,7 @@ describe('renderHandoffTemplate — callout and pair-title invariants', () => {
     });
   }
 
-  test('delegation brief and user report are distinct for duo planner → {builder,user}', () => {
+  test('delegation brief and user reply use their pair-specific body', () => {
     const delegation = renderHandoffTemplate({
       teamId: 'duo',
       fromRole: 'planner',
@@ -272,7 +271,7 @@ describe('renderHandoffTemplate — callout and pair-title invariants', () => {
 
     expect(delegation).toContain('Delegation Brief');
     expect(delegation).not.toContain('Template Disclosure Confirmation');
-    expect(report).toContain('Template Disclosure Confirmation');
+    expect(report).toContain('concise response the user should see');
     expect(report).not.toContain('Delegation Brief');
   });
 });
@@ -287,23 +286,20 @@ describe('renderHandoffTemplate — grounding reference coverage', () => {
   for (const pair of ALL_TEAM_PAIRS) {
     const label = `${pair.teamId}:${pair.fromRole}->${pair.toRole}`;
 
-    for (const conversationMode of ['chat', 'code'] as const) {
-      test(`${label}@${conversationMode} carries the reference only on carrier pairs`, () => {
-        const rendered = renderHandoffTemplate(pair, {
-          chatroomId: 'chat-1',
-          conversationMode,
-        });
-        if (rendered === null) return;
-
-        const carries = pairCarriesGroundingReference(pair);
-        expect(rendered.includes('## Grounding'), label).toBe(carries);
-        if (carries) {
-          expect(rendered).toContain('chatroom grounding read');
-          expect(rendered).toContain(`--role="${pair.toRole}"`);
-          expect(rendered).toContain('It records factual observations from an earlier pass.');
-        }
+    test(`${label} carries the reference only on carrier pairs`, () => {
+      const rendered = renderHandoffTemplate(pair, {
+        chatroomId: 'chat-1',
       });
-    }
+      if (rendered === null) return;
+
+      const carries = pairCarriesGroundingReference(pair);
+      expect(rendered.includes('## Grounding'), label).toBe(carries);
+      if (carries) {
+        expect(rendered).toContain('chatroom grounding read');
+        expect(rendered).toContain(`--role="${pair.toRole}"`);
+        expect(rendered).toContain('It records factual observations from an earlier pass.');
+      }
+    });
   }
 });
 
@@ -314,7 +310,6 @@ describe('resolveHandoffTemplateSelection — pair normalization and precedence'
         {
           from: ' Planner ',
           to: 'BUILDER',
-          mode: 'chat',
           teamId: 'DUO',
           legacyRole: 'x',
           legacyNextRole: 'y',
@@ -323,7 +318,6 @@ describe('resolveHandoffTemplateSelection — pair normalization and precedence'
       )
     ).toEqual({
       pair: { teamId: 'duo', fromRole: 'planner', toRole: 'builder' },
-      mode: 'chat',
     });
   });
 
@@ -413,64 +407,24 @@ describe('resolveHandoffTemplateSelection — pair normalization and precedence'
 });
 
 describe('resolveHandoffTemplateSelection', () => {
-  test('returns the normalized pair plus the resolved mode', () => {
+  test('returns the normalized pair and ignores legacy mode values', () => {
     expect(
       resolveHandoffTemplateSelection(
-        { from: ' Planner ', to: 'USER', mode: ' CODE ', teamId: 'DUO' },
+        { from: ' Planner ', to: 'USER', mode: 'anything', teamId: 'DUO' },
         'view-template'
       )
-    ).toEqual({
-      pair: { teamId: 'duo', fromRole: 'planner', toRole: 'user' },
-      mode: 'code',
-    });
+    ).toEqual({ pair: { teamId: 'duo', fromRole: 'planner', toRole: 'user' } });
   });
 
-  test('throws MISSING_MODE when the pair resolves but --mode is absent', () => {
-    expect(
-      expectPairError(
-        () =>
-          resolveHandoffTemplateSelection(
-            { from: 'planner', to: 'user', teamId: 'duo' },
-            'view-template'
-          ),
-        'MISSING_MODE'
-      ).message
-    ).toContain('requires --mode (missing: --mode).');
-  });
-
-  test('throws UNKNOWN_MODE for a mode outside the canonical set', () => {
-    expect(
-      expectPairError(
-        () =>
-          resolveHandoffTemplateSelection(
-            { from: 'planner', to: 'user', mode: 'bogus', teamId: 'duo' },
-            'view-template'
-          ),
-        'UNKNOWN_MODE'
-      ).message
-    ).toBe('Unknown mode "bogus". Valid modes: chat, code.');
-  });
-
-  test('pair errors keep precedence over a missing or unknown mode', () => {
+  test('pair errors keep precedence over legacy role flags', () => {
     expectPairError(
       () => resolveHandoffTemplateSelection({ teamId: 'duo' }, 'view-template'),
       'MISSING_PAIR'
     );
     expectPairError(
       () =>
-        resolveHandoffTemplateSelection(
-          { legacyRole: 'planner', legacyNextRole: 'builder', teamId: 'duo' },
-          'view-template'
-        ),
+        resolveHandoffTemplateSelection({ legacyRole: 'planner', teamId: 'duo' }, 'view-template'),
       'LEGACY_ROLE_FLAGS'
-    );
-    expectPairError(
-      () =>
-        resolveHandoffTemplateSelection(
-          { from: 'planner', to: 'user', mode: 'bogus', teamId: 'tri' },
-          'view-template'
-        ),
-      'UNKNOWN_TEAM'
     );
   });
 });
