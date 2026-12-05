@@ -1,8 +1,9 @@
 /**
  * Reviewed favourites plan and apply.
  *
- * The single server-side entry point for the two favourite surfaces:
+ * The single server-side entry point for the favourite surfaces:
  *   - `mode: 'start'`  — the sidebar/dialog plan and its confirmation (save only)
+ *   - `mode: 'wake'`   — the message-wake dialog plan (save through start mode)
  *   - `mode: 'apply'`  — the Apply Top Favourites button (save-or-restart per row)
  *
  * Start mode reads status and queued-command liveness. Apply mode reads the
@@ -26,6 +27,7 @@ import {
   type ApplyAgentConfigResult,
 } from './apply-agent-config';
 import { resolveAgentHarnessAvailability } from './assert-agent-harness-available';
+import { resolveMessageWakeTarget } from './message-wake-target';
 import { buildAgentConfigTarget } from './resolve-agent-config-target';
 import {
   resolveSavedWorkspaceAgentConfig,
@@ -66,9 +68,9 @@ export type FavoriteOffer = FavoriteSlot & {
   reason?: AgentConfigReason | undefined;
 };
 
-export type FavoritePlanArgs = { chatroomId: ChatroomId } & (
-  { mode: 'start' } | { mode: 'apply'; workspaceId: WorkspaceId }
-);
+export type FavoriteApplyModeArgs = { mode: 'start' } | { mode: 'apply'; workspaceId: WorkspaceId };
+export type FavoritePlanModeArgs = FavoriteApplyModeArgs | { mode: 'wake' };
+export type FavoritePlanArgs = { chatroomId: ChatroomId } & FavoritePlanModeArgs;
 
 export type FavoritePlan = {
   activeTeam: AssignmentToken | null;
@@ -94,10 +96,10 @@ export type ReviewedFavorite = {
   expectedRequestId: string | null;
 };
 
-export type ApplyTopAgentFavoritesArgs = FavoritePlanArgs & {
-  expectedTeam: AssignmentToken;
-  reviewed: ReviewedFavorite[];
-};
+export type ApplyTopAgentFavoritesArgs = { chatroomId: ChatroomId } & FavoriteApplyModeArgs & {
+    expectedTeam: AssignmentToken;
+    reviewed: ReviewedFavorite[];
+  };
 
 export type FavoriteApplyResult =
   | { outcome: 'stale_team'; activeTeam: AssignmentToken | null }
@@ -132,10 +134,22 @@ export async function getAgentFavoritePlan(
   assertModeWorkspaceCombo(args);
 
   const workspaces = await loadActiveWorkspaces(ctx, args.chatroomId);
-  const scoped =
-    args.mode === 'apply'
-      ? workspaces.filter((workspace) => workspace._id === args.workspaceId)
-      : workspaces;
+  const reviewStart = args.mode !== 'apply';
+  let wakeRoles: Set<string> | null = null;
+  let scoped: Doc<'chatroom_workspaces'>[];
+  if (args.mode === 'wake') {
+    const wake = await resolveMessageWakeTarget(ctx, args.chatroomId);
+    if (!wake || wake.roles.length === 0) {
+      return { activeTeam: toAssignmentToken(active), workspaceCount: 0, offers: [] };
+    }
+    wakeRoles = new Set(wake.roles.map((role) => role.trim().toLowerCase()));
+    scoped = workspaces.filter((workspace) => workspace._id === wake.workspace._id);
+  } else {
+    scoped =
+      args.mode === 'apply'
+        ? workspaces.filter((workspace) => workspace._id === args.workspaceId)
+        : workspaces;
+  }
   if (args.mode === 'apply' && scoped.length === 0) {
     return {
       activeTeam: toAssignmentToken(active),
@@ -158,13 +172,12 @@ export async function getAgentFavoritePlan(
   const labels = buildWorkspaceLabelMap(scoped, machines);
   const availability = new Map<string, HarnessAvailability>();
   const statusRows = await readStatusRows(ctx, args.chatroomId);
-  const liveStarts =
-    args.mode === 'start'
-      ? await loadLiveStartCommands(ctx, {
-          chatroomId: args.chatroomId,
-          machineIds: [...new Set(scoped.map((workspace) => workspace.machineId))],
-        })
-      : null;
+  const liveStarts = reviewStart
+    ? await loadLiveStartCommands(ctx, {
+        chatroomId: args.chatroomId,
+        machineIds: [...new Set(scoped.map((workspace) => workspace.machineId))],
+      })
+    : null;
   const offers: FavoriteOffer[] = [];
   for (const workspace of scoped) {
     const machine = machines.get(workspace.machineId);
@@ -190,6 +203,7 @@ export async function getAgentFavoritePlan(
     );
     for (const role of structure.roles) {
       if (role.role.trim().toLowerCase() === 'user') continue;
+      if (wakeRoles && !wakeRoles.has(role.role.trim().toLowerCase())) continue;
       const favourite = await readTopFavouriteForRole(ctx, {
         userId: args.requestedBy,
         machineId: workspace.machineId,
@@ -215,7 +229,7 @@ export async function getAgentFavoritePlan(
       // Start offers never include an invalid or uninstalled favourite, and
       // never fall through. Apply preview keeps the real top candidate so the
       // control can show it and the validator reason on apply.
-      if (args.mode === 'start' && !proposed?.usable) continue;
+      if (reviewStart && !proposed?.usable) continue;
 
       const slot = {
         workspaceId: workspace._id,
@@ -223,7 +237,7 @@ export async function getAgentFavoritePlan(
         role: role.role,
       };
       if (
-        args.mode === 'start' &&
+        reviewStart &&
         liveStarts &&
         isSlotLiveOrStarting({
           statusRows,
@@ -575,8 +589,13 @@ async function writeAppliedConfig(
 
 // fallow-ignore-next-line complexity
 function assertModeWorkspaceCombo(args: FavoritePlanArgs): void {
-  if (args.mode === 'start' && 'workspaceId' in args && args.workspaceId !== undefined) {
-    throw new Error('Start mode does not accept a workspace');
+  if (
+    (args.mode === 'start' || args.mode === 'wake') &&
+    'workspaceId' in args &&
+    args.workspaceId !== undefined
+  ) {
+    const label = args.mode === 'wake' ? 'Wake' : 'Start';
+    throw new Error(`${label} mode does not accept a workspace`);
   }
   if (args.mode === 'apply' && !args.workspaceId) {
     throw new Error('Apply mode requires a workspace');

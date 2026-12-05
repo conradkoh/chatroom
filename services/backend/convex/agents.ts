@@ -23,7 +23,6 @@ import { validateWorkingDir } from './workspacePathSecurity';
 import { BACKEND_ERROR_CODES, type BackendError } from '../config/errorCodes';
 import { AgentStartReasonCode } from '../src/domain/entities/agent';
 import { ACTIVE_TASK_HEADER_READ_LIMIT } from '../src/domain/entities/task';
-import { getTeamStructure } from '../src/domain/entities/team-presets';
 import { applyAgentConfig } from '../src/domain/usecase/agent/apply-agent-config';
 import { assertAgentTargetIsActiveWorkspace } from '../src/domain/usecase/agent/assert-agent-target-in-active-workspace';
 import { assertMachineBelongsToChatroom } from '../src/domain/usecase/agent/assert-machine-belongs-to-chatroom';
@@ -34,6 +33,7 @@ import {
   getLastSentLaunchRequestForRole,
   listLastSentLaunchRequestsForChatroom,
 } from '../src/domain/usecase/agent/get-last-sent-launch-request';
+import { resolveMessageWakeTarget } from '../src/domain/usecase/agent/message-wake-target';
 import { pickBestRoleStatusRow } from '../src/domain/usecase/agent/pick-role-status-row';
 import { requestAgentRestart } from '../src/domain/usecase/agent/request-agent-restart';
 import { requestChatroomAgentOperation as requestChatroomAgentOperationUseCase } from '../src/domain/usecase/agent/request-chatroom-agent-operation';
@@ -43,7 +43,6 @@ import {
 } from '../src/domain/usecase/agent/request-chatroom-workspace-agent-stop';
 import { resolveAgentConfigTarget } from '../src/domain/usecase/agent/resolve-agent-config-target';
 import { saveAgentConfig } from '../src/domain/usecase/agent/save-agent-config';
-import { selectWakeableAgentRoles } from '../src/domain/usecase/agent/select-wakeable-agent-roles';
 import { startAgent as startAgentUseCase } from '../src/domain/usecase/agent/start-agent';
 import {
   startAgentFromCurrentWorkspaceConfig,
@@ -54,6 +53,10 @@ import {
   applyTopAgentFavorites as applyTopAgentFavoritesUseCase,
   getAgentFavoritePlan as getAgentFavoritePlanUseCase,
 } from '../src/domain/usecase/agent/top-agent-favorites';
+import type {
+  FavoriteApplyModeArgs,
+  FavoritePlanModeArgs,
+} from '../src/domain/usecase/agent/top-agent-favorites';
 import {
   normalizeWorkingDir,
   requestBelongsToWorkspace,
@@ -63,7 +66,6 @@ import {
   getActiveTeamStructure,
   resolveActiveTeam,
 } from '../src/domain/usecase/team/active-team-structure';
-import { getPrimaryWorkspaceForChatroom } from '../src/domain/usecase/workspace/get-primary-workspace-for-chatroom';
 
 const assignmentTokenValidator = v.object({
   teamStructureId: v.string(),
@@ -228,23 +230,38 @@ const reviewedFavoriteValidator = v.object({
  * supplied workspace in start mode must never be silently discarded here.
  */
 function toFavoritePlanArgs(args: {
-  mode: 'start' | 'apply';
+  mode: 'start' | 'wake' | 'apply';
   workspaceId?: Id<'chatroom_workspaces'> | undefined;
-}) {
-  if (args.mode === 'start') {
-    if (args.workspaceId !== undefined) throw new Error('Start mode does not accept a workspace');
-    return { mode: 'start' as const };
+}): FavoritePlanModeArgs {
+  if (args.mode === 'start' || args.mode === 'wake') {
+    if (args.workspaceId !== undefined) {
+      const label = args.mode === 'wake' ? 'Wake' : 'Start';
+      throw new Error(`${label} mode does not accept a workspace`);
+    }
+    return { mode: args.mode };
   }
   if (!args.workspaceId) throw new Error('Apply mode requires a workspace');
   return { mode: 'apply' as const, workspaceId: args.workspaceId };
 }
 
-/** Read-only reviewed-favourite plan for the start dialog and the apply button. */
+function toFavoriteApplyArgs(args: {
+  mode: 'start' | 'apply';
+  workspaceId?: Id<'chatroom_workspaces'> | undefined;
+}): FavoriteApplyModeArgs {
+  if (args.mode === 'start') {
+    if (args.workspaceId !== undefined) throw new Error('Start mode does not accept a workspace');
+    return { mode: 'start' };
+  }
+  if (!args.workspaceId) throw new Error('Apply mode requires a workspace');
+  return { mode: 'apply', workspaceId: args.workspaceId };
+}
+
+/** Read-only reviewed-favourite plan for the start dialog, the message-wake dialog and the apply button. */
 export const getAgentFavoritePlan = query({
   args: {
     ...SessionIdArg,
     chatroomId: v.id('chatroom_rooms'),
-    mode: v.union(v.literal('start'), v.literal('apply')),
+    mode: v.union(v.literal('start'), v.literal('wake'), v.literal('apply')),
     workspaceId: v.optional(v.id('chatroom_workspaces')),
   },
   handler: async (ctx, args) => {
@@ -271,7 +288,7 @@ export const applyTopAgentFavorites = mutation({
     const { session } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     return applyTopAgentFavoritesUseCase(ctx, {
       chatroomId: args.chatroomId,
-      ...toFavoritePlanArgs(args),
+      ...toFavoriteApplyArgs(args),
       expectedTeam: args.expectedTeam,
       reviewed: args.reviewed,
       requestedBy: session.userId,
@@ -288,35 +305,13 @@ export const applyTopAgentFavorites = mutation({
 export const startNonRunningAgentsForChatroom = internalMutation({
   args: { chatroomId: v.id('chatroom_rooms') },
   handler: async (ctx, args): Promise<StartAgentsResult> => {
-    const empty: StartAgentsResult = { started: [], skipped: [], failed: [] };
-    const chatroom = await ctx.db.get('chatroom_rooms', args.chatroomId);
-    if (!chatroom?.ownerId) return empty;
-    const structure = await getActiveTeamStructure(ctx, args.chatroomId);
-    if (!structure) return empty;
-    const workspace = await getPrimaryWorkspaceForChatroom(ctx, args.chatroomId, {
-      fallbackToNewest: false,
-    });
-    if (!workspace) return empty;
-    const team = getTeamStructure({
-      teamId: structure.teamStructureId,
-      persistedRoles: chatroom.teamRoles ?? null,
-      persistedEntryPoint: chatroom.teamEntryPoint ?? null,
-    });
-    const configuredRoles = team.roles.map(({ role }) => role).filter((role) => role !== 'user');
-    const statusRows = await ctx.db
-      .query('chatroom_agentRoleStatusReadModel')
-      .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId))
-      .collect();
-    const roles = selectWakeableAgentRoles({
-      roles: configuredRoles,
-      workspaceId: workspace._id,
-      statusRows,
-    });
+    const target = await resolveMessageWakeTarget(ctx, args.chatroomId);
+    if (!target) return { started: [], skipped: [], failed: [] };
     return startAgentsFromCurrentConfig(ctx, {
       chatroomId: args.chatroomId,
-      workspaceId: workspace._id,
-      roles,
-      requestedBy: chatroom.ownerId,
+      workspaceId: target.workspace._id,
+      roles: target.roles,
+      requestedBy: target.ownerId,
     });
   },
 });

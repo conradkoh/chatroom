@@ -4,7 +4,7 @@ import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { createTaskEnvelope } from '@workspace/shared/domain/task-envelope';
 import { useSessionMutation } from 'convex-helpers/react/sessions';
-import { AlertTriangle, ArrowUp, Paperclip, X } from 'lucide-react';
+import { AlertTriangle, ArrowUp, Loader2, Paperclip, X } from 'lucide-react';
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 
 import {
@@ -35,6 +35,12 @@ import {
 import { SendScheduleMenu } from './SendScheduleMenu';
 import { ComposerAccessoryButton } from './shared/ComposerAccessoryButton';
 import { composerAccessoryRowClassName } from './shared/composerAccessoryButtonStyles';
+import { StartWithFavoritesDialog } from '../features/machine-config/components/StartWithFavoritesDialog';
+import { composerCheckFailureLine } from '../features/machine-config/favouritesCheckCopy';
+import {
+  useStartAgentsWithFavorites,
+  type StartFavoritesCheckFailure,
+} from '../features/machine-config/hooks/useStartAgentsWithFavorites';
 import { requestScheduledPrompt } from '../features/scheduled-prompts/stores/scheduledPromptComposerStore';
 import { useChatInputFileDrop } from '../hooks/useChatInputFileDrop';
 import { useFileReferenceAutocomplete } from '../hooks/useFileReferenceAutocomplete';
@@ -42,6 +48,8 @@ import { useStartInNewSessionPreference } from '../hooks/useStartInNewSessionPre
 import { takePendingComposerFocus } from '../utils/pendingComposerFocus';
 import { WorkspaceUploadProgressList } from '../workspace/components/WorkspaceUploadProgressList';
 import { setFileTreeAutocompleteVisible } from '../workspace/files/workspaceFileTreeAutocompleteVisible';
+
+import { InlineFeedback } from '@/components/inline-feedback';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -284,6 +292,7 @@ async function runSendFlow({
 
 // ── Component ────────────────────────────────────────────────────────────────
 
+// fallow-ignore-next-line complexity
 export function MessageInput({
   chatroomId,
   onRegisterFocus,
@@ -506,9 +515,26 @@ export function MessageInput({
     ]
   );
 
-  const handleSubmit = useCallback(async () => {
-    await doSend(message);
-  }, [doSend, message]);
+  const pendingTextRef = useRef<string | null>(null);
+  const [wakeNotice, setWakeNotice] = useState<StartFavoritesCheckFailure | null>(null);
+  const wakeFlow = useStartAgentsWithFavorites({
+    chatroomId,
+    planMode: 'wake',
+    onAttemptStart: () => setWakeNotice(null),
+    start: async ({ checkFailure }) => {
+      const text = pendingTextRef.current;
+      pendingTextRef.current = null;
+      if (text === null) return;
+      await doSend(text);
+      if (checkFailure) setWakeNotice(checkFailure);
+    },
+  });
+
+  const handleSubmit = useCallback(() => {
+    if (!message.trim() || sending || hasActiveUploads || wakeFlow.isBusy) return;
+    pendingTextRef.current = message;
+    wakeFlow.requestStart();
+  }, [message, sending, hasActiveUploads, wakeFlow.isBusy, wakeFlow.requestStart]);
 
   // ── Input handlers ─────────────────────────────────────────────────────────
   const handleChange = fileAutocomplete.handleTextareaChange;
@@ -548,7 +574,13 @@ export function MessageInput({
     [remove]
   );
 
-  const canSend = message.trim().length > 0 && !sending && !hasActiveUploads;
+  const canSend = message.trim().length > 0 && !sending && !hasActiveUploads && !wakeFlow.isBusy;
+
+  const handleWakeCancel = useCallback(() => {
+    pendingTextRef.current = null;
+    wakeFlow.dialogProps.onCancel();
+    setTimeout(() => textareaRef.current?.focus(), 0);
+  }, [wakeFlow.dialogProps.onCancel]);
 
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressOriginRef = useRef<{ x: number; y: number } | null>(null);
@@ -724,6 +756,18 @@ export function MessageInput({
           onDismiss={dismissAttachError}
         />
       )}
+      {wakeNotice && !sendError ? (
+        <InlineFeedback
+          feedback={{
+            id: wakeNotice === 'timeout' ? 1 : wakeNotice === 'error' ? 2 : 3,
+            tone: 'warning',
+            message: composerCheckFailureLine(wakeNotice),
+          }}
+          onDismiss={() => setWakeNotice(null)}
+          data-testid="composer-favourites-not-checked"
+          className="mx-2 mt-1.5"
+        />
+      ) : null}
 
       <WorkspaceUploadProgressList jobs={uploadJobs} embedded onDismiss={dismissUploadJob} />
 
@@ -739,7 +783,7 @@ export function MessageInput({
           tabIndex={-1}
         />
         <AttachmentSourcePicker
-          disabled={sending}
+          disabled={sending || wakeFlow.isBusy}
           onPickFile={handleAttachClick}
           onPickSketch={() => setSketchOpen(true)}
           trigger={
@@ -769,7 +813,7 @@ export function MessageInput({
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
             placeholder="Type a message..."
-            disabled={sending}
+            disabled={sending || wakeFlow.isBusy}
             rows={1}
             className="block w-full self-start bg-transparent border-none outline-none text-sm text-chatroom-text-primary placeholder:text-chatroom-text-muted px-2 py-1.5 resize-none overflow-y-auto"
             style={{ maxHeight: `${effectiveMaxTextareaHeightPx}px` }}
@@ -784,6 +828,13 @@ export function MessageInput({
             type="button"
             aria-haspopup="menu"
             aria-expanded={scheduleMenuOpen}
+            aria-busy={wakeFlow.isBusy || sending}
+            aria-label={wakeFlow.isBusy ? 'Checking favourite models' : 'Send message'}
+            title={
+              wakeFlow.isBusy
+                ? 'Checking favourite models…'
+                : 'Right-click or long-press to schedule'
+            }
             onClick={handleSendClick}
             onContextMenu={handleSendContextMenu}
             onPointerDown={handleSendPointerDown}
@@ -797,13 +848,22 @@ export function MessageInput({
               e.preventDefault();
             }}
             className="rounded-none w-8 h-8 flex-shrink-0 flex items-center justify-center transition-all duration-100 bg-chatroom-accent text-chatroom-bg-primary hover:bg-chatroom-text-secondary disabled:opacity-40 disabled:cursor-not-allowed select-none [-webkit-touch-callout:none]"
-            title="Right-click or long-press to schedule"
-            aria-label="Send message"
           >
-            <ArrowUp size={16} />
+            {wakeFlow.isBusy ? (
+              <Loader2 size={16} className="animate-spin" aria-hidden />
+            ) : (
+              <ArrowUp size={16} />
+            )}
           </button>
         </div>
       </div>
+
+      <StartWithFavoritesDialog
+        {...wakeFlow.dialogProps}
+        context="message"
+        onCancel={handleWakeCancel}
+        finalFocusRef={textareaRef}
+      />
 
       <SendScheduleMenu
         open={scheduleMenuOpen}

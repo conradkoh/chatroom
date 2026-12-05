@@ -9,7 +9,14 @@ Object.defineProperty(window, 'matchMedia', {
   configurable: true,
   value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
 });
-vi.mock('convex-helpers/react/sessions', () => ({ useSessionMutation: () => vi.fn() }));
+vi.mock('convex/react', () => ({
+  useConvex: () => ({ query: async () => ({ activeTeam: null, workspaceCount: 0, offers: [] }) }),
+}));
+
+vi.mock('convex-helpers/react/sessions', () => ({
+  useSessionId: () => ['test-session'],
+  useSessionMutation: () => vi.fn(),
+}));
 const attachFiles = vi.fn();
 vi.mock('../hooks/useChatInputFileDrop', () => ({
   useChatInputFileDrop: () => ({

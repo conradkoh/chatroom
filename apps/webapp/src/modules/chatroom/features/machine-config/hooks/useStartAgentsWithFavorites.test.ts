@@ -6,6 +6,7 @@ import { useStartAgentsWithFavorites, type StartFlowPhase } from './useStartAgen
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   apply: vi.fn(),
+  sessionId: 'session-1' as string | null,
 }));
 
 vi.mock('convex/react', () => ({
@@ -13,7 +14,7 @@ vi.mock('convex/react', () => ({
 }));
 
 vi.mock('convex-helpers/react/sessions', () => ({
-  useSessionId: () => ['session-1'],
+  useSessionId: () => [mocks.sessionId],
   useSessionMutation: () => mocks.apply,
 }));
 
@@ -50,16 +51,23 @@ function plan(offers: ReturnType<typeof offer>[] = [], activeTeam: unknown = TOK
 type StartInfo = {
   appliedCount: number;
   expectedTeam?: { teamStructureId: string; updatedAt: number };
+  checkFailure?: 'no_session' | 'timeout' | 'error';
 };
 type StartAction = (info: StartInfo) => Promise<void>;
 
 function renderFlow(
   start: StartAction = vi.fn().mockResolvedValue(undefined),
-  onAttemptStart?: () => void
+  onAttemptStart?: () => void,
+  planMode?: 'start' | 'wake'
 ) {
   const phases: StartFlowPhase[] = [];
   const view = renderHook(() => {
-    const flow = useStartAgentsWithFavorites({ chatroomId: 'room-1', start, onAttemptStart });
+    const flow = useStartAgentsWithFavorites({
+      chatroomId: 'room-1',
+      start,
+      onAttemptStart,
+      planMode,
+    });
     phases.push(flow.phase);
     return flow;
   });
@@ -70,6 +78,7 @@ describe('useStartAgentsWithFavorites', () => {
   beforeEach(() => {
     mocks.query.mockReset();
     mocks.apply.mockReset();
+    mocks.sessionId = 'session-1';
     mocks.apply.mockResolvedValue({
       outcome: 'complete',
       appliedCount: 1,
@@ -94,6 +103,26 @@ describe('useStartAgentsWithFavorites', () => {
     expect(result.current.phase).toBe('idle');
     expect(result.current.isBusy).toBe(false);
     expect(mocks.query).not.toHaveBeenCalled();
+  });
+
+  it('uses wake mode when requested and start mode by default', async () => {
+    mocks.query.mockResolvedValue(plan([]));
+    const wake = renderFlow(vi.fn().mockResolvedValue(undefined), undefined, 'wake');
+    await act(async () => wake.result.current.requestStart());
+    expect(mocks.query).toHaveBeenLastCalledWith('agents:getAgentFavoritePlan', {
+      sessionId: 'session-1',
+      chatroomId: 'room-1',
+      mode: 'wake',
+    });
+    wake.unmount();
+    mocks.query.mockClear();
+    const start = renderFlow();
+    await act(async () => start.result.current.requestStart());
+    expect(mocks.query).toHaveBeenLastCalledWith('agents:getAgentFavoritePlan', {
+      sessionId: 'session-1',
+      chatroomId: 'room-1',
+      mode: 'start',
+    });
   });
 
   it('renders configure and change offers from the backend plan', async () => {
@@ -225,7 +254,7 @@ describe('useStartAgentsWithFavorites', () => {
 
     await act(async () => result.current.requestStart());
 
-    expect(start).toHaveBeenCalledWith({ appliedCount: 0 });
+    expect(start).toHaveBeenCalledWith({ appliedCount: 0, checkFailure: 'error' });
     expect(phases).not.toContain('prompt');
     expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
@@ -250,7 +279,7 @@ describe('useStartAgentsWithFavorites', () => {
       vi.advanceTimersByTime(1);
     });
     expect(start).toHaveBeenCalledTimes(1);
-    expect(start).toHaveBeenCalledWith({ appliedCount: 0 });
+    expect(start).toHaveBeenCalledWith({ appliedCount: 0, checkFailure: 'timeout' });
 
     await act(async () => resolve(plan([offer()])));
     await act(async () => {});
@@ -275,6 +304,15 @@ describe('useStartAgentsWithFavorites', () => {
     });
 
     expect(start).not.toHaveBeenCalled();
+  });
+
+  it('reports a missing session and sends with the current configuration', async () => {
+    mocks.sessionId = null;
+    const start = vi.fn().mockResolvedValue(undefined);
+    const { result } = renderFlow(start);
+    await act(async () => result.current.requestStart());
+    expect(start).toHaveBeenCalledWith({ appliedCount: 0, checkFailure: 'no_session' });
+    expect(mocks.query).not.toHaveBeenCalled();
   });
 
   it('enters apply-error with the applied count and starts anyway with the same token', async () => {
