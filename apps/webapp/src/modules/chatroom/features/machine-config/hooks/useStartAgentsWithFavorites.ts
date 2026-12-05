@@ -14,6 +14,9 @@ type FavoritePlan = FunctionReturnType<typeof api.agents.getAgentFavoritePlan>;
 export type FavoriteOffer = FavoritePlan['offers'][number];
 type AssignmentToken = NonNullable<FavoritePlan['activeTeam']>;
 
+export type StartFavoritesCheckFailure = 'no_session' | 'timeout' | 'error';
+export type StartFavoritesDialogContext = 'start' | 'message';
+
 export type StartFlowPhase =
   | 'idle'
   | 'checking'
@@ -47,17 +50,25 @@ export interface StartWithFavoritesDialogProps {
   onCancel: () => void;
   /** Element focus returns to when the dialog closes: the play button that started the flow. */
   finalFocusRef?: RefObject<HTMLElement | null>;
+  /** Copy variant. Defaults to 'start'. */
+  context?: StartFavoritesDialogContext;
 }
 
 export interface UseStartAgentsWithFavoritesOptions {
   chatroomId: string;
+  /** `start` for start controls; `wake` before a message wakes the team. */
+  planMode?: 'start' | 'wake';
   /** Called before every check (initial and recheck) so the caller clears its report slot. */
   onAttemptStart?: () => void;
   /**
    * The caller's start action. `expectedTeam` is absent when the check itself failed or
    * timed out, because the client cannot prove which team it is starting.
    */
-  start: (info: { appliedCount: number; expectedTeam?: AssignmentToken }) => Promise<void>;
+  start: (info: {
+    appliedCount: number;
+    expectedTeam?: AssignmentToken;
+    checkFailure?: StartFavoritesCheckFailure;
+  }) => Promise<void>;
 }
 
 export interface UseStartAgentsWithFavoritesResult {
@@ -86,6 +97,7 @@ function activeTeamArgument(token: AssignmentToken | null): AssignmentToken | un
 // fallow-ignore-next-line complexity
 export function useStartAgentsWithFavorites({
   chatroomId,
+  planMode,
   onAttemptStart,
   start,
 }: UseStartAgentsWithFavoritesOptions): UseStartAgentsWithFavoritesResult {
@@ -151,7 +163,8 @@ export function useStartAgentsWithFavorites({
       count: number,
       expectedTeam: AssignmentToken | null,
       fromDialog: boolean,
-      attempt?: number
+      attempt?: number,
+      checkFailure?: StartFavoritesCheckFailure
     ) => {
       // A start that settles after unmount, cancel or a room change must not run
       // against the old surface (or a replacement callback with a stale token).
@@ -164,6 +177,7 @@ export function useStartAgentsWithFavorites({
           ...(activeTeamArgument(expectedTeam) === undefined
             ? {}
             : { expectedTeam: expectedTeam as AssignmentToken }),
+          ...(checkFailure ? { checkFailure } : {}),
         });
       } catch (error) {
         // The caller owns user-facing error feedback; the controller only logs.
@@ -179,11 +193,12 @@ export function useStartAgentsWithFavorites({
   const runCheck = useCallback(
     // fallow-ignore-next-line complexity
     async (mode: 'checking' | 'rechecking') => {
+      onAttemptStartRef.current?.();
       if (!sessionId) {
         console.warn(
           'Start-all favourite check has no session; starting with the current configuration.'
         );
-        void finish(0, null, false);
+        void finish(0, null, false, undefined, 'no_session');
         return;
       }
       const attempt = attemptRef.current + 1;
@@ -193,7 +208,6 @@ export function useStartAgentsWithFavorites({
       setPlanWorkspaceCount(0);
       appliedRef.current = 0;
       activeTeamRef.current = null;
-      onAttemptStartRef.current?.();
       moveTo(mode);
       clearTimer();
       timerRef.current = setTimeout(() => {
@@ -202,14 +216,14 @@ export function useStartAgentsWithFavorites({
         console.warn(
           `Start-all favourite check timed out after ${START_FAVORITES_CHECK_TIMEOUT_MS}ms; starting with the current configuration.`
         );
-        void finish(0, null, false);
+        void finish(0, null, false, undefined, 'timeout');
       }, START_FAVORITES_CHECK_TIMEOUT_MS);
 
       try {
         const plan = await convex.query(api.agents.getAgentFavoritePlan, {
           sessionId,
           chatroomId: chatroomId as Id<'chatroom_rooms'>,
-          mode: 'start',
+          mode: planMode ?? 'start',
         });
         if (attemptRef.current !== attempt) return;
         clearTimer();
@@ -229,10 +243,10 @@ export function useStartAgentsWithFavorites({
           'Start-all favourite check failed; starting with the current configuration.',
           error
         );
-        void finish(0, null, false);
+        void finish(0, null, false, undefined, 'error');
       }
     },
-    [chatroomId, clearTimer, convex, finish, moveTo, sessionId]
+    [chatroomId, clearTimer, convex, finish, moveTo, planMode, sessionId]
   );
 
   const requestStart = useCallback(() => {
