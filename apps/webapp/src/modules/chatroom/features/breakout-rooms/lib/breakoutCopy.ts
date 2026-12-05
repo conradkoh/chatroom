@@ -108,8 +108,10 @@ export function blockedReasonCopy(
       return `Docker status on ${machine} is not known yet. Refresh the machine's capabilities.`;
     case 'no_breakout_credential':
       return `No breakout credential is stored on ${machine}. Store a Claude token or an OpenCode key.`;
-    case 'running_cap_reached':
-      return `${machineAtStart} already runs ${input.runningCap} breakout rooms: ${input.runningRoomNames.join(', ')}. Stop or retire one to create another.`;
+    case 'running_cap_reached': {
+      const names = input.runningRoomNames.slice(0, input.runningCap);
+      return `${machineAtStart} already runs ${input.runningCap} breakout rooms: ${names.join(', ')}. Stop or retire one to create another.`;
+    }
     case 'active_cap_reached':
       return `This chatroom already has ${BREAKOUT_ACTIVE_CAP_PER_PARENT} active breakout rooms. Retire one to create another.`;
   }

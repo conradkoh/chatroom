@@ -96,6 +96,18 @@ describe('blockedReasonCopy', () => {
       'This chatroom already has 20 active breakout rooms. Retire one to create another.'
     );
   });
+
+  it('lists no more room names than the running cap', () => {
+    expect(
+      blockedReasonCopy('running_cap_reached', {
+        machineName: MACHINE,
+        runningRoomNames: ['a', 'b', 'c', 'd'],
+        runningCap: 3,
+      })
+    ).toBe(
+      'laptop-m2 already runs 3 breakout rooms: a, b, c. Stop or retire one to create another.'
+    );
+  });
 });
 
 describe('createDisabledReason', () => {
