@@ -63,10 +63,27 @@ describe('getDocumentHandoffBody', () => {
 
     expect(text).toContain('## Summary\n<the flow designed>');
     expect(text).toContain('## Document ids');
+    expect(text).not.toContain('## Coding standards audit');
+    expect(text).not.toContain('\n\n\n## Escalation items');
     expect(text).toContain(
       '- `<documentId>@<version>` — `ux-design` — <what it governs for the entry point>'
     );
     expect(text).toContain('## Escalation items\n<each item that meets the escalation criteria');
+  });
+
+  test('includes an audit citation between document ids and escalation items', () => {
+    const text = getDocumentHandoffBody({
+      kind: 'design',
+      summaryPrompt: 'the approved design',
+      auditCitation: '## Coding standards audit\nCite the audit',
+    });
+
+    expect(text.indexOf('## Coding standards audit')).toBeGreaterThan(
+      text.indexOf('## Document ids')
+    );
+    expect(text.indexOf('## Coding standards audit')).toBeLessThan(
+      text.indexOf('## Escalation items')
+    );
   });
 });
 
@@ -92,6 +109,7 @@ describe('getDocumentPrecedenceLine', () => {
     expect(main).toContain(
       'A `note` is a record, never an authority: it decides no scope, design, or requirement'
     );
+    expect(main).toContain('`coding-standards-audit` is evidence, never authority.');
     expect(main).toContain('`chatroom document revise`');
     expect(getDocumentPrecedenceLine('chatroom breakout')).toContain(
       '`chatroom breakout document revise`'

@@ -115,6 +115,63 @@ describe('cross-role script audit', () => {
     expect(auditCrossRoleScript(collectedInput())).toEqual([]);
   });
 
+  test('every built-in role prompt exposes the audit template commands', () => {
+    for (const prompt of collectedInput().rolePrompts) {
+      expect(prompt.text, `${prompt.teamId}: ${prompt.role}`).toContain(
+        'View the coding standards audit template:'
+      );
+      expect(prompt.text, `${prompt.teamId}: ${prompt.role}`).toContain(
+        'document view-template --kind coding-standards-audit'
+      );
+    }
+  });
+
+  test('planning and work prompts publish coding standards audits', () => {
+    const prompts = collectedInput().rolePrompts;
+    for (const role of [
+      'architect',
+      'prompt-engineer',
+      'planner',
+      'specifier',
+      'builder',
+      'solo',
+    ]) {
+      const prompt = prompts.find((candidate) => candidate.role === role);
+      expect(prompt, role).toBeDefined();
+      expect(prompt?.text).toContain('publish a `coding-standards-audit` document');
+    }
+  });
+
+  test('audit sections cover required handoff pairs without mode buckets', () => {
+    const input = collectedInput();
+    for (const pair of [
+      ['architect', 'planner'],
+      ['prompt-engineer', 'planner'],
+      ['planner', 'builder'],
+      ['specifier', 'builder'],
+      ['builder', 'specifier'],
+      ['specifier', 'coordinator'],
+      ['coordinator', 'verifier'],
+    ] as const) {
+      const teamId =
+        pair[0] === 'specifier' || pair[0] === 'coordinator' || pair[1] === 'specifier'
+          ? 'trio'
+          : 'duo';
+      const template = input.templates.find(
+        (candidate) =>
+          candidate.teamId === teamId &&
+          candidate.fromRole === pair[0] &&
+          candidate.toRole === pair[1]
+      );
+      expect(template, `${teamId}: ${pair[0]} → ${pair[1]}`).toBeDefined();
+      expect(template?.text).toContain('## Coding standards audit');
+    }
+    expect(input.templates.every((template) => !('mode' in template))).toBe(true);
+    expect(input.templates.some((template) => /(?:^|\n)## Mode(?:\n|$)/.test(template.text))).toBe(
+      false
+    );
+  });
+
   test('audits every preset team', () => {
     const input = collectedInput();
     expect([...new Set(input.rolePrompts.map((prompt) => prompt.teamId))].sort()).toEqual([

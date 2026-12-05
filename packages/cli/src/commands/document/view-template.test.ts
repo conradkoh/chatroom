@@ -96,6 +96,26 @@ describe('printDocumentViewTemplate', () => {
     expect(parsePrd(stdout()).ok).toBe(true);
   });
 
+  test('prints the coding standards audit skeleton through the CLI command', () => {
+    const ok = printDocumentViewTemplate('coding-standards-audit');
+
+    expect(ok).toBe(true);
+    expect(stdout().split('\n')[0]).toBe('# Coding standards audit: <title>');
+    expect(
+      stdout()
+        .split('\n')
+        .filter((line) => line.startsWith('## '))
+    ).toEqual([
+      '## Scope and assumptions',
+      '## Requirements and evidence',
+      '## Verification actually run',
+      '## Decisions and tradeoffs',
+      '## Deviations',
+      '## Tech debt',
+      '## Unverified',
+    ]);
+  });
+
   test('prints the owner roles and the three command lines for a non-PRD kind', () => {
     const ok = printDocumentViewTemplate('design', { cli: 'chatroom breakout' });
 

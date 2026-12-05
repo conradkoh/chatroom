@@ -60,6 +60,15 @@ describe('specialist report templates publish their document', () => {
     }
   );
 
+  test('architect and prompt-engineer reports cite coding standards audits', () => {
+    for (const role of ['architect', 'prompt-engineer']) {
+      const pair = reportPairs.find((candidate) => candidate.fromRole === role)!;
+      const report = renderCode(pair);
+      expect(report).toContain('## Coding standards audit');
+      expect(report).toContain('Cite the applicable `coding-standards-audit` document');
+    }
+  });
+
   test('the product-manager report is a PRD with numbered requirements and no user stories', () => {
     const pair = reportPairs.find((candidate) => candidate.fromRole === 'product-manager')!;
     const body = renderCode(pair);

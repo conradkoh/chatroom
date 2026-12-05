@@ -78,10 +78,10 @@ describe('handoff-section-guidance regression guards', () => {
     expect(violations).toEqual([]);
   });
 
-  test('all handoff report template section comments use getHandoffNotApplicableSectionComment', () => {
-    const bodyPath = join(__dirname, 'handoff-report-template-body.ts');
+  test('the audit skeleton uses exact Not Applicable instructions', () => {
+    const bodyPath = join(__dirname, '../cli/document/coding-standards-audit-template.ts');
     const content = readFileSync(bodyPath, 'utf-8');
-    expect(content).not.toMatch(/<!-- REQUIRED\.\s/);
-    expect(content).toContain('getHandoffNotApplicableSectionComment');
+    expect(content).toContain('or write exactly \"Not Applicable.\" with no explanation');
+    expect(content).not.toMatch(/or write \"Not Applicable\"[^.]/);
   });
 });

@@ -2,7 +2,7 @@
  * Document entity — the canonical kind vocabulary and author matrix for chatroom documents.
  *
  * A document is a `chatroom_artifacts` row with a typed `kind` (a PRD, a design,
- * research, a review, or a note). `plan` and `grounding` remain message types and
+ * research, a review, a note, or a coding standards audit). `plan` and `grounding` remain message types and
  * are only *read* through the same façade, which is why they appear in
  * DOCUMENT_READ_KINDS and not in DOCUMENT_KINDS.
  *

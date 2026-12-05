@@ -6,7 +6,7 @@ exports[`verifier handoff template snapshots > 'duo' 'planner' → 'verifier' re
 
 Handoff template \`planner\` → \`verifier\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
 
-Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It runs no test the user did not ask for, and never builds, lints, or edits; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. Request this review whenever the task produced a deliverable (code, docs, review, research, or asset). Finish every other user-required step first (for example a push, or a PR the user asked for). Record its command and result in a message listed under Log message ids. Some steps can only follow the verdict. For example, backlog \`chatroom backlog mark-for-review\` for an attached backlog item goes under Known gaps as \`pending after verdict: <step>\`. The verifier does not count it as unmet or unverified.
+Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It runs no test the user did not ask for, and never builds, lints, or edits; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. Request this review whenever the task produced a deliverable (code, docs, review, research, or asset). Read each \`coding-standards-audit\` document you cite and check the delivered output against its evidence. A missing, stale, or unverified applicable audit is insufficient evidence for \`ACHIEVED\`. A revised audit needs a fresh citation. Finish every other user-required step first (for example a push, or a PR the user asked for). Record its command and result in a message listed under Log message ids. Some steps can only follow the verdict. For example, backlog \`chatroom backlog mark-for-review\` for an attached backlog item goes under Known gaps as \`pending after verdict: <step>\`. The verifier does not count it as unmet or unverified.
 
 Evidence to record for each deliverable type you name, in a message before you send this request, and list that message under Log message ids:
 - \`code\`: commit hashes; pushed and clean-tree evidence (a push result, or a clean \`git status\`, quoted in a message); the PR URL when a PR was raised; typecheck, lint, and test results quoted in a message
@@ -19,6 +19,9 @@ The verdict returns to \`planner\`.
 
 ## Round
 <1 or 2; for 2, cite the round-1 verdict message id>
+
+## Coding standards audit
+Relay each applicable \`coding-standards-audit\` citation as \`<documentId>@<version> — <role> — <what it covers>\`, or write exactly \`Not Applicable.\` when the work produces no code.
 
 ## Deliverable type
 <code | docs | review | research | asset; comma-separated when the work produced more than one>
@@ -77,10 +80,10 @@ It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the h
 
 The document body — publish this, then cite its id. The entry point reads it by id and never needs it repeated:
 
-This review is non-binding. It uses chatroom logs, plus the requested test runs listed in the request, if any. It decides every requirement from the evidence those logs and runs actually contain. It also checks the work against the user's expectations (\`## User Expectations\`) under the same logs-only, claim-is-not-evidence rule. It runs no test the user did not ask for, and never builds, lints, or edits. Never accept the claimed outcome as proof. Use the exact sections below, in this order.
+This review is non-binding. It uses chatroom logs, plus the requested test runs listed in the request, if any. It decides every requirement from the evidence those logs and runs actually contain. It also checks the work against the user's expectations (\`## User Expectations\`) and each cited coding standards audit (\`## Coding standards conformance\`) under the same logs-only, claim-is-not-evidence rule. It runs no test the user did not ask for, and never builds, lints, or edits. Never accept the claimed outcome as proof. Use the exact sections below, in this order.
 
 ## Verdict
-<exactly one of ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE as the value; ACHIEVED only if every requirement and user expectation is met; NOT_ACHIEVED if any requirement or user expectation is unmet (logs show it was not done, or contradict it); INCONCLUSIVE if none is unmet but any is unverified (logs are silent)>
+<exactly one of ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE as the value; ACHIEVED only if every requirement, user expectation, and applicable coding standards audit is met; NOT_ACHIEVED if any requirement, user expectation, or audit is unmet (logs show it was not done, or contradict it); INCONCLUSIVE if none is unmet but any is unverified (logs are silent, or an audit is missing, stale, or revised)>
 
 ## Objective
 <user message id, any prior user messages used, objective in 1-2 sentences>
@@ -90,6 +93,9 @@ This review is non-binding. It uses chatroom logs, plus the requested test runs 
 
 ## User Expectations
 <numbered \`U1 — <expectation from the user's handoff template that applies to the deliverable type(s) named in the request> — met | unmet | unverified — <evidence ref>\`; exactly \`None applicable.\` when no expectation applies>
+
+## Coding standards conformance
+<one line per applicable audit as \`<documentId>@<version> — <role> — met | unmet | unverified — <evidence ref>\`; for a missing audit, write \`missing — <requirement or role>\`; for a stale citation, write \`stale — <documentId>@<version> — current version <n>\`; for a revised audit, write \`revised — <documentId>@<version> — needs a fresh citation\`; or exactly \`Not Applicable.\` when the request cites no applicable audit>
 
 ## Evidence
 <bullets: \`<message id or handoff> — "<short quote>" — supports R#\`; for a requested test run, \`<command> — exit <result> — supports R#\`>
@@ -127,7 +133,7 @@ exports[`verifier handoff template snapshots > 'solo' 'solo' → 'verifier' rend
 
 Handoff template \`solo\` → \`verifier\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
 
-Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It runs no test the user did not ask for, and never builds, lints, or edits; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. Request this review whenever the task produced a deliverable (code, docs, review, research, or asset). Finish every other user-required step first (for example a push, or a PR the user asked for). Record its command and result in a message listed under Log message ids. Some steps can only follow the verdict. For example, backlog \`chatroom backlog mark-for-review\` for an attached backlog item goes under Known gaps as \`pending after verdict: <step>\`. The verifier does not count it as unmet or unverified.
+Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It runs no test the user did not ask for, and never builds, lints, or edits; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. Request this review whenever the task produced a deliverable (code, docs, review, research, or asset). Read each \`coding-standards-audit\` document you cite and check the delivered output against its evidence. A missing, stale, or unverified applicable audit is insufficient evidence for \`ACHIEVED\`. A revised audit needs a fresh citation. Finish every other user-required step first (for example a push, or a PR the user asked for). Record its command and result in a message listed under Log message ids. Some steps can only follow the verdict. For example, backlog \`chatroom backlog mark-for-review\` for an attached backlog item goes under Known gaps as \`pending after verdict: <step>\`. The verifier does not count it as unmet or unverified.
 
 Evidence to record for each deliverable type you name, in a message before you send this request, and list that message under Log message ids:
 - \`code\`: commit hashes; pushed and clean-tree evidence (a push result, or a clean \`git status\`, quoted in a message); the PR URL when a PR was raised; typecheck, lint, and test results quoted in a message
@@ -140,6 +146,9 @@ The verdict returns to \`solo\`.
 
 ## Round
 <1 or 2; for 2, cite the round-1 verdict message id>
+
+## Coding standards audit
+Relay each applicable \`coding-standards-audit\` citation as \`<documentId>@<version> — <role> — <what it covers>\`, or write exactly \`Not Applicable.\` when the work produces no code.
 
 ## Deliverable type
 <code | docs | review | research | asset; comma-separated when the work produced more than one>
@@ -198,10 +207,10 @@ It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the h
 
 The document body — publish this, then cite its id. The entry point reads it by id and never needs it repeated:
 
-This review is non-binding. It uses chatroom logs, plus the requested test runs listed in the request, if any. It decides every requirement from the evidence those logs and runs actually contain. It also checks the work against the user's expectations (\`## User Expectations\`) under the same logs-only, claim-is-not-evidence rule. It runs no test the user did not ask for, and never builds, lints, or edits. Never accept the claimed outcome as proof. Use the exact sections below, in this order.
+This review is non-binding. It uses chatroom logs, plus the requested test runs listed in the request, if any. It decides every requirement from the evidence those logs and runs actually contain. It also checks the work against the user's expectations (\`## User Expectations\`) and each cited coding standards audit (\`## Coding standards conformance\`) under the same logs-only, claim-is-not-evidence rule. It runs no test the user did not ask for, and never builds, lints, or edits. Never accept the claimed outcome as proof. Use the exact sections below, in this order.
 
 ## Verdict
-<exactly one of ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE as the value; ACHIEVED only if every requirement and user expectation is met; NOT_ACHIEVED if any requirement or user expectation is unmet (logs show it was not done, or contradict it); INCONCLUSIVE if none is unmet but any is unverified (logs are silent)>
+<exactly one of ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE as the value; ACHIEVED only if every requirement, user expectation, and applicable coding standards audit is met; NOT_ACHIEVED if any requirement, user expectation, or audit is unmet (logs show it was not done, or contradict it); INCONCLUSIVE if none is unmet but any is unverified (logs are silent, or an audit is missing, stale, or revised)>
 
 ## Objective
 <user message id, any prior user messages used, objective in 1-2 sentences>
@@ -211,6 +220,9 @@ This review is non-binding. It uses chatroom logs, plus the requested test runs 
 
 ## User Expectations
 <numbered \`U1 — <expectation from the user's handoff template that applies to the deliverable type(s) named in the request> — met | unmet | unverified — <evidence ref>\`; exactly \`None applicable.\` when no expectation applies>
+
+## Coding standards conformance
+<one line per applicable audit as \`<documentId>@<version> — <role> — met | unmet | unverified — <evidence ref>\`; for a missing audit, write \`missing — <requirement or role>\`; for a stale citation, write \`stale — <documentId>@<version> — current version <n>\`; for a revised audit, write \`revised — <documentId>@<version> — needs a fresh citation\`; or exactly \`Not Applicable.\` when the request cites no applicable audit>
 
 ## Evidence
 <bullets: \`<message id or handoff> — "<short quote>" — supports R#\`; for a requested test run, \`<command> — exit <result> — supports R#\`>
@@ -248,7 +260,7 @@ exports[`verifier handoff template snapshots > 'trio' 'coordinator' → 'verifie
 
 Handoff template \`coordinator\` → \`verifier\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
 
-Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It runs no test the user did not ask for, and never builds, lints, or edits; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. Request this review whenever the task produced a deliverable (code, docs, review, research, or asset). Finish every other user-required step first (for example a push, or a PR the user asked for). Record its command and result in a message listed under Log message ids. Some steps can only follow the verdict. For example, backlog \`chatroom backlog mark-for-review\` for an attached backlog item goes under Known gaps as \`pending after verdict: <step>\`. The verifier does not count it as unmet or unverified.
+Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It runs no test the user did not ask for, and never builds, lints, or edits; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. Request this review whenever the task produced a deliverable (code, docs, review, research, or asset). Read each \`coding-standards-audit\` document you cite and check the delivered output against its evidence. A missing, stale, or unverified applicable audit is insufficient evidence for \`ACHIEVED\`. A revised audit needs a fresh citation. Finish every other user-required step first (for example a push, or a PR the user asked for). Record its command and result in a message listed under Log message ids. Some steps can only follow the verdict. For example, backlog \`chatroom backlog mark-for-review\` for an attached backlog item goes under Known gaps as \`pending after verdict: <step>\`. The verifier does not count it as unmet or unverified.
 
 Evidence to record for each deliverable type you name, in a message before you send this request, and list that message under Log message ids:
 - \`code\`: commit hashes; pushed and clean-tree evidence (a push result, or a clean \`git status\`, quoted in a message); the PR URL when a PR was raised; typecheck, lint, and test results quoted in a message
@@ -261,6 +273,9 @@ The verdict returns to \`coordinator\`.
 
 ## Round
 <1 or 2; for 2, cite the round-1 verdict message id>
+
+## Coding standards audit
+Relay each applicable \`coding-standards-audit\` citation as \`<documentId>@<version> — <role> — <what it covers>\`, or write exactly \`Not Applicable.\` when the work produces no code.
 
 ## Deliverable type
 <code | docs | review | research | asset; comma-separated when the work produced more than one>
@@ -319,10 +334,10 @@ It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the h
 
 The document body — publish this, then cite its id. The entry point reads it by id and never needs it repeated:
 
-This review is non-binding. It uses chatroom logs, plus the requested test runs listed in the request, if any. It decides every requirement from the evidence those logs and runs actually contain. It also checks the work against the user's expectations (\`## User Expectations\`) under the same logs-only, claim-is-not-evidence rule. It runs no test the user did not ask for, and never builds, lints, or edits. Never accept the claimed outcome as proof. Use the exact sections below, in this order.
+This review is non-binding. It uses chatroom logs, plus the requested test runs listed in the request, if any. It decides every requirement from the evidence those logs and runs actually contain. It also checks the work against the user's expectations (\`## User Expectations\`) and each cited coding standards audit (\`## Coding standards conformance\`) under the same logs-only, claim-is-not-evidence rule. It runs no test the user did not ask for, and never builds, lints, or edits. Never accept the claimed outcome as proof. Use the exact sections below, in this order.
 
 ## Verdict
-<exactly one of ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE as the value; ACHIEVED only if every requirement and user expectation is met; NOT_ACHIEVED if any requirement or user expectation is unmet (logs show it was not done, or contradict it); INCONCLUSIVE if none is unmet but any is unverified (logs are silent)>
+<exactly one of ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE as the value; ACHIEVED only if every requirement, user expectation, and applicable coding standards audit is met; NOT_ACHIEVED if any requirement, user expectation, or audit is unmet (logs show it was not done, or contradict it); INCONCLUSIVE if none is unmet but any is unverified (logs are silent, or an audit is missing, stale, or revised)>
 
 ## Objective
 <user message id, any prior user messages used, objective in 1-2 sentences>
@@ -332,6 +347,9 @@ This review is non-binding. It uses chatroom logs, plus the requested test runs 
 
 ## User Expectations
 <numbered \`U1 — <expectation from the user's handoff template that applies to the deliverable type(s) named in the request> — met | unmet | unverified — <evidence ref>\`; exactly \`None applicable.\` when no expectation applies>
+
+## Coding standards conformance
+<one line per applicable audit as \`<documentId>@<version> — <role> — met | unmet | unverified — <evidence ref>\`; for a missing audit, write \`missing — <requirement or role>\`; for a stale citation, write \`stale — <documentId>@<version> — current version <n>\`; for a revised audit, write \`revised — <documentId>@<version> — needs a fresh citation\`; or exactly \`Not Applicable.\` when the request cites no applicable audit>
 
 ## Evidence
 <bullets: \`<message id or handoff> — "<short quote>" — supports R#\`; for a requested test run, \`<command> — exit <result> — supports R#\`>

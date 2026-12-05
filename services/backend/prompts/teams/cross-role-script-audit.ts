@@ -38,8 +38,14 @@ const REPORT_CONTEXT_BY_SENDER = {
     '## Requirements (acceptance criteria)',
     '## Shared contracts',
     '## Document ids',
+    '## Coding standards audit',
   ],
-  builder: ['## Summary', '## Proof of Completion', '## Code Change Verification'],
+  builder: [
+    '## Summary',
+    '## Proof of Completion',
+    '## Code Change Verification',
+    '## Coding standards audit',
+  ],
   'game-asset-designer': ['## Summary', '## Asset manifest', '## Quality checklist results'],
   'product-manager': ['## Summary', '## In scope', '## Out of scope', '## Document ids'],
   'prompt-engineer': [
@@ -47,6 +53,7 @@ const REPORT_CONTEXT_BY_SENDER = {
     '## Proposed text',
     '## Acceptance criteria',
     '## Document ids',
+    '## Coding standards audit',
     '`<documentId>@<version>` — `design`',
     '### Pass the approved text to implementation',
     'Cite its version under Documents in the next work package.',
@@ -55,7 +62,7 @@ const REPORT_CONTEXT_BY_SENDER = {
   researcher: ['## Summary', '## Research questions', '## Answers', '## Document ids'],
   reviewer: ['## Summary', '## Review scope', '## Issues', '## Not reviewed', '## Document ids'],
   // Specifier reports carry the status line and Plan phases.
-  specifier: ['delivered | partial | blocked', 'Plan phases'],
+  specifier: ['delivered | partial | blocked', '## Coding standards audit', 'Plan phases'],
   triage: ['## Summary', '## Reported behavior', '## Root cause', '## Document ids'],
   'uiux-engineer': [
     '## Summary',
@@ -63,7 +70,14 @@ const REPORT_CONTEXT_BY_SENDER = {
     '## Requirements (acceptance criteria)',
     '## Document ids',
   ],
-  verifier: ['## Verdict', '## Objective', '## Requirements', '## Evidence', '## Document ids'],
+  verifier: [
+    '## Verdict',
+    '## Objective',
+    '## Requirements',
+    '## Coding standards conformance',
+    '## Evidence',
+    '## Document ids',
+  ],
 } as const satisfies Record<string, readonly string[]>;
 
 /**
@@ -101,6 +115,7 @@ export const RECIPIENT_CONTEXT_EXPECTATIONS: Readonly<Record<string, RecipientCo
           '## Requirements (acceptance criteria)',
           '## Test seams',
           '## Verification flags',
+          '## Coding standards audit',
         ],
       },
     },
@@ -183,6 +198,7 @@ export const RECIPIENT_CONTEXT_EXPECTATIONS: Readonly<Record<string, RecipientCo
       requiredBySender: {
         '*': [
           '## Round',
+          '## Coding standards audit',
           '## Deliverable type',
           '## User message id',
           '## Log message ids',

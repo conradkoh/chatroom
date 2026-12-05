@@ -295,6 +295,9 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
       - \`integration tests\` — <ran: command → result | not run: reason | not applicable: the brief's reason>
       - \`e2e\` — <ran: command → result | not run: reason | not applicable: the brief's reason>
 
+      ## Coding standards audit
+      Cite the applicable \`coding-standards-audit\` document as \`<documentId>@<version>\`, or write exactly \`Not Applicable.\` when this task plans or writes no code.
+
       ## Timing report
       <!-- REQUIRED. Record the wall-clock duration of each activity you performed, as m:ss or h:mm:ss. Measure with timestamps (for example \`date +%s\` before and after each step). Write \`not run\` for an activity you did not perform and \`not applicable\` when it does not apply to this brief. Do not omit a row. Typecheck and lint always run, so record their duration. If either cannot run, it is a blocker under \`## Blockers / questions\`, not a \`not run\` row. -->
       <!-- Ordering: sort the rows that have a duration by duration, descending, so the slowest activity is the first data row. Put each \`not run\` and \`not applicable\` row after the timed rows, in the order listed here. Keep \`Total\` as the last row. Replace the Other activity row with one row per other activity you performed, or with \`| Other activities | not applicable |\` when there were none. -->
@@ -426,6 +429,9 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
       - \`e2e\` — **required** or **not applicable: <reason>**. Command: \`<e2e test command> <specs in scope>\`
       \`<workspace>\` and \`<package>\` are placeholders: replace them with the project's own directory and package name. Take every other command, flag, and file list from the target repository's package scripts or its agent guidance files. Do not hand off the brief while it still contains a \`<…>\` placeholder.
 
+      ## Coding standards audit
+      Cite the applicable \`coding-standards-audit\` document as \`<documentId>@<version>\`, or write exactly \`Not Applicable.\` when this task plans or writes no code.
+
       ## What to avoid
       - <anti-patterns, recurring mistakes, or scope creep for this slice — be explicit>
       - Do not test private methods or mock internal collaborators. A test that breaks on refactor while behavior is unchanged is wrong.
@@ -548,6 +554,9 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
       - \`integration tests\` — **required** or **not applicable: <reason>**. Command: \`<integration test command> <integration specs in scope>\`
       - \`e2e\` — **required** or **not applicable: <reason>**. Command: \`<e2e test command> <specs in scope>\`
       \`<workspace>\` and \`<package>\` are placeholders: replace them with the project's own directory and package name. Take every other command, flag, and file list from the target repository's package scripts or its agent guidance files. Do not hand off the brief while it still contains a \`<…>\` placeholder.
+
+      ## Coding standards audit
+      Cite the applicable \`coding-standards-audit\` document as \`<documentId>@<version>\`, or write exactly \`Not Applicable.\` when this task plans or writes no code.
 
       ## What to avoid
       - <anti-patterns, recurring mistakes, or scope creep for this slice — be explicit>

@@ -122,7 +122,8 @@ describe('appendVerifierGateGuidance', () => {
     expect(output).toContain(
       '`ACHIEVED`: first run any `pending after verdict:` step your request listed'
     );
-    expect(output).toContain('Then deliver to `user` with a concise reply');
+    expect(output).toContain('Then deliver to `user` with the concise reply.');
+    expect(output).toContain('Add one line: `Verifier review: ACHIEVED (<verdict message id>)`.');
     expect(output).toContain('Verifier review: ACHIEVED (<verdict message id>)');
     expect(output).toContain('the verifier request command');
     expect(output).not.toContain(['In code', 'modes'].join(' '));
@@ -141,7 +142,7 @@ describe('appendVerifierGateGuidance', () => {
       const output = renderGate(reworkRole);
 
       expect(output).toContain(
-        'the log message ids. The log message ids cover every message carrying the claimed work'
+        'the log message ids, and each applicable `coding-standards-audit` citation. The log message ids cover every message carrying the claimed work'
       );
       expect(output).not.toMatch(/context id|chatroom context|context read/i);
     }

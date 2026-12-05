@@ -61,7 +61,7 @@ describe('verifier guidance snapshots', () => {
       commandSurface: 'main',
     });
 
-    expect(guidance).toContain("## The User's Handoff Template");
+    expect(guidance).toContain('## The Coding Standards Audit Template');
     expect(guidance).toContain('Instructions (not part of the message): concise reply');
     expect(guidance).toContain('concise response the user should see');
     expect(guidance).toContain('4a. User expectations');
@@ -77,7 +77,11 @@ describe('verifier guidance snapshots', () => {
       commandSurface: 'main',
     });
 
-    expect(guidance).toContain("Apply the user's expectations for each deliverable type");
+    expect(guidance).toContain(
+      'Apply the expectations for each deliverable type that the request names'
+    );
+    expect(guidance).toContain('4b. Coding standards audits');
+    expect(guidance).toContain('A revised audit needs a fresh citation');
     expect(guidance).toContain('`code`: each requirement');
     expect(guidance).not.toContain(['##', 'Mode'].join(' '));
     expect(guidance).not.toContain('Chat mode comes first');

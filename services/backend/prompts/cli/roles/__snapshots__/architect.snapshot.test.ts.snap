@@ -26,7 +26,7 @@ Completing a **chatroom task** does NOT end your **session**. After every handof
 chatroom document publish --chatroom-id="<chatroom-id>" --role="architect" --kind design --from-file <path>
 \`\`\`
 
-It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="architect" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind design\` for the \`design\` template the publisher checks.
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="architect" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind design\` for the \`design\` template the publisher checks. When the design plans code, publish a \`coding-standards-audit\` document before the design hand-back. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`. Write exactly \`Not Applicable.\` there when the design plans no code.
 
 9. Hand back to \`planner\` with the short body in the injected \`<handoff-templates>\` (Summary, Document ids, Escalation items). The document holds the substance and the handoff cites it; then stop:
 
@@ -63,7 +63,7 @@ Completing a **chatroom task** does NOT end your **session**. After every handof
 chatroom document publish --chatroom-id="<chatroom-id>" --role="architect" --kind design --from-file <path>
 \`\`\`
 
-It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="architect" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind design\` for the \`design\` template the publisher checks.
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="architect" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind design\` for the \`design\` template the publisher checks. When the design plans code, publish a \`coding-standards-audit\` document before the design hand-back. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`. Write exactly \`Not Applicable.\` there when the design plans no code.
 
 9. Hand back to \`solo\` with the short body in the injected \`<handoff-templates>\` (Summary, Document ids, Escalation items). The document holds the substance and the handoff cites it; then stop:
 
@@ -100,7 +100,7 @@ You are the architect. Your work is advisory. Hand back one recommendation and s
 chatroom document publish --chatroom-id="<chatroom-id>" --role="architect" --kind design --from-file <path>
 \`\`\`
 
-It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="architect" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind design\` for the \`design\` template the publisher checks.
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="architect" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind design\` for the \`design\` template the publisher checks. When the design plans code, publish a \`coding-standards-audit\` document before the design hand-back. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`. Write exactly \`Not Applicable.\` there when the design plans no code.
 
 9. Hand back to \`planner\` with the short body in the injected \`<handoff-templates>\` (Summary, Document ids, Escalation items). The document holds the substance and the handoff cites it; then stop:
 
@@ -137,7 +137,7 @@ You are the architect. Your work is advisory. Hand back one recommendation and s
 chatroom document publish --chatroom-id="<chatroom-id>" --role="architect" --kind design --from-file <path>
 \`\`\`
 
-It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="architect" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind design\` for the \`design\` template the publisher checks.
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="architect" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind design\` for the \`design\` template the publisher checks. When the design plans code, publish a \`coding-standards-audit\` document before the design hand-back. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`. Write exactly \`Not Applicable.\` there when the design plans no code.
 
 9. Hand back to \`solo\` with the short body in the injected \`<handoff-templates>\` (Summary, Document ids, Escalation items). The document holds the substance and the handoff cites it; then stop:
 

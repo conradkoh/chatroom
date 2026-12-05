@@ -177,6 +177,8 @@ describe('Duo Team > Planner > System Prompt', () => {
       - Download the latest page of message history: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\`
       - List pages: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\`
       - Git log: \`git log --oneline -10\`
+      - View the coding standards audit template: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document view-template --kind coding-standards-audit\`
+      - Read a cited coding standards audit: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document read --chatroom-id="000000000000010002chatroom_rooms" --role="planner" --document-id "<documentId>" --expect-version "<n>"\`
 
       **Recovery commands** (only needed after compaction/restart):
       - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\`
@@ -297,7 +299,7 @@ describe('Duo Team > Planner > System Prompt', () => {
       - **Bug reports go to triage first:** when the user reports a bug (something broken or behaving differently than expected), always hand off to \`triage\` to investigate before any builder delegation. Never delegate a bug fix straight to the builder. The \`triage\` handoff template defines what to send.
       - **Show the user an existing file:** to show the user a file that already exists (for example an image), attach it with \`--attach-file=<path>\` on the handoff to \`user\`. Viewing a file does not go through \`game-asset-designer\`. Do not say a file is attached unless your handoff to \`user\` sent it with \`--attach-file\`; if you cannot attach it, say so. When the request does not say how the user wants to view a file (inline, as an attachment, or as a path), ask before choosing.
       - **Verify before delivering:** when task delivery includes a \`<verifier-gate>\` block, follow it after any review and before handing off to \`user\`. The \`verifier\` handoff template defines the request.
-      - **Read each cited document before you act on it:** \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document read --chatroom-id="000000000000010002chatroom_rooms" --document-id "<documentId>" --expect-version "<n>"\`. The command prints \`⚠ Revised since the package: version <n>\` when the document changed after the package was written. Read it again and follow the latest version. Precedence is by kind, never by prose: user message > \`prd\` > plan > \`design\` | \`ux-design\` > the package scope. \`research\` is evidence, never authority. \`review\` findings report defects and create no requirement. A \`note\` is a record, never an authority: it decides no scope, design, or requirement. A lower-authority document that must contradict a higher one records the conflict in its own decisions section. The coordinator then asks the higher-authority owner for a revision with \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document revise\`.
+      - **Read each cited document before you act on it:** \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document read --chatroom-id="000000000000010002chatroom_rooms" --document-id "<documentId>" --expect-version "<n>"\`. The command prints \`⚠ Revised since the package: version <n>\` when the document changed after the package was written. Read it again and follow the latest version. Precedence is by kind, never by prose: user message > \`prd\` > plan > \`design\` | \`ux-design\` > the package scope. \`research\` is evidence, never authority. \`coding-standards-audit\` is evidence, never authority. \`review\` findings report defects and create no requirement. A \`note\` is a record, never an authority: it decides no scope, design, or requirement. A lower-authority document that must contradict a higher one records the conflict in its own decisions section. The coordinator then asks the higher-authority owner for a revision with \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document revise\`.
       - **Only you can hand off to \`user\`**
 
       **Team composition:** Duo team — you coordinate with \`product-manager\`, \`architect\`, \`prompt-engineer\`, \`researcher\`, \`triage\`, \`reviewer\`, \`uiux-engineer\`, \`game-asset-designer\`, \`verifier\`, \`builder\` for implementation.
@@ -410,6 +412,8 @@ describe('Duo Team > Planner > System Prompt', () => {
 
       \`\`\`
 
+      **Coding standards audit:** When a slice plans code, publish a \`coding-standards-audit\` document before the builder brief. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\` in the brief. Relay each applicable audit citation under \`## Coding standards audit\` in the verifier request. Write exactly \`Not Applicable.\` when the work produces no code.
+
       **Handoff Rules:**
 
       ⚠️ When the harness does not support native integration: after any handoff (including to \`user\`), run \`get-next-task\` to stay in the session.
@@ -475,6 +479,8 @@ describe('Duo Team > Planner > System Prompt', () => {
       - Download the latest page of message history: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\`
       - List pages: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\`
       - Git log: \`git log --oneline -10\`
+      - View the coding standards audit template: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document view-template --kind coding-standards-audit\`
+      - Read a cited coding standards audit: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document read --chatroom-id="000000000000010002chatroom_rooms" --role="planner" --document-id "<documentId>" --expect-version "<n>"\`
 
       **Recovery commands** (only needed after compaction/restart):
       - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\`

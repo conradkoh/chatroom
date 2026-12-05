@@ -101,6 +101,10 @@ describe('verifier request deliverable contract', () => {
 
       expect(verdict).toContain('the deliverable type(s) named in the request');
       expect(verdict).toContain('None applicable.');
+      expect(verdict).toContain('## Coding standards conformance');
+      expect(verdict).toContain('missing');
+      expect(verdict).toContain('stale');
+      expect(verdict).toContain('revised');
       expect(verdict).toContain(
         'each `pending after verdict` step the request listed that you accepted under step 4a'
       );
@@ -156,7 +160,15 @@ describe('verifier guidance deliverable contract', () => {
     expect(guidance).not.toContain(['##', 'Mode'].join(' '));
     expect(guidance).not.toContain(['In code', 'modes'].join(' '));
     expect(guidance).not.toContain(['In', '`chat`', 'mode'].join(' '));
-    expect(guidance).toContain("Apply the user's expectations for each deliverable type");
+    expect(guidance).not.toContain('chat mode');
+    expect(guidance).toContain('4b. Coding standards audits');
+    expect(guidance).toContain('A revised audit needs a fresh citation');
+    expect(guidance).toContain(
+      'A missing, stale, or unverified applicable audit is insufficient evidence for `ACHIEVED`.'
+    );
+    expect(guidance).toContain(
+      'Apply the expectations for each deliverable type that the request names'
+    );
   });
 
   test.each(VERIFIER_DELIVERABLE_TYPES)('step 4a names the %s deliverable expectations', (type) => {
