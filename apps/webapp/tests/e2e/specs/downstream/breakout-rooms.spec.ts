@@ -364,10 +364,10 @@ test.describe('Breakout rooms', { tag: [TAG_DOWNSTREAM] }, () => {
   test('keeps the failed room header readable and non-overlapping on a phone', async ({
     authenticatedPage: page,
   }) => {
-    await page.setViewportSize({ width: 390, height: 664 });
     const sessionId = await readSessionId(page);
     const client = new ConvexHttpClient(getConvexUrl());
     const { parentChatroomId, machineId } = await seedReadyParent(client, sessionId);
+    await page.setViewportSize({ width: 390, height: 664 });
     await page.goto(`/app/chatroom?id=${parentChatroomId}`);
     await dismissSetupChecklist(page);
     await openBreakoutList(page);
@@ -391,57 +391,64 @@ test.describe('Breakout rooms', { tag: [TAG_DOWNSTREAM] }, () => {
     await page.goto(`/app/chatroom?id=${roomId}`);
     await dismissSetupChecklist(page, { expectOpen: true });
 
-    const header = page.getByTestId('breakout-room-header');
-    const restart = page.getByTestId('breakout-header-restart');
-    const actions = page.getByTestId('breakout-header-actions');
-    await expect(restart).toBeVisible();
-    await expect(restart).toBeEnabled();
-    await expect(actions).toBeVisible();
-    await expect(header.getByRole('button', { name: 'Restart room' })).toHaveAttribute(
-      'data-testid',
-      'breakout-header-restart'
-    );
+    const assertPhoneHeader = async (width: number) => {
+      const header = page.getByTestId('breakout-room-header');
+      const restart = page.getByTestId('breakout-header-restart');
+      const actions = page.getByTestId('breakout-header-actions');
+      await expect(restart).toBeVisible();
+      await expect(restart).toBeEnabled();
+      await expect(actions).toBeVisible();
+      await expect(header.getByRole('button', { name: 'Restart room' })).toHaveAttribute(
+        'data-testid',
+        'breakout-header-restart'
+      );
 
-    const roomNameLocator = page.getByTestId('breakout-room-name');
-    await expect(roomNameLocator).toBeVisible();
-    expect(roomName.length).toBeLessThanOrEqual(20);
-    expect(await roomNameLocator.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-    const statusDetail = page.getByTestId('breakout-room-status-detail');
-    if (await statusDetail.count()) {
-      expect(await statusDetail.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-    }
-
-    const rightSlotButtons = [
-      restart,
-      actions,
-      page.getByTestId('notification-sound-toggle'),
-      page.getByRole('button', { name: /Switch to (dark|light) mode/ }),
-      page.getByTitle('Open setup'),
-      page.getByRole('button', { name: 'Settings', exact: true }),
-    ];
-    const visibleButtons = [];
-    for (const button of rightSlotButtons) {
-      if (await button.isVisible().catch(() => false)) visibleButtons.push(button);
-    }
-    const boxes = await Promise.all(
-      visibleButtons.map(async (button) => {
-        const box = await button.boundingBox();
-        if (!box) throw new Error('A visible header button has no bounding box');
-        return box;
-      })
-    );
-    const intersects = (
-      a: { x: number; y: number; width: number; height: number },
-      b: { x: number; y: number; width: number; height: number }
-    ) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
-    for (let i = 0; i < boxes.length; i += 1) {
-      for (let j = i + 1; j < boxes.length; j += 1) {
-        expect(intersects(boxes[i], boxes[j])).toBe(false);
+      const roomNameLocator = page.getByTestId('breakout-room-name');
+      await expect(roomNameLocator).toBeVisible();
+      expect(roomName.length).toBeLessThanOrEqual(20);
+      expect(await roomNameLocator.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      const statusDetail = page.getByTestId('breakout-room-status-detail');
+      if (await statusDetail.count()) {
+        expect(await statusDetail.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
       }
+
+      const rightSlotButtons = [
+        restart,
+        actions,
+        page.getByTestId('notification-sound-toggle'),
+        page.getByRole('button', { name: /Switch to (dark|light) mode/ }),
+        page.getByTitle('Open setup'),
+        page.getByRole('button', { name: 'Settings', exact: true }),
+      ];
+      const visibleButtons = [];
+      for (const button of rightSlotButtons) {
+        if (await button.isVisible().catch(() => false)) visibleButtons.push(button);
+      }
+      const boxes = await Promise.all(
+        visibleButtons.map(async (button) => {
+          const box = await button.boundingBox();
+          if (!box) throw new Error('A visible header button has no bounding box');
+          return box;
+        })
+      );
+      const intersects = (
+        a: { x: number; y: number; width: number; height: number },
+        b: { x: number; y: number; width: number; height: number }
+      ) =>
+        a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+      for (let i = 0; i < boxes.length; i += 1) {
+        for (let j = i + 1; j < boxes.length; j += 1) {
+          expect(intersects(boxes[i], boxes[j])).toBe(false);
+        }
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width
+      );
+    };
+    for (const width of [390, 402]) {
+      await page.setViewportSize({ width, height: 664 });
+      await assertPhoneHeader(width);
     }
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-      390
-    );
   });
 
   test('keeps the setup band and queued message within a narrow viewport', async ({
