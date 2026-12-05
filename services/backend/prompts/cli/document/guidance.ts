@@ -11,7 +11,7 @@ import { documentPublishCommand, documentReadCommand, documentReviseCommand } fr
  * `chatroom breakout document revise` like every other emitted command.
  */
 export function getDocumentPrecedenceLine(cli: string): string {
-  return `Precedence is by kind, never by prose: user message > \`prd\` > plan > \`design\` | \`ux-design\` > the package scope. \`research\` is evidence, never authority. \`review\` findings report defects and create no requirement. A \`note\` is a record, never an authority: it decides no scope, design, or requirement. A lower-authority document that must contradict a higher one records the conflict in its own decisions section. The coordinator then asks the higher-authority owner for a revision with \`${cliCommand(cli, 'document', 'revise')}\`.`;
+  return `Precedence is by kind, never by prose: user message > \`prd\` > plan > \`design\` | \`ux-design\` > the package scope. \`research\` is evidence, never authority. \`coding-standards-audit\` is evidence, never authority. \`review\` findings report defects and create no requirement. A \`note\` is a record, never an authority: it decides no scope, design, or requirement. A lower-authority document that must contradict a higher one records the conflict in its own decisions section. The coordinator then asks the higher-authority owner for a revision with \`${cliCommand(cli, 'document', 'revise')}\`.`;
 }
 
 export interface DocumentGuidanceParams {
@@ -51,6 +51,7 @@ export function getDocumentBodyIntro(_kind: DocumentKind): string {
 export function getDocumentHandoffBody(params: {
   kind: DocumentKind;
   summaryPrompt: string;
+  auditCitation?: string | undefined;
 }): string {
   const { kind, summaryPrompt } = params;
 
@@ -63,9 +64,10 @@ export function getDocumentHandoffBody(params: {
       '',
       '## Document ids',
       `- \`<documentId>@<version>\` — \`${kind}\` — <what it governs for the entry point>`,
+      ...(params.auditCitation ? ['', params.auditCitation] : []),
       '',
       '## Escalation items',
-      "<each item that meets the escalation criteria, as it appears in the document's own question section; or `None observed.`>",
+      "<each item that meets the escalation criteria, as it appears in the document's own question section; or \`None observed.\`>",
       '```',
     ].join('\n'),
   ].join('\n\n');
