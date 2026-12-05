@@ -1333,8 +1333,57 @@ describe('getBreakoutRoomContext', () => {
       isReadOnly: false,
       canSend: true,
       supportedHarnesses: ['claude-sdk', 'opencode-sdk', 'pi-sdk'],
+      machineId,
+      machineName: expect.any(String),
+      lifecycleUpdatedAt: expect.any(Number),
     });
+    expect(liveContext?.provisioningStep).toBeUndefined();
+    expect(liveContext?.lifecycleError).toBeUndefined();
     expect(liveContext?.cannotSendReason).toBeUndefined();
+
+    await t.mutation(api.breakoutRooms.writeBreakoutRuntimeReport, {
+      sessionId,
+      machineId,
+      chatroomId: live,
+      generation: 1,
+      report: { kind: 'progress', step: 'pulling_image' },
+    });
+    expect(
+      await t.query(api.breakoutRooms.getBreakoutRoomContext, { sessionId, chatroomId: live })
+    ).toMatchObject({ lifecycle: 'provisioning', provisioningStep: 'pulling_image' });
+
+    await t.mutation(api.breakoutRooms.writeBreakoutRuntimeReport, {
+      sessionId,
+      machineId,
+      chatroomId: live,
+      generation: 1,
+      report: {
+        kind: 'failed',
+        code: 'BREAKOUT_DOCKER_NOT_READY',
+        message: 'Docker is down',
+      },
+    });
+    expect(
+      await t.query(api.breakoutRooms.getBreakoutRoomContext, { sessionId, chatroomId: live })
+    ).toMatchObject({
+      lifecycle: 'failed',
+      provisioningStep: 'pulling_image',
+      lifecycleError: { code: 'BREAKOUT_DOCKER_NOT_READY', message: 'Docker is down' },
+    });
+
+    await t.mutation(api.breakoutRooms.writeBreakoutRuntimeReport, {
+      sessionId,
+      machineId,
+      chatroomId: live,
+      generation: 1,
+      report: { kind: 'running', workingDir: '/workspace', imageRef: 'test-image' },
+    });
+    const runningContext = await t.query(api.breakoutRooms.getBreakoutRoomContext, {
+      sessionId,
+      chatroomId: live,
+    });
+    expect(runningContext?.provisioningStep).toBeUndefined();
+    expect(runningContext?.lifecycleError).toBeUndefined();
 
     await t.mutation(api.machines.markDaemonOffline, { sessionId, machineId });
     const offline = await t.query(api.breakoutRooms.getBreakoutRoomContext, {
