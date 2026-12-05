@@ -85,7 +85,7 @@ export const SkillEditorModal = memo(function SkillEditorModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && handleCancel()}>
-      <DialogContent className="max-w-3xl max-h-[80vh] flex flex-col">
+      <DialogContent className="max-w-3xl sm:max-w-3xl max-h-[80vh] flex flex-col">
         <DialogHeader>
           <DialogTitle className="text-foreground">Customize Skill: {skillName}</DialogTitle>
         </DialogHeader>

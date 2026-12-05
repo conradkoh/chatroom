@@ -349,7 +349,7 @@ function CommandQueueDialog({
 }: CommandQueueDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[min(90dvh,40rem)] min-h-0 w-[calc(100vw-2rem)] max-w-lg flex-col gap-0 p-0">
+      <DialogContent className="flex max-h-[min(90dvh,40rem)] min-h-0 w-[calc(100vw-2rem)] max-w-lg sm:max-w-lg flex-col gap-0 p-0">
         <DialogHeader className="border-b border-chatroom-border px-5 py-4 pr-12">
           <DialogTitle className="flex items-center gap-2 text-sm font-semibold">
             <ListTodo size={15} className="text-chatroom-accent" aria-hidden="true" />
