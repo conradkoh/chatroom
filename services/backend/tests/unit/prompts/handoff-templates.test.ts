@@ -647,7 +647,7 @@ describe('handoff-templates > concise user replies', () => {
   ] as const)('%s %s → user uses the concise reply', (teamId, fromRole) => {
     const template = getHandoffTemplate({ teamId, fromRole, toRole: 'user' });
     expect(template).toContain('Instructions (not part of the message): concise reply');
-    expect(template).toContain('write only the concise response the user should see');
+    expect(template).toContain('Write only the concise response the user should see');
     expect(template).not.toContain('<handoff-proofs>');
     expect(template).not.toContain('## Proof of Completion');
   });
