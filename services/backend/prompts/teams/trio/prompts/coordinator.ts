@@ -105,7 +105,7 @@ ${getGroundingPublishGuidance({ cli, chatroomId, role, commandSurface })}
 
 - **Coding standards audit:** Collect each applicable \`coding-standards-audit\` citation from the specifier package report and each specialist report. Relay them under \`## Coding standards audit\` in the verifier request. Write exactly \`Not Applicable.\` when the work produces no code.
 - **Delivery reports:** Collect each delivery report citation from the specifier short body. The specifier cites its own report under \`## Document ids\` and relays the builder report under \`## Delivery reports\`. Relay them under \`## Delivery reports\` in the verifier request.
-- **User reply:** When you reply to \`user\`, read the specifier delivery report. Fill \`**Decisions and risks**\` from it.
+- **User reply:** When you reply to \`user\`, read the specifier delivery report and the relayed builder report. Fill \`**Decisions and risks**\` from them.
 
 ${getHandoffRulesSection({ hasBuilder: true, implementationRole: 'specifier' }, exampleCli, nativeIntegration)}
 

@@ -42,7 +42,10 @@ export function getDocumentPublishGuidance(params: DocumentGuidanceParams): stri
   ].join('\n\n');
 }
 
-/** The document body intro: this block is what gets published. */
+/**
+ * The document body intro: this block is what gets published.
+ * @param reader Who reads the document. It starts a sentence, so use the sentence-initial form, for example `The coordinator`.
+ */
 export function getDocumentBodyIntro(_kind: DocumentKind, reader = 'The entry point'): string {
   return `The document body — publish this, then cite its id. ${reader} reads it by id and never needs it repeated:`;
 }
