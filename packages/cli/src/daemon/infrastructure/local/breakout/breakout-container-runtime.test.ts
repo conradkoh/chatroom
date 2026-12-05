@@ -32,6 +32,7 @@ const RUNNING_LABELS = {
 function engine(options: {
   imagePresent?: boolean;
   pullFails?: boolean;
+  pullTimesOut?: boolean;
   volumePresent?: boolean;
   container?: 'absent' | 'running' | 'stopped' | 'foreign';
 }) {
@@ -41,6 +42,8 @@ function engine(options: {
     const [command, sub] = args;
     if (command === 'image' && sub === 'inspect')
       return { exitCode: options.imagePresent ? 0 : 1, stdout: 'sha256:x' };
+    if (command === 'pull' && options.pullTimesOut)
+      return { exitCode: null, stdout: 'partial progress', stderr: '', timedOut: true };
     if (command === 'pull')
       return options.pullFails ? { exitCode: 1, stderr: 'manifest unknown' } : { exitCode: 0 };
     if (command === 'volume' && sub === 'inspect')
@@ -180,6 +183,26 @@ describe('ensureBreakoutContainer', () => {
 
     expect(result).toMatchObject({ ok: false, code: 'BREAKOUT_IMAGE_UNAVAILABLE' });
     expect(result).toMatchObject({ message: expect.stringContaining('CHATROOM_BREAKOUT_IMAGE') });
+  });
+
+  it('reports a timed-out pull with a manual retry command and no partial progress', async () => {
+    const docker = createFakeDockerCli({ respond: engine({ pullTimesOut: true }) });
+
+    const result = await ensureBreakoutContainer(docker, SPEC, () => undefined);
+
+    expect(result).toMatchObject({ ok: false, code: 'BREAKOUT_IMAGE_UNAVAILABLE' });
+    expect(result).toMatchObject({
+      message: expect.stringContaining('timed out'),
+    });
+    expect(result).toMatchObject({
+      message: expect.stringContaining('docker pull ghcr.io/conradkoh/chatroom-breakout:1.2.3'),
+    });
+    expect(result).toMatchObject({
+      message: expect.not.stringContaining('partial progress'),
+    });
+    expect(result).toMatchObject({
+      message: expect.not.stringContaining('CHATROOM_BREAKOUT_IMAGE'),
+    });
   });
 
   it('never removes a container or a volume', async () => {

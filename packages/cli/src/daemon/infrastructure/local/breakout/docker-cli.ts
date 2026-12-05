@@ -21,7 +21,7 @@ export const DOCKER_TIMEOUT_MS = {
   start: 30_000,
   stop: 30_000,
   create: 30_000,
-  pull: 600_000,
+  pull: 3_600_000,
   volume: 60_000,
   /** One-shot `docker run --rm ...` helpers (chown, exec kill). */
   oneShot: 60_000,
