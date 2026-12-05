@@ -11,7 +11,10 @@ function context(overrides: Partial<BreakoutRoomContext> = {}): BreakoutRoomCont
     chatroomId: 'room-2' as never,
     parentChatroomId: 'parent-1' as never,
     parentName: 'Trio-parent',
+    machineId: 'machine-1',
+    machineName: 'laptop-m2',
     lifecycle: 'running',
+    lifecycleUpdatedAt: 1,
     displayStatus: 'running',
     isReadOnly: false,
     canSend: true,
@@ -29,6 +32,7 @@ function renderHeader(
     <BreakoutRoomHeader
       context={context(overrides)}
       roomName="Breakout 2"
+      stalled={false}
       restartDisabledReason={null}
       restartError={null}
       {...handlers}
@@ -99,12 +103,37 @@ describe('BreakoutRoomHeader', () => {
     expect(screen.getByTestId('breakout-room-status-detail')).toHaveTextContent(
       'Copying workspace…'
     );
+    expect(screen.queryByTestId('breakout-header-restart')).toBeNull();
+    expect(screen.getByTestId('breakout-room-status-detail')).toHaveClass(
+      'text-chatroom-text-secondary'
+    );
+  });
+
+  it('shows Restart and warning detail for a stalled start', () => {
+    renderHeader(
+      { lifecycle: 'provisioning', displayStatus: 'starting' },
+      { stalled: true, statusDetail: 'Setup stalled' }
+    );
+    expect(screen.getByTestId('breakout-header-restart')).toBeInTheDocument();
+    expect(screen.getByTestId('breakout-room-status-detail')).toHaveTextContent('Setup stalled');
+    expect(screen.getByTestId('breakout-room-status-detail')).toHaveClass(
+      'text-chatroom-status-warning'
+    );
   });
 
   it('shows a restart error inline as an alert', () => {
     renderHeader(
       { lifecycle: 'failed', displayStatus: 'failed' },
-      { restartError: 'Could not restart this room. Try again.' }
+      {
+        statusDetail: 'Docker is not ready',
+        restartError: 'Could not restart this room. Try again.',
+      }
+    );
+    expect(screen.getByTestId('breakout-room-status-detail')).toHaveTextContent(
+      'Docker is not ready'
+    );
+    expect(screen.getByTestId('breakout-room-status-detail')).toHaveClass(
+      'text-chatroom-status-error'
     );
     expect(screen.getByRole('alert')).toHaveTextContent('Could not restart this room. Try again.');
   });

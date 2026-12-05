@@ -13,6 +13,7 @@
  * rather than mock call-count assertions on the wrapped functions.
  */
 
+import type * as ReliabilityConfig from '@workspace/backend/config/reliability.js';
 import type { Layer } from 'effect';
 import { Effect } from 'effect';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -98,13 +99,17 @@ vi.mock('../../infrastructure/convex/client.js', () => ({
   }),
 }));
 
-vi.mock('@workspace/backend/config/reliability.js', () => ({
-  // Keep short in tests — production DAEMON_HEARTBEAT_INTERVAL_MS is 5 min.
-  DAEMON_HEARTBEAT_INTERVAL_MS: 30_000,
-  AGENT_REQUEST_DEADLINE_MS: 60_000,
-  NATIVE_DELIVERY_RECONCILE_MS: 10_000,
-  HARNESS_SESSION_READY_TIMEOUT_MS: 5_000,
-}));
+vi.mock('@workspace/backend/config/reliability.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof ReliabilityConfig>();
+  return {
+    ...actual,
+    // Keep short in tests — production DAEMON_HEARTBEAT_INTERVAL_MS is 5 min.
+    DAEMON_HEARTBEAT_INTERVAL_MS: 30_000,
+    AGENT_REQUEST_DEADLINE_MS: 60_000,
+    NATIVE_DELIVERY_RECONCILE_MS: 10_000,
+    HARNESS_SESSION_READY_TIMEOUT_MS: 5_000,
+  };
+});
 
 // The clone never settles, so a dispatch that awaited the job would hang the test. The clone is
 // mocked here, not the job module: a module mock cannot intercept the job's own internal calls.

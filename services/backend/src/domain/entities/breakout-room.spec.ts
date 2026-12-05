@@ -3,12 +3,14 @@ import { describe, expect, test } from 'vitest';
 import {
   BREAKOUT_ACTIVE_CAP_PER_PARENT,
   BREAKOUT_LIFECYCLE_ERROR_CODES,
+  BREAKOUT_PROVISIONING_STALL_MS,
   BREAKOUT_PROVIDER_FOR_HARNESS,
   BREAKOUT_RUNNING_CAP_PER_MACHINE,
   BREAKOUT_SUPPORTED_HARNESSES,
   breakoutContainerName,
   deriveBreakoutDisplayStatus,
   needsUserAttention,
+  isBreakoutProvisioningStalled,
   resolveCommandSurface,
   type BreakoutLifecycle,
 } from './breakout-room';
@@ -181,13 +183,47 @@ describe('breakout constants', () => {
     });
   });
 
-  test('daemon-only lifecycle failure codes are exactly the five documented ones', () => {
+  test('daemon-only lifecycle failure codes are exactly the eight documented ones', () => {
     expect([...BREAKOUT_LIFECYCLE_ERROR_CODES]).toEqual([
       'BREAKOUT_SEED_FAILED',
       'BREAKOUT_IMAGE_UNAVAILABLE',
       'BREAKOUT_CONTAINER_START_FAILED',
       'BREAKOUT_CONTAINER_NAME_CONFLICT',
       'BREAKOUT_GATEWAY_UNAVAILABLE',
+      'BREAKOUT_DOCKER_NOT_READY',
+      'BREAKOUT_HARNESS_CREDENTIAL_MISSING',
+      'BREAKOUT_RUNNING_CAP_REACHED',
     ]);
+  });
+});
+
+describe('isBreakoutProvisioningStalled', () => {
+  test('returns false outside provisioning', () => {
+    for (const lifecycle of ['running', 'stopped', 'failed', 'retired'] as const) {
+      expect(isBreakoutProvisioningStalled({ lifecycle, lifecycleUpdatedAt: 0 }, 1_000_000)).toBe(
+        false
+      );
+    }
+  });
+
+  test.each([
+    ['seeding', 600_000],
+    ['pulling_image', 900_000],
+    ['starting_container', 180_000],
+  ] as const)('%s uses a strict threshold', (step, threshold) => {
+    const room = {
+      lifecycle: 'provisioning' as const,
+      provisioningStep: step,
+      lifecycleUpdatedAt: 0,
+    };
+    expect(isBreakoutProvisioningStalled(room, threshold)).toBe(false);
+    expect(isBreakoutProvisioningStalled(room, threshold + 1)).toBe(true);
+  });
+
+  test('uses the pending threshold when no stage was reported', () => {
+    const room = { lifecycle: 'provisioning' as const, lifecycleUpdatedAt: 0 };
+    expect(BREAKOUT_PROVISIONING_STALL_MS.pending).toBe(360_000);
+    expect(isBreakoutProvisioningStalled(room, 360_000)).toBe(false);
+    expect(isBreakoutProvisioningStalled(room, 360_001)).toBe(true);
   });
 });

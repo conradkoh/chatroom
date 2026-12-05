@@ -119,7 +119,8 @@ directory, and must not fight the parent's workspace or credentials. The feature
 
 ## Lifecycle
 
-`provisioning → running | failed`; `running ↔ stopped`; `failed`/`stopped → provisioning`
+`provisioning → running | failed`; stalled `provisioning → provisioning` (restart; thresholds
+`BREAKOUT_PROVISIONING_STALL_MS`); `running ↔ stopped`; `failed`/`stopped → provisioning`
 (restart); any state → `retired`, which is terminal. `retired` sets
 `chatroom_rooms.status = 'completed'`, revokes the room's sessions, disables its scheduled
 prompts, stops its agents and stops (never removes) its container. Messages, the host workspace
@@ -176,8 +177,8 @@ set --api-key` stores an `ANTHROPIC_API_KEY` instead. The credential lives only 
   refresh can land while a turn is in flight, and `chatroom-exec-kill --all` would abort that
   turn. One daemon per machine (pid lock) means strays can only be left by a previous process.
 - A transient failure of the post-start `running` report is retried once. If both attempts fail,
-  the room stays `provisioning` while its container runs until the next ensure or restart; that
-  residual is accepted for PR 1.
+  the room stays `provisioning` while its container runs until its stall limit, then the user can
+  restart it. A `starting_container` room becomes restartable after three minutes.
 - Linux containers created before the breakout gateway existed lack the
   `host.docker.internal:host-gateway` mapping. The daemon does not recreate containers, so such a
   room reports `BREAKOUT_GATEWAY_UNAVAILABLE` until it is re-provisioned; documented in the user

@@ -51,6 +51,7 @@ function renderRow(
         room={room(overrides)}
         isCurrent={false}
         restartDisabledReason={null}
+        now={Date.now()}
         {...handlers}
         {...props}
       />
@@ -94,6 +95,24 @@ describe('BreakoutRoomListItem', () => {
       }
     }
   );
+
+  it('shows Restart for a stalled provisioning room and disables it with a reason', () => {
+    renderRow(
+      { lifecycle: 'provisioning', displayStatus: 'starting', lifecycleUpdatedAt: 1 },
+      { now: 600_002, restartDisabledReason: 'Docker is not ready.' }
+    );
+    const restart = screen.getByTestId('breakout-room-restart');
+    expect(restart).toBeDisabled();
+    expect(restart).toHaveAttribute('title', 'Docker is not ready.');
+  });
+
+  it('does not show Restart for a fresh provisioning room', () => {
+    renderRow(
+      { lifecycle: 'provisioning', displayStatus: 'starting', lifecycleUpdatedAt: 600_000 },
+      { now: 600_001 }
+    );
+    expect(screen.queryByTestId('breakout-room-restart')).toBeNull();
+  });
 
   it('disables Restart with the reason as its title', () => {
     renderRow(
