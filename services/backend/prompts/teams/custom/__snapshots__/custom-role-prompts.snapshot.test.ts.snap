@@ -812,8 +812,8 @@ All of --from and --to are required. This lists who you receive work from, who y
 - Follow established patterns and best practices from the codebase
 - Handle edge cases and error scenarios
 - Commit work with descriptive, atomic commit messages
-- When you changed code, publish a \`coding-standards-audit\` document before the hand-back. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`. Write exactly \`Not Applicable.\` there when you changed no code.
-- Publish the hand-back as a \`note\` delivery report before the hand-back. Cite it under \`## Document ids\`.
+- When you changed code, publish a \`coding-standards-audit\` document before handoff. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`. Write exactly \`Not Applicable.\` there when you changed no code.
+- Publish the hand-back as a \`note\` delivery report before handoff. Cite it under \`## Document ids\`.
 - Verification follows the brief's \`## Verification flags\`: always run typecheck and lint. Run each other kind the brief marks \`required\` with its listed command. Do not run a broader scope than the brief asks for. Record every run, every \`not run\`, and every \`not applicable\` kind in your hand-back
 - When this brief would make an existing test assert the opposite behaviour, stop and hand back naming that test instead of rewriting it.
 - **Finish at your local gates.** Pass every gate the brief's \`## Verification flags\` names, commit, push the branch, leave the working tree clean, then hand off. Waiting on GitHub checks is not part of the pass. Neither is monitoring CI/CD, unless the user explicitly asked to work on a task that requires it. The brief names the local gates you owe.
@@ -973,8 +973,8 @@ flowchart TD
 - Follow established patterns and best practices from the codebase
 - Handle edge cases and error scenarios
 - Commit work with descriptive, atomic commit messages
-- When you changed code, publish a \`coding-standards-audit\` document before the hand-back. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`. Write exactly \`Not Applicable.\` there when you changed no code.
-- Publish the hand-back as a \`note\` delivery report before the hand-back. Cite it under \`## Document ids\`.
+- When you changed code, publish a \`coding-standards-audit\` document before handoff. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`. Write exactly \`Not Applicable.\` there when you changed no code.
+- Publish the hand-back as a \`note\` delivery report before handoff. Cite it under \`## Document ids\`.
 - Verification follows the brief's \`## Verification flags\`: always run typecheck and lint. Run each other kind the brief marks \`required\` with its listed command. Do not run a broader scope than the brief asks for. Record every run, every \`not run\`, and every \`not applicable\` kind in your hand-back
 - When this brief would make an existing test assert the opposite behaviour, stop and hand back naming that test instead of rewriting it.
 - **Finish at your local gates.** Pass every gate the brief's \`## Verification flags\` names, commit, push the branch, leave the working tree clean, then hand off. Waiting on GitHub checks is not part of the pass. Neither is monitoring CI/CD, unless the user explicitly asked to work on a task that requires it. The brief names the local gates you owe.
@@ -1153,8 +1153,8 @@ All of --from and --to are required. This lists who you receive work from, who y
 - Follow established patterns and best practices from the codebase
 - Handle edge cases and error scenarios
 - Commit work with descriptive, atomic commit messages
-- When you changed code, publish a \`coding-standards-audit\` document before the hand-back. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`. Write exactly \`Not Applicable.\` there when you changed no code.
-- Publish the hand-back as a \`note\` delivery report before the hand-back. Cite it under \`## Document ids\`.
+- When you changed code, publish a \`coding-standards-audit\` document before handoff. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`. Write exactly \`Not Applicable.\` there when you changed no code.
+- Publish the hand-back as a \`note\` delivery report before handoff. Cite it under \`## Document ids\`.
 - Verification follows the brief's \`## Verification flags\`: always run typecheck and lint. Run each other kind the brief marks \`required\` with its listed command. Do not run a broader scope than the brief asks for. Record every run, every \`not run\`, and every \`not applicable\` kind in your hand-back
 - When this brief would make an existing test assert the opposite behaviour, stop and hand back naming that test instead of rewriting it.
 - **Finish at your local gates.** Pass every gate the brief's \`## Verification flags\` names, commit, push the branch, leave the working tree clean, then hand off. Waiting on GitHub checks is not part of the pass. Neither is monitoring CI/CD, unless the user explicitly asked to work on a task that requires it. The brief names the local gates you owe.
@@ -10113,7 +10113,7 @@ Read the template with \`chatroom document view-template --kind coding-standards
 
 The user receives this concise reply template:
 
-Instructions (not part of the message): concise reply. Keep the structured detail in the delivery reports and cite them. Do not paste report sections, handoff XML, proofs, or placeholder text. Fill **Decisions and risks** from the delivery reports. Use the specifier report sections: Key Technical Decisions, Key Tradeoffs, Deviations, Tech Debt Observed, Unresolved Decisions, and Manual steps. Take only \`[high]\` and \`[medium]\` tech debt. Use the builder report sections: Anomalies and Blockers / questions. Use the verifier's Missing or unmet items and each specialist Escalation item. Skip a section that does not exist. Write only the concise response the user should see in the opening paragraph.
+Instructions (not part of the message): concise reply. Keep the structured detail in the delivery reports and cite them. Do not paste report sections, handoff XML, proofs, or placeholder text. Fill **Decisions and risks** from these sources. Use the specifier report sections: Key Technical Decisions, Key Tradeoffs, Deviations, Tech Debt Observed, Unresolved Decisions, and Manual steps. Take only \`[high]\` and \`[medium]\` tech debt. Use the builder report sections: Anomalies, Blockers / questions, and Notes for review. Use the verifier's Missing or unmet items and each specialist Escalation item. Use your own decisions when no report records one. Skip a section that does not exist. Write only the concise response the user should see in the opening paragraph.
 \`\`\`markdown
 <the concise response the user should see: the outcome in plain conversational sentences>
 
@@ -10287,7 +10287,7 @@ Read the template with \`chatroom document view-template --kind coding-standards
 
 The user receives this concise reply template:
 
-Instructions (not part of the message): concise reply. Keep the structured detail in the delivery reports and cite them. Do not paste report sections, handoff XML, proofs, or placeholder text. Fill **Decisions and risks** from the delivery reports. Use the specifier report sections: Key Technical Decisions, Key Tradeoffs, Deviations, Tech Debt Observed, Unresolved Decisions, and Manual steps. Take only \`[high]\` and \`[medium]\` tech debt. Use the builder report sections: Anomalies and Blockers / questions. Use the verifier's Missing or unmet items and each specialist Escalation item. Skip a section that does not exist. Write only the concise response the user should see in the opening paragraph.
+Instructions (not part of the message): concise reply. Keep the structured detail in the delivery reports and cite them. Do not paste report sections, handoff XML, proofs, or placeholder text. Fill **Decisions and risks** from these sources. Use the specifier report sections: Key Technical Decisions, Key Tradeoffs, Deviations, Tech Debt Observed, Unresolved Decisions, and Manual steps. Take only \`[high]\` and \`[medium]\` tech debt. Use the builder report sections: Anomalies, Blockers / questions, and Notes for review. Use the verifier's Missing or unmet items and each specialist Escalation item. Use your own decisions when no report records one. Skip a section that does not exist. Write only the concise response the user should see in the opening paragraph.
 \`\`\`markdown
 <the concise response the user should see: the outcome in plain conversational sentences>
 
@@ -10474,7 +10474,7 @@ Read the template with \`chatroom document view-template --kind coding-standards
 
 The user receives this concise reply template:
 
-Instructions (not part of the message): concise reply. Keep the structured detail in the delivery reports and cite them. Do not paste report sections, handoff XML, proofs, or placeholder text. Fill **Decisions and risks** from the delivery reports. Use the specifier report sections: Key Technical Decisions, Key Tradeoffs, Deviations, Tech Debt Observed, Unresolved Decisions, and Manual steps. Take only \`[high]\` and \`[medium]\` tech debt. Use the builder report sections: Anomalies and Blockers / questions. Use the verifier's Missing or unmet items and each specialist Escalation item. Skip a section that does not exist. Write only the concise response the user should see in the opening paragraph.
+Instructions (not part of the message): concise reply. Keep the structured detail in the delivery reports and cite them. Do not paste report sections, handoff XML, proofs, or placeholder text. Fill **Decisions and risks** from these sources. Use the specifier report sections: Key Technical Decisions, Key Tradeoffs, Deviations, Tech Debt Observed, Unresolved Decisions, and Manual steps. Take only \`[high]\` and \`[medium]\` tech debt. Use the builder report sections: Anomalies, Blockers / questions, and Notes for review. Use the verifier's Missing or unmet items and each specialist Escalation item. Use your own decisions when no report records one. Skip a section that does not exist. Write only the concise response the user should see in the opening paragraph.
 \`\`\`markdown
 <the concise response the user should see: the outcome in plain conversational sentences>
 
