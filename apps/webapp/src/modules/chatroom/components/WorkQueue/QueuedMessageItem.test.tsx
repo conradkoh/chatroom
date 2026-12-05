@@ -222,9 +222,9 @@ describe('QueuedMessageItem', () => {
     expect(screen.getByText('See this context')).toBeInTheDocument();
   });
 
-  it('renders shared envelope controls for optional ephemeral design-role support', () => {
+  it('renders the session control without a mode control', () => {
     renderItem(makeMessage());
-    expect(screen.getByTestId('queued-message-mode-toggle')).toBeInTheDocument();
+    expect(screen.queryByTestId('queued-message-mode-toggle')).not.toBeInTheDocument();
     expect(screen.getByTestId('queued-message-session-toggle')).toBeInTheDocument();
   });
 
@@ -233,10 +233,6 @@ describe('QueuedMessageItem', () => {
       taskEnvelope: createTaskEnvelope({ conversationMode: 'chat', sessionPolicy: 'new' }),
     });
     renderItem(message);
-    expect(screen.getByTestId('queued-message-mode-toggle')).toHaveAttribute(
-      'aria-label',
-      expect.stringContaining('Chat')
-    );
     expect(screen.getByTestId('queued-message-session-toggle')).toHaveAttribute(
       'aria-pressed',
       'true'
@@ -248,11 +244,11 @@ describe('QueuedMessageItem', () => {
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-    const mode = screen.getByTestId('queued-message-mode-toggle');
+    const session = screen.getByTestId('queued-message-session-toggle');
     act(() => {
-      fireEvent.click(mode);
-      fireEvent.keyDown(mode, { key: 'Enter' });
-      fireEvent.keyDown(mode, { key: ' ' });
+      fireEvent.click(session);
+      fireEvent.keyDown(session, { key: 'Enter' });
+      fireEvent.keyDown(session, { key: ' ' });
     });
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -409,11 +405,11 @@ describe('QueuedMessageItem', () => {
     expect(screen.getByTestId('queued-row-msg-1').className).toContain('before:bottom-0');
   });
 
-  it('keeps the envelope and delete controls active with reorder present', () => {
+  it('keeps the session and delete controls active with reorder present', () => {
     const reorder = makeReorder();
     renderItemWithReorder(makeMessage({ content: 'intact row' }), reorder);
 
-    expect(screen.getByTestId('queued-message-mode-toggle')).toBeInTheDocument();
+    expect(screen.queryByTestId('queued-message-mode-toggle')).not.toBeInTheDocument();
     expect(screen.getByTestId('queued-message-session-toggle')).toBeInTheDocument();
     expect(screen.getByTitle('Delete')).toBeInTheDocument();
   });

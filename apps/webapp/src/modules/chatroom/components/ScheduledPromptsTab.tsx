@@ -2,7 +2,6 @@
 
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Doc, Id } from '@workspace/backend/convex/_generated/dataModel';
-import { nextConversationMode } from '@workspace/shared/domain/conversation-mode';
 import { useSessionMutation, useSessionQuery } from 'convex-helpers/react/sessions';
 import { Clock, Loader2, Plus } from 'lucide-react';
 import React, { useState, useCallback, memo, useEffect } from 'react';
@@ -26,7 +25,7 @@ import {
   utcMsToLocalDateTimeInput,
 } from '../features/scheduled-prompts/utils/scheduledPromptTimezone';
 import { isModEnterKey } from '../utils/isModEnterKey';
-import { ConversationModeButton, SessionPolicyButton } from './shared/EnvelopePolicyButtons';
+import { SessionPolicyButton } from './shared/EnvelopePolicyButtons';
 
 import { Button } from '@/components/ui/button';
 import { DateTimeField } from '@/components/ui/date-picker';
@@ -197,7 +196,7 @@ function editedOnceRunAt(
   return initial?.scheduleKind === 'once' ? initial.runAt : undefined;
 }
 
-/** Session + mode toggles for the schedule form, using the same buttons as the sidebar row. */
+/** Session control for the schedule form. */
 const ScheduledPromptPolicyFields = memo(function ScheduledPromptPolicyFields({
   policy,
   onChange,
@@ -210,7 +209,7 @@ const ScheduledPromptPolicyFields = memo(function ScheduledPromptPolicyFields({
   return (
     <div className="space-y-1.5">
       <label className="text-xs font-bold text-chatroom-text-primary uppercase tracking-wider">
-        Session &amp; mode
+        Session
       </label>
       <div className="flex items-center gap-1">
         <SessionPolicyButton
@@ -222,14 +221,6 @@ const ScheduledPromptPolicyFields = memo(function ScheduledPromptPolicyFields({
               ...policy,
               sessionPolicy: policy.sessionPolicy === 'new' ? 'continue' : 'new',
             })
-          }
-        />
-        <ConversationModeButton
-          testId="scheduled-prompt-form-mode-toggle"
-          mode={policy.conversationMode}
-          pending={disabled}
-          onCycle={() =>
-            onChange({ ...policy, conversationMode: nextConversationMode(policy.conversationMode) })
           }
         />
         <span

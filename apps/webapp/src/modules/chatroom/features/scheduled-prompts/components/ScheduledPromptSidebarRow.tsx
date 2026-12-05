@@ -2,14 +2,10 @@
 
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Doc, Id } from '@workspace/backend/convex/_generated/dataModel';
-import { nextConversationMode } from '@workspace/shared/domain/conversation-mode';
 import { useSessionMutation } from 'convex-helpers/react/sessions';
 import { useCallback } from 'react';
 
-import {
-  ConversationModeButton,
-  SessionPolicyButton,
-} from '../../../components/shared/EnvelopePolicyButtons';
+import { SessionPolicyButton } from '../../../components/shared/EnvelopePolicyButtons';
 import { useGuardedWrite } from '../../../components/shared/useGuardedWrite';
 import { WorkQueueDeleteButton } from '../../../components/shared/WorkQueueDeleteButton';
 import { WorkQueueRow } from '../../../components/shared/WorkQueueRow';
@@ -72,12 +68,7 @@ function usePolicyWrites(prompt: Doc<'chatroom_scheduledPrompts'>) {
     void run(() => updatePolicy({ scheduledPromptId: prompt._id, sessionPolicy }));
   }, [run, updatePolicy, prompt._id, envelope.sessionPolicy]);
 
-  const onCycleMode = useCallback(() => {
-    const conversationMode = nextConversationMode(envelope.conversationMode);
-    void run(() => updatePolicy({ scheduledPromptId: prompt._id, conversationMode }));
-  }, [run, updatePolicy, prompt._id, envelope.conversationMode]);
-
-  return { envelope, pending, error, setError, onToggleSession, onCycleMode };
+  return { envelope, pending, error, setError, onToggleSession };
 }
 
 /** Delete is single-tap; a rejection is shown inline and can be retried. */
@@ -125,7 +116,7 @@ function RowMeta({
 
 /**
  * Scheduled-sidebar row: a thin adapter over the shared work-queue row. The
- * reactive `prompt` prop is the source of truth; session and mode writes send
+ * reactive `prompt` prop is the source of truth; session writes send
  * only their own field.
  */
 export function ScheduledPromptSidebarRow({
@@ -133,8 +124,7 @@ export function ScheduledPromptSidebarRow({
   onDelete,
   onOpen,
 }: ScheduledPromptSidebarRowProps) {
-  const { envelope, pending, error, setError, onToggleSession, onCycleMode } =
-    usePolicyWrites(prompt);
+  const { envelope, pending, error, setError, onToggleSession } = usePolicyWrites(prompt);
   const handleDelete = useDelete(prompt._id, onDelete, setError);
   const { title, meta, metaTitle: metaTitleText } = describePrompt(prompt);
 
@@ -151,12 +141,6 @@ export function ScheduledPromptSidebarRow({
             isNewSession={envelope.sessionPolicy === 'new'}
             pending={pending}
             onToggle={onToggleSession}
-          />
-          <ConversationModeButton
-            testId="scheduled-prompt-mode-toggle"
-            mode={envelope.conversationMode}
-            pending={pending}
-            onCycle={onCycleMode}
           />
           <WorkQueueDeleteButton onDelete={handleDelete} />
         </>
