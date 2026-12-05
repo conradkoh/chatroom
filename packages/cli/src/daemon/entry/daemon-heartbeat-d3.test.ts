@@ -5,6 +5,7 @@
  * with their modules; WorkspaceService owns workspace state sync now.
  */
 
+import type * as ReliabilityConfig from '@workspace/backend/config/reliability.js';
 import type { Layer } from 'effect';
 import { Effect } from 'effect';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -59,10 +60,14 @@ vi.mock('../../infrastructure/convex/client.js', () => ({
   getConvexUrl: () => 'http://test-convex-url',
 }));
 
-vi.mock('@workspace/backend/config/reliability.js', () => ({
-  NATIVE_DELIVERY_RECONCILE_MS: 10_000,
-  HARNESS_SESSION_READY_TIMEOUT_MS: 5_000,
-}));
+vi.mock('@workspace/backend/config/reliability.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof ReliabilityConfig>();
+  return {
+    ...actual,
+    NATIVE_DELIVERY_RECONCILE_MS: 10_000,
+    HARNESS_SESSION_READY_TIMEOUT_MS: 5_000,
+  };
+});
 
 // ---------------------------------------------------------------------------
 // Helpers — DaemonSessionService layer
