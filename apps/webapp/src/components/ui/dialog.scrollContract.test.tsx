@@ -7,7 +7,7 @@ vi.mock('@/hooks/useAllowTouchSelection', () => ({
   useAllowTouchSelection: vi.fn(),
 }));
 
-describe('DialogContent scroll contract (dialog.tsx header lines 10-15)', () => {
+describe('DialogContent scroll contract (consumer classes override industrial defaults)', () => {
   it('lets consumer "flex flex-col" replace the industrial "grid" display', () => {
     render(
       <Dialog open>
@@ -34,6 +34,21 @@ describe('DialogContent scroll contract (dialog.tsx header lines 10-15)', () => 
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveClass('sm:max-w-2xl');
     expect(dialog).not.toHaveClass('sm:max-w-lg');
+  });
+
+  it('lets a bare consumer max-w-* replace only the base cap, not sm:max-w-lg', () => {
+    render(
+      <Dialog open>
+        <DialogContent className="max-w-2xl">
+          <DialogTitle>Bare max-w</DialogTitle>
+        </DialogContent>
+      </Dialog>
+    );
+    const dialog = screen.getByRole('dialog');
+    // A bare max-w-* only applies below sm:. The caller must also pass sm:max-w-2xl to widen desktop.
+    expect(dialog).toHaveClass('sm:max-w-lg');
+    expect(dialog).toHaveClass('max-w-2xl');
+    expect(dialog).not.toHaveClass('max-w-[calc(100%-2rem)]');
   });
 
   it('keeps industrial fixed and overflow-visible, and strips consumer overflow', () => {

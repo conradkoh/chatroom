@@ -12,14 +12,16 @@
  * 1. Pass `flex flex-col min-h-0` (and optional max-h) on DialogContent className
  * 2. Wrap scrollable region in `<DialogScrollBody>`
  * Consumer classes override industrial defaults. Use `flex flex-col` to replace
- * `grid`. Use `sm:max-w-*` to replace the industrial `sm:max-w-lg` at `sm:`.
+ * `grid`. Use `sm:max-w-*` to replace the industrial `sm:max-w-lg` at `sm:`. A
+ * bare `max-w-*` applies below `sm:` only and replaces the mobile inset
+ * `max-w-[calc(100%-2rem)]`; pass `sm:max-w-*` too.
  *
  * ## Overflow
  * Do not pass overflow-* classes to DialogContent — use DialogScrollBody.
  * Overflow classes are stripped from DialogContent className.
  *
- * Never add position/display utilities to DialogContent's internal suffix —
- * tailwind-merge will strip industrial `fixed`/`grid` (445ae39b5 regression).
+ * Never add position or display utilities to the internal suffix after the consumer
+ * className: tailwind-merge would strip the consumer's layout class (445ae39b5 regression).
  */
 'use client';
 
@@ -168,8 +170,9 @@ function DialogContent({
           // Consumer layout classes come after industrial defaults so they win (tailwind-merge
           // keeps the last conflicting token): flex over grid, sm:max-w-* over sm:max-w-lg.
           stripOverflowFromClassName(className),
-          // Keep overflow-visible for portaled popovers. Never add position/display
-          // utilities to this internal suffix — tailwind-merge would strip consumer layout (445ae39b5).
+          // Keep overflow-visible for portaled popovers. Never add position or display
+          // utilities to this internal suffix after className: tailwind-merge would strip
+          // the consumer's layout class (445ae39b5 regression).
           'overflow-visible'
         )}
         onKeyDown={handleKeyDown}
