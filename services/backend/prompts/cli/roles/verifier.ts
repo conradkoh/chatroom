@@ -66,7 +66,13 @@ Read the template with \`${cliCommand(params.cli, 'document', 'view-template --k
 
 The user receives this concise reply template:
 
-${getUserReplyTemplate()}`;
+${getUserReplyTemplate({
+  fromRole: 'verifier',
+  toRole: 'user',
+  role: 'verifier',
+  cli: params.cli,
+  commandSurface: params.commandSurface,
+})}`;
 
   return `${guidance}\n\n${auditTemplateSection}`;
 }

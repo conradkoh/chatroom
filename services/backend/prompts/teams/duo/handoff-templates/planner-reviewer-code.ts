@@ -1,6 +1,6 @@
 /**
- * Key: `duo:planner->reviewer@code` (bucket `code`).
- * Duo planner → reviewer code-bucket body. Delegates to the shared body getter; the chat file re-exports this.
+ * Key: `duo:planner->reviewer`.
+ * Duo planner → reviewer handoff body. Delegates to the shared body getter.
  */
 import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 import { getEntryPointToReviewerHandoffTemplate } from '../../reviewer-handoff-templates';

@@ -1,6 +1,6 @@
 /**
- * Key: `solo:solo->verifier@code` (bucket `code`).
- * Solo solo → verifier code-bucket body. Delegates to the shared body getter; the chat file re-exports this.
+ * Key: `solo:solo->verifier`.
+ * Solo solo → verifier handoff body. Delegates to the shared body getter.
  */
 import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 import { getEntryPointToVerifierHandoffTemplate } from '../../verifier-handoff-templates';

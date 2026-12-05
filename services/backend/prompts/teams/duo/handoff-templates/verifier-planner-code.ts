@@ -1,6 +1,6 @@
 /**
- * Key: `duo:verifier->planner@code` (bucket `code`).
- * Duo verifier → planner code-bucket body. Delegates to the shared body getter; the chat file re-exports this.
+ * Key: `duo:verifier->planner`.
+ * Duo verifier → planner handoff body. Delegates to the shared body getter.
  */
 import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 import { getVerifierToEntryPointHandoffTemplate } from '../../verifier-handoff-templates';

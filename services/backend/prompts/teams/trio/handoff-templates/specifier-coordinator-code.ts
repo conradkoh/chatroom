@@ -1,5 +1,5 @@
 /**
- * Key: `trio:specifier->coordinator@code` (bucket `code`).
+ * Key: `trio:specifier->coordinator`.
  * Specifier → coordinator package report. Body only: the pair resolver prepends the
  * recipient callout and the title line.
  */

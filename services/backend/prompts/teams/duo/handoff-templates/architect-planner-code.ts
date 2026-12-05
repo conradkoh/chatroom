@@ -1,6 +1,6 @@
 /**
- * Key: `duo:architect->planner@code` (bucket `code`).
- * Duo architect → planner code-bucket body. Delegates to the shared body getter; the chat file re-exports this.
+ * Key: `duo:architect->planner`.
+ * Duo architect → planner handoff body. Delegates to the shared body getter.
  */
 import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 import { getArchitectToEntryPointHandoffTemplate } from '../../architect-handoff-templates';

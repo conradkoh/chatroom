@@ -67,7 +67,7 @@ export function getDocumentHandoffBody(params: {
       ...(params.auditCitation ? ['', params.auditCitation] : []),
       '',
       '## Escalation items',
-      "<each item that meets the escalation criteria, as it appears in the document's own question section; or \`None observed.\`>",
+      "<each item that meets the escalation criteria, as it appears in the document's own question section; or `None observed.`>",
       '```',
     ].join('\n'),
   ].join('\n\n');

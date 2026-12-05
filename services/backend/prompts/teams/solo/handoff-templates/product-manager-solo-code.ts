@@ -1,6 +1,6 @@
 /**
- * Key: `solo:product-manager->solo@code` (bucket `code`).
- * Solo product manager → solo code-bucket body. Delegates to the shared body getter; the chat file re-exports this.
+ * Key: `solo:product-manager->solo`.
+ * Solo product manager → solo handoff body. Delegates to the shared body getter.
  */
 import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 import { getProductManagerToEntryPointHandoffTemplate } from '../../product-manager-handoff-templates';

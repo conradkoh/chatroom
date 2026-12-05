@@ -1,6 +1,6 @@
 /**
- * Key: `solo:uiux-engineer->solo@code` (bucket `code`).
- * Solo uiux-engineer → solo code-bucket body. Delegates to the shared body getter; the chat file re-exports this.
+ * Key: `solo:uiux-engineer->solo`.
+ * Solo uiux-engineer → solo handoff body. Delegates to the shared body getter.
  */
 import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 import { getUiuxEngineerToEntryPointHandoffTemplate } from '../../uiux-engineer-handoff-templates';

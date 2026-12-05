@@ -1,6 +1,6 @@
 /**
- * Key: `duo:uiux-engineer->planner@code` (bucket `code`).
- * Duo uiux-engineer → planner code-bucket body. Delegates to the shared body getter; the chat file re-exports this.
+ * Key: `duo:uiux-engineer->planner`.
+ * Duo uiux-engineer → planner handoff body. Delegates to the shared body getter.
  */
 import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 import { getUiuxEngineerToEntryPointHandoffTemplate } from '../../uiux-engineer-handoff-templates';
