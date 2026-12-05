@@ -356,7 +356,9 @@ test.describe('Breakout rooms', { tag: [TAG_DOWNSTREAM] }, () => {
       'Docker engine is not reachable: e2e'
     );
     await expect(page.getByText('Refresh capabilities')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Restart room' })).toBeVisible();
+    await expect(
+      page.getByTestId('breakout-setup-actions').getByRole('button', { name: 'Restart room' })
+    ).toBeVisible();
   });
 
   test('keeps the setup band and queued message within a narrow viewport', async ({
