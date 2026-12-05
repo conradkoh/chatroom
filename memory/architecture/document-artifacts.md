@@ -42,6 +42,8 @@ The handoff message was the only carrier of specialist substance. A specialist w
     decision 9's "no new table" for the list read path only (production Database I/O showed the
     whole-history scan dominated). It corrects decision 13: the old list did read every body.
 
+18. **Code delivery reports are `note` documents.** Builders and specifiers publish their structured reports as `note` documents titled `# Delivery report: <title>`. The handoff carries only the short body. The verifier request relays report citations under `## Delivery reports`, and the verifier reads each report by id. No new kind is added, because `note` needs no schema, CLI, or deploy change.
+
 Decision 15 was never written, so the numbering jumps 14 → 16 by design. The `<!-- prettier-ignore -->` guard directly above decision 16 is load-bearing. Prettier renumbers ordered-list items by position (16 → 15, 17 → 16) and would falsify the "decision 16" citation in `packages/cli/src/commands/handoff/documents.ts`.
 
 ## Consequences
