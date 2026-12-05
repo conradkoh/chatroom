@@ -257,5 +257,22 @@ describe('useStartAllRemoteAgents', () => {
       expect(mocks.requestOperation).not.toHaveBeenCalled();
       expect(mocks.onPaletteFeedback).not.toHaveBeenCalled();
     });
+
+    it('reports a timed-out favourites check after the start report', async () => {
+      vi.useFakeTimers();
+      mocks.query.mockReturnValue(new Promise(() => {}));
+      const { result } = renderStartAll();
+      act(() => result.current.requestStartAllFromAgentsSidebar());
+      await act(async () => {
+        vi.advanceTimersByTime(4000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(mocks.onSidebarFeedback.mock.calls.at(-1)?.[0]).toMatchObject({
+        tone: 'warning',
+        message: 'The favourites check timed out. Agents started with their current configuration.',
+      });
+      vi.useRealTimers();
+    });
   });
 });

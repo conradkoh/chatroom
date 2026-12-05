@@ -7,7 +7,15 @@ import { Loader2, Play, RefreshCw, Square } from 'lucide-react';
 import React, { memo, useCallback, useRef, useState } from 'react';
 
 import { StartWithFavoritesDialog } from '../features/machine-config/components/StartWithFavoritesDialog';
-import { useStartAgentsWithFavorites } from '../features/machine-config/hooks/useStartAgentsWithFavorites';
+import {
+  runStartAndReport,
+  startControlCheckFailureLine,
+  withCheckFailure,
+} from '../features/machine-config/favouritesCheckCopy';
+import {
+  useStartAgentsWithFavorites,
+  type StartFavoritesCheckFailure,
+} from '../features/machine-config/hooks/useStartAgentsWithFavorites';
 import { useChatroomAgentOperations } from '../hooks/useChatroomAgentOperations';
 import {
   describeAgentOperation,
@@ -196,19 +204,20 @@ export const ChatroomSidebarAgentActions = memo(function ChatroomSidebarAgentAct
     async ({
       appliedCount,
       expectedTeam,
+      checkFailure,
     }: {
       appliedCount: number;
       expectedTeam?: Parameters<typeof startAgents>[1];
+      checkFailure?: StartFavoritesCheckFailure;
     }) => {
-      try {
-        const result = await startAgents(id, expectedTeam);
-        report(describeAgentOperation(result, 'start', appliedCount, result.startReport));
-      } catch (error) {
-        report({
-          tone: 'error',
-          message: error instanceof Error ? error.message : 'Failed to start agents',
-        });
-      }
+      await runStartAndReport(
+        () => startAgents(id, expectedTeam),
+        appliedCount,
+        report,
+        checkFailure,
+        (draft, failure) =>
+          failure ? withCheckFailure(draft, failure, startControlCheckFailureLine(failure)) : draft
+      );
     },
     [id, report, startAgents]
   );

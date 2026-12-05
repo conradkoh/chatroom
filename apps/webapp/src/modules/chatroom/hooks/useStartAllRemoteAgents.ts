@@ -4,8 +4,16 @@ import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useCallback, useState } from 'react';
 
 import { useChatroomAgentOperations, type AssignmentToken } from './useChatroomAgentOperations';
-import { useStartAgentsWithFavorites } from '../features/machine-config/hooks/useStartAgentsWithFavorites';
-import { describeAgentOperation, type ReportFeedback } from '../utils/describeAgentOperation';
+import {
+  runStartAndReport,
+  startControlCheckFailureLine,
+  withCheckFailure,
+} from '../features/machine-config/favouritesCheckCopy';
+import {
+  useStartAgentsWithFavorites,
+  type StartFavoritesCheckFailure,
+} from '../features/machine-config/hooks/useStartAgentsWithFavorites';
+import type { ReportFeedback } from '../utils/describeAgentOperation';
 
 export interface UseStartAllRemoteAgentsOptions {
   chatroomId: string;
@@ -18,6 +26,7 @@ export interface UseStartAllRemoteAgentsOptions {
 interface RunStartAllInput {
   appliedCount: number;
   expectedTeam?: AssignmentToken;
+  checkFailure?: StartFavoritesCheckFailure;
   report: ReportFeedback;
 }
 
@@ -37,12 +46,20 @@ export function useStartAllRemoteAgents({
 
   const runStartAll = useCallback(
     // fallow-ignore-next-line complexity
-    async ({ appliedCount, expectedTeam, report }: RunStartAllInput) => {
+    async ({ appliedCount, expectedTeam, checkFailure, report }: RunStartAllInput) => {
       report(null);
       setIsStartingAll(true);
       try {
-        const result = await startAgents(chatroomId as Id<'chatroom_rooms'>, expectedTeam);
-        report(describeAgentOperation(result, 'start', appliedCount, result.startReport));
+        await runStartAndReport(
+          () => startAgents(chatroomId as Id<'chatroom_rooms'>, expectedTeam),
+          appliedCount,
+          report,
+          checkFailure,
+          (draft, failure) =>
+            failure
+              ? withCheckFailure(draft, failure, startControlCheckFailureLine(failure))
+              : draft
+        );
       } catch (error) {
         report({
           tone: 'error',
@@ -62,6 +79,7 @@ export function useStartAllRemoteAgents({
       runStartAll({
         appliedCount: info.appliedCount,
         ...(info.expectedTeam === undefined ? {} : { expectedTeam: info.expectedTeam }),
+        ...(info.checkFailure === undefined ? {} : { checkFailure: info.checkFailure }),
         report: onSidebarFeedback,
       }),
   });

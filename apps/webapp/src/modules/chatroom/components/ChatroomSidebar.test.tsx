@@ -35,6 +35,7 @@ const mockApplyFavorites = vi.fn();
 // Convex boundary for the favourites check. The one-shot plan is answered by query name.
 const mockQueryData: Record<string, unknown> = {};
 let mockPlanPending = false;
+let mockPlanError = false;
 let resolvePendingPlan: ((value: unknown) => void) | null = null;
 let mockPlan: unknown = { activeTeam: null, workspaceCount: 1, offers: [] };
 
@@ -47,6 +48,7 @@ vi.mock('convex/react', async (importOriginal) => ({
   useConvex: () => ({
     query: (ref: { name: string }) => {
       if (ref.name !== 'getAgentFavoritePlan') return Promise.resolve(undefined);
+      if (mockPlanError) return Promise.reject(new Error('plan unavailable'));
       if (!mockPlanPending) return Promise.resolve(mockPlan);
       return new Promise((resolve) => {
         resolvePendingPlan = resolve;
@@ -281,6 +283,7 @@ describe('ChatroomSidebar', () => {
       ],
     });
     mockPlanPending = false;
+    mockPlanError = false;
     resolvePendingPlan = null;
     setStartPlan([]);
     mockStatuses.clear();
@@ -837,6 +840,17 @@ describe('ChatroomSidebar', () => {
       expect(button).toBeDisabled();
       expect(button).toHaveAttribute('aria-busy', 'true');
       expect(mockRequestChatroomStart).not.toHaveBeenCalled();
+    });
+
+    it('reports a failed favourites check in the sidebar feedback slot', async () => {
+      mockPlanError = true;
+      renderSidebar([makeChatroom({ remoteAgentStatus: 'stopped' })]);
+      clickPlay();
+      const feedback = await screen.findByTestId('sidebar-feedback');
+      expect(feedback).toHaveTextContent(
+        'The favourites could not be checked. Agents started with their current configuration.'
+      );
+      expect(mockRequestChatroomStart).toHaveBeenCalledTimes(1);
     });
 
     it('returns focus to the play button after Cancel', async () => {
