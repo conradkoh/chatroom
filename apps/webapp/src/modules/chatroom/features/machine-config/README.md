@@ -30,6 +30,7 @@ Start and apply use only the backend's reviewed plans:
   `change` offers plus the active assignment token.
 - `agents.getAgentFavoritePlan({ mode: 'apply', workspaceId })` returns the Apply Top Favourites
   candidates for that workspace.
+- `agents.getAgentFavoritePlan({ mode: 'wake' })` returns offers for the primary-workspace roles a user message will start. `MessageInput` checks before each send and saves reviewed favourites with `mode: 'start'`.
 - `agents.applyTopAgentFavorites` re-validates every reviewed slot against the active team,
   workspace, favourite and saved snapshot before writing anything. The client never recomputes
   eligibility, rank, or the save/restart decision.
@@ -37,6 +38,8 @@ Start and apply use only the backend's reviewed plans:
 The command palette's start-all stays prompt-free: it never calls the plan and only reports the
 backend's `startReport`. The two favourite write paths are the only client callers of
 `applyTopAgentFavorites`.
+
+If a plan check fails, times out or has no session, the start flow continues with the current configuration. The composer and start controls show a warning through `checkFailure`.
 
 Server favorites API: `services/backend/convex/machineConfigFavorites.ts`
 
