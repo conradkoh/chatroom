@@ -4,11 +4,7 @@ import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useCallback, useState } from 'react';
 
 import { useChatroomAgentOperations, type AssignmentToken } from './useChatroomAgentOperations';
-import {
-  runStartAndReport,
-  startControlCheckFailureLine,
-  withCheckFailure,
-} from '../features/machine-config/favouritesCheckCopy';
+import { runStartAndReport } from '../features/machine-config/favouritesCheckCopy';
 import {
   useStartAgentsWithFavorites,
   type StartFavoritesCheckFailure,
@@ -54,17 +50,8 @@ export function useStartAllRemoteAgents({
           () => startAgents(chatroomId as Id<'chatroom_rooms'>, expectedTeam),
           appliedCount,
           report,
-          checkFailure,
-          (draft, failure) =>
-            failure
-              ? withCheckFailure(draft, failure, startControlCheckFailureLine(failure))
-              : draft
+          checkFailure
         );
-      } catch (error) {
-        report({
-          tone: 'error',
-          message: error instanceof Error ? error.message : 'Failed to start agents',
-        });
       } finally {
         setIsStartingAll(false);
       }

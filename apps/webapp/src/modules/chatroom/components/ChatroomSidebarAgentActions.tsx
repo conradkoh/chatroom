@@ -7,11 +7,7 @@ import { Loader2, Play, RefreshCw, Square } from 'lucide-react';
 import React, { memo, useCallback, useRef, useState } from 'react';
 
 import { StartWithFavoritesDialog } from '../features/machine-config/components/StartWithFavoritesDialog';
-import {
-  runStartAndReport,
-  startControlCheckFailureLine,
-  withCheckFailure,
-} from '../features/machine-config/favouritesCheckCopy';
+import { runStartAndReport } from '../features/machine-config/favouritesCheckCopy';
 import {
   useStartAgentsWithFavorites,
   type StartFavoritesCheckFailure,
@@ -199,7 +195,7 @@ export const ChatroomSidebarAgentActions = memo(function ChatroomSidebarAgentAct
   const [isRestarting, setIsRestarting] = useState(false);
   const id = chatroomId as ChatroomId;
 
-  // Runs after the favourites check resolves or is skipped. The controller does not catch errors, so this does.
+  // Runs after the favourites check resolves or is skipped. The hook controller does not catch errors, so `runStartAndReport` reports them.
   const start = useCallback(
     async ({
       appliedCount,
@@ -214,9 +210,7 @@ export const ChatroomSidebarAgentActions = memo(function ChatroomSidebarAgentAct
         () => startAgents(id, expectedTeam),
         appliedCount,
         report,
-        checkFailure,
-        (draft, failure) =>
-          failure ? withCheckFailure(draft, failure, startControlCheckFailureLine(failure)) : draft
+        checkFailure
       );
     },
     [id, report, startAgents]

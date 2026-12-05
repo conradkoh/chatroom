@@ -123,6 +123,40 @@ describe('MessageInput favourites wake flow', () => {
     );
   });
 
+  it('sends once with the no_session notice when the session is missing', async () => {
+    mocks.sessionId = null;
+    renderComposer();
+    typeDraft();
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+
+    await waitFor(() => expect(mocks.send).toHaveBeenCalledTimes(1));
+    expect(mocks.query).not.toHaveBeenCalled();
+    expect(await screen.findByTestId('composer-favourites-not-checked')).toHaveTextContent(
+      'this browser session is not ready'
+    );
+  });
+
+  it('queries the plan once and sends once when send is pressed twice while checking', async () => {
+    let resolve!: (value: unknown) => void;
+    mocks.query.mockReturnValue(
+      new Promise((done) => {
+        resolve = done;
+      })
+    );
+    renderComposer();
+    typeDraft();
+    const sendButton = screen.getByRole('button', { name: 'Send message' });
+    fireEvent.click(sendButton);
+    fireEvent.click(sendButton);
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+
+    expect(mocks.query).toHaveBeenCalledTimes(1);
+    await act(async () => resolve({ activeTeam: token, workspaceCount: 0, offers: [] }));
+    await waitFor(() => expect(mocks.send).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(mocks.send).toHaveBeenCalledTimes(1);
+  });
+
   it('ignores Escape while favourites are saving', async () => {
     mocks.query.mockResolvedValue({ activeTeam: token, workspaceCount: 1, offers: [offer] });
     mocks.apply.mockReturnValue(new Promise(() => {}));
