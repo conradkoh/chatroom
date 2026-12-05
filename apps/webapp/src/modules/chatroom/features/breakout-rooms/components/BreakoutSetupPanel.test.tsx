@@ -216,18 +216,6 @@ describe('BreakoutSetupPanel', () => {
     );
   });
 
-  it('hides actions when the machine is offline', () => {
-    mocks.availability = availability({ machineOnline: false });
-    renderPanel({ lifecycle: 'provisioning', displayStatus: 'machine_offline' });
-    expect(screen.getByTestId('breakout-setup-panel')).toHaveAttribute(
-      'data-state',
-      'machine_offline'
-    );
-    expect(screen.getByTestId('breakout-setup-offline')).toHaveTextContent('laptop-m2 is offline');
-    expect(screen.queryByRole('button', { name: 'Restart room' })).toBeNull();
-    expect(screen.queryByText('Refresh capabilities')).toBeNull();
-  });
-
   it('disables restart when the room machine differs', () => {
     mocks.availability = availability({ machineId: 'machine-2' });
     renderPanel({ lifecycle: 'failed', displayStatus: 'failed' });

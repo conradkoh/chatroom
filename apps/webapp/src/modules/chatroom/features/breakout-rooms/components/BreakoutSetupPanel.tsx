@@ -30,20 +30,18 @@ import { BREAKOUT_STATUS_DOT_BASE } from '../lib/breakoutStatusDisplay';
 import { InlineFeedback } from '@/components/inline-feedback';
 import { Button } from '@/components/ui/button';
 
-const SETUP_DOT: Record<'starting' | 'stalled' | 'failed' | 'machine_offline', string> = {
+const SETUP_DOT: Record<'starting' | 'stalled' | 'failed', string> = {
   starting: 'bg-chatroom-status-info animate-chatroom-status-pulse',
   stalled: 'bg-chatroom-status-warning',
   failed: 'bg-chatroom-status-error',
-  machine_offline: 'bg-chatroom-text-muted opacity-60',
 };
 
-type SetupState = 'starting' | 'stalled' | 'failed' | 'machine_offline';
+type SetupState = 'starting' | 'stalled' | 'failed';
 
 const SETUP_HEADING: Record<SetupState, string> = {
   starting: 'Setup in progress',
   stalled: 'Setup stalled',
   failed: 'Setup failed',
-  machine_offline: 'Machine offline',
 };
 
 // Render one explicit message for each visible setup state.
@@ -93,22 +91,10 @@ function SetupStateMessage({
       </div>
     );
   }
-  return (
-    <div className="mt-1">
-      <InlineFeedback
-        data-testid="breakout-setup-offline"
-        feedback={{
-          id: 1,
-          tone: 'warning',
-          message: `${context.machineName} is offline. Restart is available when it reconnects.`,
-        }}
-      />
-    </div>
-  );
+  return null;
 }
 
 function SetupPanelActions({
-  state,
   context,
   availability,
   remedy,
@@ -119,7 +105,6 @@ function SetupPanelActions({
   onOpenParent,
   onRestart,
 }: {
-  state: SetupState;
   context: BreakoutRoomContext;
   availability: ReturnType<typeof useBreakoutAvailability>;
   remedy: ReturnType<typeof lifecycleErrorRemedy>;
@@ -130,7 +115,6 @@ function SetupPanelActions({
   onOpenParent: () => void;
   onRestart: () => void;
 }) {
-  if (state === 'machine_offline') return null;
   return (
     <div
       data-testid="breakout-setup-actions"
@@ -388,15 +372,12 @@ function deriveSetupState(
   now: number
 ) {
   const stalled = isBreakoutProvisioningStalled(context, now);
-  const machineOffline =
-    context.displayStatus === 'machine_offline' || (machineMatches && machineOnline === false);
-  const state: SetupState = machineOffline
-    ? 'machine_offline'
-    : stalled
-      ? 'stalled'
-      : context.displayStatus === 'failed'
-        ? 'failed'
-        : 'starting';
+  const machineOffline = machineMatches && machineOnline === false;
+  const state: SetupState = stalled
+    ? 'stalled'
+    : context.displayStatus === 'failed'
+      ? 'failed'
+      : 'starting';
   return { stalled, machineOffline, state };
 }
 
@@ -477,7 +458,6 @@ export function BreakoutSetupPanel({ context, onOpenParent }: BreakoutSetupPanel
       <SetupMachineName state={state} machineName={context.machineName} />
 
       <SetupPanelActions
-        state={state}
         context={context}
         availability={availability}
         remedy={remedy}
