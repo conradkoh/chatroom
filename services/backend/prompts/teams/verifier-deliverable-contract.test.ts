@@ -32,6 +32,12 @@ function renderPair(pair: HandoffTemplatePair): string {
 }
 
 describe('verifier request deliverable contract', () => {
+  test('accepts delivery report evidence twice in the code evidence line', () => {
+    const evidence = renderPair(requestPairs.find((pair) => pair.teamId === 'trio')!);
+    const phrase = 'quoted in a message or under `## Delivery reports`';
+    expect(evidence.split(phrase)).toHaveLength(3);
+  });
+
   test('covers an entry-point request in every team shape', () => {
     expect(new Set(requestPairs.map((pair) => pair.teamId))).toEqual(
       new Set(['duo', 'solo', 'trio'])
@@ -133,7 +139,7 @@ describe('coordinator gate deliverable contract', () => {
     );
     expect(gate).toContain('`pending after verdict: <step>`');
     expect(gate).toContain(
-      "record each named deliverable's evidence in a message before the request"
+      "record each named deliverable's evidence in a message or under `## Delivery reports` before the request"
     );
   });
 
@@ -162,6 +168,8 @@ describe('verifier guidance deliverable contract', () => {
     expect(guidance).not.toContain(['In', '`chat`', 'mode'].join(' '));
     expect(guidance).not.toContain('chat mode');
     expect(guidance).toContain('4b. Coding standards audits');
+    expect(guidance).toContain('4c. Delivery reports');
+    expect(guidance).toContain('--expect-version');
     expect(guidance).toContain('A revised audit needs a fresh citation');
     expect(guidance).toContain(
       'A missing, stale, or unverified applicable audit is insufficient evidence for `ACHIEVED`.'

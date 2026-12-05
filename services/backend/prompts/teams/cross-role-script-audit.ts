@@ -45,6 +45,7 @@ const REPORT_CONTEXT_BY_SENDER = {
     '## Proof of Completion',
     '## Code Change Verification',
     '## Coding standards audit',
+    '## Document ids',
   ],
   'game-asset-designer': ['## Summary', '## Asset manifest', '## Quality checklist results'],
   'product-manager': ['## Summary', '## In scope', '## Out of scope', '## Document ids'],
@@ -62,7 +63,13 @@ const REPORT_CONTEXT_BY_SENDER = {
   researcher: ['## Summary', '## Research questions', '## Answers', '## Document ids'],
   reviewer: ['## Summary', '## Review scope', '## Issues', '## Not reviewed', '## Document ids'],
   // Specifier reports carry the status line and Plan phases.
-  specifier: ['delivered | partial | blocked', '## Coding standards audit', 'Plan phases'],
+  specifier: [
+    'delivered | partial | blocked',
+    '## Coding standards audit',
+    'Plan phases',
+    '## Document ids',
+    '## Delivery reports',
+  ],
   triage: ['## Summary', '## Reported behavior', '## Root cause', '## Document ids'],
   'uiux-engineer': [
     '## Summary',
@@ -199,6 +206,7 @@ export const RECIPIENT_CONTEXT_EXPECTATIONS: Readonly<Record<string, RecipientCo
         '*': [
           '## Round',
           '## Coding standards audit',
+          '## Delivery reports',
           '## Deliverable type',
           '## User message id',
           '## Log message ids',

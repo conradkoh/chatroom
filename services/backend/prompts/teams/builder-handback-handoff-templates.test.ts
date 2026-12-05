@@ -15,6 +15,20 @@ const QUERY: HandoffTemplateQuery = {
 describe('getBuilderHandbackTemplate', () => {
   const body = getBuilderHandbackTemplate(QUERY);
 
+  test('publishes the report and keeps the short body concise', () => {
+    expect(body).toContain('--kind note');
+    expect(body).toContain('# Delivery report: ');
+    expect(body).toContain('## Document ids');
+    expect(body).toContain('The handoff body —');
+    const shortBody = body.slice(body.indexOf('The handoff body —'));
+    expect(shortBody).not.toContain('## Proof of Completion');
+    expect(shortBody).not.toContain('## Timing report');
+    expect(shortBody).not.toContain('## Code Change Verification');
+    expect(body.indexOf('## Coding standards audit')).toBeGreaterThan(
+      body.indexOf('The handoff body —')
+    );
+  });
+
   test('drops the blanket run-tests attestation', () => {
     expect(body).not.toContain('I confirm that I have run typecheck and tests for the project');
     expect(body).toContain('the lightweight checks (typecheck and lint) ran');

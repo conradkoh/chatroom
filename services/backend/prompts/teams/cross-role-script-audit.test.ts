@@ -138,7 +138,9 @@ describe('cross-role script audit', () => {
     ]) {
       const prompt = prompts.find((candidate) => candidate.role === role);
       expect(prompt, role).toBeDefined();
-      expect(prompt?.text).toContain('publish a `coding-standards-audit` document');
+      expect(prompt?.text).toContain(
+        `${role === 'planner' ? 'Publish' : 'publish'} a \`coding-standards-audit\` document`
+      );
     }
   });
 

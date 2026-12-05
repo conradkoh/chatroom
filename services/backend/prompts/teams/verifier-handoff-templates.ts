@@ -8,6 +8,7 @@ import {
 import { handoffCommand } from '../cli/handoff/command';
 import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
 import { getCodingStandardsAuditRelayBlock } from '../utils/coding-standards-audit';
+import { getDeliveryReportRelayBlock } from '../utils/delivery-report';
 
 /**
  * The single source of truth for verifier verdict tokens.
@@ -41,7 +42,7 @@ type VerifierDeliverableType = (typeof VERIFIER_DELIVERABLE_TYPES)[number];
  * gate and the request template so the coordinator sees one list.
  */
 const VERIFIER_DELIVERABLE_EVIDENCE: Record<VerifierDeliverableType, string> = {
-  code: 'commit hashes; pushed and clean-tree evidence (a push result, or a clean `git status`, quoted in a message); the PR URL when a PR was raised; typecheck, lint, and test results quoted in a message',
+  code: 'commit hashes; pushed and clean-tree evidence (a push result, or a clean `git status`, quoted in a message or under `## Delivery reports`); the PR URL when a PR was raised; typecheck, lint, and test results quoted in a message or under `## Delivery reports`',
   docs: 'the changed documentation file paths; commit and push evidence when the docs are tracked in the repository; the PR URL when a PR was raised',
   review:
     'the review report message, naming the reviewed target (commit range, PR, or file list) and each finding',
@@ -78,9 +79,9 @@ export function getEntryPointToVerifierHandoffTemplate(query: HandoffTemplateQue
   });
   const entryPoint = query.fromRole;
 
-  return `Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It ${VERIFIER_TEST_RULE}; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. Request this review whenever the task produced a deliverable (code, docs, review, research, or asset). Read each \`coding-standards-audit\` document you cite and check the delivered output against its evidence. A missing, stale, or unverified applicable audit is insufficient evidence for \`${ACHIEVED}\`. A revised audit needs a fresh citation. ${getVerifierBookkeepingRule(exampleCli)}
+  return `Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It ${VERIFIER_TEST_RULE}; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. Request this review whenever the task produced a deliverable (code, docs, review, research, or asset). Read each \`coding-standards-audit\` document you cite and check the delivered output against its evidence. A missing, stale, or unverified applicable audit is insufficient evidence for \`${ACHIEVED}\`. A revised audit needs a fresh citation. List each delivery report under \`## Delivery reports\`. The verifier reads each report by id. ${getVerifierBookkeepingRule(exampleCli)}
 
-Evidence to record for each deliverable type you name, in a message before you send this request, and list that message under Log message ids:
+Record the evidence for each deliverable type you name before this request. Record it in a message or under \`## Delivery reports\`. List any message you quote under Log message ids:
 ${getVerifierDeliverableEvidenceList()}
 
 The verdict returns to \`${entryPoint}\`.
@@ -90,6 +91,8 @@ The verdict returns to \`${entryPoint}\`.
 
 ${getCodingStandardsAuditRelayBlock()}
 
+${getDeliveryReportRelayBlock()}
+
 ## Deliverable type
 <${VERIFIER_DELIVERABLE_TYPES.join(' | ')}; comma-separated when the work produced more than one>
 
@@ -97,7 +100,7 @@ ${getCodingStandardsAuditRelayBlock()}
 <id of the user's last message: the origin message id of the user task, or from the \`[latest]\` row of \`${cliCommand(exampleCli, 'messages', 'pages')}\`>
 
 ## Log message ids
-<one per line as \`<message id> — <sender role> — <what it shows>\`: every message that carries the claimed work, in order: builder and specialist handoff reports, the reviewer report, and the evidence messages for each deliverable type; or exactly \`None beyond the user message.\`>
+<one per line as \`<message id> — <sender role> — <what it shows>\`: every message that carries the claimed work, in order: builder and specialist handoff messages, the reviewer report, and the evidence messages for each deliverable type; or exactly \`None beyond the user message.\`>
 
 ## Requested test runs
 <the test commands the user explicitly asked for, one per line, or exactly \`None requested.\`>
@@ -106,7 +109,7 @@ ${getCodingStandardsAuditRelayBlock()}
 <requirement-by-requirement what you believe is complete>
 
 ## Evidence pointers
-<the evidence for each deliverable type named above, as quoted in the messages listed under Log message ids>
+<the evidence for each deliverable type named above, as quoted in the messages listed under Log message ids or under \`## Delivery reports\`>
 
 ## Known gaps
 <anything incomplete, including each \`pending after verdict: <step>\` line, or exactly \`None.\`>

@@ -50,6 +50,15 @@ describe('getDocumentPublishGuidance', () => {
 });
 
 describe('getDocumentBodyIntro', () => {
+  test('allows a named reader and keeps the default wording', () => {
+    expect(getDocumentBodyIntro('note')).toBe(
+      'The document body — publish this, then cite its id. The entry point reads it by id and never needs it repeated:'
+    );
+    expect(getDocumentBodyIntro('note', 'The coordinator')).toContain(
+      'The coordinator reads it by id and never needs it repeated:'
+    );
+  });
+
   test('says the body is what gets published and cited by id', () => {
     expect(getDocumentBodyIntro('prd')).toBe(
       'The document body — publish this, then cite its id. The entry point reads it by id and never needs it repeated:'
@@ -69,6 +78,24 @@ describe('getDocumentHandoffBody', () => {
       '- `<documentId>@<version>` — `ux-design` — <what it governs for the entry point>'
     );
     expect(text).toContain('## Escalation items\n<each item that meets the escalation criteria');
+  });
+
+  test('allows a named reader and relays before the audit citation', () => {
+    const text = getDocumentHandoffBody({
+      kind: 'note',
+      summaryPrompt: 'the outcome',
+      reader: 'the coordinator',
+      relayBlock: '## Delivery reports\nRelay each report.',
+      auditCitation: '## Coding standards audit\nCite the audit',
+    });
+    expect(text).toContain('<what it governs for the coordinator>');
+    expect(text.indexOf('## Document ids')).toBeLessThan(text.indexOf('## Delivery reports'));
+    expect(text.indexOf('## Delivery reports')).toBeLessThan(
+      text.indexOf('## Coding standards audit')
+    );
+    expect(text.indexOf('## Coding standards audit')).toBeLessThan(
+      text.indexOf('## Escalation items')
+    );
   });
 
   test('includes an audit citation between document ids and escalation items', () => {

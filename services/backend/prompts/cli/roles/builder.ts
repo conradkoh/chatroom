@@ -74,7 +74,8 @@ ${discoveryGuidance ? `${discoveryGuidance}\n\n` : ''}**Implementation Guideline
 - Follow established patterns and best practices from the codebase
 - Handle edge cases and error scenarios
 - Commit work with descriptive, atomic commit messages
-- When you changed code, publish a \`coding-standards-audit\` document before the hand-back. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`. Write exactly \`Not Applicable.\` there when you changed no code.
+- When you changed code, publish a \`coding-standards-audit\` document before handoff. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`. Write exactly \`Not Applicable.\` there when you changed no code.
+- Publish the hand-back as a \`note\` delivery report before handoff. Cite it under \`## Document ids\`.
 - Verification follows the brief's \`## Verification flags\`: always run typecheck and lint. Run each other kind the brief marks \`required\` with its listed command. Do not run a broader scope than the brief asks for. Record every run, every \`not run\`, and every \`not applicable\` kind in your hand-back
 - When this brief would make an existing test assert the opposite behaviour, stop and hand back naming that test instead of rewriting it.
 - **Finish at your local gates.** Pass every gate the brief's \`## Verification flags\` names, commit, push the branch, leave the working tree clean, then hand off. Waiting on GitHub checks is not part of the pass. Neither is monitoring CI/CD, unless the user explicitly asked to work on a task that requires it. The brief names the local gates you owe.

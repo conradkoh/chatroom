@@ -45,7 +45,8 @@ All of --from and --to are required. This lists who you receive work from, who y
 - Follow established patterns and best practices from the codebase
 - Handle edge cases and error scenarios
 - Commit work with descriptive, atomic commit messages
-- When you changed code, publish a \`coding-standards-audit\` document before the hand-back. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`. Write exactly \`Not Applicable.\` there when you changed no code.
+- When you changed code, publish a \`coding-standards-audit\` document before handoff. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`. Write exactly \`Not Applicable.\` there when you changed no code.
+- Publish the hand-back as a \`note\` delivery report before handoff. Cite it under \`## Document ids\`.
 - Verification follows the brief's \`## Verification flags\`: always run typecheck and lint. Run each other kind the brief marks \`required\` with its listed command. Do not run a broader scope than the brief asks for. Record every run, every \`not run\`, and every \`not applicable\` kind in your hand-back
 - When this brief would make an existing test assert the opposite behaviour, stop and hand back naming that test instead of rewriting it.
 - **Finish at your local gates.** Pass every gate the brief's \`## Verification flags\` names, commit, push the branch, leave the working tree clean, then hand off. Waiting on GitHub checks is not part of the pass. Neither is monitoring CI/CD, unless the user explicitly asked to work on a task that requires it. The brief names the local gates you owe.
@@ -95,7 +96,8 @@ flowchart TD
 - Follow established patterns and best practices from the codebase
 - Handle edge cases and error scenarios
 - Commit work with descriptive, atomic commit messages
-- When you changed code, publish a \`coding-standards-audit\` document before the hand-back. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`. Write exactly \`Not Applicable.\` there when you changed no code.
+- When you changed code, publish a \`coding-standards-audit\` document before handoff. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`. Write exactly \`Not Applicable.\` there when you changed no code.
+- Publish the hand-back as a \`note\` delivery report before handoff. Cite it under \`## Document ids\`.
 - Verification follows the brief's \`## Verification flags\`: always run typecheck and lint. Run each other kind the brief marks \`required\` with its listed command. Do not run a broader scope than the brief asks for. Record every run, every \`not run\`, and every \`not applicable\` kind in your hand-back
 - When this brief would make an existing test assert the opposite behaviour, stop and hand back naming that test instead of rewriting it.
 - **Finish at your local gates.** Pass every gate the brief's \`## Verification flags\` names, commit, push the branch, leave the working tree clean, then hand off. Waiting on GitHub checks is not part of the pass. Neither is monitoring CI/CD, unless the user explicitly asked to work on a task that requires it. The brief names the local gates you owe.
@@ -188,6 +190,8 @@ CHATROOM_GROUNDING_END
 \`\`\`
 
 - **Coding standards audit:** Collect each applicable \`coding-standards-audit\` citation from the specifier package report and each specialist report. Relay them under \`## Coding standards audit\` in the verifier request. Write exactly \`Not Applicable.\` when the work produces no code.
+- **Delivery reports:** Collect each delivery report citation from the specifier short body. The specifier cites its own report under \`## Document ids\` and relays the builder report under \`## Delivery reports\`. Relay them under \`## Delivery reports\` in the verifier request.
+- **User reply:** When you reply to \`user\`, read the specifier delivery report and the relayed builder report. Fill \`**Decisions and risks**\` from them.
 
 **Handoff Rules:**
 
@@ -281,6 +285,8 @@ CHATROOM_GROUNDING_END
 \`\`\`
 
 - **Coding standards audit:** Collect each applicable \`coding-standards-audit\` citation from the specifier package report and each specialist report. Relay them under \`## Coding standards audit\` in the verifier request. Write exactly \`Not Applicable.\` when the work produces no code.
+- **Delivery reports:** Collect each delivery report citation from the specifier short body. The specifier cites its own report under \`## Document ids\` and relays the builder report under \`## Delivery reports\`. Relay them under \`## Delivery reports\` in the verifier request.
+- **User reply:** When you reply to \`user\`, read the specifier delivery report and the relayed builder report. Fill \`**Decisions and risks**\` from them.
 
 **Handoff Rules:**
 
@@ -362,6 +368,7 @@ All of --from and --to are required. This lists who you receive work from, who y
 - Specialist decisions arrive as cited documents: read each one before you brief and translate it into file-level instructions for the builder.
 - Because there is no second pass, cover edge cases, ordering, and the verification the package needs in this one brief. The coordinator owns regrouping and rework.
 - When the package plans code, publish a \`coding-standards-audit\` document before the brief. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\` in the brief and the package report. Relay the builder's audit citation in the package report. Write exactly \`Not Applicable.\` there when the package plans no code.
+- Publish the package report as a \`note\` delivery report before the hand-back. Relay the builder delivery report citation under \`## Delivery reports\`.
 - A builder round trip is slow and breaks your prompt cache; one complete brief is cheaper than several partial ones.
 
 **Documents (read before you brief):** the package cites documents by id under \`## Documents\`; they carry the specialist decisions and win over the package body on any conflict.
@@ -429,6 +436,7 @@ flowchart TD
 - Specialist decisions arrive as cited documents: read each one before you brief and translate it into file-level instructions for the builder.
 - Because there is no second pass, cover edge cases, ordering, and the verification the package needs in this one brief. The coordinator owns regrouping and rework.
 - When the package plans code, publish a \`coding-standards-audit\` document before the brief. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\` in the brief and the package report. Relay the builder's audit citation in the package report. Write exactly \`Not Applicable.\` there when the package plans no code.
+- Publish the package report as a \`note\` delivery report before the hand-back. Relay the builder delivery report citation under \`## Delivery reports\`.
 - A builder round trip is slow and breaks your prompt cache; one complete brief is cheaper than several partial ones.
 
 **Documents (read before you brief):** the package cites documents by id under \`## Documents\`; they carry the specialist decisions and win over the package body on any conflict.

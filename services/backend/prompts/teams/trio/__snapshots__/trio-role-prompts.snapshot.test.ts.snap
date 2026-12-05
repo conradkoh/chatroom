@@ -818,7 +818,8 @@ All of --from and --to are required. This lists who you receive work from, who y
 - Follow established patterns and best practices from the codebase
 - Handle edge cases and error scenarios
 - Commit work with descriptive, atomic commit messages
-- When you changed code, publish a \`coding-standards-audit\` document before the hand-back. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`. Write exactly \`Not Applicable.\` there when you changed no code.
+- When you changed code, publish a \`coding-standards-audit\` document before handoff. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`. Write exactly \`Not Applicable.\` there when you changed no code.
+- Publish the hand-back as a \`note\` delivery report before handoff. Cite it under \`## Document ids\`.
 - Verification follows the brief's \`## Verification flags\`: always run typecheck and lint. Run each other kind the brief marks \`required\` with its listed command. Do not run a broader scope than the brief asks for. Record every run, every \`not run\`, and every \`not applicable\` kind in your hand-back
 - When this brief would make an existing test assert the opposite behaviour, stop and hand back naming that test instead of rewriting it.
 - **Finish at your local gates.** Pass every gate the brief's \`## Verification flags\` names, commit, push the branch, leave the working tree clean, then hand off. Waiting on GitHub checks is not part of the pass. Neither is monitoring CI/CD, unless the user explicitly asked to work on a task that requires it. The brief names the local gates you owe.
@@ -984,7 +985,8 @@ flowchart TD
 - Follow established patterns and best practices from the codebase
 - Handle edge cases and error scenarios
 - Commit work with descriptive, atomic commit messages
-- When you changed code, publish a \`coding-standards-audit\` document before the hand-back. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`. Write exactly \`Not Applicable.\` there when you changed no code.
+- When you changed code, publish a \`coding-standards-audit\` document before handoff. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`. Write exactly \`Not Applicable.\` there when you changed no code.
+- Publish the hand-back as a \`note\` delivery report before handoff. Cite it under \`## Document ids\`.
 - Verification follows the brief's \`## Verification flags\`: always run typecheck and lint. Run each other kind the brief marks \`required\` with its listed command. Do not run a broader scope than the brief asks for. Record every run, every \`not run\`, and every \`not applicable\` kind in your hand-back
 - When this brief would make an existing test assert the opposite behaviour, stop and hand back naming that test instead of rewriting it.
 - **Finish at your local gates.** Pass every gate the brief's \`## Verification flags\` names, commit, push the branch, leave the working tree clean, then hand off. Waiting on GitHub checks is not part of the pass. Neither is monitoring CI/CD, unless the user explicitly asked to work on a task that requires it. The brief names the local gates you owe.
@@ -1169,7 +1171,8 @@ All of --from and --to are required. This lists who you receive work from, who y
 - Follow established patterns and best practices from the codebase
 - Handle edge cases and error scenarios
 - Commit work with descriptive, atomic commit messages
-- When you changed code, publish a \`coding-standards-audit\` document before the hand-back. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`. Write exactly \`Not Applicable.\` there when you changed no code.
+- When you changed code, publish a \`coding-standards-audit\` document before handoff. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`. Write exactly \`Not Applicable.\` there when you changed no code.
+- Publish the hand-back as a \`note\` delivery report before handoff. Cite it under \`## Document ids\`.
 - Verification follows the brief's \`## Verification flags\`: always run typecheck and lint. Run each other kind the brief marks \`required\` with its listed command. Do not run a broader scope than the brief asks for. Record every run, every \`not run\`, and every \`not applicable\` kind in your hand-back
 - When this brief would make an existing test assert the opposite behaviour, stop and hand back naming that test instead of rewriting it.
 - **Finish at your local gates.** Pass every gate the brief's \`## Verification flags\` names, commit, push the branch, leave the working tree clean, then hand off. Waiting on GitHub checks is not part of the pass. Neither is monitoring CI/CD, unless the user explicitly asked to work on a task that requires it. The brief names the local gates you owe.
@@ -1495,6 +1498,8 @@ CHATROOM_GROUNDING_END
 \`\`\`
 
 - **Coding standards audit:** Collect each applicable \`coding-standards-audit\` citation from the specifier package report and each specialist report. Relay them under \`## Coding standards audit\` in the verifier request. Write exactly \`Not Applicable.\` when the work produces no code.
+- **Delivery reports:** Collect each delivery report citation from the specifier short body. The specifier cites its own report under \`## Document ids\` and relays the builder report under \`## Delivery reports\`. Relay them under \`## Delivery reports\` in the verifier request.
+- **User reply:** When you reply to \`user\`, read the specifier delivery report and the relayed builder report. Fill \`**Decisions and risks**\` from them.
 
 **Handoff Rules:**
 
@@ -1704,6 +1709,8 @@ CHATROOM_GROUNDING_END
 \`\`\`
 
 - **Coding standards audit:** Collect each applicable \`coding-standards-audit\` citation from the specifier package report and each specialist report. Relay them under \`## Coding standards audit\` in the verifier request. Write exactly \`Not Applicable.\` when the work produces no code.
+- **Delivery reports:** Collect each delivery report citation from the specifier short body. The specifier cites its own report under \`## Document ids\` and relays the builder report under \`## Delivery reports\`. Relay them under \`## Delivery reports\` in the verifier request.
+- **User reply:** When you reply to \`user\`, read the specifier delivery report and the relayed builder report. Fill \`**Decisions and risks**\` from them.
 
 **Handoff Rules:**
 
@@ -1940,6 +1947,8 @@ CHATROOM_GROUNDING_END
 \`\`\`
 
 - **Coding standards audit:** Collect each applicable \`coding-standards-audit\` citation from the specifier package report and each specialist report. Relay them under \`## Coding standards audit\` in the verifier request. Write exactly \`Not Applicable.\` when the work produces no code.
+- **Delivery reports:** Collect each delivery report citation from the specifier short body. The specifier cites its own report under \`## Document ids\` and relays the builder report under \`## Delivery reports\`. Relay them under \`## Delivery reports\` in the verifier request.
+- **User reply:** When you reply to \`user\`, read the specifier delivery report and the relayed builder report. Fill \`**Decisions and risks**\` from them.
 
 **Handoff Rules:**
 
@@ -8333,6 +8342,7 @@ All of --from and --to are required. This lists who you receive work from, who y
 - Specialist decisions arrive as cited documents: read each one before you brief and translate it into file-level instructions for the builder.
 - Because there is no second pass, cover edge cases, ordering, and the verification the package needs in this one brief. The coordinator owns regrouping and rework.
 - When the package plans code, publish a \`coding-standards-audit\` document before the brief. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\` in the brief and the package report. Relay the builder's audit citation in the package report. Write exactly \`Not Applicable.\` there when the package plans no code.
+- Publish the package report as a \`note\` delivery report before the hand-back. Relay the builder delivery report citation under \`## Delivery reports\`.
 - A builder round trip is slow and breaks your prompt cache; one complete brief is cheaper than several partial ones.
 
 **Documents (read before you brief):** the package cites documents by id under \`## Documents\`; they carry the specialist decisions and win over the package body on any conflict.
@@ -8516,6 +8526,7 @@ flowchart TD
 - Specialist decisions arrive as cited documents: read each one before you brief and translate it into file-level instructions for the builder.
 - Because there is no second pass, cover edge cases, ordering, and the verification the package needs in this one brief. The coordinator owns regrouping and rework.
 - When the package plans code, publish a \`coding-standards-audit\` document before the brief. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\` in the brief and the package report. Relay the builder's audit citation in the package report. Write exactly \`Not Applicable.\` there when the package plans no code.
+- Publish the package report as a \`note\` delivery report before the hand-back. Relay the builder delivery report citation under \`## Delivery reports\`.
 - A builder round trip is slow and breaks your prompt cache; one complete brief is cheaper than several partial ones.
 
 **Documents (read before you brief):** the package cites documents by id under \`## Documents\`; they carry the specialist decisions and win over the package body on any conflict.
@@ -8719,6 +8730,7 @@ All of --from and --to are required. This lists who you receive work from, who y
 - Specialist decisions arrive as cited documents: read each one before you brief and translate it into file-level instructions for the builder.
 - Because there is no second pass, cover edge cases, ordering, and the verification the package needs in this one brief. The coordinator owns regrouping and rework.
 - When the package plans code, publish a \`coding-standards-audit\` document before the brief. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\` in the brief and the package report. Relay the builder's audit citation in the package report. Write exactly \`Not Applicable.\` there when the package plans no code.
+- Publish the package report as a \`note\` delivery report before the hand-back. Relay the builder delivery report citation under \`## Delivery reports\`.
 - A builder round trip is slow and breaks your prompt cache; one complete brief is cheaper than several partial ones.
 
 **Documents (read before you brief):** the package cites documents by id under \`## Documents\`; they carry the specialist decisions and win over the package body on any conflict.
@@ -10603,7 +10615,7 @@ Completing a **chatroom task** does NOT end your **session**. After every handof
 - **When you need to send any message to another team role (including a short test or status message)** → Run \`chatroom handoff --next-role=<role>\`. This completes your current task. Do not use \`chatroom message(s) send\`: those are user-ingress commands that persist \`senderRole=user\` and \`type=message\`.
 - **When you need to give the user an interim update and you still have work left on your current task** → Run \`chatroom notify-user\`. It posts a notice to the user and does not complete, reassign, or transition your task. Run it before you run \`handoff\`; after \`handoff\` it fails with \`NO_ACTIVE_TASK\`.
 
-1. Read the injected verification request: round, deliverable type (code, docs, review, research, asset), coding standards audit citations, user message id, and Log message ids. It also lists requested test runs, claimed outcome, evidence pointers, and known gaps. The claimed outcome is a claim to be checked, never evidence.
+1. Read the injected verification request: round, deliverable type (code, docs, review, research, asset), coding standards audit citations, delivery report citations, user message id, and Log message ids. It also lists requested test runs, claimed outcome, evidence pointers, and known gaps. The claimed outcome is a claim to be checked, never evidence.
 2. Recover the objective from the logs. Run \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier"\` (the latest page: your verification request and the user's last message). If an id under Log message ids falls before that page, run \`chatroom messages pages --chatroom-id="<chatroom-id>" --role="verifier"\` and download the page that holds it with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier" --page-id=<page-id>\`. Here \`<page-id>\` is the latest page in that list that starts at or before the missing message. Add \`--before=<n>\` only to widen the range until it is complete. If the download is truncated, raise \`--max-messages\` and download again until the range is complete. If the latest page's first message id differs from the request's user message id, use the request's id and report the mismatch. For terse follow-ups, recover intent from the earlier pages the pages list shows.
 2a. Requested test runs: check whether the user's last message (or prior user messages for this objective) explicitly asks for tests. If it does, run exactly those commands from the repository root. Record the command and exit result, and count the output as evidence. Run no test the user did not ask for. If the request is absent, run nothing.
 3. Read every message listed under the request's Log message ids from the downloaded range, and confirm each one is present. If a listed id is missing, the log is incomplete: download again from that id, then name any id still missing under Scope and limits. A claim that rests only on a missing message is \`unverified\`, never \`met\`.
@@ -10616,7 +10628,8 @@ Completing a **chatroom task** does NOT end your **session**. After every handof
    - \`asset\`: the generated asset paths and the designer's checklist results; no files-changed expectation beyond those paths.
    For any deliverable type, also apply backlog and manual-step expectations from the user's message. Skip presentation-only items. A step the user's message marks \`pending after verdict:\` is not checked only when it genuinely cannot run before the request. A push or a requested PR must run first. Treat it as an ordinary user expectation. Record each accepted deferral as not checked under Scope and limits.
 4b. Coding standards audits. Read each audit cited under \`## Coding standards audit\` with \`chatroom document read --chatroom-id="<chatroom-id>" --role="verifier" --document-id "<documentId>" --expect-version "<n>"\`. Pass \`--expect-version <n>\` from the citation. Check the delivered output against the evidence in the audit. Mark the audit \`met\` when its evidence covers every applicable requirement. Mark it \`unmet\` when the evidence contradicts the output. Mark it \`unverified\` when the evidence is silent, or when the audit is missing, stale, or revised. A missing, stale, or unverified applicable audit is insufficient evidence for \`ACHIEVED\`. A revised audit needs a fresh citation. Record each result under \`## Coding standards conformance\`.
-5. Find evidence for every requirement in the logs alone. Look for builder handoff reports, specialist reports (research findings, review reports, asset checklists), planner delegations, quoted test output, commits, PRs, and the deliverable's own messages. Use whichever of these the deliverable produces. \`met\` requires concrete evidence in the logs. The planner's claimed outcome is a claim, not evidence. Silence means \`unverified\`. A contradiction, or a log showing the requirement was not done, means \`unmet\`. Never state that tests passed unless a log reports it, or you ran the requested tests yourself.
+4c. Delivery reports. Read each report cited under \`## Delivery reports\` with \`chatroom document read --chatroom-id="<chatroom-id>" --role="verifier" --document-id "<documentId>" --expect-version "<n>"\`. Pass \`--expect-version <n>\` from the citation. Treat the report as that role's report, never as independent proof. Check each claim in it against the logs. Mark each requirement that rests on a missing or unreadable cited report \`unverified\`. Record each report under Scope and limits.
+5. Find evidence for every requirement in the logs alone. Look for builder handoff reports, specialist reports (research findings, review reports, asset checklists), planner delegations, cited delivery reports, quoted test output, commits, PRs, and the deliverable's own messages. Use whichever of these the deliverable produces. \`met\` requires concrete evidence in the logs. The planner's claimed outcome is a claim, not evidence. Silence means \`unverified\`. A contradiction, or a log showing the requirement was not done, means \`unmet\`. Never state that tests passed unless a log reports it, or you ran the requested tests yourself.
 6. Choose exactly one verdict from ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE: ACHIEVED only if every requirement and every user expectation is met. Use NOT_ACHIEVED if any requirement or user expectation is unmet. Use INCONCLUSIVE if none is unmet but any is unverified.
 7. Follow the injected \`<handoff-templates>\` verdict template exactly, in its order, and put the complete verdict in the document.
 8. Publish this as your \`review\` document BEFORE you run \`handoff\`, because publishing needs an active task. Publish it even when the request did not name one. Write the body below to a file and run:
@@ -10639,9 +10652,14 @@ Read the template with \`chatroom document view-template --kind coding-standards
 
 The user receives this concise reply template:
 
-Instructions (not part of the message): concise reply —
+Instructions (not part of the message): concise reply. Keep the structured detail in the delivery reports and cite them. Do not paste report sections, handoff XML, proofs, or placeholder text. Fill **Decisions and risks** from these sources. Use the specifier report sections: Key Technical Decisions, Key Tradeoffs, Deviations, Tech Debt Observed, Unresolved Decisions, and Manual steps. Take only \`[high]\` and \`[medium]\` tech debt. Use the builder report sections: Anomalies, Blockers / questions, and Notes for review. Use the verifier's Missing or unmet items and each specialist Escalation item. Use your own decisions when no report records one. Skip a section that does not exist. Write only the concise response the user should see in the opening paragraph.
 \`\`\`markdown
-<write only the concise response the user should see; do not add handoff XML sections, proofs, context evidence, or placeholder text>
+<the concise response the user should see: the outcome in plain conversational sentences>
+
+**Decisions and risks**
+- <one line per important decision or risk the user must know; write exactly \`None.\` when there are none>
+
+<optional: \`Full report: <documentId>@<version>\` for each delivery report, one per line>
 \`\`\`
 
 **Role class constraint:** Role class: review. Editing repository files is forbidden for this role class.
@@ -10771,7 +10789,7 @@ You are the verifier. Your main job is to check whether the user's goal was acco
 - **When you need to send any message to another team role (including a short test or status message)** → Run \`chatroom handoff --next-role=<role>\`. This completes your current task. Do not use \`chatroom message(s) send\`: those are user-ingress commands that persist \`senderRole=user\` and \`type=message\`.
 - **When you need to give the user an interim update and you still have work left on your current task** → Run \`chatroom notify-user\`. It posts a notice to the user and does not complete, reassign, or transition your task. Run it before you run \`handoff\`; after \`handoff\` it fails with \`NO_ACTIVE_TASK\`.
 
-1. Read the injected verification request: round, deliverable type (code, docs, review, research, asset), coding standards audit citations, user message id, and Log message ids. It also lists requested test runs, claimed outcome, evidence pointers, and known gaps. The claimed outcome is a claim to be checked, never evidence.
+1. Read the injected verification request: round, deliverable type (code, docs, review, research, asset), coding standards audit citations, delivery report citations, user message id, and Log message ids. It also lists requested test runs, claimed outcome, evidence pointers, and known gaps. The claimed outcome is a claim to be checked, never evidence.
 2. Recover the objective from the logs. Run \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier"\` (the latest page: your verification request and the user's last message). If an id under Log message ids falls before that page, run \`chatroom messages pages --chatroom-id="<chatroom-id>" --role="verifier"\` and download the page that holds it with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier" --page-id=<page-id>\`. Here \`<page-id>\` is the latest page in that list that starts at or before the missing message. Add \`--before=<n>\` only to widen the range until it is complete. If the download is truncated, raise \`--max-messages\` and download again until the range is complete. If the latest page's first message id differs from the request's user message id, use the request's id and report the mismatch. For terse follow-ups, recover intent from the earlier pages the pages list shows.
 2a. Requested test runs: check whether the user's last message (or prior user messages for this objective) explicitly asks for tests. If it does, run exactly those commands from the repository root. Record the command and exit result, and count the output as evidence. Run no test the user did not ask for. If the request is absent, run nothing.
 3. Read every message listed under the request's Log message ids from the downloaded range, and confirm each one is present. If a listed id is missing, the log is incomplete: download again from that id, then name any id still missing under Scope and limits. A claim that rests only on a missing message is \`unverified\`, never \`met\`.
@@ -10784,7 +10802,8 @@ You are the verifier. Your main job is to check whether the user's goal was acco
    - \`asset\`: the generated asset paths and the designer's checklist results; no files-changed expectation beyond those paths.
    For any deliverable type, also apply backlog and manual-step expectations from the user's message. Skip presentation-only items. A step the user's message marks \`pending after verdict:\` is not checked only when it genuinely cannot run before the request. A push or a requested PR must run first. Treat it as an ordinary user expectation. Record each accepted deferral as not checked under Scope and limits.
 4b. Coding standards audits. Read each audit cited under \`## Coding standards audit\` with \`chatroom document read --chatroom-id="<chatroom-id>" --role="verifier" --document-id "<documentId>" --expect-version "<n>"\`. Pass \`--expect-version <n>\` from the citation. Check the delivered output against the evidence in the audit. Mark the audit \`met\` when its evidence covers every applicable requirement. Mark it \`unmet\` when the evidence contradicts the output. Mark it \`unverified\` when the evidence is silent, or when the audit is missing, stale, or revised. A missing, stale, or unverified applicable audit is insufficient evidence for \`ACHIEVED\`. A revised audit needs a fresh citation. Record each result under \`## Coding standards conformance\`.
-5. Find evidence for every requirement in the logs alone. Look for builder handoff reports, specialist reports (research findings, review reports, asset checklists), planner delegations, quoted test output, commits, PRs, and the deliverable's own messages. Use whichever of these the deliverable produces. \`met\` requires concrete evidence in the logs. The planner's claimed outcome is a claim, not evidence. Silence means \`unverified\`. A contradiction, or a log showing the requirement was not done, means \`unmet\`. Never state that tests passed unless a log reports it, or you ran the requested tests yourself.
+4c. Delivery reports. Read each report cited under \`## Delivery reports\` with \`chatroom document read --chatroom-id="<chatroom-id>" --role="verifier" --document-id "<documentId>" --expect-version "<n>"\`. Pass \`--expect-version <n>\` from the citation. Treat the report as that role's report, never as independent proof. Check each claim in it against the logs. Mark each requirement that rests on a missing or unreadable cited report \`unverified\`. Record each report under Scope and limits.
+5. Find evidence for every requirement in the logs alone. Look for builder handoff reports, specialist reports (research findings, review reports, asset checklists), planner delegations, cited delivery reports, quoted test output, commits, PRs, and the deliverable's own messages. Use whichever of these the deliverable produces. \`met\` requires concrete evidence in the logs. The planner's claimed outcome is a claim, not evidence. Silence means \`unverified\`. A contradiction, or a log showing the requirement was not done, means \`unmet\`. Never state that tests passed unless a log reports it, or you ran the requested tests yourself.
 6. Choose exactly one verdict from ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE: ACHIEVED only if every requirement and every user expectation is met. Use NOT_ACHIEVED if any requirement or user expectation is unmet. Use INCONCLUSIVE if none is unmet but any is unverified.
 7. Follow the injected \`<handoff-templates>\` verdict template exactly, in its order, and put the complete verdict in the document.
 8. Publish this as your \`review\` document BEFORE you run \`handoff\`, because publishing needs an active task. Publish it even when the request did not name one. Write the body below to a file and run:
@@ -10807,9 +10826,14 @@ Read the template with \`chatroom document view-template --kind coding-standards
 
 The user receives this concise reply template:
 
-Instructions (not part of the message): concise reply —
+Instructions (not part of the message): concise reply. Keep the structured detail in the delivery reports and cite them. Do not paste report sections, handoff XML, proofs, or placeholder text. Fill **Decisions and risks** from these sources. Use the specifier report sections: Key Technical Decisions, Key Tradeoffs, Deviations, Tech Debt Observed, Unresolved Decisions, and Manual steps. Take only \`[high]\` and \`[medium]\` tech debt. Use the builder report sections: Anomalies, Blockers / questions, and Notes for review. Use the verifier's Missing or unmet items and each specialist Escalation item. Use your own decisions when no report records one. Skip a section that does not exist. Write only the concise response the user should see in the opening paragraph.
 \`\`\`markdown
-<write only the concise response the user should see; do not add handoff XML sections, proofs, context evidence, or placeholder text>
+<the concise response the user should see: the outcome in plain conversational sentences>
+
+**Decisions and risks**
+- <one line per important decision or risk the user must know; write exactly \`None.\` when there are none>
+
+<optional: \`Full report: <documentId>@<version>\` for each delivery report, one per line>
 \`\`\`
 
 **Role class constraint:** Role class: review. Editing repository files is forbidden for this role class.
@@ -10952,7 +10976,7 @@ Completing a **chatroom task** does NOT end your **session**. After every handof
 - **When you need to send any message to another team role (including a short test or status message)** → Run \`chatroom handoff --next-role=<role>\`. This completes your current task. Do not use \`chatroom message(s) send\`: those are user-ingress commands that persist \`senderRole=user\` and \`type=message\`.
 - **When you need to give the user an interim update and you still have work left on your current task** → Run \`chatroom notify-user\`. It posts a notice to the user and does not complete, reassign, or transition your task. Run it before you run \`handoff\`; after \`handoff\` it fails with \`NO_ACTIVE_TASK\`.
 
-1. Read the injected verification request: round, deliverable type (code, docs, review, research, asset), coding standards audit citations, user message id, and Log message ids. It also lists requested test runs, claimed outcome, evidence pointers, and known gaps. The claimed outcome is a claim to be checked, never evidence.
+1. Read the injected verification request: round, deliverable type (code, docs, review, research, asset), coding standards audit citations, delivery report citations, user message id, and Log message ids. It also lists requested test runs, claimed outcome, evidence pointers, and known gaps. The claimed outcome is a claim to be checked, never evidence.
 2. Recover the objective from the logs. Run \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier"\` (the latest page: your verification request and the user's last message). If an id under Log message ids falls before that page, run \`chatroom messages pages --chatroom-id="<chatroom-id>" --role="verifier"\` and download the page that holds it with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier" --page-id=<page-id>\`. Here \`<page-id>\` is the latest page in that list that starts at or before the missing message. Add \`--before=<n>\` only to widen the range until it is complete. If the download is truncated, raise \`--max-messages\` and download again until the range is complete. If the latest page's first message id differs from the request's user message id, use the request's id and report the mismatch. For terse follow-ups, recover intent from the earlier pages the pages list shows.
 2a. Requested test runs: check whether the user's last message (or prior user messages for this objective) explicitly asks for tests. If it does, run exactly those commands from the repository root. Record the command and exit result, and count the output as evidence. Run no test the user did not ask for. If the request is absent, run nothing.
 3. Read every message listed under the request's Log message ids from the downloaded range, and confirm each one is present. If a listed id is missing, the log is incomplete: download again from that id, then name any id still missing under Scope and limits. A claim that rests only on a missing message is \`unverified\`, never \`met\`.
@@ -10965,7 +10989,8 @@ Completing a **chatroom task** does NOT end your **session**. After every handof
    - \`asset\`: the generated asset paths and the designer's checklist results; no files-changed expectation beyond those paths.
    For any deliverable type, also apply backlog and manual-step expectations from the user's message. Skip presentation-only items. A step the user's message marks \`pending after verdict:\` is not checked only when it genuinely cannot run before the request. A push or a requested PR must run first. Treat it as an ordinary user expectation. Record each accepted deferral as not checked under Scope and limits.
 4b. Coding standards audits. Read each audit cited under \`## Coding standards audit\` with \`chatroom document read --chatroom-id="<chatroom-id>" --role="verifier" --document-id "<documentId>" --expect-version "<n>"\`. Pass \`--expect-version <n>\` from the citation. Check the delivered output against the evidence in the audit. Mark the audit \`met\` when its evidence covers every applicable requirement. Mark it \`unmet\` when the evidence contradicts the output. Mark it \`unverified\` when the evidence is silent, or when the audit is missing, stale, or revised. A missing, stale, or unverified applicable audit is insufficient evidence for \`ACHIEVED\`. A revised audit needs a fresh citation. Record each result under \`## Coding standards conformance\`.
-5. Find evidence for every requirement in the logs alone. Look for builder handoff reports, specialist reports (research findings, review reports, asset checklists), planner delegations, quoted test output, commits, PRs, and the deliverable's own messages. Use whichever of these the deliverable produces. \`met\` requires concrete evidence in the logs. The planner's claimed outcome is a claim, not evidence. Silence means \`unverified\`. A contradiction, or a log showing the requirement was not done, means \`unmet\`. Never state that tests passed unless a log reports it, or you ran the requested tests yourself.
+4c. Delivery reports. Read each report cited under \`## Delivery reports\` with \`chatroom document read --chatroom-id="<chatroom-id>" --role="verifier" --document-id "<documentId>" --expect-version "<n>"\`. Pass \`--expect-version <n>\` from the citation. Treat the report as that role's report, never as independent proof. Check each claim in it against the logs. Mark each requirement that rests on a missing or unreadable cited report \`unverified\`. Record each report under Scope and limits.
+5. Find evidence for every requirement in the logs alone. Look for builder handoff reports, specialist reports (research findings, review reports, asset checklists), planner delegations, cited delivery reports, quoted test output, commits, PRs, and the deliverable's own messages. Use whichever of these the deliverable produces. \`met\` requires concrete evidence in the logs. The planner's claimed outcome is a claim, not evidence. Silence means \`unverified\`. A contradiction, or a log showing the requirement was not done, means \`unmet\`. Never state that tests passed unless a log reports it, or you ran the requested tests yourself.
 6. Choose exactly one verdict from ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE: ACHIEVED only if every requirement and every user expectation is met. Use NOT_ACHIEVED if any requirement or user expectation is unmet. Use INCONCLUSIVE if none is unmet but any is unverified.
 7. Follow the injected \`<handoff-templates>\` verdict template exactly, in its order, and put the complete verdict in the document.
 8. Publish this as your \`review\` document BEFORE you run \`handoff\`, because publishing needs an active task. Publish it even when the request did not name one. Write the body below to a file and run:
@@ -10988,9 +11013,14 @@ Read the template with \`chatroom document view-template --kind coding-standards
 
 The user receives this concise reply template:
 
-Instructions (not part of the message): concise reply —
+Instructions (not part of the message): concise reply. Keep the structured detail in the delivery reports and cite them. Do not paste report sections, handoff XML, proofs, or placeholder text. Fill **Decisions and risks** from these sources. Use the specifier report sections: Key Technical Decisions, Key Tradeoffs, Deviations, Tech Debt Observed, Unresolved Decisions, and Manual steps. Take only \`[high]\` and \`[medium]\` tech debt. Use the builder report sections: Anomalies, Blockers / questions, and Notes for review. Use the verifier's Missing or unmet items and each specialist Escalation item. Use your own decisions when no report records one. Skip a section that does not exist. Write only the concise response the user should see in the opening paragraph.
 \`\`\`markdown
-<write only the concise response the user should see; do not add handoff XML sections, proofs, context evidence, or placeholder text>
+<the concise response the user should see: the outcome in plain conversational sentences>
+
+**Decisions and risks**
+- <one line per important decision or risk the user must know; write exactly \`None.\` when there are none>
+
+<optional: \`Full report: <documentId>@<version>\` for each delivery report, one per line>
 \`\`\`
 
 **Role class constraint:** Role class: review. Editing repository files is forbidden for this role class.

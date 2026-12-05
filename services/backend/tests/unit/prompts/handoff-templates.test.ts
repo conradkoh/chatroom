@@ -221,9 +221,14 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
 
       Handoff template \`planner\` → \`user\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
 
-      Instructions (not part of the message): concise reply —
+      Instructions (not part of the message): concise reply. Keep the structured detail in the delivery reports and cite them. Do not paste report sections, handoff XML, proofs, or placeholder text. Fill **Decisions and risks** from these sources. Use the specifier report sections: Key Technical Decisions, Key Tradeoffs, Deviations, Tech Debt Observed, Unresolved Decisions, and Manual steps. Take only \`[high]\` and \`[medium]\` tech debt. Use the builder report sections: Anomalies, Blockers / questions, and Notes for review. Use the verifier's Missing or unmet items and each specialist Escalation item. Use your own decisions when no report records one. Skip a section that does not exist. Write only the concise response the user should see in the opening paragraph.
       \`\`\`markdown
-      <write only the concise response the user should see; do not add handoff XML sections, proofs, context evidence, or placeholder text>
+      <the concise response the user should see: the outcome in plain conversational sentences>
+
+      **Decisions and risks**
+      - <one line per important decision or risk the user must know; write exactly \`None.\` when there are none>
+
+      <optional: \`Full report: <documentId>@<version>\` for each delivery report, one per line>
       \`\`\`"
     `);
   });
@@ -241,11 +246,23 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
 
       Handoff template \`builder\` → \`planner\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
 
+      Publish this as your \`note\` document BEFORE you run \`handoff\`, because publishing needs an active task. Publish it even when the request did not name one. Write the body below to a file and run:
+
+      \`\`\`bash
+      CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document publish --chatroom-id="000000000000010002chatroom_rooms" --role="builder" --kind note --from-file <path>
+      \`\`\`
+
+      It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document revise --chatroom-id="000000000000010002chatroom_rooms" --role="builder" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document view-template --kind note\` for the \`note\` template the publisher checks.
+
+      The document body — publish this, then cite its id. The planner reads it by id and never needs it repeated:
+
       Instructions (not part of the message): complete every section below. Do not omit sections, principles, or XML wrappers.
 
       When a section has no content, write exactly \`Not Applicable.\` — no explanation, no em-dash, no additional text.
 
       \`\`\`markdown
+      # Delivery report: <brief title>
+
       ## Summary
       <what was implemented or attempted, in plain terms>
 
@@ -295,9 +312,6 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
       - \`integration tests\` — <ran: command → result | not run: reason | not applicable: the brief's reason>
       - \`e2e\` — <ran: command → result | not run: reason | not applicable: the brief's reason>
 
-      ## Coding standards audit
-      Cite the applicable \`coding-standards-audit\` document as \`<documentId>@<version>\`, or write exactly \`Not Applicable.\` when this task plans or writes no code.
-
       ## Timing report
       <!-- REQUIRED. Record the wall-clock duration of each activity you performed, as m:ss or h:mm:ss. Measure with timestamps (for example \`date +%s\` before and after each step). Write \`not run\` for an activity you did not perform and \`not applicable\` when it does not apply to this brief. Do not omit a row. Typecheck and lint always run, so record their duration. If either cannot run, it is a blocker under \`## Blockers / questions\`, not a \`not run\` row. -->
       <!-- Ordering: sort the rows that have a duration by duration, descending, so the slowest activity is the first data row. Put each \`not run\` and \`not applicable\` row after the timed rows, in the order listed here. Keep \`Total\` as the last row. Replace the Other activity row with one row per other activity you performed, or with \`| Other activities | not applicable |\` when there were none. -->
@@ -328,6 +342,22 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
       ## Notes for review
       <!-- REQUIRED. List review notes, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
       <specific areas for planner to check; any test written at a seam other than the one the brief's \`## Test seams\` section named, and why>
+      \`\`\`
+
+      The handoff body — this is the whole message. The substance is in the document:
+
+      \`\`\`markdown
+      ## Summary
+      <the outcome in two or three conversational sentences: what was delivered or attempted, the verification result, and any blocker>
+
+      ## Document ids
+      - \`<documentId>@<version>\` — \`note\` — <what it governs for the planner>
+
+      ## Coding standards audit
+      Cite the applicable \`coding-standards-audit\` document as \`<documentId>@<version>\`, or write exactly \`Not Applicable.\` when this task plans or writes no code.
+
+      ## Escalation items
+      <each item that meets the escalation criteria, as it appears in the document's own question section; or \`None observed.\`>
       \`\`\`"
     `);
   });
@@ -597,9 +627,14 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
 
       Handoff template \`solo\` → \`user\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
 
-      Instructions (not part of the message): concise reply —
+      Instructions (not part of the message): concise reply. Keep the structured detail in the delivery reports and cite them. Do not paste report sections, handoff XML, proofs, or placeholder text. Fill **Decisions and risks** from these sources. Use the specifier report sections: Key Technical Decisions, Key Tradeoffs, Deviations, Tech Debt Observed, Unresolved Decisions, and Manual steps. Take only \`[high]\` and \`[medium]\` tech debt. Use the builder report sections: Anomalies, Blockers / questions, and Notes for review. Use the verifier's Missing or unmet items and each specialist Escalation item. Use your own decisions when no report records one. Skip a section that does not exist. Write only the concise response the user should see in the opening paragraph.
       \`\`\`markdown
-      <write only the concise response the user should see; do not add handoff XML sections, proofs, context evidence, or placeholder text>
+      <the concise response the user should see: the outcome in plain conversational sentences>
+
+      **Decisions and risks**
+      - <one line per important decision or risk the user must know; write exactly \`None.\` when there are none>
+
+      <optional: \`Full report: <documentId>@<version>\` for each delivery report, one per line>
       \`\`\`"
     `);
   });
@@ -612,7 +647,7 @@ describe('handoff-templates > concise user replies', () => {
   ] as const)('%s %s → user uses the concise reply', (teamId, fromRole) => {
     const template = getHandoffTemplate({ teamId, fromRole, toRole: 'user' });
     expect(template).toContain('Instructions (not part of the message): concise reply');
-    expect(template).toContain('write only the concise response the user should see');
+    expect(template).toContain('Write only the concise response the user should see');
     expect(template).not.toContain('<handoff-proofs>');
     expect(template).not.toContain('## Proof of Completion');
   });

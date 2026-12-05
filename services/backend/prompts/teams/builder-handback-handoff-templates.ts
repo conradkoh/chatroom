@@ -1,8 +1,15 @@
+import { getCliInvocation } from '../cli/command-surface';
+import {
+  getDocumentBodyIntro,
+  getDocumentHandoffBody,
+  getDocumentPublishGuidance,
+} from '../cli/document/guidance';
 import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
 import type { RoleGuidanceCommandParams } from '../cli/role-guidance/command';
 import { BUILDER_CODE_CHANGE_VERIFICATION_CONFIRMATION } from '../utils/code-change-verification';
 import { getCodingStandardsAuditCitationBlock } from '../utils/coding-standards-audit';
 import { getDelegationBriefDisclosureBlock } from '../utils/delegation-disclosure';
+import { DELIVERY_REPORT_TITLE_PREFIX } from '../utils/delivery-report';
 import { getFileReferenceProofOfCompletionExample } from '../utils/file-reference-guidance';
 import { getHandoffQualityPrinciplesSectionBlock } from '../utils/handoff-quality-principles';
 import {
@@ -55,15 +62,38 @@ ${getHandoffNotApplicableSectionComment(
 /** Returns the markdown handback template body the builder uses when returning work. */
 export function getBuilderHandbackTemplate(query: HandoffTemplateQuery): string {
   const recipientRole = query.toRole;
+  const cli =
+    query.cli ??
+    getCliInvocation({
+      surface: query.commandSurface ?? 'main',
+      convexUrl: undefined,
+    });
 
-  return getBuilderHandbackBody(
-    {
-      chatroomId: query.chatroomId,
-      role: query.role,
-      cli: query.cli,
-    },
-    recipientRole
-  );
+  return `${getDocumentPublishGuidance({
+    cli,
+    chatroomId: query.chatroomId,
+    role: 'builder',
+    kind: 'note',
+  })}
+
+${getDocumentBodyIntro('note', `The ${recipientRole}`)}
+
+${getBuilderHandbackBody(
+  {
+    chatroomId: query.chatroomId,
+    role: query.role,
+    cli,
+  },
+  recipientRole
+)}
+
+${getDocumentHandoffBody({
+  kind: 'note',
+  reader: `the ${recipientRole}`,
+  summaryPrompt:
+    'the outcome in two or three conversational sentences: what was delivered or attempted, the verification result, and any blocker',
+  auditCitation: getCodingStandardsAuditCitationBlock(),
+})}`;
 }
 
 /** Renders the handback body for a recipient role. */
@@ -74,6 +104,8 @@ function getBuilderHandbackBody(
   return `${getHandoffReportTemplateIntro()}
 
 \`\`\`markdown
+${DELIVERY_REPORT_TITLE_PREFIX}<brief title>
+
 ## Summary
 <what was implemented or attempted, in plain terms>
 
@@ -92,8 +124,6 @@ ${getFileReferenceProofOfCompletionExample()}
 ${BUILDER_CODE_CHANGE_VERIFICATION_CONFIRMATION}
 Record each kind below, in this order, with its command and result. Typecheck and lint always run: record their command and result only. If either cannot run, put the blocker under \`## Blockers / questions\` and do not write \`not run\` here. For every other kind, write \`not run: <reason>\` or \`not applicable: <the brief's reason>\`.
 ${VERIFICATION_KINDS.map(getVerificationKindResultLine).join('\n')}
-
-${getCodingStandardsAuditCitationBlock()}
 
 ${getTimingReportSection()}
 

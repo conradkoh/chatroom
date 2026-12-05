@@ -4,9 +4,19 @@
  * recipient callout and the title line.
  */
 
+import { getCliInvocation } from '../../../cli/command-surface';
+import {
+  getDocumentBodyIntro,
+  getDocumentHandoffBody,
+  getDocumentPublishGuidance,
+} from '../../../cli/document/guidance';
 import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 import { CODE_CHANGE_VERIFICATION_CONFIRMATION } from '../../../utils/code-change-verification';
 import { getCodingStandardsAuditRelayBlock } from '../../../utils/coding-standards-audit';
+import {
+  DELIVERY_REPORT_TITLE_PREFIX,
+  getDeliveryReportRelayBlock,
+} from '../../../utils/delivery-report';
 import { getFileReferenceProofOfCompletionExample } from '../../../utils/file-reference-guidance';
 import { getHandoffQualityPrinciplesSectionBlock } from '../../../utils/handoff-quality-principles';
 import {
@@ -26,9 +36,27 @@ import { getUnresolvedDecisionsSectionBlock } from '../../../utils/unresolved-de
  * without the entry-point verification workflow (`user`-facing reports own that).
  */
 export function getSpecifierCoordinatorCodeTemplate(query: HandoffTemplateQuery): string {
-  return `${getHandoffReportTemplateIntro()}
+  const cli =
+    query.cli ??
+    getCliInvocation({
+      surface: query.commandSurface ?? 'main',
+      convexUrl: undefined,
+    });
+
+  return `${getDocumentPublishGuidance({
+    cli,
+    chatroomId: query.chatroomId,
+    role: 'specifier',
+    kind: 'note',
+  })}
+
+${getDocumentBodyIntro('note', 'The coordinator')}
+
+${getHandoffReportTemplateIntro()}
 
 \`\`\`markdown
+${DELIVERY_REPORT_TITLE_PREFIX}<package title>
+
 ## Summary
 <what this package delivered, and why it ended where it did, in plain terms>
 
@@ -40,7 +68,7 @@ export function getSpecifierCoordinatorCodeTemplate(query: HandoffTemplateQuery)
 ${getRoleGuidanceDisclosureBlock({
   chatroomId: query.chatroomId,
   role: query.role,
-  cli: query.cli,
+  cli,
 })}
 
 ## What exists today
@@ -48,15 +76,13 @@ ${getHandoffNotApplicableSectionComment('Describe current state after this packa
 <current state after this package: what the user can now do, what is in place, how the system behaves>
 
 ## What this package delivered
-<builder handoff message id, commits, and files changed; for a partial or blocked report, state what did land>
+<builder delivery report citation, builder handoff message id, commits, and files changed; for a partial or blocked report, state what did land>
 
 ## Not delivered
 <requirements not met or not run, each with the file, the line where known, and the failing requirement. Add what you recommend the coordinator re-package; or \`None.\`>
 
 ## Verification run
 <the builder's reported results per verification kind, with command and result, plus your review; anything that did not run and why (blocked or early stop)>
-
-${getCodingStandardsAuditRelayBlock()}
 
 ## Plan phases
 Plan ID: <planId, or \`None\`>; Phases met: <Pn…>; Phases not met: <Pn…>
@@ -96,5 +122,14 @@ ${getHandoffNotApplicableSectionComment('List manual steps outside the system')}
 ## Notes for review
 ${getHandoffNotApplicableSectionComment('List review notes')}
 <areas for the coordinator or reviewer to inspect>
-\`\`\``;
+\`\`\`
+
+${getDocumentHandoffBody({
+  kind: 'note',
+  reader: 'the coordinator',
+  summaryPrompt:
+    'the delivery status (`delivered | partial | blocked`) with a one-line reason, then what the coordinator must act on, in conversational sentences',
+  relayBlock: getDeliveryReportRelayBlock(),
+  auditCitation: getCodingStandardsAuditRelayBlock(),
+})}`;
 }
