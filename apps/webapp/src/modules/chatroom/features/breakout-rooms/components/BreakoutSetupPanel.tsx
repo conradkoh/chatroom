@@ -345,7 +345,7 @@ function DaemonReport({ state, context }: { state: SetupState; context: Breakout
   return (
     <p
       data-testid="breakout-setup-daemon-message"
-      className="mt-1 line-clamp-3 break-words font-mono text-[10px] leading-4 text-chatroom-text-muted"
+      className="mt-1 whitespace-pre-wrap break-words font-mono text-[10px] leading-4 text-chatroom-text-muted"
     >
       Daemon report: {message}
     </p>

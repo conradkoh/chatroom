@@ -131,6 +131,20 @@ describe('BreakoutSetupPanel', () => {
     expect(screen.getByRole('button', { name: 'Restart room' })).toBeInTheDocument();
   });
 
+  it('shows the full daemon message and preserves its line breaks', () => {
+    const message = `${'A'.repeat(390)}\nRESTART-THE-ROOM-REMEDY`;
+    renderPanel({
+      lifecycle: 'failed',
+      displayStatus: 'failed',
+      lifecycleError: { code: 'BREAKOUT_IMAGE_UNAVAILABLE', message, occurredAt: 1 },
+    });
+
+    const report = screen.getByTestId('breakout-setup-daemon-message');
+    expect(report).toHaveTextContent('RESTART-THE-ROOM-REMEDY');
+    expect(report.textContent).toBe(`Daemon report: ${message}`);
+    expect(report).not.toHaveClass('line-clamp-3');
+  });
+
   it('shows the unconfigured provider command and refresh action', () => {
     renderPanel({
       lifecycle: 'failed',
