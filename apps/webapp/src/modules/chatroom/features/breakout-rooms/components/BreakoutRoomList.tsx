@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 
 import { BreakoutRoomListItem } from './BreakoutRoomListItem';
+import { useNow } from '../../machines/lib/useNow';
 import {
   restartDisabledReason,
   type BreakoutAvailability,
@@ -35,6 +36,7 @@ export function BreakoutRoomList({
   onRestart,
   onRetire,
 }: BreakoutRoomListProps) {
+  const now = useNow(15_000);
   const [activeIndex, setActiveIndex] = useState(() =>
     Math.max(
       0,
@@ -79,6 +81,7 @@ export function BreakoutRoomList({
           room={room}
           isCurrent={room.chatroomId === currentRoomId}
           restartDisabledReason={restartDisabledReason(room, availability)}
+          now={now}
           tabIndex={index === active ? 0 : -1}
           onFocus={() => setActiveIndex(index)}
           onOpen={() => onOpenRoom(room.chatroomId)}

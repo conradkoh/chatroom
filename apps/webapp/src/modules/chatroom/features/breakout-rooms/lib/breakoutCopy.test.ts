@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   blockedReasonCopy,
+  breakoutSetupHeadline,
   breakoutClaimLabel,
   breakoutErrorCode,
   cannotSendCopy,
@@ -14,6 +15,7 @@ import {
   dockerShortReason,
   featureNoticeCopy,
   lifecycleErrorCopy,
+  lifecycleErrorRemedy,
   LIFECYCLE_ERROR_FALLBACK,
   MACHINE_NOT_SEED_MACHINE_REASON,
   provisioningStepCopy,
@@ -21,6 +23,9 @@ import {
   restartErrorCopy,
   RESTART_ERROR_FALLBACK,
   retiredReasonCopy,
+  failedDuringStageCopy,
+  stageElapsedCopy,
+  stalledReasonCopy,
 } from './breakoutCopy';
 import type { BreakoutAvailability, BreakoutRoomRow } from './breakoutCopy';
 
@@ -156,6 +161,31 @@ describe('restartDisabledReason', () => {
   it('waits for availability', () => {
     expect(restartDisabledReason(roomRow(), undefined)).toBe(CHECKING_AVAILABILITY_REASON);
   });
+
+  it('subtracts a provisioning room from a full running cap', () => {
+    const full = availability({
+      canCreate: false,
+      blockedReason: 'running_cap_reached',
+      runningCount: 3,
+      runningCap: 3,
+    });
+    expect(
+      restartDisabledReason({ machineId: MACHINE, lifecycle: 'provisioning' }, full)
+    ).toBeNull();
+    expect(restartDisabledReason({ machineId: MACHINE, lifecycle: 'failed' }, full)).toBe(
+      blockedReasonCopy('running_cap_reached', {
+        machineName: MACHINE,
+        runningRoomNames: [],
+        runningCap: 3,
+      })
+    );
+    expect(
+      restartDisabledReason(
+        { machineId: MACHINE, lifecycle: 'provisioning' },
+        { ...full, runningCount: 4 }
+      )
+    ).not.toBeNull();
+  });
 });
 
 describe('cannotSendCopy', () => {
@@ -198,6 +228,89 @@ describe('lifecycleErrorCopy', () => {
     expect(lifecycleErrorCopy('BREAKOUT_GATEWAY_UNAVAILABLE')).toBe(LIFECYCLE_ERROR_FALLBACK);
     expect(lifecycleErrorCopy('SOMETHING_ELSE')).toBe(LIFECYCLE_ERROR_FALLBACK);
     expect(lifecycleErrorCopy(undefined)).toBe(LIFECYCLE_ERROR_FALLBACK);
+  });
+
+  it('shows actionable admission refusal copy', () => {
+    expect(lifecycleErrorCopy('BREAKOUT_DOCKER_NOT_READY')).toBe(
+      "Docker is not ready on the room's machine. Start Docker. Refresh the machine's capabilities. Restart the room."
+    );
+    expect(lifecycleErrorCopy('BREAKOUT_HARNESS_CREDENTIAL_MISSING')).toBe(
+      "The room has no stored harness credential. Run the command below on the room's machine. Refresh the machine's capabilities. Restart the room."
+    );
+    expect(lifecycleErrorCopy('BREAKOUT_RUNNING_CAP_REACHED')).toBe(
+      "The room's machine already runs its maximum number of breakout rooms. Stop or retire a room in the parent chatroom. Restart this room."
+    );
+  });
+});
+
+describe('setup copy', () => {
+  it('maps every lifecycle code to its remedy', () => {
+    expect([
+      lifecycleErrorRemedy('BREAKOUT_SEED_FAILED'),
+      lifecycleErrorRemedy('BREAKOUT_IMAGE_UNAVAILABLE'),
+      lifecycleErrorRemedy('BREAKOUT_CONTAINER_START_FAILED'),
+      lifecycleErrorRemedy('BREAKOUT_CONTAINER_NAME_CONFLICT'),
+      lifecycleErrorRemedy('BREAKOUT_GATEWAY_UNAVAILABLE'),
+      lifecycleErrorRemedy('BREAKOUT_DOCKER_NOT_READY'),
+      lifecycleErrorRemedy('BREAKOUT_HARNESS_CREDENTIAL_MISSING'),
+      lifecycleErrorRemedy('BREAKOUT_RUNNING_CAP_REACHED'),
+      lifecycleErrorRemedy(undefined),
+      lifecycleErrorRemedy('UNKNOWN'),
+    ]).toEqual([
+      'retry',
+      'check_image',
+      'retry',
+      'remove_container',
+      'retry',
+      'fix_docker',
+      'store_credential',
+      'free_capacity',
+      'retry',
+      'retry',
+    ]);
+    expect(lifecycleErrorCopy('BREAKOUT_DOCKER_NOT_READY')).not.toBe(LIFECYCLE_ERROR_FALLBACK);
+    expect(lifecycleErrorCopy('BREAKOUT_HARNESS_CREDENTIAL_MISSING')).not.toBe(
+      LIFECYCLE_ERROR_FALLBACK
+    );
+    expect(lifecycleErrorCopy('BREAKOUT_RUNNING_CAP_REACHED')).not.toBe(LIFECYCLE_ERROR_FALLBACK);
+  });
+
+  it('renders headline and failure-stage copy', () => {
+    expect(breakoutSetupHeadline('fix_docker')).toBe('Docker is not ready');
+    expect(breakoutSetupHeadline('store_credential')).toBe('A harness credential is missing');
+    expect(breakoutSetupHeadline('free_capacity')).toBe('The machine is at its room limit');
+    expect(breakoutSetupHeadline('check_image')).toBe('The runtime image is unavailable');
+    expect(breakoutSetupHeadline('remove_container')).toBe(
+      'A container name conflict blocks the room'
+    );
+    expect(breakoutSetupHeadline('retry')).toBe('The room failed to start');
+    expect(failedDuringStageCopy('seeding')).toBe('Failed while copying the workspace.');
+    expect(failedDuringStageCopy('pulling_image')).toBe('Failed while pulling the runtime image.');
+    expect(failedDuringStageCopy('starting_container')).toBe(
+      'Failed while starting the container.'
+    );
+    expect(failedDuringStageCopy(undefined)).toBe('Failed before setup started.');
+  });
+
+  it('formats elapsed time at boundaries', () => {
+    expect(stageElapsedCopy(9_000)).toBe('In this stage for a few seconds.');
+    expect(stageElapsedCopy(10_000)).toBe('In this stage for 10 seconds.');
+    expect(stageElapsedCopy(59_000)).toBe('In this stage for 59 seconds.');
+    expect(stageElapsedCopy(60_000)).toBe('In this stage for 1 minute.');
+    expect(stageElapsedCopy(119_000)).toBe('In this stage for 1 minute.');
+    expect(stageElapsedCopy(120_000)).toBe('In this stage for 2 minutes.');
+    expect(stageElapsedCopy(3_600_000)).toBe('In this stage for 1 hour.');
+    expect(stageElapsedCopy(7_200_000)).toBe('In this stage for 2 hours.');
+    expect(stageElapsedCopy(-1)).toBe('In this stage for a few seconds.');
+  });
+
+  it('explains pending and stepped stalls', () => {
+    expect(stalledReasonCopy(undefined, 'laptop-m2')).toBe(
+      'The daemon on laptop-m2 has not started the setup. Check that the daemon runs, then restart the room.'
+    );
+    expect(stalledReasonCopy('seeding', 'laptop-m2')).toBe(
+      'The room has not reported progress for longer than this stage allows. Restart the room to try again.'
+    );
   });
 });
 

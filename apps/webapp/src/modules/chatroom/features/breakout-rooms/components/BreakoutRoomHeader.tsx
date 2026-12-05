@@ -13,6 +13,7 @@ export interface BreakoutRoomHeaderProps {
   roomName: string;
   /** Provisioning step or lifecycle-error copy for the line under the status. */
   statusDetail?: string | null;
+  stalled: boolean;
   /** `retiredAt` from the retired summary; renders "retired 2d ago" when present. */
   retiredAt?: number | null;
   restartDisabledReason: string | null;
@@ -32,6 +33,7 @@ export function BreakoutRoomHeader({
   context,
   roomName,
   statusDetail,
+  stalled,
   retiredAt,
   restartDisabledReason,
   restartError,
@@ -41,11 +43,15 @@ export function BreakoutRoomHeader({
 }: BreakoutRoomHeaderProps) {
   const canRestart =
     !context.isReadOnly &&
-    (context.displayStatus === 'stopped' || context.displayStatus === 'failed');
+    (context.displayStatus === 'stopped' ||
+      context.displayStatus === 'failed' ||
+      (context.displayStatus === 'starting' && stalled));
   const detailClass =
     context.displayStatus === 'failed'
       ? 'text-chatroom-status-error'
-      : 'text-chatroom-text-secondary';
+      : stalled
+        ? 'text-chatroom-status-warning'
+        : 'text-chatroom-text-secondary';
 
   return (
     <div data-testid="breakout-room-header" className="flex min-w-0 flex-1 items-center gap-2">

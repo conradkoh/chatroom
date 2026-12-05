@@ -1,7 +1,6 @@
 // fallow-ignore-file unused-export
 // `cannotSendCopy` and `featureNoticeCopy` are consumed by the room composer and feature notices.
-// `lifecycleErrorCopy` and `provisioningStepCopy` stay exported for the room header's status
-// detail, which needs `lifecycleError`/`provisioningStep` on `BreakoutRoomContext` (not in PR 1).
+// The breakout setup panel, room header and parent list consume the shared lifecycle copy.
 /**
  * Every user-facing string the breakout rooms UI renders, plus the code → copy mapping.
  *
@@ -34,6 +33,13 @@ export type { BreakoutAvailability };
 export type BreakoutBlockedReason = NonNullable<BreakoutAvailability['blockedReason']>;
 export type BreakoutCannotSendReason = NonNullable<BreakoutRoomContext['cannotSendReason']>;
 export type BreakoutProvisioningStep = NonNullable<BreakoutRoomRow['provisioningStep']>;
+export type BreakoutLifecycleRemedy =
+  | 'fix_docker'
+  | 'store_credential'
+  | 'free_capacity'
+  | 'check_image'
+  | 'remove_container'
+  | 'retry';
 export type BreakoutFeatureNoticeKind = 'processes' | 'agentic';
 
 /** Deploy seed: the parent backlog item a new room is created from. */
@@ -131,12 +137,16 @@ export function createDisabledReason(availability: BreakoutAvailability): string
  */
 // fallow-ignore-next-line complexity
 export function restartDisabledReason(
-  room: BreakoutRoomRow,
+  room: Pick<BreakoutRoomRow, 'machineId' | 'lifecycle'>,
   availability: BreakoutAvailability | undefined
 ): string | null {
   if (availability === undefined) return CHECKING_AVAILABILITY_REASON;
 
-  if (availability.blockedReason !== 'active_cap_reached') {
+  const selfCountsAsRunning =
+    room.lifecycle === 'provisioning' &&
+    availability.blockedReason === 'running_cap_reached' &&
+    availability.runningCount - 1 < availability.runningCap;
+  if (availability.blockedReason !== 'active_cap_reached' && !selfCountsAsRunning) {
     const parentReason = createDisabledReason(availability);
     if (parentReason !== null) return parentReason;
   }
@@ -175,10 +185,83 @@ export function lifecycleErrorCopy(code: string | undefined): string {
       return 'The container did not start. Restart the room to try again.';
     case 'BREAKOUT_CONTAINER_NAME_CONFLICT':
       return "Another container already uses this room's name. Remove it in Docker, then restart the room.";
+    case 'BREAKOUT_DOCKER_NOT_READY':
+      return "Docker is not ready on the room's machine. Start Docker. Refresh the machine's capabilities. Restart the room.";
+    case 'BREAKOUT_HARNESS_CREDENTIAL_MISSING':
+      return "The room has no stored harness credential. Run the command below on the room's machine. Refresh the machine's capabilities. Restart the room.";
+    case 'BREAKOUT_RUNNING_CAP_REACHED':
+      return "The room's machine already runs its maximum number of breakout rooms. Stop or retire a room in the parent chatroom. Restart this room.";
     default:
       // `BREAKOUT_GATEWAY_UNAVAILABLE` and unknown codes deliberately use the default.
       return LIFECYCLE_ERROR_FALLBACK;
   }
+}
+
+// Keep each backend error code mapped in one closed remedy switch.
+// fallow-ignore-next-line complexity
+export function lifecycleErrorRemedy(code: string | undefined): BreakoutLifecycleRemedy {
+  switch (code) {
+    case 'BREAKOUT_DOCKER_NOT_READY':
+      return 'fix_docker';
+    case 'BREAKOUT_HARNESS_CREDENTIAL_MISSING':
+      return 'store_credential';
+    case 'BREAKOUT_RUNNING_CAP_REACHED':
+      return 'free_capacity';
+    case 'BREAKOUT_IMAGE_UNAVAILABLE':
+      return 'check_image';
+    case 'BREAKOUT_CONTAINER_NAME_CONFLICT':
+      return 'remove_container';
+    default:
+      return 'retry';
+  }
+}
+
+const BREAKOUT_SETUP_HEADLINES: Record<BreakoutLifecycleRemedy, string> = {
+  fix_docker: 'Docker is not ready',
+  store_credential: 'A harness credential is missing',
+  free_capacity: 'The machine is at its room limit',
+  check_image: 'The runtime image is unavailable',
+  remove_container: 'A container name conflict blocks the room',
+  retry: 'The room failed to start',
+};
+
+export function breakoutSetupHeadline(remedy: BreakoutLifecycleRemedy): string {
+  return BREAKOUT_SETUP_HEADLINES[remedy];
+}
+
+export function failedDuringStageCopy(step: BreakoutProvisioningStep | undefined): string {
+  switch (step) {
+    case 'seeding':
+      return 'Failed while copying the workspace.';
+    case 'pulling_image':
+      return 'Failed while pulling the runtime image.';
+    case 'starting_container':
+      return 'Failed while starting the container.';
+    default:
+      return 'Failed before setup started.';
+  }
+}
+
+// Keep the elapsed-time ranges explicit so copy boundaries stay reviewable.
+// fallow-ignore-next-line complexity
+export function stageElapsedCopy(elapsedMs: number): string {
+  const seconds = Math.max(0, Math.floor(elapsedMs / 1000));
+  if (seconds < 10) return 'In this stage for a few seconds.';
+  if (seconds < 60) return `In this stage for ${seconds} seconds.`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `In this stage for ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`;
+  const hours = Math.floor(minutes / 60);
+  return `In this stage for ${hours} ${hours === 1 ? 'hour' : 'hours'}.`;
+}
+
+export function stalledReasonCopy(
+  step: BreakoutProvisioningStep | undefined,
+  machineName: string
+): string {
+  if (step === undefined) {
+    return `The daemon on ${machineName} has not started the setup. Check that the daemon runs, then restart the room.`;
+  }
+  return 'The room has not reported progress for longer than this stage allows. Restart the room to try again.';
 }
 
 export function provisioningStepCopy(step: BreakoutProvisioningStep | undefined): string {

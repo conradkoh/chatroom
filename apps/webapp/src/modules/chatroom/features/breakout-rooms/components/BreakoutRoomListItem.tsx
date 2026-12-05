@@ -1,5 +1,6 @@
 'use client';
 
+import { isBreakoutProvisioningStalled } from '@workspace/backend/src/domain/entities/breakout-room';
 import { ChevronRight, RotateCw } from 'lucide-react';
 
 import { BREAKOUT_ROOM_ACTION_CLASS, BreakoutRoomActionsMenu } from './BreakoutRoomActionsMenu';
@@ -11,6 +12,7 @@ export interface BreakoutRoomListItemProps {
   room: BreakoutRoomRow;
   isCurrent: boolean;
   restartDisabledReason: string | null;
+  now: number;
   /** Roving tabindex owned by `BreakoutRoomList`; the list always passes 0 or -1. */
   tabIndex?: number;
   onFocus?: () => void;
@@ -25,13 +27,17 @@ export function BreakoutRoomListItem({
   room,
   isCurrent,
   restartDisabledReason,
+  now,
   tabIndex,
   onFocus,
   onOpen,
   onRestart,
   onRetire,
 }: BreakoutRoomListItemProps) {
-  const canRestart = room.lifecycle === 'stopped' || room.lifecycle === 'failed';
+  const canRestart =
+    room.lifecycle === 'stopped' ||
+    room.lifecycle === 'failed' ||
+    (room.lifecycle === 'provisioning' && isBreakoutProvisioningStalled(room, now));
 
   return (
     <li className={BREAKOUT_ROW_DIVIDER_CLASS}>
