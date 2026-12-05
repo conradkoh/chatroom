@@ -2,7 +2,7 @@
  * Document entity — the canonical kind vocabulary and author matrix for chatroom documents.
  *
  * A document is a `chatroom_artifacts` row with a typed `kind` (a PRD, a design,
- * research, a review, or a note). `plan` and `grounding` remain message types and
+ * research, a review, a note, or a coding standards audit). `plan` and `grounding` remain message types and
  * are only *read* through the same façade, which is why they appear in
  * DOCUMENT_READ_KINDS and not in DOCUMENT_KINDS.
  *
@@ -21,7 +21,15 @@ import { v } from 'convex/values';
 import { toLiteralValidators } from './_shared/v-literals-of';
 
 /** Publishable document kinds (stored in `chatroom_artifacts.kind`). */
-export const DOCUMENT_KINDS = ['prd', 'design', 'ux-design', 'research', 'review', 'note'] as const;
+export const DOCUMENT_KINDS = [
+  'prd',
+  'design',
+  'ux-design',
+  'research',
+  'review',
+  'note',
+  'coding-standards-audit',
+] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 
 /** Argument/schema validator derived from DOCUMENT_KINDS, with literal types preserved. */
@@ -42,6 +50,14 @@ export const DOCUMENT_AUTHORS: Record<DocumentKind, readonly string[]> = {
   research: ['researcher', 'triage'],
   review: ['reviewer', 'verifier'],
   note: [ANY_AGENT_ROLE],
+  'coding-standards-audit': [
+    'architect',
+    'prompt-engineer',
+    'planner',
+    'specifier',
+    'builder',
+    'solo',
+  ],
 };
 
 /** The kind a role publishes by default; roles with no owned kind publish `note`. */

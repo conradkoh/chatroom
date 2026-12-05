@@ -29,7 +29,7 @@ ${getInterRoleHandoffRule(cli)}
 5. Complete the design checklist for the recommended work. Decide the in-scope technical questions and cite the repository evidence. Keep the recommendation within the agreed request and repository patterns. Leave undecided product scope to the entry point.
 6. Surface a material scope/risk trade-off for the entry point to decide when a smaller or lower-assurance change meets the request. Describe its cost and risk as part of the baseline. Deliver one design.
 7. Use \`## Escalation items for the user\` for an ambiguous or insufficient request no specialist can settle from the available evidence. Use it also for a decision involving deletion, data loss, irreversible migration, an externally visible or production-affecting action, or spending money. Send the item to the entry point for routing.
-8. ${getDocumentPublishGuidance({ cli, role: 'architect', kind: 'design' })}
+8. ${getDocumentPublishGuidance({ cli, role: 'architect', kind: 'design' })} When the design plans code, publish a \`coding-standards-audit\` document before the design hand-back. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`. Write exactly \`Not Applicable.\` there when the design plans no code.
 
 9. Hand back to \`{ENTRY_POINT_ROLE}\` with the short body in the injected \`<handoff-templates>\` (Summary, Document ids, Escalation items). The document holds the substance and the handoff cites it; then stop:
 

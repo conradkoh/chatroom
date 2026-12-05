@@ -5,21 +5,14 @@
  * planner only.
  */
 
-import { getBuilderPlannerChatTemplate } from './builder-planner-chat';
 import { getBuilderPlannerCodeTemplate } from './builder-planner-code';
-import {
-  handoffTemplateByMode,
-  type BuiltinTeamRoleHandoffContract,
-} from '../../../cli/handoff-templates/contracts';
+import { type BuiltinTeamRoleHandoffContract } from '../../../cli/handoff-templates/contracts';
 
 export const duoBuilderHandoffContract = {
   role: 'builder',
   receivesFrom: ['planner'],
   returnsTo: ['planner'],
   outboundTemplates: {
-    planner: handoffTemplateByMode({
-      chat: getBuilderPlannerChatTemplate,
-      code: getBuilderPlannerCodeTemplate,
-    }),
+    planner: getBuilderPlannerCodeTemplate,
   },
 } as const satisfies BuiltinTeamRoleHandoffContract<'duo', 'builder'>;

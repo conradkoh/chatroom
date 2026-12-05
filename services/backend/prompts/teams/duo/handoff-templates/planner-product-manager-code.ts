@@ -1,6 +1,6 @@
 /**
- * Key: `duo:planner->product-manager@code` (bucket `code`).
- * Duo planner → product manager code-bucket body. Delegates to the shared body getter; the chat file re-exports this.
+ * Key: `duo:planner->product-manager`.
+ * Duo planner → product manager handoff body. Delegates to the shared body getter.
  */
 import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 import { getEntryPointToProductManagerHandoffTemplate } from '../../product-manager-handoff-templates';

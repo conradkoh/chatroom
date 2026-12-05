@@ -1,18 +1,6 @@
 /**
- * Proof of verification workflow for entry-point user handoffs.
- *
- * Entry-point agents (planner/solo) must read the latest page (the user's last
- * message and all work since) and the earlier pages a terse follow-up depends
- * on before handing off to the user — especially on long multi-phase tasks that
- * survive compaction.
- *
- * The verification workflow is rolled up INTO the Proof of Completion section
- * (not a separate `## Proof of Verification` heading), so the agent answers
- * "was the goal met?" once, with requirement-by-requirement evidence.
- *
- * It also discloses the verifier review: the command the entry point sent to
- * request the verifier verdict, and the requirement to check that verdict
- * before delivering to the user. This too lives inside Proof of Completion.
+ * Builds message-history command lines (`messages pages`, `messages download`)
+ * and the verifier review disclosure block that prompts share.
  */
 
 import { cliCommand } from '../cli/command-surface';
@@ -58,9 +46,6 @@ export function messagesDownloadCommand(params: ProofOfVerificationDownloadParam
   return cliCommand(cli, 'messages', `download ${flags.join(' ')}`);
 }
 
-const PROOF_OF_VERIFICATION_CHECKBOX =
-  "- [ ] I confirm I verified the user's full request: reviewed the latest page (the user's last message and all work since), reviewed earlier pages when the latest was a terse follow-up, and validated every requirement below before this handoff";
-
 const VERIFIER_REVIEW_CHECKBOX =
   "- [ ] I checked the verifier verdict for this task: its user message id is the user's current last message, it is round 1 or 2 (maximum 2), and the verdict is `ACHIEVED` — or every unmet item is listed under Unresolved / action required";
 
@@ -93,27 +78,4 @@ ${VERIFIER_REVIEW_CHECKBOX}
 - Verifier request message id: <id of your verifier handoff> · Round: <1 | 2>
 - Verdict message id: <id of the verifier's verdict handoff> · Verdict user message id: <id> (must equal the current last user message)
 - Verdict gaps (only if not ACHIEVED): <each unmet item, or \`None.\`>`;
-}
-
-/** HTML comment with the entry-point proof-of-completion workflow commands. */
-function getProofOfVerificationComment(params: ProofOfVerificationParams = {}): string {
-  const pagesCmd = messagesPagesCommand(params);
-  const downloadCmd = messagesDownloadCommand(params);
-  const earlierCmd = messagesDownloadCommand({ ...params, before: 1 });
-  return `<!-- Entry-point proof-of-completion workflow — run before filling this section:
-1. \`${downloadCmd}\` — download the latest page: the user's last message and all work since; read handoffs and goals
-2. If the user's last message was terse (e.g. "do it", "raise a PR"), run \`${pagesCmd}\` and download the earlier page with \`${earlierCmd}\`
-3. Validate commits/PRs against ALL requirements — not just the last slice. Incomplete → rework; do NOT hand off to user.
-Then: \`${downloadCmd}\` (re-check the latest page before handing off) -->`;
-}
-
-/**
- * Entry-point Proof of Completion extension: verification workflow comment +
- * verification checkbox + verifier-review disclosure. Rendered INSIDE Proof of
- * Completion (not a separate `## Proof of Verification` section).
- */
-export function getEntryPointProofOfCompletionVerificationBlock(
-  params: ProofOfVerificationParams = {}
-): string {
-  return `${getProofOfVerificationComment(params)}\n${PROOF_OF_VERIFICATION_CHECKBOX}\n${getVerifierReviewDisclosureBlock(params)}`;
 }

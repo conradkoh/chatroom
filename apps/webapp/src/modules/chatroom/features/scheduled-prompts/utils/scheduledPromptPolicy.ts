@@ -1,13 +1,11 @@
 import type { Doc } from '@workspace/backend/convex/_generated/dataModel';
-import type { ConversationMode } from '@workspace/shared/domain/conversation-mode';
 import {
   normalizeTaskEnvelope,
   type TaskSessionPolicy,
 } from '@workspace/shared/domain/task-envelope';
 
-/** The two user-facing delivery toggles a scheduled prompt is created or edited with. */
+/** The session-policy control on a scheduled prompt. */
 export interface ScheduledPromptPolicy {
-  conversationMode: ConversationMode;
   sessionPolicy: TaskSessionPolicy;
 }
 
@@ -16,14 +14,12 @@ export interface ScheduledPromptPolicy {
  * server's create default (services/backend/convex/scheduledPrompts.ts `create`).
  */
 export const DEFAULT_SCHEDULED_PROMPT_POLICY: ScheduledPromptPolicy = {
-  conversationMode: 'code',
   sessionPolicy: 'new',
 };
 
 /**
- * Effective policy of a stored row. Rows without an envelope (created before the
- * policy existed) fire as code + new session, mirroring `effectiveEnvelope` in
- * services/backend/convex/scheduledPrompts.ts.
+ * Effective session policy of a stored row. Rows without an envelope start a new
+ * session when they fire, as `effectiveEnvelope` does in scheduledPrompts.ts.
  */
 export function scheduledPromptPolicy(
   row: Pick<Doc<'chatroom_scheduledPrompts'>, 'taskEnvelope'>
@@ -32,14 +28,12 @@ export function scheduledPromptPolicy(
     taskEnvelope: row.taskEnvelope,
     startInNewSession: true,
   });
-  return { conversationMode: envelope.conversationMode, sessionPolicy: envelope.sessionPolicy };
+  return { sessionPolicy: envelope.sessionPolicy };
 }
 
-/** Read-only summary shown next to the toggles and on cards, e.g. "New session · Code". */
+/** Read-only session summary shown on scheduled prompt cards. */
 export function formatScheduledPromptPolicy(policy: ScheduledPromptPolicy): string {
-  const session = policy.sessionPolicy === 'new' ? 'New session' : 'Existing session';
-  const mode = policy.conversationMode === 'chat' ? 'Chat' : 'Code';
-  return `${session} · ${mode}`;
+  return policy.sessionPolicy === 'new' ? 'New session' : 'Existing session';
 }
 
 /**
@@ -51,9 +45,6 @@ export function changedPolicyFields(
   to: ScheduledPromptPolicy
 ): Partial<ScheduledPromptPolicy> {
   return {
-    ...(to.conversationMode !== from.conversationMode
-      ? { conversationMode: to.conversationMode }
-      : {}),
     ...(to.sessionPolicy !== from.sessionPolicy ? { sessionPolicy: to.sessionPolicy } : {}),
   };
 }

@@ -2,7 +2,6 @@
 
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import type { ConversationMode } from '@workspace/shared/domain/conversation-mode';
 import { createTaskEnvelope } from '@workspace/shared/domain/task-envelope';
 import { useSessionMutation } from 'convex-helpers/react/sessions';
 import { AlertTriangle, ArrowUp, Paperclip, X } from 'lucide-react';
@@ -38,7 +37,6 @@ import { ComposerAccessoryButton } from './shared/ComposerAccessoryButton';
 import { composerAccessoryRowClassName } from './shared/composerAccessoryButtonStyles';
 import { requestScheduledPrompt } from '../features/scheduled-prompts/stores/scheduledPromptComposerStore';
 import { useChatInputFileDrop } from '../hooks/useChatInputFileDrop';
-import { useConversationMode } from '../hooks/useConversationMode';
 import { useFileReferenceAutocomplete } from '../hooks/useFileReferenceAutocomplete';
 import { useStartInNewSessionPreference } from '../hooks/useStartInNewSessionPreference';
 import { takePendingComposerFocus } from '../utils/pendingComposerFocus';
@@ -196,7 +194,6 @@ interface SendFlowArgs {
   chatroomId: string;
   startInNewSession: boolean;
   setStartInNewSession: (value: boolean) => void;
-  conversationMode: ConversationMode;
   snippetAttachments: { id: string; fileSource: string; selectedContent: string }[];
   attachedTasks: { id: string }[];
   attachedBacklogItems: { id: string }[];
@@ -217,7 +214,6 @@ async function runSendFlow({
   chatroomId,
   startInNewSession,
   setStartInNewSession,
-  conversationMode,
   snippetAttachments,
   attachedTasks,
   attachedBacklogItems,
@@ -239,12 +235,7 @@ async function runSendFlow({
       fileSource: s.fileSource,
       selectedContent: s.selectedContent,
     }));
-    // Compat: startInNewSession and conversationMode remain provider/context
-    // inputs, but are submitted once as a single canonical TaskEnvelopeV1. The
-    // backend explicit envelope is authoritative; no independent scalar policy
-    // fields are sent.
     const taskEnvelope = createTaskEnvelope({
-      conversationMode,
       sessionPolicy: startInNewSession ? 'new' : 'continue',
     });
     await (sendMessage as (args: Record<string, unknown>) => Promise<unknown>)({
@@ -305,7 +296,6 @@ export function MessageInput({
   onUploadComplete,
 }: MessageInputProps) {
   const { startInNewSession, setStartInNewSession } = useStartInNewSessionPreference();
-  const { mode: conversationMode } = useConversationMode();
   const draftKey = `chatroom-draft:${chatroomId}`;
   const [message, setMessage] = useState(() => {
     if (typeof window === 'undefined') return '';
@@ -486,7 +476,6 @@ export function MessageInput({
         chatroomId,
         startInNewSession,
         setStartInNewSession,
-        conversationMode,
         snippetAttachments,
         attachedTasks,
         attachedBacklogItems,
@@ -505,7 +494,6 @@ export function MessageInput({
       sending,
       sendMessage,
       chatroomId,
-      conversationMode,
       attachedTasks,
       attachedBacklogItems,
       attachedMessages,
@@ -586,15 +574,14 @@ export function MessageInput({
       {
         prompt: message.trim(),
         hasAttachments,
-        // Schedule with the same toggles a plain Send would use right now.
-        policy: { conversationMode, sessionPolicy: startInNewSession ? 'new' : 'continue' },
+        policy: { sessionPolicy: startInNewSession ? 'new' : 'continue' },
       },
       () => {
         setMessage('');
         setSendError(null);
       }
     );
-  }, [canSend, message, hasAttachments, conversationMode, startInNewSession]);
+  }, [canSend, message, hasAttachments, startInNewSession]);
 
   /** Open the one-item schedule menu, remembering where focus came from. */
   const openScheduleMenu = useCallback(() => {

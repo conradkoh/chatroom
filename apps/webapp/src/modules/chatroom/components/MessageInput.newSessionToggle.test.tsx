@@ -102,15 +102,15 @@ vi.mock('../workspace/files/workspaceFileTreeAutocompleteVisible', () => ({
 
 const NEW_SESSION_ENVELOPE = {
   version: 1,
-  conversationMode: 'code',
+  conversationMode: 'chat',
   sessionPolicy: 'new',
-  handoffWorkflow: { preset: 'team', phase: 'entry' },
+  handoffWorkflow: { preset: 'direct', phase: 'entry' },
 };
 const CONTINUE_ENVELOPE = {
   version: 1,
-  conversationMode: 'code',
+  conversationMode: 'chat',
   sessionPolicy: 'continue',
-  handoffWorkflow: { preset: 'team', phase: 'entry' },
+  handoffWorkflow: { preset: 'direct', phase: 'entry' },
 };
 
 function renderComposer() {

@@ -1,6 +1,6 @@
 /**
- * Key: `trio:coordinator->uiux-engineer@code` (bucket `code`).
- * Trio coordinator → UI/UX engineer code-bucket body. Delegates to the shared body getter; the chat file re-exports this.
+ * Key: `trio:coordinator->uiux-engineer`.
+ * Trio coordinator → UI/UX engineer handoff body. Delegates to the shared body getter.
  */
 import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 import { getEntryPointToUiuxEngineerHandoffTemplate } from '../../uiux-engineer-handoff-templates';

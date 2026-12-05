@@ -232,7 +232,6 @@ describe('ScheduledPromptsSidebarSection', () => {
     const row = firstRow();
 
     fireEvent.click(within(row).getByRole('button', { name: 'Start in new session' }));
-    fireEvent.click(within(row).getByRole('button', { name: 'Mode: Code' }));
     fireEvent.click(within(row).getByRole('button', { name: 'Delete' }));
 
     expect(screen.queryByText('Trigger history')).toBeNull();

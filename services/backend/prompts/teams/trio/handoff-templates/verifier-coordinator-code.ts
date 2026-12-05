@@ -1,6 +1,6 @@
 /**
- * Key: `trio:verifier->coordinator@code` (bucket `code`).
- * Trio verifier → coordinator code-bucket body. Delegates to the shared body getter; the chat file re-exports this.
+ * Key: `trio:verifier->coordinator`.
+ * Trio verifier → coordinator handoff body. Delegates to the shared body getter.
  */
 import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 import { getVerifierToEntryPointHandoffTemplate } from '../../verifier-handoff-templates';

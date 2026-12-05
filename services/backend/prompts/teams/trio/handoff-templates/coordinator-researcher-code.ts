@@ -1,6 +1,6 @@
 /**
- * Key: `trio:coordinator->researcher@code` (bucket `code`).
- * Trio coordinator → researcher code-bucket body. Delegates to the shared body getter; the chat file re-exports this.
+ * Key: `trio:coordinator->researcher`.
+ * Trio coordinator → researcher handoff body. Delegates to the shared body getter.
  */
 import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 import { getEntryPointToResearcherHandoffTemplate } from '../../researcher-handoff-templates';

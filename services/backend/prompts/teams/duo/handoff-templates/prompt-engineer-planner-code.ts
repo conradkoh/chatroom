@@ -1,6 +1,6 @@
 /**
- * Key: `duo:prompt-engineer->planner@code` (bucket `code`).
- * Duo prompt-engineer → planner code-bucket body. Delegates to the shared body getter; the chat file re-exports this.
+ * Key: `duo:prompt-engineer->planner`.
+ * Duo prompt-engineer → planner handoff body. Delegates to the shared body getter.
  */
 import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 import { getPromptEngineerToEntryPointHandoffTemplate } from '../../prompt-engineer-handoff-templates';

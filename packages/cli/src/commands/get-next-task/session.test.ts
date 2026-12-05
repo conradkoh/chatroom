@@ -731,17 +731,15 @@ describe('prompt record capture', () => {
       convexUrl: 'http://test:3210',
       commandSurface: 'main',
       teamId: 'trio',
-      conversationMode: 'chat',
       task: { _id: 'task_123', content: 'Implement the prompt snapshot viewer' },
       message: { _id: 'msg_456', senderRole: 'coordinator', content: 'Please implement it' },
       isEntryPoint: false,
       availableHandoffTargets: ['coordinator', 'user'],
     });
 
-    // A chat-mode CLI delivery inlines the recipient's handoff templates *and* names the
-    // `view-template` discovery command, so the stored snapshot carries both.
+    // Delivery inlines the recipient's pair templates, and the stored snapshot keeps them.
     expect(fullCliOutput).toContain('### Handoff template `builder` → `specifier`');
-    expect(fullCliOutput).toContain('handoff view-template');
+    expect(fullCliOutput).not.toMatch(/chatroom handoff view-template[^\n]*--mode/);
 
     const { params } = await deliver({
       fullCliOutput,

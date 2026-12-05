@@ -165,7 +165,7 @@ describe('readOneDocument', () => {
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(stderr()).toContain('doc_missing');
     expect(stderr()).toContain(
-      'Accepted kinds: prd, design, ux-design, research, review, note, plan, grounding'
+      'Accepted kinds: prd, design, ux-design, research, review, note, coding-standards-audit, plan, grounding'
     );
   });
 

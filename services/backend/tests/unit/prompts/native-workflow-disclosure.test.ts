@@ -216,8 +216,8 @@ describe('Native task delivery — single-handoff and cross-reference rules', ()
   });
 });
 
-describe('Native task delivery — Chat mode eager template matrix', () => {
-  test('duo planner chat entry-point user keeps base templates without enhancer-specific injection', () => {
+describe('Native task delivery — one eager template per pair', () => {
+  test('duo planner keeps concise user reply and builder handoff', () => {
     const output = generateNativeTaskDeliveryOutput({
       chatroomId: CHATROOM_ID,
       role: 'planner',
@@ -227,24 +227,23 @@ describe('Native task delivery — Chat mode eager template matrix', () => {
       message: { _id: 'msg-id', senderRole: 'user' },
       availableHandoffTargets: ['builder', 'user'],
       isEntryPoint: true,
-      conversationMode: 'chat',
     });
 
     // Eager templates keep the full duo planner base (user + builder)
     expect(output).toContain('<handoff-templates>');
     expect(output).toContain('### Handoff template `planner` → `user`');
     expect(output).toContain('### Handoff template `planner` → `builder`');
-    // No enhancer-specific template is injected in Chat or any other mode.
+    // No enhancer-specific template is injected.
     expect(output).not.toContain('### Handoff template `planner` → `enhancer`');
     // Alternate handoff targets remain advertised
     expect(output).toContain('<handoffs>');
     expect(output).toContain('**builder**');
-    // Chat-mode guidance
-    expect(output).toContain('<chat-mode>');
-    expect(output).not.toContain('Do not run `chatroom context read`');
+    expect(output).toContain('concise response the user should see');
+    expect(output).not.toContain('<chat-mode>');
+    expect(output).not.toMatch(/--mode(?:\s|=|\")/);
   });
 
-  test('solo chat entry-point user keeps base templates and advertises architect and UI/UX engineer roles', () => {
+  test('solo keeps concise user reply and advertises architect and UI/UX engineer roles', () => {
     const output = generateNativeTaskDeliveryOutput({
       chatroomId: CHATROOM_ID,
       role: 'solo',
@@ -254,7 +253,6 @@ describe('Native task delivery — Chat mode eager template matrix', () => {
       message: { _id: 'msg-id', senderRole: 'user' },
       availableHandoffTargets: ['user', 'architect', 'uiux-engineer'],
       isEntryPoint: true,
-      conversationMode: 'chat',
     });
 
     expect(output).toContain('<handoff-templates>');
@@ -266,6 +264,7 @@ describe('Native task delivery — Chat mode eager template matrix', () => {
     expect(output).toContain('**architect**');
     expect(output).toContain('**uiux-engineer**');
     expect(output).not.toContain('enhancer');
-    expect(output).toContain('<chat-mode>');
+    expect(output).toContain('concise response the user should see');
+    expect(output).not.toContain('<chat-mode>');
   });
 });

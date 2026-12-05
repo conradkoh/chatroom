@@ -10,9 +10,8 @@ const trioPairs = listHandoffTemplatePairs('trio').filter(
   (pair) => NON_SPECIALIST_ROLES.has(pair.fromRole) && NON_SPECIALIST_ROLES.has(pair.toRole)
 );
 
-function render(pair: (typeof trioPairs)[number], conversationMode: 'code' | 'chat'): string {
+function render(pair: (typeof trioPairs)[number]): string {
   const template = renderHandoffTemplate(pair, {
-    conversationMode,
     chatroomId: 'test-chatroom-id',
   });
   if (!template) {
@@ -29,7 +28,6 @@ function renderAny(teamId: 'duo' | 'solo' | 'trio', fromRole: string, toRole: st
     throw new Error(`no handoff template pair for ${teamId}:${fromRole}->${toRole}`);
   }
   const template = renderHandoffTemplate(pair, {
-    conversationMode: 'code',
     chatroomId: 'test-chatroom-id',
   });
   if (!template) {
@@ -39,7 +37,7 @@ function renderAny(teamId: 'duo' | 'solo' | 'trio', fromRole: string, toRole: st
 }
 
 /** Renders the specifier→coordinator body through the contract getter itself. */
-function renderSpecifierToCoordinator(conversationMode: 'code' | 'chat'): string {
+function renderSpecifierToCoordinator(): string {
   const getter = trioSpecifierHandoffContract.outboundTemplates.coordinator;
   const body = getter?.({
     fromRole: 'specifier',
@@ -47,7 +45,6 @@ function renderSpecifierToCoordinator(conversationMode: 'code' | 'chat'): string
     teamId: 'trio',
     role: 'specifier',
     chatroomId: 'test-chatroom-id',
-    conversationMode,
   });
   if (!body) {
     throw new Error('no specifier->coordinator handoff template');
@@ -56,14 +53,14 @@ function renderSpecifierToCoordinator(conversationMode: 'code' | 'chat'): string
 }
 
 describe('trio handoff template snapshots', () => {
-  test.each(['code', 'chat'] as const)('trio non-specialist pairs (%s)', (mode) => {
+  test('trio non-specialist pairs', () => {
     for (const pair of trioPairs) {
-      expect(render(pair, mode)).toMatchSnapshot(`${pair.fromRole}->${pair.toRole}`);
+      expect(render(pair)).toMatchSnapshot(`${pair.fromRole}->${pair.toRole}`);
     }
   });
 
   test('specifier → coordinator code report covers the package and its plan phases', () => {
-    const body = renderSpecifierToCoordinator('code');
+    const body = renderSpecifierToCoordinator();
 
     const headings = [
       '## Summary',
@@ -110,7 +107,7 @@ describe('trio handoff template snapshots', () => {
   });
 
   test('plan phases: specifier → coordinator report states the plan and its phases', () => {
-    const body = renderSpecifierToCoordinator('code');
+    const body = renderSpecifierToCoordinator();
 
     expect(body).toContain('## Plan phases');
     expect(body).toContain('Phases met: <Pn…>');
@@ -144,20 +141,18 @@ describe('trio handoff template snapshots', () => {
     );
   });
 
-  test('specifier → coordinator chat reply is a short body, not the report', () => {
-    const body = renderSpecifierToCoordinator('chat');
+  test('specifier → coordinator uses the package status and plan phases', () => {
+    const body = renderSpecifierToCoordinator();
 
-    expect(body).not.toContain('## ');
-    expect(body).not.toContain('Proof of Principles');
-    expect(body).not.toContain('handoff-proofs');
-    expect(body).not.toContain('Template Disclosure Confirmation');
+    expect(body).toContain('## Plan phases');
+    expect(body).toContain('Phases met: <Pn…>');
   });
 
   test('specifier → builder brief defers open questions to the coordinator', () => {
     const specifierToBuilder = trioPairs.find(
       (pair) => pair.fromRole === 'specifier' && pair.toRole === 'builder'
     )!;
-    const body = render(specifierToBuilder, 'code');
+    const body = render(specifierToBuilder);
     expect(body).toContain('hand back to `coordinator` with the open question');
     expect(body).toContain('## Shared contracts (specifier-owned)');
   });
@@ -166,13 +161,12 @@ describe('trio handoff template snapshots', () => {
     const specifierToBuilder = trioPairs.find(
       (pair) => pair.fromRole === 'specifier' && pair.toRole === 'builder'
     )!;
-    expect(render(specifierToBuilder, 'code')).toContain('## Verification flags');
+    expect(render(specifierToBuilder)).toContain('## Verification flags');
 
     const duoPlannerToBuilder = listHandoffTemplatePairs('duo').find(
       (pair) => pair.fromRole === 'planner' && pair.toRole === 'builder'
     )!;
     const duoBody = renderHandoffTemplate(duoPlannerToBuilder, {
-      conversationMode: 'code',
       chatroomId: 'test-chatroom-id',
     });
     expect(duoBody).toBeTruthy();
@@ -185,7 +179,7 @@ describe('trio handoff template snapshots', () => {
     const coordinatorToSpecifier = trioPairs.find(
       (pair) => pair.fromRole === 'coordinator' && pair.toRole === 'specifier'
     )!;
-    const body = render(coordinatorToSpecifier, 'code');
+    const body = render(coordinatorToSpecifier);
     expect(body).toContain('## Documents');
     expect(body).toContain('## Behaviour changes and pinned tests');
     expect(body).toContain('omit this section entirely when the task has no plan');
@@ -231,7 +225,7 @@ describe('trio handoff template snapshots', () => {
     const builderToSpecifier = trioPairs.find(
       (pair) => pair.fromRole === 'builder' && pair.toRole === 'specifier'
     )!;
-    const body = render(builderToSpecifier, 'code');
+    const body = render(builderToSpecifier);
     expect(body).toContain('<anything needing specifier decision>');
     expect(body).toContain('from the specifier handoff you received');
     expect(body).not.toContain('planner handoff');

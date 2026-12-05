@@ -10,8 +10,6 @@
  * and each heading names the exact sender → recipient pair.
  */
 
-import type { ConversationMode } from '@workspace/shared/domain/conversation-mode';
-
 import type { CommandSurface } from '../cli/command-surface';
 import {
   listHandoffTemplatePairs,
@@ -42,7 +40,6 @@ function renderNativeDeliveryTemplateBlock(
     chatroomId?: string | undefined;
     cli?: string | undefined;
     commandSurface?: CommandSurface | undefined;
-    conversationMode?: ConversationMode | undefined;
   },
   pair: HandoffTemplatePair
 ): string[] | null {
@@ -51,7 +48,6 @@ function renderNativeDeliveryTemplateBlock(
     chatroomId: params.chatroomId,
     cli: params.cli,
     commandSurface: params.commandSurface,
-    conversationMode: params.conversationMode,
   });
   if (!template) return null;
   return [formatDeliveredHandoffTemplateHeading(pair), template, ''];
@@ -65,7 +61,6 @@ export function appendNativeDeliveryHandoffTemplates(
     chatroomId?: string | undefined;
     cli?: string | undefined;
     commandSurface?: CommandSurface | undefined;
-    conversationMode?: ConversationMode | undefined;
     isEntryPoint?: boolean | undefined;
     senderRole?: string | undefined;
   }
@@ -78,7 +73,6 @@ export function appendNativeDeliveryHandoffTemplates(
           chatroomId: params.chatroomId,
           cli: params.cli,
           commandSurface: params.commandSurface,
-          conversationMode: params.conversationMode,
         },
         pair
       ) ?? []

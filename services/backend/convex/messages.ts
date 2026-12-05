@@ -23,7 +23,6 @@ import { retireEnhancedTaskEnvelope } from './lib/enhancedModeRetirement';
 import { buildTaskDeliveryPrompt } from './lib/taskDeliveryPrompt';
 import {
   normalizePersistedTaskEnvelope,
-  resolvePersistedModePolicy,
   taskEnvelopeV1Validator,
   type PersistedTaskEnvelopeV1,
 } from './lib/taskEnvelope';
@@ -391,7 +390,6 @@ async function _sendMessageHandler(
       fromRole: args.senderRole,
       targetRole: assignedTo,
       // This legacy path has no sender snapshot, so it renders the manual command view.
-      conversationMode: args.taskEnvelope?.conversationMode ?? args.conversationMode ?? 'code',
       senderHarness: undefined,
     });
   }
@@ -583,7 +581,6 @@ async function captureGoverningTemplate(
     messageId: Id<'chatroom_messages'>;
     fromRole: string;
     targetRole: string;
-    conversationMode: ConversationMode;
     senderHarness: AgentHarness | undefined;
   }
 ): Promise<void> {
@@ -607,7 +604,6 @@ async function captureGoverningTemplate(
         fromRole: input.fromRole,
         targetRole: input.targetRole,
         ...(input.chatroom.teamId !== undefined ? { teamId: input.chatroom.teamId } : {}),
-        mode: input.conversationMode,
         nativeIntegration: isNativeHarness(input.senderHarness),
         cli: getCliInvocation({
           surface: commandSurface,
@@ -1039,8 +1035,6 @@ export async function runHandoffHandler(
       messageId,
       fromRole: args.senderRole,
       targetRole: args.targetRole,
-      // The sender's own task mode, exactly as delivery resolves it.
-      conversationMode: sourceTask ? resolvePersistedModePolicy(sourceTask) : 'code',
       // Write-time sender snapshot first, then the sender config this handler already loaded.
       senderHarness:
         senderAgent?.harness ??

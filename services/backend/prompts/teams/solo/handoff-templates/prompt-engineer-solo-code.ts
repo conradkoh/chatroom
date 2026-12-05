@@ -1,6 +1,6 @@
 /**
- * Key: `solo:prompt-engineer->solo@code` (bucket `code`).
- * Solo prompt-engineer → solo code-bucket body. Delegates to the shared body getter; the chat file re-exports this.
+ * Key: `solo:prompt-engineer->solo`.
+ * Solo prompt-engineer → solo handoff body. Delegates to the shared body getter.
  */
 import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 import { getPromptEngineerToEntryPointHandoffTemplate } from '../../prompt-engineer-handoff-templates';

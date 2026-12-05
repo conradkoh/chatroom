@@ -1,6 +1,6 @@
 /**
- * Key: `solo:architect->solo@code` (bucket `code`).
- * Solo architect → solo code-bucket body. Delegates to the shared body getter; the chat file re-exports this.
+ * Key: `solo:architect->solo`.
+ * Solo architect → solo handoff body. Delegates to the shared body getter.
  */
 import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 import { getArchitectToEntryPointHandoffTemplate } from '../../architect-handoff-templates';

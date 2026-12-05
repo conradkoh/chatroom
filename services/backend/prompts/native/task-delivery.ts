@@ -7,11 +7,9 @@
  */
 
 import {
-  getNativeChatTaskStartedPrompt,
   getNativeTaskStartedPrompt,
   getNativeTaskStartedPromptForHandoffRecipient,
 } from './task-started-content';
-import { isChatModeEntryPointUserTask } from '../task-delivery/chat-mode-policy';
 import {
   appendTaskDeliveryHandoffSections,
   type TaskDeliveryParams,
@@ -22,31 +20,18 @@ export type NativeTaskDeliveryParams = TaskDeliveryParams;
 
 // fallow-ignore-next-line complexity
 function resolveNativeTaskIntakeContent(
-  params: Pick<NativeTaskDeliveryParams, 'isEntryPoint' | 'message' | 'conversationMode'>
+  params: Pick<NativeTaskDeliveryParams, 'isEntryPoint'>
 ): string {
-  const { isEntryPoint, message, conversationMode } = params;
+  const { isEntryPoint } = params;
   if (!isEntryPoint) {
     return getNativeTaskStartedPromptForHandoffRecipient();
-  }
-  // Chat-mode entry-point user tasks: direct answer.
-  if (
-    isChatModeEntryPointUserTask({
-      conversationMode,
-      isEntryPoint,
-      senderRole: message?.senderRole,
-    })
-  ) {
-    return getNativeChatTaskStartedPrompt();
   }
   return getNativeTaskStartedPrompt();
 }
 
 function appendNativeTaskIntake(
   lines: string[],
-  params: Pick<
-    NativeTaskDeliveryParams,
-    'chatroomId' | 'role' | 'cli' | 'teamId' | 'isEntryPoint' | 'message' | 'conversationMode'
-  >
+  params: Pick<NativeTaskDeliveryParams, 'chatroomId' | 'role' | 'cli' | 'teamId' | 'isEntryPoint'>
 ): void {
   lines.push('', '<task-intake>', resolveNativeTaskIntakeContent(params), '</task-intake>');
 }
@@ -89,7 +74,6 @@ export function generateNativeTaskDeliveryOutput(params: NativeTaskDeliveryParam
     isEntryPoint,
     sourceAttachments,
     standingInstructions,
-    conversationMode,
   } = params;
 
   const lines: string[] = [];
@@ -109,8 +93,6 @@ export function generateNativeTaskDeliveryOutput(params: NativeTaskDeliveryParam
     cli,
     teamId,
     isEntryPoint,
-    message,
-    conversationMode,
   });
   appendTaskDeliveryHandoffSections(lines, {
     chatroomId,
@@ -121,7 +103,6 @@ export function generateNativeTaskDeliveryOutput(params: NativeTaskDeliveryParam
     message,
     availableHandoffTargets,
     isEntryPoint,
-    conversationMode,
   });
 
   return lines.join('\n').trim();

@@ -1,6 +1,6 @@
 import {
   createTaskEnvelope,
-  normalizeTaskEnvelope,
+  DEFAULT_NEW_TASK_CONVERSATION_MODE,
   withTaskEnvelopeConversationMode,
   withTaskEnvelopeSessionPolicy,
   type TaskEnvelopeV1,
@@ -15,7 +15,7 @@ import { internalMutation, mutation, query } from './_generated/server';
 import type { MutationCtx, QueryCtx } from './_generated/server';
 import { requireChatroomAccess } from './auth/chatroomAccess';
 import { omitUndefined } from './lib/omitUndefined';
-import { taskEnvelopeV1Validator } from './lib/taskEnvelope';
+import { normalizePersistedTaskEnvelope, taskEnvelopeV1Validator } from './lib/taskEnvelope';
 import {
   computeNextRunAt,
   computeNextRunAtForEnable,
@@ -83,11 +83,14 @@ async function requireScheduledPromptAccess(
 }
 
 /**
- * Rows created before the policy field existed fire as code + new session,
+ * Rows without a policy envelope fire in a new session,
  * matching the historical behaviour.
  */
 function effectiveEnvelope(row: Doc<'chatroom_scheduledPrompts'>): TaskEnvelopeV1 {
-  return normalizeTaskEnvelope({ taskEnvelope: row.taskEnvelope, startInNewSession: true });
+  return normalizePersistedTaskEnvelope({
+    taskEnvelope: row.taskEnvelope,
+    startInNewSession: true,
+  });
 }
 
 // ─── Validation helpers ───
@@ -378,9 +381,9 @@ export const create = mutation({
         ...schedule,
         isRunnable: true,
         nextRunAt,
-        // Absent policy args keep the historical scheduled default: code + new session.
+        // Fresh schedules use the compatibility value and start a new session by default.
         taskEnvelope: createTaskEnvelope({
-          conversationMode: args.conversationMode ?? 'code',
+          conversationMode: args.conversationMode ?? DEFAULT_NEW_TASK_CONVERSATION_MODE,
           sessionPolicy: args.sessionPolicy ?? 'new',
         }),
         createdBy: session.userId,

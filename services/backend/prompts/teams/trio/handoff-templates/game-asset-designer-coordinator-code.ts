@@ -1,6 +1,6 @@
 /**
- * Key: `trio:game-asset-designer->coordinator@code` (bucket `code`).
- * Trio game asset designer → coordinator code-bucket body. Delegates to the shared body getter; the chat file re-exports this.
+ * Key: `trio:game-asset-designer->coordinator`.
+ * Trio game asset designer → coordinator handoff body. Delegates to the shared body getter.
  */
 import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 import { getGameAssetDesignerToEntryPointHandoffTemplate } from '../../game-asset-designer-handoff-templates';

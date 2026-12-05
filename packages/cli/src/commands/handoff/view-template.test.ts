@@ -39,14 +39,14 @@ describe('handoff view-template', () => {
     expect(getLogOutput()).toContain('Delegation Brief');
   });
 
-  it('errors when --mode is missing after the pair resolves', () => {
+  it('works without mode and ignores any legacy mode value', () => {
     printHandoffViewTemplate({ from: 'planner', to: 'user', teamId: 'duo' });
 
-    expect(exitSpy).toHaveBeenCalledWith(1);
-    expect(getErrorOutput()).toContain(
-      '❌ handoff view-template requires --mode (missing: --mode).'
-    );
-    expect(getErrorOutput()).toContain('--mode="chat"');
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(getLogOutput()).toContain('concise response the user should see');
+    expect(getErrorOutput()).toBe('');
+    printHandoffViewTemplate({ from: 'planner', to: 'user', mode: 'anything', teamId: 'duo' });
+    expect(exitSpy).not.toHaveBeenCalled();
   });
 
   it('errors when --to is missing', () => {
@@ -68,9 +68,7 @@ describe('handoff view-template', () => {
 
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(getErrorOutput()).toContain('no longer accepts --role/--next-role');
-    expect(getErrorOutput()).toContain(
-      '--from="planner" --to="builder" --mode="<chat|code>" --team-id="duo"'
-    );
+    expect(getErrorOutput()).toContain('--from="planner" --to="builder" --team-id="duo"');
   });
 
   it('errors with nonzero exit for an unknown team', () => {

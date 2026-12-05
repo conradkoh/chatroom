@@ -123,11 +123,11 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
   handoffCommandGroup
     .command('view-template')
     .description(
-      'Print the handoff template for one sender → recipient pair in one conversation mode (requires --from, --to, and --mode)'
+      'Print the handoff template for one sender → recipient pair (requires --from and --to)'
     )
     .option('--from <role>', 'Sending role (the role that runs the handoff)')
     .option('--to <role>', 'Receiving role (the --next-role of the handoff)')
-    .option('--mode <mode>', 'Conversation mode: chat | code (required)')
+    .option('--mode <mode>', 'Deprecated; ignored')
     .option('--team-id <teamId>', 'Team id (solo, duo, trio); defaults to duo')
     // --role / --next-role stay declared on the handoff group: when present they
     // are forwarded as legacy flags so the backend can emit the rewritten command.
@@ -155,11 +155,11 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
   handoffCommandGroup
     .command('list-templates')
     .description(
-      'Show the pair descriptor and handoff template for one sender → recipient pair in one conversation mode (requires --from, --to, and --mode; static, no chatroom required)'
+      'Show the pair descriptor and handoff template for one sender → recipient pair (requires --from and --to; static, no chatroom required)'
     )
     .option('--from <role>', 'Sending role (the role that runs the handoff)')
     .option('--to <role>', 'Receiving role (the --next-role of the handoff)')
-    .option('--mode <mode>', 'Conversation mode: chat | code (required)')
+    .option('--mode <mode>', 'Deprecated; ignored')
     .option('--team-id <teamId>', 'Team id (solo, duo, trio); defaults to duo')
     // --role / --next-role stay declared on the handoff group: when present they
     // are forwarded as legacy flags so the backend can emit the rewritten command.
@@ -908,7 +908,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
     .description('Print the document template (static; no chatroom required)')
     .requiredOption(
       '--kind <kind>',
-      'Document kind (prd prints the PRD skeleton; other kinds print the kind header)'
+      'Document kind (prd and coding-standards-audit print skeletons; other kinds print the kind header)'
     )
     .option('--chatroom-id <id>', 'Ignored (accepted for copy-paste compatibility)')
     .option('--role <role>', 'Ignored (accepted for copy-paste compatibility)')
@@ -924,7 +924,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
     .requiredOption('--role <role>', 'Your role')
     .option(
       '--kind <kind>',
-      'Document kind: prd, design, ux-design, research, review, note (default: the kind your role owns)'
+      'Document kind: prd, design, ux-design, research, review, note, coding-standards-audit (default: the kind your role owns)'
     )
     .requiredOption('--from-file <path>', 'Markdown file to publish, or - to read stdin')
     .option('--filename <filename>', 'Display filename (default: <kind>.md)')
@@ -1035,7 +1035,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
     .option('--role <role>', 'Accepted for compatibility; listing documents does not need it')
     .option(
       '--kind <kind>',
-      'Only documents of this kind: prd, design, ux-design, research, review, note'
+      'Only documents of this kind: prd, design, ux-design, research, review, note, coding-standards-audit'
     )
     .option('--limit <n>', 'Maximum rows to print (the backend caps it at 100)')
     .action(

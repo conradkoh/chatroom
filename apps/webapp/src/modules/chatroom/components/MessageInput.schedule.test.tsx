@@ -192,7 +192,7 @@ describe('MessageInput schedule gestures', () => {
     expect(getPendingScheduledPrompt()?.prefill).toEqual({
       prompt: 'hello world',
       hasAttachments: false,
-      policy: { conversationMode: 'chat', sessionPolicy: 'continue' },
+      policy: { sessionPolicy: 'continue' },
     });
     expect(mockSendMessage).not.toHaveBeenCalled();
   });
@@ -383,7 +383,7 @@ describe('MessageInput schedule gestures', () => {
     expect(getPendingScheduledPrompt()?.prefill).toEqual({
       prompt: 'with an attachment',
       hasAttachments: true,
-      policy: { conversationMode: 'chat', sessionPolicy: 'continue' },
+      policy: { sessionPolicy: 'continue' },
     });
   });
 
@@ -420,7 +420,6 @@ describe('MessageInput schedule gestures', () => {
 
     await waitFor(() => expect(getPendingScheduledPrompt()).not.toBeNull());
     expect(getPendingScheduledPrompt()?.prefill.policy).toEqual({
-      conversationMode: 'chat',
       sessionPolicy: 'new',
     });
   });

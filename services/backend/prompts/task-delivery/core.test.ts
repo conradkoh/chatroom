@@ -71,18 +71,6 @@ describe('appendTaskDeliveryHandoffSections — generic workflow', () => {
     expectNoEnhancerCeremony(output);
   });
 
-  test('Chat mode keeps direct-answer guidance without alternate ceremony', () => {
-    const output = renderHandoffSections({ conversationMode: 'chat' });
-
-    expect(output).toContain('<chat-mode>');
-    expect(output).toContain('Answer the user directly and concisely by default');
-    expect(output).toContain('you may hand off to any advertised team target');
-    expect(output).toContain('does not skip the *Answer first, then work* rule');
-    expect(output).not.toContain('delegate to another agent');
-    expect(output).toContain('--next-role="user"');
-    expectNoEnhancerCeremony(output);
-  });
-
   test('a task from the configured ephemeral role follows standard intake recommendations', () => {
     const output = renderHandoffSections({
       message: { _id: 'ephemeral-msg', senderRole: 'enhancer' },
@@ -108,74 +96,13 @@ describe('appendTaskDeliveryHandoffSections — generic workflow', () => {
   });
 });
 
-describe('appendTaskDeliveryHandoffSections — chat→code template instruction', () => {
-  const CHAT_TO_CODE_SENTENCE =
-    'Before you start writing or changing code in this Chat-mode task, read the code-mode handoff template. Use it in place of the Chat-mode template';
-
-  test('duo planner chat entry-point user task names the code-mode template command', () => {
-    const output = renderHandoffSections({ conversationMode: 'chat' });
-
-    expect(output).toContain(CHAT_TO_CODE_SENTENCE);
-    expect(output).toContain('--from="planner"');
-    expect(output).toContain('--mode="code"');
-    expect(output).toContain('--team-id="duo"');
-  });
-
-  test('solo chat entry-point user task honors the CLI env prefix and solo team id', () => {
-    const output = renderHandoffSections({
-      role: 'solo',
-      teamId: 'solo',
-      cli: 'SOLO_PREFIX chatroom',
-      commandSurface: 'main' as const,
-      conversationMode: 'chat',
-      availableHandoffTargets: ['user'],
-    });
-
-    expect(output).toContain(CHAT_TO_CODE_SENTENCE);
-    expect(output).toContain(
-      'SOLO_PREFIX chatroom handoff view-template --from="solo" --to="<recipient-role>" --mode="code" --team-id="solo"'
-    );
-  });
-
-  test('code mode has neither the chat→code sentence nor an <enhance-mode> block', () => {
-    const output = renderHandoffSections({ conversationMode: 'code' });
-
-    expect(output).not.toContain(CHAT_TO_CODE_SENTENCE);
-    expect(output).not.toContain('<enhance-mode>');
-  });
-
-  test('chat non-entry-point builder tasks also get the sentence with the builder role', () => {
-    const output = renderHandoffSections({
-      conversationMode: 'chat',
-      isEntryPoint: false,
-      role: 'builder',
-      message: { _id: 'planner-msg', senderRole: 'planner' },
-      availableHandoffTargets: ['planner', 'user'],
-    });
-
-    expect(output).toContain(CHAT_TO_CODE_SENTENCE);
-    expect(output).toContain(
-      'CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom handoff view-template --from="builder" --to="<recipient-role>" --mode="code" --team-id="duo"'
-    );
-  });
-
-  test('chat tasks from any non-entry-point role get the sentence', () => {
-    const output = renderHandoffSections({
-      conversationMode: 'chat',
-      isEntryPoint: false,
-      role: 'architect',
-      message: { _id: 'builder-msg', senderRole: 'builder' },
-      availableHandoffTargets: ['planner', 'user'],
-    });
-
-    expect(output).toContain(CHAT_TO_CODE_SENTENCE);
-    expect(output).toContain('--from="architect"');
-  });
-
-  test('custom teams with no catalog pairs keep the sentence out', () => {
-    const output = renderHandoffSections({ conversationMode: 'chat', teamId: 'tri' });
-
-    expect(output).not.toContain(CHAT_TO_CODE_SENTENCE);
+describe('appendTaskDeliveryHandoffSections — pair templates', () => {
+  test('renders the concise user reply without mode instructions', () => {
+    const output = renderHandoffSections({});
+    expect(output).toContain('### Handoff template `planner` → `user`');
+    expect(output).toContain('concise response the user should see');
+    expect(output).not.toMatch(/chatroom handoff (?:view-template|list-templates)[^\n]*--mode/);
+    expect(output).not.toContain('<chat-mode>');
   });
 });
 
@@ -191,14 +118,10 @@ describe('appendTaskDeliveryHandoffSections — verifier gate', () => {
     });
   }
 
-  test.each([
-    ['code mode, user-origin task', 'code' as const, 'user' as const],
-    ['code mode, builder-return task', 'code' as const, 'builder' as const],
-  ])(
-    'entry-point planner task in %s includes the verifier gate',
-    (_label, conversationMode, senderRole) => {
+  test.each(['user' as const, 'builder' as const])(
+    'entry-point planner task from %s includes the verifier gate',
+    (senderRole) => {
       const output = renderWithVerifierTarget({
-        conversationMode,
         message: { _id: 'msg-id', senderRole },
       });
 
@@ -207,13 +130,11 @@ describe('appendTaskDeliveryHandoffSections — verifier gate', () => {
     }
   );
 
-  test('Chat mode also includes the verifier gate', () => {
+  test('entry-point planner task includes the verifier gate', () => {
     const output = renderWithVerifierTarget({
-      conversationMode: 'chat',
       message: { _id: 'user-msg', senderRole: 'user' },
     });
 
-    expect(output).toContain('<chat-mode>');
     expect(output).toContain('<verifier-gate>');
     expect(output).toContain('If this task produced a deliverable');
   });
@@ -222,7 +143,6 @@ describe('appendTaskDeliveryHandoffSections — verifier gate', () => {
     const output = renderWithVerifierTarget({
       role: 'builder',
       isEntryPoint: false,
-      conversationMode: 'code',
       message: { _id: 'planner-msg', senderRole: 'planner' },
     });
 
@@ -232,7 +152,6 @@ describe('appendTaskDeliveryHandoffSections — verifier gate', () => {
   test('non-entry-point planner omits the verifier gate', () => {
     const output = renderWithVerifierTarget({
       isEntryPoint: false,
-      conversationMode: 'code',
       message: { _id: 'builder-msg', senderRole: 'builder' },
     });
 
@@ -241,7 +160,6 @@ describe('appendTaskDeliveryHandoffSections — verifier gate', () => {
 
   test('a target list without verifier omits the verifier gate', () => {
     const output = renderWithVerifierTarget({
-      conversationMode: 'code',
       availableHandoffTargets: ['architect', 'builder', 'user'],
       message: { _id: 'user-msg', senderRole: 'user' },
     });
@@ -263,23 +181,18 @@ describe('appendTaskDeliveryHandoffSections — solo verifier gate', () => {
     });
   }
 
-  test.each([['code' as const]])(
-    'solo entry point in %s includes the gate with self-rework',
-    (conversationMode) => {
-      const output = renderSolo({
-        conversationMode,
-        message: { _id: 'user-msg', senderRole: 'user' },
-      });
-
-      expect(output).toContain('<verifier-gate>');
-      expect(output).toContain('do it yourself, then request round 2');
-      expect(output).not.toContain('delegate to `builder`');
-    }
-  );
-
-  test('solo entry point in Chat mode also includes the gate', () => {
+  test('solo entry point includes the gate with self-rework', () => {
     const output = renderSolo({
-      conversationMode: 'chat',
+      message: { _id: 'user-msg', senderRole: 'user' },
+    });
+
+    expect(output).toContain('<verifier-gate>');
+    expect(output).toContain('do it yourself, then request round 2');
+    expect(output).not.toContain('delegate to `builder`');
+  });
+
+  test('solo entry point includes the gate for user tasks', () => {
+    const output = renderSolo({
       message: { _id: 'user-msg', senderRole: 'user' },
     });
 

@@ -235,7 +235,7 @@ describe('QueuedMessageDetailModal', () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it('renders the shared mode and session policy controls in the detail modal', () => {
+  it('renders the session policy control without a mode control in the detail modal', () => {
     renderModal(
       makeMessage({
         taskEnvelope: {
@@ -247,20 +247,20 @@ describe('QueuedMessageDetailModal', () => {
       })
     );
 
-    expect(screen.getByTestId('queued-message-mode-toggle')).toBeInTheDocument();
+    expect(screen.queryByTestId('queued-message-mode-toggle')).not.toBeInTheDocument();
     expect(screen.getByTestId('queued-message-session-toggle')).toBeInTheDocument();
   });
 
   it('envelope controls remain keyboard-activatable in the detail modal', () => {
     renderModal(makeMessage());
 
-    const mode = screen.getByTestId('queued-message-mode-toggle');
-    expect(mode.tagName).toBe('BUTTON');
+    const session = screen.getByTestId('queued-message-session-toggle');
+    expect(session.tagName).toBe('BUTTON');
     act(() => {
-      fireEvent.keyDown(mode, { key: 'Enter' });
+      fireEvent.keyDown(session, { key: 'Enter' });
     });
     // The control handles its own keyboard activation without errors.
-    expect(screen.getByTestId('queued-message-mode-toggle')).toBeInTheDocument();
+    expect(screen.queryByTestId('queued-message-mode-toggle')).not.toBeInTheDocument();
   });
 
   it('view-attached-task chip opens its own modal', () => {

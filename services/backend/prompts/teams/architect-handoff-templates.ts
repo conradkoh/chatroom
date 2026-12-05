@@ -11,6 +11,7 @@ import {
 } from '../cli/document/guidance';
 import { handoffCommand } from '../cli/handoff/command';
 import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
+import { getCodingStandardsAuditCitationBlock } from '../utils/coding-standards-audit';
 import { getFileReferenceGuidanceComment } from '../utils/file-reference-guidance';
 
 function getArchitectRequirements(): string {
@@ -157,7 +158,7 @@ ${sharedContractsHeading}
 ## Escalation items for the user
 <list only user-owned escalations from the architect guidance. For each, give the decision, why it meets the criteria, the consequences and the recommended default. Write exactly \`None observed.\` when none qualify>
 
-${getDocumentHandoffBody({ kind: 'design', summaryPrompt: 'name the recommendation and its scope. Flag any scope/risk decision or primary proof gap for the entry point. For Refactor-first, state the condition for returning. If plan publishing applies, state whether a plan exists and give its id' })}
+${getDocumentHandoffBody({ kind: 'design', summaryPrompt: 'name the recommendation and its scope. Flag any scope/risk decision or primary proof gap for the entry point. For Refactor-first, state the condition for returning. If plan publishing applies, state whether a plan exists and give its id', auditCitation: getCodingStandardsAuditCitationBlock() })}
 
 \`\`\`bash
 ${handoffCommand({

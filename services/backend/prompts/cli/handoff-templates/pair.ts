@@ -10,10 +10,6 @@
  * catalogs can depend on it without creating an import cycle.
  */
 
-import {
-  CONVERSATION_MODES,
-  type ConversationMode,
-} from '@workspace/shared/domain/conversation-mode';
 import { TEAM_PRESET_IDS, type TeamPresetId } from '@workspace/shared/domain/team-kind';
 
 import { cliCommand } from '../command-surface';
@@ -32,7 +28,7 @@ export type HandoffTemplateCommandName = 'view-template' | 'list-templates';
 export interface HandoffTemplatePairInput {
   from?: string | undefined;
   to?: string | undefined;
-  /** Conversation mode: `chat` | `code`. Required by view-template and list-templates. */
+  /** Deprecated legacy flag. The CLI accepts and ignores it. */
   mode?: string | undefined;
   teamId?: string | undefined;
   /** Deprecated parent-group `--role`. */
@@ -42,22 +38,7 @@ export interface HandoffTemplatePairInput {
 }
 
 export type HandoffTemplatePairErrorCode =
-  | 'MISSING_PAIR'
-  | 'MISSING_MODE'
-  | 'UNKNOWN_MODE'
-  | 'LEGACY_ROLE_FLAGS'
-  | 'UNKNOWN_TEAM'
-  | 'UNKNOWN_FROM_ROLE'
-  | 'UNKNOWN_PAIR';
-
-/** Key segment for a template body: `chat` or `code`. */
-export type HandoffTemplateModeBucket = 'chat' | 'code';
-
-/** A pair plus the conversation mode it is rendered for. */
-export interface HandoffTemplateSelection {
-  pair: HandoffTemplatePair;
-  mode: ConversationMode;
-}
+  'MISSING_PAIR' | 'LEGACY_ROLE_FLAGS' | 'UNKNOWN_TEAM' | 'UNKNOWN_FROM_ROLE' | 'UNKNOWN_PAIR';
 
 export class HandoffTemplatePairError extends Error {
   constructor(
@@ -76,27 +57,9 @@ export function normalizeHandoffRole(value: string | undefined): string | undefi
   return normalized === '' ? undefined : normalized;
 }
 
-/** Trims and lowercases a mode token; empty/whitespace becomes `undefined`. */
-export function normalizeHandoffMode(value: string | undefined): string | undefined {
-  if (value === undefined) return undefined;
-  const normalized = value.trim().toLowerCase();
-  return normalized === '' ? undefined : normalized;
-}
-
-/** Type guard for the canonical conversation modes. */
-export function isConversationMode(value: string): value is ConversationMode {
-  return (CONVERSATION_MODES as readonly string[]).includes(value);
-}
-
-/** Body bucket for a mode: `chat` alone, otherwise the shared `code` body. */
-function modeBucket(mode: ConversationMode): HandoffTemplateModeBucket {
-  return mode === 'chat' ? 'chat' : 'code';
-}
-
-/** Stable key for a selection, e.g. `duo:planner->user@chat`. */
-export function formatHandoffTemplateKey(selection: HandoffTemplateSelection): string {
-  const { pair, mode } = selection;
-  return `${pair.teamId}:${pair.fromRole}->${pair.toRole}@${modeBucket(mode)}`;
+/** Stable key for a pair, e.g. `duo:planner->user`. */
+export function formatHandoffTemplateKey(pair: HandoffTemplatePair): string {
+  return `${pair.teamId}:${pair.fromRole}->${pair.toRole}`;
 }
 
 /** Type guard for the builtin team presets (`duo`, `solo`, `trio`). */
@@ -129,20 +92,17 @@ export interface HandoffTemplateCommandTarget {
 /**
  * Copy/paste-ready command that addresses a pair.
  *
- * `modeArg` is written verbatim, so pass `<chat|code>` for placeholders. When
- * omitted, no `--mode` flag is emitted.
+ * Commands address one template by pair.
  */
 export function formatHandoffTemplateCommand(
   command: HandoffTemplateCommandName,
   pair: HandoffTemplateCommandTarget,
-  cli = 'chatroom',
-  modeArg?: string
+  cli = 'chatroom'
 ): string {
-  const modeFlag = modeArg === undefined ? '' : ` --mode="${modeArg}"`;
   return cliCommand(
     cli,
     'handoff',
-    `${command} --from="${pair.fromRole}" --to="${pair.toRole}"${modeFlag} --team-id="${pair.teamId}"`
+    `${command} --from="${pair.fromRole}" --to="${pair.toRole}" --team-id="${pair.teamId}"`
   );
 }
 
@@ -155,29 +115,14 @@ export function missingPairMessage(
 ): string {
   return [
     `handoff ${command} requires both --from and --to (missing: ${missing}). Handoff templates are keyed by the (sender, recipient) pair.`,
-    `Example: ${cliCommand('chatroom', 'handoff', `${command} --from="planner" --to="builder" --mode="code" --team-id="duo"`)}`,
+    `Example: ${cliCommand('chatroom', 'handoff', `${command} --from="planner" --to="builder" --team-id="duo"`)}`,
   ].join('\n');
-}
-
-/** `MISSING_MODE` message: `--mode` is required after the pair resolves. */
-export function missingModeMessage(command: HandoffTemplateCommandName): string {
-  return [
-    `handoff ${command} requires --mode (missing: --mode). Handoff templates are keyed by the (sender, recipient) pair and the conversation mode.`,
-    `Example: ${cliCommand('chatroom', 'handoff', `${command} --from="planner" --to="user" --mode="chat" --team-id="duo"`)}`,
-  ].join('\n');
-}
-
-/** `UNKNOWN_MODE` message. */
-export function unknownModeMessage(mode: string): string {
-  return `Unknown mode "${mode}". Valid modes: ${CONVERSATION_MODES.join(', ')}.`;
 }
 
 export interface LegacyRoleFlagsMessageInput {
   teamId: string;
   legacyRole?: string | undefined;
   legacyNextRole?: string | undefined;
-  /** Supplied `--mode`, if any; otherwise the rewritten command shows the placeholder. */
-  mode?: string | undefined;
   /** Pairs from `legacyRole` when it names a catalog role; empty/undefined otherwise. */
   rolePairs?: readonly HandoffTemplatePair[] | undefined;
 }
@@ -189,7 +134,6 @@ export function legacyRoleFlagsMessage(
   input: LegacyRoleFlagsMessageInput
 ): string {
   const header = `handoff ${command} no longer accepts --role/--next-role. Handoff templates are keyed by the (sender, recipient) pair.`;
-  const modeArg = input.mode ?? '<chat|code>';
 
   if (input.legacyRole !== undefined && input.legacyNextRole !== undefined) {
     return [
@@ -201,8 +145,7 @@ export function legacyRoleFlagsMessage(
           fromRole: input.legacyRole,
           toRole: input.legacyNextRole,
         },
-        'chatroom',
-        modeArg
+        'chatroom'
       )}`,
     ].join('\n');
   }
@@ -212,7 +155,7 @@ export function legacyRoleFlagsMessage(
       header,
       `Pairs from "${input.legacyRole}" in team "${input.teamId}":`,
       ...input.rolePairs.map(
-        (pair) => `  ${formatHandoffTemplateCommand(command, pair, 'chatroom', modeArg)}`
+        (pair) => `  ${formatHandoffTemplateCommand(command, pair, 'chatroom')}`
       ),
     ].join('\n');
   }
@@ -220,7 +163,7 @@ export function legacyRoleFlagsMessage(
   const to = input.legacyNextRole ?? '<recipient-role>';
   return [
     header,
-    `Use: ${cliCommand('chatroom', 'handoff', `${command} --from="<your-role>" --to="${to}" --mode="${modeArg}" --team-id="${input.teamId}"`)}`,
+    `Use: ${cliCommand('chatroom', 'handoff', `${command} --from="<your-role>" --to="${to}" --team-id="${input.teamId}"`)}`,
   ].join('\n');
 }
 

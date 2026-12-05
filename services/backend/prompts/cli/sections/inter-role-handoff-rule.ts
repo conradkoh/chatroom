@@ -18,5 +18,5 @@ export function getInterRoleHandoffRule(cli: string): string {
  * planner and builder prompts do not drift apart.
  */
 export function getUserHandoffVisibilityNote(): string {
-  return 'Write the handoff as a complete, self-contained document with all relevant context, results, and next steps. The user reads your handoff message and any `notify-user` notices, not session text or tool output, so do not assume they read earlier conversation or notices.';
+  return 'Write a concise reply for the user. The user reads your handoff message and any `notify-user` notices, not session text or tool output.';
 }

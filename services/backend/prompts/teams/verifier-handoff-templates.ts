@@ -7,6 +7,7 @@ import {
 // fallow-ignore-file unused-type
 import { handoffCommand } from '../cli/handoff/command';
 import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
+import { getCodingStandardsAuditRelayBlock } from '../utils/coding-standards-audit';
 
 /**
  * The single source of truth for verifier verdict tokens.
@@ -77,7 +78,7 @@ export function getEntryPointToVerifierHandoffTemplate(query: HandoffTemplateQue
   });
   const entryPoint = query.fromRole;
 
-  return `Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It ${VERIFIER_TEST_RULE}; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. Request this review whenever the task produced a deliverable (code, docs, review, research, or asset), in any conversation mode. Skip it only for pure conversation with no deliverable. ${getVerifierBookkeepingRule(exampleCli)}
+  return `Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It ${VERIFIER_TEST_RULE}; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. Request this review whenever the task produced a deliverable (code, docs, review, research, or asset). Read each \`coding-standards-audit\` document you cite and check the delivered output against its evidence. A missing, stale, or unverified applicable audit is insufficient evidence for \`${ACHIEVED}\`. A revised audit needs a fresh citation. ${getVerifierBookkeepingRule(exampleCli)}
 
 Evidence to record for each deliverable type you name, in a message before you send this request, and list that message under Log message ids:
 ${getVerifierDeliverableEvidenceList()}
@@ -87,8 +88,7 @@ The verdict returns to \`${entryPoint}\`.
 ## Round
 <1 or 2; for 2, cite the round-1 verdict message id>
 
-## Mode
-<chat | code>
+${getCodingStandardsAuditRelayBlock()}
 
 ## Deliverable type
 <${VERIFIER_DELIVERABLE_TYPES.join(' | ')}; comma-separated when the work produced more than one>
@@ -135,10 +135,10 @@ export function getVerifierToEntryPointHandoffTemplate(query: HandoffTemplateQue
 
 ${getDocumentBodyIntro('review')}
 
-This review is non-binding. It uses chatroom logs, plus the requested test runs listed in the request, if any. It decides every requirement from the evidence those logs and runs actually contain. It also checks the work against the user's expectations (\`## User Expectations\`) under the same logs-only, claim-is-not-evidence rule. It ${VERIFIER_TEST_RULE}. Never accept the claimed outcome as proof. Use the exact sections below, in this order.
+This review is non-binding. It uses chatroom logs, plus the requested test runs listed in the request, if any. It decides every requirement from the evidence those logs and runs actually contain. It also checks the work against the user's expectations (\`## User Expectations\`) and each cited coding standards audit (\`## Coding standards conformance\`) under the same logs-only, claim-is-not-evidence rule. It ${VERIFIER_TEST_RULE}. Never accept the claimed outcome as proof. Use the exact sections below, in this order.
 
 ## Verdict
-<exactly one of ${VERIFIER_VERDICTS.join(', ')} as the value; ${ACHIEVED} only if every requirement and user expectation is met; ${NOT_ACHIEVED} if any requirement or user expectation is unmet (logs show it was not done, or contradict it); ${INCONCLUSIVE} if none is unmet but any is unverified (logs are silent)>
+<exactly one of ${VERIFIER_VERDICTS.join(', ')} as the value; ${ACHIEVED} only if every requirement, user expectation, and applicable coding standards audit is met; ${NOT_ACHIEVED} if any requirement, user expectation, or audit is unmet (logs show it was not done, or contradict it); ${INCONCLUSIVE} if none is unmet but any is unverified (logs are silent, or an audit is missing, stale, or revised)>
 
 ## Objective
 <user message id, any prior user messages used, objective in 1-2 sentences>
@@ -147,7 +147,10 @@ This review is non-binding. It uses chatroom logs, plus the requested test runs 
 <numbered \`R1 — <requirement> — met | unmet | unverified — <evidence ref>\`>
 
 ## User Expectations
-<numbered \`U1 — <expectation from the user's handoff template that applies to the deliverable type(s) named in the request> — met | unmet | unverified — <evidence ref>\`; exactly \`None applicable.\` in chat mode or when no expectation applies>
+<numbered \`U1 — <expectation from the user's handoff template that applies to the deliverable type(s) named in the request> — met | unmet | unverified — <evidence ref>\`; exactly \`None applicable.\` when no expectation applies>
+
+## Coding standards conformance
+<one line per applicable audit as \`<documentId>@<version> — <role> — met | unmet | unverified — <evidence ref>\`; for a missing audit, write \`missing — <requirement or role>\`; for a stale citation, write \`stale — <documentId>@<version> — current version <n>\`; for a revised audit, write \`revised — <documentId>@<version> — needs a fresh citation\`; or exactly \`Not Applicable.\` when the request cites no applicable audit>
 
 ## Evidence
 <bullets: \`<message id or handoff> — "<short quote>" — supports R#\`; for a requested test run, \`<command> — exit <result> — supports R#\`>
@@ -158,7 +161,7 @@ This review is non-binding. It uses chatroom logs, plus the requested test runs 
 ## Scope and limits
 <state the test runs the verifier executed (command and exit result), or "No tests were run; none were requested."; the log range read (first and last message id, and the message count); whether the download was truncated; which Log message ids were found in that range and which were not; each \`pending after verdict\` step the request listed that you accepted under step 4a, named as not checked>
 
-${getDocumentHandoffBody({ kind: 'review', summaryPrompt: 'the verdict token (\`ACHIEVED\`, \`NOT_ACHIEVED\`, \`INCONCLUSIVE\`) and what the entry point must act on' })}
+${getDocumentHandoffBody({ kind: 'review', summaryPrompt: `the verdict token (\`${ACHIEVED}\`, \`${NOT_ACHIEVED}\`, \`${INCONCLUSIVE}\`) and what the entry point must act on` })}
 
 \`\`\`bash
 ${handoffCommand({

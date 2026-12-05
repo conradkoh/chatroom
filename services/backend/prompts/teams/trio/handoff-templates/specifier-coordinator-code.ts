@@ -1,11 +1,12 @@
 /**
- * Key: `trio:specifier->coordinator@code` (bucket `code`).
+ * Key: `trio:specifier->coordinator`.
  * Specifier → coordinator package report. Body only: the pair resolver prepends the
  * recipient callout and the title line.
  */
 
 import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 import { CODE_CHANGE_VERIFICATION_CONFIRMATION } from '../../../utils/code-change-verification';
+import { getCodingStandardsAuditRelayBlock } from '../../../utils/coding-standards-audit';
 import { getFileReferenceProofOfCompletionExample } from '../../../utils/file-reference-guidance';
 import { getHandoffQualityPrinciplesSectionBlock } from '../../../utils/handoff-quality-principles';
 import {
@@ -54,6 +55,8 @@ ${getHandoffNotApplicableSectionComment('Describe current state after this packa
 
 ## Verification run
 <the builder's reported results per verification kind, with command and result, plus your review; anything that did not run and why (blocked or early stop)>
+
+${getCodingStandardsAuditRelayBlock()}
 
 ## Plan phases
 Plan ID: <planId, or \`None\`>; Phases met: <Pn…>; Phases not met: <Pn…>

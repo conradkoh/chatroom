@@ -1,3 +1,4 @@
+/** @deprecated Retained for older clients. Delivery ignores this preference. */
 import { v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
@@ -58,3 +59,4 @@ export const set = mutation({
     });
   },
 });
+/** @deprecated Kept as compatibility storage for older clients; delivery ignores this value. */

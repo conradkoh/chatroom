@@ -53,12 +53,7 @@ describe('Duo Team > Planner > Get Next Task', () => {
     expect(output).toContain('you MUST run the handoff command');
     expect(output).toContain('--next-role="user"');
     expect(output).not.toContain('Do the work → follow PROCESS above');
-    // Eagerly delivered report template (what changed + nested proofs + mermaid system design)
-    expect(output).toContain('## What changed');
-    expect(output).toContain('## Proof of Principles');
-    expect(output).toContain('## Proof of Completion');
-    expect(output).toContain('## System Design');
-    expect(output).toContain('```mermaid');
+    expect(output).toContain('concise response the user should see');
   });
 
   test('treats configured ephemeral role as an ordinary handoff target', () => {

@@ -78,32 +78,29 @@ describe('builtin role capability contracts', () => {
           ).toBe(true);
         }
 
-        for (const conversationMode of ['code', 'chat'] as const) {
-          const pairs = listHandoffTemplatePairs(teamId, role);
-          expect(pairs.map(({ toRole }) => toRole).sort()).toEqual(
-            Object.keys(contract.outboundTemplates).sort()
-          );
-          expect(pairs.map(({ toRole }) => toRole)).toEqual(contract.returnsTo);
-          for (const pair of pairs) {
-            expect(pair.fromRole).toBe(role);
-            const renderOptions = {
-              chatroomId: 'contract-test-room',
-              cli: 'CHATROOMchatroom',
-              nativeIntegration: false,
-              conversationMode,
-            } as const;
-            const rendered = renderHandoffTemplate(pair, renderOptions);
-            expect(rendered).toMatch(/\S/);
-            expect(
-              getHandoffTemplate({
-                teamId,
-                fromRole: pair.fromRole,
-                toRole: pair.toRole,
-                role,
-                ...renderOptions,
-              })
-            ).toBe(rendered);
-          }
+        const pairs = listHandoffTemplatePairs(teamId, role);
+        expect(pairs.map(({ toRole }) => toRole).sort()).toEqual(
+          Object.keys(contract.outboundTemplates).sort()
+        );
+        expect(pairs.map(({ toRole }) => toRole)).toEqual(contract.returnsTo);
+        for (const pair of pairs) {
+          expect(pair.fromRole).toBe(role);
+          const renderOptions = {
+            chatroomId: 'contract-test-room',
+            cli: 'CHATROOMchatroom',
+            nativeIntegration: false,
+          } as const;
+          const rendered = renderHandoffTemplate(pair, renderOptions);
+          expect(rendered).toMatch(/\S/);
+          expect(
+            getHandoffTemplate({
+              teamId,
+              fromRole: pair.fromRole,
+              toRole: pair.toRole,
+              role,
+              ...renderOptions,
+            })
+          ).toBe(rendered);
         }
       }
 

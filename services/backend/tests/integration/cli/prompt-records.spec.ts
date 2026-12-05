@@ -318,7 +318,6 @@ describe('new flow', () => {
       kind: 'captured',
       fromRole: 'planner',
       targetRole: 'builder',
-      mode: 'code',
     });
     if (record.handoffTemplate.kind !== 'captured') throw new Error('template not captured');
     expect(record.handoffTemplate.text).toContain('Handoff template `planner` → `builder`');
@@ -698,7 +697,7 @@ describe('out-of-order writes', () => {
 
 // ─── 9. Mode render ─────────────────────────────────────────────────────────
 
-describe('governing template mode', () => {
+describe('governing template compatibility', () => {
   async function captureWithSourceMode(mode: 'chat' | 'code') {
     const sessionId = await newOwner();
     const chatroomId = await createRoom(sessionId, 'trio');
@@ -751,17 +750,13 @@ describe('governing template mode', () => {
     return record.handoffTemplate;
   }
 
-  test('renders the chat bucket for a chat-mode source task', async () => {
-    const template = await captureWithSourceMode('chat');
-    expect(template.mode).toBe('chat');
-    expect(template.text).toContain('chat response for the coordinator');
-  });
-
-  test('renders the code bucket for a code-mode source task', async () => {
-    const template = await captureWithSourceMode('code');
-    expect(template.mode).toBe('code');
-    expect(template.text).toContain('## Summary');
-    expect(template.text).not.toContain('chat response for the coordinator');
+  test('legacy source mode values do not change the captured template', async () => {
+    const chatTemplate = await captureWithSourceMode('chat');
+    const codeTemplate = await captureWithSourceMode('code');
+    expect(chatTemplate.text).toBe(codeTemplate.text);
+    expect(chatTemplate.mode).toBeUndefined();
+    expect(codeTemplate.mode).toBeUndefined();
+    expect(chatTemplate.text).toContain('## Summary');
   });
 });
 
@@ -796,7 +791,6 @@ describe('template availability', () => {
       fromRole: 'planner',
       targetRole: 'builder',
       teamId: 'custom-team',
-      mode: 'code',
       nativeIntegration: false,
       cli: 'chatroom',
       commandSurface: 'main',
@@ -816,7 +810,6 @@ describe('template availability', () => {
       kind: 'no_template',
       fromRole: 'planner',
       targetRole: 'builder',
-      mode: 'code',
       teamId: 'custom-team',
     });
     expect('text' in noTemplate.handoffTemplate).toBe(false);

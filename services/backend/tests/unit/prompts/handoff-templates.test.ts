@@ -20,9 +20,8 @@ import {
 import { getHandoffRecipientVisibilityCallout } from '../../../prompts/native/handoff-visibility';
 import { getBuilderPlannerCodeTemplate } from '../../../prompts/teams/duo/handoff-templates/builder-planner-code';
 import { getPlannerBuilderCodeTemplate } from '../../../prompts/teams/duo/handoff-templates/planner-builder-code';
-import { getPlannerUserCodeTemplate } from '../../../prompts/teams/duo/handoff-templates/planner-user-code';
-import { getSoloUserCodeTemplate } from '../../../prompts/teams/solo/handoff-templates/solo-user-code';
 import { getHandoffTemplateTitleLine } from '../../../prompts/utils/handoff-section-guidance';
+import { getUserReplyTemplate } from '../../../prompts/utils/user-reply-template';
 import {
   handoffTemplateDeliveryParams,
   resolveDeliveredHandoffTemplate,
@@ -122,7 +121,7 @@ describe('handoff-templates > resolver', () => {
     expect(getHandoffTemplate({ fromRole: 'planner', toRole: 'user' })).toBe(
       composePairTemplate(
         { teamId: 'duo', fromRole: 'planner', toRole: 'user' },
-        getPlannerUserCodeTemplate({ role: 'planner' })
+        getUserReplyTemplate({ role: 'planner' })
       )
     );
   });
@@ -140,7 +139,7 @@ describe('handoff-templates > resolver', () => {
     expect(getHandoffTemplate({ fromRole: 'Planner', toRole: 'USER' })).toBe(
       composePairTemplate(
         { teamId: 'duo', fromRole: 'planner', toRole: 'user' },
-        getPlannerUserCodeTemplate({ role: 'planner' })
+        getUserReplyTemplate({ role: 'planner' })
       )
     );
   });
@@ -157,7 +156,7 @@ describe('handoff-templates > resolver', () => {
     ).toBe(
       composePairTemplate(
         { teamId: 'solo', fromRole: 'solo', toRole: 'user' },
-        getSoloUserCodeTemplate(params)
+        getUserReplyTemplate(params)
       )
     );
   });
@@ -190,7 +189,7 @@ describe('handoff-templates > resolver', () => {
     ).toBe(
       composePairTemplate(
         { teamId: 'duo', fromRole: 'planner', toRole: 'user' },
-        getPlannerUserCodeTemplate(params)
+        getUserReplyTemplate(params)
       )
     );
   });
@@ -222,134 +221,9 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
 
       Handoff template \`planner\` → \`user\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
 
-      Instructions (not part of the message): complete every section below. Do not omit sections, principles, or XML wrappers.
-
-      When a section has no content, write exactly \`Not Applicable.\` — no explanation, no em-dash, no additional text.
-
+      Instructions (not part of the message): concise reply —
       \`\`\`markdown
-      <handoff-overview>
-      <!-- When the task is informational (summaries, feedback, Q&amp;A with no code changes): put the complete primary answer in Summary and What changed. Do not rely on earlier \`notify-user\` notices or session text. -->
-      ## Summary
-      <what was accomplished, in plain terms — no references to prior messages>
-
-      ## What changed
-      <high-level view of what changed since the user's message>
-      </handoff-overview>
-
-      <!-- UI collapses proofs and direction by default; overview and action required are expanded -->
-
-      <handoff-proofs>
-      ## Template Disclosure Confirmation
-      - [ ] I confirm that I have seen this template at the start of any planning, before working on or delegating any task to the team
-      - [ ] I confirm that I've read and followed the role guidance before starting any work
-      <!-- Role guidance is static for your role and does not change between tasks. Run once if needed: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\`. You do not need to re-read it on every task if you have already read it once. -->
-
-      ## Proof of Planning
-      <!-- REQUIRED. List planning steps for trivial single-step tasks, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-      - <step 1: concrete artifact or outcome>
-      - <step 2: concrete artifact or outcome>
-
-      ## Proof of Principles
-      <!-- REQUIRED: Complete every principle below. Write an explanation for each, or write exactly "Not Applicable." with no explanation when the principle does not apply. Do not omit this section or skip any principle bullet. -->
-      - **Semantic Consistency:** <how this work demonstrates semantic consistency, or exactly "Not Applicable.">
-      <!-- Semantic Consistency: the organization of the code, the code and the functionality of the code use a consistent and well maintained set of terms. -->
-
-      - **Organization & Maintainability:** <how this work demonstrates organization & maintainability, or exactly "Not Applicable.">
-      <!-- Organization & Maintainability: a small change in requirements must result in a small change in code in a small number of files and folders. -->
-
-      - **Reducing Optionality:** <how this work demonstrates reducing optionality, or exactly "Not Applicable.">
-      <!-- Reducing Optionality: code contains the minimum number of code paths to support the functionality required presently. -->
-
-      - **Static Evaluability and Provability:** <how this work demonstrates static evaluability and provability, or exactly "Not Applicable.">
-      <!-- Static Evaluability and Provability: the system's behavior must be provably correct by looking at the source code, then automated tests, then manual tests, in this order. -->
-
-      - **No Revisit:** <how this work demonstrates no revisit, or exactly "Not Applicable.">
-      <!-- No Revisit: implemented in a way so the user does not have to revisit this implementation again. -->
-
-      - **Leave It Better:** <how this work demonstrates leave it better, or exactly "Not Applicable.">
-      <!-- Leave It Better: leave the code in a slightly better state than before when touching files. -->
-
-      - **Documented Constraints:** <how this work demonstrates documented constraints, or exactly "Not Applicable.">
-      <!-- Documented Constraints: the code written must also have documentation in comments that indicate the constraints that the code satisfies. -->
-
-      ## Proof of Completion
-      <!-- Entry-point proof-of-completion workflow — run before filling this section:
-      1. \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\` — download the latest page: the user's last message and all work since; read handoffs and goals
-      2. If the user's last message was terse (e.g. "do it", "raise a PR"), run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\` and download the earlier page with \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="planner" --before=1\`
-      3. Validate commits/PRs against ALL requirements — not just the last slice. Incomplete → rework; do NOT hand off to user.
-      Then: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\` (re-check the latest page before handing off) -->
-      - [ ] I confirm I verified the user's full request: reviewed the latest page (the user's last message and all work since), reviewed earlier pages when the latest was a terse follow-up, and validated every requirement below before this handoff
-      **Proof of verification (verifier review):**
-      - [ ] I checked the verifier verdict for this task: its user message id is the user's current last message, it is round 1 or 2 (maximum 2), and the verdict is \`ACHIEVED\` — or every unmet item is listed under Unresolved / action required
-      - Verifier review: <ACHIEVED | NOT_ACHIEVED | INCONCLUSIVE | UNAVAILABLE (<reason>) | not required (conversation only)>
-      - Verifier request command (disclose the command you sent): \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom handoff --chatroom-id="000000000000010002chatroom_rooms" --role="planner" --next-role="verifier"\`
-      - Verifier request message id: <id of your verifier handoff> · Round: <1 | 2>
-      - Verdict message id: <id of the verifier's verdict handoff> · Verdict user message id: <id> (must equal the current last user message)
-      - Verdict gaps (only if not ACHIEVED): <each unmet item, or \`None.\`>
-      - Requirements (one bullet per user requirement from the user's message — met/not met + evidence):
-        - <requirement> — <PR URL, commit hash, or file evidence>
-      - Files changed (code tasks — list every file modified):
-      <!-- File references (clickable in workspace UI): use repo-relative paths with a file extension — e.g. \`src/path/to/foo.ts\` or [src/foo.ts](src/foo.ts). Avoid absolute paths, file:// prefixes, and paths without / or extension. -->
-      - \`src/path/to/file.ts\` — <what changed and why>
-        - <additional files as needed>
-      ## Backlog Tasks Implemented
-      <!-- REQUIRED. List backlog items addressed if none were in scope, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-      - \`backlog-item-id\` — <backlog item title/summary and how this work addresses it>
-
-      ## Backlog Pending User Review Confirmation
-      <!-- REQUIRED. Complete the attestation if no backlog items apply, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-      - [ ] I confirm that every backlog item implemented in this work has been moved to \`pending_user_review\` via \`chatroom backlog mark-for-review\`. I also confirm that the feature was verified end-to-end and a PR was raised for user review before that move
-      - PR URL(s): <link to PR(s)>
-
-      ## Code Change Verification
-      - [ ] I confirm that I have run typecheck and tests for the project (only required if code changes were made)
-      </handoff-proofs>
-
-      <handoff-direction>
-      ## What exists today
-      <!-- REQUIRED. Describe current state after this work, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-      <current state after this work — what the user can now do, what is in place, how the system behaves>
-
-      ## Key Technical Decisions
-      <!-- REQUIRED. List decisions, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-      - <schema design, modules, interfaces, domain entities — what you chose and why>
-
-      ## Key Tradeoffs
-      <!-- REQUIRED. List tradeoffs, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-      - <what was weighed against what, and why you chose this path>
-
-      ## System Design
-      <!-- REQUIRED. Include a mermaid diagram when the change has non-trivial structure, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-      <!-- Mermaid formatting: wrap the diagram in a fenced code block that begins with \`\`\`mermaid and ends with \`\`\`. Never write a bare "mermaid" line — it will not render. -->
-
-      \`\`\`mermaid
-      flowchart TD
-          A[Component] --> B[Component]
-      \`\`\`
-      </handoff-direction>
-
-      <handoff-action>
-      ## Tech Debt Observed
-      <!-- REQUIRED. List tech debt, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-      <!-- Severity: prefix each Tech Debt and Unresolved Decision bullet with [high], [medium], or [low] -->
-      - [high] <critical issue — blocks correctness, security, or release>
-      - [medium] <meaningful debt — address soon>
-      - [low] <minor cleanup — nice to have>
-      - <issues noticed but intentionally left out of scope of this change>
-
-      ## Unresolved Decisions
-      <!-- REQUIRED. List open decisions needing user input if none, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-      <!-- Severity: prefix each Tech Debt and Unresolved Decision bullet with [high], [medium], or [low] -->
-      - [high] <critical issue — blocks correctness, security, or release>
-      - [medium] <meaningful debt — address soon>
-      - [low] <minor cleanup — nice to have>
-      - <decision or question — options considered, recommendation if any>
-      <Carry forward decisions still open from earlier handoffs in this chatroom. Remove items the user has resolved. Do not decide on the user's behalf unless they explicitly asked you to.>
-
-      ## Manual steps
-      <!-- REQUIRED. List manual steps outside the system, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-      <steps the user must take outside the system — deploy, configure credentials, run commands, verify in production, etc.>
-      </handoff-action>
+      <write only the concise response the user should see; do not add handoff XML sections, proofs, context evidence, or placeholder text>
       \`\`\`"
     `);
   });
@@ -420,6 +294,9 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
       - \`unit tests\` — <ran: command → result | not run: reason | not applicable: the brief's reason>
       - \`integration tests\` — <ran: command → result | not run: reason | not applicable: the brief's reason>
       - \`e2e\` — <ran: command → result | not run: reason | not applicable: the brief's reason>
+
+      ## Coding standards audit
+      Cite the applicable \`coding-standards-audit\` document as \`<documentId>@<version>\`, or write exactly \`Not Applicable.\` when this task plans or writes no code.
 
       ## Timing report
       <!-- REQUIRED. Record the wall-clock duration of each activity you performed, as m:ss or h:mm:ss. Measure with timestamps (for example \`date +%s\` before and after each step). Write \`not run\` for an activity you did not perform and \`not applicable\` when it does not apply to this brief. Do not omit a row. Typecheck and lint always run, so record their duration. If either cannot run, it is a blocker under \`## Blockers / questions\`, not a \`not run\` row. -->
@@ -552,6 +429,9 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
       - \`e2e\` — **required** or **not applicable: <reason>**. Command: \`<e2e test command> <specs in scope>\`
       \`<workspace>\` and \`<package>\` are placeholders: replace them with the project's own directory and package name. Take every other command, flag, and file list from the target repository's package scripts or its agent guidance files. Do not hand off the brief while it still contains a \`<…>\` placeholder.
 
+      ## Coding standards audit
+      Cite the applicable \`coding-standards-audit\` document as \`<documentId>@<version>\`, or write exactly \`Not Applicable.\` when this task plans or writes no code.
+
       ## What to avoid
       - <anti-patterns, recurring mistakes, or scope creep for this slice — be explicit>
       - Do not test private methods or mock internal collaborators. A test that breaks on refactor while behavior is unchanged is wrong.
@@ -675,6 +555,9 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
       - \`e2e\` — **required** or **not applicable: <reason>**. Command: \`<e2e test command> <specs in scope>\`
       \`<workspace>\` and \`<package>\` are placeholders: replace them with the project's own directory and package name. Take every other command, flag, and file list from the target repository's package scripts or its agent guidance files. Do not hand off the brief while it still contains a \`<…>\` placeholder.
 
+      ## Coding standards audit
+      Cite the applicable \`coding-standards-audit\` document as \`<documentId>@<version>\`, or write exactly \`Not Applicable.\` when this task plans or writes no code.
+
       ## What to avoid
       - <anti-patterns, recurring mistakes, or scope creep for this slice — be explicit>
       - Do not test private methods or mock internal collaborators. A test that breaks on refactor while behavior is unchanged is wrong.
@@ -714,246 +597,30 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
 
       Handoff template \`solo\` → \`user\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
 
-      Instructions (not part of the message): complete every section below. Do not omit sections, principles, or XML wrappers.
-
-      When a section has no content, write exactly \`Not Applicable.\` — no explanation, no em-dash, no additional text.
-
+      Instructions (not part of the message): concise reply —
       \`\`\`markdown
-      <handoff-overview>
-      <!-- When the task is informational (summaries, feedback, Q&amp;A with no code changes): put the complete primary answer in Summary and What changed. Do not rely on earlier \`notify-user\` notices or session text. -->
-      ## Summary
-      <what was accomplished, in plain terms — no references to prior messages>
-
-      ## What changed
-      <high-level view of what changed since the user's message>
-      </handoff-overview>
-
-      <!-- UI collapses proofs and direction by default; overview and action required are expanded -->
-
-      <handoff-proofs>
-      ## Template Disclosure Confirmation
-      - [ ] I confirm that I have seen this template at the start of any planning, before working on or delegating any task to the team
-      - [ ] I confirm that I've read and followed the role guidance before starting any work
-      <!-- Role guidance is static for your role and does not change between tasks. Run once if needed: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="000000000000010002chatroom_rooms" --role="solo"\`. You do not need to re-read it on every task if you have already read it once. -->
-
-      ## Proof of Planning
-      <!-- REQUIRED. List planning steps for trivial single-step tasks, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-      - <step 1: concrete artifact or outcome>
-      - <step 2: concrete artifact or outcome>
-
-      ## Proof of Principles
-      <!-- REQUIRED: Complete every principle below. Write an explanation for each, or write exactly "Not Applicable." with no explanation when the principle does not apply. Do not omit this section or skip any principle bullet. -->
-      - **Semantic Consistency:** <how this work demonstrates semantic consistency, or exactly "Not Applicable.">
-      <!-- Semantic Consistency: the organization of the code, the code and the functionality of the code use a consistent and well maintained set of terms. -->
-
-      - **Organization & Maintainability:** <how this work demonstrates organization & maintainability, or exactly "Not Applicable.">
-      <!-- Organization & Maintainability: a small change in requirements must result in a small change in code in a small number of files and folders. -->
-
-      - **Reducing Optionality:** <how this work demonstrates reducing optionality, or exactly "Not Applicable.">
-      <!-- Reducing Optionality: code contains the minimum number of code paths to support the functionality required presently. -->
-
-      - **Static Evaluability and Provability:** <how this work demonstrates static evaluability and provability, or exactly "Not Applicable.">
-      <!-- Static Evaluability and Provability: the system's behavior must be provably correct by looking at the source code, then automated tests, then manual tests, in this order. -->
-
-      - **No Revisit:** <how this work demonstrates no revisit, or exactly "Not Applicable.">
-      <!-- No Revisit: implemented in a way so the user does not have to revisit this implementation again. -->
-
-      - **Leave It Better:** <how this work demonstrates leave it better, or exactly "Not Applicable.">
-      <!-- Leave It Better: leave the code in a slightly better state than before when touching files. -->
-
-      - **Documented Constraints:** <how this work demonstrates documented constraints, or exactly "Not Applicable.">
-      <!-- Documented Constraints: the code written must also have documentation in comments that indicate the constraints that the code satisfies. -->
-
-      ## Proof of Completion
-      <!-- Entry-point proof-of-completion workflow — run before filling this section:
-      1. \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="solo"\` — download the latest page: the user's last message and all work since; read handoffs and goals
-      2. If the user's last message was terse (e.g. "do it", "raise a PR"), run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="000000000000010002chatroom_rooms" --role="solo"\` and download the earlier page with \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="solo" --before=1\`
-      3. Validate commits/PRs against ALL requirements — not just the last slice. Incomplete → rework; do NOT hand off to user.
-      Then: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="solo"\` (re-check the latest page before handing off) -->
-      - [ ] I confirm I verified the user's full request: reviewed the latest page (the user's last message and all work since), reviewed earlier pages when the latest was a terse follow-up, and validated every requirement below before this handoff
-      **Proof of verification (verifier review):**
-      - [ ] I checked the verifier verdict for this task: its user message id is the user's current last message, it is round 1 or 2 (maximum 2), and the verdict is \`ACHIEVED\` — or every unmet item is listed under Unresolved / action required
-      - Verifier review: <ACHIEVED | NOT_ACHIEVED | INCONCLUSIVE | UNAVAILABLE (<reason>) | not required (conversation only)>
-      - Verifier request command (disclose the command you sent): \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom handoff --chatroom-id="000000000000010002chatroom_rooms" --role="solo" --next-role="verifier"\`
-      - Verifier request message id: <id of your verifier handoff> · Round: <1 | 2>
-      - Verdict message id: <id of the verifier's verdict handoff> · Verdict user message id: <id> (must equal the current last user message)
-      - Verdict gaps (only if not ACHIEVED): <each unmet item, or \`None.\`>
-      - Requirements (one bullet per user requirement from the user's message — met/not met + evidence):
-        - <requirement> — <PR URL, commit hash, or file evidence>
-      - Files changed (code tasks — list every file modified):
-      <!-- File references (clickable in workspace UI): use repo-relative paths with a file extension — e.g. \`src/path/to/foo.ts\` or [src/foo.ts](src/foo.ts). Avoid absolute paths, file:// prefixes, and paths without / or extension. -->
-      - \`src/path/to/file.ts\` — <what changed and why>
-        - <additional files as needed>
-      ## Backlog Tasks Implemented
-      <!-- REQUIRED. List backlog items addressed if none were in scope, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-      - \`backlog-item-id\` — <backlog item title/summary and how this work addresses it>
-
-      ## Backlog Pending User Review Confirmation
-      <!-- REQUIRED. Complete the attestation if no backlog items apply, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-      - [ ] I confirm that every backlog item implemented in this work has been moved to \`pending_user_review\` via \`chatroom backlog mark-for-review\`. I also confirm that the feature was verified end-to-end and a PR was raised for user review before that move
-      - PR URL(s): <link to PR(s)>
-
-      ## Code Change Verification
-      - [ ] I confirm that I have run typecheck and tests for the project (only required if code changes were made)
-      </handoff-proofs>
-
-      <handoff-direction>
-      ## What exists today
-      <!-- REQUIRED. Describe current state after this work, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-      <current state after this work — what the user can now do, what is in place, how the system behaves>
-
-      ## Key Technical Decisions
-      <!-- REQUIRED. List decisions, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-      - <schema design, modules, interfaces, domain entities — what you chose and why>
-
-      ## Key Tradeoffs
-      <!-- REQUIRED. List tradeoffs, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-      - <what was weighed against what, and why you chose this path>
-
-      ## System Design
-      <!-- REQUIRED. Include a mermaid diagram when the change has non-trivial structure, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-      <!-- Mermaid formatting: wrap the diagram in a fenced code block that begins with \`\`\`mermaid and ends with \`\`\`. Never write a bare "mermaid" line — it will not render. -->
-
-      \`\`\`mermaid
-      flowchart TD
-          A[Component] --> B[Component]
-      \`\`\`
-      </handoff-direction>
-
-      <handoff-action>
-      ## Tech Debt Observed
-      <!-- REQUIRED. List tech debt, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-      <!-- Severity: prefix each Tech Debt and Unresolved Decision bullet with [high], [medium], or [low] -->
-      - [high] <critical issue — blocks correctness, security, or release>
-      - [medium] <meaningful debt — address soon>
-      - [low] <minor cleanup — nice to have>
-      - <issues noticed but intentionally left out of scope of this change>
-
-      ## Unresolved Decisions
-      <!-- REQUIRED. List open decisions needing user input if none, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-      <!-- Severity: prefix each Tech Debt and Unresolved Decision bullet with [high], [medium], or [low] -->
-      - [high] <critical issue — blocks correctness, security, or release>
-      - [medium] <meaningful debt — address soon>
-      - [low] <minor cleanup — nice to have>
-      - <decision or question — options considered, recommendation if any>
-      <Carry forward decisions still open from earlier handoffs in this chatroom. Remove items the user has resolved. Do not decide on the user's behalf unless they explicitly asked you to.>
-
-      ## Manual steps
-      <!-- REQUIRED. List manual steps outside the system, or write exactly "Not Applicable." with no explanation. Do not omit this section. -->
-      <steps the user must take outside the system — deploy, configure credentials, run commands, verify in production, etc.>
-      </handoff-action>
+      <write only the concise response the user should see; do not add handoff XML sections, proofs, context evidence, or placeholder text>
       \`\`\`"
     `);
   });
 });
 
-describe('handoff-templates > conversation mode chat', () => {
-  test('duo planner → user with chat mode resolves to lean chat template', () => {
-    const template = getHandoffTemplate({
-      teamId: 'duo',
-      fromRole: 'planner',
-      toRole: 'user',
-      conversationMode: 'chat',
-    });
-    expect(template).toContain('Instructions (not part of the message): chat response');
-    expect(template).toContain('Recipient visibility');
-    expect(template).not.toContain('<handoff-overview>');
+describe('handoff-templates > concise user replies', () => {
+  test.each([
+    ['duo', 'planner'],
+    ['solo', 'solo'],
+  ] as const)('%s %s → user uses the concise reply', (teamId, fromRole) => {
+    const template = getHandoffTemplate({ teamId, fromRole, toRole: 'user' });
+    expect(template).toContain('Instructions (not part of the message): concise reply');
+    expect(template).toContain('write only the concise response the user should see');
     expect(template).not.toContain('<handoff-proofs>');
-    expect(template).not.toContain('<handoff-direction>');
-    expect(template).not.toContain('<handoff-action>');
-    expect(template).not.toContain('Not Applicable.');
-    expect(template).not.toContain('get-role-guidance');
-    expect(template).not.toContain('context new');
-    expect(template).not.toContain('context read');
-    expect(template).not.toContain('Handoff to `builder`');
-    expect(template).not.toContain('Handoff to `enhancer`');
+    expect(template).not.toContain('## Proof of Completion');
   });
 
-  test('solo solo → user with chat mode resolves to lean chat template', () => {
-    const template = getHandoffTemplate({
-      teamId: 'solo',
-      fromRole: 'solo',
-      toRole: 'user',
-      conversationMode: 'chat',
-    });
-    expect(template).toContain('Instructions (not part of the message): chat response');
-    expect(template).toContain('Recipient visibility');
-    expect(template).not.toContain('<handoff-overview>');
-    expect(template).not.toContain('<handoff-proofs>');
-    expect(template).not.toContain('<handoff-direction>');
-    expect(template).not.toContain('<handoff-action>');
-    expect(template).not.toContain('Not Applicable.');
-    expect(template).not.toContain('get-role-guidance');
-    expect(template).not.toContain('context new');
-    expect(template).not.toContain('context read');
-  });
-
-  test('chat mode does not affect non-user targets: duo planner → builder', () => {
-    const template = getHandoffTemplate({
-      teamId: 'duo',
-      fromRole: 'planner',
-      toRole: 'builder',
-      conversationMode: 'chat',
-    });
-    expect(template).toBe(
-      composePairTemplate(
-        { teamId: 'duo', fromRole: 'planner', toRole: 'builder' },
-        getPlannerBuilderCodeTemplate({ fromRole: 'planner', toRole: 'builder' })
-      )
-    );
-  });
-
-  test('chat mode uses the generic fallback for configured ephemeral targets', () => {
-    expect(
-      getHandoffTemplate({
-        teamId: 'solo',
-        fromRole: 'solo',
-        toRole: 'enhancer',
-        conversationMode: 'chat',
-      })
-    ).toBeNull();
-  });
-
-  test('code mode user templates retain proof-rich historical output (duo)', () => {
-    const template = getHandoffTemplate({
-      teamId: 'duo',
-      fromRole: 'planner',
-      toRole: 'user',
-      conversationMode: 'code',
-    });
-    expect(template).toContain('Handoff template `planner` → `user`');
-    expect(template).toContain('<handoff-proofs>');
-  });
-
-  test('undefined mode user templates retain proof-rich historical output (duo)', () => {
-    const template = getHandoffTemplate({
-      teamId: 'duo',
-      fromRole: 'planner',
-      toRole: 'user',
-    });
-    expect(template).toContain('Handoff template `planner` → `user`');
-    expect(template).toContain('<handoff-proofs>');
-  });
-
-  test('code mode user templates retain proof-rich historical output (solo)', () => {
-    const template = getHandoffTemplate({
-      teamId: 'solo',
-      fromRole: 'solo',
-      toRole: 'user',
-      conversationMode: 'code',
-    });
-    expect(template).toContain('Handoff template `solo` → `user`');
-    expect(template).toContain('<handoff-proofs>');
-  });
-
-  test('undefined mode user templates retain proof-rich historical output (solo)', () => {
-    const template = getHandoffTemplate({
-      teamId: 'solo',
-      fromRole: 'solo',
-      toRole: 'user',
-    });
-    expect(template).toContain('Handoff template `solo` → `user`');
-    expect(template).toContain('<handoff-proofs>');
+  test('internal pairs keep their single code body', () => {
+    const template = getHandoffTemplate({ teamId: 'duo', fromRole: 'planner', toRole: 'builder' });
+    expect(template).toContain('## Files to implement');
+    expect(template).toContain('## Requirements (acceptance criteria)');
   });
 });
 
@@ -1030,7 +697,9 @@ describe('handoff-templates > invariants', () => {
   for (const [label, template] of deliveredTemplates) {
     test(`${label} instructs omitting inapplicable sections`, () => {
       expect(template).toBeTruthy();
-      if (label.includes('→ builder')) {
+      if (label.includes('→ user')) {
+        expect(template).toContain('concise response the user should see');
+      } else if (label.includes('→ builder')) {
         expect(template).toMatch(/Omit fields that do not apply/);
       } else {
         expect(template).toMatch(/complete every section/);
@@ -1039,7 +708,11 @@ describe('handoff-templates > invariants', () => {
     });
 
     test(`${label} is markdown (fenced code block)`, () => {
-      expect(template).toContain('```markdown');
+      if (label.includes('→ user')) {
+        expect(template).toContain('concise response the user should see');
+      } else {
+        expect(template).toContain('```markdown');
+      }
     });
   }
 
@@ -1069,45 +742,39 @@ describe('handoff-templates > invariants', () => {
     expect(template).toContain('(Required) files done');
   });
 
-  test('planner → user carries no context-read attestation', () => {
+  test('planner → user uses the concise reply template', () => {
     const template = resolveDeliveredHandoffTemplate({
       teamId: 'duo',
       fromRole: 'planner',
       toRole: 'user',
       role: 'planner',
     });
-    expect(template).not.toContain('Read context before handoff');
-    expect(template).not.toContain('chatroom context read');
-    expect(template).not.toContain('Context goal');
-    expect(template).toContain('I confirm I verified the user');
+    expect(template).toContain('Instructions (not part of the message): concise reply');
+    expect(template).not.toContain('## Proof of Completion');
   });
 
-  test('solo → user carries no context-read attestation', () => {
+  test('solo → user uses the concise reply template', () => {
     const template = resolveDeliveredHandoffTemplate({
       teamId: 'solo',
       fromRole: 'solo',
       toRole: 'user',
       role: 'solo',
     });
-    expect(template).not.toContain('Read context before handoff');
-    expect(template).not.toContain('chatroom context read');
-    expect(template).not.toContain('Context goal');
-    expect(template).toContain('I confirm I verified the user');
+    expect(template).toContain('Instructions (not part of the message): concise reply');
+    expect(template).not.toContain('## Proof of Completion');
   });
 
-  test('planner → user includes role-guidance HTML comment with resolved command', () => {
+  test('planner → user reply omits role setup instructions', () => {
     const template = resolveDeliveredHandoffTemplate({
       teamId: 'duo',
       fromRole: 'planner',
       toRole: 'user',
       role: 'planner',
     });
-    expect(template).toContain(
-      '<!-- Role guidance is static for your role and does not change between tasks. Run once if needed: `CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="000000000000010002chatroom_rooms" --role="planner"`. You do not need to re-read it on every task if you have already read it once. -->'
-    );
+    expect(template).not.toContain('get-role-guidance');
   });
 
-  test('user report templates include unresolved decisions carry-forward section', () => {
+  test('user reply templates do not include internal report sections', () => {
     for (const role of ['planner', 'solo'] as const) {
       const template = resolveDeliveredHandoffTemplate({
         teamId: role === 'solo' ? 'solo' : 'duo',
@@ -1115,8 +782,8 @@ describe('handoff-templates > invariants', () => {
         toRole: 'user',
         role,
       });
-      expect(template).toContain('## Unresolved Decisions');
-      expect(template).toContain('Carry forward decisions still open from earlier handoffs');
+      expect(template).toContain('concise response the user should see');
+      expect(template).not.toContain('## Unresolved Decisions');
     }
   });
 
@@ -1131,15 +798,14 @@ describe('handoff-templates > invariants', () => {
     expect(template).toContain('(Required) files done');
   });
 
-  test('planner → user backlog attestation requires verified end-to-end', () => {
+  test('planner → user reply stays concise', () => {
     const template = resolveDeliveredHandoffTemplate({
       teamId: 'duo',
       fromRole: 'planner',
       toRole: 'user',
       role: 'planner',
     });
-    expect(template).toContain('verified end-to-end and a PR was raised for user review');
-    expect(template).not.toContain('because a PR has been raised for user review');
+    expect(template).toContain('concise response the user should see');
   });
 
   test('planner → builder requires verified end-to-end acceptance criteria', () => {

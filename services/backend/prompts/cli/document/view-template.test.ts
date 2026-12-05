@@ -18,6 +18,7 @@ import { viewPlanTemplate } from '../plan/view-template';
 
 const EXPECTED_SHAPE: Record<DocumentReadKind, 'skeleton' | 'guidance'> = {
   prd: 'skeleton',
+  'coding-standards-audit': 'skeleton',
   plan: 'skeleton',
   grounding: 'skeleton',
   design: 'guidance',
@@ -49,6 +50,26 @@ describe('viewDocumentTemplate', () => {
     expect(text).toContain(`- ${PRD_NONE_TOKEN}`);
     expect(text).toContain(`- ${PRD_NO_UI_TOKEN}`);
     expect(parsePrd(text).ok).toBe(true);
+  });
+
+  test('coding standards audit has the canonical heading and section order', () => {
+    const text = viewDocumentTemplate('coding-standards-audit')?.text ?? '';
+
+    expect(text.split('\n')[0]).toBe('# Coding standards audit: <title>');
+    expect(text).toContain('evidence');
+    expect(text).toContain('Verification actually run');
+    expect(text).toContain('Deviations');
+    expect(text).toContain('Tech debt');
+    expect(text).toContain('Unverified');
+    expect(text.split('\n').filter((line) => line.startsWith('## '))).toEqual([
+      '## Scope and assumptions',
+      '## Requirements and evidence',
+      '## Verification actually run',
+      '## Decisions and tradeoffs',
+      '## Deviations',
+      '## Tech debt',
+      '## Unverified',
+    ]);
   });
 
   test('plan shows the complete existing plan output', () => {

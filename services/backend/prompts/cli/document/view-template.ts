@@ -1,7 +1,7 @@
 /**
  * Canonical document templates — the one renderer the CLI and the webapp both read.
  *
- * `prd` is the fill-in skeleton; the other five artifact kinds are guidance (kind,
+ * `prd` and `coding-standards-audit` are fill-in skeletons; the other artifact kinds are guidance (kind,
  * owner roles, publish/revise/read examples) with no prescribed body skeleton;
  * `plan` and `grounding` delegate to their existing full-output generators, so the
  * webapp can never show a shorter template than the CLI prints.
@@ -11,6 +11,7 @@
  * - No provenance or "no skeleton" prose here; the webapp owns those sentences.
  */
 
+import { renderCodingStandardsAuditTemplate } from './coding-standards-audit-template';
 import {
   describeDocumentAuthors,
   DOCUMENT_REVISION_VERB,
@@ -99,6 +100,13 @@ export function viewDocumentTemplate(
   options: DocumentTemplateOptions = {}
 ): CanonicalDocumentTemplate | null {
   const cli = options.cli ?? 'chatroom';
+  if (kind === 'coding-standards-audit') {
+    return {
+      kind: 'coding-standards-audit',
+      shape: 'skeleton',
+      text: renderCodingStandardsAuditTemplate(),
+    };
+  }
   if (kind === 'plan') {
     return {
       kind: 'plan',

@@ -1,5 +1,9 @@
 import type { ConversationMode } from '@workspace/shared/domain/conversation-mode';
-import { normalizeTaskEnvelope, type TaskEnvelopeV1 } from '@workspace/shared/domain/task-envelope';
+import {
+  DEFAULT_NEW_TASK_CONVERSATION_MODE,
+  normalizeTaskEnvelope,
+  type TaskEnvelopeV1,
+} from '@workspace/shared/domain/task-envelope';
 
 import { reserveFrontQueuePosition } from './reserve-front-queue-position';
 import type { Id } from '../../../../convex/_generated/dataModel';
@@ -52,7 +56,7 @@ export async function sendAutomatedUserMessage(
   // TaskEnvelopeV1 is the source of truth for the policy snapshot.
   const envelope = normalizeTaskEnvelope({
     taskEnvelope: args.taskEnvelope,
-    conversationMode: args.conversationMode,
+    conversationMode: args.conversationMode ?? DEFAULT_NEW_TASK_CONVERSATION_MODE,
     startInNewSession: args.startInNewSession,
   });
 

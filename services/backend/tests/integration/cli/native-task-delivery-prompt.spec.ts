@@ -5,7 +5,6 @@
  * detail is documented in tests/unit/prompts/native-workflow-disclosure.test.ts.
  */
 
-import { createTaskEnvelope } from '@workspace/shared/domain/task-envelope';
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, test } from 'vitest';
 
@@ -244,8 +243,8 @@ describe('Native task delivery prompt (integration)', () => {
     expect(fullCliOutput).toContain('When you finish this task, run `handoff` once');
   });
 
-  test('explicit Chat envelope keeps builder capability and suppresses enhancer at the prompt boundary', async () => {
-    const { sessionId } = await createTestSession('test-chat-env-planner');
+  test('legacy mode values do not change the delivered template', async () => {
+    const { sessionId } = await createTestSession('test-mode-compat-planner');
     const chatroomId = await createTeamChatroom(sessionId, 'duo');
     await joinParticipants(sessionId, chatroomId, ['planner', 'builder']);
     await saveNativeAgentConfig(sessionId, chatroomId, 'planner', 'opencode-sdk');
@@ -254,144 +253,83 @@ describe('Native task delivery prompt (integration)', () => {
       sessionId,
       chatroomId,
       senderRole: 'user',
-      content: 'Hello in Chat mode',
+      content: 'Deliver this task',
       targetRole: 'planner',
       type: 'message',
     });
     const { taskId } = await t.mutation(api.tasks.createTask, {
       sessionId,
       chatroomId,
-      content: 'Hello in Chat mode',
+      content: 'Deliver this task',
       createdBy: 'user',
       sourceMessageId: messageId,
     });
 
-    // Seed a valid explicit Chat envelope plus a deliberately stale legacy
-    // mode scalar so the envelope precedence is observable.
-    await t.run(async (ctx) => {
-      await ctx.db.patch('chatroom_tasks', taskId, {
-        taskEnvelope: createTaskEnvelope({ conversationMode: 'chat', sessionPolicy: 'continue' }),
-        conversationMode: 'code',
-      });
-    });
-
-    const { fullCliOutput } = await t.query(api.messages.getTaskDeliveryPrompt, {
-      sessionId,
-      chatroomId,
-      role: 'planner',
-      taskId,
-      messageId,
-      convexUrl: 'http://127.0.0.1:3210',
-    });
-
-    // Direct Chat recommendation is primary
-    expect(fullCliOutput).toContain('<chat-mode>');
-    expect(fullCliOutput).toContain('Answer the user directly and concisely by default');
-    expect(fullCliOutput).toContain(
-      'read the code-mode handoff template. Use it in place of the Chat-mode template'
-    );
-    expect(fullCliOutput).toContain('--mode="code"');
-    expect(fullCliOutput).toContain('--team-id="duo"');
-    expect(fullCliOutput).toContain('--next-role="user"');
-
-    // Builder capability remains advertised (handoff block + eager template)
-    expect(fullCliOutput).toContain('<handoffs>');
-    expect(fullCliOutput).toContain('**builder**');
-    expect(fullCliOutput).toContain('### Handoff template `planner` → `builder`');
-
-    // The stale enhancer/mode scalar is overridden by the explicit envelope
-    expect(fullCliOutput).not.toContain('<handoff-enhancer>');
-    expect(fullCliOutput).not.toContain('### Handoff template `planner` → `enhancer`');
-    expect(fullCliOutput).not.toContain('delegate to another agent');
-    expect(fullCliOutput).toContain('you may hand off to any advertised team target');
-  });
-
-  test('explicit Code envelope omits the Chat-mode code-template instruction', async () => {
-    const { sessionId } = await createTestSession('test-code-env-planner');
-    const chatroomId = await createTeamChatroom(sessionId, 'duo');
-    await joinParticipants(sessionId, chatroomId, ['planner', 'builder']);
-    await saveNativeAgentConfig(sessionId, chatroomId, 'planner', 'opencode-sdk');
-
-    const messageId = await t.mutation(api.messages.sendMessage, {
-      sessionId,
-      chatroomId,
+    const manualSession = await createTestSession('test-mode-compat-manual');
+    const manualChatroomId = await createTeamChatroom(manualSession.sessionId, 'duo');
+    await joinParticipants(manualSession.sessionId, manualChatroomId, ['planner', 'builder']);
+    const manualMessageId = await t.mutation(api.messages.sendMessage, {
+      sessionId: manualSession.sessionId,
+      chatroomId: manualChatroomId,
       senderRole: 'user',
-      content: 'Implement it in Code mode',
+      content: 'Deliver this task',
       targetRole: 'planner',
       type: 'message',
     });
-    const { taskId } = await t.mutation(api.tasks.createTask, {
-      sessionId,
-      chatroomId,
-      content: 'Implement it in Code mode',
+    const { taskId: manualTaskId } = await t.mutation(api.tasks.createTask, {
+      sessionId: manualSession.sessionId,
+      chatroomId: manualChatroomId,
+      content: 'Deliver this task',
       createdBy: 'user',
-      sourceMessageId: messageId,
+      sourceMessageId: manualMessageId,
     });
-
-    await t.run(async (ctx) => {
-      await ctx.db.patch('chatroom_tasks', taskId, {
-        taskEnvelope: createTaskEnvelope({ conversationMode: 'code', sessionPolicy: 'continue' }),
+    const bodyFromOutput = (output: string): string => {
+      const start = output.indexOf('### Handoff template `planner` → `user`');
+      if (start < 0) throw new Error('user reply template was not delivered');
+      const next = output.indexOf('### Handoff template', start + 1);
+      const end = next < 0 ? output.indexOf('</handoff-templates>', start) : next;
+      return output.slice(start, end);
+    };
+    const nativeBodies: string[] = [];
+    const manualBodies: string[] = [];
+    for (const conversationMode of ['chat', 'code', 'code:enhanced', undefined] as const) {
+      await t.run(async (ctx) => {
+        await ctx.db.patch('chatroom_tasks', taskId, {
+          conversationMode,
+          taskEnvelope: undefined,
+        });
+        await ctx.db.patch('chatroom_tasks', manualTaskId, {
+          conversationMode,
+          taskEnvelope: undefined,
+        });
       });
-    });
-
-    const { fullCliOutput } = await t.query(api.messages.getTaskDeliveryPrompt, {
-      sessionId,
-      chatroomId,
-      role: 'planner',
-      taskId,
-      messageId,
-      convexUrl: 'http://127.0.0.1:3210',
-    });
-
-    expect(fullCliOutput).not.toContain('<chat-mode>');
-    expect(fullCliOutput).not.toContain(
-      'read the code-mode handoff template. Use it in place of the Chat-mode template'
-    );
-    expect(fullCliOutput).not.toContain('<enhance-mode>');
-  });
-
-  test('explicit Chat envelope on a non-entry-point builder task includes the code-template instruction', async () => {
-    const { sessionId } = await createTestSession('test-chat-env-builder');
-    const chatroomId = await createTeamChatroom(sessionId, 'duo');
-    await joinParticipants(sessionId, chatroomId, ['planner', 'builder']);
-    await saveNativeAgentConfig(sessionId, chatroomId, 'builder', 'opencode-sdk');
-
-    const messageId = await t.mutation(api.messages.sendMessage, {
-      sessionId,
-      chatroomId,
-      senderRole: 'planner',
-      content: 'Implement it in Chat mode',
-      targetRole: 'builder',
-      type: 'message',
-    });
-    const { taskId } = await t.mutation(api.tasks.createTask, {
-      sessionId,
-      chatroomId,
-      content: 'Implement it in Chat mode',
-      createdBy: 'planner',
-      sourceMessageId: messageId,
-    });
-
-    await t.run(async (ctx) => {
-      await ctx.db.patch('chatroom_tasks', taskId, {
-        taskEnvelope: createTaskEnvelope({ conversationMode: 'chat', sessionPolicy: 'continue' }),
+      const { fullCliOutput } = await t.query(api.messages.getTaskDeliveryPrompt, {
+        sessionId,
+        chatroomId,
+        role: 'planner',
+        taskId,
+        messageId,
+        convexUrl: 'http://127.0.0.1:3210',
       });
-    });
-
-    const { fullCliOutput } = await t.query(api.messages.getTaskDeliveryPrompt, {
-      sessionId,
-      chatroomId,
-      role: 'builder',
-      taskId,
-      messageId,
-      convexUrl: 'http://127.0.0.1:3210',
-    });
-
-    expect(fullCliOutput).toContain(
-      'read the code-mode handoff template. Use it in place of the Chat-mode template'
-    );
-    expect(fullCliOutput).toContain('--from="builder"');
-    expect(fullCliOutput).toContain('--mode="code"');
-    expect(fullCliOutput).toContain('--team-id="duo"');
+      const { fullCliOutput: manualOutput } = await t.query(api.messages.getTaskDeliveryPrompt, {
+        sessionId: manualSession.sessionId,
+        chatroomId: manualChatroomId,
+        role: 'planner',
+        taskId: manualTaskId,
+        messageId: manualMessageId,
+        convexUrl: 'http://127.0.0.1:3210',
+      });
+      nativeBodies.push(bodyFromOutput(fullCliOutput));
+      manualBodies.push(bodyFromOutput(manualOutput));
+      expect(fullCliOutput).toContain('### Handoff template `planner` → `user`');
+      expect(fullCliOutput).toContain('concise response the user should see');
+      expect(fullCliOutput).not.toContain('<chat-mode>');
+      expect(fullCliOutput).not.toMatch(
+        /chatroom handoff (?:view-template|list-templates)[^\n]*--mode/
+      );
+    }
+    expect(new Set(nativeBodies).size).toBe(1);
+    expect(new Set(manualBodies).size).toBe(1);
+    expect(nativeBodies[0]).toBe(manualBodies[0]);
   });
 });

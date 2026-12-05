@@ -1,6 +1,6 @@
 /**
- * Key: `trio:prompt-engineer->coordinator@code` (bucket `code`).
- * Trio prompt-engineer → coordinator code-bucket body. Delegates to the shared body getter; the chat file re-exports this.
+ * Key: `trio:prompt-engineer->coordinator`.
+ * Trio prompt-engineer → coordinator handoff body. Delegates to the shared body getter.
  */
 import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 import { getPromptEngineerToEntryPointHandoffTemplate } from '../../prompt-engineer-handoff-templates';

@@ -170,7 +170,7 @@ describe('generateFullCliOutput — standing instructions', () => {
   });
 });
 
-describe('generateFullCliOutput — conversation mode', () => {
+describe('generateFullCliOutput', () => {
   const plannerUserParams = {
     ...BASE_PARAMS,
     teamId: 'duo',
@@ -180,20 +180,16 @@ describe('generateFullCliOutput — conversation mode', () => {
     message: { _id: 'msg-id', senderRole: 'user', content: 'hello' },
   };
 
-  test('Chat mode remains direct while preserving advertised capabilities', () => {
+  test('user delivery stays concise while preserving advertised capabilities', () => {
     for (const nativeIntegration of [false, true]) {
       const output = generateFullCliOutput({
         ...plannerUserParams,
-        conversationMode: 'chat',
         nativeIntegration,
       });
 
-      expect(output).toContain('<chat-mode>');
-      expect(output).toContain('Answer the user directly and concisely');
-      expect(output).toContain(
-        'read the code-mode handoff template. Use it in place of the Chat-mode template'
-      );
-      expect(output).toContain('--mode="code"');
+      expect(output).not.toContain('<chat-mode>');
+      expect(output).toContain('concise response the user should see');
+      expect(output).not.toMatch(/--mode(?:\s|=|")/);
       expect(output).toContain('--next-role="user"');
       expect(output).toContain('**architect**');
       expect(output).toContain('**uiux-engineer**');
