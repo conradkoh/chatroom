@@ -412,7 +412,9 @@ describe('Duo Team > Planner > System Prompt', () => {
 
       \`\`\`
 
-      **Coding standards audit:** When a slice plans code, publish a \`coding-standards-audit\` document before the builder brief. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\` in the brief. Relay each applicable audit citation under \`## Coding standards audit\` in the verifier request. Write exactly \`Not Applicable.\` when the work produces no code.
+      **Coding standards audit:** publish a \`coding-standards-audit\` document before code briefs. Cite \`<documentId>@<version>\` under \`## Coding standards audit\` in brief and verifier request. Use \`Not Applicable.\` if no code.
+
+      **Delivery reports:** When the builder hands back, collect its delivery report citation. Relay it under \`## Delivery reports\` in the verifier request. When you reply to \`user\`, read the builder delivery report. Fill \`**Decisions and risks**\` from it.
 
       **Handoff Rules:**
 
