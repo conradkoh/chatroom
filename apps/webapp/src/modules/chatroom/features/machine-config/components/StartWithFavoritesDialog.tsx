@@ -479,34 +479,35 @@ export function StartWithFavoritesDialog({
           initialFocus={initialFocus}
           finalFocus={finalFocusRef}
         >
-          <AlertDialogHeader className="min-h-0 shrink-0">
+          <AlertDialogHeader className="shrink-0">
             <AlertDialogTitle>{COPY[context].title}</AlertDialogTitle>
-            <AlertDialogDescription
-              className="min-h-0 overflow-y-auto pr-1"
-              render={<div className="space-y-3 text-left" />}
-            >
-              {stale ? (
-                <p>
-                  {context === 'message'
-                    ? 'The active team changed while you were reviewing. Your favourites were not applied and your message was not sent.'
-                    : 'The active team changed while you were reviewing. Your favourites were not applied.'}
-                </p>
-              ) : hasFailures ? (
-                <ApplyErrorBody
-                  offers={offers}
-                  failures={failures}
-                  planWorkspaceCount={planWorkspaceCount}
-                  context={context}
-                />
-              ) : (
-                <PromptBody
-                  offers={offers}
-                  planWorkspaceCount={planWorkspaceCount}
-                  context={context}
-                />
-              )}
-            </AlertDialogDescription>
           </AlertDialogHeader>
+          <AlertDialogDescription
+            className="min-h-0 flex-1 overflow-y-auto pr-1"
+            tabIndex={0}
+            render={<div className="space-y-3 text-left" />}
+          >
+            {stale ? (
+              <p>
+                {context === 'message'
+                  ? 'The active team changed while you were reviewing. Your favourites were not applied and your message was not sent.'
+                  : 'The active team changed while you were reviewing. Your favourites were not applied.'}
+              </p>
+            ) : hasFailures ? (
+              <ApplyErrorBody
+                offers={offers}
+                failures={failures}
+                planWorkspaceCount={planWorkspaceCount}
+                context={context}
+              />
+            ) : (
+              <PromptBody
+                offers={offers}
+                planWorkspaceCount={planWorkspaceCount}
+                context={context}
+              />
+            )}
+          </AlertDialogDescription>
           {stale ? (
             <StaleFooter phase={phase} recheckRef={recheckRef} onRecheck={onRecheck} />
           ) : hasFailures ? (

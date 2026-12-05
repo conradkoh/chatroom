@@ -65,6 +65,27 @@ function renderDialog(overrides: Partial<StartWithFavoritesDialogProps> = {}) {
 const arrowIn = (row: HTMLElement) => row.querySelector('svg.lucide-arrow-right');
 
 describe('StartWithFavoritesDialog', () => {
+  it.each(['start', 'message'] as const)('%s context keeps only the body scrollable', (context) => {
+    renderDialog({ context });
+
+    const dialog = screen.getByTestId('start-favourites-dialog');
+    const description = dialog.querySelector('[data-slot="alert-dialog-description"]');
+    const header = dialog.querySelector('[data-slot="alert-dialog-header"]');
+    const footer = screen
+      .getByTestId('start-favourites-use')
+      .closest('[data-slot="alert-dialog-footer"]');
+
+    expect(dialog).toHaveClass('flex', 'flex-col', 'overflow-hidden', 'min-h-0');
+    expect(dialog).not.toHaveClass('grid');
+    expect(description).not.toBeNull();
+    expect(description).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto');
+    expect(description?.parentElement).toBe(dialog);
+    expect(description?.closest('[data-slot="alert-dialog-header"]')).toBeNull();
+    expect(header).toHaveClass('shrink-0');
+    expect(header).toContainElement(dialog.querySelector('[data-slot="alert-dialog-title"]'));
+    expect(footer).toHaveClass('shrink-0');
+  });
+
   it('keeps the singular change-only intro', () => {
     renderDialog();
 
