@@ -808,9 +808,9 @@ function ChatroomDashboardContent({
     (chatroomId as Id<'chatroom_rooms'>)) as Id<'chatroom_rooms'>;
   const breakoutAvailability = useBreakoutAvailability(breakoutParentId);
   const breakoutNow = useNow(15_000);
-  const breakoutStalled =
-    breakoutRoomContext?.lifecycle === 'provisioning' &&
-    isBreakoutProvisioningStalled(breakoutRoomContext, breakoutNow);
+  const breakoutStalled = breakoutRoomContext
+    ? isBreakoutProvisioningStalled(breakoutRoomContext, breakoutNow)
+    : false;
   const breakoutStatusDetail = breakoutRoomContext
     ? breakoutRoomContext.displayStatus === 'failed'
       ? breakoutSetupHeadline(lifecycleErrorRemedy(breakoutRoomContext.lifecycleError?.code))

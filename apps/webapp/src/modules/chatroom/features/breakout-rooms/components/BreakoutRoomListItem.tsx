@@ -37,7 +37,7 @@ export function BreakoutRoomListItem({
   const canRestart =
     room.lifecycle === 'stopped' ||
     room.lifecycle === 'failed' ||
-    (room.lifecycle === 'provisioning' && isBreakoutProvisioningStalled(room, now));
+    isBreakoutProvisioningStalled(room, now);
 
   return (
     <li className={BREAKOUT_ROW_DIVIDER_CLASS}>
