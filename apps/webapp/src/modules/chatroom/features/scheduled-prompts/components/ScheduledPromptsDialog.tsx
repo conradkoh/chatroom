@@ -44,7 +44,7 @@ function ScheduledPromptsDialogBody({
 }: ScheduledPromptsDialogBodyProps) {
   return (
     <DialogContent
-      className="max-h-[85vh] flex flex-col min-h-0 min-w-0 max-w-2xl sm:max-w-2xl"
+      className="max-h-[85dvh] flex flex-col min-h-0 min-w-0 sm:max-w-2xl"
       onEscapeKeyDown={(e: Event) => {
         if (!isTopOverlayDismiss(dismissHandler)) {
           e.preventDefault();
