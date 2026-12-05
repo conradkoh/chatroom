@@ -1252,7 +1252,7 @@ describe('scheduled prompts', () => {
     });
   });
 
-  test('create stores the default policy envelope', async () => {
+  test('create stores the fresh-write default envelope', async () => {
     const { sessionId } = await createTestSession('sp-policy-create-default');
     const chatroomId = await createChatroom(sessionId);
 
@@ -1267,9 +1267,9 @@ describe('scheduled prompts', () => {
     const row = await readScheduledPrompt(id as Id<'chatroom_scheduledPrompts'>);
     expect(row!.taskEnvelope).toEqual({
       version: 1,
-      conversationMode: 'code',
+      conversationMode: 'chat',
       sessionPolicy: 'new',
-      handoffWorkflow: { preset: 'team', phase: 'entry' },
+      handoffWorkflow: { preset: 'direct', phase: 'entry' },
     });
   });
 
@@ -1306,7 +1306,7 @@ describe('scheduled prompts', () => {
     expect(task?.taskEnvelope).toEqual(expected);
   });
 
-  test('create with only a session policy keeps the code default', async () => {
+  test('create with only a session policy keeps the chat default', async () => {
     const { sessionId } = await createTestSession('sp-policy-create-session-only');
     const chatroomId = await createChatroom(sessionId);
     const id = (await t.mutation(api.scheduledPrompts.create, {
@@ -1320,9 +1320,9 @@ describe('scheduled prompts', () => {
 
     expect((await readScheduledPrompt(id))!.taskEnvelope).toEqual({
       version: 1,
-      conversationMode: 'code',
+      conversationMode: 'chat',
       sessionPolicy: 'continue',
-      handoffWorkflow: { preset: 'team', phase: 'entry' },
+      handoffWorkflow: { preset: 'direct', phase: 'entry' },
     });
   });
 
@@ -1352,9 +1352,9 @@ describe('scheduled prompts', () => {
     expect(row!.name).toBe('renamed');
     expect(row!.taskEnvelope).toEqual({
       version: 1,
-      conversationMode: 'code',
+      conversationMode: 'chat',
       sessionPolicy: 'continue',
-      handoffWorkflow: { preset: 'team', phase: 'entry' },
+      handoffWorkflow: { preset: 'direct', phase: 'entry' },
     });
     expect(row!.nextRunAt).toBe(nextRunAtBefore);
     expect(row!.isRunnable).toBe(isRunnableBefore);

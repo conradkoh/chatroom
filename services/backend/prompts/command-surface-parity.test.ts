@@ -210,7 +210,6 @@ describe('command-surface parity — role renders', () => {
                   chatroomId: CHARACTERISATION_CHATROOM_ID,
                   cli: getCliInvocation({ surface: commandSurface, convexUrl }),
                   commandSurface,
-                  conversationMode: 'code',
                 }) ?? ''
             );
           }

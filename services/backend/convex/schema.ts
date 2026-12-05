@@ -740,7 +740,7 @@ export default defineSchema({
     scheduledPromptId: v.optional(v.id('chatroom_scheduledPrompts')),
     /** @deprecated Retired with code:enhanced; nothing reads or writes it. Retained so existing documents still validate. */
     plannerEnhancerEnabled: v.optional(v.boolean()),
-    // Per-message conversation mode snapshot (undefined = legacy code fallback)
+    // @deprecated Compatibility snapshot for older clients. Delivery ignores this value.
     conversationMode: v.optional(
       v.union(
         v.literal('chat'),
@@ -826,7 +826,7 @@ export default defineSchema({
     queuePosition: v.number(),
     /** @deprecated Retired with code:enhanced; nothing reads or writes it. Retained so existing documents still validate. */
     plannerEnhancerEnabled: v.optional(v.boolean()),
-    // Per-message conversation mode snapshot (undefined = legacy code fallback)
+    // @deprecated Compatibility snapshot for older clients. Delivery ignores this value.
     conversationMode: v.optional(
       v.union(
         v.literal('chat'),
@@ -3375,7 +3375,7 @@ export default defineSchema({
     .index('by_messageId', ['messageId']),
 
   /**
-   * Per-user conversation-mode preference for a chatroom.
+   * @deprecated Per-user conversation-mode preference for older clients.
    * Kept separate from enhancer configuration because chat/code selections are
    * valid even when no enhancer has been configured.
    */

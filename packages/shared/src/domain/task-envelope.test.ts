@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import {
   advanceTaskEnvelopeWorkflow,
   createTaskEnvelope,
+  DEFAULT_NEW_TASK_CONVERSATION_MODE,
   HANDOFF_WORKFLOW_PHASES,
   HANDOFF_WORKFLOW_PRESETS,
   isTaskEnvelopeV1,
@@ -38,13 +39,14 @@ describe('TaskEnvelopeV1 constants and creation', () => {
     expect(HANDOFF_WORKFLOW_PHASES).toEqual(['entry', 'implementation', 'delivery']);
   });
 
-  test('default creation is code + continue + team/entry workflow', () => {
+  test('fresh creation uses the compatibility value and continue session policy', () => {
     const envelope = createTaskEnvelope();
+    expect(DEFAULT_NEW_TASK_CONVERSATION_MODE).toBe('chat');
     expect(envelope).toEqual({
       version: 1,
-      conversationMode: 'code',
+      conversationMode: 'chat',
       sessionPolicy: 'continue',
-      handoffWorkflow: { preset: 'team', phase: 'entry' },
+      handoffWorkflow: { preset: 'direct', phase: 'entry' },
     });
   });
 
@@ -160,7 +162,7 @@ describe('TaskEnvelopeV1 runtime validation', () => {
   });
 
   test('accepts valid workflow phases beyond entry for a preset', () => {
-    const base = createTaskEnvelope(); // code → team
+    const base = createTaskEnvelope({ conversationMode: 'code' });
     expect(
       isTaskEnvelopeV1({
         ...base,

@@ -25,7 +25,6 @@ type HandoffPair = ReturnType<typeof listHandoffTemplatePairs>[number];
 
 function renderCode(pair: HandoffPair): string {
   const template = renderHandoffTemplate(pair, {
-    conversationMode: 'code',
     chatroomId: 'test-chatroom-id',
   });
   if (!template) throw new Error(`no template for ${pair.teamId}:${pair.fromRole}->${pair.toRole}`);

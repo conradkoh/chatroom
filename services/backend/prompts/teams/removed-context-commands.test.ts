@@ -9,13 +9,12 @@
  *
  * Entry-point surfaces (task-started prompts, native task delivery, and the
  * task-delivery core block) are rendered for each preset's entry-point role in
- * both conversation modes.
+ * every delivery path.
  *
  * Uses the public render helpers from `role-prompt-characterisation.ts`, which
  * go through `generateRolePrompt` and `composeInitPrompt`.
  */
 
-import type { ConversationMode } from '@workspace/shared/domain/conversation-mode';
 import { TEAM_PRESETS } from '@workspace/shared/domain/team-presets';
 import { describe, expect, test } from 'vitest';
 
@@ -64,14 +63,14 @@ const ENTRY_POINTS = (['duo', 'solo', 'trio'] as const).map((teamId) => ({
 /**
  * Renders the entry-point surfaces a user task reaches: the CLI and native
  * task-started prompts, the native task delivery, and the task-delivery core
- * block (Chat-mode and verifier-gate area), in both conversation modes.
+ * block and verifier-gate area for every delivery path.
  */
 function renderEntryPointSurfaces(entry: (typeof ENTRY_POINTS)[number]): Record<string, string> {
   const { teamId, teamRoles, role } = entry;
   const handoffTargets = teamRoles.filter((member) => member !== role);
   const message = { _id: 'removed-context-message', senderRole: 'user' };
   const task = { _id: 'removed-context-task', content: 'Task body' };
-  const delivery = (conversationMode: ConversationMode): string =>
+  const delivery = (): string =>
     generateNativeTaskDeliveryOutput({
       chatroomId: CHATROOM_ID,
       role,
@@ -82,7 +81,6 @@ function renderEntryPointSurfaces(entry: (typeof ENTRY_POINTS)[number]): Record<
       message,
       availableHandoffTargets: handoffTargets,
       isEntryPoint: true,
-      conversationMode,
     });
   const coreLines: string[] = [];
   appendTaskDeliveryHandoffSections(coreLines, {
@@ -94,14 +92,12 @@ function renderEntryPointSurfaces(entry: (typeof ENTRY_POINTS)[number]): Record<
     message,
     availableHandoffTargets: handoffTargets,
     isEntryPoint: true,
-    conversationMode: 'chat',
   });
   return {
     'CLI task-started prompt': getTaskStartedPrompt(),
     'native task-started prompt': getNativeTaskStartedPrompt(),
-    'native task delivery (chat mode)': delivery('chat'),
-    'native task delivery (code mode)': delivery('code'),
-    'task-delivery core (chat mode)': coreLines.join('\n'),
+    'native task delivery': delivery(),
+    'task-delivery core': coreLines.join('\n'),
   };
 }
 
@@ -112,7 +108,7 @@ describe.each(ENTRY_POINTS)('entry-point surfaces for $teamId', (entry) => {
     for (const [label, rendered] of Object.entries(surfaces)) {
       expect(rendered.length, label).toBeGreaterThan(0);
     }
-    expect(surfaces['native task delivery (chat mode)']).toContain('<chat-mode>');
+    expect(surfaces['native task delivery']).not.toContain('<chat-mode>');
   });
 
   test.each(Object.keys(surfaces))('%s names no removed command', (label) => {

@@ -33,13 +33,13 @@ describe('listHandoffTemplatesCommand', () => {
     });
 
     expect(output).toContain(
-      'Handoff template `planner` → `builder` (team: `duo`, mode: `code`, key: `duo:planner->builder@code`)'
+      'Handoff template `planner` → `builder` (team: `duo`, key: `duo:planner->builder`)'
     );
     expect(output).toContain(
       'Send with: chatroom handoff --chatroom-id="<chatroom-id>" --role="planner" --next-role="builder"'
     );
     expect(output).toContain(
-      'Reply pair: `builder` → `planner` (view: chatroom handoff view-template --from="builder" --to="planner" --mode="code" --team-id="duo")'
+      'Reply pair: `builder` → `planner` (view: chatroom handoff view-template --from="builder" --to="planner" --team-id="duo")'
     );
     expect(output).toContain(plannerBuilderBody);
   });
@@ -79,11 +79,11 @@ describe('listHandoffTemplatesCommand', () => {
       'Send with: CHATROOM_CONVEX_URL=x chatroom handoff --chatroom-id="<chatroom-id>"'
     );
     expect(output).toContain(
-      'view: CHATROOM_CONVEX_URL=x chatroom handoff view-template --from="builder" --to="planner" --mode="code"'
+      'view: CHATROOM_CONVEX_URL=x chatroom handoff view-template --from="builder" --to="planner"'
     );
   });
 
-  test('mode selects the body and the key for planner → user', () => {
+  test('legacy mode values do not change the planner → user reply', () => {
     const chat = listHandoffTemplatesCommand({
       from: 'planner',
       to: 'user',
@@ -97,11 +97,9 @@ describe('listHandoffTemplatesCommand', () => {
       teamId: 'duo',
     });
 
-    expect(chat).toContain('key: `duo:planner->user@chat`');
+    expect(chat).toContain('key: `duo:planner->user`');
+    expect(chat).toBe(code);
     expect(chat).not.toContain('Proof of Completion');
-    expect(code).toContain('key: `duo:planner->user@code`');
-    expect(code).toContain('Proof of Completion');
-    expect(chat).not.toBe(code);
   });
 
   test('a mode-agnostic pair renders the same body for chat and code', () => {
@@ -146,7 +144,7 @@ describe('listHandoffTemplatesCommand', () => {
       'verifier',
     ]) {
       expect(error.message).toContain(
-        `chatroom handoff list-templates --from="planner" --to="${to}" --mode="<chat|code>" --team-id="duo"`
+        `chatroom handoff list-templates --from="planner" --to="${to}" --team-id="duo"`
       );
     }
     expect(error.message.match(/chatroom handoff list-templates --from="planner"/g)).toHaveLength(
@@ -163,32 +161,21 @@ describe('listHandoffTemplatesCommand', () => {
     expect(error.message).toBe(
       [
         'handoff list-templates requires both --from and --to (missing: --to). Handoff templates are keyed by the (sender, recipient) pair.',
-        'Example: chatroom handoff list-templates --from="planner" --to="builder" --mode="code" --team-id="duo"',
+        'Example: chatroom handoff list-templates --from="planner" --to="builder" --team-id="duo"',
       ].join('\n')
     );
   });
 
-  test('missing --mode fails with the exact MISSING_MODE text', () => {
-    const error = expectPairError(() =>
-      listHandoffTemplatesCommand({ from: 'planner', to: 'user', teamId: 'duo' })
-    );
-
-    expect(error.code).toBe('MISSING_MODE');
-    expect(error.message).toBe(
-      [
-        'handoff list-templates requires --mode (missing: --mode). Handoff templates are keyed by the (sender, recipient) pair and the conversation mode.',
-        'Example: chatroom handoff list-templates --from="planner" --to="user" --mode="chat" --team-id="duo"',
-      ].join('\n')
-    );
-  });
-
-  test('an unknown --mode fails with the exact UNKNOWN_MODE text', () => {
-    const error = expectPairError(() =>
-      listHandoffTemplatesCommand({ from: 'planner', to: 'user', mode: 'bogus', teamId: 'duo' })
-    );
-
-    expect(error.code).toBe('UNKNOWN_MODE');
-    expect(error.message).toBe('Unknown mode "bogus". Valid modes: chat, code.');
+  test('an omitted or unknown legacy mode does not affect the selected pair', () => {
+    const withoutMode = listHandoffTemplatesCommand({ from: 'planner', to: 'user', teamId: 'duo' });
+    const unknownMode = listHandoffTemplatesCommand({
+      from: 'planner',
+      to: 'user',
+      mode: 'bogus',
+      teamId: 'duo',
+    });
+    expect(withoutMode).toBe(unknownMode);
+    expect(withoutMode).not.toContain('--mode');
   });
 
   test('unknown team fails with the exact UNKNOWN_TEAM text', () => {

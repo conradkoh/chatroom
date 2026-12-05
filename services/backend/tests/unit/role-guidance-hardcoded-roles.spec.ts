@@ -51,8 +51,8 @@ describe('getPlannerGuidance - Handoff Rules should be conditional on team membe
       - **For rework** → Hand off back to \`builder\` with specific feedback on what needs to change
       - **When you need to send any message to another team role (including a short test or status message)** → Run \`chatroom handoff --next-role=<role>\`. This completes your current task. Do not use \`chatroom message(s) send\`: those are user-ingress commands that persist \`senderRole=user\` and \`type=message\`.
       - **When you need to give the user an interim update and you still have work left on your current task** → Run \`chatroom notify-user\`. It posts a notice to the user and does not complete, reassign, or transition your task. Run it before you run \`handoff\`; after \`handoff\` it fails with \`NO_ACTIVE_TASK\`.
-      - **When the work is complete and ready for the user** → Hand off to \`user\` with a complete, standalone summary
-        ⚠️ Write the handoff as a complete, self-contained document with all relevant context, results, and next steps. The user reads your handoff message and any \`notify-user\` notices, not session text or tool output, so do not assume they read earlier conversation or notices."
+      - **When the work is complete and ready for the user** → Hand off to \`user\` with a concise reply
+        ⚠️ Write a concise reply for the user. The user reads your handoff message and any \`notify-user\` notices, not session text or tool output."
     `);
   });
 
@@ -81,8 +81,8 @@ describe('getPlannerGuidance - Handoff Rules should be conditional on team membe
       - **For rework** → Revise your implementation directly and re-validate
       - **When you need to send any message to another team role (including a short test or status message)** → Run \`chatroom handoff --next-role=<role>\`. This completes your current task. Do not use \`chatroom message(s) send\`: those are user-ingress commands that persist \`senderRole=user\` and \`type=message\`.
       - **When you need to give the user an interim update and you still have work left on your current task** → Run \`chatroom notify-user\`. It posts a notice to the user and does not complete, reassign, or transition your task. Run it before you run \`handoff\`; after \`handoff\` it fails with \`NO_ACTIVE_TASK\`.
-      - **When the work is complete and ready for the user** → Hand off to \`user\` with a complete, standalone summary
-        ⚠️ Write the handoff as a complete, self-contained document with all relevant context, results, and next steps. The user reads your handoff message and any \`notify-user\` notices, not session text or tool output, so do not assume they read earlier conversation or notices."
+      - **When the work is complete and ready for the user** → Hand off to \`user\` with a concise reply
+        ⚠️ Write a concise reply for the user. The user reads your handoff message and any \`notify-user\` notices, not session text or tool output."
     `);
   });
 
@@ -183,15 +183,15 @@ describe('getBuilderGuidance', () => {
       **Handoff Rules:**
       - **After code changes** → Hand off to \`planner\`
       - **When the task needs no code changes (a question or information request)** → Hand off directly to \`planner\`
-        ⚠️ When \`planner\` is the user: Write the handoff as a complete, self-contained document with all relevant context, results, and next steps. The user reads your handoff message and any \`notify-user\` notices, not session text or tool output, so do not assume they read earlier conversation or notices.
+        ⚠️ When \`planner\` is the user: Write a concise reply for the user. The user reads your handoff message and any \`notify-user\` notices, not session text or tool output.
       - **When you need to send any message to another team role (including a short test or status message)** → Run \`chatroom handoff --next-role=<role>\`. This completes your current task. Do not use \`chatroom message(s) send\`: those are user-ingress commands that persist \`senderRole=user\` and \`type=message\`.
       - **When you need to give the user an interim update and you still have work left on your current task** → Run \`chatroom notify-user\`. It posts a notice to the user and does not complete, reassign, or transition your task. Run it before you run \`handoff\`; after \`handoff\` it fails with \`NO_ACTIVE_TASK\`.
 
       **Pair-keyed handoff templates:** Every handoff template is keyed by sender → recipient; a template written for one recipient must not be reused for another. Before work that may require a handoff, view the template for the exact pair you will send:
       \`\`\`bash
-      chatroom handoff view-template --from="builder" --to="planner" --mode="<chat|code>" --team-id="duo"
+      chatroom handoff view-template --from="builder" --to="planner" --team-id="duo"
       \`\`\`
-      All of --from, --to, and --mode are required; use the mode of your current task. This lists who you receive work from, who you return to, and every outbound handoff template you can use.
+      All of --from and --to are required. This lists who you receive work from, who you return to, and every outbound handoff template you can use.
 
       **Implementation Guidelines:**
       - For UI implementation, first write a snapshot test that renders the component with the UI/UX engineer's target markup, classes, and styles as the expected output. Run it and confirm it fails, then implement the components until it passes. Do not update the expected snapshot to accept different markup.
@@ -255,7 +255,7 @@ describe('role guidance — handoff template discovery instruction', () => {
 
     expect(guidance).toContain('Pair-keyed handoff templates');
     expect(guidance).toContain(
-      'chatroom handoff view-template --from="planner" --to="builder" --mode="<chat|code>" --team-id="duo"'
+      'chatroom handoff view-template --from="planner" --to="builder" --team-id="duo"'
     );
   });
 
@@ -282,7 +282,7 @@ describe('role guidance — handoff template discovery instruction', () => {
 
     expect(guidance).toContain('Pair-keyed handoff templates');
     expect(guidance).toContain(
-      'chatroom handoff view-template --from="builder" --to="planner" --mode="<chat|code>" --team-id="duo"'
+      'chatroom handoff view-template --from="builder" --to="planner" --team-id="duo"'
     );
     expect(guidance.indexOf('view-template')).toBeLessThan(
       guidance.indexOf('**Implementation Guidelines:**')

@@ -363,12 +363,13 @@ describe('the verify gate renders after the delegating gates', () => {
   });
 });
 
-test('keeps the rule label named by both chat-mode pointers', () => {
+test('keeps the answer-first rule in its shared authoring module', () => {
   const label = ANSWER_FIRST_RULE.match(/\*\*(.+?):\*\*/)![1];
-  for (const source of ['task-delivery/core.ts', 'native/task-started-content.ts']) {
-    const content = fs.readFileSync(path.resolve(__dirname, '..', source), 'utf8');
-    expect(content, source).toContain(`*${label}*`);
-  }
+  const content = fs.readFileSync(
+    path.resolve(__dirname, 'entry-point-coordination-gates.ts'),
+    'utf8'
+  );
+  expect(content).toContain(`**${label}:**`);
 });
 
 describe('the answer-first rule is authored once', () => {

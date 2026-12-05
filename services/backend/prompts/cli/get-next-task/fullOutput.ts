@@ -12,8 +12,6 @@
  * - Reminder footer
  */
 
-import type { ConversationMode } from '@workspace/shared/domain/conversation-mode';
-
 import type { PrimaryDeliveryAttachments } from '../../../src/domain/entities/message-attachments.js';
 import { generateNativeTaskDeliveryOutput } from '../../native/task-delivery';
 import {
@@ -60,8 +58,6 @@ export interface FullCliOutputParams {
   sourceAttachments?: PrimaryDeliveryAttachments | undefined;
   /** Standing instructions for this chatroom (null = none active). */
   standingInstructions?: string | null | undefined;
-  /** Explicit conversation mode snapshot for Chat-mode direct-answer behavior. */
-  conversationMode?: ConversationMode | undefined;
 }
 
 // ─── Generator ────────────────────────────────────────────────────────────────
@@ -83,7 +79,6 @@ function buildNativeTaskDeliveryOutput(params: FullCliOutputParams): string {
     isEntryPoint,
     sourceAttachments,
     standingInstructions,
-    conversationMode,
   } = params;
 
   return generateNativeTaskDeliveryOutput({
@@ -98,7 +93,6 @@ function buildNativeTaskDeliveryOutput(params: FullCliOutputParams): string {
     isEntryPoint,
     sourceAttachments,
     standingInstructions,
-    conversationMode,
   });
 }
 
@@ -112,7 +106,6 @@ type CliSharedHandoffParams = Pick<
   | 'message'
   | 'availableHandoffTargets'
   | 'isEntryPoint'
-  | 'conversationMode'
 > & { cli: string };
 
 function appendCliSharedHandoffSections(lines: string[], params: CliSharedHandoffParams): void {
@@ -142,7 +135,6 @@ export function generateFullCliOutput(params: FullCliOutputParams): string {
     nativeIntegration = false,
     sourceAttachments,
     standingInstructions,
-    conversationMode,
   } = params;
 
   if (nativeIntegration) {
@@ -173,7 +165,6 @@ export function generateFullCliOutput(params: FullCliOutputParams): string {
     message,
     availableHandoffTargets,
     isEntryPoint,
-    conversationMode,
   });
   appendCliTaskDeliveryFooter(lines, { chatroomId, role, cli });
 

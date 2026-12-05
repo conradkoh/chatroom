@@ -25,6 +25,8 @@
 import { CONVERSATION_MODES, type ConversationMode } from './conversation-mode';
 
 export const TASK_ENVELOPE_VERSION = 1 as const;
+/** Compatibility value for fresh writes. This value never selects a handoff template. */
+export const DEFAULT_NEW_TASK_CONVERSATION_MODE: ConversationMode = 'chat';
 
 export const HANDOFF_WORKFLOW_PRESETS = ['direct', 'team'] as const;
 export type HandoffWorkflowPreset = (typeof HANDOFF_WORKFLOW_PRESETS)[number];
@@ -176,7 +178,10 @@ function isEnvelopeWorkflowValid(value: Record<string, unknown>, mode: Conversat
  * the mode's default workflow (preset + entry phase).
  */
 export function createTaskEnvelope(options: CreateTaskEnvelopeOptions = {}): TaskEnvelopeV1 {
-  return buildTaskEnvelope(options.conversationMode ?? 'code', options.sessionPolicy ?? 'continue');
+  return buildTaskEnvelope(
+    options.conversationMode ?? DEFAULT_NEW_TASK_CONVERSATION_MODE,
+    options.sessionPolicy ?? 'continue'
+  );
 }
 
 /**

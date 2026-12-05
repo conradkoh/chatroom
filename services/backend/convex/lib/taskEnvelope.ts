@@ -76,13 +76,3 @@ export function normalizePersistedTaskEnvelope(row: PersistedTaskPolicyFields): 
     startInNewSession: row.startInNewSession,
   });
 }
-
-/**
- * Effective conversation mode of a persisted task row, exactly as delivery resolves it:
- * the explicit envelope is authoritative; a legacy row without one is `code`.
- */
-export function resolvePersistedModePolicy(row: PersistedTaskPolicyFields): ConversationMode {
-  return row.taskEnvelope === undefined
-    ? 'code'
-    : normalizePersistedTaskEnvelope(row).conversationMode;
-}

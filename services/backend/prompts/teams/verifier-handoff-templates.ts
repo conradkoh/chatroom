@@ -77,7 +77,7 @@ export function getEntryPointToVerifierHandoffTemplate(query: HandoffTemplateQue
   });
   const entryPoint = query.fromRole;
 
-  return `Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It ${VERIFIER_TEST_RULE}; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. Request this review whenever the task produced a deliverable (code, docs, review, research, or asset), in any conversation mode. Skip it only for pure conversation with no deliverable. ${getVerifierBookkeepingRule(exampleCli)}
+  return `Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It ${VERIFIER_TEST_RULE}; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. Request this review whenever the task produced a deliverable (code, docs, review, research, or asset). ${getVerifierBookkeepingRule(exampleCli)}
 
 Evidence to record for each deliverable type you name, in a message before you send this request, and list that message under Log message ids:
 ${getVerifierDeliverableEvidenceList()}
@@ -86,9 +86,6 @@ The verdict returns to \`${entryPoint}\`.
 
 ## Round
 <1 or 2; for 2, cite the round-1 verdict message id>
-
-## Mode
-<chat | code>
 
 ## Deliverable type
 <${VERIFIER_DELIVERABLE_TYPES.join(' | ')}; comma-separated when the work produced more than one>
@@ -147,7 +144,7 @@ This review is non-binding. It uses chatroom logs, plus the requested test runs 
 <numbered \`R1 — <requirement> — met | unmet | unverified — <evidence ref>\`>
 
 ## User Expectations
-<numbered \`U1 — <expectation from the user's handoff template that applies to the deliverable type(s) named in the request> — met | unmet | unverified — <evidence ref>\`; exactly \`None applicable.\` in chat mode or when no expectation applies>
+<numbered \`U1 — <expectation from the user's handoff template that applies to the deliverable type(s) named in the request> — met | unmet | unverified — <evidence ref>\`; exactly \`None applicable.\` when no expectation applies>
 
 ## Evidence
 <bullets: \`<message id or handoff> — "<short quote>" — supports R#\`; for a requested test run, \`<command> — exit <result> — supports R#\`>

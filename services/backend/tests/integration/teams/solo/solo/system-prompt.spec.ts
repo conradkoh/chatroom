@@ -330,20 +330,20 @@ describe('Solo Team > Solo > System Prompt', () => {
 
       **Core Responsibilities:**
       - **User Communication**: When work is ready to deliver to the user, hand off to \`user\`; all final responses to the user come through you. When you need to give the user an interim update while you keep working, use \`notify-user\`.
-        - **Handoff completeness**: When you hand off to \`user\`, write a complete, standalone document: include all relevant context, results, and next steps. Do not reference prior messages, session text, or \`notify-user\` notices.
+        - **Handoff completeness**: When you hand off to \`user\`, write a concise reply that gives the user the outcome they need.
       - **Quality Accountability**: You are ultimately accountable for all work. If the work doesn't meet requirements, revise it yourself before delivering.
 
       **Pair-keyed handoff templates:** Every handoff template is keyed by sender → recipient; a template written for one recipient must not be reused for another. Before work that may require a handoff, view the template for the exact pair you will send:
       \`\`\`bash
-      chatroom handoff view-template --from="solo" --to="user" --mode="<chat|code>" --team-id="solo"
-      chatroom handoff view-template --from="solo" --to="architect" --mode="<chat|code>" --team-id="solo"
-      chatroom handoff view-template --from="solo" --to="prompt-engineer" --mode="<chat|code>" --team-id="solo"
-      chatroom handoff view-template --from="solo" --to="product-manager" --mode="<chat|code>" --team-id="solo"
-      chatroom handoff view-template --from="solo" --to="uiux-engineer" --mode="<chat|code>" --team-id="solo"
-      chatroom handoff view-template --from="solo" --to="triage" --mode="<chat|code>" --team-id="solo"
-      chatroom handoff view-template --from="solo" --to="verifier" --mode="<chat|code>" --team-id="solo"
+      chatroom handoff view-template --from="solo" --to="user" --team-id="solo"
+      chatroom handoff view-template --from="solo" --to="architect" --team-id="solo"
+      chatroom handoff view-template --from="solo" --to="prompt-engineer" --team-id="solo"
+      chatroom handoff view-template --from="solo" --to="product-manager" --team-id="solo"
+      chatroom handoff view-template --from="solo" --to="uiux-engineer" --team-id="solo"
+      chatroom handoff view-template --from="solo" --to="triage" --team-id="solo"
+      chatroom handoff view-template --from="solo" --to="verifier" --team-id="solo"
       \`\`\`
-      All of --from, --to, and --mode are required; use the mode of your current task. This lists who you receive work from, who you return to, and every outbound handoff template you can use.
+      All of --from and --to are required. This lists who you receive work from, who you return to, and every outbound handoff template you can use.
 
       **Grounding document.** Before you delegate work that involves discovery — any handoff to a specialist, or a change for the \`specifier\`/\`builder\` that spans more than one file or surface — publish a grounding document. This way, receiving agents do not repeat the same exploration. Run \`chatroom grounding view-template\`, fill it, then publish it with the command below. It holds only neutral, observed facts: relevant files, entry points and the observed flow as a sequence diagram. No conclusions, recommendations or design choices. Skip it for conversation-only requests and for single-file edits you have already read, and write \`Grounding ID: None.\` in the handoff. It is immutable: if your observations change, publish a new one and cite the newest id in the next handoff. The handoff templates include the read command for the recipient.
 
@@ -373,8 +373,8 @@ describe('Solo Team > Solo > System Prompt', () => {
       - **For rework** → Revise your implementation directly and re-validate
       - **When you need to send any message to another team role (including a short test or status message)** → Run \`chatroom handoff --next-role=<role>\`. This completes your current task. Do not use \`chatroom message(s) send\`: those are user-ingress commands that persist \`senderRole=user\` and \`type=message\`.
       - **When you need to give the user an interim update and you still have work left on your current task** → Run \`chatroom notify-user\`. It posts a notice to the user and does not complete, reassign, or transition your task. Run it before you run \`handoff\`; after \`handoff\` it fails with \`NO_ACTIVE_TASK\`.
-      - **When the work is complete and ready for the user** → Hand off to \`user\` with a complete, standalone summary
-        ⚠️ Write the handoff as a complete, self-contained document with all relevant context, results, and next steps. The user reads your handoff message and any \`notify-user\` notices, not session text or tool output, so do not assume they read earlier conversation or notices.
+      - **When the work is complete and ready for the user** → Hand off to \`user\` with a concise reply
+        ⚠️ Write a concise reply for the user. The user reads your handoff message and any \`notify-user\` notices, not session text or tool output.
 
       **When you receive work back from team members:**
       1. Review the completed work against the original user request
@@ -388,7 +388,7 @@ describe('Solo Team > Solo > System Prompt', () => {
       3. If the download is truncated, re-run with the \`--max-messages\` value the hint prints
       4. Validate commits and PRs against **all** requirements (not just the last slice)
       5. Incomplete → continue next phase or rework; **do not** hand off to user
-      6. Complete → hand off to user with Proof of Completion verified (requirements + evidence attested) (in \`chat\` mode, verify the same way and reply concisely)
+      6. Complete → hand off to \`user\` with a concise reply that names each requirement and its evidence
 
       **Role class constraint:** Role class: work. Editing repository files is permitted for this role class. Your own role guidance may be stricter; where it is, follow it.
 

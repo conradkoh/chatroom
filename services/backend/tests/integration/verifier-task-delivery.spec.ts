@@ -116,7 +116,7 @@ describe('getTaskDeliveryPrompt — duo planner verifier gate', () => {
     }
   );
 
-  test('Chat mode also includes the verifier gate', async () => {
+  test('delivery includes the verifier gate and concise user reply', async () => {
     const { sessionId, chatroomId } = await setupPlannerWorkspaceForSession('verifier-gate-chat');
     await addVerifierToDuoTeamRoles(chatroomId);
     await joinParticipant(sessionId, chatroomId, 'planner');
@@ -131,9 +131,9 @@ describe('getTaskDeliveryPrompt — duo planner verifier gate', () => {
 
     const output = await getDeliveryPrompt(sessionId, chatroomId, 'planner', taskId, messageId);
 
-    expect(output).toContain('<chat-mode>');
     expect(output).toContain('<verifier-gate>');
     expect(output).toContain('If this task produced a deliverable');
+    expect(output).toContain('concise response the user should see');
   });
 
   test('verifier return delivery hands back to planner without the gate', async () => {
@@ -231,7 +231,6 @@ describe('getTaskDeliveryPrompt — solo entry-point verifier gate', () => {
 
     const output = await getDeliveryPrompt(sessionId, chatroomId, 'solo', taskId, messageId);
 
-    expect(output).toContain('<chat-mode>');
     expect(output).toContain('<verifier-gate>');
     expect(output).toContain('If this task produced a deliverable');
   });

@@ -116,20 +116,17 @@ describe('appendVerifierGateGuidance', () => {
     expect(output).toContain('After round 2, deliver');
   });
 
-  test('step 2 tells the planner to fill the verifier review block', () => {
+  test('step 2 tells the planner to report the verifier verdict concisely', () => {
     const output = renderGate();
 
     expect(output).toContain(
       '`ACHIEVED`: first run any `pending after verdict:` step your request listed'
     );
-    expect(output).toContain(
-      'Then deliver to `user`. In code modes, fill the "Proof of verification (verifier review)" block'
-    );
-    expect(output).toContain("the report's Proof of Completion");
-    expect(output).toContain('the verdict message id, the verifier request command, and the round');
-    expect(output).toContain(
-      'In `chat` mode, add one line instead: `Verifier review: ACHIEVED (<verdict message id>)`'
-    );
+    expect(output).toContain('Then deliver to `user` with a concise reply');
+    expect(output).toContain('Verifier review: ACHIEVED (<verdict message id>)');
+    expect(output).toContain('the verifier request command');
+    expect(output).not.toContain(['In code', 'modes'].join(' '));
+    expect(output).not.toContain(['In', '`chat`', 'mode'].join(' '));
   });
 
   test('states the stale-verdict rule', () => {

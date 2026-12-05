@@ -169,7 +169,7 @@ export interface TemplateSnapshotInput {
   fromRole: string;
   targetRole: string;
   teamId?: string | undefined;
-  mode: PromptRecordMode;
+  mode?: PromptRecordMode | undefined;
   /** `null` records an explicit "this pair has no template". */
   text: string | null;
 }
@@ -185,7 +185,7 @@ export function templateSnapshotRow(input: TemplateSnapshotInput): PromptSnapsho
     fromRole: normalizeChatroomRole(input.fromRole),
     targetRole,
     ...(input.teamId !== undefined ? { teamId: input.teamId } : {}),
-    mode: input.mode,
+    ...(input.mode !== undefined ? { mode: input.mode } : {}),
     body: input.text === null ? { kind: 'none' } : { kind: 'text', text: input.text },
   };
 }
@@ -276,7 +276,7 @@ export type PromptTemplateArtifact =
       capturedAt: number;
       fromRole: string;
       targetRole: string;
-      mode: PromptRecordMode;
+      mode?: PromptRecordMode | undefined;
       teamId: string | null;
     }
   | {
@@ -284,7 +284,7 @@ export type PromptTemplateArtifact =
       capturedAt: number;
       fromRole: string;
       targetRole: string;
-      mode: PromptRecordMode;
+      mode?: PromptRecordMode | undefined;
       teamId: string | null;
       text: string;
     };

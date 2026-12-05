@@ -2,7 +2,7 @@
  * Snapshot safety net for the duo team's core prompts.
  *
  * Captures the exact text of the planner/builder guidance (CLI and native
- * variants), the core handoff pair bodies in both conversation modes, and the
+ * variants), the single core handoff body for each pair, and the
  * specialist guidance resolved through the public dispatcher. Any accidental
  * prose drift in these surfaces fails the test instead of changing a prompt.
  */
@@ -37,14 +37,10 @@ const CORE_PAIRS = [
 /** Specialist roles the duo team resolves through the base-guidance fallback. */
 const SPECIALIST_ROLES = ['researcher', 'reviewer', 'game-asset-designer'] as const;
 
-function renderDuoPair(
-  fromRole: string,
-  toRole: string,
-  conversationMode: 'code' | 'chat'
-): string {
+function renderDuoPair(fromRole: string, toRole: string): string {
   const template = renderHandoffTemplate(
     { teamId: 'duo', fromRole, toRole },
-    { conversationMode, chatroomId: CHATROOM_ID }
+    { chatroomId: CHATROOM_ID }
   );
   if (!template) {
     throw new Error(`no handoff template for duo:${fromRole}->${toRole}`);
@@ -53,9 +49,9 @@ function renderDuoPair(
 }
 
 describe('duo core handoff pairs', () => {
-  test.each([['code'], ['chat']] as const)('duo core pairs (%s)', (mode) => {
+  test('duo core pairs', () => {
     for (const [fromRole, toRole] of CORE_PAIRS) {
-      expect(renderDuoPair(fromRole, toRole, mode)).toMatchSnapshot(`${fromRole}->${toRole}`);
+      expect(renderDuoPair(fromRole, toRole)).toMatchSnapshot(`${fromRole}->${toRole}`);
     }
   });
 });

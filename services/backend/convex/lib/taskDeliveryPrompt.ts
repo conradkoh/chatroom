@@ -7,11 +7,8 @@
  * receive exactly the same delivery prompt as permanent agents.
  */
 
-import type { ConversationMode } from '@workspace/shared/domain/conversation-mode';
-
 import { withActiveTeamStructure } from './chatroomTeam';
 import { buildAvailableHandoffRoles } from './handoffRoles';
-import { resolvePersistedModePolicy } from './taskEnvelope';
 import type { CommandSurface } from '../../prompts/cli/command-surface';
 import { generateFullCliOutput } from '../../prompts/cli/get-next-task/fullOutput';
 import { getConfig } from '../../prompts/config/index';
@@ -143,10 +140,6 @@ interface DeliveryMessage extends SourceMessageAttachmentFields {
   content: string;
 }
 
-interface DeliveryModePolicy {
-  conversationMode: ConversationMode;
-}
-
 async function getChatroomMessageOrNull(
   ctx: QueryCtx,
   messageId: Id<'chatroom_messages'>
@@ -184,15 +177,6 @@ async function resolveDeliverySourceMessage(
 
   if (!task.sourceMessageId) return null;
   return await getChatroomMessageOrNull(ctx, task.sourceMessageId);
-}
-
-/**
- * Effective conversation mode: the explicit task envelope is the
- * authoritative per-message policy. Legacy rows without an envelope default to
- * code mode.
- */
-function resolveDeliveryModePolicy(task: Doc<'chatroom_tasks'>): DeliveryModePolicy {
-  return { conversationMode: resolvePersistedModePolicy(task) };
 }
 
 /**
@@ -302,7 +286,6 @@ export async function buildTaskDeliveryPrompt(
   }
   const chatroom = await withActiveTeamStructure(ctx, rawChatroom);
 
-  const modePolicy = resolveDeliveryModePolicy(task);
   const availableHandoffTargets = await resolveAvailableHandoffRoles(ctx, chatroom, args.role);
   const sourceAttachments = await resolveSourceAttachmentsForDelivery(ctx, message);
   const { isEntryPoint } = resolveEntryPointStatus(chatroom, args.role, args.entryPointRole);
@@ -323,7 +306,6 @@ export async function buildTaskDeliveryPrompt(
     nativeIntegration,
     sourceAttachments,
     standingInstructions: getActiveStandingInstructions(chatroom),
-    conversationMode: modePolicy.conversationMode,
   });
   const promptRecord = resolvePromptRecordHint({ task, message });
   return {

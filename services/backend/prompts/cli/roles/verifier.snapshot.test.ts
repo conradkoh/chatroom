@@ -53,7 +53,7 @@ describe('verifier guidance snapshots', () => {
     expect(guidance).not.toContain('{SESSION_CONTINUITY}');
   });
 
-  test('carries the user handoff template and the step 4a expectation rule', () => {
+  test('carries the concise user reply template and deliverable expectations', () => {
     const guidance = getVerifierGuidance({
       nativeIntegration: false,
       recipientRole: 'planner',
@@ -62,13 +62,14 @@ describe('verifier guidance snapshots', () => {
     });
 
     expect(guidance).toContain("## The User's Handoff Template");
-    expect(guidance).toContain('Code Change Verification');
-    expect(guidance).toContain('Instructions (not part of the message): chat response');
+    expect(guidance).toContain('Instructions (not part of the message): concise reply');
+    expect(guidance).toContain('concise response the user should see');
     expect(guidance).toContain('4a. User expectations');
+    expect(guidance).toContain('Code Change Verification');
     expect(guidance).not.toContain('I confirm that I read the current chatroom task context');
   });
 
-  test('step 4a puts the chat-mode exclusion first and keys expectations on deliverable type', () => {
+  test('step 4a keys expectations on deliverable type without a mode branch', () => {
     const guidance = getVerifierGuidance({
       nativeIntegration: false,
       recipientRole: 'planner',
@@ -76,8 +77,9 @@ describe('verifier guidance snapshots', () => {
       commandSurface: 'main',
     });
 
-    expect(guidance).toContain('Chat mode comes first');
-    expect(guidance).toContain('Apply the expectations for each deliverable type');
+    expect(guidance).toContain("Apply the user's expectations for each deliverable type");
     expect(guidance).toContain('`code`: each requirement');
+    expect(guidance).not.toContain(['##', 'Mode'].join(' '));
+    expect(guidance).not.toContain('Chat mode comes first');
   });
 });

@@ -10,12 +10,6 @@ export function getNativeTaskStartedPrompt(): string {
 Entry-point roles receive user messages directly. ${getNativeTokenActivityInProgressNote()}`;
 }
 
-export function getNativeChatTaskStartedPrompt(): string {
-  return `### Start working
-
-This is a Chat-mode task from the user. Answer the user directly and concisely by default. Chat mode changes the recommended ceremony for the entry point, not your team capabilities or handoff authority. It does not skip the *Answer first, then work* rule. If this request requires team work, you may hand off to any advertised team target. Do not add alternate delegation ceremony to the default Chat flow.`;
-}
-
 export function getNativeTaskStartedPromptForHandoffRecipient(): string {
   return `### Start Working
 
