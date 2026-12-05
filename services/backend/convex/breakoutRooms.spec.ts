@@ -852,7 +852,7 @@ describe('restart', () => {
       machineId,
       chatroomId: first,
       generation: 1,
-      report: { kind: 'failed', code: 'BREAKOUT_SEED_FAILED', message: 'free one slot' },
+      report: { kind: 'failed', code: daemonFailureCode, message: 'free one slot' },
     });
     const fourth = await createRoom(sessionId, parentId, 'req-restart-cap-fourth');
     const firstRow = await breakoutRowFor(first);
