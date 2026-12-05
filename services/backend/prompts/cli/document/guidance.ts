@@ -43,8 +43,8 @@ export function getDocumentPublishGuidance(params: DocumentGuidanceParams): stri
 }
 
 /** The document body intro: this block is what gets published. */
-export function getDocumentBodyIntro(_kind: DocumentKind): string {
-  return 'The document body — publish this, then cite its id. The entry point reads it by id and never needs it repeated:';
+export function getDocumentBodyIntro(_kind: DocumentKind, reader = 'The entry point'): string {
+  return `The document body — publish this, then cite its id. ${reader} reads it by id and never needs it repeated:`;
 }
 
 /** The short handoff body: Summary + Document ids + Escalation items. */
@@ -52,8 +52,13 @@ export function getDocumentHandoffBody(params: {
   kind: DocumentKind;
   summaryPrompt: string;
   auditCitation?: string | undefined;
+  /** Rendered after `## Document ids`, for example the delivery-report relay. */
+  relayBlock?: string | undefined;
+  /** Who the document governs for. Defaults to `the entry point`. */
+  reader?: string | undefined;
 }): string {
   const { kind, summaryPrompt } = params;
+  const reader = params.reader ?? 'the entry point';
 
   return [
     'The handoff body — this is the whole message. The substance is in the document:',
@@ -63,7 +68,8 @@ export function getDocumentHandoffBody(params: {
       `<${summaryPrompt}>`,
       '',
       '## Document ids',
-      `- \`<documentId>@<version>\` — \`${kind}\` — <what it governs for the entry point>`,
+      `- \`<documentId>@<version>\` — \`${kind}\` — <what it governs for ${reader}>`,
+      ...(params.relayBlock ? ['', params.relayBlock] : []),
       ...(params.auditCitation ? ['', params.auditCitation] : []),
       '',
       '## Escalation items',
