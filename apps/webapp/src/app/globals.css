@@ -63,6 +63,7 @@
   --color-chatroom-status-info: var(--chatroom-status-info);
   --color-chatroom-status-purple: var(--chatroom-status-purple);
   --color-chatroom-status-slow: var(--chatroom-status-slow);
+  --color-chatroom-status-coordination: var(--chatroom-status-coordination);
   --color-chatroom-accent: var(--chatroom-accent);
   --color-chatroom-accent-subtle: var(--chatroom-accent-subtle);
   --color-chatroom-text-on-accent: var(--chatroom-text-on-accent);
@@ -298,6 +299,12 @@ input,
   --chatroom-status-purple: #7c3aed; /* purple-600 */
   --chatroom-status-slow: #c2410c; /* orange-700 */
 
+  /* Coordinator role name only — the receive-and-delegate loop signal.
+     cyan-800/cyan-300, not the sibling 700/400 steps: cyan-400 (#22d3ee) is only
+     dE 13.4 from --chatroom-status-info in dark mode. cyan-300 raises it to 18.7.
+     Keep these steps. */
+  --chatroom-status-coordination: #155e75; /* cyan-800 */
+
   /* Accent */
   --chatroom-accent: #171717; /* neutral-900 */
   --chatroom-accent-subtle: #f5f5f5; /* neutral-100 */
@@ -355,6 +362,7 @@ input,
   --chatroom-status-info: #60a5fa; /* blue-400 */
   --chatroom-status-purple: #c084fc; /* purple-400 */
   --chatroom-status-slow: #fb923c; /* orange-400 */
+  --chatroom-status-coordination: #67e8f9; /* cyan-300 */
 
   /* Accent */
   --chatroom-accent: #fafafa; /* zinc-100 */
