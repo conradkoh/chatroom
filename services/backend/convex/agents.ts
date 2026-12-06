@@ -504,7 +504,7 @@ export const getLastSentLaunchRequest = query({
     workspaceId: v.optional(v.id('chatroom_workspaces')),
   },
   handler: async (ctx, args) => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     const request = await getLastSentLaunchRequestForRole(ctx, args);
     if (!request) return null;
     if (args.workspaceId) {

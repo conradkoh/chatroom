@@ -4,11 +4,6 @@ import { v } from 'convex/values';
 import { storedFileTreeDeltaOperationValidator } from './lib/fileTreeDeltaOps';
 import { taskEnvelopeV1Validator } from './lib/taskEnvelope';
 import { agentHarnessValidator, agentTypeValidator } from '../src/domain/entities/agent';
-import {
-  breakoutDockerCapabilityValidator,
-  breakoutLifecycleValidator,
-  breakoutProviderCredentialValidator,
-} from '../src/domain/entities/breakout-room';
 import { workspaceAgentConfigInboxEventValidator } from '../src/domain/entities/chatroom-workspace-agent-config-inbox';
 import { workspaceTaskInboxEventValidator } from '../src/domain/entities/chatroom-workspace-task-inbox';
 import { documentKindValidator } from '../src/domain/entities/document';
@@ -391,11 +386,6 @@ export default defineSchema({
     standingInstructions: v.optional(v.string()),
     standingInstructionsEnabled: v.optional(v.boolean()),
     standingInstructionsTitle: v.optional(v.string()),
-    /**
-     * Set at insert only for a breakout room; never patched. Its presence is what makes the
-     * room a breakout room, and what keeps it out of the main chatroom listings.
-     */
-    breakoutParentId: v.optional(v.id('chatroom_rooms')),
   })
     .index('by_status', ['status'])
     .index('by_ownerId', ['ownerId'])
@@ -919,7 +909,6 @@ export default defineSchema({
    * Lifecycle: backlog → pending_user_review → closed (or deleted)
    *
    * Items are promoted to chatroom_tasks when the user decides to execute them.
-   * A breakout deploy claim (PR 2) is orthogonal: it never changes `status`.
    */
   chatroom_backlog: defineTable({
     chatroomId: v.id('chatroom_rooms'),
@@ -959,22 +948,11 @@ export default defineSchema({
     // Used to remap attachedTaskIds/parentTaskIds in messages and tasks
     /** @deprecated Migration reference from the backlog split; removable after the reference cleanup migration. */
     legacyTaskId: v.optional(v.id('chatroom_tasks')),
-
-    /**
-     * Breakout deploy claim (PR 2). Set by `createBreakoutRoom` when a parent backlog item is
-     * deployed; cleared only when the owning room is retired. `status` stays the item's own
-     * lifecycle and is never rewritten by a claim.
-     * Invariant: both fields are present together, and `chatroom_rooms` for the id is non-retired.
-     */
-    breakoutClaimChatroomId: v.optional(v.id('chatroom_rooms')),
-    breakoutClaimedAt: v.optional(v.number()),
   })
     .index('by_chatroom', ['chatroomId'])
     .index('by_chatroom_status', ['chatroomId', 'status'])
     .index('by_chatroom_priority', ['chatroomId', 'priority'])
-    .index('by_legacy_task_id', ['legacyTaskId'])
-    // Sparse: Convex omits rows whose indexed field is undefined, so this lists only claimed items.
-    .index('by_breakout_claim', ['breakoutClaimChatroomId']),
+    .index('by_legacy_task_id', ['legacyTaskId']),
 
   // ============================================================================
   // CLI AUTHENTICATION TABLES
@@ -2372,11 +2350,6 @@ export default defineSchema({
     removedAt: v.optional(v.number()), // soft delete timestamp
     /** Opt-in file-tree sync; absent or undefined means disabled. */
     fileTreeSyncEnabled: v.optional(v.boolean()),
-    /**
-     * Runtime-owned workspace seeded for a breakout room. Machine-wide workspace listings
-     * hide these, and no other chatroom may register or select them.
-     */
-    scope: v.optional(v.literal('breakout')),
   })
     .index('by_chatroom', ['chatroomId'])
     .index('by_machine', ['machineId'])
@@ -2391,92 +2364,6 @@ export default defineSchema({
     workspaceId: v.id('chatroom_workspaces'),
     updatedAt: v.number(),
   }).index('by_chatroom', ['chatroomId']),
-
-  // ─── Breakout Rooms ─────────────────────────────────────────────────────────
-  // A breakout room is a child chatroom that runs its agents in an isolated Docker container.
-  // It reuses the chatroom-keyed orchestration (team, messages, tasks, workspaces); these four
-  // tables carry only the container identity, the review indicator, the room-scoped session
-  // and the per-machine Docker/credential readiness.
-  chatroom_breakoutRooms: defineTable({
-    /** The breakout chatroom row (`chatroom_rooms.breakoutParentId` points at the parent). */
-    chatroomId: v.id('chatroom_rooms'),
-    parentChatroomId: v.id('chatroom_rooms'),
-    ownerId: v.id('users'),
-    /** The parent primary workspace's machine, fixed at creation. */
-    machineId: v.string(),
-    /** Idempotency key for a duplicate create click within one parent. */
-    clientRequestId: v.string(),
-    /** The parent's primary workspace at creation; the room's clone seeds from it. */
-    seedWorkspaceId: v.id('chatroom_workspaces'),
-    /** `chatroom-breakout-<chatroomId>`; the container's stable identity. */
-    containerName: v.string(),
-    lifecycle: breakoutLifecycleValidator,
-    /** False iff retired. Drives `by_parent_active` and the room list. */
-    isActive: v.boolean(),
-    provisioningStep: v.optional(
-      v.union(v.literal('seeding'), v.literal('pulling_image'), v.literal('starting_container'))
-    ),
-    lifecycleError: v.optional(
-      v.object({ code: v.string(), message: v.string(), occurredAt: v.number() })
-    ),
-    /** Monotonic; every ensure/stop increments it and reports carry it. */
-    runtimeGeneration: v.number(),
-    /** Host path of the room's workspace clone, set by the first running report. */
-    workingDir: v.optional(v.string()),
-    /** The `scope: 'breakout'` workspace row, set by the first running report. */
-    workspaceId: v.optional(v.id('chatroom_workspaces')),
-    imageRef: v.optional(v.string()),
-    createdAt: v.number(),
-    lifecycleUpdatedAt: v.number(),
-    retiredAt: v.optional(v.number()),
-    retiredReason: v.optional(v.union(v.literal('user'), v.literal('machine_deleted'))),
-  })
-    .index('by_chatroomId', ['chatroomId'])
-    .index('by_parent_active', ['parentChatroomId', 'isActive'])
-    .index('by_parent_clientRequestId', ['parentChatroomId', 'clientRequestId'])
-    .index('by_machine_lifecycle', ['machineId', 'lifecycle']),
-
-  /** One row per room: the review indicator. Triggers are monotonic; `seenAt` clears them. */
-  chatroom_breakoutAttention: defineTable({
-    chatroomId: v.id('chatroom_rooms'),
-    parentChatroomId: v.id('chatroom_rooms'),
-    isActive: v.boolean(),
-    handoffToUserAt: v.optional(v.number()),
-    backlogReviewAt: v.optional(v.number()),
-    agentErrorAt: v.optional(v.number()),
-    agentErrorRole: v.optional(v.string()),
-    seenAt: v.optional(v.number()),
-  })
-    .index('by_chatroomId', ['chatroomId'])
-    .index('by_parent_active', ['parentChatroomId', 'isActive']),
-
-  /**
-   * Room-scoped credentials for the container. `requireChatroomAccess` honours these only for
-   * their own room in functions that opt in; `validateSession` never reads this table.
-   */
-  chatroom_breakoutSessions: defineTable({
-    /** Random 256-bit base64url; same storage pattern as `cliSessions.sessionId`. */
-    sessionId: v.string(),
-    chatroomId: v.id('chatroom_rooms'),
-    userId: v.id('users'),
-    machineId: v.string(),
-    createdAt: v.number(),
-    revokedAt: v.optional(v.number()),
-  })
-    .index('by_sessionId', ['sessionId'])
-    .index('by_chatroomId', ['chatroomId'])
-    .index('by_machineId', ['machineId']),
-
-  /** One row per machine: Docker readiness plus which provider credentials are stored locally. */
-  chatroom_machineBreakoutCapabilities: defineTable({
-    machineId: v.string(),
-    docker: breakoutDockerCapabilityValidator,
-    claudeCredential: breakoutProviderCredentialValidator,
-    /** Absent for rows written before PR 3; read as `{ configured: false }`. */
-    opencodeCredential: v.optional(breakoutProviderCredentialValidator),
-    checkedAt: v.number(),
-    updatedAt: v.number(),
-  }).index('by_machineId', ['machineId']),
 
   // ─── Workspace File Tree ─────────────────────────────────────────────────────
   // Stores file tree snapshots and on-demand file content per workspace.

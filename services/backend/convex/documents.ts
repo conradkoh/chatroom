@@ -5,11 +5,9 @@
  * `chatroom_artifacts` with an author matrix, in-place versioning, and one read
  * façade that also resolves `plan` and `grounding` message ids.
  *
- * Access: `publish`/`revise` are agent-authored writes (`'agent'` policy, so a
- * breakout room requires its room-scoped token); `get`/`list` are `'shared'`
- * reads. A breakout session therefore reads only its own room's documents, and an
- * id from another room resolves to `DOCUMENT_NOT_FOUND` because every lookup is
- * filtered by the addressed `chatroomId`.
+ * Access: `publish`/`revise` are agent-authored writes and `get`/`list` are reads. Every function
+ * checks that the caller owns the addressed `chatroomId`, so an id from another room resolves to
+ * `DOCUMENT_NOT_FOUND`.
  *
  * Read budget: `list` reads `chatroom_documentHeaders` — one slim row per latest artifact
  * version, written by `syncDocumentHeader` in the same mutation as the artifact and
@@ -47,7 +45,7 @@ export const publish = mutation({
     content: v.string(),
   },
   handler: async (ctx, args) => {
-    const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'agent');
+    const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     return await publishDocument(ctx, {
       chatroom: await withActiveTeamStructure(ctx, chatroom),
       sessionId: args.sessionId,
@@ -69,7 +67,7 @@ export const revise = mutation({
     content: v.string(),
   },
   handler: async (ctx, args) => {
-    const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'agent');
+    const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     return await reviseDocument(ctx, {
       chatroom: await withActiveTeamStructure(ctx, chatroom),
       sessionId: args.sessionId,
@@ -88,7 +86,7 @@ export const get = query({
     expectVersion: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     const view = await readDocument(ctx, {
       chatroomId: args.chatroomId,
       documentId: args.documentId,
@@ -115,7 +113,7 @@ export const list = query({
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     const limit = Math.min(Math.max(args.limit ?? LIST_LIMIT_DEFAULT, 1), LIST_LIMIT_MAX);
     const headers = await listDocumentHeaders(ctx, {
       chatroomId: args.chatroomId,

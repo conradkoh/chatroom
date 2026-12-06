@@ -134,7 +134,6 @@ async function assertHarnessAvailable(ctx: MutationCtx, a: SaveAgentConfigInput)
   if (!machine) throw new Error('Machine not found');
 
   await assertAgentHarnessAvailable(ctx, {
-    chatroomId: a.chatroomId,
     machineId: a.machineId,
     harness: a.agentHarness,
   });

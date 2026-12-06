@@ -7,9 +7,8 @@ import { SessionIdArg } from 'convex-helpers/server/sessions';
 import type { Doc, Id } from './_generated/dataModel';
 import type { MutationCtx, QueryCtx } from './_generated/server';
 import { mutation, query } from './_generated/server';
-import { rejectBreakoutSession, requireChatroomAccess } from './auth/chatroomAccess';
+import { requireChatroomAccess } from './auth/chatroomAccess';
 import { getSession, requireSession } from './auth/session';
-import { omitUndefined } from './lib/omitUndefined';
 import { str } from './utils/types';
 import {
   agentActivityFactValidator,
@@ -28,11 +27,6 @@ import {
   machineCommandTypeValidator,
   type AgentHarness,
 } from '../src/domain/entities/agent';
-import {
-  breakoutCapabilityReportValidator,
-  type BreakoutCapabilityReport,
-  type BreakoutProviderCredential,
-} from '../src/domain/entities/breakout-room';
 import {
   pruneHiddenFavorites,
   type ModelFilter,
@@ -359,85 +353,6 @@ export const setMachineAlias = mutation({
   },
 });
 
-/** How often an unchanged capability report may still refresh `checkedAt`. */
-const BREAKOUT_CAPABILITY_HEARTBEAT_MS = 10 * 60 * 1000;
-
-/** Missing field means "not configured": old rows and old CLI reports compare equal to false. */
-function normalizedProviderCredential(
-  value: BreakoutProviderCredential | undefined
-): BreakoutProviderCredential {
-  return { configured: value?.configured ?? false, ...(value?.kind ? { kind: value.kind } : {}) };
-}
-
-/** Same Docker and credential content, field by field (stored key order is not guaranteed). */
-function isSameBreakoutReport(
-  existing: BreakoutCapabilityReport,
-  report: BreakoutCapabilityReport
-): boolean {
-  const existingClaude = normalizedProviderCredential(existing.claudeCredential);
-  const reportClaude = normalizedProviderCredential(report.claudeCredential);
-  const existingOpencode = normalizedProviderCredential(existing.opencodeCredential);
-  const reportOpencode = normalizedProviderCredential(report.opencodeCredential);
-  return (
-    existing.docker.state === report.docker.state &&
-    existing.docker.serverVersion === report.docker.serverVersion &&
-    existing.docker.operatingSystem === report.docker.operatingSystem &&
-    existing.docker.reason === report.docker.reason &&
-    existingClaude.configured === reportClaude.configured &&
-    existingClaude.kind === reportClaude.kind &&
-    existingOpencode.configured === reportOpencode.configured &&
-    existingOpencode.kind === reportOpencode.kind
-  );
-}
-
-/**
- * Upsert the machine's Docker/credential report. Writes only when the docker or credential
- * content changes (no-op writes still invalidate subscriptions), plus a sparse `checkedAt`
- * heartbeat at most every 10 minutes so `getBreakoutAvailability` re-runs eventually.
- */
-async function upsertMachineBreakoutCapability(
-  ctx: MutationCtx,
-  machineId: string,
-  report: BreakoutCapabilityReport
-): Promise<void> {
-  const now = Date.now();
-  const existing = await ctx.db
-    .query('chatroom_machineBreakoutCapabilities')
-    .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
-    .first();
-  // Stored fields are optional-without-undefined; the report may carry explicit undefined.
-  // opencodeCredential is always written (normalized) so a patch cannot keep a stale slot when
-  // a report omits it: patch is a shallow merge, so an omitted field would survive.
-  const stored = {
-    docker: omitUndefined(report.docker),
-    claudeCredential: omitUndefined(report.claudeCredential),
-    opencodeCredential: omitUndefined(normalizedProviderCredential(report.opencodeCredential)),
-  };
-  if (!existing) {
-    await ctx.db.insert('chatroom_machineBreakoutCapabilities', {
-      machineId,
-      ...stored,
-      checkedAt: now,
-      updatedAt: now,
-    });
-    return;
-  }
-  if (!isSameBreakoutReport(existing, report)) {
-    await ctx.db.patch('chatroom_machineBreakoutCapabilities', existing._id, {
-      ...stored,
-      checkedAt: now,
-      updatedAt: now,
-    });
-    return;
-  }
-  if (now - existing.checkedAt > BREAKOUT_CAPABILITY_HEARTBEAT_MS) {
-    await ctx.db.patch('chatroom_machineBreakoutCapabilities', existing._id, {
-      checkedAt: now,
-      updatedAt: now,
-    });
-  }
-}
-
 /**
  * Patch mutable capabilities on an already-registered machine.
  * Used by the daemon's periodic refresh loop — only updates fields that
@@ -451,11 +366,10 @@ export const refreshCapabilities = mutation({
     availableHarnesses: v.array(agentHarnessValidator),
     harnessVersions: v.optional(v.record(v.string(), harnessVersionValidator)),
     availableModels: v.optional(v.record(v.string(), v.array(v.string()))),
-    breakout: v.optional(breakoutCapabilityReportValidator),
+    /** @deprecated Sent by CLI daemons up to 1.160.4. Ignored; breakout rooms were removed. */
+    breakout: v.optional(v.any()),
   },
   handler: async (ctx, args) => {
-    // A room-scoped breakout credential must never refresh machine capabilities.
-    await rejectBreakoutSession(ctx, args.sessionId);
     const auth = await getSession(ctx, args.sessionId);
     if (!auth) {
       throw new Error('Authentication required');
@@ -480,10 +394,6 @@ export const refreshCapabilities = mutation({
       harnessVersions: args.harnessVersions,
       availableModels: args.availableModels,
     });
-    if (args.breakout !== undefined) {
-      await upsertMachineBreakoutCapability(ctx, args.machineId, args.breakout);
-    }
-
     // Counts describe what was persisted (post-write-policy), not what the daemon
     // sent: the UI must never warn about a list this write kept.
     return {

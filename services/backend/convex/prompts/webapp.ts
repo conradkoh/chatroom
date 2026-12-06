@@ -28,10 +28,8 @@ export const getAgentPrompt = query({
   args: rolePromptQueryArgs,
   handler: async (ctx, args) => {
     const chatroomId = args.chatroomId as Id<'chatroom_rooms'>;
-    // The prompt carries this room's skill customization, so the caller must act in the room.
-    // `shared` accepts an ordinary CLI/web session and the room's own breakout session; every
-    // other room is refused. The CLI resolves the room with `chatrooms.get` first.
-    await requireChatroomAccess(ctx, args.sessionId, chatroomId, 'shared');
+    // The prompt carries this room's skill customization, so the caller must own the room.
+    await requireChatroomAccess(ctx, args.sessionId, chatroomId);
 
     // Check for a skill customization for this chatroom
     const customization = await ctx.db
@@ -67,7 +65,7 @@ export const getRoleGuidance = query({
   args: rolePromptQueryArgs,
   handler: async (ctx, args) => {
     const chatroomId = args.chatroomId as Id<'chatroom_rooms'>;
-    await requireChatroomAccess(ctx, args.sessionId, chatroomId, 'shared');
+    await requireChatroomAccess(ctx, args.sessionId, chatroomId);
     const agentConfigResult = await getAgentConfig(ctx, {
       chatroomId,
       role: args.role,

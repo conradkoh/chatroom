@@ -29,7 +29,6 @@
 
 import type { Id, TableNames } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
-import { retireBreakoutRoomsForMachine } from '../breakout/retire-breakout-room';
 
 /**
  * Document-work budget for one purge batch (about 300 units per Convex mutation).
@@ -72,10 +71,6 @@ export const MACHINE_SCOPED_EXEMPTIONS: Record<string, string> = {
   chatroom_participants: 'Chatroom-owned optional reference; chatrooms are preserved.',
   chatroom_commandRunTailsV2:
     'No machine index; deleted through the chatroom_commandRunsV2 deleteRow (per run).',
-  chatroom_breakoutRooms:
-    'Breakout room rows are retired with their room and kept with the room history; the purge never deletes them.',
-  chatroom_breakoutAttention:
-    'Chatroom-owned review state, not machine-owned data. The purge deactivates it by retiring its room (retireBreakoutRoomsForMachine); deleting it with the machine would destroy the room history the retirement keeps.',
 };
 
 interface IndexRangeBuilder {
@@ -205,9 +200,6 @@ export const MACHINE_SCOPED_TABLES: readonly MachineScopedTable[] = [
   byMachine('chatroom_machineStatus', 'by_machineId'),
   byMachine('chatroom_machineLiveness', 'by_machineId'),
   byMachine('chatroom_machineCapabilities', 'by_machineId'),
-  // Breakout credentials (room-scoped sessions) and the per-machine Docker/credential report.
-  byMachine('chatroom_breakoutSessions', 'by_machineId'),
-  byMachine('chatroom_machineBreakoutCapabilities', 'by_machineId'),
   byMachine('chatroom_machineAvailableModels', 'by_machineId'),
   byMachine('chatroom_machineHarnessModels', 'by_machine_harness'),
   byMachine('chatroom_machineModelFilters', 'by_machine_harness'),
@@ -444,18 +436,13 @@ export async function purgeMachineBatch(
     key.machineId,
     Math.floor(budget / WORKSPACE_DETACH_COST)
   );
-  let remaining = budget - detach.detached * WORKSPACE_DETACH_COST;
-
-  // Retire before the registry walk so any agent.stop rows the retirement enqueues are
-  // purged by the inbox descriptor in this same batch.
-  const retired = await retireBreakoutRoomsForMachine(ctx, key, remaining);
-  remaining -= retired.cost;
+  const remaining = budget - detach.detached * WORKSPACE_DETACH_COST;
 
   const tables = await purgeRegisteredTables(ctx, key, remaining);
 
   return {
     deleted: tables.deleted,
     detached: detach.detached,
-    drained: detach.drained && retired.drained && tables.drained,
+    drained: detach.drained && tables.drained,
   };
 }

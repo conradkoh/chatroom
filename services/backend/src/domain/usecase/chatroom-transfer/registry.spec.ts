@@ -324,21 +324,3 @@ describe('descriptor probes', () => {
     });
   });
 });
-
-describe('breakout rooms', () => {
-  test('are excluded from export and disclosed in the omitted manifest', () => {
-    const family = CHATROOM_SCOPED_FAMILIES.breakout_rooms;
-    expect(family.classification).toBe('excluded');
-    expect([...family.members].sort()).toEqual([
-      'chatroom_breakoutAttention',
-      'chatroom_breakoutRooms',
-      'chatroom_breakoutSessions',
-    ]);
-
-    const manifest = omittedManifest();
-    expect(manifest.breakout_rooms.reason).toBe(
-      'Breakout rooms are not included in exports yet; they stay in this deployment.'
-    );
-    expect(manifest.breakout_rooms.count).toBeNull();
-  });
-});

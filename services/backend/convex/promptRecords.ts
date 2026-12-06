@@ -289,7 +289,7 @@ export const getRecord = query({
     messageId: v.id('chatroom_messages'),
   },
   handler: async (ctx, args): Promise<PromptRecordResponse> => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
 
     const message = await ctx.db.get('chatroom_messages', args.messageId);
     if (!message || message.chatroomId !== args.chatroomId) return { kind: 'not_found' };
@@ -366,7 +366,7 @@ export const listDeliveredMessageIds = query({
     messageIds: v.array(v.id('chatroom_messages')),
   },
   handler: async (ctx, args): Promise<PromptRecordAvailability> => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
 
     const unique = [...new Set(args.messageIds)];
     if (unique.length > PROMPT_RECORD_MAX_AVAILABILITY_IDS) {
@@ -412,7 +412,7 @@ export const writeSystemPrompt = mutation({
     body: systemPromptBodyValidator,
   },
   handler: async (ctx, args): Promise<PromptWriteOutcome> => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     const role = assertRole(args.role);
     assertKey(args.systemKey, 'system key');
     assertObservedAt(args.observedAt);
@@ -457,7 +457,7 @@ export const writeDeliveredPrompt = mutation({
     text: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<PromptWriteOutcome> => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     const role = assertRole(args.role);
     assertKey(args.attemptId, 'attempt id');
     if (args.systemKey !== undefined) assertKey(args.systemKey, 'system key');

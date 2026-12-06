@@ -11,13 +11,12 @@
  * liveness and never touch favourites.
  */
 
-import { resolveAgentHarnessAvailability } from './assert-agent-harness-available';
+import { readMachineAvailableHarnesses } from './assert-agent-harness-available';
 import type { AgentConfigTarget } from './resolve-agent-config-target';
 import { normalizeWorkingDir } from './workspace-match';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
 import { isAgentHarness, type AgentHarness } from '../../entities/agent';
-import { assertBreakoutAgentTarget } from '../breakout/assert-breakout-agent-target';
 import { getMachineHarnessModels } from '../machine/machine-available-models';
 
 type DbCtx = QueryCtx | MutationCtx;
@@ -162,12 +161,9 @@ export async function resolveSavedWorkspaceAgentConfig(
     return unusable(target, 'saved_workspace_mismatch');
   }
 
-  const availability =
-    input.availability ??
-    (await resolveAgentHarnessAvailability(ctx, {
-      chatroomId: target.chatroomId,
-      machineId: target.machineId,
-    }));
+  const availability = input.availability ?? {
+    harnesses: await readMachineAvailableHarnesses(ctx, target.machineId),
+  };
   if (!availability.harnesses.includes(previous.agentHarness)) {
     return unusable(target, 'saved_harness_unavailable');
   }
@@ -214,12 +210,9 @@ export async function validateProposedWorkspaceAgentConfig(
   if (!isAgentHarness(harness))
     return proposedFailure('favourite_invalid', `Unknown agent harness '${harness}'`);
 
-  const availability =
-    input.availability ??
-    (await resolveAgentHarnessAvailability(ctx, {
-      chatroomId: target.chatroomId,
-      machineId: target.machineId,
-    }));
+  const availability = input.availability ?? {
+    harnesses: await readMachineAvailableHarnesses(ctx, target.machineId),
+  };
   if (!availability.harnesses.includes(harness)) {
     return proposedFailure(
       'favourite_harness_unavailable',
@@ -229,19 +222,6 @@ export async function validateProposedWorkspaceAgentConfig(
 
   const model = input.proposed.model.trim();
   if (!model) return proposedFailure('favourite_invalid', 'The favourite has no model');
-
-  // Breakout rooms pin machine, directory and credential; reuse the one guard.
-  try {
-    await assertBreakoutAgentTarget(ctx, {
-      chatroomId: target.chatroomId,
-      machineId: target.machineId,
-      agentHarness: harness,
-      workingDir: target.workingDir,
-    });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return proposedFailure('favourite_invalid', message);
-  }
 
   const models =
     input.harnessModels !== undefined

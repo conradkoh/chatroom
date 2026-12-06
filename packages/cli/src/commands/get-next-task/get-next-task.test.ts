@@ -364,7 +364,7 @@ describe('getNextTaskEffect', () => {
     expect(joinArgs.agentType).toBe('remote');
   });
 
-  test('keeps the env-prefixed main invocation when no surface is given', async () => {
+  test('keeps the env-prefixed invocation in the task prompt', async () => {
     const sessionLayer = makeTestSessionService({ sessionId: VALID_SESSION_ID });
     const backendLayer = makeTestBackend({
       queryResponses: [VALID_CHATROOM, [], null],

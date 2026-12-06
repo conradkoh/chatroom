@@ -57,13 +57,11 @@ export const beginUpload = mutation({
     sizeBytes: v.number(),
   },
   handler: async (ctx, args) => {
-    // `shared`: a breakout session may reserve an upload for its own breakout room; every other
-    // room is still refused, and ordinary CLI/web behaviour is unchanged.
+    // The chatroom comes from the row, so the check runs on the room that owns the upload.
     const { chatroom: authorizedChatroom } = await requireChatroomAccess(
       ctx,
       args.sessionId,
-      args.chatroomId,
-      'shared'
+      args.chatroomId
     );
     const chatroom = await withActiveTeamStructure(ctx, authorizedChatroom);
     const siteUrl = requireSiteUrl();

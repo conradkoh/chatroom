@@ -27,7 +27,7 @@ export const list = query({
     chatroomId: v.id('chatroom_rooms'),
   },
   handler: async (ctx, args) => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     return listSkills();
   },
 });
@@ -35,7 +35,7 @@ export const list = query({
 export const listActivated = query({
   args: { ...SessionIdArg, chatroomId: v.id('chatroom_rooms'), role: v.string() },
   handler: async (ctx, args) => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     return listActivatedSkills(ctx, args.chatroomId, args.role);
   },
 });
@@ -71,7 +71,7 @@ export const get = query({
     convexUrl: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     const cli = getCliInvocation(config.getConvexURLWithFallback(args.convexUrl));
     return getSkill(args.skillId, {
       cli,
@@ -98,12 +98,7 @@ export const activate = mutation({
     convexUrl: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { chatroom } = await requireChatroomAccess(
-      ctx,
-      args.sessionId,
-      args.chatroomId,
-      'shared'
-    );
+    const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     const cli = getCliInvocation(config.getConvexURLWithFallback(args.convexUrl));
     return activateSkill(ctx, chatroom, {
       chatroomId: args.chatroomId,

@@ -168,12 +168,7 @@ export const seedPromptRecord = mutation({
           'E2E seeding is disabled. Run: cd services/backend && npx convex env set E2E_SEEDING_ENABLED true',
       });
     }
-    const { chatroom } = await requireChatroomAccess(
-      ctx,
-      args.sessionId,
-      args.chatroomId,
-      'shared'
-    );
+    const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     const message = await ctx.db.get('chatroom_messages', args.messageId);
     if (!message || message.chatroomId !== chatroom._id) {
       throw new ConvexError({ code: 'ACCESS_DENIED', message: 'Message is not in this chatroom' });
