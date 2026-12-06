@@ -111,7 +111,11 @@ export const TIMELINE_AGENT_MODEL = 'min-w-0 truncate';
 /** The `·` separator. */
 export const TIMELINE_AGENT_DOT = 'shrink-0';
 
-/** Per-placement agent-line budgets: `footer` for the eager handoff footer and the details dialog footer, `bar` for the collapsed handoff bar meta. */
+/**
+ * Per-placement agent-line budgets: `footer` for the eager handoff footer and the details dialog footer,
+ * `bar` for the collapsed handoff bar meta. Each placement caps the harness at its base width, so the
+ * model keeps room at every viewport even when the harness is at its 64-character limit.
+ */
 export const TIMELINE_AGENT_PLACEMENT = {
   footer: {
     line: '',
@@ -119,8 +123,8 @@ export const TIMELINE_AGENT_PLACEMENT = {
     model: 'max-w-[40ch] sm:max-w-[65ch]',
   },
   bar: {
-    line: 'max-sm:hidden sm:max-w-[44ch] md:max-w-[56ch]',
-    harness: 'sm:max-w-[12ch] md:max-w-[16ch]',
+    line: 'sm:max-w-[44ch] md:max-w-[56ch]',
+    harness: 'max-w-[12ch] md:max-w-[16ch]',
     model: 'max-w-full',
   },
 } as const;
@@ -158,7 +162,8 @@ export const TIMELINE_HANDOFF_TRIGGER_LABEL =
 /**
  * Collapsed bar meta column. From `sm`: two right-anchored lines, top-aligned with the first preview
  * line, capped at `max-w-[55%]`. Line 1 is the time row (timestamp + duration slot). Line 2 is the agent
- * line, hidden below `sm`. Below `sm` it is a full-width row under the content, still right-anchored.
+ * line, shown at every width. Below `sm` the column is a full-width row under the content, still
+ * right-anchored, with the agent line stacked under the time row.
  */
 export const TIMELINE_HANDOFF_META =
   'flex min-w-0 max-w-[55%] shrink-0 flex-col items-end leading-5 ' + TIMELINE_BAR_META_STACKED;
