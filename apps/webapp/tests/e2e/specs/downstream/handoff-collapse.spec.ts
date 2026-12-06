@@ -651,7 +651,7 @@ test.describe('Timeline handoff collapse', { tag: [TAG_DOWNSTREAM] }, () => {
     ).toBeLessThanOrEqual(1);
   });
 
-  for (const width of [320, 1280]) {
+  for (const width of [320, 375, 1280]) {
     test(`aligns the eager footer timestamp with and without a duration at ${width}px`, async ({
       page,
     }) => {
@@ -744,30 +744,93 @@ test.describe('Timeline handoff collapse', { tag: [TAG_DOWNSTREAM] }, () => {
     });
   }
 
-  test('keeps the model visible beside a 64-character harness in the summary bar on desktop', async ({
+  for (const width of [1280, 767, 641]) {
+    test(`shows the agent line beside a 64-character harness in the summary bar at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      const trigger = page
+        .getByTestId('collapse-long-harness')
+        .getByTestId('timeline-handoff-trigger');
+      const line = trigger.getByTestId('timeline-sender-agent');
+      const model = trigger.getByTestId('timeline-sender-agent-model');
+      await expect(line).toBeVisible();
+      await expect(trigger.getByTestId('timeline-sender-agent-harness')).toHaveText(LONG_HARNESS);
+      await expect(model).toHaveText(LONG_MODEL);
+
+      const modelBox = await readBox(model);
+      const triggerBox = await readBox(trigger);
+      expect(modelBox.width).toBeGreaterThanOrEqual(60);
+      expect(rightEdge(modelBox)).toBeLessThanOrEqual(rightEdge(triggerBox) + 0.5);
+      expect(await trigger.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5)).toBe(true);
+    });
+  }
+
+  test('keeps the bar harness on its 12ch budget up to md and its 16ch budget from md', async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
     const trigger = page
       .getByTestId('collapse-long-harness')
       .getByTestId('timeline-handoff-trigger');
-    const model = trigger.getByTestId('timeline-sender-agent-model');
-    await expect(model).toHaveText(LONG_MODEL);
+    const line = trigger.getByTestId('timeline-sender-agent');
+    const harness = trigger.getByTestId('timeline-sender-agent-harness');
 
-    const modelBox = await readBox(model);
-    const triggerBox = await readBox(trigger);
-    expect(modelBox.width).toBeGreaterThanOrEqual(60);
-    expect(rightEdge(modelBox)).toBeLessThanOrEqual(rightEdge(triggerBox) + 0.5);
-    expect(await trigger.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5)).toBe(true);
+    // Read the cap as computed pixels: the same font serves every width, so no ch metric is hard-coded.
+    const cap = async (width: number) => {
+      await page.setViewportSize({ width, height: 800 });
+      await expect(line).toBeVisible();
+      const maxWidth = await harness.evaluate((el) => parseFloat(getComputedStyle(el).maxWidth));
+      expect(Number.isFinite(maxWidth)).toBe(true);
+      return maxWidth;
+    };
+
+    const base = await cap(375);
+    // The 640-767px band keeps that same budget: showing the line adds no new cap there.
+    expect(await cap(641)).toBe(base);
+    expect(await cap(767)).toBe(base);
+    // From md the harness may grow, as before.
+    expect(await cap(1280)).toBeGreaterThan(base);
   });
 
-  test('hides the agent line in the summary bar below sm', async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 800 });
-    const trigger = page
-      .getByTestId('collapse-long-harness')
-      .getByTestId('timeline-handoff-trigger');
-    await expect(trigger.getByTestId('timeline-sender-agent')).toBeHidden();
-  });
+  for (const width of [320, 375]) {
+    test(`shows the agent line on the stacked summary bar at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+
+      const trigger = page
+        .getByTestId('collapse-long-harness')
+        .getByTestId('timeline-handoff-trigger');
+      const line = trigger.getByTestId('timeline-sender-agent');
+      const harness = trigger.getByTestId('timeline-sender-agent-harness');
+      const model = trigger.getByTestId('timeline-sender-agent-model');
+      const meta = trigger.getByTestId('timeline-handoff-meta');
+      const timeRow = meta.locator(':scope > :first-child');
+
+      // The reported symptom: the second meta line rendered nothing on mobile.
+      await expect(line).toBeVisible();
+      await expect(harness).toHaveText(LONG_HARNESS);
+      await expect(model).toHaveText(LONG_MODEL);
+
+      const lineBox = await readBox(line);
+      const metaBox = await readBox(meta);
+      const timeBox = await readBox(timeRow);
+      const triggerBox = await readBox(trigger);
+      const modelBox = await readBox(model);
+
+      // Stacked under the time row and right-anchored with the meta column.
+      expect(lineBox.y).toBeGreaterThanOrEqual(timeBox.y + timeBox.height - 1);
+      expect(Math.abs(rightEdge(lineBox) - rightEdge(metaBox))).toBeLessThanOrEqual(1);
+      // The model keeps a readable width inside the bar.
+      expect(modelBox.width).toBeGreaterThanOrEqual(60);
+      expect(rightEdge(modelBox)).toBeLessThanOrEqual(rightEdge(triggerBox) + 1);
+      // No horizontal overflow, in the bar or in the page.
+      expect(await trigger.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5)).toBe(true);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth
+        )
+      ).toBe(true);
+    });
+  }
 
   for (const width of [1280, 375, 320]) {
     test(`collapses a plan to one compact bar that opens the plan dialog at ${width}px`, async ({
