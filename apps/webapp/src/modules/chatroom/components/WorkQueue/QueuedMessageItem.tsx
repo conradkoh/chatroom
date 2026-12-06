@@ -127,6 +127,10 @@ function reorderHandleTitle(isCoarsePointer: boolean): string {
  * cancels the press with `pointercancel`, which makes a hold-to-drag impossible.
  * The cost is that a list scroll cannot start on this 36 px grip; it can start
  * anywhere else in the row.
+ *
+ * `select-none` and `[-webkit-touch-callout:none]` stop the selection because the
+ * hold timer and the browser's own selection gesture run at the same time. They
+ * are not gated on the pointer kind: a mouse press on a lifted grip selects too.
  */
 function ReorderHandle({
   messageId,
@@ -164,7 +168,7 @@ function ReorderHandle({
       onPointerCancel={reorder.onHandlePointerCancel}
       onClick={reorder.onHandleActivate}
       onKeyDown={reorder.onHandleKeyDown}
-      className="flex h-9 w-7 touch-none items-center justify-center text-chatroom-text-muted opacity-60 cursor-grab hover:bg-chatroom-bg-hover hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-chatroom-accent active:cursor-grabbing aria-pressed:bg-chatroom-accent/10 aria-pressed:text-chatroom-accent aria-pressed:opacity-100 aria-disabled:cursor-default aria-disabled:opacity-30 pointer-coarse:size-9 pointer-coarse:border pointer-coarse:border-chatroom-border-strong pointer-coarse:bg-chatroom-bg-tertiary pointer-coarse:text-chatroom-text-primary pointer-coarse:opacity-100"
+      className="flex h-9 w-7 touch-none select-none [-webkit-touch-callout:none] items-center justify-center text-chatroom-text-muted opacity-60 cursor-grab hover:bg-chatroom-bg-hover hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-chatroom-accent active:cursor-grabbing aria-pressed:bg-chatroom-accent/10 aria-pressed:text-chatroom-accent aria-pressed:opacity-100 aria-disabled:cursor-default aria-disabled:opacity-30 pointer-coarse:size-9 pointer-coarse:border pointer-coarse:border-chatroom-border-strong pointer-coarse:bg-chatroom-bg-tertiary pointer-coarse:text-chatroom-text-primary pointer-coarse:opacity-100"
     >
       <GripVertical size={14} aria-hidden />
     </span>

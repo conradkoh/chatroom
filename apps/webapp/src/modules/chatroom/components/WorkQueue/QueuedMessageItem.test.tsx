@@ -458,6 +458,19 @@ describe('QueuedMessageItem', () => {
     expect(screen.getByTestId('queued-message-session-toggle')).toBeInTheDocument();
     expect(screen.getByTitle('Delete')).toBeInTheDocument();
   });
+
+  it('suppresses selection on a long press of the grip', () => {
+    renderItemWithReorder(makeMessage({ content: 'long press row' }), makeReorder());
+
+    const handle = screen.getByTestId('queued-reorder-handle-msg-1');
+    // The 400 ms hold timer and the browser's selection gesture run together, so
+    // the grip must suppress selection: the row lifts and no highlight appears.
+    expect(handle.className).toContain('select-none');
+    expect(handle.className).toContain('[-webkit-touch-callout:none]');
+    // Unconditional: `draggable` is false while the row is lifted, so a mouse
+    // press on the grip can start the same selection.
+    expect(handle.className).not.toContain('pointer-coarse:select-none');
+  });
 });
 
 describe('coarse pointer', () => {
