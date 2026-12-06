@@ -22,6 +22,7 @@ import {
   type AntigravityFixtureSpawn,
 } from '../../../../testing/antigravity-sidecar-fixture.js';
 import type { AgentLifecycleFact } from '../../../domain/entities/agent-lifecycle-fact.js';
+import { runRestartOrchestrator } from '../../../entry/restart-orchestrator.js';
 import { NATIVE_DIRECT_HARNESS_NAMES } from '../../../infrastructure/local/harness/bound-harness-registry.js';
 import { AntigravitySdkAgentService } from '../../../infrastructure/local/harness/services/antigravity-sdk/index.js';
 import type {
@@ -2618,6 +2619,198 @@ describe('AgentProcessManager', () => {
       // 2 additional retry calls were made
       expect(logEvent.mock.calls.length).toBeGreaterThanOrEqual(callsBeforeRetry + 2);
     });
+  });
+});
+
+describe('restart orchestration with the real manager', () => {
+  async function setupRestartHarness(refuseProbe = false) {
+    const machineId = 'restart-real-manager';
+    const workingDir = '/workspace/restart';
+    const events: string[] = [];
+    let tracking = false;
+    let authorizationCount = 0;
+    const bindingA: LaunchBinding = {
+      snapshotId: 'snapshot-restart' as Id<'chatroom_agentLastSentLaunchRequests'>,
+      requestId: 'request-probe',
+      workspaceId: 'workspace-restart' as Id<'chatroom_workspaces'>,
+    };
+    const bindingB: LaunchBinding = { ...bindingA, requestId: 'request-fresh' };
+    const lifecycleFacts: AgentLifecycleFact[] = [];
+    const { service } = createNativeSdkService('cursor-sdk' as NativeSdkHarness);
+    const baseDeps = createDeps({
+      machineId,
+      agentServices: new Map([['cursor-sdk', service]]),
+      lifecycleOutbox: {
+        enqueue: vi.fn(async (fact: AgentLifecycleFact) => {
+          lifecycleFacts.push(fact);
+          return { success: true as const };
+        }),
+      },
+      backend: {
+        query: vi.fn().mockResolvedValue({
+          prompt: true,
+          rolePrompt: 'You are a builder',
+          initialMessage: 'Start working',
+        }),
+        mutation: vi.fn(async (fn: unknown) => {
+          if (getFunctionName(fn as never) === 'machines:authorizeAgentStart') {
+            if (!tracking) return { allowed: true, binding: LAUNCH_BINDING };
+            events.push('authorize');
+            authorizationCount += 1;
+            if (refuseProbe && authorizationCount === 1) {
+              return { allowed: false, reason: 'stop_in_progress' };
+            }
+            return {
+              allowed: true,
+              binding: authorizationCount === 1 ? bindingA : bindingB,
+            };
+          }
+          return { success: true, skipped: false };
+        }),
+      },
+    });
+    const kill = baseDeps.processes.kill as ReturnType<
+      typeof createLivenessAwareProcessKill
+    >['kill'];
+    service.spawn.mockImplementation(async () => {
+      if (tracking) events.push('spawn');
+      kill.markAlive(PID);
+      return {
+        pid: PID,
+        harnessSessionId: 'sess-restart-real-manager',
+        onExit: vi.fn(),
+        onOutput: vi.fn(),
+      };
+    });
+    service.stop.mockImplementation(async (pid: number) => {
+      if (tracking) events.push('stop');
+      kill.markDead(pid);
+    });
+    const manager = new AgentProcessManager(baseDeps);
+    await manager.ensureRunning(
+      createOpts({
+        agentHarness: 'cursor-sdk',
+        workingDir,
+        reason: AgentStartReasonCode.USER_START,
+      })
+    );
+    tracking = true;
+
+    const restartLog: Record<string, unknown>[] = [];
+    const restartDeps = {
+      session: {
+        sessionId: 'test-session',
+        machineId,
+        convexUrl: 'http://test:3210',
+        logEvent: vi.fn(async (event: Record<string, unknown>) => {
+          restartLog.push(event);
+        }),
+        backend: {
+          mutation: vi.fn(async () => ({ success: true })),
+          query: vi.fn(async () => ({ tasks: [] })),
+        },
+      },
+      agentMgr: { getSlot: manager.getSlot.bind(manager) },
+      runSerializedForAgent: vi.fn(async (_key, _options, operation) =>
+        operation(
+          {
+            probeStart: (input: EnsureRunningOpts) => manager.probeStart(input),
+            stopAgent: async (input: Parameters<typeof manager.stop>[0]) => {
+              const result = await manager.stop(input);
+              if (!result.success) throw new Error('stop failed');
+              return result;
+            },
+            startAgent: (input: EnsureRunningOpts) => manager.ensureRunning(input),
+          } as never,
+          { signal: new AbortController().signal } as never
+        )
+      ),
+      nativeDelivery: {
+        prepareRoleRecovery: vi.fn(async () => undefined),
+        recoverStoppedRole: vi.fn(async () => ({ released: 0 })),
+        reconcileAfterAgentRestart: vi.fn(async () => []),
+      },
+    };
+    return {
+      baseDeps,
+      events,
+      lifecycleFacts,
+      manager,
+      restartDeps,
+      restartLog,
+      service,
+      workingDir,
+      startTracking: () => {
+        events.length = 0;
+        lifecycleFacts.length = 0;
+        authorizationCount = 0;
+      },
+    };
+  }
+
+  test('restart runs probe, stop, fresh authorization and spawn with the fresh binding', async () => {
+    const fixture = await setupRestartHarness();
+    fixture.startTracking();
+
+    await runRestartOrchestrator(fixture.restartDeps as never, {
+      chatroomId: CHATROOM_ID,
+      role: ROLE,
+      agentHarness: 'cursor-sdk',
+      model: 'gpt-4',
+      workingDir: fixture.workingDir,
+      correlationId: 'corr-1',
+      wantResume: false,
+    });
+
+    expect(fixture.events).toEqual(['authorize', 'stop', 'authorize', 'spawn']);
+    const spawnedFact = fixture.lifecycleFacts.find((fact) => fact.kind === 'spawned');
+    expect(spawnedFact).toMatchObject({
+      configuration: { binding: { requestId: 'request-fresh' } },
+    });
+    expect(spawnedFact).not.toMatchObject({
+      configuration: { binding: { requestId: 'request-probe' } },
+    });
+    expect(
+      fixture.restartLog
+        .filter((event) => event.type === 'agent.restartPhase')
+        .map((event) => event.phase)
+    ).toEqual(['reset', 'spawn', 'await_session', 'ready', 'deliver', 'completed']);
+    expect(
+      fixture.restartLog.filter((event) => event.type === 'agent.restartCompleted')
+    ).toHaveLength(1);
+  });
+
+  test('restart refused at the probe leaves the live agent running', async () => {
+    const fixture = await setupRestartHarness(true);
+    const livePid = fixture.manager.getSlot(CHATROOM_ID, ROLE, fixture.workingDir)?.pid;
+    const spawnCalls = fixture.service.spawn.mock.calls.length;
+    const stopCalls = fixture.service.stop.mock.calls.length;
+    fixture.startTracking();
+
+    await runRestartOrchestrator(fixture.restartDeps as never, {
+      chatroomId: CHATROOM_ID,
+      role: ROLE,
+      agentHarness: 'cursor-sdk',
+      model: 'gpt-4',
+      workingDir: fixture.workingDir,
+      correlationId: 'corr-refused',
+      wantResume: false,
+    });
+
+    expect(fixture.events).toEqual(['authorize']);
+    expect(fixture.service.stop).toHaveBeenCalledTimes(stopCalls);
+    expect(fixture.service.spawn).toHaveBeenCalledTimes(spawnCalls);
+    expect(fixture.manager.getSlot(CHATROOM_ID, ROLE, fixture.workingDir)).toMatchObject({
+      state: 'running',
+      pid: livePid,
+    });
+    expect(fixture.baseDeps.processes.kill).not.toHaveBeenCalledWith(PID, 'SIGTERM');
+    expect(fixture.baseDeps.processes.kill).not.toHaveBeenCalledWith(PID, 'SIGKILL');
+    const phases = fixture.restartLog
+      .filter((event) => event.type === 'agent.restartPhase')
+      .map((event) => event.phase);
+    expect(phases).toContain('failed');
+    expect(phases).not.toContain('reset');
   });
 });
 
