@@ -148,6 +148,7 @@ function createDeps(overrides?: Partial<AgentProcessManagerDeps>): AgentProcessM
     },
     spawning: {
       shouldAllowSpawn: vi.fn().mockReturnValue({ allowed: true }),
+      wouldAllowSpawn: vi.fn().mockReturnValue({ allowed: true }),
     },
     convexUrl: 'http://test:3210',
     ...overrides,
@@ -488,10 +489,14 @@ describe('AgentProcessManager', () => {
           onOutput: vi.fn(),
         } satisfies SpawnResult;
       });
-      const binding: LaunchBinding = {
+      const probeBinding: LaunchBinding = {
         snapshotId: 'snapshot-launch' as Id<'chatroom_agentLastSentLaunchRequests'>,
-        requestId: 'request-launch',
+        requestId: 'request-probe',
         workspaceId: 'workspace-launch' as Id<'chatroom_workspaces'>,
+      };
+      const freshBinding: LaunchBinding = {
+        ...probeBinding,
+        requestId: 'request-fresh',
       };
       const authorizationCalls: Record<string, unknown>[] = [];
       const lifecycleFacts: {
@@ -509,7 +514,10 @@ describe('AgentProcessManager', () => {
           if (name === 'machines:authorizeAgentStart') {
             events.push('authorize');
             authorizationCalls.push(args);
-            return { allowed: true, binding };
+            return {
+              allowed: true,
+              binding: authorizationCalls.length === 1 ? probeBinding : freshBinding,
+            };
           }
           if (
             name === 'machines:projectAgentLifecycleFact' ||
@@ -546,6 +554,17 @@ describe('AgentProcessManager', () => {
       const workingDir = '/workspace/launch';
 
       try {
+        expect(
+          await manager.probeStart(
+            createOpts({
+              agentHarness: 'cursor-sdk',
+              model: 'composer-1',
+              workingDir,
+              reason,
+              taskId: 'task-launch',
+            })
+          )
+        ).toEqual({ ok: true });
         const result = await manager.ensureRunning(
           createOpts({
             agentHarness: 'cursor-sdk',
@@ -557,7 +576,7 @@ describe('AgentProcessManager', () => {
         );
 
         expect(result).toEqual({ success: true, pid: PID, disposition: 'started' });
-        expect(authorizationCalls).toHaveLength(1);
+        expect(authorizationCalls).toHaveLength(2);
         expect(authorizationCalls[0]).toMatchObject({
           sessionId: 'test-session',
           machineId,
@@ -571,7 +590,7 @@ describe('AgentProcessManager', () => {
             workingDir,
           },
         });
-        expect(events).toEqual(['authorize', 'spawn']);
+        expect(events).toEqual(['authorize', 'authorize', 'spawn']);
         expect(spawn).toHaveBeenCalledOnce();
         expect(spawn.mock.calls[0][0]).toMatchObject({
           workingDir,
@@ -609,7 +628,7 @@ describe('AgentProcessManager', () => {
             agentHarness: 'cursor-sdk',
             model: 'composer-1',
             workingDir,
-            binding,
+            binding: freshBinding,
           },
         });
         expect(projectedSpawn?.fact).not.toHaveProperty('model');
@@ -1088,14 +1107,14 @@ describe('AgentProcessManager', () => {
       expect(deps.processes.kill).not.toHaveBeenCalledWith(PID, 'SIGTERM');
     });
 
-    test('admitStart returns refusal without changing the slot or stopping a live agent', async () => {
+    test('probeStart returns refusal without changing the slot or stopping a live agent', async () => {
       await manager.ensureRunning(createOpts());
       const prior = manager.getSlot(CHATROOM_ID, ROLE);
       (deps.backend.mutation as ReturnType<typeof vi.fn>).mockResolvedValue({
         allowed: false,
         reason: 'stopped',
       });
-      await expect(manager.admitStart(createOpts())).resolves.toEqual({
+      await expect(manager.probeStart(createOpts())).resolves.toEqual({
         ok: false,
         result: { success: false, error: 'stopped' },
       });
@@ -1106,7 +1125,7 @@ describe('AgentProcessManager', () => {
       (deps.backend.mutation as ReturnType<typeof vi.fn>).mockRejectedValue(
         new Error('network down')
       );
-      await expect(manager.admitStart(createOpts())).resolves.toMatchObject({
+      await expect(manager.probeStart(createOpts())).resolves.toMatchObject({
         ok: false,
         result: { success: false, error: expect.stringContaining('authorization_unavailable') },
       });
@@ -1115,16 +1134,54 @@ describe('AgentProcessManager', () => {
       expect(deps.processes.kill).not.toHaveBeenCalledWith(PID, 'SIGTERM');
     });
 
-    test('ensureRunning reuses an admitted start without authorizing twice', async () => {
+    test('probe rate limit does not consume or call the consuming gate', async () => {
+      (deps.spawning.wouldAllowSpawn as ReturnType<typeof vi.fn>).mockReturnValueOnce({
+        allowed: false,
+        retryAfterMs: 12_000,
+      });
+      await expect(manager.probeStart(createOpts())).resolves.toMatchObject({
+        ok: false,
+        result: { success: false, error: 'rate_limited' },
+      });
+      expect(deps.spawning.wouldAllowSpawn).toHaveBeenCalledOnce();
+      expect(deps.spawning.shouldAllowSpawn).not.toHaveBeenCalled();
+      expect(deps.backend.mutation).not.toHaveBeenCalled();
+    });
+
+    test('authorization gate throws restore the slot and allow a later start', async () => {
+      await manager.ensureRunning(createOpts());
+      const service = deps.agentServices.get('opencode-sdk')!;
+      (service.stop as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('stop failed'));
+      await manager.stop({ chatroomId: CHATROOM_ID, role: ROLE, reason: 'user.stop', pid: PID });
+      (deps.spawning.shouldAllowSpawn as ReturnType<typeof vi.fn>).mockImplementationOnce(() => {
+        throw new Error('limiter fault');
+      });
+
+      await expect(manager.ensureRunning(createOpts())).resolves.toMatchObject({
+        success: false,
+        error: expect.stringContaining('authorization_failed: limiter fault'),
+      });
+      expect(manager.getSlot(CHATROOM_ID, ROLE)).toMatchObject({
+        state: 'stopping',
+        pid: PID,
+        startOperation: undefined,
+        pendingOperation: undefined,
+      });
+
+      await expect(manager.ensureRunning(createOpts())).resolves.toMatchObject({ success: true });
+    });
+
+    test('probe peeks, then ensureRunning consumes and authorizes again', async () => {
       const opts = createOpts();
-      const admission = await manager.admitStart(opts);
-      expect(admission.ok).toBe(true);
-      if (!admission.ok) return;
-      await expect(manager.ensureRunning(opts, admission.admitted)).resolves.toMatchObject({
+      expect(await manager.probeStart(opts)).toEqual({ ok: true });
+      expect(deps.spawning.wouldAllowSpawn).toHaveBeenCalledOnce();
+      expect(deps.spawning.shouldAllowSpawn).not.toHaveBeenCalled();
+      await expect(manager.ensureRunning(opts)).resolves.toMatchObject({
         success: true,
         pid: PID,
       });
-      expect(deps.backend.mutation).toHaveBeenCalledTimes(1);
+      expect(deps.spawning.shouldAllowSpawn).toHaveBeenCalledOnce();
+      expect(deps.backend.mutation).toHaveBeenCalledTimes(2);
       expect(deps.agentServices.get('opencode-sdk')!.spawn).toHaveBeenCalledOnce();
     });
 
@@ -1221,8 +1278,14 @@ describe('AgentProcessManager', () => {
         return { pid: PID, onExit: vi.fn(), onOutput: vi.fn(), onAgentEnd: vi.fn() };
       });
       const p1 = manager.ensureRunning(createOpts());
+      await vi.waitFor(() => expect(service.spawn).toHaveBeenCalledOnce());
+      manager.getSlot(CHATROOM_ID, ROLE)!.pid = PID;
       const p2 = manager.ensureRunning({ ...createOpts(), model: 'other' });
-      await expect(p2).resolves.toEqual({ success: true, disposition: 'start_in_progress' });
+      await expect(p2).resolves.toEqual({
+        success: true,
+        pid: PID,
+        disposition: 'start_in_progress',
+      });
       resolveSpawn(undefined);
       await expect(p1).resolves.toEqual({ success: true, pid: PID, disposition: 'started' });
       expect(service.spawn).toHaveBeenCalledTimes(1);
@@ -1261,6 +1324,16 @@ describe('AgentProcessManager', () => {
       });
       const start = manager.ensureRunning(createOpts());
       await vi.waitFor(() => expect(service.spawn).toHaveBeenCalledOnce());
+      manager.getSlot(CHATROOM_ID, ROLE)!.pid = PID;
+      const stop = vi.spyOn(manager, 'stop');
+      await expect(
+        manager.stop({ chatroomId: CHATROOM_ID, role: ROLE, reason: 'user.stop', pid: PID })
+      ).resolves.toEqual({ success: true });
+      const joinedStart = manager.ensureRunning(createOpts({ model: 'different-model' }));
+      await expect(joinedStart).resolves.toMatchObject({
+        success: true,
+        disposition: 'start_in_progress',
+      });
       let drained = false;
       const drain = manager.awaitRoomLifecycleSettled(CHATROOM_ID).then(() => {
         drained = true;
@@ -1270,6 +1343,8 @@ describe('AgentProcessManager', () => {
       resolveSpawn(undefined);
       await Promise.all([start, drain]);
       expect(drained).toBe(true);
+      expect(stop).toHaveBeenCalledOnce();
+      expect(service.spawn).toHaveBeenCalledOnce();
     });
 
     test('start without workingDir joins the role in-flight start', async () => {
@@ -1317,6 +1392,11 @@ describe('AgentProcessManager', () => {
 
       const p1 = manager.ensureRunning(createOpts());
       await vi.waitFor(() => expect(service.spawn).toHaveBeenCalledOnce());
+      manager.getSlot(CHATROOM_ID, ROLE)!.pid = PID;
+      const stop = vi.spyOn(manager, 'stop');
+      await expect(
+        manager.stop({ chatroomId: CHATROOM_ID, role: ROLE, reason: 'user.stop', pid: PID })
+      ).resolves.toEqual({ success: true });
       const p2 = manager.ensureRunning(createOpts());
       resolveSpawn({
         pid: PID,
@@ -1326,7 +1406,7 @@ describe('AgentProcessManager', () => {
       });
 
       const [r1, r2] = await Promise.all([p1, p2]);
-      expect(service.stop).toHaveBeenCalledOnce();
+      expect(stop).toHaveBeenCalledOnce();
       expect(service.spawn).toHaveBeenCalledOnce();
       expect(deps.processes.kill).not.toHaveBeenCalledWith(PID, 'SIGTERM');
       expect(deps.processes.kill).not.toHaveBeenCalledWith(PID, 'SIGKILL');
@@ -2346,6 +2426,7 @@ describe('AgentProcessManager', () => {
         logEvent,
         spawning: {
           shouldAllowSpawn,
+          wouldAllowSpawn: vi.fn().mockReturnValue({ allowed: true }),
         },
       });
       const localManager = new AgentProcessManager(localDeps);

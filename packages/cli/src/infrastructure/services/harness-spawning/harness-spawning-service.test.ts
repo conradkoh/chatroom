@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { HarnessSpawningService } from './harness-spawning-service.js';
-import type { SpawnRateLimiter } from './rate-limiter.js';
+import { SpawnRateLimiter } from './rate-limiter.js';
 
 function createMockRateLimiter(allowed: boolean, retryAfterMs?: number): SpawnRateLimiter {
   return {
@@ -11,6 +11,18 @@ function createMockRateLimiter(allowed: boolean, retryAfterMs?: number): SpawnRa
 }
 
 describe('HarnessSpawningService', () => {
+  it('checks spawn allowance without consuming a token', () => {
+    const rateLimiter = new SpawnRateLimiter({
+      maxTokens: 1,
+      initialTokens: 1,
+      refillRateMs: 60_000,
+    });
+    const service = new HarnessSpawningService({ rateLimiter });
+
+    expect(service.wouldAllowSpawn('room-1', 'platform.restart')).toEqual({ allowed: true });
+    expect(rateLimiter.getStatus('room-1').remaining).toBe(1);
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
   });

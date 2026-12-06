@@ -30,4 +30,10 @@ export class HarnessSpawningService {
 
     return result;
   }
+
+  /** Check whether a spawn is allowed; this does not consume a token. */
+  // fallow-ignore-next-line unused-class-member
+  wouldAllowSpawn(chatroomId: string, reason: string): TryConsumeResult {
+    return this.rateLimiter.peek(chatroomId, reason);
+  }
 }
