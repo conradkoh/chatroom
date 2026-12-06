@@ -144,6 +144,15 @@ function pickUpAnnouncement(content: string, position: number, total: number): s
 }
 
 /**
+ * Which half of a row a pointer at `y` falls in. The top half means "before".
+ * One rule for the mouse path (`dragOver`) and the touch path (`hoverTargetAt`),
+ * so a hover never resolves two ways.
+ */
+function edgeForY(rect: Pick<DOMRect, 'top' | 'height'>, y: number): 'before' | 'after' {
+  return y < rect.top + rect.height / 2 ? 'before' : 'after';
+}
+
+/**
  * The queued row under a viewport point, plus the edge the drop line implies.
  * Null when the point is outside every row, so a drag that leaves the list keeps
  * its last slot instead of snapping somewhere unrelated.
@@ -153,8 +162,7 @@ function hoverTargetAt(x: number, y: number): { id: string; edge: 'before' | 'af
   if (!row) return null;
   const id = row.getAttribute('data-queued-id');
   if (!id) return null;
-  const rect = row.getBoundingClientRect();
-  return { id, edge: y < rect.top + rect.height / 2 ? 'before' : 'after' };
+  return { id, edge: edgeForY(row.getBoundingClientRect(), y) };
 }
 
 /**
@@ -342,8 +350,7 @@ export function useQueuedMessageReorder({
       e.dataTransfer.dropEffect = 'move';
       const current = phaseRef.current;
       if (current.kind !== 'dragging') return;
-      const rect = e.currentTarget.getBoundingClientRect();
-      const edge = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+      const edge = edgeForY(e.currentTarget.getBoundingClientRect(), e.clientY);
       const hoverSlot = slotFromHover(serverIds, current.movedId, hoverId, edge);
       // Hovering the moved row itself resolves to its own slot: no drop line.
       const nextSlot = hoverSlot ?? originalSlot(serverIds, current.movedId);
@@ -441,6 +448,15 @@ export function useQueuedMessageReorder({
       suppressClickRef.current = false;
       // A mouse keeps the native drag path: a `dragstart` follows this press.
       if (e.pointerType === 'mouse') return;
+      // A lifted row can unmount mid-drag, which releases the pointer capture. The
+      // `pointerup` then lands on another element and this hook never sees it, so
+      // the record survives with a detached grip. Drop it, or every later touch
+      // press returns below.
+      const stale = touchRef.current;
+      if (stale && !stale.handle.isConnected) {
+        if (stale.holdTimer !== null) clearTimeout(stale.holdTimer);
+        touchRef.current = null;
+      }
       if (!reorderable || phaseRef.current.kind !== 'idle') return;
       if (touchRef.current) return;
       const handle = e.currentTarget;
@@ -496,36 +512,55 @@ export function useQueuedMessageReorder({
     [applyPhase, serverIds]
   );
 
-  const pointerUp = useCallback(
-    (e: ReactPointerEvent<HTMLElement>) => {
+  /**
+   * Ends a live touch press, from the grip's own handler or from the window
+   * fallback. `cancelled` reports `pointercancel`.
+   */
+  const finishTouch = useCallback(
+    (pointerId: number, cancelled: boolean) => {
       const touch = touchRef.current;
-      if (!touch || touch.pointerId !== e.pointerId) return;
+      if (!touch || touch.pointerId !== pointerId) return;
       if (touch.holdTimer !== null) clearTimeout(touch.holdTimer);
       touchRef.current = null;
       if (!touch.lifted) return;
       // The release also produces a click on the grip. That click must not lift the
       // row this drag just dropped.
       suppressClickRef.current = true;
-      if (touch.handle.hasPointerCapture(e.pointerId)) {
-        touch.handle.releasePointerCapture(e.pointerId);
+      if (touch.handle.hasPointerCapture(pointerId)) {
+        touch.handle.releasePointerCapture(pointerId);
       }
-      done();
+      if (cancelled) cancel();
+      else done();
     },
-    [done]
+    [cancel, done]
+  );
+
+  const pointerUp = useCallback(
+    (e: ReactPointerEvent<HTMLElement>) => finishTouch(e.pointerId, false),
+    [finishTouch]
   );
 
   const pointerCancel = useCallback(
-    (e: ReactPointerEvent<HTMLElement>) => {
-      const touch = touchRef.current;
-      if (!touch || touch.pointerId !== e.pointerId) return;
-      if (touch.holdTimer !== null) clearTimeout(touch.holdTimer);
-      touchRef.current = null;
-      if (!touch.lifted) return;
-      suppressClickRef.current = true;
-      cancel();
-    },
-    [cancel]
+    (e: ReactPointerEvent<HTMLElement>) => finishTouch(e.pointerId, true),
+    [finishTouch]
   );
+
+  /**
+   * A live touch press also ends on the window. Removing the pointer-capture
+   * target releases the capture, so the `pointerup` goes to whatever is under the
+   * finger and a detached grip never receives its own event. Without this
+   * listener the record would stay set and block every later touch press.
+   */
+  useEffect(() => {
+    const onPointerUp = (e: PointerEvent) => finishTouch(e.pointerId, false);
+    const onPointerCancel = (e: PointerEvent) => finishTouch(e.pointerId, true);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
+    return () => {
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
+    };
+  }, [finishTouch]);
 
   // A row can unmount mid-press (a delete or a server refresh): clear the timer so
   // it cannot fire against a detached handle.
