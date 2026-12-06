@@ -366,8 +366,6 @@ export const refreshCapabilities = mutation({
     availableHarnesses: v.array(agentHarnessValidator),
     harnessVersions: v.optional(v.record(v.string(), harnessVersionValidator)),
     availableModels: v.optional(v.record(v.string(), v.array(v.string()))),
-    /** @deprecated Sent by CLI daemons up to 1.160.4. Ignored; breakout rooms were removed. */
-    breakout: v.optional(v.any()),
   },
   handler: async (ctx, args) => {
     const auth = await getSession(ctx, args.sessionId);
