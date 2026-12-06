@@ -187,6 +187,24 @@ export async function runRestartOrchestrator(
     // Reporting ready, deliver and completed for a dead process shows the user a
     // successful restart while the role is offline.
     if (!deps.agentMgr.isProcessPidAlive(spawnResult.pid)) {
+      // Reclaim the stale slot exactly as the session-id timeout branch does:
+      // stopping the dead pid clears the persisted pid and the in-memory slot, so a
+      // later native-delivery acquire cannot hand this dead pid to the injector.
+      await deps.runSerializedForAgent(
+        { chatroomId, role, workingDir: event.workingDir },
+        { timeoutMs: HARNESS_SESSION_READY_TIMEOUT_MS },
+        (ops, context) =>
+          ops.stopAgent(
+            {
+              chatroomId,
+              role,
+              reason: AgentStartReasonCode.USER_RESTART,
+              pid: spawnResult.pid,
+              workingDir: event.workingDir,
+            },
+            context.signal
+          )
+      );
       await emitPhase(deps, event, 'failed', 'process exited before ready');
       return;
     }

@@ -114,6 +114,7 @@ function createMockDeps(overrides?: {
     },
     calls,
     auditLog,
+    logEvent,
     agentMgrMock: agentMgr,
     serializedStartAgent,
     backendMock: backend,
@@ -154,7 +155,9 @@ describe('runRestartOrchestrator', () => {
   });
 
   test('a process that dies after the session id emits failed and delivers nothing', async () => {
-    const { deps, auditLog, calls, backendMock } = createMockDeps({ processAlive: false });
+    const { agentMgrMock, deps, auditLog, calls, backendMock, logEvent } = createMockDeps({
+      processAlive: false,
+    });
 
     await runRestartOrchestrator(deps as any, {
       chatroomId: 'test-chatroom',
@@ -166,7 +169,15 @@ describe('runRestartOrchestrator', () => {
       wantResume: false,
     });
 
-    expect(calls).toEqual(['admit', 'prepare', 'stop', 'recover', 'start']);
+    // probe → prepare → stop → recover → start → stop the dead pid
+    expect(calls).toEqual(['admit', 'prepare', 'stop', 'recover', 'start', 'stop']);
+    expect(agentMgrMock.stop).toHaveBeenLastCalledWith({
+      chatroomId: 'test-chatroom',
+      role: 'builder',
+      reason: 'user.restart',
+      pid: 12345,
+      workingDir: '/tmp/test',
+    });
 
     const phaseEvents = auditLog.filter((event) => event.type === 'agent.restartPhase');
     expect(phaseEvents.map((event) => event.phase)).toEqual([
@@ -180,6 +191,11 @@ describe('runRestartOrchestrator', () => {
       detail: 'process exited before ready',
       correlationId: 'dead-process',
     });
+
+    // The stop of the dead pid is awaited before the failed phase is emitted.
+    const reclaimStopOrder = vi.mocked(agentMgrMock.stop).mock.invocationCallOrder.at(-1)!;
+    const failedPhaseOrder = vi.mocked(logEvent).mock.invocationCallOrder.at(-1)!;
+    expect(reclaimStopOrder).toBeLessThan(failedPhaseOrder);
 
     // No native-waiting join, no delivery, no completion.
     expect(backendMock.mutation).not.toHaveBeenCalled();
