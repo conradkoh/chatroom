@@ -392,6 +392,9 @@ describe('AgentProcessManager', () => {
       pid: PID,
       harness: 'opencode-sdk',
     });
+    expect(service.stop).toHaveBeenCalledTimes(1);
+    expect(deps.processes.kill).not.toHaveBeenCalledWith(PID, 'SIGTERM');
+    expect(deps.processes.kill).not.toHaveBeenCalledWith(PID, 'SIGKILL');
 
     await expect(
       manager.discoverStopTargets(CHATROOM_ID, { failureMode: 'strict' })
@@ -1048,6 +1051,48 @@ describe('AgentProcessManager', () => {
       expect(r1).toEqual({ success: true, pid: PID, disposition: 'started' });
       expect(r2).toEqual({ success: true, pid: PID, disposition: 'started' });
       expect(service.spawn).toHaveBeenCalledTimes(1);
+      expect(service.stop).not.toHaveBeenCalled();
+      expect(deps.processes.kill).not.toHaveBeenCalledWith(PID, 'SIGTERM');
+      expect(deps.processes.kill).not.toHaveBeenCalledWith(PID, 'SIGKILL');
+    });
+
+    test('second start during respawn stop awaits the first spawn', async () => {
+      await manager.ensureRunning(createOpts());
+      const slot = manager.getSlot(CHATROOM_ID, ROLE)!;
+      slot.state = 'spawning';
+
+      let resolveStop!: () => void;
+      const stopPromise = new Promise<void>((resolve) => {
+        resolveStop = resolve;
+      });
+      let resolveSpawn!: (value: SpawnResult) => void;
+      const spawnPromise = new Promise<SpawnResult>((resolve) => {
+        resolveSpawn = resolve;
+      });
+      const service = deps.agentServices.get('opencode-sdk')!;
+      (service.stop as ReturnType<typeof vi.fn>).mockClear();
+      (service.stop as ReturnType<typeof vi.fn>).mockImplementationOnce(() => stopPromise);
+      (service.spawn as ReturnType<typeof vi.fn>).mockClear();
+      (service.spawn as ReturnType<typeof vi.fn>).mockImplementation(async () => spawnPromise);
+
+      const p1 = manager.ensureRunning(createOpts());
+      await vi.waitFor(() => expect(service.stop).toHaveBeenCalledOnce());
+      resolveStop();
+      await vi.waitFor(() => expect(service.spawn).toHaveBeenCalledOnce());
+      const p2 = manager.ensureRunning(createOpts());
+      resolveSpawn({
+        pid: PID,
+        onExit: vi.fn(),
+        onOutput: vi.fn(),
+        onAgentEnd: vi.fn(),
+      });
+
+      const [r1, r2] = await Promise.all([p1, p2]);
+      expect(service.stop).toHaveBeenCalledOnce();
+      expect(service.spawn).toHaveBeenCalledOnce();
+      expect(deps.processes.kill).not.toHaveBeenCalledWith(PID, 'SIGTERM');
+      expect(deps.processes.kill).not.toHaveBeenCalledWith(PID, 'SIGKILL');
+      expect(r2).toEqual(r1);
     });
 
     test('rate limited: returns failure, slot stays idle', async () => {

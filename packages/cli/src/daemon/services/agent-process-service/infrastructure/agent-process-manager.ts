@@ -190,6 +190,11 @@ export interface AgentSlot {
   startedAt?: number | undefined;
   /** Promise that resolves when a pending spawn or stop completes */
   pendingOperation?: Promise<OperationResult> | undefined;
+  /**
+   * In-flight `ensureRunning` operation. Stop and reset paths never clear it;
+   * only its owner clears it in `finally`, so another start cannot kill its spawn.
+   */
+  startOperation?: Promise<OperationResult> | undefined;
   /** Recent harness log lines for provider failure classification. */
   recentLogLines?: string[] | undefined;
   /** User's persisted reconnect-on-start preference for this run. */
@@ -715,6 +720,9 @@ export class AgentProcessManager {
     }
     const key = agentKey(opts.chatroomId, opts.role, opts.workingDir);
     const slot = this.getOrCreateSlot(key);
+    if (slot.startOperation) {
+      return slot.startOperation;
+    }
     if (isExplicitDaemonStart(opts.reason)) {
       this.bumpStopGeneration(slot);
       this.clearStopIntent(slot);
@@ -770,7 +778,7 @@ export class AgentProcessManager {
 
     const operation = this.executeEnsureRunning(key, slot, opts);
     slot.pendingOperation = operation;
-
+    slot.startOperation = operation;
     return operation;
   }
 
@@ -1673,6 +1681,7 @@ export class AgentProcessManager {
       if (slot.pendingOperation) {
         slot.pendingOperation = undefined;
       }
+      slot.startOperation = undefined;
     }
   }
 
