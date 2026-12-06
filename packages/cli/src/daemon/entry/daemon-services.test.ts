@@ -107,6 +107,7 @@ describe('DaemonSpawningService', () => {
   it('shouldAllowSpawn delegates to underlying SpawningOps and returns allowed=true', () => {
     const ops = {
       shouldAllowSpawn: vi.fn().mockReturnValue({ allowed: true }),
+      wouldAllowSpawn: vi.fn().mockReturnValue({ allowed: true }),
     };
 
     const layer = DaemonSpawningServiceLive(ops);

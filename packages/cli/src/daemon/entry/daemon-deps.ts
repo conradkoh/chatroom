@@ -79,6 +79,7 @@ export interface StateRecoveryDeps {
  */
 export interface SpawningOps {
   shouldAllowSpawn(chatroomId: string, reason: string): TryConsumeResult;
+  wouldAllowSpawn(chatroomId: string, reason: string): TryConsumeResult;
 }
 
 // ─── Aggregated DaemonDeps ──────────────────────────────────────────────────

@@ -141,7 +141,10 @@ function setup(options: { persisted?: PersistedProcess[] } = {}) {
     clock: { delay: vi.fn(async () => {}), now: () => 1 },
     fs: { stat: vi.fn(async () => ({ isDirectory: () => true })) },
     persistence,
-    spawning: { shouldAllowSpawn: () => ({ allowed: true }) },
+    spawning: {
+      shouldAllowSpawn: () => ({ allowed: true }),
+      wouldAllowSpawn: () => ({ allowed: true }),
+    },
     convexUrl: 'http://test:3210',
   } satisfies AgentProcessManagerDeps;
   const apm = new AgentProcessManager(deps);
@@ -236,13 +239,12 @@ describe('executeChatroomStopCommand marked team-switch verification', () => {
     await state.apm.stop({ chatroomId: ROOM, role: ROLE, reason: 'user.stop', pid: PID });
     expect(state.apm.getSlot(ROOM, ROLE)).toMatchObject({ state: 'stopping', pid: PID });
 
-    // A start that the backend denies resets the slot to idle without clearing
-    // the live pid or harness — the descriptor strict discovery must capture.
+    // A denied start restores the stopping state without clearing the live pid or harness.
     state.setAuthorizeStart(false);
     const denied = await state.apm.ensureRunning(startInput());
     expect(denied).toEqual({ success: false, error: 'stop_in_progress' });
     expect(state.apm.getSlot(ROOM, ROLE)).toMatchObject({
-      state: 'idle',
+      state: 'stopping',
       pid: PID,
       harness: 'opencode-sdk',
     });

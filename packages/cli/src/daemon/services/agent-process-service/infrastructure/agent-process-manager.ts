@@ -119,6 +119,7 @@ import {
   setNativeTurnPhase,
   type NativeTurnPhase,
 } from '../domain/usecase/native-turn-phase.js';
+import type { AgentStartProbe } from '../service/ports/agent-process-lifecycle.js';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -190,6 +191,10 @@ export interface AgentSlot {
   startedAt?: number | undefined;
   /** Promise that resolves when a pending spawn or stop completes */
   pendingOperation?: Promise<OperationResult> | undefined;
+  /** In-flight `ensureRunning` operation. `resetSlotAfterStop` clears `pendingOperation` mid-start, so the guard needs its own field. Stop and reset paths never clear this one; only its owner clears it in `finally`. */
+  startOperation?: Promise<OperationResult> | undefined;
+  /** Harness and model of the in-flight start; a second start with a different intent must not claim it started. */
+  startIntent?: { agentHarness: AgentHarness; model: string | undefined } | undefined;
   /** Recent harness log lines for provider failure classification. */
   recentLogLines?: string[] | undefined;
   /** User's persisted reconnect-on-start preference for this run. */
@@ -279,6 +284,10 @@ export interface AgentProcessManagerDeps {
   };
   spawning: {
     shouldAllowSpawn: (
+      chatroomId: string,
+      reason: string
+    ) => { allowed: boolean; retryAfterMs?: number | undefined };
+    wouldAllowSpawn: (
       chatroomId: string,
       reason: string
     ) => { allowed: boolean; retryAfterMs?: number | undefined };
@@ -422,14 +431,28 @@ export class AgentProcessManager {
     role: string,
     workingDir?: string
   ): AgentSlot | undefined {
-    if (workingDir !== undefined) return this.slots.get(agentKey(chatroomId, role, workingDir));
-    const legacy = this.slots.get(agentKey(chatroomId, role));
-    if (legacy) return legacy;
+    return this.resolveSlotEntry(chatroomId, role, workingDir)?.slot;
+  }
+
+  private resolveSlotEntry(
+    chatroomId: string,
+    role: string,
+    workingDir?: string
+  ): { key: string; slot: AgentSlot } | undefined {
+    if (workingDir !== undefined) {
+      const key = agentKey(chatroomId, role, workingDir);
+      const slot = this.slots.get(key);
+      return slot ? { key, slot } : undefined;
+    }
+    const legacyKey = agentKey(chatroomId, role);
+    const legacy = this.slots.get(legacyKey);
+    if (legacy) return { key: legacyKey, slot: legacy };
     const matches = [...this.slots.entries()].filter(([key]) => {
       const identity = parseAgentKey(key);
       return identity.chatroomId === chatroomId && identity.role === role.toLowerCase();
     });
-    return matches.length === 1 ? matches[0]?.[1] : undefined;
+    const match = matches[0];
+    return matches.length === 1 && match ? { key: match[0], slot: match[1] } : undefined;
   }
 
   whenTurnEndsIdle(): Promise<void> {
@@ -699,11 +722,22 @@ export class AgentProcessManager {
     slot.expectedStopPid = undefined;
   }
 
+  /**
+   * Refusal probe. Runs the same rate-limit and backend authorization checks as
+   * `ensureRunning`, but takes no spawn token, mutates no slot and stops nothing.
+   * The result is NOT carried to the spawn: `ensureRunning` authorizes again after the stop.
+   */
+  async probeStart(opts: EnsureRunningOpts): Promise<AgentStartProbe> {
+    const result = await this.authorizeStart(opts, 'peek');
+    return result.ok ? { ok: true } : result;
+  }
+
   async ensureRunning(opts: EnsureRunningOpts): Promise<OperationResult> {
     if (isChatroomStopScopeActive(opts.chatroomId)) {
       return { success: false, error: 'stop_in_progress' };
     }
-    const existingSlot = this.getSlotFromMirror(opts.chatroomId, opts.role, opts.workingDir);
+    const resolved = this.resolveSlotEntry(opts.chatroomId, opts.role, opts.workingDir);
+    const existingSlot = resolved?.slot;
     if (
       isAutonomousDaemonWake(opts.reason) &&
       (!existingSlot ||
@@ -713,11 +747,17 @@ export class AgentProcessManager {
     ) {
       return { success: false, error: 'agent_not_running' };
     }
-    const key = agentKey(opts.chatroomId, opts.role, opts.workingDir);
-    const slot = this.getOrCreateSlot(key);
+    const key = resolved?.key ?? agentKey(opts.chatroomId, opts.role, opts.workingDir);
+    const slot = resolved?.slot ?? this.getOrCreateSlot(key);
+    // Explicit start supersedes a stop intent even when it joins an in-flight start.
+    if (isExplicitDaemonStart(opts.reason)) {
+      this.clearStopIntent(slot);
+    }
+    if (slot.startOperation) {
+      return this.joinInFlightStart(slot, opts);
+    }
     if (isExplicitDaemonStart(opts.reason)) {
       this.bumpStopGeneration(slot);
-      this.clearStopIntent(slot);
     } else if (slot.stopRequested) {
       return { success: false, error: 'stop_requested' };
     }
@@ -770,8 +810,21 @@ export class AgentProcessManager {
 
     const operation = this.executeEnsureRunning(key, slot, opts);
     slot.pendingOperation = operation;
-
+    slot.startOperation = operation;
+    slot.startIntent = { agentHarness: opts.agentHarness, model: opts.model };
     return operation;
+  }
+
+  private joinInFlightStart(slot: AgentSlot, opts: EnsureRunningOpts): Promise<OperationResult> {
+    const sameIntent =
+      slot.startIntent?.agentHarness === opts.agentHarness &&
+      slot.startIntent?.model === opts.model;
+    if (sameIntent) return slot.startOperation as Promise<OperationResult>;
+    return Promise.resolve({
+      success: true,
+      ...(slot.pid === undefined ? {} : { pid: slot.pid }),
+      disposition: AGENT_START_DISPOSITION.START_IN_PROGRESS,
+    });
   }
 
   async resumeTurnForSlot(args: {
@@ -957,17 +1010,18 @@ export class AgentProcessManager {
   }
 
   /**
-   * Waits for every already-admitted local lifecycle operation in a chatroom to
-   * settle. Called after the room stop fence is acquired so a spawn that began
-   * before the fence cannot finish after discovery and escape the stop.
+   * Waits for every admitted local lifecycle operation and in-flight start in a chatroom to settle.
+   * Called after the room stop fence so a spawn cannot finish after discovery and escape the stop.
    */
   async awaitRoomLifecycleSettled(chatroomId: string, signal?: AbortSignal): Promise<void> {
-    const pending = [...this.slots.entries()]
-      .filter(([key, slot]) => {
-        if (parseAgentKey(key).chatroomId !== chatroomId) return false;
-        return slot.pendingOperation !== undefined;
-      })
-      .map(([, slot]) => slot.pendingOperation as Promise<OperationResult>);
+    const pending = [
+      ...new Set(
+        [...this.slots.entries()]
+          .filter(([key]) => parseAgentKey(key).chatroomId === chatroomId)
+          .flatMap(([, slot]) => [slot.pendingOperation, slot.startOperation])
+          .filter((op): op is Promise<OperationResult> => op !== undefined)
+      ),
+    ];
     if (pending.length === 0) return;
     if (signal?.aborted) throw signal.reason;
 
@@ -1017,30 +1071,6 @@ export class AgentProcessManager {
     if (!slot || slot.pid !== args.pid || slot.state !== AGENT_SLOT_STATE.STOPPING) return;
     slot.stopCommandId = args.stopCommandId;
     slot.stopTargetKey = args.targetKey;
-  }
-
-  async withScopedRoleStop<T>(
-    opts: StopOpts,
-    fn: () => Promise<T>
-  ): Promise<{ ok: true; value: T } | { ok: false; reason: 'concurrent' | 'no_slot' }> {
-    const key = agentKey(opts.chatroomId, opts.role, opts.workingDir);
-    const slot = this.slots.get(key);
-    if (!slot || !slot.pid || slot.state === AGENT_SLOT_STATE.IDLE)
-      return { ok: false, reason: 'no_slot' };
-    if (slot.state === AGENT_SLOT_STATE.STOPPING || slot.pendingOperation)
-      return { ok: false, reason: 'concurrent' };
-    this.markStopIntent(opts.chatroomId, opts.role, opts.reason, slot.pid, opts.workingDir);
-    slot.state = AGENT_SLOT_STATE.STOPPING;
-    slot.stoppingSince = this.deps.clock.now();
-    try {
-      const value = await fn();
-      this.resetSlotAfterStop(slot);
-      await this.clearAgentPidQuietly(opts.chatroomId, opts.role, opts.workingDir);
-      return { ok: true, value };
-    } catch (error) {
-      slot.state = AGENT_SLOT_STATE.RUNNING;
-      throw error;
-    }
   }
 
   private async handleStopEarlyReturns(
@@ -1666,13 +1696,41 @@ export class AgentProcessManager {
     opts: EnsureRunningOpts
   ): Promise<OperationResult> {
     try {
+      const priorState = slot.state;
+      slot.state = AGENT_SLOT_STATE.SPAWNING;
+      this.notifyAgentPresenceChanged();
+      let admission: Awaited<ReturnType<AgentProcessManager['authorizeStart']>>;
+      try {
+        admission = await this.authorizeStart(opts, 'consume');
+      } catch (error) {
+        slot.state = priorState;
+        try {
+          this.notifyAgentPresenceChanged();
+        } catch (notifyError) {
+          console.warn(
+            '[AgentProcessManager] Failed to notify after start authorization error',
+            notifyError
+          );
+        }
+        const message = error instanceof Error ? error.message : String(error);
+        return { success: false, error: `authorization_failed: ${message}` };
+      }
+      if (!admission.ok) {
+        // Refusal must not disturb a live process: restore what was there before admission.
+        slot.state = priorState;
+        this.notifyAgentPresenceChanged();
+        return admission.result;
+      }
       await this.killExistingBeforeSpawn(opts.chatroomId, opts.role, opts.workingDir);
-      const result = await this.doEnsureRunning(key, slot, opts);
-      return result;
+      slot.state = AGENT_SLOT_STATE.SPAWNING;
+      this.notifyAgentPresenceChanged();
+      return await this.launchAuthorizedStart(key, slot, admission.start);
     } finally {
       if (slot.pendingOperation) {
         slot.pendingOperation = undefined;
       }
+      slot.startOperation = undefined;
+      slot.startIntent = undefined;
     }
   }
 
@@ -1798,10 +1856,15 @@ export class AgentProcessManager {
     this.notifyAgentPresenceChanged();
   }
 
-  private checkRateLimitGate(opts: EnsureRunningOpts, slot: AgentSlot): OperationResult | null {
-    const spawnCheck = this.deps.spawning.shouldAllowSpawn(opts.chatroomId, opts.reason);
+  private checkRateLimitGate(
+    opts: EnsureRunningOpts,
+    mode: 'consume' | 'peek'
+  ): OperationResult | null {
+    const spawnCheck =
+      mode === 'consume'
+        ? this.deps.spawning.shouldAllowSpawn(opts.chatroomId, opts.reason)
+        : this.deps.spawning.wouldAllowSpawn(opts.chatroomId, opts.reason);
     if (!spawnCheck.allowed) {
-      this.resetSlotIdle(slot);
       return { success: false, error: 'rate_limited' };
     }
     return null;
@@ -2245,15 +2308,12 @@ export class AgentProcessManager {
     );
   }
 
-  private async doEnsureRunning(
-    key: string,
-    slot: AgentSlot,
-    opts: EnsureRunningOpts
-  ): Promise<OperationResult> {
-    slot.state = AGENT_SLOT_STATE.SPAWNING;
-    this.notifyAgentPresenceChanged();
-    const rateLimit = this.checkRateLimitGate(opts, slot);
-    if (rateLimit) return rateLimit;
+  private async authorizeStart(
+    opts: EnsureRunningOpts,
+    mode: 'consume' | 'peek'
+  ): Promise<{ ok: true; start: AuthorizedAgentStart } | { ok: false; result: OperationResult }> {
+    const rateLimit = this.checkRateLimitGate(opts, mode);
+    if (rateLimit) return { ok: false, result: rateLimit };
 
     const { agentHarness, model, workingDir, ...startOptions } = opts;
     const intent: LaunchIntent = {
@@ -2270,21 +2330,35 @@ export class AgentProcessManager {
       configuration: intent,
       ...(opts.taskId === undefined ? {} : { taskId: opts.taskId as Id<'chatroom_tasks'> }),
     } satisfies FunctionArgs<typeof api.machines.authorizeAgentStart>;
-    const authorization: FunctionReturnType<typeof api.machines.authorizeAgentStart> =
-      await this.deps.backend.mutation(api.machines.authorizeAgentStart, args);
+    let authorization: FunctionReturnType<typeof api.machines.authorizeAgentStart>;
+    try {
+      authorization = await this.deps.backend.mutation(api.machines.authorizeAgentStart, args);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return {
+        ok: false,
+        result: { success: false, error: `authorization_unavailable: ${message}` },
+      };
+    }
     if (!authorization.allowed) {
-      this.resetSlotIdle(slot);
-      return { success: false, error: authorization.reason };
+      return { ok: false, result: { success: false, error: authorization.reason } };
     }
     // Fail closed against an older backend that admits a configured launch
     // without naming the exact snapshot it authorized.
     if (!('binding' in authorization) || authorization.binding === undefined) {
-      this.resetSlotIdle(slot);
-      return { success: false, error: 'launch_binding_unavailable' };
+      return { ok: false, result: { success: false, error: 'launch_binding_unavailable' } };
     }
     const configuration: AgentLaunchConfiguration = { ...intent, binding: authorization.binding };
     const start: AuthorizedAgentStart = { ...startOptions, configuration };
-    const wantResume = start.wantResume;
+    return { ok: true, start };
+  }
+
+  private async launchAuthorizedStart(
+    key: string,
+    slot: AgentSlot,
+    start: AuthorizedAgentStart
+  ): Promise<OperationResult> {
+    const { configuration, wantResume } = start;
 
     console.log(
       `[AgentProcessManager] harness start: role=${start.role} harness=${configuration.agentHarness} wantResume=${wantResume} reason=${start.reason}`

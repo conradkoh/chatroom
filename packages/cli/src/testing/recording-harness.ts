@@ -54,6 +54,8 @@ export class RecordingHarness implements NativeInjectorAgentMgr {
     pid: 12345,
   });
 
+  probeStart = async (_opts: unknown) => ({ ok: true as const });
+
   getSlot = (_chatroomId: string, _role: string): AgentSlot | undefined => ({
     state: 'running',
     pid: 12345,

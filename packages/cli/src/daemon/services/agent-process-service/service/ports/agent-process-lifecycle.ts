@@ -14,6 +14,10 @@ export interface AgentProcessOperationResult {
   readonly retryAfterMs?: number | undefined;
 }
 
+/** Result of the pre-stop refusal probe. It carries no authorization token. */
+export type AgentStartProbe =
+  { readonly ok: true } | { readonly ok: false; readonly result: AgentProcessOperationResult };
+
 export interface EnsureAgentProcessInput {
   readonly chatroomId: string;
   readonly role: string;

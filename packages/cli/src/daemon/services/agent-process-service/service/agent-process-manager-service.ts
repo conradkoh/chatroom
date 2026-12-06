@@ -11,6 +11,7 @@ import type {
   AcquireNativeDeliverySlotInput,
   AgentConfigOverrides,
   StopAgentProcessInput,
+  AgentStartProbe,
 } from './ports/agent-process-lifecycle.js';
 import type {
   AgentProcessNotification,
@@ -44,6 +45,7 @@ export interface AgentKey {
 }
 
 export interface SerializedAgentOperations {
+  probeStart(input: EnsureAgentProcessInput, signal: AbortSignal): Promise<AgentStartProbe>;
   startAgent(
     input: EnsureAgentProcessInput,
     signal: AbortSignal
@@ -73,6 +75,7 @@ export type AgentOperationResult = AgentProcessNotification<AgentProcessManagerC
 export interface AgentProcessManagerExecutionPort {
   runSerializedForAgent<T>(key: AgentKey, operation: () => Promise<T>): Promise<T>;
   ensureRunning(opts: EnsureAgentProcessInput): Promise<AgentProcessOperationResult>;
+  probeStart(opts: EnsureAgentProcessInput): Promise<AgentStartProbe>;
   stop(opts: StopAgentProcessInput): Promise<{ success: boolean }>;
   handleExit(opts: HandleAgentProcessExitInput): Promise<void>;
   reset(input: AgentProcessManagerResetInput): Promise<void>;
@@ -373,6 +376,10 @@ export function createAgentProcessManagerService(
       if (controller.signal.aborted) throw controller.signal.reason ?? timeoutError;
       return operation(
         {
+          probeStart: async (input, signal) => {
+            if (signal.aborted) throw signal.reason ?? new Error('Agent operation cancelled');
+            return deps.execution.probeStart(input);
+          },
           startAgent: async (input, signal) => {
             if (signal.aborted) throw signal.reason ?? new Error('Agent operation cancelled');
             const result = await deps.execution.ensureRunning(input);
@@ -475,6 +482,7 @@ export function createAgentProcessManagerService(
           const remainingMs = deadline - Date.now();
           if (remainingMs <= 0) throw new Error('native_delivery_slot_timeout');
           const expectedPid = slot.pid;
+          const replacementInput = { ...effectiveInput, reason: DaemonStartReasonCode.RESPAWN };
           const replacement = await awaitWithinDeadline(
             runSerializedForAgent(
               { chatroomId: input.chatroomId, role: input.role, workingDir: input.workingDir },
@@ -488,6 +496,13 @@ export function createAgentProcessManagerService(
                 if (!isReplaceableLiveSlot(deps.execution, input, current, expectedPid)) {
                   return false;
                 }
+                const probe = await ops.probeStart(replacementInput, context.signal);
+                if (!probe.ok) {
+                  console.warn(
+                    `[AgentProcessManager] delivery replacement refused for ${input.role}@${input.chatroomId}: ${probe.result.error ?? 'start_rejected'}`
+                  );
+                  return false;
+                }
                 await ops.stopAgent(
                   {
                     chatroomId: input.chatroomId,
@@ -498,10 +513,7 @@ export function createAgentProcessManagerService(
                   },
                   context.signal
                 );
-                await ops.startAgent(
-                  { ...effectiveInput, reason: DaemonStartReasonCode.RESPAWN },
-                  context.signal
-                );
+                await ops.startAgent(replacementInput, context.signal);
                 return true;
               }
             ),

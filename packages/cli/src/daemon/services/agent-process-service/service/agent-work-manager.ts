@@ -893,6 +893,10 @@ export class AgentWorkManager {
             );
             return { kind: 'skipped', reason: 'stale_slot' };
           }
+          const probe = await ops.probeStart(startInput, context.signal);
+          if (!probe.ok) {
+            return { kind: 'start-failed', error: probe.result.error ?? 'start_rejected' };
+          }
           await this.prepareRoleRecovery({ chatroomId, role });
           await ops.stopAgent(
             { chatroomId, role, reason: AgentStopReasonEnum['daemon.respawn'], pid, workingDir },

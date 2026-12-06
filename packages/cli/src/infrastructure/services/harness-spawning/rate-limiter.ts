@@ -94,6 +94,18 @@ export class SpawnRateLimiter {
     return { allowed: true };
   }
 
+  /** Non-consuming check: same decision as `tryConsume`, but never takes a token. */
+  peek(chatroomId: string, reason: string): TryConsumeResult {
+    if (reason.startsWith('user.')) return { allowed: true };
+    const bucket = this._getOrCreateBucket(chatroomId);
+    this._refill(bucket);
+    if (bucket.tokens < 1) {
+      const retryAfterMs = this.config.refillRateMs - (Date.now() - bucket.lastRefillAt);
+      return { allowed: false, retryAfterMs };
+    }
+    return { allowed: true };
+  }
+
   /**
    * Get the current status of the token bucket for a chatroom.
    */
