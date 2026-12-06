@@ -208,11 +208,6 @@ export async function getAgentFavoritePlan(
       workspace.machineId,
       availability
     );
-    let availableModels = catalogues.get(workspace.machineId);
-    if (availableModels === undefined) {
-      availableModels = (await readAvailableModels(ctx, workspace.machineId)) ?? null;
-      catalogues.set(workspace.machineId, availableModels);
-    }
     for (const role of structure.roles) {
       if (role.role.trim().toLowerCase() === 'user') continue;
       if (wakeRoles && !wakeRoles.has(role.role.trim().toLowerCase())) continue;
@@ -224,6 +219,17 @@ export async function getAgentFavoritePlan(
       });
       if (!favourite) continue;
 
+      // Only start/wake plans validate the favourite. Apply mode discards the
+      // validation result, so it must not read the large model catalogue.
+      let availableModels: MachineModelCatalogue | undefined;
+      if (reviewStart) {
+        availableModels = catalogues.get(workspace.machineId);
+        if (availableModels === undefined) {
+          availableModels = await readAvailableModels(ctx, workspace.machineId);
+          catalogues.set(workspace.machineId, availableModels);
+        }
+      }
+
       const target = await buildAgentConfigTarget(ctx, {
         chatroomId: args.chatroomId,
         teamStructureId: active.teamStructureId,
@@ -233,15 +239,14 @@ export async function getAgentFavoritePlan(
       });
       const { proposed, saved } = await resolveWorkspaceAgentConfig(ctx, {
         target,
-        favourite,
+        favourite: reviewStart ? favourite : null,
         requestedBy: args.requestedBy,
         machine,
         availability: harnesses,
         availableModels,
       });
-      // Start offers never include an invalid or uninstalled favourite, and
-      // never fall through. Apply preview keeps the real top candidate so the
-      // control can show it and the validator reason on apply.
+      // Start offers exclude invalid favourites. Apply mode skips validation,
+      // so `proposed` is null and the plan keeps the real top candidate.
       if (reviewStart && !proposed?.usable) continue;
 
       const slot = {
@@ -629,8 +634,8 @@ function assertReviewedBudget(reviewed: readonly ReviewedFavorite[]): void {
 
 /**
  * Bounded status snapshot. The start/wake plan uses it for liveness;
- * `applyTopAgentFavorites` uses it for the conditional-restart preflight. The
- * apply-mode plan does not read it.
+ * `applyTopAgentFavorites` uses it for start-mode liveness and the apply-mode
+ * restart preflight. The apply-mode plan does not read it.
  */
 async function readStatusRows(
   ctx: DbCtx,

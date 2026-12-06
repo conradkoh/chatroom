@@ -1,11 +1,9 @@
 /**
  * Read-trace regression for `agents.getAgentFavoritePlan` bandwidth.
  *
- * Calls the plan use case through a recording `db` wrapper (a read seam, not a
- * mock of any collaborator) and counts the rows and bytes read per table.
- * Apply mode is the reactive mode: it must not read the status table (its rows
- * are patched by every heartbeat) and must read the large model catalogue at
- * most once per machine.
+ * Calls the plan use case through a recording `db` wrapper, which is the read
+ * seam. The tests check that start mode reads each machine catalogue once and
+ * that apply mode reads neither status rows nor model catalogues.
  */
 
 import { describe, expect, test } from 'vitest';
@@ -50,88 +48,152 @@ function traceChain(target: unknown, table: string, stats: ReadStats): unknown {
   });
 }
 
+function createStats(): ReadStats {
+  return { queries: {}, rows: {}, bytes: {} };
+}
+
 describe('getAgentFavoritePlan read trace', () => {
-  test('apply mode skips status rows and reads the model catalogue once', async () => {
-    const { sessionId } = await createTestSession('plan-reads');
-    const machineId = 'machine-plan-reads';
-    await registerMachineWithDaemon(sessionId as never, machineId);
+  test('start reads each machine catalogue once and apply reads neither status nor catalogue', async () => {
+    const { sessionId } = await createTestSession('plan-reads-start');
+    const machineA = 'machine-plan-reads-a';
+    const machineB = 'machine-plan-reads-b';
+    await registerMachineWithDaemon(sessionId as never, machineA);
+    await registerMachineWithDaemon(sessionId as never, machineB);
     const chatroomId = await t.mutation(api.chatrooms.create, {
       sessionId: sessionId as never,
       teamStructureId: 'trio@1',
     });
-    const workspaceId = await t.mutation(api.workspaces.registerWorkspace, {
+    const workspaceA = await t.mutation(api.workspaces.registerWorkspace, {
       sessionId: sessionId as never,
       chatroomId,
-      machineId,
-      workingDir: '/repo/trio',
-      hostname: 'test-host',
+      machineId: machineA,
+      workingDir: '/repo/trio-a',
+      hostname: 'test-host-a',
       registeredBy: 'coordinator',
     });
-    for (const role of ['coordinator', 'specifier', 'builder']) {
-      await t.mutation(api.machineConfigFavorites.setMachineConfigFavorites, {
-        sessionId: sessionId as never,
-        machineId,
-        teamRoleKey: buildMachineFavoriteScopeKey('trio', role),
-        favorites: [{ agentHarness: 'opencode-sdk', model: TEST_MODEL_OPENCODE }],
-      });
-    }
-    // ~265 KB catalogue, the size documented on `chatroom_machineAvailableModels`.
-    const catalogue = Array.from(
-      { length: 5000 },
-      (_, i) => `provider/model-${i}-padding-xxxxxxxx`
+    // Seed the second active workspace directly; the public registration flow
+    // enforces the product's one-workspace policy for each chatroom.
+    const workspaceB = await t.run((ctx) =>
+      ctx.db.insert('chatroom_workspaces', {
+        chatroomId,
+        machineId: machineB,
+        workingDir: '/repo/trio-b',
+        hostname: 'test-host-b',
+        registeredAt: Date.now(),
+        registeredBy: 'coordinator',
+      })
     );
+    const modelA = TEST_MODEL_OPENCODE;
+    const modelB = 'provider/only-on-b';
+    for (const [machineId, model] of [
+      [machineA, modelA],
+      [machineB, modelB],
+    ] as const) {
+      for (const role of ['coordinator', 'specifier', 'builder']) {
+        await t.mutation(api.machineConfigFavorites.setMachineConfigFavorites, {
+          sessionId: sessionId as never,
+          machineId,
+          teamRoleKey: buildMachineFavoriteScopeKey('trio', role),
+          favorites: [{ agentHarness: 'opencode-sdk', model }],
+        });
+      }
+    }
+    const catalogueA = [
+      modelA,
+      ...Array.from({ length: 5000 }, (_, i) => `provider/a-${i}-padding-xxxxxxxx`),
+    ];
+    const catalogueB = [
+      modelB,
+      ...Array.from({ length: 3000 }, (_, i) => `provider/b-${i}-padding-yyyyyyyy`),
+    ];
+    const rowA = {
+      machineId: machineA,
+      availableModels: { 'opencode-sdk': catalogueA },
+      updatedAt: Date.now(),
+    };
+    const rowB = {
+      machineId: machineB,
+      availableModels: { 'opencode-sdk': catalogueB },
+      updatedAt: Date.now(),
+    };
     await t.run(async (ctx) => {
-      const stored = await ctx.db
-        .query('chatroom_machineAvailableModels')
-        .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
-        .collect();
-      for (const row of stored) await ctx.db.delete('chatroom_machineAvailableModels', row._id);
-      await ctx.db.insert('chatroom_machineAvailableModels', {
-        machineId,
-        availableModels: { 'opencode-sdk': [TEST_MODEL_OPENCODE, ...catalogue] },
-        updatedAt: Date.now(),
-      });
+      for (const machineId of [machineA, machineB]) {
+        const stored = await ctx.db
+          .query('chatroom_machineAvailableModels')
+          .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
+          .collect();
+        for (const row of stored) {
+          await ctx.db.delete('chatroom_machineAvailableModels', row._id);
+        }
+      }
+      await ctx.db.insert('chatroom_machineAvailableModels', rowA);
+      await ctx.db.insert('chatroom_machineAvailableModels', rowB);
     });
     const room = await t.run((ctx) => ctx.db.get('chatroom_rooms', chatroomId));
-    const stats: ReadStats = { queries: {}, rows: {}, bytes: {} };
 
-    const plan = await t.run(async (ctx) => {
-      const db = new Proxy(ctx.db, {
-        get(obj, prop, receiver) {
-          const value = Reflect.get(obj, prop, receiver);
-          if (prop === 'query') {
-            return (table: string) => {
-              stats.queries[table] = (stats.queries[table] ?? 0) + 1;
-              return traceChain((value as (t: string) => unknown).call(obj, table), table, stats);
-            };
-          }
-          if (prop === 'get' && typeof value === 'function') {
-            return async (table: string, id: Id<never>) => {
-              const doc = await (value as (...a: unknown[]) => Promise<unknown>).call(
-                obj,
-                table,
-                id
-              );
-              record(stats, table, doc);
-              return doc;
-            };
-          }
-          return typeof value === 'function' ? value.bind(obj) : value;
-        },
+    const tracePlan = async (mode: 'start' | 'apply', workspaceId?: Id<'chatroom_workspaces'>) => {
+      const stats = createStats();
+      const plan = await t.run(async (ctx) => {
+        const db = new Proxy(ctx.db, {
+          get(obj, prop, receiver) {
+            const value = Reflect.get(obj, prop, receiver);
+            if (prop === 'query') {
+              return (table: string) => {
+                stats.queries[table] = (stats.queries[table] ?? 0) + 1;
+                return traceChain(
+                  (value as (table: string) => unknown).call(obj, table),
+                  table,
+                  stats
+                );
+              };
+            }
+            if (prop === 'get' && typeof value === 'function') {
+              return async (table: string, id: Id<never>) => {
+                const doc = await (value as (...args: unknown[]) => Promise<unknown>).call(
+                  obj,
+                  table,
+                  id
+                );
+                record(stats, table, doc);
+                return doc;
+              };
+            }
+            return typeof value === 'function' ? value.bind(obj) : value;
+          },
+        });
+        return getAgentFavoritePlan({ ...ctx, db } as never, {
+          chatroomId,
+          mode,
+          ...(workspaceId ? { workspaceId } : {}),
+          requestedBy: room!.ownerId,
+        });
       });
-      return getAgentFavoritePlan({ ...ctx, db } as never, {
-        chatroomId,
-        mode: 'apply',
-        workspaceId,
-        requestedBy: room!.ownerId,
-      });
-    });
+      return { plan, stats };
+    };
 
-    console.info('plan read trace', JSON.stringify(stats));
-    expect(plan.offers.length).toBe(3);
-    // Heartbeats patch status rows, so a reactive plan must not read them.
-    expect(stats.queries['chatroom_agentRoleStatusReadModel'] ?? 0).toBe(0);
-    // The catalogue is read once per machine, not once per role.
-    expect(stats.rows['chatroom_machineAvailableModels'] ?? 0).toBeLessThanOrEqual(1);
+    const { plan, stats } = await tracePlan('start');
+    expect(stats.queries['chatroom_machineAvailableModels']).toBe(2);
+    expect(stats.bytes['chatroom_machineAvailableModels']).toBeLessThanOrEqual(
+      JSON.stringify([rowA, rowB]).length + 1024
+    );
+    expect(plan.offers).toHaveLength(6);
+    expect(
+      plan.offers
+        .filter((offer) => offer.workspaceId === workspaceA)
+        .map((offer) => offer.favourite.model)
+    ).toEqual([modelA, modelA, modelA]);
+    expect(
+      plan.offers
+        .filter((offer) => offer.workspaceId === workspaceB)
+        .map((offer) => offer.favourite.model)
+    ).toEqual([modelB, modelB, modelB]);
+
+    const { plan: applyPlan, stats: applyStats } = await tracePlan('apply', workspaceA);
+    expect(applyPlan.offers).toHaveLength(3);
+    expect(applyPlan.offers.every((offer) => offer.kind === 'candidate')).toBe(true);
+    expect(applyStats.queries['chatroom_agentRoleStatusReadModel'] ?? 0).toBe(0);
+    expect(applyStats.rows['chatroom_machineAvailableModels'] ?? 0).toBe(0);
+    expect(applyStats.queries['chatroom_machineAvailableModels'] ?? 0).toBe(0);
+    expect(applyStats.bytes['chatroom_machineAvailableModels'] ?? 0).toBe(0);
   });
 });

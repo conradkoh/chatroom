@@ -249,7 +249,7 @@ export async function validateProposedWorkspaceAgentConfig(
   const available =
     input.availableModels !== undefined
       ? input.availableModels
-      : ((await readAvailableModels(ctx, target.machineId)) ?? null);
+      : await readAvailableModels(ctx, target.machineId);
   const models = available?.[harness];
   if (models && models.length > 0 && !models.includes(model)) {
     return proposedFailure(
@@ -320,12 +320,12 @@ async function findMachine(
 export async function readAvailableModels(
   ctx: DbCtx,
   machineId: string
-): Promise<Record<string, string[]> | undefined> {
+): Promise<MachineModelCatalogue> {
   const discovered = await getMachineAvailableModels(ctx, machineId);
   if (discovered) return discovered;
   const capabilities = await ctx.db
     .query('chatroom_machineCapabilities')
     .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
     .first();
-  return capabilities?.availableModels;
+  return capabilities?.availableModels ?? null;
 }
