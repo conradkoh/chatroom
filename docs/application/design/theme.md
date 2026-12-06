@@ -310,7 +310,7 @@ Enforced by the `local/no-toast` ESLint rule (`eslint-rules/no-toast.mjs`): toas
 ### Border Weight
 
 - Section dividers: 2px (`border-b-2`) — section headers, list top rules, action bars, collapsed-section triggers
-- Row dividers: 1px (`border-b border-chatroom-border`) — compact list rows (chatroom sidebar, breakout rooms). Retired breakout rows carry no per-row divider (their list keeps a 1px top rule)
+- Row dividers: 1px (`border-b border-chatroom-border`) — compact list rows (chatroom sidebar)
 - Surface borders: 1px (`border`)
 - Reduced opacity: 10% (`border-opacity-10`)
 
@@ -330,8 +330,7 @@ Placeholders are the loaded content's structural twin, not a grey box.
 - **Variation:** give consecutive rows different bar widths so the placeholder reads as rows, not a table. Never render a count, a status colour, a chip or an action in a placeholder.
 - **Dividers:** the placeholder uses the same tier as the rows it stands in for. Use 1px `border-b border-chatroom-border` on active rows and none on retired rows (whose loaded rows carry none either). Keep the section's 2px or 1px rule above it.
 - **Motion:** one `animate-pulse` per block with a per-row `[animation-delay:…]` cascade (150ms steps, as in `WorkingIndicator`), plus `motion-reduce:animate-none`. Never animate a whole row as one element.
-- **Shared classes:** the breakout placeholders own their fill and pulse steps in `apps/webapp/src/modules/chatroom/features/breakout-rooms/lib/breakoutSkeletonClasses.ts`. The loaded row box they mirror lives in `apps/webapp/src/modules/chatroom/features/breakout-rooms/lib/breakoutRowClasses.ts`; import both rather than re-deriving the strings.
-- **Region:** the `role="status"` + `aria-label="Loading <thing>"` + `aria-busy="true"` wrapper is a plain element (`<div>`); the visual list inside it is `aria-hidden="true"` and no descendant is focusable. Never put `role="status"` on a `<ul>` — that role is not permitted there and it orphans the `listitem` children. Reference implementations: `ChatroomSidebarSkeleton.tsx`, `BreakoutRoomsLoadingState.tsx`.
+- **Region:** the `role="status"` + `aria-label="Loading <thing>"` + `aria-busy="true"` wrapper is a plain element (`<div>`); the visual list inside it is `aria-hidden="true"` and no descendant is focusable. Never put `role="status"` on a `<ul>` — that role is not permitted there and it orphans the `listitem` children. Reference implementation: `ChatroomSidebarSkeleton.tsx`.
 
 ## Interactive States
 
