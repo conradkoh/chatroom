@@ -104,9 +104,52 @@ function dialogQueuedRowIds(page: Page): Promise<(string | null)[]> {
     .evaluateAll((els) => els.map((el) => el.getAttribute('data-queued-id')));
 }
 
-/** A real mouse drag (mousedown → interpolated mousemoves → mouseup) onto the row's top edge. */
-async function dragHandleAboveRow(handle: Locator, row: Locator): Promise<void> {
-  await handle.dragTo(row, { targetPosition: { x: 10, y: 2 }, steps: 8 });
+type Point = { x: number; y: number };
+
+/** Viewport centre of a locator, and a point 2 px below a row's top edge (the `before` slot). */
+async function centerOf(locator: Locator): Promise<Point> {
+  const box = await locator.boundingBox();
+  expect(box, 'locator must have a box').not.toBeNull();
+  return { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
+}
+
+async function aboveRow(locator: Locator): Promise<Point> {
+  const box = await locator.boundingBox();
+  expect(box, 'row must have a box').not.toBeNull();
+  return { x: box!.x + 10, y: box!.y + 2 };
+}
+
+/**
+ * A real touch drag through CDP: press, hold past the app's hold threshold, move
+ * in interpolated steps, release. The Playwright mouse API and `hasTouch: true`
+ * cannot produce this; only `Input.dispatchTouchEvent` sends a touch pointer.
+ */
+async function touchDrag(
+  page: Page,
+  from: Point,
+  to: Point,
+  { holdMs = 700, steps = 10 }: { holdMs?: number; steps?: number } = {}
+): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  const touchPoint = (point: Point) => [{ x: point.x, y: point.y, id: 0 }];
+
+  await cdp.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: touchPoint(from),
+  });
+  await page.waitForTimeout(holdMs);
+  for (let step = 1; step <= steps; step += 1) {
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: touchPoint({
+        x: from.x + ((to.x - from.x) * step) / steps,
+        y: from.y + ((to.y - from.y) * step) / steps,
+      }),
+    });
+    await page.waitForTimeout(16);
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
 }
 
 test.describe('Queued message reordering', { tag: [TAG_DOWNSTREAM] }, () => {
@@ -181,14 +224,19 @@ test.describe('Queued message reordering', { tag: [TAG_DOWNSTREAM] }, () => {
 });
 
 /**
- * A coarse primary pointer (a tablet with a trackpad, a touchscreen laptop, or a
- * browser with touch emulation) still has a mouse. Native drag must start there
- * too: gating `draggable` on `(pointer: coarse)` removed it for those users.
+ * A touch pointer can never start a native HTML5 drag: the browser does not
+ * dispatch `dragstart` from a finger. Touch reorders through the pointer
+ * press-and-hold path instead, so these cases drive real touch input through CDP.
+ * `hasTouch: true` keeps the run in a touch-capable environment; it does not send
+ * touch input on its own, which is why the mouse API passed here for so long.
+ *
+ * `draggable` stays `true` here on purpose: a coarse primary pointer does not rule
+ * out a mouse or trackpad (PR #1880).
  */
-test.describe('Queued message reordering with a coarse pointer', () => {
+test.describe('Queued message reordering with a touch pointer', () => {
   test.use({ viewport: { width: 1440, height: 1000 }, hasTouch: true });
 
-  test('drags the last queued message above the first in the sidebar', async ({
+  test('reorders the last queued message in the sidebar with a touch press-and-hold', async ({
     authenticatedPage: page,
   }) => {
     test.setTimeout(120_000);
@@ -202,9 +250,11 @@ test.describe('Queued message reordering with a coarse pointer', () => {
       `queued-reorder-handle-${seeded.byContent.get('Message C')}`
     );
     await expect(handleC).toHaveAttribute('draggable', 'true');
-    await dragHandleAboveRow(
-      handleC,
-      queuedSection.getByTestId(`queued-row-${seeded.byContent.get('Message A')}`)
+
+    await touchDrag(
+      page,
+      await centerOf(handleC),
+      await aboveRow(queuedSection.getByTestId(`queued-row-${seeded.byContent.get('Message A')}`))
     );
 
     await expect
@@ -219,16 +269,15 @@ test.describe('Queued message reordering with a coarse pointer', () => {
       ]);
   });
 
-  test('drags the last queued message above the first in the full list dialog', async ({
+  test('reorders the last queued message in the modal with a touch press-and-hold', async ({
     authenticatedPage: page,
   }) => {
     test.setTimeout(120_000);
     const seeded = await seedQueue(page);
     await openChatroom(page, seeded.chatroomId);
 
-    // The composer strip opens the full list (it shows the front message plus a
-    // count). The sidebar copy behind the backdrop stays inert, so everything
-    // below is scoped to the dialog.
+    // The composer strip opens the full list. The sidebar copy behind the backdrop
+    // stays mounted, so every locator below is scoped to the dialog.
     await page.getByRole('button', { name: /3 queued messages/ }).click();
     const dialog = listDialog(page);
     await expect(dialog).toBeVisible();
@@ -237,9 +286,11 @@ test.describe('Queued message reordering with a coarse pointer', () => {
       `queued-reorder-handle-${seeded.byContent.get('Message C')}`
     );
     await expect(handleC).toHaveAttribute('draggable', 'true');
-    await dragHandleAboveRow(
-      handleC,
-      dialog.getByTestId(`queued-row-${seeded.byContent.get('Message A')}`)
+
+    await touchDrag(
+      page,
+      await centerOf(handleC),
+      await aboveRow(dialog.getByTestId(`queued-row-${seeded.byContent.get('Message A')}`))
     );
 
     await expect
@@ -252,5 +303,46 @@ test.describe('Queued message reordering with a coarse pointer', () => {
         seeded.byContent.get('Message A'),
         seeded.byContent.get('Message B'),
       ]);
+  });
+
+  test('does not reorder when the finger moves before the hold', async ({
+    authenticatedPage: page,
+  }) => {
+    test.setTimeout(120_000);
+    const seeded = await seedQueue(page);
+    await openChatroom(page, seeded.chatroomId);
+
+    const queuedSection = sidebarSection(page, 'Queued');
+    await expect(queuedSection.getByText('Message C', { exact: true })).toBeVisible();
+
+    const handleC = queuedSection.getByTestId(
+      `queued-reorder-handle-${seeded.byContent.get('Message C')}`
+    );
+    const start = await centerOf(handleC);
+
+    // Press, move 30 px up inside the hold threshold, release. That is a scroll
+    // intent, not a drag.
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: start.x, y: start.y, id: 0 }],
+    });
+    for (const offset of [10, 20, 30]) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: start.x, y: start.y - offset, id: 0 }],
+      });
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
+
+    await page.waitForTimeout(1_000);
+    expect(await queuedContents(seeded)).toEqual(['Message A', 'Message B', 'Message C']);
+    expect(await queuedRowIds(page)).toEqual([
+      seeded.byContent.get('Message A'),
+      seeded.byContent.get('Message B'),
+      seeded.byContent.get('Message C'),
+    ]);
+    await expect(page.getByTestId('queued-move-up')).toHaveCount(0);
   });
 });
