@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 
 import {
+  getSenderClasses,
   getTimelineVirtualRowZIndex,
   TIMELINE_AGENT_DOT,
   TIMELINE_AGENT_HARNESS,
@@ -276,5 +277,42 @@ describe('TIMELINE_PLAN_CONTROL', () => {
     expect(TIMELINE_PLAN_CONTROL).toContain('focus-visible:ring-chatroom-accent');
     expect(TIMELINE_PLAN_CONTROL).toContain('motion-reduce:transition-none');
     expect(TIMELINE_PLAN_CONTROL).not.toMatch(HARD_CODED_COLOUR);
+  });
+});
+
+describe('getSenderClasses', () => {
+  const BASE = 'font-bold text-[10px] uppercase tracking-wide';
+
+  it('gives the coordinator role name its own coordination classes', () => {
+    expect(getSenderClasses('coordinator')).toBe(`${BASE} text-chatroom-status-coordination`);
+  });
+
+  it('matches the coordinator role name case-insensitively', () => {
+    expect(getSenderClasses('Coordinator')).toBe(getSenderClasses('coordinator'));
+    expect(getSenderClasses('COORDINATOR')).toBe(getSenderClasses('coordinator'));
+  });
+
+  it.each([
+    'planner',
+    'builder',
+    'specifier',
+    'reviewer',
+    'verifier',
+    'triage',
+    'architect',
+    'uiux-engineer',
+  ])('keeps %s on the informational blue token', (role) => {
+    expect(getSenderClasses(role)).toBe(`${BASE} text-chatroom-status-info`);
+    expect(getSenderClasses(role)).not.toContain('text-chatroom-status-coordination');
+  });
+
+  it('keeps the user and system branches unchanged', () => {
+    expect(getSenderClasses('user')).toContain('text-amber-500');
+    expect(getSenderClasses('user')).toContain('dark:text-amber-400');
+    expect(getSenderClasses('system')).toBe(`${BASE} text-chatroom-status-warning`);
+  });
+
+  it('uses no hard-coded colour for the coordinator label', () => {
+    expect(getSenderClasses('coordinator')).not.toMatch(HARD_CODED_COLOUR);
   });
 });

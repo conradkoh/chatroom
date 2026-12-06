@@ -132,6 +132,8 @@ export function getSenderClasses(role: string): string {
     return `${base} text-amber-500 dark:text-amber-400 drop-shadow-[0_0_3px_rgba(251,191,36,0.4)]`;
   }
   if (role === 'system') return `${base} text-chatroom-status-warning`;
+  // The coordinator runs the delegation loop; docs/application/design/theme.md owns the colour rule.
+  if (role.toLowerCase() === 'coordinator') return `${base} text-chatroom-status-coordination`;
   return `${base} text-chatroom-status-info`;
 }
 
