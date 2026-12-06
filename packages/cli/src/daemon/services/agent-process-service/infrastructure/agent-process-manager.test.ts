@@ -1102,6 +1102,17 @@ describe('AgentProcessManager', () => {
       expect(manager.getSlot(CHATROOM_ID, ROLE)).toMatchObject(prior!);
       expect(deps.agentServices.get('opencode-sdk')!.stop).not.toHaveBeenCalled();
       expect(deps.processes.kill).not.toHaveBeenCalledWith(PID, 'SIGTERM');
+
+      (deps.backend.mutation as ReturnType<typeof vi.fn>).mockRejectedValue(
+        new Error('network down')
+      );
+      await expect(manager.admitStart(createOpts())).resolves.toMatchObject({
+        ok: false,
+        result: { success: false, error: expect.stringContaining('authorization_unavailable') },
+      });
+      expect(manager.getSlot(CHATROOM_ID, ROLE)).toMatchObject(prior!);
+      expect(deps.agentServices.get('opencode-sdk')!.stop).not.toHaveBeenCalled();
+      expect(deps.processes.kill).not.toHaveBeenCalledWith(PID, 'SIGTERM');
     });
 
     test('ensureRunning reuses an admitted start without authorizing twice', async () => {
