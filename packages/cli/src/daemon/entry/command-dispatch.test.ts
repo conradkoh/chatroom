@@ -411,12 +411,12 @@ describe('dispatchCommandEventEffect', () => {
     expect(deps.backend.mutation).not.toHaveBeenCalled();
   });
 
-  it(`ignores a stale ${'break'}out inbox row without a backend mutation`, async () => {
+  it('ignores an inbox row whose command type is not registered', async () => {
     const { dispatchCommandEventEffect } = await import('./command-dispatch.js');
     const deps = createMockDaemonDeps();
     const event = {
-      _id: `evt-${'break'}out-retired`,
-      type: `daemon.${'break'}outEnsure`,
+      _id: 'evt-unregistered-command',
+      type: 'daemon.notARegisteredCommand',
       generation: 1,
     } as any;
 

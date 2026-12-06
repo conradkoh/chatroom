@@ -34,10 +34,6 @@ describe('registerAgentCommands', () => {
     expect([...subcommandNames(root)].sort()).toEqual([...AGENT_COMMAND_GROUPS].sort());
   });
 
-  it(`registers no ${'break'}out command group`, () => {
-    expect(subcommandNames(root)).not.toContain(['break', 'out'].join(''));
-  });
-
   it('keeps the root command name and registers no duplicate top-level names', () => {
     expect(root.name()).toBe('chatroom');
     const names = subcommandNames(root);

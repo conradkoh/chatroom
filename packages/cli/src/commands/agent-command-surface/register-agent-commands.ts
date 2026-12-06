@@ -1,5 +1,4 @@
 // fallow-ignore-file complexity code-duplication
-// fallow-ignore-file complexity code-duplication
 /**
  * Registers every agent-facing CLI group under `chatroom`.
  *
@@ -46,7 +45,7 @@ export interface AgentCommandDeps {
 export function registerAgentCommands(parent: Command, deps: AgentCommandDeps): void {
   const invocation = 'chatroom';
 
-  /** Auth gate: the same call the host binding made, with no surface refusal in front of it. */
+  /** Auth gate: every action runs the same auth check. */
   const prepare = async (): Promise<void> => {
     await deps.maybeRequireAuth();
   };
