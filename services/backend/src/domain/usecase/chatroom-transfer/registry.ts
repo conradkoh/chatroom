@@ -159,6 +159,9 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
       standingInstructions: { rule: 'copy' },
       standingInstructionsEnabled: { rule: 'copy' },
       standingInstructionsTitle: { rule: 'copy' },
+      breakoutParentId: dropDeprecated(
+        'Breakout rooms are excluded from export; a breakout parent link is never carried.'
+      ),
       ownerId: { rule: 'system', note: 'Assigned to the importing user.' },
       teamId: dropDeprecated('Deprecated; team structure moved to chatroom_activeTeamStructures.'),
       teamName: dropDeprecated(
@@ -206,6 +209,7 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
     fields: {
       workingDir: { rule: 'copy' },
       fileTreeSyncEnabled: { rule: 'copy' },
+      scope: dropDeprecated('Breakout workspaces are runtime-owned and never exported.'),
       machineId: {
         rule: 'rebind',
         note: 'Rebound to the target machine; the file keeps sourceMachineId.',
@@ -411,6 +415,12 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
       priority: { rule: 'copy' },
       closeReason: { rule: 'copy' },
       assignedTo: dropDeprecated('D9: backlog items are unassigned in the target room.'),
+      breakoutClaimChatroomId: dropDeprecated(
+        'Breakout rooms are excluded from export; a deploy claim is never carried.'
+      ),
+      breakoutClaimedAt: dropDeprecated(
+        'Breakout rooms are excluded from export; a deploy claim is never carried.'
+      ),
       legacyTaskId: dropDeprecated('Deprecated legacy task link.'),
       chatroomId: { rule: 'system', note: 'Assigned to the imported chatroom.' },
     },

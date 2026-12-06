@@ -101,7 +101,7 @@ export interface StartAgentResult {
 
 // fallow-ignore-next-line complexity
 function isEquivalentStartCommand(
-  command: MachineCommandPayload,
+  command: Doc<'chatroom_machineCommandInbox'>['command'],
   input: Pick<StartAgentInput, 'chatroomId' | 'role' | 'agentHarness' | 'model' | 'workingDir'> & {
     wantResume: boolean;
   }

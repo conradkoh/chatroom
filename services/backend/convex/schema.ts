@@ -61,6 +61,27 @@ const taskDeliveryFailureReasonValidator = v.union(
   v.literal('delivery_retrying')
 );
 
+/**
+ * Queued commands from the removed breakout feature.
+ *
+ * @deprecated Retired: no code enqueues these. Kept so inbox rows written before the breakout
+ * removal still validate; `purgeBreakoutMachineCommands` deletes them. Remove with the release that
+ * drops the other deprecated breakout members.
+ */
+const legacyBreakoutMachineCommandValidator = v.union(
+  v.object({
+    type: v.literal('daemon.breakoutEnsure'),
+    breakoutChatroomId: v.id('chatroom_rooms'),
+    generation: v.number(),
+  }),
+  v.object({
+    type: v.literal('daemon.breakoutStop'),
+    breakoutChatroomId: v.id('chatroom_rooms'),
+    generation: v.number(),
+    reason: v.union(v.literal('retire'), v.literal('parent_archived')),
+  })
+);
+
 // agentHarnessValidator re-exported for backward compatibility
 // Canonical source is entities/agent.ts.
 export { agentHarnessValidator };
@@ -386,6 +407,8 @@ export default defineSchema({
     standingInstructions: v.optional(v.string()),
     standingInstructionsEnabled: v.optional(v.boolean()),
     standingInstructionsTitle: v.optional(v.string()),
+    /** @deprecated Breakout rooms were removed. Present only on old documents; the purge migration unsets it. Remove after the cleanup release. */
+    breakoutParentId: v.optional(v.id('chatroom_rooms')),
   })
     .index('by_status', ['status'])
     .index('by_ownerId', ['ownerId'])
@@ -948,6 +971,10 @@ export default defineSchema({
     // Used to remap attachedTaskIds/parentTaskIds in messages and tasks
     /** @deprecated Migration reference from the backlog split; removable after the reference cleanup migration. */
     legacyTaskId: v.optional(v.id('chatroom_tasks')),
+    /** @deprecated Breakout rooms were removed. Present only on old documents; the purge migration unsets it. Remove after the cleanup release. */
+    breakoutClaimChatroomId: v.optional(v.id('chatroom_rooms')),
+    /** @deprecated See `breakoutClaimChatroomId`; the same purge migration unsets both. */
+    breakoutClaimedAt: v.optional(v.number()),
   })
     .index('by_chatroom', ['chatroomId'])
     .index('by_chatroom_status', ['chatroomId', 'status'])
@@ -1808,7 +1835,7 @@ export default defineSchema({
     v.union(
       v.object({
         machineId: v.string(),
-        command: machineCommandPayloadValidator,
+        command: v.union(machineCommandPayloadValidator, legacyBreakoutMachineCommandValidator),
         createdAt: v.number(),
         deadline: v.number(),
         attemptCount: v.number(),
@@ -1818,7 +1845,7 @@ export default defineSchema({
       }),
       v.object({
         machineId: v.string(),
-        command: machineCommandPayloadValidator,
+        command: v.union(machineCommandPayloadValidator, legacyBreakoutMachineCommandValidator),
         createdAt: v.number(),
         deadline: v.number(),
         attemptCount: v.number(),
@@ -2350,6 +2377,8 @@ export default defineSchema({
     removedAt: v.optional(v.number()), // soft delete timestamp
     /** Opt-in file-tree sync; absent or undefined means disabled. */
     fileTreeSyncEnabled: v.optional(v.boolean()),
+    /** @deprecated Breakout rooms were removed. Present only on old documents; the purge migration unsets it. Remove after the cleanup release. */
+    scope: v.optional(v.literal('breakout')),
   })
     .index('by_chatroom', ['chatroomId'])
     .index('by_machine', ['machineId'])
