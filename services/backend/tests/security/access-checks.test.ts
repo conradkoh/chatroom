@@ -1050,3 +1050,20 @@ describe('Security: File attachment access checks', () => {
     expect(toCodeOnly(source)).toContain('requireChatroomAccess(ctx, id)');
   });
 });
+
+describe('Security: delegated message guards', () => {
+  const convexDir = path.resolve(__dirname, '../../convex');
+
+  // These endpoints are allowlisted in the generic scan because they delegate
+  // authorization. The delegation itself must still guard the chatroom; the
+  // generic scan accepts a bare call to either helper as a guard.
+  it('both delegated message handlers call requireChatroomAccess', () => {
+    const source = fs.readFileSync(path.join(convexDir, 'messages.ts'), 'utf-8');
+
+    for (const name of DELEGATED_ACCESS_CHECKS) {
+      const body = extractDeclaredFunctionBody(source, name);
+      expect(body, `${name} body`).not.toBeNull();
+      expect(toCodeOnly(body!), `${name} guard`).toContain('requireChatroomAccess(');
+    }
+  });
+});
