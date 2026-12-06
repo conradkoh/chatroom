@@ -17,7 +17,7 @@ export interface RenderTaskPromptInput {
   content: string;
   chatroomId: string;
   role: string;
-  /** Command invocation the caller ran under: `chatroom` or `chatroom breakout`. */
+  /** Command invocation the caller ran under: `chatroom`. */
   cli: string;
   attachedBacklogItems?: { _id: string; content: string; status: string }[] | undefined;
   // fallow-ignore-next-line code-duplication

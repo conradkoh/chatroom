@@ -117,19 +117,19 @@ describe('printDocumentViewTemplate', () => {
   });
 
   test('prints the owner roles and the three command lines for a non-PRD kind', () => {
-    const ok = printDocumentViewTemplate('design', { cli: 'chatroom breakout' });
+    const ok = printDocumentViewTemplate('design');
 
     expect(ok).toBe(true);
     const output = stdout();
     expect(output).toContain('Document kind: design');
     expect(output).toContain('Owner roles: architect, prompt-engineer');
     expect(output).toContain(
-      'Publish: chatroom breakout document publish --kind design --from-file <path|->'
+      'Publish: chatroom document publish --kind design --from-file <path|->'
     );
     expect(output).toContain(
-      'Revise: chatroom breakout document revise --document-id <id> --from-file <path|->'
+      'Revise: chatroom document revise --document-id <id> --from-file <path|->'
     );
-    expect(output).toContain('Read: chatroom breakout document read --document-id <id>');
+    expect(output).toContain('Read: chatroom document read --document-id <id>');
   });
 
   test('prints the exact five-line guidance for every guidance kind', () => {
@@ -153,21 +153,7 @@ describe('printDocumentViewTemplate', () => {
     );
   });
 
-  test('renames the invocation for a breakout CLI and normalizes the kind', () => {
-    const breakout = capture(() =>
-      printDocumentViewTemplate('  DESIGN ', { cli: 'chatroom breakout' })
-    );
-
-    expect(breakout).toBe(
-      [
-        'Document kind: design',
-        'Owner roles: architect, prompt-engineer',
-        'Publish: chatroom breakout document publish --kind design --from-file <path|->',
-        'Revise: chatroom breakout document revise --document-id <id> --from-file <path|->',
-        'Read: chatroom breakout document read --document-id <id>',
-      ].join('\n')
-    );
-
+  test('normalizes the kind', () => {
     expect(capture(() => printDocumentViewTemplate('  Prd '))).toBe(PRD_SKELETON);
   });
 

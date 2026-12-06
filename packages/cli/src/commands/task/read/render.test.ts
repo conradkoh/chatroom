@@ -198,12 +198,5 @@ describe('attachment command surface', () => {
   it('names the main surface when the command ran under `chatroom`', () => {
     const output = renderTaskPrompt({ ...BACKLOG_INPUT, cli: 'chatroom' });
     expect(output).toContain('chatroom backlog mark-for-review');
-    expect(output).not.toContain('chatroom breakout');
-  });
-
-  it('names the breakout surface when the command ran under `chatroom breakout`', () => {
-    const output = renderTaskPrompt({ ...BACKLOG_INPUT, cli: 'chatroom breakout' });
-    expect(output).toContain('chatroom breakout backlog mark-for-review');
-    expect(output).toContain('chatroom breakout skill activate backlog');
   });
 });

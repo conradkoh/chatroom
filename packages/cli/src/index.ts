@@ -9,14 +9,9 @@
 
 import { Command } from 'commander';
 
-import {
-  createBreakoutCommandBinding,
-  createMainCommandBinding,
-} from './commands/agent-command-surface/command-binding.js';
 import { registerAgentCommands } from './commands/agent-command-surface/register-agent-commands.js';
 import { registerChatroomTransferCommands } from './commands/chatroom-transfer/register.js';
 import { registerRemoveImageBackgroundFalCommand } from './commands/remove-image-background/remove-image-background-fal-command.js';
-import { setSessionOverride } from './infrastructure/auth/session-override.js';
 import { getVersion } from './version.js';
 
 const program = new Command();
@@ -186,22 +181,11 @@ registerRemoveImageBackgroundFalCommand(program);
 registerChatroomTransferCommands(program, maybeRequireAuth);
 
 // ============================================================================
-// AGENT COMMAND SURFACES
+// AGENT COMMANDS
 // ============================================================================
 
-// The agent-facing groups are registered on two surfaces: `chatroom <group>` for
-// the host CLI and `chatroom breakout <group>` for commands run inside a breakout
-// room container. Only the command binding differs (see agent-command-surface/).
-const mainBinding = createMainCommandBinding({ maybeRequireAuth, env: process.env });
-registerAgentCommands(program, mainBinding);
-
-const breakoutCommand = program
-  .command('breakout')
-  .description('Commands for agents inside a breakout room container');
-registerAgentCommands(
-  breakoutCommand,
-  createBreakoutCommandBinding({ env: process.env, setSessionOverride })
-);
+// The agent-facing groups run on the host CLI: `chatroom <group>`.
+registerAgentCommands(program, { maybeRequireAuth });
 
 const teamCommand = program.command('team').description('Manage chatroom team configuration');
 
@@ -560,116 +544,6 @@ harnessCommand
     const { harnessStatus } = await import('./commands/machine/index.js');
     await harnessStatus();
   });
-
-// ----------------------------------------------------------------------------
-// Breakout credential: local store, no session required (see the help text).
-// ----------------------------------------------------------------------------
-
-const breakoutCredentialCommand = machineCommand
-  .command('breakout-credential')
-  .description('Store or remove a provider credential used by breakout room containers');
-
-const BREAKOUT_CREDENTIAL_HELP = `
-The secret is read from piped stdin until EOF, or from a hidden prompt in a
-terminal. It is never accepted as a command-line option and is never printed.
-A pipe read is announced immediately; both modes allow 600 seconds in total for
-credential input, including a slow browser setup. Override that limit with
---input-timeout-seconds <seconds> (1–86400). In a terminal, Enter or Ctrl-D
-submits and Ctrl-C cancels (exit 130).
-
-  claude setup-token | chatroom machine breakout-credential set
-  chatroom machine breakout-credential set --api-key   # ANTHROPIC_API_KEY instead
-  printenv OPENCODE_API_KEY | chatroom machine breakout-credential set --provider opencode
-  chatroom machine breakout-credential status
-  chatroom machine breakout-credential remove [--provider opencode]
-
-Providers: anthropic (default) stores a Claude setup token or API key; opencode
-stores an OpenCode API key (OPENCODE_API_KEY), used by the OpenCode and Pi agents.
-
-It is stored only on this machine (~/.chatroom/breakout/credentials.json, mode
-0600) for the current Convex environment. A legacy claude-credential.json is still
-read for anthropic. The chatroom backend records only whether a credential is
-configured and its kind.
-
-set and remove print local confirmation before reporting that presence to the
-backend. The report is limited to 10 seconds: a confirmed report exits 0, while a
-failed or timed-out report exits 1, keeps the local change, and names the command
-to retry. A timeout means the server's result was not confirmed. Unregistered or
-unauthenticated local setups still exit 0 with instructions. Local success alone
-does not validate the token with the provider.
-
-Compliance: Anthropic documents that Agent SDK products should authenticate with
-API keys. The OAuth token path is the default because it needs no API key; use
---api-key where your organisation requires API-key authentication.
-`;
-
-/** Runs a credential action. A typed error prints its message and exits with its code. */
-async function runBreakoutCredentialCommand(run: () => Promise<void>): Promise<void> {
-  try {
-    await run();
-  } catch (error) {
-    const { BreakoutCredentialCommandError } =
-      await import('./commands/machine/breakout-credential.js');
-    if (error instanceof BreakoutCredentialCommandError) {
-      console.error(`❌ ${error.message}`);
-      process.exit(error.exitCode);
-    }
-    throw error;
-  }
-}
-
-breakoutCredentialCommand
-  .command('set')
-  .description('Store a breakout provider credential (reads the secret from stdin)')
-  .option('--provider <provider>', 'Credential provider: anthropic (default) or opencode')
-  .option(
-    '--api-key',
-    'Store an Anthropic API key instead of a Claude setup token (anthropic only)'
-  )
-  .option(
-    '--input-timeout-seconds <seconds>',
-    'Maximum total credential input wait in seconds (1–86400; default: 600)',
-    Number
-  )
-  .addHelpText('after', BREAKOUT_CREDENTIAL_HELP)
-  .action(
-    async (options: {
-      apiKey?: boolean | undefined;
-      provider?: string | undefined;
-      inputTimeoutSeconds?: number | undefined;
-    }) =>
-      runBreakoutCredentialCommand(async () => {
-        const { breakoutCredentialSet } = await import('./commands/machine/breakout-credential.js');
-        await breakoutCredentialSet({
-          apiKey: options.apiKey === true,
-          provider: options.provider,
-          inputTimeoutSeconds: options.inputTimeoutSeconds,
-        });
-      })
-  );
-
-breakoutCredentialCommand
-  .command('remove')
-  .description('Remove a stored breakout provider credential')
-  .option('--provider <provider>', 'Credential provider: anthropic (default) or opencode')
-  .action(async (options: { provider?: string | undefined }) =>
-    runBreakoutCredentialCommand(async () => {
-      const { breakoutCredentialRemove } =
-        await import('./commands/machine/breakout-credential.js');
-      await breakoutCredentialRemove({ provider: options.provider });
-    })
-  );
-
-breakoutCredentialCommand
-  .command('status')
-  .description('Report the stored credential for every breakout provider')
-  .action(async () =>
-    runBreakoutCredentialCommand(async () => {
-      const { breakoutCredentialStatus } =
-        await import('./commands/machine/breakout-credential.js');
-      await breakoutCredentialStatus();
-    })
-  );
 
 // Centralized lifecycle heartbeat — fires before every chatroom-aware command.
 // This replaces the per-handler sendLifecycleHeartbeat calls and also covers

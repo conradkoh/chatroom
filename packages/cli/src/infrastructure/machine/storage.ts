@@ -149,7 +149,7 @@ export async function _resetMachineConfigSaveChainForTests(): Promise<void> {
  */
 async function createNewEndpointConfig(): Promise<MachineEndpointConfig> {
   // Detection is loaded lazily: it pulls in the harness registry, and callers that
-  // only read the machine id (for example breakout-credential) must not load it.
+  // only read the machine id must not load it.
   const { detectAvailableHarnesses, detectHarnessVersions } = await import('./detection.js');
   const now = new Date().toISOString();
   const availableHarnesses = await detectAvailableHarnesses();
