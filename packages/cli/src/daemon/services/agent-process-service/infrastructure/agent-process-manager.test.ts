@@ -395,6 +395,9 @@ describe('AgentProcessManager', () => {
     expect(service.stop).toHaveBeenCalledTimes(1);
     expect(deps.processes.kill).not.toHaveBeenCalledWith(PID, 'SIGTERM');
     expect(deps.processes.kill).not.toHaveBeenCalledWith(PID, 'SIGKILL');
+    expect(deps.lifecycleOutbox.enqueue).not.toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'exited', pid: PID })
+    );
 
     await expect(
       manager.discoverStopTargets(CHATROOM_ID, { failureMode: 'strict' })
