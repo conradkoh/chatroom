@@ -368,7 +368,6 @@ export class AntigravitySdkAgentService extends BaseCLIAgentService {
 
   // fallow-ignore-next-line unused-class-member
   async spawn(options: SpawnOptions): Promise<SpawnResult> {
-    this.assertNotBreakoutWorkingDir(options.workingDir);
     const model = requireAntigravityModel(options.model);
     const env = this.sidecarEnv(options.resolvedConvexUrl);
     // Refuse before forking: a missing key is a Start failure, not a failed turn.

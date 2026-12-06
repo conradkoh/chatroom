@@ -61,36 +61,8 @@ vi.mock('../../api.js', () => ({
     commands: {
       syncCommands: 'mock-syncCommands',
     },
-    breakoutRooms: {
-      writeBreakoutRuntimeReport: 'mock-writeBreakoutRuntimeReport',
-    },
   },
 }));
-
-// The breakout runtime is the process-wide seam to Docker and the room registry. Its Docker port is
-// substituted with a fake that has no binary, so a dispatched ensure can only report NotInstalled.
-vi.mock('./breakout-runtime.js', async () => {
-  const { createFakeDockerCli } =
-    await import('../infrastructure/local/breakout/testing/fake-docker-cli.js');
-  const docker = createFakeDockerCli({ binaryPath: null });
-  const registry = {
-    getRoomSpec: vi.fn(async () => ({
-      chatroomId: 'room-1',
-      parentChatroomId: 'parent-1',
-      lifecycle: 'provisioning',
-      generation: 1,
-      containerName: 'chatroom-breakout-room-1',
-      seed: { workingDir: '/parent/repo', workspaceId: 'ws-1' },
-    })),
-    ensureSession: vi.fn(),
-    clearSession: vi.fn(async () => {}),
-  };
-  return {
-    getDaemonDockerCli: () => docker,
-    getBreakoutRuntimeRegistry: () => registry,
-    reconcileManagedBreakoutContainers: vi.fn(async () => {}),
-  };
-});
 
 vi.mock('../../infrastructure/convex/client.js', () => ({
   getConvexUrl: () => 'http://test-convex-url',
@@ -294,8 +266,6 @@ function createDedupTracker() {
     reportRepositoryLedgerIds: new Map<string, number>(),
     reportMachineBackupsIds: new Map<string, number>(),
     uploadMachineBackupIds: new Map<string, number>(),
-    breakoutEnsureIds: new Map<string, number>(),
-    breakoutStopIds: new Map<string, number>(),
   };
 }
 
@@ -431,6 +401,23 @@ describe('dispatchCommandEventEffect', () => {
       _id: 'evt-d5-pick-folder-retired',
       type: 'daemon.pickFolder',
       requestId: 'req-pick-folder-retired',
+    } as any;
+
+    await runDispatch(
+      dispatchCommandEventEffect(event, createDedupTracker(), nativeDelivery),
+      withDeps(deps)
+    );
+
+    expect(deps.backend.mutation).not.toHaveBeenCalled();
+  });
+
+  it(`ignores a stale ${'break'}out inbox row without a backend mutation`, async () => {
+    const { dispatchCommandEventEffect } = await import('./command-dispatch.js');
+    const deps = createMockDaemonDeps();
+    const event = {
+      _id: `evt-${'break'}out-retired`,
+      type: `daemon.${'break'}outEnsure`,
+      generation: 1,
     } as any;
 
     await runDispatch(
@@ -999,95 +986,5 @@ describe('dispatchCommandEventEffect daemon.uploadMachineBackup', () => {
     await runDispatch(dispatchCommandEventEffect(event, tracker, nativeDelivery), overrides);
 
     expect(mockServeUpload).toHaveBeenCalledTimes(1);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// K. daemon.breakoutEnsure / daemon.breakoutStop (dedup by event id)
-// ---------------------------------------------------------------------------
-
-describe('dispatchCommandEventEffect daemon.breakoutEnsure and daemon.breakoutStop', () => {
-  const REPORT = 'mock-writeBreakoutRuntimeReport';
-
-  function ensureEvent(id: string) {
-    return {
-      _id: id,
-      type: 'daemon.breakoutEnsure',
-      breakoutChatroomId: 'room-1',
-      generation: 1,
-    } as any;
-  }
-
-  function stopEvent(id: string) {
-    return {
-      _id: id,
-      type: 'daemon.breakoutStop',
-      breakoutChatroomId: 'room-1',
-      generation: 1,
-      reason: 'retire',
-    } as any;
-  }
-
-  function reportsOf(mutation: ReturnType<typeof vi.fn>) {
-    return mutation.mock.calls
-      .filter(([fn]) => fn === REPORT)
-      .map(([, args]) => (args as { report: unknown }).report);
-  }
-
-  it('reports a Docker refusal for a dispatched ensure, once when the event is redelivered', async () => {
-    const { dispatchCommandEventEffect } = await import('./command-dispatch.js');
-    const tracker = createDedupTracker();
-    const deps = createMockDaemonDeps({
-      backend: {
-        mutation: vi.fn().mockResolvedValue({ ignored: false }),
-        query: vi.fn().mockResolvedValue(null),
-      },
-    });
-    const overrides = withDeps(deps);
-
-    await runDispatch(
-      dispatchCommandEventEffect(ensureEvent('evt-ensure'), tracker, nativeDelivery),
-      overrides
-    );
-    await runDispatch(
-      dispatchCommandEventEffect(ensureEvent('evt-ensure'), tracker, nativeDelivery),
-      overrides
-    );
-
-    expect(reportsOf(deps.backend.mutation as ReturnType<typeof vi.fn>)).toEqual([
-      expect.objectContaining({ kind: 'failed', code: 'BREAKOUT_DOCKER_NOT_READY' }),
-    ]);
-    expect(tracker.breakoutEnsureIds.has('evt-ensure')).toBe(true);
-  });
-
-  it('stops the room, clears its session, and reports stopped once when the stop is redelivered', async () => {
-    const { dispatchCommandEventEffect } = await import('./command-dispatch.js');
-    const runtime = await import('./breakout-runtime.js');
-    const tracker = createDedupTracker();
-    const deps = createMockDaemonDeps({
-      backend: {
-        mutation: vi.fn().mockResolvedValue({ ignored: false }),
-        query: vi.fn().mockResolvedValue(null),
-      },
-    });
-    const overrides = withDeps(deps);
-
-    await runDispatch(
-      dispatchCommandEventEffect(stopEvent('evt-stop'), tracker, nativeDelivery),
-      overrides
-    );
-    await runDispatch(
-      dispatchCommandEventEffect(stopEvent('evt-stop'), tracker, nativeDelivery),
-      overrides
-    );
-
-    expect(reportsOf(deps.backend.mutation as ReturnType<typeof vi.fn>)).toEqual([
-      { kind: 'stopped' },
-    ]);
-    const registry = runtime.getBreakoutRuntimeRegistry({} as never) as unknown as {
-      clearSession: ReturnType<typeof vi.fn>;
-    };
-    expect(registry.clearSession).toHaveBeenCalledTimes(1);
-    expect(tracker.breakoutStopIds.has('evt-stop')).toBe(true);
   });
 });

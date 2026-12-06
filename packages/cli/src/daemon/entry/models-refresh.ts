@@ -3,14 +3,12 @@
  * the backend when the set has changed.
  */
 
-import type { BreakoutCapabilityReport } from '@workspace/backend/src/domain/entities/breakout-room.js';
 import type { CatalogBackedHarness } from '@workspace/backend/src/domain/entities/harness/model-catalog.js';
 import { LOCAL_DISCOVERY_ONLY_HARNESSES } from '@workspace/backend/src/domain/entities/harness/model-catalog.js';
 import type { ConvexHttpClient } from 'convex/browser';
 import type { FunctionReference } from 'convex/server';
 import { Effect, Ref } from 'effect';
 
-import { getDaemonDockerCli, reconcileManagedBreakoutContainers } from './breakout-runtime.js';
 import { harnessCapabilitiesFingerprint } from './capabilities-snapshot.js';
 import { DaemonMutableStateService, DaemonSessionService } from './daemon-services.js';
 import { formatTimestamp } from './daemon-utils.js';
@@ -19,7 +17,6 @@ import { api } from '../../api.js';
 import { ensureMachineRegistered } from '../../infrastructure/machine/index.js';
 import type { MachineConfig } from '../../infrastructure/machine/types.js';
 import { getErrorMessage } from '../../utils/convex-error.js';
-import { buildBreakoutCapabilityReport } from '../infrastructure/local/breakout/breakout-capability-report.js';
 import type { RemoteAgentService } from '../infrastructure/local/harness/services/remote-agent-service.js';
 
 /** Outcome of a single `refreshModels` invocation (periodic tick or manual refresh). */
@@ -262,7 +259,6 @@ const pushModelsSnapshotMutationEffect = (
   modelDiff: ModelDiff,
   nextHarnessFingerprint: string,
   ctxConfig: MachineConfig,
-  breakout: BreakoutCapabilityReport,
   options?: { logPrefix?: string | undefined }
 ): Effect.Effect<
   Extract<PushModelsSnapshotOutcome, { kind: 'pushed' }>,
@@ -280,7 +276,6 @@ const pushModelsSnapshotMutationEffect = (
           availableHarnesses: ctxConfig.availableHarnesses,
           harnessVersions: ctxConfig.harnessVersions,
           availableModels: models,
-          breakout,
         })) as { modelCounts?: Record<string, number> | undefined } | null | undefined,
       catch: (e) => e,
     });
@@ -318,14 +313,9 @@ const pushModelsSnapshotIfChangedEffect = (
     const lastPushedModels = yield* Ref.get(mutable.lastPushedModels);
     const lastPushedHarnessFingerprint = yield* Ref.get(mutable.lastPushedHarnessFingerprint);
     const modelDiff = diffModels(lastPushedModels, models);
-    // Built before the fingerprint: a Docker or credential change must force a push.
-    const breakout = yield* Effect.promise(() =>
-      buildBreakoutCapabilityReport({ docker: getDaemonDockerCli(), convexUrl: session.convexUrl })
-    );
     const nextHarnessFingerprint = harnessCapabilitiesFingerprint(
       session.config.availableHarnesses,
-      session.config.harnessVersions as Record<string, unknown>,
-      breakout
+      session.config.harnessVersions as Record<string, unknown>
     );
 
     if (
@@ -340,16 +330,8 @@ const pushModelsSnapshotIfChangedEffect = (
       modelDiff,
       nextHarnessFingerprint,
       session.config,
-      breakout,
       options
     );
-    if (outcome.kind === 'pushed') {
-      // Settles containers whose room ended while this machine was unreachable. Never throws.
-      // It does not kill live execs: a refresh can land mid-turn.
-      yield* Effect.promise(() =>
-        reconcileManagedBreakoutContainers(session, { clearStrayExecs: false })
-      );
-    }
     return outcome;
   }).pipe(
     Effect.catch((error) =>
