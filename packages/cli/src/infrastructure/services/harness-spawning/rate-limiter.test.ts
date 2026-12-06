@@ -12,6 +12,31 @@ describe('SpawnRateLimiter', () => {
     vi.restoreAllMocks();
   });
 
+  it('peeks without consuming any of five tokens', () => {
+    const limiter = new SpawnRateLimiter({ maxTokens: 5, initialTokens: 5, refillRateMs: 60_000 });
+    for (let index = 0; index < 10; index += 1) {
+      expect(limiter.peek('room-peek', 'platform.restart')).toEqual({ allowed: true });
+    }
+    expect(limiter.getStatus('room-peek').remaining).toBe(5);
+    for (let index = 0; index < 5; index += 1) {
+      expect(limiter.tryConsume('room-peek', 'platform.restart')).toEqual({ allowed: true });
+    }
+  });
+
+  it('reports rate limiting without consuming when the bucket is empty', () => {
+    const limiter = new SpawnRateLimiter({ maxTokens: 1, initialTokens: 1, refillRateMs: 60_000 });
+    limiter.tryConsume('room-empty-peek', 'platform.restart');
+    expect(limiter.peek('room-empty-peek', 'platform.restart')).toMatchObject({
+      allowed: false,
+      retryAfterMs: expect.any(Number),
+    });
+  });
+
+  it('always allows user restart probes', () => {
+    const limiter = new SpawnRateLimiter({ maxTokens: 0, initialTokens: 0, refillRateMs: 60_000 });
+    expect(limiter.peek('room-user-peek', 'user.restart')).toEqual({ allowed: true });
+  });
+
   // ─── Token Bucket Depletion ────────────────────────────────────────────────
 
   describe('token bucket depletion', () => {
