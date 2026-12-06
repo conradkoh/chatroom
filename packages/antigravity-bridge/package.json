@@ -1,6 +1,6 @@
 {
   "name": "@workspace/antigravity-bridge",
-  "version": "1.160.3",
+  "version": "1.160.4",
   "private": true,
   "type": "module",
   "exports": {
