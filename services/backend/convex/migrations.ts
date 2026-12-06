@@ -1032,6 +1032,57 @@ export const purgeRetiredCliHarnessRuntimeStates = migrations.define({
   },
 });
 
+// --- Breakout rooms retirement (run before the schema narrowing ships) ---
+
+/** Unset the retired breakout parent link. A former breakout room stays as an ordinary room. */
+export const unsetRoomBreakoutParent = migrations.define({
+  table: 'chatroom_rooms',
+  migrateOne: async (_ctx, room) => {
+    if (room.breakoutParentId !== undefined) {
+      return migrationPatch<Doc<'chatroom_rooms'>>({ breakoutParentId: undefined });
+    }
+  },
+});
+
+/**
+ * Unset the retired backlog breakout claim. Backlog rows hold content text, so
+ * `batchSize: 25` keeps each batch well clear of Convex's 16 MiB per-mutation read limit
+ * (the same limit noted on `unsetMachineLegacyCapabilityFields`).
+ */
+export const unsetBacklogBreakoutClaim = migrations.define({
+  table: 'chatroom_backlog',
+  batchSize: 25,
+  migrateOne: async (_ctx, item) => {
+    if (item.breakoutClaimChatroomId !== undefined || item.breakoutClaimedAt !== undefined) {
+      return migrationPatch<Doc<'chatroom_backlog'>>({
+        breakoutClaimChatroomId: undefined,
+        breakoutClaimedAt: undefined,
+      });
+    }
+  },
+});
+
+/** Unset the retired breakout scope marker. The workspace row stays. */
+export const unsetWorkspaceBreakoutScope = migrations.define({
+  table: 'chatroom_workspaces',
+  migrateOne: async (_ctx, workspace) => {
+    if (workspace.scope !== undefined) {
+      return migrationPatch<Doc<'chatroom_workspaces'>>({ scope: undefined });
+    }
+  },
+});
+
+/** Delete queued commands of the two retired breakout types. Every other command type is kept. */
+export const purgeBreakoutMachineCommands = migrations.define({
+  table: 'chatroom_machineCommandInbox',
+  migrateOne: async (ctx, row) => {
+    const type = row.command.type;
+    if (type === 'daemon.breakoutEnsure' || type === 'daemon.breakoutStop') {
+      await ctx.db.delete('chatroom_machineCommandInbox', row._id);
+    }
+  },
+});
+
 /**
  * Run all migrations in order.
  * Usage: pnpm migrate  (from repo root; CI uses the same command with CONVEX_DEPLOY_KEY set)
@@ -1096,6 +1147,11 @@ const allMigrationReferences = [
   internal.migrations.purgeRetiredCliHarnessCommandInbox,
   internal.migrations.purgeRetiredCliHarnessDesiredConfigs,
   internal.migrations.purgeRetiredCliHarnessRuntimeStates,
+  // Breakout rooms retirement (run before the schema narrowing ships)
+  internal.migrations.unsetRoomBreakoutParent,
+  internal.migrations.unsetBacklogBreakoutClaim,
+  internal.migrations.unsetWorkspaceBreakoutScope,
+  internal.migrations.purgeBreakoutMachineCommands,
   // Active task header projection backfill (reads full task docs — run last)
   internal.migrations.backfillActiveTaskHeaders,
   // Document list header projection backfill (reads full artifact docs — run last)
