@@ -59,7 +59,8 @@ test.describe('Coordinator role colour', { tag: [TAG_DOWNSTREAM] }, () => {
       sessionId,
       chatroomId,
       senderRole: 'coordinator',
-      targetRole: 'builder',
+      // Trio routes this pair; services/backend/convex/messages.spec.ts pins it.
+      targetRole: 'specifier',
       content: HANDOFF_CONTENT,
     });
     expect(handoff.success, JSON.stringify(handoff.error)).toBe(true);
@@ -83,12 +84,12 @@ test.describe('Coordinator role colour', { tag: [TAG_DOWNSTREAM] }, () => {
     const row = page.getByTestId('timeline-team-message').filter({ hasText: MARKER });
     const route = row.getByTestId('timeline-message-header-route');
     const coordinatorLabel = route.getByText('coordinator', { exact: true });
-    const builderLabel = route.getByText('builder', { exact: true });
+    const peerLabel = route.getByText('specifier', { exact: true });
 
-    await test.step('light mode: the coordinator is cyan and the builder stays blue', async () => {
+    await test.step('light mode: the coordinator is cyan and the specifier stays blue', async () => {
       await expect(route).toBeVisible();
       await expect(coordinatorLabel).toHaveCSS('color', COORDINATION_LIGHT);
-      await expect(builderLabel).toHaveCSS('color', INFO_LIGHT);
+      await expect(peerLabel).toHaveCSS('color', INFO_LIGHT);
     });
 
     await test.step('the handoff badge stays purple beside the cyan route', async () => {
@@ -96,7 +97,7 @@ test.describe('Coordinator role colour', { tag: [TAG_DOWNSTREAM] }, () => {
       await expect(coordinatorLabel).toHaveCSS('color', COORDINATION_LIGHT);
     });
 
-    await test.step('dark mode: the coordinator is cyan-300 and the builder keeps blue-400', async () => {
+    await test.step('dark mode: the coordinator is cyan-300 and the specifier keeps blue-400', async () => {
       // `.dark` is exactly what the theme provider sets; this page has no harness toggle.
       await page.evaluate(() => {
         localStorage.setItem('theme', 'dark');
@@ -106,7 +107,7 @@ test.describe('Coordinator role colour', { tag: [TAG_DOWNSTREAM] }, () => {
         .poll(() => page.evaluate(() => document.documentElement.classList.contains('dark')))
         .toBe(true);
       await expect(coordinatorLabel).toHaveCSS('color', COORDINATION_DARK);
-      await expect(builderLabel).toHaveCSS('color', INFO_DARK);
+      await expect(peerLabel).toHaveCSS('color', INFO_DARK);
     });
   });
 });
