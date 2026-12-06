@@ -726,10 +726,16 @@ export class AgentProcessManager {
    * Refusal probe. Runs the same rate-limit and backend authorization checks as
    * `ensureRunning`, but takes no spawn token, mutates no slot and stops nothing.
    * The result is NOT carried to the spawn: `ensureRunning` authorizes again after the stop.
+   *
+   * A refusal is audited here because this probe is the shared first gate of every
+   * destructive start path (restart, respawn, delivery replacement, cold session).
+   * The write is audit-only: `emitStartRefused` enqueues no lifecycle status fact.
    */
   async probeStart(opts: EnsureRunningOpts): Promise<AgentStartProbe> {
     const result = await this.authorizeStart(opts, 'peek');
-    return result.ok ? { ok: true } : result;
+    if (result.ok) return { ok: true };
+    await this.emitStartRefused(opts, result.result.error ?? 'start_rejected');
+    return result;
   }
 
   /**

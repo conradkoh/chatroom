@@ -544,15 +544,12 @@ describe('AgentWorkManager', () => {
   test('a refused respawn admission leaves the live agent running and uses the retry failure path', async () => {
     const stopAgent = vi.fn(async () => ({ success: true }));
     const startAgent = vi.fn(async () => ({ success: true }));
+    const probeStart = vi.fn(async () => ({
+      ok: false as const,
+      result: { success: false, error: 'stopped' },
+    }));
     const runSerializedForAgent = vi.fn(async (_key: unknown, _opts: unknown, operation: any) =>
-      operation(
-        {
-          probeStart: async () => ({ ok: false, result: { success: false, error: 'stopped' } }),
-          stopAgent,
-          startAgent,
-        },
-        { signal: new AbortController().signal }
-      )
+      operation({ probeStart, stopAgent, startAgent }, { signal: new AbortController().signal })
     );
     const service = createService({
       runSerializedForAgent,
@@ -568,6 +565,11 @@ describe('AgentWorkManager', () => {
       await service.handleAgentTurnEnded(completedTurnEvent() as never);
       await vi.waitFor(() =>
         expect(error).toHaveBeenCalledWith(expect.stringContaining('attempt=1 error=stopped'))
+      );
+      expect(probeStart).toHaveBeenCalledOnce();
+      expect(probeStart).toHaveBeenCalledWith(
+        expect.objectContaining({ reason: 'daemon.respawn' }),
+        expect.anything()
       );
       expect(prepare).not.toHaveBeenCalled();
       expect(stopAgent).not.toHaveBeenCalled();
