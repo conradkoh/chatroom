@@ -52,6 +52,7 @@ export function createMockDaemonDeps(overrides?: Partial<DaemonDeps>): DaemonDep
     },
     spawning: {
       shouldAllowSpawn: vi.fn().mockReturnValue({ allowed: true }),
+      wouldAllowSpawn: vi.fn().mockReturnValue({ allowed: true }),
     },
     agentProcessManager: {
       ensureRunning: vi.fn().mockResolvedValue({ success: true, pid: 12345 }),

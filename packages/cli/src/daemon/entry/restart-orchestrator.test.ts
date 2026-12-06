@@ -55,6 +55,10 @@ function createMockDeps(overrides?: {
       ),
     resumeTurnForSlot: vi.fn(),
   } as any;
+  const serializedStartAgent = vi.fn(async (input: EnsureRunningOpts) => {
+    calls.push('start');
+    return Effect.runPromise(agentMgr.ensureRunning(input));
+  });
 
   return {
     deps: {
@@ -69,24 +73,21 @@ function createMockDeps(overrides?: {
       runSerializedForAgent: vi.fn(async (_key, _options, operation) =>
         operation(
           {
-            admitStart: async () => {
+            probeStart: async () => {
               calls.push('admit');
               return overrides?.admissionFailure
                 ? {
                     ok: false as const,
                     result: { success: false, error: overrides.admissionFailure },
                   }
-                : { ok: true as const, admitted: {} as never };
+                : { ok: true as const };
             },
             stopAgent: async (input: StopOpts) => {
               const result = await agentMgr.stop(input);
               if (!result?.success) throw new Error('stop failed');
               return result ?? { success: true };
             },
-            startAgent: async (input: EnsureRunningOpts) => {
-              calls.push('start');
-              return Effect.runPromise(agentMgr.ensureRunning(input));
-            },
+            startAgent: serializedStartAgent,
           },
           { signal: new AbortController().signal }
         )
@@ -112,13 +113,14 @@ function createMockDeps(overrides?: {
     calls,
     auditLog,
     agentMgrMock: agentMgr,
+    serializedStartAgent,
     backendMock: backend,
   };
 }
 
 describe('runRestartOrchestrator', () => {
   test('success path emits ordered phases and completes once', async () => {
-    const { deps, auditLog, calls } = createMockDeps();
+    const { deps, auditLog, calls, serializedStartAgent } = createMockDeps();
 
     await runRestartOrchestrator(deps as any, {
       chatroomId: 'test-chatroom',
@@ -135,6 +137,7 @@ describe('runRestartOrchestrator', () => {
 
     expect(deps.nativeDelivery.reconcileAfterAgentRestart).toHaveBeenCalledTimes(1);
     expect(calls).toEqual(['admit', 'prepare', 'stop', 'recover', 'start', 'reconcile']);
+    expect(serializedStartAgent.mock.calls[0]).toHaveLength(2);
 
     const phaseEvents = auditLog.filter((event) => event.type === 'agent.restartPhase');
     expect(phaseEvents.map((event) => event.phase)).toEqual([

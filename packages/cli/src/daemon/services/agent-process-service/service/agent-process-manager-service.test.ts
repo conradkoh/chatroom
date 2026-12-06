@@ -38,7 +38,7 @@ function createAgentProcessManagerService(
 function createExecution(events: string[]): AgentProcessManagerExecutionPort {
   return {
     runSerializedForAgent: async (_key, operation) => operation(),
-    admitStart: vi.fn(async () => ({ ok: true as const, admitted: {} as never })),
+    probeStart: vi.fn(async () => ({ ok: true as const })),
     ensureRunning: vi.fn(async (input) => {
       events.push(`start:${input.chatroomId}:${input.role}`);
       return { success: true };
@@ -394,10 +394,7 @@ describe('AgentProcessManagerService', () => {
     const execution = {
       ...createExecution([]),
       getSlot: vi.fn(() => slot as never),
-      admitStart: vi.fn(async () => ({
-        ok: true as const,
-        admitted: { token: 'approved' } as never,
-      })),
+      probeStart: vi.fn(async () => ({ ok: true as const })),
       stop: vi.fn(async () => ({ success: true })),
       ensureRunning: vi.fn(async (input) => {
         slot = {
@@ -437,10 +434,9 @@ describe('AgentProcessManagerService', () => {
         agentHarness: 'cursor-sdk',
         model: 'new-model',
         reason: 'daemon.respawn',
-      }),
-      { token: 'approved' }
+      })
     );
-    expect(vi.mocked(execution.admitStart).mock.invocationCallOrder[0]).toBeLessThan(
+    expect(vi.mocked(execution.probeStart).mock.invocationCallOrder[0]).toBeLessThan(
       vi.mocked(execution.stop).mock.invocationCallOrder[0]!
     );
   });
@@ -458,7 +454,7 @@ describe('AgentProcessManagerService', () => {
     const execution = {
       ...createExecution([]),
       getSlot: vi.fn(() => slot as never),
-      admitStart: vi.fn(async () => ({
+      probeStart: vi.fn(async () => ({
         ok: false as const,
         result: { success: false, error: 'stopped' },
       })),

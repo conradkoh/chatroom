@@ -49,7 +49,7 @@ function createDeps(overrides?: Partial<NativeInjectorDeps>): NativeInjectorDeps
     async (_key, _options, operation) =>
       operation(
         {
-          admitStart: async () => ({ ok: true, admitted: {} as never }),
+          probeStart: async () => ({ ok: true }),
           startAgent: async () => undefined,
           stopAgent: async () => undefined,
         },
@@ -73,6 +73,29 @@ function createDeps(overrides?: Partial<NativeInjectorDeps>): NativeInjectorDeps
 }
 
 describe('ensureColdSessionBeforeNativeInject', () => {
+  test('probe refusal leaves the live agent running and warns', async () => {
+    const probeStart = vi.fn(async () => ({
+      ok: false as const,
+      result: { success: false, error: 'stopped' },
+    }));
+    const stopAgent = vi.fn().mockResolvedValue(undefined);
+    const startAgent = vi.fn().mockResolvedValue(undefined);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const deps = createDeps({
+      runSerializedForAgent: vi.fn(async (_key, _options, operation) =>
+        operation({ probeStart, stopAgent, startAgent }, { signal: new AbortController().signal })
+      ),
+    });
+
+    await expect(
+      ensureColdSessionBeforeNativeInject(makeTask({ startInNewSession: true }), deps)
+    ).resolves.toBeNull();
+    expect(probeStart).toHaveBeenCalledOnce();
+    expect(stopAgent).not.toHaveBeenCalled();
+    expect(startAgent).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('cold-session replacement refused'));
+  });
+
   test('returns null when startInNewSession is not set', async () => {
     const deps = createDeps();
     const result = await ensureColdSessionBeforeNativeInject(makeTask(), deps);
@@ -144,7 +167,7 @@ describe('ensureColdSessionBeforeNativeInject', () => {
       runSerializedForAgent: vi.fn(async (_key, _options, operation) =>
         operation(
           {
-            admitStart: async () => ({ ok: true, admitted: {} as never }),
+            probeStart: async () => ({ ok: true }),
             startAgent: serializedStart,
             stopAgent: serializedStop,
           },
@@ -167,7 +190,7 @@ describe('ensureColdSessionBeforeNativeInject', () => {
       runSerializedForAgent: vi.fn(async (_key, _options, operation) =>
         operation(
           {
-            admitStart: async () => ({ ok: true, admitted: {} as never }),
+            probeStart: async () => ({ ok: true }),
             startAgent: serializedStart,
             stopAgent: vi.fn().mockResolvedValue(undefined),
           },
@@ -185,7 +208,6 @@ describe('ensureColdSessionBeforeNativeInject', () => {
         taskId: 'task_1',
         reason: AgentStartReasonCode.PLATFORM_TASK_START_IN_NEW_SESSION,
       }),
-      expect.anything(),
       expect.anything()
     );
   });
@@ -200,7 +222,7 @@ describe('ensureColdSessionBeforeNativeInject', () => {
         slot.state = 'stopping';
         return operation(
           {
-            admitStart: async () => ({ ok: true, admitted: {} as never }),
+            probeStart: async () => ({ ok: true }),
             startAgent: serializedStart,
             stopAgent: serializedStop,
           },
@@ -226,7 +248,7 @@ describe('ensureColdSessionBeforeNativeInject', () => {
       },
       runSerializedForAgent: vi.fn(async (_key, _options, operation) =>
         operation(
-          { admitStart: async () => ({ ok: true, admitted: {} as never }), startAgent, stopAgent },
+          { probeStart: async () => ({ ok: true }), startAgent, stopAgent },
           { signal: new AbortController().signal }
         )
       ),
@@ -252,7 +274,7 @@ describe('ensureColdSessionBeforeNativeInject', () => {
       runSerializedForAgent: vi.fn(async (_key, _options, operation) => {
         stopRequested = true;
         return operation(
-          { admitStart: async () => ({ ok: true, admitted: {} as never }), startAgent, stopAgent },
+          { probeStart: async () => ({ ok: true }), startAgent, stopAgent },
           { signal: new AbortController().signal }
         );
       }),
@@ -273,7 +295,7 @@ describe('ensureColdSessionBeforeNativeInject', () => {
       runSerializedForAgent: vi.fn(async (_key, _options, operation) =>
         operation(
           {
-            admitStart: async () => ({ ok: true, admitted: {} as never }),
+            probeStart: async () => ({ ok: true }),
             startAgent: async () => {
               throw new Error('start failed');
             },
@@ -299,7 +321,7 @@ describe('ensureColdSessionBeforeNativeInject', () => {
       runSerializedForAgent: vi.fn(async (_key, _options, operation) =>
         operation(
           {
-            admitStart: async () => ({ ok: true, admitted: {} as never }),
+            probeStart: async () => ({ ok: true }),
             startAgent: serializedStart,
             stopAgent: async () => {
               throw new Error('stop failed');

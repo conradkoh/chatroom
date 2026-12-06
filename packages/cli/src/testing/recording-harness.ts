@@ -41,23 +41,20 @@ export class RecordingHarness implements NativeInjectorAgentMgr {
     reason: StopReason;
   }): Promise<{ success: boolean }> => ({ success: true });
 
-  ensureRunning = async (
-    _opts: {
-      chatroomId: string;
-      role: string;
-      agentHarness: AgentHarness;
-      model: string;
-      workingDir: string;
-      reason: string;
-      wantResume: boolean;
-    },
-    _admitted?: unknown
-  ): Promise<OperationResult> => ({
+  ensureRunning = async (_opts: {
+    chatroomId: string;
+    role: string;
+    agentHarness: AgentHarness;
+    model: string;
+    workingDir: string;
+    reason: string;
+    wantResume: boolean;
+  }): Promise<OperationResult> => ({
     success: true,
     pid: 12345,
   });
 
-  admitStart = async (_opts: unknown) => ({ ok: true as const, admitted: {} as never });
+  probeStart = async (_opts: unknown) => ({ ok: true as const });
 
   getSlot = (_chatroomId: string, _role: string): AgentSlot | undefined => ({
     state: 'running',

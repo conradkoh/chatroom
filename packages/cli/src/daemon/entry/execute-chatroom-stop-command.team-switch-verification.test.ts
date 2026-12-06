@@ -141,7 +141,10 @@ function setup(options: { persisted?: PersistedProcess[] } = {}) {
     clock: { delay: vi.fn(async () => {}), now: () => 1 },
     fs: { stat: vi.fn(async () => ({ isDirectory: () => true })) },
     persistence,
-    spawning: { shouldAllowSpawn: () => ({ allowed: true }) },
+    spawning: {
+      shouldAllowSpawn: () => ({ allowed: true }),
+      wouldAllowSpawn: () => ({ allowed: true }),
+    },
     convexUrl: 'http://test:3210',
   } satisfies AgentProcessManagerDeps;
   const apm = new AgentProcessManager(deps);

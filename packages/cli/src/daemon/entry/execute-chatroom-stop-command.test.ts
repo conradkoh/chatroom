@@ -119,7 +119,10 @@ function setup(options: SetupOptions = {}) {
     clock: { delay: vi.fn(async () => {}), now: () => 1 },
     fs: { stat: vi.fn(async () => ({ isDirectory: () => true })) },
     persistence: persistence as never,
-    spawning: { shouldAllowSpawn: () => ({ allowed: true }) },
+    spawning: {
+      shouldAllowSpawn: () => ({ allowed: true }),
+      wouldAllowSpawn: () => ({ allowed: true }),
+    },
     convexUrl: 'http://test:3210',
   });
 

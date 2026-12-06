@@ -127,15 +127,13 @@ export class NativeOrchestrationSimulator {
         runSerializedForAgent: (async (_key, _options, operation) =>
           operation(
             {
-              admitStart: async (input, signal) => {
+              probeStart: async (input, signal) => {
                 if (signal.aborted) throw signal.reason;
-                return this.harness.admitStart
-                  ? this.harness.admitStart(input as never)
-                  : { ok: true, admitted: {} as never };
+                return this.harness.probeStart(input as never);
               },
-              startAgent: async (input, signal, admitted) => {
+              startAgent: async (input, signal) => {
                 if (signal.aborted) throw signal.reason;
-                const result = await this.harness.ensureRunning(input as never, admitted);
+                const result = await this.harness.ensureRunning(input as never);
                 if (!result.success) throw new Error('start failed');
                 return result;
               },

@@ -525,7 +525,7 @@ describe('native queued delivery after agent_end', () => {
         ) =>
           operation(
             {
-              admitStart: async () => ({ ok: true, admitted: {} as never }),
+              probeStart: async () => ({ ok: true }),
               stopAgent: async () => {
                 lifecycleCalls.push('stop');
                 slot.current = makeNativeSlot('idle');

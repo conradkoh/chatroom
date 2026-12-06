@@ -81,7 +81,7 @@ function createDeps(overrides?: Partial<NativeInjectorDeps>): NativeInjectorDeps
     async (_key, _options, operation) =>
       operation(
         {
-          admitStart: async () => ({ ok: true, admitted: {} as never }),
+          probeStart: async () => ({ ok: true }),
           startAgent: async () => undefined,
           stopAgent: async () => undefined,
         },
@@ -296,7 +296,7 @@ describe('runNativeInjectionEffect', () => {
     deps.runSerializedForAgent = vi.fn(async (_key, _options, operation) =>
       operation(
         {
-          admitStart: async () => ({ ok: true, admitted: {} as never }),
+          probeStart: async () => ({ ok: true }),
           startAgent: async () => {
             order.push('ensureRunning');
           },
@@ -615,7 +615,10 @@ function createE2eManagerDeps(
       clearAgentPid: vi.fn(),
       listAgentEntries: vi.fn().mockResolvedValue([]),
     },
-    spawning: { shouldAllowSpawn: vi.fn().mockReturnValue({ allowed: true }) },
+    spawning: {
+      shouldAllowSpawn: vi.fn().mockReturnValue({ allowed: true }),
+      wouldAllowSpawn: vi.fn().mockReturnValue({ allowed: true }),
+    },
     convexUrl: 'http://test:3210',
   };
 }
