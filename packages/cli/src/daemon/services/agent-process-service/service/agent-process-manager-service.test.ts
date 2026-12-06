@@ -473,6 +473,10 @@ describe('AgentProcessManagerService', () => {
       })
     ).resolves.toBeNull();
     expect(execution.stop).not.toHaveBeenCalled();
+    expect(execution.probeStart).toHaveBeenCalledOnce();
+    expect(execution.probeStart).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'daemon.respawn' })
+    );
     expect(execution.getSlot()).toMatchObject({ state: 'running', pid: 55 });
   });
 

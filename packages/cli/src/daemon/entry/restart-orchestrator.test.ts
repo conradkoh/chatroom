@@ -24,6 +24,7 @@ function createMockDeps(overrides?: {
   stopFailure?: boolean | undefined;
   releaseFailureCount?: number | undefined;
   admissionFailure?: string | undefined;
+  processAlive?: boolean | undefined;
 }) {
   const calls: string[] = [];
   const auditLog: Record<string, unknown>[] = [];
@@ -54,6 +55,7 @@ function createMockDeps(overrides?: {
           : { harnessSessionId: 'test-harness-session' }
       ),
     resumeTurnForSlot: vi.fn(),
+    isProcessPidAlive: vi.fn(() => overrides?.processAlive ?? true),
   } as any;
   const serializedStartAgent = vi.fn(async (input: EnsureRunningOpts) => {
     calls.push('start');
@@ -112,6 +114,7 @@ function createMockDeps(overrides?: {
     },
     calls,
     auditLog,
+    logEvent,
     agentMgrMock: agentMgr,
     serializedStartAgent,
     backendMock: backend,
@@ -149,6 +152,55 @@ describe('runRestartOrchestrator', () => {
       'completed',
     ]);
     expect(phaseEvents.every((event) => event.correlationId === 'test-correlation')).toBe(true);
+  });
+
+  test('a process that dies after the session id emits failed and delivers nothing', async () => {
+    const { agentMgrMock, deps, auditLog, calls, backendMock, logEvent } = createMockDeps({
+      processAlive: false,
+    });
+
+    await runRestartOrchestrator(deps as any, {
+      chatroomId: 'test-chatroom',
+      role: 'builder',
+      agentHarness: 'opencode-sdk',
+      model: 'gpt-4',
+      workingDir: '/tmp/test',
+      correlationId: 'dead-process',
+      wantResume: false,
+    });
+
+    // probe → prepare → stop → recover → start → stop the dead pid
+    expect(calls).toEqual(['admit', 'prepare', 'stop', 'recover', 'start', 'stop']);
+    expect(agentMgrMock.stop).toHaveBeenLastCalledWith({
+      chatroomId: 'test-chatroom',
+      role: 'builder',
+      reason: 'user.restart',
+      pid: 12345,
+      workingDir: '/tmp/test',
+    });
+
+    const phaseEvents = auditLog.filter((event) => event.type === 'agent.restartPhase');
+    expect(phaseEvents.map((event) => event.phase)).toEqual([
+      'reset',
+      'spawn',
+      'await_session',
+      'failed',
+    ]);
+    expect(phaseEvents.at(-1)).toMatchObject({
+      phase: 'failed',
+      detail: 'process exited before ready',
+      correlationId: 'dead-process',
+    });
+
+    // The stop of the dead pid is awaited before the failed phase is emitted.
+    const reclaimStopOrder = vi.mocked(agentMgrMock.stop).mock.invocationCallOrder.at(-1)!;
+    const failedPhaseOrder = vi.mocked(logEvent).mock.invocationCallOrder.at(-1)!;
+    expect(reclaimStopOrder).toBeLessThan(failedPhaseOrder);
+
+    // No native-waiting join, no delivery, no completion.
+    expect(backendMock.mutation).not.toHaveBeenCalled();
+    expect(deps.nativeDelivery.reconcileAfterAgentRestart).not.toHaveBeenCalled();
+    expect(auditLog.some((event) => event.type === 'agent.restartCompleted')).toBe(false);
   });
 
   test('admission refusal leaves the live agent running and emits only failed', async () => {

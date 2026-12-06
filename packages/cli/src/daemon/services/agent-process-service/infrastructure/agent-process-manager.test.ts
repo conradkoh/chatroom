@@ -3,7 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { LaunchBinding } from '@workspace/backend/convex/validators/agent_lifecycle_fact.js';
-import { AgentStartReasonCode } from '@workspace/backend/src/domain/entities/agent.js';
+import {
+  AgentStartReasonCode,
+  DaemonStartReasonCode,
+} from '@workspace/backend/src/domain/entities/agent.js';
 import { getFunctionName } from 'convex/server';
 import { describe, expect, test, vi, beforeEach, afterEach } from 'vitest';
 
@@ -1067,6 +1070,108 @@ describe('AgentProcessManager', () => {
       expect(deps.agentServices.get('opencode-sdk')!.spawn).not.toHaveBeenCalled();
     });
 
+    test('a refused start emits an audit event with the caller reason and no status fact', async () => {
+      (deps.backend.mutation as ReturnType<typeof vi.fn>).mockResolvedValue({
+        allowed: false,
+        reason: 'stopped',
+      });
+      const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      try {
+        const result = await manager.ensureRunning(
+          createOpts({
+            reason: AgentStartReasonCode.PLATFORM_TASK_START_IN_NEW_SESSION,
+            taskId: 'task_1',
+          })
+        );
+
+        expect(result).toEqual({ success: false, error: 'stopped' });
+        expect(deps.logEvent).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: 'agent.startFailed',
+            chatroomId: CHATROOM_ID,
+            role: ROLE,
+            machineId: 'test-machine',
+            reason: AgentStartReasonCode.PLATFORM_TASK_START_IN_NEW_SESSION,
+            error: 'stopped',
+            taskId: 'task_1',
+          })
+        );
+        expect(deps.lifecycleOutbox.enqueue).not.toHaveBeenCalled();
+        expect(consoleLog).toHaveBeenCalledWith(expect.stringContaining('start refused'));
+      } finally {
+        consoleLog.mockRestore();
+      }
+    });
+
+    test.each<{ reason: EnsureRunningOpts['reason']; taskId?: string }>([
+      { reason: AgentStartReasonCode.USER_RESTART },
+      { reason: DaemonStartReasonCode.RESPAWN },
+      { reason: AgentStartReasonCode.PLATFORM_TASK_START_IN_NEW_SESSION, taskId: 'task_1' },
+    ])(
+      'a refused probe with reason $reason emits one audit event and no status fact',
+      async ({ reason, taskId }) => {
+        (deps.backend.mutation as ReturnType<typeof vi.fn>).mockResolvedValue({
+          allowed: false,
+          reason: 'stopped',
+        });
+        const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+        try {
+          const probe = await manager.probeStart(
+            createOpts({ reason, ...(taskId === undefined ? {} : { taskId }) })
+          );
+
+          expect(probe).toEqual({ ok: false, result: { success: false, error: 'stopped' } });
+          expect(deps.logEvent).toHaveBeenCalledTimes(1);
+          expect(deps.logEvent).toHaveBeenCalledWith(
+            expect.objectContaining({
+              type: 'agent.startFailed',
+              chatroomId: CHATROOM_ID,
+              role: ROLE,
+              machineId: 'test-machine',
+              agentHarness: 'opencode-sdk',
+              workingDir: '/tmp/test',
+              reason,
+              error: 'stopped',
+              ...(taskId === undefined ? {} : { taskId }),
+            })
+          );
+          expect(deps.lifecycleOutbox.enqueue).not.toHaveBeenCalled();
+          expect(consoleLog).toHaveBeenCalledWith(expect.stringContaining('start refused'));
+        } finally {
+          consoleLog.mockRestore();
+        }
+      }
+    );
+
+    test('an authorization exception emits an audit event and no status fact', async () => {
+      deps = createDeps({
+        spawning: {
+          shouldAllowSpawn: vi.fn(() => {
+            throw new Error('limiter down');
+          }),
+          wouldAllowSpawn: vi.fn().mockReturnValue({ allowed: true }),
+        },
+      });
+      manager = new AgentProcessManager(deps);
+      const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      try {
+        await expect(
+          manager.ensureRunning(createOpts({ reason: AgentStartReasonCode.USER_RESTART }))
+        ).resolves.toEqual({ success: false, error: 'authorization_failed: limiter down' });
+
+        expect(deps.logEvent).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: 'agent.startFailed',
+            reason: AgentStartReasonCode.USER_RESTART,
+            error: 'authorization_failed: limiter down',
+          })
+        );
+        expect(deps.lifecycleOutbox.enqueue).not.toHaveBeenCalled();
+      } finally {
+        consoleLog.mockRestore();
+      }
+    });
+
     test('rejected authorization restores an idle slot and keeps a persisted live process', async () => {
       const ORPHAN_PID = 7781;
       (
@@ -1087,6 +1192,12 @@ describe('AgentProcessManager', () => {
         error: expect.stringContaining('authorization_unavailable'),
       });
       expect(manager.getSlot(CHATROOM_ID, ROLE)?.state).toBe('idle');
+      expect(deps.logEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'agent.startFailed',
+          error: 'authorization_unavailable: network down',
+        })
+      );
       expect(deps.agentServices.get('opencode-sdk')!.stop).not.toHaveBeenCalled();
       expect(deps.processes.kill).not.toHaveBeenCalledWith(ORPHAN_PID, 'SIGTERM');
     });
@@ -2710,7 +2821,10 @@ describe('restart orchestration with the real manager', () => {
           query: vi.fn(async () => ({ tasks: [] })),
         },
       },
-      agentMgr: { getSlot: manager.getSlot.bind(manager) },
+      agentMgr: {
+        getSlot: manager.getSlot.bind(manager),
+        isProcessPidAlive: (pid: number) => manager.isProcessPidAlive(pid),
+      },
       runSerializedForAgent: vi.fn(async (_key, _options, operation) =>
         operation(
           {
@@ -2811,6 +2925,21 @@ describe('restart orchestration with the real manager', () => {
       .map((event) => event.phase);
     expect(phases).toContain('failed');
     expect(phases).not.toContain('reset');
+
+    // The real manager audits the refusal that the orchestrator returns unchanged.
+    const refusedAudits = getLogEventCallsByArgs(
+      fixture.baseDeps,
+      (args) => args.type === 'agent.startFailed'
+    );
+    expect(refusedAudits).toEqual([
+      expect.objectContaining({
+        chatroomId: CHATROOM_ID,
+        role: ROLE,
+        agentHarness: 'cursor-sdk',
+        reason: AgentStartReasonCode.USER_RESTART,
+        error: 'stop_in_progress',
+      }),
+    ]);
   });
 });
 

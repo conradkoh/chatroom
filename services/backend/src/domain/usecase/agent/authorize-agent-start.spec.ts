@@ -5,7 +5,7 @@ import { api } from '../../../../convex/_generated/api';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import { t } from '../../../../test.setup';
 import { TEST_MODEL_OPENCODE } from '../../../../tests/helpers/test-models';
-import { AgentStartReasonCode } from '../../entities/agent';
+import { AgentStartReasonCode, DaemonStartReasonCode } from '../../entities/agent';
 
 async function setup(id: string, teamRoles = ['planner', 'builder']) {
   await t.mutation(api.auth.loginAnon, { sessionId: id as any });
@@ -128,7 +128,10 @@ async function setupTaskSession(
   return { sessionId: id, chatroomId, machineId, workspaceId };
 }
 
-async function authorizationForNewSessionTask(setup: TaskSessionSetup) {
+async function authorizationForNewSessionTask(
+  setup: TaskSessionSetup,
+  reason: string = AgentStartReasonCode.PLATFORM_TASK_START_IN_NEW_SESSION
+) {
   const task = await t.mutation(api.tasks.createTask, {
     sessionId: setup.sessionId as any,
     chatroomId: setup.chatroomId,
@@ -157,7 +160,7 @@ async function authorizationForNewSessionTask(setup: TaskSessionSetup) {
         model: TEST_MODEL_OPENCODE,
         workingDir: '/workspace',
       },
-      reason: AgentStartReasonCode.PLATFORM_TASK_START_IN_NEW_SESSION,
+      reason,
       taskId: task.taskId,
     })
   );
@@ -346,5 +349,14 @@ describe('authorizeAgentStart', () => {
       allowed: false,
       reason: 'stopped',
     });
+  });
+
+  // Pins the policy: `daemon.respawn` is not an autonomous wake reason, so the
+  // stale-task refusal never runs for the cold-session replacement.
+  test('a daemon respawn with a stale task is allowed', async () => {
+    const setup = await setupTaskSession('authorize-stale-respawn', { live: false });
+    await expect(
+      authorizationForNewSessionTask(setup, DaemonStartReasonCode.RESPAWN)
+    ).resolves.toMatchObject({ allowed: true });
   });
 });

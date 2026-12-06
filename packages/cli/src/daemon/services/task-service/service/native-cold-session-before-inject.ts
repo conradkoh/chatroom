@@ -1,5 +1,6 @@
 import { HARNESS_SESSION_READY_TIMEOUT_MS } from '@workspace/backend/config/reliability.js';
 import {
+  DaemonStartReasonCode,
   AgentStartReasonCode,
   AgentStopReasonEnum,
 } from '@workspace/backend/src/domain/entities/agent.js';
@@ -52,6 +53,8 @@ function coldSessionRefusalError(error: string | undefined): string {
  *   stop never proceeds to start/inject.
  * - Spawning or stopping slots are transitions: wait for reconciliation
  *   instead of launching another operation.
+ * - The replacement starts as `daemon.respawn`: the post-stop authorization must
+ *   not re-apply the stale-task policy that the stop itself invalidated.
  */
 // fallow-ignore-next-line complexity
 export async function ensureColdSessionBeforeNativeInject(
@@ -97,19 +100,26 @@ export async function ensureColdSessionBeforeNativeInject(
           return null;
         }
 
-        const startInput = {
+        // The replacement is admitted as a daemon respawn. A task-session start
+        // is refused as a stale task after the stop: the stop removes the live
+        // worker that satisfied the probe.
+        const replacementInput = {
           chatroomId,
           role,
           agentHarness: agentHarness as AgentHarness,
           model,
           workingDir,
-          reason: AgentStartReasonCode.PLATFORM_TASK_START_IN_NEW_SESSION,
+          reason: DaemonStartReasonCode.RESPAWN,
           wantResume: false,
-          // The replacement is authorized as a task-session wake; without the
-          // task identity the backend refuses it whenever an assignment exists.
+        };
+        // The probe keeps the task-session intent and the task identity, so the
+        // backend still validates the task before the destructive stop.
+        const probeStartInput = {
+          ...replacementInput,
+          reason: AgentStartReasonCode.PLATFORM_TASK_START_IN_NEW_SESSION,
           taskId,
         };
-        const probe = await ops.probeStart(startInput, context.signal);
+        const probe = await ops.probeStart(probeStartInput, context.signal);
         if (!probe.ok) {
           console.warn(
             `[NativeDelivery] cold-session replacement refused for ${role}@${chatroomId} task=${taskId}: ${coldSessionRefusalError(probe.result.error)}`
@@ -128,7 +138,7 @@ export async function ensureColdSessionBeforeNativeInject(
           context.signal
         );
 
-        await ops.startAgent(startInput, context.signal);
+        await ops.startAgent(replacementInput, context.signal);
 
         return waitForHarnessSessionId(deps.agentMgr, chatroomId, role, context.signal);
       }

@@ -726,10 +726,26 @@ export class AgentProcessManager {
    * Refusal probe. Runs the same rate-limit and backend authorization checks as
    * `ensureRunning`, but takes no spawn token, mutates no slot and stops nothing.
    * The result is NOT carried to the spawn: `ensureRunning` authorizes again after the stop.
+   *
+   * A refusal is audited here because this probe is the shared first gate of every
+   * destructive start path (restart, respawn, delivery replacement, cold session).
+   * The write is audit-only: `emitStartRefused` enqueues no lifecycle status fact.
    */
   async probeStart(opts: EnsureRunningOpts): Promise<AgentStartProbe> {
     const result = await this.authorizeStart(opts, 'peek');
-    return result.ok ? { ok: true } : result;
+    if (result.ok) return { ok: true };
+    await this.emitStartRefused(opts, result.result.error ?? 'start_rejected');
+    return result;
+  }
+
+  /**
+   * Whether a spawned pid is still a live OS process.
+   *
+   * Constraint: the in-memory slot state can lag a dead process, so a caller that
+   * reports a start as ready must check the pid, not the slot state.
+   */
+  public isProcessPidAlive(pid: number): boolean {
+    return isProcessAlive(this.deps.processes.kill, pid);
   }
 
   async ensureRunning(opts: EnsureRunningOpts): Promise<OperationResult> {
@@ -1690,6 +1706,35 @@ export class AgentProcessManager {
     await this.clearAgentPidQuietly(chatroomId, role, workingDir);
   }
 
+  /**
+   * Record a refused admission as an audit event.
+   *
+   * Constraint: audit only. A refusal must not enqueue a lifecycle status fact,
+   * because a live agent keeps its current status when a replacement is refused.
+   */
+  private async emitStartRefused(opts: EnsureRunningOpts, error: string): Promise<void> {
+    console.log(
+      `[AgentProcessManager] start refused: chatroom=${opts.chatroomId} role=${opts.role} reason=${opts.reason} error=${error}`
+    );
+    try {
+      await logDaemonAuditEvent(this.deps.logEvent, {
+        type: 'agent.startFailed',
+        chatroomId: opts.chatroomId,
+        role: opts.role,
+        machineId: this.deps.machineId,
+        agentHarness: opts.agentHarness,
+        workingDir: opts.workingDir,
+        reason: opts.reason,
+        error,
+        ...(opts.taskId === undefined ? {} : { taskId: opts.taskId }),
+      });
+    } catch (logError) {
+      console.log(
+        `   ⚠️  Failed to record refused start for ${opts.role}: ${(logError as Error).message}`
+      );
+    }
+  }
+
   private async executeEnsureRunning(
     key: string,
     slot: AgentSlot,
@@ -1713,12 +1758,15 @@ export class AgentProcessManager {
           );
         }
         const message = error instanceof Error ? error.message : String(error);
-        return { success: false, error: `authorization_failed: ${message}` };
+        const failure = `authorization_failed: ${message}`;
+        await this.emitStartRefused(opts, failure);
+        return { success: false, error: failure };
       }
       if (!admission.ok) {
         // Refusal must not disturb a live process: restore what was there before admission.
         slot.state = priorState;
         this.notifyAgentPresenceChanged();
+        await this.emitStartRefused(opts, admission.result.error ?? 'start_rejected');
         return admission.result;
       }
       await this.killExistingBeforeSpawn(opts.chatroomId, opts.role, opts.workingDir);

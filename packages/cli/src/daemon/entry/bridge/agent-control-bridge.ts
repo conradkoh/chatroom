@@ -39,6 +39,10 @@ export function createStartAgentDeps(
       hostname: session.config?.hostname ?? 'unknown',
       emitAgentStartFailed: async (args) => {
         try {
+          // Second producer of `agent.startFailed`. Unlike the audit-only
+          // `AgentProcessManager.emitStartRefused`, this one also enqueues a
+          // status: 'error' fact. A refused admission must never do that, because
+          // a live agent must keep its current status.
           await logDaemonAuditEvent(session.logEvent, {
             type: 'agent.startFailed',
             chatroomId: args.chatroomId,
