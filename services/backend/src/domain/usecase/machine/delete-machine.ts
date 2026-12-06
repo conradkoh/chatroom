@@ -19,6 +19,7 @@
 
 import { ConvexError } from 'convex/values';
 
+import { deleteMachineAvailableModels } from './machine-available-models';
 import { purgeMachineBatch } from './machine-scoped-tables';
 import { getMachineUsage, type MachineUsage } from './machine-usage';
 import { BACKEND_ERROR_CODES } from '../../../../config/errorCodes';
@@ -146,7 +147,6 @@ async function revokeMachineAuthority(
     'chatroom_machineStatus',
     'chatroom_machineLiveness',
     'chatroom_machineCapabilities',
-    'chatroom_machineAvailableModels',
   ] as const) {
     const row = await ctx.db
       .query(table)
@@ -154,6 +154,7 @@ async function revokeMachineAuthority(
       .first();
     if (row) await ctx.db.delete(table, row._id);
   }
+  await deleteMachineAvailableModels(ctx, machineId);
 }
 
 /** Persist batch counters and optionally close the tombstone. */

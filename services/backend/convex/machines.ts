@@ -130,7 +130,7 @@ async function getOwnedMachine(
  * Upsert the per-machine daemon capability snapshot.
  *
  * One capabilities row per machine, holding only harnesses and versions. The model
- * catalog is written separately to `chatroom_machineAvailableModels` so this row
+ * catalog is written separately to `chatroom_machineHarnessModels` so this row
  * stays small. Skips the capabilities write when availableHarnesses and
  * harnessVersions are undefined (don't clobber existing data with an absent payload
  * from old daemons); the models write is handled independently. Also skips when the

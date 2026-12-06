@@ -3467,7 +3467,7 @@ export default defineSchema({
     harnessVersions: v.optional(
       v.record(v.string(), v.object({ version: v.string(), major: v.number() }))
     ),
-    /** @deprecated Models live in chatroom_machineAvailableModels. Kept optional until migrateMachineAvailableModelsToTable has run on every deployment. */
+    /** @deprecated Models live in chatroom_machineHarnessModels. Kept as a transition fallback until the follow-up removal. */
     availableModels: v.optional(v.record(v.string(), v.array(v.string()))),
     workspaces: v.optional(
       v.array(
@@ -3513,10 +3513,19 @@ export default defineSchema({
     .index('by_machineId', ['machineId'])
     .index('by_lastSeenAt', ['lastSeenAt']),
 
-  /** Daemon-discovered model catalog per machine. Cold, large (~265 KB), split from capabilities. */
+  /** @deprecated Split into chatroom_machineHarnessModels by migrateMachineAvailableModelsToHarnessRows. Read only as a transition fallback; drop in a follow-up after the migration has run everywhere. */
   chatroom_machineAvailableModels: defineTable({
     machineId: v.string(),
     availableModels: v.record(v.string(), v.array(v.string())),
     updatedAt: v.number(),
   }).index('by_machineId', ['machineId']),
+
+  /** Daemon-discovered model list for one harness on one machine. One row per (machineId, agentHarness). */
+  chatroom_machineHarnessModels: defineTable({
+    machineId: v.string(),
+    // Accept keys from old daemons, including retired harness names.
+    agentHarness: v.string(),
+    models: v.array(v.string()),
+    updatedAt: v.number(),
+  }).index('by_machine_harness', ['machineId', 'agentHarness']),
 });

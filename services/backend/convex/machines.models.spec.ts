@@ -45,13 +45,18 @@ async function registerMachine(sessionId: SessionId, machineId: string): Promise
   });
 }
 
-function readModelsRow(machineId: string) {
-  return t.run(async (ctx) =>
+function readHarnessRows(machineId: string) {
+  return t.run((ctx) =>
     ctx.db
-      .query('chatroom_machineAvailableModels')
-      .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
-      .first()
+      .query('chatroom_machineHarnessModels')
+      .withIndex('by_machine_harness', (q) => q.eq('machineId', machineId))
+      .collect()
   );
+}
+
+async function readModelsRow(machineId: string) {
+  const rows = await readHarnessRows(machineId);
+  return Object.fromEntries(rows.map((row) => [row.agentHarness, row.models]));
 }
 
 /** A stored list big enough that "kept" and "replaced" can never be confused. */
@@ -107,7 +112,7 @@ test('refreshCapabilities stores and getMachineModels serves arbitrary future mo
   expect(served.availableModels).toEqual(FUTURE);
   // The phantom id from the pre-upgrade snapshot is gone: a successful refresh replaces, never unions.
   expect(served.availableModels['codex-sdk']).not.toContain('openai/gpt-5.4-mini');
-  expect((await readModelsRow(machineId))!.availableModels).toEqual(FUTURE);
+  expect(await readModelsRow(machineId)).toEqual(FUTURE);
 });
 
 test('repeating the same model lists does not churn the models row', async () => {
@@ -124,15 +129,15 @@ test('repeating the same model lists does not churn the models row', async () =>
     });
 
   await refresh();
-  const first = await readModelsRow(machineId);
+  const firstRows = await readHarnessRows(machineId);
   // Guard against a same-millisecond write hiding behind an equal updatedAt.
   await new Promise((resolve) => setTimeout(resolve, 5));
   await refresh();
-  const second = await readModelsRow(machineId);
+  const secondRows = await readHarnessRows(machineId);
 
-  expect(second!._id).toBe(first!._id);
-  expect(second!.updatedAt).toBe(first!.updatedAt);
-  expect(second!.availableModels).toEqual(FUTURE);
+  expect(secondRows.map((row) => [row._id, row.updatedAt])).toEqual(
+    firstRows.map((row) => [row._id, row.updatedAt])
+  );
 });
 
 test('another user cannot refresh or read this machine’s models', async () => {
@@ -181,8 +186,8 @@ describe('codex-sdk model write policy', () => {
     // Post-guard counts: the Codex list survived, the other harness still updated.
     expect(result.modelCounts).toEqual({ 'codex-sdk': 61, 'claude-sdk': 1 });
     const row = await readModelsRow(machineId);
-    expect(row!.availableModels['codex-sdk']).toEqual(STORED_CODEX);
-    expect(row!.availableModels['claude-sdk']).toEqual(['anthropic/claude-opus-5-5']);
+    expect(row['codex-sdk']).toEqual(STORED_CODEX);
+    expect(row['claude-sdk']).toEqual(['anthropic/claude-opus-5-5']);
   });
 
   test('a Codex push that omits the key also keeps the stored list', async () => {
@@ -206,7 +211,7 @@ describe('codex-sdk model write policy', () => {
 
     expect(result.modelCounts?.['codex-sdk']).toBe(61);
     const row = await readModelsRow(machineId);
-    expect(row!.availableModels['codex-sdk']).toEqual(STORED_CODEX);
+    expect(row['codex-sdk']).toEqual(STORED_CODEX);
   });
 
   test('a non-empty Codex push replaces exactly and removes the phantom id', async () => {
@@ -222,8 +227,8 @@ describe('codex-sdk model write policy', () => {
     });
 
     const row = await readModelsRow(machineId);
-    expect(row!.availableModels['codex-sdk']).toEqual(FUTURE['codex-sdk']);
-    expect(row!.availableModels['codex-sdk']).not.toContain('openai/gpt-5.4-mini');
+    expect(row['codex-sdk']).toEqual(FUTURE['codex-sdk']);
+    expect(row['codex-sdk']).not.toContain('openai/gpt-5.4-mini');
   });
 
   test('Codex is removed only when it leaves availableHarnesses', async () => {
@@ -246,7 +251,7 @@ describe('codex-sdk model write policy', () => {
     });
 
     const row = await readModelsRow(machineId);
-    expect(row!.availableModels).not.toHaveProperty('codex-sdk');
+    expect(row).not.toHaveProperty('codex-sdk');
     const served = await t.query(api.machines.getMachineModels, { sessionId, machineId });
     expect(served.availableModels).not.toHaveProperty('codex-sdk');
   });
@@ -271,7 +276,7 @@ describe('codex-sdk model write policy', () => {
     });
 
     const row = await readModelsRow(machineId);
-    expect(row!.availableModels['opencode-sdk']).toEqual([]);
+    expect(row['opencode-sdk']).toEqual([]);
   });
 
   test('a machine with no stored list gets the incoming map as-is', async () => {
@@ -293,7 +298,7 @@ describe('codex-sdk model write policy', () => {
     });
 
     const row = await readModelsRow(machineId);
-    expect(row!.availableModels).toEqual({ 'codex-sdk': [], 'claude-sdk': ['x'] });
+    expect(row).toEqual({ 'codex-sdk': [], 'claude-sdk': ['x'] });
   });
 });
 
@@ -432,16 +437,19 @@ describe('antigravity-sdk capability roundtrip', () => {
       });
 
     await refresh();
-    const first = await readModelsRow(machineId);
+    const first = await readHarnessRows(machineId);
     // Guard against a same-millisecond write hiding behind an equal updatedAt.
     await new Promise((resolve) => setTimeout(resolve, 5));
     const result = await refresh();
-    const second = await readModelsRow(machineId);
+    const second = await readHarnessRows(machineId);
 
     expect(result.modelCounts).toEqual({ 'antigravity-sdk': 1 });
-    expect(second!._id).toBe(first!._id);
-    expect(second!.updatedAt).toBe(first!.updatedAt);
-    expect(second!.availableModels).toEqual(ANTIGRAVITY_MODELS);
+    expect(second.map((row) => [row._id, row.updatedAt])).toEqual(
+      first.map((row) => [row._id, row.updatedAt])
+    );
+    expect(Object.fromEntries(second.map((row) => [row.agentHarness, row.models]))).toEqual(
+      ANTIGRAVITY_MODELS
+    );
   });
 
   test('dropping Antigravity from the snapshot removes it from both projections', async () => {

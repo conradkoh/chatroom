@@ -16,12 +16,19 @@ import { createTestSession } from '../helpers/integration';
 const NINETY_ONE_DAYS_MS = 91 * 24 * 60 * 60 * 1000;
 
 function readModelsRows(machineId: string) {
-  return t.run(async (ctx) =>
-    ctx.db
-      .query('chatroom_machineAvailableModels')
-      .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
-      .collect()
-  );
+  return t.run(async (ctx) => {
+    const [legacy, harness] = await Promise.all([
+      ctx.db
+        .query('chatroom_machineAvailableModels')
+        .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
+        .collect(),
+      ctx.db
+        .query('chatroom_machineHarnessModels')
+        .withIndex('by_machine_harness', (q) => q.eq('machineId', machineId))
+        .collect(),
+    ]);
+    return [...legacy, ...harness];
+  });
 }
 
 function readCapabilitiesRows(machineId: string) {
@@ -82,7 +89,7 @@ describe('machine available-models cleanup', () => {
     expect(await readCapabilitiesRows(machineId)).toHaveLength(0);
   });
 
-  test('orphan capabilities cleanup deletes the models row', async () => {
+  test('orphan capabilities cleanup deletes both catalogue rows', async () => {
     const machineId = 'machine-mam-cleanup-orphan';
 
     // No chatroom_machines parent: an orphan capabilities row with an old lastSeenAt.
@@ -95,6 +102,12 @@ describe('machine available-models cleanup', () => {
       await ctx.db.insert('chatroom_machineAvailableModels', {
         machineId,
         availableModels: { 'opencode-sdk': ['a/b'] },
+        updatedAt: Date.now(),
+      });
+      await ctx.db.insert('chatroom_machineHarnessModels', {
+        machineId,
+        agentHarness: 'pi-sdk',
+        models: ['pi/a'],
         updatedAt: Date.now(),
       });
     });

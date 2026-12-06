@@ -5,7 +5,18 @@ import { type AgentConfigTarget } from './resolve-agent-config-target';
 import { BACKEND_ERROR_CODES, type BackendError } from '../../../../config/errorCodes';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { QueryCtx } from '../../../../convex/_generated/server';
-import { getMachineAvailableModels } from '../machine/machine-available-models';
+import { getMachineHarnessModels } from '../machine/machine-available-models';
+
+async function readModelsForHarness(
+  ctx: QueryCtx,
+  machineId: string,
+  harness: string,
+  capabilityModels: Record<string, string[]> | undefined
+): Promise<string[]> {
+  return (
+    (await getMachineHarnessModels(ctx, machineId, harness)) ?? capabilityModels?.[harness] ?? []
+  );
+}
 
 export interface AgentModelOptions {
   chatroomId: Id<'chatroom_rooms'>;
@@ -43,13 +54,11 @@ export async function getAgentModelOptions(
       message: `Agent harness '${input.harness}' is not available on this machine. Available: ${availability.harnesses.join(', ') || 'none'}`,
     });
   }
-  // Keep the existing @deprecated fallback: capability-row models predate chatroom_machineAvailableModels.
+  // Keep the existing @deprecated capability fallback during the table transition.
   const capabilities = await ctx.db
     .query('chatroom_machineCapabilities')
     .withIndex('by_machineId', (q) => q.eq('machineId', target.machineId))
     .first();
-  const catalog =
-    (await getMachineAvailableModels(ctx, target.machineId)) ?? capabilities?.availableModels ?? {};
   const current = target.previous
     ? { agentHarness: target.previous.agentHarness, model: target.previous.model }
     : null;
@@ -61,12 +70,19 @@ export async function getAgentModelOptions(
     workspaceId: target.workspace._id,
     workingDir: target.workingDir,
     current,
-    harnesses: availability.harnesses
-      .filter((harness) => input.harness === undefined || harness === input.harness)
-      .map((harness) => ({
-        harness,
-        models: catalog[harness] ?? [],
-        isCurrent: current?.agentHarness === harness,
-      })),
+    harnesses: await Promise.all(
+      availability.harnesses
+        .filter((harness) => input.harness === undefined || harness === input.harness)
+        .map(async (harness) => ({
+          harness,
+          models: await readModelsForHarness(
+            ctx,
+            target.machineId,
+            harness,
+            capabilities?.availableModels
+          ),
+          isCurrent: current?.agentHarness === harness,
+        }))
+    ),
   };
 }

@@ -426,6 +426,19 @@ describe('machines.deleteMachine happy path', () => {
     const machines = await t.query(api.machines.getUserMachines, { sessionId });
     expect(machines.machines).toEqual([]);
     expect(await machineRow(machineId)).toBeNull();
+    const catalogueRows = await t.run(async (ctx) =>
+      Promise.all([
+        ctx.db
+          .query('chatroom_machineHarnessModels')
+          .withIndex('by_machine_harness', (q) => q.eq('machineId', machineId))
+          .collect(),
+        ctx.db
+          .query('chatroom_machineAvailableModels')
+          .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
+          .collect(),
+      ])
+    );
+    expect(catalogueRows.flat()).toHaveLength(0);
 
     const workspaces = await workspacesFor(machineId);
     expect(workspaces).toHaveLength(3);
