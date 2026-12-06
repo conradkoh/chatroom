@@ -23,13 +23,9 @@ export function getPlanRequestParagraph(): string {
 
 /** Architect-side instruction: how and when the architect publishes a plan before its handoff. */
 export function getPlanAuthoringInstruction(query: HandoffTemplateQuery): string {
-  const exampleCli = getCliInvocation({
-    surface: query.commandSurface ?? 'main',
-    convexUrl: undefined,
-  });
+  const exampleCli = getCliInvocation(undefined);
   const publishCommand = planPublishCommand({
     cli: exampleCli,
-    commandSurface: query.commandSurface,
     chatroomId: query.chatroomId,
     role: PLAN_AUTHOR_ROLE,
   });

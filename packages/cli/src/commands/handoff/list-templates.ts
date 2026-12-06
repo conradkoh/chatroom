@@ -12,8 +12,6 @@ import type { HandoffTemplatePairInput } from '@workspace/backend/prompts/cli/ha
 export interface ListTemplatesOptions extends HandoffTemplatePairInput {
   /** CLI invocation embedded in the template commands (default `chatroom`). */
   cli?: string | undefined;
-  /** Command surface the template is rendered for. Package 3 removes it. */
-  commandSurface?: 'main' | undefined;
 }
 
 export function printHandoffListTemplates(options: ListTemplatesOptions): void {

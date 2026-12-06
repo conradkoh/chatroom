@@ -557,7 +557,7 @@ export const writeArtifact = internalMutation({
  *
  * Runs as the final optional operation of the handoff write inside its own bounded
  * subtransaction: the canonical renderer produces the write-time catalogue text with
- * the original pair and command surface; a null render is stored as an explicit
+ * the original pair; a null render is stored as an explicit
  * no-template state. Callers catch; a failure here never touches the committed handoff.
  */
 export const writeGoverningTemplate = internalMutation({
@@ -569,7 +569,6 @@ export const writeGoverningTemplate = internalMutation({
     teamId: v.optional(v.string()),
     nativeIntegration: v.boolean(),
     cli: v.string(),
-    commandSurface: v.union(v.literal('main'), v.literal('breakout')),
   },
   handler: async (ctx, args): Promise<{ written: boolean }> => {
     const fromRole = normalizeChatroomRole(args.fromRole);
@@ -595,7 +594,6 @@ export const writeGoverningTemplate = internalMutation({
               // keeps the placeholder room id, matching `chatroom handoff view-template`.
               ...(args.nativeIntegration ? { chatroomId: args.chatroomId } : {}),
               cli: args.cli,
-              commandSurface: args.commandSurface,
             }
           );
 

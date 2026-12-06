@@ -27,9 +27,9 @@ const SOLO_TEAM_CONFIG = { hasBuilder: false } as const;
 
 export function getSoloGuidance(ctx: PlannerGuidanceParams): string {
   const { teamRoles, nativeIntegration } = ctx;
-  const { chatroomId, role, cli, commandSurface } = getPlannerGuidanceContext(ctx);
+  const { chatroomId, role, cli } = getPlannerGuidanceContext(ctx);
   // Placeholder examples never carry the env prefix; real commands use `cli`.
-  const exampleCli = getCliInvocation({ surface: commandSurface, convexUrl: undefined });
+  const exampleCli = getCliInvocation(undefined);
 
   return `## Solo Operating Model
 
@@ -42,16 +42,16 @@ You are an autonomous agent responsible for BOTH planning and implementing chatr
 - You communicate directly with the user (single point of contact)
 - There is no separate builder or planner. Specialist roles (\`architect\`, \`prompt-engineer\`, \`product-manager\`, \`uiux-engineer\`, \`triage\`, \`verifier\`) advise you through handoffs and do not implement
 - You hand off to the user when work is complete and every required gate has passed
-${getEntryPointCoordinationGates({ entryPointRole: 'solo', commandSurface })}
+${getEntryPointCoordinationGates({ entryPointRole: 'solo' })}
 ${getDocumentReadGuidance({ cli, chatroomId })}
 
 ${getTeamCompositionSection(teamRoles)}
 
 ${getPlannerSoloOperatingModel(nativeIntegration)}
 
-${getCoreResponsibilitiesSection(SOLO_TEAM_CONFIG, { role: 'solo', teamId: 'solo', nativeIntegration, commandSurface })}
+${getCoreResponsibilitiesSection(SOLO_TEAM_CONFIG, { role: 'solo', teamId: 'solo', nativeIntegration })}
 
-${getGroundingPublishGuidance({ cli, chatroomId, role: 'solo', commandSurface })}
+${getGroundingPublishGuidance({ cli, chatroomId, role: 'solo' })}
 
 **Coding standards audit:** When you change code, publish a \`coding-standards-audit\` document before the verifier request. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\` in the verifier request. Write exactly \`Not Applicable.\` there when you changed no code.
 

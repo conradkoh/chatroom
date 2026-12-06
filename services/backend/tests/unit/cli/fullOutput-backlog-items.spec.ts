@@ -18,7 +18,6 @@ function baseParams() {
     chatroomId: CHATROOM_ID,
     role: ROLE,
     convexUrl: 'http://127.0.0.1:3210',
-    commandSurface: 'main' as const,
     task: {
       _id: 'task-id-123',
       content: 'Can you work on this item',

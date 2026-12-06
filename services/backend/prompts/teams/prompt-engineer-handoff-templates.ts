@@ -10,10 +10,7 @@ import { getCodingStandardsAuditCitationBlock } from '../utils/coding-standards-
 
 /** Body for an entry point delegating a prompt-text design to the prompt engineer. */
 export function getEntryPointToPromptEngineerHandoffTemplate(query: HandoffTemplateQuery): string {
-  const exampleCli = getCliInvocation({
-    surface: query.commandSurface ?? 'main',
-    convexUrl: undefined,
-  });
+  const exampleCli = getCliInvocation(undefined);
   const entryPoint = query.fromRole;
 
   return `The automatically injected \`<user-message>\` is the authoritative request. Pass the agent behavior the prompt must produce, stop producing, or hand off differently. Name the roles and teams affected, with the responsibility each role owns and the context each role receives through its handoff. Include observed agent output that motivates the change; quote only the lines that carry the signal, and redact secrets as \`<REDACTED>\`. List the prompt files or symbols already suspected. List the constraints: prior decisions and the specialist decisions already accepted. Ask the prompt engineer for a prompt-change brief only: do not edit files, run builds, tests, or snapshot updates, or publish plans.
@@ -45,10 +42,7 @@ ${handoffCommand({
 
 /** Body for the prompt engineer returning its prompt-change brief to the entry role. */
 export function getPromptEngineerToEntryPointHandoffTemplate(query: HandoffTemplateQuery): string {
-  const exampleCli = getCliInvocation({
-    surface: query.commandSurface ?? 'main',
-    convexUrl: undefined,
-  });
+  const exampleCli = getCliInvocation(undefined);
   const entryPoint = query.toRole;
 
   return `${getDocumentPublishGuidance({ cli: exampleCli, chatroomId: query.chatroomId, role: 'prompt-engineer', kind: 'design' })}

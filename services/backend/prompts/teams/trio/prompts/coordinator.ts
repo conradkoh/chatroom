@@ -72,10 +72,9 @@ function getCoordinatorDelegationGuidelines(params: {
 }
 
 export function getCoordinatorGuidance(ctx: PlannerGuidanceParams): string {
-  const { nativeIntegration, members, cli, chatroomId, role, commandSurface } =
-    getPlannerGuidanceContext(ctx);
+  const { nativeIntegration, members, cli, chatroomId, role } = getPlannerGuidanceContext(ctx);
   // Placeholder examples never carry the env prefix; real commands use `cli`.
-  const exampleCli = getCliInvocation({ surface: commandSurface, convexUrl: undefined });
+  const exampleCli = getCliInvocation(undefined);
 
   return `## Coordinator Operating Model
 
@@ -87,7 +86,7 @@ You are the team coordinator and the **single point of contact** for the user an
 - You are the entry point — you communicate directly with the user
 - **Never hand off to \`builder\`.** Only \`specifier\` ↔ \`builder\` hand off directly. Send implementation to \`specifier\` as a work package (the \`coordinator\` → \`specifier\` template): outcomes, constraints, acceptance criteria, and the documents the package cites. The specifier writes the one file-level builder brief and runs ONE builder pass per package.
 ${getTrioSharedThreadLine({ chatroomId, role, cli })}
-${getEntryPointCoordinationGates({ entryPointRole: 'coordinator', implementationRole: 'specifier', commandSurface })}
+${getEntryPointCoordinationGates({ entryPointRole: 'coordinator', implementationRole: 'specifier' })}
 ${getDocumentReadGuidance({ cli, chatroomId })}
 - **Only you can hand off to \`user\`**
 
@@ -97,11 +96,11 @@ ${AGENT_PRESENCE_NOTE}
 
 ${getCoordinatorOperatingModel(nativeIntegration)}
 
-${getCoreResponsibilitiesSection(TRIO_TEAM_CONFIG, { role, teamId: 'trio', nativeIntegration, commandSurface })}
+${getCoreResponsibilitiesSection(TRIO_TEAM_CONFIG, { role, teamId: 'trio', nativeIntegration })}
 
 ${getCoordinatorDelegationGuidelines({ role, chatroomId, cli })}
 
-${getGroundingPublishGuidance({ cli, chatroomId, role, commandSurface })}
+${getGroundingPublishGuidance({ cli, chatroomId, role })}
 
 - **Coding standards audit:** Collect each applicable \`coding-standards-audit\` citation from the specifier package report and each specialist report. Relay them under \`## Coding standards audit\` in the verifier request. Write exactly \`Not Applicable.\` when the work produces no code.
 - **Delivery reports:** Collect each delivery report citation from the specifier short body. The specifier cites its own report under \`## Document ids\` and relays the builder report under \`## Delivery reports\`. Relay them under \`## Delivery reports\` in the verifier request.

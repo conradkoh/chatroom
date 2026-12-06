@@ -6,7 +6,6 @@ const BASE_PARAMS: TaskDeliveryParams = {
   chatroomId: 'room-id',
   role: 'planner',
   cli: 'CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom',
-  commandSurface: 'main' as const,
   teamId: 'duo',
   task: { _id: 'task-id', content: 'Task body' },
   message: { _id: 'msg-id', senderRole: 'user' },

@@ -6,7 +6,6 @@
  * handoff contract discovery instruction.
  */
 
-import type { CommandSurface } from '../command-surface';
 import { getHandoffTemplateDiscoveryGuidance } from './handoff-template-discovery';
 import type { TeamCompositionConfig } from './team-composition';
 
@@ -14,7 +13,6 @@ export interface CoreResponsibilitiesSectionOptions {
   role: string;
   teamId: string;
   nativeIntegration?: boolean | undefined;
-  commandSurface: CommandSurface;
 }
 
 /**
@@ -36,7 +34,6 @@ export function getCoreResponsibilitiesSection(
         teamId: options.teamId,
         role: options.role,
         nativeIntegration: options.nativeIntegration,
-        commandSurface: options.commandSurface,
       })
     : '';
 

@@ -19,7 +19,7 @@ import {
   appendCliTaskSection,
 } from '../../task-delivery/cli-task-section.js';
 import { appendTaskDeliveryHandoffSections } from '../../task-delivery/core.js';
-import { getCliInvocation, type CommandSurface } from '../command-surface';
+import { getCliInvocation } from '../command-surface';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -28,8 +28,6 @@ export interface FullCliOutputParams {
   role: string;
   /** Convex URL the render targets; the real-command invocation derives its env prefix from it. */
   convexUrl: string;
-  /** Surface the render targets (`main` or `breakout`). */
-  commandSurface: CommandSurface;
   teamId?: string | undefined;
 
   /** The task being delivered */
@@ -62,16 +60,15 @@ export interface FullCliOutputParams {
 
 // ─── Generator ────────────────────────────────────────────────────────────────
 
-/** Resolves the real-command invocation once per render from the surface. */
-function resolveCli(params: Pick<FullCliOutputParams, 'convexUrl' | 'commandSurface'>): string {
-  return getCliInvocation({ surface: params.commandSurface, convexUrl: params.convexUrl });
+/** Resolves the real-command invocation once per render. */
+function resolveCli(params: Pick<FullCliOutputParams, 'convexUrl'>): string {
+  return getCliInvocation(params.convexUrl);
 }
 
 function buildNativeTaskDeliveryOutput(params: FullCliOutputParams): string {
   const {
     chatroomId,
     role,
-    commandSurface,
     teamId,
     task,
     message,
@@ -85,7 +82,6 @@ function buildNativeTaskDeliveryOutput(params: FullCliOutputParams): string {
     chatroomId,
     role,
     cli: resolveCli(params),
-    commandSurface,
     teamId,
     task,
     message: message ? { _id: message._id, senderRole: message.senderRole } : null,
@@ -98,14 +94,7 @@ function buildNativeTaskDeliveryOutput(params: FullCliOutputParams): string {
 
 type CliSharedHandoffParams = Pick<
   FullCliOutputParams,
-  | 'chatroomId'
-  | 'role'
-  | 'commandSurface'
-  | 'teamId'
-  | 'task'
-  | 'message'
-  | 'availableHandoffTargets'
-  | 'isEntryPoint'
+  'chatroomId' | 'role' | 'teamId' | 'task' | 'message' | 'availableHandoffTargets' | 'isEntryPoint'
 > & { cli: string };
 
 function appendCliSharedHandoffSections(lines: string[], params: CliSharedHandoffParams): void {
@@ -126,7 +115,6 @@ export function generateFullCliOutput(params: FullCliOutputParams): string {
   const {
     chatroomId,
     role,
-    commandSurface,
     teamId,
     task,
     message,
@@ -147,7 +135,6 @@ export function generateFullCliOutput(params: FullCliOutputParams): string {
     chatroomId,
     role,
     cli,
-    commandSurface,
     isEntryPoint,
     task,
     message: message ? { _id: message._id, senderRole: message.senderRole } : null,
@@ -159,7 +146,6 @@ export function generateFullCliOutput(params: FullCliOutputParams): string {
     chatroomId,
     role,
     cli,
-    commandSurface,
     teamId,
     task,
     message,

@@ -58,8 +58,6 @@ export interface HandoffOptions {
   attachDocuments?: string[] | undefined;
   /** CLI invocation printed in failure hints (default `chatroom`). */
   cliInvocation?: string | undefined;
-  /** Command surface the follow-up prompt is rendered for. Package 3 removes it. */
-  commandSurface?: 'main' | undefined;
 }
 
 // ─── Domain errors ─────────────────────────────────────────────────────────
@@ -257,14 +255,7 @@ export const handoffEffect = (
     const session = yield* SessionService;
     const gateway = yield* CliGatewayService;
     const backend = yield* BackendService;
-    const {
-      role,
-      message,
-      nextRole,
-      attachFiles = [],
-      attachDocuments = [],
-      commandSurface = 'main',
-    } = options;
+    const { role, message, nextRole, attachFiles = [], attachDocuments = [] } = options;
 
     const sessionId = yield* requireSessionForChatroomEffect({ chatroomId });
     // References resolve before uploads: a bad one must download and write nothing.
@@ -313,7 +304,6 @@ export const handoffEffect = (
           nextRole,
           chatroomId,
           convexUrl,
-          commandSurface,
           supportsNativeIntegration: result.supportsNativeIntegration,
         })
       );

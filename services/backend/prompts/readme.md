@@ -46,9 +46,9 @@ import { handoffCommand } from './cli/handoff/command.js';
 import { getNextTaskCommand } from './cli/get-next-task/command.js';
 import { getCliInvocation } from './cli/command-surface.js';
 
-// Resolve the invocation once per render from the command surface:
-//   main → `chatroom` (plus the local env prefix), breakout → `chatroom breakout`.
-const cli = getCliInvocation({ surface: 'main', convexUrl: undefined }); // 'chatroom'
+// Resolve the invocation once per render:
+//   `chatroom`, plus the local Convex env prefix when the render names one.
+const cli = getCliInvocation(undefined); // 'chatroom'
 
 // Examples with placeholders (for documentation)
 handoffCommand({ cli });
@@ -69,7 +69,7 @@ handoffCommand({
 
 ## Guidelines
 
-1. **All CLI commands in prompts must use command generators** - Never hardcode command strings. Build every command with `cliCommand(cli, group, rest)` so breakout renders differ only in the invocation token
+1. **All CLI commands in prompts must use command generators** - Never hardcode command strings. Build every command with `cliCommand(cli, group, rest)` so one invocation token serves every render
 2. **Colocate command.ts with its command folder** - `cli/<command-name>/command.ts`
 3. **Types go in prompts/types/** - Shared across all command generators
 4. **Use command generators for actual prompts** - Uses real values from context

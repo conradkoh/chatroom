@@ -8,7 +8,7 @@ import { isRetiredAgentRole } from '@workspace/shared/domain/agent-role';
 import { appendVerifierGateGuidance, shouldIncludeVerifierGate } from './verifier-gate-guidance.js';
 import type { PrimaryDeliveryAttachments } from '../../src/domain/entities/message-attachments.js';
 import { inferPrimaryHandoffTarget } from '../../src/domain/handoff/infer-primary-handoff-target';
-import { cliCommand, type CommandSurface, getCliInvocation } from '../cli/command-surface';
+import { cliCommand, getCliInvocation } from '../cli/command-surface';
 import { handoffCommand } from '../cli/handoff/command';
 import { getEnforcedHandoffTargets } from '../cli/handoff-templates';
 import { formatHandoffPairLabel } from '../cli/handoff-templates/pair';
@@ -23,8 +23,6 @@ export interface TaskDeliveryParams {
   role: string;
   /** Resolved invocation for real commands; may carry the local Convex env prefix. */
   cli: string;
-  /** Surface the render targets; placeholder examples are resolved from it. */
-  commandSurface: CommandSurface;
   teamId?: string | undefined;
   task: { _id: string; content: string };
   message: { _id: string; senderRole: string } | null;
@@ -45,7 +43,6 @@ function appendPrimaryHandoffInstructions(
     chatroomId: string;
     role: string;
     cli: string;
-    commandSurface: CommandSurface;
     teamId?: string | undefined;
     primaryTarget: string;
     senderRole?: string | undefined;
@@ -66,10 +63,7 @@ function appendPrimaryHandoffInstructions(
   );
   lines.push('```', '');
   lines.push(buildPrimaryHandoffBodyGuidance(params));
-  lines.push(
-    '',
-    getSingleHandoffNote(getCliInvocation({ surface: params.commandSurface, convexUrl: undefined }))
-  );
+  lines.push('', getSingleHandoffNote(getCliInvocation(undefined)));
 }
 
 const LAST_TOOL_CALL_SENTENCE =
@@ -107,23 +101,13 @@ function appendTaskDeliveryNextSteps(
     | 'chatroomId'
     | 'role'
     | 'cli'
-    | 'commandSurface'
     | 'teamId'
     | 'message'
     | 'availableHandoffTargets'
     | 'isEntryPoint'
   >
 ): void {
-  const {
-    chatroomId,
-    role,
-    cli,
-    commandSurface,
-    teamId,
-    message,
-    availableHandoffTargets,
-    isEntryPoint,
-  } = params;
+  const { chatroomId, role, cli, teamId, message, availableHandoffTargets, isEntryPoint } = params;
   const senderRole = getTaskSenderRole(message);
   const enforcedTargets = getEnforcedHandoffTargets(teamId, role);
   const primaryTarget = inferPrimaryHandoffTarget({
@@ -142,7 +126,6 @@ function appendTaskDeliveryNextSteps(
       chatroomId,
       role,
       cli,
-      commandSurface,
       teamId,
       primaryTarget,
       senderRole,
@@ -154,7 +137,7 @@ function appendTaskDeliveryNextSteps(
   lines.push(
     '2. **When complete, you MUST run a handoff command from `<handoffs>` below as your final action this turn. Run handoff last, then end your turn immediately — no further tool calls after handoff.**',
     '',
-    getSingleHandoffNote(getCliInvocation({ surface: commandSurface, convexUrl: undefined })),
+    getSingleHandoffNote(getCliInvocation(undefined)),
     '',
     '</next-steps>'
   );
@@ -198,7 +181,6 @@ export function appendTaskDeliveryHandoffSections(
     | 'chatroomId'
     | 'role'
     | 'cli'
-    | 'commandSurface'
     | 'teamId'
     | 'message'
     | 'availableHandoffTargets'
@@ -221,7 +203,7 @@ export function appendTaskDeliveryHandoffSections(
         activeHandoffTargets.find((target) => target.trim().toLowerCase() === 'builder') ??
         activeHandoffTargets.find((target) => target.trim().toLowerCase() === 'specifier') ??
         null,
-      cli: getCliInvocation({ surface: params.commandSurface, convexUrl: undefined }),
+      cli: getCliInvocation(undefined),
     });
   }
 
@@ -231,7 +213,6 @@ export function appendTaskDeliveryHandoffSections(
     role: params.role,
     chatroomId: params.chatroomId,
     cli: params.cli,
-    commandSurface: params.commandSurface,
   });
   appendTaskDeliveryHandoffTargets(lines, activeParams);
 }

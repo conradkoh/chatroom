@@ -16,10 +16,7 @@ import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
 
 /** Body for an entry-point role (planner, solo, or coordinator) delegating a product specification to the product manager. */
 export function getEntryPointToProductManagerHandoffTemplate(query: HandoffTemplateQuery): string {
-  const exampleCli = getCliInvocation({
-    surface: query.commandSurface ?? 'main',
-    convexUrl: undefined,
-  });
+  const exampleCli = getCliInvocation(undefined);
   const entryPoint = query.fromRole;
 
   return `The automatically injected \`<user-message>\` is the authoritative request. Pass the feature request in the user's words, the problem it solves, and who it is for. Include any constraints or decisions already made, and the areas of the app it likely touches. List the domain nouns the product manager must check for existing equivalents in the repository. Ask the product manager for a specification only: do not edit files, implement code, or design the technical architecture.
@@ -77,10 +74,7 @@ function renderPrdSections(cli: string, entryPoint: string): string {
 
 /** Body for the product manager returning its specification to the entry-point role. */
 export function getProductManagerToEntryPointHandoffTemplate(query: HandoffTemplateQuery): string {
-  const exampleCli = getCliInvocation({
-    surface: query.commandSurface ?? 'main',
-    convexUrl: undefined,
-  });
+  const exampleCli = getCliInvocation(undefined);
   const entryPoint = query.toRole;
 
   return `${getDocumentPublishGuidance({ cli: exampleCli, chatroomId: query.chatroomId, role: 'product-manager', kind: 'prd' })}

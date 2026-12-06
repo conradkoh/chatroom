@@ -32,7 +32,6 @@ function getGuidance(role: string, nativeIntegration: boolean): string {
       teamName: 'Trio',
       teamId: 'trio',
       convexUrl: CONVEX_URL,
-      commandSurface: 'main' as const,
       chatroomId: CHATROOM_ID,
       nativeIntegration,
     })
@@ -226,7 +225,6 @@ describe('handoff budget team isolation', () => {
             teamName: teamId === 'duo' ? 'Duo' : 'Solo',
             teamId,
             convexUrl: CONVEX_URL,
-            commandSurface: 'main' as const,
             chatroomId: CHATROOM_ID,
             nativeIntegration,
           })

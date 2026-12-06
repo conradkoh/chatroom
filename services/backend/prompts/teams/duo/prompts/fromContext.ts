@@ -22,7 +22,6 @@ export function toDuoBuilderParams(
     teamRoles: ctx.teamRoles,
     isEntryPoint: ctx.isEntryPoint,
     convexUrl: ctx.convexUrl,
-    commandSurface: ctx.commandSurface,
     nativeIntegration: ctx.nativeIntegration,
   };
 }
@@ -33,7 +32,6 @@ export function toDuoPlannerParams(ctx: SelectorContext): PlannerGuidanceParams 
     teamRoles: ctx.teamRoles,
     isEntryPoint: ctx.isEntryPoint,
     convexUrl: ctx.convexUrl,
-    commandSurface: ctx.commandSurface,
     chatroomId: ctx.chatroomId,
     nativeIntegration: ctx.nativeIntegration,
   };

@@ -34,10 +34,10 @@ import {
  * `../sections/` directly with their hardcoded team config.
  */
 export function getPlannerGuidance(params: PlannerGuidanceParams): string {
-  const { convexUrl, teamRoles, chatroomId, role, nativeIntegration, commandSurface } = params;
+  const { convexUrl, teamRoles, chatroomId, role, nativeIntegration } = params;
   // Real commands (with the room id) carry the env prefix; placeholder examples do not.
-  const cli = getCliInvocation({ surface: commandSurface, convexUrl });
-  const exampleCli = getCliInvocation({ surface: commandSurface, convexUrl: undefined });
+  const cli = getCliInvocation(convexUrl);
+  const exampleCli = getCliInvocation(undefined);
 
   // teamRoles is configured composition — not live agent presence
   const members = teamRoles;
@@ -59,7 +59,7 @@ ${getTeamCompositionSection(members)}
 
 ${getOperatingModelSection(teamConfig, nativeIntegration)}
 
-${getCoreResponsibilitiesSection(teamConfig, { role, teamId: guidanceTeamId, nativeIntegration, commandSurface })}
+${getCoreResponsibilitiesSection(teamConfig, { role, teamId: guidanceTeamId, nativeIntegration })}
 
 ${getDelegationAndDecompositionSection(teamConfig)}
 

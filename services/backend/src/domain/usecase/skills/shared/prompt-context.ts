@@ -26,7 +26,7 @@ function safeRef(value: string | undefined): string | undefined {
 export function resolveSkillPromptRefs(ctx: SkillPromptContext): ResolvedSkillPromptRefs {
   return {
     cli: ctx.cli,
-    exampleCli: getCliInvocation({ surface: ctx.commandSurface ?? 'main', convexUrl: undefined }),
+    exampleCli: getCliInvocation(undefined),
     chatroomId: safeRef(ctx.chatroomId) ?? '<id>',
     role: safeRef(ctx.role) ?? '<role>',
   };

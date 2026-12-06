@@ -39,7 +39,7 @@ function renderAttachments(
       attachedTasks: input.attachedTasks,
       attachedMessages: input.attachedMessages,
     },
-    // Backlog examples name the surface the command was run under.
+    // Backlog examples name the invocation the command was run under.
     { chatroomId, role, cli: input.cli, mode: 'task-read' }
   );
 }

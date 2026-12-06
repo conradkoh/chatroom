@@ -32,10 +32,9 @@ import { getEntryPointCoordinationGates } from '../../entry-point-coordination-g
 const DUO_TEAM_CONFIG = { hasBuilder: true } as const;
 
 export function getPlannerGuidance(ctx: PlannerGuidanceParams): string {
-  const { nativeIntegration, members, cli, chatroomId, role, commandSurface } =
-    getPlannerGuidanceContext(ctx);
+  const { nativeIntegration, members, cli, chatroomId, role } = getPlannerGuidanceContext(ctx);
   // Placeholder examples never carry the env prefix; real commands use `cli`.
-  const exampleCli = getCliInvocation({ surface: commandSurface, convexUrl: undefined });
+  const exampleCli = getCliInvocation(undefined);
 
   const operatingModelGuidance = getPlannerPlusBuilderOperatingModel(nativeIntegration);
 
@@ -49,7 +48,7 @@ You are the team coordinator and the **single point of contact** for the user.
 - You are the entry point — you communicate directly with the user
 - You coordinate with the builder for implementation tasks
 - You are ultimately accountable for all work quality
-${getEntryPointCoordinationGates({ entryPointRole: 'planner', implementationRole: 'builder', commandSurface })}
+${getEntryPointCoordinationGates({ entryPointRole: 'planner', implementationRole: 'builder' })}
 ${getDocumentReadGuidance({ cli, chatroomId })}
 - **Only you can hand off to \`user\`**
 
@@ -57,7 +56,7 @@ ${getTeamCompositionSection(members)}
 
 ${operatingModelGuidance}
 
-${getCoreResponsibilitiesSection(DUO_TEAM_CONFIG, { role, teamId: 'duo', nativeIntegration, commandSurface })}
+${getCoreResponsibilitiesSection(DUO_TEAM_CONFIG, { role, teamId: 'duo', nativeIntegration })}
 
 ${getDelegationAndDecompositionSection(DUO_TEAM_CONFIG)}
 
@@ -67,7 +66,7 @@ ${getDelegationGuidelinesSection(DUO_TEAM_CONFIG, {
   role,
 })}
 
-${getGroundingPublishGuidance({ cli, chatroomId, role, commandSurface })}
+${getGroundingPublishGuidance({ cli, chatroomId, role })}
 
 **Coding standards audit:** Publish a \`coding-standards-audit\` document before code briefs. Cite \`<documentId>@<version>\` under \`## Coding standards audit\` in brief and verifier request. Use \`Not Applicable.\` if no code.
 

@@ -1,4 +1,4 @@
-import { cliCommand, type CommandSurface, getCliInvocation } from '../cli/command-surface';
+import { cliCommand, getCliInvocation } from '../cli/command-surface';
 import { getCodingStandardsAuditCitationBlock } from '../utils/coding-standards-audit';
 import { getFileReferenceGuidanceComment } from '../utils/file-reference-guidance';
 import { getDelegationBriefIntro } from '../utils/handoff-section-guidance';
@@ -16,8 +16,6 @@ export interface BuilderDelegationBriefOptions {
    * `focused | round-final`. Default false keeps duo output byte-identical.
    */
   singlePass?: boolean;
-  /** Surface for the placeholder skill example, which never carries the env prefix (default `main`). */
-  commandSurface?: CommandSurface | undefined;
 }
 
 interface BriefVariantFragments {
@@ -93,8 +91,8 @@ function getBriefVariantFragments(
 
 /** Returns the markdown delegation-brief template body. */
 export function getBuilderDelegationBriefTemplate(options: BuilderDelegationBriefOptions): string {
-  const { delegatorRole, gatesOwner, singlePass = false, commandSurface = 'main' } = options;
-  const exampleCli = getCliInvocation({ surface: commandSurface, convexUrl: undefined });
+  const { delegatorRole, gatesOwner, singlePass = false } = options;
+  const exampleCli = getCliInvocation(undefined);
 
   /** Trio's single pass must not imply multiple slices; duo keeps "slice". */
   const unit = singlePass ? 'work package' : 'slice';

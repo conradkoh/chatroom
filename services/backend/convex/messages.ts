@@ -31,7 +31,6 @@ import { getCliInvocation } from '../prompts/cli/command-surface';
 import { getEnforcedHandoffTargets } from '../prompts/cli/handoff-templates';
 import { getConfig } from '../prompts/config/index';
 import type { AgentHarness } from '../src/domain/entities/agent';
-import { resolveCommandSurface } from '../src/domain/entities/breakout-room';
 import { isNativeHarness } from '../src/domain/entities/harness/types';
 import type { Message } from '../src/domain/entities/message';
 import { isActiveParticipant } from '../src/domain/entities/participant';
@@ -385,7 +384,7 @@ async function _sendMessageHandler(
 
     await captureGoverningTemplate(ctx, {
       chatroomId: args.chatroomId,
-      chatroom,
+      teamId: chatroom.teamId,
       messageId,
       fromRole: args.senderRole,
       targetRole: assignedTo,
@@ -577,7 +576,7 @@ async function captureGoverningTemplate(
   ctx: MutationCtx,
   input: {
     chatroomId: Id<'chatroom_rooms'>;
-    chatroom: Doc<'chatroom_rooms'>;
+    teamId?: string | undefined;
     messageId: Id<'chatroom_messages'>;
     fromRole: string;
     targetRole: string;
@@ -595,7 +594,6 @@ async function captureGoverningTemplate(
       return;
     }
 
-    const commandSurface = resolveCommandSurface(input.chatroom);
     await ctx.runMutation(
       internal.promptRecords.writeGoverningTemplate,
       {
@@ -603,13 +601,9 @@ async function captureGoverningTemplate(
         messageId: input.messageId,
         fromRole: input.fromRole,
         targetRole: input.targetRole,
-        ...(input.chatroom.teamId !== undefined ? { teamId: input.chatroom.teamId } : {}),
+        ...(input.teamId !== undefined ? { teamId: input.teamId } : {}),
         nativeIntegration: isNativeHarness(input.senderHarness),
-        cli: getCliInvocation({
-          surface: commandSurface,
-          convexUrl: config.getConvexURLWithFallback(undefined),
-        }),
-        commandSurface,
+        cli: getCliInvocation(config.getConvexURLWithFallback(undefined)),
       },
       { transactionLimits: PROMPT_TEMPLATE_CAPTURE_LIMITS }
     );
@@ -1031,7 +1025,7 @@ export async function runHandoffHandler(
 
     await captureGoverningTemplate(ctx, {
       chatroomId: args.chatroomId,
-      chatroom,
+      teamId: chatroom.teamId,
       messageId,
       fromRole: args.senderRole,
       targetRole: args.targetRole,
@@ -1489,7 +1483,6 @@ export const getInitPrompt = query({
       teamRoles: chatroom.teamRoles || [],
       teamEntryPoint: chatroom.teamEntryPoint,
       convexUrl: config.getConvexURLWithFallback(args.convexUrl),
-      commandSurface: resolveCommandSurface(chatroom),
       agentType: (existingAgentRequest?.agentType ?? 'unset') as 'remote' | 'custom' | 'unset',
       agentHarness: existingAgentRequest?.agentHarness,
       activatedSkills,
@@ -1534,12 +1527,7 @@ export const getTaskDeliveryPrompt = query({
   },
   handler: async (ctx, args): Promise<TaskDeliveryPromptResponse> => {
     // Validate session and check chatroom access
-    const { chatroom } = await requireChatroomAccess(
-      ctx,
-      args.sessionId,
-      args.chatroomId,
-      'shared'
-    );
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
 
     return buildTaskDeliveryPrompt(ctx, {
       chatroomId: args.chatroomId,
@@ -1547,7 +1535,6 @@ export const getTaskDeliveryPrompt = query({
       taskId: args.taskId,
       messageId: args.messageId,
       convexUrl: args.convexUrl,
-      commandSurface: resolveCommandSurface(chatroom),
     });
   },
 });

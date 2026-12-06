@@ -14,11 +14,8 @@ import {
 } from '../stdin-heredoc';
 
 /** Body placeholder naming the view-template command; an example, so it never carries the env prefix. */
-function planBodyPlaceholder(params: PlanPublishParams): string {
-  const exampleCli = getCliInvocation({
-    surface: params.commandSurface ?? 'main',
-    convexUrl: undefined,
-  });
+function planBodyPlaceholder(): string {
+  const exampleCli = getCliInvocation(undefined);
   return `[Your plan markdown here — paste the filled template from \`${cliCommand(exampleCli, 'plan', 'view-template')}\`]`;
 }
 
@@ -45,14 +42,9 @@ export function planPublishCommand(params: PlanPublishParams): string {
     'plan',
     `publish --chatroom-id="${chatroomId}" --role="${role}"`
   );
-  return formatStdinHeredocCommand(
-    commandPrefix,
-    PLAN_STDIN_DELIMITER,
-    planBodyPlaceholder(params),
-    {
-      messageMarker: HANDOFF_MESSAGE_MARKER,
-    }
-  );
+  return formatStdinHeredocCommand(commandPrefix, PLAN_STDIN_DELIMITER, planBodyPlaceholder(), {
+    messageMarker: HANDOFF_MESSAGE_MARKER,
+  });
 }
 
 export function planReadCommand(params: PlanReadParams): string {

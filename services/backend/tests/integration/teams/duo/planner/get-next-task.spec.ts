@@ -16,7 +16,6 @@ const BASE_PARAMS = {
   chatroomId: 'test-chatroom-id',
   role: 'planner',
   convexUrl: 'http://127.0.0.1:3210',
-  commandSurface: 'main' as const,
   teamId: 'duo',
   task: {
     _id: 'test-task-id',

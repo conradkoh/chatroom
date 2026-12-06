@@ -80,7 +80,6 @@ describe('product-manager guidance snapshots', () => {
       isEntryPoint: false,
       convexUrl: 'http://127.0.0.1:3210',
       cli: 'chatroom',
-      commandSurface: 'main' as const,
       agentType: 'unset',
     };
 

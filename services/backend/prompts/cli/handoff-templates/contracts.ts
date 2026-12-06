@@ -12,8 +12,6 @@ import { CHATROOM_ROLE_USER, type ChatroomUserRole } from '@workspace/shared/dom
 import type { TeamPresetId } from '@workspace/shared/domain/team-kind';
 import { TEAM_PRESETS } from '@workspace/shared/domain/team-presets';
 
-import type { CommandSurface } from '../command-surface';
-
 /** Query handed to a handoff template getter (compat shape used by all getters). */
 export interface HandoffTemplateQuery {
   fromRole: string;
@@ -24,8 +22,6 @@ export interface HandoffTemplateQuery {
   role?: string | undefined;
   /** Resolved invocation for real commands; may carry the local Convex env prefix. */
   cli?: string | undefined;
-  /** Surface for placeholder examples, which never carry the env prefix (default `main`). */
-  commandSurface?: CommandSurface | undefined;
 }
 
 export type HandoffTemplateGetter = (query: HandoffTemplateQuery) => string | null;

@@ -7,8 +7,8 @@ import { documentPublishCommand, documentReadCommand, documentReviseCommand } fr
 
 /**
  * The one precedence statement every prompt that resolves a conflict renders.
- * `cli` is the invocation the revise example uses, so a breakout render names
- * `chatroom breakout document revise` like every other emitted command.
+ * `cli` is the invocation the revise example uses, so the example always names
+ * the same `chatroom` token as every other emitted command.
  */
 export function getDocumentPrecedenceLine(cli: string): string {
   return `Precedence is by kind, never by prose: user message > \`prd\` > plan > \`design\` | \`ux-design\` > the package scope. \`research\` is evidence, never authority. \`coding-standards-audit\` is evidence, never authority. \`review\` findings report defects and create no requirement. A \`note\` is a record, never an authority: it decides no scope, design, or requirement. A lower-authority document that must contradict a higher one records the conflict in its own decisions section. The coordinator then asks the higher-authority owner for a revision with \`${cliCommand(cli, 'document', 'revise')}\`.`;

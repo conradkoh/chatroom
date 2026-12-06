@@ -106,10 +106,9 @@ function getSpecifierDocuments(params: {
 }
 
 export function getSpecifierGuidance(ctx: PlannerGuidanceParams): string {
-  const { nativeIntegration, cli, chatroomId, role, commandSurface } =
-    getPlannerGuidanceContext(ctx);
+  const { nativeIntegration, cli, chatroomId, role } = getPlannerGuidanceContext(ctx);
   // Placeholder examples never carry the env prefix; real commands use `cli`.
-  const exampleCli = getCliInvocation({ surface: commandSurface, convexUrl: undefined });
+  const exampleCli = getCliInvocation(undefined);
   const cmd = buildCmdHelper(
     cli,
     chatroomId ? `"${chatroomId}"` : '<id>',
@@ -134,7 +133,7 @@ ${getSpecifierOperatingModel()}
 
 ${getSpecifierHandoffRules(exampleCli, nativeIntegration)}
 
-${getHandoffTemplateDiscoveryGuidance({ teamId: 'trio', role, nativeIntegration, commandSurface })}
+${getHandoffTemplateDiscoveryGuidance({ teamId: 'trio', role, nativeIntegration })}
 
 **Brief Guidelines:**
 

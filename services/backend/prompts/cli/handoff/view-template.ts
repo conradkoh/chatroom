@@ -7,7 +7,6 @@
  * rendered template.
  */
 
-import type { CommandSurface } from '../command-surface';
 import { renderHandoffTemplate, resolveHandoffTemplateSelection } from '../handoff-templates';
 import {
   HandoffTemplatePairError,
@@ -18,8 +17,6 @@ import {
 export interface ViewHandoffTemplateParams extends HandoffTemplatePairInput {
   nativeIntegration?: boolean | undefined;
   cli?: string | undefined;
-  /** Surface for placeholder examples (default `main`). */
-  commandSurface?: CommandSurface | undefined;
 }
 
 export function viewHandoffTemplate(params: ViewHandoffTemplateParams): string {
@@ -27,7 +24,6 @@ export function viewHandoffTemplate(params: ViewHandoffTemplateParams): string {
   const template = renderHandoffTemplate(pair, {
     nativeIntegration: params.nativeIntegration ?? true,
     cli: params.cli,
-    commandSurface: params.commandSurface,
   });
   if (!template) {
     throw new HandoffTemplatePairError('UNKNOWN_PAIR', unrenderablePairMessage(pair));

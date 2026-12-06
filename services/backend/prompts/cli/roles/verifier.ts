@@ -6,7 +6,7 @@ import {
 } from '../../teams/verifier-handoff-templates';
 import { messagesDownloadCommand, messagesPagesCommand } from '../../utils/proof-of-verification';
 import { getUserReplyTemplate } from '../../utils/user-reply-template';
-import { cliCommand, type CommandSurface } from '../command-surface';
+import { cliCommand } from '../command-surface';
 import { documentReadCommand } from '../document/command';
 import { getDocumentPublishGuidance } from '../document/guidance';
 import { getInterRoleHandoffRule } from '../sections';
@@ -17,8 +17,6 @@ export type VerifierGuidanceParams = {
   recipientRole: string;
   /** Example invocation for placeholder commands; never carries the env prefix. */
   cli: string;
-  /** Surface the example invocation was resolved from. */
-  commandSurface: CommandSurface;
 };
 
 const [ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE] = VERIFIER_VERDICTS;
@@ -72,7 +70,6 @@ ${getUserReplyTemplate({
   toRole: 'user',
   role: 'verifier',
   cli: params.cli,
-  commandSurface: params.commandSurface,
 })}`;
 
   return `${guidance}\n\n${auditTemplateSection}`;

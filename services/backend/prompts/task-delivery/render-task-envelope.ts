@@ -7,7 +7,7 @@ import type { PrimaryDeliveryAttachments } from '../../src/domain/entities/messa
 import { serializeMessage } from '../../src/domain/usecase/message/serialize-message.js';
 import { renderDeliveryAttachmentsBlock } from '../attachments/render-delivery-attachments.js';
 import { escapeXmlAttribute, escapeXmlText } from '../attachments/xml.js';
-import { getCliInvocation, type CommandSurface } from '../cli/command-surface';
+import { getCliInvocation } from '../cli/command-surface';
 
 export interface TaskEnvelopeParams {
   task: { _id: string; content: string };
@@ -15,7 +15,6 @@ export interface TaskEnvelopeParams {
   chatroomId: string;
   role: string;
   /** Surface the placeholder backlog examples resolve from; they never carry the env prefix. */
-  commandSurface: CommandSurface;
   isEntryPoint: boolean;
   sourceAttachments?: PrimaryDeliveryAttachments | undefined;
   deliveryMode: 'cli' | 'native';
@@ -69,7 +68,7 @@ export function renderTaskEnvelopeLines(params: TaskEnvelopeParams): string[] {
     ...renderDeliveryAttachmentsBlock(params.sourceAttachments ?? {}, {
       chatroomId: params.chatroomId,
       role: params.role,
-      cli: getCliInvocation({ surface: params.commandSurface, convexUrl: undefined }),
+      cli: getCliInvocation(undefined),
       mode: params.deliveryMode,
     })
   );

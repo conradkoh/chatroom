@@ -9,10 +9,7 @@ import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
 
 /** Body for a planner delegating a code review to the reviewer. */
 export function getEntryPointToReviewerHandoffTemplate(query: HandoffTemplateQuery): string {
-  const exampleCli = getCliInvocation({
-    surface: query.commandSurface ?? 'main',
-    convexUrl: undefined,
-  });
+  const exampleCli = getCliInvocation(undefined);
   const entryPoint = query.fromRole;
 
   return `Pass the review target and the review focus. State the exact commit range, branch, pull request, or file list to inspect. Give the focus areas (for example security, correctness, or test quality), and any known context or constraints. Name the spec the change must satisfy (the user's request, an issue, or a specification document in the repository). Write \`no spec available\` when there is none. Ask the reviewer for a report only: do not edit files, run builds or tests, or implement fixes.
@@ -40,10 +37,7 @@ ${handoffCommand({
 
 /** Body for the reviewer returning its issue report to the entry role. */
 export function getReviewerToEntryPointHandoffTemplate(query: HandoffTemplateQuery): string {
-  const exampleCli = getCliInvocation({
-    surface: query.commandSurface ?? 'main',
-    convexUrl: undefined,
-  });
+  const exampleCli = getCliInvocation(undefined);
   const entryPoint = query.toRole;
 
   return `${getDocumentPublishGuidance({ cli: exampleCli, chatroomId: query.chatroomId, role: 'reviewer', kind: 'review' })}
