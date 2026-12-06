@@ -1148,15 +1148,15 @@ Edge case X
       expect(screen.queryByTestId('timeline-sender-agent')).not.toBeInTheDocument();
     });
 
-    it('shows the agent line in the collapsed bar meta with the bar budgets, hidden below sm', () => {
+    it('shows the agent line in the collapsed bar meta with the bar budgets', () => {
       render(<TimelineTeamMessage message={SNAPSHOT_HANDOFF} chatroomId="room-1" collapsible />);
 
       const chip = chipIn(screen.getByTestId('timeline-handoff-meta')) as HTMLElement;
       expectSnapshotChip(chip);
       expect(chip).toHaveAttribute('data-placement', 'bar');
-      expect(chip).toHaveClass('max-sm:hidden', 'sm:max-w-[44ch]', 'md:max-w-[56ch]');
+      expect(chip).toHaveClass('sm:max-w-[44ch]', 'md:max-w-[56ch]');
       expect(within(chip).getByTestId('timeline-sender-agent-harness')).toHaveClass(
-        'sm:max-w-[12ch]',
+        'max-w-[12ch]',
         'md:max-w-[16ch]'
       );
       expect(within(chip).getByTestId('timeline-sender-agent-model')).toHaveClass('max-w-full');

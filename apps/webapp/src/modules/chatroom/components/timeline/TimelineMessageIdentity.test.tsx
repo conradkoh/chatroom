@@ -188,7 +188,11 @@ describe('TimelineSenderAgentLine', () => {
 
     const element = screen.getByTestId('timeline-sender-agent');
     expect(element).toHaveAttribute('data-placement', 'bar');
-    expect(element).toHaveClass('sm:max-w-[44ch]', 'md:max-w-[56ch]', 'max-sm:hidden');
+    expect(element).toHaveClass('sm:max-w-[44ch]', 'md:max-w-[56ch]');
+    expect(screen.getByTestId('timeline-sender-agent-harness')).toHaveClass(
+      'max-w-[12ch]',
+      'md:max-w-[16ch]'
+    );
     expect(screen.getByTestId('timeline-sender-agent-model')).toHaveClass('max-w-full');
   });
 
