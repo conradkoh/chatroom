@@ -738,8 +738,14 @@ describe('agents.getAgentModelOptions', () => {
       const models = await ctx.db
         .query('chatroom_machineAvailableModels')
         .withIndex('by_machineId', (q) => q.eq('machineId', seeded.machineId))
-        .first();
-      if (models) await ctx.db.delete('chatroom_machineAvailableModels', models._id);
+        .collect();
+      for (const row of models) await ctx.db.delete('chatroom_machineAvailableModels', row._id);
+      const harnessModels = await ctx.db
+        .query('chatroom_machineHarnessModels')
+        .withIndex('by_machine_harness', (q) => q.eq('machineId', seeded.machineId))
+        .collect();
+      for (const row of harnessModels)
+        await ctx.db.delete('chatroom_machineHarnessModels', row._id);
       const capabilities = await ctx.db
         .query('chatroom_machineCapabilities')
         .withIndex('by_machineId', (q) => q.eq('machineId', seeded.machineId))

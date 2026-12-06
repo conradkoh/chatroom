@@ -18,12 +18,9 @@ import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
 import { isAgentHarness, type AgentHarness } from '../../entities/agent';
 import { assertBreakoutAgentTarget } from '../breakout/assert-breakout-agent-target';
-import { getMachineAvailableModels } from '../machine/machine-available-models';
+import { getMachineHarnessModels } from '../machine/machine-available-models';
 
 type DbCtx = QueryCtx | MutationCtx;
-
-/** A machine's model catalogue: harness → model ids. `null` means "none stored". */
-export type MachineModelCatalogue = Record<string, string[]> | null;
 
 /** Backend-owned reasons a workspace role cannot be configured or started. */
 export type AgentConfigReasonCode =
@@ -193,8 +190,8 @@ export async function validateProposedWorkspaceAgentConfig(
     requestedBy: Id<'users'>;
     machine?: Doc<'chatroom_machines'> | null | undefined;
     availability?: HarnessAvailability | undefined;
-    /** Preloaded catalogue for `target.machineId`. `undefined` means "read it here". */
-    availableModels?: MachineModelCatalogue | undefined;
+    /** Preloaded list for `proposed.agentHarness` on `target.machineId`. `undefined` means "read it here". */
+    harnessModels?: string[] | null | undefined;
   }
 ): Promise<ProposedWorkspaceConfig> {
   const { target } = input;
@@ -246,11 +243,10 @@ export async function validateProposedWorkspaceAgentConfig(
     return proposedFailure('favourite_invalid', message);
   }
 
-  const available =
-    input.availableModels !== undefined
-      ? input.availableModels
-      : await readAvailableModels(ctx, target.machineId);
-  const models = available?.[harness];
+  const models =
+    input.harnessModels !== undefined
+      ? input.harnessModels
+      : await readHarnessModels(ctx, target.machineId, harness);
   if (models && models.length > 0 && !models.includes(model)) {
     return proposedFailure(
       'favourite_model_unavailable',
@@ -279,8 +275,8 @@ export async function resolveWorkspaceAgentConfig(
   input: ResolveSavedWorkspaceConfigInput & {
     favourite?: FavoriteConfig | null;
     availability?: HarnessAvailability | undefined;
-    /** Preloaded catalogue for `target.machineId`. `undefined` means "read it here". */
-    availableModels?: MachineModelCatalogue | undefined;
+    /** Preloaded list for `proposed.agentHarness` on `target.machineId`. `undefined` means "read it here". */
+    harnessModels?: string[] | null | undefined;
   }
 ): Promise<{ saved: SavedWorkspaceConfig; proposed: ProposedWorkspaceConfig | null }> {
   const saved = await resolveSavedWorkspaceAgentConfig(ctx, input);
@@ -291,7 +287,7 @@ export async function resolveWorkspaceAgentConfig(
     requestedBy: input.requestedBy,
     machine: input.machine,
     availability: input.availability,
-    availableModels: input.availableModels,
+    harnessModels: input.harnessModels,
   });
   return { saved, proposed };
 }
@@ -316,16 +312,17 @@ async function findMachine(
   );
 }
 
-/** The discovered catalogue, with the deprecated capability list as the fallback. */
-export async function readAvailableModels(
+/** One harness's discovered list, with the deprecated capability list as the fallback. */
+export async function readHarnessModels(
   ctx: DbCtx,
-  machineId: string
-): Promise<MachineModelCatalogue> {
-  const discovered = await getMachineAvailableModels(ctx, machineId);
+  machineId: string,
+  harness: string
+): Promise<string[] | null> {
+  const discovered = await getMachineHarnessModels(ctx, machineId, harness);
   if (discovered) return discovered;
   const capabilities = await ctx.db
     .query('chatroom_machineCapabilities')
     .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
     .first();
-  return capabilities?.availableModels ?? null;
+  return capabilities?.availableModels?.[harness] ?? null;
 }

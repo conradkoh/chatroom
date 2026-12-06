@@ -2,7 +2,7 @@
  * Read-trace regression for `agents.getAgentFavoritePlan` bandwidth.
  *
  * Calls the plan use case through a recording `db` wrapper, which is the read
- * seam. The tests check that start mode reads each machine catalogue once and
+ * seam. The tests check that start mode reads one harness row for each machine and
  * that apply mode reads neither status rows nor model catalogues.
  */
 
@@ -108,26 +108,40 @@ describe('getAgentFavoritePlan read trace', () => {
     ];
     const rowA = {
       machineId: machineA,
-      availableModels: { 'opencode-sdk': catalogueA },
+      agentHarness: 'opencode-sdk',
+      models: catalogueA,
       updatedAt: Date.now(),
     };
     const rowB = {
       machineId: machineB,
-      availableModels: { 'opencode-sdk': catalogueB },
+      agentHarness: 'opencode-sdk',
+      models: catalogueB,
+      updatedAt: Date.now(),
+    };
+    const piRowA = {
+      machineId: machineA,
+      agentHarness: 'pi-sdk',
+      models: Array.from({ length: 20_000 }, (_, i) => `pi/${i}`),
       updatedAt: Date.now(),
     };
     await t.run(async (ctx) => {
       for (const machineId of [machineA, machineB]) {
         const stored = await ctx.db
+          .query('chatroom_machineHarnessModels')
+          .withIndex('by_machine_harness', (q) => q.eq('machineId', machineId))
+          .collect();
+        for (const row of stored) {
+          await ctx.db.delete('chatroom_machineHarnessModels', row._id);
+        }
+        const legacy = await ctx.db
           .query('chatroom_machineAvailableModels')
           .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
           .collect();
-        for (const row of stored) {
-          await ctx.db.delete('chatroom_machineAvailableModels', row._id);
-        }
+        for (const row of legacy) await ctx.db.delete('chatroom_machineAvailableModels', row._id);
       }
-      await ctx.db.insert('chatroom_machineAvailableModels', rowA);
-      await ctx.db.insert('chatroom_machineAvailableModels', rowB);
+      await ctx.db.insert('chatroom_machineHarnessModels', rowA);
+      await ctx.db.insert('chatroom_machineHarnessModels', rowB);
+      await ctx.db.insert('chatroom_machineHarnessModels', piRowA);
     });
     const room = await t.run((ctx) => ctx.db.get('chatroom_rooms', chatroomId));
 
@@ -172,10 +186,14 @@ describe('getAgentFavoritePlan read trace', () => {
     };
 
     const { plan, stats } = await tracePlan('start');
-    expect(stats.queries['chatroom_machineAvailableModels']).toBe(2);
-    expect(stats.bytes['chatroom_machineAvailableModels']).toBeLessThanOrEqual(
+    expect(stats.queries['chatroom_machineHarnessModels']).toBe(2);
+    expect(stats.bytes['chatroom_machineHarnessModels']).toBeLessThanOrEqual(
       JSON.stringify([rowA, rowB]).length + 1024
     );
+    expect(stats.bytes['chatroom_machineHarnessModels']).toBeLessThan(
+      JSON.stringify([piRowA]).length
+    );
+    expect(stats.queries['chatroom_machineAvailableModels'] ?? 0).toBe(0);
     expect(plan.offers).toHaveLength(6);
     expect(
       plan.offers
@@ -195,5 +213,8 @@ describe('getAgentFavoritePlan read trace', () => {
     expect(applyStats.rows['chatroom_machineAvailableModels'] ?? 0).toBe(0);
     expect(applyStats.queries['chatroom_machineAvailableModels'] ?? 0).toBe(0);
     expect(applyStats.bytes['chatroom_machineAvailableModels'] ?? 0).toBe(0);
+    expect(applyStats.rows['chatroom_machineHarnessModels'] ?? 0).toBe(0);
+    expect(applyStats.queries['chatroom_machineHarnessModels'] ?? 0).toBe(0);
+    expect(applyStats.bytes['chatroom_machineHarnessModels'] ?? 0).toBe(0);
   });
 });
