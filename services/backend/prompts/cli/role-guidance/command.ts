@@ -2,15 +2,13 @@
  * Command generator for get-role-guidance CLI command.
  */
 
-import { cliCommand, type CommandSurface } from '../command-surface';
+import { cliCommand } from '../command-surface';
 
 export interface RoleGuidanceCommandParams {
   chatroomId?: string | undefined;
   role?: string | undefined;
   /** Resolved invocation for the real command (`chatroom` by default). */
   cli?: string | undefined;
-  /** Surface for placeholder examples that name other commands (default `main`). */
-  commandSurface?: CommandSurface | undefined;
 }
 
 /** Generate the get-role-guidance command string. */

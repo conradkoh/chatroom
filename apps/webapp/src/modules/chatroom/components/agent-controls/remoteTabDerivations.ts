@@ -165,47 +165,41 @@ export function isDaemonConnected(
   return connectivity?.get(machineId)?.connected === true;
 }
 
-// ─── Room-only harness ──────────────────────────────────────────────
+// ─── Harness model hint ─────────────────────────────────────────────
 
-/** The sentence a room-image harness needs when this machine cannot run it in a main room. */
-function mainRoomHint(harness: AgentHarness, remedy: string): string {
-  return `${getHarnessDisplayName(harness)} runs in breakout rooms on this machine. ${remedy}`;
+/** The sentence a harness needs when this machine reports no models for it. */
+function missingModelsHint(harness: AgentHarness, remedy: string): string {
+  return `${getHarnessDisplayName(harness)} has no models on this machine. ${remedy}`;
 }
 
 /**
- * The harnesses the room image ships that this machine may not be able to run in a main room, with
- * the hint its turn refusal explains. A harness absent here either runs from this machine directly
- * or needs a fix that already has its own refusal.
+ * The harnesses this machine may advertise with an empty model catalog, with the remedy its turn
+ * refusal explains. A harness absent here either has models or needs a fix that has its own refusal.
  */
-const MAIN_ROOM_HINT: ReadonlyMap<AgentHarness, string> = new Map<AgentHarness, string>([
+const MISSING_MODELS_HINT: ReadonlyMap<AgentHarness, string> = new Map<AgentHarness, string>([
   [
     'opencode-sdk',
-    mainRoomHint('opencode-sdk', 'A main-room turn needs the `opencode` CLI installed here.'),
+    missingModelsHint('opencode-sdk', 'A turn needs the `opencode` CLI installed here.'),
   ],
   [
     'pi-sdk',
-    mainRoomHint(
+    missingModelsHint(
       'pi-sdk',
-      'A main-room turn needs a Pi provider signed in here: run `pi auth login <provider>`.'
+      'A turn needs a Pi provider signed in here: run `pi auth login <provider>`.'
     ),
   ],
 ]);
 
-/** The main-room hint for a selected harness. No harness selected means no hint. */
-function mainRoomHintFor(harness: AgentHarness | null): string | undefined {
-  return harness ? MAIN_ROOM_HINT.get(harness) : undefined;
+/** The remedy for a selected harness with no models. No harness selected means no hint. */
+function missingModelsHintFor(harness: AgentHarness | null): string | undefined {
+  return harness ? MISSING_MODELS_HINT.get(harness) : undefined;
 }
 
-/**
- * Why a room-image harness cannot run here, or null when it can. The machine advertises the
- * harness because the room image ships it, while its main-room model catalog is empty — the same
- * fact the turn refusal states. In a room the harness runs from the image, so there is no hint.
- */
-export function roomOnlyHarnessHint(args: {
+/** Why the selected harness has no models on this machine, or null when it has models. */
+export function harnessModelHint(args: {
   harness: AgentHarness | null;
   hasModels: boolean;
-  isBreakoutRoom: boolean;
 }): string | null {
-  const hint = args.isBreakoutRoom || args.hasModels ? undefined : mainRoomHintFor(args.harness);
+  const hint = args.hasModels ? undefined : missingModelsHintFor(args.harness);
   return hint ?? null;
 }

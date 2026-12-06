@@ -28,10 +28,6 @@ import {
 } from '../src/domain/entities/workspace';
 import { workspaceGitStateUnitValidator } from '../src/domain/entities/workspace-git-state-unit';
 import type { WorkspaceGitState } from '../src/domain/types/workspace-git';
-import {
-  assertBreakoutWorkspaceBelongsToChatroom,
-  assertWorkingDirNotReservedByBreakout,
-} from '../src/domain/usecase/workspace/breakout-workspace-guard';
 import { disableFileTreeSyncLifecycle } from '../src/domain/usecase/workspace/disable-file-tree-sync-lifecycle';
 import { getPrimaryWorkspaceForChatroom as getPrimaryWorkspaceForChatroomUseCase } from '../src/domain/usecase/workspace/get-primary-workspace-for-chatroom';
 import { listRecentlyObservedWorkspacesForMachine as listRecentlyObservedWorkspacesForMachineUseCase } from '../src/domain/usecase/workspace/list-recently-observed-workspaces-for-machine';
@@ -95,13 +91,6 @@ export const registerWorkspace = mutation({
       permission: 'write-access',
     });
 
-    // A breakout room owns the clone in its working dir; no other chatroom may claim it.
-    await assertWorkingDirNotReservedByBreakout(ctx, {
-      chatroomId: args.chatroomId,
-      machineId: args.machineId,
-      workingDir: args.workingDir,
-    });
-
     // One-workspace policy. The registerWorkspace use case stays uncapped (import and creation share it).
     const activeWorkspaces = (
       await ctx.db
@@ -161,12 +150,6 @@ export const switchWorkspace = mutation({
         message: 'Machine not found',
       });
     }
-    // Refuse a breakout room's cloned dir before any stop/register write happens.
-    await assertWorkingDirNotReservedByBreakout(ctx, {
-      chatroomId: args.chatroomId,
-      machineId: args.machineId,
-      workingDir: args.workingDir,
-    });
     return switchChatroomWorkspace(ctx, {
       chatroomId: args.chatroomId,
       machine,
@@ -347,7 +330,6 @@ export const setPrimaryWorkspaceForChatroom = mutation({
     if (!workspace) {
       throw new Error('Workspace is not active in this chatroom');
     }
-    assertBreakoutWorkspaceBelongsToChatroom(workspace, chatroom._id);
     if (workspace.chatroomId !== chatroom._id || workspace.removedAt !== undefined) {
       throw new Error('Workspace is not active in this chatroom');
     }

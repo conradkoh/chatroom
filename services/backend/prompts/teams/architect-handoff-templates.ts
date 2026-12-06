@@ -29,10 +29,7 @@ export function getEntryPointToArchitectHandoffTemplate(
   query: HandoffTemplateQuery,
   options: PlanPublishingOptions = {}
 ): string {
-  const exampleCli = getCliInvocation({
-    surface: query.commandSurface ?? 'main',
-    convexUrl: undefined,
-  });
+  const exampleCli = getCliInvocation(undefined);
   const entryPoint = query.fromRole;
   const planParagraph = options.planPublishing ? `\n\n${getPlanRequestParagraph()}` : '';
 
@@ -64,10 +61,7 @@ export function getArchitectToEntryPointHandoffTemplate(
   query: HandoffTemplateQuery,
   options: PlanPublishingOptions = {}
 ): string {
-  const exampleCli = getCliInvocation({
-    surface: query.commandSurface ?? 'main',
-    convexUrl: undefined,
-  });
+  const exampleCli = getCliInvocation(undefined);
   const entryPoint = query.toRole;
   const sharedContractsHeading = `## Shared contracts (${entryPoint}-owned)`;
   const planInstruction = options.planPublishing ? `\n\n${getPlanAuthoringInstruction(query)}` : '';

@@ -10,17 +10,9 @@ describe('event type catalog', () => {
       classification: 'error',
     });
     expect(resolveEventTypeMeta('task.custom').classification).toBe('success');
-    expect(Object.keys(EVENT_TYPE_CATALOG)).toHaveLength(52);
+    expect(Object.keys(EVENT_TYPE_CATALOG)).toHaveLength(50);
     expect(EVENT_TYPE_CATALOG).toHaveProperty('daemon.reportRepositoryLedger');
     expect(EVENT_TYPE_CATALOG).toHaveProperty('daemon.uploadMachineBackup');
-    expect(resolveEventTypeMeta('daemon.breakoutEnsure')).toEqual({
-      label: 'Breakout Provision',
-      classification: 'muted',
-    });
-    expect(resolveEventTypeMeta('daemon.breakoutStop')).toEqual({
-      label: 'Breakout Stop',
-      classification: 'muted',
-    });
     expect(resolveEventTypeMeta('legacy.custom').classification).toBe('muted');
   });
   it('resolves classification styles', () => {

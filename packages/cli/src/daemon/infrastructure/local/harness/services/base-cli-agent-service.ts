@@ -27,8 +27,6 @@ import type {
   VersionInfo,
 } from './remote-agent-service.js';
 import { buildAgentSpawnEnv } from '../../../../../infrastructure/convex/spawn-env.js';
-import { BreakoutRuntimeError } from '../../breakout/breakout-errors.js';
-import { isUnderBreakoutRoot } from '../../breakout/breakout-paths.js';
 
 // ─── Error Classification ─────────────────────────────────────────────────────
 
@@ -431,17 +429,5 @@ export abstract class BaseCLIAgentService implements RemoteAgentService {
    */
   public detectInstallation(): Promise<DetectionResult> {
     return Effect.runPromise(this.checkInstalledDetailedEffect(this.command));
-  }
-
-  /**
-   * Defence in depth over the backend's `BREAKOUT_HARNESS_UNSUPPORTED` guard: a harness with no
-   * container transport must never spawn against a directory under the breakout rooms root.
-   */
-  protected assertNotBreakoutWorkingDir(workingDir: string): void {
-    if (!isUnderBreakoutRoot(workingDir)) return;
-    throw new BreakoutRuntimeError(
-      'BREAKOUT_HARNESS_UNSUPPORTED',
-      `Breakout rooms do not support the ${this.id} harness; refusing it in ${workingDir}.`
-    );
   }
 }

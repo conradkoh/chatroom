@@ -16,7 +16,6 @@ describe('planner guidance snapshots', () => {
       teamRoles: [...params.teamRoles],
       isEntryPoint: true,
       convexUrl: CONVEX_URL,
-      commandSurface: 'main' as const,
       chatroomId: 'test-chatroom-id',
       nativeIntegration: params.nativeIntegration,
     });

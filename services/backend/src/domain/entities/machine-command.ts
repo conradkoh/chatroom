@@ -94,17 +94,6 @@ export const machineCommandPayloadValidator = v.union(
     type: v.literal('daemon.uploadMachineBackup'),
     requestId: v.id('chatroom_machineBackupRequests'),
     filename: v.string(),
-  }),
-  v.object({
-    type: v.literal('daemon.breakoutEnsure'),
-    breakoutChatroomId: v.id('chatroom_rooms'),
-    generation: v.number(),
-  }),
-  v.object({
-    type: v.literal('daemon.breakoutStop'),
-    breakoutChatroomId: v.id('chatroom_rooms'),
-    generation: v.number(),
-    reason: v.union(v.literal('retire'), v.literal('parent_archived')),
   })
 );
 export type MachineCommandPayload = typeof machineCommandPayloadValidator.type;
@@ -125,6 +114,4 @@ export const MACHINE_COMMAND_TTL_MS: Record<MachineCommandType, number> = {
   // Delivery window only; the upload runtime is bounded by the request row's preparing timeout.
   'daemon.reportMachineBackups': MACHINE_COMMAND_DAEMON_ROUTINE_TTL_MS,
   'daemon.uploadMachineBackup': MACHINE_COMMAND_DAEMON_ROUTINE_TTL_MS,
-  'daemon.breakoutEnsure': MACHINE_COMMAND_DAEMON_ROUTINE_TTL_MS,
-  'daemon.breakoutStop': MACHINE_COMMAND_DAEMON_ROUTINE_TTL_MS,
 };

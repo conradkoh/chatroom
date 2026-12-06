@@ -62,12 +62,7 @@ ${getHandoffNotApplicableSectionComment(
 /** Returns the markdown handback template body the builder uses when returning work. */
 export function getBuilderHandbackTemplate(query: HandoffTemplateQuery): string {
   const recipientRole = query.toRole;
-  const cli =
-    query.cli ??
-    getCliInvocation({
-      surface: query.commandSurface ?? 'main',
-      convexUrl: undefined,
-    });
+  const cli = query.cli ?? getCliInvocation(undefined);
 
   return `${getDocumentPublishGuidance({
     cli,

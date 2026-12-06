@@ -5,7 +5,6 @@ import { mutation, query } from './_generated/server';
 import { requireChatroomAccess } from './auth/chatroomAccess';
 import { getCliInvocation } from '../prompts/cli/command-surface';
 import { getConfig } from '../prompts/config/index';
-import { resolveCommandSurface } from '../src/domain/entities/breakout-room';
 import { activateSkill } from '../src/domain/usecase/skills/activate-skill';
 import { getSkill } from '../src/domain/usecase/skills/get-skill';
 import { listActivatedSkills } from '../src/domain/usecase/skills/list-activated-skills';
@@ -28,7 +27,7 @@ export const list = query({
     chatroomId: v.id('chatroom_rooms'),
   },
   handler: async (ctx, args) => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     return listSkills();
   },
 });
@@ -36,7 +35,7 @@ export const list = query({
 export const listActivated = query({
   args: { ...SessionIdArg, chatroomId: v.id('chatroom_rooms'), role: v.string() },
   handler: async (ctx, args) => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     return listActivatedSkills(ctx, args.chatroomId, args.role);
   },
 });
@@ -72,20 +71,10 @@ export const get = query({
     convexUrl: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { chatroom } = await requireChatroomAccess(
-      ctx,
-      args.sessionId,
-      args.chatroomId,
-      'shared'
-    );
-    const commandSurface = resolveCommandSurface(chatroom);
-    const cli = getCliInvocation({
-      surface: commandSurface,
-      convexUrl: config.getConvexURLWithFallback(args.convexUrl),
-    });
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    const cli = getCliInvocation(config.getConvexURLWithFallback(args.convexUrl));
     return getSkill(args.skillId, {
       cli,
-      commandSurface,
       chatroomId: args.chatroomId,
       role: args.role,
     });
@@ -109,23 +98,13 @@ export const activate = mutation({
     convexUrl: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { chatroom } = await requireChatroomAccess(
-      ctx,
-      args.sessionId,
-      args.chatroomId,
-      'shared'
-    );
-    const commandSurface = resolveCommandSurface(chatroom);
-    const cli = getCliInvocation({
-      surface: commandSurface,
-      convexUrl: config.getConvexURLWithFallback(args.convexUrl),
-    });
+    const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    const cli = getCliInvocation(config.getConvexURLWithFallback(args.convexUrl));
     return activateSkill(ctx, chatroom, {
       chatroomId: args.chatroomId,
       skillId: args.skillId,
       role: args.role,
       cli,
-      commandSurface,
     });
   },
 });

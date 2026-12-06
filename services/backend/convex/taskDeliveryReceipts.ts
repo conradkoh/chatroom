@@ -23,7 +23,7 @@ export const record = mutation({
     startedAt: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     const receiptId = await recordTaskDelivery(ctx, {
       chatroomId: args.chatroomId,
       taskId: args.taskId,

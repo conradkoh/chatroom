@@ -12,7 +12,6 @@
  * publishes through the CLI.
  */
 
-import type { CommandSurface } from '../command-surface';
 import { planPublishCommand, planReadCommand } from './command';
 import {
   PLAN_HEADINGS,
@@ -32,8 +31,6 @@ export interface PlanTemplateParams {
   nativeIntegration?: boolean | undefined;
   /** Resolved invocation for the real commands (`chatroom` by default). */
   cli?: string | undefined;
-  /** Surface for placeholder examples, which never carry the env prefix (default `main`). */
-  commandSurface?: CommandSurface | undefined;
 }
 
 function phaseListEntry(id: string, title: string): string {
@@ -114,13 +111,12 @@ function requiredPhaseSectionsSummary(): string {
 
 export function getPlanTemplate(params: PlanTemplateParams = {}): string {
   const cli = params.cli ?? 'chatroom';
-  const commandSurface = params.commandSurface ?? 'main';
 
   return [
     'Instructions (not part of the message): fill in every <placeholder> and keep the heading order below.',
     'Publish the fenced markdown as the plan body with:',
     '',
-    planPublishCommand({ cli, commandSurface }),
+    planPublishCommand({ cli }),
     '',
     'Read the whole plan back with:',
     planReadCommand({ cli }),

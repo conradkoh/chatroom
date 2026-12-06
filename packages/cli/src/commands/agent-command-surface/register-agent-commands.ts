@@ -1,18 +1,13 @@
 // fallow-ignore-file complexity code-duplication
 /**
- * Registers every agent-facing CLI group on one command surface.
+ * Registers every agent-facing CLI group under `chatroom`.
  *
- * Called twice: with the main binding for `chatroom`, and with the breakout
- * binding for `chatroom breakout`. Command names, options and output are shared
- * by construction; only the binding (auth, bound room, invocation text) differs.
- * This mirrors the prompt layer, which reuses each role prompt with a different
- * invocation token.
+ * One registration and one invocation token: command names, options and output are shared by
+ * construction. This mirrors the prompt layer, which prints the same `chatroom` invocation.
  */
 
 import type { Command } from 'commander';
 
-import type { CommandBinding } from './command-binding.js';
-import { CommandBindingError } from './command-binding.js';
 import { collectMultiValueOption } from '../../utils/multi-value-option.js';
 import { readHeredocOrFileContent } from '../../utils/read-heredoc-or-file-content.js';
 import { readStdin } from '../../utils/stdin.js';
@@ -42,26 +37,21 @@ async function readGroundingStdinBody(): Promise<string> {
   }
 }
 
-export function registerAgentCommands(parent: Command, binding: CommandBinding): void {
-  const invocation = binding.invocation;
+export interface AgentCommandDeps {
+  /** Auth gate run before every agent command action. Prints and exits on failure. */
+  maybeRequireAuth: () => Promise<void>;
+}
 
-  /** Surface gate: a binding refusal exits 1 with its code, everything else rethrows. */
-  const prepare = async (chatroomId: string, command: string): Promise<void> => {
-    try {
-      await binding.prepare({ chatroomId, command });
-    } catch (error) {
-      if (error instanceof CommandBindingError) {
-        console.error(`❌ ${error.code}: ${error.message}`);
-        process.exit(1);
-      }
-      throw error;
-    }
+export function registerAgentCommands(parent: Command, deps: AgentCommandDeps): void {
+  const invocation = 'chatroom';
+
+  /** Auth gate: every action runs the same auth check. */
+  const prepare = async (): Promise<void> => {
+    await deps.maybeRequireAuth();
   };
 
-  // Local asset tools: no --chatroom-id and no Convex call, so neither surface
-  // gates them. They are not prepared: on main that would newly require auth for a
-  // no-auth command, and on breakout there is no room argument to check. Both
-  // surfaces register them so the prompt group list is valid everywhere.
+  // Local asset tools take no --chatroom-id and make no Convex call, so the auth
+  // gate does not cover them. Registering them keeps the prompt group list valid.
   registerGenerateImageCommand(parent);
   registerGenerate3dCommand(parent);
   registerSliceImageCommand(parent);
@@ -84,7 +74,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
         type: string;
         allowTypeChange?: boolean | undefined;
       }) => {
-        await prepare(options.chatroomId, 'register-agent');
+        await prepare();
 
         // Validate type
         if (options.type !== 'remote' && options.type !== 'custom') {
@@ -107,12 +97,11 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
     .requiredOption('--chatroom-id <id>', 'Chatroom identifier')
     .requiredOption('--role <role>', 'Role to join as (e.g., builder, planner)')
     .action(async (options: { chatroomId: string; role: string }) => {
-      await prepare(options.chatroomId, 'get-next-task');
+      await prepare();
       const { getNextTask } = await import('../get-next-task/index.js');
 
       await getNextTask(options.chatroomId, {
         role: options.role,
-        surface: binding.surface,
       });
     });
 
@@ -148,7 +137,6 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
         legacyRole: parentOpts.role,
         legacyNextRole: parentOpts.nextRole,
         cli: invocation,
-        commandSurface: binding.surface,
       });
     });
 
@@ -180,7 +168,6 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
         legacyRole: parentOpts.role,
         legacyNextRole: parentOpts.nextRole,
         cli: invocation,
-        commandSurface: binding.surface,
       });
     });
 
@@ -225,7 +212,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
           nextRole: string;
         };
 
-        await prepare(chatroomId, 'handoff');
+        await prepare();
 
         // Read message from stdin
         const { decode } = await import('../../utils/serialization/decode/index.js');
@@ -257,7 +244,6 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
           attachFiles: options.attachFile ?? [],
           attachDocuments: options.attachDocument ?? [],
           cliInvocation: invocation,
-          commandSurface: binding.surface,
         });
       }
     );
@@ -271,7 +257,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
     .requiredOption('--role <role>', 'Your role')
     // fallow-ignore-next-line complexity
     .action(async (options: { chatroomId: string; role: string }) => {
-      await prepare(options.chatroomId, 'notify-user');
+      await prepare();
 
       // Read message from stdin
       const { decode } = await import('../../utils/serialization/decode/index.js');
@@ -331,7 +317,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
     .requiredOption('--role <role>', 'Your role')
     .option('--supersedes <planId>', 'Plan message id this plan replaces')
     .action(async (options: { chatroomId: string; role: string; supersedes?: string }) => {
-      await prepare(options.chatroomId, 'plan publish');
+      await prepare();
 
       const { decode } = await import('../../utils/serialization/decode/index.js');
       const stdinContent = await readStdin();
@@ -374,7 +360,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
     .option('--phase <id>', 'Phase id to project (e.g. P2)')
     .action(
       async (options: { chatroomId: string; role?: string; planId: string; phase?: string }) => {
-        await prepare(options.chatroomId, 'plan read');
+        await prepare();
         const { readPlan } = await import('../plan/read.js');
         await readPlan(options.chatroomId, {
           role: options.role,
@@ -408,7 +394,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
     .requiredOption('--chatroom-id <id>', 'Chatroom identifier')
     .requiredOption('--role <role>', 'Your role')
     .action(async (options: { chatroomId: string; role: string }) => {
-      await prepare(options.chatroomId, 'grounding publish');
+      await prepare();
       const message = await readGroundingStdinBody();
 
       if (!message || message.trim().length === 0) {
@@ -435,7 +421,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
     .option('--role <role>', 'Accepted for compatibility; reading a grounding does not need it')
     .requiredOption('--grounding-id <id>', 'Grounding message id (from grounding publish)')
     .action(async (options: { chatroomId: string; role?: string; groundingId: string }) => {
-      await prepare(options.chatroomId, 'grounding read');
+      await prepare();
       const { readGrounding } = await import('../grounding/read.js');
       await readGrounding(options.chatroomId, {
         role: options.role,
@@ -453,7 +439,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
     .requiredOption('--chatroom-id <id>', 'Chatroom identifier')
     .requiredOption('--query-id <id>', 'Agentic query identifier')
     .action(async (options: { chatroomId: string; queryId: string }) => {
-      await prepare(options.chatroomId, 'agentic-query complete');
+      await prepare();
 
       const { decode } = await import('../../utils/serialization/decode/index.js');
       const stdinContent = await readStdin();
@@ -506,7 +492,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
         sort?: string | undefined;
         filter?: string | undefined;
       }) => {
-        await prepare(options.chatroomId, 'backlog list');
+        await prepare();
         const { listBacklog } = await import('../backlog/index.js');
         await listBacklog(options.chatroomId, {
           role: options.role,
@@ -525,7 +511,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
     .option('--content-file <path>', 'Path to file containing task content (or use stdin/heredoc)')
     .action(
       async (options: { chatroomId: string; role: string; contentFile?: string | undefined }) => {
-        await prepare(options.chatroomId, 'backlog add');
+        await prepare();
 
         let content: string;
         try {
@@ -561,7 +547,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
         backlogItemId: string;
         contentFile?: string | undefined;
       }) => {
-        await prepare(options.chatroomId, 'backlog update');
+        await prepare();
 
         let content: string;
         try {
@@ -603,7 +589,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
         backlogItemId: string;
         force?: boolean | undefined;
       }) => {
-        await prepare(options.chatroomId, 'backlog complete');
+        await prepare();
         const { completeBacklog } = await import('../backlog/index.js');
         await completeBacklog(options.chatroomId, options);
       }
@@ -616,7 +602,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
     .requiredOption('--role <role>', 'Your role')
     .requiredOption('--backlog-item-id <id>', 'Backlog item ID to reopen')
     .action(async (options: { chatroomId: string; role: string; backlogItemId: string }) => {
-      await prepare(options.chatroomId, 'backlog reopen');
+      await prepare();
       const { reopenBacklog } = await import('../backlog/index.js');
       await reopenBacklog(options.chatroomId, options);
     });
@@ -639,7 +625,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
         value?: string | undefined;
         priority?: string | undefined;
       }) => {
-        await prepare(options.chatroomId, 'backlog score');
+        await prepare();
         const { scoreBacklog } = await import('../backlog/index.js');
         await scoreBacklog(options.chatroomId, options);
       }
@@ -652,7 +638,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
     .requiredOption('--role <role>', 'Your role')
     .requiredOption('--backlog-item-id <id>', 'Backlog item ID to mark for review')
     .action(async (options: { chatroomId: string; role: string; backlogItemId: string }) => {
-      await prepare(options.chatroomId, 'backlog mark-for-review');
+      await prepare();
       const { markForReviewBacklog } = await import('../backlog/index.js');
       await markForReviewBacklog(options.chatroomId, options);
     });
@@ -673,7 +659,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
         to?: string | undefined;
         limit?: string | undefined;
       }) => {
-        await prepare(options.chatroomId, 'backlog history');
+        await prepare();
         const { historyBacklog } = await import('../backlog/index.js');
         await historyBacklog(options.chatroomId, {
           role: options.role,
@@ -698,7 +684,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
         backlogItemId: string;
         reason: string;
       }) => {
-        await prepare(options.chatroomId, 'backlog close');
+        await prepare();
         const { closeBacklog } = await import('../backlog/index.js');
         await closeBacklog(options.chatroomId, options);
       }
@@ -711,7 +697,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
     .requiredOption('--role <role>', 'Your role')
     .requiredOption('--backlog-item-id <id>', 'Backlog item ID to delete')
     .action(async (options: { chatroomId: string; role: string; backlogItemId: string }) => {
-      await prepare(options.chatroomId, 'backlog delete');
+      await prepare();
       const { deleteBacklog } = await import('../backlog/index.js');
       await deleteBacklog(options.chatroomId, options);
     });
@@ -723,7 +709,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
     .requiredOption('--role <role>', 'Your role')
     .option('--path <path>', 'Directory path to export to (default: .chatroom/exports/)')
     .action(async (options: { chatroomId: string; role: string; path?: string | undefined }) => {
-      await prepare(options.chatroomId, 'backlog export');
+      await prepare();
       const { exportBacklog } = await import('../backlog/index.js');
       await exportBacklog(options.chatroomId, { role: options.role, path: options.path });
     });
@@ -735,7 +721,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
     .requiredOption('--role <role>', 'Your role')
     .option('--path <path>', 'Directory path to import from (default: .chatroom/exports/)')
     .action(async (options: { chatroomId: string; role: string; path?: string | undefined }) => {
-      await prepare(options.chatroomId, 'backlog import');
+      await prepare();
       const { importBacklog } = await import('../backlog/index.js');
       await importBacklog(options.chatroomId, { role: options.role, path: options.path });
     });
@@ -753,7 +739,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
     .requiredOption('--role <role>', 'Your role in the chatroom')
     .requiredOption('--task-id <taskId>', 'Task ID to read')
     .action(async (options: { chatroomId: string; role: string; taskId: string }) => {
-      await prepare(options.chatroomId, 'task read');
+      await prepare();
       const { taskRead } = await import('../task/read/index.js');
       await taskRead(options.chatroomId, {
         role: options.role,
@@ -774,7 +760,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
     .requiredOption('--chatroom-id <id>', 'Chatroom identifier')
     .requiredOption('--role <role>', 'Your role')
     .action(async (options: { chatroomId: string; role: string }) => {
-      await prepare(options.chatroomId, 'skill list');
+      await prepare();
       const { listSkills } = await import('../skill/index.js');
       await listSkills(options.chatroomId, { role: options.role });
     });
@@ -785,7 +771,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
     .requiredOption('--chatroom-id <id>', 'Chatroom identifier')
     .requiredOption('--role <role>', 'Your role')
     .action(async (skillName: string, options: { chatroomId: string; role: string }) => {
-      await prepare(options.chatroomId, 'skill activate');
+      await prepare();
       const { activateSkill } = await import('../skill/index.js');
       await activateSkill(options.chatroomId, skillName, { role: options.role });
     });
@@ -794,14 +780,9 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
   // MESSAGES COMMANDS (auth required)
   // ============================================================================
 
-  // Only the main surface registers `send`, so only its description may advertise user ingress.
   const messagesCommand = parent
     .command('messages')
-    .description(
-      binding.surface === 'main'
-        ? 'Read chatroom history by page, and send user messages'
-        : 'Read chatroom history by page'
-    );
+    .description('Read chatroom history by page, and send user messages');
 
   const withPageSelector = (cmd: Command, defaultBefore: number): Command =>
     cmd
@@ -830,7 +811,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
       before?: string | undefined;
       after?: string | undefined;
     }) => {
-      await prepare(options.chatroomId, 'messages pages');
+      await prepare();
       const { listPages } = await import('../messages/pages.js');
       await listPages(options.chatroomId, options);
     }
@@ -858,7 +839,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
       maxMessages?: string | undefined;
       outputDir?: string | undefined;
     }) => {
-      await prepare(options.chatroomId, 'messages download');
+      await prepare();
       if (options.maxMessages !== undefined) {
         const parsed = Number(options.maxMessages);
         if (!Number.isInteger(parsed) || parsed < 1) {
@@ -871,27 +852,20 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
     }
   );
 
-  // User ingress: breakout agents cannot send user messages through the CLI.
-  // The backend access policy is the second line of defence.
-  if (binding.surface === 'main') {
-    messagesCommand
-      .command('send')
-      .description('Send a user message to a chatroom')
-      .requiredOption('--chatroom-id <id>', 'Chatroom identifier')
-      .requiredOption('--content <text>', 'Message content')
-      .option('--target-role <role>', 'Target role (defaults to team entry point)')
-      .action(
-        async (options: {
-          chatroomId: string;
-          content: string;
-          targetRole?: string | undefined;
-        }) => {
-          await prepare(options.chatroomId, 'messages send');
-          const { sendUserMessage } = await import('../messages/send.js');
-          await sendUserMessage(options.chatroomId, options);
-        }
-      );
-  }
+  // User ingress: the host CLI sends user messages. The backend access policy is the second line of defence.
+  messagesCommand
+    .command('send')
+    .description('Send a user message to a chatroom')
+    .requiredOption('--chatroom-id <id>', 'Chatroom identifier')
+    .requiredOption('--content <text>', 'Message content')
+    .option('--target-role <role>', 'Target role (defaults to team entry point)')
+    .action(
+      async (options: { chatroomId: string; content: string; targetRole?: string | undefined }) => {
+        await prepare();
+        const { sendUserMessage } = await import('../messages/send.js');
+        await sendUserMessage(options.chatroomId, options);
+      }
+    );
 
   // ============================================================================
   // DOCUMENT COMMANDS (typed documents: PRD, design, ux-design, research, review, note)
@@ -938,7 +912,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
         filename?: string | undefined;
         description?: string | undefined;
       }) => {
-        await prepare(options.chatroomId, 'document publish');
+        await prepare();
         const { publishDocument } = await import('../document/write.js');
         await publishDocument(options.chatroomId, {
           role: options.role,
@@ -967,7 +941,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
         documentId: string;
         fromFile: string;
       }) => {
-        await prepare(options.chatroomId, 'document revise');
+        await prepare();
         const { reviseDocument } = await import('../document/write.js');
         await reviseDocument(options.chatroomId, {
           role: options.role,
@@ -992,7 +966,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
         documentId: string;
         expectVersion?: string | undefined;
       }) => {
-        await prepare(options.chatroomId, 'document read');
+        await prepare();
         const { readOneDocument } = await import('../document/read.js');
         await readOneDocument(options.chatroomId, {
           documentId: options.documentId,
@@ -1019,7 +993,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
         role?: string | undefined;
         documentId?: string[] | undefined;
       }) => {
-        await prepare(options.chatroomId, 'document read-many');
+        await prepare();
         const { readManyDocuments } = await import('../document/read.js');
         await readManyDocuments(options.chatroomId, {
           documentIds: options.documentId ?? [],
@@ -1045,7 +1019,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
         kind?: string | undefined;
         limit?: string | undefined;
       }) => {
-        await prepare(options.chatroomId, 'document list');
+        await prepare();
         const { listDocuments } = await import('../document/list.js');
         await listDocuments(options.chatroomId, {
           kind: options.kind,
@@ -1058,7 +1032,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
   registerChatroomRoleCommand(parent, {
     name: 'get-system-prompt',
     description: 'Fetch the system prompt for your role in a chatroom',
-    prepare: (chatroomId) => prepare(chatroomId, 'get-system-prompt'),
+    prepare,
     run: async (chatroomId, { role }) => {
       const { getSystemPrompt } = await import('../get-system-prompt/index.js');
       await getSystemPrompt(chatroomId, { role });
@@ -1068,7 +1042,7 @@ export function registerAgentCommands(parent: Command, binding: CommandBinding):
   registerChatroomRoleCommand(parent, {
     name: 'get-role-guidance',
     description: 'Fetch role-specific operating-model guidance for your role in a chatroom',
-    prepare: (chatroomId) => prepare(chatroomId, 'get-role-guidance'),
+    prepare,
     run: async (chatroomId, { role }) => {
       const { getRoleGuidance } = await import('../get-role-guidance/index.js');
       await getRoleGuidance(chatroomId, { role });

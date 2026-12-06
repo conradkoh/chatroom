@@ -159,7 +159,6 @@ describe('verifier guidance deliverable contract', () => {
     nativeIntegration: false,
     recipientRole: 'planner',
     cli: 'chatroom',
-    commandSurface: 'main',
   });
 
   test('guidance has no mode-dependent user expectations', () => {

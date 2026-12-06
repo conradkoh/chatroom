@@ -11,7 +11,6 @@ import { ConvexError } from 'convex/values';
 import { getSkill } from './get-skill';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
-import type { CommandSurface } from '../../../../prompts/cli/command-surface';
 import { getSkillCustomizationType } from '../../types/skills';
 
 export interface ActivateSkillArgs {
@@ -20,7 +19,6 @@ export interface ActivateSkillArgs {
   role: string;
   /** Resolved invocation for real commands; may carry the local Convex env prefix. */
   cli: string;
-  commandSurface: CommandSurface;
 }
 
 export interface ActivateSkillResult {
@@ -41,7 +39,6 @@ export async function activateSkill(
 ): Promise<ActivateSkillResult> {
   const skill = getSkill(args.skillId, {
     cli: args.cli,
-    commandSurface: args.commandSurface,
     chatroomId: args.chatroomId,
     role: args.role,
   });

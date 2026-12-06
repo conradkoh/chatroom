@@ -60,7 +60,6 @@ describe('custom team role prompts (characterisation)', () => {
         teamName: team.teamName,
         teamRoles: [...team.teamRoles],
         convexUrl: CHARACTERISATION_CONVEX_URL,
-        commandSurface: 'main',
       });
       expect(recovery).toMatch(/^## Writing standard\n/);
       expect(recovery).toContain(WRITING_STANDARD);

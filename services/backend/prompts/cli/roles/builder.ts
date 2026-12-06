@@ -44,10 +44,9 @@ export function getBuilderGuidance(params: BuilderGuidanceParams): string {
     teamId: params.teamId ?? 'duo',
     role: 'builder',
     nativeIntegration,
-    commandSurface: params.commandSurface,
   });
   // The rule names only placeholder commands, so it never carries the env prefix.
-  const exampleCli = getCliInvocation({ surface: params.commandSurface, convexUrl: undefined });
+  const exampleCli = getCliInvocation(undefined);
 
   return `
 ## Builder Operating Model

@@ -17,11 +17,8 @@ import { getDelegationBriefIntro } from '../../../utils/handoff-section-guidance
  * exactly one builder pass, so the package must be deliverable in one brief.
  * The coordinator cites only the plan phases this package carries.
  */
-export function getCoordinatorSpecifierCodeTemplate(query: HandoffTemplateQuery): string {
-  const exampleCli = getCliInvocation({
-    surface: query.commandSurface ?? 'main',
-    convexUrl: undefined,
-  });
+export function getCoordinatorSpecifierCodeTemplate(_query: HandoffTemplateQuery): string {
+  const exampleCli = getCliInvocation(undefined);
   return `Instructions (not part of the message): Delegate one work package to the \`specifier\`. A package is a group of requirements one builder pass can deliver and verify. The specifier writes ONE builder brief, makes one builder handoff, reviews, and reports. It cannot run more passes or plan phases; you own grouping, sequencing and rework. State the outcome, the grouped requirements, specialist decisions, delivery expectations and what earlier packages delivered. Builder passes are slow — it may be a while before you hear back. Do not size passes or write file-level code instructions. Clear every required gate first (researcher, triage, architect, uiux-engineer, game-asset-designer). Cite each specialist's document as \`<id>@<version>\` — the specifier reads it and cannot contact those roles. Each package starts the specifier in a fresh session: cite every document the package depends on; the \`## Documents\` list is what it reads.
 
 ${getDelegationBriefIntro()}

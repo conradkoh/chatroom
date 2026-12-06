@@ -5,7 +5,6 @@ import { useSessionMutation } from 'convex-helpers/react/sessions';
 import {
   Check,
   CornerUpLeft,
-  GitFork,
   Paperclip,
   ListChecks,
   MoreHorizontal,
@@ -13,7 +12,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import Markdown from 'react-markdown';
 
 import { type BacklogItem, getBacklogStatusBadge, getScoringBadge } from './backlog';
@@ -25,8 +24,6 @@ import {
 import { RichTextEditor, isInteractiveClickTarget } from './detail-modal-shared';
 import { modalMarkdownComponents } from './markdown-utils';
 import { useAttachments } from '../attachments';
-import { DeployBacklogItemDialog } from '../features/breakout-rooms/components/DeployBacklogItemDialog';
-import { breakoutClaimLabel } from '../features/breakout-rooms/lib/breakoutCopy';
 
 import { reserializeMarkdownBlankLines } from '@/components/markdown-editor/utils/reserializeMarkdownBlankLines';
 import {
@@ -86,15 +83,6 @@ function BacklogItemDetailForm({
     top: number;
   } | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [deployOpen, setDeployOpen] = useState(false);
-  // A claimed item has no Deploy action at all (absent, not disabled).
-  const canDeploy = item.status === 'backlog' && !item.breakoutClaim;
-  // A claim or status change removes the Deploy action; drop the open deploy layer with it so a
-  // later claim release cannot remount the host and reopen the dialog without a click.
-  useEffect(() => {
-    if (!canDeploy) setDeployOpen(false);
-  }, [canDeploy]);
-
   const { add, isAttached } = useAttachments();
 
   // Lifecycle mutations
@@ -211,17 +199,6 @@ function BacklogItemDetailForm({
           </div>
         </FixedModalHeader>
 
-        {item.breakoutClaim ? (
-          // Presentation only: the claim never changes status or blocks a lifecycle action.
-          <div
-            data-testid="backlog-detail-breakout-claim"
-            className="flex items-center gap-2 border-b border-chatroom-border bg-chatroom-bg-tertiary/40 px-4 py-2 text-[10px] text-chatroom-text-secondary"
-          >
-            <GitFork size={12} aria-hidden className="shrink-0 text-chatroom-text-muted" />
-            <span className="truncate">{breakoutClaimLabel(item.breakoutClaim.roomName)}</span>
-          </div>
-        ) : null}
-
         <FixedModalBody className="flex flex-col min-h-0 p-0">
           <div className="flex-1 overflow-hidden min-h-0 flex flex-col">
             {isEditing ? (
@@ -301,20 +278,6 @@ function BacklogItemDetailForm({
             // View mode: Primary action(s) + spacer + Actions dropdown
             <>
               {/* Primary actions — depend on current status */}
-              {canDeploy && (
-                <button
-                  type="button"
-                  data-testid="backlog-detail-deploy"
-                  onClick={() => setDeployOpen(true)}
-                  disabled={isLoading}
-                  className="flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide border-2 border-transparent bg-chatroom-accent text-chatroom-bg-primary transition-all duration-100 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <GitFork size={12} aria-hidden />
-                  <span className="hidden sm:inline">Deploy to breakout</span>
-                  <span className="sm:hidden">Deploy</span>
-                </button>
-              )}
-
               {item.status === 'backlog' && (
                 <button
                   type="button"
@@ -489,17 +452,6 @@ function BacklogItemDetailForm({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      {deployOpen && canDeploy ? (
-        <DeployBacklogItemDialog
-          item={item}
-          onOpenChange={setDeployOpen}
-          onDeployed={() => {
-            setDeployOpen(false);
-            onClose();
-          }}
-        />
-      ) : null}
     </FixedModal>
   );
 }

@@ -8,6 +8,8 @@ import {
   getDocumentReadGuidance,
 } from './guidance';
 
+const LOCAL_CLI = 'CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom';
+
 describe('getDocumentPublishGuidance', () => {
   test('publishes the role default kind before handoff, with the command and the cite line', () => {
     const text = getDocumentPublishGuidance({ cli: 'chatroom', role: 'researcher' });
@@ -128,7 +130,7 @@ describe('getDocumentReadGuidance', () => {
 });
 
 describe('getDocumentPrecedenceLine', () => {
-  test('ranks the kinds and names the revise command for the surface it renders on', () => {
+  test('ranks the kinds and names the revise command for the invocation it renders with', () => {
     const main = getDocumentPrecedenceLine('chatroom');
     expect(main).toContain(
       'user message > `prd` > plan > `design` | `ux-design` > the package scope'
@@ -138,8 +140,8 @@ describe('getDocumentPrecedenceLine', () => {
     );
     expect(main).toContain('`coding-standards-audit` is evidence, never authority.');
     expect(main).toContain('`chatroom document revise`');
-    expect(getDocumentPrecedenceLine('chatroom breakout')).toContain(
-      '`chatroom breakout document revise`'
+    expect(getDocumentPrecedenceLine(LOCAL_CLI)).toContain(
+      '`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document revise`'
     );
   });
 });

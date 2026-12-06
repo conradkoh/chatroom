@@ -29,7 +29,7 @@ import type {
 } from './deps.js';
 import { resolveDocumentReferences } from './documents.js';
 import { LocalDaemonServerError } from '../../commands/diagnostics/local-daemon.js';
-import { resolveHandoffGateway } from '../../infrastructure/cli-gateway/handoff-gateway.js';
+import { createLocalHandoffGateway } from '../../infrastructure/cli-gateway/local-handoff-gateway.js';
 import { createConvexCommandDeps } from '../../infrastructure/deps/create-convex-command-deps.js';
 import { createConvexFileAttachmentUploader } from '../../infrastructure/file-attachments/convex-file-attachment-uploader.js';
 import {
@@ -41,7 +41,6 @@ import {
   type BackendServiceShape,
 } from '../../infrastructure/services/index.js';
 import { formatAuthError, formatChatroomIdError } from '../../utils/error-formatting.js';
-import type { CommandSurface } from '../agent-command-surface/command-binding.js';
 
 // ─── Re-exports for testing ────────────────────────────────────────────────
 
@@ -59,8 +58,6 @@ export interface HandoffOptions {
   attachDocuments?: string[] | undefined;
   /** CLI invocation printed in failure hints (default `chatroom`). */
   cliInvocation?: string | undefined;
-  /** Surface the follow-up prompt is rendered for (default `main`). */
-  commandSurface?: CommandSurface | undefined;
 }
 
 // ─── Domain errors ─────────────────────────────────────────────────────────
@@ -116,7 +113,7 @@ async function createDefaultDeps(): Promise<HandoffDeps> {
   const deps = await createConvexCommandDeps();
   return {
     backend: deps.backend,
-    gateway: resolveHandoffGateway(),
+    gateway: createLocalHandoffGateway(),
     session: deps.session,
     attachmentUploader: createConvexFileAttachmentUploader(deps.backend),
   };
@@ -258,14 +255,7 @@ export const handoffEffect = (
     const session = yield* SessionService;
     const gateway = yield* CliGatewayService;
     const backend = yield* BackendService;
-    const {
-      role,
-      message,
-      nextRole,
-      attachFiles = [],
-      attachDocuments = [],
-      commandSurface = 'main',
-    } = options;
+    const { role, message, nextRole, attachFiles = [], attachDocuments = [] } = options;
 
     const sessionId = yield* requireSessionForChatroomEffect({ chatroomId });
     // References resolve before uploads: a bad one must download and write nothing.
@@ -314,7 +304,6 @@ export const handoffEffect = (
           nextRole,
           chatroomId,
           convexUrl,
-          commandSurface,
           supportsNativeIntegration: result.supportsNativeIntegration,
         })
       );

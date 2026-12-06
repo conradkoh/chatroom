@@ -19,8 +19,8 @@ import type { ContextGainingParams } from '../../types/cli';
  * Available actions are provided when tasks are delivered via get-next-task.
  */
 export function getContextGainingGuidance(params: ContextGainingParams): string {
-  const { chatroomId, role, convexUrl, commandSurface, agentType } = params;
-  const cli = getCliInvocation({ surface: commandSurface, convexUrl });
+  const { chatroomId, role, convexUrl, agentType } = params;
+  const cli = getCliInvocation(convexUrl);
   const typeValue = agentType && agentType !== 'unset' ? agentType : '<remote|custom>';
 
   return `## Getting Started

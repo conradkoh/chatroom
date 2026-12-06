@@ -793,7 +793,6 @@ describe('template availability', () => {
       teamId: 'custom-team',
       nativeIntegration: false,
       cli: 'chatroom',
-      commandSurface: 'main',
     });
     await writeDelivery(sessionId, customRoom, {
       messageId: custom.messageId,

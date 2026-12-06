@@ -8,10 +8,9 @@ import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contra
 import { getBuilderDelegationBriefTemplate } from '../../builder-delegation-handoff-templates';
 
 /** Getter for the duo `planner` → `builder` handoff. */
-export function getPlannerBuilderCodeTemplate(query: HandoffTemplateQuery): string {
+export function getPlannerBuilderCodeTemplate(_query: HandoffTemplateQuery): string {
   return getBuilderDelegationBriefTemplate({
     delegatorRole: 'planner',
     gatesOwner: 'self',
-    commandSurface: query.commandSurface,
   });
 }

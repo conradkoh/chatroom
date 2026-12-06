@@ -27,7 +27,7 @@ import {
   isTargetRunningFromRows,
   type ApplyAgentConfigResult,
 } from './apply-agent-config';
-import { resolveAgentHarnessAvailability } from './assert-agent-harness-available';
+import { readMachineAvailableHarnesses } from './assert-agent-harness-available';
 import { resolveMessageWakeTarget } from './message-wake-target';
 import { buildAgentConfigTarget } from './resolve-agent-config-target';
 import {
@@ -201,12 +201,7 @@ export async function getAgentFavoritePlan(
       }
       continue;
     }
-    const harnesses = await availabilityFor(
-      ctx,
-      args.chatroomId,
-      workspace.machineId,
-      availability
-    );
+    const harnesses = await availabilityFor(ctx, workspace.machineId, availability);
     for (const role of structure.roles) {
       if (role.role.trim().toLowerCase() === 'user') continue;
       if (wakeRoles && !wakeRoles.has(role.role.trim().toLowerCase())) continue;
@@ -411,12 +406,7 @@ export async function applyTopAgentFavorites(
       fail(reason('workspace_machine_unavailable', 'The workspace machine is not available'));
       continue;
     }
-    const harnesses = await availabilityFor(
-      ctx,
-      args.chatroomId,
-      workspace.machineId,
-      availability
-    );
+    const harnesses = await availabilityFor(ctx, workspace.machineId, availability);
     const target = await buildAgentConfigTarget(ctx, {
       chatroomId: args.chatroomId,
       teamStructureId: active.teamStructureId,
@@ -669,16 +659,14 @@ async function loadActiveWorkspaces(
 // fallow-ignore-next-line complexity
 async function availabilityFor(
   ctx: DbCtx,
-  chatroomId: ChatroomId,
   machineId: string,
   cache: Map<string, HarnessAvailability>
 ): Promise<HarnessAvailability> {
   const cached = cache.get(machineId);
   if (cached) return cached;
-  const availability = await resolveAgentHarnessAvailability(ctx, { chatroomId, machineId });
-  const value = { harnesses: availability.harnesses };
-  cache.set(machineId, value);
-  return value;
+  const entry = { harnesses: await readMachineAvailableHarnesses(ctx, machineId) };
+  cache.set(machineId, entry);
+  return entry;
 }
 
 function sameFavourite(a: FavoriteConfig, b: FavoriteConfig): boolean {

@@ -5,7 +5,6 @@ import { renderTaskEnvelopeLines } from './render-task-envelope';
 const BASE_PARAMS = {
   chatroomId: 'room-id',
   role: 'builder',
-  commandSurface: 'main' as const,
   isEntryPoint: false,
   deliveryMode: 'cli' as const,
 };

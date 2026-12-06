@@ -277,8 +277,6 @@ export const SetupAgentTeamStep = memo(function SetupAgentTeamStep({
             isLoadingMachines,
             agentConfigs,
             sendCommand,
-            // The setup wizard configures a main chatroom's team.
-            roomSupportedHarnesses: null,
           }}
         >
           <div className="border border-chatroom-border">

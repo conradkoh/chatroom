@@ -256,6 +256,5 @@ export function getHandoffTemplate(query: HandoffTemplateQuery): string | null {
     nativeIntegration: query.nativeIntegration,
     chatroomId: query.chatroomId,
     cli: query.cli,
-    commandSurface: query.commandSurface,
   });
 }

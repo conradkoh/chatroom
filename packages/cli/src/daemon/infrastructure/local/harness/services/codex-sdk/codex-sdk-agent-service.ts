@@ -809,7 +809,6 @@ export class CodexSdkAgentService extends BaseCLIAgentService {
   }
 
   async spawn(options: SpawnOptions): Promise<SpawnResult> {
-    this.assertNotBreakoutWorkingDir(options.workingDir);
     const model = requireHarnessModel(options.model, 'codex-sdk spawn');
     const variant = decodeCodexVariant(model);
     const deferInitialTurn = options.deferInitialTurn ?? false;

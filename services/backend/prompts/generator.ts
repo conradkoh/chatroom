@@ -22,7 +22,7 @@
  * duplication.
  */
 
-import { type CommandSurface, getCliInvocation } from './cli/command-surface';
+import { getCliInvocation } from './cli/command-surface';
 import { getNextTaskCommand } from './cli/get-next-task/command';
 import { getNextTaskGuidance } from './cli/get-next-task/reminder';
 import { getEnforcedHandoffTargets } from './cli/handoff-templates';
@@ -105,8 +105,6 @@ export interface RolePromptContext {
   teamEntryPoint?: string | undefined;
   availableHandoffRoles: string[];
   convexUrl: string; // Required Convex URL for env var prefix generation
-  /** Which CLI surface this render targets (`main` or `breakout`) */
-  commandSurface: CommandSurface;
   activatedSkills?: ActivatedSkillSnapshot[] | undefined;
 }
 
@@ -127,7 +125,6 @@ export function generateRolePrompt(ctx: RolePromptContext): string {
     teamName: ctx.teamName,
     teamEntryPoint: ctx.teamEntryPoint,
     convexUrl: ctx.convexUrl,
-    commandSurface: ctx.commandSurface,
     chatroomId: ctx.chatroomId,
   });
   const { cli } = selectorCtx;
@@ -239,7 +236,6 @@ export function composeSystemPrompt(input: InitPromptInput): string {
     teamName,
     teamEntryPoint,
     convexUrl,
-    commandSurface: input.commandSurface,
     chatroomId,
     agentType: input.agentType,
     nativeIntegration: false,
@@ -260,12 +256,10 @@ export function generateHandoffOutput(params: {
   nextRole: string;
   chatroomId: string;
   convexUrl?: string | undefined;
-  commandSurface: CommandSurface;
   supportsNativeIntegration?: boolean | undefined;
 }): string {
-  const { role, nextRole, chatroomId, convexUrl, commandSurface, supportsNativeIntegration } =
-    params;
-  const cli = getCliInvocation({ surface: commandSurface, convexUrl });
+  const { role, nextRole, chatroomId, convexUrl, supportsNativeIntegration } = params;
+  const cli = getCliInvocation(convexUrl);
 
   const lines: string[] = [`✅ Chatroom task completed and handed off to ${nextRole}`];
 

@@ -5,7 +5,7 @@ import {
   takeWithinLimit,
 } from './agent-operation-limits';
 import { buildWorkspaceLabelMap, loadWorkspaceMachines } from './agent-workspace-labels';
-import { resolveAgentHarnessAvailability } from './assert-agent-harness-available';
+import { readMachineAvailableHarnesses } from './assert-agent-harness-available';
 import { requestAgentRestart } from './request-agent-restart';
 import { requestChatroomWorkspaceAgentStop } from './request-chatroom-workspace-agent-stop';
 import { buildAgentConfigTarget } from './resolve-agent-config-target';
@@ -228,7 +228,7 @@ async function startAllPermanentRoles(
   for (const workspace of input.workspaces) {
     const machine = input.machines.get(workspace.machineId) ?? null;
     const harnesses = machine
-      ? await availabilityFor(ctx, input.chatroomId, workspace.machineId, input.availability)
+      ? await availabilityFor(ctx, workspace.machineId, input.availability)
       : { harnesses: [] as string[] };
     const machineForTarget = machine;
     for (const definition of input.roles) {
@@ -472,14 +472,12 @@ function addCommandId(
 
 async function availabilityFor(
   ctx: MutationCtx,
-  chatroomId: Id<'chatroom_rooms'>,
   machineId: string,
   cache: Map<string, HarnessAvailability>
 ): Promise<HarnessAvailability> {
   const cached = cache.get(machineId);
   if (cached) return cached;
-  const value = await resolveAgentHarnessAvailability(ctx, { chatroomId, machineId });
-  const entry = { harnesses: value.harnesses };
+  const entry = { harnesses: await readMachineAvailableHarnesses(ctx, machineId) };
   cache.set(machineId, entry);
   return entry;
 }

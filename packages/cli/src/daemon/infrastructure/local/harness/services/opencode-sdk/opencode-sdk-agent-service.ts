@@ -24,23 +24,14 @@ import type { ChildProcess } from 'node:child_process';
 
 import { OpenCode } from '@opencode/client';
 import type { AgentInfo, ModelRef, OpenCodeClient, PermissionRule } from '@opencode/client';
-import { BREAKOUT_SUPPORTED_HARNESSES } from '@workspace/backend/src/domain/entities/breakout-room.js';
-import { Effect } from 'effect';
 
 import { type CLIAgentServiceDeps } from '../base-cli-agent-service.js';
-import { DetectionResult } from '../detection-result.js';
 import { requireHarnessModel } from '../require-harness-model.js';
 import { withTimeout } from '../with-timeout.js';
 import { OpenCodeBinaryAgentService, OPENCODE_COMMAND } from './binary-agent-service.js';
 import { ensureLocation } from './ensure-location.js';
 import { fetchOpencodeProviderModelCatalog } from './opencode-model-catalog.js';
-import {
-  openRoomServe,
-  OPENCODE_SERVE_ARGS,
-  spawnRoomServe,
-  type RoomServe,
-} from './opencode-room-serve.js';
-import { serverAuthHeaders, toHostBaseUrl, waitForListeningUrl } from './parse-listening-url.js';
+import { serverAuthHeaders, waitForListeningUrl } from './parse-listening-url.js';
 import {
   isInfoLine,
   isOpencodeConsoleConfigProbeWarning,
@@ -65,11 +56,6 @@ import {
   type HarnessActivityEmitter,
 } from '../../../../../services/service-interfaces.js';
 import {
-  getInstalledBreakoutExecTargets,
-  type BreakoutExecTargetResolver,
-} from '../../../breakout/breakout-exec-target.js';
-import { createDockerCli, type DockerCli } from '../../../breakout/docker-cli.js';
-import {
   reportObservation,
   type DeliveryObservedCallback,
   type SpawnContext,
@@ -81,15 +67,11 @@ import type { TurnCompletionResult } from '../turn-completion.js';
 
 export type OpenCodeSdkAgentServiceDeps = CLIAgentServiceDeps & {
   sessionMetadataStore?: SessionMetadataStore | undefined;
-  /** Present only in the daemon composition root; tests pass a fake resolver. */
-  breakoutTargets?: BreakoutExecTargetResolver | undefined;
-  /** Docker port for a room's `opencode serve`; defaults to the real adapter. */
-  breakoutDocker?: DockerCli | undefined;
 };
 
 const SERVE_STARTUP_TIMEOUT_MS = 10000;
-/** A container's first serve start is cold (no host binary cache), so it gets a longer window. */
-const CONTAINER_SERVE_STARTUP_TIMEOUT_MS = 30_000;
+/** The `opencode serve` arguments used by the host spawn. */
+const OPENCODE_SERVE_ARGS = ['serve', '--print-logs', '--log-level', 'warn'] as const;
 const SESSION_CREATE_TIMEOUT_MS = 30_000;
 const PROMPT_TIMEOUT_MS = 60_000;
 const SESSION_ABORT_TIMEOUT_MS = 5_000;
@@ -97,15 +79,6 @@ const AGENTS_LIST_TIMEOUT_MS = 10_000;
 
 /** Instruction-entry key for the chatroom role overlay. */
 const CHATROOM_INSTRUCTION_KEY = 'chatroom-role';
-
-/**
- * The room image ships every harness in `BREAKOUT_SUPPORTED_HARNESSES`, `opencode` included, so a
- * breakout room never needs this machine's copy of the CLI. A main-room run does — see
- * `assertHostCliAvailable`.
- */
-const ROOM_IMAGE_RUNS_OPENCODE_SDK = (BREAKOUT_SUPPORTED_HARNESSES as readonly string[]).includes(
-  'opencode-sdk'
-);
 
 /**
  * Session permissions that mirror the V1 disabled-tools behaviour.
@@ -154,80 +127,21 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
   protected readonly listModelsHarnessId = 'opencode-sdk';
   private readonly sessionStore: SessionMetadataStore;
   private readonly forwarders = new Map<number, SessionEventForwarderHandle>();
-  /** Room serve children by pid: their patched `kill()` is the only handle on the container child. */
-  private readonly containerServeChildren = new Map<number, ChildProcess>();
-  private readonly breakoutTargets: BreakoutExecTargetResolver | undefined;
-  private breakoutDocker: DockerCli | undefined;
-
   constructor(deps?: Partial<OpenCodeSdkAgentServiceDeps>) {
     super(deps);
-    const { sessionMetadataStore, breakoutTargets, breakoutDocker } = deps ?? {};
+    const { sessionMetadataStore } = deps ?? {};
     this.sessionStore = sessionMetadataStore ?? new FileSessionMetadataStore();
-    this.breakoutTargets = breakoutTargets;
-    this.breakoutDocker = breakoutDocker;
-  }
-
-  private getBreakoutDocker(): DockerCli {
-    this.breakoutDocker ??= createDockerCli();
-    return this.breakoutDocker;
-  }
-
-  private breakoutResolver(): BreakoutExecTargetResolver | undefined {
-    return this.breakoutTargets ?? getInstalledBreakoutExecTargets();
   }
 
   /**
-   * The no-resolver host path: no directory can be a room, so only the breakout-root refusal runs.
-   * Nothing is awaited, so the host serve starts synchronously as it always has.
-   */
-  private hostRoom(workingDir: string): null {
-    this.assertNotBreakoutWorkingDir(workingDir);
-    return null;
-  }
-
-  /**
-   * A room turn, or null for a host directory. The container half lives in
-   * `opencode-room-serve.ts`; a null resolution still refuses a directory under the breakout root.
-   */
-  private async openRoom(
-    resolver: BreakoutExecTargetResolver,
-    chatroomId: string,
-    workingDir: string
-  ): Promise<RoomServe | null> {
-    const room = await openRoomServe({
-      resolver,
-      docker: this.getBreakoutDocker(),
-      chatroomId,
-      workingDir,
-    });
-    if (!room) this.assertNotBreakoutWorkingDir(workingDir);
-    return room;
-  }
-
-  /**
-   * Advertised whenever a room could run it: the room image carries `opencode`, so a machine
-   * holding only an OpenCode credential can still run opencode-sdk rooms. A main-room run still
-   * needs this machine's copy — `assertHostCliAvailable` refuses by name.
-   */
-  override async isInstalled(): Promise<boolean> {
-    return ROOM_IMAGE_RUNS_OPENCODE_SDK || (await super.isInstalled());
-  }
-
-  /** Tri-state detection for the machine report: the same rule as `isInstalled()`. */
-  override detectInstallationEffect(): Effect.Effect<DetectionResult, never> {
-    if (ROOM_IMAGE_RUNS_OPENCODE_SDK) return Effect.succeed(DetectionResult.Installed());
-    return super.detectInstallationEffect();
-  }
-
-  /**
-   * A main-room run spawns this machine's `opencode`. A definitive miss is refused here, naming the
+   * A host run spawns this machine's `opencode`. A definitive miss is refused here, naming the
    * remedy, instead of surfacing a bare ENOENT from the child; a transient detection failure still
-   * attempts the spawn as it always has. A room run never reaches this.
+   * attempts the spawn as it always has.
    */
   private assertHostCliAvailable(): void {
     if (!this.isCommandTerminallyMissing(OPENCODE_COMMAND)) return;
     throw new Error(
-      `The ${OPENCODE_COMMAND} CLI is not on this machine's PATH; a main-room opencode-sdk agent needs it (breakout rooms run the room image's copy). Install OpenCode, then restart the agent.`
+      `The ${OPENCODE_COMMAND} CLI is not on this machine's PATH; an opencode-sdk agent needs it. Install OpenCode, then restart the agent.`
     );
   }
 
@@ -270,18 +184,8 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
       // Eager cleanup: doStop may kill before the child exit handler runs.
       this.sessionStore.remove(meta.sessionId);
     }
-    this.stopContainerServe(pid);
     this.systemObserversByPid.delete(pid);
     await super.stop(pid);
-  }
-
-  /**
-   * A room's server lives in the container: this process group has no handle on it, so the exec
-   * child's patched `kill()` (which signals the container-side process) is the only way to stop it.
-   */
-  private stopContainerServe(pid: number): void {
-    this.containerServeChildren.get(pid)?.kill('SIGTERM');
-    this.containerServeChildren.delete(pid);
   }
 
   private spawnServeProcess(workingDir: string, resolvedConvexUrl: string): ChildProcess {
@@ -498,7 +402,6 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
           this.assistantTextCallbacksByPid.delete(pid);
           this.outputCallbacksByPid.delete(pid);
           this.activityEmittersByPid.delete(pid);
-          this.containerServeChildren.delete(pid);
           this.systemObserversByPid.delete(pid);
           this.deleteProcess(pid);
           cb({ code, signal, context });
@@ -565,7 +468,6 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
   private async startServeAndClient(args: {
     workingDir: string;
     resolvedConvexUrl: string;
-    room: RoomServe | null;
   }): Promise<{
     childProcess: ChildProcess;
     pid: number;
@@ -573,29 +475,20 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
     password: string | undefined;
     client: OpenCodeClient;
   }> {
-    const childProcess = args.room
-      ? spawnRoomServe({
-          docker: this.getBreakoutDocker(),
-          room: args.room,
-          workingDir: args.workingDir,
-          resolvedConvexUrl: args.resolvedConvexUrl,
-        })
-      : this.spawnServeProcess(args.workingDir, args.resolvedConvexUrl);
+    const childProcess = this.spawnServeProcess(args.workingDir, args.resolvedConvexUrl);
     const pid = childProcess.pid;
     if (pid == null) {
       throw new Error('Failed to spawn opencode serve process');
     }
 
     const { url, password } = await waitForListeningUrl(childProcess, {
-      timeoutMs: args.room ? CONTAINER_SERVE_STARTUP_TIMEOUT_MS : SERVE_STARTUP_TIMEOUT_MS,
+      timeoutMs: SERVE_STARTUP_TIMEOUT_MS,
     }).catch((err) => {
       childProcess.kill();
       throw err;
     });
 
-    // A container server listens on its own interface; the daemon dials the published loopback port.
-    const baseUrl = args.room ? toHostBaseUrl(url, args.room.hostPort) : url;
-    if (args.room) this.containerServeChildren.set(pid, childProcess);
+    const baseUrl = url;
     return { childProcess, pid, baseUrl, password, client: this.makeClient(baseUrl, password) };
   }
 
@@ -656,7 +549,6 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
   }): void {
     args.forwarder?.stop();
     args.childProcess.kill();
-    this.containerServeChildren.delete(args.pid);
     this.systemObserversByPid.delete(args.pid);
     if (args.sessionId) this.sessionStore.remove(args.sessionId);
   }
@@ -672,7 +564,7 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
     context: SpawnContext;
     agentName: string;
     model: string;
-    /** The directory the fresh session is created in: `/workspace` for a room, else the host path. */
+    /** The directory the fresh session is created in. */
     clientDirectory: string | undefined;
     prompt: string;
     onDeliveryObserved?: DeliveryObservedCallback | undefined;
@@ -776,19 +668,12 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
     // Whitespace-only overlays are treated as absent (mirrors the V1 composer).
     const roleSystem = systemPrompt.trim().length > 0 ? systemPrompt : undefined;
 
-    const resolver = this.breakoutResolver();
-    const room = resolver
-      ? await this.openRoom(resolver, context.chatroomId, options.workingDir)
-      : this.hostRoom(options.workingDir);
-    // Host bookkeeping keeps the host path; every container client call gets `/workspace`.
-    const clientDirectory = room?.clientDirectory ?? options.workingDir;
-    // A main-room turn runs this machine's `opencode`; a room runs the image's copy.
-    if (!room) this.assertHostCliAvailable();
+    const clientDirectory = options.workingDir;
+    this.assertHostCliAvailable();
 
     const { childProcess, pid, baseUrl, password, client } = await this.startServeAndClient({
       workingDir: options.workingDir,
       resolvedConvexUrl: options.resolvedConvexUrl,
-      room,
     });
 
     if (options.onSystemPromptObserved) {
@@ -941,7 +826,7 @@ export class OpenCodeSdkAgentService extends OpenCodeBinaryAgentService {
         context,
         agentName: meta.agentName,
         model,
-        // `/workspace` for a room, the host path for a host session, older metadata included.
+        // Keep the directory from this session's metadata, including older host sessions.
         clientDirectory: meta.clientDirectory ?? meta.workingDir,
         prompt,
         onDeliveryObserved,

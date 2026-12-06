@@ -1,15 +1,8 @@
-import type * as NodeOs from 'node:os';
-import { join } from 'node:path';
-
 import { describe, expect, it, vi, afterEach } from 'vitest';
 
 import { BaseCLIAgentService, type CLIAgentServiceDeps } from './base-cli-agent-service.js';
-import { CodexSdkAgentService } from './codex-sdk/codex-sdk-agent-service.js';
-import { CursorSdkAgentService } from './cursor-sdk/cursor-sdk-agent-service.js';
 import { isInstalled, isNotInstalled, isDetectionError } from './detection-result.js';
-import { PiSdkAgentService } from './pi-sdk/pi-sdk-agent-service.js';
 import type { SpawnOptions, SpawnResult } from './remote-agent-service.js';
-import { createSpawnPrompt } from './spawn-prompt.js';
 
 // ─── Test Concrete Subclass ────────────────────────────────────────────────────
 
@@ -729,74 +722,6 @@ describe('BaseCLIAgentService', () => {
           }
         }
       }
-    });
-  });
-});
-
-// ─── Breakout working-directory guard ─────────────────────────────────────────
-
-/** Exposes the protected guard so the base contract can be tested directly. */
-class BreakoutGuardProbe extends BaseCLIAgentService {
-  readonly id = 'probe';
-  readonly displayName = 'Probe';
-  readonly command = 'probe';
-
-  async isInstalled(): Promise<boolean> {
-    return false;
-  }
-  async getVersion(): Promise<null> {
-    return null;
-  }
-  async listModels(): Promise<string[]> {
-    return [];
-  }
-  async spawn(_options: SpawnOptions): Promise<SpawnResult> {
-    throw new Error('not used');
-  }
-  guard(workingDir: string): void {
-    this.assertNotBreakoutWorkingDir(workingDir);
-  }
-}
-
-// The guard resolves the breakout root from the OS home. Pin that home so the test never reads the real one.
-const FAKE_HOME = '/home/room-tester';
-vi.mock('node:os', async (importOriginal) => ({
-  ...(await importOriginal<typeof NodeOs>()),
-  homedir: () => FAKE_HOME,
-}));
-
-const BREAKOUT_DIR = join(FAKE_HOME, '.chatroom', 'breakout', 'rooms', 'room1', 'workspace');
-
-function breakoutSpawnOptions(workingDir: string): SpawnOptions {
-  return {
-    workingDir,
-    prompt: createSpawnPrompt('do work'),
-    systemPrompt: 'you are helpful',
-    context: { machineId: 'm1', chatroomId: 'room1', role: 'builder' },
-    resolvedConvexUrl: 'http://127.0.0.1:3210',
-  };
-}
-
-describe('breakout working-directory guard', () => {
-  it('refuses a directory under the breakout rooms root with BREAKOUT_HARNESS_UNSUPPORTED', () => {
-    expect(() => new BreakoutGuardProbe({}).guard(BREAKOUT_DIR)).toThrow(
-      expect.objectContaining({ code: 'BREAKOUT_HARNESS_UNSUPPORTED' })
-    );
-  });
-
-  it('allows an ordinary project directory', () => {
-    expect(() => new BreakoutGuardProbe({}).guard('/tmp/project')).not.toThrow();
-  });
-
-  it.each([
-    ['pi-sdk', () => new PiSdkAgentService()],
-    ['codex-sdk', () => new CodexSdkAgentService()],
-    ['cursor-sdk', () => new CursorSdkAgentService()],
-  ])('%s refuses to spawn into a breakout room before any process work', async (_name, make) => {
-    const service = make();
-
-    await expect(service.spawn(breakoutSpawnOptions(BREAKOUT_DIR))).rejects.toMatchObject({
-      code: 'BREAKOUT_HARNESS_UNSUPPORTED',
     });
   });
 });

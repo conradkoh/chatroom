@@ -5,7 +5,7 @@
 set -euo pipefail
 
 # One task at a time. Running the five suites together starves timing-sensitive tests into their
-# 15s timeout (file-tree-partition, process-group kill, breakoutAccess, import-driver rollback),
+# 15s timeout (file-tree-partition, process-group kill, import-driver rollback),
 # and a gate that flakes is worse than one that is slower. A direct master push is rare; CI runs
 # the same suites in parallel on separate machines.
 echo "Running master pre-push checks (every workspace, not just the ones that changed)..."

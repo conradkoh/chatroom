@@ -36,12 +36,7 @@ import { getUnresolvedDecisionsSectionBlock } from '../../../utils/unresolved-de
  * without the entry-point verification workflow (`user`-facing reports own that).
  */
 export function getSpecifierCoordinatorCodeTemplate(query: HandoffTemplateQuery): string {
-  const cli =
-    query.cli ??
-    getCliInvocation({
-      surface: query.commandSurface ?? 'main',
-      convexUrl: undefined,
-    });
+  const cli = query.cli ?? getCliInvocation(undefined);
 
   return `${getDocumentPublishGuidance({
     cli,

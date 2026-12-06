@@ -42,7 +42,6 @@ function appendNativeTaskSection(
     NativeTaskDeliveryParams,
     | 'chatroomId'
     | 'role'
-    | 'commandSurface'
     | 'task'
     | 'message'
     | 'isEntryPoint'
@@ -66,7 +65,6 @@ export function generateNativeTaskDeliveryOutput(params: NativeTaskDeliveryParam
     chatroomId,
     role,
     cli,
-    commandSurface,
     teamId,
     task,
     message,
@@ -80,7 +78,6 @@ export function generateNativeTaskDeliveryOutput(params: NativeTaskDeliveryParam
   appendNativeTaskSection(lines, {
     chatroomId,
     role,
-    commandSurface,
     task,
     message,
     isEntryPoint,
@@ -98,7 +95,6 @@ export function generateNativeTaskDeliveryOutput(params: NativeTaskDeliveryParam
     chatroomId,
     role,
     cli,
-    commandSurface,
     teamId,
     message,
     availableHandoffTargets,

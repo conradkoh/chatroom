@@ -10,7 +10,6 @@ import {
 import type { Id, Doc } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { omitUndefined } from '../../../../convex/lib/omitUndefined';
-import { touchBreakoutAttention } from '../breakout/breakout-attention';
 import { findActiveAssignedTaskForRole } from '../task/find-acknowledged-task-for-role';
 import { isActiveTeamMemberRole } from '../team/active-team-structure';
 
@@ -351,19 +350,6 @@ export async function projectAgentRoleStatusReadModel(
     }
   } else await ctx.db.insert('chatroom_agentRoleStatusReadModel', fields);
 
-  // A role entering `error` needs the user's attention; a repeated error does not re-raise it.
-  if (
-    event.status === 'error' &&
-    existing?.status !== 'error' &&
-    room.breakoutParentId !== undefined
-  ) {
-    await touchBreakoutAttention(ctx, {
-      chatroomId: args.chatroomId,
-      trigger: 'agent_error',
-      role,
-      now,
-    });
-  }
   return { applied: true };
 }
 

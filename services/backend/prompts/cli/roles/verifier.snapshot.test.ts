@@ -10,7 +10,6 @@ describe('verifier guidance snapshots', () => {
         nativeIntegration: false,
         recipientRole: 'planner',
         cli: 'chatroom',
-        commandSurface: 'main',
       },
     ],
     [
@@ -19,7 +18,6 @@ describe('verifier guidance snapshots', () => {
         nativeIntegration: true,
         recipientRole: 'planner',
         cli: 'chatroom',
-        commandSurface: 'main',
       },
     ],
   ] as const)('%s renders the complete operating model', (_variant, params) => {
@@ -33,7 +31,6 @@ describe('verifier guidance snapshots', () => {
       nativeIntegration: false,
       recipientRole: 'Planner',
       cli: 'chatroom',
-      commandSurface: 'main',
     });
 
     expect(guidance).toContain("main job is to check whether the user's goal was accomplished");
@@ -58,7 +55,6 @@ describe('verifier guidance snapshots', () => {
       nativeIntegration: false,
       recipientRole: 'planner',
       cli: 'chatroom',
-      commandSurface: 'main',
     });
 
     expect(guidance).toContain('## The Coding Standards Audit Template');
@@ -74,7 +70,6 @@ describe('verifier guidance snapshots', () => {
       nativeIntegration: false,
       recipientRole: 'planner',
       cli: 'chatroom',
-      commandSurface: 'main',
     });
 
     expect(guidance).toContain(

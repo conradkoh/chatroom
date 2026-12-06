@@ -5,15 +5,12 @@
  * runs first, so an unauthenticated or non-owner call fails before any table is
  * read. The build and the consistency checks live outside Convex (the CLI and
  * convex-test call these queries through the export port), so one call reads at
- * most one page. A breakout room itself is refused by `getStamp` and `readPage`; only its parent
- * can be exported.
+ * most one page.
  */
 
 import { ConvexError, v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
-import { BACKEND_ERROR_CODES, type BackendError } from '../config/errorCodes';
-import type { Doc } from './_generated/dataModel';
 import { query } from './_generated/server';
 import { requireChatroomAccess } from './auth/chatroomAccess';
 import { validateSession } from './auth/sessionValidation';
@@ -22,15 +19,6 @@ import {
   readExportPage,
   readExportStamp,
 } from '../src/domain/usecase/chatroom-transfer/export-read';
-
-/** Breakout rooms are not exportable in PR 1; only their parent can be exported. */
-function assertExportableChatroom(chatroom: Doc<'chatroom_rooms'>): void {
-  if (chatroom.breakoutParentId === undefined) return;
-  throw new ConvexError<BackendError>({
-    code: BACKEND_ERROR_CODES.BREAKOUT_ROOM_EXPORT_UNSUPPORTED,
-    message: 'Breakout rooms are not included in exports yet; export the parent chatroom instead.',
-  });
-}
 
 const exportCategoryValidator = v.union(
   v.literal('room'),
@@ -51,8 +39,7 @@ const exportCategoryValidator = v.union(
 export const getStamp = query({
   args: { ...SessionIdArg, chatroomId: v.id('chatroom_rooms') },
   handler: async (ctx, a) => {
-    const { chatroom } = await requireChatroomAccess(ctx, a.sessionId, a.chatroomId);
-    assertExportableChatroom(chatroom);
+    await requireChatroomAccess(ctx, a.sessionId, a.chatroomId);
     return readExportStamp(ctx, a.chatroomId);
   },
 });
@@ -66,8 +53,7 @@ export const readPage = query({
     cursor: v.union(v.string(), v.null()),
   },
   handler: async (ctx, a) => {
-    const { chatroom } = await requireChatroomAccess(ctx, a.sessionId, a.chatroomId);
-    assertExportableChatroom(chatroom);
+    await requireChatroomAccess(ctx, a.sessionId, a.chatroomId);
     return readExportPage(ctx, {
       chatroomId: a.chatroomId,
       category: a.category,

@@ -289,7 +289,7 @@ export const getRecord = query({
     messageId: v.id('chatroom_messages'),
   },
   handler: async (ctx, args): Promise<PromptRecordResponse> => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
 
     const message = await ctx.db.get('chatroom_messages', args.messageId);
     if (!message || message.chatroomId !== args.chatroomId) return { kind: 'not_found' };
@@ -366,7 +366,7 @@ export const listDeliveredMessageIds = query({
     messageIds: v.array(v.id('chatroom_messages')),
   },
   handler: async (ctx, args): Promise<PromptRecordAvailability> => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
 
     const unique = [...new Set(args.messageIds)];
     if (unique.length > PROMPT_RECORD_MAX_AVAILABILITY_IDS) {
@@ -412,7 +412,7 @@ export const writeSystemPrompt = mutation({
     body: systemPromptBodyValidator,
   },
   handler: async (ctx, args): Promise<PromptWriteOutcome> => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     const role = assertRole(args.role);
     assertKey(args.systemKey, 'system key');
     assertObservedAt(args.observedAt);
@@ -457,7 +457,7 @@ export const writeDeliveredPrompt = mutation({
     text: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<PromptWriteOutcome> => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId, 'shared');
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     const role = assertRole(args.role);
     assertKey(args.attemptId, 'attempt id');
     if (args.systemKey !== undefined) assertKey(args.systemKey, 'system key');
@@ -557,7 +557,7 @@ export const writeArtifact = internalMutation({
  *
  * Runs as the final optional operation of the handoff write inside its own bounded
  * subtransaction: the canonical renderer produces the write-time catalogue text with
- * the original pair and command surface; a null render is stored as an explicit
+ * the original pair; a null render is stored as an explicit
  * no-template state. Callers catch; a failure here never touches the committed handoff.
  */
 export const writeGoverningTemplate = internalMutation({
@@ -569,7 +569,6 @@ export const writeGoverningTemplate = internalMutation({
     teamId: v.optional(v.string()),
     nativeIntegration: v.boolean(),
     cli: v.string(),
-    commandSurface: v.union(v.literal('main'), v.literal('breakout')),
   },
   handler: async (ctx, args): Promise<{ written: boolean }> => {
     const fromRole = normalizeChatroomRole(args.fromRole);
@@ -595,7 +594,6 @@ export const writeGoverningTemplate = internalMutation({
               // keeps the placeholder room id, matching `chatroom handoff view-template`.
               ...(args.nativeIntegration ? { chatroomId: args.chatroomId } : {}),
               cli: args.cli,
-              commandSurface: args.commandSurface,
             }
           );
 

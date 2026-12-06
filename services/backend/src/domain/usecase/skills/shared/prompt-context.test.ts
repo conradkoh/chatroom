@@ -76,22 +76,6 @@ describe('resolveSkillPromptRefs', () => {
     });
   });
 
-  test('examples name the breakout surface without the env prefix', () => {
-    expect(
-      resolveSkillPromptRefs({
-        cli: 'chatroom breakout',
-        commandSurface: 'breakout',
-        chatroomId: 'jn7abc',
-        role: 'builder',
-      })
-    ).toEqual({
-      cli: 'chatroom breakout',
-      exampleCli: 'chatroom breakout',
-      chatroomId: 'jn7abc',
-      role: 'builder',
-    });
-  });
-
   test('accepts plain tokens with dashes and underscores', () => {
     expect(
       resolveSkillPromptRefs({ cli: 'chatroom', chatroomId: 'jn7abc', role: 'my-role_2' })

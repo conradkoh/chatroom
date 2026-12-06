@@ -97,7 +97,6 @@ const BASE_INPUT = {
   teamName: TEAM_PRESETS.duo.name,
   teamRoles: [...TEAM_PRESETS.duo.roles],
   convexUrl: 'http://127.0.0.1:3210',
-  commandSurface: 'main' as const,
   agentType: 'unset' as const,
 };
 

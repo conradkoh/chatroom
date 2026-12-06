@@ -103,7 +103,6 @@ function RehomeHarness({
     updatedAt: Date.now(),
   };
   const controls = useAgentControls({
-    roomSupportedHarnesses: null,
     role: 'builder',
     chatroomId: 'jd7testchatroom0000000000000001' as Id<'chatroom_rooms'>,
     connectedMachines: machines,

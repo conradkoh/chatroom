@@ -1,7 +1,6 @@
 # Architecture
 
 - [OKF document taxonomy](okf-document-taxonomy.md) — strict folder and document-type rules for this memory bundle
-- [Breakout rooms](breakout-rooms.md) — child chatrooms that run agent harnesses in Docker, share the parent's backlog, and keep one orchestration and message model
 - [Task-state ownership migration](task-state-ownership-migration.md) — backend FSM claim gate removed; shutdown releases machine tasks; restart decisions live in the task service
 - [Developer page conventions](developer-page-conventions.md) — `/developer` route structure, Component Storybook registry, and navigation patterns
 - [Workspace file tree sync strategies](workspace-file-tree-sync-strategies.md) — pluggable blob/sharded snapshot strategies (replaces V2/V3)

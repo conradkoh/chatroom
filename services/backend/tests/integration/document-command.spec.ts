@@ -120,10 +120,10 @@ const PLAN_MARKDOWN = [
 ].join('\n');
 
 const GROUNDING_MARKDOWN = [
-  '# Grounding: breakout access',
+  '# Grounding: document access',
   '',
   '## Request',
-  '- Verify the breakout access matrix. (source: test)',
+  '- Verify the document access matrix. (source: test)',
   '',
   '## Relevant files',
   '- `services/backend/convex/auth/chatroomAccess.ts` — the access matrix, as observed.',

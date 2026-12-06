@@ -296,7 +296,7 @@ export const AgentPanel = memo(function AgentPanel({
       />
 
       {/* Team selector — own row below the Agents header. Without a change handler the
-          team is read-only (a breakout room does not inherit a selector). */}
+          team is read-only. */}
       {onTeamChange && teams && defaultTeamId ? (
         <>
           <SidebarSection.Toolbar>

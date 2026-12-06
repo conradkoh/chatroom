@@ -104,7 +104,6 @@ function Panel({
     agentConfigs,
     sendCommand: vi.fn().mockResolvedValue(undefined) as unknown as SendCommandFn,
     teamConfigMachineId: MACHINE_ID,
-    roomSupportedHarnesses: null,
     // Mirrors InlineAgentCard: the wizard leaves an opt-in card unconfigured until it is chosen.
     defaultHarnessAllowed: !(setupMode && isEphemeralAgentRole(role)),
   });
@@ -175,8 +174,8 @@ describe('optional-role hint', () => {
     expect(screen.queryByTestId('optional-role-hint')).toBeNull();
   });
 
-  it('sits after the model picker and before the room-only harness hint', async () => {
-    // The room-only hint needs a harness and no models: a configured card that has no catalog.
+  it('sits after the model picker and before the harness model hint', async () => {
+    // The hint needs a harness and no models: a configured card that has no catalog.
     render(
       <Panel
         role="architect"
@@ -187,12 +186,12 @@ describe('optional-role hint', () => {
 
     const hint = await screen.findByTestId('optional-role-hint');
     const modelTrigger = screen.getByText('No models available');
-    const roomOnlyHint = await screen.findByTestId('room-only-harness-hint');
+    const harnessHint = await screen.findByTestId('harness-model-hint');
     expect(
       modelTrigger.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
     expect(
-      hint.compareDocumentPosition(roomOnlyHint) & Node.DOCUMENT_POSITION_FOLLOWING
+      hint.compareDocumentPosition(harnessHint) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
   });
 });

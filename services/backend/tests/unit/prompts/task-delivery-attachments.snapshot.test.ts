@@ -25,7 +25,6 @@ const BASE_PARAMS = {
   chatroomId: CHATROOM_ID,
   role: ROLE,
   convexUrl: 'http://127.0.0.1:3210',
-  commandSurface: 'main' as const,
   task: {
     _id: 'task-snapshot-001',
     content: 'Can you work on this item',

@@ -11,7 +11,7 @@
  *   - PromptsContext (webapp frontend — pre-generates prompts for copy-paste UI)
  */
 
-import { cliCommand, type CommandSurface, getCliInvocation } from '../../../cli/command-surface';
+import { cliCommand, getCliInvocation } from '../../../cli/command-surface';
 import { composeSystemPrompt } from '../../../generator';
 
 export interface PromptContext {
@@ -23,8 +23,6 @@ export interface PromptContext {
   teamEntryPoint?: string | undefined;
   /** The Convex URL being used. If non-production, CLI commands will include env var override. */
   convexUrl?: string | undefined;
-  /** Which CLI surface this render targets. The webapp renders the main surface. */
-  commandSurface?: CommandSurface | undefined;
 }
 
 /**
@@ -34,16 +32,7 @@ export interface PromptContext {
  * role workflow, commands reference, etc.).
  */
 export function generateAgentPrompt(context: PromptContext): string {
-  const {
-    chatroomId,
-    role,
-    teamId,
-    teamName,
-    teamRoles,
-    teamEntryPoint,
-    convexUrl,
-    commandSurface = 'main',
-  } = context;
+  const { chatroomId, role, teamId, teamName, teamRoles, teamEntryPoint, convexUrl } = context;
   return composeSystemPrompt({
     chatroomId,
     role,
@@ -52,7 +41,6 @@ export function generateAgentPrompt(context: PromptContext): string {
     teamRoles,
     teamEntryPoint,
     convexUrl: convexUrl ?? '',
-    commandSurface,
     agentType: 'custom',
   });
 }
@@ -61,7 +49,7 @@ export function generateAgentPrompt(context: PromptContext): string {
  * Generate a short prompt for display in limited space
  */
 export function generateShortPrompt(context: PromptContext): string {
-  const { chatroomId, role, convexUrl, commandSurface = 'main' } = context;
-  const cli = getCliInvocation({ surface: commandSurface, convexUrl });
+  const { chatroomId, role, convexUrl } = context;
+  const cli = getCliInvocation(convexUrl);
   return cliCommand(cli, 'get-next-task', `--chatroom-id="${chatroomId}" --role="${role}"`);
 }

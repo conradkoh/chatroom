@@ -11,7 +11,6 @@ describe('duo planner asset lighting guidance', () => {
       teamRoles: ['planner', 'builder'],
       isEntryPoint: true,
       convexUrl: CONVEX_URL,
-      commandSurface: 'main' as const,
       chatroomId: 'test-chatroom-id',
       nativeIntegration: false,
     });
@@ -29,7 +28,6 @@ describe('duo planner product-manager activation guidance', () => {
     teamRoles: ['planner', 'builder', 'product-manager'],
     isEntryPoint: true,
     convexUrl: CONVEX_URL,
-    commandSurface: 'main' as const,
     chatroomId: 'test-chatroom-id',
     nativeIntegration: false,
   });

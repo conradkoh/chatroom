@@ -2,9 +2,8 @@
  * Per-daemon local web token.
  *
  * The local web API exposes every room's agent output, logs, daemon state and `cli.handoff`.
- * On macOS `host.docker.internal` reaches host loopback, so a breakout container could reach it.
- * The token is the boundary: the daemon rotates it on every start and only host-side processes
- * can read the file (`~/.chatroom` is never mounted into containers).
+ * Any process that reaches host loopback can call it, so the token is the boundary: the daemon
+ * rotates it on every start and only processes that can read `~/.chatroom` learn it.
  */
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';

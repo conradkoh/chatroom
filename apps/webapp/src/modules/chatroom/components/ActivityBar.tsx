@@ -1,6 +1,5 @@
 'use client';
 
-import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { Command, Files, MessagesSquare, Terminal } from 'lucide-react';
 import { memo, useSyncExternalStore } from 'react';
 import { SiGithub } from 'react-icons/si';
@@ -13,7 +12,6 @@ import {
   getCommandPaletteOpen,
   subscribeCommandPaletteOpen,
 } from '../context/commandPaletteController';
-import { BreakoutRoomsActivityBarItem } from '../features/breakout-rooms/components/BreakoutRoomsActivityBarItem';
 import { ScheduledPromptsActivityBarItem } from '../features/scheduled-prompts/components/ScheduledPromptsActivityBarItem';
 
 import { cn } from '@/lib/utils';
@@ -21,15 +19,13 @@ import { cn } from '@/lib/utils';
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export type ActivityView =
-  'explorer' | 'messages' | 'source-control' | 'pull-requests' | 'processes' | 'breakout-rooms';
+  'explorer' | 'messages' | 'source-control' | 'pull-requests' | 'processes';
 
 interface ActivityBarProps {
   /** Currently active view */
   activeView: ActivityView;
   /** Called when a view icon is clicked */
   onViewChange: (view: ActivityView) => void;
-  /** Resolved parent whose rooms the breakout item counts; defaults to this chatroom. */
-  parentChatroomId?: Id<'chatroom_rooms'>;
 }
 
 // ─── ActivityBar ──────────────────────────────────────────────────────────────
@@ -41,10 +37,9 @@ interface ActivityBarProps {
  * 1. Explorer   — file browser
  * 2. Messages   — chatroom messages
  * 3. Scheduled Prompts — scheduled prompts (Clock)
- * 4. Breakout Rooms — the parent's rooms, with attention/Docker state
- * 5. Source Control — git diff + history
- * 6. Pull Requests  — GitHub PR list
- * 7. Processes  — command launcher / process manager
+ * 4. Source Control — git diff + history
+ * 5. Pull Requests  — GitHub PR list
+ * 6. Processes  — command launcher / process manager
  *
  * On mobile (hidden via CSS):
  * - Shows a command palette trigger at the bottom (Cmd+Shift+P equivalent)
@@ -53,7 +48,6 @@ interface ActivityBarProps {
 export const ActivityBar = memo(function ActivityBar({
   activeView,
   onViewChange,
-  parentChatroomId,
 }: ActivityBarProps) {
   const { chatroomId } = useChatroomWorkspace();
   const { toggleCommandPalette } = useCommandDialogActions();
@@ -81,11 +75,6 @@ export const ActivityBar = memo(function ActivityBar({
         onClick={() => onViewChange('messages')}
       />
       <ScheduledPromptsActivityBarItem chatroomId={chatroomId} />
-      <BreakoutRoomsActivityBarItem
-        parentChatroomId={parentChatroomId ?? (chatroomId as Id<'chatroom_rooms'>)}
-        isActive={activeView === 'breakout-rooms'}
-        onClick={() => onViewChange('breakout-rooms')}
-      />
       <ActivityBarItem
         icon={<VscSourceControl size={20} />}
         label="Source Control"

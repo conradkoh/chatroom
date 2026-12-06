@@ -129,7 +129,6 @@ function renderEntryPointGuidance(teamId: TeamPresetId): string {
       teamName: TEAM_PRESETS[teamId].name,
       teamId,
       convexUrl: 'http://127.0.0.1:3210',
-      commandSurface: 'main' as const,
       chatroomId: 'test-chatroom-id',
       nativeIntegration: false,
     })

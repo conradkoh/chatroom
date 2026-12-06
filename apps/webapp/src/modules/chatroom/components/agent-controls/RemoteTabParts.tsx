@@ -16,7 +16,7 @@ import {
   deriveHarnessDisabled,
   deriveModelWarning,
   isDaemonConnected,
-  roomOnlyHarnessHint,
+  harnessModelHint,
   shouldShowSelectHint,
 } from './remoteTabDerivations';
 import type { RemoteTabModel } from './useRemoteTabModel';
@@ -79,7 +79,7 @@ function modelPickerValue(modelUnavailable: boolean, displayModel: string | null
 const OPTIONAL_ROLE_EMPTY_HINT = 'Optional role: choose a harness and model to start it.';
 const OPTIONAL_ROLE_READY_HINT = 'Optional role: will start with the team.';
 
-/** Placeholder while the machine/room harness contract is unresolved. */
+/** Placeholder while the machine harness report is unresolved. */
 const HARNESSES_PENDING_LABEL = 'Loading harnesses…';
 /** Placeholder while the machine's model catalog is unresolved. */
 const MODELS_PENDING_LABEL = 'Loading models…';
@@ -384,11 +384,11 @@ function SelectMachineHint({ show }: { show: boolean }) {
   return <p className="text-[10px] text-muted-foreground">Select a machine to start this agent.</p>;
 }
 
-/** Explains a harness the room image runs but this machine cannot run in a main room. */
-function RoomOnlyHarnessHint({ text }: { text: string | null }) {
+/** Explains why the selected harness has no models on this machine. */
+function HarnessModelHint({ text }: { text: string | null }) {
   if (!text) return null;
   return (
-    <p data-testid="room-only-harness-hint" className="text-[10px] text-chatroom-text-muted">
+    <p data-testid="harness-model-hint" className="text-[10px] text-chatroom-text-muted">
       {text}
     </p>
   );
@@ -812,11 +812,10 @@ export function RemoteTabBody({
         harness={model.display.harness}
         model={model.display.model}
       />
-      <RoomOnlyHarnessHint
-        text={roomOnlyHarnessHint({
+      <HarnessModelHint
+        text={harnessModelHint({
           harness: model.display.harness,
           hasModels: controls.hasModels,
-          isBreakoutRoom: controls.isBreakoutRoom,
         })}
       />
       <StatusLine

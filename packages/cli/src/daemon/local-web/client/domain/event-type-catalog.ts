@@ -49,8 +49,6 @@ const EVENT_TYPE_ROWS: Record<string, readonly [string, EventClassification]> = 
   'daemon.reportRepositoryLedger': ['Repository Ledger Report', 'muted'],
   'daemon.reportMachineBackups': ['Machine Backups Report', 'muted'],
   'daemon.uploadMachineBackup': ['Machine Backup Upload', 'muted'],
-  'daemon.breakoutEnsure': ['Breakout Provision', 'muted'],
-  'daemon.breakoutStop': ['Breakout Stop', 'muted'],
   'config.requestRemoval': ['Config Request Removal', 'warning'],
   'command.run': ['Command Run', 'warning'],
   'command.stop': ['Command Stop', 'error'],

@@ -16,11 +16,8 @@ import {
 } from '../stdin-heredoc';
 
 /** Body placeholder naming the view-template command; an example, so it never carries the env prefix. */
-function groundingBodyPlaceholder(params: GroundingPublishParams): string {
-  const exampleCli = getCliInvocation({
-    surface: params.commandSurface ?? 'main',
-    convexUrl: undefined,
-  });
+function groundingBodyPlaceholder(): string {
+  const exampleCli = getCliInvocation(undefined);
   return `[Your grounding markdown here — paste the filled template from \`${cliCommand(exampleCli, 'grounding', 'view-template')}\`]`;
 }
 
@@ -46,7 +43,7 @@ export function groundingPublishCommand(params: GroundingPublishParams): string 
   return formatStdinHeredocCommand(
     commandPrefix,
     GROUNDING_STDIN_DELIMITER,
-    groundingBodyPlaceholder(params),
+    groundingBodyPlaceholder(),
     { messageMarker: HANDOFF_MESSAGE_MARKER }
   );
 }

@@ -7,7 +7,7 @@ import { validateAgenticQueryCompleteResult } from '../../../prompts/agentic-que
 import type { Id } from '../../_generated/dataModel';
 import { mutation } from '../../_generated/server';
 import type { MutationCtx } from '../../_generated/server';
-import { assertBreakoutFeatureAvailable, requireChatroomAccess } from '../../auth/chatroomAccess';
+import { requireChatroomAccess } from '../../auth/chatroomAccess';
 import { trySyncAgenticQueryFromRunTurn } from '../../daemon/agenticQuery/syncFromRunTurn';
 
 async function loadQueryWithAccess(
@@ -49,13 +49,11 @@ async function submitAgenticMessage(
     throw new ConvexError({ code: 'INVALID_HARNESS', message: 'harnessName must not be empty' });
   }
 
-  const { query, workspace, session, chatroom, chatroomId } = await loadQueryWithAccess(
+  const { query, workspace, session, chatroomId } = await loadQueryWithAccess(
     ctx,
     args.sessionId,
     args.queryId
   );
-  // Agentic queries run on the host; a breakout workspace is owned by its container.
-  assertBreakoutFeatureAvailable(chatroom);
 
   if (!allowStatuses.includes(query.status as (typeof allowStatuses)[number])) {
     throw new ConvexError({

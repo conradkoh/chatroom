@@ -4,56 +4,34 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { AGENT_REQUEST_DEADLINE_MS } from '@workspace/backend/config/reliability.js';
-import { BREAKOUT_RUNNING_CAP_PER_MACHINE } from '@workspace/backend/src/domain/entities/breakout-room.js';
 import type { MachineCommandPayload } from '@workspace/backend/src/domain/entities/machine-command.js';
 import { Effect, Layer, type Context } from 'effect';
 
-import { getBreakoutRuntimeRegistry, getDaemonDockerCli } from './breakout-runtime.js';
 import { api, type Id } from '../../api.js';
 import { createRefreshMachineCapabilitiesDeps } from './bridge/capabilities-bridge.js';
 import { createGitCloneJobDeps } from './bridge/git-clone-bridge.js';
 import { isDaemonCommandEventType, type DaemonCommandEventType } from './command-event-types.js';
-import { DaemonAgentProcessManagerService, DaemonSessionService } from './daemon-services.js';
+import { DaemonSessionService } from './daemon-services.js';
 import type {
   DaemonAgentProcessManagerCommandService,
-  DaemonAgentProcessManagerServiceShape,
   DaemonMutableStateService,
   DaemonSessionServiceShape,
+  DaemonAgentProcessManagerService,
 } from './daemon-services.js';
-import { asConvexSessionId } from './daemon-types.js';
 import { formatTimestamp } from './daemon-utils.js';
 import { onRequestRestartAgentEffect } from './events/agent/on-request-restart-agent.js';
 import { onRequestStartAgentEffect } from './events/agent/on-request-start-agent.js';
-import {
-  handleBreakoutEnsure,
-  handleBreakoutStop,
-  type BreakoutEnsureDeps,
-  type BreakoutRuntimeReport,
-  type BreakoutRuntimeReportResult,
-} from './handlers/breakout.js';
 import { handlePing } from './handlers/ping.js';
 import { processManager } from './handlers/process/manager.js';
 import { getMachineBackupService } from './machine-backup-runtime.js';
 import { capabilitiesOutcomeToStatus } from './refresh-models-outcome.js';
 import { getRepositoryLedgerService } from './repository-ledger-runtime.js';
-import { readBreakoutCredentials } from '../../infrastructure/breakout/breakout-credential-store.js';
 import { executeLocalAction } from '../../infrastructure/local-actions/index.js';
 import { getErrorMessage } from '../../utils/convex-error.js';
-import { getVersion } from '../../version.js';
 import { refreshMachineCapabilities } from '../domain/usecase/refresh-machine-capabilities.js';
 import { createGitCloneJobRunner } from '../domain/usecase/run-git-clone-job.js';
 import type { ClaimedMachineCommand } from '../infrastructure/convex/subscribers/machine-command-inbox.js';
 import { logDaemonAuditEvent } from '../infrastructure/event-stream/daemon-event-emitter.js';
-import {
-  breakoutHomeVolumeName,
-  ensureBreakoutContainer,
-  listManagedBreakoutContainers,
-  resolveBreakoutImageRef,
-  stopBreakoutContainer,
-} from '../infrastructure/local/breakout/breakout-container-runtime.js';
-import { getBreakoutWorkspaceDir } from '../infrastructure/local/breakout/breakout-paths.js';
-import { detectDocker } from '../infrastructure/local/breakout/docker-detection.js';
-import { seedBreakoutWorkspace } from '../infrastructure/local/breakout/workspace-seeder.js';
 import type { AgentWorkManager } from '../services/service-interfaces.js';
 import type { WorkspaceRefreshReason } from '../services/workspace-service/index.js';
 
@@ -78,8 +56,6 @@ export interface DedupTracker {
   reportRepositoryLedgerIds: Map<string, number>;
   reportMachineBackupsIds: Map<string, number>;
   uploadMachineBackupIds: Map<string, number>;
-  breakoutEnsureIds: Map<string, number>;
-  breakoutStopIds: Map<string, number>;
 }
 
 /** Union of services required to dispatch any command event. */
@@ -107,8 +83,6 @@ export function evictStaleDedupEntries(tracker: DedupTracker): void {
   evictStaleEntries(tracker.reportRepositoryLedgerIds, evictBefore);
   evictStaleEntries(tracker.reportMachineBackupsIds, evictBefore);
   evictStaleEntries(tracker.uploadMachineBackupIds, evictBefore);
-  evictStaleEntries(tracker.breakoutEnsureIds, evictBefore);
-  evictStaleEntries(tracker.breakoutStopIds, evictBefore);
   processManager.evictStalePendingStops();
 }
 
@@ -124,8 +98,6 @@ export function createDedupTracker(): DedupTracker {
     reportRepositoryLedgerIds: new Map<string, number>(),
     reportMachineBackupsIds: new Map<string, number>(),
     uploadMachineBackupIds: new Map<string, number>(),
-    breakoutEnsureIds: new Map<string, number>(),
-    breakoutStopIds: new Map<string, number>(),
   };
 }
 
@@ -461,124 +433,6 @@ async function reportRefreshResult(
   }
 }
 
-/** The runtime-report write for one breakout command, bound to the room and generation it targets. */
-function breakoutReportWriter(
-  session: DaemonSessionServiceShape,
-  chatroomId: Id<'chatroom_rooms'>,
-  generation: number
-): (report: BreakoutRuntimeReport) => Promise<BreakoutRuntimeReportResult> {
-  return (report) =>
-    session.backend.mutation(api.breakoutRooms.writeBreakoutRuntimeReport, {
-      sessionId: asConvexSessionId(session.sessionId),
-      machineId: session.machineId,
-      chatroomId,
-      generation,
-      report,
-    }) as Promise<BreakoutRuntimeReportResult>;
-}
-
-function breakoutEnsureDeps(
-  session: DaemonSessionServiceShape,
-  typed: Extract<CommandEvent, { type: 'daemon.breakoutEnsure' }>
-): BreakoutEnsureDeps {
-  const docker = getDaemonDockerCli();
-  const registry = getBreakoutRuntimeRegistry(session);
-  return {
-    getRoomSpec: (chatroomId) => registry.getRoomSpec(chatroomId),
-    detect: () => detectDocker(docker),
-    getCredentials: () => readBreakoutCredentials(session.convexUrl),
-    seedWorkspace: (input) => seedBreakoutWorkspace({}, input),
-    ensureContainer: (spec, onStep) => ensureBreakoutContainer(docker, spec, onStep),
-    ensureSession: (chatroomId) => registry.ensureSession(chatroomId),
-    writeReport: breakoutReportWriter(session, typed.breakoutChatroomId, typed.generation),
-    stopContainer: (containerName) => stopBreakoutContainer(docker, containerName),
-    listContainers: () => listManagedBreakoutContainers(docker),
-    imageRef: resolveBreakoutImageRef(process.env, getVersion()),
-    workspaceDir: (chatroomId) => getBreakoutWorkspaceDir(chatroomId),
-    homeVolume: (chatroomId) => breakoutHomeVolumeName(chatroomId),
-    machineId: session.machineId,
-    convexUrl: session.convexUrl,
-    hostUid: process.getuid?.() ?? 1000,
-    hostGid: process.getgid?.() ?? 1000,
-    runningCap: BREAKOUT_RUNNING_CAP_PER_MACHINE,
-    log: (message) => console.log(`[${formatTimestamp()}] ${message}`),
-  };
-}
-
-/** Stops every live agent of one room through the manager's public stop, so each runs its own teardown. */
-function stopRoomAgents(
-  manager: DaemonAgentProcessManagerServiceShape,
-  chatroomId: string
-): Promise<void> {
-  const slots = manager.listActive().filter((entry) => entry.chatroomId === chatroomId);
-  return Effect.runPromise(
-    Effect.forEach(
-      slots,
-      (entry) =>
-        manager.stop({
-          chatroomId,
-          role: entry.role,
-          reason: 'user.stop',
-          workingDir: entry.slot.workingDir,
-        }),
-      { discard: true }
-    )
-  );
-}
-
-function handleBreakoutEnsureCommandEffect(
-  event: CommandEvent,
-  tracker: DedupTracker
-): Effect.Effect<void, never, DaemonSessionService> {
-  return Effect.gen(function* () {
-    const eventId = event._id.toString();
-    if (tracker.breakoutEnsureIds.has(eventId)) return;
-    tracker.breakoutEnsureIds.set(eventId, Date.now());
-    const typed = event as Extract<CommandEvent, { type: 'daemon.breakoutEnsure' }>;
-    const session = yield* DaemonSessionService;
-    console.log(
-      `[${formatTimestamp()}] 🧩 Breakout ensure requested for ${typed.breakoutChatroomId}`
-    );
-    yield* Effect.promise(() =>
-      handleBreakoutEnsure(breakoutEnsureDeps(session, typed), {
-        chatroomId: typed.breakoutChatroomId,
-        generation: typed.generation,
-      })
-    );
-  });
-}
-
-function handleBreakoutStopCommandEffect(
-  event: CommandEvent,
-  tracker: DedupTracker
-): Effect.Effect<void, never, DaemonSessionService | DaemonAgentProcessManagerService> {
-  return Effect.gen(function* () {
-    const eventId = event._id.toString();
-    if (tracker.breakoutStopIds.has(eventId)) return;
-    tracker.breakoutStopIds.set(eventId, Date.now());
-    const typed = event as Extract<CommandEvent, { type: 'daemon.breakoutStop' }>;
-    const session = yield* DaemonSessionService;
-    const agentProcessManager = yield* DaemonAgentProcessManagerService;
-    const docker = getDaemonDockerCli();
-    const registry = getBreakoutRuntimeRegistry(session);
-    console.log(
-      `[${formatTimestamp()}] 🧩 Breakout stop requested for ${typed.breakoutChatroomId} (${typed.reason})`
-    );
-    yield* Effect.promise(() =>
-      handleBreakoutStop(
-        {
-          stopAgents: (chatroomId) => stopRoomAgents(agentProcessManager, chatroomId),
-          stopContainer: (containerName) => stopBreakoutContainer(docker, containerName),
-          clearSession: (chatroomId) => registry.clearSession(chatroomId),
-          writeReport: breakoutReportWriter(session, typed.breakoutChatroomId, typed.generation),
-          log: (message) => console.log(`[${formatTimestamp()}] ${message}`),
-        },
-        { chatroomId: typed.breakoutChatroomId }
-      )
-    );
-  });
-}
-
 const commandEventHandlers: {
   [K in DaemonCommandEventType]?: (
     event: CommandEvent,
@@ -601,8 +455,6 @@ const commandEventHandlers: {
   'daemon.reportMachineBackups': handleReportMachineBackupsEffect,
   'daemon.uploadMachineBackup': handleUploadMachineBackupEffect,
   'daemon.refreshCapabilities': handleRefreshCapabilitiesEffect,
-  'daemon.breakoutEnsure': handleBreakoutEnsureCommandEffect,
-  'daemon.breakoutStop': handleBreakoutStopCommandEffect,
 };
 
 export const dispatchCommandEventEffect = (

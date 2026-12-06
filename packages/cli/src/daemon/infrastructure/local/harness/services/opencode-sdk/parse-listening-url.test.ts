@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { LISTENING_URL_RE, toHostBaseUrl, waitForListeningUrl } from './parse-listening-url.js';
+import { LISTENING_URL_RE, waitForListeningUrl } from './parse-listening-url.js';
 
 function makeFakeChild(pid = 4321): ChildProcess {
   const stdout = new EventEmitter();
@@ -164,19 +164,5 @@ describe('waitForListeningUrl', () => {
         vi.useRealTimers();
       }
     });
-  });
-});
-
-describe('toHostBaseUrl', () => {
-  it('rewrites a container listening URL to the published loopback port', () => {
-    expect(toHostBaseUrl('http://0.0.0.0:4096', 54321)).toBe('http://127.0.0.1:54321');
-  });
-
-  it('keeps the path of a container listening URL', () => {
-    expect(toHostBaseUrl('http://0.0.0.0:4096/v1', 54321)).toBe('http://127.0.0.1:54321/v1');
-  });
-
-  it('rewrites a host listening URL the same way', () => {
-    expect(toHostBaseUrl('http://127.0.0.1:5678', 54321)).toBe('http://127.0.0.1:54321');
   });
 });

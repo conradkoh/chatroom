@@ -27,7 +27,6 @@ import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import type { AgentHarness, AgentStartReason } from '../../entities/agent';
 import type { MachineCommandPayload } from '../../entities/machine-command';
-import { assertBreakoutAgentTarget } from '../breakout/assert-breakout-agent-target';
 import { enqueueMachineCommand } from '../machine/enqueue-machine-command';
 import { resolveActiveTeam } from '../team/active-team-structure';
 
@@ -192,13 +191,6 @@ export async function startAgent(
     wantResume,
   } = input;
 
-  await assertBreakoutAgentTarget(ctx, {
-    chatroomId,
-    machineId,
-    agentHarness,
-    workingDir,
-  });
-
   if (!model.trim() || !workingDir.trim()) {
     throw new Error('Agent model and working directory are required');
   }
@@ -215,7 +207,6 @@ export async function startAgent(
 
   // ── Step 1: Verify the target offers this harness ─────────────────────
   await assertAgentHarnessAvailable(ctx, {
-    chatroomId,
     machineId: machine.machineId,
     harness: agentHarness,
   });

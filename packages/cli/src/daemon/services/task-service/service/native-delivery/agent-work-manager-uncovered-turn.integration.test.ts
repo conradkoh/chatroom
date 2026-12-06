@@ -95,6 +95,10 @@ function createFakeAgents(options: { startFailures?: number } = {}) {
     operation: (
       ops: {
         stopAgent: (input: { reason: string; pid?: number }) => Promise<{ success: boolean }>;
+        probeStart: (
+          input: unknown,
+          signal: AbortSignal
+        ) => Promise<{ ok: true } | { ok: false; result: { success: false; error: string } }>;
         startAgent: (input: {
           reason: string;
           wantResume: boolean;
@@ -110,6 +114,7 @@ function createFakeAgents(options: { startFailures?: number } = {}) {
           slot = undefined;
           return { success: true };
         },
+        probeStart: async () => ({ ok: true }),
         startAgent: async (input) => {
           starts.push({ reason: input.reason, wantResume: input.wantResume });
           if (starts.length <= (options.startFailures ?? 0)) {

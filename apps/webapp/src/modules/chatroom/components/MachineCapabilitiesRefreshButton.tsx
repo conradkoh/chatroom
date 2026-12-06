@@ -27,8 +27,7 @@ export const MachineCapabilitiesRefreshButton = memo(function MachineCapabilitie
   chatroomId: string;
   machineId: string;
   /**
-   * Selected harness. Omitted by the breakout notice, which refreshes Docker-driven
-   * capabilities rather than one harness — so it never gets a harness-specific
+   * Selected harness. A refresh without a harness reports no harness-specific
    * empty-list warning.
    */
   harness?: AgentHarness | undefined;

@@ -14,7 +14,6 @@ import { BACKEND_ERROR_CODES, type BackendError } from '../../../../config/error
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { AgentStartReasonCode, type AgentHarness } from '../../entities/agent';
-import { assertBreakoutAgentTarget } from '../breakout/assert-breakout-agent-target';
 
 export interface ApplyAgentConfigInput {
   target: AgentConfigTarget;
@@ -75,14 +74,6 @@ export async function applyAgentConfig(
   input: ApplyAgentConfigInput
 ): Promise<ApplyAgentConfigResult> {
   const { target } = input;
-  // Breakout guard first: the shared capability check would otherwise mask an unsupported harness.
-  await assertBreakoutAgentTarget(ctx, {
-    chatroomId: input.chatroomId,
-    machineId: target.machineId,
-    agentHarness: input.agentHarness,
-    workingDir: target.workingDir,
-  });
-
   const plan = input.plan ?? (await validatePlan(ctx, input));
   const { effective } = plan;
 

@@ -6,8 +6,6 @@
  * both the CLI and the webapp machine card call. Ownership is the authorization: it is the same owner
  * check `requireChatroomAccess` applies. Machine permission is deliberately not checked. A machine's
  * workspace rows can belong to other users' chatrooms, and the owner filter removes them.
- * Breakout rooms are omitted because they stay with their parent, and a refused room would abort
- * the whole export.
  */
 
 import { ConvexError } from 'convex/values';
@@ -54,10 +52,8 @@ export async function listExportableChatroomsForMachine(
 
   const chatroomIds = [...new Set(rows.map((row) => row.chatroomId))];
   const rooms = await Promise.all(chatroomIds.map((id) => ctx.db.get('chatroom_rooms', id)));
-  // Breakout rooms are not exported in PR 1 (their parent export discloses the exclusion).
   const owned = rooms.filter(
-    (room): room is Doc<'chatroom_rooms'> =>
-      room !== null && room.ownerId === input.userId && room.breakoutParentId === undefined
+    (room): room is Doc<'chatroom_rooms'> => room !== null && room.ownerId === input.userId
   );
 
   return sortByLastActivity(owned).map((room) => ({

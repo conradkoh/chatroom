@@ -364,33 +364,7 @@ describe('getNextTaskEffect', () => {
     expect(joinArgs.agentType).toBe('remote');
   });
 
-  test('hands the breakout invocation to the session when run on the breakout surface', async () => {
-    const sessionLayer = makeTestSessionService({ sessionId: VALID_SESSION_ID });
-    const backendLayer = makeTestBackend({
-      queryResponses: [VALID_CHATROOM, [], null],
-      mutationResponse: undefined,
-    });
-    const { layer: factoryLayer, mockCreateSession } = makeTestSessionFactory();
-    const testLayer = Layer.mergeAll(backendLayer, sessionLayer, factoryLayer);
-
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-
-    const exit = await Effect.runPromiseExit(
-      getNextTaskEffect(VALID_CHATROOM_ID, {
-        role: 'builder',
-        silent: true,
-        surface: 'breakout',
-      }).pipe(Effect.provide(testLayer))
-    );
-
-    logSpy.mockRestore();
-    expect(exit._tag).toBe('Success');
-    expect(mockCreateSession).toHaveBeenCalledWith(
-      expect.objectContaining({ cli: 'chatroom breakout' })
-    );
-  });
-
-  test('keeps the env-prefixed main invocation when no surface is given', async () => {
+  test('keeps the env-prefixed invocation in the task prompt', async () => {
     const sessionLayer = makeTestSessionService({ sessionId: VALID_SESSION_ID });
     const backendLayer = makeTestBackend({
       queryResponses: [VALID_CHATROOM, [], null],

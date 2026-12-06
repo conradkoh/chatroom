@@ -73,10 +73,7 @@ const [ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE] = VERIFIER_VERDICTS;
 
 /** Body for a planner requesting a verdict on whether its claimed outcome was achieved. */
 export function getEntryPointToVerifierHandoffTemplate(query: HandoffTemplateQuery): string {
-  const exampleCli = getCliInvocation({
-    surface: query.commandSurface ?? 'main',
-    convexUrl: undefined,
-  });
+  const exampleCli = getCliInvocation(undefined);
   const entryPoint = query.fromRole;
 
   return `Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It ${VERIFIER_TEST_RULE}; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. Request this review whenever the task produced a deliverable (code, docs, review, research, or asset). Read each \`coding-standards-audit\` document you cite and check the delivered output against its evidence. A missing, stale, or unverified applicable audit is insufficient evidence for \`${ACHIEVED}\`. A revised audit needs a fresh citation. List each delivery report under \`## Delivery reports\`. The verifier reads each report by id. ${getVerifierBookkeepingRule(exampleCli)}
@@ -128,10 +125,7 @@ ${handoffCommand({
 
 /** Body for the verifier returning its advisory verdict to the entry role. */
 export function getVerifierToEntryPointHandoffTemplate(query: HandoffTemplateQuery): string {
-  const exampleCli = getCliInvocation({
-    surface: query.commandSurface ?? 'main',
-    convexUrl: undefined,
-  });
+  const exampleCli = getCliInvocation(undefined);
   const entryPoint = query.toRole;
 
   return `${getDocumentPublishGuidance({ cli: exampleCli, chatroomId: query.chatroomId, role: 'verifier', kind: 'review' })}

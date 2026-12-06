@@ -1,4 +1,4 @@
-import { cliCommand, type CommandSurface, getCliInvocation } from '../cli/command-surface';
+import { cliCommand, getCliInvocation } from '../cli/command-surface';
 
 /**
  * Entry-point coordination gates shared by team presets.
@@ -108,13 +108,9 @@ function getDecisionRoutingRule(options: { entryPointRole: string }): string {
  * roles, so only it activates the product manager; `beforeStep` names what the
  * activation must precede in that team.
  */
-function getProductManagerGate(options: {
-  entryPointRole: string;
-  beforeStep: string;
-  commandSurface: CommandSurface;
-}): string {
-  const { entryPointRole, beforeStep, commandSurface } = options;
-  const exampleCli = getCliInvocation({ surface: commandSurface, convexUrl: undefined });
+function getProductManagerGate(options: { entryPointRole: string; beforeStep: string }): string {
+  const { entryPointRole, beforeStep } = options;
+  const exampleCli = getCliInvocation(undefined);
 
   return `- **Product manager before scoping a new ambiguous feature:** this gate applies when the user asks for a new feature to be built in this repository. When the feature's scope is ambiguous or undecided, hand off to \`product-manager\` for a product specification before ${beforeStep}. Do this also when the user has not set its in-scope boundary. Do this when its completeness depends on existing behavior you cannot settle from the code you have read. A question, an opinion, or brainstorming about a possible feature is conversation: answer it yourself, without a specialist handoff. Only the entry point (\`${entryPointRole}\`) activates it. Skip it for small bug fixes, for unambiguous requests with an agreed scope, and for pure asset requests that have their own gate. A bug fix activates it only when the fix itself needs a scope decision, and the handoff must say so. When the PRD returns, read the document it cites (\`${cliCommand(exampleCli, 'document', 'read --document-id <id> --expect-version <n>')}\`) and follow its \`## UI and UX review\` section (the new-UI-feature routing rule). Check its \`## In scope\`, \`## Out of scope\`, and \`## Consistency with existing functionality\` sections before you delegate. Settle any open question it raises under the decision-routing rule before you delegate; only an item that meets its escalation criteria goes to \`user\`. Use the accepted PRD as the scope of the work you delegate next. The \`product-manager\` handoff template defines the request.`;
 }
@@ -124,12 +120,9 @@ function getProductManagerGate(options: {
  * The architecture gate is shared with self-implementing entry points and is rendered by
  * `getEntryPointCoordinationGates`, in the same slot between research and assets.
  */
-function getDelegatingGates(options: {
-  implementationRole: string;
-  commandSurface: CommandSurface;
-}): string[] {
-  const { implementationRole, commandSurface } = options;
-  const exampleCli = getCliInvocation({ surface: commandSurface, convexUrl: undefined });
+function getDelegatingGates(options: { implementationRole: string }): string[] {
+  const { implementationRole } = options;
+  const exampleCli = getCliInvocation(undefined);
 
   return [
     '- **Ground new work first:** when a request introduces something not yet grounded in this repository, get a researcher brief before delegating. The `researcher` handoff template defines when research is needed and how to request it.',
@@ -148,9 +141,8 @@ function getDelegatingGates(options: {
 export function getEntryPointCoordinationGates(options: {
   entryPointRole: string;
   implementationRole?: string | undefined;
-  commandSurface: CommandSurface;
 }): string {
-  const { entryPointRole, implementationRole, commandSurface } = options;
+  const { entryPointRole, implementationRole } = options;
 
   return [
     getAnswerFirstRule(),
@@ -161,11 +153,8 @@ export function getEntryPointCoordinationGates(options: {
       beforeStep: implementationRole
         ? `any researcher, architect, prompt-engineer, or \`${implementationRole}\` delegation`
         : SELF_IMPLEMENTING_PRODUCT_MANAGER_BEFORE_STEP,
-      commandSurface,
     }),
-    ...(implementationRole
-      ? getDelegatingGates({ implementationRole, commandSurface })
-      : [ARCHITECTURE_GATE]),
+    ...(implementationRole ? getDelegatingGates({ implementationRole }) : [ARCHITECTURE_GATE]),
     VERIFY_BEFORE_DELIVERING_GATE,
   ].join('\n');
 }

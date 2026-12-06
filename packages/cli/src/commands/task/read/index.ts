@@ -32,7 +32,7 @@ export type { TaskReadDeps } from './deps.js';
 export interface TaskReadOptions {
   role: string;
   taskId: string;
-  /** Invocation the command was registered under. Defaults to the main surface. */
+  /** Invocation the emitted examples name (default `chatroom`). */
   cli?: string | undefined;
 }
 

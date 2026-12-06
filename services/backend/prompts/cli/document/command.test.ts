@@ -7,6 +7,8 @@ import {
   documentReviseCommand,
 } from './command';
 
+const LOCAL_CLI = 'CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom';
+
 describe('document command generators', () => {
   test('publish names the kind and the file, with placeholders by default', () => {
     expect(documentPublishCommand()).toBe(
@@ -17,14 +19,14 @@ describe('document command generators', () => {
   test('publish carries the given values and the invocation token', () => {
     expect(
       documentPublishCommand({
-        cli: 'chatroom breakout',
+        cli: LOCAL_CLI,
         chatroomId: 'room-1',
         role: 'architect',
         kind: 'design',
         fromFile: '/tmp/design.md',
       })
     ).toBe(
-      'chatroom breakout document publish --chatroom-id="room-1" --role="architect" --kind design --from-file /tmp/design.md'
+      `${LOCAL_CLI} document publish --chatroom-id="room-1" --role="architect" --kind design --from-file /tmp/design.md`
     );
   });
 
@@ -60,8 +62,8 @@ describe('document command generators', () => {
     expect(documentListCommand()).toBe(
       'chatroom document list --chatroom-id="<chatroom-id>" --role="<role>"'
     );
-    expect(
-      documentListCommand({ cli: 'chatroom breakout', chatroomId: 'room-1', role: 'builder' })
-    ).toBe('chatroom breakout document list --chatroom-id="room-1" --role="builder"');
+    expect(documentListCommand({ cli: LOCAL_CLI, chatroomId: 'room-1', role: 'builder' })).toBe(
+      `${LOCAL_CLI} document list --chatroom-id="room-1" --role="builder"`
+    );
   });
 });

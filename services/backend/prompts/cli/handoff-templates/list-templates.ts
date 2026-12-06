@@ -19,7 +19,6 @@ import {
   unrenderablePairMessage,
   type HandoffTemplatePairInput,
 } from './pair';
-import { type CommandSurface } from '../command-surface';
 import { handoffCommand } from '../handoff/command';
 
 /**
@@ -31,7 +30,6 @@ import { handoffCommand } from '../handoff/command';
 export function listHandoffTemplatesCommand(
   params: HandoffTemplatePairInput & {
     cli?: string | undefined;
-    commandSurface?: CommandSurface | undefined;
   }
 ): string {
   const cli = params.cli ?? 'chatroom';
@@ -40,7 +38,6 @@ export function listHandoffTemplatesCommand(
   const template = renderHandoffTemplate(pair, {
     nativeIntegration: true,
     cli,
-    commandSurface: params.commandSurface,
   });
   if (!template) {
     throw new HandoffTemplatePairError('UNKNOWN_PAIR', unrenderablePairMessage(pair));

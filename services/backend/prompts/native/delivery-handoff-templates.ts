@@ -10,7 +10,6 @@
  * and each heading names the exact sender → recipient pair.
  */
 
-import type { CommandSurface } from '../cli/command-surface';
 import {
   listHandoffTemplatePairs,
   renderHandoffTemplate,
@@ -39,7 +38,6 @@ function renderNativeDeliveryTemplateBlock(
   params: {
     chatroomId?: string | undefined;
     cli?: string | undefined;
-    commandSurface?: CommandSurface | undefined;
   },
   pair: HandoffTemplatePair
 ): string[] | null {
@@ -47,7 +45,6 @@ function renderNativeDeliveryTemplateBlock(
     nativeIntegration: true,
     chatroomId: params.chatroomId,
     cli: params.cli,
-    commandSurface: params.commandSurface,
   });
   if (!template) return null;
   return [formatDeliveredHandoffTemplateHeading(pair), template, ''];
@@ -60,7 +57,6 @@ export function appendNativeDeliveryHandoffTemplates(
     role: string;
     chatroomId?: string | undefined;
     cli?: string | undefined;
-    commandSurface?: CommandSurface | undefined;
     isEntryPoint?: boolean | undefined;
     senderRole?: string | undefined;
   }
@@ -72,7 +68,6 @@ export function appendNativeDeliveryHandoffTemplates(
         {
           chatroomId: params.chatroomId,
           cli: params.cli,
-          commandSurface: params.commandSurface,
         },
         pair
       ) ?? []

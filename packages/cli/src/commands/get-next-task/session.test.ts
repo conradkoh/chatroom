@@ -729,7 +729,6 @@ describe('prompt record capture', () => {
       chatroomId: 'test_chatroom_id_12345678',
       role: 'builder',
       convexUrl: 'http://test:3210',
-      commandSurface: 'main',
       teamId: 'trio',
       task: { _id: 'task_123', content: 'Implement the prompt snapshot viewer' },
       message: { _id: 'msg_456', senderRole: 'coordinator', content: 'Please implement it' },

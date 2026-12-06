@@ -9,7 +9,6 @@
 
 import { withActiveTeamStructure } from './chatroomTeam';
 import { buildAvailableHandoffRoles } from './handoffRoles';
-import type { CommandSurface } from '../../prompts/cli/command-surface';
 import { generateFullCliOutput } from '../../prompts/cli/get-next-task/fullOutput';
 import { getConfig } from '../../prompts/config/index';
 import {
@@ -124,8 +123,6 @@ export interface BuildTaskDeliveryPromptArgs {
   /** Explicit source message (CLI get-next-task); defaults to task.sourceMessageId. */
   messageId?: Id<'chatroom_messages'> | Id<'chatroom_messageQueue'> | undefined;
   convexUrl?: string | undefined;
-  /** Surface the delivery renders for (`main` or `breakout`). */
-  commandSurface: CommandSurface;
   /**
    * Entry-point override for delivery paths whose caller owns the entry point.
    * Defaults to the chatroom's configured team entry point.
@@ -297,7 +294,6 @@ export async function buildTaskDeliveryPrompt(
     chatroomId: args.chatroomId,
     role: args.role,
     convexUrl,
-    commandSurface: args.commandSurface,
     teamId: resolveDeliveryTeamId(chatroom),
     task: { _id: task._id, content: task.content },
     message: toDeliveryMessageRef(message),

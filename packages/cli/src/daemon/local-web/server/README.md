@@ -43,8 +43,8 @@ Every request except static assets and `GET /health` needs the daemon's local we
 
 - **Token file:** `~/.chatroom/daemon/<machineId>/local-web.token` (file mode `0600`, directory
   `0700`). The daemon writes a fresh 32-byte token on every start (atomic write + rename), so a
-  token from a previous daemon start no longer works. `~/.chatroom` is never mounted into a
-  breakout container, so a room cannot read it.
+  token from a previous daemon start no longer works. Only processes running as this user can read
+  `~/.chatroom`.
 - **Socket.IO:** every handshake must send the token in `auth`, i.e. `io({ auth: { token } })`.
   A missing or wrong token fails the connection with `LOCAL_WEB_UNAUTHORIZED`.
 - **HTTP:** `/api/*` and `/events/*` require `Authorization: Bearer <token>`, or `?token=<token>`
@@ -58,9 +58,8 @@ Every request except static assets and `GET /health` needs the daemon's local we
   (`chatroom debug`, the `open-daemon-logs` action) read the token file above; `chatroom logs`
   reads the SQLite log database directly and does not use this server.
 
-The token exists because a breakout container can reach host loopback as `host.docker.internal` on
-macOS. A room never receives this port, this token or any `CHATROOM_LOCAL_WEB_*` environment key;
-it gets its own single-route gateway instead (see `docs/features/breakout-rooms.md`).
+The token exists because any process that reaches host loopback can call this API. The daemon keeps
+the token in a `0600` file that only this user's processes can read.
 
 ## Does not belong here
 

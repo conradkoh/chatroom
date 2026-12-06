@@ -33,19 +33,8 @@ describe('MessagesPanel', () => {
     );
   });
 
-  it('renders MessageInput when no composer override is given', () => {
+  it('renders MessageInput in the footer', () => {
     render(<MessagesPanel chatroomId="room-1" />);
     expect(screen.getByTestId('message-input')).toBeInTheDocument();
-  });
-
-  it('renders the composer override instead of MessageInput', () => {
-    render(
-      <MessagesPanel
-        chatroomId="room-1"
-        composerOverride={<div data-testid="composer-override" />}
-      />
-    );
-    expect(screen.getByTestId('composer-override')).toBeInTheDocument();
-    expect(screen.queryByTestId('message-input')).toBeNull();
   });
 });

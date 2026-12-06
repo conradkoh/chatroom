@@ -2,16 +2,11 @@ import { v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
 import { mutation, query } from './_generated/server';
-import { rejectBreakoutSession } from './auth/chatroomAccess';
 
 /**
  * Presentations are a standalone test-page utility keyed by a caller-supplied `key`. The
  * `presentationState` table has no `chatroomId` column or index, so there is nothing to authorize
  * per room.
- *
- * They therefore fail closed: a breakout session is refused outright with
- * `BREAKOUT_SESSION_NOT_PERMITTED` before any read or write (`rejectBreakoutSession`). Ordinary CLI
- * and web sessions behave exactly as before.
  */
 
 // Get the current state of a presentation
@@ -21,7 +16,6 @@ export const getPresentationState = query({
     ...SessionIdArg,
   },
   handler: async (ctx, args) => {
-    await rejectBreakoutSession(ctx, args.sessionId);
     // Look up the presentation state by key
     const state = await ctx.db
       .query('presentationState')
@@ -54,7 +48,6 @@ export const setCurrentSlide = mutation({
     ...SessionIdArg,
   },
   handler: async (ctx, args) => {
-    await rejectBreakoutSession(ctx, args.sessionId);
     const timestamp = args.timestamp || Date.now();
 
     // Look up the presentation state by key
@@ -93,7 +86,6 @@ export const startPresenting = mutation({
     ...SessionIdArg,
   },
   handler: async (ctx, args) => {
-    await rejectBreakoutSession(ctx, args.sessionId);
     // Look up the presentation state by key
     const state = await ctx.db
       .query('presentationState')
@@ -128,7 +120,6 @@ export const stopPresenting = mutation({
     ...SessionIdArg,
   },
   handler: async (ctx, args) => {
-    await rejectBreakoutSession(ctx, args.sessionId);
     // Look up the presentation state by key
     const state = await ctx.db
       .query('presentationState')

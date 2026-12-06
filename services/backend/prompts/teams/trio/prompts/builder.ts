@@ -15,7 +15,7 @@ export function getTrioBuilderGuidance(
   ctx: Omit<BuilderGuidanceParams, 'codeChangesTarget'> & { chatroomId?: string | undefined }
 ): string {
   const { chatroomId, ...builderParams } = ctx;
-  const cli = getCliInvocation({ surface: ctx.commandSurface, convexUrl: ctx.convexUrl });
+  const cli = getCliInvocation(ctx.convexUrl);
 
   return `**Trio Team Context:**
 - You work with a specifier who writes your briefs and reviews your work; the coordinator owns the user conversation and all other coordination

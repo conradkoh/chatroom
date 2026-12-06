@@ -270,9 +270,8 @@ async function resolveAuthorizedRow(
 }
 
 /**
- * Resolves the attachment row, then authorizes the caller against the row's own room under the
- * `'shared'` policy. The room comes from the row (as `artifacts` does), so a breakout session can
- * act only on a file in its own breakout room.
+ * Resolves the attachment row, then authorizes the caller against the row's own room. The room
+ * comes from the row (as `artifacts` does), so the check runs on the room that owns the upload.
  *
  * Failures are HTTP-shaped results rather than throws: this runs inside the upload action's
  * internal query, which maps `status`/`code` onto the POST response.
@@ -308,7 +307,7 @@ async function resolveAttachmentAccess(
   | { ok: false; failure: AuthorizeUploadFailure }
 > {
   try {
-    const { session, chatroom } = await requireChatroomAccess(ctx, sessionId, chatroomId, 'shared');
+    const { session, chatroom } = await requireChatroomAccess(ctx, sessionId, chatroomId);
     return { ok: true, access: { userId: session.userId, chatroom } };
   } catch (error) {
     const code =

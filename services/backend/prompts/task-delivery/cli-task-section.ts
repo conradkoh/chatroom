@@ -5,7 +5,6 @@
 import { renderTaskEnvelopeLines } from './render-task-envelope.js';
 import type { PrimaryDeliveryAttachments } from '../../src/domain/entities/message-attachments.js';
 import { getTokenActivityInProgressNote } from '../base/shared/token-activity-note';
-import type { CommandSurface } from '../cli/command-surface';
 import { getCompactionRecoveryOneLiner, getNextTaskReminder } from '../cli/get-next-task/reminder';
 
 const SEP_EQUAL = '='.repeat(60);
@@ -15,7 +14,6 @@ export interface CliTaskSectionParams {
   role: string;
   /** Resolved invocation for real commands; may carry the local Convex env prefix. */
   cli: string;
-  commandSurface: CommandSurface;
   isEntryPoint: boolean;
   task: { _id: string; content: string };
   message: { _id: string; senderRole: string } | null;

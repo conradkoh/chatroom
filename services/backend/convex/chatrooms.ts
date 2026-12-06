@@ -2,11 +2,7 @@ import { ConvexError, v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
 import { mutation, query } from './_generated/server';
-import {
-  assertBreakoutFeatureAvailable,
-  rejectBreakoutSession,
-  requireChatroomAccess,
-} from './auth/chatroomAccess';
+import { requireChatroomAccess } from './auth/chatroomAccess';
 import { requireMachineOwner } from './auth/cli/machineAccess';
 import { getSession, requireSession } from './auth/session';
 import { toParticipantPresence } from '../src/domain/entities/participant';
@@ -15,7 +11,6 @@ import {
   getTeamPreset,
   getTeamStructure,
 } from '../src/domain/entities/team-presets';
-import { stopBreakoutRoomsForParent } from '../src/domain/usecase/breakout/stop-breakout-rooms-for-parent';
 import { insertChatroomWithTeam } from '../src/domain/usecase/chatroom/create-chatroom';
 import { createChatroomWithWorkspace } from '../src/domain/usecase/chatroom/create-chatroom-with-workspace';
 import { createChatroomsForWorkingDirs } from '../src/domain/usecase/chatroom/create-chatrooms-for-working-dirs';
@@ -51,8 +46,6 @@ export const create = mutation({
     teamEntryPoint: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    // A room-scoped breakout credential must never create a chatroom.
-    await rejectBreakoutSession(ctx, args.sessionId);
     // Validate session
     const auth = await requireSession(ctx, args.sessionId);
 
@@ -122,12 +115,7 @@ export const get = query({
   },
   handler: async (ctx, args) => {
     // Validate session and check chatroom access - returns chatroom directly
-    const { chatroom } = await requireChatroomAccess(
-      ctx,
-      args.sessionId,
-      args.chatroomId,
-      'shared'
-    );
+    const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     return chatroom;
   },
 });
@@ -309,17 +297,12 @@ export const archive = mutation({
   },
   handler: async (ctx, args) => {
     const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
-    // Retire is the only lifecycle exit for a breakout room; archiving one would orphan its
-    // container and hide it from the parent's active list without stopping it.
-    assertBreakoutFeatureAvailable(chatroom);
     if (chatroom.status === 'completed') {
       return { success: true, disabledPromptCount: 0 };
     }
     const now = Date.now();
     const disabledPromptCount = await disableScheduledPromptsForArchive(ctx, args.chatroomId, now);
     await ctx.db.patch('chatroom_rooms', args.chatroomId, { status: 'completed' });
-    // Parent archive stops its live breakout rooms; they stay readable.
-    await stopBreakoutRoomsForParent(ctx, { parentChatroomId: args.chatroomId, now });
     return { success: true, disabledPromptCount };
   },
 });
@@ -347,9 +330,7 @@ export const updateTeam = mutation({
     expectedTeam: v.optional(v.union(assignmentTokenValidator, v.null())),
   },
   handler: async (ctx, args) => {
-    const { session, chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
-    // Breakout rooms share their parent's membership; they cannot switch teams.
-    assertBreakoutFeatureAvailable(chatroom);
+    const { session } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
 
     const structure = getTeamStructure({ teamId: args.teamStructureId });
     const teamRoles = structure.roles.map((role) => role.role);

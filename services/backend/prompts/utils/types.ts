@@ -2,8 +2,6 @@
  * Shared types for prompt generation
  */
 
-import type { CommandSurface } from '../cli/command-surface';
-
 export interface RolePromptContext {
   chatroomId: string;
   role: string;
@@ -20,5 +18,4 @@ export interface InitPromptInput {
   teamName: string;
   teamRoles: string[];
   teamEntryPoint?: string | undefined;
-  commandSurface: CommandSurface;
 }

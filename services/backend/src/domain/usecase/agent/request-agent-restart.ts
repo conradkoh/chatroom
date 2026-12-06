@@ -47,7 +47,7 @@ export async function requestAgentRestart(
     return { status: 'skipped', reason: 'incomplete_remote_config' };
   }
 
-  await validateMachineHarness(ctx, input.chatroomId, machine, resolved.agentHarness);
+  await validateMachineHarness(ctx, machine, resolved.agentHarness);
 
   const correlationId = crypto.randomUUID();
   await persistRestartAndEmit(ctx, input, resolved, correlationId, Date.now());
@@ -64,12 +64,11 @@ function resolveRestartOverrides(request: AgentRestartRequest): RunnableRemoteAg
 
 async function validateMachineHarness(
   ctx: MutationCtx,
-  chatroomId: Id<'chatroom_rooms'>,
   machine: Doc<'chatroom_machines'> | undefined,
   harness: RunnableRemoteAgentConfig['agentHarness']
 ): Promise<void> {
   if (!machine) return;
-  await assertAgentHarnessAvailable(ctx, { chatroomId, machineId: machine.machineId, harness });
+  await assertAgentHarnessAvailable(ctx, { machineId: machine.machineId, harness });
 }
 
 // Task release is no longer decided here: in-flight tasks stay untouched until

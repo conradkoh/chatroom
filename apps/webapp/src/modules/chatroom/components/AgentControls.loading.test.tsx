@@ -2,7 +2,6 @@ import { render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { RoomHarnessContract } from './agent-controls/harnessSource';
 import { RemoteTabContent, useAgentControls } from './AgentControls';
 import { CAPABILITIES_REFRESH_HINT } from '../direct-harness/components/harness-selectors/select-empty-states';
 import type { AgentHarness, MachineInfo, SendCommandFn } from '../types/machine';
@@ -71,13 +70,7 @@ function mkMachine(availableHarnesses: AgentHarness[]): MachineInfo {
   };
 }
 
-function PendingPanel({
-  harnesses,
-  roomSupportedHarnesses,
-}: {
-  harnesses: AgentHarness[];
-  roomSupportedHarnesses: RoomHarnessContract;
-}) {
+function PendingPanel({ harnesses }: { harnesses: AgentHarness[] }) {
   const machines = [mkMachine(harnesses)];
   const controls = useAgentControls({
     role: 'builder',
@@ -86,7 +79,6 @@ function PendingPanel({
     agentConfigs: [],
     sendCommand: vi.fn().mockResolvedValue(undefined) as unknown as SendCommandFn,
     teamConfigMachineId: MACHINE_ID,
-    roomSupportedHarnesses,
   });
   return (
     <RemoteTabContent
@@ -106,17 +98,9 @@ describe('AgentControls pending field labels', () => {
     machineModels.current = { availableModels: {}, isLoading: false };
   });
 
-  it('shows a pending harness label until the room contract resolves', async () => {
-    render(<PendingPanel harnesses={['claude-sdk']} roomSupportedHarnesses={undefined} />);
-
-    const trigger = await screen.findByTitle('Select Harness');
-    expect(trigger).toHaveTextContent('Loading harnesses…');
-    expect(trigger).toBeDisabled();
-  });
-
   it('shows a pending model label until the catalog resolves', async () => {
     machineModels.current = { availableModels: {}, isLoading: true };
-    render(<PendingPanel harnesses={['claude-sdk']} roomSupportedHarnesses={null} />);
+    render(<PendingPanel harnesses={['claude-sdk']} />);
 
     await waitFor(() =>
       expect(screen.getByTitle('Select Harness')).toHaveTextContent('Claude (SDK)')
@@ -126,14 +110,14 @@ describe('AgentControls pending field labels', () => {
   });
 
   it('shows No models available once the catalog settles empty', async () => {
-    render(<PendingPanel harnesses={['claude-sdk']} roomSupportedHarnesses={null} />);
+    render(<PendingPanel harnesses={['claude-sdk']} />);
 
     expect(await screen.findByText('No models available', { exact: true })).toBeInTheDocument();
     expect(screen.queryByText('Loading models…')).toBeNull();
   });
 
   it('explains a settled machine with no harnesses on the disabled picker', async () => {
-    render(<PendingPanel harnesses={[]} roomSupportedHarnesses={null} />);
+    render(<PendingPanel harnesses={[]} />);
 
     const trigger = await screen.findByRole('button', { name: 'No harnesses available' });
     expect(trigger).toBeDisabled();

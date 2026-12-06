@@ -16,16 +16,6 @@ export interface ServerStartupInfo {
   readonly password?: string | undefined;
 }
 
-/**
- * The host-side base URL for a server that listens on a container address: the daemon always dials
- * loopback, and the container's fixed port is only reachable through the published host port.
- */
-export function toHostBaseUrl(listeningUrl: string, hostPort: number): string {
-  const parsed = new URL(listeningUrl);
-  const path = parsed.pathname === '/' ? '' : parsed.pathname;
-  return `${parsed.protocol}//127.0.0.1:${hostPort}${path}`;
-}
-
 /** Build the Basic auth header `opencode serve` expects, if a password was printed. */
 export function serverAuthHeaders(
   password: string | undefined

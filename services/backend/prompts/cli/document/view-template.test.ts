@@ -16,6 +16,8 @@ import {
 import { viewGroundingTemplate } from '../grounding/view-template';
 import { viewPlanTemplate } from '../plan/view-template';
 
+const LOCAL_CLI = 'CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom';
+
 const EXPECTED_SHAPE: Record<DocumentReadKind, 'skeleton' | 'guidance'> = {
   prd: 'skeleton',
   'coding-standards-audit': 'skeleton',
@@ -103,8 +105,8 @@ describe('viewDocumentTemplate', () => {
       expect(viewDocumentTemplate(kind)?.text, kind).toBe(expected);
     }
 
-    expect(viewDocumentTemplate('note', { cli: 'chatroom breakout' })?.text).toContain(
-      'Publish: chatroom breakout document publish --kind note --from-file <path|->'
+    expect(viewDocumentTemplate('note', { cli: LOCAL_CLI })?.text).toContain(
+      'Publish: CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document publish --kind note --from-file <path|->'
     );
   });
 
