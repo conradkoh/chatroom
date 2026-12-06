@@ -18,28 +18,7 @@ function makeItem(overrides: Partial<BacklogItem> = {}): BacklogItem {
   };
 }
 
-describe('CompactBacklogItem breakout claim', () => {
-  it('renders the claim literal for a claimed item', () => {
-    render(
-      <CompactBacklogItem
-        item={makeItem({
-          breakoutClaim: { chatroomId: 'room-9' as Id<'chatroom_rooms'>, roomName: 'Breakout 3' },
-        })}
-        onClick={vi.fn()}
-      />
-    );
-
-    expect(screen.getByTestId('backlog-compact-breakout-claim')).toHaveTextContent(
-      'In breakout: Breakout 3'
-    );
-  });
-
-  it('renders no claim label for an unclaimed item', () => {
-    render(<CompactBacklogItem item={makeItem()} onClick={vi.fn()} />);
-
-    expect(screen.queryByTestId('backlog-compact-breakout-claim')).toBeNull();
-  });
-
+describe('CompactBacklogItem', () => {
   it('still opens the item on click and on Enter', () => {
     const onClick = vi.fn();
     render(<CompactBacklogItem item={makeItem()} onClick={onClick} />);

@@ -1,6 +1,5 @@
 import { ChevronRight } from 'lucide-react';
 
-import { breakoutClaimLabel } from '../../features/breakout-rooms/lib/breakoutCopy';
 import { type BacklogItem, getScoringBadge } from '../backlog';
 import { WorkQueuePreviewText } from './WorkQueuePreviewText';
 
@@ -53,15 +52,6 @@ export function CompactBacklogItem({ item, onClick }: CompactBacklogItemProps) {
       )}
 
       <WorkQueuePreviewText content={item.content} className="flex-1 min-w-0" />
-
-      {item.breakoutClaim ? (
-        <span
-          data-testid="backlog-compact-breakout-claim"
-          className="max-w-[45%] shrink-0 truncate text-[10px] text-chatroom-text-secondary"
-        >
-          {breakoutClaimLabel(item.breakoutClaim.roomName)}
-        </span>
-      ) : null}
 
       {/* Arrow to indicate clickable */}
       <ChevronRight

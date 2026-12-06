@@ -3,7 +3,6 @@
 import { ChevronRight } from 'lucide-react';
 import React from 'react';
 
-import { breakoutClaimLabel } from '../../features/breakout-rooms/lib/breakoutCopy';
 import { type BacklogItem, getScoringBadge, getBacklogStatusBadge } from '../backlog';
 import { WorkQueuePreviewText } from './WorkQueuePreviewText';
 
@@ -85,15 +84,6 @@ export function BacklogQueueModal({ items, onClose, onItemClick }: BacklogQueueM
                 )}
 
                 <WorkQueuePreviewText content={item.content} className="flex-1 min-w-0" />
-
-                {item.breakoutClaim ? (
-                  <span
-                    data-testid="backlog-queue-breakout-claim"
-                    className="max-w-[35%] shrink-0 truncate text-[10px] text-chatroom-text-secondary"
-                  >
-                    {breakoutClaimLabel(item.breakoutClaim.roomName)}
-                  </span>
-                ) : null}
 
                 <ChevronRight
                   size={14}

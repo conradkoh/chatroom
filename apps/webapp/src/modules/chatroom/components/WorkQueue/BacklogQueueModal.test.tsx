@@ -171,25 +171,3 @@ describe('BacklogQueueModal stacked escape', () => {
     expect(screen.queryByText('Save')).not.toBeInTheDocument();
   });
 });
-
-describe('BacklogQueueModal breakout claim', () => {
-  it('shows the claim literal inline in the all-backlog row', () => {
-    render(
-      <BacklogQueueModal
-        items={[
-          makeBacklogItem({
-            _id: 'bl-claimed' as never,
-            breakoutClaim: { chatroomId: 'room-9' as never, roomName: 'Breakout 3' },
-          }),
-          makeBacklogItem({ _id: 'bl-open' as never }),
-        ]}
-        onClose={vi.fn()}
-        onItemClick={vi.fn()}
-      />
-    );
-
-    const claims = screen.getAllByTestId('backlog-queue-breakout-claim');
-    expect(claims).toHaveLength(1);
-    expect(claims[0]).toHaveTextContent('In breakout: Breakout 3');
-  });
-});

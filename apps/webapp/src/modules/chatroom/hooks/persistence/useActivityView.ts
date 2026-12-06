@@ -12,8 +12,7 @@ const isValidActivityView = (v: unknown): v is ActivityView =>
   v === 'explorer' ||
   v === 'source-control' ||
   v === 'pull-requests' ||
-  v === 'processes' ||
-  v === 'breakout-rooms';
+  v === 'processes';
 
 /**
  * Persisted ActivityView for the chatroom activity bar.

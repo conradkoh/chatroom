@@ -9,10 +9,6 @@ import { memo, useCallback, useContext, useMemo } from 'react';
 import { AgentControlDataProvider } from './AgentControlDataContext';
 import { InlineAgentCard } from './InlineAgentCard';
 import {
-  breakoutRoomHarnesses,
-  useBreakoutRoomContext,
-} from '../../features/breakout-rooms/hooks/useBreakoutRooms';
-import {
   useWorkspaceAgentControlData,
   useWorkspaceAgentDirectory,
   type WorkspaceAgentRole,
@@ -161,10 +157,7 @@ const WorkspaceInlineAgentCards = memo(function WorkspaceInlineAgentCards({
   generatePrompt: (role: string) => string;
   restartSummaryMap: Map<string, { count3h: number; count3d: number }>;
 }) {
-  // One room subscription per panel: every card reads the same room contract from the context.
-  const roomContext = useBreakoutRoomContext(chatroomId as Id<'chatroom_rooms'>);
   const controlData = useWorkspaceAgentControlData();
-  const roomSupportedHarnesses = breakoutRoomHarnesses(roomContext);
   const permanentAgents = agents.filter(
     (agent) => agent.lifecycle !== AgentRoleLifecycleTag.Ephemeral
   );
@@ -187,7 +180,7 @@ const WorkspaceInlineAgentCards = memo(function WorkspaceInlineAgentCards({
     ));
 
   return (
-    <AgentControlDataProvider value={{ ...controlData, roomSupportedHarnesses }}>
+    <AgentControlDataProvider value={{ ...controlData, roomSupportedHarnesses: null }}>
       {renderCards(permanentAgents)}
       {permanentAgents.length > 0 && ephemeralAgents.length > 0 && (
         <div className="px-4 py-2 text-[10px] font-bold uppercase tracking-wide text-chatroom-text-muted border-t border-chatroom-border">
