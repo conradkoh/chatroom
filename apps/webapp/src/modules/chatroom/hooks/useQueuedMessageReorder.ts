@@ -487,6 +487,19 @@ export function useQueuedMessageReorder({
     [activate, reorderable]
   );
 
+  /**
+   * Slot resolution for a lifted touch drag. Two cases differ from the mouse path
+   * on purpose, so a later reader does not align them by accident:
+   *
+   * (a) Over the moved row itself `slotFromHover` returns null. `dragOver` falls
+   *     back to `originalSlot`, which cancels a pending move; this path keeps the
+   *     current slot, so passing back over the lifted row does not reorder the list
+   *     under the finger.
+   * (b) A release outside every row keeps the last slot, and `pointerUp` commits
+   *     it. On the mouse path `dragLeave` resets the slot and no `drop` fires, so
+   *     nothing is committed. A finger sends no "left the list" signal, so the last
+   *     row under the finger is the choice.
+   */
   const pointerMove = useCallback(
     (movedId: string, e: ReactPointerEvent<HTMLElement>) => {
       const touch = touchRef.current;

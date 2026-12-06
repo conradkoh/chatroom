@@ -329,14 +329,19 @@ function touchMessage(id: string): Message {
 
 const TOUCH_MESSAGES = [touchMessage('a'), touchMessage('b'), touchMessage('c')];
 
-/** Renders one `data-queued-id` row per message with a grip that carries the real handlers. */
+/**
+ * Renders one `data-queued-id` row per message with a grip that carries the real handlers.
+ * `messages` lets a case remove a row while a drag is live.
+ */
 function TouchHarness({
   onReorder,
+  messages = TOUCH_MESSAGES,
 }: {
   onReorder: (intent: QueuedReorderIntent) => Promise<QueuedReorderOutcome>;
+  messages?: Message[];
 }) {
   const { displayed, itemProps } = useQueuedMessageReorder({
-    messages: TOUCH_MESSAGES,
+    messages,
     enabled: true,
     reorder: onReorder,
     onFeedback: vi.fn(),
@@ -386,8 +391,8 @@ function pointAtRow(rowId: string) {
   document.elementFromPoint = (_x: number, _y: number) => row;
 }
 
-function press(handle: HTMLElement, at: ClientPoint) {
-  fireEvent.pointerDown(handle, { pointerId: 7, pointerType: 'touch', ...at });
+function press(handle: HTMLElement, at: ClientPoint, pointerType: 'touch' | 'mouse' = 'touch') {
+  fireEvent.pointerDown(handle, { pointerId: 7, pointerType, ...at });
 }
 
 function move(handle: HTMLElement, at: ClientPoint) {
@@ -487,5 +492,81 @@ describe('useQueuedMessageReorder touch press-and-hold', () => {
     });
 
     expect(screen.getByTestId('handle-c').parentElement).toHaveAttribute('data-state', 'idle');
+  });
+
+  it('leaves a mouse press on the native drag path', () => {
+    // The mouse guard is the only reason a long mouse press does not lift the row
+    // through the touch hold. A mouse must reach the native `dragstart` instead.
+    const onReorder = vi.fn(async () => 'ok' as QueuedReorderOutcome);
+    render(<TouchHarness onReorder={onReorder} />);
+    const handleC = screen.getByTestId('handle-c');
+
+    act(() => {
+      press(handleC, { clientX: 10, clientY: 200 }, 'mouse');
+      vi.advanceTimersByTime(400);
+    });
+
+    expect(screen.getByTestId('handle-c').parentElement).toHaveAttribute('data-state', 'idle');
+  });
+
+  it('drags another row after the dragged row unmounts mid-drag', async () => {
+    // The lifted row leaves the list when its message starts. Removing the capture
+    // target releases the capture, so the grip never sees its `pointerup` and the
+    // touch record must not survive.
+    const onReorder = vi.fn(async () => 'ok' as QueuedReorderOutcome);
+    const { rerender } = render(<TouchHarness onReorder={onReorder} />);
+    const handleC = screen.getByTestId('handle-c');
+
+    act(() => {
+      press(handleC, { clientX: 10, clientY: 200 });
+      vi.advanceTimersByTime(400);
+    });
+    expect(screen.getByTestId('handle-c').parentElement).toHaveAttribute('data-state', 'lifted');
+
+    rerender(
+      <TouchHarness messages={[touchMessage('a'), touchMessage('b')]} onReorder={onReorder} />
+    );
+    expect(screen.queryByTestId('handle-c')).toBeNull();
+
+    act(() => {
+      press(screen.getByTestId('handle-b'), { clientX: 10, clientY: 200 });
+      vi.advanceTimersByTime(400);
+    });
+    expect(screen.getByTestId('handle-b').parentElement).toHaveAttribute('data-state', 'lifted');
+
+    // The top half of row a is the front of the list.
+    pointAtRow('a');
+    act(() => {
+      move(screen.getByTestId('handle-b'), { clientX: 10, clientY: 10 });
+      release(screen.getByTestId('handle-b'), { clientX: 10, clientY: 10 });
+    });
+
+    await vi.waitFor(() => expect(onReorder).toHaveBeenCalledWith({ movedId: 'b', afterId: null }));
+  });
+
+  it('ends a touch drag when the release lands outside every grip', () => {
+    // A finger that releases over another element must still end the drag, because
+    // a detached grip cannot receive its own `pointerup`. Only the window sees it.
+    const onReorder = vi.fn(async () => 'ok' as QueuedReorderOutcome);
+    render(<TouchHarness onReorder={onReorder} />);
+    const handleC = screen.getByTestId('handle-c');
+
+    act(() => {
+      press(handleC, { clientX: 10, clientY: 200 });
+      vi.advanceTimersByTime(400);
+    });
+    expect(screen.getByTestId('handle-c').parentElement).toHaveAttribute('data-state', 'lifted');
+
+    act(() => {
+      fireEvent.pointerUp(document.body, { pointerId: 7, pointerType: 'touch' });
+    });
+    expect(screen.getByTestId('handle-c').parentElement).toHaveAttribute('data-state', 'idle');
+    expect(onReorder).not.toHaveBeenCalled();
+
+    act(() => {
+      press(screen.getByTestId('handle-c'), { clientX: 10, clientY: 200 });
+      vi.advanceTimersByTime(400);
+    });
+    expect(screen.getByTestId('handle-c').parentElement).toHaveAttribute('data-state', 'lifted');
   });
 });
