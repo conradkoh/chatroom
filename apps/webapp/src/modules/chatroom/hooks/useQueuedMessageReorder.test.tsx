@@ -3,12 +3,13 @@
  *
  * The hook takes `reorder` as an argument, so the write is seamed at that port
  * with a stub. These tests cover phase transitions, one write per commit,
- * announcements and feedback; DOM details live in the list test.
+ * announcements and feedback; DOM details live in the list test. A second
+ * describe covers the touch press-and-hold path through a rendered harness.
  */
 
-import { act, renderHook } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { QueuedReorderIntent, QueuedReorderOutcome } from './queuedReorderModel';
 import { useQueuedMessageReorder } from './useQueuedMessageReorder';
@@ -310,5 +311,181 @@ describe('useQueuedMessageReorder', () => {
     // Server order is kept while dragging; the line marks the target slot.
     expect(result.current.displayed.map((message) => message._id)).toEqual(['a', 'b', 'c']);
     expect(result.current.itemProps('b', 1)?.dropEdge).toBeNull();
+  });
+});
+
+// ── Touch press-and-hold ─────────────────────────────────────────────────────
+
+function touchMessage(id: string): Message {
+  return {
+    _id: id,
+    type: 'message',
+    senderRole: 'user',
+    content: `Message ${id.toUpperCase()}`,
+    _creationTime: 1,
+    isQueued: true,
+  };
+}
+
+const TOUCH_MESSAGES = [touchMessage('a'), touchMessage('b'), touchMessage('c')];
+
+/** Renders one `data-queued-id` row per message with a grip that carries the real handlers. */
+function TouchHarness({
+  onReorder,
+}: {
+  onReorder: (intent: QueuedReorderIntent) => Promise<QueuedReorderOutcome>;
+}) {
+  const { displayed, itemProps } = useQueuedMessageReorder({
+    messages: TOUCH_MESSAGES,
+    enabled: true,
+    reorder: onReorder,
+    onFeedback: vi.fn(),
+    clearFeedback: vi.fn(),
+  });
+  return (
+    <div>
+      {displayed.map((row, index) => {
+        const props = itemProps(row._id, index);
+        if (!props) return null;
+        return (
+          <div key={row._id} data-queued-id={row._id} data-state={props.state}>
+            <span
+              role="button"
+              data-testid={`handle-${row._id}`}
+              onPointerDown={props.onHandlePointerDown}
+              onPointerMove={props.onHandlePointerMove}
+              onPointerUp={props.onHandlePointerUp}
+              onPointerCancel={props.onHandlePointerCancel}
+              onClick={props.onHandleActivate}
+            />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+type ClientPoint = { clientX: number; clientY: number };
+
+/** Aims `document.elementFromPoint` at one row and gives it a real 40 px box. */
+function pointAtRow(rowId: string) {
+  const row = document.querySelector(`[data-queued-id="${rowId}"]`);
+  if (!(row instanceof HTMLElement)) throw new Error(`missing row ${rowId}`);
+  row.getBoundingClientRect = () =>
+    ({
+      top: 0,
+      height: 40,
+      bottom: 40,
+      left: 0,
+      right: 200,
+      width: 200,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    }) as DOMRect;
+  document.elementFromPoint = (_x: number, _y: number) => row;
+}
+
+function press(handle: HTMLElement, at: ClientPoint) {
+  fireEvent.pointerDown(handle, { pointerId: 7, pointerType: 'touch', ...at });
+}
+
+function move(handle: HTMLElement, at: ClientPoint) {
+  fireEvent.pointerMove(handle, { pointerId: 7, pointerType: 'touch', ...at });
+}
+
+function release(handle: HTMLElement, at: ClientPoint) {
+  fireEvent.pointerUp(handle, { pointerId: 7, pointerType: 'touch', ...at });
+}
+
+describe('useQueuedMessageReorder touch press-and-hold', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    HTMLElement.prototype.setPointerCapture = vi.fn();
+    HTMLElement.prototype.releasePointerCapture = vi.fn();
+    HTMLElement.prototype.hasPointerCapture = vi.fn(() => true);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    // jsdom defines neither of these, so deleting the stub restores the real state.
+    delete (document as unknown as { elementFromPoint?: unknown }).elementFromPoint;
+    delete (HTMLElement.prototype as unknown as { setPointerCapture?: unknown }).setPointerCapture;
+    delete (HTMLElement.prototype as unknown as { releasePointerCapture?: unknown })
+      .releasePointerCapture;
+    delete (HTMLElement.prototype as unknown as { hasPointerCapture?: unknown }).hasPointerCapture;
+  });
+
+  it('lifts after the hold and commits the slot under the pointer', async () => {
+    const onReorder = vi.fn(async () => 'ok' as QueuedReorderOutcome);
+    render(<TouchHarness onReorder={onReorder} />);
+    const handleC = screen.getByTestId('handle-c');
+
+    act(() => {
+      press(handleC, { clientX: 10, clientY: 200 });
+      vi.advanceTimersByTime(400);
+    });
+    expect(screen.getByTestId('handle-c').parentElement).toHaveAttribute('data-state', 'lifted');
+
+    // `clientY: 10` is the top half of a 40 px row, so the slot is "before row a".
+    pointAtRow('a');
+    act(() => {
+      move(handleC, { clientX: 10, clientY: 10 });
+      // The lift reorders the DOM: re-query the grip before the release.
+      release(screen.getByTestId('handle-c'), { clientX: 10, clientY: 10 });
+    });
+
+    await vi.waitFor(() => expect(onReorder).toHaveBeenCalledWith({ movedId: 'c', afterId: null }));
+  });
+
+  it('drops the hold when the finger moves past the tolerance', () => {
+    const onReorder = vi.fn(async () => 'ok' as QueuedReorderOutcome);
+    render(<TouchHarness onReorder={onReorder} />);
+    const handleC = screen.getByTestId('handle-c');
+
+    act(() => {
+      press(handleC, { clientX: 10, clientY: 200 });
+      vi.advanceTimersByTime(100);
+      move(handleC, { clientX: 10, clientY: 180 });
+      vi.advanceTimersByTime(600);
+    });
+    expect(screen.getByTestId('handle-c').parentElement).toHaveAttribute('data-state', 'idle');
+
+    act(() => {
+      release(handleC, { clientX: 10, clientY: 180 });
+    });
+    expect(onReorder).not.toHaveBeenCalled();
+  });
+
+  it('cancels a lifted row on pointercancel without a write', () => {
+    const onReorder = vi.fn(async () => 'ok' as QueuedReorderOutcome);
+    render(<TouchHarness onReorder={onReorder} />);
+    const handleC = screen.getByTestId('handle-c');
+
+    act(() => {
+      press(handleC, { clientX: 10, clientY: 200 });
+      vi.advanceTimersByTime(400);
+      pointAtRow('a');
+      move(handleC, { clientX: 10, clientY: 10 });
+      fireEvent.pointerCancel(handleC, { pointerId: 7, pointerType: 'touch' });
+    });
+
+    expect(onReorder).not.toHaveBeenCalled();
+    expect(screen.getByTestId('handle-c').parentElement).toHaveAttribute('data-state', 'idle');
+  });
+
+  it('does not lift the row when the release click arrives after a drag', () => {
+    const onReorder = vi.fn(async () => 'ok' as QueuedReorderOutcome);
+    render(<TouchHarness onReorder={onReorder} />);
+    const handleC = screen.getByTestId('handle-c');
+
+    act(() => {
+      press(handleC, { clientX: 10, clientY: 200 });
+      vi.advanceTimersByTime(400);
+      release(handleC, { clientX: 10, clientY: 200 });
+      fireEvent.click(handleC);
+    });
+
+    expect(screen.getByTestId('handle-c').parentElement).toHaveAttribute('data-state', 'idle');
   });
 });

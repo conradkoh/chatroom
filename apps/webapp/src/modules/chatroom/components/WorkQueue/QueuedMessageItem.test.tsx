@@ -118,6 +118,10 @@ function makeReorder(overrides: Partial<QueuedItemReorderProps> = {}): QueuedIte
     onHandleDragEnd: vi.fn(),
     onHandleActivate: vi.fn(),
     onHandleKeyDown: vi.fn(),
+    onHandlePointerDown: vi.fn(),
+    onHandlePointerMove: vi.fn(),
+    onHandlePointerUp: vi.fn(),
+    onHandlePointerCancel: vi.fn(),
     onRowDragOver: vi.fn(),
     onRowDragLeave: vi.fn(),
     onRowDrop: vi.fn(),
@@ -299,6 +303,47 @@ describe('QueuedMessageItem', () => {
     expect(capturedIsOpen).toBe(false);
   });
 
+  it('forwards grip pointer events to the reorder handlers', () => {
+    const reorder = makeReorder();
+    renderItemWithReorder(makeMessage({ content: 'pointer row' }), reorder);
+    const handle = screen.getByTestId('queued-reorder-handle-msg-1');
+
+    fireEvent.pointerDown(handle, {
+      pointerId: 7,
+      pointerType: 'touch',
+      clientX: 10,
+      clientY: 200,
+    });
+    fireEvent.pointerMove(handle, {
+      pointerId: 7,
+      pointerType: 'touch',
+      clientX: 10,
+      clientY: 120,
+    });
+    fireEvent.pointerUp(handle, {
+      pointerId: 7,
+      pointerType: 'touch',
+      clientX: 10,
+      clientY: 120,
+    });
+    fireEvent.pointerCancel(handle, { pointerId: 7, pointerType: 'touch' });
+
+    expect(reorder.onHandlePointerDown).toHaveBeenCalledTimes(1);
+    expect(reorder.onHandlePointerMove).toHaveBeenCalledTimes(1);
+    expect(reorder.onHandlePointerUp).toHaveBeenCalledTimes(1);
+    expect(reorder.onHandlePointerCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the native drag handlers on the grip for a mouse', () => {
+    const reorder = makeReorder();
+    renderItemWithReorder(makeMessage({ content: 'mouse row' }), reorder);
+    const handle = screen.getByTestId('queued-reorder-handle-msg-1');
+
+    expect(handle).toHaveAttribute('draggable', 'true');
+    fireEvent.dragStart(handle);
+    expect(reorder.onHandleDragStart).toHaveBeenCalledTimes(1);
+  });
+
   it('swaps the actions for move controls while lifted', () => {
     const reorder = makeReorder({ state: 'lifted', isNext: false });
     renderItemWithReorder(makeMessage({ content: 'lifted row' }), reorder);
@@ -447,12 +492,16 @@ describe('coarse pointer', () => {
     await waitFor(() =>
       expect(handle).toHaveAttribute(
         'title',
-        'Drag to reorder, or tap to pick up and use Up, Down and Done'
+        'Hold and drag to reorder, or tap to pick up and use Up, Down and Done'
       )
     );
     // Regression guard for PR #1880: gating `draggable` on `(pointer: coarse)`
     // took drag-to-reorder away from tablets and touch-enabled laptops.
     expect(handle).toHaveAttribute('draggable', 'true');
+    // `touch-none` keeps the whole pointer stream: with `touch-manipulation` the
+    // browser pans the list and cancels the press with `pointercancel`.
+    expect(handle.className).toContain('touch-none');
+    expect(handle.className).not.toContain('touch-manipulation');
     expect(handle.className).toContain('pointer-coarse:size-9');
     expect(handle.className).toContain('pointer-coarse:border');
     expect(handle.className).toContain('pointer-coarse:bg-chatroom-bg-tertiary');

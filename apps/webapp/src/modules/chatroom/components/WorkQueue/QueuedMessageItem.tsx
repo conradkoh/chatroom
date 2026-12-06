@@ -107,16 +107,27 @@ function metaFor(elapsed: string, reorder: QueuedItemReorderProps | undefined): 
 // ─── Reorder controls ────────────────────────────────────────────────────────
 
 /**
- * Handle copy for each pointer kind. Native HTML5 drag starts on every pointer;
- * the touch copy names the tap-to-lift path as well because a finger cannot
- * hover the grip to discover a drag, and a long press contends with a tap.
+ * Handle copy for each pointer kind. A finger never starts a native HTML5 drag,
+ * so the touch copy leads with "Hold and drag": press and hold the grip until
+ * the row lifts, then drag. Tapping still picks the row up for Up, Down and Done,
+ * and that path is named too because a finger cannot hover to discover a gesture.
  */
 function reorderHandleTitle(isCoarsePointer: boolean): string {
-  if (isCoarsePointer) return 'Drag to reorder, or tap to pick up and use Up, Down and Done';
+  if (isCoarsePointer) {
+    return 'Hold and drag to reorder, or tap to pick up and use Up, Down and Done';
+  }
   return 'Drag to reorder, or press Space to pick up';
 }
 
-/** Drag handle: a `<span role="button">` because Firefox will not drag a `<button>`. */
+/**
+ * Drag handle: a `<span role="button">` because Firefox will not drag a `<button>`.
+ *
+ * `touch-none` hands the whole pointer stream to the handlers. With
+ * `touch-manipulation` the browser starts panning the list on the first move and
+ * cancels the press with `pointercancel`, which makes a hold-to-drag impossible.
+ * The cost is that a list scroll cannot start on this 36 px grip; it can start
+ * anywhere else in the row.
+ */
 function ReorderHandle({
   messageId,
   reorder,
@@ -126,10 +137,13 @@ function ReorderHandle({
 }) {
   const state = reorder.state;
   const isCoarsePointer = useIsCoarsePointer();
-  // `(pointer: coarse)` says the primary pointer is a finger, not that the user has
-  // no mouse: tablets with a trackpad, touchscreen laptops and touch-emulating
-  // browsers still drag. Gating this on the pointer kind took drag-to-reorder away
-  // from those users (PR #1880), so only the interaction phase gates it now.
+  // `draggable` serves a mouse, a trackpad and a pen: those still start a native
+  // HTML5 drag. It is not gated on the pointer kind, because `(pointer: coarse)`
+  // says the primary pointer is a finger, not that the user has no mouse:
+  // tablets with a trackpad and touchscreen laptops still drag. Gating it took
+  // drag-to-reorder away from those users (PR #1880). A finger never starts a
+  // native drag, so touch runs through the pointer press-and-hold path in
+  // `useQueuedMessageReorder` instead.
   const isDraggable = state === 'idle';
   return (
     <span
@@ -144,9 +158,13 @@ function ReorderHandle({
       data-testid={`queued-reorder-handle-${messageId}`}
       onDragStart={reorder.onHandleDragStart}
       onDragEnd={reorder.onHandleDragEnd}
+      onPointerDown={reorder.onHandlePointerDown}
+      onPointerMove={reorder.onHandlePointerMove}
+      onPointerUp={reorder.onHandlePointerUp}
+      onPointerCancel={reorder.onHandlePointerCancel}
       onClick={reorder.onHandleActivate}
       onKeyDown={reorder.onHandleKeyDown}
-      className="flex h-9 w-7 touch-manipulation items-center justify-center text-chatroom-text-muted opacity-60 cursor-grab hover:bg-chatroom-bg-hover hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-chatroom-accent active:cursor-grabbing aria-pressed:bg-chatroom-accent/10 aria-pressed:text-chatroom-accent aria-pressed:opacity-100 aria-disabled:cursor-default aria-disabled:opacity-30 pointer-coarse:size-9 pointer-coarse:border pointer-coarse:border-chatroom-border-strong pointer-coarse:bg-chatroom-bg-tertiary pointer-coarse:text-chatroom-text-primary pointer-coarse:opacity-100"
+      className="flex h-9 w-7 touch-none items-center justify-center text-chatroom-text-muted opacity-60 cursor-grab hover:bg-chatroom-bg-hover hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-chatroom-accent active:cursor-grabbing aria-pressed:bg-chatroom-accent/10 aria-pressed:text-chatroom-accent aria-pressed:opacity-100 aria-disabled:cursor-default aria-disabled:opacity-30 pointer-coarse:size-9 pointer-coarse:border pointer-coarse:border-chatroom-border-strong pointer-coarse:bg-chatroom-bg-tertiary pointer-coarse:text-chatroom-text-primary pointer-coarse:opacity-100"
     >
       <GripVertical size={14} aria-hidden />
     </span>

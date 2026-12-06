@@ -1,10 +1,15 @@
 'use client';
 // Interaction state machine: each handler is small, but the union of phases and
-// input paths (mouse, keyboard, drag) keeps the file's branch count high.
+// input paths (mouse drag, touch hold, pointer drag, keyboard) keeps the file's
+// branch count high.
 // fallow-ignore-file complexity
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
+import type {
+  DragEvent as ReactDragEvent,
+  KeyboardEvent as ReactKeyboardEvent,
+  PointerEvent as ReactPointerEvent,
+} from 'react';
 
 import {
   QUEUED_DRAG_MIME,
@@ -56,6 +61,10 @@ export interface QueuedItemReorderProps {
   onHandleDragEnd: () => void;
   onHandleActivate: () => void;
   onHandleKeyDown: (e: ReactKeyboardEvent<HTMLElement>) => void;
+  onHandlePointerDown: (e: ReactPointerEvent<HTMLElement>) => void;
+  onHandlePointerMove: (e: ReactPointerEvent<HTMLElement>) => void;
+  onHandlePointerUp: (e: ReactPointerEvent<HTMLElement>) => void;
+  onHandlePointerCancel: (e: ReactPointerEvent<HTMLElement>) => void;
   onRowDragOver: (e: ReactDragEvent<HTMLElement>) => void;
   onRowDragLeave: (e: ReactDragEvent<HTMLElement>) => void;
   onRowDrop: (e: ReactDragEvent<HTMLElement>) => void;
@@ -84,6 +93,10 @@ export interface UseQueuedMessageReorderResult {
 const IDLE: Phase = { kind: 'idle' };
 const STALE_FEEDBACK = 'That message was already started or removed. Order refreshed.';
 const FAILED_FEEDBACK = "Couldn't reorder queued messages. The order was restored.";
+/** Hold time before a touch press lifts a queued row for dragging. */
+const TOUCH_HOLD_MS = 400;
+/** Movement allowed before the hold fires; more means the user meant to scroll. */
+const TOUCH_MOVE_TOLERANCE_PX = 8;
 
 function orderById(byId: Map<string, Message>, ids: string[]): Message[] {
   const ordered: Message[] = [];
@@ -130,6 +143,36 @@ function pickUpAnnouncement(content: string, position: number, total: number): s
   return `Picked up "${content.slice(0, 40)}", position ${position} of ${total}. Arrow keys move, Space drops, Escape cancels.`;
 }
 
+/**
+ * The queued row under a viewport point, plus the edge the drop line implies.
+ * Null when the point is outside every row, so a drag that leaves the list keeps
+ * its last slot instead of snapping somewhere unrelated.
+ */
+function hoverTargetAt(x: number, y: number): { id: string; edge: 'before' | 'after' } | null {
+  const row = document.elementFromPoint(x, y)?.closest('[data-queued-id]');
+  if (!row) return null;
+  const id = row.getAttribute('data-queued-id');
+  if (!id) return null;
+  const rect = row.getBoundingClientRect();
+  return { id, edge: y < rect.top + rect.height / 2 ? 'before' : 'after' };
+}
+
+/**
+ * A live touch press, from `pointerdown` to `pointerup`.
+ *
+ * `lifted` is false until the hold fires: a press that ends or moves first is a
+ * tap or a scroll and must not start a reorder.
+ */
+interface TouchDrag {
+  pointerId: number;
+  movedId: string;
+  handle: HTMLElement;
+  originX: number;
+  originY: number;
+  holdTimer: ReturnType<typeof setTimeout> | null;
+  lifted: boolean;
+}
+
 type RowHandlers = Pick<
   QueuedItemReorderProps,
   | 'registerHandle'
@@ -137,6 +180,10 @@ type RowHandlers = Pick<
   | 'onHandleDragEnd'
   | 'onHandleActivate'
   | 'onHandleKeyDown'
+  | 'onHandlePointerDown'
+  | 'onHandlePointerMove'
+  | 'onHandlePointerUp'
+  | 'onHandlePointerCancel'
   | 'onRowDragOver'
   | 'onRowDragLeave'
   | 'onRowDrop'
@@ -165,6 +212,10 @@ export function useQueuedMessageReorder({
   const handleRefs = useRef(new Map<string, HTMLElement>());
   /** Row whose handle should hold keyboard focus once it is interactive again. */
   const focusRef = useRef<string | null>(null);
+  /** Live touch press. Null when no touch drag is running. */
+  const touchRef = useRef<TouchDrag | null>(null);
+  /** Set on a touch drag release, so the click that follows cannot lift the row. */
+  const suppressClickRef = useRef(false);
 
   const applyPhase = useCallback((next: Phase) => {
     if (phaseRef.current === next) return;
@@ -376,6 +427,117 @@ export function useQueuedMessageReorder({
     [activate, cancel, done, moveBy, moveToSlot, serverIds.length]
   );
 
+  /**
+   * Touch press-and-hold drag. A finger never starts a native HTML5 drag, so the
+   * hold timer is the only way a touch press can reach the `lifted` phase.
+   *
+   * The pointer is captured when the hold fires, not at the press: before that
+   * the press may still become a scroll, and a short press must still reach
+   * `onClick` for tap-to-lift.
+   */
+  const pointerDown = useCallback(
+    (movedId: string, e: ReactPointerEvent<HTMLElement>) => {
+      // A release click from an earlier touch drag must not swallow this press.
+      suppressClickRef.current = false;
+      // A mouse keeps the native drag path: a `dragstart` follows this press.
+      if (e.pointerType === 'mouse') return;
+      if (!reorderable || phaseRef.current.kind !== 'idle') return;
+      if (touchRef.current) return;
+      const handle = e.currentTarget;
+      const touch: TouchDrag = {
+        pointerId: e.pointerId,
+        movedId,
+        handle,
+        originX: e.clientX,
+        originY: e.clientY,
+        holdTimer: null,
+        lifted: false,
+      };
+      touchRef.current = touch;
+      touch.holdTimer = setTimeout(() => {
+        // A tap, a keyboard lift or a server change may have taken the interaction,
+        // and a delete may have removed the handle from the document.
+        if (touchRef.current !== touch || phaseRef.current.kind !== 'idle') return;
+        if (!touch.handle.isConnected) {
+          touchRef.current = null;
+          return;
+        }
+        touch.holdTimer = null;
+        touch.lifted = true;
+        touch.handle.setPointerCapture(touch.pointerId);
+        activate(movedId);
+      }, TOUCH_HOLD_MS);
+    },
+    [activate, reorderable]
+  );
+
+  const pointerMove = useCallback(
+    (movedId: string, e: ReactPointerEvent<HTMLElement>) => {
+      const touch = touchRef.current;
+      if (!touch || touch.pointerId !== e.pointerId) return;
+      if (!touch.lifted) {
+        // Movement before the hold is a scroll or a sloppy tap: drop the timer and
+        // leave the phase to the browser.
+        const moved = Math.hypot(e.clientX - touch.originX, e.clientY - touch.originY);
+        if (moved > TOUCH_MOVE_TOLERANCE_PX) {
+          if (touch.holdTimer !== null) clearTimeout(touch.holdTimer);
+          touchRef.current = null;
+        }
+        return;
+      }
+      const current = phaseRef.current;
+      if (current.kind !== 'lifted' || current.movedId !== movedId) return;
+      const target = hoverTargetAt(e.clientX, e.clientY);
+      if (!target) return;
+      const nextSlot = slotFromHover(serverIds, current.movedId, target.id, target.edge);
+      if (nextSlot === null || nextSlot === current.slot) return;
+      applyPhase({ ...current, slot: nextSlot });
+    },
+    [applyPhase, serverIds]
+  );
+
+  const pointerUp = useCallback(
+    (e: ReactPointerEvent<HTMLElement>) => {
+      const touch = touchRef.current;
+      if (!touch || touch.pointerId !== e.pointerId) return;
+      if (touch.holdTimer !== null) clearTimeout(touch.holdTimer);
+      touchRef.current = null;
+      if (!touch.lifted) return;
+      // The release also produces a click on the grip. That click must not lift the
+      // row this drag just dropped.
+      suppressClickRef.current = true;
+      if (touch.handle.hasPointerCapture(e.pointerId)) {
+        touch.handle.releasePointerCapture(e.pointerId);
+      }
+      done();
+    },
+    [done]
+  );
+
+  const pointerCancel = useCallback(
+    (e: ReactPointerEvent<HTMLElement>) => {
+      const touch = touchRef.current;
+      if (!touch || touch.pointerId !== e.pointerId) return;
+      if (touch.holdTimer !== null) clearTimeout(touch.holdTimer);
+      touchRef.current = null;
+      if (!touch.lifted) return;
+      suppressClickRef.current = true;
+      cancel();
+    },
+    [cancel]
+  );
+
+  // A row can unmount mid-press (a delete or a server refresh): clear the timer so
+  // it cannot fire against a detached handle.
+  useEffect(
+    () => () => {
+      const touch = touchRef.current;
+      if (touch?.holdTimer != null) clearTimeout(touch.holdTimer);
+      touchRef.current = null;
+    },
+    []
+  );
+
   /** Stable per-row handler bundle: identity changes only when the row set does. */
   const rowHandlers = useMemo(() => {
     const map = new Map<string, RowHandlers>();
@@ -388,8 +550,19 @@ export function useQueuedMessageReorder({
         },
         onHandleDragStart: (e) => dragStart(id, e),
         onHandleDragEnd: dragEnd,
-        onHandleActivate: () => activate(id),
+        onHandleActivate: () => {
+          // The click that follows a touch drag release must not lift the row.
+          if (suppressClickRef.current) {
+            suppressClickRef.current = false;
+            return;
+          }
+          activate(id);
+        },
         onHandleKeyDown: (e) => handleKeyDown(id, e),
+        onHandlePointerDown: (e) => pointerDown(id, e),
+        onHandlePointerMove: (e) => pointerMove(id, e),
+        onHandlePointerUp: pointerUp,
+        onHandlePointerCancel: pointerCancel,
         onRowDragOver: (e) => dragOver(id, e),
         onRowDragLeave: dragLeave,
         onRowDrop: drop,
@@ -412,6 +585,10 @@ export function useQueuedMessageReorder({
     drop,
     handleKeyDown,
     moveBy,
+    pointerCancel,
+    pointerDown,
+    pointerMove,
+    pointerUp,
   ]);
 
   const itemProps = useCallback(
