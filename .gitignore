@@ -28,8 +28,5 @@ packages/cli/src/daemon/local-web/client/build/
 # CLI npm publish staging (built by packages/cli publish:prepare)
 packages/cli/.npm-publish/
 
-# Breakout image build context (packed by `pnpm --filter chatroom-cli breakout-image:build`)
-packages/cli/docker/breakout/chatroom-cli.tgz
-packages/cli/docker/breakout/chatroom-cli.deps.json
 .vercel
 .env*

@@ -156,13 +156,13 @@ The override must be an absolute path to an executable file. An invalid value is
    ```
 
 2. Refresh the machine's harness and model list from the web app, or restart the daemon.
-3. In a main (non-breakout) room, choose **Antigravity (SDK)** — shown as `Antigravity (SDK) v0.1.24` — with the `gemini-4-hydrogen` model.
+3. In a chatroom, choose **Antigravity (SDK)** — shown as `Antigravity (SDK) v0.1.24` — with the `gemini-4-hydrogen` model.
 
 Detection reads only the installed wheel. It does not check your API key, your account, or which models your account may use. A missing or rejected credential, and a model your account cannot use, surface as a failed start or a failed turn carrying the provider's reason. Streaming output, token usage and sidecar diagnostics stay on the daemon's local log and activity path.
 
 Each agent process starts a fresh SDK conversation. Stopping or restarting the agent ends that conversation, and Chatroom does not resume conversation history across processes.
 
-Not supported in this release: breakout rooms, the direct-harness path, and Windows.
+Not supported in this release: the direct-harness path, and Windows.
 
 #### Live acceptance check (operator only)
 
