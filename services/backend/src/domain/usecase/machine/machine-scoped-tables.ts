@@ -209,6 +209,7 @@ export const MACHINE_SCOPED_TABLES: readonly MachineScopedTable[] = [
   byMachine('chatroom_breakoutSessions', 'by_machineId'),
   byMachine('chatroom_machineBreakoutCapabilities', 'by_machineId'),
   byMachine('chatroom_machineAvailableModels', 'by_machineId'),
+  byMachine('chatroom_machineHarnessModels', 'by_machine_harness'),
   byMachine('chatroom_machineModelFilters', 'by_machine_harness'),
   byMachine('chatroom_machineCommandInbox', 'by_machine_status_deadline'),
   machinesTable,

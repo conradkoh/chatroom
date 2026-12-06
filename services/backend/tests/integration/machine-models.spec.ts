@@ -1,7 +1,7 @@
 /**
  * Machine Models Integration Tests
  *
- * The daemon model catalog lives in `chatroom_machineAvailableModels`, split from
+ * The daemon model catalog lives in `chatroom_machineHarnessModels`, split from
  * `chatroom_machineCapabilities` so the capabilities row (harnesses + versions)
  * stays small and cheap for `listMachines` / `getMachineCapabilities` readers.
  *
@@ -23,8 +23,8 @@ import { TEST_MODEL_PROVIDER_A, TEST_MODEL_PROVIDER_B } from '../helpers/test-mo
 function readModelsRow(machineId: string) {
   return t.run(async (ctx) =>
     ctx.db
-      .query('chatroom_machineAvailableModels')
-      .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
+      .query('chatroom_machineHarnessModels')
+      .withIndex('by_machine_harness', (q) => q.eq('machineId', machineId))
       .first()
   );
 }
@@ -32,8 +32,8 @@ function readModelsRow(machineId: string) {
 function readModelsRows(machineId: string) {
   return t.run(async (ctx) =>
     ctx.db
-      .query('chatroom_machineAvailableModels')
-      .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
+      .query('chatroom_machineHarnessModels')
+      .withIndex('by_machine_harness', (q) => q.eq('machineId', machineId))
       .collect()
   );
 }
@@ -47,7 +47,7 @@ function readCapabilitiesRow(machineId: string) {
   );
 }
 
-describe('chatroom_machineAvailableModels model catalog', () => {
+describe('chatroom_machineHarnessModels model catalog', () => {
   test('register with availableModels writes models to the models row only', async () => {
     const { sessionId } = await createTestSession('mm-register-create');
     const machineId = 'mm-machine-register-create';
@@ -65,8 +65,11 @@ describe('chatroom_machineAvailableModels model catalog', () => {
     const modelsRow = await readModelsRow(machineId);
     expect(modelsRow).not.toBeNull();
     expect(modelsRow!.machineId).toBe(machineId);
-    expect(modelsRow!.availableModels).toEqual(models);
+    expect(modelsRow!.models).toEqual(models[modelsRow!.agentHarness] ?? []);
     expect(modelsRow!.updatedAt).toBeGreaterThan(0);
+    await expect(t.query(api.machines.getMachineModels, { sessionId, machineId })).resolves.toEqual(
+      { availableModels: models }
+    );
 
     const capabilities = await readCapabilitiesRow(machineId);
     expect(capabilities).not.toBeNull();
@@ -100,7 +103,7 @@ describe('chatroom_machineAvailableModels model catalog', () => {
 
     const rows = await readModelsRows(machineId);
     expect(rows).toHaveLength(1);
-    expect(rows[0].availableModels).toEqual(modelsV2);
+    expect(Object.fromEntries(rows.map((row) => [row.agentHarness, row.models]))).toEqual(modelsV2);
 
     const capabilities = await readCapabilitiesRow(machineId);
     expect(capabilities).not.toHaveProperty('availableModels');
@@ -133,7 +136,7 @@ describe('chatroom_machineAvailableModels model catalog', () => {
 
     const modelsRow = await readModelsRow(machineId);
     expect(modelsRow).not.toBeNull();
-    expect(modelsRow!.availableModels).toEqual(modelsV2);
+    expect(modelsRow!.models).toEqual(modelsV2[modelsRow!.agentHarness] ?? []);
 
     const capabilities = await readCapabilitiesRow(machineId);
     expect(capabilities).not.toHaveProperty('availableModels');
@@ -169,7 +172,7 @@ describe('chatroom_machineAvailableModels model catalog', () => {
     const rowAfterSecond = await readModelsRow(machineId);
     expect(rowAfterSecond!._id).toBe(rowAfterFirst!._id);
     expect(rowAfterSecond!.updatedAt).toBe(rowAfterFirst!.updatedAt);
-    expect(rowAfterSecond!.availableModels).toEqual(models);
+    expect(rowAfterSecond!.models).toEqual(models[rowAfterSecond!.agentHarness] ?? []);
   });
 
   test('refreshCapabilities with availableModels=undefined does NOT clobber the models row', async () => {
@@ -196,7 +199,7 @@ describe('chatroom_machineAvailableModels model catalog', () => {
 
     const modelsRow = await readModelsRow(machineId);
     expect(modelsRow).not.toBeNull();
-    expect(modelsRow!.availableModels).toEqual(models);
+    expect(modelsRow!.models).toEqual(models[modelsRow!.agentHarness] ?? []);
   });
 
   test('an old daemon pushing an empty codex-sdk list cannot erase the stored Codex list', async () => {
@@ -225,6 +228,77 @@ describe('chatroom_machineAvailableModels model catalog', () => {
     expect(served.availableModels['codex-sdk']).toEqual(codexModels);
     expect(served.availableModels['claude-sdk']).toEqual([TEST_MODEL_PROVIDER_B]);
     expect(result.modelCounts).toEqual({ 'codex-sdk': 2, 'claude-sdk': 1 });
+    expect(
+      (await readModelsRows(machineId)).find((row) => row.agentHarness === 'codex-sdk')?.models
+    ).toEqual(codexModels);
+  });
+
+  test('refreshing one harness patches only that row', async () => {
+    const { sessionId } = await createTestSession('mm-refresh-one-row');
+    const machineId = 'mm-machine-refresh-one-row';
+    await t.mutation(api.machines.register, {
+      sessionId,
+      machineId,
+      hostname: 'test-host',
+      os: 'darwin',
+      availableHarnesses: ['opencode-sdk', 'pi-sdk'],
+      availableModels: { 'opencode-sdk': ['old'], 'pi-sdk': ['stable'] },
+    });
+    const before = await readModelsRows(machineId);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await t.mutation(api.machines.refreshCapabilities, {
+      sessionId,
+      machineId,
+      availableHarnesses: ['opencode-sdk', 'pi-sdk'],
+      availableModels: { 'opencode-sdk': ['new'], 'pi-sdk': ['stable'] },
+    });
+    const after = await readModelsRows(machineId);
+    const beforePi = before.find((row) => row.agentHarness === 'pi-sdk')!;
+    const afterPi = after.find((row) => row.agentHarness === 'pi-sdk')!;
+    expect(after.find((row) => row.agentHarness === 'opencode-sdk')?.models).toEqual(['new']);
+    expect(afterPi._id).toBe(beforePi._id);
+    expect(afterPi.updatedAt).toBe(beforePi.updatedAt);
+  });
+
+  test('old-row fallback serves the catalogue and refresh lazily migrates it', async () => {
+    const { sessionId } = await createTestSession('mm-old-row-fallback');
+    const machineId = 'mm-machine-old-row-fallback';
+    await t.mutation(api.machines.register, {
+      sessionId,
+      machineId,
+      hostname: 'test-host',
+      os: 'darwin',
+      availableHarnesses: ['opencode-sdk'],
+    });
+    const legacyModels = { 'opencode-sdk': ['legacy/model'], 'pi-sdk': [] };
+    await t.run((ctx) =>
+      ctx.db.insert('chatroom_machineAvailableModels', {
+        machineId,
+        availableModels: legacyModels,
+        updatedAt: 42,
+      })
+    );
+    await expect(t.query(api.machines.getMachineModels, { sessionId, machineId })).resolves.toEqual(
+      { availableModels: legacyModels }
+    );
+    await t.mutation(api.machines.refreshCapabilities, {
+      sessionId,
+      machineId,
+      availableHarnesses: ['opencode-sdk'],
+      availableModels: { 'opencode-sdk': ['fresh/model'], 'pi-sdk': [] },
+    });
+    const old = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_machineAvailableModels')
+        .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
+        .first()
+    );
+    expect(old).toBeNull();
+    expect(
+      Object.fromEntries(
+        (await readModelsRows(machineId)).map((row) => [row.agentHarness, row.models])
+      )
+    ).toEqual({ 'opencode-sdk': ['fresh/model'], 'pi-sdk': [] });
   });
 
   test('uninstalling Codex removes the stored codex-sdk entry', async () => {

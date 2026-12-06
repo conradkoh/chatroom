@@ -1,9 +1,8 @@
 /**
- * Machine available models — the single owner of `chatroom_machineAvailableModels`.
+ * Machine available models — the single owner of both catalogue tables.
  *
- * The daemon-discovered model catalog is large (~265 KB per machine), so it lives
- * in its own table instead of on `chatroom_machineCapabilities`. That keeps
- * capability-row readers (listMachines, getMachineCapabilities) from paying for it.
+ * Per-harness rows keep single-harness readers from loading the large catalogue.
+ * The old whole-machine row remains a transition fallback until migration runs.
  */
 
 import type { Doc } from '../../../../convex/_generated/dataModel';
@@ -12,13 +11,36 @@ import { LOCAL_DISCOVERY_ONLY_HARNESSES } from '../../entities/harness/model-cat
 
 const LOCAL_DISCOVERY_ONLY: ReadonlySet<string> = new Set(LOCAL_DISCOVERY_ONLY_HARNESSES);
 
-type ModelsRow = Doc<'chatroom_machineAvailableModels'>;
+type HarnessRow = Doc<'chatroom_machineHarnessModels'>;
 
-function findModelsRow(ctx: QueryCtx | MutationCtx, machineId: string) {
+function listHarnessRows(ctx: QueryCtx | MutationCtx, machineId: string): Promise<HarnessRow[]> {
+  return ctx.db
+    .query('chatroom_machineHarnessModels')
+    .withIndex('by_machine_harness', (q) => q.eq('machineId', machineId))
+    .collect();
+}
+
+/** @deprecated Transition fallback; remove with the old table. */
+function readLegacyRow(ctx: QueryCtx | MutationCtx, machineId: string) {
   return ctx.db
     .query('chatroom_machineAvailableModels')
     .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
     .first();
+}
+
+function toRecord(rows: HarnessRow[]): Record<string, string[]> {
+  return Object.fromEntries(rows.map((row) => [row.agentHarness, row.models]));
+}
+
+function storedRecord(rows: HarnessRow[], legacy: Awaited<ReturnType<typeof readLegacyRow>>) {
+  return rows.length > 0 ? toRecord(rows) : legacy?.availableModels;
+}
+
+async function deleteLegacyRow(
+  ctx: MutationCtx,
+  legacy: Awaited<ReturnType<typeof readLegacyRow>>
+) {
+  if (legacy) await ctx.db.delete('chatroom_machineAvailableModels', legacy._id);
 }
 
 function isNonEmptyList(list: string[] | undefined): boolean {
@@ -32,9 +54,7 @@ function keepsStoredList(stored: string[] | undefined, reported: string[] | unde
 
 /**
  * Omitted ⇒ every harness counts as installed, so a caller that supplies no
- * harness list can never delete a stored list. Both current callers (`register`
- * and `refreshCapabilities`) pass the machine's full `availableHarnesses`, so
- * this is a safety net rather than a live path.
+ * harness list can never delete a stored list. Both callers pass installed names.
  */
 function isHarnessInstalled(installed: ReadonlySet<string> | undefined, harness: string): boolean {
   return installed === undefined || installed.has(harness);
@@ -54,21 +74,7 @@ function applyProtectedHarnessPolicy(
   if (keepsStoredList(stored, next[harness])) next[harness] = stored;
 }
 
-/**
- * Persistence policy for the machine model catalog.
- *
- * A daemon released before local Codex discovery overlays the retired server
- * `[]` onto its local list and pushes it. For a local-discovery harness that
- * must never erase the last known good list: keep the stored list when the
- * harness is installed and the incoming list is empty or absent; delete it only
- * when the harness is no longer installed; replace exactly when the incoming
- * list is non-empty. Every other harness keeps whole-map replacement.
- *
- * The one read that `upsertMachineAvailableModels` already needs for the
- * JSON-equal check feeds the policy, so the guard adds no query; the policy is
- * idempotent, so concurrent writers cannot resurrect or erase a list by
- * arriving in an unexpected order.
- */
+/** Persistence policy for local discovery lists and whole-map replacement. */
 function applyModelWritePolicy(
   stored: Record<string, string[]> | undefined,
   incoming: Record<string, string[]>,
@@ -87,53 +93,89 @@ export async function getMachineAvailableModels(
   ctx: QueryCtx | MutationCtx,
   machineId: string
 ): Promise<Record<string, string[]> | undefined> {
-  const row = await findModelsRow(ctx, machineId);
-  return row?.availableModels;
+  const rows = await listHarnessRows(ctx, machineId);
+  if (rows.length > 0) return toRecord(rows);
+  return (await readLegacyRow(ctx, machineId))?.availableModels;
 }
 
-/**
- * Idempotent. Skips the write when the stored catalog is JSON-equal (no-op
- * writes still invalidate subscriptions).
- */
-async function writeModelsRow(
+export async function getMachineHarnessModels(
+  ctx: QueryCtx | MutationCtx,
+  machineId: string,
+  harness: string
+): Promise<string[] | undefined> {
+  const row = await ctx.db
+    .query('chatroom_machineHarnessModels')
+    .withIndex('by_machine_harness', (q) =>
+      q.eq('machineId', machineId).eq('agentHarness', harness)
+    )
+    .first();
+  if (row) return row.models;
+  return (await readLegacyRow(ctx, machineId))?.availableModels[harness];
+}
+
+async function writeHarnessRow(
   ctx: MutationCtx,
   machineId: string,
-  existing: ModelsRow | null,
-  next: Record<string, string[]>
+  agentHarness: string,
+  models: string[],
+  row: HarnessRow | undefined,
+  updatedAt: number
 ): Promise<void> {
-  if (!existing) {
-    await ctx.db.insert('chatroom_machineAvailableModels', {
+  if (!row) {
+    await ctx.db.insert('chatroom_machineHarnessModels', {
       machineId,
-      availableModels: next,
-      updatedAt: Date.now(),
+      agentHarness,
+      models,
+      updatedAt,
     });
-    return;
+  } else if (JSON.stringify(row.models) !== JSON.stringify(models)) {
+    await ctx.db.patch('chatroom_machineHarnessModels', row._id, { models, updatedAt });
   }
-  if (JSON.stringify(existing.availableModels) === JSON.stringify(next)) return;
-  await ctx.db.patch('chatroom_machineAvailableModels', existing._id, {
-    availableModels: next,
-    updatedAt: Date.now(),
-  });
 }
 
-/**
- * Apply the write policy and persist. Returns the map that is now stored, after
- * the policy — callers report counts from this, never from the payload the
- * daemon sent.
- */
+async function deleteMissingHarnessRows(
+  ctx: MutationCtx,
+  rows: HarnessRow[],
+  next: Record<string, string[]>
+): Promise<void> {
+  const nextKeys = new Set(Object.keys(next));
+  for (const row of rows) {
+    if (!nextKeys.has(row.agentHarness)) {
+      await ctx.db.delete('chatroom_machineHarnessModels', row._id);
+    }
+  }
+}
+
+/** Write per-harness diffs and skip JSON-equal lists to avoid subscription invalidation. */
+async function writeHarnessRows(
+  ctx: MutationCtx,
+  machineId: string,
+  rows: HarnessRow[],
+  next: Record<string, string[]>
+): Promise<void> {
+  const byHarness = new Map(rows.map((row) => [row.agentHarness, row]));
+  const now = Date.now();
+  for (const [agentHarness, models] of Object.entries(next)) {
+    await writeHarnessRow(ctx, machineId, agentHarness, models, byHarness.get(agentHarness), now);
+  }
+  await deleteMissingHarnessRows(ctx, rows, next);
+}
+
 export async function upsertMachineAvailableModels(
   ctx: MutationCtx,
   machineId: string,
   availableModels: Record<string, string[]>,
   options?: { installedHarnesses?: readonly string[] | undefined }
 ): Promise<Record<string, string[]>> {
-  const existing = await findModelsRow(ctx, machineId);
+  const rows = await listHarnessRows(ctx, machineId);
+  const legacy = await readLegacyRow(ctx, machineId);
   const next = applyModelWritePolicy(
-    existing?.availableModels,
+    storedRecord(rows, legacy),
     availableModels,
     options?.installedHarnesses
   );
-  await writeModelsRow(ctx, machineId, existing, next);
+  await writeHarnessRows(ctx, machineId, rows, next);
+  await deleteLegacyRow(ctx, legacy);
   return next;
 }
 
@@ -141,6 +183,9 @@ export async function deleteMachineAvailableModels(
   ctx: MutationCtx,
   machineId: string
 ): Promise<void> {
-  const existing = await findModelsRow(ctx, machineId);
-  if (existing) await ctx.db.delete('chatroom_machineAvailableModels', existing._id);
+  for (const row of await listHarnessRows(ctx, machineId)) {
+    await ctx.db.delete('chatroom_machineHarnessModels', row._id);
+  }
+  const legacy = await readLegacyRow(ctx, machineId);
+  if (legacy) await ctx.db.delete('chatroom_machineAvailableModels', legacy._id);
 }

@@ -45,12 +45,14 @@ describe('getMachineCapabilities', () => {
         .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
         .first(),
       modelsRow: await ctx.db
-        .query('chatroom_machineAvailableModels')
-        .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
-        .first(),
+        .query('chatroom_machineHarnessModels')
+        .withIndex('by_machine_harness', (q) => q.eq('machineId', machineId))
+        .collect(),
     }));
     expect(capabilities).not.toHaveProperty('availableModels');
-    expect(modelsRow!.availableModels).toEqual(models);
+    expect(Object.fromEntries(modelsRow.map((row) => [row.agentHarness, row.models]))).toEqual(
+      models
+    );
   });
 
   test('register and refreshCapabilities write models only to the models table', async () => {
@@ -80,12 +82,14 @@ describe('getMachineCapabilities', () => {
         .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
         .first(),
       modelsRow: await ctx.db
-        .query('chatroom_machineAvailableModels')
-        .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
-        .first(),
+        .query('chatroom_machineHarnessModels')
+        .withIndex('by_machine_harness', (q) => q.eq('machineId', machineId))
+        .collect(),
     }));
     expect(capabilities).not.toHaveProperty('availableModels');
-    expect(modelsRow!.availableModels).toEqual(modelsV2);
+    expect(Object.fromEntries(modelsRow.map((row) => [row.agentHarness, row.models]))).toEqual(
+      modelsV2
+    );
   });
 
   test('returns empty defaults for unknown and foreign machines', async () => {

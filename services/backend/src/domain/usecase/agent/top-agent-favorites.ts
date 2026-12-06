@@ -37,10 +37,9 @@ import {
   type AgentConfigReason,
   type FavoriteConfig,
   type HarnessAvailability,
-  type MachineModelCatalogue,
   type ProposedWorkspaceConfig,
   type SavedWorkspaceConfig,
-  readAvailableModels,
+  readHarnessModels,
 } from './resolve-workspace-agent-config';
 import { saveAgentConfig } from './save-agent-config';
 import { findTeamSwitchStop } from './team-switch-stop';
@@ -174,7 +173,7 @@ export async function getAgentFavoritePlan(
   const machines = await loadWorkspaceMachines(ctx, scoped);
   const labels = buildWorkspaceLabelMap(scoped, machines);
   const availability = new Map<string, HarnessAvailability>();
-  const catalogues = new Map<string, MachineModelCatalogue>();
+  const harnessModelCache = new Map<string, string[] | null>();
   // Status rows only feed the start/wake liveness check. Apply mode is the
   // reactive subscription: reading them there would re-run the query on every
   // heartbeat patch for rows the plan never uses.
@@ -221,12 +220,13 @@ export async function getAgentFavoritePlan(
 
       // Only start/wake plans validate the favourite. Apply mode discards the
       // validation result, so it must not read the large model catalogue.
-      let availableModels: MachineModelCatalogue | undefined;
+      let harnessModels: string[] | null | undefined;
       if (reviewStart) {
-        availableModels = catalogues.get(workspace.machineId);
-        if (availableModels === undefined) {
-          availableModels = await readAvailableModels(ctx, workspace.machineId);
-          catalogues.set(workspace.machineId, availableModels);
+        const key = `${workspace.machineId}\u0000${favourite.agentHarness}`;
+        harnessModels = harnessModelCache.get(key);
+        if (harnessModels === undefined) {
+          harnessModels = await readHarnessModels(ctx, workspace.machineId, favourite.agentHarness);
+          harnessModelCache.set(key, harnessModels);
         }
       }
 
@@ -243,7 +243,7 @@ export async function getAgentFavoritePlan(
         requestedBy: args.requestedBy,
         machine,
         availability: harnesses,
-        availableModels,
+        harnessModels,
       });
       // Start offers exclude invalid favourites. Apply mode skips validation,
       // so `proposed` is null and the plan keeps the real top candidate.
