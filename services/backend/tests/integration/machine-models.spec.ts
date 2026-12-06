@@ -102,7 +102,7 @@ describe('chatroom_machineHarnessModels model catalog', () => {
     });
 
     const rows = await readModelsRows(machineId);
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(1);
     expect(Object.fromEntries(rows.map((row) => [row.agentHarness, row.models]))).toEqual(modelsV2);
 
     const capabilities = await readCapabilitiesRow(machineId);

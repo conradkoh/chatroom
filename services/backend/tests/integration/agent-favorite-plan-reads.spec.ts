@@ -121,7 +121,7 @@ describe('getAgentFavoritePlan read trace', () => {
     const piRowA = {
       machineId: machineA,
       agentHarness: 'pi-sdk',
-      models: Array.from({ length: 20_000 }, (_, i) => `pi/${i}`),
+      models: Array.from({ length: 20_000 }, (_, i) => `pi/model-${i}-padded-xxxxxxxxxxxxxxxx`),
       updatedAt: Date.now(),
     };
     await t.run(async (ctx) => {
