@@ -158,6 +158,34 @@ export const migrateMachineAvailableModelsToTable = migrations.define({
 });
 
 /**
+ * Migration: split the machine model catalogue into one row per harness.
+ *
+ * Copy each old row to per-harness rows, then delete it in the same mutation.
+ * Existing per-harness rows win because a newer writer may have created them.
+ */
+export const migrateMachineAvailableModelsToHarnessRows = migrations.define({
+  table: 'chatroom_machineAvailableModels',
+  batchSize: 5, // ~265 KB read + write per row
+  migrateOne: async (ctx, row) => {
+    const existing = await ctx.db
+      .query('chatroom_machineHarnessModels')
+      .withIndex('by_machine_harness', (q) => q.eq('machineId', row.machineId))
+      .first();
+    if (!existing) {
+      for (const [agentHarness, models] of Object.entries(row.availableModels)) {
+        await ctx.db.insert('chatroom_machineHarnessModels', {
+          machineId: row.machineId,
+          agentHarness,
+          models,
+          updatedAt: row.updatedAt,
+        });
+      }
+    }
+    await ctx.db.delete('chatroom_machineAvailableModels', row._id);
+  },
+});
+
+/**
  * Migration: Backfill the slim active task header projection.
  *
  * Seeds `chatroom_activeTaskHeaders` from current task truth. Idempotent:
@@ -1018,6 +1046,7 @@ const allMigrationReferences = [
   internal.migrations.unsetMachineDaemonConnected,
   internal.migrations.unsetMachineLegacyCapabilityFields,
   internal.migrations.migrateMachineAvailableModelsToTable,
+  internal.migrations.migrateMachineAvailableModelsToHarnessRows,
   internal.migrations.unsetAgentRoleDaemonConnected,
   internal.migrations.unsetMachineLivenessDaemonConnected,
   internal.migrations.setUserAccessLevelDefault,
