@@ -115,7 +115,6 @@ function UnstableCallbackHarness({ onConfigChange }: { onConfigChange: (calls: n
         isLoadingMachines: false,
         agentConfigs: [] as AgentConfig[],
         sendCommand: vi.fn().mockResolvedValue(undefined) as unknown as SendCommandFn,
-        roomSupportedHarnesses: null,
       }}
     >
       <InlineAgentCard
@@ -186,7 +185,6 @@ function SetupCard({
         isLoadingMachines: false,
         agentConfigs: [] as AgentConfig[],
         sendCommand: vi.fn().mockResolvedValue(undefined) as unknown as SendCommandFn,
-        roomSupportedHarnesses: null,
       }}
     >
       <InlineAgentCard

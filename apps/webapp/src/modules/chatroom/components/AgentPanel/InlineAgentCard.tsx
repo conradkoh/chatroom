@@ -156,12 +156,7 @@ export const InlineAgentCard = memo(function InlineAgentCard({
   onSetupConfigChange,
   teamId,
 }: InlineAgentCardProps) {
-  const {
-    machines,
-    agentConfigs: fallbackAgentConfigs,
-    sendCommand,
-    roomSupportedHarnesses,
-  } = useAgentControlData();
+  const { machines, agentConfigs: fallbackAgentConfigs, sendCommand } = useAgentControlData();
   const { config: workspaceConfig, isLoading: isWorkspaceConfigLoading } = useWorkspaceAgentConfig(
     workspaceId ?? null,
     role
@@ -227,7 +222,6 @@ export const InlineAgentCard = memo(function InlineAgentCard({
     lockedWorkingDir,
     defaultHarnessAllowed,
     harnessesLoading,
-    roomSupportedHarnesses,
     teamId,
   });
 

@@ -111,7 +111,6 @@ function Harness({
   harnessesLoading?: boolean;
 }) {
   const controls = useAgentControls({
-    roomSupportedHarnesses: null,
     role: 'planner',
     chatroomId: CHATROOM_ID,
     connectedMachines: machines,

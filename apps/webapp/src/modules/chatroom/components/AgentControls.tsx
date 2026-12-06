@@ -14,7 +14,6 @@ import {
 } from 'react';
 
 import { deriveAgentStatus, deriveRehomeLabels } from './agent-controls/derivations';
-import { withRoomHarnesses, type RoomHarnessContract } from './agent-controls/harnessSource';
 import {
   isReadyToInitialize,
   resolveInitialSelection,
@@ -321,7 +320,6 @@ export function useAgentControls({
   defaultHarnessAllowed = true,
   teamId,
   harnessesLoading = false,
-  roomSupportedHarnesses,
 }: {
   role: string;
   chatroomId: string;
@@ -341,8 +339,6 @@ export function useAgentControls({
   /** The machine's harness list (capabilities) is still loading. Initialization and the favourite
    *  default wait for it, so they never run against an empty list. */
   harnessesLoading?: boolean;
-  /** The room image's harness contract inside a breakout room; `null` in a main room. */
-  roomSupportedHarnesses: RoomHarnessContract;
   /** Team ID for role/team-specific defaults. */
   teamId?: string;
   /** Registered workspaces for this chatroom — used to auto-detect working dir when empty */
@@ -368,15 +364,6 @@ export function useAgentControls({
   // harness or model choice. favoriteDefaultAppliedForRef records the machine it was decided for.
   const harnessTouchedRef = useRef(false);
   const favoriteDefaultAppliedForRef = useRef<string | null>(null);
-  // A breakout room offers the room image's harnesses; a main room offers the host machine's.
-  // Both the derivatives and the one-time initialization read the machines, so they see one list.
-  const machines = useMemo(
-    () => withRoomHarnesses(connectedMachines, roomSupportedHarnesses),
-    [connectedMachines, roomSupportedHarnesses]
-  );
-  const isBreakoutRoom = roomSupportedHarnesses !== null && roomSupportedHarnesses !== undefined;
-  // A room's contract is an input the first selection reads, so initialization waits for it.
-  const harnessListLoading = harnessesLoading || roomSupportedHarnesses === undefined;
 
   const [selectedMachineId, setSelectedMachineId] = useState<string | null>(null);
   const [selectedHarness, setSelectedHarness] = useState<AgentHarness | null>(null);
@@ -407,7 +394,7 @@ export function useAgentControls({
     agentConfigs,
     workspaceId,
     chatroomWorkspaces,
-    connectedMachines: machines,
+    connectedMachines,
     runtimeIsRunning,
     selectedMachineId,
   });
@@ -417,8 +404,8 @@ export function useAgentControls({
     teamConfigHarness,
     workspaceId,
     configurationLoading,
-    harnessesLoading: harnessListLoading,
-    connectedMachines: machines,
+    harnessesLoading,
+    connectedMachines,
     roleConfigs,
     runningAgentConfig,
     teamConfigMachineId,
@@ -450,7 +437,7 @@ export function useAgentControls({
     roleConfigs,
     runningAgentConfig,
     availableHarnessesForMachine,
-    harnessesLoading: harnessListLoading,
+    harnessesLoading,
     harnessTouchedRef,
     favoriteDefaultAppliedForRef,
     setSelectedHarness,
@@ -568,9 +555,8 @@ export function useAgentControls({
     displayAgentConfig,
     availableHarnessesForMachine,
     harnessVersionsForMachine,
-    isBreakoutRoom,
-    /** The machine harness list or the room harness contract is still resolving. */
-    harnessListLoading,
+    /** The machine harness list is still resolving. */
+    harnessListLoading: harnessesLoading,
     /** The machine's model catalog is still resolving. */
     modelsLoading: machineModelsLoading,
     availableModelsForHarness,

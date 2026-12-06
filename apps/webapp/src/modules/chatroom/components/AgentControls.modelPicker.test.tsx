@@ -95,7 +95,6 @@ function ModelPickerHarness({
     updatedAt: Date.now(),
   };
   const controls = useAgentControls({
-    roomSupportedHarnesses: null,
     role: 'builder',
     chatroomId: 'jd7testchatroom0000000000000001' as Id<'chatroom_rooms'>,
     workspaceId: withoutWorkspace ? undefined : 'workspace-1',
@@ -143,7 +142,6 @@ describe('AgentControls model picker', () => {
       const { result, rerender } = renderHook(
         ({ configurationLoading }) =>
           useAgentControls({
-            roomSupportedHarnesses: null,
             role: ephemeral ? 'architect' : 'builder',
             chatroomId: 'jd7testchatroom0000000000000001' as Id<'chatroom_rooms'>,
             workspaceId: 'workspace-1',

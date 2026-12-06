@@ -8,7 +8,7 @@ import {
   deriveModelWarning,
   deriveRecommendedConfigs,
   isDaemonConnected,
-  roomOnlyHarnessHint,
+  harnessModelHint,
   shouldShowSelectHint,
   type RemoteFormValues,
 } from './remoteTabDerivations';
@@ -225,32 +225,19 @@ describe('isDaemonConnected', () => {
   });
 });
 
-describe('roomOnlyHarnessHint', () => {
-  it('names the main-room remedy for a room-image harness with no catalog', () => {
-    expect(
-      roomOnlyHarnessHint({ harness: 'opencode-sdk', hasModels: false, isBreakoutRoom: false })
-    ).toBe(
-      'OpenCode (SDK) runs in breakout rooms on this machine. A main-room turn needs the `opencode` CLI installed here.'
+describe('harnessModelHint', () => {
+  it('names the remedy for a harness with no catalog', () => {
+    expect(harnessModelHint({ harness: 'opencode-sdk', hasModels: false })).toBe(
+      'OpenCode (SDK) has no models on this machine. A turn needs the `opencode` CLI installed here.'
     );
-    expect(
-      roomOnlyHarnessHint({ harness: 'pi-sdk', hasModels: false, isBreakoutRoom: false })
-    ).toBe(
-      'Pi (SDK) runs in breakout rooms on this machine. A main-room turn needs a Pi provider signed in here: run `pi auth login <provider>`.'
+    expect(harnessModelHint({ harness: 'pi-sdk', hasModels: false })).toBe(
+      'Pi (SDK) has no models on this machine. A turn needs a Pi provider signed in here: run `pi auth login <provider>`.'
     );
   });
 
-  it('says nothing in a room, for a harness with models, or for a host harness', () => {
-    expect(
-      roomOnlyHarnessHint({ harness: 'opencode-sdk', hasModels: false, isBreakoutRoom: true })
-    ).toBeNull();
-    expect(
-      roomOnlyHarnessHint({ harness: 'opencode-sdk', hasModels: true, isBreakoutRoom: false })
-    ).toBeNull();
-    expect(
-      roomOnlyHarnessHint({ harness: 'claude-sdk', hasModels: false, isBreakoutRoom: false })
-    ).toBeNull();
-    expect(
-      roomOnlyHarnessHint({ harness: null, hasModels: false, isBreakoutRoom: false })
-    ).toBeNull();
+  it('says nothing for a harness with models or for a harness without a hint', () => {
+    expect(harnessModelHint({ harness: 'opencode-sdk', hasModels: true })).toBeNull();
+    expect(harnessModelHint({ harness: 'claude-sdk', hasModels: false })).toBeNull();
+    expect(harnessModelHint({ harness: null, hasModels: false })).toBeNull();
   });
 });

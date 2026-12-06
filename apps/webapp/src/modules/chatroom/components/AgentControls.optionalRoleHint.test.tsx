@@ -104,7 +104,6 @@ function Panel({
     agentConfigs,
     sendCommand: vi.fn().mockResolvedValue(undefined) as unknown as SendCommandFn,
     teamConfigMachineId: MACHINE_ID,
-    roomSupportedHarnesses: null,
     // Mirrors InlineAgentCard: the wizard leaves an opt-in card unconfigured until it is chosen.
     defaultHarnessAllowed: !(setupMode && isEphemeralAgentRole(role)),
   });

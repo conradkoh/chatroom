@@ -16,7 +16,7 @@ import {
   deriveHarnessDisabled,
   deriveModelWarning,
   isDaemonConnected,
-  roomOnlyHarnessHint,
+  harnessModelHint,
   shouldShowSelectHint,
 } from './remoteTabDerivations';
 import type { RemoteTabModel } from './useRemoteTabModel';
@@ -385,7 +385,7 @@ function SelectMachineHint({ show }: { show: boolean }) {
 }
 
 /** Explains a harness the room image runs but this machine cannot run in a main room. */
-function RoomOnlyHarnessHint({ text }: { text: string | null }) {
+function HarnessModelHint({ text }: { text: string | null }) {
   if (!text) return null;
   return (
     <p data-testid="room-only-harness-hint" className="text-[10px] text-chatroom-text-muted">
@@ -812,11 +812,10 @@ export function RemoteTabBody({
         harness={model.display.harness}
         model={model.display.model}
       />
-      <RoomOnlyHarnessHint
-        text={roomOnlyHarnessHint({
+      <HarnessModelHint
+        text={harnessModelHint({
           harness: model.display.harness,
           hasModels: controls.hasModels,
-          isBreakoutRoom: controls.isBreakoutRoom,
         })}
       />
       <StatusLine

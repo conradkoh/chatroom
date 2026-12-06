@@ -192,7 +192,6 @@ describe('WorkspaceInlineAgentListPanel canonical directory rendering', () => {
             chatroomId: workspaceContext.chatroomId,
             workspaceId: activeWorkspace._registryId,
             teamId,
-            roomSupportedHarnesses: null,
           })
         )
       );
