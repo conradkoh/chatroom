@@ -81,6 +81,7 @@ function createDeps(overrides?: Partial<NativeInjectorDeps>): NativeInjectorDeps
     async (_key, _options, operation) =>
       operation(
         {
+          admitStart: async () => ({ ok: true, admitted: {} as never }),
           startAgent: async () => undefined,
           stopAgent: async () => undefined,
         },
@@ -295,6 +296,7 @@ describe('runNativeInjectionEffect', () => {
     deps.runSerializedForAgent = vi.fn(async (_key, _options, operation) =>
       operation(
         {
+          admitStart: async () => ({ ok: true, admitted: {} as never }),
           startAgent: async () => {
             order.push('ensureRunning');
           },

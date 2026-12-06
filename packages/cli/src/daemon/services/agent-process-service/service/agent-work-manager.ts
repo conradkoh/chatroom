@@ -9,7 +9,10 @@ import { WorkspaceTaskInboxEventType } from '@workspace/backend/src/domain/entit
 import { Effect } from 'effect';
 
 import type { SerializedAgentOperations } from './agent-process-manager-service.js';
-import type { EnsureAgentProcessInput } from './ports/agent-process-lifecycle.js';
+import type {
+  AdmittedAgentStart,
+  EnsureAgentProcessInput,
+} from './ports/agent-process-lifecycle.js';
 import type { AgentHarness } from '../../../../infrastructure/machine/types.js';
 import {
   buildAgentLifecycleRevisionKey,
@@ -893,13 +896,17 @@ export class AgentWorkManager {
             );
             return { kind: 'skipped', reason: 'stale_slot' };
           }
+          const admission = await ops.admitStart(startInput, context.signal);
+          if (!admission.ok) {
+            return { kind: 'start-failed', error: admission.result.error ?? 'start_rejected' };
+          }
           await this.prepareRoleRecovery({ chatroomId, role });
           await ops.stopAgent(
             { chatroomId, role, reason: AgentStopReasonEnum['daemon.respawn'], pid, workingDir },
             context.signal
           );
           await this.recoverStoppedRole({ chatroomId, role, mode: 'automatic' });
-          return this.attemptRespawnStart(ops, startInput, context.signal);
+          return this.attemptRespawnStart(ops, startInput, context.signal, admission.admitted);
         }
       );
     } catch (error) {
@@ -926,10 +933,11 @@ export class AgentWorkManager {
   private async attemptRespawnStart(
     ops: SerializedAgentOperations,
     startInput: EnsureAgentProcessInput,
-    signal: AbortSignal
+    signal: AbortSignal,
+    admitted?: AdmittedAgentStart
   ): Promise<RespawnStartOutcome> {
     try {
-      const started = await ops.startAgent(startInput, signal);
+      const started = await ops.startAgent(startInput, signal, admitted);
       return started.success
         ? { kind: 'started' }
         : { kind: 'start-failed', error: started.error ?? 'start_rejected' };

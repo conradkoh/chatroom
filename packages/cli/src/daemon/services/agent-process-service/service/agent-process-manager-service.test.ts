@@ -38,6 +38,7 @@ function createAgentProcessManagerService(
 function createExecution(events: string[]): AgentProcessManagerExecutionPort {
   return {
     runSerializedForAgent: async (_key, operation) => operation(),
+    admitStart: vi.fn(async () => ({ ok: true as const, admitted: {} as never })),
     ensureRunning: vi.fn(async (input) => {
       events.push(`start:${input.chatroomId}:${input.role}`);
       return { success: true };
@@ -393,6 +394,10 @@ describe('AgentProcessManagerService', () => {
     const execution = {
       ...createExecution([]),
       getSlot: vi.fn(() => slot as never),
+      admitStart: vi.fn(async () => ({
+        ok: true as const,
+        admitted: { token: 'approved' } as never,
+      })),
       stop: vi.fn(async () => ({ success: true })),
       ensureRunning: vi.fn(async (input) => {
         slot = {
@@ -432,8 +437,47 @@ describe('AgentProcessManagerService', () => {
         agentHarness: 'cursor-sdk',
         model: 'new-model',
         reason: 'daemon.respawn',
-      })
+      }),
+      { token: 'approved' }
     );
+    expect(vi.mocked(execution.admitStart).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(execution.stop).mock.invocationCallOrder[0]!
+    );
+  });
+
+  it('keeps the live slot when delivery replacement admission is refused', async () => {
+    const slot = {
+      state: 'running',
+      pid: 55,
+      harness: 'opencode-sdk',
+      model: 'old-model',
+      workingDir: '/tmp/workspace',
+      harnessSessionId: 'old-session',
+      nativeTurnPhase: 'idle',
+    };
+    const execution = {
+      ...createExecution([]),
+      getSlot: vi.fn(() => slot as never),
+      admitStart: vi.fn(async () => ({
+        ok: false as const,
+        result: { success: false, error: 'stopped' },
+      })),
+      stop: vi.fn(async () => ({ success: true })),
+    };
+    const service = createAgentProcessManagerService({
+      execution,
+      notifier: new InMemoryCommandNotifier(),
+    });
+    await expect(
+      service.acquireNativeDeliverySlot({
+        ...startInput('room-1', 'builder'),
+        agentHarness: 'cursor-sdk',
+        model: 'new-model',
+        timeoutMs: 1_000,
+      })
+    ).resolves.toBeNull();
+    expect(execution.stop).not.toHaveBeenCalled();
+    expect(execution.getSlot()).toMatchObject({ state: 'running', pid: 55 });
   });
 
   it('returns waiting for a ready slot when stop intent is already marked', async () => {

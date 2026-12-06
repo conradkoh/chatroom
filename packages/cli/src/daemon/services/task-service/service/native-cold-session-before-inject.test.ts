@@ -49,6 +49,7 @@ function createDeps(overrides?: Partial<NativeInjectorDeps>): NativeInjectorDeps
     async (_key, _options, operation) =>
       operation(
         {
+          admitStart: async () => ({ ok: true, admitted: {} as never }),
           startAgent: async () => undefined,
           stopAgent: async () => undefined,
         },
@@ -142,7 +143,11 @@ describe('ensureColdSessionBeforeNativeInject', () => {
       },
       runSerializedForAgent: vi.fn(async (_key, _options, operation) =>
         operation(
-          { startAgent: serializedStart, stopAgent: serializedStop },
+          {
+            admitStart: async () => ({ ok: true, admitted: {} as never }),
+            startAgent: serializedStart,
+            stopAgent: serializedStop,
+          },
           { signal: new AbortController().signal }
         )
       ),
@@ -161,7 +166,11 @@ describe('ensureColdSessionBeforeNativeInject', () => {
     const deps = createDeps({
       runSerializedForAgent: vi.fn(async (_key, _options, operation) =>
         operation(
-          { startAgent: serializedStart, stopAgent: vi.fn().mockResolvedValue(undefined) },
+          {
+            admitStart: async () => ({ ok: true, admitted: {} as never }),
+            startAgent: serializedStart,
+            stopAgent: vi.fn().mockResolvedValue(undefined),
+          },
           { signal: new AbortController().signal }
         )
       ),
@@ -176,6 +185,7 @@ describe('ensureColdSessionBeforeNativeInject', () => {
         taskId: 'task_1',
         reason: AgentStartReasonCode.PLATFORM_TASK_START_IN_NEW_SESSION,
       }),
+      expect.anything(),
       expect.anything()
     );
   });
@@ -189,7 +199,11 @@ describe('ensureColdSessionBeforeNativeInject', () => {
       runSerializedForAgent: vi.fn(async (_key, _options, operation) => {
         slot.state = 'stopping';
         return operation(
-          { startAgent: serializedStart, stopAgent: serializedStop },
+          {
+            admitStart: async () => ({ ok: true, admitted: {} as never }),
+            startAgent: serializedStart,
+            stopAgent: serializedStop,
+          },
           { signal: new AbortController().signal }
         );
       }),
@@ -211,7 +225,10 @@ describe('ensureColdSessionBeforeNativeInject', () => {
         isStopRequested: vi.fn(() => true),
       },
       runSerializedForAgent: vi.fn(async (_key, _options, operation) =>
-        operation({ startAgent, stopAgent }, { signal: new AbortController().signal })
+        operation(
+          { admitStart: async () => ({ ok: true, admitted: {} as never }), startAgent, stopAgent },
+          { signal: new AbortController().signal }
+        )
       ),
     });
 
@@ -234,7 +251,10 @@ describe('ensureColdSessionBeforeNativeInject', () => {
       },
       runSerializedForAgent: vi.fn(async (_key, _options, operation) => {
         stopRequested = true;
-        return operation({ startAgent, stopAgent }, { signal: new AbortController().signal });
+        return operation(
+          { admitStart: async () => ({ ok: true, admitted: {} as never }), startAgent, stopAgent },
+          { signal: new AbortController().signal }
+        );
       }),
     });
 
@@ -253,6 +273,7 @@ describe('ensureColdSessionBeforeNativeInject', () => {
       runSerializedForAgent: vi.fn(async (_key, _options, operation) =>
         operation(
           {
+            admitStart: async () => ({ ok: true, admitted: {} as never }),
             startAgent: async () => {
               throw new Error('start failed');
             },
@@ -278,6 +299,7 @@ describe('ensureColdSessionBeforeNativeInject', () => {
       runSerializedForAgent: vi.fn(async (_key, _options, operation) =>
         operation(
           {
+            admitStart: async () => ({ ok: true, admitted: {} as never }),
             startAgent: serializedStart,
             stopAgent: async () => {
               throw new Error('stop failed');

@@ -14,6 +14,17 @@ export interface AgentProcessOperationResult {
   readonly retryAfterMs?: number | undefined;
 }
 
+declare const admittedStartBrand: unique symbol;
+
+/** Opaque proof that `authorizeAgentStart` allowed this start. Produced only by `admitStart`. */
+export interface AdmittedAgentStart {
+  readonly [admittedStartBrand]: true;
+}
+
+export type AgentStartAdmission =
+  | { readonly ok: true; readonly admitted: AdmittedAgentStart }
+  | { readonly ok: false; readonly result: AgentProcessOperationResult };
+
 export interface EnsureAgentProcessInput {
   readonly chatroomId: string;
   readonly role: string;

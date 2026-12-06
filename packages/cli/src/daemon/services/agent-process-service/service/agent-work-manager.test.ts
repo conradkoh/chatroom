@@ -52,6 +52,7 @@ function createService(
     readonly confirmNudgeSent?: ReturnType<typeof vi.fn>;
     readonly resetTurnTracking?: ReturnType<typeof vi.fn>;
     readonly startAgent?: ReturnType<typeof vi.fn>;
+    readonly admitStart?: ReturnType<typeof vi.fn>;
     readonly runSerializedForAgent?: ReturnType<typeof vi.fn>;
     readonly agentConfig?:
       | { agentHarness: string; model: string; workingDir: string }
@@ -99,6 +100,8 @@ function createService(
       (async (_key: never, _options: never, operation: any) =>
         operation(
           {
+            admitStart:
+              options.admitStart ?? vi.fn(async () => ({ ok: true, admitted: {} as never })),
             startAgent: options.startAgent ?? vi.fn(async () => ({ success: true })),
             stopAgent: options.stopAgent ?? vi.fn(async () => ({ success: true })),
           },
@@ -487,6 +490,10 @@ describe('AgentWorkManager', () => {
     const runSerializedForAgent = vi.fn(async (_key: unknown, _opts: unknown, operation: any) =>
       operation(
         {
+          admitStart: async () => {
+            calls.push('admit');
+            return { ok: true, admitted: {} as never };
+          },
           stopAgent: async (input: { reason: string; pid: number }) => {
             calls.push(`stop:${input.reason}:${input.pid}`);
             return { success: true };
@@ -516,10 +523,11 @@ describe('AgentWorkManager', () => {
     service.recordTaskDelivered({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' });
 
     await service.handleAgentTurnEnded(completedTurnEvent() as never);
-    await vi.waitFor(() => expect(calls).toHaveLength(4));
+    await vi.waitFor(() => expect(calls).toHaveLength(5));
     await flushTimers();
 
     expect(calls).toEqual([
+      'admit',
       'prepare',
       'stop:daemon.respawn:42',
       'recover:automatic',
@@ -532,6 +540,43 @@ describe('AgentWorkManager', () => {
       expect.any(Function)
     );
     service.dispose();
+  });
+
+  test('a refused respawn admission leaves the live agent running and uses the retry failure path', async () => {
+    const stopAgent = vi.fn(async () => ({ success: true }));
+    const startAgent = vi.fn(async () => ({ success: true }));
+    const runSerializedForAgent = vi.fn(async (_key: unknown, _opts: unknown, operation: any) =>
+      operation(
+        {
+          admitStart: async () => ({ ok: false, result: { success: false, error: 'stopped' } }),
+          stopAgent,
+          startAgent,
+        },
+        { signal: new AbortController().signal }
+      )
+    );
+    const service = createService({
+      runSerializedForAgent,
+      agentConfig: restartConfig,
+      getSlot: runningSlot,
+      decideUncoveredTurnEnd: vi.fn(async () => ({ action: 'restart-session' as const })),
+      initialTasks: [pendingTask('task-1')],
+    });
+    const prepare = vi.spyOn(service, 'prepareRoleRecovery');
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      service.recordTaskDelivered({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' });
+      await service.handleAgentTurnEnded(completedTurnEvent() as never);
+      await vi.waitFor(() =>
+        expect(error).toHaveBeenCalledWith(expect.stringContaining('attempt=1 error=stopped'))
+      );
+      expect(prepare).not.toHaveBeenCalled();
+      expect(stopAgent).not.toHaveBeenCalled();
+      expect(startAgent).not.toHaveBeenCalled();
+    } finally {
+      error.mockRestore();
+      service.dispose();
+    }
   });
 
   test('a restart-session decision clears active state through prepare and sends no nudge', async () => {
@@ -997,6 +1042,7 @@ describe('AgentWorkManager', () => {
         if (args.failCalls.includes(serializedCalls)) throw new Error('serialized failure');
         return operation(
           {
+            admitStart: vi.fn(async () => ({ ok: true, admitted: {} as never })),
             startAgent: args.startAgent,
             stopAgent: vi.fn(async () => {
               slot = undefined;
@@ -2630,6 +2676,10 @@ describe('AgentWorkManager', () => {
       const runSerializedForAgent = vi.fn(async (_key: unknown, _opts: unknown, operation: any) =>
         operation(
           {
+            admitStart: async () => {
+              calls.push('admit');
+              return { ok: true, admitted: {} as never };
+            },
             stopAgent: async (input: { reason: string; pid: number }) => {
               calls.push(`stop:${input.reason}:${input.pid}`);
               return { success: true };
@@ -2670,6 +2720,7 @@ describe('AgentWorkManager', () => {
       await service.handleAgentTurnEnded(completedTurnEvent() as never);
       await vi.waitFor(() =>
         expect(calls).toEqual([
+          'admit',
           'prepare',
           'stop:daemon.respawn:42',
           'recover',

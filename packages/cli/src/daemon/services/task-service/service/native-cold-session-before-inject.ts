@@ -93,6 +93,21 @@ export async function ensureColdSessionBeforeNativeInject(
           return null;
         }
 
+        const startInput = {
+          chatroomId,
+          role,
+          agentHarness: agentHarness as AgentHarness,
+          model,
+          workingDir,
+          reason: AgentStartReasonCode.PLATFORM_TASK_START_IN_NEW_SESSION,
+          wantResume: false,
+          // The replacement is authorized as a task-session wake; without the
+          // task identity the backend refuses it whenever an assignment exists.
+          taskId,
+        };
+        const admission = await ops.admitStart(startInput, context.signal);
+        if (!admission.ok) return null;
+
         await ops.stopAgent(
           {
             chatroomId,
@@ -104,21 +119,7 @@ export async function ensureColdSessionBeforeNativeInject(
           context.signal
         );
 
-        await ops.startAgent(
-          {
-            chatroomId,
-            role,
-            agentHarness: agentHarness as AgentHarness,
-            model,
-            workingDir,
-            reason: AgentStartReasonCode.PLATFORM_TASK_START_IN_NEW_SESSION,
-            wantResume: false,
-            // The replacement is authorized as a task-session wake; without the
-            // task identity the backend refuses it whenever an assignment exists.
-            taskId,
-          },
-          context.signal
-        );
+        await ops.startAgent(startInput, context.signal, admission.admitted);
 
         return waitForHarnessSessionId(deps.agentMgr, chatroomId, role, context.signal);
       }

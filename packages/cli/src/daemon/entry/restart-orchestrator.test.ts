@@ -23,6 +23,7 @@ function createMockDeps(overrides?: {
   harnessSessionId?: string | null | undefined;
   stopFailure?: boolean | undefined;
   releaseFailureCount?: number | undefined;
+  admissionFailure?: string | undefined;
 }) {
   const calls: string[] = [];
   const auditLog: Record<string, unknown>[] = [];
@@ -68,6 +69,15 @@ function createMockDeps(overrides?: {
       runSerializedForAgent: vi.fn(async (_key, _options, operation) =>
         operation(
           {
+            admitStart: async () => {
+              calls.push('admit');
+              return overrides?.admissionFailure
+                ? {
+                    ok: false as const,
+                    result: { success: false, error: overrides.admissionFailure },
+                  }
+                : { ok: true as const, admitted: {} as never };
+            },
             stopAgent: async (input: StopOpts) => {
               const result = await agentMgr.stop(input);
               if (!result?.success) throw new Error('stop failed');
@@ -124,7 +134,7 @@ describe('runRestartOrchestrator', () => {
     expect(restartCompleted).toHaveLength(1);
 
     expect(deps.nativeDelivery.reconcileAfterAgentRestart).toHaveBeenCalledTimes(1);
-    expect(calls).toEqual(['prepare', 'stop', 'recover', 'start', 'reconcile']);
+    expect(calls).toEqual(['admit', 'prepare', 'stop', 'recover', 'start', 'reconcile']);
 
     const phaseEvents = auditLog.filter((event) => event.type === 'agent.restartPhase');
     expect(phaseEvents.map((event) => event.phase)).toEqual([
@@ -136,6 +146,27 @@ describe('runRestartOrchestrator', () => {
       'completed',
     ]);
     expect(phaseEvents.every((event) => event.correlationId === 'test-correlation')).toBe(true);
+  });
+
+  test('admission refusal leaves the live agent running and emits only failed', async () => {
+    const { deps, auditLog, calls } = createMockDeps({ admissionFailure: 'stopped' });
+    await runRestartOrchestrator(deps as any, {
+      chatroomId: 'test-chatroom',
+      role: 'builder',
+      agentHarness: 'opencode-sdk',
+      model: 'gpt-4',
+      workingDir: '/tmp/test',
+      correlationId: 'refused',
+      wantResume: false,
+    });
+    expect(calls).toEqual(['admit']);
+    expect(deps.nativeDelivery.prepareRoleRecovery).not.toHaveBeenCalled();
+    expect(deps.nativeDelivery.recoverStoppedRole).not.toHaveBeenCalled();
+    expect(
+      auditLog
+        .filter((event) => event.type === 'agent.restartPhase')
+        .map((event) => [event.phase, event.detail])
+    ).toEqual([['failed', 'stopped']]);
   });
 
   test('stop failure retains the gate and never releases or starts', async () => {
@@ -151,7 +182,7 @@ describe('runRestartOrchestrator', () => {
       wantResume: false,
     });
 
-    expect(calls).toEqual(['prepare', 'stop']);
+    expect(calls).toEqual(['admit', 'prepare', 'stop']);
     expect(deps.nativeDelivery.recoverStoppedRole).not.toHaveBeenCalled();
     expect(deps.nativeDelivery.reconcileAfterAgentRestart).not.toHaveBeenCalled();
     expect(deps.agentMgr.ensureRunning).not.toHaveBeenCalled();
@@ -172,7 +203,7 @@ describe('runRestartOrchestrator', () => {
     };
 
     await runRestartOrchestrator(deps as any, event);
-    expect(calls).toEqual(['prepare', 'stop', 'recover']);
+    expect(calls).toEqual(['admit', 'prepare', 'stop', 'recover']);
     expect(deps.agentMgr.ensureRunning).not.toHaveBeenCalled();
     expect(deps.nativeDelivery.reconcileAfterAgentRestart).not.toHaveBeenCalled();
     expect(auditLog.filter((entry) => entry.phase === 'failed')).toHaveLength(1);
@@ -180,9 +211,11 @@ describe('runRestartOrchestrator', () => {
 
     await runRestartOrchestrator(deps as any, { ...event, correlationId: 'release-retry-2' });
     expect(calls).toEqual([
+      'admit',
       'prepare',
       'stop',
       'recover',
+      'admit',
       'prepare',
       'stop',
       'recover',

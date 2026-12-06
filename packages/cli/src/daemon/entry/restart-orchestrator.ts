@@ -133,6 +133,17 @@ export async function runRestartOrchestrator(
       { chatroomId, role, workingDir: event.workingDir },
       { timeoutMs: AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS },
       async (ops, context) => {
+        const startInput = {
+          chatroomId,
+          role,
+          agentHarness: event.agentHarness as AgentHarness,
+          model: event.model,
+          workingDir: event.workingDir,
+          reason: AgentStartReasonCode.USER_RESTART,
+          wantResume: event.wantResume,
+        };
+        const admission = await ops.admitStart(startInput, context.signal);
+        if (!admission.ok) return admission.result;
         await deps.nativeDelivery.prepareRoleRecovery({ chatroomId, role });
         await ops.stopAgent(
           { chatroomId, role, reason: 'user.restart', workingDir: event.workingDir },
@@ -141,18 +152,7 @@ export async function runRestartOrchestrator(
         await deps.nativeDelivery.recoverStoppedRole({ chatroomId, role, mode: 'explicit' });
         await emitPhase(deps, event, 'reset');
         await emitPhase(deps, event, 'spawn');
-        return ops.startAgent(
-          {
-            chatroomId,
-            role,
-            agentHarness: event.agentHarness as AgentHarness,
-            model: event.model,
-            workingDir: event.workingDir,
-            reason: AgentStartReasonCode.USER_RESTART,
-            wantResume: event.wantResume,
-          },
-          context.signal
-        );
+        return ops.startAgent(startInput, context.signal, admission.admitted);
       }
     );
 
