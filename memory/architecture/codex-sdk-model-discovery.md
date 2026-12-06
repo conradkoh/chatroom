@@ -37,7 +37,7 @@ Normal mode asks Codex to refresh its catalog, which is why a model the pinned C
 - `packages/cli/src/daemon/entry/models-refresh.ts` — Claude-only catalog fetch, the local-discovery-only guard, the empty-read policy for both cycle kinds, and the cycle lock.
 - `packages/cli/src/daemon/entry/daemon-services.ts` — `modelsRefreshLock` and `modelsPushLock` on the one mutable daemon state.
 - `services/backend/convex/harnesses/codexSdk.ts` — the deprecated authenticated `[]` query.
-- Snapshot path, unchanged: `api.machines.refreshCapabilities` → `chatroom_machineAvailableModels` (`machine-available-models.ts`, which skips JSON-equal writes so subscriptions do not churn) → `api.machines.getMachineModels` → `useMachineModels` → model picker.
+- Snapshot path, unchanged: `api.machines.refreshCapabilities` → `chatroom_machineHarnessModels` (one row per harness; `machine-available-models.ts` skips JSON-equal writes so subscriptions do not churn) → `api.machines.getMachineModels` → `useMachineModels` → model picker.
 
 ## Rollout and compatibility
 
