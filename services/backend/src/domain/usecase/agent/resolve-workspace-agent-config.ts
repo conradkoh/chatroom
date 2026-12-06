@@ -22,6 +22,9 @@ import { getMachineAvailableModels } from '../machine/machine-available-models';
 
 type DbCtx = QueryCtx | MutationCtx;
 
+/** A machine's model catalogue: harness → model ids. `null` means "none stored". */
+export type MachineModelCatalogue = Record<string, string[]> | null;
+
 /** Backend-owned reasons a workspace role cannot be configured or started. */
 export type AgentConfigReasonCode =
   | 'no_saved_configuration'
@@ -190,6 +193,8 @@ export async function validateProposedWorkspaceAgentConfig(
     requestedBy: Id<'users'>;
     machine?: Doc<'chatroom_machines'> | null | undefined;
     availability?: HarnessAvailability | undefined;
+    /** Preloaded catalogue for `target.machineId`. `undefined` means "read it here". */
+    availableModels?: MachineModelCatalogue | undefined;
   }
 ): Promise<ProposedWorkspaceConfig> {
   const { target } = input;
@@ -241,7 +246,10 @@ export async function validateProposedWorkspaceAgentConfig(
     return proposedFailure('favourite_invalid', message);
   }
 
-  const available = await readAvailableModels(ctx, target.machineId);
+  const available =
+    input.availableModels !== undefined
+      ? input.availableModels
+      : ((await readAvailableModels(ctx, target.machineId)) ?? null);
   const models = available?.[harness];
   if (models && models.length > 0 && !models.includes(model)) {
     return proposedFailure(
@@ -271,6 +279,8 @@ export async function resolveWorkspaceAgentConfig(
   input: ResolveSavedWorkspaceConfigInput & {
     favourite?: FavoriteConfig | null;
     availability?: HarnessAvailability | undefined;
+    /** Preloaded catalogue for `target.machineId`. `undefined` means "read it here". */
+    availableModels?: MachineModelCatalogue | undefined;
   }
 ): Promise<{ saved: SavedWorkspaceConfig; proposed: ProposedWorkspaceConfig | null }> {
   const saved = await resolveSavedWorkspaceAgentConfig(ctx, input);
@@ -281,6 +291,7 @@ export async function resolveWorkspaceAgentConfig(
     requestedBy: input.requestedBy,
     machine: input.machine,
     availability: input.availability,
+    availableModels: input.availableModels,
   });
   return { saved, proposed };
 }
@@ -306,7 +317,7 @@ async function findMachine(
 }
 
 /** The discovered catalogue, with the deprecated capability list as the fallback. */
-async function readAvailableModels(
+export async function readAvailableModels(
   ctx: DbCtx,
   machineId: string
 ): Promise<Record<string, string[]> | undefined> {

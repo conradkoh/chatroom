@@ -37,8 +37,10 @@ import {
   type AgentConfigReason,
   type FavoriteConfig,
   type HarnessAvailability,
+  type MachineModelCatalogue,
   type ProposedWorkspaceConfig,
   type SavedWorkspaceConfig,
+  readAvailableModels,
 } from './resolve-workspace-agent-config';
 import { saveAgentConfig } from './save-agent-config';
 import { findTeamSwitchStop } from './team-switch-stop';
@@ -172,6 +174,7 @@ export async function getAgentFavoritePlan(
   const machines = await loadWorkspaceMachines(ctx, scoped);
   const labels = buildWorkspaceLabelMap(scoped, machines);
   const availability = new Map<string, HarnessAvailability>();
+  const catalogues = new Map<string, MachineModelCatalogue>();
   // Status rows only feed the start/wake liveness check. Apply mode is the
   // reactive subscription: reading them there would re-run the query on every
   // heartbeat patch for rows the plan never uses.
@@ -205,6 +208,11 @@ export async function getAgentFavoritePlan(
       workspace.machineId,
       availability
     );
+    let availableModels = catalogues.get(workspace.machineId);
+    if (availableModels === undefined) {
+      availableModels = (await readAvailableModels(ctx, workspace.machineId)) ?? null;
+      catalogues.set(workspace.machineId, availableModels);
+    }
     for (const role of structure.roles) {
       if (role.role.trim().toLowerCase() === 'user') continue;
       if (wakeRoles && !wakeRoles.has(role.role.trim().toLowerCase())) continue;
@@ -229,6 +237,7 @@ export async function getAgentFavoritePlan(
         requestedBy: args.requestedBy,
         machine,
         availability: harnesses,
+        availableModels,
       });
       // Start offers never include an invalid or uninstalled favourite, and
       // never fall through. Apply preview keeps the real top candidate so the
