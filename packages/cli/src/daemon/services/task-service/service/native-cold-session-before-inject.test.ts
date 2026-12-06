@@ -1,4 +1,7 @@
-import { AgentStartReasonCode } from '@workspace/backend/src/domain/entities/agent.js';
+import {
+  AgentStartReasonCode,
+  DaemonStartReasonCode,
+} from '@workspace/backend/src/domain/entities/agent.js';
 import { NATIVE_WAITING_ACTION } from '@workspace/backend/src/domain/entities/participant.js';
 import { createTaskEnvelope } from '@workspace/shared/domain/task-envelope';
 import { describe, expect, test, vi } from 'vitest';
@@ -184,32 +187,88 @@ describe('ensureColdSessionBeforeNativeInject', () => {
     expect(serializedStart).toHaveBeenCalledOnce();
   });
 
-  test('passes the task identity into the replacement start', async () => {
-    const serializedStart = vi.fn().mockResolvedValue(undefined);
+  test('probes with the task identity and starts the replacement as a daemon respawn', async () => {
+    const order: string[] = [];
+    const probeStart = vi.fn(async () => {
+      order.push('probe');
+      return { ok: true as const };
+    });
+    const stopAgent = vi.fn(async () => {
+      order.push('stop');
+      return { success: true };
+    });
+    const startAgent = vi.fn(async () => {
+      order.push('start');
+      return { success: true, pid: 43 };
+    });
+    const mutationCalls: { fn: unknown; args: Record<string, unknown> }[] = [];
     const deps = createDeps({
       runSerializedForAgent: vi.fn(async (_key, _options, operation) =>
-        operation(
-          {
-            probeStart: async () => ({ ok: true }),
-            startAgent: serializedStart,
-            stopAgent: vi.fn().mockResolvedValue(undefined),
-          },
-          { signal: new AbortController().signal }
-        )
+        operation({ probeStart, stopAgent, startAgent }, { signal: new AbortController().signal })
       ),
     });
+    (deps.backend.mutation as ReturnType<typeof vi.fn>).mockImplementation(
+      async (fn: unknown, args: Record<string, unknown>) => {
+        mutationCalls.push({ fn, args });
+        return undefined;
+      }
+    );
 
     await expect(
       ensureColdSessionBeforeNativeInject(makeTask({ startInNewSession: true }), deps)
     ).resolves.toBe('sess_after_cold');
 
-    expect(serializedStart).toHaveBeenCalledWith(
+    expect(order).toEqual(['probe', 'stop', 'start']);
+    expect(probeStart).toHaveBeenCalledWith(
       expect.objectContaining({
         taskId: 'task_1',
         reason: AgentStartReasonCode.PLATFORM_TASK_START_IN_NEW_SESSION,
       }),
       expect.anything()
     );
+    expect(startAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: DaemonStartReasonCode.RESPAWN }),
+      expect.anything()
+    );
+    const augmented = mutationCalls.find((call) => call.args.mode === 'new_session');
+    expect(augmented?.args).toMatchObject({
+      taskId: 'task_1',
+      harnessSessionId: 'sess_after_cold',
+    });
+  });
+
+  test('a post-stop refusal for the task-session reason cannot leave the agent stopped', async () => {
+    const probeStart = vi.fn(async () => ({ ok: true as const }));
+    const stopAgent = vi.fn().mockResolvedValue({ success: true });
+    // Models `authorizeConfiguredAdmission`: after the stop no live worker exists,
+    // so a stale task-session start is refused with `stopped`. A respawn carries no
+    // task policy.
+    const startAgent = vi.fn(async (input: { reason: string }) => {
+      if (input.reason === AgentStartReasonCode.PLATFORM_TASK_START_IN_NEW_SESSION) {
+        throw new Error('stopped');
+      }
+      return { success: true, pid: 43 };
+    });
+    const mutationCalls: { args: Record<string, unknown> }[] = [];
+    const deps = createDeps({
+      runSerializedForAgent: vi.fn(async (_key, _options, operation) =>
+        operation({ probeStart, stopAgent, startAgent }, { signal: new AbortController().signal })
+      ),
+    });
+    (deps.backend.mutation as ReturnType<typeof vi.fn>).mockImplementation(
+      async (_fn: unknown, args: Record<string, unknown>) => {
+        mutationCalls.push({ args });
+        return undefined;
+      }
+    );
+
+    await expect(
+      ensureColdSessionBeforeNativeInject(makeTask({ startInNewSession: true }), deps)
+    ).resolves.toBe('sess_after_cold');
+
+    expect(stopAgent).toHaveBeenCalledOnce();
+    expect(startAgent).toHaveBeenCalledOnce();
+    expect(mutationCalls.some((call) => call.args.mode === 'new_session')).toBe(true);
   });
 
   test('does not replace a process stopped before the serialized callback', async () => {
