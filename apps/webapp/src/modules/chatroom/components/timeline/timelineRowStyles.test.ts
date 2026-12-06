@@ -248,8 +248,8 @@ describe('TIMELINE_AGENT_PLACEMENT', () => {
     expect(TIMELINE_AGENT_PLACEMENT.footer.harness).toBe('max-w-[14ch] sm:max-w-[20ch]');
     expect(TIMELINE_AGENT_PLACEMENT.footer.model).toBe('max-w-[40ch] sm:max-w-[65ch]');
     expect(TIMELINE_AGENT_PLACEMENT.footer.line).toBe('');
-    expect(TIMELINE_AGENT_PLACEMENT.bar.line).toContain('max-sm:hidden');
-    expect(TIMELINE_AGENT_PLACEMENT.bar.harness).toContain('md:max-w-[16ch]');
+    expect(TIMELINE_AGENT_PLACEMENT.bar.line).toBe('sm:max-w-[44ch] md:max-w-[56ch]');
+    expect(TIMELINE_AGENT_PLACEMENT.bar.harness).toBe('max-w-[12ch] md:max-w-[16ch]');
     expect(TIMELINE_AGENT_PLACEMENT.bar.model).toBe('max-w-full');
   });
 });
