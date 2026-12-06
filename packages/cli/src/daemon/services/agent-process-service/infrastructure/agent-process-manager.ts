@@ -1674,9 +1674,12 @@ export class AgentProcessManager {
     opts: EnsureRunningOpts
   ): Promise<OperationResult> {
     try {
+      const admission = await this.admitEnsureRunning(slot, opts);
+      if (!admission.ok) return admission.result;
       await this.killExistingBeforeSpawn(opts.chatroomId, opts.role, opts.workingDir);
-      const result = await this.doEnsureRunning(key, slot, opts);
-      return result;
+      slot.state = AGENT_SLOT_STATE.SPAWNING;
+      this.notifyAgentPresenceChanged();
+      return await this.launchAuthorizedStart(key, slot, admission.start);
     } finally {
       if (slot.pendingOperation) {
         slot.pendingOperation = undefined;
@@ -2254,15 +2257,14 @@ export class AgentProcessManager {
     );
   }
 
-  private async doEnsureRunning(
-    key: string,
+  private async admitEnsureRunning(
     slot: AgentSlot,
     opts: EnsureRunningOpts
-  ): Promise<OperationResult> {
+  ): Promise<{ ok: true; start: AuthorizedAgentStart } | { ok: false; result: OperationResult }> {
     slot.state = AGENT_SLOT_STATE.SPAWNING;
     this.notifyAgentPresenceChanged();
     const rateLimit = this.checkRateLimitGate(opts, slot);
-    if (rateLimit) return rateLimit;
+    if (rateLimit) return { ok: false, result: rateLimit };
 
     const { agentHarness, model, workingDir, ...startOptions } = opts;
     const intent: LaunchIntent = {
@@ -2283,16 +2285,25 @@ export class AgentProcessManager {
       await this.deps.backend.mutation(api.machines.authorizeAgentStart, args);
     if (!authorization.allowed) {
       this.resetSlotIdle(slot);
-      return { success: false, error: authorization.reason };
+      return { ok: false, result: { success: false, error: authorization.reason } };
     }
     // Fail closed against an older backend that admits a configured launch
     // without naming the exact snapshot it authorized.
     if (!('binding' in authorization) || authorization.binding === undefined) {
       this.resetSlotIdle(slot);
-      return { success: false, error: 'launch_binding_unavailable' };
+      return { ok: false, result: { success: false, error: 'launch_binding_unavailable' } };
     }
     const configuration: AgentLaunchConfiguration = { ...intent, binding: authorization.binding };
     const start: AuthorizedAgentStart = { ...startOptions, configuration };
+    return { ok: true, start };
+  }
+
+  private async launchAuthorizedStart(
+    key: string,
+    slot: AgentSlot,
+    start: AuthorizedAgentStart
+  ): Promise<OperationResult> {
+    const { configuration } = start;
     const wantResume = start.wantResume;
 
     console.log(

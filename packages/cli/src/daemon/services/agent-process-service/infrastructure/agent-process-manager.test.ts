@@ -1001,6 +1001,76 @@ describe('AgentProcessManager', () => {
       );
     });
 
+    test('refused authorization leaves a persisted live agent untouched', async () => {
+      const ORPHAN_PID = 7778;
+      (
+        deps.processes.kill as typeof deps.processes.kill & { markAlive: (pid: number) => void }
+      ).markAlive(ORPHAN_PID);
+      (deps.persistence.listAgentEntries as ReturnType<typeof vi.fn>).mockResolvedValue([
+        {
+          chatroomId: CHATROOM_ID,
+          role: ROLE,
+          entry: { pid: ORPHAN_PID, harness: 'opencode-sdk' },
+        },
+      ]);
+      (deps.backend.mutation as ReturnType<typeof vi.fn>).mockResolvedValue({
+        allowed: false,
+        reason: 'stopped',
+      });
+
+      const result = await manager.ensureRunning(createOpts());
+
+      expect(result).toEqual({ success: false, error: 'stopped' });
+      expect(deps.agentServices.get('opencode-sdk')!.stop).not.toHaveBeenCalled();
+      expect(deps.processes.kill).not.toHaveBeenCalledWith(ORPHAN_PID, 'SIGTERM');
+      expect(deps.processes.kill).not.toHaveBeenCalledWith(ORPHAN_PID, 'SIGKILL');
+      expect(deps.persistence.clearAgentPid).not.toHaveBeenCalled();
+      expect(deps.lifecycleOutbox.enqueue).not.toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'exited', pid: ORPHAN_PID })
+      );
+      expect(manager.getSlot(CHATROOM_ID, ROLE)).toMatchObject({ state: 'idle' });
+    });
+
+    test('refused authorization with no live process leaves the slot idle', async () => {
+      (deps.backend.mutation as ReturnType<typeof vi.fn>).mockResolvedValue({
+        allowed: false,
+        reason: 'stopped',
+      });
+
+      const result = await manager.ensureRunning(createOpts());
+
+      expect(result).toEqual({ success: false, error: 'stopped' });
+      expect(manager.getSlot(CHATROOM_ID, ROLE)).toMatchObject({ state: 'idle' });
+      expect(deps.agentServices.get('opencode-sdk')!.spawn).not.toHaveBeenCalled();
+    });
+
+    test('allowed authorization kills the persisted orphan before spawn', async () => {
+      const ORPHAN_PID = 7779;
+      (
+        deps.processes.kill as typeof deps.processes.kill & { markAlive: (pid: number) => void }
+      ).markAlive(ORPHAN_PID);
+      (deps.persistence.listAgentEntries as ReturnType<typeof vi.fn>).mockResolvedValue([
+        {
+          chatroomId: CHATROOM_ID,
+          role: ROLE,
+          entry: { pid: ORPHAN_PID, harness: 'opencode-sdk' },
+        },
+      ]);
+
+      const result = await manager.ensureRunning(createOpts());
+
+      expect(result).toEqual({ success: true, pid: PID, disposition: 'started' });
+      const authorizeCallOrder = (deps.backend.mutation as ReturnType<typeof vi.fn>).mock
+        .invocationCallOrder[0];
+      const stopCallOrder = (
+        deps.agentServices.get('opencode-sdk')!.stop as ReturnType<typeof vi.fn>
+      ).mock.invocationCallOrder[0];
+      expect(authorizeCallOrder).toBeDefined();
+      expect(stopCallOrder).toBeDefined();
+      expect(authorizeCallOrder).toBeLessThan(stopCallOrder!);
+      expect(deps.agentServices.get('opencode-sdk')!.stop).toHaveBeenCalledWith(ORPHAN_PID);
+    });
+
     test('running slot with dead PID: resets to idle and spawns', async () => {
       await manager.ensureRunning(createOpts());
 
