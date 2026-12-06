@@ -6,9 +6,10 @@
  *   - `mode: 'wake'`   — the message-wake dialog plan (save through start mode)
  *   - `mode: 'apply'`  — the Apply Top Favourites button (save-or-restart per row)
  *
- * Start mode reads status and queued-command liveness. Apply mode reads the
- * status rows only to decide whether a conditional restart would have to wait
- * for an outstanding team-switch stop; it never hides a candidate for liveness.
+ * Start and wake modes read status and queued-command liveness. Apply mode
+ * reads neither in the plan: it never hides a candidate for liveness.
+ * `applyTopAgentFavorites` reads the status rows itself, to decide whether a
+ * conditional restart would have to wait for an outstanding team-switch stop.
  * Both use `resolveWorkspaceAgentConfig`, so preview, confirmation and start
  * eligibility cannot drift apart. The top entry is the only favourite ever used.
  */
@@ -171,7 +172,10 @@ export async function getAgentFavoritePlan(
   const machines = await loadWorkspaceMachines(ctx, scoped);
   const labels = buildWorkspaceLabelMap(scoped, machines);
   const availability = new Map<string, HarnessAvailability>();
-  const statusRows = await readStatusRows(ctx, args.chatroomId);
+  // Status rows only feed the start/wake liveness check. Apply mode is the
+  // reactive subscription: reading them there would re-run the query on every
+  // heartbeat patch for rows the plan never uses.
+  const statusRows = reviewStart ? await readStatusRows(ctx, args.chatroomId) : [];
   const liveStarts = reviewStart
     ? await loadLiveStartCommands(ctx, {
         chatroomId: args.chatroomId,
@@ -615,8 +619,9 @@ function assertReviewedBudget(reviewed: readonly ReviewedFavorite[]): void {
 }
 
 /**
- * Both modes read this bounded snapshot: start mode uses it for liveness, apply
- * mode for the conditional-restart preflight.
+ * Bounded status snapshot. The start/wake plan uses it for liveness;
+ * `applyTopAgentFavorites` uses it for the conditional-restart preflight. The
+ * apply-mode plan does not read it.
  */
 async function readStatusRows(
   ctx: DbCtx,
