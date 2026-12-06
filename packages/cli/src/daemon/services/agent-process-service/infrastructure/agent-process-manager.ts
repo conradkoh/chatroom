@@ -1700,6 +1700,35 @@ export class AgentProcessManager {
     await this.clearAgentPidQuietly(chatroomId, role, workingDir);
   }
 
+  /**
+   * Record a refused admission as an audit event.
+   *
+   * Constraint: audit only. A refusal must not enqueue a lifecycle status fact,
+   * because a live agent keeps its current status when a replacement is refused.
+   */
+  private async emitStartRefused(opts: EnsureRunningOpts, error: string): Promise<void> {
+    console.log(
+      `[AgentProcessManager] start refused: chatroom=${opts.chatroomId} role=${opts.role} reason=${opts.reason} error=${error}`
+    );
+    try {
+      await logDaemonAuditEvent(this.deps.logEvent, {
+        type: 'agent.startFailed',
+        chatroomId: opts.chatroomId,
+        role: opts.role,
+        machineId: this.deps.machineId,
+        agentHarness: opts.agentHarness,
+        workingDir: opts.workingDir,
+        reason: opts.reason,
+        error,
+        ...(opts.taskId === undefined ? {} : { taskId: opts.taskId }),
+      });
+    } catch (logError) {
+      console.log(
+        `   ⚠️  Failed to record refused start for ${opts.role}: ${(logError as Error).message}`
+      );
+    }
+  }
+
   private async executeEnsureRunning(
     key: string,
     slot: AgentSlot,
@@ -1723,12 +1752,15 @@ export class AgentProcessManager {
           );
         }
         const message = error instanceof Error ? error.message : String(error);
-        return { success: false, error: `authorization_failed: ${message}` };
+        const failure = `authorization_failed: ${message}`;
+        await this.emitStartRefused(opts, failure);
+        return { success: false, error: failure };
       }
       if (!admission.ok) {
         // Refusal must not disturb a live process: restore what was there before admission.
         slot.state = priorState;
         this.notifyAgentPresenceChanged();
+        await this.emitStartRefused(opts, admission.result.error ?? 'start_rejected');
         return admission.result;
       }
       await this.killExistingBeforeSpawn(opts.chatroomId, opts.role, opts.workingDir);
