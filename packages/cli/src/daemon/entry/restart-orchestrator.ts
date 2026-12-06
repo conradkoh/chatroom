@@ -183,6 +183,14 @@ export async function runRestartOrchestrator(
       return;
     }
 
+    // A slot can expose a harness session id from a process that already exited.
+    // Reporting ready, deliver and completed for a dead process shows the user a
+    // successful restart while the role is offline.
+    if (!deps.agentMgr.isProcessPidAlive(spawnResult.pid)) {
+      await emitPhase(deps, event, 'failed', 'process exited before ready');
+      return;
+    }
+
     await forceNativeWaiting(deps, event);
     await emitPhase(deps, event, 'ready');
 

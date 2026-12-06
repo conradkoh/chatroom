@@ -732,6 +732,16 @@ export class AgentProcessManager {
     return result.ok ? { ok: true } : result;
   }
 
+  /**
+   * Whether a spawned pid is still a live OS process.
+   *
+   * Constraint: the in-memory slot state can lag a dead process, so a caller that
+   * reports a start as ready must check the pid, not the slot state.
+   */
+  public isProcessPidAlive(pid: number): boolean {
+    return isProcessAlive(this.deps.processes.kill, pid);
+  }
+
   async ensureRunning(opts: EnsureRunningOpts): Promise<OperationResult> {
     if (isChatroomStopScopeActive(opts.chatroomId)) {
       return { success: false, error: 'stop_in_progress' };

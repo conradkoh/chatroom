@@ -514,7 +514,7 @@ describe('native queued delivery after agent_end', () => {
     await runRestartOrchestrator(
       {
         session,
-        agentMgr: { getSlot: () => slot.current } as never,
+        agentMgr: { getSlot: () => slot.current, isProcessPidAlive: () => true } as never,
         runSerializedForAgent: async (
           _key: AgentKey,
           _options: SerializedAgentOperationOptions,

@@ -24,6 +24,7 @@ function createMockDeps(overrides?: {
   stopFailure?: boolean | undefined;
   releaseFailureCount?: number | undefined;
   admissionFailure?: string | undefined;
+  processAlive?: boolean | undefined;
 }) {
   const calls: string[] = [];
   const auditLog: Record<string, unknown>[] = [];
@@ -54,6 +55,7 @@ function createMockDeps(overrides?: {
           : { harnessSessionId: 'test-harness-session' }
       ),
     resumeTurnForSlot: vi.fn(),
+    isProcessPidAlive: vi.fn(() => overrides?.processAlive ?? true),
   } as any;
   const serializedStartAgent = vi.fn(async (input: EnsureRunningOpts) => {
     calls.push('start');
@@ -149,6 +151,40 @@ describe('runRestartOrchestrator', () => {
       'completed',
     ]);
     expect(phaseEvents.every((event) => event.correlationId === 'test-correlation')).toBe(true);
+  });
+
+  test('a process that dies after the session id emits failed and delivers nothing', async () => {
+    const { deps, auditLog, calls, backendMock } = createMockDeps({ processAlive: false });
+
+    await runRestartOrchestrator(deps as any, {
+      chatroomId: 'test-chatroom',
+      role: 'builder',
+      agentHarness: 'opencode-sdk',
+      model: 'gpt-4',
+      workingDir: '/tmp/test',
+      correlationId: 'dead-process',
+      wantResume: false,
+    });
+
+    expect(calls).toEqual(['admit', 'prepare', 'stop', 'recover', 'start']);
+
+    const phaseEvents = auditLog.filter((event) => event.type === 'agent.restartPhase');
+    expect(phaseEvents.map((event) => event.phase)).toEqual([
+      'reset',
+      'spawn',
+      'await_session',
+      'failed',
+    ]);
+    expect(phaseEvents.at(-1)).toMatchObject({
+      phase: 'failed',
+      detail: 'process exited before ready',
+      correlationId: 'dead-process',
+    });
+
+    // No native-waiting join, no delivery, no completion.
+    expect(backendMock.mutation).not.toHaveBeenCalled();
+    expect(deps.nativeDelivery.reconcileAfterAgentRestart).not.toHaveBeenCalled();
+    expect(auditLog.some((event) => event.type === 'agent.restartCompleted')).toBe(false);
   });
 
   test('admission refusal leaves the live agent running and emits only failed', async () => {

@@ -2710,7 +2710,10 @@ describe('restart orchestration with the real manager', () => {
           query: vi.fn(async () => ({ tasks: [] })),
         },
       },
-      agentMgr: { getSlot: manager.getSlot.bind(manager) },
+      agentMgr: {
+        getSlot: manager.getSlot.bind(manager),
+        isProcessPidAlive: (pid: number) => manager.isProcessPidAlive(pid),
+      },
       runSerializedForAgent: vi.fn(async (_key, _options, operation) =>
         operation(
           {

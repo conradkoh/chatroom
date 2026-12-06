@@ -60,6 +60,7 @@ function registerListeners(
         ensureRunning: (opts) => Effect.promise(() => init.agentProcessManager.ensureRunning(opts)),
         stop: (opts) => Effect.promise(() => init.agentProcessManager.stop(opts)),
         getSlot: (chatroomId, role) => init.agentProcessManager.getSlot(chatroomId, role),
+        isProcessPidAlive: () => true,
         isStopRequested: (chatroomId, role) =>
           init.agentProcessManager.isStopRequested(chatroomId, role),
         listActive: () => init.agentProcessManager.listActive(),

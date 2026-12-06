@@ -164,6 +164,8 @@ export interface DaemonAgentProcessManagerServiceShape {
     role: string,
     workingDir?: string
   ) => AgentProcessSlotView | undefined;
+  /** Whether a spawned pid is still a live OS process. Slot state can lag a dead process. */
+  isProcessPidAlive: (pid: number) => boolean;
   isStopRequested: (chatroomId: string, role: string) => boolean;
   listActive: () => { chatroomId: string; role: string; slot: AgentProcessSlotView }[];
   clearStuckStoppingSlot: (
@@ -207,6 +209,7 @@ export const DaemonAgentProcessManagerServiceLive = (
       workingDir === undefined
         ? mgr.getSlot(chatroomId, role)
         : mgr.getSlot(chatroomId, role, workingDir),
+    isProcessPidAlive: (pid) => mgr.isProcessPidAlive(pid),
     isStopRequested: (chatroomId, role) => mgr.isStopRequested(chatroomId, role),
     listActive: () => mgr.listActive(),
     clearStuckStoppingSlot: (chatroomId, role, options) =>
