@@ -142,8 +142,8 @@ export async function runRestartOrchestrator(
           reason: AgentStartReasonCode.USER_RESTART,
           wantResume: event.wantResume,
         };
-        const admission = await ops.admitStart(startInput, context.signal);
-        if (!admission.ok) return admission.result;
+        const probe = await ops.probeStart(startInput, context.signal);
+        if (!probe.ok) return probe.result;
         await deps.nativeDelivery.prepareRoleRecovery({ chatroomId, role });
         await ops.stopAgent(
           { chatroomId, role, reason: 'user.restart', workingDir: event.workingDir },
@@ -152,7 +152,7 @@ export async function runRestartOrchestrator(
         await deps.nativeDelivery.recoverStoppedRole({ chatroomId, role, mode: 'explicit' });
         await emitPhase(deps, event, 'reset');
         await emitPhase(deps, event, 'spawn');
-        return ops.startAgent(startInput, context.signal, admission.admitted);
+        return ops.startAgent(startInput, context.signal);
       }
     );
 

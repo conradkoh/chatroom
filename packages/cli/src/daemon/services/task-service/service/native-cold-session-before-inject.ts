@@ -38,6 +38,10 @@ function isSameRunningProcess(
   return slot?.state === 'running' && slot.pid !== undefined && slot.pid === expectedPid;
 }
 
+function coldSessionRefusalError(error: string | undefined): string {
+  return error ?? 'start_rejected';
+}
+
 /**
  * Cold-restart native harness when the task requests a new session.
  *
@@ -105,8 +109,13 @@ export async function ensureColdSessionBeforeNativeInject(
           // task identity the backend refuses it whenever an assignment exists.
           taskId,
         };
-        const admission = await ops.admitStart(startInput, context.signal);
-        if (!admission.ok) return null;
+        const probe = await ops.probeStart(startInput, context.signal);
+        if (!probe.ok) {
+          console.warn(
+            `[NativeDelivery] cold-session replacement refused for ${role}@${chatroomId} task=${taskId}: ${coldSessionRefusalError(probe.result.error)}`
+          );
+          return null;
+        }
 
         await ops.stopAgent(
           {
@@ -119,7 +128,7 @@ export async function ensureColdSessionBeforeNativeInject(
           context.signal
         );
 
-        await ops.startAgent(startInput, context.signal, admission.admitted);
+        await ops.startAgent(startInput, context.signal);
 
         return waitForHarnessSessionId(deps.agentMgr, chatroomId, role, context.signal);
       }

@@ -11,8 +11,7 @@ import type {
   AcquireNativeDeliverySlotInput,
   AgentConfigOverrides,
   StopAgentProcessInput,
-  AdmittedAgentStart,
-  AgentStartAdmission,
+  AgentStartProbe,
 } from './ports/agent-process-lifecycle.js';
 import type {
   AgentProcessNotification,
@@ -46,11 +45,10 @@ export interface AgentKey {
 }
 
 export interface SerializedAgentOperations {
-  admitStart(input: EnsureAgentProcessInput, signal: AbortSignal): Promise<AgentStartAdmission>;
+  probeStart(input: EnsureAgentProcessInput, signal: AbortSignal): Promise<AgentStartProbe>;
   startAgent(
     input: EnsureAgentProcessInput,
-    signal: AbortSignal,
-    admitted?: AdmittedAgentStart
+    signal: AbortSignal
   ): Promise<AgentProcessOperationResult>;
   stopAgent(input: StopAgentProcessInput, signal: AbortSignal): Promise<{ success: boolean }>;
 }
@@ -76,11 +74,8 @@ export type AgentOperationResult = AgentProcessNotification<AgentProcessManagerC
 
 export interface AgentProcessManagerExecutionPort {
   runSerializedForAgent<T>(key: AgentKey, operation: () => Promise<T>): Promise<T>;
-  ensureRunning(
-    opts: EnsureAgentProcessInput,
-    admitted?: AdmittedAgentStart
-  ): Promise<AgentProcessOperationResult>;
-  admitStart(opts: EnsureAgentProcessInput): Promise<AgentStartAdmission>;
+  ensureRunning(opts: EnsureAgentProcessInput): Promise<AgentProcessOperationResult>;
+  probeStart(opts: EnsureAgentProcessInput): Promise<AgentStartProbe>;
   stop(opts: StopAgentProcessInput): Promise<{ success: boolean }>;
   handleExit(opts: HandleAgentProcessExitInput): Promise<void>;
   reset(input: AgentProcessManagerResetInput): Promise<void>;
@@ -381,13 +376,13 @@ export function createAgentProcessManagerService(
       if (controller.signal.aborted) throw controller.signal.reason ?? timeoutError;
       return operation(
         {
-          admitStart: async (input, signal) => {
+          probeStart: async (input, signal) => {
             if (signal.aborted) throw signal.reason ?? new Error('Agent operation cancelled');
-            return deps.execution.admitStart(input);
+            return deps.execution.probeStart(input);
           },
-          startAgent: async (input, signal, admitted) => {
+          startAgent: async (input, signal) => {
             if (signal.aborted) throw signal.reason ?? new Error('Agent operation cancelled');
-            const result = await deps.execution.ensureRunning(input, admitted);
+            const result = await deps.execution.ensureRunning(input);
             assertStartSucceeded(result);
             return result;
           },
@@ -501,10 +496,10 @@ export function createAgentProcessManagerService(
                 if (!isReplaceableLiveSlot(deps.execution, input, current, expectedPid)) {
                   return false;
                 }
-                const admission = await ops.admitStart(replacementInput, context.signal);
-                if (!admission.ok) {
+                const probe = await ops.probeStart(replacementInput, context.signal);
+                if (!probe.ok) {
                   console.warn(
-                    `[AgentProcessManager] delivery replacement refused for ${input.role}@${input.chatroomId}: ${admission.result.error ?? 'start_rejected'}`
+                    `[AgentProcessManager] delivery replacement refused for ${input.role}@${input.chatroomId}: ${probe.result.error ?? 'start_rejected'}`
                   );
                   return false;
                 }
@@ -518,7 +513,7 @@ export function createAgentProcessManagerService(
                   },
                   context.signal
                 );
-                await ops.startAgent(replacementInput, context.signal, admission.admitted);
+                await ops.startAgent(replacementInput, context.signal);
                 return true;
               }
             ),
