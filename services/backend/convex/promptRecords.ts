@@ -174,15 +174,18 @@ type ConfirmedDelivery =
   | { source: 'header'; header: Doc<'chatroom_promptDeliveries'> }
   | { source: 'legacy'; receipt: PromptRecordReceipt };
 
-/** Prefer the modern header on a tie: it carries frozen artifact references. */
+/**
+ * A delivery header always wins over legacy receipt evidence. The header is written only after the
+ * writer re-verified message, task and assignee links, and it carries frozen artifact references.
+ * Never compare header.deliveredAt with receipt.deliveredAt: they come from different clocks
+ * (producer vs deployment), so the order is not reliable. Use legacy evidence only without a header.
+ */
 // fallow-ignore-next-line complexity
 function pickConfirmedDelivery(
   header: Doc<'chatroom_promptDeliveries'> | null,
   legacy: PromptRecordReceipt | null
 ): ConfirmedDelivery | null {
-  if (header && (!legacy || header.deliveredAt >= legacy.deliveredAt)) {
-    return { source: 'header', header };
-  }
+  if (header) return { source: 'header', header };
   if (legacy) return { source: 'legacy', receipt: legacy };
   return null;
 }
