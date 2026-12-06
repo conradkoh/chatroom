@@ -34,6 +34,7 @@ const LIGHT_EXPORT_CSS_VARS: Record<string, string> = {
   '--chatroom-status-error': '#b91c1c',
   '--chatroom-status-info': '#1d4ed8',
   '--chatroom-status-purple': '#7c3aed',
+  '--chatroom-status-coordination': '#155e75',
   '--chatroom-accent': '#171717',
   '--chatroom-accent-subtle': '#f5f5f5',
   '--chatroom-text-on-accent': '#fafafa',

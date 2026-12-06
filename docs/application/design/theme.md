@@ -61,6 +61,13 @@ Color is used sparingly and purposefully. Large visual elements (backgrounds, ba
 - Orange (orange-400 / orange-700)
 - Indicates: a duration much longer than its peers (e.g. a timeline handoff that took far longer than the others in view). Token: `chatroom-status-slow`
 
+**Coordination (delegation loop)**
+
+- Cyan (`cyan-800` light / `cyan-300` dark)
+- Indicates: the coordinator role name — the role that receives work and delegates it onward
+- Token: `chatroom-status-coordination`
+- Applies to the `coordinator` role name only. Every other agent role keeps the informational blue
+
 ### Color Application Rules
 
 **DO:**

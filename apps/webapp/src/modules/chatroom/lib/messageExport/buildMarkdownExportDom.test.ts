@@ -68,6 +68,7 @@ describe('buildMarkdownExportDom chat header', () => {
     expect(root.isConnected).toBe(false);
     expect(root.style.position).toBe('fixed');
     expect(root.style.getPropertyValue('--chatroom-text-primary')).toBe('#171717');
+    expect(root.style.getPropertyValue('--chatroom-status-coordination')).toBe('#155e75');
     expect(root.textContent).toContain('Intro');
   });
 });
