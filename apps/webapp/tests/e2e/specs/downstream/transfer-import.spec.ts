@@ -3,7 +3,7 @@ import { ConvexHttpClient } from 'convex/browser';
 
 import { expect, test } from '../../fixtures/auth.fixture';
 import { getConvexUrl } from '../../support/env';
-import { TAG_DOWNSTREAM } from '../../support/tags';
+import { TAG_DOWNSTREAM, TAG_MAIN } from '../../support/tags';
 import { openWorkspaceStep, readSessionId, seedConnectedMachine } from '../../support/wizard-seed';
 
 /**
@@ -50,7 +50,7 @@ async function dismissSetupChecklist(page: Page): Promise<void> {
   if (await close.isVisible()) await close.click();
 }
 
-test.describe('Chatroom import', { tag: [TAG_DOWNSTREAM] }, () => {
+test.describe('Chatroom import', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
   test.use({ viewport: { width: 1440, height: 1000 } });
 
   test('imports an exported chatroom from the machine card menu', async ({

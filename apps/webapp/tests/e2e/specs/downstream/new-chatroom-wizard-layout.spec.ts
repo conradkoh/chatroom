@@ -2,7 +2,7 @@ import { ConvexHttpClient } from 'convex/browser';
 
 import { expect, test } from '../../fixtures/auth.fixture';
 import { getConvexUrl } from '../../support/env';
-import { TAG_DOWNSTREAM } from '../../support/tags';
+import { TAG_DOWNSTREAM, mainFlowTag } from '../../support/tags';
 import { expectFooterPinned, WIZARD_VIEWPORTS } from '../../support/wizard-layout';
 import { readSessionId, seedConnectedMachine } from '../../support/wizard-seed';
 
@@ -10,25 +10,29 @@ const MANY_MACHINE_COUNT = 12;
 
 test.describe('New chatroom wizard layout', { tag: [TAG_DOWNSTREAM] }, () => {
   for (const viewport of WIZARD_VIEWPORTS) {
-    test(`machine step footer is visible without scrolling at ${viewport.name} (${viewport.width}x${viewport.height})`, async ({
-      authenticatedPage: page,
-    }) => {
-      await page.setViewportSize({ width: viewport.width, height: viewport.height });
-      const sessionId = await readSessionId(page);
-      const client = new ConvexHttpClient(getConvexUrl());
-      await seedConnectedMachine(client, sessionId);
+    test(
+      `machine step footer is visible without scrolling at ${viewport.name} (${viewport.width}x${viewport.height})`,
+      { tag: mainFlowTag(viewport.name === 'mobile') },
+      async ({ authenticatedPage: page }) => {
+        await page.setViewportSize({ width: viewport.width, height: viewport.height });
+        const sessionId = await readSessionId(page);
+        const client = new ConvexHttpClient(getConvexUrl());
+        await seedConnectedMachine(client, sessionId);
 
-      await page.goto('/app?create=true');
-      const wizardHeading = page.getByRole('heading', { name: 'New Chatroom' });
-      await expect(wizardHeading).toBeVisible({ timeout: 15_000 });
-      // Wait for the machine row so we measure the loaded step, not a skeleton.
-      await expect(page.getByRole('button', { name: /e2e-host/ })).toBeEnabled({ timeout: 30_000 });
+        await page.goto('/app?create=true');
+        const wizardHeading = page.getByRole('heading', { name: 'New Chatroom' });
+        await expect(wizardHeading).toBeVisible({ timeout: 15_000 });
+        // Wait for the machine row so we measure the loaded step, not a skeleton.
+        await expect(page.getByRole('button', { name: /e2e-host/ })).toBeEnabled({
+          timeout: 30_000,
+        });
 
-      await expectFooterPinned(page, viewport, 'machine (1 machine)', [
-        page.getByRole('button', { name: 'Continue' }),
-        page.getByRole('button', { name: 'Cancel' }),
-      ]);
-    });
+        await expectFooterPinned(page, viewport, 'machine (1 machine)', [
+          page.getByRole('button', { name: 'Continue' }),
+          page.getByRole('button', { name: 'Cancel' }),
+        ]);
+      }
+    );
 
     test(`machine step keeps the footer pinned with many machines at ${viewport.name} (${viewport.width}x${viewport.height})`, async ({
       authenticatedPage: page,

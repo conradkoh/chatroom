@@ -3,7 +3,7 @@ import { ConvexHttpClient } from 'convex/browser';
 
 import { expect, test } from '../../fixtures/auth.fixture';
 import { getConvexUrl } from '../../support/env';
-import { TAG_DOWNSTREAM } from '../../support/tags';
+import { TAG_DOWNSTREAM, TAG_MAIN } from '../../support/tags';
 import {
   claimGitCloneCommand,
   openWorkspaceStep,
@@ -16,7 +16,7 @@ const CHATROOM_NAME = 'e2e-wizard-existing';
 const CLONE_URL = 'https://github.com/example/hello-world.git';
 const CLONE_PATH = '/tmp/e2e-wizard/hello-world';
 
-test.describe('New chatroom wizard', { tag: [TAG_DOWNSTREAM] }, () => {
+test.describe('New chatroom wizard', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
   test.use({ viewport: { width: 1440, height: 1000 } });
 
   test('creates a chatroom with its workspace from an existing folder', async ({

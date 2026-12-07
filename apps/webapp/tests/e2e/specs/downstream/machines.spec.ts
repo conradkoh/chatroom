@@ -6,7 +6,7 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { expect, test } from '../../fixtures/auth.fixture';
 import { getConvexUrl } from '../../support/env';
-import { TAG_DOWNSTREAM, TAG_NAV } from '../../support/tags';
+import { TAG_DOWNSTREAM, TAG_MAIN, TAG_NAV } from '../../support/tags';
 import { CLAIM_TIMEOUT_MS, readSessionId, seedConnectedMachine } from '../../support/wizard-seed';
 
 const DESKTOP_VIEWPORT = { width: 1440, height: 1000 } as const;
@@ -139,7 +139,7 @@ async function runMachineAction(page: Page, action: 'rename' | 'delete'): Promis
   await page.getByTestId(`machine-action-${action}`).click();
 }
 
-test.describe('Machines tab', { tag: [TAG_DOWNSTREAM, TAG_NAV] }, () => {
+test.describe('Machines tab', { tag: [TAG_DOWNSTREAM, TAG_NAV, TAG_MAIN] }, () => {
   test.use({ viewport: DESKTOP_VIEWPORT });
 
   test('navigates between Chatrooms and Machines from the section strip', async ({
@@ -316,72 +316,79 @@ test.describe('Machines tab', { tag: [TAG_DOWNSTREAM, TAG_NAV] }, () => {
 test.describe('Machines tab repositories', { tag: [TAG_DOWNSTREAM] }, () => {
   test.use({ viewport: DESKTOP_VIEWPORT });
 
-  test('loads on demand, shows the snapshot, and filters it with a no-match state', async ({
-    authenticatedPage: page,
-  }) => {
-    const seed = await seedLedgerMachine(page, 'e2e-ledger-load-host', 'e2e-ledger-load');
-    const requestId = await createPendingRequest(seed);
-    const card = await openExpandedCard(page, seed.machineId);
-    await expect(card.getByTestId('ledger-idle')).toBeVisible();
+  test(
+    'loads on demand, shows the snapshot, and filters it with a no-match state',
+    { tag: [TAG_MAIN] },
+    async ({ authenticatedPage: page }) => {
+      const seed = await seedLedgerMachine(page, 'e2e-ledger-load-host', 'e2e-ledger-load');
+      const requestId = await createPendingRequest(seed);
+      const card = await openExpandedCard(page, seed.machineId);
+      await expect(card.getByTestId('ledger-idle')).toBeVisible();
 
-    await loadSnapshotThroughUi(card, seed, requestId);
-    await expect(card.getByTestId('ledger-summary')).toContainText('not kept in sync');
+      await loadSnapshotThroughUi(card, seed, requestId);
+      await expect(card.getByTestId('ledger-summary')).toContainText('not kept in sync');
 
-    const rows = card.getByTestId('repository-row');
-    const filter = card.getByTestId('ledger-filter');
-    await filter.fill('bravo');
-    await expect(rows).toHaveCount(1);
-    await expect(rows).toContainText('repo-bravo');
+      const rows = card.getByTestId('repository-row');
+      const filter = card.getByTestId('ledger-filter');
+      await filter.fill('bravo');
+      await expect(rows).toHaveCount(1);
+      await expect(rows).toContainText('repo-bravo');
 
-    await filter.fill('zzz-none');
-    await expect(card.getByTestId('ledger-no-match')).toContainText('zzz-none');
-    await expect(rows).toHaveCount(0);
+      await filter.fill('zzz-none');
+      await expect(card.getByTestId('ledger-no-match')).toContainText('zzz-none');
+      await expect(rows).toHaveCount(0);
 
-    await card.getByTestId('ledger-no-match').getByRole('button', { name: 'Clear filter' }).click();
-    await expect(rows).toHaveCount(LEDGER_REPO_NAMES.length);
-    await expect(filter).toHaveValue('');
-  });
-
-  test('creates one chatroom at a constant row height, then bulk creates the rest', async ({
-    authenticatedPage: page,
-  }) => {
-    const seed = await seedLedgerMachine(page, 'e2e-ledger-create-host', 'e2e-ledger-create');
-    const requestId = await createPendingRequest(seed);
-    const card = await openExpandedCard(page, seed.machineId);
-    await loadSnapshotThroughUi(card, seed, requestId);
-
-    const rows = card.getByTestId('repository-row');
-    const alpha = rows.filter({ hasText: 'repo-alpha' });
-    expect((await alpha.boundingBox())?.height).toBe(ROW_HEIGHT);
-
-    await alpha.getByRole('button', { name: 'Create chatroom' }).click();
-    await expect(alpha).toHaveAttribute('data-has-chatroom', 'true', { timeout: 15_000 });
-    await expect(alpha.getByRole('link', { name: 'Open' })).toBeVisible();
-    expect((await alpha.boundingBox())?.height).toBe(ROW_HEIGHT);
-
-    const bulk = card.getByTestId('bulk-create-open');
-    await expect(bulk).toHaveText('Create chatrooms for 2 repositories');
-    await bulk.click();
-    const dialog = page.getByTestId('bulk-create-dialog');
-    await expect(dialog.getByTestId('bulk-create-path')).toHaveCount(2);
-    await dialog.getByTestId('bulk-create-confirm').click();
-    await expect(dialog.getByTestId('bulk-create-summary')).toHaveText(
-      'Created 2 · Skipped 0 · Failed 0',
-      { timeout: 15_000 }
-    );
-    await dialog.getByRole('button', { name: 'Done' }).click();
-    await expect(dialog).toHaveCount(0);
-
-    await expect(
-      card.locator('[data-testid="repository-row"][data-has-chatroom="true"]')
-    ).toHaveCount(LEDGER_REPO_NAMES.length);
-    await expect(card.getByTestId('bulk-create-done')).toHaveText(
-      'Every repository shown has a chatroom.'
-    );
-    for (const row of await rows.all()) {
-      expect((await row.boundingBox())?.height).toBe(ROW_HEIGHT);
+      await card
+        .getByTestId('ledger-no-match')
+        .getByRole('button', { name: 'Clear filter' })
+        .click();
+      await expect(rows).toHaveCount(LEDGER_REPO_NAMES.length);
+      await expect(filter).toHaveValue('');
     }
-  });
+  );
+
+  test(
+    'creates one chatroom at a constant row height, then bulk creates the rest',
+    { tag: [TAG_MAIN] },
+    async ({ authenticatedPage: page }) => {
+      const seed = await seedLedgerMachine(page, 'e2e-ledger-create-host', 'e2e-ledger-create');
+      const requestId = await createPendingRequest(seed);
+      const card = await openExpandedCard(page, seed.machineId);
+      await loadSnapshotThroughUi(card, seed, requestId);
+
+      const rows = card.getByTestId('repository-row');
+      const alpha = rows.filter({ hasText: 'repo-alpha' });
+      expect((await alpha.boundingBox())?.height).toBe(ROW_HEIGHT);
+
+      await alpha.getByRole('button', { name: 'Create chatroom' }).click();
+      await expect(alpha).toHaveAttribute('data-has-chatroom', 'true', { timeout: 15_000 });
+      await expect(alpha.getByRole('link', { name: 'Open' })).toBeVisible();
+      expect((await alpha.boundingBox())?.height).toBe(ROW_HEIGHT);
+
+      const bulk = card.getByTestId('bulk-create-open');
+      await expect(bulk).toHaveText('Create chatrooms for 2 repositories');
+      await bulk.click();
+      const dialog = page.getByTestId('bulk-create-dialog');
+      await expect(dialog.getByTestId('bulk-create-path')).toHaveCount(2);
+      await dialog.getByTestId('bulk-create-confirm').click();
+      await expect(dialog.getByTestId('bulk-create-summary')).toHaveText(
+        'Created 2 · Skipped 0 · Failed 0',
+        { timeout: 15_000 }
+      );
+      await dialog.getByRole('button', { name: 'Done' }).click();
+      await expect(dialog).toHaveCount(0);
+
+      await expect(
+        card.locator('[data-testid="repository-row"][data-has-chatroom="true"]')
+      ).toHaveCount(LEDGER_REPO_NAMES.length);
+      await expect(card.getByTestId('bulk-create-done')).toHaveText(
+        'Every repository shown has a chatroom.'
+      );
+      for (const row of await rows.all()) {
+        expect((await row.boundingBox())?.height).toBe(ROW_HEIGHT);
+      }
+    }
+  );
 
   test('cancel returns the section to Load', async ({ authenticatedPage: page }) => {
     const seed = await seedLedgerMachine(page, 'e2e-ledger-cancel-host', 'e2e-ledger-cancel');

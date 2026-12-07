@@ -5,14 +5,14 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { expect, test } from '../../fixtures/auth.fixture';
 import { getConvexUrl } from '../../support/env';
-import { TAG_DOWNSTREAM } from '../../support/tags';
+import { TAG_DOWNSTREAM, TAG_MAIN } from '../../support/tags';
 
 function sidebarSection(page: Page, title: 'Current' | 'Queued') {
   const heading = page.getByText(new RegExp(`^${title} \\(\\d+\\)$`));
   return heading.locator('xpath=ancestor::section[1]');
 }
 
-test.describe('Manual queue recovery', { tag: [TAG_DOWNSTREAM] }, () => {
+test.describe('Manual queue recovery', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
   test.use({ viewport: { width: 1440, height: 1000 } });
 
   test('starts the queued message after force completing the last agent task', async ({

@@ -6,7 +6,7 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { expect, test } from '../../fixtures/auth.fixture';
 import { getConvexUrl } from '../../support/env';
-import { TAG_DOWNSTREAM } from '../../support/tags';
+import { TAG_DOWNSTREAM, TAG_MAIN } from '../../support/tags';
 
 const SYSTEM_TEXT =
   'You are the builder for this chatroom.\nLine two of the captured system prompt.';
@@ -108,43 +108,45 @@ test.describe('Prompt record', { tag: [TAG_DOWNSTREAM] }, () => {
   test.describe('clipboard', () => {
     test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
-    test('a delivered user row opens the record, copies the exact text, and returns focus', async ({
-      authenticatedPage: page,
-    }) => {
-      test.setTimeout(120_000);
-      const seeded = await seed(page);
-      await seedRecord(seeded, seeded.userMessageId);
-      await openRoom(page, seeded.chatroomId);
+    test(
+      'a delivered user row opens the record, copies the exact text, and returns focus',
+      { tag: [TAG_MAIN] },
+      async ({ authenticatedPage: page }) => {
+        test.setTimeout(120_000);
+        const seeded = await seed(page);
+        await seedRecord(seeded, seeded.userMessageId);
+        await openRoom(page, seeded.chatroomId);
 
-      const row = page.locator(`[data-message-id="${seeded.userMessageId}"]`);
-      await expect(row.getByTestId('view-system-prompt')).toBeVisible();
-      const heightBefore = (await readBox(row)).height;
+        const row = page.locator(`[data-message-id="${seeded.userMessageId}"]`);
+        await expect(row.getByTestId('view-system-prompt')).toBeVisible();
+        const heightBefore = (await readBox(row)).height;
 
-      await row.getByTestId('view-system-prompt').click();
-      await expect(page.getByTestId('prompt-record-dialog')).toBeVisible();
-      await expect(page.getByTestId('prompt-record-system')).toBeVisible();
-      // Desktop keeps the stacked reader: all three sections, no switcher.
-      await expect(page.getByTestId('prompt-record-switcher')).toBeHidden();
-      expect(await sectionOrder(page)).toEqual([
-        'prompt-record-system',
-        'prompt-record-delivery',
-        'prompt-record-template',
-      ]);
-      expect(await page.getByTestId('prompt-record-system-text').textContent()).toBe(SYSTEM_TEXT);
+        await row.getByTestId('view-system-prompt').click();
+        await expect(page.getByTestId('prompt-record-dialog')).toBeVisible();
+        await expect(page.getByTestId('prompt-record-system')).toBeVisible();
+        // Desktop keeps the stacked reader: all three sections, no switcher.
+        await expect(page.getByTestId('prompt-record-switcher')).toBeHidden();
+        expect(await sectionOrder(page)).toEqual([
+          'prompt-record-system',
+          'prompt-record-delivery',
+          'prompt-record-template',
+        ]);
+        expect(await page.getByTestId('prompt-record-system-text').textContent()).toBe(SYSTEM_TEXT);
 
-      await page
-        .getByTestId('prompt-record-system')
-        .getByRole('button', { name: 'Copy system prompt' })
-        .click();
-      await expect
-        .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-        .toBe(SYSTEM_TEXT);
+        await page
+          .getByTestId('prompt-record-system')
+          .getByRole('button', { name: 'Copy system prompt' })
+          .click();
+        await expect
+          .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+          .toBe(SYSTEM_TEXT);
 
-      await page.keyboard.press('Escape');
-      await expect(page.getByTestId('prompt-record-dialog')).toHaveCount(0);
-      await expect(row.getByTestId('view-system-prompt')).toBeFocused();
-      expect((await readBox(row)).height).toBe(heightBefore);
-    });
+        await page.keyboard.press('Escape');
+        await expect(page.getByTestId('prompt-record-dialog')).toHaveCount(0);
+        await expect(row.getByTestId('view-system-prompt')).toBeFocused();
+        expect((await readBox(row)).height).toBe(heightBefore);
+      }
+    );
   });
 
   test('a handoff row opens the record above the details dialog and returns focus through both layers', async ({

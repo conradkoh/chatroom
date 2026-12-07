@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-import { TAG_DOWNSTREAM } from '../../support/tags';
+import { TAG_DOWNSTREAM, TAG_MAIN, mainFlowTag } from '../../support/tags';
 
 type Box = NonNullable<Awaited<ReturnType<Locator['boundingBox']>>>;
 
@@ -85,23 +85,27 @@ test.describe('Timeline handoff collapse', { tag: [TAG_DOWNSTREAM] }, () => {
 
   const rightEdge = (box: Box) => box.x + box.width;
 
-  test('collapses agent-to-agent handoffs to a compact summary bar', async ({ page }) => {
-    const fixture = page.getByTestId('collapse-normal');
-    const row = fixture.getByTestId('timeline-team-message');
-    const trigger = fixture.getByTestId('timeline-handoff-trigger');
+  test(
+    'collapses agent-to-agent handoffs to a compact summary bar',
+    { tag: [TAG_MAIN] },
+    async ({ page }) => {
+      const fixture = page.getByTestId('collapse-normal');
+      const row = fixture.getByTestId('timeline-team-message');
+      const trigger = fixture.getByTestId('timeline-handoff-trigger');
 
-    await expect(row).toBeVisible();
-    await readBox(row, (box) => expect(box.height).toBeLessThanOrEqual(96));
+      await expect(row).toBeVisible();
+      await readBox(row, (box) => expect(box.height).toBeLessThanOrEqual(96));
 
-    // A dialog trigger, not a disclosure: no toggle state, no controlled region.
-    await expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
-    await expect(trigger).not.toHaveAttribute('aria-expanded');
-    await expect(trigger).not.toHaveAttribute('data-state');
-    await expect(fixture.getByTestId('timeline-message-footer')).toHaveCount(0);
-    await expect(fixture.locator('.prose')).toHaveCount(0);
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(trigger).toContainText('15th November 2023');
-  });
+      // A dialog trigger, not a disclosure: no toggle state, no controlled region.
+      await expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+      await expect(trigger).not.toHaveAttribute('aria-expanded');
+      await expect(trigger).not.toHaveAttribute('data-state');
+      await expect(fixture.getByTestId('timeline-message-footer')).toHaveCount(0);
+      await expect(fixture.locator('.prose')).toHaveCount(0);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(trigger).toContainText('15th November 2023');
+    }
+  );
 
   test('keeps the row layout and scroll position stable while the dialog is open', async ({
     page,
@@ -200,31 +204,35 @@ test.describe('Timeline handoff collapse', { tag: [TAG_DOWNSTREAM] }, () => {
     await assertFeedStable();
   });
 
-  test('closes the dialog from the header button, Escape and the backdrop', async ({ page }) => {
-    const trigger = triggerFor(page, 'collapse-normal');
+  test(
+    'closes the dialog from the header button, Escape and the backdrop',
+    { tag: [TAG_MAIN] },
+    async ({ page }) => {
+      const trigger = triggerFor(page, 'collapse-normal');
 
-    const open = async () => {
-      await trigger.click();
-      await expect(page.getByRole('dialog')).toBeVisible();
-    };
-    const expectClosed = async () => {
-      await expect(page.getByRole('dialog')).toHaveCount(0);
-      await expect(page.getByTestId('timeline-handoff-dialog-body')).toHaveCount(0);
-      await expect(trigger).toBeFocused();
-    };
+      const open = async () => {
+        await trigger.click();
+        await expect(page.getByRole('dialog')).toBeVisible();
+      };
+      const expectClosed = async () => {
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await expect(page.getByTestId('timeline-handoff-dialog-body')).toHaveCount(0);
+        await expect(trigger).toBeFocused();
+      };
 
-    await open();
-    await page.getByTestId('timeline-handoff-dialog-close').click();
-    await expectClosed();
+      await open();
+      await page.getByTestId('timeline-handoff-dialog-close').click();
+      await expectClosed();
 
-    await open();
-    await page.keyboard.press('Escape');
-    await expectClosed();
+      await open();
+      await page.keyboard.press('Escape');
+      await expectClosed();
 
-    await open();
-    await page.mouse.click(4, 4);
-    await expectClosed();
-  });
+      await open();
+      await page.mouse.click(4, 4);
+      await expectClosed();
+    }
+  );
 
   test('suppresses the dialog enter and exit animation under reduced motion', async ({ page }) => {
     await triggerFor(page, 'collapse-normal').click();
@@ -297,80 +305,88 @@ test.describe('Timeline handoff collapse', { tag: [TAG_DOWNSTREAM] }, () => {
     { width: 375, height: 667 },
     { width: 1280, height: 800 },
   ]) {
-    test(`contains a tall handoff with a scrolling body at ${viewport.width}px`, async ({
-      page,
-    }) => {
-      await page.setViewportSize(viewport);
-      await triggerFor(page, 'collapse-tall').click();
+    test(
+      `contains a tall handoff with a scrolling body at ${viewport.width}px`,
+      { tag: mainFlowTag(viewport.width === 1280) },
+      async ({ page }) => {
+        await page.setViewportSize(viewport);
+        await triggerFor(page, 'collapse-tall').click();
 
-      const dialog = page.getByRole('dialog');
-      const body = page.getByTestId('timeline-handoff-dialog-body');
-      const header = page.getByTestId('timeline-handoff-dialog-header');
-      const footer = dialog.getByTestId('timeline-message-footer');
+        const dialog = page.getByRole('dialog');
+        const body = page.getByTestId('timeline-handoff-dialog-body');
+        const header = page.getByTestId('timeline-handoff-dialog-header');
+        const footer = dialog.getByTestId('timeline-message-footer');
 
-      await expect(body).toBeVisible();
-      expect(await body.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+        await expect(body).toBeVisible();
+        expect(await body.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
 
-      const footerBox = await readBox(footer);
-      const headerBox = await readBox(header);
+        const footerBox = await readBox(footer);
+        const headerBox = await readBox(header);
 
-      await body.evaluate((el) => {
-        el.scrollTop = el.scrollHeight;
-      });
-      await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+        await body.evaluate((el) => {
+          el.scrollTop = el.scrollHeight;
+        });
+        await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
 
-      // Pinned chrome: scrolling the body must not move the header or the footer.
-      await readBox(footer, (box) => expect(Math.abs(box.y - footerBox.y)).toBeLessThanOrEqual(1));
-      await readBox(header, (box) => expect(Math.abs(box.y - headerBox.y)).toBeLessThanOrEqual(1));
+        // Pinned chrome: scrolling the body must not move the header or the footer.
+        await readBox(footer, (box) =>
+          expect(Math.abs(box.y - footerBox.y)).toBeLessThanOrEqual(1)
+        );
+        await readBox(header, (box) =>
+          expect(Math.abs(box.y - headerBox.y)).toBeLessThanOrEqual(1)
+        );
 
-      // No horizontal scroll on the dialog body itself.
-      expect(await body.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+        // No horizontal scroll on the dialog body itself.
+        expect(await body.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 
-      // The table scrolls inside its own overflow container instead.
-      const tableScroll = await body.evaluate((el) => {
-        const table = el.querySelector('table');
-        if (!table) return { found: false, scrolls: false };
-        let node: HTMLElement | null = table;
-        while (node && node !== el) {
-          if (getComputedStyle(node).overflowX === 'auto') {
-            return { found: true, scrolls: node.scrollWidth > node.clientWidth };
+        // The table scrolls inside its own overflow container instead.
+        const tableScroll = await body.evaluate((el) => {
+          const table = el.querySelector('table');
+          if (!table) return { found: false, scrolls: false };
+          let node: HTMLElement | null = table;
+          while (node && node !== el) {
+            if (getComputedStyle(node).overflowX === 'auto') {
+              return { found: true, scrolls: node.scrollWidth > node.clientWidth };
+            }
+            node = node.parentElement;
           }
-          node = node.parentElement;
-        }
-        return { found: false, scrolls: false };
-      });
-      expect(tableScroll.found).toBe(true);
-      expect(tableScroll.scrolls).toBe(true);
-    });
+          return { found: false, scrolls: false };
+        });
+        expect(tableScroll.found).toBe(true);
+        expect(tableScroll.scrolls).toBe(true);
+      }
+    );
   }
 
   test.describe('dialog footer', () => {
     test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
-    test('shows footer actions, duration and full timestamp, and copies without a toast', async ({
-      page,
-    }) => {
-      await triggerFor(page, 'collapse-long-duration').click();
+    test(
+      'shows footer actions, duration and full timestamp, and copies without a toast',
+      { tag: [TAG_MAIN] },
+      async ({ page }) => {
+        await triggerFor(page, 'collapse-long-duration').click();
 
-      const dialog = page.getByRole('dialog');
-      await expect(dialog).toBeVisible();
-      const footer = dialog.getByTestId('timeline-message-footer');
+        const dialog = page.getByRole('dialog');
+        await expect(dialog).toBeVisible();
+        const footer = dialog.getByTestId('timeline-message-footer');
 
-      const copyButton = footer.getByTitle('Copy as markdown');
-      await expect(copyButton).toBeVisible();
-      await expect(footer.getByTitle('Add to context')).toBeVisible();
-      await expect(footer.getByTitle('Download message')).toBeVisible();
+        const copyButton = footer.getByTitle('Copy as markdown');
+        await expect(copyButton).toBeVisible();
+        await expect(footer.getByTitle('Add to context')).toBeVisible();
+        await expect(footer.getByTitle('Download message')).toBeVisible();
 
-      await expect(footer.getByTestId('timeline-handoff-duration')).toHaveText('1h 5m');
-      await expect(footer).toContainText('15th November 2023');
-      await expect(footer).toContainText('12:14pm');
+        await expect(footer.getByTestId('timeline-handoff-duration')).toHaveText('1h 5m');
+        await expect(footer).toContainText('15th November 2023');
+        await expect(footer).toContainText('12:14pm');
 
-      await copyButton.click();
-      await expect(copyButton.locator('svg.lucide-check')).toBeVisible();
-      // Copy feedback is the inline check icon only.
-      await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
-      await expect(page.getByRole('status').filter({ hasText: 'Copied' })).toHaveCount(0);
-    });
+        await copyButton.click();
+        await expect(copyButton.locator('svg.lucide-check')).toBeVisible();
+        // Copy feedback is the inline check icon only.
+        await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
+        await expect(page.getByRole('status').filter({ hasText: 'Copied' })).toHaveCount(0);
+      }
+    );
   });
 
   test('keeps empty and code-only handoffs readable in the dialog', async ({ page }) => {
@@ -833,73 +849,77 @@ test.describe('Timeline handoff collapse', { tag: [TAG_DOWNSTREAM] }, () => {
   }
 
   for (const width of [1280, 375, 320]) {
-    test(`collapses a plan to one compact bar that opens the plan dialog at ${width}px`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 800 });
+    test(
+      `collapses a plan to one compact bar that opens the plan dialog at ${width}px`,
+      { tag: mainFlowTag(width === 1280) },
+      async ({ page }) => {
+        await page.setViewportSize({ width, height: 800 });
 
-      const fixture = page.getByTestId('collapse-plan');
-      const row = fixture.getByTestId('timeline-team-message');
-      const trigger = fixture.getByTestId('timeline-plan-trigger');
-      const title = fixture.getByTestId('timeline-plan-summary-title');
-      const phases = fixture.getByTestId('timeline-plan-summary-phases');
+        const fixture = page.getByTestId('collapse-plan');
+        const row = fixture.getByTestId('timeline-team-message');
+        const trigger = fixture.getByTestId('timeline-plan-trigger');
+        const title = fixture.getByTestId('timeline-plan-summary-title');
+        const phases = fixture.getByTestId('timeline-plan-summary-phases');
 
-      // One summary button: no handoff bar, no markdown body and no dialog until the bar is opened.
-      await expect(row).toHaveAttribute('data-message-type', 'plan');
-      await expect(fixture.getByTestId('timeline-handoff-trigger')).toHaveCount(0);
-      await expect(trigger).toHaveAttribute('aria-label', 'Show full plan: Ship the plan row');
-      await expect(page.getByTestId('timeline-plan-body')).toHaveCount(0);
-      await expect(page.getByRole('dialog')).toHaveCount(0);
+        // One summary button: no handoff bar, no markdown body and no dialog until the bar is opened.
+        await expect(row).toHaveAttribute('data-message-type', 'plan');
+        await expect(fixture.getByTestId('timeline-handoff-trigger')).toHaveCount(0);
+        await expect(trigger).toHaveAttribute('aria-label', 'Show full plan: Ship the plan row');
+        await expect(page.getByTestId('timeline-plan-body')).toHaveCount(0);
+        await expect(page.getByRole('dialog')).toHaveCount(0);
 
-      // Title and phase overview render from the parsed fixture.
-      await expect(title).toHaveText('Ship the plan row');
-      await expect(phases).toContainText('2 phases');
-      await expect(phases).toContainText('P1');
-      await expect(phases).toContainText('Schema');
-      await expect(phases).toContainText('Render');
+        // Title and phase overview render from the parsed fixture.
+        await expect(title).toHaveText('Ship the plan row');
+        await expect(phases).toContainText('2 phases');
+        await expect(phases).toContainText('P1');
+        await expect(phases).toContainText('Schema');
+        await expect(phases).toContainText('Render');
 
-      // Compact geometry. Below 640px the meta stacks under the content (measured 75px); side by side it is
-      // 55px. The caps leave a few px of slack, not a whole extra line.
-      const stacked = width < 640;
-      const triggerBox = await readBox(trigger, (box) =>
-        expect(box.height).toBeLessThanOrEqual(stacked ? 84 : 64)
-      );
-      const titleBox = await readBox(title);
-      const phasesBox = await readBox(phases, (box) => expect(box.height).toBeLessThanOrEqual(33));
-      const metaBox = await readBox(trigger.locator(':scope > :last-child'));
-      if (stacked) {
-        // Stacked: the plain meta sits below the phases overview.
-        expect(metaBox.y).toBeGreaterThanOrEqual(phasesBox.y + phasesBox.height - 1);
-        // Right-anchored: the plain meta spans the content width, so its right edge is the content's right edge.
-        const planPadding = parseFloat(
-          await trigger.evaluate((el) => getComputedStyle(el).paddingRight)
+        // Compact geometry. Below 640px the meta stacks under the content (measured 75px); side by side it is
+        // 55px. The caps leave a few px of slack, not a whole extra line.
+        const stacked = width < 640;
+        const triggerBox = await readBox(trigger, (box) =>
+          expect(box.height).toBeLessThanOrEqual(stacked ? 84 : 64)
         );
-        expect(
-          Math.abs(rightEdge(metaBox) - (rightEdge(triggerBox) - planPadding))
-        ).toBeLessThanOrEqual(1);
-      } else {
-        // Side by side: the plain meta starts right of the title.
-        expect(metaBox.x).toBeGreaterThanOrEqual(rightEdge(titleBox) - 1);
+        const titleBox = await readBox(title);
+        const phasesBox = await readBox(phases, (box) =>
+          expect(box.height).toBeLessThanOrEqual(33)
+        );
+        const metaBox = await readBox(trigger.locator(':scope > :last-child'));
+        if (stacked) {
+          // Stacked: the plain meta sits below the phases overview.
+          expect(metaBox.y).toBeGreaterThanOrEqual(phasesBox.y + phasesBox.height - 1);
+          // Right-anchored: the plain meta spans the content width, so its right edge is the content's right edge.
+          const planPadding = parseFloat(
+            await trigger.evaluate((el) => getComputedStyle(el).paddingRight)
+          );
+          expect(
+            Math.abs(rightEdge(metaBox) - (rightEdge(triggerBox) - planPadding))
+          ).toBeLessThanOrEqual(1);
+        } else {
+          // Side by side: the plain meta starts right of the title.
+          expect(metaBox.x).toBeGreaterThanOrEqual(rightEdge(titleBox) - 1);
+        }
+        // The header may wrap below the breakpoint, so the whole row gets a looser cap.
+        await readBox(row, (box) => expect(box.height).toBeLessThanOrEqual(140));
+
+        // Nothing overflows the bar horizontally: the bar scrolls by no width and the text stays inside its right edge.
+        expect(await trigger.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5)).toBe(true);
+        expect(rightEdge(titleBox)).toBeLessThanOrEqual(rightEdge(triggerBox) + 0.5);
+        expect(rightEdge(phasesBox)).toBeLessThanOrEqual(rightEdge(triggerBox) + 0.5);
+
+        // Click opens the full plan; initial focus lands in the dialog body.
+        await trigger.click();
+        await expect(page.getByRole('dialog', { name: 'Full plan from specifier' })).toBeVisible();
+        await expect(page.getByTestId('timeline-plan-body')).toBeVisible();
+        await expect(page.getByTestId('timeline-handoff-dialog-body')).toBeFocused();
+
+        // Escape closes the dialog and returns focus to the bar.
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await expect(trigger).toBeFocused();
       }
-      // The header may wrap below the breakpoint, so the whole row gets a looser cap.
-      await readBox(row, (box) => expect(box.height).toBeLessThanOrEqual(140));
-
-      // Nothing overflows the bar horizontally: the bar scrolls by no width and the text stays inside its right edge.
-      expect(await trigger.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5)).toBe(true);
-      expect(rightEdge(titleBox)).toBeLessThanOrEqual(rightEdge(triggerBox) + 0.5);
-      expect(rightEdge(phasesBox)).toBeLessThanOrEqual(rightEdge(triggerBox) + 0.5);
-
-      // Click opens the full plan; initial focus lands in the dialog body.
-      await trigger.click();
-      await expect(page.getByRole('dialog', { name: 'Full plan from specifier' })).toBeVisible();
-      await expect(page.getByTestId('timeline-plan-body')).toBeVisible();
-      await expect(page.getByTestId('timeline-handoff-dialog-body')).toBeFocused();
-
-      // Escape closes the dialog and returns focus to the bar.
-      await page.keyboard.press('Escape');
-      await expect(page.getByRole('dialog')).toHaveCount(0);
-      await expect(trigger).toBeFocused();
-    });
+    );
   }
 
   test('keeps the stacked bars the same height in dark mode at 320px', async ({ page }) => {
