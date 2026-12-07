@@ -69,7 +69,6 @@ jobs:
             echo "::notice::No ${suite_dir} E2E tests found; skipping E2E infrastructure and execution."
           fi
 
-          echo "suite_dir=${suite_dir}" >> "$GITHUB_OUTPUT"
           echo "script=${script}" >> "$GITHUB_OUTPUT"
           echo "has_tests=${has_tests}" >> "$GITHUB_OUTPUT"
 
