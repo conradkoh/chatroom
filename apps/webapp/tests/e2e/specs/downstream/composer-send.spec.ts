@@ -8,8 +8,9 @@ import { readSessionId } from '../../support/wizard-seed';
 
 /**
  * The product's primary loop: a user types into the main composer and the room takes the
- * work. Every other spec seeds its messages through the backend, so this is the only test
- * that proves the composer, its send control and the routing contract still work together.
+ * work. No other spec sends from the main composer; the others seed their messages through
+ * the backend. This is the only test that proves the composer, its send control and the
+ * routing contract still work together.
  *
  * Runs on every pull request: `pnpm e2e:main`.
  */
@@ -35,8 +36,9 @@ test.describe('Main composer send', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
 
     await page.goto(`/app/chatroom?id=${chatroomId}`);
 
-    // A room with no messages opens the setup checklist over the composer; its backdrop
-    // would swallow the send click.
+    // The test creates this room itself and seeds no message, so the setup checklist always
+    // opens over the composer, and its backdrop would swallow the send click. A seeded room
+    // can be past setup, which is why `documents.spec.ts` waits for the dialog tolerantly.
     const setupWorkspaceDialog = page.getByRole('dialog').filter({
       has: page.getByRole('heading', { name: 'Setup Workspace' }),
     });
@@ -68,8 +70,9 @@ test.describe('Main composer send', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
     // The composer clears only after the write succeeds.
     await expect(composer).toHaveValue('');
 
-    // The same mutation creates the coordinator's task: one active task, addressed to the
-    // entry point, holding the typed text.
+    // The same mutation creates one pending task, addressed to the team entry point and
+    // holding the typed text. This read is deliberate beside the row assertion: the row
+    // proves the visible route, the task proves the write.
     const activeTasks = await client.query(api.tasks.listTasks, {
       sessionId,
       chatroomId,
