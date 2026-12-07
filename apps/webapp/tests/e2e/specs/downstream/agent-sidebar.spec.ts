@@ -6,7 +6,7 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { expect, test } from '../../fixtures/auth.fixture';
 import { getConvexUrl } from '../../support/env';
-import { TAG_DOWNSTREAM } from '../../support/tags';
+import { TAG_DOWNSTREAM, mainFlowTag } from '../../support/tags';
 
 /** Display label per builtin role, so the row's accessible name can be asserted exactly. */
 const CLASS_LABEL_BY_ROLE: Record<string, string> = {
@@ -366,65 +366,67 @@ test.describe('Builtin agent sidebar', { tag: [TAG_DOWNSTREAM] }, () => {
   test.use({ viewport: { width: 1440, height: 1000 } });
 
   for (const team of CANONICAL_TEAMS) {
-    test(`shows every ${team.teamId} role offline without workspace configuration`, async ({
-      authenticatedPage: page,
-    }) => {
-      const rawSessionId = await page.evaluate(() => localStorage.getItem('sessionId'));
-      expect(rawSessionId, 'anonymous login should persist a session').toBeTruthy();
-      const sessionId = rawSessionId as SessionId;
-      const client = new ConvexHttpClient(getConvexUrl());
-      const chatroomId = await client.mutation(api.chatrooms.create, {
-        sessionId,
-        teamStructureId: team.teamStructureId,
-      });
+    test(
+      `shows every ${team.teamId} role offline without workspace configuration`,
+      { tag: mainFlowTag(team.teamId === 'trio') },
+      async ({ authenticatedPage: page }) => {
+        const rawSessionId = await page.evaluate(() => localStorage.getItem('sessionId'));
+        expect(rawSessionId, 'anonymous login should persist a session').toBeTruthy();
+        const sessionId = rawSessionId as SessionId;
+        const client = new ConvexHttpClient(getConvexUrl());
+        const chatroomId = await client.mutation(api.chatrooms.create, {
+          sessionId,
+          teamStructureId: team.teamStructureId,
+        });
 
-      expect(
-        await client.query(api.agents.listLastSentLaunchRequests, { sessionId, chatroomId })
-      ).toEqual([]);
-      await verifyBackendStructure(client, sessionId, chatroomId, team);
+        expect(
+          await client.query(api.agents.listLastSentLaunchRequests, { sessionId, chatroomId })
+        ).toEqual([]);
+        await verifyBackendStructure(client, sessionId, chatroomId, team);
 
-      await page.goto(`/app/chatroom?id=${chatroomId}`);
-      await dismissSetupWorkspace(page);
-      await assertSidebarRoles(page, team);
+        await page.goto(`/app/chatroom?id=${chatroomId}`);
+        await dismissSetupWorkspace(page);
+        await assertSidebarRoles(page, team);
 
-      // Ephemeral agents are collapsed on a fresh load; one disclosure reveals all of them,
-      // in class order.
-      await expandEphemerals(agentsSection(page), team);
-      await assertExpandedRoleOrder(agentsSection(page), team);
+        // Ephemeral agents are collapsed on a fresh load; one disclosure reveals all of them,
+        // in class order.
+        await expandEphemerals(agentsSection(page), team);
+        await assertExpandedRoleOrder(agentsSection(page), team);
 
-      // Expansion is in-session only: toggling writes no browser storage key.
-      expect(
-        await page.evaluate(() =>
-          Object.keys(localStorage).filter((key) => key.includes('ephemeralAgentsExpanded'))
-        )
-      ).toEqual([]);
+        // Expansion is in-session only: toggling writes no browser storage key.
+        expect(
+          await page.evaluate(() =>
+            Object.keys(localStorage).filter((key) => key.includes('ephemeralAgentsExpanded'))
+          )
+        ).toEqual([]);
 
-      await page.getByTestId('agent-sidebar-row-triage').click();
-      const configModal = page.getByTestId('agent-config-modal');
-      await expect(configModal).toBeVisible();
-      await expect(page.getByTestId('agent-config-modal-role')).toHaveText('triage');
-      await configModal.getByRole('button', { name: 'Close' }).click();
-      await expect(configModal).toHaveCount(0);
+        await page.getByTestId('agent-sidebar-row-triage').click();
+        const configModal = page.getByTestId('agent-config-modal');
+        await expect(configModal).toBeVisible();
+        await expect(page.getByTestId('agent-config-modal-role')).toHaveText('triage');
+        await configModal.getByRole('button', { name: 'Close' }).click();
+        await expect(configModal).toHaveCount(0);
 
-      expect(
-        await client.query(api.agents.listLastSentLaunchRequests, { sessionId, chatroomId })
-      ).toEqual([]);
+        expect(
+          await client.query(api.agents.listLastSentLaunchRequests, { sessionId, chatroomId })
+        ).toEqual([]);
 
-      // Expansion never survives a reload: the disclosure comes back collapsed.
-      await page.reload();
-      await dismissSetupWorkspace(page);
-      await assertSidebarRoles(page, team);
+        // Expansion never survives a reload: the disclosure comes back collapsed.
+        await page.reload();
+        await dismissSetupWorkspace(page);
+        await assertSidebarRoles(page, team);
 
-      // The disclosure still expands and collapses in-session after the reload.
-      await expandEphemerals(agentsSection(page), team);
-      await assertExpandedRoleOrder(agentsSection(page), team);
-      await collapseEphemerals(agentsSection(page));
+        // The disclosure still expands and collapses in-session after the reload.
+        await expandEphemerals(agentsSection(page), team);
+        await assertExpandedRoleOrder(agentsSection(page), team);
+        await collapseEphemerals(agentsSection(page));
 
-      await verifyBackendStructure(client, sessionId, chatroomId, team);
-      expect(
-        await client.query(api.agents.listLastSentLaunchRequests, { sessionId, chatroomId })
-      ).toEqual([]);
-    });
+        await verifyBackendStructure(client, sessionId, chatroomId, team);
+        expect(
+          await client.query(api.agents.listLastSentLaunchRequests, { sessionId, chatroomId })
+        ).toEqual([]);
+      }
+    );
   }
 });
 

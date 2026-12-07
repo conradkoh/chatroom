@@ -6,7 +6,7 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { expect, test } from '../../fixtures/auth.fixture';
 import { getConvexUrl } from '../../support/env';
-import { TAG_DOWNSTREAM } from '../../support/tags';
+import { TAG_DOWNSTREAM, TAG_MAIN } from '../../support/tags';
 
 type QueueEntry = { _id: string; content: string };
 
@@ -155,43 +155,45 @@ async function touchDrag(
 test.describe('Queued message reordering', { tag: [TAG_DOWNSTREAM] }, () => {
   test.use({ viewport: { width: 1440, height: 1000 } });
 
-  test('moves the last queued message to the front with the keyboard', async ({
-    authenticatedPage: page,
-  }) => {
-    const { client, sessionId, chatroomId, byContent } = await seedQueue(page);
-    await openChatroom(page, chatroomId);
+  test(
+    'moves the last queued message to the front with the keyboard',
+    { tag: [TAG_MAIN] },
+    async ({ authenticatedPage: page }) => {
+      const { client, sessionId, chatroomId, byContent } = await seedQueue(page);
+      await openChatroom(page, chatroomId);
 
-    const queuedSection = sidebarSection(page, 'Queued');
-    await expect(queuedSection.getByText('Message C', { exact: true })).toBeVisible();
+      const queuedSection = sidebarSection(page, 'Queued');
+      await expect(queuedSection.getByText('Message C', { exact: true })).toBeVisible();
 
-    const handleC = page.getByTestId(`queued-reorder-handle-${byContent.get('Message C')}`);
-    await handleC.focus();
-    await page.keyboard.press('Space');
-    await page.keyboard.press('ArrowUp');
-    await page.keyboard.press('ArrowUp');
-    await page.keyboard.press('Space');
+      const handleC = page.getByTestId(`queued-reorder-handle-${byContent.get('Message C')}`);
+      await handleC.focus();
+      await page.keyboard.press('Space');
+      await page.keyboard.press('ArrowUp');
+      await page.keyboard.press('ArrowUp');
+      await page.keyboard.press('Space');
 
-    await expect
-      .poll(
-        async () =>
-          contents(
-            (await client.query(api.messages.listQueued, {
-              sessionId,
-              chatroomId,
-            })) as QueueEntry[]
-          ),
-        { timeout: 10_000 }
-      )
-      .toEqual(['Message C', 'Message A', 'Message B']);
+      await expect
+        .poll(
+          async () =>
+            contents(
+              (await client.query(api.messages.listQueued, {
+                sessionId,
+                chatroomId,
+              })) as QueueEntry[]
+            ),
+          { timeout: 10_000 }
+        )
+        .toEqual(['Message C', 'Message A', 'Message B']);
 
-    await expect
-      .poll(() => queuedRowIds(page), { timeout: 10_000 })
-      .toEqual([
-        byContent.get('Message C'),
-        byContent.get('Message A'),
-        byContent.get('Message B'),
-      ]);
-  });
+      await expect
+        .poll(() => queuedRowIds(page), { timeout: 10_000 })
+        .toEqual([
+          byContent.get('Message C'),
+          byContent.get('Message A'),
+          byContent.get('Message B'),
+        ]);
+    }
+  );
 
   test('moves the last queued message above the first by dragging its handle', async ({
     authenticatedPage: page,
@@ -233,7 +235,7 @@ test.describe('Queued message reordering', { tag: [TAG_DOWNSTREAM] }, () => {
  * `draggable` stays `true` here on purpose: a coarse primary pointer does not rule
  * out a mouse or trackpad (PR #1880).
  */
-test.describe('Queued message reordering with a touch pointer', () => {
+test.describe('Queued message reordering with a touch pointer', { tag: [TAG_DOWNSTREAM] }, () => {
   test.use({ viewport: { width: 1440, height: 1000 }, hasTouch: true });
 
   test('reorders the last queued message in the sidebar with a touch press-and-hold', async ({

@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test';
 
 import { LoginPage } from '../../pages/login.page';
-import { TAG_AUTH, TAG_DOWNSTREAM } from '../../support/tags';
+import { TAG_AUTH, TAG_DOWNSTREAM, TAG_MAIN } from '../../support/tags';
 
 test.describe(
   'Login signup options from backend config',
-  { tag: [TAG_DOWNSTREAM, TAG_AUTH] },
+  { tag: [TAG_DOWNSTREAM, TAG_AUTH, TAG_MAIN] },
   () => {
     test('shows the anonymous login button once backend signup config loads', async ({ page }) => {
       const loginPage = new LoginPage(page);

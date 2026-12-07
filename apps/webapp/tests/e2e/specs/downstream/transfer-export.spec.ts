@@ -3,7 +3,7 @@ import { ConvexHttpClient } from 'convex/browser';
 
 import { expect, test } from '../../fixtures/auth.fixture';
 import { getConvexUrl } from '../../support/env';
-import { TAG_DOWNSTREAM } from '../../support/tags';
+import { TAG_DOWNSTREAM, TAG_MAIN } from '../../support/tags';
 import { openWorkspaceStep, readSessionId, seedConnectedMachine } from '../../support/wizard-seed';
 
 /**
@@ -69,23 +69,25 @@ test.describe('Chatroom export', { tag: [TAG_DOWNSTREAM] }, () => {
     await expect(page.getByTestId('chatroom-action-export')).toHaveCount(0);
   });
 
-  test('exports every chatroom on a machine from its card menu', async ({
-    authenticatedPage: page,
-  }) => {
-    const { machineId } = await createChatroom(page);
+  test(
+    'exports every chatroom on a machine from its card menu',
+    { tag: [TAG_MAIN] },
+    async ({ authenticatedPage: page }) => {
+      const { machineId } = await createChatroom(page);
 
-    await page.goto('/app/machines');
-    const card = page.locator(`[data-testid="machine-card"][data-machine-id="${machineId}"]`);
-    await expect(card.getByTestId('machine-status')).toHaveText('Online', { timeout: 15_000 });
-    await card.getByTestId('machine-actions-trigger').click();
+      await page.goto('/app/machines');
+      const card = page.locator(`[data-testid="machine-card"][data-machine-id="${machineId}"]`);
+      await expect(card.getByTestId('machine-status')).toHaveText('Online', { timeout: 15_000 });
+      await card.getByTestId('machine-actions-trigger').click();
 
-    const exportItem = page.getByTestId('machine-action-export');
-    await expect(exportItem).toHaveText('Export chatrooms');
+      const exportItem = page.getByTestId('machine-action-export');
+      await expect(exportItem).toHaveText('Export chatrooms');
 
-    const downloadPromise = page.waitForEvent('download');
-    await exportItem.click();
-    const download = await downloadPromise;
+      const downloadPromise = page.waitForEvent('download');
+      await exportItem.click();
+      const download = await downloadPromise;
 
-    expect(download.suggestedFilename()).toMatch(/^chatroom-all-.*\.json$/);
-  });
+      expect(download.suggestedFilename()).toMatch(/^chatroom-all-.*\.json$/);
+    }
+  );
 });

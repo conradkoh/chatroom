@@ -16,15 +16,20 @@ cd apps/webapp && pnpm e2e
 
 Playwright never runs in the local hooks, because it needs a live backend. `.husky/pre-push` runs no tests at all for a branch push, because the pull request's CI covers it. It runs every workspace's `typecheck` and suites only when the push updates `master` (see [Local gates](../../AGENTS.md#local-gates)).
 
-GitHub Actions owns E2E. `.github/workflows/e2e.yml` runs for pull requests targeting `master`. It selects the suite from the repository: the template repository runs `@upstream`, and forks and other repositories run `@downstream`. The discovery step skips the job when the selected suite directory has no spec files.
+GitHub Actions owns E2E. `.github/workflows/e2e.yml` runs a pull-request run, a nightly run, a manual `workflow_dispatch` run, and a run on every push to `master`.
+
+- A pull request targeting `master` runs the `@main` tag: the main flows a user performs to get work done.
+- The nightly run, the manual run, and the push to `master` run the full `@downstream` tag.
+- The template repository runs `@upstream` in every case.
 
 CI starts the open-source Convex backend in an ephemeral Docker container, deploys this repository's backend functions to it, and enables E2E seeding there. No hosted Convex URL or repository secret is required.
 
 Convenience scripts (values match `support/tags.ts`):
 
 ```bash
-cd apps/webapp && pnpm e2e:upstream
+cd apps/webapp && pnpm e2e:main
 cd apps/webapp && pnpm e2e:downstream
+cd apps/webapp && pnpm e2e:upstream
 ```
 
 Repository ownership detection is covered by `scripts/template-repo.spec.ts`.
@@ -54,7 +59,7 @@ tests/e2e/
     auth.fixture.ts        # authenticatedPage fixture (anonymous login)
     admin.fixture.ts       # systemAdminPage fixture (anonymous login + promote + verify)
   support/
-    tags.ts                # TAG_UPSTREAM / TAG_DOWNSTREAM / TAG_AUTH / TAG_NAV / TAG_ADMIN / TAG_MARKDOWN
+    tags.ts                # TAG_MAIN / TAG_UPSTREAM / TAG_DOWNSTREAM / TAG_AUTH / TAG_NAV / TAG_ADMIN / TAG_MARKDOWN
     upstream-flows.ts      # registry of upstream-owned routes (regression baseline)
     env.ts                 # shared .env.local reader
     convex-client.ts       # ConvexHttpClient wrapper (promoteSessionToSystemAdmin)
@@ -93,10 +98,29 @@ test.describe('Home Page', { tag: [TAG_UPSTREAM, TAG_NAV] }, () => {
 Filter with `--grep`:
 
 ```bash
-cd apps/webapp && pnpm exec playwright test --config=tests/e2e/playwright.config.ts --grep @upstream
+cd apps/webapp && pnpm exec playwright test --config=tests/e2e/playwright.config.ts --grep @main
 cd apps/webapp && pnpm exec playwright test --config=tests/e2e/playwright.config.ts --grep @downstream
+cd apps/webapp && pnpm exec playwright test --config=tests/e2e/playwright.config.ts --grep @upstream
 cd apps/webapp && pnpm exec playwright test --config=tests/e2e/playwright.config.ts --grep @admin
 cd apps/webapp && pnpm exec playwright test --config=tests/e2e/playwright.config.ts --grep @markdown
+```
+
+`TAG_MAIN` (`@main`) — the main flows every pull request must guard. Put it on the test, beside the describe tag, so a matrix loop keeps only its selected case in the gate. A fork with downstream specs must tag at least one test `@main`, because `pnpm e2e:main` fails when the tag selects no test:
+
+```typescript
+test('opens the viewer and copies the citation', { tag: [TAG_MAIN] }, async ({ page }) => {
+  // ...
+});
+
+for (const viewport of WIZARD_VIEWPORTS) {
+  test(
+    'footer is visible without scrolling',
+    { tag: mainFlowTag(viewport.name === 'mobile') },
+    async () => {
+      // ...
+    }
+  );
+}
 ```
 
 `TAG_MARKDOWN` (`@markdown`) — markdown editor/viewer demo flows.
@@ -151,7 +175,11 @@ test('shows the admin dashboard', async ({ systemAdminPage }) => {
 
 ## Excluded Pages
 
-`/test/markdown-editor` is covered by e2e (it demos a template-owned reusable component). Other `/test/*` demo pages remain explicitly **excluded** from e2e coverage by policy. Login code (`/login/code`) and account recovery (`/recover`) flows are also excluded for now (phased for later slices).
+`/test/markdown-editor` is covered by e2e, because it demos a template-owned reusable component.
+
+Some `/test/*` and `/dev/*` harness routes are also covered: `timeline-handoff-collapse`, `timeline-handoff-timing`, `mobile-picker-harness`, `sketch-canvas-harness`, and `standing-instructions-release-harness`. A harness route exists only for a component the real app cannot reach from a test: a fixed fixture set, a simulated keyboard inset, or canvas pixels. Test a flow the real app can drive against the real route.
+
+Other `/test/*` demo pages remain excluded from e2e coverage. Login code (`/login/code`) and account recovery (`/recover`) flows are also excluded for now.
 
 ## Standing Policy
 
@@ -159,6 +187,8 @@ New UI features/changes must add matching e2e tests in the appropriate folder:
 
 - Template flows → `specs/upstream/` (tagged `@upstream`)
 - Fork-specific flows → `specs/downstream/` (tagged `@downstream`)
+
+Add `TAG_MAIN` when the new flow is one a user must complete to get work done.
 
 ## Troubleshooting
 

@@ -6,7 +6,7 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { expect, test } from '../../fixtures/auth.fixture';
 import { getConvexUrl } from '../../support/env';
-import { TAG_DOWNSTREAM } from '../../support/tags';
+import { TAG_DOWNSTREAM, TAG_MAIN } from '../../support/tags';
 
 const PRD_TITLE = 'PRD: Documents in the room';
 const PRD_TITLE_TWO = 'PRD: Second document in the room';
@@ -180,29 +180,31 @@ test.describe('Documents in the room', { tag: [TAG_DOWNSTREAM] }, () => {
     expect(box!.height).toBeLessThanOrEqual(96);
   });
 
-  test('opens the viewer, reads the document and copies the exact citation', async ({
-    authenticatedPage: page,
-  }) => {
-    const { chatroomId, documentId } = await seed(page);
-    await openRoom(page, chatroomId);
+  test(
+    'opens the viewer, reads the document and copies the exact citation',
+    { tag: [TAG_MAIN] },
+    async ({ authenticatedPage: page }) => {
+      const { chatroomId, documentId } = await seed(page);
+      await openRoom(page, chatroomId);
 
-    await prdRows(page).getByTestId('timeline-document-trigger').click();
+      await prdRows(page).getByTestId('timeline-document-trigger').click();
 
-    const body = page.getByTestId('document-markdown');
-    await expect(body).toBeVisible();
-    await expect(body).toContainText('V1 marker');
-    await expect(page.getByTestId('document-viewer-title')).toHaveText(PRD_TITLE);
+      const body = page.getByTestId('document-markdown');
+      await expect(body).toBeVisible();
+      await expect(body).toContainText('V1 marker');
+      await expect(page.getByTestId('document-viewer-title')).toHaveText(PRD_TITLE);
 
-    const citation = page.getByTestId('document-citation');
-    await expect(citation).toHaveText(`${documentId}@1`);
-    await expect(page.getByTestId('document-citation-resolution')).toHaveCount(0);
+      const citation = page.getByTestId('document-citation');
+      await expect(citation).toHaveText(`${documentId}@1`);
+      await expect(page.getByTestId('document-citation-resolution')).toHaveCount(0);
 
-    await page.getByTestId('document-copy-citation').click();
-    await expect(page.getByTestId('document-copy-citation')).toHaveText('Copied');
+      await page.getByTestId('document-copy-citation').click();
+      await expect(page.getByTestId('document-copy-citation')).toHaveText('Copied');
 
-    const clipboardText = await page.evaluate(() => navigator.clipboard.readText());
-    expect(clipboardText).toBe(`${documentId}@1`);
-  });
+      const clipboardText = await page.evaluate(() => navigator.clipboard.readText());
+      expect(clipboardText).toBe(`${documentId}@1`);
+    }
+  );
 
   test('Escape closes the viewer and returns focus to the row', async ({
     authenticatedPage: page,
@@ -220,52 +222,54 @@ test.describe('Documents in the room', { tag: [TAG_DOWNSTREAM] }, () => {
     await expect(trigger).toBeFocused();
   });
 
-  test('revise is reactive and the version chain walks both ways', async ({
-    authenticatedPage: page,
-  }) => {
-    const { client, sessionId, chatroomId, documentId } = await seed(page);
-    await openRoom(page, chatroomId);
+  test(
+    'revise is reactive and the version chain walks both ways',
+    { tag: [TAG_MAIN] },
+    async ({ authenticatedPage: page }) => {
+      const { client, sessionId, chatroomId, documentId } = await seed(page);
+      await openRoom(page, chatroomId);
 
-    await client.mutation(api.documents.revise, {
-      sessionId,
-      chatroomId,
-      documentId,
-      senderRole: 'product-manager',
-      content: PRD_V2,
-    });
+      await client.mutation(api.documents.revise, {
+        sessionId,
+        chatroomId,
+        documentId,
+        senderRole: 'product-manager',
+        content: PRD_V2,
+      });
 
-    // The PRD now has two rows; the seed's two notes add two more document rows.
-    await expect(documentRows(page)).toHaveCount(4);
-    const rows = prdRows(page);
-    await expect(rows).toHaveCount(2);
-    const v1Row = rows.filter({
-      has: page.getByTestId('timeline-document-version').filter({ hasText: /^v1$/ }),
-    });
-    await expect(v1Row).toHaveCount(1);
+      // The PRD now has two rows; the seed's two notes add two more document rows.
+      await expect(documentRows(page)).toHaveCount(4);
+      const rows = prdRows(page);
+      await expect(rows).toHaveCount(2);
+      const v1Row = rows.filter({
+        has: page.getByTestId('timeline-document-version').filter({ hasText: /^v1$/ }),
+      });
+      await expect(v1Row).toHaveCount(1);
 
-    await v1Row.getByTestId('timeline-document-trigger').click();
+      await v1Row.getByTestId('timeline-document-trigger').click();
 
-    await expect(page.getByText('Newer version exists')).toBeVisible();
-    await expect(page.getByTestId('document-markdown')).toContainText('V2 marker');
+      await expect(page.getByText('Newer version exists')).toBeVisible();
+      await expect(page.getByTestId('document-markdown')).toContainText('V2 marker');
 
-    await page.getByRole('button', { name: 'View version 1' }).click();
-    await expect(page.getByTestId('document-markdown')).toContainText('V1 marker');
-    await expect(page.getByTestId('document-citation')).toHaveText(`${documentId}@1`);
-    await expect(page.getByTestId('document-citation-resolution')).toHaveText(
-      'Resolves to v2 (current version)'
-    );
+      await page.getByRole('button', { name: 'View version 1' }).click();
+      await expect(page.getByTestId('document-markdown')).toContainText('V1 marker');
+      await expect(page.getByTestId('document-citation')).toHaveText(`${documentId}@1`);
+      await expect(page.getByTestId('document-citation-resolution')).toHaveText(
+        'Resolves to v2 (current version)'
+      );
 
-    await page.getByTestId('document-copy-citation').click();
-    const pinnedClipboard = await page.evaluate(() => navigator.clipboard.readText());
-    expect(pinnedClipboard).toBe(`${documentId}@1`);
+      await page.getByTestId('document-copy-citation').click();
+      const pinnedClipboard = await page.evaluate(() => navigator.clipboard.readText());
+      expect(pinnedClipboard).toBe(`${documentId}@1`);
 
-    await page.getByRole('button', { name: 'Show latest version' }).click();
-    await expect(page.getByTestId('document-markdown')).toContainText('V2 marker');
-    await expect(page.getByTestId('document-citation-resolution')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Show latest version' }).click();
+      await expect(page.getByTestId('document-markdown')).toContainText('V2 marker');
+      await expect(page.getByTestId('document-citation-resolution')).toHaveCount(0);
 
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-  });
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    }
+  );
 
   test('the right sidebar has no documents section and the timeline row opens the viewer', async ({
     authenticatedPage: page,

@@ -1,0 +1,88 @@
+import { api } from '@workspace/backend/convex/_generated/api';
+import { ConvexHttpClient } from 'convex/browser';
+
+import { expect, test } from '../../fixtures/auth.fixture';
+import { getConvexUrl } from '../../support/env';
+import { TAG_DOWNSTREAM, TAG_MAIN } from '../../support/tags';
+import { readSessionId } from '../../support/wizard-seed';
+
+/**
+ * The product's primary loop: a user types into the main composer and the room takes the
+ * work. No other spec sends from the main composer; the others seed their messages through
+ * the backend. This is the only test that proves the composer, its send control and the
+ * routing contract still work together.
+ *
+ * Runs on every pull request: `pnpm e2e:main`.
+ */
+
+const MESSAGE = 'Send the release notes from the main composer.';
+/** duo@1's team entry point, so a user message routes here (packages/shared/src/domain/team-presets.ts). */
+const ENTRY_POINT_ROLE = 'planner';
+
+test.describe('Main composer send', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
+  // The cold dev boot compiles /login during the fixture login, which runs before the body.
+  test.describe.configure({ timeout: 120_000 });
+  test.use({ viewport: { width: 1440, height: 1000 } });
+
+  test('sends a typed message from the main composer and routes it to the team entry point', async ({
+    authenticatedPage: page,
+  }) => {
+    const sessionId = await readSessionId(page);
+    const client = new ConvexHttpClient(getConvexUrl());
+    const chatroomId = await client.mutation(api.chatrooms.create, {
+      sessionId,
+      teamStructureId: 'duo@1',
+    });
+
+    await page.goto(`/app/chatroom?id=${chatroomId}`);
+
+    // The test creates this room itself and seeds no message, so the setup checklist always
+    // opens over the composer, and its backdrop would swallow the send click. A seeded room
+    // can be past setup, which is why `documents.spec.ts` waits for the dialog tolerantly.
+    const setupWorkspaceDialog = page.getByRole('dialog').filter({
+      has: page.getByRole('heading', { name: 'Setup Workspace' }),
+    });
+    await expect(setupWorkspaceDialog).toBeVisible({ timeout: 30_000 });
+    await setupWorkspaceDialog.getByRole('button', { name: 'Close' }).click();
+    await expect(setupWorkspaceDialog).toHaveCount(0);
+
+    const composer = page.getByPlaceholder('Type a message...');
+    await expect(composer).toBeVisible({ timeout: 15_000 });
+    await expect(composer).toBeEditable();
+
+    const sendButton = page
+      .locator('[data-main-chat-composer]')
+      .getByRole('button', { name: 'Send message' });
+
+    await composer.pressSequentially(MESSAGE);
+    // The send control is disabled until the composer holds text, so this also proves the
+    // composer is hydrated and owns the typed value.
+    await expect(sendButton).toBeEnabled({ timeout: 15_000 });
+    await sendButton.click();
+
+    // The timeline row, and the route the send resolved for the team entry point.
+    const row = page.locator('[data-testid="timeline-user-message"]').filter({ hasText: MESSAGE });
+    await expect(row).toBeVisible({ timeout: 15_000 });
+    const route = row.getByTestId('timeline-message-route');
+    await expect(route).toContainText('user');
+    await expect(route).toContainText(ENTRY_POINT_ROLE);
+
+    // The composer clears only after the write succeeds.
+    await expect(composer).toHaveValue('');
+
+    // The same mutation creates one pending task, addressed to the team entry point and
+    // holding the typed text. This read is deliberate beside the row assertion: the row
+    // proves the visible route, the task proves the write.
+    const activeTasks = await client.query(api.tasks.listTasks, {
+      sessionId,
+      chatroomId,
+      statusFilter: 'active',
+      limit: 10,
+    });
+    expect(activeTasks).toHaveLength(1);
+    expect(activeTasks[0]).toMatchObject({
+      content: MESSAGE,
+      assignedTo: ENTRY_POINT_ROLE,
+    });
+  });
+});

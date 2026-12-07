@@ -12,7 +12,7 @@ import { TAG_DOWNSTREAM } from '../../support/tags';
  * The Template tab, end to end.
  *
  * This suite needs a live backend, so CI owns it: `.github/workflows/e2e.yml` runs the
- * `@downstream` tag for pull requests targeting `master`.
+ * `@main` tag for pull requests targeting `master` and the full `@downstream` tag nightly.
  */
 
 const PRD_TITLE = 'PRD: Template tab in the room';

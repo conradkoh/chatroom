@@ -261,7 +261,7 @@ Hooks are destination-aware — a branch is cheap, `master` is fully checked:
 | `.husky/pre-push`, branch push   | pushing a branch    | **nothing** — lint/autofix/fallow already ran at commit time, and the pull request runs CI                                       |
 | `.husky/pre-push`, `master` push | pushing to `master` | `bun run test:scripts`, then `scripts/pre-push-checks.sh`: `typecheck` + `test` in **every** workspace                           |
 
-`.husky/pre-push` decides by reading git's ref-update lines (`scripts/push-target.ts`), so a push that updates `master` runs the gate and a branch push does not. E2E never runs locally — it needs a live backend, and `.github/workflows/e2e.yml` owns it for pull requests targeting `master`.
+`.husky/pre-push` decides by reading git's ref-update lines (`scripts/push-target.ts`), so a push that updates `master` runs the gate and a branch push does not. E2E never runs locally — it needs a live backend. `.github/workflows/e2e.yml` owns it: a pull request runs the `@main` suite, and a nightly run, a manual run and a push to `master` run the full `@downstream` suite.
 
 `fallow` is a pre-commit gate on changed files only (`new-only`). A finding it reports is new debt, so fix it or delete the code. Its full report is `pnpm code-quality`.
 
