@@ -13,10 +13,11 @@ on:
     - cron: '0 3 * * *'
   workflow_dispatch:
 
-# A superseded run must not keep a runner busy. Every event that runs this workflow
-# runs a suite for the newest commit of its ref, so the newest run supersedes the old.
+# A superseded run must not keep a runner busy. Each event type keeps its own group,
+# so a newer push supersedes the older run for the same pull request. A nightly run is
+# periodic evidence, so neither a merge nor a manual run cancels it.
 concurrency:
-  group: e2e-${{ github.ref }}
+  group: e2e-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
