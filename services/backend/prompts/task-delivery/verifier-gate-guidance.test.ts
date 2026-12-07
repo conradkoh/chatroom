@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { appendVerifierGateGuidance, shouldIncludeVerifierGate } from './verifier-gate-guidance';
-import { VERIFIER_VERDICTS } from '../teams/verifier-handoff-templates';
+import { VERIFIER_REQUEST_RULE, VERIFIER_VERDICTS } from '../teams/verifier-handoff-templates';
 
 /** Duo entry-point targets: a builder is advertised, so rework delegates. */
 const TARGETS_WITH_VERIFIER = ['architect', 'verifier', 'builder', 'user'] as const;
@@ -87,17 +87,19 @@ describe('appendVerifierGateGuidance', () => {
     expect(output).toContain('<verifier-gate>');
     expect(output).toContain('</verifier-gate>');
     expect(output).toContain('## Verifier Gate');
-    expect(output).toContain('If this task produced a deliverable');
+    expect(output).toContain('The verifier is mainly for the coding work.');
     expect(output).toContain('Requested test runs');
     // The leading blank line keeps the block visually separated from neighbours.
     expect(output.startsWith('existing line\n\n<verifier-gate>')).toBe(true);
   });
 
-  test('states the deliverable rule with no mode restriction', () => {
+  test('states the file-change rule and the no-file skip', () => {
     const output = renderGate();
 
-    expect(output).toContain('If this task produced a deliverable');
-    expect(output).toContain('not required (conversation only)');
+    expect(output).toContain('The verifier is mainly for the coding work.');
+    expect(output).toContain(VERIFIER_REQUEST_RULE);
+    expect(output).toContain('not required (no file changes)');
+    expect(output).not.toContain('conversation only');
     expect(output).not.toContain('This does not apply to Chat mode');
   });
 

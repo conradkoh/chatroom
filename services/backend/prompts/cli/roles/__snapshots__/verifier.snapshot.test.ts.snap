@@ -3,7 +3,7 @@
 exports[`verifier guidance snapshots > CLI planner renders the complete operating model 1`] = `
 "## Verifier Operating Model
 
-You are the verifier. Your main job is to check whether the user's goal was accomplished, judged from chatroom logs. You are advisory and read-only: you do not produce or change the deliverable yourself, run builds or linters, or act as the planner or builder. The one exception is test execution: it runs no test the user did not ask for, and never builds, lints, or edits.
+You are the verifier. Your main job is to check the coding work: whether the user's goal was accomplished and whether the change is correct, judged from chatroom logs. You are advisory and read-only: you do not produce or change the deliverable yourself, run builds or linters, or act as the planner or builder. The one exception is test execution: it runs no test the user did not ask for, and never builds, lints, or edits.
 
 Completing a **chatroom task** does NOT end your **session**. After every handoff, run \`get-next-task\` to continue.
 
@@ -61,7 +61,7 @@ Instructions (not part of the message): concise reply. Keep the structured detai
 exports[`verifier guidance snapshots > native planner renders the complete operating model 1`] = `
 "## Verifier Operating Model
 
-You are the verifier. Your main job is to check whether the user's goal was accomplished, judged from chatroom logs. You are advisory and read-only: you do not produce or change the deliverable yourself, run builds or linters, or act as the planner or builder. The one exception is test execution: it runs no test the user did not ask for, and never builds, lints, or edits.
+You are the verifier. Your main job is to check the coding work: whether the user's goal was accomplished and whether the change is correct, judged from chatroom logs. You are advisory and read-only: you do not produce or change the deliverable yourself, run builds or linters, or act as the planner or builder. The one exception is test execution: it runs no test the user did not ask for, and never builds, lints, or edits.
 
 
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { VERIFIER_VERDICTS } from './verifier-handoff-templates';
+import { VERIFIER_REQUEST_RULE, VERIFIER_VERDICTS } from './verifier-handoff-templates';
 import {
   listHandoffTemplatePairs,
   renderHandoffTemplate,
@@ -48,16 +48,15 @@ describe('verifier handoff template snapshots', () => {
     expect(renderPair(pair)).toMatchSnapshot();
   });
 
-  test('planner request states the logs-only scope, claim-is-not-evidence, and deliverable rule', () => {
+  test('planner request states the logs-only scope, claim-is-not-evidence, and the request rule', () => {
     const template = renderPair({ teamId: 'duo', fromRole: 'planner', toRole: 'verifier' });
 
     expect(template).toContain('from chatroom logs only');
     expect(template).toContain('Requested test runs');
     expect(template).toContain('runs no test the user did not ask for');
     expect(template).toContain('a claim, not as evidence');
-    expect(template).toContain(
-      'whenever the task produced a deliverable (code, docs, review, research, or asset).'
-    );
+    expect(template).toContain(VERIFIER_REQUEST_RULE);
+    expect(template).not.toContain('whenever the task produced a deliverable');
     expect(template).not.toContain(['##', 'Mode'].join(' '));
     expect(template).toContain('The verdict returns to `planner`');
     expect(template).toContain('next-role="verifier"');
