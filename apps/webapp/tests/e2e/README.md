@@ -102,6 +102,7 @@ cd apps/webapp && pnpm exec playwright test --config=tests/e2e/playwright.config
 cd apps/webapp && pnpm exec playwright test --config=tests/e2e/playwright.config.ts --grep @downstream
 cd apps/webapp && pnpm exec playwright test --config=tests/e2e/playwright.config.ts --grep @upstream
 cd apps/webapp && pnpm exec playwright test --config=tests/e2e/playwright.config.ts --grep @admin
+cd apps/webapp && pnpm exec playwright test --config=tests/e2e/playwright.config.ts --grep @markdown
 ```
 
 `TAG_MAIN` (`@main`) — the main flows every pull request must guard. Put it on the test, beside the describe tag, so a matrix loop keeps only its selected case in the gate. A fork with downstream specs must tag at least one test `@main`, because `pnpm e2e:main` fails when the tag selects no test:
@@ -121,6 +122,8 @@ for (const viewport of WIZARD_VIEWPORTS) {
   );
 }
 ```
+
+`TAG_MARKDOWN` (`@markdown`) — markdown editor/viewer demo flows.
 
 ## `support/upstream-flows.ts` Registry
 

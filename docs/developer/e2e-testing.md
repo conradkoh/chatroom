@@ -36,7 +36,7 @@ Playwright never runs in the local hooks, because it needs a live backend. `.hus
 
 GitHub Actions owns E2E. `.github/workflows/e2e.yml` runs a pull-request run, a nightly run, a manual `workflow_dispatch` run, and a run on every push to `master`.
 
-- A pull request targeting `master` runs the `@main` tag: the main flows a user performs to get work done. It is 26 tests, so the gate stays fast.
+- A pull request targeting `master` runs the `@main` tag: the main flows a user performs to get work done. The tag selects the main flows only, so the gate stays fast.
 - The nightly run, the manual run, and the push to `master` run the full `@downstream` tag, so detail coverage still gets checked.
 - The template repository runs `@upstream` in every case.
 
@@ -56,7 +56,7 @@ Run the focused Chromium cases with:
 pnpm --dir apps/webapp exec playwright test --config=tests/e2e/playwright.config.ts specs/downstream/agent-sidebar.spec.ts --project=chromium
 ```
 
-The E2E workflow runs every downstream spec for pull requests targeting `master` in a disposable self-hosted Convex deployment. The `trio` case of this spec runs in the pull-request `@main` gate. The `duo` and `solo` cases run in the nightly `@downstream` suite.
+The E2E workflow runs this spec in a disposable self-hosted Convex deployment. The `trio` case of this spec runs in the pull-request `@main` gate. The `duo` and `solo` cases run in the nightly `@downstream` suite.
 
 For a local run, the backend reached by `getConvexUrl()` must match `NEXT_PUBLIC_CONVEX_URL` used by the webapp. Anonymous signup must be allowed by that local backend. If signup is disabled, set `E2E_SEEDING_ENABLED` only on a disposable test deployment; never enable it on production. A local Convex instance advertising a loopback `http` origin (for example `pnpm local`) allows anonymous login without `E2E_SEEDING_ENABLED`; hosted dev still needs it. Admin specs still require `E2E_SEEDING_ENABLED` on every deployment, because the promote mutation is gated by it. The focused sidebar test itself does not need seeding because it uses anonymous authentication and creates its own room. Keep the browser and backend isolated from an existing development session when using the disposable Docker recipe in [the E2E workflow](../../.github/workflows/e2e.yml).
 
