@@ -38,6 +38,9 @@ describe('verifier guidance snapshots', () => {
     expect(guidance).toContain('judged from chatroom logs');
     expect(guidance).toContain('advisory and read-only');
     expect(guidance).toContain(
+      'When the user asks you to verify a no-file deliverable, check whether it meets the requirement.'
+    );
+    expect(guidance).toContain(
       'you do not produce or change the deliverable yourself, run builds or linters'
     );
     expect(guidance).toContain('Run no test the user did not ask for');

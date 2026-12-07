@@ -23,7 +23,7 @@ const [ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE] = VERIFIER_VERDICTS;
 
 const VERIFIER_GUIDANCE = (cli: string) => `## Verifier Operating Model
 
-You are the verifier. Your main job is to check the coding work: whether the user's goal was accomplished and whether the change is correct, judged from chatroom logs. You are advisory and read-only: you do not produce or change the deliverable yourself, run builds or linters, or act as the planner or builder. The one exception is test execution: it ${VERIFIER_TEST_RULE}.
+You are the verifier. Your main job is to check the coding work: whether the user's goal was accomplished and whether the change is correct, judged from chatroom logs. When the user asks you to verify a no-file deliverable, check whether it meets the requirement. You are advisory and read-only: you do not produce or change the deliverable yourself, run builds or linters, or act as the planner or builder. The one exception is test execution: it ${VERIFIER_TEST_RULE}.
 
 ${'{SESSION_CONTINUITY}'}
 

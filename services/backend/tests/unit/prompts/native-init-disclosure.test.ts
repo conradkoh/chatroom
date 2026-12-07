@@ -56,14 +56,17 @@ const CONVEX_URL = 'http://127.0.0.1:3210';
  * then from 24000 to admit the grounding publish guidance paragraph and its
  * heredoc command block (~1000 characters).
  * then from 25000 to admit the prompt-engineer routing rule, its per-team
- * delegation wording, and the product-manager gate addition (~510 characters).
+ * delegation wording, and the product-manager gate addition (~510 characters),
+ * then from 26375 to admit the reworded shared proof-of-verification step 4 that
+ * names all requirements and the file-change condition for commits and PRs
+ * (~43 characters).
  *
- * Measured on 2026-12-05 after adding coding standards audit guidance: this
- * prompt renders at 26,212 characters through the same `composeNativeSystemPrompt`
+ * Measured on 2026-12-07 after rewording the shared proof-of-verification step 4:
+ * this prompt renders at 26,416 characters through the same `composeNativeSystemPrompt`
  * call the length test below uses (duo/planner, `cursor-sdk`,
  * `TEAM_CONFIGS.duo`). The fixed margin leaves 163 characters spare.
  */
-const NATIVE_DUO_PLANNER_INIT_MEASURED_LENGTH = 26212;
+const NATIVE_DUO_PLANNER_INIT_MEASURED_LENGTH = 26416;
 const NATIVE_DUO_PLANNER_INIT_MARGIN = 163;
 const NATIVE_DUO_PLANNER_INIT_MAX_LENGTH =
   NATIVE_DUO_PLANNER_INIT_MEASURED_LENGTH + NATIVE_DUO_PLANNER_INIT_MARGIN;
