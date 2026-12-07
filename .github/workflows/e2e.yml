@@ -4,6 +4,20 @@ on:
   pull_request:
     branches:
       - master
+  # A push to master and the nightly schedule both run the full downstream suite,
+  # so detail coverage stays checked after the pull-request gate narrows.
+  push:
+    branches:
+      - master
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+# A superseded run must not keep a runner busy. Every event that runs this workflow
+# runs a suite for the newest commit of its ref, so the newest run supersedes the old.
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   e2e:
@@ -24,22 +38,32 @@ jobs:
         id: discover
         shell: bash
         run: |
+          # The folder decides repository ownership; the event decides the tag set.
+          # Pull requests run the main flows; a push to master and the schedule run all
+          # downstream specs. The template repository always runs its upstream specs.
           if [[ "${{ github.repository }}" == "conradkoh/next-convex-starter-app" ]]; then
-            suite=upstream
+            suite_dir=upstream
+            script=e2e:upstream
           else
-            suite=downstream
+            suite_dir=downstream
+            if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+              script=e2e:main
+            else
+              script=e2e:downstream
+            fi
           fi
 
-          suite_dir="apps/webapp/tests/e2e/specs/${suite}"
-          if find "$suite_dir" -type f -name '*.spec.*' -print -quit | grep -q .; then
+          specs_path="apps/webapp/tests/e2e/specs/${suite_dir}"
+          if find "$specs_path" -type f -name '*.spec.*' -print -quit | grep -q .; then
             has_tests=true
-            echo "[e2e] Found ${suite} specs; running suite."
+            echo "[e2e] Found ${suite_dir} specs; running ${script}."
           else
             has_tests=false
-            echo "::notice::No ${suite} E2E tests found; skipping E2E infrastructure and execution."
+            echo "::notice::No ${suite_dir} E2E tests found; skipping E2E infrastructure and execution."
           fi
 
-          echo "suite=${suite}" >> "$GITHUB_OUTPUT"
+          echo "suite_dir=${suite_dir}" >> "$GITHUB_OUTPUT"
+          echo "script=${script}" >> "$GITHUB_OUTPUT"
           echo "has_tests=${has_tests}" >> "$GITHUB_OUTPUT"
 
       # pnpm must be on PATH before setup-node runs so its `cache: pnpm` lookup
@@ -119,13 +143,9 @@ jobs:
         if: steps.discover.outputs.has_tests == 'true'
         run: pnpm --filter @workspace/webapp exec playwright install --with-deps
 
-      - name: Run upstream E2E tests
-        if: steps.discover.outputs.has_tests == 'true' && github.repository == 'conradkoh/next-convex-starter-app'
-        run: pnpm --filter @workspace/webapp e2e:upstream
-
-      - name: Run downstream E2E tests
-        if: steps.discover.outputs.has_tests == 'true' && github.repository != 'conradkoh/next-convex-starter-app'
-        run: pnpm --filter @workspace/webapp e2e:downstream
+      - name: Run E2E tests
+        if: steps.discover.outputs.has_tests == 'true'
+        run: pnpm --filter @workspace/webapp ${{ steps.discover.outputs.script }}
 
       # Playwright writes both directories relative to the `pnpm --dir apps/webapp`
       # working directory, not the config file. `if-no-files-found: ignore` keeps a
