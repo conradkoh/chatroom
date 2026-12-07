@@ -233,7 +233,7 @@ test.describe('Queued message reordering', { tag: [TAG_DOWNSTREAM] }, () => {
  * `draggable` stays `true` here on purpose: a coarse primary pointer does not rule
  * out a mouse or trackpad (PR #1880).
  */
-test.describe('Queued message reordering with a touch pointer', () => {
+test.describe('Queued message reordering with a touch pointer', { tag: [TAG_DOWNSTREAM] }, () => {
   test.use({ viewport: { width: 1440, height: 1000 }, hasTouch: true });
 
   test('reorders the last queued message in the sidebar with a touch press-and-hold', async ({
