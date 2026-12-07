@@ -1,10 +1,9 @@
 /**
  * Builds message-history command lines (`messages pages`, `messages download`)
- * and the verifier review disclosure block that prompts share.
+ * that prompts share.
  */
 
 import { cliCommand } from '../cli/command-surface';
-import { VERIFIER_VERDICTS } from '../teams/verifier-handoff-templates';
 
 export interface ProofOfVerificationParams {
   chatroomId?: string | undefined;
@@ -44,38 +43,4 @@ export function messagesDownloadCommand(params: ProofOfVerificationDownloadParam
     ...(params.after !== undefined ? [`--after=${params.after}`] : []),
   ];
   return cliCommand(cli, 'messages', `download ${flags.join(' ')}`);
-}
-
-const VERIFIER_REVIEW_CHECKBOX =
-  "- [ ] I checked the verifier verdict for this task: its user message id is the user's current last message, it is round 1 or 2 (maximum 2), and the verdict is `ACHIEVED` — or every unmet item is listed under Unresolved / action required";
-
-/** The verifier verdict values accepted by the disclosure, derived from the single source. */
-const VERIFIER_REVIEW_VALUES = `${VERIFIER_VERDICTS.join(' | ')} | UNAVAILABLE (<reason>) | not required (conversation only)`;
-
-/** Command prefix for the verifier request, matching the `handoff` command shape. */
-function verifierRequestCommand(params: ProofOfVerificationParams = {}): string {
-  const cli = params.cli ?? 'chatroom';
-  const chatroomId = params.chatroomId ?? '<chatroom-id>';
-  const role = params.role ?? '<role>';
-  return cliCommand(
-    cli,
-    'handoff',
-    `--chatroom-id="${chatroomId}" --role="${role}" --next-role="verifier"`
-  );
-}
-
-/**
- * Verifier review disclosure for the entry-point Proof of Completion.
- * Discloses the verifier request command actually sent, and requires the entry
- * point to check the verdict before handing off to `user`.
- */
-// fallow-ignore-next-line unused-export
-export function getVerifierReviewDisclosureBlock(params: ProofOfVerificationParams = {}): string {
-  return `**Proof of verification (verifier review):**
-${VERIFIER_REVIEW_CHECKBOX}
-- Verifier review: <${VERIFIER_REVIEW_VALUES}>
-- Verifier request command (disclose the command you sent): \`${verifierRequestCommand(params)}\`
-- Verifier request message id: <id of your verifier handoff> · Round: <1 | 2>
-- Verdict message id: <id of the verifier's verdict handoff> · Verdict user message id: <id> (must equal the current last user message)
-- Verdict gaps (only if not ACHIEVED): <each unmet item, or \`None.\`>`;
 }
