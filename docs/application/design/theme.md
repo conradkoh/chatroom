@@ -64,9 +64,10 @@ Color is used sparingly and purposefully. Large visual elements (backgrounds, ba
 **Coordination (delegation loop)**
 
 - Cyan (`cyan-800` light / `cyan-300` dark)
-- Indicates: the coordinator role name — the role that receives work and delegates it onward
+- Indicates: a team's entry-point role name — the role that receives the user's work and delegates it onward
 - Token: `chatroom-status-coordination`
-- Applies to the `coordinator` role name only. Every other agent role keeps the informational blue
+- Applies to every team's entry-point role: `coordinator` (trio), `planner` (duo) and `solo` (solo). Every other agent role keeps the informational blue
+- Does not apply to the sidebar agent row, which keeps `chatroom-text-primary` for every role
 
 ### Color Application Rules
 

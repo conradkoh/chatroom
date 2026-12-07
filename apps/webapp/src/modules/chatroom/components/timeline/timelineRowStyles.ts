@@ -1,3 +1,5 @@
+import { TEAM_PRESET_IDS, TEAM_PRESETS } from '@workspace/shared/domain/team-presets';
+
 /** Shared row chrome for timeline cells. */
 export const TIMELINE_ROW_BORDER = 'border-b-2 border-chatroom-border';
 
@@ -130,14 +132,23 @@ export const TIMELINE_AGENT_PLACEMENT = {
 } as const;
 export type SenderAgentPlacement = keyof typeof TIMELINE_AGENT_PLACEMENT;
 
+/**
+ * The role that receives the user's work for each team preset: `coordinator` (trio),
+ * `planner` (duo) and `solo` (solo). docs/application/design/theme.md owns the colour rule.
+ */
+const ENTRY_POINT_ROLES: ReadonlySet<string> = new Set(
+  TEAM_PRESET_IDS.map((teamId) => TEAM_PRESETS[teamId].entryPoint.toLowerCase())
+);
+
 export function getSenderClasses(role: string): string {
   const base = 'font-bold text-[10px] uppercase tracking-wide';
-  if (role.toLowerCase() === 'user') {
+  const normalized = role.toLowerCase();
+  if (normalized === 'user') {
     return `${base} text-amber-500 dark:text-amber-400 drop-shadow-[0_0_3px_rgba(251,191,36,0.4)]`;
   }
   if (role === 'system') return `${base} text-chatroom-status-warning`;
-  // The coordinator runs the delegation loop; docs/application/design/theme.md owns the colour rule.
-  if (role.toLowerCase() === 'coordinator') return `${base} text-chatroom-status-coordination`;
+  // Each team's entry-point role runs the delegation loop; docs/application/design/theme.md owns the rule.
+  if (ENTRY_POINT_ROLES.has(normalized)) return `${base} text-chatroom-status-coordination`;
   return `${base} text-chatroom-status-info`;
 }
 

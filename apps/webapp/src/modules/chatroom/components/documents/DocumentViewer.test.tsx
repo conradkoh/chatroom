@@ -178,13 +178,16 @@ describe('DocumentViewer', () => {
     expect(screen.queryByText('Newer version exists')).not.toBeInTheDocument();
   });
 
-  it('renders the coordinator author role with the coordination colour', () => {
-    renderViewer({ ...TARGET, authorRole: 'coordinator' });
+  it.each(['coordinator', 'planner', 'solo'])(
+    'renders the %s entry-point author role with the coordination colour',
+    (role) => {
+      renderViewer({ ...TARGET, authorRole: role });
 
-    const label = screen.getByText('coordinator');
-    expect(label).toHaveClass('text-chatroom-status-coordination');
-    expect(label).not.toHaveClass('text-chatroom-status-info');
-  });
+      const label = screen.getByText(role);
+      expect(label).toHaveClass('text-chatroom-status-coordination');
+      expect(label).not.toHaveClass('text-chatroom-status-info');
+    }
+  );
 
   it('shows the latest content and the newer-version notice for a stale citation', () => {
     renderViewer();

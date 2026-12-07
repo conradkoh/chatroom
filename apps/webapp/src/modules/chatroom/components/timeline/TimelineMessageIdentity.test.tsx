@@ -49,8 +49,8 @@ describe('TimelineMessageTypeBadge', () => {
 
 describe('TimelineMessageRoute', () => {
   it('renders only the sender when there is no target and no Telegram tag', () => {
-    const { container } = render(<TimelineMessageRoute senderRole="planner" />);
-    expect(screen.getByText('planner')).toHaveClass('text-chatroom-status-info');
+    const { container } = render(<TimelineMessageRoute senderRole="builder" />);
+    expect(screen.getByText('builder')).toHaveClass('text-chatroom-status-info');
     expect(container.querySelector('svg')).toBeNull();
     expect(screen.queryByText('Telegram')).not.toBeInTheDocument();
   });
@@ -110,20 +110,26 @@ describe('TimelineMessageRoute', () => {
     expect(group).not.toContainElement(screen.getByText('Telegram'));
   });
 
-  it('gives the coordinator sender its own coordination colour', () => {
-    render(<TimelineMessageRoute senderRole="coordinator" />);
-    const label = screen.getByText('coordinator');
-    expect(label).toHaveClass('text-chatroom-status-coordination');
-    expect(label).toHaveClass('font-bold', 'text-[10px]', 'uppercase', 'tracking-wide');
-    expect(label).not.toHaveClass('text-chatroom-status-info');
-    expect(label).not.toHaveClass('text-chatroom-status-purple');
-  });
+  it.each(['coordinator', 'planner', 'solo'])(
+    'gives the %s entry-point sender the coordination colour',
+    (role) => {
+      render(<TimelineMessageRoute senderRole={role} />);
+      const label = screen.getByText(role);
+      expect(label).toHaveClass('text-chatroom-status-coordination');
+      expect(label).toHaveClass('font-bold', 'text-[10px]', 'uppercase', 'tracking-wide');
+      expect(label).not.toHaveClass('text-chatroom-status-info');
+      expect(label).not.toHaveClass('text-chatroom-status-purple');
+    }
+  );
 
-  it('colours the coordinator target and leaves the other roles blue', () => {
-    render(<TimelineMessageRoute senderRole="builder" targetRole="coordinator" />);
-    expect(screen.getByText('builder')).toHaveClass('text-chatroom-status-info');
-    expect(screen.getByText('coordinator')).toHaveClass('text-chatroom-status-coordination');
-  });
+  it.each(['coordinator', 'planner', 'solo'])(
+    'colours the %s entry-point target and leaves the peer role blue',
+    (role) => {
+      render(<TimelineMessageRoute senderRole="builder" targetRole={role} />);
+      expect(screen.getByText('builder')).toHaveClass('text-chatroom-status-info');
+      expect(screen.getByText(role)).toHaveClass('text-chatroom-status-coordination');
+    }
+  );
 
   it('keeps the handoff badge purple beside a coordinator route', () => {
     render(
