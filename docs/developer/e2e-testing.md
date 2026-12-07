@@ -7,15 +7,16 @@ Playwright end-to-end tests for the Next.js + Convex starter app.
 Suite root: `apps/webapp/tests/e2e/`
 
 ```bash
-# From repo root (full unfiltered suite)
+# From repo root (full unfiltered suite, downstream plus upstream)
 pnpm e2e
 
 # Single spec
 cd apps/webapp && pnpm exec playwright test --config=tests/e2e/playwright.config.ts specs/upstream/markdown-editor.spec.ts
 
-# Repository-aware tagged subsets
-cd apps/webapp && pnpm e2e:upstream
-cd apps/webapp && pnpm e2e:downstream
+# Tagged subsets
+cd apps/webapp && pnpm e2e:main        # main flows, every pull request
+cd apps/webapp && pnpm e2e:downstream  # full fork suite, nightly and after a merge
+cd apps/webapp && pnpm e2e:upstream    # template-owned flows
 ```
 
 ## Folder conventions
@@ -33,11 +34,17 @@ Filter by tag: `--grep @upstream`, `--grep @markdown`, etc.
 
 Playwright never runs in the local hooks, because it needs a live backend. `.husky/pre-push` runs no tests at all for a branch push — the pull request's CI covers it. It runs every workspace's `typecheck` and suites only when the push updates `master` (see [Local gates](../../AGENTS.md#local-gates)).
 
-GitHub Actions owns E2E. `.github/workflows/e2e.yml` runs for pull requests targeting `master`. It selects the suite from the repository: the template repository runs `@upstream`, and forks and other repositories run `@downstream`. The discovery step skips the job when the selected suite directory has no spec files.
+GitHub Actions owns E2E. `.github/workflows/e2e.yml` runs a pull-request run, a nightly run, a manual `workflow_dispatch` run, and a run on every push to `master`.
+
+- A pull request targeting `master` runs the `@main` tag: the main flows a user performs to get work done. It is 26 tests, so the gate stays fast.
+- The nightly run, the manual run, and the push to `master` run the full `@downstream` tag, so detail coverage still gets checked.
+- The template repository runs `@upstream` in every case.
+
+A superseded run is cancelled for the same ref, so a pull request that receives several pushes runs only the newest selection. The discovery step skips the job when the selected folder has no spec files.
 
 CI starts the open-source Convex backend in an ephemeral Docker container, deploys this repository's backend functions to it, and enables E2E seeding there. No hosted Convex URL or repository secret is required.
 
-To run the downstream suite locally: `cd apps/webapp && pnpm e2e:downstream`.
+To run either suite locally: `cd apps/webapp && pnpm e2e:main` or `cd apps/webapp && pnpm e2e:downstream`.
 
 ## Builtin agent sidebar regression
 
@@ -49,11 +56,11 @@ Run the focused Chromium cases with:
 pnpm --dir apps/webapp exec playwright test --config=tests/e2e/playwright.config.ts specs/downstream/agent-sidebar.spec.ts --project=chromium
 ```
 
-The E2E workflow runs every downstream spec for pull requests targeting `master` in a disposable self-hosted Convex deployment. This spec is thus discovered by the existing `e2e:downstream` step.
+The E2E workflow runs every downstream spec for pull requests targeting `master` in a disposable self-hosted Convex deployment. The `trio` case of this spec runs in the pull-request `@main` gate. The `duo` and `solo` cases run in the nightly `@downstream` suite.
 
 For a local run, the backend reached by `getConvexUrl()` must match `NEXT_PUBLIC_CONVEX_URL` used by the webapp. Anonymous signup must be allowed by that local backend. If signup is disabled, set `E2E_SEEDING_ENABLED` only on a disposable test deployment; never enable it on production. A local Convex instance advertising a loopback `http` origin (for example `pnpm local`) allows anonymous login without `E2E_SEEDING_ENABLED`; hosted dev still needs it. Admin specs still require `E2E_SEEDING_ENABLED` on every deployment, because the promote mutation is gated by it. The focused sidebar test itself does not need seeding because it uses anonymous authentication and creates its own room. Keep the browser and backend isolated from an existing development session when using the disposable Docker recipe in [the E2E workflow](../../.github/workflows/e2e.yml).
 
-If Playwright finds zero matching tests for a selected suite (e.g. a fork with no `@downstream` specs yet), the CI run is an intentional skip rather than a failure — add at least one downstream spec in `specs/downstream/` when a fork's flows need coverage. The workflow implementation for this skip behavior lands in a subsequent slice.
+The tagged suite scripts pass `--pass-with-no-tests`, so a repository with no `@main` or `@downstream` tests passes instead of failing. Add at least one downstream spec in `specs/downstream/` when a fork's flows need coverage.
 
 `pnpm e2e` remains the explicit full, unfiltered suite for manual compatibility checks on any checkout.
 
