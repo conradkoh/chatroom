@@ -5,8 +5,12 @@
  *
  * Callers are team-switch flows (open question 2). The `agent.exited`
  * lifecycle fact no longer triggers a release — see `onAgentExited` (R1/R2).
+ *
+ * Both team-switch reroute paths keep `chatroom_activeTaskHeaders` equal to the
+ * patched task row, because `updateTeam` reroutes work without a daemon nudge.
  */
 
+import { syncActiveTaskHeader } from './active-task-header';
 import { transitionTask } from './transition-task';
 import { writeTaskStatusSignals } from './write-task-status-signals';
 import type { Id } from '../../../../convex/_generated/dataModel';
@@ -41,7 +45,10 @@ export async function transitionInFlightTasksToPending(
     overrides?: Parameters<typeof transitionTask>[4];
     /** Bind writes to a preflight-validated set (team switch). */
     validatedTaskIds?: ReadonlySet<Id<'chatroom_tasks'>> | undefined;
-    /** Suppress the daemon `TaskUpdated` nudge (team switch). */
+    /**
+     * Suppress the daemon `TaskUpdated` nudge (team switch). The
+     * `chatroom_activeTaskHeaders` projection still follows the task row.
+     */
     skipWorkspaceTaskInbox?: boolean | undefined;
   }
 ): Promise<number> {
@@ -112,9 +119,13 @@ export async function reassignInFlightTasksOnTeamSwitch(
       assignedTo: entryPoint,
       updatedAt: Date.now(),
     });
-    // The switch must not nudge the daemon; keep the timeline signal only.
     const reassignedTask = await ctx.db.get('chatroom_tasks', task._id);
     if (reassignedTask) {
+      // This path bypasses transitionTask, so it must sync the projection
+      // itself. Without it the header still names the departed role and the
+      // room loses the stuck verdict.
+      await syncActiveTaskHeader(ctx, reassignedTask);
+      // The switch must not nudge the daemon; keep the timeline signal only.
       await writeTaskStatusSignals(ctx, reassignedTask);
     }
     reassigned++;

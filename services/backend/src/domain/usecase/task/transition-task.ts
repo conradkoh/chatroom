@@ -27,6 +27,7 @@
  * instead of a backend ensure-agent handler.
  */
 
+import { syncActiveTaskHeader } from './active-task-header';
 import { maybePromoteNextQueuedTask } from './maybe-promote-next-queued-task';
 import { adjustTaskCountsForTransition } from './task-counts';
 import { writeTaskStatusSignals } from './write-task-status-signals';
@@ -88,8 +89,9 @@ export interface TransitionTaskOptions {
 
   /**
    * When true, skips the workspace task-inbox `TaskUpdated` nudge. The FSM
-   * transition and timeline/count signals still run. Used by a team switch so
-   * rerouting a task cannot itself wake a daemon.
+   * transition, the `chatroom_activeTaskHeaders` projection sync, and the
+   * timeline/count signals still run. Used by a team switch so rerouting a task
+   * cannot itself wake a daemon.
    */
   skipWorkspaceTaskInbox?: boolean | undefined;
 }
@@ -131,6 +133,12 @@ export async function transitionTask(
   // 1a. Write timeline task-status signal for live cursor subscription
   const transitionedTask = await ctx.db.get('chatroom_tasks', taskId);
   if (transitionedTask) {
+    // The projection must equal the task row on every transition, including the
+    // team-switch transitions that suppress the daemon nudge. This keeps the
+    // sync off the flag, so a future caller cannot silently break the invariant.
+    // On the nudge path writeWorkspaceTaskInboxEvent syncs again; that call is a
+    // read-only no-op because syncActiveTaskHeader suppresses unchanged rows.
+    await syncActiveTaskHeader(ctx, transitionedTask);
     if (!options?.skipWorkspaceTaskInbox) {
       await writeWorkspaceTaskInboxEvent(
         ctx,
