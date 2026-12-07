@@ -18,7 +18,8 @@ export default defineConfig({
   /* Fail the build on CI if you accidentally left test.only in the source code. */
   forbidOnly: !!process.env.CI,
   /* Retry once on CI only. A serial group re-runs its whole chain on a retry, so a
-     second retry turned one flaky test into about 90 s of extra run time. */
+     second retry turned one flaky test into about 90 s of extra run time. Serial groups
+     still multiply the cost; drop `mode: 'serial'` where the tests share no state. */
   retries: process.env.CI ? 1 : 0,
   /* Opt out of parallel tests on CI. */
   workers: process.env.CI ? 1 : undefined,
