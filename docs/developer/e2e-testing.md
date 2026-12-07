@@ -60,7 +60,7 @@ The E2E workflow runs every downstream spec for pull requests targeting `master`
 
 For a local run, the backend reached by `getConvexUrl()` must match `NEXT_PUBLIC_CONVEX_URL` used by the webapp. Anonymous signup must be allowed by that local backend. If signup is disabled, set `E2E_SEEDING_ENABLED` only on a disposable test deployment; never enable it on production. A local Convex instance advertising a loopback `http` origin (for example `pnpm local`) allows anonymous login without `E2E_SEEDING_ENABLED`; hosted dev still needs it. Admin specs still require `E2E_SEEDING_ENABLED` on every deployment, because the promote mutation is gated by it. The focused sidebar test itself does not need seeding because it uses anonymous authentication and creates its own room. Keep the browser and backend isolated from an existing development session when using the disposable Docker recipe in [the E2E workflow](../../.github/workflows/e2e.yml).
 
-The tagged suite scripts pass `--pass-with-no-tests`, so a repository with no `@main` or `@downstream` tests passes instead of failing. Add at least one downstream spec in `specs/downstream/` when a fork's flows need coverage.
+`e2e:main` fails when no test carries `@main`, so a fork with downstream specs must tag at least one main flow. Add the tag to the test you want the pull-request gate to run. A repository with no downstream specs never reaches the gate, because the discovery step skips the job. `e2e:upstream` and `e2e:downstream` keep `--pass-with-no-tests`.
 
 `pnpm e2e` remains the explicit full, unfiltered suite for manual compatibility checks on any checkout.
 

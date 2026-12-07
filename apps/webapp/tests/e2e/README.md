@@ -104,7 +104,7 @@ cd apps/webapp && pnpm exec playwright test --config=tests/e2e/playwright.config
 cd apps/webapp && pnpm exec playwright test --config=tests/e2e/playwright.config.ts --grep @admin
 ```
 
-`TAG_MAIN` (`@main`) — the main flows every pull request must guard. Put it on the test, beside the describe tag, so a matrix loop keeps only its selected case in the gate:
+`TAG_MAIN` (`@main`) — the main flows every pull request must guard. Put it on the test, beside the describe tag, so a matrix loop keeps only its selected case in the gate. A fork with downstream specs must tag at least one test `@main`, because `pnpm e2e:main` fails when the tag selects no test:
 
 ```typescript
 test('opens the viewer and copies the citation', { tag: [TAG_MAIN] }, async ({ page }) => {
