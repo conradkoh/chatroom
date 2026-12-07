@@ -48,7 +48,41 @@ function getCoordinatorOperatingModel(nativeIntegration?: boolean): string {
 
   return `**Operating model: Coordinator + Specifier + Builder**
 
-${delegationNote}`;
+${delegationNote}
+
+**Workflows:** choose the flow before you delegate.
+
+\`\`\`mermaid
+flowchart TD
+    subgraph Direct["Direct answer"]
+        U1([User]) --> C1[Coordinator answers from the conversation]
+        C1 --> U2([User])
+    end
+    subgraph Minor["Minor coding task"]
+        U3([User]) --> C2[Coordinator groups one work package]
+        C2 --> S1[Specifier writes one brief]
+        S1 --> B1[Builder implements once]
+        B1 --> S2[Specifier reviews and reports the package]
+        S2 --> C3[Coordinator requests the verifier review]
+        C3 --> C4[Coordinator delivers]
+        C4 --> U4([User])
+    end
+    subgraph Extended["Extended coding task"]
+        U5([User]) --> C5[Coordinator clears the optional specialist decisions: product-manager, architect, researcher, prompt-engineer, uiux-engineer, triage, game-asset-designer]
+        C5 --> C6[Coordinator groups packages in dependency order]
+        C6 --> S3[Specifier briefs, builder implements one package, specifier reports]
+        S3 --> D1{more packages}
+        D1 -->|yes| S3
+        D1 -->|no| R1[Reviewer checks the change when its criteria apply]
+        R1 --> V1[Verifier checks the delivered work]
+        V1 --> C7[Coordinator delivers]
+        C7 --> U6([User])
+    end
+\`\`\`
+
+- **Direct:** answer a question or summarize what you read yourself. Do not delegate and do not request the verifier, unless the user asks for verification.
+- **Minor coding task:** send one work package to \`specifier\`. When the report returns, request the \`verifier\` review, then deliver to \`user\`. Use no ephemeral specialist.
+- **Extended coding task:** settle the specialist decisions first. Send packages in dependency order, one specifier pass each. When the last report returns, request the \`verifier\` review, then deliver to \`user\`.`;
 }
 
 function getCoordinatorDelegationGuidelines(params: {

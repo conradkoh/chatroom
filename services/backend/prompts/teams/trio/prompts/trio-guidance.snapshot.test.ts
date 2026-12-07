@@ -52,7 +52,7 @@ describe('trio role guidance', () => {
     expect(guidance).toContain('**single point of contact**');
     expect(guidance).toContain('**A brief selects; it does not author.**');
     expect(guidance).not.toContain('## Session model');
-    expect(guidance).not.toContain('```mermaid');
+    expect(guidance.match(/```mermaid/g)).toHaveLength(1);
     expect(guidance).toContain('before any specifier delegation');
     expect(guidance).not.toContain('before any builder delegation');
     expect(guidance).toContain('**Product manager before scoping a new ambiguous feature:**');
@@ -182,6 +182,72 @@ describe('trio role guidance', () => {
     expect(guidance.startsWith(' ')).toBe(false);
     expect(guidance.startsWith('\n')).toBe(false);
     expect(guidance).not.toContain('(including to `user`)');
+  });
+});
+
+/**
+ * Workflow diagram in the coordinator guidance. Each subgraph is sliced out of
+ * the rendered prompt, so a direct flow that gained a verifier node fails here.
+ */
+function workflowSubgraph(guidance: string, label: 'Direct' | 'Minor' | 'Extended'): string {
+  const match = new RegExp(`subgraph ${label}\\["[^"]*"\\]([\\s\\S]*?)\\n\\s*end`).exec(guidance);
+  if (!match?.[1]) throw new Error(`no ${label} subgraph in the coordinator guidance`);
+  return match[1];
+}
+
+describe('trio coordinator workflow diagram', () => {
+  const guidance = getGuidance('coordinator', false);
+
+  test('renders one mermaid diagram with the three workflows', () => {
+    expect(guidance).toContain('subgraph Direct');
+    expect(guidance).toContain('subgraph Minor');
+    expect(guidance).toContain('subgraph Extended');
+    expect(guidance).toContain('Coordinator requests the verifier review');
+    expect(guidance).toContain('Verifier checks the delivered work');
+  });
+
+  test('the direct flow answers without a verifier', () => {
+    const direct = workflowSubgraph(guidance, 'Direct');
+
+    expect(direct).not.toMatch(/verifier/i);
+    expect(direct).toContain('Coordinator answers from the conversation');
+  });
+
+  test('the minor flow makes one specifier brief and one builder pass, then verifies', () => {
+    const minor = workflowSubgraph(guidance, 'Minor');
+
+    expect(minor.match(/Specifier writes one brief/g)).toHaveLength(1);
+    expect(minor.match(/Builder implements once/g)).toHaveLength(1);
+    expect(minor.match(/[Vv]erifier/g)).toHaveLength(1);
+    expect(minor.indexOf('Coordinator requests the verifier review')).toBeGreaterThan(
+      minor.indexOf('Builder implements once')
+    );
+    expect(minor.indexOf('Coordinator requests the verifier review')).toBeLessThan(
+      minor.indexOf('U4([User])')
+    );
+  });
+
+  test('the extended flow clears every specialist, then reviews and verifies', () => {
+    const extended = workflowSubgraph(guidance, 'Extended');
+
+    for (const role of [
+      'product-manager',
+      'architect',
+      'researcher',
+      'prompt-engineer',
+      'uiux-engineer',
+      'triage',
+      'game-asset-designer',
+      'Reviewer',
+    ]) {
+      expect(extended).toContain(role);
+    }
+    expect(extended.indexOf('Verifier checks the delivered work')).toBeGreaterThan(
+      extended.indexOf('Reviewer checks the change')
+    );
+    expect(extended.indexOf('Verifier checks the delivered work')).toBeLessThan(
+      extended.indexOf('U6([User])')
+    );
   });
 });
 
