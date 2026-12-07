@@ -100,6 +100,13 @@ describe('trio role guidance', () => {
     expect(guidance).toContain('**Plans are optional and only `architect` writes one.**');
     expect(guidance).not.toContain('**No plan by default.**');
     expect(guidance).toContain('Plan: required');
+    expect(guidance).toContain(
+      'Use no optional specialist: no `product-manager`, `architect`, `researcher`, `prompt-engineer`, `uiux-engineer`, `triage`, `game-asset-designer`, or `reviewer`.'
+    );
+    expect(guidance).not.toContain('Use no ephemeral specialist');
+    expect(guidance).toContain(
+      'In an extended coding task, hand off to `reviewer` before delivery when its criteria apply'
+    );
     expect(guidance).toContain('exactly one builder pass');
     expect(guidance).toContain('`## Plan phases`');
     expect(guidance).toContain('after 2 failed rework deliveries on a package');
@@ -190,7 +197,7 @@ describe('trio role guidance', () => {
  * the rendered prompt, so a direct flow that gained a verifier node fails here.
  */
 function workflowSubgraph(guidance: string, label: 'Direct' | 'Minor' | 'Extended'): string {
-  const match = new RegExp(`subgraph ${label}\\["[^"]*"\\]([\\s\\S]*?)\\n\\s*end`).exec(guidance);
+  const match = new RegExp(`subgraph ${label}\\b([\\s\\S]*?)\\n\\s*end`).exec(guidance);
   if (!match?.[1]) throw new Error(`no ${label} subgraph in the coordinator guidance`);
   return match[1];
 }
@@ -238,10 +245,10 @@ describe('trio coordinator workflow diagram', () => {
       'uiux-engineer',
       'triage',
       'game-asset-designer',
-      'Reviewer',
     ]) {
       expect(extended).toContain(role);
     }
+    expect(extended).toMatch(/reviewer/i);
     expect(extended.indexOf('Verifier checks the delivered work')).toBeGreaterThan(
       extended.indexOf('Reviewer checks the change')
     );
