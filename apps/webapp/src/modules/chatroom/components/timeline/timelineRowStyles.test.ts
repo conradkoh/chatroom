@@ -282,18 +282,23 @@ describe('TIMELINE_PLAN_CONTROL', () => {
 
 describe('getSenderClasses', () => {
   const BASE = 'font-bold text-[10px] uppercase tracking-wide';
+  const ENTRY_POINT_ROLES = ['coordinator', 'planner', 'solo'];
 
-  it('gives the coordinator role name its own coordination classes', () => {
-    expect(getSenderClasses('coordinator')).toBe(`${BASE} text-chatroom-status-coordination`);
-  });
+  it.each(ENTRY_POINT_ROLES)(
+    'gives the %s entry-point role name the coordination classes',
+    (role) => {
+      expect(getSenderClasses(role)).toBe(`${BASE} text-chatroom-status-coordination`);
+    }
+  );
 
-  it('matches the coordinator role name case-insensitively', () => {
-    expect(getSenderClasses('Coordinator')).toBe(getSenderClasses('coordinator'));
-    expect(getSenderClasses('COORDINATOR')).toBe(getSenderClasses('coordinator'));
-  });
+  it.each(['Coordinator', 'PLANNER', 'Solo'])(
+    'matches the %s entry-point role name case-insensitively',
+    (role) => {
+      expect(getSenderClasses(role)).toBe(`${BASE} text-chatroom-status-coordination`);
+    }
+  );
 
   it.each([
-    'planner',
     'builder',
     'specifier',
     'reviewer',
@@ -301,6 +306,10 @@ describe('getSenderClasses', () => {
     'triage',
     'architect',
     'uiux-engineer',
+    'product-manager',
+    'researcher',
+    'prompt-engineer',
+    'game-asset-designer',
   ])('keeps %s on the informational blue token', (role) => {
     expect(getSenderClasses(role)).toBe(`${BASE} text-chatroom-status-info`);
     expect(getSenderClasses(role)).not.toContain('text-chatroom-status-coordination');
@@ -312,7 +321,7 @@ describe('getSenderClasses', () => {
     expect(getSenderClasses('system')).toBe(`${BASE} text-chatroom-status-warning`);
   });
 
-  it('uses no hard-coded colour for the coordinator label', () => {
-    expect(getSenderClasses('coordinator')).not.toMatch(HARD_CODED_COLOUR);
+  it.each(ENTRY_POINT_ROLES)('uses no hard-coded colour for the %s label', (role) => {
+    expect(getSenderClasses(role)).not.toMatch(HARD_CODED_COLOUR);
   });
 });
