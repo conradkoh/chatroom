@@ -9,6 +9,12 @@ on:
   push:
     branches:
       - master
+    # A documentation-only merge needs no suite. The pull-request run has no path
+    # filter, so every code change is still checked before it merges.
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'memory/**'
   schedule:
     - cron: '0 3 * * *'
   workflow_dispatch:
