@@ -67,12 +67,16 @@ export function getWebappBaseUrl(): string {
 
 type EnvValues = Record<string, string | undefined>;
 
-/** Raw inputs that decide which Convex deployment the E2E runner and `pnpm dev` reach. */
-export type ConvexUrlInput = {
+/** Raw inputs that decide which Convex deployment `pnpm dev` reaches. */
+export type LocalDeploymentInput = {
   processEnv: EnvValues;
-  webappEnvText: string;
   backendEnvText: string;
   localConfigText: string | undefined;
+};
+
+/** Raw inputs that decide which Convex URL the E2E runner and seeding clients use. */
+export type ConvexUrlInput = LocalDeploymentInput & {
+  webappEnvText: string;
 };
 
 /** A local Convex deployment target. `url` is absent when the recorded port is unknown. */
@@ -110,11 +114,9 @@ function recordedLocalPort(configText: string | undefined): number | undefined {
  * services/backend/.env.local. The URL comes from the recorded API port, then from a loopback
  * URL in the backend environment.
  */
-export function resolveLocalDeployment(input: {
-  processEnv: EnvValues;
-  backendEnvText: string;
-  localConfigText: string | undefined;
-}): LocalDevDeployment | undefined {
+export function resolveLocalDeployment(
+  input: LocalDeploymentInput
+): LocalDevDeployment | undefined {
   const backendEnv = parseEnvContent(input.backendEnvText);
   const deployment = firstNonEmpty(
     input.processEnv.CONVEX_DEPLOYMENT,
