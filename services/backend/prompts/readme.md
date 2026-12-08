@@ -6,22 +6,69 @@ Agent prompt generation system.
 
 ```
 prompts/
-├── types/              # Shared types
-│   └── cli.ts          # CLI command generator types
-├── cli/                # CLI command generators
-│   ├── get-next-task/
-│   │   └── command.ts  # Command generator
-│   ├── handoff/
-│   │   └── command.ts  # Command generator
-│   └── notify-user/
-│       └── command.ts  # Command generator
+├── types/              # Shared types (selector context, prompt sections, CLI types)
+├── sections/           # Shared prompt sections
+├── cli/                # CLI command generators, sections, role guidance, and handoffs
 ├── base/               # Base prompts (shared by all teams)
-│   └── shared/         # Shared utilities
-├── teams/              # Team-specific customizations
-│   ├── duo/            # Duo team (planner + builder)
-│   └── solo/           # Solo team
-└── generator.ts        # Prompt generator
+├── policies/           # Platform policy text (security, design, performance)
+├── native/             # Native harness prompt assembly
+├── utils/              # Shared prompt utilities
+├── task-delivery/      # Task delivery assembly and handoff target output
+├── teams/              # Team-owned prompts, handoff contracts, and the dispatch registry
+│   ├── registry.ts     # The only team dispatch table
+│   ├── legacy-team-composition.ts
+│   ├── duo/
+│   ├── solo/
+│   ├── trio/
+│   ├── trio-v2/
+│   └── custom/
+└── generator.ts        # Prompt composers
 ```
+
+## Prompt text ownership
+
+Every prompt file belongs to one of three text classes.
+
+| Class                       | Definition                                                                             | Files                                                                                                                                                                                                                                                                                                  |
+| --------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Independent text            | Same bytes for every team, role, and harness. Names no builtin role or preset.         | `sections/writing-standard.ts`, `sections/session-vs-chatroom-task.ts`, `policies/*`, `base/shared/token-activity-note.ts`                                                                                                                                                                             |
+| Shared contextual rendering | One renderer outside the team folders that produces different bytes from caller input. | `sections/*` except the two independent files, `cli/sections/*`, `cli/roles/*`, `cli/handoff/*`, `cli/handoff-templates/*`, `base/shared/getting-started-content.ts`, `base/webapp/*`, `native/*`, `utils/*`, `task-delivery/*`, `attachments/*`, `config/*`, `review-guidelines/*`, `agentic-query/*` |
+| Team-owned text             | Fixed prose that one preset team owns. Reached only through `teams/registry.ts`.       | `teams/<preset>/prompts/*`, `teams/<preset>/handoff-templates/*`                                                                                                                                                                                                                                       |
+
+Each preset team declares its own module object in `teams/<preset>/prompts/module.ts`. The object satisfies `TeamPromptModule<T>` from `teams/registry.ts`. It supplies `teamId`, `roleIdentity`, `getRoleGuidance`, and `getTeamContext`. `TEAM_PROMPT_MODULES` is the only dispatch table. `teams/team-prompt-module.typecheck.ts` proves the compiler rejects a missing member or a wrong preset key.
+
+## Invariant sections
+
+The independent text below must stay byte-identical for every preset team and every authored role.
+
+- `sections/writing-standard.ts` — `WRITING_STANDARD`.
+- `sections/session-vs-chatroom-task.ts` — `getSessionVsChatroomTaskSection()`.
+- `policies/design.ts`, `policies/security.ts`, `policies/performance.ts`.
+- `base/shared/token-activity-note.ts` — `getTokenActivityInProgressNote()` and `getNativeTokenActivityInProgressNote()`.
+- `generator.ts` — `generateGeneralInstructions()`.
+
+`team-agent-agnostic-prompts.test.ts` proves the property. It renders every preset and role pair through the real composers. It fails when one row drifts, or when a builtin role, preset key, or preset display name enters an independent section. `teams/test-agent-enumeration.ts` supplies the roster matrix.
+
+## Role-aware scope
+
+These files render bytes that change with the caller, so they are not independent text.
+
+- `sections/role-identity.ts`, `sections/team-context.ts`, `sections/role-guidance.ts`, `sections/getting-started.ts`, `sections/classification-guide.ts`, `sections/handoff-options.ts`, `sections/next-step.ts`, `sections/commands-reference.ts`, `sections/glossary.ts`, `sections/activated-skills.ts`.
+- `cli/sections/*` — shared entry-point mechanics that read the role, the team, and the command surface.
+- `cli/roles/*` — role guidance and handoff bodies for builtin roles outside a preset team.
+- `native/*`, `task-delivery/*`, `attachments/*`, `review-guidelines/*`, and `base/shared/getting-started-content.ts`.
+
+`selector-context.ts` builds the context. `generator.ts` composes the result.
+
+## Legacy scope
+
+These files keep a compatibility path for rooms outside the preset teams.
+
+- `teams/custom/prompts/role-identity.ts` — frozen identity catalogue for unknown teams and for roles outside a preset's membership.
+- `role-identity-fallback.ts` — custom `tester`, ephemeral, retired, and generic identities.
+- `teams/legacy-team-composition.ts` — roster-derived composition for Duo, Solo, and the legacy planner. It still labels a Solo roster that names specialists as a Duo team. The correction is deferred.
+- `cli/roles/planner.ts` — the legacy delegating and self-implementing planner guidance. It reaches the four team-owned workflow leaves and the composition helper only through `teams/registry.ts`.
+- `cli/roles/fromContext.ts` — the solo base-guidance mapping for those rooms.
 
 ## Command Generators
 
