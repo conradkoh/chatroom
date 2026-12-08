@@ -482,6 +482,8 @@ chatroom handoff --chatroom-id="audit" --role="architect" --next-role="triage"
       const text = prompt?.text ?? '';
       expect(text.split('new-session="false"').length - 1, label).toBe(1);
       expect(text, label).not.toContain("The **latest page** is the user's current request");
+      expect(text, label).toContain('select the start page of the current context');
+      expect(text, label).not.toContain("If the user's last message was terse");
 
       const template = renderedTemplateText(input, teamId, entryRole, 'verifier');
       expect(template, `${label} → verifier`).toContain('## User message id');
