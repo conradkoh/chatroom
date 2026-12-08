@@ -42,6 +42,21 @@ function backendFailing(error: Error) {
   return { backend, query };
 }
 
+/** Fails the first query, then returns `window` on every later call. */
+function backendFailingOnce(error: Error, window: unknown) {
+  let calls = 0;
+  const query = vi.fn((_endpoint: unknown, _args: unknown) => {
+    calls += 1;
+    return calls === 1 ? Effect.fail(error) : Effect.succeed(window);
+  });
+  const backend = {
+    query,
+    mutation: () => Effect.succeed(undefined),
+    action: () => Effect.succeed(undefined),
+  } as unknown as BackendServiceShape;
+  return { backend, query };
+}
+
 const WINDOW = {
   pages: [
     {
@@ -123,7 +138,49 @@ describe('resolvePageRange', () => {
       pageId: PAGE_ID,
       before: 2,
       after: 3,
+      includeNewSessionMarkers: true,
     });
+  });
+
+  test('retries without the marker flag when an older backend rejects it', async () => {
+    const { backend, query } = backendFailingOnce(
+      new Error(
+        'ArgumentValidationError: Object contains extra field `includeNewSessionMarkers` that is not in the validator.'
+      ),
+      WINDOW
+    );
+
+    const window = await Effect.runPromise(
+      resolvePageRange(backend, {
+        sessionId: 'sess123',
+        chatroomId: CHATROOM_ID,
+        pageId: undefined,
+        before: 2,
+        after: 3,
+      })
+    );
+
+    expect(window).toEqual(WINDOW);
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(query.mock.calls[0]?.[1]).toMatchObject({ includeNewSessionMarkers: true });
+    expect(query.mock.calls[1]?.[1]).not.toHaveProperty('includeNewSessionMarkers');
+  });
+
+  test('does not retry a failure that is not an unknown marker argument', async () => {
+    const { backend, query } = backendFailing(new Error('network down'));
+
+    const exit = await Effect.runPromiseExit(
+      resolvePageRange(backend, {
+        sessionId: 'sess123',
+        chatroomId: CHATROOM_ID,
+        pageId: undefined,
+        before: 0,
+        after: 0,
+      })
+    );
+
+    expect(extractError(exit)).toMatchObject({ _tag: 'QueryFailed' });
+    expect(query).toHaveBeenCalledTimes(1);
   });
 
   test('returns PageNotFound when the server falls back to a different page', async () => {

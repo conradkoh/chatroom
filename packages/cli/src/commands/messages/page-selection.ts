@@ -97,28 +97,49 @@ function getPageErrorCode(cause: Error): 'INVALID_PAGE' | 'INVALID_MESSAGE' | un
 }
 
 /**
- * Calls `api.conversation.listPages` once and verifies that a requested page
- * still resolves to itself. A deleted page falls back to the latest page on
- * the server, so the id comparison turns that silent fallback into
- * `PageNotFound`.
+ * True when Convex rejected `includeNewSessionMarkers` because the backend's
+ * `conversation.listPages` validator has no such argument — a backend older
+ * than this CLI. The same fallback pattern guards `senderAgent` and `modelCounts`.
+ */
+function isUnknownMarkerArgError(cause: Error): boolean {
+  return (
+    cause.message.includes('includeNewSessionMarkers') &&
+    /extra field|not in the validator|ArgumentValidationError/.test(cause.message)
+  );
+}
+
+/**
+ * Calls `api.conversation.listPages` and verifies that a requested page still
+ * resolves to itself. A deleted page falls back to the latest page on the
+ * server, so the id comparison turns that silent fallback into `PageNotFound`.
  *
- * Both history commands always request the New Session markers.
+ * Both history commands always request the New Session markers. An older backend
+ * rejects the unknown argument before its handler runs, so the retry adds no
+ * side effect and the command prints no marker instead of failing.
  */
 export const resolvePageRange = (
   backend: BackendServiceShape,
   args: { sessionId: string; chatroomId: string } & PageSelection
-): Effect.Effect<PageWindow, PageSelectionError> =>
-  Effect.gen(function* () {
+): Effect.Effect<PageWindow, PageSelectionError> => {
+  const windowArgs = {
+    sessionId: args.sessionId,
+    chatroomId: args.chatroomId as Id<'chatroom_rooms'>,
+    pageId: args.pageId as Id<'chatroom_messages'> | undefined,
+    before: args.before,
+    after: args.after,
+  };
+  return Effect.gen(function* () {
     const window = yield* backend
       .query<PageWindow>(api.conversation.listPages, {
-        sessionId: args.sessionId,
-        chatroomId: args.chatroomId as Id<'chatroom_rooms'>,
-        pageId: args.pageId as Id<'chatroom_messages'> | undefined,
-        before: args.before,
-        after: args.after,
+        ...windowArgs,
         includeNewSessionMarkers: true,
       })
-      .pipe(Effect.mapError((cause) => mapPageQueryError(cause, args.pageId)));
+      .pipe(
+        Effect.catchIf(isUnknownMarkerArgError, () =>
+          backend.query<PageWindow>(api.conversation.listPages, windowArgs)
+        ),
+        Effect.mapError((cause) => mapPageQueryError(cause, args.pageId))
+      );
 
     if (args.pageId !== undefined && window.selectedPageId !== args.pageId) {
       return yield* Effect.fail<PageSelectionError>({
@@ -129,6 +150,7 @@ export const resolvePageRange = (
 
     return window;
   });
+};
 
 /** One line per error, naming the command to run next. */
 // fallow-ignore-next-line complexity
