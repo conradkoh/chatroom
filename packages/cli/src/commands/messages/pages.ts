@@ -57,6 +57,7 @@ export const listPagesEffect = (chatroomId: string, options: ListPagesOptions) =
       const lines = [`📄 Pages in chatroom ${chatroomId} (${window.pages.length} shown)`];
       for (const page of window.pages) {
         const tags: string[] = [];
+        if (page.startsNewSession === true) tags.push('[new-session]');
         if (page.endExclusive === null) tags.push('[latest]');
         if (page.pageId === window.selectedPageId) tags.push('[selected]');
         const suffix = tags.length > 0 ? `  ${tags.join('  ')}` : '';

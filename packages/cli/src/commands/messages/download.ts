@@ -85,6 +85,8 @@ function clampMaxMessages(raw: string | undefined): number {
 interface Collected {
   message: Message;
   pageId: string;
+  /** True only for the message that starts a marker page. */
+  startsNewSession: boolean;
 }
 
 interface PageSummary {
@@ -93,6 +95,7 @@ interface PageSummary {
   endExclusive: string | null;
   messageCount: number;
   complete: boolean;
+  startsNewSession: boolean;
 }
 
 interface FetchResult {
@@ -159,7 +162,11 @@ function fetchWindowPages(
             truncated = true;
             break;
           }
-          collected.push({ message, pageId: page.pageId });
+          collected.push({
+            message,
+            pageId: page.pageId,
+            startsNewSession: message._id === page.pageId && page.startsNewSession === true,
+          });
           messageCount += 1;
         }
 
@@ -177,6 +184,7 @@ function fetchWindowPages(
         endExclusive: page.endExclusive === null ? null : new Date(page.endExclusive).toISOString(),
         messageCount,
         complete: pageComplete,
+        startsNewSession: page.startsNewSession === true,
       });
 
       if (truncated) break pageLoop;
@@ -229,12 +237,13 @@ function writeMessageFiles(args: {
 }): Effect.Effect<ManifestEntry[], DownloadMessagesError> {
   return Effect.gen(function* () {
     const entries: ManifestEntry[] = [];
-    for (const { message, pageId } of args.collected) {
+    for (const { message, pageId, startsNewSession } of args.collected) {
       const file = messageFilename(message);
       const content = serializeMessage(message, {
         profile: 'linear',
         chatroomId: args.chatroomId,
         role: args.role,
+        startsNewSession,
       });
       const filePath = nodePath.join(args.outputDir, file);
       yield* args.fs.writeFile(filePath, content).pipe(

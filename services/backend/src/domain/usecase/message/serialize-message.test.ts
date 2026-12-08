@@ -191,6 +191,52 @@ describe('linear header sender snapshot', () => {
   });
 });
 
+describe('linear new-session marker', () => {
+  it('appends new-session to the header when the page starts a new session', () => {
+    expect(serializeMessage(notice, { profile: 'linear', startsNewSession: true })).toBe(
+      '1970-01-01T00:00:00.000Z | builder → user | new-session\n\nHeads up'
+    );
+  });
+
+  it('leaves the header unchanged when the marker is false or absent', () => {
+    const expected = '1970-01-01T00:00:00.000Z | builder → user\n\nHeads up';
+    expect(serializeMessage(notice, { profile: 'linear', startsNewSession: false })).toBe(expected);
+    expect(serializeMessage(notice, { profile: 'linear' })).toBe(expected);
+  });
+
+  it('places the marker after the type tag and the sender snapshot', () => {
+    const planWithSnapshot: Message = {
+      _id: 'p2',
+      _creationTime: 0,
+      senderRole: 'specifier',
+      type: 'plan',
+      content: '# Plan',
+      senderAgent: { harness: 'claude-sdk', model: 'm' },
+    };
+    expect(
+      serializeMessage(planWithSnapshot, { profile: 'linear', startsNewSession: true }).split(
+        '\n'
+      )[0]
+    ).toBe(
+      '1970-01-01T00:00:00.000Z | specifier | type=plan | harness=claude-sdk model=m | new-session'
+    );
+  });
+
+  it('never changes the context-xml or task-origin profiles', () => {
+    expect(
+      serializeMessage(notice, {
+        profile: 'context-xml',
+        chatroomId: 'c',
+        role: 'builder',
+        startsNewSession: true,
+      })
+    ).toBe(serializeMessage(notice, { profile: 'context-xml', chatroomId: 'c', role: 'builder' }));
+    expect(serializeMessage(notice, { profile: 'task-origin', startsNewSession: true })).toBe(
+      serializeMessage(notice, { profile: 'task-origin' })
+    );
+  });
+});
+
 describe('linear plan tagging', () => {
   const base: Message = {
     _id: 'p1',

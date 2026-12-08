@@ -101,6 +101,8 @@ function getPageErrorCode(cause: Error): 'INVALID_PAGE' | 'INVALID_MESSAGE' | un
  * still resolves to itself. A deleted page falls back to the latest page on
  * the server, so the id comparison turns that silent fallback into
  * `PageNotFound`.
+ *
+ * Both history commands always request the New Session markers.
  */
 export const resolvePageRange = (
   backend: BackendServiceShape,
@@ -114,6 +116,7 @@ export const resolvePageRange = (
         pageId: args.pageId as Id<'chatroom_messages'> | undefined,
         before: args.before,
         after: args.after,
+        includeNewSessionMarkers: true,
       })
       .pipe(Effect.mapError((cause) => mapPageQueryError(cause, args.pageId)));
 

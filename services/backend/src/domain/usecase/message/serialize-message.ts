@@ -16,6 +16,8 @@ export interface SerializeMessageOptions {
   /** Invocation for backlog command examples (default `chatroom`). */
   cli?: string | undefined;
   indent?: string | undefined;
+  /** Linear only: append ` | new-session` to the header. */
+  startsNewSession?: boolean | undefined;
 }
 
 function attachmentContext(options: SerializeMessageOptions) {
@@ -98,9 +100,11 @@ function isTaggedLinearType(type: Message['type']): boolean {
 
 function serializeLinearMessage(message: Message, options: SerializeMessageOptions): string {
   const target = message.targetRole ? ` → ${message.targetRole}` : '';
-  // Header order: type tag first (intrinsic to the message), then the sender-agent snapshot.
+  // Header order: type tag first (intrinsic to the message), then the sender-agent
+  // snapshot, then the page-level New Session marker.
   const typeTag = isTaggedLinearType(message.type) ? ` | type=${message.type}` : '';
-  const header = `${new Date(message._creationTime).toISOString()} | ${message.senderRole}${target}${typeTag}${linearSenderAgentSuffix(message.senderAgent)}`;
+  const newSessionTag = options.startsNewSession === true ? ' | new-session' : '';
+  const header = `${new Date(message._creationTime).toISOString()} | ${message.senderRole}${target}${typeTag}${linearSenderAgentSuffix(message.senderAgent)}${newSessionTag}`;
   return `${header}\n${linearAttachments(message, options)}\n${message.content}${linearDocumentBlock(message, options)}`;
 }
 
