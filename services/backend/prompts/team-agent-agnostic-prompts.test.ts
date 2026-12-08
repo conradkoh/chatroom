@@ -53,7 +53,10 @@ interface MatrixRow {
   readonly includeEphemeral: boolean;
 }
 
-/** Every preset and role pair under both lifecycle settings: 84 rows on today's metadata. */
+/**
+ * Every preset and role pair under both lifecycle settings. The rows come from shared role
+ * metadata, so the count grows when a roster grows. Do not restate the count here.
+ */
 const MATRIX_ROWS: readonly MatrixRow[] = TEAM_PRESET_IDS.flatMap((teamId) =>
   [true, false].flatMap((includeEphemeral) =>
     getTestTeamAgentRoles(teamId, { includeEphemeral }).map((role) => ({
