@@ -42,6 +42,11 @@
       "cache": false,
       "persistent": true
     },
+    "@workspace/webapp#dev": {
+      "cache": false,
+      "persistent": true,
+      "passThroughEnv": ["NEXT_PUBLIC_CONVEX_URL", "PORT"]
+    },
     "@workspace/backend#dev": {
       "cache": false,
       "persistent": true,
@@ -56,7 +61,14 @@
     "e2e": {
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
-      "cache": false
+      "cache": false,
+      "passThroughEnv": [
+        "NEXT_PUBLIC_CONVEX_URL",
+        "PORT",
+        "CONVEX_DEPLOYMENT",
+        "CONVEX_URL",
+        "VITE_CONVEX_URL"
+      ]
     },
     // Package-specific tasks REPLACE the global task — they do not merge.
     // Always re-declare dependsOn and outputs from the global task when overriding.
