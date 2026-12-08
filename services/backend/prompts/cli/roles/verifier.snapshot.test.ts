@@ -33,9 +33,13 @@ describe('verifier guidance snapshots', () => {
       cli: 'chatroom',
     });
 
-    expect(guidance).toContain("main job is to check whether the user's goal was accomplished");
+    expect(guidance).toContain('main job is to check the coding work');
+    expect(guidance).toContain('whether the change is correct');
     expect(guidance).toContain('judged from chatroom logs');
     expect(guidance).toContain('advisory and read-only');
+    expect(guidance).toContain(
+      'When the user asks you to verify a no-file deliverable, check whether it meets the requirement.'
+    );
     expect(guidance).toContain(
       'you do not produce or change the deliverable yourself, run builds or linters'
     );

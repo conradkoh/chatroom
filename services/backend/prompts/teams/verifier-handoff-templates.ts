@@ -30,8 +30,16 @@ export const VERIFIER_TEST_RULE =
   'runs no test the user did not ask for, and never builds, lints, or edits';
 
 /**
+ * When an entry point requests a verifier review. The gate and every request
+ * template render this sentence, so the trigger has one source.
+ */
+export const VERIFIER_REQUEST_RULE =
+  'Request the `verifier` review for file changes, and for no-file deliverables only when the user asks for verification.';
+
+/**
  * Deliverable types a verifier request names. Mixed work names several,
- * comma-separated. Pure conversation has no deliverable and is never requested.
+ * comma-separated. A task that changes no file is requested only when the user
+ * asks for verification.
  */
 export const VERIFIER_DELIVERABLE_TYPES = ['code', 'docs', 'review', 'research', 'asset'] as const;
 type VerifierDeliverableType = (typeof VERIFIER_DELIVERABLE_TYPES)[number];
@@ -76,7 +84,7 @@ export function getEntryPointToVerifierHandoffTemplate(query: HandoffTemplateQue
   const exampleCli = getCliInvocation(undefined);
   const entryPoint = query.fromRole;
 
-  return `Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It ${VERIFIER_TEST_RULE}; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. Request this review whenever the task produced a deliverable (code, docs, review, research, or asset). Read each \`coding-standards-audit\` document you cite and check the delivered output against its evidence. A missing, stale, or unverified applicable audit is insufficient evidence for \`${ACHIEVED}\`. A revised audit needs a fresh citation. List each delivery report under \`## Delivery reports\`. The verifier reads each report by id. ${getVerifierBookkeepingRule(exampleCli)}
+  return `Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It ${VERIFIER_TEST_RULE}; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. The verifier is mainly for the coding work. ${VERIFIER_REQUEST_RULE} A no-file deliverable is a review, a research or analysis finding, a summary, or a direct answer. Read each \`coding-standards-audit\` document you cite and check the delivered output against its evidence. A missing, stale, or unverified applicable audit is insufficient evidence for \`${ACHIEVED}\`. A revised audit needs a fresh citation. List each delivery report under \`## Delivery reports\`. The verifier reads each report by id. ${getVerifierBookkeepingRule(exampleCli)}
 
 Record the evidence for each deliverable type you name before this request. Record it in a message or under \`## Delivery reports\`. List any message you quote under Log message ids:
 ${getVerifierDeliverableEvidenceList()}
