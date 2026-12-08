@@ -9,13 +9,12 @@
 import { isEphemeralAgentRole } from '@workspace/shared/domain/agent-role';
 
 import { getTrioV2SharedThreadLine } from './shared-thread';
-import { getCliInvocation } from '../../../cli/command-surface';
+import { buildCmdHelper, getCliInvocation } from '../../../cli/command-surface';
 import { getDocumentReadGuidance } from '../../../cli/document/guidance';
 import { getGroundingPublishGuidance } from '../../../cli/grounding/guidance';
 import { getPlannerGuidanceContext } from '../../../cli/roles/planner-guidance-context';
 import {
   AGENT_PRESENCE_NOTE,
-  buildCmdHelper,
   getHandoffTemplateDiscoveryGuidance,
   getInterRoleHandoffRule,
   getProofOfVerificationSection,
