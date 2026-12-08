@@ -8,13 +8,13 @@
 
 import { cliCommand, getCliInvocation } from '../../../cli/command-surface';
 import { getDocumentPrecedenceLine } from '../../../cli/document/guidance';
+import { USER_REPLY_DECISIONS_HEADING } from '../../../cli/handoff/user-reply-template';
 import type {
   BuiltinTeamRoleHandoffContract,
   HandoffTemplateQuery,
 } from '../../../cli/handoff-templates/contracts';
 import { getFileReferenceGuidanceComment } from '../../../utils/file-reference-guidance';
 import { getDelegationBriefIntro } from '../../../utils/handoff-section-guidance';
-import { USER_REPLY_DECISIONS_HEADING } from '../../../utils/user-reply-template';
 import { getEntryPointToArchitectHandoffTemplate } from '../../architect-handoff-templates';
 import { getEntryPointToGameAssetDesignerHandoffTemplate } from '../../game-asset-designer-handoff-templates';
 import { getEntryPointToProductManagerHandoffTemplate } from '../../product-manager-handoff-templates';

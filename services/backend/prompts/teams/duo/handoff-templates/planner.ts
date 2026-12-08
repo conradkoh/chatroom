@@ -16,8 +16,8 @@ import { getPlannerReviewerCodeTemplate } from './planner-reviewer-code';
 import { getPlannerTriageCodeTemplate } from './planner-triage-code';
 import { getPlannerUiuxEngineerCodeTemplate } from './planner-uiux-engineer-code';
 import { getPlannerVerifierCodeTemplate } from './planner-verifier-code';
+import { getUserReplyTemplate } from '../../../cli/handoff/user-reply-template';
 import { type BuiltinTeamRoleHandoffContract } from '../../../cli/handoff-templates/contracts';
-import { getUserReplyTemplate } from '../../../utils/user-reply-template';
 
 export const duoPlannerHandoffContract = {
   role: 'planner',

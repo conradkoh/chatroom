@@ -15,8 +15,8 @@ import { getCoordinatorSpecifierCodeTemplate } from './coordinator-specifier-cod
 import { getCoordinatorTriageCodeTemplate } from './coordinator-triage-code';
 import { getCoordinatorUiuxEngineerCodeTemplate } from './coordinator-uiux-engineer-code';
 import { getCoordinatorVerifierCodeTemplate } from './coordinator-verifier-code';
+import { getUserReplyTemplate } from '../../../cli/handoff/user-reply-template';
 import { type BuiltinTeamRoleHandoffContract } from '../../../cli/handoff-templates/contracts';
-import { getUserReplyTemplate } from '../../../utils/user-reply-template';
 
 export const trioCoordinatorHandoffContract = {
   role: 'coordinator',

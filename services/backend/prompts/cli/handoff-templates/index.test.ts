@@ -22,8 +22,8 @@ import { getHandoffRecipientVisibilityCallout } from '../../native/handoff-visib
 import { getBuilderPlannerCodeTemplate } from '../../teams/duo/handoff-templates/builder-planner-code';
 import { getPlannerBuilderCodeTemplate } from '../../teams/duo/handoff-templates/planner-builder-code';
 import { getHandoffTemplateTitleLine } from '../../utils/handoff-section-guidance';
-import { getUserReplyTemplate } from '../../utils/user-reply-template';
 import { pairCarriesGroundingReference, getGroundingReferenceBlock } from '../grounding/reference';
+import { getUserReplyTemplate } from '../handoff/user-reply-template';
 
 const duoQuery = (fromRole: string, toRole: string): HandoffTemplateQuery => ({
   teamId: 'duo',

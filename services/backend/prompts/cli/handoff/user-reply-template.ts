@@ -1,4 +1,4 @@
-import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
+import type { HandoffTemplateQuery } from '../handoff-templates/contracts';
 
 /** The heading every user reply carries for important decisions and risks. */
 // fallow-ignore-next-line unused-export

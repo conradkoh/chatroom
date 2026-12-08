@@ -13,6 +13,7 @@ import {
   getGroundingReferenceBlock,
   pairCarriesGroundingReference,
 } from '../../../prompts/cli/grounding/reference';
+import { getUserReplyTemplate } from '../../../prompts/cli/handoff/user-reply-template';
 import {
   getHandoffTemplate,
   listHandoffTemplatePairs,
@@ -21,7 +22,6 @@ import { getHandoffRecipientVisibilityCallout } from '../../../prompts/native/ha
 import { getBuilderPlannerCodeTemplate } from '../../../prompts/teams/duo/handoff-templates/builder-planner-code';
 import { getPlannerBuilderCodeTemplate } from '../../../prompts/teams/duo/handoff-templates/planner-builder-code';
 import { getHandoffTemplateTitleLine } from '../../../prompts/utils/handoff-section-guidance';
-import { getUserReplyTemplate } from '../../../prompts/utils/user-reply-template';
 import {
   handoffTemplateDeliveryParams,
   resolveDeliveredHandoffTemplate,

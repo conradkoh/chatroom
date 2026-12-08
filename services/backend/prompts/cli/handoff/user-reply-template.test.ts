@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { USER_REPLY_DECISIONS_HEADING } from './user-reply-template';
-import { listHandoffTemplatePairs, renderHandoffTemplate } from '../cli/handoff-templates';
+import { listHandoffTemplatePairs, renderHandoffTemplate } from '../handoff-templates';
 
 const replyPairs = [
   ['trio', 'coordinator'],

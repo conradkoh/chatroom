@@ -27,7 +27,7 @@ describe('handoff template key files', () => {
       test(`${team}: ${pair.fromRole} → ${pair.toRole} has one template`, () => {
         const path =
           pair.toRole === 'user'
-            ? join(__dirname, '..', '..', 'utils', 'user-reply-template.ts')
+            ? join(__dirname, '..', 'handoff', 'user-reply-template.ts')
             : join(TEAMS_DIR, team, 'handoff-templates', file);
         expect(existsSync(path)).toBe(true);
       });
