@@ -203,6 +203,9 @@ export const RECIPIENT_CONTEXT_EXPECTATIONS: Readonly<Record<string, RecipientCo
         'evidence pointers',
         'known gaps',
         'Publish one `coding-standards-audit` document per verification round',
+        'the row with that id',
+        '[new-session]',
+        'Name the marker id',
       ],
       requiredBySender: {
         '*': [

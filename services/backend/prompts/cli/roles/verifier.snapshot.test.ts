@@ -52,6 +52,7 @@ describe('verifier guidance snapshots', () => {
     expect(guidance).toContain('--role="verifier" --next-role="planner"');
     expect(guidance).not.toContain('{ENTRY_POINT_ROLE}');
     expect(guidance).not.toContain('{SESSION_CONTINUITY}');
+    expect(guidance).not.toContain("whether the user's last message was achieved");
   });
 
   test('carries the concise user reply template and deliverable expectations', () => {
