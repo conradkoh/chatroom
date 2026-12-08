@@ -11,8 +11,8 @@ import { getSoloPromptEngineerCodeTemplate } from './solo-prompt-engineer-code';
 import { getSoloTriageCodeTemplate } from './solo-triage-code';
 import { getSoloUiuxEngineerCodeTemplate } from './solo-uiux-engineer-code';
 import { getSoloVerifierCodeTemplate } from './solo-verifier-code';
+import { getUserReplyTemplate } from '../../../cli/handoff/user-reply-template';
 import { type BuiltinTeamRoleHandoffContract } from '../../../cli/handoff-templates/contracts';
-import { getUserReplyTemplate } from '../../../utils/user-reply-template';
 
 export const soloHandoffContract = {
   role: 'solo',

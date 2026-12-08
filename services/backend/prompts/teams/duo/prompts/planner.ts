@@ -11,25 +11,24 @@
  * Team composition and workflow sections use teamRoles configuration.
  */
 
+import { getDuoDelegationAndDecomposition, getDuoDelegationGuidelines } from './delegation';
+import { getPlannerPlusBuilderOperatingModel } from './operating-model';
 import { getCliInvocation } from '../../../cli/command-surface';
 import { getDocumentReadGuidance } from '../../../cli/document/guidance';
 import { getGroundingPublishGuidance } from '../../../cli/grounding/guidance';
 import { getPlannerGuidanceContext } from '../../../cli/roles/planner-guidance-context';
 import {
   getCoreResponsibilitiesSection,
-  getDelegationAndDecompositionSection,
-  getDelegationGuidelinesSection,
   getHandoffRulesSection,
-  getWhenWorkComesBackSection,
-  getTeamCompositionSection,
-  getPlannerPlusBuilderOperatingModel,
   getProofOfVerificationSection,
+  getWhenWorkComesBackSection,
 } from '../../../cli/sections';
 import { getSessionContinuityLine } from '../../../native/session-continuity';
 import type { PlannerGuidanceParams } from '../../../types/cli';
 import { getEntryPointCoordinationGates } from '../../entry-point-coordination-gates';
+import { getTeamCompositionSection } from '../../legacy-team-composition';
 
-const DUO_TEAM_CONFIG = { hasBuilder: true } as const;
+const DUO_TEAM_CONFIG = { hasBuilder: true, implementationRole: 'builder' } as const;
 
 export function getPlannerGuidance(ctx: PlannerGuidanceParams): string {
   const { nativeIntegration, members, cli, chatroomId, role } = getPlannerGuidanceContext(ctx);
@@ -58,9 +57,9 @@ ${operatingModelGuidance}
 
 ${getCoreResponsibilitiesSection(DUO_TEAM_CONFIG, { role, teamId: 'duo', nativeIntegration })}
 
-${getDelegationAndDecompositionSection(DUO_TEAM_CONFIG)}
+${getDuoDelegationAndDecomposition()}
 
-${getDelegationGuidelinesSection(DUO_TEAM_CONFIG, {
+${getDuoDelegationGuidelines({
   cli,
   chatroomId,
   role,

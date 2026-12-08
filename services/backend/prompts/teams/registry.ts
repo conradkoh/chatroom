@@ -5,26 +5,34 @@ import { resolveFallbackRoleIdentity } from '../role-identity-fallback';
 import type { RoleIdentity } from '../types/role-identity';
 import type { SelectorContext } from '../types/sections';
 import { CUSTOM_TEAM_ROLE_IDENTITY } from './custom/prompts/role-identity';
-import { getDuoRoleGuidanceFromContext } from './duo/prompts/fromContext';
-import { DUO_ROLE_IDENTITY } from './duo/prompts/role-identity';
-import { getDuoTeamContext } from './duo/prompts/team-context';
-import { getSoloRoleGuidanceFromContext } from './solo/prompts/fromContext';
-import { SOLO_ROLE_IDENTITY } from './solo/prompts/role-identity';
-import { getSoloTeamContext } from './solo/prompts/team-context';
-import { getTrioRoleGuidanceFromContext } from './trio/prompts/fromContext';
-import { TRIO_ROLE_IDENTITY } from './trio/prompts/role-identity';
-import { getTrioTeamContext } from './trio/prompts/team-context';
-import { getTrioV2RoleGuidanceFromContext } from './trio-v2/prompts/fromContext';
-import { TRIO_V2_ROLE_IDENTITY } from './trio-v2/prompts/role-identity';
-import { getTrioV2TeamContext } from './trio-v2/prompts/team-context';
+import { DUO_PROMPT_MODULE } from './duo/prompts/module';
+import { SOLO_PROMPT_MODULE } from './solo/prompts/module';
+import { TRIO_PROMPT_MODULE } from './trio/prompts/module';
+import { TRIO_V2_PROMPT_MODULE } from './trio-v2/prompts/module';
 
 /** The one architecture gate definition, re-exported for base guidance outside `teams/`. */
 export { ARCHITECTURE_GATE } from './entry-point-coordination-gates';
 
+// Legacy compatibility: `cli/roles/planner.ts` reaches the roster-derived composition
+// section through this registry, the only outside-to-team edge the isolation guard allows.
+export { getTeamCompositionSection } from './legacy-team-composition';
+
+// Legacy compatibility: `cli/roles/planner.ts` selects between these leaves at runtime and
+// may reach team code only through this registry (team-isolation rule 2).
+export {
+  getDuoDelegationAndDecomposition,
+  getDuoDelegationGuidelines,
+} from './duo/prompts/delegation';
+export { getPlannerPlusBuilderOperatingModel } from './duo/prompts/operating-model';
+export { getPlannerSoloOperatingModel } from './solo/prompts/operating-model';
+
 /**
  * Everything a preset team owns. Dispatch sites read this table and nothing else.
+ *
+ * Each preset declares its own module object, so this interface is the compiler-enforced
+ * ownership contract every preset satisfies.
  */
-interface TeamPromptModule<T extends TeamPresetId> {
+export interface TeamPromptModule<T extends TeamPresetId> {
   readonly teamId: T;
   readonly roleIdentity: { readonly [R in BuiltinTeamRole<T>]: RoleIdentity };
   /** Team guidance for the roles it handles. `null` means the base guidance applies. */
@@ -34,30 +42,10 @@ interface TeamPromptModule<T extends TeamPresetId> {
 }
 
 export const TEAM_PROMPT_MODULES = {
-  duo: {
-    teamId: 'duo',
-    roleIdentity: DUO_ROLE_IDENTITY,
-    getRoleGuidance: getDuoRoleGuidanceFromContext,
-    getTeamContext: getDuoTeamContext,
-  },
-  solo: {
-    teamId: 'solo',
-    roleIdentity: SOLO_ROLE_IDENTITY,
-    getRoleGuidance: getSoloRoleGuidanceFromContext,
-    getTeamContext: getSoloTeamContext,
-  },
-  trio: {
-    teamId: 'trio',
-    roleIdentity: TRIO_ROLE_IDENTITY,
-    getRoleGuidance: getTrioRoleGuidanceFromContext,
-    getTeamContext: getTrioTeamContext,
-  },
-  'trio-v2': {
-    teamId: 'trio-v2',
-    roleIdentity: TRIO_V2_ROLE_IDENTITY,
-    getRoleGuidance: getTrioV2RoleGuidanceFromContext,
-    getTeamContext: getTrioV2TeamContext,
-  },
+  duo: DUO_PROMPT_MODULE,
+  solo: SOLO_PROMPT_MODULE,
+  trio: TRIO_PROMPT_MODULE,
+  'trio-v2': TRIO_V2_PROMPT_MODULE,
 } satisfies { [T in TeamPresetId]: TeamPromptModule<T> };
 
 type IdentityTable = Readonly<Partial<Record<string, RoleIdentity>>>;

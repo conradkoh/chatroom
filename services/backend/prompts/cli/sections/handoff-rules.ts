@@ -3,13 +3,13 @@
  */
 
 import { getInterRoleHandoffRule, getUserHandoffVisibilityNote } from './inter-role-handoff-rule';
-import type { TeamCompositionConfig } from './team-composition';
 import { getHandoffContinuityRule } from '../../native/session-continuity';
+import type { EntryPointImplementation } from '../../types/cli';
 
-function buildHandoffRuleLines(config: TeamCompositionConfig, cli: string): string {
-  const target = config.implementationRole ?? 'builder';
+function buildHandoffRuleLines(config: EntryPointImplementation, cli: string): string {
   const lines: string[] = [];
   if (config.hasBuilder) {
+    const target = config.implementationRole;
     lines.push(
       `- **To delegate implementation** → Hand off to \`${target}\` with clear requirements`
     );
@@ -33,7 +33,7 @@ function buildHandoffRuleLines(config: TeamCompositionConfig, cli: string): stri
  * Generate the Handoff Rules section.
  */
 export function getHandoffRulesSection(
-  config: TeamCompositionConfig,
+  config: EntryPointImplementation,
   cli: string,
   nativeIntegration?: boolean
 ): string {

@@ -1,6 +1,13 @@
 import { cliCommand } from '../command-surface';
 
 /**
+ * Shared note: a prompt describes configured composition, never live presence.
+ * Defined once so no team prompt drifts to implying who is online.
+ */
+export const AGENT_PRESENCE_NOTE =
+  '**Agent presence:** This prompt does **not** tell you who is online. Other agents may be offline. Delegate code-changing work by handing off when appropriate; do not infer availability from team configuration or prior chat history.';
+
+/**
  * Shared guidance for communicating between team roles.
  *
  * `cli` is the resolved invocation for the render; `chatroom message(s) send` is

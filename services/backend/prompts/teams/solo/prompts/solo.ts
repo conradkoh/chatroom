@@ -7,6 +7,7 @@
  * entry point for all interactions.
  */
 
+import { getPlannerSoloOperatingModel } from './operating-model';
 import { getCliInvocation } from '../../../cli/command-surface';
 import { getDocumentReadGuidance } from '../../../cli/document/guidance';
 import { getGroundingPublishGuidance } from '../../../cli/grounding/guidance';
@@ -14,14 +15,13 @@ import { getPlannerGuidanceContext } from '../../../cli/roles/planner-guidance-c
 import {
   getCoreResponsibilitiesSection,
   getHandoffRulesSection,
-  getWhenWorkComesBackSection,
-  getTeamCompositionSection,
-  getPlannerSoloOperatingModel,
   getProofOfVerificationSection,
+  getWhenWorkComesBackSection,
 } from '../../../cli/sections';
 import { getSessionContinuityLine } from '../../../native/session-continuity';
 import type { PlannerGuidanceParams } from '../../../types/cli';
 import { getEntryPointCoordinationGates } from '../../entry-point-coordination-gates';
+import { getTeamCompositionSection } from '../../legacy-team-composition';
 
 const SOLO_TEAM_CONFIG = { hasBuilder: false } as const;
 

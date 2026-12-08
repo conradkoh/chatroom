@@ -49,3 +49,12 @@ export function getCliInvocation(convexUrl: string | undefined): string {
 export function cliCommand(cli: string, group: AgentCommandGroup, rest?: string): string {
   return rest === undefined ? `${cli} ${group}` : `${cli} ${group} ${rest}`;
 }
+
+/** One `<cli> <subcommand>` command with the current room and role context. */
+export type CmdHelper = (subcommand: string) => string;
+
+/** Build a `<cli> <subcommand>` command string with the current room/role context. */
+export function buildCmdHelper(cli: string, chatroomIdArg: string, roleArg: string): CmdHelper {
+  return (subcommand: string) =>
+    `\`${cli} ${subcommand} --chatroom-id=${chatroomIdArg} --role=${roleArg}\``;
+}

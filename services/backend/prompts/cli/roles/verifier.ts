@@ -5,10 +5,10 @@ import {
   VERIFIER_VERDICTS,
 } from '../../teams/verifier-handoff-templates';
 import { messagesDownloadCommand, messagesPagesCommand } from '../../utils/proof-of-verification';
-import { getUserReplyTemplate } from '../../utils/user-reply-template';
 import { cliCommand } from '../command-surface';
 import { documentReadCommand } from '../document/command';
 import { getDocumentPublishGuidance } from '../document/guidance';
+import { getUserReplyTemplate } from '../handoff/user-reply-template';
 import { getInterRoleHandoffRule } from '../sections';
 
 export type VerifierGuidanceParams = {

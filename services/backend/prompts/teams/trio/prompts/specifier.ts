@@ -9,12 +9,12 @@
  */
 
 import { getTrioSharedThreadLine } from './shared-thread';
-import { cliCommand, getCliInvocation } from '../../../cli/command-surface';
+import { buildCmdHelper, cliCommand, getCliInvocation } from '../../../cli/command-surface';
 import { documentReadCommand } from '../../../cli/document/command';
 import { getDocumentPrecedenceLine } from '../../../cli/document/guidance';
 import { planReadCommand } from '../../../cli/plan/command';
 import { getPlannerGuidanceContext } from '../../../cli/roles/planner-guidance-context';
-import { buildCmdHelper, getHandoffTemplateDiscoveryGuidance } from '../../../cli/sections';
+import { getHandoffTemplateDiscoveryGuidance } from '../../../cli/sections';
 import {
   getSessionContinuityLine,
   getHandoffContinuityRule,

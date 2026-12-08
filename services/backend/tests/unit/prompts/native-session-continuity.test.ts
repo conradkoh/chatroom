@@ -2,7 +2,6 @@ import { describe, expect, test } from 'vitest';
 
 import { getBuilderGuidance } from '../../../prompts/cli/roles/builder';
 import { getPlannerGuidance } from '../../../prompts/cli/roles/planner';
-import { getDelegationGuidelinesSection } from '../../../prompts/cli/sections/delegation-guidelines';
 import { composeSystemPrompt } from '../../../prompts/generator';
 import {
   getHandoffContinuityRule,
@@ -11,6 +10,7 @@ import {
   getSessionContinuityLine,
   getOperatingModelLoopFooter,
 } from '../../../prompts/native/session-continuity';
+import { getDuoDelegationGuidelines } from '../../../prompts/teams/duo/prompts/delegation';
 import { getSoloGuidance } from '../../../prompts/teams/solo/prompts/solo';
 import { NATIVE_AGENT_HARNESSES } from '../../helpers/native-harnesses';
 import { assertNativeInitContract } from '../../helpers/native-init-contract';
@@ -155,9 +155,16 @@ describe('native session continuity', () => {
     expect(getNativeHandoffTurnEndGuidance('user')).not.toContain('messages download');
   });
 
-  test('getNativePlannerDelegationWaitNote', () => {
-    expect(getNativePlannerDelegationWaitNote()).toMatch(/last action/i);
-    expect(getNativePlannerDelegationWaitNote()).toContain('messages download');
+  test('getNativePlannerDelegationWaitNote interpolates its implementation role', () => {
+    expect(getNativePlannerDelegationWaitNote('builder')).toMatch(/last action/i);
+    expect(getNativePlannerDelegationWaitNote('builder')).toContain('messages download');
+    expect(getNativePlannerDelegationWaitNote('builder')).toContain('delegating to the builder');
+    expect(getNativePlannerDelegationWaitNote('builder')).toContain('waiting for builder handback');
+
+    const forSpecifier = getNativePlannerDelegationWaitNote('specifier');
+    expect(forSpecifier).toContain('delegating to the specifier');
+    expect(forSpecifier).toContain('waiting for specifier handback');
+    expect(forSpecifier).not.toContain('builder');
   });
 });
 
@@ -200,7 +207,7 @@ describe('completion-gates guidance', () => {
   });
 
   test('delegation guidelines define shippable slice', () => {
-    const section = getDelegationGuidelinesSection({ hasBuilder: true });
+    const section = getDuoDelegationGuidelines();
     expect(section).toContain('verified end-to-end');
     expect(section).not.toContain('deliver partial results');
   });

@@ -7,7 +7,7 @@
  */
 
 import { getHandoffTemplateDiscoveryGuidance } from './handoff-template-discovery';
-import type { TeamCompositionConfig } from './team-composition';
+import type { EntryPointImplementation } from '../../types/cli';
 
 export interface CoreResponsibilitiesSectionOptions {
   role: string;
@@ -22,7 +22,7 @@ export interface CoreResponsibilitiesSectionOptions {
  * is available — if not, the planner fills the implementer metarole.
  */
 export function getCoreResponsibilitiesSection(
-  config: TeamCompositionConfig,
+  config: Pick<EntryPointImplementation, 'hasBuilder'>,
   options?: CoreResponsibilitiesSectionOptions
 ): string {
   const qualityLine = config.hasBuilder

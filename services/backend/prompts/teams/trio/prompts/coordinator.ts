@@ -10,13 +10,12 @@
 import { isEphemeralAgentRole } from '@workspace/shared/domain/agent-role';
 
 import { getTrioSharedThreadLine } from './shared-thread';
-import { getCliInvocation } from '../../../cli/command-surface';
+import { buildCmdHelper, getCliInvocation } from '../../../cli/command-surface';
 import { getDocumentReadGuidance } from '../../../cli/document/guidance';
 import { getGroundingPublishGuidance } from '../../../cli/grounding/guidance';
 import { getPlannerGuidanceContext } from '../../../cli/roles/planner-guidance-context';
 import {
   AGENT_PRESENCE_NOTE,
-  buildCmdHelper,
   getCoreResponsibilitiesSection,
   getHandoffRulesSection,
   getProofOfVerificationSection,
@@ -43,7 +42,7 @@ function getTrioTeamCompositionLine(members: string[]): string {
 
 function getCoordinatorOperatingModel(nativeIntegration?: boolean): string {
   const delegationNote = nativeIntegration
-    ? getNativePlannerDelegationWaitNote()
+    ? getNativePlannerDelegationWaitNote('builder')
     : 'After delegating to the specifier, hand off and wait for work to return.';
 
   return `**Operating model: Coordinator + Specifier + Builder**
