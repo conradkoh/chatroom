@@ -233,6 +233,25 @@ export function normalizeTaskEnvelope(input: LegacyTaskDeliverySettings): TaskEn
   return buildTaskEnvelope(deriveLegacyMode(input), deriveLegacySession(input.startInNewSession));
 }
 
+/** Any stored snapshot that owns a one-shot session request. */
+export interface NewSessionPolicySource {
+  readonly taskEnvelope?: unknown;
+  readonly startInNewSession?: boolean | undefined;
+}
+
+/**
+ * True when the stored snapshot requests a fresh session.
+ * - An explicit envelope wins and is validated; a malformed explicit envelope throws.
+ * - Without an envelope, only `startInNewSession === true` requests a new session.
+ * - A legacy conversation mode is never read, so retired mode values do not throw.
+ */
+export function requestsNewSession(source: NewSessionPolicySource): boolean {
+  if (source.taskEnvelope !== undefined) {
+    return normalizeTaskEnvelope({ taskEnvelope: source.taskEnvelope }).sessionPolicy === 'new';
+  }
+  return source.startInNewSession === true;
+}
+
 /**
  * Returns a fresh complete envelope with a new conversation mode. The workflow
  * resets to the new mode's default preset and `entry` phase; the session policy

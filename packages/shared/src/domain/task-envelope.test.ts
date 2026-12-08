@@ -8,6 +8,7 @@ import {
   HANDOFF_WORKFLOW_PRESETS,
   isTaskEnvelopeV1,
   normalizeTaskEnvelope,
+  requestsNewSession,
   TASK_ENVELOPE_VERSION,
   withTaskEnvelopeConversationMode,
   withTaskEnvelopeSessionPolicy,
@@ -234,6 +235,39 @@ describe('TaskEnvelopeV1 legacy normalization', () => {
         taskEnvelope: { ...base, handoffWorkflow: { preset: 'review', phase: 'entry' } },
       })
     ).toThrow(TypeError);
+  });
+});
+
+describe('requestsNewSession policy reader', () => {
+  test('an explicit envelope wins over the legacy scalar', () => {
+    expect(
+      requestsNewSession({
+        taskEnvelope: createTaskEnvelope({ sessionPolicy: 'new' }),
+        startInNewSession: false,
+      })
+    ).toBe(true);
+    expect(
+      requestsNewSession({
+        taskEnvelope: createTaskEnvelope({ sessionPolicy: 'continue' }),
+        startInNewSession: true,
+      })
+    ).toBe(false);
+  });
+
+  test('without an envelope only a true legacy scalar requests a new session', () => {
+    expect(requestsNewSession({ startInNewSession: true })).toBe(true);
+    expect(requestsNewSession({ startInNewSession: false })).toBe(false);
+    expect(requestsNewSession({ startInNewSession: undefined })).toBe(false);
+    expect(requestsNewSession({})).toBe(false);
+  });
+
+  test('a retired conversation mode alone never throws', () => {
+    const legacyRow = { conversationMode: 'code:enhanced', startInNewSession: undefined };
+    expect(requestsNewSession(legacyRow)).toBe(false);
+  });
+
+  test('a malformed explicit envelope throws TypeError', () => {
+    expect(() => requestsNewSession({ taskEnvelope: { version: 99 } })).toThrow(TypeError);
   });
 });
 
