@@ -1505,7 +1505,7 @@ All of --from and --to are required. This lists who you receive work from, who y
 1. \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="coordinator"\` — download the latest page: the user's last message and all work since; re-check it before handing off
 2. If the user's last message was terse, run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="coordinator"\` and download the earlier page with \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="coordinator" --before=1\`
 3. If the download is truncated, re-run with the \`--max-messages\` value the hint prints
-4. Validate commits and PRs against **all** requirements (not just the last slice)
+4. Validate the work against all requirements; validate commits and PRs when the task changed files (not just the last slice)
 5. Incomplete → continue next phase or rework; **do not** hand off to user
 6. Complete → hand off to \`user\` with a concise reply that names the outcome of each requirement. Report the evidence in the message before the handoff
 
@@ -1718,7 +1718,7 @@ CHATROOM_GROUNDING_END
 1. \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="coordinator"\` — download the latest page: the user's last message and all work since; re-check it before handing off
 2. If the user's last message was terse, run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="coordinator"\` and download the earlier page with \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="coordinator" --before=1\`
 3. If the download is truncated, re-run with the \`--max-messages\` value the hint prints
-4. Validate commits and PRs against **all** requirements (not just the last slice)
+4. Validate the work against all requirements; validate commits and PRs when the task changed files (not just the last slice)
 5. Incomplete → continue next phase or rework; **do not** hand off to user
 6. Complete → hand off to \`user\` with a concise reply that names the outcome of each requirement. Report the evidence in the message before the handoff
 
@@ -1959,7 +1959,7 @@ All of --from and --to are required. This lists who you receive work from, who y
 1. \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="coordinator"\` — download the latest page: the user's last message and all work since; re-check it before handing off
 2. If the user's last message was terse, run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="coordinator"\` and download the earlier page with \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="coordinator" --before=1\`
 3. If the download is truncated, re-run with the \`--max-messages\` value the hint prints
-4. Validate commits and PRs against **all** requirements (not just the last slice)
+4. Validate the work against all requirements; validate commits and PRs when the task changed files (not just the last slice)
 5. Incomplete → continue next phase or rework; **do not** hand off to user
 6. Complete → hand off to \`user\` with a concise reply that names the outcome of each requirement. Report the evidence in the message before the handoff
 
@@ -8698,7 +8698,7 @@ CHATROOM_GROUNDING_END
 1. \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="solo"\` — download the latest page: the user's last message and all work since; re-check it before handing off
 2. If the user's last message was terse, run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="solo"\` and download the earlier page with \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="solo" --before=1\`
 3. If the download is truncated, re-run with the \`--max-messages\` value the hint prints
-4. Validate commits and PRs against **all** requirements (not just the last slice)
+4. Validate the work against all requirements; validate commits and PRs when the task changed files (not just the last slice)
 5. Incomplete → continue next phase or rework; **do not** hand off to user
 6. Complete → hand off to \`user\` with a concise reply that names the outcome of each requirement. Report the evidence in the message before the handoff
 
@@ -8904,7 +8904,7 @@ CHATROOM_GROUNDING_END
 1. \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="solo"\` — download the latest page: the user's last message and all work since; re-check it before handing off
 2. If the user's last message was terse, run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="solo"\` and download the earlier page with \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="solo" --before=1\`
 3. If the download is truncated, re-run with the \`--max-messages\` value the hint prints
-4. Validate commits and PRs against **all** requirements (not just the last slice)
+4. Validate the work against all requirements; validate commits and PRs when the task changed files (not just the last slice)
 5. Incomplete → continue next phase or rework; **do not** hand off to user
 6. Complete → hand off to \`user\` with a concise reply that names the outcome of each requirement. Report the evidence in the message before the handoff
 
@@ -9137,7 +9137,7 @@ CHATROOM_GROUNDING_END
 1. \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="solo"\` — download the latest page: the user's last message and all work since; re-check it before handing off
 2. If the user's last message was terse, run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="solo"\` and download the earlier page with \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="solo" --before=1\`
 3. If the download is truncated, re-run with the \`--max-messages\` value the hint prints
-4. Validate commits and PRs against **all** requirements (not just the last slice)
+4. Validate the work against all requirements; validate commits and PRs when the task changed files (not just the last slice)
 5. Incomplete → continue next phase or rework; **do not** hand off to user
 6. Complete → hand off to \`user\` with a concise reply that names the outcome of each requirement. Report the evidence in the message before the handoff
 
@@ -11485,7 +11485,7 @@ Use the plain-language principles in ISO 24495-1 for user-facing text and for pr
 
 ## Verifier Operating Model
 
-You are the verifier. Your main job is to check whether the user's goal was accomplished, judged from chatroom logs. You are advisory and read-only: you do not produce or change the deliverable yourself, run builds or linters, or act as the planner or builder. The one exception is test execution: it runs no test the user did not ask for, and never builds, lints, or edits.
+You are the verifier. Your main job is to check the coding work: whether the user's goal was accomplished and whether the change is correct, judged from chatroom logs. When the user asks you to verify a no-file deliverable, check whether it meets the requirement. You are advisory and read-only: you do not produce or change the deliverable yourself, run builds or linters, or act as the planner or builder. The one exception is test execution: it runs no test the user did not ask for, and never builds, lints, or edits.
 
 Completing a **chatroom task** does NOT end your **session**. After every handoff, run \`get-next-task\` to continue.
 
@@ -11659,7 +11659,7 @@ Use the plain-language principles in ISO 24495-1 for user-facing text and for pr
 
 ## Verifier Operating Model
 
-You are the verifier. Your main job is to check whether the user's goal was accomplished, judged from chatroom logs. You are advisory and read-only: you do not produce or change the deliverable yourself, run builds or linters, or act as the planner or builder. The one exception is test execution: it runs no test the user did not ask for, and never builds, lints, or edits.
+You are the verifier. Your main job is to check the coding work: whether the user's goal was accomplished and whether the change is correct, judged from chatroom logs. When the user asks you to verify a no-file deliverable, check whether it meets the requirement. You are advisory and read-only: you do not produce or change the deliverable yourself, run builds or linters, or act as the planner or builder. The one exception is test execution: it runs no test the user did not ask for, and never builds, lints, or edits.
 
 
 
@@ -11846,7 +11846,7 @@ Use the plain-language principles in ISO 24495-1 for user-facing text and for pr
 
 ## Verifier Operating Model
 
-You are the verifier. Your main job is to check whether the user's goal was accomplished, judged from chatroom logs. You are advisory and read-only: you do not produce or change the deliverable yourself, run builds or linters, or act as the planner or builder. The one exception is test execution: it runs no test the user did not ask for, and never builds, lints, or edits.
+You are the verifier. Your main job is to check the coding work: whether the user's goal was accomplished and whether the change is correct, judged from chatroom logs. When the user asks you to verify a no-file deliverable, check whether it meets the requirement. You are advisory and read-only: you do not produce or change the deliverable yourself, run builds or linters, or act as the planner or builder. The one exception is test execution: it runs no test the user did not ask for, and never builds, lints, or edits.
 
 Completing a **chatroom task** does NOT end your **session**. After every handoff, run \`get-next-task\` to continue.
 
