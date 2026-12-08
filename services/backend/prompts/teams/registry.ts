@@ -13,6 +13,10 @@ import { TRIO_V2_PROMPT_MODULE } from './trio-v2/prompts/module';
 /** The one architecture gate definition, re-exported for base guidance outside `teams/`. */
 export { ARCHITECTURE_GATE } from './entry-point-coordination-gates';
 
+// Legacy compatibility: `cli/roles/planner.ts` reaches the roster-derived composition
+// section through this registry, the only outside-to-team edge the isolation guard allows.
+export { getTeamCompositionSection } from './legacy-team-composition';
+
 /**
  * Everything a preset team owns. Dispatch sites read this table and nothing else.
  *

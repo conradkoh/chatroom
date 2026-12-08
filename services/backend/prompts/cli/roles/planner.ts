@@ -12,8 +12,8 @@
  */
 
 import { getSessionContinuityLine } from '../../native/session-continuity';
-import { ARCHITECTURE_GATE } from '../../teams/registry';
-import type { PlannerGuidanceParams } from '../../types/cli';
+import { ARCHITECTURE_GATE, getTeamCompositionSection } from '../../teams/registry';
+import type { EntryPointImplementation, PlannerGuidanceParams } from '../../types/cli';
 import { getCliInvocation } from '../command-surface';
 import {
   getCoreResponsibilitiesSection,
@@ -21,7 +21,6 @@ import {
   getDelegationGuidelinesSection,
   getHandoffRulesSection,
   getWhenWorkComesBackSection,
-  getTeamCompositionSection,
   getOperatingModelSection,
 } from '../sections';
 
@@ -33,6 +32,7 @@ import {
  * their composition at compile time should use the section builders in
  * `../sections/` directly with their hardcoded team config.
  */
+// fallow-ignore-next-line complexity
 export function getPlannerGuidance(params: PlannerGuidanceParams): string {
   const { convexUrl, teamRoles, chatroomId, role, nativeIntegration } = params;
   // Real commands (with the room id) carry the env prefix; placeholder examples do not.
@@ -42,7 +42,9 @@ export function getPlannerGuidance(params: PlannerGuidanceParams): string {
   // teamRoles is configured composition — not live agent presence
   const members = teamRoles;
   const hasBuilder = members.some((r) => r.toLowerCase() === 'builder');
-  const teamConfig = { hasBuilder };
+  const teamConfig: EntryPointImplementation = hasBuilder
+    ? { hasBuilder: true, implementationRole: 'builder' }
+    : { hasBuilder: false };
   // The slicing sentence refers to the architecture gate only when the builder delegation
   // renders it; the gate is defined here only when an architect is configured to clear it.
   const architectureGateAvailable =

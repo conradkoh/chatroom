@@ -6,16 +6,14 @@
  * (rework path), based on whether a builder is available.
  */
 
-import type { TeamCompositionConfig } from './team-composition';
+import type { EntryPointImplementation } from '../../types/cli';
 
 /**
  * Generate the "When you receive work back" section.
  */
-export function getWhenWorkComesBackSection(
-  config: Pick<TeamCompositionConfig, 'hasBuilder' | 'implementationRole'>
-): string {
+export function getWhenWorkComesBackSection(config: EntryPointImplementation): string {
   const reworkLine = config.hasBuilder
-    ? `3. If requirements are NOT met (including partial work) → hand back to \`${config.implementationRole ?? 'builder'}\` for rework`
+    ? `3. If requirements are NOT met (including partial work) → hand back to \`${config.implementationRole}\` for rework`
     : '3. If requirements are NOT met (including partial work) → revise and re-validate';
 
   return `**When you receive work back from team members:**

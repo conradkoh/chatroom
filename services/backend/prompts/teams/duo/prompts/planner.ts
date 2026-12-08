@@ -21,15 +21,15 @@ import {
   getDelegationGuidelinesSection,
   getHandoffRulesSection,
   getWhenWorkComesBackSection,
-  getTeamCompositionSection,
   getPlannerPlusBuilderOperatingModel,
   getProofOfVerificationSection,
 } from '../../../cli/sections';
 import { getSessionContinuityLine } from '../../../native/session-continuity';
 import type { PlannerGuidanceParams } from '../../../types/cli';
 import { getEntryPointCoordinationGates } from '../../entry-point-coordination-gates';
+import { getTeamCompositionSection } from '../../legacy-team-composition';
 
-const DUO_TEAM_CONFIG = { hasBuilder: true } as const;
+const DUO_TEAM_CONFIG = { hasBuilder: true, implementationRole: 'builder' } as const;
 
 export function getPlannerGuidance(ctx: PlannerGuidanceParams): string {
   const { nativeIntegration, members, cli, chatroomId, role } = getPlannerGuidanceContext(ctx);

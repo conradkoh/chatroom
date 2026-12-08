@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { getTeamCompositionSection } from '../../../prompts/cli/sections/team-composition';
+import { getTeamCompositionSection } from '../../../prompts/teams/legacy-team-composition';
 
 describe('getTeamCompositionSection', () => {
   test('duo team describes roles without implying online status', () => {

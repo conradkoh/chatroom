@@ -92,6 +92,16 @@ export interface GetNextTaskParams extends CommandContext {
 /** @deprecated Use GetNextTaskParams instead */
 export type WaitForTaskParams = GetNextTaskParams;
 
+/**
+ * Who implements the work an entry-point role coordinates.
+ *
+ * `hasBuilder: true` names the role that receives implementation delegations, so a
+ * delegating prompt carries no implicit default. `hasBuilder: false` means the entry
+ * point implements the work itself and carries no implementation role.
+ */
+export type EntryPointImplementation =
+  { hasBuilder: false } | { hasBuilder: true; implementationRole: string };
+
 // ============================================================================
 // Role guidance parameter types
 // ============================================================================

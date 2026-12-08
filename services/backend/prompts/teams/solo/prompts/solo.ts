@@ -15,13 +15,13 @@ import {
   getCoreResponsibilitiesSection,
   getHandoffRulesSection,
   getWhenWorkComesBackSection,
-  getTeamCompositionSection,
   getPlannerSoloOperatingModel,
   getProofOfVerificationSection,
 } from '../../../cli/sections';
 import { getSessionContinuityLine } from '../../../native/session-continuity';
 import type { PlannerGuidanceParams } from '../../../types/cli';
 import { getEntryPointCoordinationGates } from '../../entry-point-coordination-gates';
+import { getTeamCompositionSection } from '../../legacy-team-composition';
 
 const SOLO_TEAM_CONFIG = { hasBuilder: false } as const;
 
