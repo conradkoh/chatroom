@@ -83,7 +83,9 @@ describe('trio-v2 handoff template snapshots', () => {
   test('the coordinator reviewer request names prime and refine, not the builder slice', () => {
     const body = render('coordinator', 'reviewer');
     expect(body).toContain('a `prime` or `refine` change has just completed');
+    expect(body).toContain('`prime` or `refine` already verified with a test or command');
     expect(body).not.toContain('builder slice');
+    expect(body).not.toContain('the builder already verified');
   });
 
   test('the coordinator verifier request carries the deliverable type', () => {

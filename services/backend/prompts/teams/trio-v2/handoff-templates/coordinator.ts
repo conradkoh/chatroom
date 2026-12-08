@@ -8,7 +8,6 @@
 
 import { cliCommand, getCliInvocation } from '../../../cli/command-surface';
 import { getDocumentPrecedenceLine } from '../../../cli/document/guidance';
-import { handoffCommand } from '../../../cli/handoff/command';
 import type {
   BuiltinTeamRoleHandoffContract,
   HandoffTemplateQuery,
@@ -21,6 +20,7 @@ import { getEntryPointToGameAssetDesignerHandoffTemplate } from '../../game-asse
 import { getEntryPointToProductManagerHandoffTemplate } from '../../product-manager-handoff-templates';
 import { getEntryPointToPromptEngineerHandoffTemplate } from '../../prompt-engineer-handoff-templates';
 import { getEntryPointToResearcherHandoffTemplate } from '../../researcher-handoff-templates';
+import { getEntryPointToReviewerHandoffTemplate } from '../../reviewer-handoff-templates';
 import { getEntryPointToTriageHandoffTemplate } from '../../triage-handoff-templates';
 import { getEntryPointToUiuxEngineerHandoffTemplate } from '../../uiux-engineer-handoff-templates';
 import { getEntryPointToVerifierHandoffTemplate } from '../../verifier-handoff-templates';
@@ -49,29 +49,10 @@ function getCoordinatorResearcherTemplate(query: HandoffTemplateQuery): string {
   return getEntryPointToResearcherHandoffTemplate(query);
 }
 
-function getCoordinatorReviewerTemplate(_query: HandoffTemplateQuery): string {
-  const exampleCli = getCliInvocation(undefined);
-  return `Pass the review target and the review focus. State the exact commit range, branch, pull request, or file list to inspect. Give the focus areas (for example security, correctness, or test quality), and any known context or constraints. Name the spec the change must satisfy (the user's request, an issue, or a specification document in the repository). Write \`no spec available\` when there is none. Ask the reviewer for a report only: do not edit files, run builds or tests, or implement fixes.
-
-### When to review
-
-Review before delivery for code-producing work:
-- a \`prime\` or \`refine\` change has just completed and is about to be delivered;
-- the user asks for a code review;
-- a change is large, risky, or touches security-sensitive or shared code.
-
-Skip review only for an edit of a few lines in one file that \`prime\` or \`refine\` already verified with a test or command.
-
-After completing the review, the reviewer must return its issue report to \`coordinator\` with the normal handoff command.
-
-\`\`\`bash
-${handoffCommand({
-  chatroomId: '<chatroom-id>',
-  role: 'coordinator',
-  nextRole: 'reviewer',
-  cli: exampleCli,
-})}
-\`\`\``;
+function getCoordinatorReviewerTemplate(query: HandoffTemplateQuery): string {
+  return getEntryPointToReviewerHandoffTemplate(query, {
+    implementationRoleLabel: '`prime` or `refine`',
+  });
 }
 
 function getCoordinatorGameAssetDesignerTemplate(query: HandoffTemplateQuery): string {

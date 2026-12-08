@@ -7,21 +7,43 @@ import {
 import { handoffCommand } from '../cli/handoff/command';
 import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
 
+/**
+ * Optional wording for the entry-point to reviewer request.
+ * The default keeps the Trio and duo reviewer requests byte-identical. Use the
+ * label only for a team whose work roles have other names.
+ */
+export interface ReviewerHandoffWording {
+  /**
+   * Work-role label that triggers the review, for example `` `prime` or `refine` ``.
+   * Omit it to keep the Trio and duo builder wording.
+   */
+  implementationRoleLabel?: string | undefined;
+}
+
 /** Body for a planner delegating a code review to the reviewer. */
-export function getEntryPointToReviewerHandoffTemplate(query: HandoffTemplateQuery): string {
+export function getEntryPointToReviewerHandoffTemplate(
+  query: HandoffTemplateQuery,
+  wording: ReviewerHandoffWording = {}
+): string {
   const exampleCli = getCliInvocation(undefined);
   const entryPoint = query.fromRole;
+  // The default path keeps the Trio and duo sentences byte-identical. An explicit
+  // label names the requesting team's work roles instead of the builder.
+  const reviewTrigger = wording.implementationRoleLabel
+    ? `a ${wording.implementationRoleLabel} change`
+    : 'a builder slice';
+  const verifiedActor = wording.implementationRoleLabel ?? 'the builder';
 
   return `Pass the review target and the review focus. State the exact commit range, branch, pull request, or file list to inspect. Give the focus areas (for example security, correctness, or test quality), and any known context or constraints. Name the spec the change must satisfy (the user's request, an issue, or a specification document in the repository). Write \`no spec available\` when there is none. Ask the reviewer for a report only: do not edit files, run builds or tests, or implement fixes.
 
 ### When to review
 
 Review before delivery for code-producing work:
-- a builder slice has just completed and is about to be delivered;
+- ${reviewTrigger} has just completed and is about to be delivered;
 - the user asks for a code review;
 - a change is large, risky, or touches security-sensitive or shared code.
 
-Skip review only for an edit of a few lines in one file that the builder already verified with a test or command.
+Skip review only for an edit of a few lines in one file that ${verifiedActor} already verified with a test or command.
 
 After completing the review, the reviewer must return its issue report to \`${entryPoint}\` with the normal handoff command.
 
