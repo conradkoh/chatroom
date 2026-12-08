@@ -1350,7 +1350,10 @@ export class AgentWorkManager {
       promise: Promise<readonly string[]>;
     } = {
       pendingSource: undefined,
-      pendingAgentConfigOverride: undefined,
+      // The creating request owns the first pass, so its override starts here.
+      // A queued restart replaces it for the pass after that; a queued pass
+      // without an override leaves it empty and keeps the registry.
+      pendingAgentConfigOverride: params.agentConfigOverride,
       promise: Promise.resolve([]),
     };
     // fallow-ignore-next-line complexity
@@ -1362,8 +1365,7 @@ export class AgentWorkManager {
             return delivered;
           }
           const source = state.pendingSource ?? params.source;
-          const agentConfigOverride =
-            state.pendingAgentConfigOverride ?? params.agentConfigOverride;
+          const agentConfigOverride = state.pendingAgentConfigOverride;
           state.pendingSource = undefined;
           state.pendingAgentConfigOverride = undefined;
           await this.waitForRoleRecovery(params.chatroomId, params.role);

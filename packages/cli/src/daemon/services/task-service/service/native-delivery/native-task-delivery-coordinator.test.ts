@@ -169,6 +169,45 @@ describe('native-task-delivery-coordinator exact-task hydration', () => {
     expect(deliverTask).toHaveBeenCalledWith(expect.anything(), requestedConfig);
   });
 
+  test('without an override the registry config still governs the pass', async () => {
+    const deliverTask = vi.fn(async () => ({
+      kind: 'delivered' as const,
+      delivered: {
+        chatroomId: CHATROOM_ID,
+        role: ROLE,
+        taskId: TASK_ID,
+        harnessSessionId: HARNESS_SESSION_ID,
+      },
+    }));
+    const registryConfig = {
+      agentHarness: 'claude-sdk',
+      model: 'registry-model',
+      workingDir: '/registry-dir',
+    };
+    const coordinator = new NativeTaskDeliveryCoordinator();
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    await coordinator.reconcileRoleTasks(
+      baseParams({
+        configurationService: {
+          get: () => registryConfig,
+          state: () => 'ready' as const,
+        },
+        taskService: {
+          isNativeHarness: () => true,
+          explainNativeDeliveryBlock: () => null,
+          isRedeliveryExhausted: () => false,
+          loadAssignedTaskForAction: async () => acknowledgedRow(),
+          recordDeliveryFailure: vi.fn(),
+          clearDeliveryFailure: vi.fn(),
+        },
+        executors: { deliverTask },
+      })
+    );
+
+    expect(deliverTask).toHaveBeenCalledWith(expect.anything(), registryConfig);
+  });
+
   test('keeps a task pending while no agent runs, then delivers the same task when one runs', async () => {
     const onTaskDelivered = vi.fn();
     const recordDeliveryFailure = vi.fn();

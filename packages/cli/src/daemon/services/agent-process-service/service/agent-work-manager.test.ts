@@ -2553,6 +2553,58 @@ describe('AgentWorkManager', () => {
     );
   });
 
+  test('a pass queued behind a restart pass does not inherit the restart config', async () => {
+    const service = createService({ getSlot: () => ({ state: 'running', pid: 42 }) });
+    let release!: () => void;
+    const gate = new Promise<readonly string[]>((resolve) => {
+      release = () => resolve([]);
+    });
+    const reconcileRole = vi
+      .spyOn(service as any, 'reconcileRole')
+      .mockImplementationOnce(async () => gate)
+      .mockResolvedValue([]);
+    const restartConfig = {
+      agentHarness: 'codex-sdk',
+      model: 'gpt-6.2-sol',
+      workingDir: '/test/workspace',
+    };
+
+    const restart = service.requestReconcile({
+      chatroomId: 'room-1',
+      role: 'builder',
+      source: 'restart-completed',
+      agentConfigOverride: restartConfig,
+    });
+    const turnEnded = service.requestReconcile({
+      chatroomId: 'room-1',
+      role: 'builder',
+      source: 'turn-ended',
+    });
+
+    release();
+    await Promise.all([restart, turnEnded]);
+
+    expect(reconcileRole).toHaveBeenCalledTimes(2);
+    expect(reconcileRole).toHaveBeenNthCalledWith(
+      1,
+      'restart-completed',
+      expect.any(Array),
+      undefined,
+      expect.any(Function),
+      restartConfig
+    );
+    // The restart config is authoritative for its own pass only. A pass queued
+    // behind it must read the registry again, so it receives no override.
+    expect(reconcileRole).toHaveBeenNthCalledWith(
+      2,
+      'turn-ended',
+      expect.any(Array),
+      undefined,
+      expect.any(Function),
+      undefined
+    );
+  });
+
   test('failed turn with an active task schedules the exact task release after backoff', async () => {
     await withFakeTimersAndNeutralJitter(async () => {
       const releaseTaskAfterTurnFailure = vi.fn(async () => ({
