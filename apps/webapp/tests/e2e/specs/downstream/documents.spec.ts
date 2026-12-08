@@ -395,6 +395,15 @@ test.describe('Documents in the room', { tag: [TAG_DOWNSTREAM] }, () => {
     'downloads the displayed document version from the viewer',
     { tag: [TAG_MAIN] },
     async ({ authenticatedPage: page }) => {
+      // This Chromium exposes showSaveFilePicker on localhost, and the native picker swallows
+      // the save. Remove it so the anchor path fires and Playwright can observe the download.
+      await page.addInitScript(() => {
+        Object.defineProperty(window, 'showSaveFilePicker', {
+          value: undefined,
+          configurable: true,
+        });
+      });
+
       const { chatroomId } = await seed(page);
       await openRoom(page, chatroomId);
 
@@ -421,7 +430,7 @@ test.describe('Documents in the room', { tag: [TAG_DOWNSTREAM] }, () => {
       await expect(page.getByRole('option', { name: 'Download as DOCX' })).toBeVisible();
       await expect(page.getByRole('option', { name: 'Download as PDF' })).toBeVisible();
 
-      // Chromium has no showSaveFilePicker here, so the anchor download path fires.
+      // The native picker is disabled above, so the anchor download path fires.
       const downloadPromise = page.waitForEvent('download');
       await page.getByRole('option', { name: 'Download as Markdown' }).click();
       const download = await downloadPromise;
