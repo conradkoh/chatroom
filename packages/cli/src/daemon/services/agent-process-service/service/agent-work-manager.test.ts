@@ -2139,6 +2139,32 @@ describe('AgentWorkManager', () => {
     service.dispose();
   });
 
+  test('reconcileAfterAgentRestart forwards the restart config override', async () => {
+    const service = createService();
+    const requestReconcile = vi.spyOn(service, 'requestReconcile').mockResolvedValue([]);
+    const agentConfigOverride = {
+      agentHarness: 'codex-sdk',
+      model: 'gpt-6.2-sol',
+      workingDir: '/test/workspace',
+    };
+
+    await service.reconcileAfterAgentRestart({
+      chatroomId: 'room-1',
+      role: 'builder',
+      agentConfigOverride,
+    });
+
+    expect(requestReconcile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        chatroomId: 'room-1',
+        role: 'builder',
+        source: 'restart-completed',
+        agentConfigOverride,
+      })
+    );
+    service.dispose();
+  });
+
   test('tracks delivered task state for duplicate-delivery suppression', () => {
     const service = createService();
 
@@ -2522,7 +2548,8 @@ describe('AgentWorkManager', () => {
       'agent-session-lost',
       expect.any(Array),
       undefined,
-      expect.any(Function)
+      expect.any(Function),
+      undefined
     );
   });
 

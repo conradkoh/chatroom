@@ -126,6 +126,49 @@ describe('native-task-delivery-coordinator exact-task hydration', () => {
     });
   });
 
+  test('a pass config override wins over a stale registry entry that is still syncing', async () => {
+    const deliverTask = vi.fn(async () => ({
+      kind: 'delivered' as const,
+      delivered: {
+        chatroomId: CHATROOM_ID,
+        role: ROLE,
+        taskId: TASK_ID,
+        harnessSessionId: HARNESS_SESSION_ID,
+      },
+    }));
+    const configurationService = {
+      get: () => ({ agentHarness: 'claude-sdk', model: 'old-model', workingDir: '/stale' }),
+      state: () => 'syncing' as const,
+    };
+    const requestedConfig = {
+      agentHarness: 'codex-sdk',
+      model: 'new-model',
+      workingDir: '/test',
+    };
+    const coordinator = new NativeTaskDeliveryCoordinator();
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    await expect(
+      coordinator.reconcileRoleTasks(
+        baseParams({
+          configurationService,
+          agentConfigOverride: requestedConfig,
+          taskService: {
+            isNativeHarness: () => true,
+            explainNativeDeliveryBlock: () => null,
+            isRedeliveryExhausted: () => false,
+            loadAssignedTaskForAction: async () => acknowledgedRow(),
+            recordDeliveryFailure: vi.fn(),
+            clearDeliveryFailure: vi.fn(),
+          },
+          executors: { deliverTask },
+        })
+      )
+    ).resolves.toEqual([TASK_ID]);
+
+    expect(deliverTask).toHaveBeenCalledWith(expect.anything(), requestedConfig);
+  });
+
   test('keeps a task pending while no agent runs, then delivers the same task when one runs', async () => {
     const onTaskDelivered = vi.fn();
     const recordDeliveryFailure = vi.fn();

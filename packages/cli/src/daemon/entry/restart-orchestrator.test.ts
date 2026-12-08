@@ -139,6 +139,17 @@ describe('runRestartOrchestrator', () => {
     expect(restartCompleted).toHaveLength(1);
 
     expect(deps.nativeDelivery.reconcileAfterAgentRestart).toHaveBeenCalledTimes(1);
+    // The restart request config is authoritative for its delivery pass; the
+    // registry is eventually consistent and may still hold the old harness.
+    expect(deps.nativeDelivery.reconcileAfterAgentRestart).toHaveBeenCalledWith({
+      chatroomId: 'test-chatroom',
+      role: 'builder',
+      agentConfigOverride: {
+        agentHarness: 'opencode-sdk',
+        model: 'gpt-4',
+        workingDir: '/tmp/test',
+      },
+    });
     expect(calls).toEqual(['admit', 'prepare', 'stop', 'recover', 'start', 'reconcile']);
     expect(serializedStartAgent.mock.calls[0]).toHaveLength(2);
 
