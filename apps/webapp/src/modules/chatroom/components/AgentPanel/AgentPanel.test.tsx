@@ -229,8 +229,16 @@ describe('AgentPanel', () => {
     expect(roleOrder(container)).toEqual(['coordinator', 'specifier', 'builder']);
   });
 
+  it('renders trio-v2 permanents in team order: coordinator, prime, refine', () => {
+    const { container } = render(
+      <AgentPanel {...panelProps} teamStructure={getTeamStructure({ teamId: 'trio-v2' })} />
+    );
+    expect(roleOrder(container)).toEqual(['coordinator', 'prime', 'refine']);
+  });
+
   it.each([
     ['duo', DUO_EPHEMERAL_RENDER_ORDER],
+    ['trio-v2', DUO_EPHEMERAL_RENDER_ORDER],
     ['trio', DUO_EPHEMERAL_RENDER_ORDER],
     [
       'solo',
