@@ -82,37 +82,17 @@ describe('getDocumentHandoffBody', () => {
     expect(text).toContain('## Escalation items\n<each item that meets the escalation criteria');
   });
 
-  test('allows a named reader and relays before the audit citation', () => {
+  test('allows a named reader and relays before the escalation items', () => {
     const text = getDocumentHandoffBody({
       kind: 'note',
       summaryPrompt: 'the outcome',
       reader: 'the coordinator',
       relayBlock: '## Delivery reports\nRelay each report.',
-      auditCitation: '## Coding standards audit\nCite the audit',
     });
     expect(text).toContain('<what it governs for the coordinator>');
     expect(text.indexOf('## Document ids')).toBeLessThan(text.indexOf('## Delivery reports'));
-    expect(text.indexOf('## Delivery reports')).toBeLessThan(
-      text.indexOf('## Coding standards audit')
-    );
-    expect(text.indexOf('## Coding standards audit')).toBeLessThan(
-      text.indexOf('## Escalation items')
-    );
-  });
-
-  test('includes an audit citation between document ids and escalation items', () => {
-    const text = getDocumentHandoffBody({
-      kind: 'design',
-      summaryPrompt: 'the approved design',
-      auditCitation: '## Coding standards audit\nCite the audit',
-    });
-
-    expect(text.indexOf('## Coding standards audit')).toBeGreaterThan(
-      text.indexOf('## Document ids')
-    );
-    expect(text.indexOf('## Coding standards audit')).toBeLessThan(
-      text.indexOf('## Escalation items')
-    );
+    expect(text.indexOf('## Delivery reports')).toBeLessThan(text.indexOf('## Escalation items'));
+    expect(text).not.toContain('## Coding standards audit');
   });
 });
 

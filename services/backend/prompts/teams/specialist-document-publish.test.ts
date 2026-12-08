@@ -60,12 +60,11 @@ describe('specialist report templates publish their document', () => {
     }
   );
 
-  test('architect and prompt-engineer reports cite coding standards audits', () => {
-    for (const role of ['architect', 'prompt-engineer']) {
-      const pair = reportPairs.find((candidate) => candidate.fromRole === role)!;
-      const report = renderReport(pair);
-      expect(report).toContain('## Coding standards audit');
-      expect(report).toContain('Cite the applicable `coding-standards-audit` document');
+  test('no specialist report template carries a coding standards audit section', () => {
+    for (const pair of reportPairs) {
+      expect(renderReport(pair), `${pair.teamId}: ${pair.fromRole}`).not.toContain(
+        '## Coding standards audit'
+      );
     }
   });
 

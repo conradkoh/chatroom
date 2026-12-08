@@ -113,9 +113,6 @@ The handoff body — this is the whole message. The substance is in the document
 ## Document ids
 - \`<documentId>@<version>\` — \`design\` — <what it governs for the entry point>
 
-## Coding standards audit
-Cite the applicable \`coding-standards-audit\` document as \`<documentId>@<version>\`, or write exactly \`Not Applicable.\` when this task plans or writes no code.
-
 ## Escalation items
 <each item that meets the escalation criteria, as it appears in the document's own question section; or \`None observed.\`>
 \`\`\`
@@ -277,9 +274,6 @@ The handoff body — this is the whole message. The substance is in the document
 
 ## Document ids
 - \`<documentId>@<version>\` — \`design\` — <what it governs for the entry point>
-
-## Coding standards audit
-Cite the applicable \`coding-standards-audit\` document as \`<documentId>@<version>\`, or write exactly \`Not Applicable.\` when this task plans or writes no code.
 
 ## Escalation items
 <each item that meets the escalation criteria, as it appears in the document's own question section; or \`None observed.\`>
@@ -451,9 +445,6 @@ The handoff body — this is the whole message. The substance is in the document
 
 ## Document ids
 - \`<documentId>@<version>\` — \`design\` — <what it governs for the entry point>
-
-## Coding standards audit
-Cite the applicable \`coding-standards-audit\` document as \`<documentId>@<version>\`, or write exactly \`Not Applicable.\` when this task plans or writes no code.
 
 ## Escalation items
 <each item that meets the escalation criteria, as it appears in the document's own question section; or \`None observed.\`>

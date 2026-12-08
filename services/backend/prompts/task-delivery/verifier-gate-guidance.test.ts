@@ -144,8 +144,9 @@ describe('appendVerifierGateGuidance', () => {
       const output = renderGate(reworkRole);
 
       expect(output).toContain(
-        'the log message ids, and each applicable `coding-standards-audit` citation. The log message ids cover every message carrying the claimed work'
+        'the log message ids. The log message ids cover every message carrying the claimed work'
       );
+      expect(output).not.toContain('## Coding standards audit');
       expect(output).not.toMatch(/context id|chatroom context|context read/i);
     }
   );
