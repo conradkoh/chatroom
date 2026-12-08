@@ -16,6 +16,7 @@ import { formatHandoffDurationTitle } from '../../timeline/handoffTiming';
 import { getSenderAgentLabel } from '../../timeline/senderAgentLabel';
 import type { Message } from '../../types/message';
 import { formatTimestampFull } from '../../utils/chatroomTimestamp';
+import { HandoffDocumentChips } from '../documents/HandoffDocumentChips';
 
 import {
   Dialog,
@@ -162,6 +163,13 @@ export const TimelineHandoffDetailsDialog = memo(function TimelineHandoffDetails
           data-testid="timeline-handoff-dialog-body"
           className="px-4 py-3 overscroll-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-chatroom-accent"
         >
+          {message.type === 'handoff' ? (
+            <HandoffDocumentChips
+              content={message.content}
+              chatroomId={chatroomId}
+              className="mb-2"
+            />
+          ) : null}
           {!isPlan && message.content.trim() === '' ? (
             <p
               data-testid="timeline-handoff-dialog-empty"

@@ -10,6 +10,11 @@ export const DOCUMENT_META_LABEL =
 export const DOCUMENT_CITATION =
   'min-w-0 select-all break-all font-mono text-[10px] leading-4 text-chatroom-text-secondary';
 
+/** Chip label: one 16px line, truncates before the version chip, never wraps. */
+export const DOCUMENT_CHIP_LABEL =
+  'min-w-0 max-w-[140px] truncate text-[10px] leading-4 text-chatroom-text-secondary ' +
+  'transition-colors group-hover:text-chatroom-text-primary sm:max-w-[220px]';
+
 export const DOCUMENT_RETRY_CONTROL =
   'shrink-0 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-chatroom-accent ' +
   'transition-colors hover:bg-chatroom-bg-hover hover:text-chatroom-text-primary ' +
