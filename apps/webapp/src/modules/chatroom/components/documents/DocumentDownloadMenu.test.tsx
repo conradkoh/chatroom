@@ -49,6 +49,10 @@ function expectNoStatusMessage() {
 describe('DocumentDownloadMenu', () => {
   beforeEach(() => {
     mockUseIsDesktop.mockReturnValue(true);
+    // The module mocks outlive a test, so clear their call history for a stable `calls[0]`.
+    vi.mocked(saveTextFile).mockClear();
+    vi.mocked(exportMarkdownAsDocx).mockClear();
+    vi.mocked(exportMarkdownAsPdf).mockClear();
     vi.mocked(saveTextFile).mockResolvedValue('saved');
     vi.mocked(exportMarkdownAsDocx).mockResolvedValue('saved');
     vi.mocked(exportMarkdownAsPdf).mockResolvedValue('saved');
@@ -94,10 +98,37 @@ describe('DocumentDownloadMenu', () => {
       string[],
     ];
     expect(name).toBe('chatroom-document-ux-design-v2.md');
-    expect(body.split('\n')[0]).toBe('---');
-    expect(body.split('\n')[1]).toBe('document: a3@2');
+    const lines = body.split('\n');
+    expect(lines.slice(0, 5)).toEqual([
+      '---',
+      'document: a3@2',
+      'kind: ux-design',
+      'date: 2023-11-14T22:13:20.000Z',
+      '---',
+    ]);
+    expect(body).toContain('# Design v2');
     expect(mimeType).toBe('text/markdown');
     expect(extensions).toEqual(['.md']);
+    expectNoStatusMessage();
+  });
+
+  it('writes the `document` fallback kind when the version has no kind', async () => {
+    const user = userEvent.setup();
+    render(<DocumentDownloadMenu {...PROPS} kind={undefined} />);
+
+    await user.click(screen.getByTestId('document-download-trigger'));
+    await user.click(screen.getByText('Download as Markdown'));
+
+    await waitFor(() => expect(screen.queryByText('Download as Markdown')).not.toBeInTheDocument());
+
+    const [name, body] = vi.mocked(saveTextFile).mock.calls[0] as [
+      string,
+      string,
+      string,
+      string[],
+    ];
+    expect(name).toBe('chatroom-document-document-v2.md');
+    expect(body.split('\n')[2]).toBe('kind: document');
     expectNoStatusMessage();
   });
 
