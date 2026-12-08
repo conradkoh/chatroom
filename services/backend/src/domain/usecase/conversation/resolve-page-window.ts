@@ -1,8 +1,8 @@
-import { requestsNewSession } from '@workspace/shared/domain/task-envelope';
 import { ConvexError } from 'convex/values';
 
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { QueryCtx } from '../../../../convex/_generated/server';
+import { persistedTaskRequestsNewSession } from '../../../../convex/lib/taskEnvelope';
 import {
   PAGE_PREVIEW_MAX_CHARS,
   PAGE_START_SENDER_ROLE,
@@ -117,7 +117,7 @@ async function pageStartsNewSession(
   if (!start.taskId) return false;
   const task = await ctx.db.get('chatroom_tasks', start.taskId);
   if (!task || task.chatroomId !== chatroomId) return false;
-  return requestsNewSession(task);
+  return persistedTaskRequestsNewSession(task);
 }
 
 /** Resolves the marker set for the pages in the window, one task read per page. */

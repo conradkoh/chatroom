@@ -7,10 +7,9 @@
  * receive exactly the same delivery prompt as permanent agents.
  */
 
-import { requestsNewSession } from '@workspace/shared/domain/task-envelope';
-
 import { withActiveTeamStructure } from './chatroomTeam';
 import { buildAvailableHandoffRoles } from './handoffRoles';
+import { persistedTaskRequestsNewSession } from './taskEnvelope';
 import { generateFullCliOutput } from '../../prompts/cli/get-next-task/fullOutput';
 import { getConfig } from '../../prompts/config/index';
 import {
@@ -290,7 +289,7 @@ export async function buildTaskDeliveryPrompt(
   const { isEntryPoint } = resolveEntryPointStatus(chatroom, args.role, args.entryPointRole);
   const nativeIntegration = await isNativeIntegrationDelivery(ctx, args.chatroomId, args.role);
   const convexUrl = config.getConvexURLWithFallback(args.convexUrl);
-  const startsNewSession = requestsNewSession(task);
+  const startsNewSession = persistedTaskRequestsNewSession(task);
 
   // Generate the complete CLI output (backend-generated, CLI just prints it)
   const fullCliOutput = generateFullCliOutput({

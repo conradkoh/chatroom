@@ -128,6 +128,42 @@ describe('getTaskDeliveryPrompt — new-session marker', () => {
     expect(openTag).toContain('new-session="true"');
   });
 
+  test('a stored retired-mode envelope delivers new-session="true" without throwing', async () => {
+    const fixture = await setupDeliveryFixture('new-session-delivery-retired-mode');
+    const taskId = await t.run(async (ctx) => {
+      const now = Date.now();
+      const messageId = await ctx.db.insert('chatroom_messages', {
+        chatroomId: fixture.chatroomId,
+        senderRole: 'user',
+        targetRole: 'builder',
+        type: 'message',
+        content: 'Retired mode request',
+      });
+      return await ctx.db.insert('chatroom_tasks', {
+        chatroomId: fixture.chatroomId,
+        createdBy: 'user',
+        content: 'Retired mode request',
+        status: 'pending',
+        assignedTo: 'builder',
+        sourceMessageId: messageId,
+        createdAt: now,
+        updatedAt: now,
+        queuePosition: 1,
+        taskEnvelope: {
+          version: 1,
+          conversationMode: 'code:enhanced',
+          sessionPolicy: 'new',
+          handoffWorkflow: { preset: 'enhanced-team', phase: 'enhancement' },
+        },
+      });
+    });
+
+    const openTag = taskOpenTag(await deliveryPrompt(fixture, taskId));
+
+    expect(openTag).toContain('sender="user"');
+    expect(openTag).toContain('new-session="true"');
+  });
+
   test('a handoff task delivers no new-session attribute', async () => {
     const fixture = await setupDeliveryFixture('new-session-delivery-handoff');
     const taskId = await t.run(async (ctx) => {
