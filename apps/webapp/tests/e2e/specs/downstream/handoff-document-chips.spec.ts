@@ -6,7 +6,7 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { expect, test } from '../../fixtures/auth.fixture';
 import { getConvexUrl } from '../../support/env';
-import { TAG_DOWNSTREAM } from '../../support/tags';
+import { TAG_DOWNSTREAM, TAG_MAIN } from '../../support/tags';
 
 const PRD_TITLE = 'PRD: Documents cited by a handoff';
 const PRD_DESCRIPTION = 'the PRD the handoff cites';
@@ -123,42 +123,44 @@ test.describe('Handoff document chips', { tag: [TAG_DOWNSTREAM] }, () => {
     await page.setViewportSize({ width: 1280, height: 800 });
   });
 
-  test('shows a cited document above the handoff content and opens it at the cited version', async ({
-    authenticatedPage: page,
-  }) => {
-    const { chatroomId, documentId } = await seed(page);
-    await openRoom(page, chatroomId);
+  test(
+    'shows a cited document above the handoff content and opens it at the cited version',
+    { tag: [TAG_MAIN] },
+    async ({ authenticatedPage: page }) => {
+      const { chatroomId, documentId } = await seed(page);
+      await openRoom(page, chatroomId);
 
-    const row = citedHandoffRow(page);
-    await expect(row).toHaveCount(1);
+      const row = citedHandoffRow(page);
+      await expect(row).toHaveCount(1);
 
-    const chip = row.getByTestId('handoff-document-chip');
-    await expect(chip).toHaveCount(1);
-    await expect(chip).toContainText('PRD');
-    await expect(chip).toContainText(PRD_DESCRIPTION);
-    await expect(chip).toContainText('v1');
-    await expect(chip).toHaveAttribute('data-document-id', documentId);
-    await expect(chip).toHaveAttribute('data-document-version', '1');
+      const chip = row.getByTestId('handoff-document-chip');
+      await expect(chip).toHaveCount(1);
+      await expect(chip).toContainText('PRD');
+      await expect(chip).toContainText(PRD_DESCRIPTION);
+      await expect(chip).toContainText('v1');
+      await expect(chip).toHaveAttribute('data-document-id', documentId);
+      await expect(chip).toHaveAttribute('data-document-version', '1');
 
-    const chipBox = await chip.boundingBox();
-    const bodyBox = await row.locator('.prose').first().boundingBox();
-    expect(chipBox, 'the chip should have a measurable box').not.toBeNull();
-    expect(bodyBox, 'the handoff body should have a measurable box').not.toBeNull();
-    expect(chipBox!.y).toBeLessThan(bodyBox!.y);
+      const chipBox = await chip.boundingBox();
+      const bodyBox = await row.locator('.prose').first().boundingBox();
+      expect(chipBox, 'the chip should have a measurable box').not.toBeNull();
+      expect(bodyBox, 'the handoff body should have a measurable box').not.toBeNull();
+      expect(chipBox!.y).toBeLessThan(bodyBox!.y);
 
-    await page.setViewportSize({ width: 390, height: 844 });
-    expect(
-      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
-    ).toBe(true);
+      await page.setViewportSize({ width: 390, height: 844 });
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+      ).toBe(true);
 
-    await chip.click();
+      await chip.click();
 
-    await expect(page.getByTestId('document-viewer-title')).toHaveText(PRD_DESCRIPTION);
-    await expect(page.getByTestId('document-markdown')).toContainText(PRD_MARKER);
-    await expect(page.getByTestId('document-citation')).toContainText(`${documentId}@1`);
+      await expect(page.getByTestId('document-viewer-title')).toHaveText(PRD_DESCRIPTION);
+      await expect(page.getByTestId('document-markdown')).toContainText(PRD_MARKER);
+      await expect(page.getByTestId('document-citation')).toContainText(`${documentId}@1`);
 
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(chip).toBeFocused();
-  });
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(chip).toBeFocused();
+    }
+  );
 });
