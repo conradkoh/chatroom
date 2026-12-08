@@ -21,6 +21,25 @@ const TEAM: CharacterisationTeam = {
   teamRoles: [...TEAM_PRESETS['trio-v2'].roles],
 };
 
+/** The four Project Stability Pyramid layers, in the order Refine must follow. */
+const PYRAMID_LAYERS = [
+  'folder and file structure',
+  'type system',
+  'runtime assertions',
+  'unit tests',
+] as const;
+
+/**
+ * Index of each marker inside `text`, in marker order.
+ * Fails when a marker is absent: `indexOf` returns -1, which sorts to the front and
+ * would let an order comparison pass with the marker missing.
+ */
+function markerIndexes(text: string, markers: readonly string[]): number[] {
+  const indexes = markers.map((marker) => text.indexOf(marker));
+  for (const index of indexes) expect(index).toBeGreaterThan(-1);
+  return indexes;
+}
+
 describe('trio-v2 role prompts (characterisation)', () => {
   test.each(rolesUnderCharacterisation(TEAM))('%s role prompt', (role) => {
     expect(renderRolePrompt(TEAM, role)).toMatchSnapshot();
@@ -60,12 +79,7 @@ describe('trio-v2 role routing', () => {
 
   test('refine views the pyramid and follows its four layers in order', () => {
     expect(refine).toContain('chatroom document view-project-stability-pyramid');
-    const layers = [
-      'folder and file structure',
-      'type system',
-      'runtime assertions',
-      'unit tests',
-    ].map((layer) => refine.indexOf(layer));
+    const layers = markerIndexes(refine, PYRAMID_LAYERS);
     expect(layers).toEqual([...layers].sort((a, b) => a - b));
     expect(refine).toContain('No handoff template exists for `refine` → `coordinator`');
   });
@@ -74,5 +88,11 @@ describe('trio-v2 role routing', () => {
     for (const prompt of [coordinator, prime, refine]) {
       expect(prompt).not.toContain('specifier');
     }
+  });
+
+  test('the layer-order guard rejects a prompt whose first layer is missing', () => {
+    const withoutFirstLayer = refine.split('folder and file structure').join('');
+
+    expect(() => markerIndexes(withoutFirstLayer, PYRAMID_LAYERS)).toThrow();
   });
 });
