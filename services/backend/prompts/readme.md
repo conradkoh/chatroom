@@ -11,7 +11,12 @@ prompts/
 ├── cli/                # CLI command generators, sections, role guidance, and handoffs
 ├── base/               # Base prompts (shared by all teams)
 ├── policies/           # Platform policy text (security, design, performance)
+├── review-guidelines/  # Shared review policy text
 ├── native/             # Native harness prompt assembly
+├── attachments/        # Attachment guidance and delivery attachment rendering
+├── agentic-query/      # Agentic query system prompt and result validation
+├── config/             # Configuration-driven prompt text (agent general knowledge)
+├── config.ts           # Prompt configuration constants and shell snippets
 ├── utils/              # Shared prompt utilities
 ├── task-delivery/      # Task delivery assembly and handoff target output
 ├── teams/              # Team-owned prompts, handoff contracts, and the dispatch registry
@@ -55,7 +60,7 @@ These files render bytes that change with the caller, so they are not independen
 
 - `sections/role-identity.ts`, `sections/team-context.ts`, `sections/role-guidance.ts`, `sections/getting-started.ts`, `sections/classification-guide.ts`, `sections/handoff-options.ts`, `sections/next-step.ts`, `sections/commands-reference.ts`, `sections/glossary.ts`, `sections/activated-skills.ts`.
 - `cli/sections/*` — shared entry-point mechanics that read the role, the team, and the command surface.
-- `cli/roles/*` — role guidance and handoff bodies for builtin roles outside a preset team.
+- `cli/roles/*` — role guidance and handoff bodies for builtin roles. The base table renders for every role a preset module does not handle, including specialists inside a preset team. It is also the fallback for rooms outside a preset team.
 - `native/*`, `task-delivery/*`, `attachments/*`, `review-guidelines/*`, and `base/shared/getting-started-content.ts`.
 
 `selector-context.ts` builds the context. `generator.ts` composes the result.
