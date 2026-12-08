@@ -157,6 +157,35 @@ describe('agent-role lifecycle tags', () => {
     expect(getBuiltinRolesForTeam('trio')).not.toContain('planner');
   });
 
+  test('trio-v2 replaces specifier and builder with permanent prime and refine', () => {
+    expect(getBuiltinRolesForTeam('trio-v2')).toEqual([
+      'coordinator',
+      'product-manager',
+      'architect',
+      'prompt-engineer',
+      'researcher',
+      'triage',
+      'reviewer',
+      'uiux-engineer',
+      'game-asset-designer',
+      'verifier',
+      'prime',
+      'refine',
+    ]);
+    expect(getAgentRoleTags('prime')).toEqual([AgentRoleLifecycleTag.Permanent]);
+    expect(getAgentRoleTags('refine')).toEqual([AgentRoleLifecycleTag.Permanent]);
+    expect(getAgentRoleFileEditException('prime')).toBe('');
+    expect(getAgentRoleFileEditException('refine')).toBe('');
+    expect(AGENT_ROLE_DEFINITIONS.prime).not.toHaveProperty('fileEditException');
+    expect(AGENT_ROLE_DEFINITIONS.refine).not.toHaveProperty('fileEditException');
+    expect(AGENT_ROLE_DEFINITIONS.prime.teams).toEqual([{ teamId: 'trio-v2', order: 48 }]);
+    expect(AGENT_ROLE_DEFINITIONS.refine.teams).toEqual([{ teamId: 'trio-v2', order: 50 }]);
+    expect(AGENT_ROLE_DEFINITIONS.coordinator.teams).toContainEqual({
+      teamId: 'trio-v2',
+      order: 10,
+    });
+  });
+
   test('authored definitions have one lifecycle and nonempty unique valid team memberships', () => {
     const definitions = Object.values(AGENT_ROLE_DEFINITIONS);
     expect(() => validateAgentRoleDefinitions(definitions)).not.toThrow();
@@ -344,6 +373,8 @@ describe('agent-role classes', () => {
     'prompt-engineer': AgentRoleClass.Work,
     'game-asset-designer': AgentRoleClass.Work,
     solo: AgentRoleClass.Work,
+    prime: AgentRoleClass.Work,
+    refine: AgentRoleClass.Work,
   };
 
   test('every builtin role declares exactly one class from the table', () => {

@@ -57,6 +57,20 @@ const expectedStructures = {
     { role: 'specifier', lifecycle: 'permanent', optional: false },
     { role: 'builder', lifecycle: 'permanent', optional: false },
   ],
+  'trio-v2': [
+    { role: 'coordinator', lifecycle: 'permanent', optional: false },
+    { role: 'product-manager', lifecycle: 'ephemeral', optional: true },
+    { role: 'architect', lifecycle: 'ephemeral', optional: true },
+    { role: 'prompt-engineer', lifecycle: 'ephemeral', optional: true },
+    { role: 'researcher', lifecycle: 'ephemeral', optional: true },
+    { role: 'triage', lifecycle: 'ephemeral', optional: true },
+    { role: 'reviewer', lifecycle: 'ephemeral', optional: true },
+    { role: 'uiux-engineer', lifecycle: 'ephemeral', optional: true },
+    { role: 'game-asset-designer', lifecycle: 'ephemeral', optional: true },
+    { role: 'verifier', lifecycle: 'ephemeral', optional: true },
+    { role: 'prime', lifecycle: 'permanent', optional: false },
+    { role: 'refine', lifecycle: 'permanent', optional: false },
+  ],
 } as const;
 
 describe('team presets', () => {
@@ -118,9 +132,36 @@ describe('team presets', () => {
       ],
       entryPoint: 'coordinator',
     });
+    expect(TEAM_PRESETS['trio-v2']).toMatchObject({
+      name: 'Trio v2',
+      structureId: 'trio-v2@1',
+      description:
+        'A coordinator routes work, Prime implements it, and Refine improves it using the Project Stability Pyramid.',
+      entryPoint: 'coordinator',
+      handoffGraph: 'enforced',
+      roles: [
+        'coordinator',
+        'product-manager',
+        'architect',
+        'prompt-engineer',
+        'researcher',
+        'triage',
+        'reviewer',
+        'uiux-engineer',
+        'game-asset-designer',
+        'verifier',
+        'prime',
+        'refine',
+      ],
+    });
     expect(DEFAULT_TEAM_PRESET_ID).toBe('trio');
     expect(PRESET_IDS).toBe(TEAM_PRESET_IDS);
-    expect(TEAM_STRUCTURE_IDS).toEqual({ duo: 'duo@1', solo: 'solo@1', trio: 'trio@1' });
+    expect(TEAM_STRUCTURE_IDS).toEqual({
+      duo: 'duo@1',
+      solo: 'solo@1',
+      trio: 'trio@1',
+      'trio-v2': 'trio-v2@1',
+    });
   });
 
   test.each(TEAM_PRESET_IDS)(
@@ -147,16 +188,19 @@ describe('team presets', () => {
   );
 
   test('lists and resolves known preset IDs', () => {
-    expect(listTeamPresetIds()).toEqual(['duo', 'solo', 'trio']);
+    expect(listTeamPresetIds()).toEqual(['duo', 'solo', 'trio', 'trio-v2']);
     expect(getTeamPreset('duo')).toBe(TEAM_PRESETS.duo);
     expect(getTeamPreset('duo@1')).toBe(TEAM_PRESETS.duo);
     expect(getTeamPreset('solo')).toBe(TEAM_PRESETS.solo);
     expect(getTeamPreset('solo@1')).toBe(TEAM_PRESETS.solo);
     expect(getTeamPreset('trio')).toBe(TEAM_PRESETS.trio);
     expect(getTeamPreset('TRIO@1')).toBe(TEAM_PRESETS.trio);
+    expect(getTeamPreset('trio-v2')).toBe(TEAM_PRESETS['trio-v2']);
+    expect(getTeamPreset('trio-v2@1')).toBe(TEAM_PRESETS['trio-v2']);
     expect(getTeamStructureId('duo')).toBe('duo@1');
     expect(getTeamStructureId('solo')).toBe('solo@1');
     expect(getTeamStructureId('trio')).toBe('trio@1');
+    expect(getTeamStructureId('trio-v2')).toBe('trio-v2@1');
     expect(getTeamPreset('unknown')).toBeUndefined();
   });
 
@@ -164,6 +208,7 @@ describe('team presets', () => {
     expect(getPermanentRolesForPreset('duo')).toEqual(['planner', 'builder']);
     expect(getPermanentRolesForPreset('solo')).toEqual(['solo']);
     expect(getPermanentRolesForPreset('trio')).toEqual(['coordinator', 'specifier', 'builder']);
+    expect(getPermanentRolesForPreset('trio-v2')).toEqual(['coordinator', 'prime', 'refine']);
   });
 
   test('unknown teams retain caller-provided role strings and entry point', () => {
@@ -320,6 +365,7 @@ describe('handoff graph policy', () => {
     expect(TEAM_PRESETS.duo.handoffGraph).toBe('advisory');
     expect(TEAM_PRESETS.solo.handoffGraph).toBe('advisory');
     expect(TEAM_PRESETS.trio.handoffGraph).toBe('enforced');
+    expect(TEAM_PRESETS['trio-v2'].handoffGraph).toBe('enforced');
     expect(TEAM_PRESETS.duo.handoffSessionRules).toEqual([]);
     expect(TEAM_PRESETS.solo.handoffSessionRules).toEqual([]);
   });
@@ -340,6 +386,13 @@ describe('handoff graph policy', () => {
     ['trio', 'architect', 'coordinator', 'continue'],
     ['trio', 'Reviewer', 'COORDINATOR', 'continue'],
     ['trio', 'coordinator', 'architect', undefined],
+    ['trio-v2', 'coordinator', 'prime', 'new'],
+    ['trio-v2', 'coordinator', 'refine', 'new'],
+    ['trio-v2', 'prime', 'refine', 'new'],
+    ['trio-v2', 'refine', 'coordinator', 'continue'],
+    ['trio-v2', 'prime', 'coordinator', 'continue'],
+    ['trio-v2', 'refine', 'prime', undefined],
+    ['trio-v2@1', 'coordinator', 'refine', 'new'],
     ['duo', 'planner', 'builder', undefined],
     ['solo', 'solo', 'architect', undefined],
     ['quartet', 'coordinator', 'specifier', undefined],

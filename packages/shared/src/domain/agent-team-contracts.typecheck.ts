@@ -5,6 +5,7 @@ import {
   type AgentRoleMetadata,
   type BuiltinAgentRole,
   type BuiltinTeamRole,
+  type PermanentBuiltinTeamRole,
 } from './agent-role';
 import { AgentRoleClass } from './agent-role-class';
 import {
@@ -69,6 +70,14 @@ const trioSessionRule: BuiltinTeamPreset<'trio'> = {
 const trioPlanner: BuiltinTeamRole<'trio'> = 'planner';
 // @ts-expect-error specifier is not a Duo builtin member.
 const duoSpecifier: BuiltinTeamRole<'duo'> = 'specifier';
+// @ts-expect-error prime belongs to trio-v2, not trio
+const trioPrime: BuiltinTeamRole<'trio'> = 'prime';
+// @ts-expect-error specifier was replaced by prime in trio-v2
+const trioV2Specifier: BuiltinTeamRole<'trio-v2'> = 'specifier';
+// @ts-expect-error builder was replaced by refine in trio-v2
+const trioV2Builder: BuiltinTeamRole<'trio-v2'> = 'builder';
+const primeRole: BuiltinTeamRole<'trio-v2'> = 'prime';
+const refinePermanent: PermanentBuiltinTeamRole<'trio-v2'> = 'refine';
 
 const customStructure: TeamStructure = {
   teamId: 'custom',
@@ -99,6 +108,11 @@ void [
   trioSessionRule,
   trioPlanner,
   duoSpecifier,
+  trioPrime,
+  trioV2Specifier,
+  trioV2Builder,
+  primeRole,
+  refinePermanent,
   customStructure,
   customResolvedStructure,
 ];

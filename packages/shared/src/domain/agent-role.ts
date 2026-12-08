@@ -42,7 +42,20 @@ const roleMetadata = {
   coordinator: {
     roleClass: AgentRoleClass.Coordination,
     tags: [AgentRoleLifecycleTag.Permanent],
-    teams: [{ teamId: 'trio', order: 10 }],
+    teams: [
+      { teamId: 'trio', order: 10 },
+      { teamId: 'trio-v2', order: 10 },
+    ],
+  },
+  prime: {
+    roleClass: AgentRoleClass.Work,
+    tags: [AgentRoleLifecycleTag.Permanent],
+    teams: [{ teamId: 'trio-v2', order: 48 }],
+  },
+  refine: {
+    roleClass: AgentRoleClass.Work,
+    tags: [AgentRoleLifecycleTag.Permanent],
+    teams: [{ teamId: 'trio-v2', order: 50 }],
   },
   builder: {
     roleClass: AgentRoleClass.Work,
@@ -64,6 +77,7 @@ const roleMetadata = {
       { teamId: 'duo', order: 20 },
       { teamId: 'solo', order: 20 },
       { teamId: 'trio', order: 20 },
+      { teamId: 'trio-v2', order: 20 },
     ],
   },
   'prompt-engineer': {
@@ -73,6 +87,7 @@ const roleMetadata = {
       { teamId: 'duo', order: 22 },
       { teamId: 'solo', order: 22 },
       { teamId: 'trio', order: 22 },
+      { teamId: 'trio-v2', order: 22 },
     ],
   },
   triage: {
@@ -84,6 +99,7 @@ const roleMetadata = {
       { teamId: 'duo', order: 30 },
       { teamId: 'solo', order: 30 },
       { teamId: 'trio', order: 30 },
+      { teamId: 'trio-v2', order: 30 },
     ],
   },
   'uiux-engineer': {
@@ -93,6 +109,7 @@ const roleMetadata = {
       { teamId: 'duo', order: 40 },
       { teamId: 'solo', order: 40 },
       { teamId: 'trio', order: 40 },
+      { teamId: 'trio-v2', order: 40 },
     ],
   },
   researcher: {
@@ -101,6 +118,7 @@ const roleMetadata = {
     teams: [
       { teamId: 'duo', order: 25 },
       { teamId: 'trio', order: 25 },
+      { teamId: 'trio-v2', order: 25 },
     ],
   },
   'product-manager': {
@@ -110,6 +128,7 @@ const roleMetadata = {
       { teamId: 'duo', order: 15 },
       { teamId: 'solo', order: 15 },
       { teamId: 'trio', order: 15 },
+      { teamId: 'trio-v2', order: 15 },
     ],
   },
   verifier: {
@@ -119,6 +138,7 @@ const roleMetadata = {
       { teamId: 'duo', order: 45 },
       { teamId: 'solo', order: 45 },
       { teamId: 'trio', order: 45 },
+      { teamId: 'trio-v2', order: 45 },
     ],
   },
   reviewer: {
@@ -127,6 +147,7 @@ const roleMetadata = {
     teams: [
       { teamId: 'duo', order: 35 },
       { teamId: 'trio', order: 35 },
+      { teamId: 'trio-v2', order: 35 },
     ],
   },
   'game-asset-designer': {
@@ -135,6 +156,7 @@ const roleMetadata = {
     teams: [
       { teamId: 'duo', order: 42 },
       { teamId: 'trio', order: 42 },
+      { teamId: 'trio-v2', order: 42 },
     ],
   },
   specifier: {
