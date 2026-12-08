@@ -6,6 +6,12 @@
 
 export type DownloadFormat = 'md' | 'docx' | 'pdf';
 
+/**
+ * A format with a busy row: every exporter except the synchronous Markdown save. The menu
+ * disables all three rows while one of these runs, and shows the busy label on its own row.
+ */
+export type BusyDownloadFormat = Exclude<DownloadFormat, 'md'>;
+
 export interface DownloadFormatDefinition {
   /** Stable key used by handlers and tests. */
   format: DownloadFormat;
@@ -72,4 +78,14 @@ export function downloadFileName(sourcePath: string, format: DownloadFormat): st
   const dot = sourceName.lastIndexOf('.');
   const stem = dot > 0 ? sourceName.slice(0, dot) : sourceName;
   return `${stem}${getDownloadFormat(format).extension}`;
+}
+
+/** `chatroom-document-<kind>-v<n>.<ext>`; `document` stands in when the kind is absent. */
+export function documentExportFilename(
+  kind: string | undefined,
+  version: number,
+  format: DownloadFormat
+): string {
+  const slug = (kind?.trim() || 'document').toLowerCase().replace(/[^a-z0-9-]+/g, '-');
+  return `chatroom-document-${slug}-v${version}${getDownloadFormat(format).extension}`;
 }

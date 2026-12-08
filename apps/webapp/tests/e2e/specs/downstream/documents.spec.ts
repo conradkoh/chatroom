@@ -390,4 +390,51 @@ test.describe('Documents in the room', { tag: [TAG_DOWNSTREAM] }, () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
+
+  test(
+    'downloads the displayed document version from the viewer',
+    { tag: [TAG_MAIN] },
+    async ({ authenticatedPage: page }) => {
+      // This Chromium exposes showSaveFilePicker on localhost, and the native picker swallows
+      // the save. Remove it so the anchor path fires and Playwright can observe the download.
+      await page.addInitScript(() => {
+        Object.defineProperty(window, 'showSaveFilePicker', {
+          value: undefined,
+          configurable: true,
+        });
+      });
+
+      const { chatroomId } = await seed(page);
+      await openRoom(page, chatroomId);
+
+      await prdRows(page).getByTestId('timeline-document-trigger').click();
+      const trigger = page.getByTestId('document-download-trigger');
+      await expect(trigger).toBeVisible();
+
+      // The trigger sits in the sticky strip, so it is reachable at the narrow width with no scroll.
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(trigger).toBeVisible();
+      const insideViewport = await trigger.evaluate((node) => {
+        const box = node.getBoundingClientRect();
+        return (
+          box.top >= 0 &&
+          box.left >= 0 &&
+          box.bottom <= window.innerHeight &&
+          box.right <= window.innerWidth
+        );
+      });
+      expect(insideViewport).toBe(true);
+
+      await trigger.click();
+      await expect(page.getByRole('option', { name: 'Download as Markdown' })).toBeVisible();
+      await expect(page.getByRole('option', { name: 'Download as DOCX' })).toBeVisible();
+      await expect(page.getByRole('option', { name: 'Download as PDF' })).toBeVisible();
+
+      // The native picker is disabled above, so the anchor download path fires.
+      const downloadPromise = page.waitForEvent('download');
+      await page.getByRole('option', { name: 'Download as Markdown' }).click();
+      const download = await downloadPromise;
+      expect(download.suggestedFilename()).toMatch(/-prd-v1\.md$/);
+    }
+  );
 });

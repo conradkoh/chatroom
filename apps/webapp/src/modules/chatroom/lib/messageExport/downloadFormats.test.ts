@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { DOWNLOAD_FORMATS, downloadFileName, getDownloadFormat } from './downloadFormats';
+import {
+  DOWNLOAD_FORMATS,
+  documentExportFilename,
+  downloadFileName,
+  getDownloadFormat,
+} from './downloadFormats';
 
 describe('DOWNLOAD_FORMATS', () => {
   it('lists the formats in menu order: md, docx, pdf', () => {
@@ -70,5 +75,21 @@ describe('downloadFileName', () => {
 
   it('appends the extension when the base name has none', () => {
     expect(downloadFileName('NOTES', 'docx')).toBe('NOTES.docx');
+  });
+});
+
+describe('documentExportFilename', () => {
+  it('names a document by kind, version and format', () => {
+    expect(documentExportFilename('ux-design', 2, 'docx')).toBe(
+      'chatroom-document-ux-design-v2.docx'
+    );
+  });
+
+  it('falls back to `document` when the kind is absent', () => {
+    expect(documentExportFilename(undefined, 1, 'pdf')).toBe('chatroom-document-document-v1.pdf');
+  });
+
+  it('slugifies an upper-case kind', () => {
+    expect(documentExportFilename('Review', 4, 'md')).toBe('chatroom-document-review-v4.md');
   });
 });

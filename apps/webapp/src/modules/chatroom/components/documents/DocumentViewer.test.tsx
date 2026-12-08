@@ -6,11 +6,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DocumentVersionEntry, DocumentViewEntry } from './documentPresentation';
 import { DocumentViewer, type DocumentViewerTarget } from './DocumentViewer';
+import { saveTextFile } from '../../lib/messageExport';
 
 vi.mock('convex-helpers/react/sessions', () => ({ useSessionQuery: vi.fn() }));
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
   api: { documents: { get: 'documents.get' }, artifacts: { getVersions: 'artifacts.getVersions' } },
 }));
+
+vi.mock('../../lib/messageExport', async () => {
+  const formats = await vi.importActual('../../lib/messageExport/downloadFormats');
+  const builder = await vi.importActual('../../lib/messageExport/buildDocumentMarkdownDownload');
+  return {
+    ...formats,
+    ...builder,
+    saveTextFile: vi.fn().mockResolvedValue('saved'),
+    exportMarkdownAsDocx: vi.fn().mockResolvedValue('saved'),
+    exportMarkdownAsPdf: vi.fn().mockResolvedValue('saved'),
+  };
+});
 
 /**
  * The template source is the UI's only injected seam: everything below observes the
@@ -140,6 +153,7 @@ beforeEach(() => {
     value: { writeText },
     configurable: true,
   });
+  vi.mocked(saveTextFile).mockClear();
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -582,5 +596,40 @@ describe('DocumentViewer', () => {
 
     expect(screen.getByRole('tab', { name: 'Document' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByTestId('document-template-markdown')).toBeNull();
+  });
+
+  it('shows the download trigger only after the document resolves, inside the sticky strip', () => {
+    docResult = undefined;
+    versionsResult = undefined;
+    const loading = renderViewer();
+    expect(screen.queryByTestId('document-download-trigger')).not.toBeInTheDocument();
+    loading.unmount();
+
+    docResult = new ConvexError({ code: 'DOCUMENT_NOT_FOUND', message: 'x' });
+    const notFound = renderViewer();
+    expect(screen.queryByTestId('document-download-trigger')).not.toBeInTheDocument();
+    notFound.unmount();
+
+    docResult = DOC;
+    versionsResult = CHAIN;
+    renderViewer();
+
+    const trigger = screen.getByTestId('document-download-trigger');
+    expect(trigger.closest('.sticky')).not.toBeNull();
+  });
+
+  it('downloads the version shown in the picker, not the latest', async () => {
+    renderViewer();
+
+    await userEvent.click(screen.getByTestId('document-version-trigger'));
+    await userEvent.click(screen.getByRole('option', { name: /^v1 / }));
+    expect(screen.getByTestId('document-citation')).toHaveTextContent('a1@1');
+
+    await userEvent.click(screen.getByTestId('document-download-trigger'));
+    await userEvent.click(screen.getByText('Download as Markdown'));
+
+    await waitFor(() => expect(saveTextFile).toHaveBeenCalledTimes(1));
+    const [name] = vi.mocked(saveTextFile).mock.calls[0] as [string, string, string, string[]];
+    expect(name).toBe('chatroom-document-prd-v1.md');
   });
 });
