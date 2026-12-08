@@ -1,9 +1,9 @@
 /**
  * Canonical coding standards audit skeleton.
  *
- * One template body for every author role and every source: a design, a work
- * package, or an implementation. The live document is evidence only; authority
- * stays with the user request and the existing product documents.
+ * One template body for the verifier's per-round audit: the verification
+ * request and the logged evidence. The live document is evidence only;
+ * authority stays with the user request and the existing product documents.
  */
 
 /** Returns the fill-in audit body the document renderer prints for the kind. */
@@ -22,8 +22,8 @@ This audit is evidence only. The user request and the existing product requireme
 - <requirement or acceptance criterion> — <file and line, test name, or command result>
 
 ## Verification actually run
-<!-- REQUIRED. List each check you ran with its command and result. List each check you did not run with its reason. -->
-- <check> — <command> — <result>
+<!-- REQUIRED. List each check with its command and the log message or requested test run that reports the result. List each check that did not run with its reason. -->
+- <check> — <command> — <result, with the log message or requested test run that reports it>
 - <check not run> — <reason>
 
 ## Decisions and tradeoffs
