@@ -32,13 +32,24 @@ prompts/
 
 ## Prompt text ownership
 
-Every prompt file belongs to one of three text classes.
+Every prompt file in the families below belongs to one of three text classes.
 
 | Class                       | Definition                                                                             | Files                                                                                                                                                                                                                                                                                                  |
 | --------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Independent text            | Same bytes for every team, role, and harness. Names no builtin role or preset.         | `sections/writing-standard.ts`, `sections/session-vs-chatroom-task.ts`, `policies/*`, `base/shared/token-activity-note.ts`                                                                                                                                                                             |
 | Shared contextual rendering | One renderer outside the team folders that produces different bytes from caller input. | `sections/*` except the two independent files, `cli/sections/*`, `cli/roles/*`, `cli/handoff/*`, `cli/handoff-templates/*`, `base/shared/getting-started-content.ts`, `base/webapp/*`, `native/*`, `utils/*`, `task-delivery/*`, `attachments/*`, `config/*`, `review-guidelines/*`, `agentic-query/*` |
 | Team-owned text             | Fixed prose that one preset team owns. Reached only through `teams/registry.ts`.       | `teams/<preset>/prompts/*`, `teams/<preset>/handoff-templates/*`                                                                                                                                                                                                                                       |
+
+The prompt files directly under `teams/` belong to no preset team. They are parameterised shared rendering, not team-owned text.
+
+- `*-handoff-templates.ts` — the shared specialist handoff bodies. Each renders from the handoff query or its caller's options. `verifier-handoff-templates.ts` also holds the verdict vocabulary.
+- `entry-point-coordination-gates.ts` — the entry-point gates, rendered from the `entryPointRole` and `implementationRole` a preset passes.
+- `game-asset-designer-evidence.ts` and `game-asset-designer-workflow.ts` — the fixed game asset rules, workflow steps, and evidence labels that the role guidance and the templates share.
+- `plan-authoring-guidance.ts` — the optional plan request and plan-authoring text, rendered from its options.
+- `registry.ts` — the only team dispatch table. It holds `TeamPromptModule<T>` and `TEAM_PROMPT_MODULES`.
+- `index.ts` — the team-config barrel.
+- `legacy-team-composition.ts` — the roster-derived compatibility renderer. The Legacy scope below covers it.
+- `test-agent-enumeration.ts`, `role-prompt-characterisation.ts`, and `cross-role-script-audit.ts` — test-only rosters, characterisation renders, and audits. They add no prompt text.
 
 Each preset team declares its own module object in `teams/<preset>/prompts/module.ts`. The object satisfies `TeamPromptModule<T>` from `teams/registry.ts`. It supplies `teamId`, `roleIdentity`, `getRoleGuidance`, and `getTeamContext`. `TEAM_PROMPT_MODULES` is the only dispatch table. `teams/team-prompt-module.typecheck.ts` proves the compiler rejects a missing member or a wrong preset key.
 
