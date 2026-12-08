@@ -487,6 +487,7 @@ chatroom handoff --chatroom-id="audit" --role="architect" --next-role="triage"
 
       const template = renderedTemplateText(input, teamId, entryRole, 'verifier');
       expect(template, `${label} → verifier`).toContain('## User message id');
+      expect(template, `${label} → verifier`).toContain("whether the user's request was achieved");
     }
 
     for (const teamId of ['duo', 'solo', 'trio', 'trio-v2'] as const) {

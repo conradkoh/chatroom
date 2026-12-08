@@ -28,6 +28,9 @@ describe('getHistoryRetrievalGuidance', () => {
     expect(text).toContain('**Current context:**');
     expect(text).toContain('new-session="false"');
     expect(text).toContain('new-session="true"');
+    expect(text).toContain(
+      'When the delivered `<task>` says `new-session="false"`, read the current context before you respond.'
+    );
     expect(text).toContain('The latest page alone is not the whole request.');
     expect(text).toContain('not change the harness');
     expect(text).toContain('[new-session]');
