@@ -214,16 +214,18 @@ describe('compiled prompt agnosticism across the preset matrix', () => {
       const cliCtx = selectorContext(row, false);
       const nativeCtx = selectorContext(row, true);
 
-      const writingBlocks = [
-        extractWritingBlock(renderRolePrompt(row), cliCtx),
-        extractWritingBlock(renderInitSystemPrompt(row), cliCtx),
-        extractWritingBlock(renderInitSystemPrompt(row, 'claude-sdk'), nativeCtx),
-      ];
+      // Each extraction proves the section boundary in its variant: the standard appears once,
+      // and the role guidance and class rule follow it exactly. The returned string equals
+      // `WRITING_STANDARD` by construction, so equality across rows is structural and cannot
+      // fail. The session block below carries the cross-row byte proof.
+      extractWritingBlock(renderRolePrompt(row), cliCtx);
+      extractWritingBlock(renderInitSystemPrompt(row), cliCtx);
+      extractWritingBlock(renderInitSystemPrompt(row, 'claude-sdk'), nativeCtx);
+
       const sessionBlock = extractSessionBlock(renderInitSystemPrompt(row));
 
-      expect(writingBlocks).toEqual([WRITING_STANDARD, WRITING_STANDARD, WRITING_STANDARD]);
+      expect(findLeakedNames(WRITING_STANDARD)).toEqual([]);
       expect(sessionBlock).toBe(SESSION_GOLDEN);
-      expect(checkAgnostic(writingBlocks)).toEqual({ equal: true, leakedNames: [] });
       expect(checkAgnostic([sessionBlock])).toEqual({ equal: true, leakedNames: [] });
     }
   );
@@ -247,7 +249,7 @@ describe('standalone invariant renderers', () => {
 
 describe('the name guard', () => {
   test('matches whole identifiers only, ignoring case', () => {
-    expect(findLeakedNames('A blueprint for the work.')).toEqual([]);
+    expect(findLeakedNames('A subprime or prime-agent note.')).toEqual([]);
     expect(findLeakedNames('A soloist joins the session.')).toEqual([]);
     expect(findLeakedNames('Hand the work to Prime.')).toEqual(['prime']);
     expect(findLeakedNames('This is the Trio v2 team.')).toEqual(['trio', 'trio v2']);
