@@ -42,6 +42,18 @@ Repository ownership detection is covered by `scripts/template-repo.spec.ts`.
 - **For anonymous login on a hosted dev deployment and for admin specs:** `E2E_SEEDING_ENABLED` must be set on the Convex deployment (see [E2E Admin Seeding](#e2e-admin-seeding) below). Without it, `auth.loginAnon` rejects with `SIGNUP_DISABLED` and every `authenticatedPage` spec is skipped with that reason.
 - A local Convex instance advertising a loopback `http` origin (for example `pnpm local`) allows anonymous login without `E2E_SEEDING_ENABLED`; hosted dev still needs it. Admin specs still require `E2E_SEEDING_ENABLED` on every deployment, because the promote mutation is gated by it.
 
+### Local Convex URL override
+
+`pnpm dev` can run a local Convex deployment on `http://127.0.0.1:3210`. The runner reads `NEXT_PUBLIC_CONVEX_URL` from the process environment first, then from `apps/webapp/.env.local`.
+
+When `apps/webapp/.env.local` names a hosted deployment, set the override on the test run:
+
+```bash
+NEXT_PUBLIC_CONVEX_URL=http://127.0.0.1:3210 pnpm e2e
+```
+
+The webapp and the seeding client must use the same deployment. Read the local URL from `services/backend/.convex/local/default/config.json` (`ports.cloud`) or from the `pnpm dev` output. Restart `pnpm dev` after you change `apps/webapp/.env.local`. See [Local Convex URL override](../../../../docs/developer/e2e-testing.md#local-convex-url-override) for the full explanation.
+
 ### Port configuration
 
 `pnpm run setup` assigns a random `PORT` (49152–65535, IANA ephemeral range) to `apps/webapp/.env.local` on first run if not already set.
@@ -192,6 +204,7 @@ Add `TAG_MAIN` when the new flow is one a user must complete to get work done.
 
 ## Troubleshooting
 
+- **`NOT_AUTHENTICATED` or `Session has no user` in a seeding spec:** the seeding client and the webapp reached different deployments. Set `NEXT_PUBLIC_CONVEX_URL` to the URL `pnpm dev` prints, then restart the dev server and the test run. See [Local Convex URL override](#local-convex-url-override).
 - **Port mismatch / connection refused:** Verify `PORT` in `apps/webapp/.env.local` matches the running dev server. Unset a conflicting shell `PORT` (`unset PORT`). Kill stale `next dev` processes before re-running e2e. Check Playwright startup log: `[e2e] Using port …`.
 - **Auth tests fail mysteriously with `reuseExistingServer: true`:** you may have `pnpm dev` running from `apps/webapp` only (Next.js without Convex). Kill it and either let Playwright start the server, or run `pnpm dev` from **repo root**.
 - **Cold start:** the turbo dev server may take up to 120s to start both webapp and Convex (the `webServer` timeout is set to 120_000ms).
