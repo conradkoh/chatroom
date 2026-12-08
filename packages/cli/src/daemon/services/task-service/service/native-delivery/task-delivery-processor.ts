@@ -33,6 +33,11 @@ export type TaskDeliveryLifecycleArgs = {
 
 export type ProcessTasksUpdateOptions = {
   tasks: readonly AssignedTask[];
+  /**
+   * Runtime config owned by the caller for this pass, for example a user
+   * restart request. It replaces the eventually consistent registry read.
+   */
+  agentConfigOverride?: AgentConfigEntry;
   onTaskDeliveryStarted?: (args: TaskDeliveryLifecycleArgs) => void;
   onTaskDeliveryFailed?: (
     args: TaskDeliveryLifecycleArgs & { reason: 'injection_not_confirmed' }
@@ -158,5 +163,6 @@ export async function processTasksUpdate(
     onTaskDelivered: options.onTaskDelivered,
     executors,
     isCurrent,
+    ...(options.agentConfigOverride ? { agentConfigOverride: options.agentConfigOverride } : {}),
   });
 }

@@ -86,6 +86,12 @@ export class NativeTaskDeliveryCoordinator {
       | undefined;
     executors: NativeDeliveryExecutors;
     isCurrent?: () => boolean;
+    /**
+     * Explicit runtime config for this pass, for example the config in a user
+     * restart request. It takes precedence over the registry, which is fed by
+     * a separate inbox and can still hold the previous config.
+     */
+    agentConfigOverride?: AgentConfigEntry;
   }): Promise<readonly string[]> {
     const tasks = params.tasks;
     if (tasks.length === 0) return [];
@@ -118,10 +124,15 @@ export class NativeTaskDeliveryCoordinator {
           ? firstTask.assignee.ephemeral
           : undefined;
       const agentConfig =
-        params.configurationService.get(firstTask.chatroomId, role) ?? ephemeralConfig;
-      const configState =
-        params.configurationService.state?.(firstTask.chatroomId, role) ??
-        (agentConfig ? 'ready' : 'syncing');
+        params.agentConfigOverride ??
+        params.configurationService.get(firstTask.chatroomId, role) ??
+        ephemeralConfig;
+      // The override is authoritative for this pass; the registry state only
+      // describes the registry read it replaces.
+      const configState = params.agentConfigOverride
+        ? 'ready'
+        : (params.configurationService.state?.(firstTask.chatroomId, role) ??
+          (agentConfig ? 'ready' : 'syncing'));
       const activeTaskId = roleTasks.find((candidate) =>
         isTaskActive({ chatroomId: candidate.chatroomId, role, taskId: candidate.taskId })
       )?.taskId;
