@@ -124,6 +124,24 @@ describe('HandoffDocumentChips', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('renders no element when the citation list is the `None` placeholder', () => {
+    mockQueries();
+    const { container } = renderChips('## Documents\nNone — the user message is the source.');
+
+    expect(screen.queryByTestId('handoff-document-chips')).not.toBeInTheDocument();
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('labels a citation that has a kind but no description with the kind label', () => {
+    mockQueries();
+    renderChips(['## Document ids', `- \`${DOC_A}@1\` — \`prd\``].join('\n'));
+
+    const chip = screen.getByTestId('handoff-document-chip');
+    expect(chip).toHaveAttribute('aria-label', 'Preview document: PRD, version 1');
+    expect(chip).toHaveAttribute('title', 'PRD');
+    expect(chip).toHaveTextContent('v1');
+  });
+
   it('opens the viewer at the cited version when a chip is activated', async () => {
     mockQueries();
     renderChips();

@@ -95,6 +95,18 @@ describe('parseHandoffDocumentCitations', () => {
     expect(parseHandoffDocumentCitations(content)).toEqual([]);
   });
 
+  it('returns [] for the template `None` placeholder under the heading', () => {
+    const content = [
+      '## Documents',
+      "None — the user's message is the source.",
+      '',
+      '## Scope',
+      '- In scope: the chip row.',
+    ].join('\n');
+
+    expect(parseHandoffDocumentCitations(content)).toEqual([]);
+  });
+
   it('stops at the next heading', () => {
     const content = [
       '## Document ids',
