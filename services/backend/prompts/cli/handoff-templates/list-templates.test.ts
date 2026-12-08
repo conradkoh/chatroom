@@ -184,6 +184,20 @@ describe('listHandoffTemplatesCommand', () => {
     );
 
     expect(error.code).toBe('UNKNOWN_TEAM');
-    expect(error.message).toBe('Unknown team "tri". Known teams: duo, solo, trio.');
+    expect(error.message).toBe('Unknown team "tri". Known teams: duo, solo, trio, trio-v2.');
+  });
+
+  test('prints the free-form notice and keeps the send command for the trio-v2 refine return', () => {
+    expect(
+      listHandoffTemplatesCommand({ from: 'refine', to: 'coordinator', teamId: 'trio-v2' })
+    ).toBe(
+      [
+        'Handoff template `refine` → `coordinator` (team: `trio-v2`, key: `trio-v2:refine->coordinator`)',
+        'Send with: chatroom handoff --chatroom-id="<chatroom-id>" --role="refine" --next-role="coordinator" << \'CHATROOM_HANDOFF_END\'',
+        'Reply pair: `coordinator` → `refine` (view: chatroom handoff view-template --from="coordinator" --to="refine" --team-id="trio-v2")',
+        '',
+        'No handoff template for "refine" → "coordinator" in team "trio-v2".',
+      ].join('\n')
+    );
   });
 });

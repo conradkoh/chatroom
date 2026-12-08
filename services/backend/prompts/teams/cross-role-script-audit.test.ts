@@ -50,6 +50,19 @@ const GROUNDING_REFERENCE_PAIRS: readonly GroundingReferencePair[] = [
   { teamId: 'trio', fromRole: 'coordinator', toRole: 'game-asset-designer' },
   { teamId: 'trio', fromRole: 'coordinator', toRole: 'verifier' },
   { teamId: 'trio', fromRole: 'specifier', toRole: 'builder' },
+  // trio-v2: coordinator is the entry point; prime → refine is the extra edge.
+  { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'prime' },
+  { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'refine' },
+  { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'architect' },
+  { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'prompt-engineer' },
+  { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'product-manager' },
+  { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'uiux-engineer' },
+  { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'triage' },
+  { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'researcher' },
+  { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'reviewer' },
+  { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'game-asset-designer' },
+  { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'verifier' },
+  { teamId: 'trio-v2', fromRole: 'prime', toRole: 'refine' },
 ];
 
 function collectedInput(): CrossRoleAuditInput {
@@ -91,6 +104,7 @@ function renderedTemplateText(
 
 /** Entry point that delegates to the prompt engineer, and the team it belongs to. */
 const PROMPT_ENGINEER_ENTRY_ROUTES = [
+  { teamId: 'trio-v2', entryRole: 'coordinator' },
   { teamId: 'trio', entryRole: 'coordinator' },
   { teamId: 'duo', entryRole: 'planner' },
   { teamId: 'solo', entryRole: 'solo' },
@@ -135,11 +149,19 @@ describe('cross-role script audit', () => {
       'specifier',
       'builder',
       'solo',
+      'prime',
+      'refine',
     ]) {
-      const prompt = prompts.find((candidate) => candidate.role === role);
+      const prompt = prompts.find((candidate) =>
+        role === 'prime' || role === 'refine'
+          ? candidate.teamId === 'trio-v2' && candidate.role === role
+          : candidate.role === role
+      );
       expect(prompt, role).toBeDefined();
       expect(prompt?.text).toContain(
-        `${role === 'planner' ? 'Publish' : 'publish'} a \`coding-standards-audit\` document`
+        `${
+          role === 'planner' || role === 'prime' || role === 'refine' ? 'Publish' : 'publish'
+        } a \`coding-standards-audit\` document`
       );
     }
   });
@@ -180,12 +202,53 @@ describe('cross-role script audit', () => {
       'duo',
       'solo',
       'trio',
+      'trio-v2',
     ]);
     expect([...new Set(input.templates.map((template) => template.teamId))].sort()).toEqual([
       'duo',
       'solo',
       'trio',
+      'trio-v2',
     ]);
+  });
+
+  test('the trio-v2 refine return renders no template and yields no violation', () => {
+    const input = collectedInput();
+    expect(renderedTemplateText(input, 'trio-v2', 'refine', 'coordinator')).toBe('');
+    expect(
+      violationFor(input, 'trio-v2: refine → coordinator', 'missing-template')
+    ).toBeUndefined();
+  });
+
+  test('a template block on the free-form pair yields one missing-template violation', () => {
+    const input = withTemplate(
+      collectedInput(),
+      (template) =>
+        template.teamId === 'trio-v2' &&
+        template.fromRole === 'refine' &&
+        template.toRole === 'coordinator',
+      (template) => ({ ...template, text: '## Summary' })
+    );
+
+    expect(auditCrossRoleScript(input)).toEqual([
+      expect.objectContaining({
+        kind: 'missing-template',
+        pair: 'trio-v2: refine → coordinator',
+      }),
+    ]);
+  });
+
+  test('an empty body on another pair still yields missing-template', () => {
+    const input = withTemplate(
+      collectedInput(),
+      (template) =>
+        template.teamId === 'trio-v2' &&
+        template.fromRole === 'prime' &&
+        template.toRole === 'refine',
+      (template) => ({ ...template, text: '' })
+    );
+
+    expect(violationFor(input, 'trio-v2: prime → refine', 'missing-template')).toBeDefined();
   });
 
   test('declares a context expectation for every recipient role', () => {

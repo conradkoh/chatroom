@@ -4,6 +4,13 @@ import { getGroundingReferenceBlock, pairCarriesGroundingReference } from './ref
 
 describe('pairCarriesGroundingReference', () => {
   test.each([
+    { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'prime', expected: true },
+    { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'refine', expected: true },
+    { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'verifier', expected: true },
+    { teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'user', expected: false },
+    { teamId: 'trio-v2', fromRole: 'prime', toRole: 'refine', expected: true },
+    { teamId: 'trio-v2', fromRole: 'prime', toRole: 'coordinator', expected: false },
+    { teamId: 'trio-v2', fromRole: 'refine', toRole: 'coordinator', expected: false },
     { teamId: 'trio', fromRole: 'coordinator', toRole: 'architect', expected: true },
     { teamId: 'duo', fromRole: 'planner', toRole: 'builder', expected: true },
     { teamId: 'solo', fromRole: 'solo', toRole: 'architect', expected: true },

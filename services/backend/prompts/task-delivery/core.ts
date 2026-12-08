@@ -78,8 +78,16 @@ function buildPrimaryHandoffBodyGuidance(params: {
   role: string;
   teamId?: string | undefined;
   primaryTarget: string;
+  chatroomId?: string | undefined;
+  cli?: string | undefined;
 }): string {
-  const pair = getDeliveredHandoffTemplatePair(params.teamId, params.role, params.primaryTarget);
+  const pair = getDeliveredHandoffTemplatePair({
+    teamId: params.teamId,
+    role: params.role,
+    toRole: params.primaryTarget,
+    chatroomId: params.chatroomId,
+    cli: params.cli,
+  });
   if (!pair) {
     return `No handoff template is defined for \`${params.role}\` → \`${params.primaryTarget}\`; write a complete free-form message. The closing line must be exactly \`CHATROOM_HANDOFF_END\` (not \`EOF\`). ${LAST_TOOL_CALL_SENTENCE}`;
   }
@@ -159,7 +167,13 @@ function appendTaskDeliveryHandoffTargets(
   lines.push('');
 
   for (const target of availableHandoffTargets) {
-    const pair = getDeliveredHandoffTemplatePair(teamId, role, target);
+    const pair = getDeliveredHandoffTemplatePair({
+      teamId,
+      role,
+      toRole: target,
+      chatroomId,
+      cli,
+    });
     lines.push(
       pair
         ? `**${target}** — template: ${formatHandoffPairLabel(pair)}`
@@ -200,6 +214,7 @@ export function appendTaskDeliveryHandoffSections(
   ) {
     appendVerifierGateGuidance(lines, {
       reworkRole:
+        activeHandoffTargets.find((target) => target.trim().toLowerCase() === 'refine') ??
         activeHandoffTargets.find((target) => target.trim().toLowerCase() === 'builder') ??
         activeHandoffTargets.find((target) => target.trim().toLowerCase() === 'specifier') ??
         null,

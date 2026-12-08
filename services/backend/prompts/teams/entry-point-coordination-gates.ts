@@ -120,14 +120,23 @@ function getProductManagerGate(options: { entryPointRole: string; beforeStep: st
  * The architecture gate is shared with self-implementing entry points and is rendered by
  * `getEntryPointCoordinationGates`, in the same slot between research and assets.
  */
-function getDelegatingGates(options: { implementationRole: string }): string[] {
+function getDelegatingGates(options: {
+  implementationRole: string;
+  assetImplementationRole?: string | undefined;
+}): string[] {
   const { implementationRole } = options;
+  const assetImplementationRole = options.assetImplementationRole ?? 'builder';
+  // The default keeps the prior sentence byte-identical; an explicit role adds its `role` label.
+  const assetRoleMention = `\`${assetImplementationRole}\``;
+  const assetRoleProse = options.assetImplementationRole
+    ? `\`${assetImplementationRole}\` role`
+    : 'builder';
   const exampleCli = getCliInvocation(undefined);
 
   return [
     '- **Ground new work first:** when a request introduces something not yet grounded in this repository, get a researcher brief before delegating. The `researcher` handoff template defines when research is needed and how to request it.',
     ARCHITECTURE_GATE,
-    `- **All asset generation via designer:** when the request creates or changes any asset file, or the code that loads it, hand off to \`game-asset-designer\`. Asset files include game art or audio, models, textures, sprites, sound, and non-game UI icons or illustrations. The designer generates the asset files itself: 2D assets with \`${cliCommand(exampleCli, 'generate-image', '--platform=fal')}\`, and 3D models (mesh, texture, rig, and animation clips) with \`${cliCommand(exampleCli, 'generate-3d', '--platform=fal')}\`. It edits only the asset-integration paths you name (for example manifests, import settings, loader registration). Do not assign asset generation or those asset-integration edits to \`builder\` or \`uiux-engineer\`. The builder owns application logic outside those paths, and the \`uiux-engineer\` owns UI layout, components, and styling only. The \`game-asset-designer\` handoff template defines the request, including the brief fields, the \`## Lighting contract\`, and the verification-only brief.`,
+    `- **All asset generation via designer:** when the request creates or changes any asset file, or the code that loads it, hand off to \`game-asset-designer\`. Asset files include game art or audio, models, textures, sprites, sound, and non-game UI icons or illustrations. The designer generates the asset files itself: 2D assets with \`${cliCommand(exampleCli, 'generate-image', '--platform=fal')}\`, and 3D models (mesh, texture, rig, and animation clips) with \`${cliCommand(exampleCli, 'generate-3d', '--platform=fal')}\`. It edits only the asset-integration paths you name (for example manifests, import settings, loader registration). Do not assign asset generation or those asset-integration edits to ${assetRoleMention} or \`uiux-engineer\`. The ${assetRoleProse} owns application logic outside those paths, and the \`uiux-engineer\` owns UI layout, components, and styling only. The \`game-asset-designer\` handoff template defines the request, including the brief fields, the \`## Lighting contract\`, and the verification-only brief.`,
     `- **Bug reports go to triage first:** when the user reports a bug (something broken or behaving differently than expected), always hand off to \`triage\` to investigate before any ${implementationRole} delegation. Never delegate a bug fix straight to the ${implementationRole}. The \`triage\` handoff template defines what to send.`,
     '- **Show the user an existing file:** to show the user a file that already exists (for example an image), attach it with `--attach-file=<path>` on the handoff to `user`. Viewing a file does not go through `game-asset-designer`. Do not say a file is attached unless your handoff to `user` sent it with `--attach-file`; if you cannot attach it, say so. When the request does not say how the user wants to view a file (inline, as an attachment, or as a path), ask before choosing.',
   ];
@@ -141,6 +150,7 @@ function getDelegatingGates(options: { implementationRole: string }): string[] {
 export function getEntryPointCoordinationGates(options: {
   entryPointRole: string;
   implementationRole?: string | undefined;
+  assetImplementationRole?: string | undefined;
 }): string {
   const { entryPointRole, implementationRole } = options;
 
@@ -154,7 +164,12 @@ export function getEntryPointCoordinationGates(options: {
         ? `any researcher, architect, prompt-engineer, or \`${implementationRole}\` delegation`
         : SELF_IMPLEMENTING_PRODUCT_MANAGER_BEFORE_STEP,
     }),
-    ...(implementationRole ? getDelegatingGates({ implementationRole }) : [ARCHITECTURE_GATE]),
+    ...(implementationRole
+      ? getDelegatingGates({
+          implementationRole,
+          assetImplementationRole: options.assetImplementationRole,
+        })
+      : [ARCHITECTURE_GATE]),
     VERIFY_BEFORE_DELIVERING_GATE,
   ].join('\n');
 }

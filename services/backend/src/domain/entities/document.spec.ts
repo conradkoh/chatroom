@@ -53,9 +53,18 @@ describe('DOCUMENT_AUTHORS', () => {
     ['note', 'specifier'],
     ['note', 'builder'],
     ['note', 'planner'],
-    ...(['architect', 'prompt-engineer', 'planner', 'specifier', 'builder', 'solo'] as const).map(
-      (role) => ['coding-standards-audit', role] as const
-    ),
+    ...(
+      [
+        'architect',
+        'prompt-engineer',
+        'planner',
+        'prime',
+        'specifier',
+        'builder',
+        'refine',
+        'solo',
+      ] as const
+    ).map((role) => ['coding-standards-audit', role] as const),
   ];
   it.each(allowed)('lets %s be published by %s', (kind, role) => {
     expect(isDocumentAuthor(kind, role)).toBe(true);
@@ -84,6 +93,13 @@ describe('DOCUMENT_AUTHORS', () => {
     expect(isDocumentAuthor('prd', ' Product-Manager ')).toBe(true);
   });
 
+  it('lets prime and refine publish coding standards audits', () => {
+    expect(isDocumentAuthor('coding-standards-audit', 'prime')).toBe(true);
+    expect(isDocumentAuthor('coding-standards-audit', 'refine')).toBe(true);
+    expect(defaultDocumentKindForRole('prime')).toBe('note');
+    expect(defaultDocumentKindForRole('refine')).toBe('note');
+  });
+
   it('describes the allowed roles for an error message', () => {
     expect(describeDocumentAuthors('prd')).toBe('product-manager');
     expect(describeDocumentAuthors('ux-design')).toBe('uiux-engineer');
@@ -108,6 +124,8 @@ describe('defaultDocumentKindForRole', () => {
     ['specifier', 'note'],
     ['builder', 'note'],
     ['game-asset-designer', 'note'],
+    ['prime', 'note'],
+    ['refine', 'note'],
   ];
   it.each(expected)('maps %s to %s', (role, kind) => {
     expect(defaultDocumentKindForRole(role)).toBe(kind);

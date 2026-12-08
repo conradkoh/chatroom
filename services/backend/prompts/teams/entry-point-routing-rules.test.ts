@@ -532,6 +532,22 @@ describe('product manager UI and UX review reminder', () => {
   });
 });
 
+describe('trio v2 entry point names prime in the asset gate', () => {
+  const guidance = renderPresetEntryPoint('trio-v2');
+
+  test('routes asset-integration edits away from prime and uiux-engineer', () => {
+    expect(guidance).toContain('those asset-integration edits to `prime` or `uiux-engineer`');
+    expect(guidance).toContain('The `prime` role owns application logic outside those paths');
+    expect(guidance).not.toContain('`builder`');
+  });
+
+  test('duo and trio still route asset-integration edits away from builder', () => {
+    for (const teamId of ['duo', 'trio'] as const) {
+      expect(renderPresetEntryPoint(teamId)).toContain('to `builder` or `uiux-engineer`');
+    }
+  });
+});
+
 describe('specifier UI rule', () => {
   const guidance = getSpecifierGuidance({
     ...BASE,

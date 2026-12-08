@@ -323,3 +323,54 @@ describe('appendTaskDeliveryHandoffSections — pair-addressed next-steps and ha
     expect(output).toContain('**builder** — no template (free-form)');
   });
 });
+
+describe('appendTaskDeliveryHandoffSections — trio v2 roles', () => {
+  test('a refine task from prime uses the free-form return and no template heading', () => {
+    const output = renderHandoffSections({
+      teamId: 'trio-v2',
+      role: 'refine',
+      message: { _id: 'm', senderRole: 'prime' },
+      availableHandoffTargets: ['coordinator'],
+      isEntryPoint: false,
+    });
+
+    expect(output).toContain('No handoff template is defined for `refine` → `coordinator`');
+    expect(output).toContain('**coordinator** — no template (free-form)');
+    expect(output).not.toContain('### Handoff template `refine` → `coordinator`');
+  });
+
+  test('a prime task from the coordinator recommends the refine handoff', () => {
+    const output = renderHandoffSections({
+      teamId: 'trio-v2',
+      role: 'prime',
+      message: { _id: 'm', senderRole: 'coordinator' },
+      availableHandoffTargets: ['refine', 'coordinator'],
+      isEntryPoint: false,
+    });
+
+    expect(output).toContain('--next-role="refine"');
+    expect(output).toContain('### Handoff template `prime` → `refine`');
+  });
+
+  test('the verifier gate names refine in trio v2 and builder in trio', () => {
+    const trioV2 = renderHandoffSections({
+      teamId: 'trio-v2',
+      role: 'coordinator',
+      isEntryPoint: true,
+      message: { _id: 'user-msg', senderRole: 'user' },
+      availableHandoffTargets: ['coordinator', 'refine', 'verifier', 'user'],
+    });
+    expect(trioV2).toContain('<verifier-gate>');
+    expect(trioV2).toContain('delegate to `refine`');
+
+    const trio = renderHandoffSections({
+      teamId: 'trio',
+      role: 'coordinator',
+      isEntryPoint: true,
+      message: { _id: 'user-msg', senderRole: 'user' },
+      availableHandoffTargets: ['builder', 'verifier', 'user'],
+    });
+    expect(trio).toContain('<verifier-gate>');
+    expect(trio).toContain('delegate to `builder`');
+  });
+});

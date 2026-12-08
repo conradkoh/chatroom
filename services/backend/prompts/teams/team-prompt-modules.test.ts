@@ -1,3 +1,4 @@
+import { TEAM_PRESETS } from '@workspace/shared/domain/team-presets';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { getBaseRoleGuidanceFromContext } from '../cli/roles/fromContext';
@@ -51,6 +52,7 @@ describe('isPresetTeam', () => {
     expect(isPresetTeam('duo')).toBe(true);
     expect(isPresetTeam('solo')).toBe(true);
     expect(isPresetTeam('trio')).toBe(true);
+    expect(isPresetTeam('trio-v2')).toBe(true);
     expect(isPresetTeam('unknown')).toBe(false);
     expect(isPresetTeam('constructor')).toBe(false);
   });
@@ -112,5 +114,41 @@ describe('team context through the team registry', () => {
     ['unknown', unknownBuilder],
   ])('%s renders no team context', (_label, ctx) => {
     expect(getTeamContextSection(ctx).content).toBe('');
+  });
+});
+
+describe('trio v2 selector detection', () => {
+  const ANCHOR = 'Send normal scoped implementation to `prime`.';
+  const teamRoles = [...TEAM_PRESETS['trio-v2'].roles];
+  const contexts = [
+    buildSelectorContext({
+      role: 'coordinator',
+      teamRoles,
+      teamId: 'trio-v2',
+      convexUrl: CONVEX_URL,
+    }),
+    buildSelectorContext({
+      role: 'coordinator',
+      teamRoles,
+      teamId: 'trio-v2@1',
+      convexUrl: CONVEX_URL,
+    }),
+    buildSelectorContext({
+      role: 'coordinator',
+      teamRoles,
+      teamName: 'Trio v2',
+      convexUrl: CONVEX_URL,
+    }),
+    buildSelectorContext({
+      role: 'coordinator',
+      teamRoles: ['coordinator', 'prime', 'refine'],
+      convexUrl: CONVEX_URL,
+    }),
+  ];
+
+  test.each(contexts)('resolves trio v2 coordinator guidance', (ctx) => {
+    const guidance = getRoleGuidanceFromContext(ctx);
+    expect(guidance).toContain(ANCHOR);
+    expect(guidance).not.toContain('Never hand off to `builder`');
   });
 });

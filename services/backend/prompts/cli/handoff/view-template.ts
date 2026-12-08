@@ -8,11 +8,7 @@
  */
 
 import { renderHandoffTemplate, resolveHandoffTemplateSelection } from '../handoff-templates';
-import {
-  HandoffTemplatePairError,
-  unrenderablePairMessage,
-  type HandoffTemplatePairInput,
-} from '../handoff-templates/pair';
+import { unrenderablePairMessage, type HandoffTemplatePairInput } from '../handoff-templates/pair';
 
 export interface ViewHandoffTemplateParams extends HandoffTemplatePairInput {
   nativeIntegration?: boolean | undefined;
@@ -26,7 +22,7 @@ export function viewHandoffTemplate(params: ViewHandoffTemplateParams): string {
     cli: params.cli,
   });
   if (!template) {
-    throw new HandoffTemplatePairError('UNKNOWN_PAIR', unrenderablePairMessage(pair));
+    return unrenderablePairMessage(pair);
   }
   return template;
 }

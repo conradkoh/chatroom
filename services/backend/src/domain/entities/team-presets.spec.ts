@@ -66,10 +66,22 @@ describe('team presets', () => {
   });
 
   test('lists and resolves known preset IDs', () => {
-    expect(listTeamPresetIds()).toEqual(['duo', 'solo', 'trio']);
+    expect(listTeamPresetIds()).toEqual(['duo', 'solo', 'trio', 'trio-v2']);
     expect(getTeamPreset('duo')).toBe(TEAM_PRESETS.duo);
     expect(getTeamPreset('trio')).toBe(TEAM_PRESETS.trio);
     expect(getTeamPreset('unknown')).toBeUndefined();
+  });
+
+  test('resolves the trio-v2 structure by canonical and versioned id', () => {
+    expect(getTeamPreset('trio-v2@1')).toBe(TEAM_PRESETS['trio-v2']);
+    expect(getSharedTeamStructure({ teamId: 'trio-v2' })).toEqual(
+      getSharedTeamStructure({ teamId: 'trio-v2@1' })
+    );
+    expect(
+      getTeamStructure({ teamId: 'trio-v2' })
+        .roles.filter((role) => !role.optional)
+        .map((role) => role.role)
+    ).toEqual(['coordinator', 'prime', 'refine']);
   });
 
   test('backend facade uses the shared preset definitions and structure resolver', () => {

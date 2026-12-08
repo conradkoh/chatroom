@@ -54,8 +54,10 @@ export const DOCUMENT_AUTHORS: Record<DocumentKind, readonly string[]> = {
     'architect',
     'prompt-engineer',
     'planner',
+    'prime',
     'specifier',
     'builder',
+    'refine',
     'solo',
   ],
 };

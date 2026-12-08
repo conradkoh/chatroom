@@ -12,6 +12,8 @@ import { SOLO_ROLE_HANDOFF_CATALOG } from '../../teams/solo/handoff-templates';
 import { SOLO_ROLE_IDENTITY } from '../../teams/solo/prompts/role-identity';
 import { TRIO_ROLE_HANDOFF_CATALOG } from '../../teams/trio/handoff-templates';
 import { TRIO_ROLE_IDENTITY } from '../../teams/trio/prompts/role-identity';
+import { TRIO_V2_ROLE_HANDOFF_CATALOG } from '../../teams/trio-v2/handoff-templates';
+import { TRIO_V2_ROLE_IDENTITY } from '../../teams/trio-v2/prompts/role-identity';
 import type { RoleIdentity } from '../../types/role-identity';
 
 // @ts-expect-error the duo identity catalogue requires every duo role
@@ -50,6 +52,26 @@ const soloIdentityCatalogue: { readonly [R in BuiltinTeamRole<'solo'>]: RoleIden
   SOLO_ROLE_IDENTITY;
 void soloIdentityCatalogue;
 
+// @ts-expect-error the trio-v2 identity catalogue requires every trio-v2 role
+const missingTrioV2Identity: { readonly [R in BuiltinTeamRole<'trio-v2'>]: RoleIdentity } = {
+  coordinator: TRIO_V2_ROLE_IDENTITY.coordinator,
+  prime: TRIO_V2_ROLE_IDENTITY.prime,
+  architect: TRIO_V2_ROLE_IDENTITY.architect,
+  'prompt-engineer': TRIO_V2_ROLE_IDENTITY['prompt-engineer'],
+  'product-manager': TRIO_V2_ROLE_IDENTITY['product-manager'],
+  researcher: TRIO_V2_ROLE_IDENTITY.researcher,
+  triage: TRIO_V2_ROLE_IDENTITY.triage,
+  reviewer: TRIO_V2_ROLE_IDENTITY.reviewer,
+  'uiux-engineer': TRIO_V2_ROLE_IDENTITY['uiux-engineer'],
+  'game-asset-designer': TRIO_V2_ROLE_IDENTITY['game-asset-designer'],
+  verifier: TRIO_V2_ROLE_IDENTITY.verifier,
+};
+void missingTrioV2Identity;
+
+const trioV2IdentityCatalogue: { readonly [R in BuiltinTeamRole<'trio-v2'>]: RoleIdentity } =
+  TRIO_V2_ROLE_IDENTITY;
+void trioV2IdentityCatalogue;
+
 // @ts-expect-error builtin duo contract catalogs require every duo role
 const missingDuoContract: BuiltinTeamHandoffCatalog<'duo'> = {
   planner: DUO_ROLE_HANDOFF_CATALOG.planner,
@@ -76,6 +98,34 @@ const missingTrioContract: BuiltinTeamHandoffCatalog<'trio'> = {
   'uiux-engineer': TRIO_ROLE_HANDOFF_CATALOG['uiux-engineer'],
 };
 void missingTrioContract;
+
+// @ts-expect-error the trio-v2 catalog requires every trio-v2 role
+const missingTrioV2Contract: BuiltinTeamHandoffCatalog<'trio-v2'> = {
+  coordinator: TRIO_V2_ROLE_HANDOFF_CATALOG.coordinator,
+  refine: TRIO_V2_ROLE_HANDOFF_CATALOG.refine,
+  architect: TRIO_V2_ROLE_HANDOFF_CATALOG.architect,
+  'prompt-engineer': TRIO_V2_ROLE_HANDOFF_CATALOG['prompt-engineer'],
+  'product-manager': TRIO_V2_ROLE_HANDOFF_CATALOG['product-manager'],
+  researcher: TRIO_V2_ROLE_HANDOFF_CATALOG.researcher,
+  triage: TRIO_V2_ROLE_HANDOFF_CATALOG.triage,
+  reviewer: TRIO_V2_ROLE_HANDOFF_CATALOG.reviewer,
+  'uiux-engineer': TRIO_V2_ROLE_HANDOFF_CATALOG['uiux-engineer'],
+  'game-asset-designer': TRIO_V2_ROLE_HANDOFF_CATALOG['game-asset-designer'],
+  verifier: TRIO_V2_ROLE_HANDOFF_CATALOG.verifier,
+};
+void missingTrioV2Contract;
+
+const trioV2Catalogue: BuiltinTeamHandoffCatalog<'trio-v2'> = TRIO_V2_ROLE_HANDOFF_CATALOG;
+void trioV2Catalogue;
+
+const trioV2SpecifierTarget: BuiltinTeamRoleHandoffContract<'trio-v2', 'coordinator'> = {
+  role: 'coordinator',
+  receivesFrom: ['user'],
+  // @ts-expect-error specifier is not a trio-v2 role
+  returnsTo: ['specifier'],
+  outboundTemplates: { user: () => 'handoff' },
+};
+void trioV2SpecifierTarget;
 
 const extraTrioContract = {
   ...TRIO_ROLE_HANDOFF_CATALOG,

@@ -15,8 +15,9 @@ export interface GroundingReferencePair {
 
 /**
  * True when a handoff template must carry the `## Grounding` reference: every
- * entry-point delegation to a non-user recipient, and trio specifier → builder.
- * Report templates back to the delegator and every template to `user` do not.
+ * entry-point delegation to a non-user recipient, plus trio `specifier` → `builder`
+ * and trio-v2 `prime` → `refine`. Report templates back to the delegator and
+ * every template to `user` do not.
  */
 // fallow-ignore-next-line complexity
 export function pairCarriesGroundingReference(pair: GroundingReferencePair): boolean {
@@ -24,7 +25,10 @@ export function pairCarriesGroundingReference(pair: GroundingReferencePair): boo
   if (preset !== undefined && preset.entryPoint === pair.fromRole && pair.toRole !== 'user') {
     return true;
   }
-  return pair.teamId === 'trio' && pair.fromRole === 'specifier' && pair.toRole === 'builder';
+  if (pair.teamId === 'trio' && pair.fromRole === 'specifier' && pair.toRole === 'builder') {
+    return true;
+  }
+  return pair.teamId === 'trio-v2' && pair.fromRole === 'prime' && pair.toRole === 'refine';
 }
 
 /** The reference block appended after the handoff body. Its fenced section is pasted verbatim into the sender's message. */

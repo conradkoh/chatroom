@@ -5,12 +5,13 @@ import type { RoleIdentity } from '../types/role-identity';
 import { CUSTOM_TEAM_ROLE_IDENTITY } from './custom/prompts/role-identity';
 import { resolveRoleIdentity, TEAM_PROMPT_MODULES } from './registry';
 
-const PRESET_IDS = ['duo', 'solo', 'trio'] as const;
+const PRESET_IDS = ['duo', 'solo', 'trio', 'trio-v2'] as const;
 
 const CATALOGUES: Readonly<Record<string, Readonly<Record<string, RoleIdentity>>>> = {
   duo: TEAM_PROMPT_MODULES.duo.roleIdentity,
   solo: TEAM_PROMPT_MODULES.solo.roleIdentity,
   trio: TEAM_PROMPT_MODULES.trio.roleIdentity,
+  'trio-v2': TEAM_PROMPT_MODULES['trio-v2'].roleIdentity,
   custom: CUSTOM_TEAM_ROLE_IDENTITY,
 };
 
@@ -55,6 +56,15 @@ describe('per-team role identity catalogues', () => {
     );
     expect(resolveRoleIdentity({ team: 'unknown', role: 'architect' })).toBe(
       CUSTOM_TEAM_ROLE_IDENTITY.architect
+    );
+  });
+
+  test('a legacy room naming prime or refine resolves to the custom identity', () => {
+    expect(resolveRoleIdentity({ team: 'unknown', role: 'prime' })).toBe(
+      CUSTOM_TEAM_ROLE_IDENTITY.prime
+    );
+    expect(resolveRoleIdentity({ team: 'unknown', role: 'refine' })).toBe(
+      CUSTOM_TEAM_ROLE_IDENTITY.refine
     );
   });
 

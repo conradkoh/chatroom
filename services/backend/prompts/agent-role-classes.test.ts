@@ -46,6 +46,11 @@ const TEAMS: readonly CharacterisationTeam[] = [
   { teamId: 'solo', teamName: TEAM_PRESETS.solo.name, teamRoles: [...TEAM_PRESETS.solo.roles] },
   { teamId: 'trio', teamName: TEAM_PRESETS.trio.name, teamRoles: [...TEAM_PRESETS.trio.roles] },
   {
+    teamId: 'trio-v2',
+    teamName: TEAM_PRESETS['trio-v2'].name,
+    teamRoles: [...TEAM_PRESETS['trio-v2'].roles],
+  },
+  {
     teamId: 'characterisation-custom-team',
     teamName: 'Custom Team',
     teamRoles: ['tester', 'architect', 'builder', 'specifier'],

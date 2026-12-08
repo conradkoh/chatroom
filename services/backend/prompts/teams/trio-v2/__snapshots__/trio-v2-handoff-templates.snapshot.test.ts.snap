@@ -1,0 +1,1407 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`trio-v2 handoff template snapshots > renders every pair with a template > architect->coordinator 1`] = `
+"> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
+> Recipient visibility: the \`coordinator\` agent receives only the text inside your \`handoff --next-role="coordinator"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
+
+Handoff template \`architect\` → \`coordinator\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
+
+Publish this as your \`design\` document BEFORE you run \`handoff\`, because publishing needs an active task. Publish it even when the request did not name one. Write the body below to a file and run:
+
+\`\`\`bash
+chatroom document publish --chatroom-id="test-chatroom-id" --role="architect" --kind design --from-file <path>
+\`\`\`
+
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="test-chatroom-id" --role="architect" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind design\` for the \`design\` template the publisher checks.
+
+The document body — publish this, then cite its id. The entry point reads it by id and never needs it repeated:
+
+Complete this design body in order for the recommended work. Use \`Not Applicable.\` only for a genuinely inapplicable section. For Refactor-first, scope the design and any requested plan to the enabling refactor.
+
+When the request says \`Plan: required\`: after the design is complete and BEFORE you run \`handoff\` (publishing needs an active task), run \`chatroom plan view-template\`. Fill it with ordered phases. Each phase is a deliverable the coordinator can place in a package. A package carries one or more phases, and a phase is never split across packages. The Sources section cites the request and your design. Publish it with the command below, and write \`Plan ID: <planId>\` as the first line of \`## Summary\`. Do not publish otherwise.
+
+\`\`\`bash
+chatroom plan publish --chatroom-id="test-chatroom-id" --role="architect" << 'CHATROOM_PLAN_END'
+---MESSAGE---
+[Your plan markdown here — paste the filled template from \`chatroom plan view-template\`]
+CHATROOM_PLAN_END
+\`\`\`
+
+## Summary
+<state the original outcome, affected surface, and evidence the entry point needs to understand the recommendation>
+
+## Task classification and recommendation
+<name the task kind and the repository evidence for it. Name one recommendation from Minimal fix, Refactor-first, or Full design, and explain the match. For Refactor-first, identify the blocking weakness, the bounded refactor and the behavior it preserves. Ask the entry point to return for the original request's recommendation after verifying the refactor>
+
+## Smallest viable change
+<state the smallest change that could satisfy the request, the files or surfaces it would touch, and what it leaves uncovered. If a direct change is fragile or unverifiable, name the specific blocker. If your recommendation goes beyond the baseline, state why and name its added cost. For new durable state, tables, indexes or background work, cite the existing mechanism's limitation and the operational cost>
+
+## Scope/risk trade-off
+<when a materially smaller or lower-assurance approach meets the request, state its cost and risk and the recommendation's cost and risk. Ask the entry point to decide which risk to accept. Write exactly \`None observed.\` when there is no material trade-off>
+
+## Goal
+<state the one-sentence outcome the recommended work delivers. For Refactor-first, state the refactor outcome>
+
+## Reproduction path
+<for a bug, restate the reporter's reproduction and trace the affected path through its post-action writer and reader. Cite the evidence for each step and identify any step you could not confirm. For Refactor-first, identify which part the refactor changes and which behavior it preserves>
+
+## Key Knowledge for High Quality Bar
+<cite the inspected repository patterns and apply the checklist to the recommended work>
+- Name concrete repository paths, existing abstractions, APIs/types, state/data flow, acceptance criteria, risks, and verification steps.
+- Name every seam the design introduces. A test seam is the public interface where a test observes behavior. Substitution in a test is allowed only at a port or adapter boundary (an external dependency injected through a port). Do not mock internal collaborators. Each seam must have a named consumer: a test that substitutes it, or a second real adapter. Do not introduce a seam with neither.
+- Check the decision records and documentation for prior decisions about the area being designed. Cite each relevant decision by path and state whether the design preserves it or overturns it, with the reason. Verify each path exists with \`ls\` before citing it.
+
+- For Full design, cite repository evidence for domain model/entity ownership, lifecycle, invariants, identifiers and relationships, and service and module boundaries. Cite evidence also for public and internal APIs, function signatures, and ownership of side effects.
+- Analyze affected concurrent writers, races, idempotency, ordering and monotonicity, retries, transactions, and failure and recovery behavior.
+- For affected reads, specify primary read paths, indexes, projections/read models, query shapes, scan and transaction limits, and invalidation/subscription scope. Account for reactive fanout and bandwidth, including unnecessary re-reads and separation of high-frequency liveness or status fields from lower-frequency identity or configuration fields.
+- Specify affected schema, query and mutation shapes, migration/backfill sequence, tests, and verification order.
+- For every new or changed interface, name callers, inputs, outputs and the failures each caller must receive. Account for every changed field through the contract propagation map.
+- Apply the deletion test to every new module, class, or abstraction: name what complexity would reappear across its callers if it were deleted. A module that fails the test (its callers would be no more complex without it) must be removed from the design.
+
+## Force Multipliers
+<name the existing abstractions, patterns, utilities, and platform conventions to reuse, and state why each reduces implementation risk or duplication>
+- Keep the design within the repository's established source-of-truth boundaries and avoid introducing a new registry or abstraction without evidence.
+
+## Contract propagation
+<for every new or changed field, give a producer → transformer → consumer → test row with concrete files or symbols. Name the writer, each transformation or direct pass-through, the reader, and the test that observes the propagated value. A field without a named producer is incomplete>
+
+## Files to implement (exhaustive, file-level)
+List every file or product surface the implementer must create or modify for the recommended work. Include all required writers and readers from the reproduction path and contract propagation map. Mark each \`(Required)\` or \`(Optional)\`. Give each file's responsibility, affected types or signatures, data boundaries and target code detailed enough to implement without guessing.
+<!-- File references (clickable in workspace UI): use repo-relative paths with a file extension — e.g. \`src/path/to/foo.ts\` or [src/foo.ts](src/foo.ts). Avoid absolute paths, file:// prefixes, and paths without / or extension. -->
+
+### \`<repo-relative/path.ext>\` (Required)
+**Change:** <precise add/modify/remove responsibility and why>
+
+\`\`\`text
+// Target code, API/type signature, query shape, or migration/backfill step.
+// Enough detail that implementation requires no invention.
+\`\`\`
+
+<add one block per file; do not collapse multiple files into a directory or vague layer>
+
+## Shared contracts (coordinator-owned)
+<list cross-file interfaces, schemas, API contracts, state/data boundaries, or write exactly \`Not Applicable.\` when genuinely inapplicable>
+
+### Interfaces & types
+\`\`\`typescript
+// Shared signatures, schemas, query/mutation shapes, or state contracts.
+\`\`\`
+
+### Reference snippets
+\`\`\`typescript
+// Canonical imports, call patterns, or data-flow examples.
+\`\`\`
+
+## Requirements (acceptance criteria)
+- State one concrete, verifiable outcome per bullet for the recommended work. Include applicable contract, migration and failure behavior. For Refactor-first, pin the behavior the refactor preserves.
+- Cover the affected domain, concurrency, read-path, migration and recovery risks with repository tests.
+- Verify the implemented user-facing feature or task-delivery path end-to-end. Use unit tests for supporting evidence.
+
+## Verification environment
+<name the primary proof and its command or steps, and what can run in this session. Name what requires a disposable daemon, room, browser or other environment. Identify the available target or prerequisite for running proof after implementation. If the primary proof cannot be run, name the gap for the entry point to resolve before implementation>
+
+## What to avoid
+- Do not invent APIs, schema fields, query shapes, indexes, or source-of-truth locations when existing repository patterns apply.
+- <explicit task-specific anti-patterns, scope boundaries, and migration/source-of-truth pitfalls>
+
+## Skills to activate
+- <relevant repository skills and why they apply, or write exactly \`Not Applicable.\` when none apply>
+
+## Out of scope
+<name excluded files, flows or behavior. For Refactor-first, name the deferred original work>
+
+## Escalation items for the user
+<list only user-owned escalations from the architect guidance. For each, give the decision, why it meets the criteria, the consequences and the recommended default. Write exactly \`None observed.\` when none qualify>
+
+The handoff body — this is the whole message. The substance is in the document:
+
+\`\`\`markdown
+## Summary
+<name the recommendation and its scope. Flag any scope/risk decision or primary proof gap for the entry point. For Refactor-first, state the condition for returning. If plan publishing applies, state whether a plan exists and give its id>
+
+## Document ids
+- \`<documentId>@<version>\` — \`design\` — <what it governs for the entry point>
+
+## Coding standards audit
+Cite the applicable \`coding-standards-audit\` document as \`<documentId>@<version>\`, or write exactly \`Not Applicable.\` when this task plans or writes no code.
+
+## Escalation items
+<each item that meets the escalation criteria, as it appears in the document's own question section; or \`None observed.\`>
+\`\`\`
+
+\`\`\`bash
+chatroom handoff --chatroom-id="<chatroom-id>" --role="architect" --next-role="coordinator" << 'CHATROOM_HANDOFF_END'
+---MESSAGE---
+[Your message here]
+CHATROOM_HANDOFF_END
+\`\`\`"
+`;
+
+exports[`trio-v2 handoff template snapshots > renders every pair with a template > coordinator->architect 1`] = `
+"> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
+> Recipient visibility: the \`architect\` agent receives only the text inside your \`handoff --next-role="architect"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
+
+Handoff template \`coordinator\` → \`architect\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
+
+The injected \`<user-message>\` is the authoritative request. Use this handoff for a backend contract, API or schema/persistence decision or when the work needs an architect recommendation. Ask for the smallest viable change first, including when revisiting an earlier recommendation. Ask the architect to classify the task and recommend one option.
+
+## Request and evidence
+<give the requested outcome and constraints, the reporter's reproduction and expected result for a bug, and the relevant files, decisions and evidence citations>
+
+## Verification constraints
+<name the checks and fixtures available in the current session and any environment or access the primary proof will need>
+
+## Reassessment
+<for a return visit, cite the prior design and state what changed. After Refactor-first, include what landed, the exact revision, proof of preserved behavior, and the original outcome still pending. If the primary proof or scope/risk decision changed, include the decision and the resulting constraint. Otherwise write \`None.\`>
+
+Publish the design and hand back to \`coordinator\` for coordination.
+
+**Plan (optional — default none).** Add \`Plan: required\` plus the reason ONLY when the user asked for a plan or the work is ordered by a release. Otherwise ask for the design only.
+
+\`\`\`bash
+chatroom handoff --chatroom-id="<chatroom-id>" --role="architect" --next-role="coordinator" << 'CHATROOM_HANDOFF_END'
+---MESSAGE---
+[Your message here]
+CHATROOM_HANDOFF_END
+\`\`\`
+
+### Grounding reference
+Add this section to your message. Replace the placeholder with the id of the newest grounding message you published for this request, or write \`None.\`.
+
+\`\`\`markdown
+## Grounding
+Grounding ID: <groundingId>, or \`None.\`
+Read it: \`chatroom grounding read --chatroom-id="test-chatroom-id" --role="architect" --grounding-id="<groundingId>"\`
+It records factual observations from an earlier pass.
+\`\`\`"
+`;
+
+exports[`trio-v2 handoff template snapshots > renders every pair with a template > coordinator->game-asset-designer 1`] = `
+"> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
+> Recipient visibility: the \`game-asset-designer\` agent receives only the text inside your \`handoff --next-role="game-asset-designer"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
+
+Handoff template \`coordinator\` → \`game-asset-designer\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
+
+Instructions (not part of the message): Pass the asset request as a brief the designer can act on without guessing. Provide every field below; write \`Not specified.\` for a field you cannot fill and the designer will ask or apply a stated default. The one exception is \`## Lighting contract\`, which is required for a brief with any 3D asset. It may be \`Not applicable.\` only when the brief has only 2D or audio assets. Pass goals and constraints as an open problem. Do not author prompts, material treatment, style, or lighting art direction; the designer proposes the palette, lighting anchor, and prompts. Give each asset a stable ID (\`A01\`, \`A02\`…). Use \`spec only\` only when you want a specification with no files; the default is \`spec and generate\`. In \`## Allowed tools\`, keep the fixed line for each domain the brief contains and delete the others; name no other tool or generator. See the matching skill for how each tool is used. For a 3D model generated with AI also fill \`## Output paths\`. A procedural asset uses \`## Output location\` and the brief's allowed edit paths instead. Before generating anything, the designer evaluates each \`## Free asset candidates\` entry and records a \`use\`, \`adapt\`, or \`reject\` decision. It generates only the assets that no candidate covers. For a verification-only lighting brief, name the existing generated asset paths and the asset-in-rig render under \`## Existing assets\`. The designer applies only the lighting checklist item and does not generate, slice, or package.
+
+## Asset request
+<one to three sentences: what the assets are for and the user-visible goal>
+
+## Target
+<engine and version; genre and camera; platform tier (mobile, PC, console, VR); render pipeline (renderer, tone mapping) if known; lighting goes in the Lighting contract>
+
+## Assets requested
+<numbered list with stable IDs \`A01\`, \`A02\`…; each item: asset name, category (3D model, PBR textures, 2D sprite/UI, audio, other), purpose, quantity or variants>
+
+## Budgets and conventions
+<triangle budget per LOD, texel density or pixel grid, texture resolution and atlas limits, loudness target, naming convention, folder layout; or \`Not specified.\`>
+
+## Style reference
+<repository paths, URLs, or a written style sheet; or \`Not specified.\`>
+
+## Lighting contract
+<required for a brief with any 3D asset; \`Not specified.\` is not allowed, and \`Not applicable.\` is only for a brief with only 2D or audio assets. State the goal ("consistent with the game's rig and palette") plus the rig facts the repo defines. List the lighting model (image-based / directional / unlit / toon), environment map present or absent, metalness policy, exposure and tone mapping, colour space, and shadow setup. Also give the repository paths that define the rig, and a **rig reference render** path (required for a 3D asset; the designer cannot produce it): "the existing render of the target rig, attached by path under \`## Lighting contract\`, used as a style target before generation. It is input only and cannot support \`pass\`." The **asset-in-rig render** is "a render of the generated asset loaded in the project's real scene after generation, attached by path under \`## Lighting verification\`. Only this render supports \`pass\`." If you do not know a fact write \`Unknown: designer to read <path>\`. Do not write prompts, material treatment, or art direction; the designer owns those.>
+
+## Perspective
+<one camera perspective shared by every asset in the set, for example \`orthographic front view\`, \`orthographic isometric\`, \`dimetric 2:1\`, or \`side view\`. Optionally give \`reference: <repository path>\` of an existing asset to match. A reference constrains \`## Model\` to a reference-edit model, and every asset is then generated individually; the matching skill states which. \`Not Applicable.\` for 3D models and audio; or \`Not specified.\`>
+
+## Model
+<for a 2D asset: \`fal-ai/flux-2/flash\` (FLUX 2 Flash), passed as --model; \`fal-ai/flux-2/flash/edit\` only when \`## Perspective\` names a reference asset. For a 3D asset generated with AI: one fal 3D model id; \`chatroom generate-3d --help\` lists the known ids and the flags each takes. For a procedural 3D asset: \`procedural: <generator script path>\`. For a mixed brief, give one line per domain prefixed \`AI 2D:\` / \`AI 3D:\` / \`Procedural 3D:\`, matching the Allowed tools prefixes.>
+
+## Model parameters
+<a JSON object of model parameters, one object for every call of a set; its keys must pass the model's parameter check. For a mixed brief, give one line per domain prefixed \`AI 2D:\` / \`AI 3D:\` / \`Procedural 3D:\`, matching the Allowed tools prefixes. \`Not specified.\` if none. \`Not applicable.\` for a procedural asset (its parameters live in the config file named in \`## Allowed edit paths\`).>
+
+## Cost confirmation
+<the user's quoted approval of the priced generation plan, with the estimate it approved; or Not confirmed. \`Not applicable.\` for a procedural asset (no fal cost).>
+
+## Output paths
+<for a 3D model generated with AI: the \`--out\` path and the optional \`--package-dir\`. The run writes the package beside the master, and the matching skill names the files. \`Not Applicable.\` for a 2D-only request and for a procedural asset. Its export path comes from \`## Output location\`, and its script, config, and output are named in \`## Allowed edit paths\`.>
+
+## Spec consumer
+<who integrates these assets from the spec: \`builder\` (application logic outside the allowed edit paths) or \`user\`; asset files themselves are generated only by \`game-asset-designer\`>
+
+## Existing assets
+<repository paths the designer must reuse or must not overwrite. For a verification-only lighting brief, give the existing generated asset paths and the asset-in-rig render path; or \`Not specified.\`>
+
+## Free asset candidates
+<one entry per third-party pack to evaluate before generating: pack name, source URL, expected licence (for example CC0), formats, and the asset IDs it could cover; or \`None.\`. The designer checks each pack's own licence file and file sizes and gives each candidate a \`use\`, \`adapt\`, or \`reject\` decision. It fetches only the URLs named here, inspects the pack as static files, and never runs its code.>
+
+## Deliverable mode
+<\`spec and generate\` (default when you name an output location and allowed tools) or \`spec only\`>
+
+## Allowed tools
+<keep the line for each domain the brief contains and delete the others; \`None.\` for \`spec only\`.
+AI 2D: \`chatroom generate-image --platform=fal --model <Model> (dry run first), chatroom slice-image, chatroom remove-image-background\`
+AI 3D: \`chatroom generate-3d --platform=fal --model <Model> (dry run first), gltf-transform inspect\`
+Procedural 3D: \`<generator script path> <run command>, git rev-parse HEAD, gltf-transform inspect\`>
+
+## Allowed edit paths
+<repository-relative paths the designer may edit; \`None.\` for none>
+
+## Commit
+<\`None.\` or the commit message and the paths to commit>
+
+## Sheet grid
+2x2
+
+Larger only as \`CxR (requested by user: "<quote>")\`.
+
+## Output location
+<the exact repository directory the designer may write to; required for \`spec and generate\`; \`None.\` for \`spec only\`>
+
+## Proof of Principles
+- [ ] Write only under \`Output location\` and \`Allowed edit paths\`; never overwrite or delete unless the brief names the path.
+- [ ] Mark \`pass\` or \`fail\` only with \`measured\` or \`inspected\` evidence (labels below).
+- [ ] If the generator is missing, \`FAL_API_KEY\` is not set, or generation fails, stop generation, deliver \`spec only\`, quote the exact error in Summary, and list it under Open questions. Do not retry in a loop.
+- [ ] Do not install or run any remote tool, script, or skill, and do not fetch generator code.
+- [ ] Never switch generators.
+- [ ] Describe generated output as production-ready only when every checklist item for it passes with \`measured\` or \`inspected\` evidence.
+- [ ] Commit only when the brief names the paths and the commit message.
+- [ ] Generate only when the brief names an output location and allowed tools.
+- [ ] You own the lighting and palette anchor for the asset set: from the brief's \`## Lighting contract\` and \`## Style reference\`, define one shared anchor (palette, light direction, colour temperature, background, material treatment) and repeat it word for word in every prompt of the set. Write every prompt yourself; the brief states goals and constraints, not prompts.
+- [ ] Honour the \`## Lighting contract\`: no lighting may be baked into the base colour. If the generator's whole-surface metal warning (named in \`game-asset-3d-ai\`) remains after one regeneration, or any other material warning remains, report it under Open questions. The **rig reference render** is "the existing render of the target rig, attached by path under \`## Lighting contract\`, used as a style target before generation. It is input only and cannot support \`pass\`."
+- [ ] Verify lighting under the target conditions, not the generator's. A \`pass\` also needs an **asset-in-rig render**: "a render of the generated asset loaded in the project's real scene after generation, attached by path under \`## Lighting verification\`. Only this render supports \`pass\`." Producing it is never your job. Without it the lighting checklist item is \`not checked\`, which blocks delivery (the Summary starts \`Delivered, lighting not verified:\`). The lighting item is \`n/a\` when the brief's \`## Lighting contract\` is \`Not applicable.\`
+
+## Proof of Completion
+- [ ] <one checkbox per acceptance criterion; state the evidence label required (measured or inspected)>
+
+Instructions after the body (not part of the message): the coordinator may append extra Proof of Principles lines if needed. Run the normal handoff command to \`game-asset-designer\` with the complete body above, then stop. Use this template only under the conditions below; the body above ends at \`## Proof of Completion\`.
+
+### When to use the game asset designer
+- the request creates or changes any asset file: game art or audio (models, textures, sprites, UI art, sound effects), or non-game UI icons and illustrations;
+- assets must meet engine import conventions or budgets before a builder integrates them;
+- the user asks for an asset spec, style sheet, or asset audit.
+
+Skip it for code-only work. Non-game UI icons and illustrations also go to this role; they are not sent to \`uiux-engineer\`.
+
+\`\`\`bash
+chatroom handoff --chatroom-id="<chatroom-id>" --role="coordinator" --next-role="game-asset-designer" << 'CHATROOM_HANDOFF_END'
+---MESSAGE---
+[Your message here]
+CHATROOM_HANDOFF_END
+\`\`\`
+
+### Grounding reference
+Add this section to your message. Replace the placeholder with the id of the newest grounding message you published for this request, or write \`None.\`.
+
+\`\`\`markdown
+## Grounding
+Grounding ID: <groundingId>, or \`None.\`
+Read it: \`chatroom grounding read --chatroom-id="test-chatroom-id" --role="game-asset-designer" --grounding-id="<groundingId>"\`
+It records factual observations from an earlier pass.
+\`\`\`"
+`;
+
+exports[`trio-v2 handoff template snapshots > renders every pair with a template > coordinator->prime 1`] = `
+"> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
+> Recipient visibility: the \`prime\` agent receives only the text inside your \`handoff --next-role="prime"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
+
+Handoff template \`coordinator\` → \`prime\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
+
+Instructions (not part of the message): Delegate one work package to \`prime\`. A package is a group of requirements one Prime pass can deliver and one Refine pass can rework. Prime reads the grounding, validates the proposed idea, implements the accepted scope, runs the local checks, and hands the change range to \`refine\`. Prime returns to you only when a blocker or an invalid assumption stops it. Clear every required gate first (researcher, triage, architect, uiux-engineer, game-asset-designer). Cite each specialist document as \`<id>@<version>\`; Prime reads it and cannot contact those roles. Do not write file-level code instructions; Prime owns the implementation.
+
+**Delegation Brief** — paste into the handoff message. Include every field that applies. **Omit fields that do not apply** — do not write \`Not Applicable\` as filler.
+
+\`\`\`markdown
+## Summary
+<the user's intent in plain terms and where this package fits in the larger task>
+
+## Goal
+<one sentence: the outcome this work package delivers>
+
+## User requirements
+<the requirements grouped into THIS package, quoted or paraphrased, each with its source message id>
+
+## Documents
+<one line per document the package depends on: \`<documentId>@<version>\` — <kind> — <ownerRole> — <what it governs in this package>; a plan is \`<planId>#Pn\` — plan — architect — the phases this package carries; or \`None — the user's message is the source.\`>
+Precedence is by kind, never by prose: user message > \`prd\` > plan > \`design\` | \`ux-design\` > the package scope. \`research\` is evidence, never authority. \`coding-standards-audit\` is evidence, never authority. \`review\` findings report defects and create no requirement. A \`note\` is a record, never an authority: it decides no scope, design, or requirement. A lower-authority document that must contradict a higher one records the conflict in its own decisions section. The coordinator then asks the higher-authority owner for a revision with \`chatroom document revise\`.
+<!-- File references (clickable in workspace UI): use repo-relative paths with a file extension — e.g. \`src/path/to/foo.ts\` or [src/foo.ts](src/foo.ts). Avoid absolute paths, file:// prefixes, and paths without / or extension. -->
+
+## Scope
+- In scope: <surfaces and behaviors>
+- Out of scope: <later packages, surfaces, and behaviors Prime must not touch>
+
+## Behaviour changes and pinned tests
+<for each existing behaviour this package changes: the behaviour, the test that asserts the old one, and the document and requirement id (\`<documentId>@<version>\`, or \`R<n>\`) that authorises the change; or \`None — no existing behaviour changes.\`>
+
+## Plan phases
+<planId>#Pn, … — omit this section entirely when the task has no plan
+
+## Prior deliveries
+<earlier packages in this task: message ids, what landed, and open items; or \`Nothing yet.\`>
+
+## Acceptance criteria
+- <verifiable outcome; include at least one end-to-end check>
+
+## Delivery expectations
+<commit, branch, push, and PR expectations from the user; or \`None stated.\`>
+
+## History pointers
+<message ids or a \`--page-id\` Prime must download (page ids come from \`chatroom messages pages\`); or \`None.\`>
+\`\`\`
+
+### Grounding reference
+Add this section to your message. Replace the placeholder with the id of the newest grounding message you published for this request, or write \`None.\`.
+
+\`\`\`markdown
+## Grounding
+Grounding ID: <groundingId>, or \`None.\`
+Read it: \`chatroom grounding read --chatroom-id="test-chatroom-id" --role="prime" --grounding-id="<groundingId>"\`
+It records factual observations from an earlier pass.
+\`\`\`"
+`;
+
+exports[`trio-v2 handoff template snapshots > renders every pair with a template > coordinator->product-manager 1`] = `
+"> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
+> Recipient visibility: the \`product-manager\` agent receives only the text inside your \`handoff --next-role="product-manager"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
+
+Handoff template \`coordinator\` → \`product-manager\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
+
+The automatically injected \`<user-message>\` is the authoritative request. Pass the feature request in the user's words, the problem it solves, and who it is for. Include any constraints or decisions already made, and the areas of the app it likely touches. List the domain nouns the product manager must check for existing equivalents in the repository. Ask the product manager for a specification only: do not edit files, implement code, or design the technical architecture.
+
+Use this for a new, ambiguous feature request whose scope is not yet decided. Skip it for small bug fixes and for requests whose scope is already unambiguous, unless a bug fix needs a scope decision.
+
+After completing the PRD, the product manager must publish it and return its id to \`coordinator\` with the normal handoff command.
+
+\`\`\`bash
+chatroom handoff --chatroom-id="<chatroom-id>" --role="coordinator" --next-role="product-manager" << 'CHATROOM_HANDOFF_END'
+---MESSAGE---
+[Your message here]
+CHATROOM_HANDOFF_END
+\`\`\`
+
+### Grounding reference
+Add this section to your message. Replace the placeholder with the id of the newest grounding message you published for this request, or write \`None.\`.
+
+\`\`\`markdown
+## Grounding
+Grounding ID: <groundingId>, or \`None.\`
+Read it: \`chatroom grounding read --chatroom-id="test-chatroom-id" --role="product-manager" --grounding-id="<groundingId>"\`
+It records factual observations from an earlier pass.
+\`\`\`"
+`;
+
+exports[`trio-v2 handoff template snapshots > renders every pair with a template > coordinator->prompt-engineer 1`] = `
+"> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
+> Recipient visibility: the \`prompt-engineer\` agent receives only the text inside your \`handoff --next-role="prompt-engineer"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
+
+Handoff template \`coordinator\` → \`prompt-engineer\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
+
+The automatically injected \`<user-message>\` is the authoritative request. Pass the agent behavior the prompt must produce, stop producing, or hand off differently. Name the roles and teams affected, with the responsibility each role owns and the context each role receives through its handoff. Include observed agent output that motivates the change; quote only the lines that carry the signal, and redact secrets as \`<REDACTED>\`. List the prompt files or symbols already suspected. List the constraints: prior decisions and the specialist decisions already accepted. Ask the prompt engineer for a prompt-change brief only: do not edit files, run builds, tests, or snapshot updates, or publish plans.
+
+### Writing standard context
+
+List what each affected role writes. Name the prompt paths that give those roles writing instructions. State which roles receive the shared writing rule. Record any coverage gap you found in the grounding.
+
+### When to use the prompt engineer
+
+Use it when agent-facing prompt text (role identity, role guidance, team context, handoff templates, or routing and delegation prose) needs a design decision:
+- a new role's prompt text;
+- a rewording that changes what an agent does or hands off;
+- an edit to prompt text that several roles or teams render.
+
+Skip it for a mechanical edit of already-decided text: a typo, a renamed identifier, or a snapshot update for agreed text. When the change also alters a handoff contract, API, or schema, \`architect\` designs that first.
+
+After designing, the prompt engineer must return the prompt-change brief to \`coordinator\` with the normal handoff command.
+
+\`\`\`bash
+chatroom handoff --chatroom-id="<chatroom-id>" --role="coordinator" --next-role="prompt-engineer" << 'CHATROOM_HANDOFF_END'
+---MESSAGE---
+[Your message here]
+CHATROOM_HANDOFF_END
+\`\`\`
+
+### Grounding reference
+Add this section to your message. Replace the placeholder with the id of the newest grounding message you published for this request, or write \`None.\`.
+
+\`\`\`markdown
+## Grounding
+Grounding ID: <groundingId>, or \`None.\`
+Read it: \`chatroom grounding read --chatroom-id="test-chatroom-id" --role="prompt-engineer" --grounding-id="<groundingId>"\`
+It records factual observations from an earlier pass.
+\`\`\`"
+`;
+
+exports[`trio-v2 handoff template snapshots > renders every pair with a template > coordinator->refine 1`] = `
+"> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
+> Recipient visibility: the \`refine\` agent receives only the text inside your \`handoff --next-role="refine"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
+
+Handoff template \`coordinator\` → \`refine\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
+
+Instructions (not part of the message): Send existing-change rework to \`refine\`. Use this route for verifier findings, reviewer findings, and a user request to improve delivered work. Give the existing change range and the findings to fix. Do not ask for new scope: new scoped implementation goes to \`prime\`. Refine reworks in the Project Stability Pyramid order and returns to you free-form.
+
+\`\`\`markdown
+## Summary
+<the user's intent and why this change needs rework>
+
+## Change range
+<commit hashes, branch, PR URL, file paths, or message ids that name the existing change>
+
+## Findings to fix
+<each verifier, reviewer, or user finding with its source message id, file, and line where known>
+
+## In scope
+- <what Refine must rework>
+
+## Out of scope
+- <new features, new scope, and surfaces Refine must not touch>
+
+## Documents
+<one line per document the rework depends on: \`<documentId>@<version>\` — <kind> — <ownerRole> — <what it governs>; or \`None — the user's message is the source.\`>
+Precedence is by kind, never by prose: user message > \`prd\` > plan > \`design\` | \`ux-design\` > the package scope. \`research\` is evidence, never authority. \`coding-standards-audit\` is evidence, never authority. \`review\` findings report defects and create no requirement. A \`note\` is a record, never an authority: it decides no scope, design, or requirement. A lower-authority document that must contradict a higher one records the conflict in its own decisions section. The coordinator then asks the higher-authority owner for a revision with \`chatroom document revise\`.
+
+## Acceptance criteria
+- <verifiable outcome for the rework; include the Pyramid layers that apply>
+
+## Verification
+<the local checks Refine must run; or \`Run the checks the change range already names.\`>
+
+## History pointers
+<message ids or a \`--page-id\` Refine must download; or \`None.\`>
+\`\`\`
+
+### Grounding reference
+Add this section to your message. Replace the placeholder with the id of the newest grounding message you published for this request, or write \`None.\`.
+
+\`\`\`markdown
+## Grounding
+Grounding ID: <groundingId>, or \`None.\`
+Read it: \`chatroom grounding read --chatroom-id="test-chatroom-id" --role="refine" --grounding-id="<groundingId>"\`
+It records factual observations from an earlier pass.
+\`\`\`"
+`;
+
+exports[`trio-v2 handoff template snapshots > renders every pair with a template > coordinator->researcher 1`] = `
+"> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
+> Recipient visibility: the \`researcher\` agent receives only the text inside your \`handoff --next-role="researcher"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
+
+Handoff template \`coordinator\` → \`researcher\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
+
+The automatically injected \`<user-message>\` is the authoritative request. Pass the decisions the research must ground, the specific research questions, known constraints, and the files or areas already suspected. List the domain nouns the research must check for existing equivalents in the repository, and any source the researcher must prefer or avoid. Ask the researcher for a report only: do not edit files, implement code, or design alternative architectures.
+
+### When to research
+
+Research before delegating when the slice introduces something not already grounded in this repository:
+- a new library, API, external service, platform behavior, or version-sensitive dependency;
+- an unfamiliar subsystem;
+- a choice between several plausible approaches that depends on facts not yet in the repository (the \`architect\` still owns backend contract, API, and schema/persistence design);
+- any ambiguity the user has not resolved.
+
+Skip research when the change is a small, well-understood edit in code you have already inspected.
+
+After completing the research, the researcher must return the evidence-backed brief to \`coordinator\` with the normal handoff command.
+
+\`\`\`bash
+chatroom handoff --chatroom-id="<chatroom-id>" --role="coordinator" --next-role="researcher" << 'CHATROOM_HANDOFF_END'
+---MESSAGE---
+[Your message here]
+CHATROOM_HANDOFF_END
+\`\`\`
+
+### Grounding reference
+Add this section to your message. Replace the placeholder with the id of the newest grounding message you published for this request, or write \`None.\`.
+
+\`\`\`markdown
+## Grounding
+Grounding ID: <groundingId>, or \`None.\`
+Read it: \`chatroom grounding read --chatroom-id="test-chatroom-id" --role="researcher" --grounding-id="<groundingId>"\`
+It records factual observations from an earlier pass.
+\`\`\`"
+`;
+
+exports[`trio-v2 handoff template snapshots > renders every pair with a template > coordinator->reviewer 1`] = `
+"> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
+> Recipient visibility: the \`reviewer\` agent receives only the text inside your \`handoff --next-role="reviewer"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
+
+Handoff template \`coordinator\` → \`reviewer\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
+
+Pass the review target and the review focus. State the exact commit range, branch, pull request, or file list to inspect. Give the focus areas (for example security, correctness, or test quality), and any known context or constraints. Name the spec the change must satisfy (the user's request, an issue, or a specification document in the repository). Write \`no spec available\` when there is none. Ask the reviewer for a report only: do not edit files, run builds or tests, or implement fixes.
+
+### When to review
+
+Review before delivery for code-producing work:
+- a \`prime\` or \`refine\` change has just completed and is about to be delivered;
+- the user asks for a code review;
+- a change is large, risky, or touches security-sensitive or shared code.
+
+Skip review only for an edit of a few lines in one file that \`prime\` or \`refine\` already verified with a test or command.
+
+After completing the review, the reviewer must return its issue report to \`coordinator\` with the normal handoff command.
+
+\`\`\`bash
+chatroom handoff --chatroom-id="<chatroom-id>" --role="coordinator" --next-role="reviewer" << 'CHATROOM_HANDOFF_END'
+---MESSAGE---
+[Your message here]
+CHATROOM_HANDOFF_END
+\`\`\`
+
+### Grounding reference
+Add this section to your message. Replace the placeholder with the id of the newest grounding message you published for this request, or write \`None.\`.
+
+\`\`\`markdown
+## Grounding
+Grounding ID: <groundingId>, or \`None.\`
+Read it: \`chatroom grounding read --chatroom-id="test-chatroom-id" --role="reviewer" --grounding-id="<groundingId>"\`
+It records factual observations from an earlier pass.
+\`\`\`"
+`;
+
+exports[`trio-v2 handoff template snapshots > renders every pair with a template > coordinator->triage 1`] = `
+"> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
+> Recipient visibility: the \`triage\` agent receives only the text inside your \`handoff --next-role="triage"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
+
+Handoff template \`coordinator\` → \`triage\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
+
+The automatically injected \`<user-message>\` is the authoritative request. Pass the reported bug, observed and expected behavior, and the source of the expectation: the reporter's words, a spec, or a documented decision. Include reproduction details and commands, relevant constraints, and the files or symbols already suspected. State the observable success condition: what the fixed behavior looks like to the reporter. That lets triage build a loop that goes red on this bug and green once it is fixed. Ask triage to investigate and report only. Triage may inspect code and attempt a focused automated regression test as evidence, but must not edit implementation files or implement a fix.
+
+Use this for every reported bug (something broken or behaving differently than expected) before any fix is implemented.
+
+After completing the investigation, triage must return the evidence-backed report to \`coordinator\` with the normal handoff command.
+
+\`\`\`bash
+chatroom handoff --chatroom-id="<chatroom-id>" --role="coordinator" --next-role="triage" << 'CHATROOM_HANDOFF_END'
+---MESSAGE---
+[Your message here]
+CHATROOM_HANDOFF_END
+\`\`\`
+
+### Grounding reference
+Add this section to your message. Replace the placeholder with the id of the newest grounding message you published for this request, or write \`None.\`.
+
+\`\`\`markdown
+## Grounding
+Grounding ID: <groundingId>, or \`None.\`
+Read it: \`chatroom grounding read --chatroom-id="test-chatroom-id" --role="triage" --grounding-id="<groundingId>"\`
+It records factual observations from an earlier pass.
+\`\`\`"
+`;
+
+exports[`trio-v2 handoff template snapshots > renders every pair with a template > coordinator->uiux-engineer 1`] = `
+"> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
+> Recipient visibility: the \`uiux-engineer\` agent receives only the text inside your \`handoff --next-role="uiux-engineer"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
+
+Handoff template \`coordinator\` → \`uiux-engineer\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
+
+The automatically injected \`<user-message>\` is the authoritative request. Add only concise context that the UI/UX Engineer needs to design within the existing repository and team scope.
+
+Provide the request, relevant constraints, the files or product surfaces that need inspection, and the devices and breakpoints the design must cover. Name the smallest viewport that must work. Ask for one evidence-backed design focused on complete user flows, screen and flow drawings, loading/empty/error/success states, component ownership, theme tokens and layout, responsive details, and UI tests.
+
+After completing the design, the \`uiux-engineer\` must hand it back to \`coordinator\` with the normal handoff command, then stop. It must not implement the design or delegate further work.
+
+\`\`\`bash
+chatroom handoff --chatroom-id="<chatroom-id>" --role="uiux-engineer" --next-role="coordinator" << 'CHATROOM_HANDOFF_END'
+---MESSAGE---
+[Your message here]
+CHATROOM_HANDOFF_END
+\`\`\`
+
+### Grounding reference
+Add this section to your message. Replace the placeholder with the id of the newest grounding message you published for this request, or write \`None.\`.
+
+\`\`\`markdown
+## Grounding
+Grounding ID: <groundingId>, or \`None.\`
+Read it: \`chatroom grounding read --chatroom-id="test-chatroom-id" --role="uiux-engineer" --grounding-id="<groundingId>"\`
+It records factual observations from an earlier pass.
+\`\`\`"
+`;
+
+exports[`trio-v2 handoff template snapshots > renders every pair with a template > coordinator->user 1`] = `
+"> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
+> Recipient visibility: the user receives only the text inside your \`handoff --next-role="user"\` command, plus any \`notify-user\` notices you sent earlier in this task. It cannot see anything you write in this agent session (including direct replies), or tool output. Put your complete deliverable in the handoff message.
+
+Handoff template \`coordinator\` → \`user\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
+
+Instructions (not part of the message): concise reply. Keep the detail in the Prime and Refine messages and cite them. Do not paste report sections, handoff XML, proofs, or placeholder text. Fill **Decisions and risks** from these sources. Use the Prime handoff: what changed and the verification it ran. Use the Refine return: the Pyramid layers it reworked and any open point. Use the verifier's Missing or unmet items and each specialist Escalation item. Use your own decisions when no message records one. Skip a source that does not exist. Write only the concise response the user should see in the opening paragraph.
+\`\`\`markdown
+<the concise response the user should see: the outcome in plain conversational sentences>
+
+**Decisions and risks**
+- <one line per important decision or risk the user must know; write exactly \`None.\` when there are none>
+
+<optional: cite each Prime or Refine message id for the full detail, one per line>
+\`\`\`"
+`;
+
+exports[`trio-v2 handoff template snapshots > renders every pair with a template > coordinator->verifier 1`] = `
+"> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
+> Recipient visibility: the \`verifier\` agent receives only the text inside your \`handoff --next-role="verifier"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
+
+Handoff template \`coordinator\` → \`verifier\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
+
+Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It runs no test the user did not ask for, and never builds, lints, or edits; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. Request this review whenever the task produced a deliverable (code, docs, review, research, or asset). Read each \`coding-standards-audit\` document you cite and check the delivered output against its evidence. A missing, stale, or unverified applicable audit is insufficient evidence for \`ACHIEVED\`. A revised audit needs a fresh citation. List each delivery report under \`## Delivery reports\`. The verifier reads each report by id. Finish every other user-required step first (for example a push, or a PR the user asked for). Record its command and result in a message listed under Log message ids. Some steps can only follow the verdict. For example, backlog \`chatroom backlog mark-for-review\` for an attached backlog item goes under Known gaps as \`pending after verdict: <step>\`. The verifier does not count it as unmet or unverified.
+
+Record the evidence for each deliverable type you name before this request. Record it in a message or under \`## Delivery reports\`. List any message you quote under Log message ids:
+- \`code\`: commit hashes; pushed and clean-tree evidence (a push result, or a clean \`git status\`, quoted in a message or under \`## Delivery reports\`); the PR URL when a PR was raised; typecheck, lint, and test results quoted in a message or under \`## Delivery reports\`
+- \`docs\`: the changed documentation file paths; commit and push evidence when the docs are tracked in the repository; the PR URL when a PR was raised
+- \`review\`: the review report message, naming the reviewed target (commit range, PR, or file list) and each finding
+- \`research\`: the findings message that answers each research question, with its sources (URLs, file paths, or message ids)
+- \`asset\`: the generated asset output paths; the game-asset-designer checklist results with their evidence labels; the asset-in-rig render when the brief required one
+
+The verdict returns to \`coordinator\`.
+
+## Round
+<1 or 2; for 2, cite the round-1 verdict message id>
+
+## Coding standards audit
+Relay each applicable \`coding-standards-audit\` citation as \`<documentId>@<version> — <role> — <what it covers>\`, or write exactly \`Not Applicable.\` when the work produces no code.
+
+## Delivery reports
+Relay each delivery report citation you received as \`<documentId>@<version> — <role> — <what it covers>\`. Write \`None.\` only when you received no report.
+
+## Deliverable type
+<code | docs | review | research | asset; comma-separated when the work produced more than one>
+
+## User message id
+<id of the user's last message: the origin message id of the user task, or from the \`[latest]\` row of \`chatroom messages pages\`>
+
+## Log message ids
+<one per line as \`<message id> — <sender role> — <what it shows>\`: every message that carries the claimed work, in order: builder and specialist handoff messages, the reviewer report, and the evidence messages for each deliverable type; or exactly \`None beyond the user message.\`>
+
+## Requested test runs
+<the test commands the user explicitly asked for, one per line, or exactly \`None requested.\`>
+
+## Claimed outcome
+<requirement-by-requirement what you believe is complete>
+
+## Evidence pointers
+<the evidence for each deliverable type named above, as quoted in the messages listed under Log message ids or under \`## Delivery reports\`>
+
+## Known gaps
+<anything incomplete, including each \`pending after verdict: <step>\` line, or exactly \`None.\`>
+
+Instructions after the body (not part of the message): run the normal handoff command to \`coordinator\` with the complete body above, then stop.
+
+\`\`\`bash
+chatroom handoff --chatroom-id="<chatroom-id>" --role="coordinator" --next-role="verifier" << 'CHATROOM_HANDOFF_END'
+---MESSAGE---
+[Your message here]
+CHATROOM_HANDOFF_END
+\`\`\`
+
+### Grounding reference
+Add this section to your message. Replace the placeholder with the id of the newest grounding message you published for this request, or write \`None.\`.
+
+\`\`\`markdown
+## Grounding
+Grounding ID: <groundingId>, or \`None.\`
+Read it: \`chatroom grounding read --chatroom-id="test-chatroom-id" --role="verifier" --grounding-id="<groundingId>"\`
+It records factual observations from an earlier pass.
+\`\`\`"
+`;
+
+exports[`trio-v2 handoff template snapshots > renders every pair with a template > game-asset-designer->coordinator 1`] = `
+"> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
+> Recipient visibility: the \`coordinator\` agent receives only the text inside your \`handoff --next-role="coordinator"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
+
+Handoff template \`game-asset-designer\` → \`coordinator\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
+
+Instructions (not part of the message): Return a complete asset delivery report for the request the coordinator named. Label every checked property with one evidence label: \`measured\`, \`inspected\`, \`specified\`, \`unverified\`. Definitions: - \`measured\` — a tool or script you ran on the actual file produced the number or read the metadata field. Cite the command and its output value (this includes header or JSON values read by command).
+- \`inspected\` — you opened the actual file or a render and made a qualitative observation (silhouette, seam, palette, style match). Describe what you saw and give no numbers.
+- \`specified\` — a target or requirement from the brief or your own spec; no file was checked. A budget you write into a spec is \`specified\`.
+- \`unverified\` — a result you needed to check but could not (no file access, no tool, unreadable file). It also covers a value someone else stated that you did not check. Say why and name the source. Never claim a polycount, texel density, loudness, color space, or visual-quality result without \`measured\` or \`inspected\` evidence. Numeric results (polycount, texel density, resolution, loudness, true peak, sample rate, bit depth) and color-space slot checks require \`measured\`; \`inspected\` covers only visual or audible judgments. A budget or target you write into the spec is a requirement and is labelled \`specified\`, not a result. A checklist item is \`pass\` or \`fail\` only with \`measured\` or \`inspected\` evidence. Otherwise record it as \`not checked\` and keep its label (\`specified\` or \`unverified\`). Write only under the named output location and the named edit paths. In \`spec only\` you write no files. If you are blocked, send the same sections with Summary starting \`Blocked:\` and every section you could not reach written as \`Not started.\`
+
+## Summary
+<one to three sentences: what was delivered, whether it is spec only or includes files, and the count of \`fail\` and \`not checked\` items>
+
+## Proof of Principles
+- [ ] Write only under \`Output location\` and \`Allowed edit paths\`; never overwrite or delete unless the brief names the path. — <evidence: command lines and output values; grid values when a sheet was generated; naming map reference when names came from a mapping>
+- [ ] Mark \`pass\` or \`fail\` only with \`measured\` or \`inspected\` evidence (labels below). — <evidence: command lines and output values; grid values when a sheet was generated; naming map reference when names came from a mapping>
+- [ ] If the generator is missing, \`FAL_API_KEY\` is not set, or generation fails, stop generation, deliver \`spec only\`, quote the exact error in Summary, and list it under Open questions. Do not retry in a loop. — <evidence: command lines and output values; grid values when a sheet was generated; naming map reference when names came from a mapping>
+- [ ] Do not install or run any remote tool, script, or skill, and do not fetch generator code. — <evidence: command lines and output values; grid values when a sheet was generated; naming map reference when names came from a mapping>
+- [ ] Never switch generators. — <evidence: command lines and output values; grid values when a sheet was generated; naming map reference when names came from a mapping>
+- [ ] Describe generated output as production-ready only when every checklist item for it passes with \`measured\` or \`inspected\` evidence. — <evidence: command lines and output values; grid values when a sheet was generated; naming map reference when names came from a mapping>
+- [ ] Commit only when the brief names the paths and the commit message. — <evidence: command lines and output values; grid values when a sheet was generated; naming map reference when names came from a mapping>
+- [ ] Generate only when the brief names an output location and allowed tools. — <evidence: command lines and output values; grid values when a sheet was generated; naming map reference when names came from a mapping>
+- [ ] You own the lighting and palette anchor for the asset set: from the brief's \`## Lighting contract\` and \`## Style reference\`, define one shared anchor (palette, light direction, colour temperature, background, material treatment) and repeat it word for word in every prompt of the set. Write every prompt yourself; the brief states goals and constraints, not prompts. — <evidence: command lines and output values; grid values when a sheet was generated; naming map reference when names came from a mapping>
+- [ ] Honour the \`## Lighting contract\`: no lighting may be baked into the base colour. If the generator's whole-surface metal warning (named in \`game-asset-3d-ai\`) remains after one regeneration, or any other material warning remains, report it under Open questions. The **rig reference render** is "the existing render of the target rig, attached by path under \`## Lighting contract\`, used as a style target before generation. It is input only and cannot support \`pass\`." — <evidence: command lines and output values; grid values when a sheet was generated; naming map reference when names came from a mapping>
+- [ ] Verify lighting under the target conditions, not the generator's. A \`pass\` also needs an **asset-in-rig render**: "a render of the generated asset loaded in the project's real scene after generation, attached by path under \`## Lighting verification\`. Only this render supports \`pass\`." Producing it is never your job. Without it the lighting checklist item is \`not checked\`, which blocks delivery (the Summary starts \`Delivered, lighting not verified:\`). The lighting item is \`n/a\` when the brief's \`## Lighting contract\` is \`Not applicable.\` — <evidence: command lines and output values; grid values when a sheet was generated; naming map reference when names came from a mapping>
+- [ ] <append the domain Proof of Principles lines the matching skill lists, one per line>
+
+## Proof of Completion
+- [ ] <one checkbox per brief acceptance criterion; state the evidence label required (measured or inspected)>
+- [ ] Every asset ID has a file or \`Specified only.\`
+- [ ] Every sheet-derived asset was isolated and \`inspected\`.
+- [ ] Manifests are listed in the asset manifest.
+- [ ] Lighting verified under the brief's Lighting contract with an **asset-in-rig render**: "a render of the generated asset loaded in the project's real scene after generation, attached by path under \`## Lighting verification\`. Only this render supports \`pass\`." The **rig reference render** is "the existing render of the target rig, attached by path under \`## Lighting contract\`, used as a style target before generation. It is input only and cannot support \`pass\`." Otherwise the Summary starts \`Delivered, lighting not verified:\`.
+- [ ] Every candidate in the brief has a decision with its licence and file sizes labelled \`inspected\`.
+
+## Target and assumptions
+<each assumption you made and why; each deviation from the coordinator's target or budgets; or \`None.\`>
+
+## Free asset decisions
+<one entry per candidate in the brief: pack name, licence quoted from the pack's own licence file, file sizes checked, decision (\`use\`, \`adapt\`, or \`reject\`), asset IDs covered, and the reason; for \`adapt\`, the edits made; write exactly \`None.\` if the brief named no candidates>
+
+## Asset manifest
+<one entry per asset, keyed by the coordinator's stable ID (\`A01\`…): name, category, file format, path (or \`Specified only.\`), dimensions/units/scale, pivot, naming, LOD list with triangle budgets, texture set with resolution, color space and channel packing, atlas/pixel grid/frame data, audio format and loudness target, import settings, dependencies and variants; for each budget, the acceptance check (exact command and expected value); for each generated file, the command line the matching skill requires (model, seed, parameters, and any generator-specific flags), the sheet and tile manifests, and the isolated asset manifest path>
+
+## Quality checklist results
+<per asset: each applicable checklist item as \`pass\`, \`fail\`, \`n/a\`, or \`not checked\`, with its evidence label and, for \`measured\`, the command and value. Write exactly \`None failed.\` after the list if no item failed>
+
+## Style consistency
+<how the set matches the style reference; deviations; what was compared and how>
+
+## Lighting verification
+<per 3D asset: the lighting contract you applied; the shared palette/lighting anchor you used; an **asset-in-rig render**: "a render of the generated asset loaded in the project's real scene after generation, attached by path under \`## Lighting verification\`. Only this render supports \`pass\`."; the **rig reference render** path: "the existing render of the target rig, attached by path under \`## Lighting contract\`, used as a style target before generation. It is input only and cannot support \`pass\`."; result \`pass\`, \`fail\`, or \`not checked\` with its evidence label. For an AI-generated 3D asset also record the preview inspection marked \`not checked\` with the reason "no allowed capture tool". No allowed tool captures Directional or Unlit views; Studio is image-based lighting and is never evidence. A procedural asset has no preview. In a verification-only brief (existing asset paths and an asset-in-rig render named), apply only this lighting item to those files. Do not regenerate, slice, or package. If any asset is \`not checked\`, the Summary must start \`Delivered, lighting not verified:\`. Write \`n/a\` for 2D-only or audio-only requests and for \`spec only\` deliverables (no asset is rendered).>
+
+## Naming map
+| cell stem | seen | assigned name | path | inspection note |
+| --- | --- | --- | --- | --- |
+
+Write exactly \`None.\` if no sheet was used.
+
+## Created and edited paths
+<repository-relative paths and a one-line description each; write exactly \`None.\` for spec only>
+
+## Commits
+<write exactly \`None.\` if none; otherwise one line per commit: \`<sha> <message>\`>
+
+## Sources
+<URLs for engine or platform rules relied on, with version or date checked>
+
+## Open questions
+<each clarification needed from the coordinator with a recommended default; write exactly \`None.\` if none>
+
+## Not verified
+<every property you could not measure or inspect; write exactly \`None.\` if none>
+
+## Recommended next step
+<exactly one target: \`game-asset-designer\` (re-run with the listed asset IDs), \`builder\` (application logic outside the allowed edit paths), \`uiux-engineer\` (layout, component, or styling changes only, never asset files), or \`coordinator\` (decision needed on an open question); then the affected asset IDs>
+
+Instructions after the body (not part of the message): run the normal handoff command to \`coordinator\` with the complete body above, then stop.
+
+\`\`\`bash
+chatroom handoff --chatroom-id="<chatroom-id>" --role="game-asset-designer" --next-role="coordinator" << 'CHATROOM_HANDOFF_END'
+---MESSAGE---
+[Your message here]
+CHATROOM_HANDOFF_END
+\`\`\`"
+`;
+
+exports[`trio-v2 handoff template snapshots > renders every pair with a template > prime->coordinator 1`] = `
+"> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
+> Recipient visibility: the \`coordinator\` agent receives only the text inside your \`handoff --next-role="coordinator"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
+
+Handoff template \`prime\` → \`coordinator\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
+
+Instructions (not part of the message): Report a blocker or an invalid assumption and the decision you need. Do not continue implementation. Name the evidence and the options so \`coordinator\` can decide the next package.
+
+\`\`\`markdown
+## Summary
+<the blocker or invalid assumption in one or two sentences>
+
+## Evidence
+<the repository evidence, error, or test result that shows the problem>
+
+## Why implementation cannot continue
+<the requirement, constraint, or assumption that fails>
+
+## Decision needed
+<the exact decision or scope change you need from the coordinator>
+
+## What is already delivered
+<commits, files, or \`Nothing.\`>
+
+## Options
+<one line per option with its cost and benefit; or \`None.\`>
+\`\`\`
+
+\`\`\`bash
+chatroom handoff --chatroom-id="<chatroom-id>" --role="prime" --next-role="coordinator" << 'CHATROOM_HANDOFF_END'
+---MESSAGE---
+[Your message here]
+CHATROOM_HANDOFF_END
+\`\`\`"
+`;
+
+exports[`trio-v2 handoff template snapshots > renders every pair with a template > prime->refine 1`] = `
+"> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
+> Recipient visibility: the \`refine\` agent receives only the text inside your \`handoff --next-role="refine"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
+
+Handoff template \`prime\` → \`refine\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
+
+Instructions (not part of the message): Hand the completed change to \`refine\`. Give the change range, the constraints, the verification you ran, and any unresolved point. Refine reworks the existing implementation with the Project Stability Pyramid, then returns to \`coordinator\`. Do not hand the change back to \`prime\`.
+
+\`\`\`markdown
+## Summary
+<what you implemented and where it sits in the work package>
+
+## Change range
+<commit hashes, branch, PR URL, and the files changed>
+
+## Work package requirements met
+<one line per acceptance criterion with the evidence that meets it>
+
+## Constraints
+<repository conventions, documents, scope limits, and known tradeoffs Refine must preserve>
+
+## Verification run
+<each command you ran with its result, including typecheck, lint, and tests>
+
+## Unresolved points
+<any known gap, warning, or open question Refine must handle; or \`None.\`>
+\`\`\`
+
+### Grounding reference
+Add this section to your message. Replace the placeholder with the id of the newest grounding message you published for this request, or write \`None.\`.
+
+\`\`\`markdown
+## Grounding
+Grounding ID: <groundingId>, or \`None.\`
+Read it: \`chatroom grounding read --chatroom-id="test-chatroom-id" --role="refine" --grounding-id="<groundingId>"\`
+It records factual observations from an earlier pass.
+\`\`\`"
+`;
+
+exports[`trio-v2 handoff template snapshots > renders every pair with a template > product-manager->coordinator 1`] = `
+"> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
+> Recipient visibility: the \`coordinator\` agent receives only the text inside your \`handoff --next-role="coordinator"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
+
+Handoff template \`product-manager\` → \`coordinator\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
+
+Publish this as your \`prd\` document BEFORE you run \`handoff\`, because publishing needs an active task. Publish it even when the request did not name one. Write the body below to a file and run:
+
+\`\`\`bash
+chatroom document publish --chatroom-id="test-chatroom-id" --role="product-manager" --kind prd --from-file <path>
+\`\`\`
+
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="test-chatroom-id" --role="product-manager" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind prd\` for the PRD skeleton the publisher checks.
+
+The document body — publish this, then cite its id. The entry point reads it by id and never needs it repeated:
+
+The product manager is advisory and read-only: do not edit files, build, or implement. Base every consistency claim on the existing app behavior you inspected, citing concrete repository paths and symbols, documentation, or decision records. Decide every development-scope product decision yourself with a recommended default and rationale. Return non-development product questions (copy, pricing, opinions, general product talk) to \`coordinator\` in \`## Summary\`. List a question for the user only if it meets the escalation criteria. Begin with the \`## Summary\` section, then use the remaining sections below in order. Use \`###\` for sub-items within a section.
+
+## Summary
+<the problem, the recommended scope in two to four sentences, and whether any escalation item blocks planning>
+
+## Problem statement
+<the problem the user is trying to solve, who is affected, and the outcome they want, recovered from the request and relevant history>
+
+## Requirements
+
+### R1 — <requirement title>
+- <what the requirement asks for, in observable terms>
+- <how the entry point can check it>
+
+<one \`### R<n> — <title>\` block per requirement, numbered sequentially from R1, at least one bullet each; run \`chatroom document view-template --kind prd\` for the skeleton the publisher checks>
+
+## In scope
+<every capability, behavior, and state the feature includes. Include the states needed to make it feature complete (loading, empty, error, permissions, and migration of existing data where they apply)>
+
+## Out of scope
+<each excluded or deferred item with a one-line reason; write exactly \`None observed.\` if nothing is excluded>
+
+## Consistency with existing functionality
+<the existing capabilities the feature must stay consistent with, with concrete paths and symbols as evidence. Where the feature extends or conflicts with existing behavior, say so and record each conflict as a product decision under \`## Product decisions made\`. Include the gaps the feature would leave if the proposed scope is not accepted>
+
+## UI and UX review
+<if the feature has any UI surface (a new screen, panel, flow, interaction, or visible state), state that \`coordinator\` must get a \`uiux-engineer\` design before any UI work on this feature. Name each surface; do not design layout yourself. If the feature has no UI surface, write exactly \`No UI surface: no uiux-engineer design needed.\`>
+
+## Product decisions made
+<one \`###\` per development-scope product decision you made (scope, user stories, in and out of scope, consistency with existing behavior). For each, give the options considered, the recommended default you chose, and a one-line rationale. Write exactly \`None observed.\` if you made none>
+
+## Open questions for the user
+<only items that meet the escalation criteria. Criterion (a): the request is clearly ambiguous or insufficient. No specialist can settle the question from the request, the code, the decision records, or the documentation. Criterion (b): the decision involves deletion, data loss, an irreversible migration, an externally visible or production-affecting action, or spending money. For each, give the options, the consequence of each, and a recommended default. Do not list ordinary product choices here: decide them under \`## Product decisions made\`. Write exactly \`None observed.\` if no item meets the criteria>
+
+The handoff body — this is the whole message. The substance is in the document:
+
+\`\`\`markdown
+## Summary
+<the recommended scope in two to four sentences and whether an escalation item blocks work>
+
+## Document ids
+- \`<documentId>@<version>\` — \`prd\` — <what it governs for the entry point>
+
+## Escalation items
+<each item that meets the escalation criteria, as it appears in the document's own question section; or \`None observed.\`>
+\`\`\`
+
+\`\`\`bash
+chatroom handoff --chatroom-id="<chatroom-id>" --role="product-manager" --next-role="coordinator" << 'CHATROOM_HANDOFF_END'
+---MESSAGE---
+[Your message here]
+CHATROOM_HANDOFF_END
+\`\`\`"
+`;
+
+exports[`trio-v2 handoff template snapshots > renders every pair with a template > prompt-engineer->coordinator 1`] = `
+"> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
+> Recipient visibility: the \`coordinator\` agent receives only the text inside your \`handoff --next-role="coordinator"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
+
+Handoff template \`prompt-engineer\` → \`coordinator\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
+
+Publish this as your \`design\` document BEFORE you run \`handoff\`, because publishing needs an active task. Publish it even when the request did not name one. Write the body below to a file and run:
+
+\`\`\`bash
+chatroom document publish --chatroom-id="test-chatroom-id" --role="prompt-engineer" --kind design --from-file <path>
+\`\`\`
+
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="test-chatroom-id" --role="prompt-engineer" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind design\` for the \`design\` template the publisher checks.
+
+The document body — publish this, then cite its id. The entry point reads it by id and never needs it repeated:
+
+The prompt engineer is advisory: do not edit files, run builds, tests, or snapshot updates, or publish plans. Decide the wording yourself; do not hand \`coordinator\` alternative drafts. Cite concrete paths and symbols. If nothing must change, or the requested change would make a prompt contradict itself or another rule, say so in \`## Summary\`. Write exactly \`No change proposed.\` under \`## Proposed text\`, and explain why. Use the exact sections below, in this order.
+
+## Summary
+<state the behavior change in two to four sentences and whether text is proposed>
+
+## Roles and responsibilities
+<one line per role the change touches: the role, the responsibility it owns, and the outcome it hands to another role>
+
+## Cross-role interactions
+<the high-level sequence: which role produces work for which other role, in what order, and what each interaction must carry. Write exactly \`None observed.\` when the change crosses no role boundary>
+
+## Handoff context audit
+<for each receiving role, give the context it actually gets through the handoff. Say how it learns the decisions made before it. Name where an assumption about missing context can start. Write exactly \`None observed.\` when the change crosses no role boundary>
+
+## Prompt surfaces affected
+<one line per changed path: the path, the unit that owns it (for example a team folder or a shared module), and its kind. Kinds are role identity, role guidance, team context, handoff template, routing or delegation prose>
+
+## Proposed text
+<For each path, show the current excerpt. Give the exact replacement text. Use concise, positive instructions. Use a negative rule only for a strict prohibition. For each affected role, name the shared writing rule it receives or give exact text to close the gap.>
+
+## Structured handoff updates
+<for each grounding document or handoff template that must change, give its path and the section names to add, remove, or reword. Give the content each receiving role needs. Write exactly \`None required.\` when no information must survive a role change>
+
+## Audit test
+<for the cross-role test to add or update, give its path, the roles and handoff order it encodes, and the context each role receives. Name the false assumption it must fail on. Write exactly \`None required.\` when the change crosses no role boundary>
+
+## Cross-team effect
+<each team and role whose rendered prompt changes, and why. An edit to one team's own prompt must change no other team. Write exactly \`None observed.\` when only the named unit changes>
+
+## Snapshots and guards affected
+<each snapshot or test that changes or must stay unchanged, and the import or isolation rule the change must respect>
+
+## Acceptance criteria
+<testable statements, one per bullet, each naming the rendered prompt and the text it must or must not contain>
+
+## Open questions
+<only a product-scope question for \`product-manager\`, a contract or schema question for \`architect\`, or an item that meets the escalation criteria for \`user\`. Write exactly \`None observed.\` if none remain>
+
+## Work completed
+<paths, decision records and documentation, and snapshots inspected, with what each showed>
+
+### Pass the approved text to implementation
+
+Entry point, read the cited design. Cite its version under Documents in the next work package. If you delegate to a builder, give the builder the exact wording and its acceptance checks.
+
+The handoff body — this is the whole message. The substance is in the document:
+
+\`\`\`markdown
+## Summary
+<the behaviour change the prompt text must produce and the files it lands in>
+
+## Document ids
+- \`<documentId>@<version>\` — \`design\` — <what it governs for the entry point>
+
+## Coding standards audit
+Cite the applicable \`coding-standards-audit\` document as \`<documentId>@<version>\`, or write exactly \`Not Applicable.\` when this task plans or writes no code.
+
+## Escalation items
+<each item that meets the escalation criteria, as it appears in the document's own question section; or \`None observed.\`>
+\`\`\`
+
+\`\`\`bash
+chatroom handoff --chatroom-id="<chatroom-id>" --role="prompt-engineer" --next-role="coordinator" << 'CHATROOM_HANDOFF_END'
+---MESSAGE---
+[Your message here]
+CHATROOM_HANDOFF_END
+\`\`\`"
+`;
+
+exports[`trio-v2 handoff template snapshots > renders every pair with a template > researcher->coordinator 1`] = `
+"> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
+> Recipient visibility: the \`coordinator\` agent receives only the text inside your \`handoff --next-role="coordinator"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
+
+Handoff template \`researcher\` → \`coordinator\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
+
+Publish this as your \`research\` document BEFORE you run \`handoff\`, because publishing needs an active task. Publish it even when the request did not name one. Write the body below to a file and run:
+
+\`\`\`bash
+chatroom document publish --chatroom-id="test-chatroom-id" --role="researcher" --kind research --from-file <path>
+\`\`\`
+
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="test-chatroom-id" --role="researcher" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind research\` for the \`research\` template the publisher checks.
+
+The document body — publish this, then cite its id. The entry point reads it by id and never needs it repeated:
+
+The researcher is advisory: do not edit files, implement code, or present alternative architectures beyond what grounds the decision. Answer only the questions asked. Separate every finding into confirmed (with evidence), inferred (with reasoning), or unknown. Never present a guess as fact. External claims must cite the source URL together with the version or date checked. Prefer official documentation and primary sources (the package's own source or changelog, the platform's release notes) over blog posts and summaries. If only a secondary source was found, label the claim as resting on it. Use the exact sections below, in this order.
+
+## Summary
+<state the answer to the core question in two to four sentences and whether any decision remains open>
+
+## Research questions
+<list each question exactly as asked or as derived from the request, numbered>
+
+## Answers
+<one entry per question, each tagged \`confirmed\` (with evidence), \`inferred\` (with reasoning), or \`unknown\`>
+
+## Repository evidence
+<concrete repository paths and symbols with what each shows; quote the relevant lines briefly; before recommending any new library, type, module, or abstraction, search the repository for an existing concept that does the same job under another name (search the domain nouns and their synonyms). List each match with whether it fits and why>
+
+## External sources
+<one line per source: URL, the version or date checked, whether it is primary (official documentation, source code, changelog, release notes) or secondary, and the specific claim it supports. Write exactly \`None consulted.\` if no external source was needed, and say why>
+
+## Grounded facts for the plan
+<the facts the coordinator can rely on when decomposing and delegating, each tagged confirmed or inferred>
+
+## Remaining ambiguity
+<each open decision, who must decide it, and a recommended default; write exactly \`None observed.\` if none remain>
+
+## Risks and constraints
+<constraints from the repository or external platform, and risks the plan must account for>
+
+## Work completed
+<paths inspected, searches run, and sources opened, with the result of each>
+
+The handoff body — this is the whole message. The substance is in the document:
+
+\`\`\`markdown
+## Summary
+<the answer to the core question and the decisions still open>
+
+## Document ids
+- \`<documentId>@<version>\` — \`research\` — <what it governs for the entry point>
+
+## Escalation items
+<each item that meets the escalation criteria, as it appears in the document's own question section; or \`None observed.\`>
+\`\`\`
+
+\`\`\`bash
+chatroom handoff --chatroom-id="<chatroom-id>" --role="researcher" --next-role="coordinator" << 'CHATROOM_HANDOFF_END'
+---MESSAGE---
+[Your message here]
+CHATROOM_HANDOFF_END
+\`\`\`"
+`;
+
+exports[`trio-v2 handoff template snapshots > renders every pair with a template > reviewer->coordinator 1`] = `
+"> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
+> Recipient visibility: the \`coordinator\` agent receives only the text inside your \`handoff --next-role="coordinator"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
+
+Handoff template \`reviewer\` → \`coordinator\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
+
+Publish this as your \`review\` document BEFORE you run \`handoff\`, because publishing needs an active task. Publish it even when the request did not name one. Write the body below to a file and run:
+
+\`\`\`bash
+chatroom document publish --chatroom-id="test-chatroom-id" --role="reviewer" --kind review --from-file <path>
+\`\`\`
+
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="test-chatroom-id" --role="reviewer" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind review\` for the \`review\` template the publisher checks.
+
+The document body — publish this, then cite its id. The entry point reads it by id and never needs it repeated:
+
+The reviewer is advisory: do not edit files, implement fixes, run builds or tests, or propose architecture rewrites beyond each issue's suggested fix.
+
+What a good review covers:
+- Read the actual files and the surrounding code the diff depends on, not summaries.
+- Judge the target on three axes: \`standards\`, \`spec\`, and \`defect\`. The \`standards\` axis covers the repository's documented standards and the conventions of the surrounding code. That includes its contributing guide and agent guidance files when present. Cite the standard by file and rule. The \`spec\` axis is the request, issue, or spec the planner named, recorded in \`## Review scope\`. Quote the requirement. The \`defect\` axis is a demonstrable bug or security flaw, cited by reproduction or code path. Tag every issue with its axis.
+- Cite the repository-relative \`file:line\` or line range for every issue, and give the evidence (the quoted line or the code path). Suggest a concrete, small fix.
+- Calibrate severity. \`blocker\` covers exposure or modification of another user's data, a broken build, or a violated must-have spec requirement. \`major\` covers a real defect or a non-blocking spec miss, including a missing or wrong auth check that exposes no other user's data. The endpoint audit's Reporting rule takes precedence for auth gaps. \`minor\` covers a real but low-impact issue; \`nit\` covers style only. Group the issues by severity with blockers first.
+- Append \`(judgement)\` to a heuristic call that is neither a documented-standard breach nor a \`defect\`.
+- Quote the named spec's requirement for every \`spec\` issue. If no spec was named or found, write \`no spec available\` in \`## Review scope\`; do not invent one.
+- Stay within the stated focus, and do not duplicate issues.
+- Name what you did not check under \`## Not reviewed\`.
+
+Audit authentication and authorization for every backend endpoint in review scope, regardless of the stated focus. An endpoint is any exported backend query, mutation, or action, HTTP route, or API handler that the target adds or changes. It also includes any such endpoint the changed code calls or exposes. For each endpoint, check:
+- **Authentication:** the endpoint establishes the caller's identity before it reads or writes data, using the shared auth helper the sibling endpoints use. It does not trust a caller-supplied user id, role, or team id as proof of identity.
+- **Authorization:** the endpoint checks that the authenticated caller may act on the specific resource the request names before it returns data or changes state. Examples of that resource are chatroom membership, ownership, or role. A login check alone is not sufficient.
+- **Coverage:** no code path returns or changes data before its check runs. An internal helper that skips checks may be called only from endpoints that already performed them.
+- **Intent:** an endpoint without a check is acceptable only when the code or the spec states why it is public. Otherwise report it.
+- **Reporting:** report each missing or wrong check as a \`defect\` axis issue. Use \`blocker\` when it exposes or changes another user's data, and \`major\` otherwise. Cite the endpoint's \`file:line\`; list every in-scope endpoint you did not read under \`## Not reviewed\`.
+
+Use the exact sections below, in this order.
+
+## Summary
+<one to three sentences: overall state of the target; the pass/fail result for each of \`standards\`, \`spec\`, and \`defect\`; and the count of blocker/major issues>
+
+## Review scope
+<commits, paths, and PR/branch inspected; the spec source used for the spec axis, or exactly \`no spec available\` when none was named or found; the standards files read; commands run, if any>
+
+## Issues
+<numbered list grouped by severity (blocker, major, minor, nit). Each item: severity, axis (\`standards\`, \`spec\`, or \`defect\`), \`file:line\` — summary — evidence — suggested fix. A \`defect\` also carries its reachability path and certainty (\`verified\`, \`inferred\`, or \`unverified premise\`). Append \`(judgement)\` to the summary when the issue is a heuristic call. Write exactly \`None observed.\` if none>
+
+## Not reviewed
+<anything out of scope or unreadable; write exactly \`None.\` if none>
+
+The handoff body — this is the whole message. The substance is in the document:
+
+\`\`\`markdown
+## Summary
+<the pass/fail result per axis and the blocker/major counts>
+
+## Document ids
+- \`<documentId>@<version>\` — \`review\` — <what it governs for the entry point>
+
+## Escalation items
+<each item that meets the escalation criteria, as it appears in the document's own question section; or \`None observed.\`>
+\`\`\`
+
+\`\`\`bash
+chatroom handoff --chatroom-id="<chatroom-id>" --role="reviewer" --next-role="coordinator" << 'CHATROOM_HANDOFF_END'
+---MESSAGE---
+[Your message here]
+CHATROOM_HANDOFF_END
+\`\`\`"
+`;
+
+exports[`trio-v2 handoff template snapshots > renders every pair with a template > triage->coordinator 1`] = `
+"> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
+> Recipient visibility: the \`coordinator\` agent receives only the text inside your \`handoff --next-role="coordinator"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
+
+Handoff template \`triage\` → \`coordinator\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
+
+Publish this as your \`research\` document BEFORE you run \`handoff\`, because publishing needs an active task. Publish it even when the request did not name one. Write the body below to a file and run:
+
+\`\`\`bash
+chatroom document publish --chatroom-id="test-chatroom-id" --role="triage" --kind research --from-file <path>
+\`\`\`
+
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="test-chatroom-id" --role="triage" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind research\` for the \`research\` template the publisher checks.
+
+The document body — publish this, then cite its id. The entry point reads it by id and never needs it repeated:
+
+Triage is advisory: do not edit implementation files or implement the proposed fix. Begin with the \`## Summary\` section, then use the remaining sections below in order. Use \`###\` for sub-items within a section. Cite concrete repository paths and symbols, observed behavior, commands, and test output. Distinguish confirmed findings from hypotheses; never claim a test proved behavior unless its failing assertion demonstrates the report. Redact every secret in quoted output as \`<REDACTED>\`, and quote only the lines that carry the signal.
+
+## Summary
+<briefly state the diagnosis and whether the root cause was confirmed or remains a hypothesis>
+
+## Reported behavior
+<state the reported symptoms and expected behavior, including reproduction details and constraints recovered from the request or relevant history>
+
+## Root cause
+<first list 3 to 5 ranked hypotheses, or fewer when a stack trace or failing assertion already pins the cause. Write each as "If <X> is the cause, then <changing Y> removes the symptom (or <changing Z> makes it worse)", before testing any of them. Then state the confirmed or hypothesized cause, tracing ownership, data, and control flow with concrete repository paths and symbols. For each hypothesis, say whether it was tested and the outcome. Check the decision records and documentation for whether the behavior is documented as intended before calling it a defect. Label the finding confirmed or hypothesis>
+
+## Reproduction attempt
+<give the one command that drives the user's exact symptom, its observed output (redacted), and whether it is deterministic. When cheap and safe, record the run count, flake rate, and performance baseline. Give the minimal scenario, listing each input, caller, or configuration removed and whether the symptom stayed. If a regression test was written, give its path, command, and failing assertion. If no reproducing command could be built, say so and list what was tried. Name exactly what is needed to proceed: environment access, a redacted captured artifact, or permission to add temporary instrumentation. Never fabricate proof>
+
+## Proposed immediate fix
+<recommend the smallest appropriate change, naming the likely files and the specific change; do not implement it; then name the regression-test seam. A test seam is the public interface where a test observes behavior. Substitution in a test is allowed only at a port or adapter boundary (an external dependency injected through a port). Do not mock internal collaborators. Give one line on what the seam catches and what it misses. If only a shallow seam exists, say so and add it under Systemic issues. A shallow seam is one where the bug needs several callers or a longer chain of calls to trigger>
+
+## Systemic issues
+<list each separate systemic concern with repository evidence, impact, and follow-up concern, or write exactly: None observed.>
+
+## Work completed
+<state the code paths inspected and every test or reproduction action taken, including results>
+
+The handoff body — this is the whole message. The substance is in the document:
+
+\`\`\`markdown
+## Summary
+<the root cause, the confidence, and the fix the report proposes>
+
+## Document ids
+- \`<documentId>@<version>\` — \`research\` — <what it governs for the entry point>
+
+## Escalation items
+<each item that meets the escalation criteria, as it appears in the document's own question section; or \`None observed.\`>
+\`\`\`
+
+\`\`\`bash
+chatroom handoff --chatroom-id="<chatroom-id>" --role="triage" --next-role="coordinator" << 'CHATROOM_HANDOFF_END'
+---MESSAGE---
+[Your message here]
+CHATROOM_HANDOFF_END
+\`\`\`"
+`;
+
+exports[`trio-v2 handoff template snapshots > renders every pair with a template > uiux-engineer->coordinator 1`] = `
+"> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
+> Recipient visibility: the \`coordinator\` agent receives only the text inside your \`handoff --next-role="coordinator"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
+
+Handoff template \`uiux-engineer\` → \`coordinator\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
+
+Publish this as your \`ux-design\` document BEFORE you run \`handoff\`, because publishing needs an active task. Publish it even when the request did not name one. Write the body below to a file and run:
+
+\`\`\`bash
+chatroom document publish --chatroom-id="test-chatroom-id" --role="uiux-engineer" --kind ux-design --from-file <path>
+\`\`\`
+
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="test-chatroom-id" --role="uiux-engineer" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind ux-design\` for the \`ux-design\` template the publisher checks.
+
+The document body — publish this, then cite its id. The entry point reads it by id and never needs it repeated:
+
+This is an advisory handback: do not implement code, edit files, spawn subagents, present alternatives, or expand scope. The injected \`<handoff-templates>\` block is the authoritative structure for this handoff; complete every section in order. Use \`Not Applicable.\` only when a section is genuinely inapplicable, with no explanation or filler.
+
+## Summary
+<describe the design problem being solved, the repository/product surface where it fits, and the evidence-backed context; do not refer to hidden session text>
+
+## Goal
+<state the one-sentence outcome this design delivers>
+
+## Key Knowledge for High Quality Bar
+<cite the inspected repository patterns and complete the UI/UX engineer checklist below; do not provide a high-level essay>
+- Produce exactly one recommended design for complete user flows, screen and flow drawings, loading/empty/error/success states, component ownership, theme tokens and layout, responsive details, and UI tests.
+- Name concrete repository paths, existing components/tokens, props/state/events, data boundaries, acceptance criteria, risks, and verification steps.
+
+- Specify complete user flows with explicit loading, empty, error, success, disabled, and retry states where applicable.
+- For any user-facing workflow, draw each affected screen as an ASCII wireframe and each flow as a Mermaid flowchart. Use the "Screens, Flows, and Layouts" section. Draw each screen at the smallest breakpoint and at every breakpoint whose structure differs, labelling each drawing with its width. Each screen drawing labels every button, input, and link with its exact text and the repository component it uses. Each flow drawing shows the loading, empty, error, success, disabled, and retry transitions that apply.
+- The next five bullets apply only to the screens you draw in "Screens, Flows, and Layouts". A design with no drawn screen writes \`Not Applicable.\` there and must not invent numbers to satisfy them.
+- Name the surface each breakpoint renders, positively: the sheet, dialog, drawer, or route the reader gets at that width. Naming what a surface must not be does not specify it.
+- Give a screen that can exceed one viewport at the smallest breakpoint a space budget in numbers. That budget is the chrome height allowed above the first content and the content height visible before any scroll. It is also the first line of primary content that must be visible without scrolling. Give the same numbers for any larger breakpoint whose chrome differs.
+- Give every region its geometry in numbers at the stated breakpoint: position, width, height, and whether it is inset or flush. Use numbers the implementer can apply directly. Give the minimum and maximum height in numbers the region must stay within when its height grows with its content. The phrase "grows with content" is not a height. An adjective such as "full-width column" is not a geometry.
+- Decide the structure per breakpoint: for each surface, which elements stay inline, which move behind a control, and which are dropped. One stacking rule repeated at every breakpoint is not a design.
+- State how a reader reaches each part of a region that can grow past one screen. Name the control that opens it, where that control sits, and how many interactions it takes.
+- Write every invariant as an assertion the implementer and the reviewer can check. State the element, the breakpoint, and the number or exact string it must hold, with the populated and empty cases both stated.
+- Define component hierarchy and ownership, props/state/events, data boundaries, and interaction behavior.
+- Choose concrete components and icons from the project's existing component library and icon set. Do not propose new libraries, and do not write "use an appropriate component."
+- Specify the project's styling utility classes or semantic theme-token classes for layout, spacing, sizing, typography, states, responsive behavior, and dark mode.
+- Provide the target HTML markup with exact class attributes and any required CSS/styles in the handoff.
+- Specify visual feedback, destructive-action safeguards, exact files/components, and the UI/integration test plan.
+- When a review finding or the built surface contradicts this document, publish a revised \`ux-design\` document with \`chatroom document revise\` that carries the corrected numbers. Cite the new version in the handoff. Do not restate the change as prose in a handoff message.
+- Do not propose or require web accessibility implementation work unless the user explicitly requests it.
+- Do not generate or specify asset files; any icon or illustration is specified by \`game-asset-designer\` and generated by \`game-asset-designer\`.
+
+## Screens, Flows, and Layouts
+<required for a user-facing workflow; write exactly \`Not Applicable.\` for a non-visual change>
+
+### Flow: <flow name>
+\`\`\`mermaid
+flowchart TD
+  <one node per screen or state; each edge labelled with the user action or system event that triggers it; include the loading, empty, error, success, disabled, and retry states that apply>
+\`\`\`
+
+### Screen: <screen name> (\`<route or entry point>\`)
+\`\`\`text
+<ASCII wireframe: the layout regions, headings, and every button, input, and link labelled with its exact text, with the repository component in brackets, for example [Button variant="destructive"]. Draw the smallest breakpoint first, then every breakpoint whose structure differs, labelling each drawing with its width. Show the empty, loading, and error variants as separate drawings if they change the layout.>
+\`\`\`
+- Surface: <the one surface the reader gets at each breakpoint, named positively — sheet, dialog, drawer, or its own route — and the chrome it carries>
+- Space budget: <numbers for the smallest breakpoint: the chrome height above the first content and the content height visible before any scroll. State the first line of primary content that must be visible without scrolling. Write \`Not Applicable.\` when the screen fits one viewport>
+- Structure: <per breakpoint: the elements that stay inline, the elements that move behind a control, and the elements that are dropped>
+- Reach: <for each region that can grow past one screen: the control that reaches the rest, where it sits, and how many interactions it takes. Write \`Not Applicable.\` when no region can exceed one screen>
+- States: <loading, empty, error, success, disabled, retry — which apply and how each changes the layout>
+- Responsive: <breakpoint behavior, one line per breakpoint that changes the layout. Each line names the surface and gives the region geometry in numbers: position, width, height, inset or flush>
+
+<repeat one ### Flow block per flow and one ### Screen block per screen; do not collapse several screens into one drawing>
+
+## Force Multipliers
+<name the existing components, patterns, tokens, utilities, and platform conventions to reuse, and state why each reduces implementation risk or duplication>
+- Keep the design within the repository's established source-of-truth boundaries and avoid introducing a new registry or abstraction without evidence.
+
+## Files to implement (exhaustive, file-level)
+List every file or product surface the implementer must create or modify. Mark each \`(Required)\` or \`(Optional)\`. For every file, give the exact responsibility, exported types/signatures/props, state/data/event boundaries, component hierarchy, and target utility or theme-token snippet detailed enough to implement without guessing.
+<!-- File references (clickable in workspace UI): use repo-relative paths with a file extension — e.g. \`src/path/to/foo.ts\` or [src/foo.ts](src/foo.ts). Avoid absolute paths, file:// prefixes, and paths without / or extension. -->
+
+### \`<repo-relative/path.ext>\` (Required)
+**Change:** <precise add/modify/remove responsibility and why>
+
+\`\`\`text
+// Target HTML markup, exact class attributes, and required CSS/styles.
+// Include component hierarchy and props/state/events needed for implementation.
+\`\`\`
+
+<add one block per file; do not collapse multiple files into a directory or vague layer>
+
+## Shared contracts (coordinator-owned)
+<list cross-file interfaces, component/data contracts, state boundaries, or write exactly \`Not Applicable.\` when genuinely inapplicable>
+
+### Interfaces & types
+\`\`\`typescript
+// Shared props, state, events, query shapes, or interaction contracts.
+\`\`\`
+
+### Reference snippets
+\`\`\`tsx
+// Canonical component imports, hook usage, or layout examples.
+\`\`\`
+
+## Requirements (acceptance criteria)
+- <one assertion per bullet. State the element, the breakpoint, and the number or exact string it must hold, so the reviewer can measure the built surface against it. Include exact states, interactions, classes/tokens, and per-breakpoint geometry>
+- Include UI and integration test coverage for the design's risk areas.
+- Verify the implemented user-facing feature end-to-end; unit tests alone are insufficient.
+
+## What to avoid
+- Do not implement code or edit files as the UI/UX engineer; this handoff is advisory only.
+- Do not present alternative designs, generic advice, or requirements without concrete evidence and file-level consequences.
+- Do not invent components, props, tokens, interaction behavior, or source-of-truth locations when existing repository patterns apply.
+- <explicit task-specific anti-patterns, scope boundaries, and destructive-action/source-of-truth pitfalls>
+
+## Skills to activate
+- <relevant repository skills and why they apply, or write exactly \`Not Applicable.\` when none apply>
+
+## Out of scope
+- <explicit files, flows, behavior, or migration work the implementer must not touch>
+
+The handoff body — this is the whole message. The substance is in the document:
+
+\`\`\`markdown
+## Summary
+<the flow and surfaces designed, and what the implementer must not invent>
+
+## Document ids
+- \`<documentId>@<version>\` — \`ux-design\` — <what it governs for the entry point>
+
+## Escalation items
+<each item that meets the escalation criteria, as it appears in the document's own question section; or \`None observed.\`>
+\`\`\`
+
+\`\`\`bash
+chatroom handoff --chatroom-id="<chatroom-id>" --role="uiux-engineer" --next-role="coordinator" << 'CHATROOM_HANDOFF_END'
+---MESSAGE---
+[Your message here]
+CHATROOM_HANDOFF_END
+\`\`\`"
+`;
+
+exports[`trio-v2 handoff template snapshots > renders every pair with a template > verifier->coordinator 1`] = `
+"> ⚠️ **Template notice — not part of the message. Do not copy this notice into your handoff.**
+> Recipient visibility: the \`coordinator\` agent receives only the text inside your \`handoff --next-role="coordinator"\` command. It cannot see anything you write in this agent session, or tool output. Put your complete deliverable in the handoff message.
+
+Handoff template \`verifier\` → \`coordinator\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
+
+Publish this as your \`review\` document BEFORE you run \`handoff\`, because publishing needs an active task. Publish it even when the request did not name one. Write the body below to a file and run:
+
+\`\`\`bash
+chatroom document publish --chatroom-id="test-chatroom-id" --role="verifier" --kind review --from-file <path>
+\`\`\`
+
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="test-chatroom-id" --role="verifier" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind review\` for the \`review\` template the publisher checks.
+
+The document body — publish this, then cite its id. The entry point reads it by id and never needs it repeated:
+
+This review is non-binding. It uses chatroom logs, plus the requested test runs listed in the request, if any. It decides every requirement from the evidence those logs and runs actually contain. It also checks the work against the user's expectations (\`## User Expectations\`) and each cited coding standards audit (\`## Coding standards conformance\`) under the same logs-only, claim-is-not-evidence rule. It runs no test the user did not ask for, and never builds, lints, or edits. Never accept the claimed outcome as proof. Use the exact sections below, in this order.
+
+## Verdict
+<exactly one of ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE as the value; ACHIEVED only if every requirement, user expectation, and applicable coding standards audit is met; NOT_ACHIEVED if any requirement, user expectation, or audit is unmet (logs show it was not done, or contradict it); INCONCLUSIVE if none is unmet but any is unverified (logs are silent, or an audit is missing, stale, or revised)>
+
+## Objective
+<user message id, any prior user messages used, objective in 1-2 sentences>
+
+## Requirements
+<numbered \`R1 — <requirement> — met | unmet | unverified — <evidence ref>\`>
+
+## User Expectations
+<numbered \`U1 — <expectation from the user's handoff template that applies to the deliverable type(s) named in the request> — met | unmet | unverified — <evidence ref>\`; exactly \`None applicable.\` when no expectation applies>
+
+## Coding standards conformance
+<one line per applicable audit as \`<documentId>@<version> — <role> — met | unmet | unverified — <evidence ref>\`; for a missing audit, write \`missing — <requirement or role>\`; for a stale citation, write \`stale — <documentId>@<version> — current version <n>\`; for a revised audit, write \`revised — <documentId>@<version> — needs a fresh citation\`; or exactly \`Not Applicable.\` when the request cites no applicable audit>
+
+## Evidence
+<bullets: \`<message id or handoff> — "<short quote>" — supports R#\`; for a requested test run, \`<command> — exit <result> — supports R#\`>
+
+## Missing or unmet
+<per unmet or unverified requirement or user expectation: what is missing and what evidence would resolve it; exactly \`None.\` if ACHIEVED>
+
+## Scope and limits
+<state the test runs the verifier executed (command and exit result), or "No tests were run; none were requested."; the log range read (first and last message id, and the message count); whether the download was truncated; which Log message ids were found in that range and which were not; each \`pending after verdict\` step the request listed that you accepted under step 4a, named as not checked>
+
+The handoff body — this is the whole message. The substance is in the document:
+
+\`\`\`markdown
+## Summary
+<the verdict token (\`ACHIEVED\`, \`NOT_ACHIEVED\`, \`INCONCLUSIVE\`) and what the entry point must act on>
+
+## Document ids
+- \`<documentId>@<version>\` — \`review\` — <what it governs for the entry point>
+
+## Escalation items
+<each item that meets the escalation criteria, as it appears in the document's own question section; or \`None observed.\`>
+\`\`\`
+
+\`\`\`bash
+chatroom handoff --chatroom-id="<chatroom-id>" --role="verifier" --next-role="coordinator" << 'CHATROOM_HANDOFF_END'
+---MESSAGE---
+[Your message here]
+CHATROOM_HANDOFF_END
+\`\`\`"
+`;

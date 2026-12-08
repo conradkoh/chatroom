@@ -34,6 +34,7 @@ import { getHandoffRecipientVisibilityCallout } from '../../native/handoff-visib
 import { listDuoRoleHandoffContracts } from '../../teams/duo/handoff-templates';
 import { listSoloRoleHandoffContracts } from '../../teams/solo/handoff-templates';
 import { listTrioRoleHandoffContracts } from '../../teams/trio/handoff-templates';
+import { listTrioV2RoleHandoffContracts } from '../../teams/trio-v2/handoff-templates';
 import { getHandoffTemplateTitleLine } from '../../utils/handoff-section-guidance';
 import { getGroundingReferenceBlock, pairCarriesGroundingReference } from '../grounding/reference';
 
@@ -47,6 +48,7 @@ const BUILTIN_TEAM_HANDOFF_CONTRACTS: Readonly<
   duo: listDuoRoleHandoffContracts(),
   solo: listSoloRoleHandoffContracts(),
   trio: listTrioRoleHandoffContracts(),
+  'trio-v2': listTrioV2RoleHandoffContracts(),
 };
 
 /** Options passed through to a pair getter (everything but the pair key itself). */
@@ -225,13 +227,17 @@ export function renderHandoffTemplate(
  * Reply pair (`to` → `from`) when `to` is a catalog role with an outbound
  * template back to `from`; `null` for `user` or any role without that edge.
  */
-export function getReplyHandoffTemplatePair(pair: HandoffTemplatePair): HandoffTemplatePair | null {
+export function getReplyHandoffTemplatePair(
+  pair: HandoffTemplatePair,
+  options?: HandoffTemplateRenderOptions
+): HandoffTemplatePair | null {
   const contract = BUILTIN_TEAM_HANDOFF_CONTRACTS[pair.teamId].find(
     (candidate) => candidate.role.toLowerCase() === pair.toRole
   );
   const getter = contract?.outboundTemplates[pair.fromRole];
   if (!getter) return null;
-  return { teamId: pair.teamId, fromRole: pair.toRole, toRole: pair.fromRole };
+  const reply = { teamId: pair.teamId, fromRole: pair.toRole, toRole: pair.fromRole };
+  return renderHandoffTemplate(reply, options) ? reply : null;
 }
 
 /**

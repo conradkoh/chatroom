@@ -192,9 +192,10 @@ export function unknownPairMessage(input: {
 }
 
 /**
- * `UNKNOWN_PAIR` message for a pair that the catalog validates but whose
- * getter returned no template. Shared by the pair commands so both report the
- * same wording.
+ * Notice for the valid free-form route whose getter returns `null`: the pair
+ * is in the catalog, so no error is raised. Invalid pair input throws
+ * `HandoffTemplatePairError` in the resolver before this helper is reached.
+ * Shared by the pair commands so both report the same wording.
  */
 export function unrenderablePairMessage(pair: HandoffTemplatePair): string {
   return `No handoff template for "${pair.fromRole}" → "${pair.toRole}" in team "${pair.teamId}".`;
