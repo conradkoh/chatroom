@@ -9,8 +9,6 @@
 
 export { getCoreResponsibilitiesSection } from './core-responsibilities';
 export { getHandoffTemplateDiscoveryGuidance } from './handoff-template-discovery';
-export { getDelegationAndDecompositionSection } from './delegation-and-decomposition';
-export { getDelegationGuidelinesSection, getSliceHeuristicsBlock } from './delegation-guidelines';
 export { getHandoffRulesSection } from './handoff-rules';
 export {
   AGENT_PRESENCE_NOTE,
@@ -20,9 +18,3 @@ export {
 export { getWhenWorkComesBackSection } from './when-work-comes-back';
 export { getProofOfVerificationSection } from './proof-of-verification';
 export { getRoleClassConstraintSection } from './role-class-constraint';
-export {
-  getOperatingModelSection,
-  getPlannerPlusBuilderOperatingModel,
-  getPlannerSoloOperatingModel,
-} from './operating-model';
-export type { TeamCompositionConfig } from './team-composition';

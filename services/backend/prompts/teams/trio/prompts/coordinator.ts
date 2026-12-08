@@ -42,7 +42,7 @@ function getTrioTeamCompositionLine(members: string[]): string {
 
 function getCoordinatorOperatingModel(nativeIntegration?: boolean): string {
   const delegationNote = nativeIntegration
-    ? getNativePlannerDelegationWaitNote()
+    ? getNativePlannerDelegationWaitNote('builder')
     : 'After delegating to the specifier, hand off and wait for work to return.';
 
   return `**Operating model: Coordinator + Specifier + Builder**

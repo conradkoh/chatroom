@@ -7,6 +7,7 @@
  * entry point for all interactions.
  */
 
+import { getPlannerSoloOperatingModel } from './operating-model';
 import { getCliInvocation } from '../../../cli/command-surface';
 import { getDocumentReadGuidance } from '../../../cli/document/guidance';
 import { getGroundingPublishGuidance } from '../../../cli/grounding/guidance';
@@ -14,9 +15,8 @@ import { getPlannerGuidanceContext } from '../../../cli/roles/planner-guidance-c
 import {
   getCoreResponsibilitiesSection,
   getHandoffRulesSection,
-  getWhenWorkComesBackSection,
-  getPlannerSoloOperatingModel,
   getProofOfVerificationSection,
+  getWhenWorkComesBackSection,
 } from '../../../cli/sections';
 import { getSessionContinuityLine } from '../../../native/session-continuity';
 import type { PlannerGuidanceParams } from '../../../types/cli';

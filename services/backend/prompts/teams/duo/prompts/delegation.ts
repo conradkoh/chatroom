@@ -1,45 +1,24 @@
 /**
- * Delegation guidelines section for the planner role.
+ * Duo's fixed delegation and decomposition workflow.
  *
- * Delegation is template-driven: the planner hands focused slices
- * to the builder using the Delegation Brief.
+ * Duo always has a builder, so these renderers take no team config. The legacy planner
+ * imports them through `teams/registry.ts` and keeps its own self-implementation branch.
  */
 
-import type { TeamCompositionConfig } from './team-composition';
+import { buildCmdHelper, type CmdHelper } from '../../../cli/command-surface';
 
-type CmdHelper = (subcommand: string) => string;
+/** Duo's delegation and decomposition section. */
+export function getDuoDelegationAndDecomposition(): string {
+  return `**Delegation & Decomposition:**
 
-/** Build a `<cli> <subcommand>` command string with the current room/role context. */
-export function buildCmdHelper(cli: string, chatroomIdArg: string, roleArg: string): CmdHelper {
-  return (subcommand: string) =>
-    `\`${cli} ${subcommand} --chatroom-id=${chatroomIdArg} --role=${roleArg}\``;
+Any task that requires code changes must be delegated to the builder. Break it into small, focused slices and delegate them one at a time using a **Delegation Brief** (see **Delegation Guidelines** below).`;
 }
 
 function getDelegationBriefReference(): string {
   return 'Use the `planner` → `builder` handoff template in the task delivery `<handoff-templates>` section — follow that structure in your handoff message.';
 }
 
-function getSoloImplementationGuidelines(cmd: CmdHelper, feedingNote: string): string {
-  return `**Implementation Guidelines:**
-
-Break complex features into small, focused slices. For code review guidance, activate the \`code-review\` skill: ${cmd('skill activate code-review')}.
-
-**UI/UX work:** The UI/UX engineer owns the design. Request its markup, classes, and styles, and implement to match them.
-
-**Prompt text:** The prompt engineer owns the wording of agent-facing prompt changes. Apply its proposed text verbatim, then run the snapshot tests its brief names.
-
-- Implement one slice at a time; each slice ≈ one focused review surface.
-- Review your own work before moving on; re-validate after rework.
-- ${feedingNote}.`;
-}
-
-/**
- * Slice heuristics block shared by delegation-guidelines renderers.
- *
- * The architecture sentence refers to the architecture gate only when the gate is rendered
- * alongside it (`architectureGateAvailable`); a fallback team without an architect omits it.
- */
-export function getSliceHeuristicsBlock(architectureGateAvailable = true): string {
+function getSliceHeuristicsBlock(architectureGateAvailable = true): string {
   const architectureGateInstruction = architectureGateAvailable
     ? 'clear the architecture gate before delegating work that needs an architect recommendation. '
     : '';
@@ -103,31 +82,23 @@ ${getSliceHeuristicsBlock(architectureGateAvailable)}
 }
 
 /**
- * Generate the Delegation Guidelines section.
+ * Duo's delegation guidelines section.
+ *
+ * The placeholders and defaults match the deleted section builder, so the rendered
+ * bytes stay identical for every caller.
  */
 // fallow-ignore-next-line complexity
-export function getDelegationGuidelinesSection(
-  config: Pick<TeamCompositionConfig, 'hasBuilder'>,
-  options?: {
-    cli?: string | undefined;
-    chatroomId?: string | undefined;
-    role?: string | undefined;
-    /** Whether the architecture gate is rendered in the same prompt. Defaults to true. */
-    architectureGateAvailable?: boolean | undefined;
-  }
-): string {
-  const feedingNote = config.hasBuilder
-    ? 'Feed slices to the builder incrementally — one at a time, not all at once'
-    : 'When implementing yourself, tackle one layer at a time — avoid large monolithic changes';
-
+export function getDuoDelegationGuidelines(options?: {
+  cli?: string | undefined;
+  chatroomId?: string | undefined;
+  role?: string | undefined;
+  /** Whether the architecture gate renders in the same prompt. Defaults to true. */
+  architectureGateAvailable?: boolean | undefined;
+}): string {
   const cli = options?.cli ?? 'chatroom';
   const chatroomIdArg = options?.chatroomId ? `"${options.chatroomId}"` : '<id>';
   const roleArg = options?.role ? `"${options.role}"` : '<role>';
   const cmd = buildCmdHelper(cli, chatroomIdArg, roleArg);
-
-  if (!config.hasBuilder) {
-    return getSoloImplementationGuidelines(cmd, feedingNote);
-  }
 
   return getBuilderDelegationGuidelines(
     cmd,

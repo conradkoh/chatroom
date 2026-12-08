@@ -17,6 +17,15 @@ export { ARCHITECTURE_GATE } from './entry-point-coordination-gates';
 // section through this registry, the only outside-to-team edge the isolation guard allows.
 export { getTeamCompositionSection } from './legacy-team-composition';
 
+// Legacy compatibility: `cli/roles/planner.ts` selects between these leaves at runtime and
+// may reach team code only through this registry (team-isolation rule 2).
+export {
+  getDuoDelegationAndDecomposition,
+  getDuoDelegationGuidelines,
+} from './duo/prompts/delegation';
+export { getPlannerPlusBuilderOperatingModel } from './duo/prompts/operating-model';
+export { getPlannerSoloOperatingModel } from './solo/prompts/operating-model';
+
 /**
  * Everything a preset team owns. Dispatch sites read this table and nothing else.
  *
