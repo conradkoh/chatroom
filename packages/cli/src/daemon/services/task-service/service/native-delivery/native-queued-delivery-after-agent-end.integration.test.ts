@@ -576,6 +576,221 @@ describe('native queued delivery after agent_end', () => {
     await workManager.disposeAndDrain();
   });
 
+  test('explicit user.restart delivers with the requested config while the registry still hides the previous harness', async () => {
+    const chatroomId = 'room_1';
+    const role = 'builder';
+    const requestedHarness = 'codex-sdk';
+    const staleHarness = 'claude-sdk';
+    // A permanent (team) task. The fixture adds an ephemeral assignee whenever a
+    // working directory is present, and that assignee config would mask the
+    // stale registry by forcing its own harness during slot acquisition.
+    const permanentTaskDoc = makePostAgentEndSnapshotDoc({
+      taskId: 'task_restart_stale_config' as Id<'chatroom_tasks'>,
+      taskStatus: 'pending',
+    });
+    delete permanentTaskDoc.workingDir;
+    const taskSnapshot = createTaskState();
+    taskSnapshot.replaceAll([]);
+    const task = taskSnapshot.mergeSignal(taskDocToSignal(permanentTaskDoc))!;
+    expect(task.assignee).toBeUndefined();
+    const taskWithContent: AssignedTaskWithContent = {
+      ...task,
+      taskContent: '## Goal\nDeliver after the user restart',
+    };
+    const inbox = new TaskInboxState();
+    inbox.replace([task]);
+    const backendStatuses = new Map<string, string>([[task.taskId, 'pending']]);
+    const claims = vi.fn(async (_fn: unknown, args: Record<string, unknown>) => {
+      expect(backendStatuses.get(String(args.taskId))).toBe('pending');
+      backendStatuses.set(String(args.taskId), 'in_progress');
+    });
+    const resumeTurnForSlot = vi.fn(async (_args: Record<string, unknown>) => undefined);
+    const slot: { current: ReturnType<typeof makeNativeSlot> } = {
+      current: makeNativeSlot('idle'),
+    };
+    const stopIntent = new Set<string>();
+    const harnessStarts: { agentHarness: string; reason: string | undefined }[] = [];
+    const logEvents: Record<string, unknown>[] = [];
+    const backend = {
+      mutation: vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
+        if (typeof args.taskId === 'string' && backendStatuses.get(args.taskId) === 'pending') {
+          await claims(fn, args);
+        }
+        return {
+          cleared: true,
+          recorded: true,
+          processed: true,
+          marked: true,
+          status: 'in_progress',
+        };
+      }),
+      query: vi.fn(async (_fn: unknown, args: Record<string, unknown>) => {
+        if ('machineId' in args && 'taskId' in args && !('chatroomId' in args)) {
+          return taskWithContent;
+        }
+        if ('chatroomId' in args && 'taskId' in args) return { fullCliOutput: 'RESTART OUTPUT' };
+        throw new Error(`Unexpected query with keys: ${Object.keys(args).join(',')}`);
+      }),
+    };
+    const startHarness = (input: { agentHarness: string; reason?: string }, pid: number) => {
+      harnessStarts.push({ agentHarness: input.agentHarness, reason: input.reason });
+      stopIntent.delete(role);
+      slot.current = { ...makeNativeSlot('running', pid), harness: input.agentHarness };
+      return { success: true, pid };
+    };
+    const execution = {
+      runSerializedForAgent: async (_key: unknown, operation: () => Promise<unknown>) =>
+        operation(),
+      ensureRunning: async (input: { agentHarness: string; reason?: string }) =>
+        startHarness(input, 302),
+      probeStart: async () => ({ ok: true }),
+      stop: async () => {
+        slot.current = makeNativeSlot('idle');
+        return { success: true };
+      },
+      handleExit: async () => undefined,
+      reset: async () => undefined,
+      getSlot: () => slot.current,
+      isStopRequested: () => stopIntent.has(role),
+      listActive: () =>
+        slot.current.state === 'running' ? [{ chatroomId, role, slot: slot.current }] : [],
+      clearStuckStoppingSlot: async () => false,
+      whenTurnEndsIdle: async () => undefined,
+      resumeTurnForSlot,
+      subscribeAgentTurnEnded: () => () => undefined,
+      subscribeAgentStarted: () => () => undefined,
+      subscribeAgentSessionLost: () => () => undefined,
+      subscribeAgentTurnProgress: () => () => undefined,
+    };
+    const managerService = createAgentProcessManagerService({
+      execution: execution as never,
+      commandBus: { send: vi.fn() } as never,
+      notifier: { subscribe: () => () => undefined } as never,
+    });
+    const taskService = {
+      subscribe: () => () => undefined,
+      recoverInFlightTasks: vi.fn(
+        async (args: { chatroomId?: string; role?: string; mode: 'automatic' | 'explicit' }) => {
+          expect(args).toEqual({ chatroomId, role, mode: 'explicit' });
+          expect(slot.current.state).toBe('idle');
+          expect(inbox.getForRole(chatroomId, role, task.taskId)?.status).toBe('pending');
+          return { released: 0, skipped: 0 };
+        }
+      ),
+      loadAssignedTaskForAction: vi.fn(async () => taskWithContent),
+      recordDeliveryFailure: vi.fn(),
+      clearDeliveryFailure: vi.fn(),
+      recordTurnFailure: vi.fn(async () => ({ attempts: 1, parked: false })),
+      markTurnFailureReleasePending: vi.fn(),
+      clearTurnFailureReleasePending: vi.fn(),
+      decideUncoveredTurnEnd: vi.fn(async () => ({ action: 'nudge' as const })),
+      confirmNudgeSent: vi.fn(),
+      resetTurnTracking: vi.fn(),
+      releaseTaskAfterTurnFailure: vi.fn(),
+      getLatestHandoff: vi.fn(async () => null),
+      isRedeliveryExhausted: vi.fn(() => false),
+      clearRedeliveryTracking: vi.fn(),
+      forgetStaleTask: vi.fn(),
+      handleAgentTurnProgress: vi.fn(),
+    } satisfies AgentWorkManagerTaskService;
+    const workManager = new AgentWorkManager({
+      // A lagging config inbox: the entry is acknowledged and ready, but it
+      // still holds the harness that the user replaced.
+      configurationService: {
+        get: () => ({
+          agentHarness: staleHarness,
+          model: 'test-model',
+          workingDir: '/test/workspace',
+        }),
+        state: () => 'ready' as const,
+      } as never,
+      agentMgr: {
+        getSlot: () => slot.current,
+        isStopRequested: () => stopIntent.has(role),
+        resumeTurnForSlot: (args: never) => Effect.promise(() => resumeTurnForSlot(args)),
+        subscribeAgentStarted: () => () => undefined,
+        subscribeAgentTurnEnded: () => () => undefined,
+        subscribeAgentSessionLost: () => () => undefined,
+        subscribeAgentTurnProgress: () => () => undefined,
+      } as never,
+      runSerializedForAgent: managerService.runSerializedForAgent.bind(managerService),
+      acquireNativeDeliverySlot: async (input) => managerService.acquireNativeDeliverySlot(input),
+      sessionDeps: {
+        sessionId: SESSION_ID,
+        convexUrl: 'http://test:3210',
+        machineId: MACHINE_ID,
+        backend,
+      } as never,
+      machineId: MACHINE_ID,
+      taskInboxState: inbox,
+      agentTaskState: createAgentTaskStateService(),
+      lifecycleOutbox: {
+        enqueue: async (fact) => {
+          logEvents.push(fact as Record<string, unknown>);
+        },
+      },
+      taskService,
+    });
+    const session = {
+      sessionId: SESSION_ID,
+      machineId: MACHINE_ID,
+      convexUrl: 'http://test:3210',
+      backend,
+      logEvent: async (event: Record<string, unknown>) => {
+        logEvents.push(event);
+      },
+    };
+
+    await runRestartOrchestrator(
+      {
+        session,
+        agentMgr: { getSlot: () => slot.current, isProcessPidAlive: () => true } as never,
+        runSerializedForAgent: async (
+          _key: AgentKey,
+          _options: SerializedAgentOperationOptions,
+          operation: (
+            ops: SerializedAgentOperations,
+            context: SerializedAgentOperationContext
+          ) => Promise<unknown>
+        ) =>
+          operation(
+            {
+              probeStart: async () => ({ ok: true }),
+              stopAgent: async () => {
+                slot.current = makeNativeSlot('idle');
+                return { success: true };
+              },
+              startAgent: async (input) => startHarness(input, 301),
+            },
+            { signal: new AbortController().signal }
+          ),
+        nativeDelivery: workManager,
+      } as never,
+      {
+        chatroomId,
+        role,
+        agentHarness: requestedHarness,
+        model: 'test-model',
+        workingDir: '/test/workspace',
+        correlationId: 'restart-stale-config',
+        wantResume: false,
+      }
+    );
+
+    // Exactly one harness start, by the restart, with the requested harness.
+    // A second start with `daemon.respawn` would replace the process the user
+    // asked for with the previous harness.
+    expect(harnessStarts).toEqual([
+      { agentHarness: requestedHarness, reason: AgentStartReasonCode.USER_RESTART },
+    ]);
+    expect(claims).toHaveBeenCalledTimes(1);
+    expect(resumeTurnForSlot).toHaveBeenCalledTimes(1);
+    expect(backendStatuses.get(task.taskId)).toBe('in_progress');
+    const restartCompleted = logEvents.find((event) => event.type === 'agent.restartCompleted');
+    expect(restartCompleted).toEqual(expect.objectContaining({ deliveredTaskIds: [task.taskId] }));
+    await workManager.disposeAndDrain();
+  });
+
   test('coordinator injects promoted pending task when participant is idle-after-complete', async () => {
     const snapshot = createTaskState();
     snapshot.replaceAll([]);

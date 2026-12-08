@@ -12,8 +12,8 @@ export default defineConfig({
     css: true,
     maxWorkers: 4,
     testTimeout: 15_000,
+    // Playwright owns tests/e2e/specs; the support/*.spec.ts files are unit tests and run here.
     exclude: [
-      'tests/e2e/**',
       'tests/e2e/specs/**',
       'tests/e2e/fixtures/**',
       'tests/e2e/pages/**',

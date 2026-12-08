@@ -46,6 +46,27 @@ CI starts the open-source Convex backend in an ephemeral Docker container, deplo
 
 To run either suite locally: `cd apps/webapp && pnpm e2e:main` or `cd apps/webapp && pnpm e2e:downstream`.
 
+## Local Convex URL override
+
+`getConvexUrl()` resolves the backend URL in this order:
+
+1. `process.env.NEXT_PUBLIC_CONVEX_URL`
+2. `NEXT_PUBLIC_CONVEX_URL` in `apps/webapp/.env.local`
+
+The Playwright `webServer` inherits the same process environment. Turbo passes `NEXT_PUBLIC_CONVEX_URL` and `PORT` through to the webapp dev task, and `dotenv` keeps an inherited value, so one override reaches the webapp and every seeding spec.
+
+`pnpm dev` can start a local Convex deployment. The deployment records its API port in `services/backend/.convex/local/default/config.json` under `ports.cloud`. The URL is usually `http://127.0.0.1:3210`, and `pnpm dev` prints it.
+
+When `apps/webapp/.env.local` names a different deployment, seeding reaches the wrong backend. The runner now fails first with both URLs, the override, and a link to this section instead of a bare `NOT_AUTHENTICATED`.
+
+Set the override to the local URL before you start Playwright:
+
+```bash
+NEXT_PUBLIC_CONVEX_URL=http://127.0.0.1:3210 pnpm e2e
+```
+
+The webapp and the seeding client must use the same deployment. Restart `pnpm dev` after you change `apps/webapp/.env.local`. CI sets `NEXT_PUBLIC_CONVEX_URL` already, so this step applies to local runs only.
+
 ## Builtin agent sidebar regression
 
 `specs/downstream/agent-sidebar.spec.ts` exercises the authenticated chatroom route for separate Duo, Solo, and Trio rooms. It reads each room's real team structure and status APIs, then checks every declared role appears exactly once. The permanent roles form one team-ordered list, and the ephemeral roles sit behind a single disclosure in class order. Each role has an offline label, its class glyph, and no saved workspace configuration, machine, or launch request. It also reloads the room and rechecks its persisted assignment. Readiness waits target the Welcome heading, Setup Workspace dialog, and actual role rows. The test does not wait for `networkidle`.
@@ -58,7 +79,7 @@ pnpm --dir apps/webapp exec playwright test --config=tests/e2e/playwright.config
 
 The E2E workflow runs this spec in a disposable self-hosted Convex deployment. The `trio` case of this spec runs in the pull-request `@main` gate. The `duo` and `solo` cases run in the nightly `@downstream` suite.
 
-For a local run, the backend reached by `getConvexUrl()` must match `NEXT_PUBLIC_CONVEX_URL` used by the webapp. Anonymous signup must be allowed by that local backend. If signup is disabled, set `E2E_SEEDING_ENABLED` only on a disposable test deployment; never enable it on production. A local Convex instance advertising a loopback `http` origin (for example `pnpm local`) allows anonymous login without `E2E_SEEDING_ENABLED`; hosted dev still needs it. Admin specs still require `E2E_SEEDING_ENABLED` on every deployment, because the promote mutation is gated by it. The focused sidebar test itself does not need seeding because it uses anonymous authentication and creates its own room. Keep the browser and backend isolated from an existing development session when using the disposable Docker recipe in [the E2E workflow](../../.github/workflows/e2e.yml).
+For a local run, the backend reached by `getConvexUrl()` must match `NEXT_PUBLIC_CONVEX_URL` used by the webapp. See [Local Convex URL override](#local-convex-url-override) when the two disagree. Anonymous signup must be allowed by that local backend. If signup is disabled, set `E2E_SEEDING_ENABLED` only on a disposable test deployment; never enable it on production. A local Convex instance advertising a loopback `http` origin (for example `pnpm local`) allows anonymous login without `E2E_SEEDING_ENABLED`; hosted dev still needs it. Admin specs still require `E2E_SEEDING_ENABLED` on every deployment, because the promote mutation is gated by it. The focused sidebar test itself does not need seeding because it uses anonymous authentication and creates its own room. Keep the browser and backend isolated from an existing development session when using the disposable Docker recipe in [the E2E workflow](../../.github/workflows/e2e.yml).
 
 `e2e:main` fails when no test carries `@main`, so a fork with downstream specs must tag at least one main flow. Add the tag to the test you want the pull-request gate to run. A repository with no downstream specs never reaches the gate, because the discovery step skips the job. `e2e:upstream` and `e2e:downstream` keep `--pass-with-no-tests`.
 

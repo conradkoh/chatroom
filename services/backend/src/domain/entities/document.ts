@@ -50,16 +50,7 @@ export const DOCUMENT_AUTHORS: Record<DocumentKind, readonly string[]> = {
   research: ['researcher', 'triage'],
   review: ['reviewer', 'verifier'],
   note: [ANY_AGENT_ROLE],
-  'coding-standards-audit': [
-    'architect',
-    'prompt-engineer',
-    'planner',
-    'prime',
-    'specifier',
-    'builder',
-    'refine',
-    'solo',
-  ],
+  'coding-standards-audit': ['verifier'],
 };
 
 /** The kind a role publishes by default; roles with no owned kind publish `note`. */

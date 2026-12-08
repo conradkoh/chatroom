@@ -213,9 +213,17 @@ export async function runRestartOrchestrator(
     await emitPhase(deps, event, 'ready');
 
     await emitPhase(deps, event, 'deliver');
+    // The restart request owns the config for this delivery pass. The agent
+    // config registry is fed by a separate inbox and can still hold the config
+    // the user replaced.
     const deliveredTaskIds = await deps.nativeDelivery.reconcileAfterAgentRestart({
       chatroomId,
       role,
+      agentConfigOverride: {
+        agentHarness: event.agentHarness,
+        model: event.model,
+        workingDir: event.workingDir,
+      },
     });
 
     await emitPhase(deps, event, 'completed');

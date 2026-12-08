@@ -26,6 +26,7 @@ import { MessageAttachmentChips } from '../../attachments';
 import { getHandoffPreviewText } from '../../timeline/handoffPreview';
 import { getPlanSummary, type PlanSummary } from '../../timeline/planSummary';
 import type { Message, SenderAgentSnapshot } from '../../types/message';
+import { HandoffDocumentChips } from '../documents/HandoffDocumentChips';
 import { TimelineDocumentMessage } from '../documents/TimelineDocumentMessage';
 
 import { cn } from '@/lib/utils';
@@ -211,6 +212,25 @@ export interface TimelineTeamMessageProps {
   collapsible?: boolean;
 }
 
+/**
+ * Cited-document chips, for handoff rows only. The citation list is a handoff convention;
+ * a plan, grounding, notice or plain message never produces a chip row from the same text.
+ */
+function HandoffDocumentChipsForMessage({
+  message,
+  chatroomId,
+  className,
+}: {
+  message: Message;
+  chatroomId: string;
+  className?: string;
+}) {
+  if (message.type !== 'handoff') return null;
+  return (
+    <HandoffDocumentChips content={message.content} chatroomId={chatroomId} className={className} />
+  );
+}
+
 /** Routes a document row to its own record renderer; every other type keeps today's path. */
 export const TimelineTeamMessage = memo(function TimelineTeamMessage(
   props: TimelineTeamMessageProps
@@ -276,6 +296,7 @@ const TimelineTeamMessageContent = memo(function TimelineTeamMessageContent({
           <div
             className={cn(TIMELINE_HANDOFF_CHIPS, 'flex flex-col gap-1.5 pr-4 pb-2 empty:hidden')}
           >
+            <HandoffDocumentChipsForMessage message={message} chatroomId={chatroomId} />
             <MessageAttachmentChips message={message} />
             <TimelineFileAttachments files={message.attachedFiles} showMedia={false} />
           </div>
@@ -293,6 +314,11 @@ const TimelineTeamMessageContent = memo(function TimelineTeamMessageContent({
         </>
       ) : (
         <div className={cn('px-4 py-3', TIMELINE_MESSAGE_BODY)}>
+          <HandoffDocumentChipsForMessage
+            message={message}
+            chatroomId={chatroomId}
+            className="mb-2"
+          />
           <TimelineTeamMessageBody message={message} />
           <div className="mt-2 empty:hidden">
             <MessageAttachmentChips message={message} />

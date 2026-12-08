@@ -198,7 +198,6 @@ describe('Solo Team > Solo > System Prompt', () => {
       - List pages: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="000000000000010002chatroom_rooms" --role="solo"\`
       - Git log: \`git log --oneline -10\`
       - View the coding standards audit template: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document view-template --kind coding-standards-audit\`
-      - Read a cited coding standards audit: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document read --chatroom-id="000000000000010002chatroom_rooms" --role="solo" --document-id "<documentId>" --expect-version "<n>"\`
 
       **Recovery commands** (only needed after compaction/restart):
       - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="000000000000010002chatroom_rooms" --role="solo"\`
@@ -358,8 +357,6 @@ describe('Solo Team > Solo > System Prompt', () => {
 
       \`\`\`
 
-      **Coding standards audit:** When you change code, publish a \`coding-standards-audit\` document before the verifier request. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\` in the verifier request. Write exactly \`Not Applicable.\` there when you changed no code.
-
       **Implementation Guidelines:**
       - For UI/UX work, request the design from the UI/UX engineer, who owns the UI/UX decisions and provides the target markup, classes, and styles.
       - For UI implementation, first write a snapshot test that renders the component with the UI/UX engineer's target markup, classes, and styles as the expected output. Run it and confirm it fails, then implement the components until it passes. Do not update the expected snapshot to accept different markup.
@@ -435,7 +432,6 @@ describe('Solo Team > Solo > System Prompt', () => {
       - List pages: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="000000000000010002chatroom_rooms" --role="solo"\`
       - Git log: \`git log --oneline -10\`
       - View the coding standards audit template: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document view-template --kind coding-standards-audit\`
-      - Read a cited coding standards audit: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document read --chatroom-id="000000000000010002chatroom_rooms" --role="solo" --document-id "<documentId>" --expect-version "<n>"\`
 
       **Recovery commands** (only needed after compaction/restart):
       - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="000000000000010002chatroom_rooms" --role="solo"\`

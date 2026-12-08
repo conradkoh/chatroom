@@ -140,33 +140,23 @@ describe('cross-role script audit', () => {
     }
   });
 
-  test('planning and work prompts publish coding standards audits', () => {
+  test('only the verifier prompt publishes a coding standards audit', () => {
     const prompts = collectedInput().rolePrompts;
-    for (const role of [
-      'architect',
-      'prompt-engineer',
-      'planner',
-      'specifier',
-      'builder',
-      'solo',
-      'prime',
-      'refine',
-    ]) {
-      const prompt = prompts.find((candidate) =>
-        role === 'prime' || role === 'refine'
-          ? candidate.teamId === 'trio-v2' && candidate.role === role
-          : candidate.role === role
-      );
-      expect(prompt, role).toBeDefined();
-      expect(prompt?.text).toContain(
-        `${
-          role === 'planner' || role === 'prime' || role === 'refine' ? 'Publish' : 'publish'
-        } a \`coding-standards-audit\` document`
-      );
-    }
+    const publishers = new Set(
+      prompts
+        .filter((prompt) => prompt.text.includes('`coding-standards-audit` document'))
+        .map((prompt) => prompt.role)
+    );
+    expect([...publishers]).toEqual(['verifier']);
+
+    const verifier = prompts.find((prompt) => prompt.role === 'verifier');
+    expect(verifier).toBeDefined();
+    expect(verifier?.text).toContain(
+      'Publish one `coding-standards-audit` document per verification round'
+    );
   });
 
-  test('audit sections cover required handoff pairs without mode buckets', () => {
+  test('no handoff template carries a coding standards audit section', () => {
     const input = collectedInput();
     for (const pair of [
       ['architect', 'planner'],
@@ -188,8 +178,11 @@ describe('cross-role script audit', () => {
           candidate.toRole === pair[1]
       );
       expect(template, `${teamId}: ${pair[0]} → ${pair[1]}`).toBeDefined();
-      expect(template?.text).toContain('## Coding standards audit');
+      expect(template?.text).not.toContain('## Coding standards audit');
     }
+    expect(
+      input.templates.every((template) => !template.text.includes('## Coding standards audit'))
+    ).toBe(true);
     expect(input.templates.every((template) => !('mode' in template))).toBe(true);
     expect(input.templates.some((template) => /(?:^|\n)## Mode(?:\n|$)/.test(template.text))).toBe(
       false

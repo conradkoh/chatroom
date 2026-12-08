@@ -165,7 +165,6 @@ describe('Duo Team > Builder > System Prompt', () => {
       - List pages: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="000000000000010002chatroom_rooms" --role="builder"\`
       - Git log: \`git log --oneline -10\`
       - View the coding standards audit template: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document view-template --kind coding-standards-audit\`
-      - Read a cited coding standards audit: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document read --chatroom-id="000000000000010002chatroom_rooms" --role="builder" --document-id "<documentId>" --expect-version "<n>"\`
 
       **Recovery commands** (only needed after compaction/restart):
       - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="000000000000010002chatroom_rooms" --role="builder"\`
@@ -305,7 +304,6 @@ describe('Duo Team > Builder > System Prompt', () => {
       - Follow established patterns and best practices from the codebase
       - Handle edge cases and error scenarios
       - Commit work with descriptive, atomic commit messages
-      - When you changed code, publish a \`coding-standards-audit\` document before handoff. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`. Write exactly \`Not Applicable.\` there when you changed no code.
       - Publish the hand-back as a \`note\` delivery report before handoff. Cite it under \`## Document ids\`.
       - Verification follows the brief's \`## Verification flags\`: always run typecheck and lint. Run each other kind the brief marks \`required\` with its listed command. Do not run a broader scope than the brief asks for. Record every run, every \`not run\`, and every \`not applicable\` kind in your hand-back
       - When this brief would make an existing test assert the opposite behaviour, stop and hand back naming that test instead of rewriting it.
@@ -358,7 +356,6 @@ describe('Duo Team > Builder > System Prompt', () => {
       - List pages: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="000000000000010002chatroom_rooms" --role="builder"\`
       - Git log: \`git log --oneline -10\`
       - View the coding standards audit template: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document view-template --kind coding-standards-audit\`
-      - Read a cited coding standards audit: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document read --chatroom-id="000000000000010002chatroom_rooms" --role="builder" --document-id "<documentId>" --expect-version "<n>"\`
 
       **Recovery commands** (only needed after compaction/restart):
       - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="000000000000010002chatroom_rooms" --role="builder"\`

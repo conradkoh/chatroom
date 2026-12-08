@@ -25,7 +25,10 @@ import {
 } from '../../../domain/usecase/compute-backoff-delay.js';
 import type { DaemonAgentProcessManagerServiceShape } from '../../../entry/daemon-services.js';
 import type { TaskInboxStateReader } from '../../../infrastructure/inbox/task-inbox-state.js';
-import type { AgentConfigRegistry } from '../../chatroom-workspace-configuration-service/index.js';
+import type {
+  AgentConfigEntry,
+  AgentConfigRegistry,
+} from '../../chatroom-workspace-configuration-service/index.js';
 import type {
   AgentStartedEvent,
   AgentSessionLostEvent,
@@ -186,6 +189,8 @@ export class AgentWorkManager {
     string,
     {
       pendingSource: AgentWorkPass | undefined;
+      /** Explicit config carried by a queued pass, such as a restart request. */
+      pendingAgentConfigOverride: AgentConfigEntry | undefined;
       promise: Promise<readonly string[]>;
     }
   >();
@@ -1325,6 +1330,7 @@ export class AgentWorkManager {
     chatroomId: string;
     role: string;
     source: AgentWorkPass;
+    agentConfigOverride?: AgentConfigEntry;
     onTaskDelivered?: AgentTaskDeliveredHandler;
   }): Promise<readonly string[]> {
     if (this.disposed || !this.canReconcileRole(params.chatroomId, params.role)) return [];
@@ -1332,14 +1338,22 @@ export class AgentWorkManager {
     const existing = this.reconcileStates.get(key);
     if (existing) {
       existing.pendingSource = params.source;
+      // A queued restart pass keeps its authoritative config for the next loop.
+      existing.pendingAgentConfigOverride =
+        params.agentConfigOverride ?? existing.pendingAgentConfigOverride;
       return existing.promise;
     }
 
     const state: {
       pendingSource: AgentWorkPass | undefined;
+      pendingAgentConfigOverride: AgentConfigEntry | undefined;
       promise: Promise<readonly string[]>;
     } = {
       pendingSource: undefined,
+      // The creating request owns the first pass, so its override starts here.
+      // A queued restart replaces it for the pass after that; a queued pass
+      // without an override leaves it empty and keeps the registry.
+      pendingAgentConfigOverride: params.agentConfigOverride,
       promise: Promise.resolve([]),
     };
     // fallow-ignore-next-line complexity
@@ -1351,7 +1365,9 @@ export class AgentWorkManager {
             return delivered;
           }
           const source = state.pendingSource ?? params.source;
+          const agentConfigOverride = state.pendingAgentConfigOverride;
           state.pendingSource = undefined;
+          state.pendingAgentConfigOverride = undefined;
           await this.waitForRoleRecovery(params.chatroomId, params.role);
           if (this.disposed || !this.canReconcileRole(params.chatroomId, params.role)) {
             return delivered;
@@ -1363,7 +1379,13 @@ export class AgentWorkManager {
             getRoleDeliveryState().getGeneration(params.chatroomId, params.role) === generation;
           const tasks = this.deps.taskInboxState.listForRole(params.chatroomId, params.role);
           delivered.push(
-            ...(await this.reconcileRole(source, tasks, params.onTaskDelivered, isCurrent))
+            ...(await this.reconcileRole(
+              source,
+              tasks,
+              params.onTaskDelivered,
+              isCurrent,
+              agentConfigOverride
+            ))
           );
         } while (state.pendingSource !== undefined);
       } finally {
@@ -1376,12 +1398,18 @@ export class AgentWorkManager {
   }
 
   // fallow-ignore-next-line unused-class-member
-  async reconcileAfterAgentRestart(args: { chatroomId: string; role: string }): Promise<string[]> {
+  async reconcileAfterAgentRestart(args: {
+    chatroomId: string;
+    role: string;
+    /** Config from the restart request. It is authoritative for this pass. */
+    agentConfigOverride?: AgentConfigEntry;
+  }): Promise<string[]> {
     const delivered: string[] = [];
     await this.requestReconcile({
       chatroomId: args.chatroomId,
       role: args.role,
       source: 'restart-completed',
+      ...(args.agentConfigOverride ? { agentConfigOverride: args.agentConfigOverride } : {}),
       onTaskDelivered: ({ taskId }) => {
         delivered.push(taskId);
       },
@@ -1412,7 +1440,8 @@ export class AgentWorkManager {
     pass: AgentWorkPass,
     tasks: readonly AssignedTask[],
     onTaskDelivered?: AgentTaskDeliveredHandler,
-    isCurrent: () => boolean = () => true
+    isCurrent: () => boolean = () => true,
+    agentConfigOverride?: AgentConfigEntry
   ): Promise<readonly string[]> {
     if (tasks.length === 0) return [];
     return processTasksUpdate(
@@ -1424,6 +1453,7 @@ export class AgentWorkManager {
       {
         tasks,
         isCurrent,
+        ...(agentConfigOverride ? { agentConfigOverride } : {}),
         onTaskDeliveryStarted: (args) => this.recordTaskDeliveryStarted(args),
         onTaskDeliveryFailed: (args) => this.recordTaskDeliveryFailed(args),
         onTaskDelivered: (args) => {

@@ -860,6 +860,86 @@ Edge case X
     });
   });
 
+  describe('document citation chips', () => {
+    const DOC_A = 'jx7abc123def456ghi789jkl0';
+    const DOC_B = 'kq8def456ghi789jkl012mno1';
+
+    const CITED_HANDOFF: Message = {
+      ...BASE_MESSAGE,
+      senderRole: 'builder',
+      targetRole: 'planner',
+      content: [
+        '## Summary',
+        'Two documents matter here.',
+        '',
+        '## Document ids',
+        `- \`${DOC_A}@2\` — \`ux-design\` — Design for the entry point`,
+        `- \`${DOC_B}@1\` — prd — Requirements for the package`,
+      ].join('\n'),
+    };
+
+    it('renders the chip row under the bar while the row stays collapsed', () => {
+      render(<TimelineTeamMessage message={CITED_HANDOFF} chatroomId="room-1" collapsible />);
+
+      const row = screen.getByTestId('timeline-team-message');
+      const chips = within(row).getByTestId('handoff-document-chips');
+      const trigger = within(row).getByTestId('timeline-handoff-trigger');
+      expect(chips).toBeInTheDocument();
+      expect(within(row).getAllByTestId('handoff-document-chip')).toHaveLength(2);
+      expect(
+        trigger.compareDocumentPosition(chips) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      // The body is not mounted, so the chips are the only way to reach a cited document.
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.queryByTestId('timeline-markdown-body')).not.toBeInTheDocument();
+    });
+
+    it('renders the chip row above the body in an eager row', () => {
+      render(
+        <TimelineTeamMessage
+          message={{ ...CITED_HANDOFF, targetRole: 'user' }}
+          chatroomId="room-1"
+        />
+      );
+
+      const chips = screen.getByTestId('handoff-document-chips');
+      const body = screen.getByTestId('timeline-markdown-body');
+      expect(chips.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('renders the chip row at the top of the details dialog', () => {
+      render(<TimelineTeamMessage message={CITED_HANDOFF} chatroomId="room-1" collapsible />);
+
+      fireEvent.click(screen.getByTestId('timeline-handoff-trigger'));
+
+      const dialog = screen.getByRole('dialog', {
+        name: 'Full handoff from builder to planner',
+      });
+      const body = within(dialog).getByTestId('timeline-handoff-dialog-body');
+      const chips = within(body).getByTestId('handoff-document-chips');
+      const content = within(body).getByTestId('timeline-markdown-body');
+      expect(chips).toBeInTheDocument();
+      expect(within(chips).getAllByTestId('handoff-document-chip')).toHaveLength(2);
+      expect(
+        chips.compareDocumentPosition(content) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+    });
+
+    it('renders no chip row for a handoff without a citation section', () => {
+      render(<TimelineTeamMessage message={BASE_MESSAGE} chatroomId="room-1" collapsible />);
+
+      expect(screen.queryByTestId('handoff-document-chips')).not.toBeInTheDocument();
+    });
+
+    it('renders no chip row for a non-handoff row that carries the same content', () => {
+      render(
+        <TimelineTeamMessage message={{ ...CITED_HANDOFF, type: 'notice' }} chatroomId="room-1" />
+      );
+
+      expect(screen.queryByTestId('handoff-document-chips')).not.toBeInTheDocument();
+    });
+  });
+
   describe('collapsible plan rows', () => {
     const collapsiblePlan = (overrides: Partial<Message> = {}) => (
       <TimelineTeamMessage

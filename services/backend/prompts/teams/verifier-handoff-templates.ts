@@ -7,7 +7,6 @@ import {
 // fallow-ignore-file unused-type
 import { handoffCommand } from '../cli/handoff/command';
 import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
-import { getCodingStandardsAuditRelayBlock } from '../utils/coding-standards-audit';
 import { getDeliveryReportRelayBlock } from '../utils/delivery-report';
 
 /**
@@ -79,12 +78,19 @@ export function getVerifierBookkeepingRule(cli: string): string {
 
 const [ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE] = VERIFIER_VERDICTS;
 
+/**
+ * The verdict decision rule. The verifier role guidance and the verdict
+ * template render the same sentence, so the criteria cannot drift. The
+ * coding standards line is the verifier's own audit conformance result.
+ */
+export const VERIFIER_VERDICT_RULE = `${ACHIEVED} only if every requirement, every user expectation, and every applicable coding standards line is met; ${NOT_ACHIEVED} if any of them is unmet (a log shows the work was not done, or contradicts it); ${INCONCLUSIVE} if none is unmet but any is unverified (the logs are silent)`;
+
 /** Body for a planner requesting a verdict on whether its claimed outcome was achieved. */
 export function getEntryPointToVerifierHandoffTemplate(query: HandoffTemplateQuery): string {
   const exampleCli = getCliInvocation(undefined);
   const entryPoint = query.fromRole;
 
-  return `Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It ${VERIFIER_TEST_RULE}; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. The verifier is mainly for the coding work. ${VERIFIER_REQUEST_RULE} A no-file deliverable is a review, a research or analysis finding, a summary, or a direct answer. Read each \`coding-standards-audit\` document you cite and check the delivered output against its evidence. A missing, stale, or unverified applicable audit is insufficient evidence for \`${ACHIEVED}\`. A revised audit needs a fresh citation. List each delivery report under \`## Delivery reports\`. The verifier reads each report by id. ${getVerifierBookkeepingRule(exampleCli)}
+  return `Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It ${VERIFIER_TEST_RULE}; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. The verifier is mainly for the coding work. ${VERIFIER_REQUEST_RULE} A no-file deliverable is a review, a research or analysis finding, a summary, or a direct answer. List each delivery report under \`## Delivery reports\`. The verifier reads each report by id. ${getVerifierBookkeepingRule(exampleCli)}
 
 Record the evidence for each deliverable type you name before this request. Record it in a message or under \`## Delivery reports\`. List any message you quote under Log message ids:
 ${getVerifierDeliverableEvidenceList()}
@@ -93,8 +99,6 @@ The verdict returns to \`${entryPoint}\`.
 
 ## Round
 <1 or 2; for 2, cite the round-1 verdict message id>
-
-${getCodingStandardsAuditRelayBlock()}
 
 ${getDeliveryReportRelayBlock()}
 
@@ -140,10 +144,10 @@ export function getVerifierToEntryPointHandoffTemplate(query: HandoffTemplateQue
 
 ${getDocumentBodyIntro('review')}
 
-This review is non-binding. It uses chatroom logs, plus the requested test runs listed in the request, if any. It decides every requirement from the evidence those logs and runs actually contain. It also checks the work against the user's expectations (\`## User Expectations\`) and each cited coding standards audit (\`## Coding standards conformance\`) under the same logs-only, claim-is-not-evidence rule. It ${VERIFIER_TEST_RULE}. Never accept the claimed outcome as proof. Use the exact sections below, in this order.
+This review is non-binding. It uses chatroom logs, plus the requested test runs listed in the request, if any. It decides every requirement from the evidence those logs and runs actually contain. It also checks the work against the user's expectations (\`## User Expectations\`) and its own coding standards audit (\`## Coding standards conformance\`) under the same logs-only, claim-is-not-evidence rule. It ${VERIFIER_TEST_RULE}. Never accept the claimed outcome as proof. Use the exact sections below, in this order.
 
 ## Verdict
-<exactly one of ${VERIFIER_VERDICTS.join(', ')} as the value; ${ACHIEVED} only if every requirement, user expectation, and applicable coding standards audit is met; ${NOT_ACHIEVED} if any requirement, user expectation, or audit is unmet (logs show it was not done, or contradict it); ${INCONCLUSIVE} if none is unmet but any is unverified (logs are silent, or an audit is missing, stale, or revised)>
+<exactly one of ${VERIFIER_VERDICTS.join(', ')} as the value; ${VERIFIER_VERDICT_RULE}>
 
 ## Objective
 <user message id, any prior user messages used, objective in 1-2 sentences>
@@ -155,7 +159,7 @@ This review is non-binding. It uses chatroom logs, plus the requested test runs 
 <numbered \`U1 — <expectation from the user's handoff template that applies to the deliverable type(s) named in the request> — met | unmet | unverified — <evidence ref>\`; exactly \`None applicable.\` when no expectation applies>
 
 ## Coding standards conformance
-<one line per applicable audit as \`<documentId>@<version> — <role> — met | unmet | unverified — <evidence ref>\`; for a missing audit, write \`missing — <requirement or role>\`; for a stale citation, write \`stale — <documentId>@<version> — current version <n>\`; for a revised audit, write \`revised — <documentId>@<version> — needs a fresh citation\`; or exactly \`Not Applicable.\` when the request cites no applicable audit>
+<the audit citation, then its result: \`<documentId>@<version>\` — \`coding-standards-audit\` — met | unmet | unverified — <the requirement ids that are unmet or unverified, or \`None observed.\` when all are met>; or write exactly \`Not Applicable.\` when the request names no \`code\` deliverable>
 
 ## Evidence
 <bullets: \`<message id or handoff> — "<short quote>" — supports R#\`; for a requested test run, \`<command> — exit <result> — supports R#\`>

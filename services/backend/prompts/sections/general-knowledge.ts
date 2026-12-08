@@ -1,7 +1,6 @@
 import { getActivatedSkillsSection } from './activated-skills';
 import { getGlossarySection } from './glossary';
 import { cliCommand } from '../cli/command-surface';
-import { documentReadCommand } from '../cli/document/command';
 import { getHistoryRetrievalGuidance } from '../cli/history-retrieval/guidance';
 import { roleGuidanceCommand } from '../cli/role-guidance/command';
 import type { ActivatedSkillSnapshot } from '../types/init-prompt';
@@ -25,7 +24,6 @@ export function getGeneralCommandsReferenceContent(params: GeneralKnowledgeParam
 - List pages: \`${messagesPagesCommand({ chatroomId, role, cli })}\`
 - Git log: \`git log --oneline -10\`
 - View the coding standards audit template: \`${cliCommand(cli, 'document', 'view-template --kind coding-standards-audit')}\`
-- Read a cited coding standards audit: \`${documentReadCommand({ cli, chatroomId, role, documentId: '<documentId>' })}\`
 
 **Recovery commands** (only needed after compaction/restart):
 - Reload system prompt: \`${cliCommand(cli, 'get-system-prompt', `--chatroom-id="${chatroomId}" --role="${role}"`)}\`
