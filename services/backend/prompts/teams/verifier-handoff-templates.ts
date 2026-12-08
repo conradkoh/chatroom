@@ -140,10 +140,10 @@ export function getVerifierToEntryPointHandoffTemplate(query: HandoffTemplateQue
 
 ${getDocumentBodyIntro('review')}
 
-This review is non-binding. It uses chatroom logs, plus the requested test runs listed in the request, if any. It decides every requirement from the evidence those logs and runs actually contain. It also checks the work against the user's expectations (\`## User Expectations\`) and each cited coding standards audit (\`## Coding standards conformance\`) under the same logs-only, claim-is-not-evidence rule. It ${VERIFIER_TEST_RULE}. Never accept the claimed outcome as proof. Use the exact sections below, in this order.
+This review is non-binding. It uses chatroom logs, plus the requested test runs listed in the request, if any. It decides every requirement from the evidence those logs and runs actually contain. It also checks the work against the user's expectations (\`## User Expectations\`) and its own coding standards audit (\`## Coding standards conformance\`) under the same logs-only, claim-is-not-evidence rule. It ${VERIFIER_TEST_RULE}. Never accept the claimed outcome as proof. Use the exact sections below, in this order.
 
 ## Verdict
-<exactly one of ${VERIFIER_VERDICTS.join(', ')} as the value; ${ACHIEVED} only if every requirement, user expectation, and applicable coding standards audit is met; ${NOT_ACHIEVED} if any requirement, user expectation, or audit is unmet (logs show it was not done, or contradict it); ${INCONCLUSIVE} if none is unmet but any is unverified (logs are silent, or an audit is missing, stale, or revised)>
+<exactly one of ${VERIFIER_VERDICTS.join(', ')} as the value; ${ACHIEVED} only if every requirement and user expectation is met, and every applicable coding standards line is met; ${NOT_ACHIEVED} if any is unmet (logs show it was not done, or contradict it); ${INCONCLUSIVE} if none is unmet but any is unverified (logs are silent)>
 
 ## Objective
 <user message id, any prior user messages used, objective in 1-2 sentences>
@@ -155,7 +155,7 @@ This review is non-binding. It uses chatroom logs, plus the requested test runs 
 <numbered \`U1 — <expectation from the user's handoff template that applies to the deliverable type(s) named in the request> — met | unmet | unverified — <evidence ref>\`; exactly \`None applicable.\` when no expectation applies>
 
 ## Coding standards conformance
-<one line per applicable audit as \`<documentId>@<version> — <role> — met | unmet | unverified — <evidence ref>\`; for a missing audit, write \`missing — <requirement or role>\`; for a stale citation, write \`stale — <documentId>@<version> — current version <n>\`; for a revised audit, write \`revised — <documentId>@<version> — needs a fresh citation\`; or exactly \`Not Applicable.\` when the request cites no applicable audit>
+<the audit citation, then its result: \`<documentId>@<version>\` — \`coding-standards-audit\` — met | unmet | unverified — <the requirement ids that are unmet or unverified>; or write exactly \`Not Applicable.\` when the request names no \`code\` deliverable>
 
 ## Evidence
 <bullets: \`<message id or handoff> — "<short quote>" — supports R#\`; for a requested test run, \`<command> — exit <result> — supports R#\`>
