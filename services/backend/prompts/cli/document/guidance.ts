@@ -20,6 +20,17 @@ export interface DocumentGuidanceParams {
   role: string;
   /** Defaults to `defaultDocumentKindForRole(role)`. */
   kind?: DocumentKind | undefined;
+  /**
+   * Replaces the default "publish it even when the request did not name one"
+   * sentence. Use it when the kind is conditional, such as the verifier's audit.
+   */
+  publishCondition?: string | undefined;
+}
+
+/** The publish-before-handoff sentence; a condition replaces the unconditional default. */
+function getPublishSentence(kind: DocumentKind, publishCondition?: string): string {
+  const condition = publishCondition ?? 'Publish it even when the request did not name one.';
+  return `Publish this as your \`${kind}\` document BEFORE you run \`handoff\`, because publishing needs an active task. ${condition} Write the body below to a file and run:`;
 }
 
 /** Publish-before-handoff paragraph, then the concrete command, then the revise/view-template sentence. */
@@ -36,7 +47,7 @@ export function getDocumentPublishGuidance(params: DocumentGuidanceParams): stri
       : `\`${viewTemplateCommand}\` for the \`${kind}\` template the publisher checks`;
 
   return [
-    `Publish this as your \`${kind}\` document BEFORE you run \`handoff\`, because publishing needs an active task. Publish it even when the request did not name one. Write the body below to a file and run:`,
+    getPublishSentence(kind, params.publishCondition),
     ['```bash', publishCommand, '```'].join('\n'),
     `It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`${reviseCommand}\` when the owner asks you to update it, and ${viewTemplateHint}.`,
   ].join('\n\n');

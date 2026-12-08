@@ -49,6 +49,18 @@ describe('getDocumentPublishGuidance', () => {
       'as your `note` document'
     );
   });
+
+  test('a caller can replace the unconditional publish sentence', () => {
+    const text = getDocumentPublishGuidance({
+      cli: 'chatroom',
+      role: 'verifier',
+      kind: 'coding-standards-audit',
+      publishCondition: 'Publish it only when the request names the `code` deliverable type.',
+    });
+
+    expect(text).toContain('Publish it only when the request names the `code` deliverable type.');
+    expect(text).not.toContain('Publish it even when the request did not name one.');
+  });
 });
 
 describe('getDocumentBodyIntro', () => {

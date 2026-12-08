@@ -1353,7 +1353,7 @@ The document body — publish this, then cite its id. The entry point reads it b
 This review is non-binding. It uses chatroom logs, plus the requested test runs listed in the request, if any. It decides every requirement from the evidence those logs and runs actually contain. It also checks the work against the user's expectations (\`## User Expectations\`) and its own coding standards audit (\`## Coding standards conformance\`) under the same logs-only, claim-is-not-evidence rule. It runs no test the user did not ask for, and never builds, lints, or edits. Never accept the claimed outcome as proof. Use the exact sections below, in this order.
 
 ## Verdict
-<exactly one of ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE as the value; ACHIEVED only if every requirement and user expectation is met, and every applicable coding standards line is met; NOT_ACHIEVED if any is unmet (logs show it was not done, or contradict it); INCONCLUSIVE if none is unmet but any is unverified (logs are silent)>
+<exactly one of ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE as the value; ACHIEVED only if every requirement, every user expectation, and every applicable coding standards line is met; NOT_ACHIEVED if any of them is unmet (a log shows the work was not done, or contradicts it); INCONCLUSIVE if none is unmet but any is unverified (the logs are silent)>
 
 ## Objective
 <user message id, any prior user messages used, objective in 1-2 sentences>
@@ -1365,7 +1365,7 @@ This review is non-binding. It uses chatroom logs, plus the requested test runs 
 <numbered \`U1 — <expectation from the user's handoff template that applies to the deliverable type(s) named in the request> — met | unmet | unverified — <evidence ref>\`; exactly \`None applicable.\` when no expectation applies>
 
 ## Coding standards conformance
-<the audit citation, then its result: \`<documentId>@<version>\` — \`coding-standards-audit\` — met | unmet | unverified — <the requirement ids that are unmet or unverified>; or write exactly \`Not Applicable.\` when the request names no \`code\` deliverable>
+<the audit citation, then its result: \`<documentId>@<version>\` — \`coding-standards-audit\` — met | unmet | unverified — <the requirement ids that are unmet or unverified, or \`None observed.\` when all are met>; or write exactly \`Not Applicable.\` when the request names no \`code\` deliverable>
 
 ## Evidence
 <bullets: \`<message id or handoff> — "<short quote>" — supports R#\`; for a requested test run, \`<command> — exit <result> — supports R#\`>

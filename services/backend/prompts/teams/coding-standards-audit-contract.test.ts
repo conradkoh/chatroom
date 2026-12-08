@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { collectCrossRoleAuditInput } from './cross-role-script-audit';
+import { VERIFIER_VERDICT_RULE } from './verifier-handoff-templates';
 import {
   DOCUMENT_AUTHORS,
   DOCUMENT_KINDS,
@@ -84,6 +85,38 @@ describe('coding standards audit single-author contract', () => {
     expect(guidance).not.toContain('missing, stale, or revised');
   });
 
+  test('the verifier publishes the audit only when the request names code', () => {
+    const guidance = getVerifierGuidance({
+      nativeIntegration: false,
+      recipientRole: 'planner',
+      cli: 'chatroom',
+    });
+    const auditStep = guidance.slice(
+      guidance.indexOf('8. Publish this as your `coding-standards-audit`'),
+      guidance.indexOf('9. Publish this as your `review`')
+    );
+
+    expect(auditStep).toContain(
+      'Publish it only when the request names the `code` deliverable type.'
+    );
+    expect(auditStep).not.toContain('Publish it even when the request did not name one.');
+  });
+
+  test('the prompt and every verdict template share one verdict rule', () => {
+    const guidance = getVerifierGuidance({
+      nativeIntegration: false,
+      recipientRole: 'planner',
+      cli: 'chatroom',
+    });
+    expect(guidance).toContain(VERIFIER_VERDICT_RULE);
+
+    const verdicts = allTemplates().filter((template) => template.label.includes('verifier → '));
+    expect(verdicts.length).toBeGreaterThan(0);
+    for (const verdict of verdicts) {
+      expect(verdict.text, verdict.label).toContain(VERIFIER_VERDICT_RULE);
+    }
+  });
+
   test('no rendered handoff template carries the audit section', () => {
     for (const template of allTemplates()) {
       expect(template.text, template.label).not.toContain('## Coding standards audit');
@@ -108,6 +141,9 @@ describe('coding standards audit single-author contract', () => {
       expect(verdict.text, verdict.label).toContain('## Coding standards conformance');
       expect(verdict.text, verdict.label).toContain('`coding-standards-audit`');
       expect(verdict.text, verdict.label).toContain('Not Applicable.');
+      expect(verdict.text, verdict.label).toContain(
+        'the requirement ids that are unmet or unverified, or `None observed.` when all are met'
+      );
       expect(verdict.text, verdict.label).not.toContain('missing —');
       expect(verdict.text, verdict.label).not.toContain('stale —');
       expect(verdict.text, verdict.label).not.toContain('revised —');

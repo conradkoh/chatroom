@@ -78,6 +78,13 @@ export function getVerifierBookkeepingRule(cli: string): string {
 
 const [ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE] = VERIFIER_VERDICTS;
 
+/**
+ * The verdict decision rule. The verifier role guidance and the verdict
+ * template render the same sentence, so the criteria cannot drift. The
+ * coding standards line is the verifier's own audit conformance result.
+ */
+export const VERIFIER_VERDICT_RULE = `${ACHIEVED} only if every requirement, every user expectation, and every applicable coding standards line is met; ${NOT_ACHIEVED} if any of them is unmet (a log shows the work was not done, or contradicts it); ${INCONCLUSIVE} if none is unmet but any is unverified (the logs are silent)`;
+
 /** Body for a planner requesting a verdict on whether its claimed outcome was achieved. */
 export function getEntryPointToVerifierHandoffTemplate(query: HandoffTemplateQuery): string {
   const exampleCli = getCliInvocation(undefined);
@@ -140,7 +147,7 @@ ${getDocumentBodyIntro('review')}
 This review is non-binding. It uses chatroom logs, plus the requested test runs listed in the request, if any. It decides every requirement from the evidence those logs and runs actually contain. It also checks the work against the user's expectations (\`## User Expectations\`) and its own coding standards audit (\`## Coding standards conformance\`) under the same logs-only, claim-is-not-evidence rule. It ${VERIFIER_TEST_RULE}. Never accept the claimed outcome as proof. Use the exact sections below, in this order.
 
 ## Verdict
-<exactly one of ${VERIFIER_VERDICTS.join(', ')} as the value; ${ACHIEVED} only if every requirement and user expectation is met, and every applicable coding standards line is met; ${NOT_ACHIEVED} if any is unmet (logs show it was not done, or contradict it); ${INCONCLUSIVE} if none is unmet but any is unverified (logs are silent)>
+<exactly one of ${VERIFIER_VERDICTS.join(', ')} as the value; ${VERIFIER_VERDICT_RULE}>
 
 ## Objective
 <user message id, any prior user messages used, objective in 1-2 sentences>
@@ -152,7 +159,7 @@ This review is non-binding. It uses chatroom logs, plus the requested test runs 
 <numbered \`U1 — <expectation from the user's handoff template that applies to the deliverable type(s) named in the request> — met | unmet | unverified — <evidence ref>\`; exactly \`None applicable.\` when no expectation applies>
 
 ## Coding standards conformance
-<the audit citation, then its result: \`<documentId>@<version>\` — \`coding-standards-audit\` — met | unmet | unverified — <the requirement ids that are unmet or unverified>; or write exactly \`Not Applicable.\` when the request names no \`code\` deliverable>
+<the audit citation, then its result: \`<documentId>@<version>\` — \`coding-standards-audit\` — met | unmet | unverified — <the requirement ids that are unmet or unverified, or \`None observed.\` when all are met>; or write exactly \`Not Applicable.\` when the request names no \`code\` deliverable>
 
 ## Evidence
 <bullets: \`<message id or handoff> — "<short quote>" — supports R#\`; for a requested test run, \`<command> — exit <result> — supports R#\`>

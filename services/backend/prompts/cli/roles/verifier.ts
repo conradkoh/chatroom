@@ -2,6 +2,7 @@ import { getSessionContinuityLine } from '../../native/session-continuity';
 import {
   VERIFIER_DELIVERABLE_TYPES,
   VERIFIER_TEST_RULE,
+  VERIFIER_VERDICT_RULE,
   VERIFIER_VERDICTS,
 } from '../../teams/verifier-handoff-templates';
 import { messagesDownloadCommand, messagesPagesCommand } from '../../utils/proof-of-verification';
@@ -18,8 +19,6 @@ export type VerifierGuidanceParams = {
   /** Example invocation for placeholder commands; never carries the env prefix. */
   cli: string;
 };
-
-const [ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE] = VERIFIER_VERDICTS;
 
 const VERIFIER_GUIDANCE = (cli: string) => `## Verifier Operating Model
 
@@ -44,9 +43,9 @@ ${getInterRoleHandoffRule(cli)}
 4b. Coding standards audit. Publish one \`coding-standards-audit\` document per verification round when the request names the \`code\` deliverable type. Derive every section from the request and the logs. Name each requirement and the evidence that shows it is met. Mark a requirement \`unmet\` when the logs contradict it, and \`unverified\` when the logs are silent. Run no new check for the audit. Cite the audit under \`## Coding standards conformance\` in the review. When the request names no \`code\` deliverable, publish no audit and write exactly \`Not Applicable.\` there.
 4c. Delivery reports. Read each report cited under \`## Delivery reports\` with \`${documentReadCommand({ cli, role: 'verifier', documentId: '<documentId>', expectVersion: '<n>' })}\`. Pass \`--expect-version <n>\` from the citation. Treat the report as that role's report, never as independent proof. Check each claim in it against the logs. Mark each requirement that rests on a missing or unreadable cited report \`unverified\`. Record each report under Scope and limits.
 5. Find evidence for every requirement in the logs alone. Look for builder handoff reports, specialist reports (research findings, review reports, asset checklists), planner delegations, cited delivery reports, quoted test output, commits, PRs, and the deliverable's own messages. Use whichever of these the deliverable produces. \`met\` requires concrete evidence in the logs. The planner's claimed outcome is a claim, not evidence. Silence means \`unverified\`. A contradiction, or a log showing the requirement was not done, means \`unmet\`. Never state that tests passed unless a log reports it, or you ran the requested tests yourself.
-6. Choose exactly one verdict from ${VERIFIER_VERDICTS.join(', ')}: ${ACHIEVED} only if every requirement and every user expectation is met. Use ${NOT_ACHIEVED} if any requirement or user expectation is unmet. Use ${INCONCLUSIVE} if none is unmet but any is unverified.
+6. Choose exactly one verdict from ${VERIFIER_VERDICTS.join(', ')}: ${VERIFIER_VERDICT_RULE}.
 7. Follow the injected \`<handoff-templates>\` verdict template exactly, in its order, and put the complete verdict in the document.
-8. ${getDocumentPublishGuidance({ cli, role: 'verifier', kind: 'coding-standards-audit' })} Publish the audit only when the request names the \`code\` deliverable type.
+8. ${getDocumentPublishGuidance({ cli, role: 'verifier', kind: 'coding-standards-audit', publishCondition: 'Publish it only when the request names the `code` deliverable type.' })}
 
 9. ${getDocumentPublishGuidance({ cli, role: 'verifier', kind: 'review' })}
 
