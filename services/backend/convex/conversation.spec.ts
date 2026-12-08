@@ -1,3 +1,4 @@
+import { createTaskEnvelope } from '@workspace/shared/domain/task-envelope';
 import { ConvexError } from 'convex/values';
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, test } from 'vitest';
@@ -82,6 +83,39 @@ async function getMessageCreationTime(id: Id<'chatroom_messages'>): Promise<numb
   return await t.run(async (ctx) => {
     const row = await ctx.db.get('chatroom_messages', id);
     return row!._creationTime;
+  });
+}
+
+/**
+ * Inserts a task that owns the given message's policy snapshot and links it.
+ * `sessionPolicy` writes an explicit envelope; `startInNewSession` writes only
+ * the legacy scalar. Both omitted means a task with no stored policy.
+ */
+async function insertTaskForMessage(
+  chatroomId: Id<'chatroom_rooms'>,
+  messageId: Id<'chatroom_messages'>,
+  policy: { sessionPolicy?: 'new' | 'continue'; startInNewSession?: boolean }
+): Promise<Id<'chatroom_tasks'>> {
+  return await t.run(async (ctx) => {
+    const now = Date.now();
+    const taskId = await ctx.db.insert('chatroom_tasks', {
+      chatroomId,
+      createdBy: 'user',
+      content: 'Task for the page start',
+      status: 'pending',
+      assignedTo: 'planner',
+      createdAt: now,
+      updatedAt: now,
+      queuePosition: 1,
+      ...(policy.sessionPolicy === undefined
+        ? {}
+        : { taskEnvelope: createTaskEnvelope({ sessionPolicy: policy.sessionPolicy }) }),
+      ...(policy.startInNewSession === undefined
+        ? {}
+        : { startInNewSession: policy.startInNewSession }),
+    });
+    await ctx.db.patch('chatroom_messages', messageId, { taskId });
+    return taskId;
   });
 }
 
@@ -297,6 +331,104 @@ describe('listPages', () => {
 
     expect(result.pages.map((p) => p.pageId)).toEqual([u1, u2, u3]);
     expect(result.nextPageId).toBeNull();
+  });
+
+  test('omits startsNewSession from every page unless the caller asks for markers', async () => {
+    const { sessionId } = await createTestSession('conversation-markers-off');
+    const chatroomId = await createChatroom(sessionId);
+    const u1 = await insertTimelineMessage(chatroomId, 'user', 'u1');
+    await insertTaskForMessage(chatroomId, u1, { sessionPolicy: 'new' });
+
+    const result = await t.query(api.conversation.listPages, {
+      sessionId,
+      chatroomId,
+      pageId: u1,
+    });
+
+    expect(result.pages).toHaveLength(1);
+    expect(result.pages[0]).not.toHaveProperty('startsNewSession');
+  });
+
+  test('marks exactly the page whose linked task requests a new session', async () => {
+    const { sessionId } = await createTestSession('conversation-markers-on');
+    const chatroomId = await createChatroom(sessionId);
+    const u1 = await insertTimelineMessage(chatroomId, 'user', 'u1');
+    const u2 = await insertTimelineMessage(chatroomId, 'user', 'u2');
+    const u3 = await insertTimelineMessage(chatroomId, 'user', 'u3');
+    await insertTaskForMessage(chatroomId, u1, { sessionPolicy: 'new' });
+    await insertTaskForMessage(chatroomId, u2, { sessionPolicy: 'continue' });
+    await insertTaskForMessage(chatroomId, u3, { sessionPolicy: 'new' });
+
+    const result = await t.query(api.conversation.listPages, {
+      sessionId,
+      chatroomId,
+      pageId: u3,
+      before: 2,
+      includeNewSessionMarkers: true,
+    });
+
+    expect(result.pages.map((p) => [p.pageId, p.startsNewSession])).toEqual([
+      [u1, true],
+      [u2, false],
+      [u3, true],
+    ]);
+  });
+
+  test('treats a legacy startInNewSession marker and an absent policy correctly', async () => {
+    const { sessionId } = await createTestSession('conversation-markers-legacy');
+    const chatroomId = await createChatroom(sessionId);
+    const legacyNew = await insertTimelineMessage(chatroomId, 'user', 'legacy new');
+    const noPolicy = await insertTimelineMessage(chatroomId, 'user', 'no policy');
+    const legacyFalse = await insertTimelineMessage(chatroomId, 'user', 'legacy false');
+    await insertTaskForMessage(chatroomId, legacyNew, { startInNewSession: true });
+    await insertTaskForMessage(chatroomId, noPolicy, {});
+    await insertTaskForMessage(chatroomId, legacyFalse, { startInNewSession: false });
+
+    const result = await t.query(api.conversation.listPages, {
+      sessionId,
+      chatroomId,
+      pageId: legacyFalse,
+      before: 2,
+      includeNewSessionMarkers: true,
+    });
+
+    expect(result.pages.map((p) => [p.pageId, p.startsNewSession])).toEqual([
+      [legacyNew, true],
+      [noPolicy, false],
+      [legacyFalse, false],
+    ]);
+  });
+
+  test('treats a page start with no linked task as not marked', async () => {
+    const { sessionId } = await createTestSession('conversation-markers-no-task');
+    const chatroomId = await createChatroom(sessionId);
+    const u1 = await insertTimelineMessage(chatroomId, 'user', 'no linked task');
+
+    const result = await t.query(api.conversation.listPages, {
+      sessionId,
+      chatroomId,
+      pageId: u1,
+      includeNewSessionMarkers: true,
+    });
+
+    expect(result.pages[0]!.startsNewSession).toBe(false);
+  });
+
+  test('treats a deleted linked task as not marked', async () => {
+    const { sessionId } = await createTestSession('conversation-markers-deleted-task');
+    const chatroomId = await createChatroom(sessionId);
+    const u1 = await insertTimelineMessage(chatroomId, 'user', 'deleted task');
+    const taskId = await insertTaskForMessage(chatroomId, u1, { sessionPolicy: 'new' });
+    await t.run((ctx) => ctx.db.delete('chatroom_tasks', taskId));
+
+    const result = await t.query(api.conversation.listPages, {
+      sessionId,
+      chatroomId,
+      pageId: u1,
+      includeNewSessionMarkers: true,
+    });
+
+    expect(result.pages[0]!.startsNewSession).toBe(false);
   });
 });
 

@@ -23,6 +23,8 @@ export const listPages = query({
     pageId: v.optional(v.id('chatroom_messages')),
     before: v.optional(v.number()),
     after: v.optional(v.number()),
+    /** Agent history surfaces only: resolve whether each page starts a new session. */
+    includeNewSessionMarkers: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
@@ -31,6 +33,7 @@ export const listPages = query({
       pageId: args.pageId,
       before: clampPageSpan(args.before),
       after: clampPageSpan(args.after),
+      includeNewSessionMarkers: args.includeNewSessionMarkers ?? false,
     });
   },
 });

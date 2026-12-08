@@ -1,3 +1,4 @@
+import { requestsNewSession } from '@workspace/shared/domain/task-envelope';
 import { ConvexError } from 'convex/values';
 
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
@@ -86,8 +87,15 @@ async function readStarts(
 /**
  * Maps an ascending chain of starts to page refs. Each page ends where the next
  * start begins; the last page uses the first start beyond the chain.
+ *
+ * `markerPageIds` is present only when the caller asks for markers; without it
+ * the page shape is exactly today's `PageRef`.
  */
-function toPageRefs(chain: Doc<'chatroom_messages'>[], chainBoundary: number | null): PageRef[] {
+function toPageRefs(
+  chain: Doc<'chatroom_messages'>[],
+  chainBoundary: number | null,
+  markerPageIds: Set<Id<'chatroom_messages'>> | undefined
+): PageRef[] {
   return chain.map((start, i) => {
     const next = chain[i + 1];
     return {
@@ -95,8 +103,33 @@ function toPageRefs(chain: Doc<'chatroom_messages'>[], chainBoundary: number | n
       startedAt: start._creationTime,
       endExclusive: next ? next._creationTime : chainBoundary,
       contentPreview: start.content.slice(0, PAGE_PREVIEW_MAX_CHARS),
+      ...(markerPageIds ? { startsNewSession: markerPageIds.has(start._id) } : {}),
     };
   });
+}
+
+/** True when the start message's linked task requests a new session. */
+async function pageStartsNewSession(
+  ctx: QueryCtx,
+  chatroomId: Id<'chatroom_rooms'>,
+  start: Doc<'chatroom_messages'>
+): Promise<boolean> {
+  if (!start.taskId) return false;
+  const task = await ctx.db.get('chatroom_tasks', start.taskId);
+  if (!task || task.chatroomId !== chatroomId) return false;
+  return requestsNewSession(task);
+}
+
+/** Resolves the marker set for the pages in the window, one task read per page. */
+async function resolveMarkerPageIds(
+  ctx: QueryCtx,
+  chatroomId: Id<'chatroom_rooms'>,
+  chain: Doc<'chatroom_messages'>[]
+): Promise<Set<Id<'chatroom_messages'>>> {
+  const flags = await Promise.all(
+    chain.map((start) => pageStartsNewSession(ctx, chatroomId, start))
+  );
+  return new Set(chain.flatMap((start, i) => (flags[i] ? [start._id] : [])));
 }
 
 function idAt(rows: Doc<'chatroom_messages'>[], index: number): Id<'chatroom_messages'> | null {
@@ -112,20 +145,38 @@ function timeAt(rows: Doc<'chatroom_messages'>[], index: number): number | null 
  * span provide `prevPageId`/`nextPageId` and the boundary that ends the last
  * page in the chain.
  */
-function buildPageWindow(
+async function buildPageWindow(
+  ctx: QueryCtx,
+  chatroomId: Id<'chatroom_rooms'>,
   selected: Doc<'chatroom_messages'>,
   older: Doc<'chatroom_messages'>[],
   newer: Doc<'chatroom_messages'>[],
   before: number,
-  after: number
-): PageWindow {
+  after: number,
+  includeNewSessionMarkers: boolean
+): Promise<PageWindow> {
   const chain = [...older.slice(0, before).reverse(), selected, ...newer.slice(0, after)];
+  const markerPageIds = includeNewSessionMarkers
+    ? await resolveMarkerPageIds(ctx, chatroomId, chain)
+    : undefined;
   return {
-    pages: toPageRefs(chain, timeAt(newer, after)),
+    pages: toPageRefs(chain, timeAt(newer, after), markerPageIds),
     selectedPageId: selected._id,
     prevPageId: idAt(older, before),
     nextPageId: idAt(newer, after),
   };
+}
+
+/** Resolves the requested page start, or the latest start when none is requested. */
+async function resolveSelectedStart(
+  ctx: QueryCtx,
+  chatroomId: Id<'chatroom_rooms'>,
+  pageId: Id<'chatroom_messages'> | undefined
+): Promise<Doc<'chatroom_messages'> | null> {
+  if (!pageId) return await findLatestStart(ctx, chatroomId);
+  return (
+    (await getPageStartOrNull(ctx, chatroomId, pageId)) ?? (await findLatestStart(ctx, chatroomId))
+  );
 }
 
 /**
@@ -135,6 +186,10 @@ function buildPageWindow(
  * given), the latest start only when no existing page is requested (a deleted
  * `pageId` counts as none), and two index takes (`before + 1` older,
  * `after + 1` newer) for the edges.
+ *
+ * `includeNewSessionMarkers` adds one linked-task read per window page and one
+ * optional `startsNewSession` field per page ref. Only the agent history
+ * surfaces pass it, so the webapp reactive page payload stays unchanged.
  */
 export async function resolvePageWindow(
   ctx: QueryCtx,
@@ -143,12 +198,12 @@ export async function resolvePageWindow(
     pageId?: Id<'chatroom_messages'> | undefined;
     before: number;
     after: number;
+    includeNewSessionMarkers?: boolean | undefined;
   }
 ): Promise<PageWindow> {
   const { chatroomId, before, after } = args;
 
-  const requested = args.pageId ? await getPageStartOrNull(ctx, chatroomId, args.pageId) : null;
-  const selected = requested ?? (await findLatestStart(ctx, chatroomId));
+  const selected = await resolveSelectedStart(ctx, chatroomId, args.pageId);
   if (!selected) return EMPTY_PAGE_WINDOW;
 
   const [older, newer] = await Promise.all([
@@ -156,5 +211,14 @@ export async function resolvePageWindow(
     readStarts(ctx, chatroomId, { op: 'gt', time: selected._creationTime }, 'asc', after + 1),
   ]);
 
-  return buildPageWindow(selected, older, newer, before, after);
+  return await buildPageWindow(
+    ctx,
+    chatroomId,
+    selected,
+    older,
+    newer,
+    before,
+    after,
+    args.includeNewSessionMarkers ?? false
+  );
 }

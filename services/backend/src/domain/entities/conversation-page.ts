@@ -53,6 +53,11 @@ export interface PageRef {
   endExclusive: number | null;
   /** First `PAGE_PREVIEW_MAX_CHARS` characters of the start content. */
   contentPreview: string;
+  /**
+   * Present only when the caller asks for markers. True when the start message's
+   * linked task requests a new session.
+   */
+  startsNewSession?: boolean | undefined;
 }
 
 /** Resolved page window around the selected page; ids are start message `_id`s. */
