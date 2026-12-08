@@ -22,13 +22,13 @@ field and no runtime gate: the constraint is audited, not enforced at write time
 
 <!-- role-classes:start -->
 
-| class          | roles                                                                          | file edits  | document kinds                                                 |
-| -------------- | ------------------------------------------------------------------------------ | ----------- | -------------------------------------------------------------- |
-| `coordination` | `coordinator`, `specifier`, `planner`                                          | `forbidden` | `coding-standards-audit`, `note`                               |
-| `planning`     | `architect`, `product-manager`, `uiux-engineer`                                | `forbidden` | `prd`, `design`, `ux-design`, `coding-standards-audit`, `note` |
-| `exploration`  | `researcher`, `triage`                                                         | `forbidden` | `research`, `note`                                             |
-| `review`       | `reviewer`, `verifier`                                                         | `forbidden` | `review`, `note`                                               |
-| `work`         | `builder`, `game-asset-designer`, `prime`, `prompt-engineer`, `refine`, `solo` | `allowed`   | `design`, `coding-standards-audit`, `note`                     |
+| class          | roles                                                                          | file edits  | document kinds                             |
+| -------------- | ------------------------------------------------------------------------------ | ----------- | ------------------------------------------ |
+| `coordination` | `coordinator`, `specifier`, `planner`                                          | `forbidden` | `note`                                     |
+| `planning`     | `architect`, `product-manager`, `uiux-engineer`                                | `forbidden` | `prd`, `design`, `ux-design`, `note`       |
+| `exploration`  | `researcher`, `triage`                                                         | `forbidden` | `research`, `note`                         |
+| `review`       | `reviewer`, `verifier`                                                         | `forbidden` | `review`, `coding-standards-audit`, `note` |
+| `work`         | `builder`, `game-asset-designer`, `prime`, `prompt-engineer`, `refine`, `solo` | `allowed`   | `design`, `note`                           |
 
 <!-- role-classes:end -->
 
@@ -76,7 +76,8 @@ Class and document kind are separate axes. `DOCUMENT_AUTHORS` in
 `services/backend/src/domain/entities/document.ts` remains the authority for who publishes which kind.
 The class policy lists the kinds a class _may_ publish, and C4 proves every actual author is inside
 its class ceiling. `prompt-engineer` (`work`, publishes `design`) is why the two tables are not a
-bijection.
+bijection. The audit is listed for `review` because `verifier` publishes it; `reviewer` shares the
+class and publishes only `review`.
 
 ## The builder CI rule
 

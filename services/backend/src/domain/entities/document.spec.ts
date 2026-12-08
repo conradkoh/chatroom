@@ -53,18 +53,7 @@ describe('DOCUMENT_AUTHORS', () => {
     ['note', 'specifier'],
     ['note', 'builder'],
     ['note', 'planner'],
-    ...(
-      [
-        'architect',
-        'prompt-engineer',
-        'planner',
-        'prime',
-        'specifier',
-        'builder',
-        'refine',
-        'solo',
-      ] as const
-    ).map((role) => ['coding-standards-audit', role] as const),
+    ['coding-standards-audit', 'verifier'],
   ];
   it.each(allowed)('lets %s be published by %s', (kind, role) => {
     expect(isDocumentAuthor(kind, role)).toBe(true);
@@ -81,9 +70,22 @@ describe('DOCUMENT_AUTHORS', () => {
     ['review', 'researcher'],
     ['note', 'user'],
     ['note', ''],
-    ...(['verifier', 'reviewer', 'researcher', 'coordinator', 'user', ''] as const).map(
-      (role) => ['coding-standards-audit', role] as const
-    ),
+    ...(
+      [
+        'architect',
+        'prompt-engineer',
+        'planner',
+        'prime',
+        'specifier',
+        'builder',
+        'refine',
+        'solo',
+        'reviewer',
+        'coordinator',
+        'user',
+        '',
+      ] as const
+    ).map((role) => ['coding-standards-audit', role] as const),
   ];
   it.each(refused)('refuses %s for %s', (kind, role) => {
     expect(isDocumentAuthor(kind, role)).toBe(false);
@@ -93,9 +95,10 @@ describe('DOCUMENT_AUTHORS', () => {
     expect(isDocumentAuthor('prd', ' Product-Manager ')).toBe(true);
   });
 
-  it('lets prime and refine publish coding standards audits', () => {
-    expect(isDocumentAuthor('coding-standards-audit', 'prime')).toBe(true);
-    expect(isDocumentAuthor('coding-standards-audit', 'refine')).toBe(true);
+  it('lets only the verifier publish coding standards audits', () => {
+    expect(isDocumentAuthor('coding-standards-audit', 'verifier')).toBe(true);
+    expect(isDocumentAuthor('coding-standards-audit', 'prime')).toBe(false);
+    expect(isDocumentAuthor('coding-standards-audit', 'refine')).toBe(false);
     expect(defaultDocumentKindForRole('prime')).toBe('note');
     expect(defaultDocumentKindForRole('refine')).toBe('note');
   });

@@ -51,7 +51,7 @@ export interface AgentRoleClassPolicy {
 export const AGENT_ROLE_CLASS_POLICIES: Record<AgentRoleClass, AgentRoleClassPolicy> = {
   [AgentRoleClass.Coordination]: {
     fileEdits: 'forbidden',
-    documentKinds: ['coding-standards-audit', 'note'],
+    documentKinds: ['note'],
     fileEditRule:
       'Role class: coordination. Editing repository files is forbidden for this role class.',
     fileEditCeilingNote: '',
@@ -65,20 +65,20 @@ export const AGENT_ROLE_CLASS_POLICIES: Record<AgentRoleClass, AgentRoleClassPol
   },
   [AgentRoleClass.Planning]: {
     fileEdits: 'forbidden',
-    documentKinds: ['prd', 'design', 'ux-design', 'coding-standards-audit', 'note'],
+    documentKinds: ['prd', 'design', 'ux-design', 'note'],
     fileEditRule:
       'Role class: planning. Editing repository files is forbidden for this role class.',
     fileEditCeilingNote: '',
   },
   [AgentRoleClass.Review]: {
     fileEdits: 'forbidden',
-    documentKinds: ['review', 'note'],
+    documentKinds: ['review', 'coding-standards-audit', 'note'],
     fileEditRule: 'Role class: review. Editing repository files is forbidden for this role class.',
     fileEditCeilingNote: '',
   },
   [AgentRoleClass.Work]: {
     fileEdits: 'allowed',
-    documentKinds: ['design', 'coding-standards-audit', 'note'],
+    documentKinds: ['design', 'note'],
     fileEditRule: 'Role class: work. Editing repository files is permitted for this role class.',
     fileEditCeilingNote: 'Your own role guidance may be stricter; where it is, follow it.',
   },
