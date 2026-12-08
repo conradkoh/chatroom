@@ -73,3 +73,13 @@ export function downloadFileName(sourcePath: string, format: DownloadFormat): st
   const stem = dot > 0 ? sourceName.slice(0, dot) : sourceName;
   return `${stem}${getDownloadFormat(format).extension}`;
 }
+
+/** `chatroom-document-<kind>-v<n>.<ext>`; `document` stands in when the kind is absent. */
+export function documentExportFilename(
+  kind: string | undefined,
+  version: number,
+  format: DownloadFormat
+): string {
+  const slug = (kind?.trim() || 'document').toLowerCase().replace(/[^a-z0-9-]+/g, '-');
+  return `chatroom-document-${slug}-v${version}${getDownloadFormat(format).extension}`;
+}

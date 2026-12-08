@@ -10,6 +10,7 @@ import { formatTimestamp } from '../../utils/chatroomTimestamp';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { DocumentBody } from './DocumentBody';
 import { DocumentCitation } from './DocumentCitation';
+import { DocumentDownloadMenu } from './DocumentDownloadMenu';
 import { DocumentKindBadge } from './DocumentKindBadge';
 import {
   classifyDocumentLoadError,
@@ -213,7 +214,7 @@ function DocumentViewerData({
             version={resolved.displayVersion}
             latestVersion={latestVersion}
           />
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span className={DOCUMENT_META_LABEL}>Version</span>
             <DocumentVersionPicker
               versions={versions}
@@ -225,6 +226,17 @@ function DocumentViewerData({
                 {formatTimestampForViewer(versions, resolved.displayVersion, doc.createdAt)}
               </span>
             )}
+            <DocumentDownloadMenu
+              documentId={resolved.artifactId}
+              version={resolved.displayVersion}
+              kind={doc.kind}
+              label={target.label}
+              content={resolved.content}
+              timestamp={
+                versions?.find((entry) => entry.version === resolved.displayVersion)?.createdAt ??
+                doc.createdAt
+              }
+            />
           </div>
           <span role="status" aria-live="polite" className="sr-only">
             {`Showing version ${resolved.displayVersion} of ${latestVersion}`}

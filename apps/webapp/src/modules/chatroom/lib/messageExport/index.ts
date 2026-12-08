@@ -8,10 +8,17 @@ export {
   messageExportFilename,
 } from './downloadTextFile';
 export type { SaveFileResult, SaveFileOptions, SaveFileHandleResult } from './downloadTextFile';
-export { DOWNLOAD_FORMATS, getDownloadFormat, downloadFileName } from './downloadFormats';
+export {
+  DOWNLOAD_FORMATS,
+  getDownloadFormat,
+  downloadFileName,
+  documentExportFilename,
+} from './downloadFormats';
 export type { DownloadFormat } from './downloadFormats';
 export { exportFileAsDocx, exportFileAsPdf } from './fileExport';
 export { buildMessageMarkdownDownload } from './buildMessageMarkdownDownload';
+export { buildDocumentMarkdownDownload } from './buildDocumentMarkdownDownload';
+export type { DocumentDownloadSource } from './buildDocumentMarkdownDownload';
 export { replaceMermaidFencesWithSvg } from './replaceMermaidFencesWithSvg';
-export { exportMessageAsDocx } from './exportMessageAsDocx';
-export { exportMessageAsPdf } from './exportMessageAsPdf';
+export { exportMessageAsDocx, exportMarkdownAsDocx } from './exportMessageAsDocx';
+export { exportMessageAsPdf, exportMarkdownAsPdf } from './exportMessageAsPdf';
