@@ -56,6 +56,8 @@ export interface FullCliOutputParams {
   sourceAttachments?: PrimaryDeliveryAttachments | undefined;
   /** Standing instructions for this chatroom (null = none active). */
   standingInstructions?: string | null | undefined;
+  /** True when the task requests a fresh session. Rendered for a user source message only. */
+  startsNewSession?: boolean | undefined;
 }
 
 // ─── Generator ────────────────────────────────────────────────────────────────
@@ -76,6 +78,7 @@ function buildNativeTaskDeliveryOutput(params: FullCliOutputParams): string {
     isEntryPoint,
     sourceAttachments,
     standingInstructions,
+    startsNewSession,
   } = params;
 
   return generateNativeTaskDeliveryOutput({
@@ -89,6 +92,7 @@ function buildNativeTaskDeliveryOutput(params: FullCliOutputParams): string {
     isEntryPoint,
     sourceAttachments,
     standingInstructions,
+    startsNewSession,
   });
 }
 
@@ -123,6 +127,7 @@ export function generateFullCliOutput(params: FullCliOutputParams): string {
     nativeIntegration = false,
     sourceAttachments,
     standingInstructions,
+    startsNewSession,
   } = params;
 
   if (nativeIntegration) {
@@ -140,6 +145,7 @@ export function generateFullCliOutput(params: FullCliOutputParams): string {
     message: message ? { _id: message._id, senderRole: message.senderRole } : null,
     sourceAttachments,
     standingInstructions,
+    startsNewSession,
   });
 
   appendCliSharedHandoffSections(lines, {

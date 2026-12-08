@@ -55,7 +55,7 @@ describe('task delivery attachment snapshots — CLI', () => {
     });
 
     expect(extractTaskEnvelope(output)).toMatchInlineSnapshot(`
-      "<task task-id="task-snapshot-001" origin-message-id="msg-snapshot-001" sender="user">
+      "<task task-id="task-snapshot-001" origin-message-id="msg-snapshot-001" sender="user" new-session="false">
 
       <attachments>
         <attachment type="backlog" backlog-item-id="backlog-item-snapshot-001">
@@ -95,7 +95,7 @@ describe('task delivery attachment snapshots — CLI', () => {
     });
 
     expect(extractTaskEnvelope(output)).toMatchInlineSnapshot(`
-      "<task task-id="task-snapshot-001" origin-message-id="msg-snapshot-001" sender="user">
+      "<task task-id="task-snapshot-001" origin-message-id="msg-snapshot-001" sender="user" new-session="false">
 
       <attachments>
         <attachment type="task" task-id="attached-task-snapshot-001">
@@ -138,7 +138,7 @@ describe('task delivery attachment snapshots — CLI', () => {
     });
 
     expect(extractTaskEnvelope(output)).toMatchInlineSnapshot(`
-      "<task task-id="task-snapshot-001" origin-message-id="msg-snapshot-001" sender="user">
+      "<task task-id="task-snapshot-001" origin-message-id="msg-snapshot-001" sender="user" new-session="false">
 
       <attachments>
         <attachment type="backlog" backlog-item-id="backlog-item-snapshot-002">
@@ -188,7 +188,7 @@ describe('task delivery attachment snapshots — native', () => {
     });
 
     expect(extractTaskEnvelope(output)).toMatchInlineSnapshot(`
-      "<task task-id="task-snapshot-001" origin-message-id="msg-snapshot-001" sender="user">
+      "<task task-id="task-snapshot-001" origin-message-id="msg-snapshot-001" sender="user" new-session="false">
 
       <attachments>
         <attachment type="backlog" backlog-item-id="backlog-item-snapshot-003">
