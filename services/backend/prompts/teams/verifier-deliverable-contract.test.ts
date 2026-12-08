@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { VERIFIER_DELIVERABLE_TYPES } from './verifier-handoff-templates';
+import { VERIFIER_DELIVERABLE_TYPES, VERIFIER_REQUEST_RULE } from './verifier-handoff-templates';
 import {
   listHandoffTemplatePairs,
   renderHandoffTemplate,
@@ -94,11 +94,25 @@ describe('verifier request deliverable contract', () => {
     }
   );
 
-  test.each(requestPairs)('$teamId $fromRole → verifier request names deliverables', (pair) => {
-    expect(renderPair(pair)).toContain(
-      'whenever the task produced a deliverable (code, docs, review, research, or asset).'
-    );
+  test('the gate and every request template render the same request rule', () => {
+    const lines: string[] = [];
+    appendVerifierGateGuidance(lines, { reworkRole: 'builder', cli: 'chatroom' });
+    const gate = lines.join('\n');
+
+    for (const rendered of [gate, ...requestPairs.map(renderPair)]) {
+      expect(rendered.split(VERIFIER_REQUEST_RULE)).toHaveLength(2);
+    }
   });
+
+  test.each(requestPairs)(
+    '$teamId $fromRole → verifier request states the shared request rule',
+    (pair) => {
+      const request = renderPair(pair);
+
+      expect(request).toContain(VERIFIER_REQUEST_RULE);
+      expect(request).not.toContain('whenever the task produced a deliverable');
+    }
+  );
 
   test.each(verdictPairs)(
     '$teamId $fromRole → verifier verdict reads user expectations by deliverable type',
@@ -143,10 +157,23 @@ describe('coordinator gate deliverable contract', () => {
     );
   });
 
-  test('triggers on any deliverable and discloses the conversation-only skip', () => {
-    expect(gate).toContain('If this task produced a deliverable');
-    expect(gate).toContain('not required (conversation only)');
+  test('triggers on file changes and discloses the no-file skip', () => {
+    expect(gate).toContain('The verifier is mainly for the coding work.');
+    expect(gate).toContain(VERIFIER_REQUEST_RULE);
+    expect(gate).toContain('Verifier review: not required (no file changes)');
+    expect(gate).not.toContain('conversation only');
     expect(gate).not.toContain('If this task involved code changes');
+  });
+
+  test('keeps commit, push, PR, and check evidence under the code deliverable', () => {
+    for (const phrase of [
+      'commit hashes',
+      'pushed and clean-tree evidence',
+      'the PR URL when a PR was raised',
+      'typecheck, lint, and test results',
+    ]) {
+      expect(gate).toContain(phrase);
+    }
   });
 
   test('ACHIEVED runs each pending-after-verdict step before delivering', () => {
@@ -194,5 +221,13 @@ describe('verifier guidance deliverable contract', () => {
   test('step 5 requires logged evidence for each requirement', () => {
     expect(guidance).toContain('Find evidence for every requirement in the logs alone.');
     expect(guidance).toContain('Never state that tests passed unless a log reports it');
+  });
+
+  test('names the coding work as its main job', () => {
+    expect(guidance).toContain('main job is to check the coding work');
+    expect(guidance).toContain('whether the change is correct');
+    expect(guidance).toContain('advisory and read-only');
+    expect(guidance).toContain('Run no test the user did not ask for');
+    expect(guidance).toContain('Log message ids');
   });
 });

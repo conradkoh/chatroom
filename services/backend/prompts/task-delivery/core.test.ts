@@ -135,7 +135,7 @@ describe('appendTaskDeliveryHandoffSections — verifier gate', () => {
     });
 
     expect(output).toContain('<verifier-gate>');
-    expect(output).toContain('If this task produced a deliverable');
+    expect(output).toContain('The verifier is mainly for the coding work.');
   });
 
   test('builder role omits the verifier gate', () => {
@@ -196,7 +196,7 @@ describe('appendTaskDeliveryHandoffSections — solo verifier gate', () => {
     });
 
     expect(output).toContain('<verifier-gate>');
-    expect(output).toContain('If this task produced a deliverable');
+    expect(output).toContain('The verifier is mainly for the coding work.');
   });
 });
 

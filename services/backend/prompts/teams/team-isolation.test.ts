@@ -67,7 +67,6 @@ const ALLOWED_TEAM_IMPORTS: readonly AllowedTeamImport[] = [
   { from: 'services/backend/prompts/cli/roles/verifier.ts', to: 'services/backend/prompts/teams/verifier-handoff-templates.ts', reason: 'shared specialist body uses the cross-team verifier gate vocabulary' },
   { from: 'services/backend/prompts/index.ts', to: 'services/backend/prompts/teams/index.ts', reason: 'package barrel re-exports duo team config and guidance' },
   { from: 'services/backend/prompts/task-delivery/verifier-gate-guidance.ts', to: 'services/backend/prompts/teams/verifier-handoff-templates.ts', reason: 'verifier gate text derives tokens from the shared verdict vocabulary' },
-  { from: 'services/backend/prompts/utils/proof-of-verification.ts', to: 'services/backend/prompts/teams/verifier-handoff-templates.ts', reason: 'proof-of-verification derives tokens from the shared verdict vocabulary' },
 ];
 
 const pairKey = (from: string, to: string): string => `${from} -> ${to}`;
