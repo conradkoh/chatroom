@@ -12,7 +12,6 @@ import {
 } from '../../../cli/document/guidance';
 import type { HandoffTemplateQuery } from '../../../cli/handoff-templates/contracts';
 import { CODE_CHANGE_VERIFICATION_CONFIRMATION } from '../../../utils/code-change-verification';
-import { getCodingStandardsAuditRelayBlock } from '../../../utils/coding-standards-audit';
 import {
   DELIVERY_REPORT_TITLE_PREFIX,
   getDeliveryReportRelayBlock,
@@ -125,6 +124,5 @@ ${getDocumentHandoffBody({
   summaryPrompt:
     'the delivery status (`delivered | partial | blocked`) with a one-line reason, then what the coordinator must act on, in conversational sentences',
   relayBlock: getDeliveryReportRelayBlock(),
-  auditCitation: getCodingStandardsAuditRelayBlock(),
 })}`;
 }

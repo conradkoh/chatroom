@@ -7,7 +7,6 @@ import {
 import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
 import type { RoleGuidanceCommandParams } from '../cli/role-guidance/command';
 import { BUILDER_CODE_CHANGE_VERIFICATION_CONFIRMATION } from '../utils/code-change-verification';
-import { getCodingStandardsAuditCitationBlock } from '../utils/coding-standards-audit';
 import { getDelegationBriefDisclosureBlock } from '../utils/delegation-disclosure';
 import { DELIVERY_REPORT_TITLE_PREFIX } from '../utils/delivery-report';
 import { getFileReferenceProofOfCompletionExample } from '../utils/file-reference-guidance';
@@ -87,7 +86,6 @@ ${getDocumentHandoffBody({
   reader: `the ${recipientRole}`,
   summaryPrompt:
     'the outcome in two or three conversational sentences: what was delivered or attempted, the verification result, and any blocker',
-  auditCitation: getCodingStandardsAuditCitationBlock(),
 })}`;
 }
 

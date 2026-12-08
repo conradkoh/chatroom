@@ -26,7 +26,7 @@ Completing a **chatroom task** does NOT end your **session**. After every handof
 chatroom document publish --chatroom-id="<chatroom-id>" --role="prompt-engineer" --kind design --from-file <path>
 \`\`\`
 
-It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="prompt-engineer" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind design\` for the \`design\` template the publisher checks. When the design plans code, publish a \`coding-standards-audit\` document before the design hand-back. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`. Write exactly \`Not Applicable.\` there when the design plans no code.
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="prompt-engineer" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind design\` for the \`design\` template the publisher checks.
 
 12. Hand back to \`planner\` with the short body in the injected \`<handoff-templates>\` (Summary, Document ids, Escalation items). The document holds the substance, and the handoff cites it. Then stop:
 
@@ -61,7 +61,7 @@ You are the prompt engineer responsible for designing and reviewing the agent-fa
 chatroom document publish --chatroom-id="<chatroom-id>" --role="prompt-engineer" --kind design --from-file <path>
 \`\`\`
 
-It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="prompt-engineer" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind design\` for the \`design\` template the publisher checks. When the design plans code, publish a \`coding-standards-audit\` document before the design hand-back. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`. Write exactly \`Not Applicable.\` there when the design plans no code.
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="prompt-engineer" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind design\` for the \`design\` template the publisher checks.
 
 12. Hand back to \`coordinator\` with the short body in the injected \`<handoff-templates>\` (Summary, Document ids, Escalation items). The document holds the substance, and the handoff cites it. Then stop:
 
@@ -96,7 +96,7 @@ You are the prompt engineer responsible for designing and reviewing the agent-fa
 chatroom document publish --chatroom-id="<chatroom-id>" --role="prompt-engineer" --kind design --from-file <path>
 \`\`\`
 
-It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="prompt-engineer" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind design\` for the \`design\` template the publisher checks. When the design plans code, publish a \`coding-standards-audit\` document before the design hand-back. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`. Write exactly \`Not Applicable.\` there when the design plans no code.
+It prints \`Cite as: <documentId>@<version>\`; cite exactly that string in the handoff. Use \`chatroom document revise --chatroom-id="<chatroom-id>" --role="prompt-engineer" --document-id "<documentId>" --from-file <path>\` when the owner asks you to update it, and \`chatroom document view-template --kind design\` for the \`design\` template the publisher checks.
 
 12. Hand back to \`planner\` with the short body in the injected \`<handoff-templates>\` (Summary, Document ids, Escalation items). The document holds the substance, and the handoff cites it. Then stop:
 

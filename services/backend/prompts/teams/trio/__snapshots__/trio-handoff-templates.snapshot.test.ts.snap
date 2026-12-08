@@ -113,9 +113,6 @@ The handoff body — this is the whole message. The substance is in the document
 ## Document ids
 - \`<documentId>@<version>\` — \`note\` — <what it governs for the specifier>
 
-## Coding standards audit
-Cite the applicable \`coding-standards-audit\` document as \`<documentId>@<version>\`, or write exactly \`Not Applicable.\` when this task plans or writes no code.
-
 ## Escalation items
 <each item that meets the escalation criteria, as it appears in the document's own question section; or \`None observed.\`>
 \`\`\`"
@@ -285,9 +282,6 @@ Scope: \`full\` — each run covers the full scope: the full unit suite and full
 - \`e2e\` — **required** or **not applicable: <reason>**. Command: \`<e2e test command> <specs in scope>\`
 \`<workspace>\` and \`<package>\` are placeholders: replace them with the project's own directory and package name. Take every other command, flag, and file list from the target repository's package scripts or its agent guidance files. Do not hand off the brief while it still contains a \`<…>\` placeholder.
 
-## Coding standards audit
-Cite the applicable \`coding-standards-audit\` document as \`<documentId>@<version>\`, or write exactly \`Not Applicable.\` when this task plans or writes no code.
-
 ## What to avoid
 - <anti-patterns, recurring mistakes, or scope creep for this work package — be explicit>
 - Do not test private methods or mock internal collaborators. A test that breaks on refactor while behavior is unchanged is wrong.
@@ -443,9 +437,6 @@ The handoff body — this is the whole message. The substance is in the document
 
 ## Delivery reports
 Relay each delivery report citation you received as \`<documentId>@<version> — <role> — <what it covers>\`. Write \`None.\` only when you received no report.
-
-## Coding standards audit
-Relay each applicable \`coding-standards-audit\` citation as \`<documentId>@<version> — <role> — <what it covers>\`, or write exactly \`Not Applicable.\` when the work produces no code.
 
 ## Escalation items
 <each item that meets the escalation criteria, as it appears in the document's own question section; or \`None observed.\`>

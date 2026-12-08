@@ -122,9 +122,10 @@ describe('verifier request deliverable contract', () => {
       expect(verdict).toContain('the deliverable type(s) named in the request');
       expect(verdict).toContain('None applicable.');
       expect(verdict).toContain('## Coding standards conformance');
-      expect(verdict).toContain('missing');
-      expect(verdict).toContain('stale');
-      expect(verdict).toContain('revised');
+      expect(verdict).toContain('`coding-standards-audit`');
+      expect(verdict).not.toContain('missing —');
+      expect(verdict).not.toContain('stale —');
+      expect(verdict).not.toContain('revised —');
       expect(verdict).toContain(
         'each `pending after verdict` step the request listed that you accepted under step 4a'
       );
@@ -193,11 +194,15 @@ describe('verifier guidance deliverable contract', () => {
     expect(guidance).not.toContain(['In code', 'modes'].join(' '));
     expect(guidance).not.toContain(['In', '`chat`', 'mode'].join(' '));
     expect(guidance).not.toContain('chat mode');
-    expect(guidance).toContain('4b. Coding standards audits');
+    expect(guidance).toContain('4b. Coding standards audit.');
+    expect(guidance).toContain(
+      'Publish one `coding-standards-audit` document per verification round'
+    );
+    expect(guidance).toContain('--kind coding-standards-audit');
     expect(guidance).toContain('4c. Delivery reports');
     expect(guidance).toContain('--expect-version');
-    expect(guidance).toContain('A revised audit needs a fresh citation');
-    expect(guidance).toContain(
+    expect(guidance).not.toContain('A revised audit needs a fresh citation');
+    expect(guidance).not.toContain(
       'A missing, stale, or unverified applicable audit is insufficient evidence for `ACHIEVED`.'
     );
     expect(guidance).toContain(

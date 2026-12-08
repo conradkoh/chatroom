@@ -1,180 +1,153 @@
-import type { TeamPresetId } from '@workspace/shared/domain/team-kind';
 import { describe, expect, test } from 'vitest';
 
+import { collectCrossRoleAuditInput } from './cross-role-script-audit';
+import { VERIFIER_VERDICT_RULE } from './verifier-handoff-templates';
+import {
+  DOCUMENT_AUTHORS,
+  DOCUMENT_KINDS,
+  isDocumentAuthor,
+} from '../../src/domain/entities/document';
 import { viewDocumentTemplate } from '../cli/document/view-template';
-import { renderHandoffTemplate } from '../cli/handoff-templates';
+import { listHandoffTemplatePairs, renderHandoffTemplate } from '../cli/handoff-templates';
+import { getVerifierGuidance } from '../cli/roles/verifier';
 
-type AuditFlow = {
-  specifierBrief: string;
-  builderHandback: string;
-  packageReport: string;
-  verifierRequest: string;
-  verifierVerdict: string;
-};
+/** Every preset team whose role prompts and handoff templates render. */
+const PRESET_TEAMS = ['duo', 'solo', 'trio', 'trio-v2'] as const;
 
-const PLANNING_AUDIT = 'planning-audit@2';
-const BUILDER_AUDIT = 'implementation-audit@1';
-const AUDIT_CITATION = /\b[a-z][a-z0-9-]*-audit@\d+/g;
+const FORMER_AUTHOR_ROLES = [
+  'architect',
+  'prompt-engineer',
+  'planner',
+  'prime',
+  'specifier',
+  'builder',
+  'refine',
+  'solo',
+  'reviewer',
+  'coordinator',
+  'user',
+] as const;
 
-function renderPair(teamId: TeamPresetId, fromRole: string, toRole: string): string {
-  const text = renderHandoffTemplate({ teamId, fromRole, toRole }, { chatroomId: 'audit-test' });
-  if (!text) throw new Error(`Missing template: ${teamId}:${fromRole} → ${toRole}`);
-  return text;
+function renderPair(
+  teamId: (typeof PRESET_TEAMS)[number],
+  fromRole: string,
+  toRole: string
+): string | null {
+  return renderHandoffTemplate({ teamId, fromRole, toRole }, { chatroomId: 'audit-test' }) ?? null;
 }
 
-function appendSection(text: string, heading: string, evidence: string): string {
-  const start = text.indexOf(heading);
-  if (start < 0) throw new Error(`Missing section: ${heading}`);
-  const next = text.indexOf('\n## ', start + heading.length);
-  const end = next < 0 ? text.length : next;
-  return `${text.slice(0, end)}\n${evidence}${text.slice(end)}`;
-}
-
-function sectionBody(text: string, heading: string): string | null {
-  const start = text.indexOf(heading);
-  if (start < 0) return null;
-  const contentStart = start + heading.length;
-  const next = text.indexOf('\n## ', contentStart);
-  return text.slice(contentStart, next < 0 ? text.length : next);
-}
-
-function citations(text: string | null): string[] {
-  return text?.match(AUDIT_CITATION) ?? [];
-}
-
-/** Finds audit citations that disappear or appear without support in the handoff chain. */
-function findAuditContinuityGaps(flow: AuditFlow): string[] {
-  const gaps: string[] = [];
-  if (!sectionBody(flow.specifierBrief, '## Coding standards audit')) {
-    gaps.push('specifier brief is missing its audit section');
-  }
-  const brief = citations(sectionBody(flow.specifierBrief, '## Coding standards audit'));
-  const handback = citations(sectionBody(flow.builderHandback, '## Coding standards audit'));
-  const reportSection = sectionBody(flow.packageReport, '## Coding standards audit');
-  const report = citations(reportSection);
-  const requestSection = sectionBody(flow.verifierRequest, '## Coding standards audit');
-  const request = citations(requestSection);
-
-  if (!sectionBody(flow.builderHandback, '## Coding standards audit')) {
-    gaps.push('builder hand-back is missing its audit section');
-  }
-  for (const citation of [...brief, ...handback]) {
-    if (!report.includes(citation)) gaps.push(`package report omits ${citation}`);
-  }
-  for (const citation of report) {
-    if (!request.includes(citation)) gaps.push(`verifier request omits ${citation}`);
-  }
-  for (const citation of request) {
-    if (!report.includes(citation)) gaps.push(`verifier request cites uncarried ${citation}`);
-  }
-  if (!requestSection) gaps.push('verifier request is missing its audit section');
-  return gaps;
-}
-
-function renderedFlow(): AuditFlow {
-  const specifierBrief = appendSection(
-    renderPair('trio', 'specifier', 'builder'),
-    '## Coding standards audit',
-    PLANNING_AUDIT
+function allTemplates(): readonly { label: string; text: string }[] {
+  return PRESET_TEAMS.flatMap((teamId) =>
+    listHandoffTemplatePairs(teamId).flatMap((pair) => {
+      const text = renderPair(teamId, pair.fromRole, pair.toRole);
+      return text === null ? [] : [{ label: `${teamId}: ${pair.fromRole} → ${pair.toRole}`, text }];
+    })
   );
-  const builderHandback = appendSection(
-    renderPair('trio', 'builder', 'specifier'),
-    '## Coding standards audit',
-    BUILDER_AUDIT
-  );
-  const packageReport = appendSection(
-    renderPair('trio', 'specifier', 'coordinator'),
-    '## Coding standards audit',
-    `${PLANNING_AUDIT}\n${BUILDER_AUDIT}`
-  );
-  const verifierRequest = appendSection(
-    renderPair('trio', 'coordinator', 'verifier'),
-    '## Coding standards audit',
-    `${PLANNING_AUDIT}\n${BUILDER_AUDIT}`
-  );
-
-  return {
-    specifierBrief,
-    builderHandback,
-    packageReport,
-    verifierRequest,
-    verifierVerdict: renderPair('trio', 'verifier', 'coordinator'),
-  };
 }
 
-describe('coding standards audit handoff contract', () => {
-  test('carries planning and implementation audits through the verifier request', () => {
-    const flow = renderedFlow();
+describe('coding standards audit single-author contract', () => {
+  test('only the verifier may publish a coding standards audit', () => {
+    expect(DOCUMENT_AUTHORS['coding-standards-audit']).toEqual(['verifier']);
+    expect(DOCUMENT_KINDS).toContain('coding-standards-audit');
+    expect(isDocumentAuthor('coding-standards-audit', 'verifier')).toBe(true);
 
-    expect(flow.specifierBrief).toContain('Cite the applicable `coding-standards-audit` document');
-    expect(flow.builderHandback).toContain('## Coding standards audit');
-    expect(flow.packageReport).toContain('Relay each applicable `coding-standards-audit` citation');
-    expect(flow.verifierRequest).toContain('## Coding standards audit');
-    expect(flow.verifierVerdict).toContain('## Coding standards conformance');
-    expect(findAuditContinuityGaps(flow)).toEqual([]);
+    for (const role of FORMER_AUTHOR_ROLES) {
+      expect(isDocumentAuthor('coding-standards-audit', role), role).toBe(false);
+    }
   });
 
-  test('rejects a verifier citation that the package report did not carry', () => {
-    const flow = renderedFlow();
-    const broken = {
-      ...flow,
-      verifierRequest: appendSection(
-        flow.verifierRequest,
-        '## Coding standards audit',
-        'un-carried-audit@3'
-      ),
-    };
+  test('no non-verifier rendered role prompt asks for an audit document', () => {
+    const prompts = collectCrossRoleAuditInput().rolePrompts;
+    expect(new Set(prompts.map((prompt) => prompt.teamId))).toEqual(new Set(PRESET_TEAMS));
 
-    expect(findAuditContinuityGaps(broken)).toContain(
-      'verifier request cites uncarried un-carried-audit@3'
+    for (const prompt of prompts) {
+      if (prompt.role === 'verifier') continue;
+      expect(prompt.text, `${prompt.teamId}: ${prompt.role}`).not.toContain(
+        '`coding-standards-audit` document'
+      );
+    }
+  });
+
+  test('the verifier prompt publishes one audit per verification round', () => {
+    const guidance = getVerifierGuidance({
+      nativeIntegration: false,
+      recipientRole: 'planner',
+      cli: 'chatroom',
+    });
+
+    expect(guidance).toContain('4b. Coding standards audit.');
+    expect(guidance).toContain(
+      'Publish one `coding-standards-audit` document per verification round'
     );
+    expect(guidance).toContain('--kind coding-standards-audit');
+    expect(guidance).toContain('## Coding standards conformance');
+    expect(guidance).not.toContain('A revised audit needs a fresh citation');
+    expect(guidance).not.toContain('missing, stale, or revised');
   });
 
-  test('rejects a builder hand-back without its audit section', () => {
-    const flow = renderedFlow();
-    const broken = {
-      ...flow,
-      builderHandback: flow.builderHandback.replace(
-        /\n## Coding standards audit[\s\S]*?(?=\n## |$)/,
-        ''
-      ),
-    };
-
-    expect(findAuditContinuityGaps(broken)).toContain(
-      'builder hand-back is missing its audit section'
+  test('the verifier publishes the audit only when the request names code', () => {
+    const guidance = getVerifierGuidance({
+      nativeIntegration: false,
+      recipientRole: 'planner',
+      cli: 'chatroom',
+    });
+    const auditStep = guidance.slice(
+      guidance.indexOf('8. Publish this as your `coding-standards-audit`'),
+      guidance.indexOf('9. Publish this as your `review`')
     );
-  });
 
-  test('rejects a specifier brief without its audit section', () => {
-    const flow = renderedFlow();
-    const broken = {
-      ...flow,
-      specifierBrief: flow.specifierBrief.replace(
-        /\n## Coding standards audit[\s\S]*?(?=\n## |$)/,
-        ''
-      ),
-    };
-
-    expect(findAuditContinuityGaps(broken)).toContain(
-      'specifier brief is missing its audit section'
+    expect(auditStep).toContain(
+      'Publish it only when the request names the `code` deliverable type.'
     );
+    expect(auditStep).not.toContain('Publish it even when the request did not name one.');
   });
 
-  test('rejects a verifier request that drops a package citation', () => {
-    const flow = renderedFlow();
-    const broken = {
-      ...flow,
-      verifierRequest: flow.verifierRequest.replace(BUILDER_AUDIT, ''),
-    };
+  test('the prompt and every verdict template share one verdict rule', () => {
+    const guidance = getVerifierGuidance({
+      nativeIntegration: false,
+      recipientRole: 'planner',
+      cli: 'chatroom',
+    });
+    expect(guidance).toContain(VERIFIER_VERDICT_RULE);
 
-    expect(findAuditContinuityGaps(broken)).toContain(`verifier request omits ${BUILDER_AUDIT}`);
+    const verdicts = allTemplates().filter((template) => template.label.includes('verifier → '));
+    expect(verdicts.length).toBeGreaterThan(0);
+    for (const verdict of verdicts) {
+      expect(verdict.text, verdict.label).toContain(VERIFIER_VERDICT_RULE);
+    }
   });
 
-  test('verdict uses missing, stale, and revised states', () => {
-    const verdict = renderedFlow().verifierVerdict;
-    expect(verdict).toContain('missing — <requirement or role>');
-    expect(verdict).toContain('stale — <documentId>@<version> — current version <n>');
-    expect(verdict).toContain('revised — <documentId>@<version> — needs a fresh citation');
+  test('no rendered handoff template carries the audit section', () => {
+    for (const template of allTemplates()) {
+      expect(template.text, template.label).not.toContain('## Coding standards audit');
+    }
+  });
+
+  test('every verifier request carries delivery reports and no audit section', () => {
+    const requests = allTemplates().filter((template) => template.label.includes('→ verifier'));
+    expect(requests.length).toBeGreaterThan(0);
+
+    for (const request of requests) {
+      expect(request.text, request.label).toContain('## Delivery reports');
+      expect(request.text, request.label).not.toContain('## Coding standards audit');
+    }
+  });
+
+  test('the verdict rolls conformance up against the verifier audit', () => {
+    const verdicts = allTemplates().filter((template) => template.label.includes('verifier → '));
+    expect(verdicts.length).toBeGreaterThan(0);
+
+    for (const verdict of verdicts) {
+      expect(verdict.text, verdict.label).toContain('## Coding standards conformance');
+      expect(verdict.text, verdict.label).toContain('`coding-standards-audit`');
+      expect(verdict.text, verdict.label).toContain('Not Applicable.');
+      expect(verdict.text, verdict.label).toContain(
+        'the requirement ids that are unmet or unverified, or `None observed.` when all are met'
+      );
+      expect(verdict.text, verdict.label).not.toContain('missing —');
+      expect(verdict.text, verdict.label).not.toContain('stale —');
+      expect(verdict.text, verdict.label).not.toContain('revised —');
+    }
   });
 
   test('template renderer returns the seven audit sections in order', () => {

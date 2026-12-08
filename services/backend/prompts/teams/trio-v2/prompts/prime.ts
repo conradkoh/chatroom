@@ -55,7 +55,6 @@ flowchart TD
 7. Hand the change range, constraints, verification results, and unresolved points to \`refine\`.
 
 **Implementation rules:**
-- Publish a \`coding-standards-audit\` document before the handoff when you change code. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`; write exactly \`Not Applicable.\` when you change no code.
 - For UI implementation, first write a snapshot test that renders the component with the UI/UX engineer's target markup, classes, and styles as the expected output. Run it and confirm it fails, then implement the components until it passes. Do not update the expected snapshot to accept different markup.
 - Follow the repository conventions, the cited documents, and the accepted scope.
 - When a cited document or test contradicts the package, stop and report to \`coordinator\` instead of guessing.

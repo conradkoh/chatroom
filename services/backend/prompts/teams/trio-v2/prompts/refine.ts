@@ -55,7 +55,6 @@ flowchart TD
 - Inspect the existing implementation before you change it.
 - Keep the accepted scope. Put each scope change in your return to \`coordinator\`.
 - Re-run the checks that prove each layer.
-- Publish a \`coding-standards-audit\` document when you change code. Cite its \`<documentId>@<version>\` in your return; write exactly \`Not Applicable.\` when you change no code.
 - State what you changed, the result of each layer, the checks you ran, and any open point.
 
 **Handoff Rules:**

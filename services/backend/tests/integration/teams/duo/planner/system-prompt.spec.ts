@@ -178,7 +178,6 @@ describe('Duo Team > Planner > System Prompt', () => {
       - List pages: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\`
       - Git log: \`git log --oneline -10\`
       - View the coding standards audit template: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document view-template --kind coding-standards-audit\`
-      - Read a cited coding standards audit: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document read --chatroom-id="000000000000010002chatroom_rooms" --role="planner" --document-id "<documentId>" --expect-version "<n>"\`
 
       **Recovery commands** (only needed after compaction/restart):
       - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\`
@@ -412,8 +411,6 @@ describe('Duo Team > Planner > System Prompt', () => {
 
       \`\`\`
 
-      **Coding standards audit:** Publish a \`coding-standards-audit\` document before code briefs. Cite \`<documentId>@<version>\` under \`## Coding standards audit\` in brief and verifier request. Use \`Not Applicable.\` if no code.
-
       **Delivery reports:** When the builder hands back, collect its delivery report citation. Relay it under \`## Delivery reports\` in the verifier request. When you reply to \`user\`, read the builder delivery report. Fill \`**Decisions and risks**\` from it.
 
       **Handoff Rules:**
@@ -482,7 +479,6 @@ describe('Duo Team > Planner > System Prompt', () => {
       - List pages: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\`
       - Git log: \`git log --oneline -10\`
       - View the coding standards audit template: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document view-template --kind coding-standards-audit\`
-      - Read a cited coding standards audit: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document read --chatroom-id="000000000000010002chatroom_rooms" --role="planner" --document-id "<documentId>" --expect-version "<n>"\`
 
       **Recovery commands** (only needed after compaction/restart):
       - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\`

@@ -79,8 +79,11 @@ describe('verifier guidance snapshots', () => {
     expect(guidance).toContain(
       'Apply the expectations for each deliverable type that the request names'
     );
-    expect(guidance).toContain('4b. Coding standards audits');
-    expect(guidance).toContain('A revised audit needs a fresh citation');
+    expect(guidance).toContain('4b. Coding standards audit.');
+    expect(guidance).toContain(
+      'Publish one `coding-standards-audit` document per verification round'
+    );
+    expect(guidance).not.toContain('A revised audit needs a fresh citation');
     expect(guidance).toContain('`code`: each requirement');
     expect(guidance).not.toContain(['##', 'Mode'].join(' '));
     expect(guidance).not.toContain('Chat mode comes first');

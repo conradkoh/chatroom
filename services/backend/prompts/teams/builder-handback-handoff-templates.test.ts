@@ -24,9 +24,7 @@ describe('getBuilderHandbackTemplate', () => {
     expect(shortBody).not.toContain('## Proof of Completion');
     expect(shortBody).not.toContain('## Timing report');
     expect(shortBody).not.toContain('## Code Change Verification');
-    expect(body.indexOf('## Coding standards audit')).toBeGreaterThan(
-      body.indexOf('The handoff body —')
-    );
+    expect(body).not.toContain('## Coding standards audit');
   });
 
   test('drops the blanket run-tests attestation', () => {
