@@ -892,6 +892,15 @@ export function registerAgentCommands(parent: Command, deps: AgentCommandDeps): 
     });
 
   documentCommand
+    .command('view-project-stability-pyramid')
+    .description('Print the Project Stability Pyramid (static; no chatroom required)')
+    .action(async () => {
+      const { printProjectStabilityPyramid } =
+        await import('../document/project-stability-pyramid.js');
+      printProjectStabilityPyramid();
+    });
+
+  documentCommand
     .command('publish')
     .description('Publish a document (reads markdown from --from-file, or stdin with -)')
     .requiredOption('--chatroom-id <id>', 'Chatroom identifier')

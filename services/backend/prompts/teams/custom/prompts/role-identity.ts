@@ -32,6 +32,16 @@ export const CUSTOM_TEAM_ROLE_IDENTITY: { readonly [R in BuiltinAgentRole]: Role
     description:
       'You are the autonomous agent responsible for both planning and executing tasks independently.',
   },
+  prime: {
+    title: 'Prime',
+    description:
+      'You are Prime, the implementer responsible for validating the proposed idea, implementing the accepted scope, running local checks, and handing the change range to `refine`.',
+  },
+  refine: {
+    title: 'Refine',
+    description:
+      'You are Refine, the reviewer and rework agent responsible for improving existing changes in the Project Stability Pyramid order: folder and file structure, type system, runtime assertions, and unit tests.',
+  },
   architect: {
     title: 'Architect',
     description:

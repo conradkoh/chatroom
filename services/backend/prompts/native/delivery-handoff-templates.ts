@@ -17,16 +17,29 @@ import {
 } from '../cli/handoff-templates';
 import { formatHandoffPairLabel } from '../cli/handoff-templates/pair';
 
-/** The delivered pair whose recipient is `toRole`, or `null` when none exists. */
-export function getDeliveredHandoffTemplatePair(
-  teamId: string | undefined,
-  role: string,
-  toRole: string
-): HandoffTemplatePair | null {
-  const normalizedTo = toRole.trim().toLowerCase();
-  return (
-    listHandoffTemplatePairs(teamId, role).find((pair) => pair.toRole === normalizedTo) ?? null
-  );
+/**
+ * The delivered pair whose recipient is `toRole`, or `null` when none exists.
+ * A pair with a `null` getter is free-form, so rendering decides availability.
+ */
+export function getDeliveredHandoffTemplatePair(params: {
+  teamId?: string | undefined;
+  role: string;
+  toRole: string;
+  chatroomId?: string | undefined;
+  cli?: string | undefined;
+}): HandoffTemplatePair | null {
+  const normalizedTo = params.toRole.trim().toLowerCase();
+  const pair =
+    listHandoffTemplatePairs(params.teamId, params.role).find(
+      (candidate) => candidate.toRole === normalizedTo
+    ) ?? null;
+  if (!pair) return null;
+  const rendered = renderHandoffTemplate(pair, {
+    nativeIntegration: true,
+    chatroomId: params.chatroomId,
+    cli: params.cli,
+  });
+  return rendered ? pair : null;
 }
 
 /** Section heading for one delivered template, e.g. ``### Handoff template `planner` → `builder` ``. */

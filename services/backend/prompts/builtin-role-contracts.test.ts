@@ -2,6 +2,7 @@ import { AGENT_ROLE_DEFINITIONS, AgentRoleLifecycleTag } from '@workspace/shared
 import { CHATROOM_ROLE_USER } from '@workspace/shared/domain/chatroom-role';
 import {
   getTeamStructure,
+  TEAM_PRESET_IDS,
   TEAM_PRESETS,
   type TeamPresetId,
 } from '@workspace/shared/domain/team-presets';
@@ -21,11 +22,13 @@ import { listDuoRoleHandoffContracts } from './teams/duo/handoff-templates';
 import { resolveRoleIdentity, TEAM_PROMPT_MODULES } from './teams/registry';
 import { listSoloRoleHandoffContracts } from './teams/solo/handoff-templates';
 import { listTrioRoleHandoffContracts } from './teams/trio/handoff-templates';
+import { listTrioV2RoleHandoffContracts } from './teams/trio-v2/handoff-templates';
 
 const contractLists: Record<TeamPresetId, () => readonly RoleHandoffContract[]> = {
   duo: listDuoRoleHandoffContracts,
   solo: listSoloRoleHandoffContracts,
   trio: listTrioRoleHandoffContracts,
+  'trio-v2': listTrioV2RoleHandoffContracts,
 };
 
 const cloneContracts = (contracts: readonly RoleHandoffContract[]): RoleHandoffContract[] =>
@@ -37,7 +40,7 @@ const cloneContracts = (contracts: readonly RoleHandoffContract[]): RoleHandoffC
   }));
 
 describe('builtin role capability contracts', () => {
-  test.each(['duo', 'solo', 'trio'] as const)(
+  test.each(['duo', 'solo', 'trio', 'trio-v2'] as const)(
     '%s membership, prompt, and handoff catalogs agree',
     (teamId) => {
       const preset = TEAM_PRESETS[teamId];
@@ -91,16 +94,20 @@ describe('builtin role capability contracts', () => {
             nativeIntegration: false,
           } as const;
           const rendered = renderHandoffTemplate(pair, renderOptions);
-          expect(rendered).toMatch(/\S/);
-          expect(
-            getHandoffTemplate({
-              teamId,
-              fromRole: pair.fromRole,
-              toRole: pair.toRole,
-              role,
-              ...renderOptions,
-            })
-          ).toBe(rendered);
+          const query = {
+            teamId,
+            fromRole: pair.fromRole,
+            toRole: pair.toRole,
+            role,
+            ...renderOptions,
+          };
+          if (teamId === 'trio-v2' && role === 'refine' && pair.toRole === 'coordinator') {
+            expect(rendered).toBeNull();
+            expect(getHandoffTemplate(query)).toBeNull();
+          } else {
+            expect(rendered).toMatch(/\S/);
+            expect(getHandoffTemplate(query)).toBe(rendered);
+          }
         }
       }
 
@@ -122,7 +129,7 @@ describe('builtin role capability contracts', () => {
     }
   );
 
-  test.each(['duo', 'solo', 'trio'] as const)(
+  test.each(['duo', 'solo', 'trio', 'trio-v2'] as const)(
     '%s validator rejects missing, extra, and incoherent contracts',
     (teamId) => {
       const original = contractLists[teamId]();
@@ -250,4 +257,31 @@ describe('builtin role capability contracts', () => {
       );
     }
   );
+
+  test('only the trio-v2 refine return renders an empty body', () => {
+    const empty: string[] = [];
+    for (const teamId of TEAM_PRESET_IDS) {
+      for (const pair of listHandoffTemplatePairs(teamId)) {
+        const rendered = renderHandoffTemplate(pair, { chatroomId: 'contract-test-room' });
+        if (!rendered || rendered.trim() === '') {
+          empty.push(`${teamId}:${pair.fromRole}->${pair.toRole}`);
+        }
+      }
+    }
+    expect(empty).toEqual(['trio-v2:refine->coordinator']);
+  });
+
+  test('trio-v2 validator rejects a contract that returns to a Trio role', () => {
+    const invalid = cloneContracts(listTrioV2RoleHandoffContracts());
+    const coordinator = invalid.find(({ role }) => role === 'coordinator')!;
+    coordinator.returnsTo = [...coordinator.returnsTo, 'specifier' as never];
+    coordinator.receivesFrom = [...coordinator.receivesFrom, 'specifier' as never];
+    coordinator.outboundTemplates = {
+      ...coordinator.outboundTemplates,
+      specifier: () => 'invalid',
+    };
+    expect(() => validateBuiltinTeamRoleHandoffContracts('trio-v2', invalid)).toThrow(
+      /Trio v2.*specifier/i
+    );
+  });
 });

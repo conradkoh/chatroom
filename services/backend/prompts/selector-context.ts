@@ -16,6 +16,8 @@ import type { TeamKind } from '../src/domain/entities/team-kind';
 // fallow-ignore-next-line complexity
 function detectTeamTypeByName(teamName?: string): TeamKind | null {
   const normalizedName = (teamName || '').toLowerCase();
+  // The canonical trio name contains "trio", so the longer name must win.
+  if (normalizedName.includes('trio v2') || normalizedName.includes('trio-v2')) return 'trio-v2';
   if (normalizedName.includes('solo')) return 'solo';
   if (normalizedName.includes('trio')) return 'trio';
   if (normalizedName.includes('duo')) return 'duo';
@@ -28,6 +30,15 @@ function isSoloTeamByRoles(teamRoles: string[]): boolean {
     normalizedRoles.includes('solo') &&
     !normalizedRoles.includes('planner') &&
     !normalizedRoles.includes('builder')
+  );
+}
+
+function isTrioV2TeamByRoles(teamRoles: string[]): boolean {
+  const normalizedRoles = teamRoles.map((role) => role.toLowerCase());
+  return (
+    normalizedRoles.includes('coordinator') &&
+    normalizedRoles.includes('prime') &&
+    normalizedRoles.includes('refine')
   );
 }
 
@@ -52,6 +63,7 @@ function detectTeamType(
   const byName = detectTeamTypeByName(teamName);
   if (byName) return byName;
   if (isSoloTeamByRoles(teamRoles)) return 'solo';
+  if (isTrioV2TeamByRoles(teamRoles)) return 'trio-v2';
   if (isTrioTeamByRoles(teamRoles)) return 'trio';
   if (isDuoTeamByRoles(teamRoles)) return 'duo';
   return 'unknown';

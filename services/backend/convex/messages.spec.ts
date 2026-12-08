@@ -2331,6 +2331,247 @@ describe('trio handoff graph and session policy', () => {
   });
 });
 
+describe('trio-v2 handoff graph and session policy', () => {
+  function sessionPolicyEnvelope(sessionPolicy: 'continue' | 'new'): TaskEnvelopeV1 {
+    return {
+      version: 1,
+      conversationMode: 'code',
+      sessionPolicy,
+      handoffWorkflow: { preset: 'team', phase: 'entry' },
+    };
+  }
+
+  async function createTrioV2Chatroom(sessionId: SessionId): Promise<Id<'chatroom_rooms'>> {
+    const chatroomId = await t.mutation(api.chatrooms.create, {
+      sessionId,
+      teamStructureId: 'trio-v2',
+    });
+    await joinParticipants(sessionId, chatroomId, ['coordinator', 'prime', 'refine']);
+    return chatroomId;
+  }
+
+  async function seedV2Task(
+    chatroomId: Id<'chatroom_rooms'>,
+    opts: {
+      assignedTo: string;
+      createdBy: string;
+      queuePosition: number;
+      sessionPolicy: 'continue' | 'new';
+    }
+  ): Promise<Id<'chatroom_tasks'>> {
+    return await t.run(async (ctx) => {
+      const now = Date.now();
+      return await ctx.db.insert('chatroom_tasks', {
+        chatroomId,
+        createdBy: opts.createdBy,
+        content: `${opts.assignedTo} work`,
+        status: 'in_progress',
+        createdAt: now,
+        updatedAt: now,
+        queuePosition: opts.queuePosition,
+        assignedTo: opts.assignedTo,
+        startedAt: now,
+        acknowledgedAt: now,
+        taskEnvelope: sessionPolicyEnvelope(opts.sessionPolicy),
+      });
+    });
+  }
+
+  async function handoff(
+    sessionId: SessionId,
+    chatroomId: Id<'chatroom_rooms'>,
+    senderRole: string,
+    targetRole: string
+  ) {
+    return await t.mutation(api.messages.handoff, {
+      sessionId,
+      chatroomId,
+      senderRole,
+      content: `${senderRole} to ${targetRole}`,
+      targetRole,
+    });
+  }
+
+  async function countWrites(chatroomId: Id<'chatroom_rooms'>) {
+    return {
+      messages: await t.run(async (ctx) =>
+        ctx.db
+          .query('chatroom_messages')
+          .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+          .collect()
+      ),
+      tasks: await t.run(async (ctx) =>
+        ctx.db
+          .query('chatroom_tasks')
+          .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+          .collect()
+      ),
+    };
+  }
+
+  test('coordinator→prime forces a new session from a continuing source', async () => {
+    const { sessionId } = await createTestSession('trio-v2-policy-coordinator-prime');
+    const chatroomId = await createTrioV2Chatroom(sessionId);
+    const sourceTaskId = await seedV2Task(chatroomId, {
+      assignedTo: 'coordinator',
+      createdBy: 'user',
+      queuePosition: 0,
+      sessionPolicy: 'continue',
+    });
+
+    const result = await handoff(sessionId, chatroomId, 'coordinator', 'prime');
+    expect(result.success).toBe(true);
+    const target = await t.run(async (ctx) => ctx.db.get(result.newTaskId!));
+    expect(target?.taskEnvelope?.sessionPolicy).toBe('new');
+    expect(target?.startInNewSession).toBe(true);
+    const source = await t.run(async (ctx) => ctx.db.get(sourceTaskId));
+    expect(source?.taskEnvelope).toEqual(sessionPolicyEnvelope('continue'));
+  });
+
+  test('prime→refine forces a new session from a continuing source', async () => {
+    const { sessionId } = await createTestSession('trio-v2-policy-prime-refine');
+    const chatroomId = await createTrioV2Chatroom(sessionId);
+    await seedV2Task(chatroomId, {
+      assignedTo: 'prime',
+      createdBy: 'coordinator',
+      queuePosition: 0,
+      sessionPolicy: 'continue',
+    });
+
+    const result = await handoff(sessionId, chatroomId, 'prime', 'refine');
+    expect(result.success).toBe(true);
+    const target = await t.run(async (ctx) => ctx.db.get(result.newTaskId!));
+    expect(target?.taskEnvelope?.sessionPolicy).toBe('new');
+    expect(target?.startInNewSession).toBe(true);
+  });
+
+  test('refine→coordinator continues the session from a new source', async () => {
+    const { sessionId } = await createTestSession('trio-v2-policy-refine-coordinator');
+    const chatroomId = await createTrioV2Chatroom(sessionId);
+    await seedV2Task(chatroomId, {
+      assignedTo: 'refine',
+      createdBy: 'prime',
+      queuePosition: 0,
+      sessionPolicy: 'new',
+    });
+
+    const result = await handoff(sessionId, chatroomId, 'refine', 'coordinator');
+    expect(result.success).toBe(true);
+    const target = await t.run(async (ctx) => ctx.db.get(result.newTaskId!));
+    expect(target?.taskEnvelope?.sessionPolicy).toBe('continue');
+    expect(target?.startInNewSession).toBe(false);
+  });
+
+  test('prime→coordinator continues under the wildcard rule', async () => {
+    const { sessionId } = await createTestSession('trio-v2-policy-prime-coordinator');
+    const chatroomId = await createTrioV2Chatroom(sessionId);
+    await seedV2Task(chatroomId, {
+      assignedTo: 'prime',
+      createdBy: 'coordinator',
+      queuePosition: 0,
+      sessionPolicy: 'new',
+    });
+
+    const result = await handoff(sessionId, chatroomId, 'prime', 'coordinator');
+    expect(result.success).toBe(true);
+    const target = await t.run(async (ctx) => ctx.db.get(result.newTaskId!));
+    expect(target?.taskEnvelope?.sessionPolicy).toBe('continue');
+    expect(target?.startInNewSession).toBe(false);
+  });
+
+  test('coordinator→refine forces a new session from a continuing source', async () => {
+    const { sessionId } = await createTestSession('trio-v2-policy-coordinator-refine');
+    const chatroomId = await createTrioV2Chatroom(sessionId);
+    await seedV2Task(chatroomId, {
+      assignedTo: 'coordinator',
+      createdBy: 'user',
+      queuePosition: 0,
+      sessionPolicy: 'continue',
+    });
+
+    const result = await handoff(sessionId, chatroomId, 'coordinator', 'refine');
+    expect(result.success).toBe(true);
+    const target = await t.run(async (ctx) => ctx.db.get(result.newTaskId!));
+    expect(target?.taskEnvelope?.sessionPolicy).toBe('new');
+    expect(target?.startInNewSession).toBe(true);
+  });
+
+  test('coordinator→verifier inherits the source session policy', async () => {
+    const { sessionId } = await createTestSession('trio-v2-policy-coordinator-verifier');
+    const chatroomId = await createTrioV2Chatroom(sessionId);
+    await joinParticipants(sessionId, chatroomId, ['verifier']);
+
+    await seedV2Task(chatroomId, {
+      assignedTo: 'coordinator',
+      createdBy: 'user',
+      queuePosition: 0,
+      sessionPolicy: 'continue',
+    });
+    const continued = await handoff(sessionId, chatroomId, 'coordinator', 'verifier');
+    expect(continued.success).toBe(true);
+    const continuedTask = await t.run(async (ctx) => ctx.db.get(continued.newTaskId!));
+    expect(continuedTask?.taskEnvelope?.sessionPolicy).toBe('continue');
+
+    await seedV2Task(chatroomId, {
+      assignedTo: 'coordinator',
+      createdBy: 'user',
+      queuePosition: 1,
+      sessionPolicy: 'new',
+    });
+    const fresh = await handoff(sessionId, chatroomId, 'coordinator', 'verifier');
+    expect(fresh.success).toBe(true);
+    const freshTask = await t.run(async (ctx) => ctx.db.get(fresh.newTaskId!));
+    expect(freshTask?.taskEnvelope?.sessionPolicy).toBe('new');
+  });
+
+  test.each([
+    ['trio-v2-graph-refine-prime', 'refine', 'prime', 'coordinator'],
+    ['trio-v2-graph-prime-verifier', 'prime', 'verifier', 'refine'],
+  ])('%s rejects the target before any write', async (label, sender, target, suggested) => {
+    const { sessionId } = await createTestSession(label);
+    const chatroomId = await createTrioV2Chatroom(sessionId);
+    const sourceTaskId = await seedV2Task(chatroomId, {
+      assignedTo: sender,
+      createdBy: 'coordinator',
+      queuePosition: 0,
+      sessionPolicy: 'continue',
+    });
+    const before = await countWrites(chatroomId);
+
+    const result = await handoff(sessionId, chatroomId, sender, target);
+    expect(result.success).toBe(false);
+    expect(result.error?.code).toBe('INVALID_TARGET_ROLE');
+    expect(result.error?.suggestedTargets).toContain(suggested);
+    expect(result.newTaskId == null).toBe(true);
+
+    const after = await countWrites(chatroomId);
+    expect(after.messages).toHaveLength(before.messages.length);
+    expect(after.tasks).toHaveLength(before.tasks.length);
+    const source = await t.run(async (ctx) => ctx.db.get(sourceTaskId));
+    expect(source?.taskEnvelope).toEqual(sessionPolicyEnvelope('continue'));
+  });
+
+  test('refine→coordinator writes one handoff message and one pending task', async () => {
+    const { sessionId } = await createTestSession('trio-v2-graph-refine-return');
+    const chatroomId = await createTrioV2Chatroom(sessionId);
+    const before = await countWrites(chatroomId);
+
+    const result = await handoff(sessionId, chatroomId, 'refine', 'coordinator');
+    expect(result.success).toBe(true);
+
+    const after = await countWrites(chatroomId);
+    const handoffMessages = after.messages.filter((message) => message.type === 'handoff');
+    expect(handoffMessages).toHaveLength(
+      before.messages.filter((m) => m.type === 'handoff').length + 1
+    );
+    const pending = after.tasks.filter(
+      (task) => task.assignedTo === 'coordinator' && task.status === 'pending'
+    );
+    expect(pending).toHaveLength(1);
+    expect(pending[0]?.createdBy).toBe('refine');
+  });
+});
+
 describe('deleteUserMessageOrTask and materialized counts', () => {
   test('delete by task removes task and linked user message', async () => {
     const { sessionId } = await createTestSession('del-pending-task-1');

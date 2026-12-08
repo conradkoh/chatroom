@@ -380,7 +380,7 @@ describe('resolveHandoffTemplateSelection — pair normalization and precedence'
         ),
       'UNKNOWN_TEAM'
     );
-    expect(unknownTeam.message).toBe('Unknown team "tri". Known teams: duo, solo, trio.');
+    expect(unknownTeam.message).toBe('Unknown team "tri". Known teams: duo, solo, trio, trio-v2.');
 
     const unknownFrom = expectPairError(
       () =>
@@ -620,5 +620,43 @@ describe('validateRoleHandoffContracts', () => {
     expect(() => validateRoleHandoffContracts(duplicate)).toThrow(
       /Duplicate role handoff contract/i
     );
+  });
+});
+
+describe('trio-v2 handoff graph', () => {
+  test('returns exact target lists for coordinator, work roles, and a specialist', () => {
+    expect(getEnforcedHandoffTargets('trio-v2@1', 'coordinator')).toEqual([
+      'user',
+      'prime',
+      'refine',
+      'architect',
+      'prompt-engineer',
+      'product-manager',
+      'uiux-engineer',
+      'triage',
+      'researcher',
+      'reviewer',
+      'game-asset-designer',
+      'verifier',
+    ]);
+    expect(getEnforcedHandoffTargets('trio-v2', 'prime')).toEqual(['refine', 'coordinator']);
+    expect(getEnforcedHandoffTargets('trio-v2', 'refine')).toEqual(['coordinator']);
+    expect(getEnforcedHandoffTargets('trio-v2', 'verifier')).toEqual(['coordinator']);
+  });
+
+  test('keeps the free-form return out of template rendering but not out of routing', () => {
+    expect(
+      getReplyHandoffTemplatePair(
+        { teamId: 'trio-v2', fromRole: 'refine', toRole: 'coordinator' },
+        { nativeIntegration: true }
+      )
+    ).toEqual({ teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'refine' });
+    expect(
+      renderHandoffTemplate({
+        teamId: 'trio-v2',
+        fromRole: 'refine',
+        toRole: 'coordinator',
+      })
+    ).toBeNull();
   });
 });

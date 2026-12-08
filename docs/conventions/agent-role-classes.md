@@ -22,13 +22,13 @@ field and no runtime gate: the constraint is audited, not enforced at write time
 
 <!-- role-classes:start -->
 
-| class          | roles                                                       | file edits  | document kinds                                                 |
-| -------------- | ----------------------------------------------------------- | ----------- | -------------------------------------------------------------- |
-| `coordination` | `coordinator`, `specifier`, `planner`                       | `forbidden` | `coding-standards-audit`, `note`                               |
-| `planning`     | `architect`, `product-manager`, `uiux-engineer`             | `forbidden` | `prd`, `design`, `ux-design`, `coding-standards-audit`, `note` |
-| `exploration`  | `researcher`, `triage`                                      | `forbidden` | `research`, `note`                                             |
-| `review`       | `reviewer`, `verifier`                                      | `forbidden` | `review`, `note`                                               |
-| `work`         | `builder`, `prompt-engineer`, `game-asset-designer`, `solo` | `allowed`   | `design`, `coding-standards-audit`, `note`                     |
+| class          | roles                                                                          | file edits  | document kinds                                                 |
+| -------------- | ------------------------------------------------------------------------------ | ----------- | -------------------------------------------------------------- |
+| `coordination` | `coordinator`, `specifier`, `planner`                                          | `forbidden` | `coding-standards-audit`, `note`                               |
+| `planning`     | `architect`, `product-manager`, `uiux-engineer`                                | `forbidden` | `prd`, `design`, `ux-design`, `coding-standards-audit`, `note` |
+| `exploration`  | `researcher`, `triage`                                                         | `forbidden` | `research`, `note`                                             |
+| `review`       | `reviewer`, `verifier`                                                         | `forbidden` | `review`, `note`                                               |
+| `work`         | `builder`, `game-asset-designer`, `prime`, `prompt-engineer`, `refine`, `solo` | `allowed`   | `design`, `coding-standards-audit`, `note`                     |
 
 <!-- role-classes:end -->
 

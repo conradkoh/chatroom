@@ -1,3 +1,8 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path, { join } from 'node:path';
+
 import { Command } from 'commander';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -19,6 +24,20 @@ function findCommand(parent: Command, name: string): Command {
   const found = parent.commands.find((command) => command.name() === name);
   if (!found) throw new Error(`missing command: ${name}`);
   return found;
+}
+
+/** Numbered section markers of the canonical pyramid document, in document order. */
+const PYRAMID_SECTION_MARKERS = ['## 1.', '## 2.', '## 3.', '## 4.'] as const;
+
+/**
+ * Index of each marker inside `text`, in marker order.
+ * Fails when a marker is absent: `indexOf` returns -1, which sorts to the front and
+ * would let an order comparison pass with the marker missing.
+ */
+function markerIndexes(text: string, markers: readonly string[]): number[] {
+  const indexes = markers.map((marker) => text.indexOf(marker));
+  for (const index of indexes) expect(index).toBeGreaterThan(-1);
+  return indexes;
 }
 
 describe('registerAgentCommands', () => {
@@ -60,5 +79,37 @@ describe('registerAgentCommands', () => {
     expect(subcommandNames(findCommand(root, 'messages'))).toEqual(
       expect.arrayContaining(['pages', 'download', 'send'])
     );
+  });
+
+  it('registers the static project stability pyramid command in the document group', () => {
+    expect(subcommandNames(findCommand(root, 'document'))).toEqual(
+      expect.arrayContaining(['view-template', 'view-project-stability-pyramid'])
+    );
+  });
+
+  it('prints the canonical pyramid document with exit status zero', () => {
+    const cliRoot = path.resolve(__dirname, '../../..');
+    const stdout = execFileSync(
+      'bun',
+      ['run', 'src/index.ts', 'document', 'view-project-stability-pyramid'],
+      {
+        cwd: cliRoot,
+        encoding: 'utf8',
+        env: { ...process.env, HOME: mkdtempSync(join(tmpdir(), 'pyramid-')) },
+      }
+    );
+    const canonical = readFileSync(
+      path.resolve(cliRoot, '../../docs/conventions/project-stability-pyramid.md'),
+      'utf8'
+    );
+    expect(stdout).toBe(canonical);
+    const positions = markerIndexes(stdout, PYRAMID_SECTION_MARKERS);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+  });
+
+  it('fails the section presence guard when the first section is missing', () => {
+    const withoutFirstSection = '## 2. B\n\n## 3. C\n\n## 4. D\n';
+
+    expect(() => markerIndexes(withoutFirstSection, PYRAMID_SECTION_MARKERS)).toThrow();
   });
 });

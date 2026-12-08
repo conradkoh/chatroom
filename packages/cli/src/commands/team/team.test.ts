@@ -29,6 +29,9 @@ describe('team commands', () => {
     expect(log.mock.calls.join('\n')).toContain(
       'trio — Trio (coordinator, product-manager, architect, prompt-engineer, researcher, triage, reviewer, uiux-engineer, game-asset-designer, verifier, specifier, builder) entry: coordinator'
     );
+    expect(log.mock.calls.join('\n')).toContain(
+      'trio-v2 — Trio v2 (coordinator, product-manager, architect, prompt-engineer, researcher, triage, reviewer, uiux-engineer, game-asset-designer, verifier, prime, refine) entry: coordinator'
+    );
     log.mockRestore();
   });
 
@@ -86,6 +89,22 @@ describe('team commands', () => {
         sessionId: 'session_1',
         chatroomId: 'room_1',
         teamStructureId: 'trio',
+        confirmation: 'explicit',
+      })
+    );
+    log.mockRestore();
+  });
+
+  test('sets the trio-v2 preset', async () => {
+    const d = deps();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await setTeam('room_1', 'trio-v2', d);
+    expect(d.backend.mutation).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        sessionId: 'session_1',
+        chatroomId: 'room_1',
+        teamStructureId: 'trio-v2',
         confirmation: 'explicit',
       })
     );

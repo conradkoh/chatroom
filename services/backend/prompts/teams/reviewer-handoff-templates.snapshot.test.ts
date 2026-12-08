@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
+import { getEntryPointToReviewerHandoffTemplate } from './reviewer-handoff-templates';
 import {
   listHandoffTemplatePairs,
   renderHandoffTemplate,
@@ -35,6 +36,7 @@ describe('reviewer handoff template snapshots', () => {
     expect(template).toContain('review focus');
     expect(template).toContain('### When to review');
     expect(template).toContain('a builder slice has just completed');
+    expect(template).toContain('the builder already verified with a test or command');
     expect(template).toContain('the user asks for a code review');
     expect(template).toContain('Skip review only for an edit of a few lines in one file');
     expect(template).toContain('report only');
@@ -81,5 +83,21 @@ describe('reviewer handoff template snapshots', () => {
     expect(template).toContain('`None.`');
     expect(template).toContain('do not edit files');
     expect(template).toContain('do not edit files, implement fixes');
+  });
+
+  test('an explicit work-role label replaces only the two builder phrases', () => {
+    const template = getEntryPointToReviewerHandoffTemplate(
+      { fromRole: 'coordinator', toRole: 'reviewer', teamId: 'trio-v2' },
+      { implementationRoleLabel: '`prime` or `refine`' }
+    );
+
+    expect(template).toContain(
+      'a `prime` or `refine` change has just completed and is about to be delivered'
+    );
+    expect(template).toContain('that `prime` or `refine` already verified with a test or command');
+    expect(template).not.toContain('builder slice');
+    expect(template).not.toContain('the builder already verified');
+    expect(template).toContain('### When to review');
+    expect(template).toContain('next-role="reviewer"');
   });
 });

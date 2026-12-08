@@ -83,7 +83,22 @@ describe('handoff list-templates', () => {
     printHandoffListTemplates({ from: 'planner', to: 'builder', mode: 'code', teamId: 'tri' });
 
     expect(exitSpy).toHaveBeenCalledWith(1);
-    expect(getErrorOutput()).toContain('Unknown team "tri". Known teams: duo, solo, trio.');
+    expect(getErrorOutput()).toContain(
+      'Unknown team "tri". Known teams: duo, solo, trio, trio-v2.'
+    );
+  });
+
+  it('prints the free-form notice and exits zero for the trio-v2 refine return', () => {
+    printHandoffListTemplates({ from: 'refine', to: 'coordinator', teamId: 'trio-v2' });
+
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(getLogOutput()).toContain(
+      'No handoff template for "refine" → "coordinator" in team "trio-v2".'
+    );
+    expect(getLogOutput()).toContain(
+      'Send with: chatroom handoff --chatroom-id="<chatroom-id>" --role="refine" --next-role="coordinator"'
+    );
+    expect(getErrorOutput()).toBe('');
   });
 
   it('lists the specifier pair commands for the trio team', () => {

@@ -48,6 +48,12 @@ const REPORT_CONTEXT_BY_SENDER = {
     '## Document ids',
   ],
   'game-asset-designer': ['## Summary', '## Asset manifest', '## Quality checklist results'],
+  prime: [
+    '## Summary',
+    '## Evidence',
+    '## Why implementation cannot continue',
+    '## Decision needed',
+  ],
   'product-manager': ['## Summary', '## In scope', '## Out of scope', '## Document ids'],
   'prompt-engineer': [
     '## Summary',
@@ -224,6 +230,7 @@ export const RECIPIENT_CONTEXT_EXPECTATIONS: Readonly<Record<string, RecipientCo
         'game-asset-designer': REPORT_CONTEXT_BY_SENDER['game-asset-designer'],
         'product-manager': REPORT_CONTEXT_BY_SENDER['product-manager'],
         'prompt-engineer': REPORT_CONTEXT_BY_SENDER['prompt-engineer'],
+        prime: REPORT_CONTEXT_BY_SENDER.prime,
         researcher: REPORT_CONTEXT_BY_SENDER.researcher,
         reviewer: REPORT_CONTEXT_BY_SENDER.reviewer,
         specifier: REPORT_CONTEXT_BY_SENDER.specifier,
@@ -256,6 +263,32 @@ export const RECIPIENT_CONTEXT_EXPECTATIONS: Readonly<Record<string, RecipientCo
         triage: REPORT_CONTEXT_BY_SENDER.triage,
         'uiux-engineer': REPORT_CONTEXT_BY_SENDER['uiux-engineer'],
         verifier: REPORT_CONTEXT_BY_SENDER.verifier,
+      },
+    },
+    prime: {
+      guidanceAnchors: ['validate the proposed idea', 'change range', 'refine'],
+      requiredBySender: {
+        coordinator: [
+          '## Summary',
+          '## Goal',
+          '## User requirements',
+          '## Documents',
+          '## Scope',
+          '## Acceptance criteria',
+        ],
+      },
+    },
+    refine: {
+      guidanceAnchors: [
+        'Project Stability Pyramid',
+        'folder and file structure',
+        'type system',
+        'runtime assertions',
+        'unit tests',
+      ],
+      requiredBySender: {
+        coordinator: ['## Change range', '## Findings to fix'],
+        prime: ['## Change range', '## Verification run'],
       },
     },
   };
@@ -401,6 +434,13 @@ function auditAdvertisedTargets(prompt: RenderedRolePrompt): CrossRoleViolation[
   return violations;
 }
 
+/** The one valid route whose contract getter intentionally returns `null`. */
+const FREE_FORM_HANDOFF_PAIRS = new Set(['trio-v2:refine->coordinator']);
+
+function isFreeFormPair(template: RenderedHandoffTemplate): boolean {
+  return FREE_FORM_HANDOFF_PAIRS.has(`${template.teamId}:${template.fromRole}->${template.toRole}`);
+}
+
 /** Template-side promises: the sender's brief supplies what the recipient expects. */
 function auditHandoffTemplate(
   template: RenderedHandoffTemplate,
@@ -408,6 +448,18 @@ function auditHandoffTemplate(
 ): CrossRoleViolation[] {
   if (template.toRole === CHATROOM_ROLE_USER) return [];
   const pair = `${template.teamId}: ${template.fromRole} → ${template.toRole}`;
+
+  if (isFreeFormPair(template)) {
+    return template.text.trim() === ''
+      ? []
+      : [
+          {
+            kind: 'missing-template',
+            pair,
+            message: `${pair} — the free-form route must render no template block`,
+          },
+        ];
+  }
 
   if (template.text.trim() === '') {
     return [

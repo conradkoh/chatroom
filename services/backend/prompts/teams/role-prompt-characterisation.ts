@@ -7,6 +7,7 @@
  */
 
 import { AGENT_ROLE_DEFINITIONS } from '@workspace/shared/domain/agent-role';
+import { TEAM_PRESETS, getTeamPresetId } from '@workspace/shared/domain/team-presets';
 
 import { composeInitPrompt, generateRolePrompt } from '../generator';
 
@@ -23,11 +24,24 @@ export interface CharacterisationTeam {
 /** Roles outside every preset's membership: custom-role and legacy fallbacks. */
 const FALLBACK_ROLES = ['tester', 'enhancer', 'designer', 'legacy-role'];
 
-/** Every role rendered for a team: its members, every builtin role, and the fallbacks. */
+/** Roles authored by the three legacy presets; pinned so a new preset cannot grow their snapshots. */
+const LEGACY_PRESET_ROLES = new Set([
+  ...TEAM_PRESETS.duo.roles,
+  ...TEAM_PRESETS.solo.roles,
+  ...TEAM_PRESETS.trio.roles,
+]);
+
+/**
+ * Every role rendered for a team: its members, the preset roles, and fallbacks.
+ * Legacy teams freeze the union of duo, solo and trio so a new builtin role
+ * cannot change their snapshots; trio-v2 renders the full builtin role set.
+ */
 export function rolesUnderCharacterisation(team: CharacterisationTeam): string[] {
-  return [
-    ...new Set([...team.teamRoles, ...Object.keys(AGENT_ROLE_DEFINITIONS), ...FALLBACK_ROLES]),
-  ];
+  const presetRoles =
+    getTeamPresetId(team.teamId) === 'trio-v2'
+      ? Object.keys(AGENT_ROLE_DEFINITIONS)
+      : [...LEGACY_PRESET_ROLES];
+  return [...new Set([...team.teamRoles, ...presetRoles, ...FALLBACK_ROLES])];
 }
 
 /** Per-message role prompt, as rendered by `generateRolePrompt`. */

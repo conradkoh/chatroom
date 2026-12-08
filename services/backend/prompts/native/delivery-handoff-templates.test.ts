@@ -90,7 +90,9 @@ describe('appendNativeDeliveryHandoffTemplates — pair headings in returnsTo or
 
 describe('appendNativeDeliveryHandoffTemplates — pair lookup', () => {
   test('resolves a delivered pair for a known team and role', () => {
-    expect(getDeliveredHandoffTemplatePair('duo', 'planner', 'builder')).toEqual({
+    expect(
+      getDeliveredHandoffTemplatePair({ teamId: 'duo', role: 'planner', toRole: 'builder' })
+    ).toEqual({
       teamId: 'duo',
       fromRole: 'planner',
       toRole: 'builder',
@@ -98,15 +100,31 @@ describe('appendNativeDeliveryHandoffTemplates — pair lookup', () => {
   });
 
   test('normalizes a recipient with surrounding whitespace and mixed case', () => {
-    expect(getDeliveredHandoffTemplatePair('duo', 'planner', '  Builder ')?.toRole).toBe('builder');
+    expect(
+      getDeliveredHandoffTemplatePair({ teamId: 'duo', role: 'planner', toRole: '  Builder ' })
+        ?.toRole
+    ).toBe('builder');
   });
 
   test('returns null for a recipient the role does not hand off to', () => {
-    expect(getDeliveredHandoffTemplatePair('duo', 'planner', 'enhancer')).toBeNull();
+    expect(
+      getDeliveredHandoffTemplatePair({ teamId: 'duo', role: 'planner', toRole: 'enhancer' })
+    ).toBeNull();
   });
 
   test('returns null for a custom team with no pair catalog', () => {
-    expect(getDeliveredHandoffTemplatePair('tri', 'planner', 'builder')).toBeNull();
+    expect(
+      getDeliveredHandoffTemplatePair({ teamId: 'tri', role: 'planner', toRole: 'builder' })
+    ).toBeNull();
+  });
+
+  test('treats the trio-v2 refine return as free-form and resolves a rendered pair', () => {
+    expect(
+      getDeliveredHandoffTemplatePair({ teamId: 'trio-v2', role: 'refine', toRole: 'coordinator' })
+    ).toBeNull();
+    expect(
+      getDeliveredHandoffTemplatePair({ teamId: 'trio-v2', role: 'coordinator', toRole: 'prime' })
+    ).toEqual({ teamId: 'trio-v2', fromRole: 'coordinator', toRole: 'prime' });
   });
 });
 

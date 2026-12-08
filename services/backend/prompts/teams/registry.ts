@@ -14,6 +14,9 @@ import { getSoloTeamContext } from './solo/prompts/team-context';
 import { getTrioRoleGuidanceFromContext } from './trio/prompts/fromContext';
 import { TRIO_ROLE_IDENTITY } from './trio/prompts/role-identity';
 import { getTrioTeamContext } from './trio/prompts/team-context';
+import { getTrioV2RoleGuidanceFromContext } from './trio-v2/prompts/fromContext';
+import { TRIO_V2_ROLE_IDENTITY } from './trio-v2/prompts/role-identity';
+import { getTrioV2TeamContext } from './trio-v2/prompts/team-context';
 
 /** The one architecture gate definition, re-exported for base guidance outside `teams/`. */
 export { ARCHITECTURE_GATE } from './entry-point-coordination-gates';
@@ -48,6 +51,12 @@ export const TEAM_PROMPT_MODULES = {
     roleIdentity: TRIO_ROLE_IDENTITY,
     getRoleGuidance: getTrioRoleGuidanceFromContext,
     getTeamContext: getTrioTeamContext,
+  },
+  'trio-v2': {
+    teamId: 'trio-v2',
+    roleIdentity: TRIO_V2_ROLE_IDENTITY,
+    getRoleGuidance: getTrioV2RoleGuidanceFromContext,
+    getTeamContext: getTrioV2TeamContext,
   },
 } satisfies { [T in TeamPresetId]: TeamPromptModule<T> };
 

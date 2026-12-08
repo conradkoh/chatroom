@@ -62,6 +62,7 @@ export const TEAM_STRUCTURE_IDS = {
   duo: 'duo@1',
   solo: 'solo@1',
   trio: 'trio@1',
+  'trio-v2': 'trio-v2@1',
 } as const satisfies Record<TeamPresetId, string>;
 
 export type BuiltinTeamPreset<T extends TeamPresetId> = Omit<
@@ -110,6 +111,21 @@ export const TEAM_PRESETS = {
       { from: 'coordinator', to: 'specifier', sessionPolicy: 'new' },
       { from: 'builder', to: 'specifier', sessionPolicy: 'continue' },
       { from: 'specifier', to: 'builder', sessionPolicy: 'new' },
+      { from: '*', to: 'coordinator', sessionPolicy: 'continue' },
+    ],
+  },
+  'trio-v2': {
+    structureId: TEAM_STRUCTURE_IDS['trio-v2'],
+    name: 'Trio v2',
+    description:
+      'A coordinator routes work, Prime implements it, and Refine improves it using the Project Stability Pyramid.',
+    roles: getBuiltinRolesForTeam('trio-v2'),
+    entryPoint: 'coordinator',
+    handoffGraph: 'enforced',
+    handoffSessionRules: [
+      { from: 'coordinator', to: 'prime', sessionPolicy: 'new' },
+      { from: 'coordinator', to: 'refine', sessionPolicy: 'new' },
+      { from: 'prime', to: 'refine', sessionPolicy: 'new' },
       { from: '*', to: 'coordinator', sessionPolicy: 'continue' },
     ],
   },

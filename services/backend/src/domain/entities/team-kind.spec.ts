@@ -23,7 +23,8 @@ describe('TeamKind', () => {
   });
 
   test('WELL_KNOWN_TEAM_KINDS contains expected values', () => {
-    expect(WELL_KNOWN_TEAM_KINDS).toEqual(['duo', 'solo', 'trio']);
+    expect(WELL_KNOWN_TEAM_KINDS).toEqual(['duo', 'solo', 'trio', 'trio-v2']);
+    expect(isTeamKind('trio-v2')).toBe(true);
   });
 
   test('TeamKindEnum has entries for each kind', () => {

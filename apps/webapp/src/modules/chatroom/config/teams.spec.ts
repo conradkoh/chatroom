@@ -37,5 +37,11 @@ describe('TEAMS_CONFIG canonical picker projection', () => {
     expect(TEAMS_CONFIG.teams.trio.description).toBe(
       'A coordinator, specifier, and builder — the coordinator routes all work'
     );
+    expect(TEAMS_CONFIG.teams['trio-v2'].name).toBe('Trio v2');
+    expect(TEAMS_CONFIG.teams['trio-v2'].description).toBe(
+      'A coordinator, prime, and refine — Prime implements, Refine stabilises'
+    );
+    expect(TEAMS_CONFIG.teams['trio-v2'].roles).toEqual(['coordinator', 'prime', 'refine']);
+    expect(TEAMS_CONFIG.teams['trio-v2'].entryPoint).toBe('coordinator');
   });
 });

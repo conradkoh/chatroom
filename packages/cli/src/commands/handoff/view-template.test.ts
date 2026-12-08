@@ -75,7 +75,19 @@ describe('handoff view-template', () => {
     printHandoffViewTemplate({ from: 'planner', to: 'builder', mode: 'code', teamId: 'tri' });
 
     expect(exitSpy).toHaveBeenCalledWith(1);
-    expect(getErrorOutput()).toContain('Unknown team "tri". Known teams: duo, solo, trio.');
+    expect(getErrorOutput()).toContain(
+      'Unknown team "tri". Known teams: duo, solo, trio, trio-v2.'
+    );
+  });
+
+  it('prints the free-form notice and exits zero for the trio-v2 refine return', () => {
+    printHandoffViewTemplate({ from: 'refine', to: 'coordinator', teamId: 'trio-v2' });
+
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(getLogOutput()).toBe(
+      'No handoff template for "refine" → "coordinator" in team "trio-v2".'
+    );
+    expect(getErrorOutput()).toBe('');
   });
 
   it('rejects coordinator → builder in the trio team and lists valid recipients', () => {

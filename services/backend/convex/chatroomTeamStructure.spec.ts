@@ -42,18 +42,34 @@ const expectedRoles = {
     { role: 'specifier', lifecycle: 'permanent', optional: false },
     { role: 'builder', lifecycle: 'permanent', optional: false },
   ],
+  'trio-v2': [
+    { role: 'coordinator', lifecycle: 'permanent', optional: false },
+    { role: 'product-manager', lifecycle: 'ephemeral', optional: true },
+    { role: 'architect', lifecycle: 'ephemeral', optional: true },
+    { role: 'prompt-engineer', lifecycle: 'ephemeral', optional: true },
+    { role: 'researcher', lifecycle: 'ephemeral', optional: true },
+    { role: 'triage', lifecycle: 'ephemeral', optional: true },
+    { role: 'reviewer', lifecycle: 'ephemeral', optional: true },
+    { role: 'uiux-engineer', lifecycle: 'ephemeral', optional: true },
+    { role: 'game-asset-designer', lifecycle: 'ephemeral', optional: true },
+    { role: 'verifier', lifecycle: 'ephemeral', optional: true },
+    { role: 'prime', lifecycle: 'permanent', optional: false },
+    { role: 'refine', lifecycle: 'permanent', optional: false },
+  ],
 } as const;
 
 const expectedEntryPoints = {
   duo: 'planner',
   solo: 'solo',
   trio: 'coordinator',
+  'trio-v2': 'coordinator',
 } as const;
 
 const expectedStructureIds = {
   duo: 'duo@1',
   solo: 'solo@1',
   trio: 'trio@1',
+  'trio-v2': 'trio-v2@1',
 } as const;
 
 async function createSession(id: string) {
@@ -66,7 +82,7 @@ async function createSession(id: string) {
 async function expectStructure(
   sessionId: SessionId,
   chatroomId: Id<'chatroom_rooms'>,
-  teamId: 'duo' | 'solo' | 'trio'
+  teamId: 'duo' | 'solo' | 'trio' | 'trio-v2'
 ) {
   const structure = await t.query(api.chatrooms.getTeamStructureForChatroom, {
     sessionId,
@@ -216,6 +232,42 @@ describe('active team structure assignment', () => {
     );
     expect(assignment?.teamStructureId).toBe('trio@1');
     await expectStructure(sessionId, chatroomId, 'trio');
+  });
+
+  test('creates, switches, and guards the complete trio-v2 structure', async () => {
+    const { sessionId } = await createSession('team-structure-trio-v2');
+    const chatroomId = await t.mutation(api.chatrooms.create, {
+      sessionId,
+      teamStructureId: 'trio-v2',
+    });
+
+    const assignment = await t.run(async (ctx) =>
+      ctx.db
+        .query('chatroom_activeTeamStructures')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .first()
+    );
+    expect(assignment?.teamStructureId).toBe('trio-v2@1');
+    await expectStructure(sessionId, chatroomId, 'trio-v2');
+
+    await t.mutation(api.chatrooms.updateTeam, { sessionId, chatroomId, teamStructureId: 'trio' });
+    await expectStructure(sessionId, chatroomId, 'trio');
+
+    await t.mutation(api.chatrooms.updateTeam, {
+      sessionId,
+      chatroomId,
+      teamStructureId: 'trio-v2',
+    });
+    await expectStructure(sessionId, chatroomId, 'trio-v2');
+
+    const conflict = await t.mutation(api.chatrooms.updateTeam, {
+      sessionId,
+      chatroomId,
+      teamStructureId: 'trio',
+      expectedTeam: { teamStructureId: 'trio@1', updatedAt: 0 },
+    });
+    expect(conflict.outcome).toBe('conflict');
+    await expectStructure(sessionId, chatroomId, 'trio-v2');
   });
 
   test('switching duo to trio reassigns planner and builder tasks to coordinator', async () => {

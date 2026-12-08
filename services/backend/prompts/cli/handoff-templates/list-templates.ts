@@ -12,7 +12,6 @@ import {
   resolveHandoffTemplateSelection,
 } from './index';
 import {
-  HandoffTemplatePairError,
   formatHandoffPairLabel,
   formatHandoffTemplateCommand,
   formatHandoffTemplateKey,
@@ -34,14 +33,11 @@ export function listHandoffTemplatesCommand(
 ): string {
   const cli = params.cli ?? 'chatroom';
   const { pair } = resolveHandoffTemplateSelection(params, 'list-templates');
-  const reply = getReplyHandoffTemplatePair(pair);
+  const reply = getReplyHandoffTemplatePair(pair, { nativeIntegration: true, cli });
   const template = renderHandoffTemplate(pair, {
     nativeIntegration: true,
     cli,
   });
-  if (!template) {
-    throw new HandoffTemplatePairError('UNKNOWN_PAIR', unrenderablePairMessage(pair));
-  }
 
   const sendCommand = handoffCommand({
     chatroomId: '<chatroom-id>',
@@ -57,6 +53,6 @@ export function listHandoffTemplatesCommand(
       ? `Reply pair: ${formatHandoffPairLabel(reply)} (view: ${formatHandoffTemplateCommand('view-template', reply, cli)})`
       : `Reply pair: none (\`${pair.toRole}\` replies free-form)`,
     '',
-    template,
+    template ?? unrenderablePairMessage(pair),
   ].join('\n');
 }
