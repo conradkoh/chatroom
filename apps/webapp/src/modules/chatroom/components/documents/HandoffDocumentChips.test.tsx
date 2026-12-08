@@ -138,6 +138,9 @@ describe('HandoffDocumentChips', () => {
       documentId: DOC_A,
       expectVersion: 2,
     });
+    // The viewer keeps its own staleness rule: the chip adds no second one.
+    expect(screen.getByText('Newer version exists')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'View version 2' })).toBeInTheDocument();
   });
 
   it('Escape closes the viewer and returns focus to the chip', async () => {
