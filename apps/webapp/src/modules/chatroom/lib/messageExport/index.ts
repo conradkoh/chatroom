@@ -14,7 +14,7 @@ export {
   downloadFileName,
   documentExportFilename,
 } from './downloadFormats';
-export type { DownloadFormat } from './downloadFormats';
+export type { BusyDownloadFormat, DownloadFormat } from './downloadFormats';
 export { exportFileAsDocx, exportFileAsPdf } from './fileExport';
 export { buildMessageMarkdownDownload } from './buildMessageMarkdownDownload';
 export { buildDocumentMarkdownDownload } from './buildDocumentMarkdownDownload';

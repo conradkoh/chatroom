@@ -3,6 +3,7 @@
 import { Download } from 'lucide-react';
 
 import { DOWNLOAD_FORMATS } from '../../lib/messageExport/downloadFormats';
+import type { BusyDownloadFormat, DownloadFormat } from '../../lib/messageExport/downloadFormats';
 import { PickerOptionRow, PickerScrollBody, ResponsivePickerShell } from '../picker';
 
 export const DOWNLOAD_TRIGGER_CLASSES =
@@ -19,8 +20,8 @@ export interface DownloadFormatPickerProps {
   triggerTestId?: string;
   triggerClassName?: string;
   /** The export row currently running. `null` when idle. */
-  busyAction: 'docx' | 'pdf' | null;
-  onSelect: (format: 'md' | 'docx' | 'pdf') => void;
+  busyAction: BusyDownloadFormat | null;
+  onSelect: (format: DownloadFormat) => void;
 }
 
 /**

@@ -10,7 +10,11 @@ import {
   exportMarkdownAsPdf,
   getDownloadFormat,
 } from '../../lib/messageExport';
-import type { DocumentDownloadSource } from '../../lib/messageExport';
+import type {
+  BusyDownloadFormat,
+  DocumentDownloadSource,
+  DownloadFormat,
+} from '../../lib/messageExport';
 import { DOWNLOAD_TRIGGER_CLASSES, DownloadFormatPicker } from '../download/DownloadFormatPicker';
 
 import { InlineFeedback } from '@/components/inline-feedback';
@@ -29,9 +33,6 @@ export interface DocumentDownloadMenuProps {
 }
 
 /** The export row currently running. `null` when idle. */
-type BusyAction = 'docx' | 'pdf';
-
-type DownloadFormatKey = 'md' | 'docx' | 'pdf';
 
 /**
  * The document viewer's download control. It exports the version on screen, through the
@@ -46,7 +47,7 @@ export function DocumentDownloadMenu({
   timestamp,
 }: DocumentDownloadMenuProps) {
   const [open, setOpen] = useState(false);
-  const [busyAction, setBusyAction] = useState<BusyAction | null>(null);
+  const [busyAction, setBusyAction] = useState<BusyDownloadFormat | null>(null);
   const { feedback, error: showError, clear: clearFeedback } = useFeedback();
 
   const handleMarkdown = useCallback(async () => {
@@ -109,7 +110,7 @@ export function DocumentDownloadMenu({
     }
   }, [clearFeedback, content, kind, label, showError, timestamp, version]);
 
-  const handlers: Record<DownloadFormatKey, () => Promise<void>> = {
+  const handlers: Record<DownloadFormat, () => Promise<void>> = {
     md: handleMarkdown,
     docx: handleDocx,
     pdf: handlePdf,

@@ -10,6 +10,7 @@ import {
   exportMessageAsPdf,
   getDownloadFormat,
 } from '../../lib/messageExport';
+import type { BusyDownloadFormat } from '../../lib/messageExport';
 import type { Message } from '../../types/message';
 import { DOWNLOAD_TRIGGER_CLASSES, DownloadFormatPicker } from '../download/DownloadFormatPicker';
 
@@ -22,12 +23,9 @@ interface MessageDownloadMenuProps {
   contentOverride?: string;
 }
 
-/** The export row currently running. `null` when idle. */
-type BusyAction = 'docx' | 'pdf';
-
 export function MessageDownloadMenu({ message, contentOverride }: MessageDownloadMenuProps) {
   const [open, setOpen] = useState(false);
-  const [busyAction, setBusyAction] = useState<BusyAction | null>(null);
+  const [busyAction, setBusyAction] = useState<BusyDownloadFormat | null>(null);
   const { feedback, error: showError, clear: clearFeedback } = useFeedback();
 
   const exportMessage =

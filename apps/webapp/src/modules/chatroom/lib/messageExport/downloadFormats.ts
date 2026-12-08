@@ -6,6 +6,12 @@
 
 export type DownloadFormat = 'md' | 'docx' | 'pdf';
 
+/**
+ * A format with a busy row: every exporter except the synchronous Markdown save. The menu
+ * disables all three rows while one of these runs, and shows the busy label on its own row.
+ */
+export type BusyDownloadFormat = Exclude<DownloadFormat, 'md'>;
+
 export interface DownloadFormatDefinition {
   /** Stable key used by handlers and tests. */
   format: DownloadFormat;
