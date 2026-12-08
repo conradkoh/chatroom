@@ -128,6 +128,27 @@ describe('resolveLocalDeployment', () => {
       })
     ).toEqual({});
   });
+
+  it('uses the backend loopback URL when the port is not recorded yet', () => {
+    expect(
+      resolveLocalDeployment({
+        processEnv: {},
+        backendEnvText: LOCAL_BACKEND_ENV,
+        localConfigText: undefined,
+      })
+    ).toEqual({ url: LOCAL_URL });
+  });
+
+  it('reports a local target with no URL when the backend URL is hosted', () => {
+    expect(
+      resolveLocalDeployment({
+        processEnv: {},
+        backendEnvText:
+          'CONVEX_DEPLOYMENT=local:local-chatroom\nVITE_CONVEX_URL=https://example.convex.cloud\n',
+        localConfigText: undefined,
+      })
+    ).toEqual({});
+  });
 });
 
 describe('resolveConvexUrl', () => {
@@ -155,6 +176,16 @@ describe('resolveConvexUrl', () => {
       resolveConvexUrl({
         processEnv: { NEXT_PUBLIC_CONVEX_URL: LOCAL_URL },
         webappEnvText: hostedEnv,
+        ...localDeployment,
+      })
+    ).toBe(LOCAL_URL);
+  });
+
+  it('accepts .env.local when it matches the recorded local URL exactly', () => {
+    expect(
+      resolveConvexUrl({
+        processEnv: {},
+        webappEnvText: `NEXT_PUBLIC_CONVEX_URL=${LOCAL_URL}\n`,
         ...localDeployment,
       })
     ).toBe(LOCAL_URL);

@@ -22,6 +22,14 @@ describe('isSessionMismatchError', () => {
     });
     expect(isSessionMismatchError(error)).toBe(false);
   });
+
+  it('recognises a plain error that reports the missing session', () => {
+    expect(isSessionMismatchError(new Error('Session has no user'))).toBe(true);
+  });
+
+  it('does not classify an unrelated error', () => {
+    expect(isSessionMismatchError(new Error('Could not find public function'))).toBe(false);
+  });
 });
 
 describe('sessionMismatchMessage', () => {
