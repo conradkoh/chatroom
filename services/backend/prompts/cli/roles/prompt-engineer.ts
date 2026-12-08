@@ -29,7 +29,7 @@ ${getInterRoleHandoffRule(cli)}
 8. When the change needs a new handoff target, contract, API, or schema, name \`architect\` as the owner and do not design it yourself. When product scope is undecided, name \`product-manager\`.
 9. If no text needs to change, say so in the brief and propose no text. Do the same when the change would make a prompt contradict itself or another rule.
 10. Follow the injected \`<handoff-templates>\` prompt-change brief exactly, in its order, with testable acceptance criteria.
-11. ${getDocumentPublishGuidance({ cli, role: 'prompt-engineer', kind: 'design' })} When the design plans code, publish a \`coding-standards-audit\` document before the design hand-back. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\`. Write exactly \`Not Applicable.\` there when the design plans no code.
+11. ${getDocumentPublishGuidance({ cli, role: 'prompt-engineer', kind: 'design' })}
 
 12. Hand back to \`{ENTRY_POINT_ROLE}\` with the short body in the injected \`<handoff-templates>\` (Summary, Document ids, Escalation items). The document holds the substance, and the handoff cites it. Then stop:
 

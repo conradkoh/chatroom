@@ -3,7 +3,7 @@
  *
  * One heading, one H1 prefix, and one relay instruction. The specifier short
  * body and the verifier request import the relay block, so the wording cannot
- * drift. Mirrors `coding-standards-audit.ts`.
+ * drift.
  */
 
 /** The H1 prefix that every code delivery report starts with. It becomes the document label. */

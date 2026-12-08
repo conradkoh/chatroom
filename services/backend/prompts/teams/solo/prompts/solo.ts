@@ -53,8 +53,6 @@ ${getCoreResponsibilitiesSection(SOLO_TEAM_CONFIG, { role: 'solo', teamId: 'solo
 
 ${getGroundingPublishGuidance({ cli, chatroomId, role: 'solo' })}
 
-**Coding standards audit:** When you change code, publish a \`coding-standards-audit\` document before the verifier request. Cite its \`<documentId>@<version>\` under \`## Coding standards audit\` in the verifier request. Write exactly \`Not Applicable.\` there when you changed no code.
-
 **Implementation Guidelines:**
 - For UI/UX work, request the design from the UI/UX engineer, who owns the UI/UX decisions and provides the target markup, classes, and styles.
 - For UI implementation, first write a snapshot test that renders the component with the UI/UX engineer's target markup, classes, and styles as the expected output. Run it and confirm it fails, then implement the components until it passes. Do not update the expected snapshot to accept different markup.

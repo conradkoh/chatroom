@@ -1,5 +1,4 @@
 import { cliCommand, getCliInvocation } from '../cli/command-surface';
-import { getCodingStandardsAuditCitationBlock } from '../utils/coding-standards-audit';
 import { getFileReferenceGuidanceComment } from '../utils/file-reference-guidance';
 import { getDelegationBriefIntro } from '../utils/handoff-section-guidance';
 import { VERIFICATION_KINDS, type VerificationKind } from '../utils/verification-kinds';
@@ -180,7 +179,7 @@ Cross-file types, interfaces, or patterns that apply beyond a single file. Omit 
 - or: no test seam — <reason>
 - For each named seam: write a failing test first, then make it pass (red-green). If the seam is \`no test seam\`, delete this line.
 
-${verificationFlagsSection}${getCodingStandardsAuditCitationBlock()}\n\n## What to avoid
+${verificationFlagsSection}## What to avoid
 - <anti-patterns, recurring mistakes, or scope creep for this ${unit} — be explicit>
 - Do not test private methods or mock internal collaborators. A test that breaks on refactor while behavior is unchanged is wrong.
 - Do not derive expected values by re-running the code's own formula. Take them from a known-good literal, a worked example, or the spec.

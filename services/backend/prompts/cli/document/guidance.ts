@@ -54,7 +54,6 @@ export function getDocumentBodyIntro(_kind: DocumentKind, reader = 'The entry po
 export function getDocumentHandoffBody(params: {
   kind: DocumentKind;
   summaryPrompt: string;
-  auditCitation?: string | undefined;
   /** Rendered after `## Document ids`, for example the delivery-report relay. */
   relayBlock?: string | undefined;
   /** Who the document governs for. Defaults to `the entry point`. */
@@ -73,7 +72,6 @@ export function getDocumentHandoffBody(params: {
       '## Document ids',
       `- \`<documentId>@<version>\` — \`${kind}\` — <what it governs for ${reader}>`,
       ...(params.relayBlock ? ['', params.relayBlock] : []),
-      ...(params.auditCitation ? ['', params.auditCitation] : []),
       '',
       '## Escalation items',
       "<each item that meets the escalation criteria, as it appears in the document's own question section; or `None observed.`>",

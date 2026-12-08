@@ -7,7 +7,6 @@ import {
 // fallow-ignore-file unused-type
 import { handoffCommand } from '../cli/handoff/command';
 import type { HandoffTemplateQuery } from '../cli/handoff-templates/contracts';
-import { getCodingStandardsAuditRelayBlock } from '../utils/coding-standards-audit';
 import { getDeliveryReportRelayBlock } from '../utils/delivery-report';
 
 /**
@@ -84,7 +83,7 @@ export function getEntryPointToVerifierHandoffTemplate(query: HandoffTemplateQue
   const exampleCli = getCliInvocation(undefined);
   const entryPoint = query.fromRole;
 
-  return `Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It ${VERIFIER_TEST_RULE}; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. The verifier is mainly for the coding work. ${VERIFIER_REQUEST_RULE} A no-file deliverable is a review, a research or analysis finding, a summary, or a direct answer. Read each \`coding-standards-audit\` document you cite and check the delivered output against its evidence. A missing, stale, or unverified applicable audit is insufficient evidence for \`${ACHIEVED}\`. A revised audit needs a fresh citation. List each delivery report under \`## Delivery reports\`. The verifier reads each report by id. ${getVerifierBookkeepingRule(exampleCli)}
+  return `Instructions (not part of the message): The verifier judges, from chatroom logs only, whether the user's last message was achieved. It ${VERIFIER_TEST_RULE}; list any user-requested tests under Requested test runs. Treat the claimed outcome as a claim, not as evidence. The verifier does not trust it and checks every requirement against the logs themselves. List every message id that carries the claimed work under Log message ids, so the verifier can read those messages from the logs. The verifier is mainly for the coding work. ${VERIFIER_REQUEST_RULE} A no-file deliverable is a review, a research or analysis finding, a summary, or a direct answer. List each delivery report under \`## Delivery reports\`. The verifier reads each report by id. ${getVerifierBookkeepingRule(exampleCli)}
 
 Record the evidence for each deliverable type you name before this request. Record it in a message or under \`## Delivery reports\`. List any message you quote under Log message ids:
 ${getVerifierDeliverableEvidenceList()}
@@ -93,8 +92,6 @@ The verdict returns to \`${entryPoint}\`.
 
 ## Round
 <1 or 2; for 2, cite the round-1 verdict message id>
-
-${getCodingStandardsAuditRelayBlock()}
 
 ${getDeliveryReportRelayBlock()}
 
