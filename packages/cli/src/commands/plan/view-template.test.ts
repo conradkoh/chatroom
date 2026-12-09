@@ -28,6 +28,7 @@ const offlineBackend: CliTemplateBackend = {
 };
 
 beforeEach(() => {
+  delete process.env.CHATROOM_TEMPLATE_SOURCE;
   exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
   logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
   errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -66,5 +67,32 @@ describe('printPlanViewTemplate', () => {
     expect(stdout()).toContain('CHATROOM_PLAN_END');
     expect(stderr()).toContain('Using the bundled template');
     expect(exitSpy).not.toHaveBeenCalled();
+  });
+
+  test('CHATROOM_TEMPLATE_SOURCE=bundled skips the backend and prints the bundled text', async () => {
+    process.env.CHATROOM_TEMPLATE_SOURCE = 'bundled';
+    const fetchTemplate = vi.fn(async () => ({
+      contractVersion: 1 as const,
+      status: 'none' as const,
+    }));
+
+    await printPlanViewTemplate({ backend: { fetchTemplate } });
+
+    expect(stdout()).toBe(viewPlanTemplate({ nativeIntegration: true }));
+    expect(fetchTemplate).not.toHaveBeenCalled();
+    expect(stderr()).toBe('');
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
+  test('exits 1 when the backend returns no text', async () => {
+    await printPlanViewTemplate({
+      backend: {
+        fetchTemplate: async () => ({ contractVersion: 1 as const, status: 'none' as const }),
+      },
+    });
+
+    expect(stdout()).toBe('');
+    expect(stderr()).toContain('The backend returned no plan template.');
+    expect(exitSpy).toHaveBeenCalledWith(1);
   });
 });

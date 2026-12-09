@@ -28,6 +28,7 @@ const offlineBackend: CliTemplateBackend = {
 };
 
 beforeEach(() => {
+  delete process.env.CHATROOM_TEMPLATE_SOURCE;
   exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
   logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
   errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});

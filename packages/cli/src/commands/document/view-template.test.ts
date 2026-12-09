@@ -41,6 +41,7 @@ function canonical(kind: string): string {
 }
 
 beforeEach(() => {
+  delete process.env.CHATROOM_TEMPLATE_SOURCE;
   logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
   errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -248,6 +249,21 @@ describe('printDocumentViewTemplate', () => {
     expect(stdout()).toBe('');
     expect(stderr()).toContain('Backend refused: unsupported kind.');
     expect(stderr()).not.toContain('Using the bundled template');
+  });
+
+  test('CHATROOM_TEMPLATE_SOURCE=bundled skips the backend and prints the bundled text', async () => {
+    process.env.CHATROOM_TEMPLATE_SOURCE = 'bundled';
+    const fetchTemplate = vi.fn(async () => ({
+      contractVersion: 1 as const,
+      status: 'none' as const,
+    }));
+
+    const ok = await printDocumentViewTemplate('prd', { backend: { fetchTemplate } });
+
+    expect(ok).toBe(true);
+    expect(stdout()).toBe(PRD_SKELETON);
+    expect(fetchTemplate).not.toHaveBeenCalled();
+    expect(stderr()).toBe('');
   });
 
   test('matches the canonical renderer for all eight readable kinds (CLI ↔ webapp parity)', async () => {
