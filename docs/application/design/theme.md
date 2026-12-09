@@ -45,6 +45,8 @@ Color is used sparingly and purposefully. Large visual elements (backgrounds, ba
 
 - Amber/Yellow (amber-400 / yellow-400 / amber-700)
 - Indicates: degraded performance, high resource usage, non-critical issues
+- Also indicates: a user message that started a new session. Token: `chatroom-status-warning`. Same
+  glyph (`RotateCcw`) and hue family as the composer's New Session toggle. It is not an alert.
 
 **Error/Critical**
 
