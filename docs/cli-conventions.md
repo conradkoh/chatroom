@@ -27,6 +27,10 @@ commandGroup
   });
 ```
 
+## Runtime template resolution
+
+The five template commands (`handoff view-template`, `handoff list-templates`, `document view-template`, `plan view-template`, and `grounding view-template`) call the backend first and print the latest text. They fall back to the bundled renderer when the backend is unreachable, older, or returns a malformed response. A backend `invalid` result prints the backend message and exits 1. `CHATROOM_TEMPLATE_SOURCE=bundled` forces the bundled path. The contract and the resolver live in `services/backend/prompts/cli/templates/contract.ts` and `packages/cli/src/infrastructure/templates/`.
+
 ## Option Ordering Convention
 
 Order options in this sequence for consistency:
