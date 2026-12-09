@@ -64,7 +64,7 @@ describe('createChatroomsForWorkingDirs', () => {
         sessionId,
         chatroomId: item.chatroomId,
       });
-      expect(team!.teamId).toBe('trio');
+      expect(team!.teamId).toBe('trio-v2');
 
       const roomWorkspaces = await t.query(api.workspaces.listWorkspacesForChatroom, {
         sessionId,

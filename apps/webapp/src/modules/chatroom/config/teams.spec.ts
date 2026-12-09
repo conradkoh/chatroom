@@ -1,9 +1,5 @@
 import { TEAM_PRESET_IDS } from '@workspace/shared/domain/team-kind';
-import {
-  DEFAULT_TEAM_PRESET_ID,
-  getPermanentRolesForPreset,
-  TEAM_PRESETS,
-} from '@workspace/shared/domain/team-presets';
+import { getPermanentRolesForPreset, TEAM_PRESETS } from '@workspace/shared/domain/team-presets';
 import { describe, expect, test } from 'vitest';
 
 import { TEAMS_CONFIG } from './teams';
@@ -11,7 +7,7 @@ import { TEAMS_CONFIG } from './teams';
 describe('TEAMS_CONFIG canonical picker projection', () => {
   test('includes each shared preset in canonical order with its name and entry point', () => {
     expect(Object.keys(TEAMS_CONFIG.teams)).toEqual(TEAM_PRESET_IDS);
-    expect(TEAMS_CONFIG.defaultTeam).toBe(DEFAULT_TEAM_PRESET_ID);
+    expect(TEAMS_CONFIG.defaultTeam).toBe('trio-v2');
     for (const teamId of TEAM_PRESET_IDS) {
       expect(TEAMS_CONFIG.teams[teamId]).toMatchObject({
         name: TEAM_PRESETS[teamId].name,

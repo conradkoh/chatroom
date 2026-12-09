@@ -35,6 +35,15 @@ describe('team commands', () => {
     log.mockRestore();
   });
 
+  test('prints the default preset first', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await listTeamPresets();
+    const lines = log.mock.calls.map(([line]) => String(line));
+    const printedIds = lines.slice(1).map((line) => line.split(' — ')[0]?.trim());
+    expect(printedIds).toEqual(['trio-v2', 'duo', 'solo', 'trio']);
+    log.mockRestore();
+  });
+
   test('lists every canonical role and entry point for each preset', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     await listTeamPresets();

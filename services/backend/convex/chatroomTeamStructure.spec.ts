@@ -118,7 +118,7 @@ describe('active team structure assignment', () => {
     await expectStructure(sessionId, chatroomId, 'duo');
   });
 
-  test('defaults a chatroom created without a team to the Trio structure', async () => {
+  test('defaults a chatroom created without a team to the Trio v2 structure', async () => {
     const { sessionId } = await createSession('team-structure-default');
     const chatroomId = await t.mutation(api.chatrooms.create, { sessionId });
 
@@ -128,8 +128,8 @@ describe('active team structure assignment', () => {
         .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
         .first()
     );
-    expect(assignment?.teamStructureId).toBe('trio@1');
-    await expectStructure(sessionId, chatroomId, 'trio');
+    expect(assignment?.teamStructureId).toBe('trio-v2@1');
+    await expectStructure(sessionId, chatroomId, 'trio-v2');
   });
 
   test('switches to Solo, repeats that assignment, and ignores stale legacy role fields', async () => {

@@ -62,7 +62,7 @@ describe('team presets', () => {
       ],
       entryPoint: 'coordinator',
     });
-    expect(DEFAULT_TEAM_PRESET_ID).toBe('trio');
+    expect(DEFAULT_TEAM_PRESET_ID).toBe('trio-v2');
   });
 
   test('lists and resolves known preset IDs', () => {

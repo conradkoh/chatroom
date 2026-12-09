@@ -154,7 +154,7 @@ describe('team presets', () => {
         'refine',
       ],
     });
-    expect(DEFAULT_TEAM_PRESET_ID).toBe('trio');
+    expect(DEFAULT_TEAM_PRESET_ID).toBe('trio-v2');
     expect(PRESET_IDS).toBe(TEAM_PRESET_IDS);
     expect(TEAM_STRUCTURE_IDS).toEqual({
       duo: 'duo@1',

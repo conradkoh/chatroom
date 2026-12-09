@@ -265,7 +265,7 @@ describe('NewChatroomWizard existing-folder path', () => {
     await waitFor(() => expect(screen.getByTestId('agents-step')).toBeTruthy());
     expect(mocks.createWithWorkspace).toHaveBeenCalledTimes(1);
     expect(mocks.createWithWorkspace).toHaveBeenCalledWith({
-      teamStructureId: 'trio',
+      teamStructureId: 'trio-v2',
       machineId: 'machine-a',
       workingDir: FOLDER,
     });
