@@ -15,12 +15,16 @@ const renderers: [string, (role: string) => string][] = [
 ];
 
 describe.each(renderers)('compaction recovery %s', (_name, render) => {
-  test('reloads the prompt and downloads the latest page', () => {
+  test('reloads the prompt and lists the conversation sessions', () => {
     const output = render('verifier');
 
     expect(output).toContain('get-system-prompt');
-    expect(output).toContain('chatroom messages download --chatroom-id="chat-1" --role="verifier"');
-    expect(output.toLowerCase()).toContain('latest page');
+    expect(output).toContain('chatroom messages sessions --chatroom-id="chat-1" --role="verifier"');
+    expect(output).toContain(
+      'chatroom messages download --chatroom-id="chat-1" --role="verifier" --session-id="<session-id>"'
+    );
+    expect(output.toLowerCase()).toContain('conversation session');
+    expect(output).not.toContain('latest page');
     expect(output).not.toMatch(CONTEXT_REFERENCE);
   });
 
@@ -31,11 +35,14 @@ describe.each(renderers)('compaction recovery %s', (_name, render) => {
     expect(output.match(/chatroom messages download/g)).toHaveLength(1);
   });
 
-  test('recovers a non-verifier role through the latest page, not context read', () => {
+  test('recovers a non-verifier role through the conversation session, not context read', () => {
     const output = render('builder');
 
     expect(output).toContain('get-system-prompt');
-    expect(output).toContain('chatroom messages download --chatroom-id="chat-1" --role="builder"');
+    expect(output).toContain('chatroom messages sessions --chatroom-id="chat-1" --role="builder"');
+    expect(output).toContain(
+      'chatroom messages download --chatroom-id="chat-1" --role="builder" --session-id="<session-id>"'
+    );
     expect(output).not.toContain('context read');
   });
 
@@ -45,6 +52,15 @@ describe.each(renderers)('compaction recovery %s', (_name, render) => {
 });
 
 describe('compaction recovery note', () => {
+  test('lists the conversation sessions and downloads the one that holds the subject', () => {
+    expect(getCompactionRecoveryNote({ ...PARAMS, role: 'verifier' })).toContain(
+      'list the conversation sessions and download the one that holds your verification request'
+    );
+    expect(getCompactionRecoveryNote({ ...PARAMS, role: 'builder' })).toContain(
+      'list the conversation sessions and download the one that holds your current task'
+    );
+  });
+
   test('names the verification request as the subject for the verifier', () => {
     expect(getCompactionRecoveryNote({ ...PARAMS, role: 'verifier' })).toContain(
       'your verification request'

@@ -185,7 +185,7 @@ describe('trio handoff template snapshots', () => {
     expect(body).toContain('omit this section entirely when the task has no plan');
     expect(body).toContain('Precedence is by kind, never by prose');
     expect(body).not.toContain('## Inputs from specialists');
-    expect(body).toContain('chatroom messages pages');
+    expect(body).toContain('chatroom messages sessions');
     expect(body).toContain('## Rework findings (prior delivery)');
     expect(body).toContain(
       'message id of the specifier, reviewer, or verifier report and the blocking findings to fix (paste each with file and line where known); or `None.`'

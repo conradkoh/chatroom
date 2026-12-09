@@ -469,47 +469,99 @@ chatroom handoff --chatroom-id="audit" --role="architect" --next-role="triage"
     }
   });
 
-  test('every entry point reads the current context and the verifier request identifies the user message', () => {
+  test('every entry point and the verifier read history by conversation session', () => {
     const input = collectedInput();
-    const entryPoints = PROMPT_ENGINEER_ENTRY_ROUTES;
 
-    for (const { teamId, entryRole } of entryPoints) {
-      const label = `${teamId}: ${entryRole}`;
+    const renderedRolePrompt = (teamId: string, role: string): string => {
       const prompt = input.rolePrompts.find(
-        (candidate) => candidate.teamId === teamId && candidate.role === entryRole
+        (candidate) => candidate.teamId === teamId && candidate.role === role
       );
-      expect(prompt, label).toBeDefined();
-      const text = prompt?.text ?? '';
+      expect(prompt, `${teamId}: ${role}`).toBeDefined();
+      return prompt?.text ?? '';
+    };
+
+    const FORBIDDEN_PAGE_HISTORY = [
+      'messages pages',
+      '--page-id',
+      'select the start page',
+      'chatroom start',
+    ] as const;
+
+    for (const prompt of input.rolePrompts) {
+      const label = `${prompt.teamId}: ${prompt.role}`;
+      expect(prompt.text, label).toContain('**Conversation session:**');
+      expect(prompt.text.match(/\*\*Conversation session:\*\*/g), label).toHaveLength(1);
+      expect(prompt.text, label).toContain(
+        'A conversation session is chatroom history; it is not the harness `session`.'
+      );
+      expect(prompt.text, label).toContain('messages sessions');
+      expect(prompt.text, label).toMatch(/messages download .*--session-id="<session-id>"/);
+      for (const forbidden of FORBIDDEN_PAGE_HISTORY) {
+        expect(prompt.text, label).not.toContain(forbidden);
+      }
+    }
+
+    for (const { teamId, entryRole } of PROMPT_ENGINEER_ENTRY_ROUTES) {
+      const label = `${teamId}: ${entryRole}`;
+      const text = renderedRolePrompt(teamId, entryRole);
+      expect(text, label).toContain('messages sessions');
+      expect(text, label).toContain('messages download');
+      expect(text, label).toContain("find the session that holds the user's request");
+      expect(text, label).toContain('new-session="true"');
       expect(text.split('new-session="false"').length - 1, label).toBe(1);
       expect(text, label).not.toContain("The **latest page** is the user's current request");
-      expect(text, label).toContain('select the start page of the current context');
       expect(text, label).not.toContain("If the user's last message was terse");
+      for (const forbidden of FORBIDDEN_PAGE_HISTORY) {
+        expect(text, label).not.toContain(forbidden);
+      }
 
       const template = renderedTemplateText(input, teamId, entryRole, 'verifier');
       expect(template, `${label} → verifier`).toContain('## User message id');
       expect(template, `${label} → verifier`).toContain("whether the user's request was achieved");
+      expect(template, `${label} → verifier`).not.toContain('messages pages');
     }
 
     for (const teamId of ['duo', 'solo', 'trio', 'trio-v2'] as const) {
       const label = `${teamId}: verifier`;
-      const verifier = input.rolePrompts.find(
-        (candidate) => candidate.teamId === teamId && candidate.role === 'verifier'
-      );
-      expect(verifier, label).toBeDefined();
-      const text = verifier?.text ?? '';
+      const text = renderedRolePrompt(teamId, 'verifier');
       for (const anchor of [
-        'the row with that id',
-        '[new-session]',
-        'Name the marker id',
+        'messages sessions',
+        'the session that contains the message',
+        'Name the session id',
+        'Do not mark a requirement',
+        'outside the latest session',
+        'no New Session marker exists',
         '## Objective',
         '## Scope and limits',
-        'Do not mark a requirement',
       ]) {
         expect(text, label).toContain(anchor);
+      }
+      expect(text, label).not.toContain('marker: none');
+      expect(text, label).not.toContain('first page');
+      for (const forbidden of FORBIDDEN_PAGE_HISTORY) {
+        expect(text, label).not.toContain(forbidden);
       }
       expect(text, label).toContain("whether the user's request was achieved");
       expect(text, label).not.toContain("whether the user's last message was achieved");
       expect(text, label).not.toContain('For terse follow-ups');
+    }
+
+    for (const teamId of ['trio', 'trio-v2'] as const) {
+      for (const prompt of input.rolePrompts.filter((candidate) => candidate.teamId === teamId)) {
+        expect(prompt.text, `${teamId}: ${prompt.role}`).toContain('messages sessions');
+        expect(prompt.text, `${teamId}: ${prompt.role}`).not.toContain('--page-id');
+      }
+
+      const historyPointerTemplates = input.templates.filter(
+        (template) => template.teamId === teamId && template.text.includes('## History pointers')
+      );
+      expect(historyPointerTemplates.length, teamId).toBeGreaterThan(0);
+      for (const template of historyPointerTemplates) {
+        const label = `${teamId}: ${template.fromRole} → ${template.toRole}`;
+        expect(template.text, label).toMatch(/session ids?/);
+        expect(template.text, label).not.toContain('page ids');
+        expect(template.text, label).not.toContain('--page-id');
+      }
     }
   });
 

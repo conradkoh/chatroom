@@ -334,7 +334,7 @@ Precedence is by kind, never by prose: user message > \`prd\` > plan > \`design\
 <commit, branch, push, and PR expectations from the user; or \`None stated.\`>
 
 ## History pointers
-<message ids or a \`--page-id\` Prime must download (page ids come from \`chatroom messages pages\`); or \`None.\`>
+<message ids or a session id Prime must download (session ids come from \`chatroom messages sessions\`); or \`None.\`>
 \`\`\`
 
 ### Grounding reference
@@ -454,7 +454,7 @@ Precedence is by kind, never by prose: user message > \`prd\` > plan > \`design\
 <the local checks Refine must run; or \`Run the checks the change range already names.\`>
 
 ## History pointers
-<message ids or a \`--page-id\` Refine must download; or \`None.\`>
+<message ids or a session id Refine must download; or \`None.\`>
 \`\`\`
 
 ### Grounding reference
@@ -647,7 +647,7 @@ Relay each delivery report citation you received as \`<documentId>@<version> —
 <code | docs | review | research | asset; comma-separated when the work produced more than one>
 
 ## User message id
-<id of the user's last message: the origin message id of the user task, or from the \`[latest]\` row of \`chatroom messages pages\`>
+<id of the user's last message: the origin message id of the user task>
 
 ## Log message ids
 <one per line as \`<message id> — <sender role> — <what it shows>\`: every message that carries the claimed work, in order: builder and specialist handoff messages, the reviewer report, and the evidence messages for each deliverable type; or exactly \`None beyond the user message.\`>

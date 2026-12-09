@@ -70,19 +70,23 @@ describe('verifier guidance snapshots', () => {
     expect(guidance).not.toContain('I confirm that I read the current chatroom task context');
   });
 
-  test('names the no-marker fallback and reports the range read', () => {
+  test('names the session recovery, the no-marker gap and the range read', () => {
     const guidance = getVerifierGuidance({
       nativeIntegration: false,
       recipientRole: 'planner',
       cli: 'chatroom',
     });
 
-    expect(guidance).toContain(
-      'When no `[new-session]` row exists, start at the first page and write `marker: none`.'
-    );
-    expect(guidance).toContain('or at the first page when there is no marker');
-    expect(guidance).toContain('report the range you read');
-    expect(guidance).toContain('Name the marker id, or `marker: none`');
+    expect(guidance).toContain('messages sessions');
+    expect(guidance).toContain('the session that contains the message');
+    expect(guidance).toContain('no New Session marker exists');
+    expect(guidance).toContain('Name the session id');
+    expect(guidance).toContain('Do not mark a requirement');
+    expect(guidance).toContain('outside the latest session');
+    expect(guidance).not.toContain('marker: none');
+    expect(guidance).not.toContain('first page');
+    expect(guidance).not.toContain('messages pages');
+    expect(guidance).not.toContain('--page-id');
     expect(guidance).not.toContain('report the mismatch');
   });
 
