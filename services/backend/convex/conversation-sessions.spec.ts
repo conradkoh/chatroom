@@ -176,6 +176,16 @@ describe('listSessions', () => {
 
     expect(result.sessions.map((session) => session.sessionId)).toEqual([m1, m2]);
     expect(result.sessions.map((session) => session.messageCount)).toEqual([3, 1]);
+
+    const negative = await t.query(api.conversation.listSessions, {
+      sessionId,
+      chatroomId,
+      before: -5,
+      after: -1,
+    });
+    expect(negative.sessions.map((session) => session.sessionId)).toEqual([m2]);
+    expect(negative.prevSessionId).toBe(m1);
+    expect(negative.nextSessionId).toBeNull();
   });
 
   test('rejects a selected id that is not a marker in this chatroom', async () => {
