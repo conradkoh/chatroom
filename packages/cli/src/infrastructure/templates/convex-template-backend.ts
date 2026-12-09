@@ -28,10 +28,7 @@ export function createConvexTemplateBackend(): CliTemplateBackend {
       // generated Convex args omit explicit `undefined`. Both describe the same
       // runtime shape, so narrow at this one boundary.
       const args = request as FunctionArgs<typeof api.prompts.templates.getCliTemplate>;
-      return (await client.query(
-        api.prompts.templates.getCliTemplate,
-        args
-      )) as CliTemplateResponse;
+      return await client.query(api.prompts.templates.getCliTemplate, args);
     },
   };
 }
