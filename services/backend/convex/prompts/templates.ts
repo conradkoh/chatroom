@@ -1,10 +1,11 @@
 /**
  * Public query that renders one CLI template on the running backend.
  *
- * The five static CLI template commands call this query first. The CLI keeps
- * its bundled renderer as the offline fallback. This module is the only
- * dispatch between the wire contract and the existing pure renderers, so the
- * backend remains the single source of template text.
+ * The five static CLI template commands call this query first, and so do
+ * `chatroom init` and `chatroom get-next-task`. The CLI keeps its bundled
+ * renderer as the offline fallback. This module is the only dispatch between
+ * the wire contract and the existing pure renderers, so the backend remains the
+ * single source of template text.
  *
  * Constraints:
  * - Read-only and public: no session argument, no chatroom row, no writes.
@@ -14,10 +15,12 @@
 import { v } from 'convex/values';
 
 import { viewDocumentTemplate } from '../../prompts/cli/document/view-template';
+import { getNextTaskGuidance, getNextTaskReminder } from '../../prompts/cli/get-next-task/reminder';
 import { viewGroundingTemplate } from '../../prompts/cli/grounding/view-template';
 import { viewHandoffTemplate } from '../../prompts/cli/handoff/view-template';
 import { listHandoffTemplatesCommand } from '../../prompts/cli/handoff-templates/list-templates';
 import { HandoffTemplatePairError } from '../../prompts/cli/handoff-templates/pair';
+import { getInitSection6Template } from '../../prompts/cli/init/section6-template';
 import { viewPlanTemplate } from '../../prompts/cli/plan/view-template';
 import {
   CLI_TEMPLATE_CONTRACT_VERSION,
@@ -84,6 +87,9 @@ const CLI_TEMPLATE_RENDERERS: Record<
       })
     ),
   'grounding.view-template': () => ok(viewGroundingTemplate()),
+  'init.integration-section': () => ok(getInitSection6Template()),
+  'get-next-task.guidance': () => ok(getNextTaskGuidance()),
+  'get-next-task.reminder': () => ok(getNextTaskReminder()),
 };
 
 /** Resolve one CLI template by id. Every selector comes from the caller; no chatroom data is read. */

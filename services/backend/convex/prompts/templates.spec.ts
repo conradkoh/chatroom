@@ -10,6 +10,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { viewDocumentTemplate } from '../../prompts/cli/document/view-template';
+import { getNextTaskGuidance, getNextTaskReminder } from '../../prompts/cli/get-next-task/reminder';
 import { viewGroundingTemplate } from '../../prompts/cli/grounding/view-template';
 import { viewHandoffTemplate } from '../../prompts/cli/handoff/view-template';
 import { listHandoffTemplatesCommand } from '../../prompts/cli/handoff-templates/list-templates';
@@ -17,6 +18,7 @@ import {
   unknownTeamMessage,
   unrenderablePairMessage,
 } from '../../prompts/cli/handoff-templates/pair';
+import { getInitSection6Template } from '../../prompts/cli/init/section6-template';
 import { viewPlanTemplate } from '../../prompts/cli/plan/view-template';
 import { t } from '../../test.setup';
 import { api } from '../_generated/api';
@@ -93,6 +95,42 @@ describe('prompts.templates.getCliTemplate', () => {
       contractVersion: 1,
       status: 'ok',
       text: viewGroundingTemplate(),
+    });
+  });
+
+  test('renders init.integration-section with the canonical text', async () => {
+    const result = await t.query(api.prompts.templates.getCliTemplate, {
+      id: 'init.integration-section',
+    });
+
+    expect(result).toEqual({
+      contractVersion: 1,
+      status: 'ok',
+      text: getInitSection6Template(),
+    });
+  });
+
+  test('renders get-next-task.guidance with the direct renderer text', async () => {
+    const result = await t.query(api.prompts.templates.getCliTemplate, {
+      id: 'get-next-task.guidance',
+    });
+
+    expect(result).toEqual({
+      contractVersion: 1,
+      status: 'ok',
+      text: getNextTaskGuidance(),
+    });
+  });
+
+  test('renders get-next-task.reminder with the direct renderer text', async () => {
+    const result = await t.query(api.prompts.templates.getCliTemplate, {
+      id: 'get-next-task.reminder',
+    });
+
+    expect(result).toEqual({
+      contractVersion: 1,
+      status: 'ok',
+      text: getNextTaskReminder(),
     });
   });
 

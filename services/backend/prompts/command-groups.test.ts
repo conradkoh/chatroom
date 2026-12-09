@@ -17,6 +17,13 @@ import { AGENT_COMMAND_GROUPS } from './cli/command-surface';
 const PROMPTS_DIR = dirname(fileURLToPath(import.meta.url));
 const SKILLS_DIR = join(PROMPTS_DIR, '../src/domain/usecase/skills/modules');
 
+/**
+ * Files whose bytes are the canonical user-facing document, not an emitted
+ * prompt. The `chatroom init` section documents literal commands on purpose,
+ * and it must stay byte-identical to what the CLI writes into AGENTS.md.
+ */
+const VERBATIM_DOCUMENTS = new Set([join('cli', 'init', 'section6-template.ts')]);
+
 const GROUP_ALTERNATION = AGENT_COMMAND_GROUPS.join('|');
 
 /** Subcommands that follow a group in a real command (no-flag commands included). */
@@ -59,7 +66,9 @@ function listSourceFiles(dir: string): string[] {
 }
 
 describe('command-group sweep — every emission goes through cliCommand', () => {
-  const files = [...listSourceFiles(PROMPTS_DIR), ...listSourceFiles(SKILLS_DIR)];
+  const files = [...listSourceFiles(PROMPTS_DIR), ...listSourceFiles(SKILLS_DIR)].filter(
+    (file) => !VERBATIM_DOCUMENTS.has(relative(PROMPTS_DIR, file))
+  );
 
   test('no source line emits a command outside cliCommand', () => {
     const offenders: string[] = [];

@@ -13,13 +13,16 @@
 /** Version of the request/response shape; the CLI ignores it today. */
 export const CLI_TEMPLATE_CONTRACT_VERSION = 1 as const;
 
-/** Templates a CLI may request by id. */
+/** Prompt text a CLI may request by id. */
 export const CLI_TEMPLATE_IDS = [
   'handoff.view-template',
   'handoff.list-templates',
   'document.view-template',
   'plan.view-template',
   'grounding.view-template',
+  'init.integration-section',
+  'get-next-task.guidance',
+  'get-next-task.reminder',
 ] as const;
 
 export type CliTemplateId = (typeof CLI_TEMPLATE_IDS)[number];
