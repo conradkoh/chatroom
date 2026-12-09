@@ -87,6 +87,8 @@ describe('verifier guidance snapshots', () => {
     expect(guidance).not.toContain('first page');
     expect(guidance).not.toContain('messages pages');
     expect(guidance).not.toContain('--page-id');
+    expect(guidance).not.toContain('download again from that id');
+    expect(guidance).toContain('download the previous sessions until you find it');
     expect(guidance).not.toContain('report the mismatch');
   });
 
