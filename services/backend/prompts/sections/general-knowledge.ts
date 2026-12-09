@@ -6,7 +6,7 @@ import { roleGuidanceCommand } from '../cli/role-guidance/command';
 import type { ActivatedSkillSnapshot } from '../types/init-prompt';
 import type { PromptSection } from '../types/sections';
 import { createSection } from '../types/sections';
-import { messagesDownloadCommand, messagesPagesCommand } from '../utils/proof-of-verification';
+import { messagesDownloadCommand, messagesSessionsCommand } from '../utils/proof-of-verification';
 
 export interface GeneralKnowledgeParams {
   chatroomId: string;
@@ -20,8 +20,8 @@ export interface GeneralKnowledgeParams {
 export function getGeneralCommandsReferenceContent(params: GeneralKnowledgeParams): string {
   const { chatroomId, role, cli } = params;
   return `### Reference commands
-- Download message history: \`${messagesDownloadCommand({ chatroomId, role, cli })}\`
-- List pages: \`${messagesPagesCommand({ chatroomId, role, cli })}\`
+- List conversation sessions: \`${messagesSessionsCommand({ chatroomId, role, cli })}\`
+- Download a conversation session: \`${messagesDownloadCommand({ chatroomId, role, cli, sessionId: '<session-id>' })}\`
 - Git log: \`git log --oneline -10\`
 - View the coding standards audit template: \`${cliCommand(cli, 'document', 'view-template --kind coding-standards-audit')}\`
 
@@ -29,7 +29,7 @@ export function getGeneralCommandsReferenceContent(params: GeneralKnowledgeParam
 - Reload system prompt: \`${cliCommand(cli, 'get-system-prompt', `--chatroom-id="${chatroomId}" --role="${role}"`)}\`
 - Reload role guidance: \`${roleGuidanceCommand({ chatroomId, role, cli })}\`
 
-**History retrieval:** Run \`${messagesPagesCommand({ chatroomId, role, cli })}\` and \`${messagesDownloadCommand({ chatroomId, role, cli })}\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.`;
+**History retrieval:** Run \`${messagesSessionsCommand({ chatroomId, role, cli })}\`, then download the session you need with \`${messagesDownloadCommand({ chatroomId, role, cli, sessionId: '<session-id>' })}\` (required for cross-task summaries). Use the absolute path printed by the CLI.`;
 }
 export function getGeneralKnowledgeSections(
   params: GeneralKnowledgeParams,

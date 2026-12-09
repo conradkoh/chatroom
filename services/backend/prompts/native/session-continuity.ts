@@ -63,7 +63,7 @@ export function getHandoffTurnEndGuidance(nextRole: string, nativeIntegration = 
   } else {
     lines.push(
       `When you are waiting for \`${nextRole}\`'s handback: do not poll \`messages download\`; ${delivery}.`,
-      'When you need the history of how this task was done: `messages download` is the correct tool.'
+      'When you need the history of how this task was done: run `messages sessions`, then download the session with `messages download --session-id=<session-id>`.'
     );
   }
 

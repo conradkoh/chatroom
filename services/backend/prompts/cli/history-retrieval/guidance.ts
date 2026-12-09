@@ -1,4 +1,7 @@
-import { messagesDownloadCommand, messagesPagesCommand } from '../../utils/proof-of-verification';
+import {
+  messagesDownloadCommand,
+  messagesSessionsCommand,
+} from '../../utils/proof-of-verification';
 
 export interface HistoryRetrievalGuidanceParams {
   chatroomId?: string | undefined;
@@ -8,45 +11,39 @@ export interface HistoryRetrievalGuidanceParams {
 
 export function getHistoryRetrievalGuidance(params: HistoryRetrievalGuidanceParams): string {
   const { chatroomId, role, cli } = params;
-  const pagesCmd = messagesPagesCommand({ chatroomId, role, cli });
-  const latestCmd = messagesDownloadCommand({ chatroomId, role, cli });
-  const earlierCmd = messagesDownloadCommand({ chatroomId, role, cli, before: 1 });
-  const selectedCmd = messagesDownloadCommand({
+  const sessionsCmd = messagesSessionsCommand({ chatroomId, role, cli });
+  const downloadCmd = messagesDownloadCommand({
     chatroomId,
     role,
     cli,
-    pageId: '<page-id>',
-    after: 1,
+    sessionId: '<session-id>',
   });
   return `### History Retrieval
 
-**Pages:** a page is one user message and everything after it, up to the next user message. Its id is that user message's id.
+**Conversation session:** the chatroom history span for one New Session marker. It starts at the marker, inclusive, and ends just before the next marker. The latest session ends at the chatroom end. The session id is the marker message id. A conversation session is chatroom history; it is not the harness \`session\`.
 
-**New Session marker:** the composer New Session toggle marks one user message as a New Session marker. \`messages pages\` shows \`[new-session]\` on its page. \`messages download\` records \`startsNewSession: true\` in \`manifest.json\` and \` | new-session\` in the linear header. The marker changes only the messages you read; it does not change the harness \`session\`.
+**New Session marker:** the composer New Session toggle marks one user message as a New Session marker. The marker message id is the session id. \`messages download\` writes \`startsNewSession\` in \`manifest.json\` and \` | new-session\` in the marker file header.
 
-**Current context:** the span from the most recent New Session marker at or before the user's message, through that message and the later work. When there is no marker, the current context starts at the chatroom start. The latest page alone is not the whole request.
+**Reading history:**
+- Run \`${sessionsCmd}\` first. It lists conversation sessions with ids, start times, previews and message counts.
+- Run \`${downloadCmd}\` to download one whole session. **Always use for history summaries** that span more than the available context.
 
 **Reading a user message:**
-- When the delivered \`<task>\` says \`new-session="false"\`, read the current context before you respond.
-- When it says \`new-session="true"\`, start at that message and read earlier messages only when the message cites them.
-- When a tool cannot return the whole span, read as far back as it returns, then name the boundary you reached.
+- When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
+- When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
-**When to use which source:**
-- \`${pagesCmd}\` — list recent pages with ids, start times and previews. Use it to find an earlier request.
-- \`${latestCmd}\` — download the latest page to disk. **Always use for history summaries** that span more than the available context.
+**Session list window:** \`--session-id=<id>\` centres the list on one session. \`--before=<n>\` and \`--after=<n>\` add n earlier or later conversation sessions.
 
 **If sources disagree:** \`messages download\` is authoritative for message content.
 
-**Navigating pages:** \`--before=<n>\` adds n earlier pages and \`--after=<n>\` adds n later pages. \`--page-id=<id>\` starts from a page you picked in the \`messages pages\` output (default: latest; a \`[new-session]\` row starts the current context). Example: \`${selectedCmd}\` adds the page after it.
+**Truncation:** if output shows \`truncated=true\`, re-run with the \`--max-messages\` value the hint prints. A truncated session is not complete.
 
-**Truncation:** if output shows \`truncated=true\`, re-run with the \`--max-messages\` value the hint prints.
-
-**After download:** Use the **absolute path printed by the CLI** (paths are relative to your working directory, which may not be the repo root).
+**After download:** Use the **absolute path printed by the CLI** (paths are relative to your working directory, which may not be the repo root). \`manifest.json\` names the session range, the marker and the messages.
 
 \`\`\`bash
-${pagesCmd}
-${latestCmd}
-${earlierCmd}
+${sessionsCmd}
+${downloadCmd}
 # Then use the path printed in output:
 ls "<printed-path>/"
 cat "<printed-path>/manifest.json"
