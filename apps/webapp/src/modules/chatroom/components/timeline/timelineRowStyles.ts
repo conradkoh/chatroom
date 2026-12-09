@@ -192,11 +192,11 @@ export const TIMELINE_HANDOFF_META_TIME_ROW =
   'flex h-5 items-center justify-end gap-2 whitespace-nowrap max-sm:h-4 max-sm:max-w-full';
 
 /**
- * Collapsed-row attachment chips. 38px (2.375rem) = 16px bar padding (px-4) + 14px
- * icon + 8px gap-2, so the chips line up with the preview text. The cluster heads the row below `sm`;
+ * Collapsed-row attachment chips. 16px (`pl-4`) = the bar's `px-4`, so the chips line up with
+ * the preview text. The cluster heads the row below `sm`;
  * see TIMELINE_HANDOFF_CHIPS_ROW for the order.
  */
-export const TIMELINE_HANDOFF_CHIPS = 'pl-[2.375rem]';
+export const TIMELINE_HANDOFF_CHIPS = 'pl-4';
 
 /**
  * Collapsed-row body stack. The chip cluster comes first in the DOM, so below `sm` the row reads
