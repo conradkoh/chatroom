@@ -189,16 +189,21 @@ async function toSessionRefs(
   chain: Doc<'chatroom_messages'>[],
   chainBoundary: number | null
 ): Promise<SessionRef[]> {
-  const refs: SessionRef[] = [];
-  for (const [index, marker] of chain.entries()) {
-    const endExclusive = chain[index + 1]?._creationTime ?? chainBoundary;
-    refs.push({
-      sessionId: marker._id,
-      startedAt: marker._creationTime,
-      endExclusive,
-      contentPreview: toSessionPreview(marker.content),
-      messageCount: await countSessionMessages(ctx, chatroomId, marker._creationTime, endExclusive),
-    });
-  }
-  return refs;
+  return await Promise.all(
+    chain.map(async (marker, index) => {
+      const endExclusive = chain[index + 1]?._creationTime ?? chainBoundary;
+      return {
+        sessionId: marker._id,
+        startedAt: marker._creationTime,
+        endExclusive,
+        contentPreview: toSessionPreview(marker.content),
+        messageCount: await countSessionMessages(
+          ctx,
+          chatroomId,
+          marker._creationTime,
+          endExclusive
+        ),
+      };
+    })
+  );
 }
