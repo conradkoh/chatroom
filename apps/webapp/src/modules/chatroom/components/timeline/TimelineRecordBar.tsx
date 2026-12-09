@@ -1,9 +1,8 @@
 'use client';
 
-import { Maximize2 } from 'lucide-react';
 import type { ReactNode, RefObject } from 'react';
 
-import { TIMELINE_HANDOFF_OPEN_ICON, TIMELINE_HANDOFF_TRIGGER } from './timelineRowStyles';
+import { TIMELINE_HANDOFF_TRIGGER } from './timelineRowStyles';
 
 export interface TimelineRecordBarProps {
   /** Focus-return target for a row that owns a details dialog (handoff rows pass theirs). */
@@ -51,7 +50,6 @@ export function TimelineRecordBar({
       onClick={onOpen}
       className={TIMELINE_HANDOFF_TRIGGER}
     >
-      <Maximize2 size={14} aria-hidden="true" className={TIMELINE_HANDOFF_OPEN_ICON} />
       {summary}
       {meta}
     </button>
