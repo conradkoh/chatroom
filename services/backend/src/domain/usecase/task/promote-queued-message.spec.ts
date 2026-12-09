@@ -6,6 +6,7 @@
  * - queue record deleted
  */
 
+import { createTaskEnvelope } from '@workspace/shared/domain/task-envelope';
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, test } from 'vitest';
 
@@ -419,5 +420,73 @@ describe('promoteQueuedMessage — TaskEnvelopeV1', () => {
     });
     // Temporary scalar projections are preserved for existing readers.
     expect(task?.conversationMode).toBe('chat');
+  });
+});
+
+describe('promoteQueuedMessage — message-level New Session marker', () => {
+  test('marks the promoted row when the queue envelope requests a new session', async () => {
+    const { sessionId } = await createTestSession('promote-marker-new');
+    const chatroomId = await createChatroom(sessionId);
+
+    const queuedMessageId = await t.run(async (ctx) => {
+      return await ctx.db.insert('chatroom_messageQueue', {
+        chatroomId,
+        senderRole: 'user',
+        targetRole: 'planner',
+        content: 'promote a fresh session',
+        type: 'message',
+        queuePosition: 30,
+        taskEnvelope: createTaskEnvelope({ sessionPolicy: 'new' }),
+      });
+    });
+
+    const result = await t.run(async (ctx) => promoteQueuedMessage(ctx, queuedMessageId));
+    const message = await t.run(async (ctx) => ctx.db.get('chatroom_messages', result!.messageId));
+
+    expect(message?.startInNewSession).toBe(true);
+  });
+
+  test('leaves the promoted row unmarked when the queue envelope continues', async () => {
+    const { sessionId } = await createTestSession('promote-marker-continue');
+    const chatroomId = await createChatroom(sessionId);
+
+    const queuedMessageId = await t.run(async (ctx) => {
+      return await ctx.db.insert('chatroom_messageQueue', {
+        chatroomId,
+        senderRole: 'user',
+        targetRole: 'planner',
+        content: 'promote a continuing session',
+        type: 'message',
+        queuePosition: 31,
+        taskEnvelope: createTaskEnvelope({ sessionPolicy: 'continue' }),
+      });
+    });
+
+    const result = await t.run(async (ctx) => promoteQueuedMessage(ctx, queuedMessageId));
+    const message = await t.run(async (ctx) => ctx.db.get('chatroom_messages', result!.messageId));
+
+    expect(message?.startInNewSession).toBeUndefined();
+  });
+
+  test('marks a legacy queue row whose startInNewSession scalar is true', async () => {
+    const { sessionId } = await createTestSession('promote-marker-legacy');
+    const chatroomId = await createChatroom(sessionId);
+
+    const queuedMessageId = await t.run(async (ctx) => {
+      return await ctx.db.insert('chatroom_messageQueue', {
+        chatroomId,
+        senderRole: 'user',
+        targetRole: 'planner',
+        content: 'legacy fresh session',
+        type: 'message',
+        queuePosition: 32,
+        startInNewSession: true,
+      });
+    });
+
+    const result = await t.run(async (ctx) => promoteQueuedMessage(ctx, queuedMessageId));
+    const message = await t.run(async (ctx) => ctx.db.get('chatroom_messages', result!.messageId));
+
+    expect(message?.startInNewSession).toBe(true);
   });
 });

@@ -47,6 +47,8 @@ export async function promoteQueuedMessage(
     ...(queueRecord.targetRole !== undefined ? { targetRole: queueRecord.targetRole } : {}),
     content: queueRecord.content,
     type: queueRecord.type,
+    // New Session marker projection from the normalized envelope. Absent means continue.
+    ...(taskEnvelope.sessionPolicy === 'new' ? { startInNewSession: true } : {}),
     ...(queueRecord.attachedTaskIds?.length && { attachedTaskIds: queueRecord.attachedTaskIds }),
     ...(queueRecord.attachedBacklogItemIds?.length && {
       attachedBacklogItemIds: queueRecord.attachedBacklogItemIds,

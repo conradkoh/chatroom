@@ -5,6 +5,7 @@
  * legacy/no-mode callers use the fresh-write chat compatibility value.
  */
 
+import { createTaskEnvelope } from '@workspace/shared/domain/task-envelope';
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, test } from 'vitest';
 
@@ -394,5 +395,110 @@ describe('sendAutomatedUserMessage — persisted taskEnvelope', () => {
       sessionPolicy: 'continue',
       handoffWorkflow: { preset: 'team', phase: 'entry' },
     });
+  });
+});
+
+describe('sendAutomatedUserMessage — message-level New Session marker', () => {
+  test('direct send with sessionPolicy new marks the message row', async () => {
+    const { sessionId } = await createTestSession('auto-marker-direct-new');
+    const chatroomId = await createChatroom(sessionId);
+
+    const messageId = await t.mutation(api.messages.sendMessage, {
+      sessionId,
+      chatroomId,
+      senderRole: 'user',
+      content: 'fresh session please',
+      type: 'message',
+      taskEnvelope: createTaskEnvelope({ sessionPolicy: 'new' }),
+    });
+
+    const message = await t.run(async (ctx) => {
+      return await ctx.db.get('chatroom_messages', messageId as Id<'chatroom_messages'>);
+    });
+    expect(message?.startInNewSession).toBe(true);
+  });
+
+  test('direct send with sessionPolicy continue leaves the marker absent', async () => {
+    const { sessionId } = await createTestSession('auto-marker-direct-continue');
+    const chatroomId = await createChatroom(sessionId);
+
+    const messageId = await t.mutation(api.messages.sendMessage, {
+      sessionId,
+      chatroomId,
+      senderRole: 'user',
+      content: 'carry on',
+      type: 'message',
+      taskEnvelope: createTaskEnvelope({ sessionPolicy: 'continue' }),
+    });
+
+    const message = await t.run(async (ctx) => {
+      return await ctx.db.get('chatroom_messages', messageId as Id<'chatroom_messages'>);
+    });
+    expect(message?.startInNewSession).toBeUndefined();
+  });
+
+  test('a legacy startInNewSession true request marks the message row', async () => {
+    const { sessionId } = await createTestSession('auto-marker-legacy-true');
+    const chatroomId = await createChatroom(sessionId);
+
+    const messageId = await t.mutation(api.messages.sendMessage, {
+      sessionId,
+      chatroomId,
+      senderRole: 'user',
+      content: 'legacy fresh session',
+      type: 'message',
+      startInNewSession: true,
+    });
+
+    const message = await t.run(async (ctx) => {
+      return await ctx.db.get('chatroom_messages', messageId as Id<'chatroom_messages'>);
+    });
+    expect(message?.startInNewSession).toBe(true);
+  });
+
+  test('no policy leaves the marker absent', async () => {
+    const { sessionId } = await createTestSession('auto-marker-none');
+    const chatroomId = await createChatroom(sessionId);
+
+    const messageId = await t.mutation(api.messages.sendMessage, {
+      sessionId,
+      chatroomId,
+      senderRole: 'user',
+      content: 'no policy',
+      type: 'message',
+    });
+
+    const message = await t.run(async (ctx) => {
+      return await ctx.db.get('chatroom_messages', messageId as Id<'chatroom_messages'>);
+    });
+    expect(message?.startInNewSession).toBeUndefined();
+  });
+
+  test('a queued new-session message stays unmarked until promotion', async () => {
+    const { sessionId } = await createTestSession('auto-marker-queued');
+    const chatroomId = await createChatroom(sessionId);
+    await seedActiveTask(chatroomId);
+
+    const returnedId = await t.mutation(api.messages.sendMessage, {
+      sessionId,
+      chatroomId,
+      senderRole: 'user',
+      content: 'queued fresh session',
+      type: 'message',
+      taskEnvelope: createTaskEnvelope({ sessionPolicy: 'new' }),
+    });
+
+    const queued = await t.run(async (ctx) => {
+      return await ctx.db.get('chatroom_messageQueue', returnedId as Id<'chatroom_messageQueue'>);
+    });
+    expect(queued?.taskEnvelope?.sessionPolicy).toBe('new');
+    // Only a promoted row can carry the message marker.
+    const messages = await t.run(async (ctx) => {
+      return await ctx.db
+        .query('chatroom_messages')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .collect();
+    });
+    expect(messages).toHaveLength(0);
   });
 });
