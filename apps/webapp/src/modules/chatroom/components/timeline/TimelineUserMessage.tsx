@@ -6,6 +6,7 @@ import { memo, useCallback, useRef, useState, type ReactNode } from 'react';
 
 import { TimelineMarkdownBody } from './TimelineMarkdownBody';
 import { TimelineMessageFooter } from './TimelineMessageFooter';
+import { TimelineNewSessionMarker } from './TimelineNewSessionMarker';
 import {
   BADGE_BASE,
   getSenderClasses,
@@ -26,6 +27,8 @@ interface UserMessageHeaderProps {
   statusBadges: ReactNode;
   routeEl: ReactNode;
   isQueued?: boolean;
+  /** True only when the message row stores the new-session policy. */
+  startInNewSession?: boolean;
 }
 
 function UserMessageHeader({
@@ -33,10 +36,14 @@ function UserMessageHeader({
   statusBadges,
   routeEl,
   isQueued,
+  startInNewSession,
 }: UserMessageHeaderProps) {
   return (
     <div className="flex items-center justify-between gap-2 h-8 px-3 min-w-0">
-      <div className="flex items-center gap-2 min-w-0">{isQueued ? queuedBadge : statusBadges}</div>
+      <div className="flex items-center gap-2 min-w-0">
+        {startInNewSession ? <TimelineNewSessionMarker /> : null}
+        {isQueued ? queuedBadge : statusBadges}
+      </div>
       {routeEl}
     </div>
   );
@@ -119,6 +126,7 @@ export const TimelineUserMessage = memo(function TimelineUserMessage({
           statusBadges={statusBadges}
           routeEl={routeEl}
           isQueued={message.isQueued}
+          startInNewSession={message.startInNewSession === true}
         />
       </div>
 
