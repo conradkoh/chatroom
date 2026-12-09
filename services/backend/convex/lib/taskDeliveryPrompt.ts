@@ -7,6 +7,8 @@
  * receive exactly the same delivery prompt as permanent agents.
  */
 
+import { ConvexError } from 'convex/values';
+
 import { withActiveTeamStructure } from './chatroomTeam';
 import { buildAvailableHandoffRoles } from './handoffRoles';
 import { persistedTaskRequestsNewSession } from './taskEnvelope';
@@ -133,6 +135,7 @@ export interface BuildTaskDeliveryPromptArgs {
 
 interface DeliveryMessage extends SourceMessageAttachmentFields {
   _id: Id<'chatroom_messages'> | Id<'chatroom_messageQueue'>;
+  chatroomId: Id<'chatroom_rooms'>;
   _creationTime: number;
   senderRole: string;
   content: string;
@@ -261,6 +264,32 @@ function resolveDeliveryTeamId(chatroom: Doc<'chatroom_rooms'>) {
   return chatroom.teamId ?? 'duo';
 }
 
+/** Callers authorize `chatroomId` only; the separately supplied task id must match it. */
+function requireTaskInChatroom(
+  task: Doc<'chatroom_tasks'>,
+  chatroomId: Id<'chatroom_rooms'>
+): void {
+  if (task.chatroomId !== chatroomId) {
+    throw new ConvexError({
+      code: 'INVALID_TASK',
+      message: 'Invalid task reference: task belongs to different chatroom.',
+    });
+  }
+}
+
+/** The source message may come from the task link or an explicit id; both must match. */
+function requireMessageInChatroom(
+  message: DeliveryMessage | null,
+  chatroomId: Id<'chatroom_rooms'>
+): void {
+  if (message && message.chatroomId !== chatroomId) {
+    throw new ConvexError({
+      code: 'INVALID_MESSAGE',
+      message: 'Invalid message reference: message belongs to different chatroom.',
+    });
+  }
+}
+
 /**
  * Compose the standard task delivery prompt for one task. Callers own
  * authentication; this resolves the chatroom, task, source message,
@@ -275,8 +304,10 @@ export async function buildTaskDeliveryPrompt(
   if (!task) {
     throw new Error(`Task ${args.taskId} not found`);
   }
+  requireTaskInChatroom(task, args.chatroomId);
 
   const message = await resolveDeliverySourceMessage(ctx, task, args.messageId);
+  requireMessageInChatroom(message, args.chatroomId);
 
   const rawChatroom = await ctx.db.get('chatroom_rooms', args.chatroomId);
   if (!rawChatroom) {
