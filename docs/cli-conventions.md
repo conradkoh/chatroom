@@ -47,46 +47,45 @@ Order options in this sequence for consistency:
 .option('--description <text>', 'Optional description')                   // Metadata
 ```
 
-## Page selector flags
+## Session selector flags
 
 Commands that read conversation history share one selector vocabulary:
-`--page-id`, `--before` and `--after`. A **page** is a user message plus every
-timeline message up to the next user message; its id is the user message's id.
+`--session-id`, `--before` and `--after`. A **conversation session** starts at a
+New Session marker and runs to the instant before the next marker; its id is the
+marker message's id.
 
 The parsing and resolution live in
-`packages/cli/src/commands/messages/page-selection.ts`. Do not re-implement the
-flags in a command: reuse `parsePageSelection`, `resolvePageRange` and the
-`PageSelectionError` union, then format errors with
-`formatPageSelectionError`.
+`packages/cli/src/commands/messages/session-selection.ts`. Do not re-implement the
+flags in a command: reuse `parseSessionSelection`, `resolveSessionRange` and the
+`SessionSelectionError` union, then format errors with
+`formatSessionSelectionError`.
 
 `--before` and `--after` take integers in `0..50`; other values fail with
-`InvalidPageSelection`. A `--page-id` that no longer resolves fails with
-`PageNotFound`; an id that is not a user message fails with `InvalidPage`.
+`InvalidSessionSelection`. A `--session-id` that no longer resolves fails with
+`SessionNotFound`; an id that is not a New Session marker fails with
+`NotASessionStart`. A backend without the session queries fails with
+`BackendWithoutSessions`; there is no page fallback.
 
-Register the flags with the shared helper in `packages/cli/src/index.ts`:
+Register the flags in
+`packages/cli/src/commands/agent-command-surface/register-agent-commands.ts`:
 
 ```typescript
-const withPageSelector = (cmd: Command, defaultBefore: number): Command =>
-  cmd
-    .option(
-      '--page-id <messageId>',
-      'Page to start from, identified by its start (user) message id (default: latest page)'
-    )
-    .option(
-      '--before <n>',
-      `Also include n pages before the selected page (default: ${defaultBefore}, max 50)`
-    )
-    .option('--after <n>', 'Also include n pages after the selected page (default: 0, max 50)');
-
-withPageSelector(
-  messagesCommand.command('pages').description('...').requiredOption('--chatroom-id <id>', '...'),
-  9
-);
+messagesCommand
+  .command('sessions')
+  .option(
+    '--session-id <messageId>',
+    'Session to centre the window on, by its New Session marker message id (default: latest session)'
+  )
+  .option(
+    '--before <n>',
+    'Also include n sessions before the selected session (default: 9, max 50)'
+  )
+  .option('--after <n>', 'Also include n sessions after the selected session (default: 0, max 50)');
 ```
 
-Defaults are per command: `messages pages` defaults `--before` to 9 (an index of
-recent pages). `messages download` defaults it to 0 (the latest page only). Keep
-the default visible in the option help text.
+Defaults are per command: `messages sessions` defaults `--before` to 9 (an index of
+recent sessions). `messages download` has no span flags; it downloads exactly one
+session. Keep the default visible in the option help text.
 
 ## Multi-Value Patterns
 
