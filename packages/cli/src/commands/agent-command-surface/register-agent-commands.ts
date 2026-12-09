@@ -112,7 +112,7 @@ export function registerAgentCommands(parent: Command, deps: AgentCommandDeps): 
   handoffCommandGroup
     .command('view-template')
     .description(
-      'Print the handoff template for one sender → recipient pair (requires --from and --to)'
+      'Print the handoff template for one sender → recipient pair (requires --from and --to; reads the latest template from the backend; uses the bundled copy when offline)'
     )
     .option('--from <role>', 'Sending role (the role that runs the handoff)')
     .option('--to <role>', 'Receiving role (the --next-role of the handoff)')
@@ -129,7 +129,7 @@ export function registerAgentCommands(parent: Command, deps: AgentCommandDeps): 
     }) {
       const parentOpts = (this.parent?.opts() ?? {}) as { role?: string; nextRole?: string };
       const { printHandoffViewTemplate } = await import('../handoff/view-template.js');
-      printHandoffViewTemplate({
+      await printHandoffViewTemplate({
         from: options.from,
         to: options.to,
         mode: options.mode,
@@ -143,7 +143,7 @@ export function registerAgentCommands(parent: Command, deps: AgentCommandDeps): 
   handoffCommandGroup
     .command('list-templates')
     .description(
-      'Show the pair descriptor and handoff template for one sender → recipient pair (requires --from and --to; static, no chatroom required)'
+      'Show the pair descriptor and handoff template for one sender → recipient pair (requires --from and --to; reads the latest template from the backend; uses the bundled copy when offline)'
     )
     .option('--from <role>', 'Sending role (the role that runs the handoff)')
     .option('--to <role>', 'Receiving role (the --next-role of the handoff)')
@@ -160,7 +160,7 @@ export function registerAgentCommands(parent: Command, deps: AgentCommandDeps): 
     }) {
       const parentOpts = (this.parent?.opts() ?? {}) as { role?: string; nextRole?: string };
       const { printHandoffListTemplates } = await import('../handoff/list-templates.js');
-      printHandoffListTemplates({
+      await printHandoffListTemplates({
         from: options.from,
         to: options.to,
         mode: options.mode,
@@ -302,12 +302,14 @@ export function registerAgentCommands(parent: Command, deps: AgentCommandDeps): 
 
   planCommand
     .command('view-template')
-    .description('Print the plan template (static; no chatroom required)')
+    .description(
+      'Print the plan template (reads the latest template from the backend; uses the bundled copy when offline)'
+    )
     .option('--chatroom-id <id>', 'Ignored (accepted for copy-paste compatibility)')
     .option('--role <role>', 'Ignored (accepted for copy-paste compatibility)')
     .action(async () => {
       const { printPlanViewTemplate } = await import('../plan/view-template.js');
-      printPlanViewTemplate();
+      await printPlanViewTemplate();
     });
 
   planCommand
@@ -380,12 +382,14 @@ export function registerAgentCommands(parent: Command, deps: AgentCommandDeps): 
 
   groundingCommand
     .command('view-template')
-    .description('Print the grounding template (static; no chatroom required)')
+    .description(
+      'Print the grounding template (reads the latest template from the backend; uses the bundled copy when offline)'
+    )
     .option('--chatroom-id <id>', 'Ignored (accepted for copy-paste compatibility)')
     .option('--role <role>', 'Ignored (accepted for copy-paste compatibility)')
     .action(async () => {
       const { printGroundingViewTemplate } = await import('../grounding/view-template.js');
-      printGroundingViewTemplate();
+      await printGroundingViewTemplate();
     });
 
   groundingCommand
@@ -877,7 +881,9 @@ export function registerAgentCommands(parent: Command, deps: AgentCommandDeps): 
 
   documentCommand
     .command('view-template')
-    .description('Print the document template (static; no chatroom required)')
+    .description(
+      'Print the document template (reads the latest template from the backend; uses the bundled copy when offline)'
+    )
     .requiredOption(
       '--kind <kind>',
       'Document kind (prd and coding-standards-audit print skeletons; other kinds print the kind header)'
@@ -886,7 +892,7 @@ export function registerAgentCommands(parent: Command, deps: AgentCommandDeps): 
     .option('--role <role>', 'Ignored (accepted for copy-paste compatibility)')
     .action(async (options: { kind: string }) => {
       const { printDocumentViewTemplate } = await import('../document/view-template.js');
-      if (!printDocumentViewTemplate(options.kind, { cli: invocation })) process.exit(1);
+      if (!(await printDocumentViewTemplate(options.kind, { cli: invocation }))) process.exit(1);
     });
 
   documentCommand

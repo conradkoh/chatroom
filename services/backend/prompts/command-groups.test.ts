@@ -17,6 +17,13 @@ import { AGENT_COMMAND_GROUPS } from './cli/command-surface';
 const PROMPTS_DIR = dirname(fileURLToPath(import.meta.url));
 const SKILLS_DIR = join(PROMPTS_DIR, '../src/domain/usecase/skills/modules');
 
+/**
+ * Files whose bytes are the canonical user-facing document, not an emitted
+ * prompt. The `chatroom init` section documents literal commands on purpose,
+ * and it must stay byte-identical to what the CLI writes into AGENTS.md.
+ */
+const VERBATIM_DOCUMENTS = new Set([join('cli', 'init', 'section6-template.ts')]);
+
 const GROUP_ALTERNATION = AGENT_COMMAND_GROUPS.join('|');
 
 /** Subcommands that follow a group in a real command (no-flag commands included). */
@@ -59,7 +66,9 @@ function listSourceFiles(dir: string): string[] {
 }
 
 describe('command-group sweep — every emission goes through cliCommand', () => {
-  const files = [...listSourceFiles(PROMPTS_DIR), ...listSourceFiles(SKILLS_DIR)];
+  const files = [...listSourceFiles(PROMPTS_DIR), ...listSourceFiles(SKILLS_DIR)].filter(
+    (file) => !VERBATIM_DOCUMENTS.has(relative(PROMPTS_DIR, file))
+  );
 
   test('no source line emits a command outside cliCommand', () => {
     const offenders: string[] = [];
@@ -89,6 +98,21 @@ describe('command-group sweep — every emission goes through cliCommand', () =>
     const unregistered = [...emitted].filter(
       (group) => !(AGENT_COMMAND_GROUPS as readonly string[]).includes(group)
     );
+    expect(unregistered).toEqual([]);
+  });
+
+  test('the verbatim init section names only registered command groups', () => {
+    const section = readFileSync(join(PROMPTS_DIR, 'cli', 'init', 'section6-template.ts'), 'utf8');
+    const groups = section
+      .split('\n')
+      .filter((line) => !/^\s*(?:\*|\/\/|\/\*)/.test(line))
+      .flatMap((line) =>
+        [...line.matchAll(/`chatroom ([a-z][a-z0-9-]*)/g)].map((match) => match[1])
+      );
+    const unregistered = groups.filter(
+      (group) => !(AGENT_COMMAND_GROUPS as readonly string[]).includes(group)
+    );
+    expect(groups.length).toBeGreaterThan(0);
     expect(unregistered).toEqual([]);
   });
 });

@@ -56,7 +56,7 @@ import { isNativeHarness } from '../src/domain/entities/harness/types';
 
 // Guidelines and policies are exported for external use
 // They can be included in review prompts as needed
-export { getReviewGuidelines } from './review-guidelines';
+export { getReviewGuidelines } from './review-guidelines/review';
 export { getSecurityPolicy } from './policies/security';
 export { getDesignPolicy } from './policies/design';
 export { getPerformancePolicy } from './policies/performance';

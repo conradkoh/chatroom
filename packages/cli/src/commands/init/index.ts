@@ -10,10 +10,13 @@
 
 import path from 'path';
 
+import { getInitSection6Template } from '@workspace/backend/prompts/cli/init/section6-template.js';
 import { Effect, Layer } from 'effect';
 
 import type { InitDeps } from './deps.js';
 import { InitFsService } from './init-fs-service.js';
+import { resolveInitSectionText } from './resolve-section.js';
+import { createConvexTemplateBackend } from '../../infrastructure/templates/index.js';
 
 // ─── Re-exports for testing ────────────────────────────────────────────────
 
@@ -23,55 +26,6 @@ export type { InitDeps } from './deps.js';
 
 /** Files to scan for, in order */
 const SUPPORTED_FILES = ['AGENTS.md', 'CLAUDE.md'] as const;
-
-/**
- * The Section 6 text to append.
- * Sourced from packages/cli/README.md lines 154–214 (between the ```markdown fences).
- */
-const SECTION_6_TEXT = `<chatroom>
-## CHATROOM INTEGRATION
-
-### Workflow Loop
-
-\`\`\`
-get-next-task → do work → handoff → get-next-task → repeat
-\`\`\`
-
-1. **Run \`get-next-task\`** immediately via \`bash\` — block until task arrives
-2. **Process** the task
-3. **Run \`handoff\`** to signal completion. Run \`handoff\` exactly once per task
-4. **Run \`get-next-task\`** again to wait for next task
-
-### Reliability
-
-Always add these as the **last two todo items** for every task:
-
-1. **Handoff item** — contains the full handoff command (see Command Reference)
-2. **Get-next-task item** — contains the full get-next-task command (see Command Reference)
-
-This ensures you never forget to pass control back — just copy the command from the todo item and run it via \`bash\`.
-
-### Command Reference
-
-**Production (default):** omit \`CHATROOM_CONVEX_URL\` — the CLI connects to chatroom cloud automatically. Do not look up the Convex URL from \`.env\`.
-
-| Action | Command |
-|--------|---------|
-| Fetch next task | \`chatroom get-next-task --chatroom-id=<id> --role=<role>\` |
-| Pass control | \`chatroom handoff --chatroom-id=<id> --role=<role> --next-role=<role>\` |
-| Update the user without completing the task | \`chatroom notify-user --chatroom-id=<id> --role=<role> << 'CHATROOM_NOTIFY_END'\` |
-| Refresh system prompt (after compaction) | \`chatroom get-system-prompt --chatroom-id=<id> --role=<role>\` |
-
-**Non-production only** (local dev, preview): prefix commands with \`CHATROOM_CONVEX_URL=<convex-url> \` (e.g. \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-next-task ...\`).
-
-### Context Recovery
-
-If you suspect compaction (context starts with "Summary of:", or you're unsure of your role):
-
-1. Run \`get-system-prompt\` to reload full instructions
-2. Check todo list for last known step
-3. Resume with \`get-next-task\` or \`handoff\`
-</chatroom>`;
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -101,6 +55,7 @@ async function createDefaultDeps(): Promise<InitDeps> {
         await fs.writeFile(p, content, encoding);
       },
     },
+    templates: createConvexTemplateBackend(),
   };
 }
 
@@ -155,7 +110,8 @@ function replaceIntegrationSection(content: string, newSection: string): string 
  */
 // fallow-ignore-next-line unused-export
 export const initEffect = (
-  options: InitOptions = {}
+  options: InitOptions = {},
+  sectionText: string = getInitSection6Template()
 ): Effect.Effect<InitResult, never, InitFsService> =>
   Effect.gen(function* () {
     const fsService = yield* InitFsService;
@@ -180,7 +136,7 @@ export const initEffect = (
     if (foundFiles.length === 0) {
       // No supported files found — create AGENTS.md
       const agentsPath = path.join(targetDir, 'AGENTS.md');
-      yield* fsService.writeFile(agentsPath, SECTION_6_TEXT, 'utf-8').pipe(
+      yield* fsService.writeFile(agentsPath, sectionText, 'utf-8').pipe(
         Effect.tap(() =>
           Effect.sync(() => {
             result.filesCreated.push('AGENTS.md');
@@ -215,14 +171,13 @@ export const initEffect = (
 
         const content = contentResult.content;
 
-        if (hasIntegrationSection(content)) {
-          // Replace existing section
-          const updatedContent = replaceIntegrationSection(content, SECTION_6_TEXT);
-          yield* fsService.writeFile(filePath, updatedContent, 'utf-8').pipe(
+        /** Write the resolved section and record the outcome for one file. */
+        const writeSection = (nextContent: string, successMessage: string) =>
+          fsService.writeFile(filePath, nextContent, 'utf-8').pipe(
             Effect.tap(() =>
               Effect.sync(() => {
                 result.filesModified.push(filename);
-                console.log(`✅ Updated CHATROOM INTEGRATION section in ${filename}`);
+                console.log(successMessage);
               })
             ),
             Effect.catch((err) =>
@@ -231,21 +186,18 @@ export const initEffect = (
               })
             )
           );
+
+        if (hasIntegrationSection(content)) {
+          // Replace existing section
+          yield* writeSection(
+            replaceIntegrationSection(content, sectionText),
+            `✅ Updated CHATROOM INTEGRATION section in ${filename}`
+          );
         } else {
           // Append section
-          const appendText = '\n\n---\n\n' + SECTION_6_TEXT;
-          yield* fsService.writeFile(filePath, content + appendText, 'utf-8').pipe(
-            Effect.tap(() =>
-              Effect.sync(() => {
-                result.filesModified.push(filename);
-                console.log(`✅ Added CHATROOM INTEGRATION section to ${filename}`);
-              })
-            ),
-            Effect.catch((err) =>
-              Effect.sync(() => {
-                console.error(`❌ Failed to update ${filename}: ${err}`);
-              })
-            )
+          yield* writeSection(
+            content + '\n\n---\n\n' + sectionText,
+            `✅ Added CHATROOM INTEGRATION section to ${filename}`
           );
         }
       }
@@ -284,7 +236,8 @@ export const initEffect = (
  */
 export async function init(options: InitOptions = {}, deps?: InitDeps): Promise<InitResult> {
   const d = deps ?? (await createDefaultDeps());
+  const sectionText = await resolveInitSectionText(d.templates);
   const layer = layerFromDeps(d);
 
-  return Effect.runPromise(initEffect(options).pipe(Effect.provide(layer)));
+  return Effect.runPromise(initEffect(options, sectionText).pipe(Effect.provide(layer)));
 }

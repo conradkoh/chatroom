@@ -412,7 +412,7 @@ contextCommand
   });
 
 // ============================================================================
-// GUIDELINES COMMANDS (auth required)
+// GUIDELINES COMMANDS (public reference documents)
 // ============================================================================
 
 const guidelinesCommand = program
@@ -424,7 +424,6 @@ guidelinesCommand
   .description('View guidelines for a specific review type')
   .requiredOption('--type <type>', 'Guideline type (coding|security|design|performance|all)')
   .action(async (options: { type: string }) => {
-    await maybeRequireAuth();
     const { viewGuidelines } = await import('./commands/guidelines/index.js');
     await viewGuidelines(options);
   });
@@ -433,7 +432,6 @@ guidelinesCommand
   .command('list')
   .description('List available guideline types')
   .action(async () => {
-    await maybeRequireAuth();
     const { listGuidelineTypes } = await import('./commands/guidelines/index.js');
     await listGuidelineTypes();
   });

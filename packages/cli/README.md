@@ -89,11 +89,12 @@ Manage task queues and backlogs within a chatroom.
 
 Configure CLI behavior with these environment variables:
 
-| Variable                         | Description                                                                         | Default                               |
-| -------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------- |
-| `CHATROOM_CONVEX_URL`            | Override the default Convex backend URL                                             | `https://chatroom-cloud.duskfare.com` |
-| `CHATROOM_ENABLE_CLIENT_LOGGING` | Enable Convex client logs (backend console.log) in CLI output                       | `false`                               |
-| `CHATROOM_ANTIGRAVITY_PYTHON`    | Absolute path to the Python 3.10+ interpreter that runs the Antigravity SDK sidecar | `python3`                             |
+| Variable                         | Description                                                                                                                      | Default                               |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `CHATROOM_CONVEX_URL`            | Override the default Convex backend URL                                                                                          | `https://chatroom-cloud.duskfare.com` |
+| `CHATROOM_ENABLE_CLIENT_LOGGING` | Enable Convex client logs (backend console.log) in CLI output                                                                    | `false`                               |
+| `CHATROOM_TEMPLATE_SOURCE`       | Template source for the five template commands, `chatroom init`, and `chatroom get-next-task`. Set `bundled` to force local text | `backend`                             |
+| `CHATROOM_ANTIGRAVITY_PYTHON`    | Absolute path to the Python 3.10+ interpreter that runs the Antigravity SDK sidecar                                              | `python3`                             |
 
 ### Examples
 
@@ -210,6 +211,8 @@ User → Builder → Reviewer → User
 This section is designed to be copied into your agent's `AGENTS.md` file or system prompt to enable chatroom participation and automatic crash recovery.
 
 ### Copy-Paste Template
+
+`chatroom init` writes the current section from the backend; the block below is a hand-written example and can lag that text.
 
 ````markdown
 ## 6. CHATROOM INTEGRATION

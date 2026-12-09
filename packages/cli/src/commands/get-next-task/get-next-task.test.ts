@@ -15,6 +15,7 @@ import { describe, expect, test, vi, type Mock } from 'vitest';
 import { GetNextTaskSessionService } from './get-next-task-session-service.js';
 import { getNextTaskEffect, type GetNextTaskError } from './index.js';
 import { BackendService, SessionService } from '../../infrastructure/services/index.js';
+import type { CliTemplateBackend } from '../../infrastructure/templates/index.js';
 
 // ---------------------------------------------------------------------------
 // Module mocks
@@ -428,8 +429,17 @@ describe('prompt record capture', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
+    // A stub port: the print branch resolves copy from it, never the real backend.
+    const templates: CliTemplateBackend = {
+      fetchTemplate: async (request) => ({
+        contractVersion: 1,
+        status: 'ok',
+        text: `${request.id} STUB`,
+      }),
+    };
+
     const run = Effect.runPromiseExit(
-      getNextTaskEffect(VALID_CHATROOM_ID, { role: 'builder', silent: true }).pipe(
+      getNextTaskEffect(VALID_CHATROOM_ID, { role: 'builder', silent: true }, { templates }).pipe(
         Effect.provide(testLayer)
       )
     );

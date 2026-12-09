@@ -2,21 +2,22 @@
  * Guidelines CLI Commands
  *
  * Commands for viewing review guidelines by type.
- * Phase 2: Migrated to Effect-TS services with typed error handling.
+ * The commands are public. A backend failure prints the bundled reference
+ * text with one stderr warning.
  */
 
-import { Effect, Layer } from 'effect';
+import {
+  composeGuidelines,
+  GUIDELINE_TYPE_DESCRIPTIONS,
+  GUIDELINE_TYPES,
+} from '@workspace/backend/prompts/review-guidelines/index.js';
+import type { Layer } from 'effect';
+import { Effect } from 'effect';
 
 import type { GuidelinesDeps } from './deps.js';
 import { api } from '../../api.js';
-import { getSessionId, getOtherSessionUrls } from '../../infrastructure/auth/storage.js';
-import { getConvexClient, getConvexUrl } from '../../infrastructure/convex/client.js';
-import {
-  BackendService,
-  BackendServiceLive,
-  SessionService,
-  SessionServiceLive,
-} from '../../infrastructure/services/index.js';
+import { createConvexCommandDeps } from '../../infrastructure/deps/create-convex-command-deps.js';
+import { BackendService, BackendServiceLive } from '../../infrastructure/services/index.js';
 
 // ─── Re-exports for testing ────────────────────────────────────────────────
 
@@ -25,49 +26,53 @@ export interface ViewGuidelinesOptions {
   type: string;
 }
 
-const VALID_TYPES = ['coding', 'security', 'design', 'performance', 'all'];
+const VALID_TYPES: readonly string[] = GUIDELINE_TYPES;
 
 // ─── Domain errors ─────────────────────────────────────────────────────────
 
-export type GuidelinesError =
-  | { readonly _tag: 'NotAuthenticated' }
-  | { readonly _tag: 'InvalidType'; readonly type: string }
-  | { readonly _tag: 'BackendError'; readonly cause: Error };
+export type GuidelinesError = { readonly _tag: 'InvalidType'; readonly type: string };
 
 // ─── Default Deps Factory ──────────────────────────────────────────────────
 
 async function createDefaultDeps(): Promise<GuidelinesDeps> {
-  const client = await getConvexClient();
-  return {
-    backend: {
-      mutation: (endpoint, args) => client.mutation(endpoint, args),
-      query: (endpoint, args) => client.query(endpoint, args),
-    },
-    session: {
-      getSessionId,
-      getConvexUrl,
-      getOtherSessionUrls,
-    },
-  };
+  const { backend } = await createConvexCommandDeps();
+  return { backend };
 }
 
 /**
  * Build Effect Layer from GuidelinesDeps (for backward-compat with tests)
  */
-function layerFromDeps(deps: GuidelinesDeps): Layer.Layer<BackendService | SessionService> {
-  return Layer.mergeAll(BackendServiceLive(deps.backend), SessionServiceLive(deps.session));
+function layerFromDeps(deps: GuidelinesDeps): Layer.Layer<BackendService> {
+  return BackendServiceLive(deps.backend);
 }
 
 // ─── Effect Programs ───────────────────────────────────────────────────────
 
+function printGuidelines(result: { title: string; content: string }): void {
+  console.log(`\n${'═'.repeat(60)}`);
+  console.log(`📋 ${result.title}`);
+  console.log(`${'═'.repeat(60)}\n`);
+  console.log(result.content);
+  console.log(`\n${'═'.repeat(60)}\n`);
+}
+
+/** Print the bundled text and warn once when the backend query fails. */
+function useBundledGuidelines(
+  reason: Error,
+  type: (typeof GUIDELINE_TYPES)[number]
+): ReturnType<typeof composeGuidelines> {
+  console.error(`⚠️  Using the bundled guidelines: ${reason.message}`);
+  return composeGuidelines(type);
+}
+
 /**
- * Pure Effect program — no process.exit, no console.error inside.
- * All errors are typed; caller decides how to handle them.
+ * Pure Effect program — no process.exit, no console.error inside except the
+ * fallback warning. All caller-visible errors are typed.
  */
 // fallow-ignore-next-line unused-export
 export const viewGuidelinesEffect = (
   options: ViewGuidelinesOptions
-): Effect.Effect<void, GuidelinesError, BackendService | SessionService> =>
+): Effect.Effect<void, GuidelinesError, BackendService> =>
   Effect.gen(function* () {
     const { type } = options;
 
@@ -76,53 +81,40 @@ export const viewGuidelinesEffect = (
       return yield* Effect.fail<GuidelinesError>({ _tag: 'InvalidType', type });
     }
 
-    // Get session ID for authentication
-    const session = yield* SessionService;
-    const sessionId = yield* session.getSessionId();
-    if (!sessionId) {
-      return yield* Effect.fail<GuidelinesError>({ _tag: 'NotAuthenticated' });
-    }
+    const guidelineType = type as (typeof GUIDELINE_TYPES)[number];
 
-    // Query backend
+    // Query backend, then fall back to the bundled composition on failure.
     const backend = yield* BackendService;
     const result = yield* backend
-      .query<{ title: string; content: string }>(api.guidelines.getGuidelines, {
-        type: type as 'coding' | 'security' | 'design' | 'performance' | 'all',
+      .query<ReturnType<typeof composeGuidelines>>(api.guidelines.getGuidelines, {
+        type: guidelineType,
       })
-      .pipe(Effect.mapError((cause): GuidelinesError => ({ _tag: 'BackendError', cause })));
+      .pipe(Effect.catch((cause) => Effect.sync(() => useBundledGuidelines(cause, guidelineType))));
 
     // Print output (side effect in the Effect monad)
-    yield* Effect.sync(() => {
-      console.log(`\n${'═'.repeat(60)}`);
-      console.log(`📋 ${result.title}`);
-      console.log(`${'═'.repeat(60)}\n`);
-      console.log(result.content);
-      console.log(`\n${'═'.repeat(60)}\n`);
-    });
+    yield* Effect.sync(() => printGuidelines(result));
   });
 
 /**
  * Pure Effect program for listing guideline types.
  */
 // fallow-ignore-next-line unused-export
-export const listGuidelineTypesEffect = (): Effect.Effect<
-  void,
-  GuidelinesError,
-  BackendService | SessionService
-> =>
+export const listGuidelineTypesEffect = (): Effect.Effect<void, never, BackendService> =>
   Effect.gen(function* () {
-    // Get session ID for authentication
-    const session = yield* SessionService;
-    const sessionId = yield* session.getSessionId();
-    if (!sessionId) {
-      return yield* Effect.fail<GuidelinesError>({ _tag: 'NotAuthenticated' });
-    }
-
-    // Query backend
     const backend = yield* BackendService;
     const types = yield* backend
-      .query<{ type: string; description: string }[]>(api.guidelines.listGuidelineTypes, {})
-      .pipe(Effect.mapError((cause): GuidelinesError => ({ _tag: 'BackendError', cause })));
+      .query<readonly { type: string; description: string }[]>(
+        api.guidelines.listGuidelineTypes,
+        {}
+      )
+      .pipe(
+        Effect.catch((cause) =>
+          Effect.sync(() => {
+            console.error(`⚠️  Using the bundled guideline types: ${cause.message}`);
+            return GUIDELINE_TYPE_DESCRIPTIONS;
+          })
+        )
+      );
 
     // Print output (side effect in the Effect monad)
     yield* Effect.sync(() => {
@@ -146,28 +138,8 @@ export const listGuidelineTypesEffect = (): Effect.Effect<
  */
 function handleViewGuidelinesError(err: GuidelinesError): Effect.Effect<void> {
   return Effect.sync(() => {
-    if (err._tag === 'NotAuthenticated') {
-      console.error('❌ Not authenticated. Please run: chatroom auth login');
-    } else if (err._tag === 'InvalidType') {
-      console.error(`❌ Invalid guideline type: "${err.type}"`);
-      console.error(`   Valid types: ${VALID_TYPES.join(', ')}`);
-    } else {
-      console.error(`❌ Error fetching guidelines: ${err.cause.message}`);
-    }
-    process.exit(1);
-  });
-}
-
-/**
- * Maps typed errors to console.error + process.exit(1) effects for listGuidelineTypes.
- */
-function handleListGuidelineTypesError(err: GuidelinesError): Effect.Effect<void> {
-  return Effect.sync(() => {
-    if (err._tag === 'NotAuthenticated') {
-      console.error('❌ Not authenticated. Please run: chatroom auth login');
-    } else if (err._tag === 'BackendError') {
-      console.error(`❌ Error fetching guideline types: ${err.cause.message}`);
-    }
+    console.error(`❌ Invalid guideline type: "${err.type}"`);
+    console.error(`   Valid types: ${VALID_TYPES.join(', ')}`);
     process.exit(1);
   });
 }
@@ -201,10 +173,5 @@ export async function listGuidelineTypes(deps?: GuidelinesDeps): Promise<void> {
   const d = deps ?? (await createDefaultDeps());
   const layer = layerFromDeps(d);
 
-  await Effect.runPromise(
-    listGuidelineTypesEffect().pipe(
-      Effect.catch((err) => handleListGuidelineTypesError(err)),
-      Effect.provide(layer)
-    )
-  );
+  await Effect.runPromise(listGuidelineTypesEffect().pipe(Effect.provide(layer)));
 }

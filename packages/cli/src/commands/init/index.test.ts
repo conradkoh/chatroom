@@ -9,13 +9,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { InitDeps } from './deps.js';
 import { init } from './index.js';
+import type { CliTemplateBackend } from '../../infrastructure/templates/index.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
+/** A backend that returns `none`, so the bundled section text runs. */
+const bundledTemplateBackend: CliTemplateBackend = {
+  fetchTemplate: async () => ({ contractVersion: 1, status: 'none' }),
+};
+
 /** Creates an in-memory fake fs backed by a Map<path, content>. */
-function createFakeFs(initialFiles: Record<string, string> = {}): {
+function createFakeFs(
+  initialFiles: Record<string, string> = {},
+  templates: CliTemplateBackend = bundledTemplateBackend
+): {
   store: Map<string, string>;
   deps: InitDeps;
 } {
@@ -35,6 +44,7 @@ function createFakeFs(initialFiles: Record<string, string> = {}): {
         store.set(p, content);
       },
     },
+    templates,
   };
 
   return { store, deps };
@@ -49,6 +59,7 @@ let _logSpy: any;
 let _errorSpy: any;
 
 beforeEach(() => {
+  delete process.env.CHATROOM_TEMPLATE_SOURCE;
   _logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
   _errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -252,6 +263,75 @@ describe('init', () => {
       expect(result.filesModified).not.toContain('AGENTS.md');
       // CLAUDE.md was processed successfully
       expect(result.filesModified).toContain('CLAUDE.md');
+    });
+  });
+
+  describe('runtime section text', () => {
+    it('writes the backend section when the query returns ok', async () => {
+      const sentinel = '<chatroom>\n## CHATROOM INTEGRATION\n\nSENTINEL FROM BACKEND\n</chatroom>';
+      const { store, deps } = createFakeFs(
+        {},
+        {
+          fetchTemplate: async () => ({ contractVersion: 1, status: 'ok', text: sentinel }),
+        }
+      );
+      const dir = '/fake/project';
+
+      const result = await init({ dir }, deps);
+
+      expect(result.filesCreated).toContain('AGENTS.md');
+      expect(store.get(`${dir}/AGENTS.md`)).toBe(sentinel);
+      expect(_errorSpy).not.toHaveBeenCalled();
+    });
+
+    it('writes the bundled section with one warning when the backend rejects', async () => {
+      const { store, deps } = createFakeFs(
+        {},
+        {
+          fetchTemplate: async () => {
+            throw new Error('connect ECONNREFUSED');
+          },
+        }
+      );
+      const dir = '/fake/project';
+
+      await init({ dir }, deps);
+
+      const written = store.get(`${dir}/AGENTS.md`) ?? '';
+      expect(written).toContain('Workflow Loop');
+      expect(written).toContain('Context Recovery');
+
+      const warnings = _errorSpy.mock.calls
+        .map((call: unknown[]) => call.join(' '))
+        .filter((line: string) => line.includes('Using the bundled template'));
+      expect(warnings).toHaveLength(1);
+    });
+
+    it('rejects a backend section without </chatroom> and writes exactly one tag pair', async () => {
+      const { store, deps } = createFakeFs(
+        {},
+        {
+          fetchTemplate: async () => ({
+            contractVersion: 1,
+            status: 'ok',
+            text: '<chatroom>\n## CHATROOM INTEGRATION\n\nMissing close tag',
+          }),
+        }
+      );
+      const dir = '/fake/project';
+
+      await init({ dir }, deps);
+
+      const written = store.get(`${dir}/AGENTS.md`) ?? '';
+      expect(written).toContain('Workflow Loop');
+      expect(written).not.toContain('Missing close tag');
+      expect(written.match(/<chatroom>/g)).toHaveLength(1);
+      expect(written.match(/<\/chatroom>/g)).toHaveLength(1);
+
+      const warnings = _errorSpy.mock.calls
+        .map((call: unknown[]) => call.join(' '))
+        .filter((line: string) => line.includes('Using the bundled template'));
+      expect(warnings).toHaveLength(1);
     });
   });
 });

@@ -2,7 +2,8 @@
  * guidelines Unit Tests
  *
  * Tests the guidelines commands using injected dependencies.
- * Covers: auth test (exits 1), success test, error test.
+ * Covers: success, invalid type, and the bundled fallback when the backend
+ * query fails. The commands are public, so there is no authentication case.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,8 +15,6 @@ import { viewGuidelines, listGuidelineTypes } from './index.js';
 // Helpers
 // ---------------------------------------------------------------------------
 
-const TEST_SESSION_ID = 'test-session-id';
-
 function createMockDeps(overrides?: Partial<GuidelinesDeps>): GuidelinesDeps {
   return {
     backend: {
@@ -24,11 +23,6 @@ function createMockDeps(overrides?: Partial<GuidelinesDeps>): GuidelinesDeps {
         title: 'Coding Guidelines',
         content: 'Guideline content here',
       }),
-    },
-    session: {
-      getSessionId: vi.fn().mockResolvedValue(TEST_SESSION_ID),
-      getConvexUrl: vi.fn().mockReturnValue('http://test:3210'),
-      getOtherSessionUrls: vi.fn().mockResolvedValue([]),
     },
     ...overrides,
   };
@@ -65,23 +59,6 @@ function getAllErrorOutput(): string {
 // ---------------------------------------------------------------------------
 
 describe('viewGuidelines', () => {
-  describe('authentication', () => {
-    it('exits with code 1 when not authenticated', async () => {
-      const deps = createMockDeps({
-        session: {
-          getSessionId: vi.fn().mockResolvedValue(null),
-          getConvexUrl: vi.fn().mockReturnValue('http://test:3210'),
-          getOtherSessionUrls: vi.fn().mockResolvedValue([]),
-        },
-      });
-
-      await viewGuidelines({ type: 'coding' }, deps);
-
-      expect(exitSpy).toHaveBeenCalledWith(1);
-      expect(getAllErrorOutput()).toContain('Not authenticated');
-    });
-  });
-
   describe('success', () => {
     it('fetches and displays guidelines', async () => {
       const deps = createMockDeps();
@@ -99,7 +76,7 @@ describe('viewGuidelines', () => {
     });
   });
 
-  describe('error', () => {
+  describe('invalid type', () => {
     it('exits with code 1 when invalid type', async () => {
       const deps = createMockDeps();
 
@@ -108,8 +85,10 @@ describe('viewGuidelines', () => {
       expect(exitSpy).toHaveBeenCalledWith(1);
       expect(getAllErrorOutput()).toContain('Invalid guideline type');
     });
+  });
 
-    it('exits with code 1 when query fails', async () => {
+  describe('fallback', () => {
+    it('prints the bundled guidelines and warns when the query fails', async () => {
       const deps = createMockDeps();
       (deps.backend.query as ReturnType<typeof vi.fn>).mockRejectedValue(
         new Error('Network error')
@@ -117,31 +96,15 @@ describe('viewGuidelines', () => {
 
       await viewGuidelines({ type: 'coding' }, deps);
 
-      expect(exitSpy).toHaveBeenCalledWith(1);
-      expect(getAllErrorOutput()).toContain('Error fetching guidelines');
+      expect(exitSpy).not.toHaveBeenCalled();
+      expect(getAllErrorOutput()).toContain('Using the bundled guidelines');
       expect(getAllErrorOutput()).toContain('Network error');
+      expect(getAllLogOutput()).toContain('Coding Review Guidelines');
     });
   });
 });
 
 describe('listGuidelineTypes', () => {
-  describe('authentication', () => {
-    it('exits with code 1 when not authenticated', async () => {
-      const deps = createMockDeps({
-        session: {
-          getSessionId: vi.fn().mockResolvedValue(null),
-          getConvexUrl: vi.fn().mockReturnValue('http://test:3210'),
-          getOtherSessionUrls: vi.fn().mockResolvedValue([]),
-        },
-      });
-
-      await listGuidelineTypes(deps);
-
-      expect(exitSpy).toHaveBeenCalledWith(1);
-      expect(getAllErrorOutput()).toContain('Not authenticated');
-    });
-  });
-
   describe('success', () => {
     it('fetches and displays guideline types', async () => {
       const deps = createMockDeps();
@@ -160,8 +123,8 @@ describe('listGuidelineTypes', () => {
     });
   });
 
-  describe('error', () => {
-    it('exits with code 1 when query fails', async () => {
+  describe('fallback', () => {
+    it('prints the bundled types and warns when the query fails', async () => {
       const deps = createMockDeps();
       (deps.backend.query as ReturnType<typeof vi.fn>).mockRejectedValue(
         new Error('Backend error')
@@ -169,9 +132,11 @@ describe('listGuidelineTypes', () => {
 
       await listGuidelineTypes(deps);
 
-      expect(exitSpy).toHaveBeenCalledWith(1);
-      expect(getAllErrorOutput()).toContain('Error fetching guideline types');
+      expect(exitSpy).not.toHaveBeenCalled();
+      expect(getAllErrorOutput()).toContain('Using the bundled guideline types');
       expect(getAllErrorOutput()).toContain('Backend error');
+      expect(getAllLogOutput()).toContain('Available Guideline Types');
+      expect(getAllLogOutput()).toContain('coding');
     });
   });
 });

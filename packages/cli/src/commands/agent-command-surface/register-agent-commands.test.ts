@@ -65,7 +65,7 @@ describe('registerAgentCommands', () => {
     expect(longFlags).toEqual(expect.arrayContaining(['--chatroom-id', '--role', '--next-role']));
   });
 
-  it('registers the static handoff template commands', () => {
+  it('registers the handoff template commands', () => {
     const handoff = findCommand(root, 'handoff');
     expect(subcommandNames(handoff)).toEqual(
       expect.arrayContaining(['view-template', 'list-templates'])
