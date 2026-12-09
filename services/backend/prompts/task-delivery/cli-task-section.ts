@@ -19,6 +19,7 @@ export interface CliTaskSectionParams {
   message: { _id: string; senderRole: string } | null;
   sourceAttachments?: PrimaryDeliveryAttachments | undefined;
   standingInstructions?: string | null | undefined;
+  startsNewSession?: boolean | undefined;
 }
 
 export function appendCliTaskSection(lines: string[], params: CliTaskSectionParams): void {

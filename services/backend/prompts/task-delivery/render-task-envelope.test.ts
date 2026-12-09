@@ -20,6 +20,51 @@ describe('renderTaskEnvelopeLines', () => {
     expect(openTag).toContain('task-id="task-001"');
     expect(openTag).not.toContain('origin-message-id');
     expect(openTag).not.toContain('sender=');
+    expect(openTag).not.toContain('new-session');
+  });
+
+  test('renders new-session="true" for a user task that requests a new session', () => {
+    const lines = renderTaskEnvelopeLines({
+      ...BASE_PARAMS,
+      task: { _id: 'task-002a', content: 'Start fresh' },
+      message: { _id: 'msg-001a', senderRole: 'user' },
+      startsNewSession: true,
+    });
+    expect(lines[0]).toBe(
+      '<task task-id="task-002a" origin-message-id="msg-001a" sender="user" new-session="true">'
+    );
+  });
+
+  test('renders new-session="false" for a user task that continues', () => {
+    const lines = renderTaskEnvelopeLines({
+      ...BASE_PARAMS,
+      task: { _id: 'task-002b', content: 'Continue' },
+      message: { _id: 'msg-001b', senderRole: 'user' },
+      startsNewSession: false,
+    });
+    expect(lines[0]).toBe(
+      '<task task-id="task-002b" origin-message-id="msg-001b" sender="user" new-session="false">'
+    );
+  });
+
+  test('renders new-session="false" when a user task omits the marker', () => {
+    const lines = renderTaskEnvelopeLines({
+      ...BASE_PARAMS,
+      task: { _id: 'task-002c', content: 'Legacy task' },
+      message: { _id: 'msg-001c', senderRole: 'user' },
+    });
+    expect(lines[0]).toContain('new-session="false"');
+  });
+
+  test('omits new-session for a handoff task even when the policy requests a new session', () => {
+    const lines = renderTaskEnvelopeLines({
+      ...BASE_PARAMS,
+      task: { _id: 'task-002d', content: 'Handoff work' },
+      message: { _id: 'msg-001d', senderRole: 'builder' },
+      startsNewSession: true,
+    });
+    expect(lines[0]).not.toContain('new-session');
+    expect(lines[0]).toContain('sender="builder"');
   });
 
   test('renders origin-message-id and sender attributes when message exists', () => {

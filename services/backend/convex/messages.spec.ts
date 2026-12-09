@@ -1386,6 +1386,38 @@ describe('listQueued query', () => {
 
     expect(queuedMessages).toEqual([]);
   });
+
+  test('derives startInNewSession from the normalized queue envelope', async () => {
+    const { sessionId } = await createTestSession('list-queued-marker-derive');
+    const chatroomId = await createChatroom(sessionId);
+
+    await t.run(async (ctx) => {
+      // Envelope requests a new session; the legacy scalar is absent.
+      await ctx.db.insert('chatroom_messageQueue', {
+        chatroomId,
+        senderRole: 'user',
+        content: 'envelope new',
+        type: 'message' as const,
+        queuePosition: 0,
+        taskEnvelope: createTaskEnvelope({ sessionPolicy: 'new' }),
+      });
+      // Legacy scalar says new, but the envelope wins and says continue.
+      await ctx.db.insert('chatroom_messageQueue', {
+        chatroomId,
+        senderRole: 'user',
+        content: 'envelope continue',
+        type: 'message' as const,
+        queuePosition: 1,
+        startInNewSession: true,
+        taskEnvelope: createTaskEnvelope({ sessionPolicy: 'continue' }),
+      });
+    });
+
+    const queued = await t.query(api.messages.listQueued, { sessionId, chatroomId });
+
+    expect(queued.map((row) => row.content)).toEqual(['envelope new', 'envelope continue']);
+    expect(queued.map((row) => row.startInNewSession)).toEqual([true, false]);
+  });
 });
 
 describe('_handoffHandler — queued task promotion on handoff-to-user', () => {

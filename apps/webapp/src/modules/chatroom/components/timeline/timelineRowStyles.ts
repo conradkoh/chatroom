@@ -47,6 +47,14 @@ export const BADGE_BASE =
 export const ICON_SIZE = 10;
 
 /**
+ * New Session marker in a user message header: a bare 12px amber glyph, the same glyph and hue family
+ * as the composer toggle. No box, tint or padding: the icon keeps its contrast and costs 12px.
+ * `shrink-0` keeps it whole when the route runs out of room.
+ */
+export const TIMELINE_NEW_SESSION_MARKER =
+  'inline-flex shrink-0 items-center text-chatroom-status-warning';
+
+/**
  * Duration slot: fixed 7ch, so durations share one left x and the timestamp column never moves.
  * Values 8 characters or longer clip with an ellipsis (for example `100h 10m`); the full value stays
  * in the duration's `title`. font-mono text-[10px] is on this same element so `ch` = 6px. Rendered

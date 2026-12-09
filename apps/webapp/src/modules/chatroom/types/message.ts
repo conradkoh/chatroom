@@ -39,7 +39,6 @@ export type Message = Omit<DomainMessage, 'attachedTasks'> & {
   attachedTasks?: AttachedTask[];
   /** Queued message flag (from chatroom_messageQueue). */
   isQueued?: boolean;
-  startInNewSession?: boolean;
   conversationMode?: ConversationMode;
   /** Complete canonical policy snapshot for queued messages. */
   taskEnvelope?: TaskEnvelopeV1;

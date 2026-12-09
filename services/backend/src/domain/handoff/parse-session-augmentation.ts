@@ -1,4 +1,8 @@
-import { normalizeTaskEnvelope, type TaskEnvelopeV1 } from '@workspace/shared/domain/task-envelope';
+import {
+  normalizeTaskEnvelope,
+  requestsNewSession,
+  type TaskEnvelopeV1,
+} from '@workspace/shared/domain/task-envelope';
 
 import { roleSupportsSessionAugmentation } from '../entities/team-agent-settings';
 
@@ -28,14 +32,11 @@ export function resolveSessionAugmentationForTask(
 }
 
 /**
- * Direct native cold-restart intent. Explicit envelope policy wins over the
- * legacy scalar; an absent envelope preserves the old scalar-only behavior.
+ * Direct native cold-restart intent. Delegates to the shared policy reader so
+ * this decision and the history read surfaces cannot diverge.
  */
 export function taskRequestsNativeColdSession(task: TaskSessionAugmentationInput): boolean {
-  if (task.taskEnvelope !== undefined) {
-    return normalizeTaskEnvelope({ taskEnvelope: task.taskEnvelope }).sessionPolicy === 'new';
-  }
-  return task.startInNewSession === true;
+  return requestsNewSession(task);
 }
 
 export function shouldEmitSessionAugmentation(

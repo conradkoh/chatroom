@@ -165,6 +165,41 @@ m.type === 'message'`. The comparison is **exact lowercase `'user'`**, matching
 8. The design relies on `_creationTime` being unique per chatroom (the existing
    assumption in `conversation.ts`).
 
+### New Session marker
+
+A **New Session marker** is a user `message` row that requested a fresh session.
+The marker is stored on the message row as `startInNewSession`. It is written
+once at insert from the message's normalized task envelope
+(`sessionPolicy === 'new'`); a legacy `startInNewSession === true` request maps to
+the same policy. A row without the field requested `continue`. That covers
+historical rows, every non-user row, and every row that requested no new session.
+
+The task envelope on `chatroom_tasks` stays the policy owner. The message column
+is a read projection for the timeline and the history surfaces. A pending-task
+toggle (`tasks.updateTaskStartInNewSession`) re-syncs the linked page-start
+message, so the two cannot disagree. `sessionPolicyConsumedAt` clears only the
+task scalar, never the message marker. The backfill migration
+`backfillMessageStartInNewSession` patches historical marker rows once.
+
+The backfill cannot restore every historical marker. When a task written before
+the task envelope existed had its legacy `startInNewSession` scalar consumed,
+the scalar is gone and no envelope records the request. That message stays
+unmarked after the backfill. This affects only legacy tasks that a native
+harness delivered before this deploy. No code can recover the cleared value.
+
+The marker is one-shot and per message. It changes no page boundary, page id,
+`startedAt` or `endExclusive`. A session span covers one or more consecutive
+pages: it starts at the most recent marker at or before a message and runs
+through that message and the work after it. When no marker exists, the span
+starts at the chatroom start. Page identity stays exactly as the invariants above
+define it.
+
+`conversation.listPages` reads `PageRef.startsNewSession` from the start message
+row when `includeNewSessionMarkers` is true. It reads no task document. `messages
+pages` prints `[new-session]` for a marked page. `messages download` records
+`startsNewSession` per page and writes `| new-session` on each downloaded message
+whose field is true.
+
 ### Start-message identity and `endExclusive`
 
 Because a page id is the start message's `_id`, a page survives edits to its
@@ -192,8 +227,10 @@ comments say "fetch batch" for it, and code constants use `FETCH_BATCH_SIZE`
 
 Page API, in `services/backend/convex/conversation.ts`:
 
-- `conversation.listPages({ sessionId, chatroomId, pageId?, before?, after? })`
-  → `PageWindow` (`pages`, `selectedPageId`, `prevPageId`, `nextPageId`).
+- `conversation.listPages({ sessionId, chatroomId, pageId?, before?, after?, includeNewSessionMarkers? })`
+  → `PageWindow` (`pages`, `selectedPageId`, `prevPageId`, `nextPageId`). Each
+  page ref carries `startsNewSession` only when `includeNewSessionMarkers` is
+  `true`; the default omits the field.
 - `conversation.listPageMessages({ sessionId, chatroomId, pageId, endExclusive?, paginationOpts })`
   → `{ page: Message[], isDone, continueCursor }` (a fetch batch plus its status).
 - `conversation.subscribePageTail({ sessionId, chatroomId, afterCreationTime, endExclusive })`

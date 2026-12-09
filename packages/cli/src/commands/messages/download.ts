@@ -11,7 +11,11 @@
 
 import * as nodePath from 'node:path';
 
-import { startsPage, type PageRef } from '@workspace/backend/src/domain/entities/conversation-page';
+import {
+  isNewSessionMarker,
+  startsPage,
+  type PageRef,
+} from '@workspace/backend/src/domain/entities/conversation-page';
 import type { Message } from '@workspace/backend/src/domain/entities/message';
 import { serializeMessage } from '@workspace/backend/src/domain/usecase/message/serialize-message';
 import { Effect, Layer } from 'effect';
@@ -85,6 +89,8 @@ function clampMaxMessages(raw: string | undefined): number {
 interface Collected {
   message: Message;
   pageId: string;
+  /** True for the message that carries the New Session marker. */
+  startsNewSession: boolean;
 }
 
 interface PageSummary {
@@ -93,6 +99,7 @@ interface PageSummary {
   endExclusive: string | null;
   messageCount: number;
   complete: boolean;
+  startsNewSession: boolean;
 }
 
 interface FetchResult {
@@ -159,7 +166,12 @@ function fetchWindowPages(
             truncated = true;
             break;
           }
-          collected.push({ message, pageId: page.pageId });
+          collected.push({
+            message,
+            pageId: page.pageId,
+            // The marker belongs to the message, not to its page position.
+            startsNewSession: isNewSessionMarker(message),
+          });
           messageCount += 1;
         }
 
@@ -177,6 +189,7 @@ function fetchWindowPages(
         endExclusive: page.endExclusive === null ? null : new Date(page.endExclusive).toISOString(),
         messageCount,
         complete: pageComplete,
+        startsNewSession: page.startsNewSession === true,
       });
 
       if (truncated) break pageLoop;
@@ -229,12 +242,13 @@ function writeMessageFiles(args: {
 }): Effect.Effect<ManifestEntry[], DownloadMessagesError> {
   return Effect.gen(function* () {
     const entries: ManifestEntry[] = [];
-    for (const { message, pageId } of args.collected) {
+    for (const { message, pageId, startsNewSession } of args.collected) {
       const file = messageFilename(message);
       const content = serializeMessage(message, {
         profile: 'linear',
         chatroomId: args.chatroomId,
         role: args.role,
+        startsNewSession,
       });
       const filePath = nodePath.join(args.outputDir, file);
       yield* args.fs.writeFile(filePath, content).pipe(

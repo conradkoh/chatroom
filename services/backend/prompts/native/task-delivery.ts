@@ -47,6 +47,7 @@ function appendNativeTaskSection(
     | 'isEntryPoint'
     | 'sourceAttachments'
     | 'standingInstructions'
+    | 'startsNewSession'
   >
 ): void {
   lines.push(
@@ -72,6 +73,7 @@ export function generateNativeTaskDeliveryOutput(params: NativeTaskDeliveryParam
     isEntryPoint,
     sourceAttachments,
     standingInstructions,
+    startsNewSession,
   } = params;
 
   const lines: string[] = [];
@@ -83,6 +85,7 @@ export function generateNativeTaskDeliveryOutput(params: NativeTaskDeliveryParam
     isEntryPoint,
     sourceAttachments,
     standingInstructions,
+    startsNewSession,
   });
   appendNativeTaskIntake(lines, {
     chatroomId,

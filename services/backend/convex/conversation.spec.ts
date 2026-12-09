@@ -30,6 +30,7 @@ async function insertTimelineMessage(
   extra?: {
     type?: 'message' | 'handoff' | 'join' | 'progress' | undefined;
     targetRole?: string | undefined;
+    startInNewSession?: boolean | undefined;
   }
 ): Promise<Id<'chatroom_messages'>> {
   return await t.run(async (ctx) => {
@@ -39,6 +40,9 @@ async function insertTimelineMessage(
       content,
       type: extra?.type ?? 'message',
       ...(extra?.targetRole ? { targetRole: extra.targetRole } : {}),
+      ...(extra?.startInNewSession !== undefined
+        ? { startInNewSession: extra.startInNewSession }
+        : {}),
     })) as Id<'chatroom_messages'>;
   });
 }
@@ -297,6 +301,121 @@ describe('listPages', () => {
 
     expect(result.pages.map((p) => p.pageId)).toEqual([u1, u2, u3]);
     expect(result.nextPageId).toBeNull();
+  });
+
+  test('omits startsNewSession from every page unless the caller asks for markers', async () => {
+    const { sessionId } = await createTestSession('conversation-markers-off');
+    const chatroomId = await createChatroom(sessionId);
+    const u1 = await insertTimelineMessage(chatroomId, 'user', 'u1', {
+      startInNewSession: true,
+    });
+
+    const result = await t.query(api.conversation.listPages, {
+      sessionId,
+      chatroomId,
+      pageId: u1,
+    });
+
+    expect(result.pages).toHaveLength(1);
+    expect(result.pages[0]).not.toHaveProperty('startsNewSession');
+  });
+
+  test('marks exactly the page whose start message carries the marker', async () => {
+    const { sessionId } = await createTestSession('conversation-markers-on');
+    const chatroomId = await createChatroom(sessionId);
+    const u1 = await insertTimelineMessage(chatroomId, 'user', 'u1', {
+      startInNewSession: true,
+    });
+    const u2 = await insertTimelineMessage(chatroomId, 'user', 'u2');
+    const u3 = await insertTimelineMessage(chatroomId, 'user', 'u3', {
+      startInNewSession: true,
+    });
+
+    const result = await t.query(api.conversation.listPages, {
+      sessionId,
+      chatroomId,
+      pageId: u3,
+      before: 2,
+      includeNewSessionMarkers: true,
+    });
+
+    expect(result.pages.map((p) => [p.pageId, p.startsNewSession])).toEqual([
+      [u1, true],
+      [u2, false],
+      [u3, true],
+    ]);
+  });
+
+  test('reads the marker from the message row, not the linked task policy', async () => {
+    const { sessionId } = await createTestSession('conversation-markers-message-wins');
+    const chatroomId = await createChatroom(sessionId);
+    const markedByTaskOnly = await insertTimelineMessage(chatroomId, 'user', 'task only');
+    const markedByMessage = await insertTimelineMessage(chatroomId, 'user', 'message marker', {
+      startInNewSession: true,
+    });
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      const taskWithNew = await ctx.db.insert('chatroom_tasks', {
+        chatroomId,
+        createdBy: 'user',
+        content: 'task requests a new session',
+        status: 'pending',
+        assignedTo: 'planner',
+        sourceMessageId: markedByTaskOnly,
+        createdAt: now,
+        updatedAt: now,
+        queuePosition: 1,
+        startInNewSession: true,
+        taskEnvelope: {
+          version: 1,
+          conversationMode: 'code',
+          sessionPolicy: 'new',
+          handoffWorkflow: { preset: 'team', phase: 'implementation' },
+        },
+      });
+      await ctx.db.patch('chatroom_messages', markedByTaskOnly, { taskId: taskWithNew });
+      const taskWithContinue = await ctx.db.insert('chatroom_tasks', {
+        chatroomId,
+        createdBy: 'user',
+        content: 'task continues the session',
+        status: 'pending',
+        assignedTo: 'planner',
+        sourceMessageId: markedByMessage,
+        createdAt: now,
+        updatedAt: now,
+        queuePosition: 2,
+        startInNewSession: false,
+      });
+      await ctx.db.patch('chatroom_messages', markedByMessage, { taskId: taskWithContinue });
+    });
+
+    const result = await t.query(api.conversation.listPages, {
+      sessionId,
+      chatroomId,
+      pageId: markedByMessage,
+      before: 1,
+      includeNewSessionMarkers: true,
+    });
+
+    expect(result.pages.map((p) => [p.pageId, p.startsNewSession])).toEqual([
+      [markedByTaskOnly, false],
+      [markedByMessage, true],
+    ]);
+  });
+
+  test('treats a page start without the marker field as not marked', async () => {
+    const { sessionId } = await createTestSession('conversation-markers-absent');
+    const chatroomId = await createChatroom(sessionId);
+    const u1 = await insertTimelineMessage(chatroomId, 'user', 'no marker field');
+
+    const result = await t.query(api.conversation.listPages, {
+      sessionId,
+      chatroomId,
+      pageId: u1,
+      includeNewSessionMarkers: true,
+    });
+
+    expect(result.pages[0]!.startsNewSession).toBe(false);
   });
 });
 

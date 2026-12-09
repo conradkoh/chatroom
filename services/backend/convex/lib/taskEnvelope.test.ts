@@ -10,9 +10,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { createTaskEnvelope } from '@workspace/shared/domain/task-envelope';
 import { describe, expect, test } from 'vitest';
 
-import { taskEnvelopeV1Validator, type PersistedTaskEnvelopeV1 } from './taskEnvelope';
+import {
+  persistedTaskRequestsNewSession,
+  taskEnvelopeV1Validator,
+  type PersistedTaskEnvelopeV1,
+} from './taskEnvelope';
 
 const ACCEPTED_CONVERSATION_MODES = ['chat', 'code', 'code:enhanced'];
 const CANONICAL_SESSION_POLICIES = ['continue', 'new'];
@@ -87,6 +92,47 @@ describe('taskEnvelopeV1Validator shape', () => {
     };
     expect(typedValue.version).toBe(1);
     expect(typedValue.handoffWorkflow.preset).toBe('direct');
+  });
+});
+
+describe('persistedTaskRequestsNewSession', () => {
+  test('reads the session policy from a canonical envelope', () => {
+    expect(
+      persistedTaskRequestsNewSession({
+        taskEnvelope: createTaskEnvelope({ sessionPolicy: 'new' }),
+      })
+    ).toBe(true);
+    expect(
+      persistedTaskRequestsNewSession({
+        taskEnvelope: createTaskEnvelope({ sessionPolicy: 'continue' }),
+      })
+    ).toBe(false);
+  });
+
+  test('falls back to the legacy scalar when no envelope is stored', () => {
+    expect(persistedTaskRequestsNewSession({ startInNewSession: true })).toBe(true);
+    expect(persistedTaskRequestsNewSession({ startInNewSession: false })).toBe(false);
+    expect(persistedTaskRequestsNewSession({})).toBe(false);
+  });
+
+  test('lets an explicit envelope win over the legacy scalar', () => {
+    expect(
+      persistedTaskRequestsNewSession({
+        taskEnvelope: createTaskEnvelope({ sessionPolicy: 'continue' }),
+        startInNewSession: true,
+      })
+    ).toBe(false);
+  });
+
+  test('remaps the retired enhanced literals instead of throwing', () => {
+    const retiredEnvelope = {
+      version: 1,
+      conversationMode: 'code:enhanced',
+      sessionPolicy: 'new',
+      handoffWorkflow: { preset: 'enhanced-team', phase: 'enhancement' },
+    };
+
+    expect(persistedTaskRequestsNewSession({ taskEnvelope: retiredEnvelope })).toBe(true);
   });
 });
 

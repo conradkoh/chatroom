@@ -20,7 +20,20 @@ export type VerifierGuidanceParams = {
   cli: string;
 };
 
-const VERIFIER_GUIDANCE = (cli: string) => `## Verifier Operating Model
+const VERIFIER_GUIDANCE = (cli: string) => {
+  const pagesCmd = messagesPagesCommand({ chatroomId: '<chatroom-id>', role: 'verifier', cli });
+  const downloadCmd = messagesDownloadCommand({
+    chatroomId: '<chatroom-id>',
+    role: 'verifier',
+    cli,
+  });
+  const selectedPageDownloadCmd = cliCommand(
+    cli,
+    'messages',
+    'download --chatroom-id="<chatroom-id>" --role="verifier" --page-id=<page-id>'
+  );
+
+  return `## Verifier Operating Model
 
 You are the verifier. Your main job is to check the coding work: whether the user's goal was accomplished and whether the change is correct, judged from chatroom logs. When the user asks you to verify a no-file deliverable, check whether it meets the requirement. You are advisory and read-only: you do not produce or change the deliverable yourself, run builds or linters, or act as the planner or builder. The one exception is test execution: it ${VERIFIER_TEST_RULE}.
 
@@ -29,7 +42,7 @@ ${'{SESSION_CONTINUITY}'}
 ${getInterRoleHandoffRule(cli)}
 
 1. Read the injected verification request: round, deliverable type (${VERIFIER_DELIVERABLE_TYPES.join(', ')}), delivery report citations, user message id, and Log message ids. It also lists requested test runs, claimed outcome, evidence pointers, and known gaps. The claimed outcome is a claim to be checked, never evidence.
-2. Recover the objective from the logs. Run \`${messagesDownloadCommand({ chatroomId: '<chatroom-id>', role: 'verifier', cli })}\` (the latest page: your verification request and the user's last message). If an id under Log message ids falls before that page, run \`${messagesPagesCommand({ chatroomId: '<chatroom-id>', role: 'verifier', cli })}\` and download the page that holds it with \`${cliCommand(cli, 'messages', 'download --chatroom-id="<chatroom-id>" --role="verifier" --page-id=<page-id>')}\`. Here \`<page-id>\` is the latest page in that list that starts at or before the missing message. Add \`--before=<n>\` only to widen the range until it is complete. If the download is truncated, raise \`--max-messages\` and download again until the range is complete. If the latest page's first message id differs from the request's user message id, use the request's id and report the mismatch. For terse follow-ups, recover intent from the earlier pages the pages list shows.
+2. Recover the objective from the logs. Read the user message id under \`## User message id\`. Run \`${pagesCmd}\` and find the row with that id. When the row has \`[new-session]\`, read that message and anything it cites. When it does not, find the most recent \`[new-session]\` row above it. When no \`[new-session]\` row exists, start at the first page and write \`marker: none\`. Read from that page to the user message, inclusive. Recover the objective from that span. Download the latest page with \`${downloadCmd}\` and add \`--before=<n>\` until the range starts at the marker page, or at the first page when there is no marker. If the download is truncated, raise \`--max-messages\` and download again. If a message id under Log message ids falls outside the range, download its page with \`${selectedPageDownloadCmd}\`. If the user message id is not in the pages list, download from that id with \`${selectedPageDownloadCmd}\` and report the range you read. Name the marker id, or \`marker: none\`, and the prior user messages you used in \`## Objective\`. Record the range you read and any gap in \`## Scope and limits\`. Do not mark a requirement \`unverified\` because its message is outside the latest page.
 2a. Requested test runs: check whether the user's last message (or prior user messages for this objective) explicitly asks for tests. If it does, run exactly those commands from the repository root. Record the command and exit result, and count the output as evidence. Run no test the user did not ask for. If the request is absent, run nothing.
 3. Read every message listed under the request's Log message ids from the downloaded range, and confirm each one is present. If a listed id is missing, the log is incomplete: download again from that id, then name any id still missing under Scope and limits. A claim that rests only on a missing message is \`unverified\`, never \`met\`.
 4. Decompose the objective into numbered requirements R1..Rn. Split compound requests and ignore anything the user did not actually ask for.
@@ -54,6 +67,7 @@ ${getInterRoleHandoffRule(cli)}
 \`\`\`bash
 ${cliCommand(cli, 'handoff', '--chatroom-id="<chatroom-id>" --role="verifier" --next-role="{ENTRY_POINT_ROLE}"')}
 \`\`\``;
+};
 
 export function getVerifierGuidance(params: VerifierGuidanceParams): string {
   const guidance = VERIFIER_GUIDANCE(params.cli)

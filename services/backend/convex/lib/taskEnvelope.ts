@@ -9,7 +9,11 @@
  */
 
 import type { ConversationMode } from '@workspace/shared/domain/conversation-mode';
-import { normalizeTaskEnvelope, type TaskEnvelopeV1 } from '@workspace/shared/domain/task-envelope';
+import {
+  normalizeTaskEnvelope,
+  requestsNewSession,
+  type TaskEnvelopeV1,
+} from '@workspace/shared/domain/task-envelope';
 import { v } from 'convex/values';
 
 import { retireEnhancedScalarMode, retireEnhancedTaskEnvelope } from './enhancedModeRetirement';
@@ -75,4 +79,15 @@ export function normalizePersistedTaskEnvelope(row: PersistedTaskPolicyFields): 
     conversationMode: toConversationModeInput(row.conversationMode),
     startInNewSession: row.startInNewSession,
   });
+}
+
+/**
+ * True when a persisted task/queue row requests a new session.
+ *
+ * Remaps the retired `code:enhanced`, `enhanced-team` and `enhancement` literals
+ * first, then applies the shared envelope-first, legacy-scalar-second reader.
+ * Stored rows still validate with those literals, so a raw read would throw.
+ */
+export function persistedTaskRequestsNewSession(row: PersistedTaskPolicyFields): boolean {
+  return requestsNewSession({ taskEnvelope: normalizePersistedTaskEnvelope(row) });
 }

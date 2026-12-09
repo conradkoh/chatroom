@@ -121,7 +121,7 @@ The output is stable; tests assert it.
 
 ```
 📄 Pages in chatroom <id> (<n> shown)
-  <pageId>  <ISO startedAt>  <preview, whitespace collapsed, ≤120 chars>  [latest]  [selected]
+  <pageId>  <ISO startedAt>  <preview, whitespace collapsed, ≤120 chars>  [new-session]  [latest]  [selected]
   ...
 prev page: <pageId|none>   next page: <pageId|none>
 
@@ -131,6 +131,12 @@ prev page: <pageId|none>   next page: <pageId|none>
 
 - Rows are ascending by page start; the last row is the newest page in the
   window.
+- Tag order is `[new-session]`, then `[latest]`, then `[selected]`. A page with
+  no tag prints no suffix.
+- `[new-session]` marks a page whose start message carries the New Session
+  marker (`chatroom_messages.startInNewSession`). Without that marker the page
+  prints no tag. The tag does not change page identity or the tag order of the
+  other tags.
 - `[latest]` marks the open latest page (`endExclusive === null`).
 - `[selected]` marks the page the window was resolved from.
 - `prev page` / `next page` are the pages immediately outside the window.
@@ -148,6 +154,15 @@ One file per message is written with `messageFilename`, whose prefix is
 followed by `<senderRole>-to-<targetRole|all>_<messageId>.md`. The content is the
 `linear` serialization profile. `ls` lists files newest first, while
 `manifest.json` lists messages oldest first.
+
+The `linear` header of a message whose `startInNewSession` field is true ends
+with ` | new-session`. The tag follows the message, not its page position, so no
+other message file carries the tag. The tag follows any type tag and sender
+snapshot, for example:
+
+```
+2026-12-09T00:00:00.000Z | user → planner | new-session
+```
 
 `manifest.json` has these keys:
 
@@ -169,13 +184,14 @@ followed by `<senderRole>-to-<targetRole|all>_<messageId>.md`. The content is th
 
 Each `pages[]` entry:
 
-| Key            | Meaning                                                              |
-| -------------- | -------------------------------------------------------------------- |
-| `pageId`       | Start message id.                                                    |
-| `startedAt`    | ISO timestamp of the start message.                                  |
-| `endExclusive` | ISO timestamp of the next start, or `null` for the open latest page. |
-| `messageCount` | Messages written from this page.                                     |
-| `complete`     | `true` when the page was read to its end (or its open guard).        |
+| Key                | Meaning                                                                          |
+| ------------------ | -------------------------------------------------------------------------------- |
+| `pageId`           | Start message id.                                                                |
+| `startedAt`        | ISO timestamp of the start message.                                              |
+| `endExclusive`     | ISO timestamp of the next start, or `null` for the open latest page.             |
+| `messageCount`     | Messages written from this page.                                                 |
+| `complete`         | `true` when the page was read to its end (or its open guard).                    |
+| `startsNewSession` | `true` when the page start message carries the New Session marker; else `false`. |
 
 Each `messages[]` entry:
 
@@ -227,7 +243,8 @@ Writes 2 messages (the third user message and its handoff), from 1 page:
       "startedAt": "2026-11-26T09:18:43.821Z",
       "endExclusive": null,
       "messageCount": 2,
-      "complete": true
+      "complete": true,
+      "startsNewSession": false
     }
   ],
   "count": 2,
@@ -254,14 +271,16 @@ Writes 4 messages from pages 2 and 3, ascending:
       "startedAt": "2026-11-26T09:18:42.167Z",
       "endExclusive": "2026-11-26T09:18:43.821Z",
       "messageCount": 2,
-      "complete": true
+      "complete": true,
+      "startsNewSession": false
     },
     {
       "pageId": "pd724ad0x94pnjwd67f3h96bx18jzzwx",
       "startedAt": "2026-11-26T09:18:43.821Z",
       "endExclusive": null,
       "messageCount": 2,
-      "complete": true
+      "complete": true,
+      "startsNewSession": false
     }
   ],
   "count": 4,

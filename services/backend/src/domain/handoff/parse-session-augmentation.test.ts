@@ -1,6 +1,7 @@
 import {
   createTaskEnvelope,
   advanceTaskEnvelopeWorkflow,
+  requestsNewSession,
   type TaskEnvelopeV1,
 } from '@workspace/shared/domain/task-envelope';
 import { describe, expect, test } from 'vitest';
@@ -146,6 +147,24 @@ describe('taskRequestsNativeColdSession', () => {
         startInNewSession: undefined,
       })
     ).toBe(true);
+  });
+
+  test('matches the shared policy reader for every envelope and legacy case', () => {
+    const cases: {
+      taskEnvelope?: TaskEnvelopeV1 | undefined;
+      startInNewSession: boolean | undefined;
+    }[] = [
+      { taskEnvelope: NEW_ENVELOPE, startInNewSession: false },
+      { taskEnvelope: CONTINUE_ENVELOPE, startInNewSession: true },
+      { taskEnvelope: undefined, startInNewSession: true },
+      { taskEnvelope: undefined, startInNewSession: false },
+      { taskEnvelope: undefined, startInNewSession: undefined },
+    ];
+    for (const policy of cases) {
+      expect(taskRequestsNativeColdSession({ content: '', ...policy })).toBe(
+        requestsNewSession(policy)
+      );
+    }
   });
 });
 

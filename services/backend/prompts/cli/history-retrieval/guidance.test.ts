@@ -15,7 +15,7 @@ describe('getHistoryRetrievalGuidance', () => {
     expect(text).toContain('absolute path printed by the CLI');
   });
 
-  test('defines a page and the latest page', () => {
+  test('defines a page, the New Session marker and the current context', () => {
     const text = getHistoryRetrievalGuidance({
       chatroomId: 'room-1',
       role: 'planner',
@@ -24,7 +24,17 @@ describe('getHistoryRetrievalGuidance', () => {
     expect(text).toContain('**Pages:**');
     expect(text).toContain('a page is one user message and everything after it');
     expect(text).toContain("Its id is that user message's id");
-    expect(text).toContain('**latest page**');
+    expect(text).toContain('**New Session marker:**');
+    expect(text).toContain('**Current context:**');
+    expect(text).toContain('new-session="false"');
+    expect(text).toContain('new-session="true"');
+    expect(text).toContain(
+      'When the delivered `<task>` says `new-session="false"`, read the current context before you respond.'
+    );
+    expect(text).toContain('The latest page alone is not the whole request.');
+    expect(text).toContain('not change the harness');
+    expect(text).toContain('[new-session]');
+    expect(text).not.toContain("The **latest page** is the user's current request");
   });
 
   test('teaches page commands: pages, download, before, page-id', () => {

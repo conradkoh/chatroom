@@ -666,6 +666,7 @@ async function insertFixtureRows(
         content: 'Please build it',
         type: 'message',
         taskId: t0,
+        startInNewSession: true,
         senderAgent: { harness: 'opencode-sdk', model: 'model-sender' },
         claimedByRole: 'builder',
         sourcePlatform: 'telegram',

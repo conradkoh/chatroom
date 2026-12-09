@@ -469,6 +469,50 @@ chatroom handoff --chatroom-id="audit" --role="architect" --next-role="triage"
     }
   });
 
+  test('every entry point reads the current context and the verifier request identifies the user message', () => {
+    const input = collectedInput();
+    const entryPoints = PROMPT_ENGINEER_ENTRY_ROUTES;
+
+    for (const { teamId, entryRole } of entryPoints) {
+      const label = `${teamId}: ${entryRole}`;
+      const prompt = input.rolePrompts.find(
+        (candidate) => candidate.teamId === teamId && candidate.role === entryRole
+      );
+      expect(prompt, label).toBeDefined();
+      const text = prompt?.text ?? '';
+      expect(text.split('new-session="false"').length - 1, label).toBe(1);
+      expect(text, label).not.toContain("The **latest page** is the user's current request");
+      expect(text, label).toContain('select the start page of the current context');
+      expect(text, label).not.toContain("If the user's last message was terse");
+
+      const template = renderedTemplateText(input, teamId, entryRole, 'verifier');
+      expect(template, `${label} → verifier`).toContain('## User message id');
+      expect(template, `${label} → verifier`).toContain("whether the user's request was achieved");
+    }
+
+    for (const teamId of ['duo', 'solo', 'trio', 'trio-v2'] as const) {
+      const label = `${teamId}: verifier`;
+      const verifier = input.rolePrompts.find(
+        (candidate) => candidate.teamId === teamId && candidate.role === 'verifier'
+      );
+      expect(verifier, label).toBeDefined();
+      const text = verifier?.text ?? '';
+      for (const anchor of [
+        'the row with that id',
+        '[new-session]',
+        'Name the marker id',
+        '## Objective',
+        '## Scope and limits',
+        'Do not mark a requirement',
+      ]) {
+        expect(text, label).toContain(anchor);
+      }
+      expect(text, label).toContain("whether the user's request was achieved");
+      expect(text, label).not.toContain("whether the user's last message was achieved");
+      expect(text, label).not.toContain('For terse follow-ups');
+    }
+  });
+
   test('carries the Trio and Duo builder brief sections and the Trio document citation', () => {
     const input = collectedInput();
     const edges: readonly {

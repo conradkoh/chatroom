@@ -123,6 +123,65 @@ describe('listPagesEffect', () => {
       listPagesEffect(CHATROOM_ID, { role: 'builder' }).pipe(Effect.provide(layer))
     );
 
-    expect(query.mock.calls[0]?.[1]).toMatchObject({ before: 9, after: 0 });
+    expect(query.mock.calls[0]?.[1]).toMatchObject({
+      before: 9,
+      after: 0,
+      includeNewSessionMarkers: true,
+    });
+  });
+
+  test('tags only marked pages with [new-session] before [latest] and [selected]', async () => {
+    const window = {
+      pages: [
+        {
+          pageId: P1,
+          startedAt: 1_000,
+          endExclusive: 2_000,
+          contentPreview: 'older page',
+          startsNewSession: false,
+        },
+        {
+          pageId: P2,
+          startedAt: 2_000,
+          endExclusive: null,
+          contentPreview: 'latest request',
+          startsNewSession: true,
+        },
+      ],
+      selectedPageId: P2,
+      prevPageId: null,
+      nextPageId: null,
+    };
+    const { layer } = layerReturning(window);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    await Effect.runPromise(
+      listPagesEffect(CHATROOM_ID, { role: 'builder' }).pipe(Effect.provide(layer))
+    );
+
+    const output = log.mock.calls.map((call) => call.join(' ')).join('\n');
+    expect(output).toContain(`  ${P1}  1970-01-01T00:00:01.000Z  older page`);
+    expect(output).not.toContain(`  ${P1}  1970-01-01T00:00:01.000Z  older page  [`);
+    expect(output).toContain(
+      `  ${P2}  1970-01-01T00:00:02.000Z  latest request  [new-session]  [latest]  [selected]`
+    );
+  });
+
+  test('prints no tag when the backend omits the marker field', async () => {
+    const window = {
+      pages: [{ pageId: P1, startedAt: 1_000, endExclusive: null, contentPreview: 'only page' }],
+      selectedPageId: P1,
+      prevPageId: null,
+      nextPageId: null,
+    };
+    const { layer } = layerReturning(window);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    await Effect.runPromise(
+      listPagesEffect(CHATROOM_ID, { role: 'builder' }).pipe(Effect.provide(layer))
+    );
+
+    const output = log.mock.calls.map((call) => call.join(' ')).join('\n');
+    expect(output).not.toContain('[new-session]');
   });
 });

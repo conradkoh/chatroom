@@ -38,6 +38,16 @@ export function startsPage(m: Pick<Message, 'senderRole' | 'type'>): boolean {
   return m.senderRole === PAGE_START_SENDER_ROLE && m.type === PAGE_START_TYPE;
 }
 
+/**
+ * True when a message row carries the durable New Session marker.
+ *
+ * Absence means `continue`. Only a page-start user message can carry it, so the
+ * page projection and the history download share this one predicate.
+ */
+export function isNewSessionMarker(m: Pick<Message, 'startInNewSession'>): boolean {
+  return m.startInNewSession === true;
+}
+
 /** Clamps a before/after count to [0, MAX_PAGE_SPAN]. Non-finite input is treated as 0. */
 export function clampPageSpan(n: number | undefined): number {
   if (n === undefined || !Number.isFinite(n)) return 0;
@@ -53,6 +63,11 @@ export interface PageRef {
   endExclusive: number | null;
   /** First `PAGE_PREVIEW_MAX_CHARS` characters of the start content. */
   contentPreview: string;
+  /**
+   * Present only when the caller asks for markers. True when the start message
+   * row carries the New Session marker (`startInNewSession === true`).
+   */
+  startsNewSession?: boolean | undefined;
 }
 
 /** Resolved page window around the selected page; ids are start message `_id`s. */

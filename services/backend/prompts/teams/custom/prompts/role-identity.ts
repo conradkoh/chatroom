@@ -70,7 +70,7 @@ export const CUSTOM_TEAM_ROLE_IDENTITY: { readonly [R in BuiltinAgentRole]: Role
   verifier: {
     title: 'Verifier',
     description:
-      "You are the verifier responsible for judging, from chatroom logs only, whether the user's last message was achieved; you are advisory and read-only, you do not produce or change the deliverable, and you run only the tests the user explicitly asked for.",
+      "You are the verifier responsible for judging, from chatroom logs only, whether the user's request was achieved; you are advisory and read-only, you do not produce or change the deliverable, and you run only the tests the user explicitly asked for.",
   },
   triage: {
     title: 'Triage Agent',

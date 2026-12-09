@@ -52,6 +52,7 @@ describe('verifier guidance snapshots', () => {
     expect(guidance).toContain('--role="verifier" --next-role="planner"');
     expect(guidance).not.toContain('{ENTRY_POINT_ROLE}');
     expect(guidance).not.toContain('{SESSION_CONTINUITY}');
+    expect(guidance).not.toContain("whether the user's last message was achieved");
   });
 
   test('carries the concise user reply template and deliverable expectations', () => {
@@ -67,6 +68,22 @@ describe('verifier guidance snapshots', () => {
     expect(guidance).toContain('4a. User expectations');
     expect(guidance).toContain('Code Change Verification');
     expect(guidance).not.toContain('I confirm that I read the current chatroom task context');
+  });
+
+  test('names the no-marker fallback and reports the range read', () => {
+    const guidance = getVerifierGuidance({
+      nativeIntegration: false,
+      recipientRole: 'planner',
+      cli: 'chatroom',
+    });
+
+    expect(guidance).toContain(
+      'When no `[new-session]` row exists, start at the first page and write `marker: none`.'
+    );
+    expect(guidance).toContain('or at the first page when there is no marker');
+    expect(guidance).toContain('report the range you read');
+    expect(guidance).toContain('Name the marker id, or `marker: none`');
+    expect(guidance).not.toContain('report the mismatch');
   });
 
   test('step 4a keys expectations on deliverable type without a mode branch', () => {

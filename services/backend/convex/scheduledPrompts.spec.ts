@@ -283,6 +283,9 @@ describe('scheduled prompts', () => {
     expect(msg!.content).toBe('scheduled message');
     expect(msg!.senderRole).toBe('user');
     expect(msg!.taskId).toBeDefined();
+    // A scheduled prompt defaults to a new session, so the fired message row
+    // must carry the message-level marker.
+    expect(msg!.startInNewSession).toBe(true);
 
     const task = await t.run(async (ctx) => ctx.db.get('chatroom_tasks', msg!.taskId!));
     expect(task?.startInNewSession).toBe(true);

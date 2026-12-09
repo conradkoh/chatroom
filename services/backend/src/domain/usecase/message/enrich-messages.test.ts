@@ -321,3 +321,34 @@ describe('enrichMessages document bodies', () => {
     expect(wire[1]?.content).toBe('hello');
   });
 });
+
+describe('enrichMessages New Session marker projection', () => {
+  it('copies startInNewSession true by name onto the wire message', async () => {
+    const { ctx, get } = fakeDb({ artifacts: {}, latestByGroup: {} });
+    const row = documentRow('marked', 1, {
+      type: 'message',
+      senderRole: 'user',
+      content: 'fresh session',
+      startInNewSession: true,
+    });
+
+    const [wire] = await enrichMessages(ctx, [row]);
+
+    expect(wire?.startInNewSession).toBe(true);
+    // The projection reads only the row: no task document is opened.
+    expect(get.mock.calls.filter(([table]) => table === 'chatroom_tasks')).toHaveLength(0);
+  });
+
+  it('leaves startInNewSession absent when the row carries no marker', async () => {
+    const { ctx } = fakeDb({ artifacts: {}, latestByGroup: {} });
+    const row = documentRow('unmarked', 1, {
+      type: 'message',
+      senderRole: 'user',
+      content: 'carry on',
+    });
+
+    const [wire] = await enrichMessages(ctx, [row]);
+
+    expect(wire?.startInNewSession).toBeUndefined();
+  });
+});

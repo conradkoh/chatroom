@@ -595,6 +595,20 @@ export default defineSchema({
     // Used to track processing status in the UI
     taskId: v.optional(v.id('chatroom_tasks')),
 
+    /**
+     * New Session marker projection for a user `message` row.
+     *
+     * Written once at insert from the normalized task envelope when
+     * `sessionPolicy === 'new'`. Absent means `continue` (historical rows, every
+     * non-user row, and every row that requested no new session). Re-synced only
+     * by `tasks.updateTaskStartInNewSession` while the task is pending.
+     *
+     * The task envelope on `chatroom_tasks` stays the policy owner. This column
+     * is a read projection for the timeline and the history surfaces. It is
+     * never cleared by `sessionPolicyConsumedAt`.
+     */
+    startInNewSession: v.optional(v.boolean()),
+
     // The planner draft the enhancer was asked to improve (stamped on
     // enhanced handoffs so the UI diff survives without job rows)
     enhancerOriginalContent: v.optional(v.string()),

@@ -106,6 +106,8 @@ export async function sendAutomatedUserMessage(
     content: trimmed,
     ...(targetRole !== undefined ? { targetRole } : {}),
     type: 'message' as const,
+    // New Session marker projection from the normalized envelope. Absent means continue.
+    ...(envelope.sessionPolicy === 'new' ? { startInNewSession: true } : {}),
     ...(args.sourcePlatform ? { sourcePlatform: args.sourcePlatform } : {}),
     ...(args.scheduledPromptId ? { scheduledPromptId: args.scheduledPromptId } : {}),
     ...(args.attachedTaskIds?.length ? { attachedTaskIds: args.attachedTaskIds } : {}),

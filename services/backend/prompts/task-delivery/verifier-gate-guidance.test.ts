@@ -98,6 +98,8 @@ describe('appendVerifierGateGuidance', () => {
 
     expect(output).toContain('The verifier is mainly for the coding work.');
     expect(output).toContain(VERIFIER_REQUEST_RULE);
+    expect(output).toContain("whether the user's request was achieved");
+    expect(output).not.toContain('last message was achieved');
     expect(output).toContain('not required (no file changes)');
     expect(output).not.toContain('conversation only');
     expect(output).not.toContain('This does not apply to Chat mode');

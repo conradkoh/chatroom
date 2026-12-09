@@ -68,7 +68,7 @@ export interface MessageTaskSnapshot {
  *
  * | type          | invariant |
  * | ------------- | --------- |
- * | `message`     | `senderRole` is `user` or an agent role. A row starts a page only when `senderRole` is exactly `user`. |
+ * | `message`     | `senderRole` is `user` or an agent role. A row starts a page only when `senderRole` is exactly `user`. `startInNewSession` is present only on a user row whose task requested a new session. |
  * | `handoff`     | Carries `senderAgent` (harness/model snapshot) and `targetRole`. The stored `terminalHandoffKey` is not on the wire. |
  * | `notice`      | Agent → user interim note; no task transition. |
  * | `plan`        | Immutable; `supersedesPlanId` points at the plan it replaces. |
@@ -86,6 +86,12 @@ export interface Message {
   targetRole?: string | undefined;
   content: string;
   taskId?: string | undefined;
+  /**
+   * User `message` only: the durable New Session marker. True when the
+   * message's normalized task envelope requested `sessionPolicy: 'new'` at
+   * insert. Absent means `continue`.
+   */
+  startInNewSession?: boolean | undefined;
   taskOriginMessageId?: string | undefined;
   acknowledgedAt?: number | undefined;
   completedAt?: number | undefined;

@@ -149,15 +149,24 @@ describe('Duo Team > Planner > System Prompt', () => {
 
       ### History Retrieval
 
-      **Pages:** a page is one user message and everything after it, up to the next user message. Its id is that user message's id. The **latest page** is the user's current request and all work since.
+      **Pages:** a page is one user message and everything after it, up to the next user message. Its id is that user message's id.
+
+      **New Session marker:** the composer New Session toggle marks one user message as a New Session marker. \`messages pages\` shows \`[new-session]\` on its page. \`messages download\` records \`startsNewSession: true\` in \`manifest.json\` and \` | new-session\` in the linear header. The marker changes only the messages you read; it does not change the harness \`session\`.
+
+      **Current context:** the span from the most recent New Session marker at or before the user's message, through that message and the later work. When there is no marker, the current context starts at the chatroom start. The latest page alone is not the whole request.
+
+      **Reading a user message:**
+      - When the delivered \`<task>\` says \`new-session="false"\`, read the current context before you respond.
+      - When it says \`new-session="true"\`, start at that message and read earlier messages only when the message cites them.
+      - When a tool cannot return the whole span, read as far back as it returns, then name the boundary you reached.
 
       **When to use which source:**
       - \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\` — list recent pages with ids, start times and previews. Use it to find an earlier request.
-      - \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\` — download the latest page to disk. **Always use for history summaries** spanning more than the current context window.
+      - \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\` — download the latest page to disk. **Always use for history summaries** that span more than the available context.
 
       **If sources disagree:** \`messages download\` is authoritative for message content.
 
-      **Navigating pages:** \`--before=<n>\` adds n earlier pages and \`--after=<n>\` adds n later pages. \`--page-id=<id>\` starts from a page you picked in the \`messages pages\` output (default: latest). Example: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="planner" --page-id="<page-id>" --after=1\` adds the page after it.
+      **Navigating pages:** \`--before=<n>\` adds n earlier pages and \`--after=<n>\` adds n later pages. \`--page-id=<id>\` starts from a page you picked in the \`messages pages\` output (default: latest; a \`[new-session]\` row starts the current context). Example: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="planner" --page-id="<page-id>" --after=1\` adds the page after it.
 
       **Truncation:** if output shows \`truncated=true\`, re-run with the \`--max-messages\` value the hint prints.
 
@@ -174,7 +183,7 @@ describe('Duo Team > Planner > System Prompt', () => {
       \`\`\`
 
       ### Reference commands
-      - Download the latest page of message history: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\`
+      - Download message history: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\`
       - List pages: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\`
       - Git log: \`git log --oneline -10\`
       - View the coding standards audit template: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document view-template --kind coding-standards-audit\`
@@ -183,7 +192,7 @@ describe('Duo Team > Planner > System Prompt', () => {
       - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\`
       - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\`
 
-      **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+      **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
       ## Two-Level Model: Session vs Chatroom Task
 
@@ -431,12 +440,11 @@ describe('Duo Team > Planner > System Prompt', () => {
       4. **No ceremonial handoffs** — never hand back just to acknowledge, thank, or echo receipt. A handback to the sender is only valid when it carries concrete rework feedback (step 3). Handoffs to \`user\` are reserved for the final deliverable from the entry-point role.
 
       **Before handoff to \`user\` (proof of verification):**
-      1. \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\` — download the latest page: the user's last message and all work since; re-check it before handing off
-      2. If the user's last message was terse, run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\` and download the earlier page with \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="planner" --before=1\`
-      3. If the download is truncated, re-run with the \`--max-messages\` value the hint prints
-      4. Validate the work against all requirements; validate commits and PRs when the task changed files (not just the last slice)
-      5. Incomplete → continue next phase or rework; **do not** hand off to user
-      6. Complete → hand off to \`user\` with a concise reply that names the outcome of each requirement. Report the evidence in the message before the handoff
+      1. Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\` and select the start page of the current context. Download with \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\` and add \`--before=<n>\` until the download starts at that page. Re-check that span before you hand off.
+      2. If the download is truncated, re-run with the \`--max-messages\` value the hint prints
+      3. Validate the work against all requirements; validate commits and PRs when the task changed files (not just the last slice)
+      4. Incomplete → continue next phase or rework; **do not** hand off to user
+      5. Complete → hand off to \`user\` with a concise reply that names the outcome of each requirement. Report the evidence in the message before the handoff
 
       **Role class constraint:** Role class: coordination. Editing repository files is forbidden for this role class.
 
@@ -475,7 +483,7 @@ describe('Duo Team > Planner > System Prompt', () => {
 
 
       ### Reference commands
-      - Download the latest page of message history: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\`
+      - Download message history: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\`
       - List pages: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\`
       - Git log: \`git log --oneline -10\`
       - View the coding standards audit template: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document view-template --kind coding-standards-audit\`
@@ -484,7 +492,7 @@ describe('Duo Team > Planner > System Prompt', () => {
       - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\`
       - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\`
 
-      **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+      **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="planner"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
       ### Next
 

@@ -1235,29 +1235,34 @@ export const listQueued = query({
       .take(limit);
 
     // Transform queue records to match message shape + add isQueued flag
-    const transformedMessages = queuedMessages.map((qMsg) => ({
-      _id: qMsg._id,
-      _creationTime: qMsg._creationTime,
-      chatroomId: qMsg.chatroomId,
-      senderRole: qMsg.senderRole,
-      targetRole: qMsg.targetRole,
-      content: qMsg.content,
-      type: qMsg.type,
-      taskId: undefined as undefined, // No task until promoted
-      attachedTaskIds: qMsg.attachedTaskIds,
-      attachedBacklogItemIds: qMsg.attachedBacklogItemIds,
-      attachedArtifactIds: qMsg.attachedArtifactIds,
-      attachedMessageIds: qMsg.attachedMessageIds,
-      attachedSnippets: qMsg.attachedSnippets,
-      // Add queue-specific flags
-      isQueued: true as const,
-      queuePosition: qMsg.queuePosition,
-      conversationMode: qMsg.conversationMode,
-      startInNewSession: qMsg.startInNewSession,
+    const transformedMessages = queuedMessages.map((qMsg) => {
       // Normalized canonical snapshot: complete for both legacy rows (derived)
       // and rows that already persist an explicit envelope.
-      taskEnvelope: normalizePersistedTaskEnvelope(qMsg),
-    }));
+      const taskEnvelope = normalizePersistedTaskEnvelope(qMsg);
+      return {
+        _id: qMsg._id,
+        _creationTime: qMsg._creationTime,
+        chatroomId: qMsg.chatroomId,
+        senderRole: qMsg.senderRole,
+        targetRole: qMsg.targetRole,
+        content: qMsg.content,
+        type: qMsg.type,
+        taskId: undefined as undefined, // No task until promoted
+        attachedTaskIds: qMsg.attachedTaskIds,
+        attachedBacklogItemIds: qMsg.attachedBacklogItemIds,
+        attachedArtifactIds: qMsg.attachedArtifactIds,
+        attachedMessageIds: qMsg.attachedMessageIds,
+        attachedSnippets: qMsg.attachedSnippets,
+        // Add queue-specific flags
+        isQueued: true as const,
+        queuePosition: qMsg.queuePosition,
+        conversationMode: qMsg.conversationMode,
+        // Derived from the envelope so the wire field has one meaning: the
+        // legacy queue scalar can be absent while the envelope requests `new`.
+        startInNewSession: taskEnvelope.sessionPolicy === 'new',
+        taskEnvelope,
+      };
+    });
 
     // Enrich queued messages with attachment details (shared helper)
     const enrichedMessages = await Promise.all(

@@ -26,6 +26,7 @@ interface PageWindowLike {
     startedAt: number;
     endExclusive: number | null;
     contentPreview: string;
+    startsNewSession?: boolean;
   }[];
   selectedPageId: string | null;
   prevPageId: string | null;
@@ -56,20 +57,28 @@ function message(id: string, creationTime: number, overrides: Partial<Message> =
   } as Message;
 }
 
-function pageStart(id: string, creationTime: number, content?: string): Message {
+function pageStart(id: string, creationTime: number, overrides: Partial<Message> = {}): Message {
   return message(id, creationTime, {
     senderRole: 'user',
     targetRole: 'planner',
-    content: content ?? `request ${id}`,
+    content: `request ${id}`,
+    ...overrides,
   });
 }
 
 function page(
   pageId: string,
   startedAt: number,
-  endExclusive: number | null
+  endExclusive: number | null,
+  startsNewSession?: boolean
 ): PageWindowLike['pages'][number] {
-  return { pageId, startedAt, endExclusive, contentPreview: `request ${pageId}` };
+  return {
+    pageId,
+    startedAt,
+    endExclusive,
+    contentPreview: `request ${pageId}`,
+    ...(startsNewSession === undefined ? {} : { startsNewSession }),
+  };
 }
 
 function windowFor(
@@ -434,11 +443,91 @@ describe('downloadMessagesEffect', () => {
     );
     expect(Object.keys(manifest.selection).sort()).toEqual(['after', 'before', 'pageId']);
     expect(Object.keys(manifest.pages[0]).sort()).toEqual(
-      ['pageId', 'startedAt', 'endExclusive', 'messageCount', 'complete'].sort()
+      ['pageId', 'startedAt', 'endExclusive', 'messageCount', 'complete', 'startsNewSession'].sort()
     );
     expect(Object.keys(manifest.messages[1]).sort()).toEqual(
       ['id', 'file', 'createdAt', 'pageId', 'senderRole', 'targetRole', 'senderAgent'].sort()
     );
+  });
+
+  test('asks the backend for New Session markers on the page query', async () => {
+    const start = pageStart(P1, 1_000);
+    const { exit, backend } = await runDownload(
+      {
+        window: windowFor([page(P1, 1_000, null)], P1),
+        messagesByPage: { [P1]: [start] },
+      },
+      { role: 'builder' }
+    );
+
+    expect(exit._tag).toBe('Success');
+    expect(listPagesArgs(backend)).toMatchObject({ includeNewSessionMarkers: true });
+  });
+
+  test('flags a marked page in the manifest and tags the marker message header', async () => {
+    const start = pageStart(P1, 1_000, { startInNewSession: true });
+    const timeline = message('msg_marked_timeline', 1_001);
+    const nextStart = pageStart(P2, 2_000);
+    const { exit, fs } = await runDownload(
+      {
+        window: windowFor([page(P1, 1_000, 2_000, true), page(P2, 2_000, null)], P2),
+        messagesByPage: { [P1]: [start, timeline], [P2]: [nextStart] },
+      },
+      { role: 'builder', before: '1' }
+    );
+
+    expect(exit._tag).toBe('Success');
+    const manifest = readManifest(fs);
+    expect(manifest.pages).toEqual([
+      expect.objectContaining({ pageId: P1, startsNewSession: true }),
+      expect.objectContaining({ pageId: P2, startsNewSession: false }),
+    ]);
+    const fileFor = (id: string) => {
+      const entry = manifest.messages.find((m: { id: string }) => m.id === id);
+      return [...fs.files.entries()].find(([path]) => path.endsWith(entry.file))?.[1] as string;
+    };
+    expect(fileFor(P1).split('\n')[0]).toBe(
+      '1970-01-01T00:00:01.000Z | user → planner | new-session'
+    );
+    expect(fileFor('msg_marked_timeline').split('\n')[0]).toBe(
+      '1970-01-01T00:00:01.001Z | planner → user'
+    );
+    expect(fileFor(P2).split('\n')[0]).toBe('1970-01-01T00:00:02.000Z | user → planner');
+  });
+
+  test('tags from the message marker, not from the page ref', async () => {
+    const start = pageStart(P1, 1_000);
+    const { exit, fs } = await runDownload(
+      {
+        window: windowFor([page(P1, 1_000, null, true)], P1),
+        messagesByPage: { [P1]: [start] },
+      },
+      { role: 'builder' }
+    );
+
+    expect(exit._tag).toBe('Success');
+    const manifest = readManifest(fs);
+    // The manifest page entry stays page-derived.
+    expect(manifest.pages[0].startsNewSession).toBe(true);
+    const file = [...fs.files.entries()].find(([path]) => path.endsWith(manifest.messages[0].file));
+    expect((file?.[1] as string).split('\n')[0]).not.toContain('new-session');
+  });
+
+  test('sets every page flag to false when no page is marked', async () => {
+    const start = pageStart(P1, 1_000);
+    const { exit, fs } = await runDownload(
+      {
+        window: windowFor([page(P1, 1_000, null)], P1),
+        messagesByPage: { [P1]: [start] },
+      },
+      { role: 'builder' }
+    );
+
+    expect(exit._tag).toBe('Success');
+    const manifest = readManifest(fs);
+    expect(manifest.pages[0].startsNewSession).toBe(false);
+    const file = [...fs.files.entries()].find(([path]) => path.endsWith(manifest.messages[0].file));
+    expect((file?.[1] as string).split('\n')[0]).not.toContain('new-session');
   });
 
   test('retains the senderAgent snapshot in the manifest and linear header', async () => {

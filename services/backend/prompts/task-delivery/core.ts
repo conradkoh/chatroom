@@ -30,6 +30,8 @@ export interface TaskDeliveryParams {
   isEntryPoint?: boolean | undefined;
   sourceAttachments?: PrimaryDeliveryAttachments | undefined;
   standingInstructions?: string | null | undefined;
+  /** True when the task requests a fresh session. Rendered for a user source message only. */
+  startsNewSession?: boolean | undefined;
 }
 
 /** Single-handoff rule; `exampleCli` names the placeholder notify-user example (never carries the env prefix). */

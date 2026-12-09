@@ -129,6 +129,9 @@ describe('verifier request deliverable contract', () => {
       expect(verdict).toContain(
         'each `pending after verdict` step the request listed that you accepted under step 4a'
       );
+      expect(verdict).toContain(
+        '## Objective\n<user message id, the New Session marker id or `none`, any prior user messages used, objective in 1-2 sentences>'
+      );
     }
   );
 });

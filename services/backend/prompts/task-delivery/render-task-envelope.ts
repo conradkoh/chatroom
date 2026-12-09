@@ -21,13 +21,20 @@ export interface TaskEnvelopeParams {
   /** CLI-only: token activity note rendered inside <task> */
   intakeNote?: string | undefined;
   standingInstructions?: string | null | undefined;
+  /** True when the task requests a fresh session. Rendered only for a user source message. */
+  startsNewSession?: boolean | undefined;
 }
 
-function taskOpenTag(params: Pick<TaskEnvelopeParams, 'task' | 'message'>): string {
+function taskOpenTag(
+  params: Pick<TaskEnvelopeParams, 'task' | 'message' | 'startsNewSession'>
+): string {
   const attrs: string[] = [`task-id="${escapeXmlAttribute(params.task._id)}"`];
   if (params.message) {
     attrs.push(`origin-message-id="${escapeXmlAttribute(params.message._id)}"`);
     attrs.push(`sender="${escapeXmlAttribute(params.message.senderRole)}"`);
+    if (params.message.senderRole === 'user') {
+      attrs.push(`new-session="${params.startsNewSession === true ? 'true' : 'false'}"`);
+    }
   }
   return `<task ${attrs.join(' ')}>`;
 }

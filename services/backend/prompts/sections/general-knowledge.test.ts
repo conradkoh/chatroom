@@ -55,6 +55,20 @@ describe('general knowledge sections', () => {
     expect(text).toContain('**History retrieval:** Run `');
     expect(text).not.toMatch(/\*\*History retrieval:\*\* run /);
   });
+  it('renders the resolved CLI command in the history-retrieval sentence', () => {
+    const text = getGeneralKnowledgeSections({
+      chatroomId: 'room',
+      role: 'verifier',
+      cli: 'my-cli',
+    })
+      .map((section) => section.content)
+      .join('\n');
+    expect(text).toContain(
+      '**History retrieval:** Run `my-cli messages pages --chatroom-id="room" --role="verifier"`'
+    );
+    expect(text).toContain('and `my-cli messages download --chatroom-id="room" --role="verifier"`');
+    expect(text).not.toContain('Run `messages pages` and `messages download`');
+  });
   it('can omit history for wrappers', () => {
     expect(
       getGeneralKnowledgeSections(

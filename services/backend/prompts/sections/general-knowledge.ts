@@ -20,7 +20,7 @@ export interface GeneralKnowledgeParams {
 export function getGeneralCommandsReferenceContent(params: GeneralKnowledgeParams): string {
   const { chatroomId, role, cli } = params;
   return `### Reference commands
-- Download the latest page of message history: \`${messagesDownloadCommand({ chatroomId, role, cli })}\`
+- Download message history: \`${messagesDownloadCommand({ chatroomId, role, cli })}\`
 - List pages: \`${messagesPagesCommand({ chatroomId, role, cli })}\`
 - Git log: \`git log --oneline -10\`
 - View the coding standards audit template: \`${cliCommand(cli, 'document', 'view-template --kind coding-standards-audit')}\`
@@ -29,7 +29,7 @@ export function getGeneralCommandsReferenceContent(params: GeneralKnowledgeParam
 - Reload system prompt: \`${cliCommand(cli, 'get-system-prompt', `--chatroom-id="${chatroomId}" --role="${role}"`)}\`
 - Reload role guidance: \`${roleGuidanceCommand({ chatroomId, role, cli })}\`
 
-**History retrieval:** Run \`${messagesDownloadCommand({ chatroomId, role, cli })}\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.`;
+**History retrieval:** Run \`${messagesPagesCommand({ chatroomId, role, cli })}\` and \`${messagesDownloadCommand({ chatroomId, role, cli })}\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.`;
 }
 export function getGeneralKnowledgeSections(
   params: GeneralKnowledgeParams,
