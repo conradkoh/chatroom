@@ -100,4 +100,19 @@ describe('command-group sweep — every emission goes through cliCommand', () =>
     );
     expect(unregistered).toEqual([]);
   });
+
+  test('the verbatim init section names only registered command groups', () => {
+    const section = readFileSync(join(PROMPTS_DIR, 'cli', 'init', 'section6-template.ts'), 'utf8');
+    const groups = section
+      .split('\n')
+      .filter((line) => !/^\s*(?:\*|\/\/|\/\*)/.test(line))
+      .flatMap((line) =>
+        [...line.matchAll(/`chatroom ([a-z][a-z0-9-]*)/g)].map((match) => match[1])
+      );
+    const unregistered = groups.filter(
+      (group) => !(AGENT_COMMAND_GROUPS as readonly string[]).includes(group)
+    );
+    expect(groups.length).toBeGreaterThan(0);
+    expect(unregistered).toEqual([]);
+  });
 });
