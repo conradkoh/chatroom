@@ -1,5 +1,6 @@
 import type { Message } from '@workspace/backend/src/domain/entities/message';
 import { getFunctionName } from 'convex/server';
+import { ConvexError } from 'convex/values';
 import { Cause, Effect, Layer } from 'effect';
 import type { Exit } from 'effect';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -10,38 +11,44 @@ import { api } from '../../api.js';
 import { commandServicesLayerFromDeps } from '../../infrastructure/services/index.js';
 
 const CHATROOM_ID = 'jn7fmvz7sd76z5wwgj1m7ty6vd7z81x2';
-const P1 = 'msg_page_one_1234567890';
-const P2 = 'msg_page_two_1234567890';
-const P_MID = 'msg_page_mid_1234567890';
-const P_NEXT = 'msg_page_next_1234567890';
-const P_LATEST = 'msg_page_latest_1234567890';
-const P_STALE = 'msg_page_stale_1234567890';
+const S1 = 'msg_session_one_1234567890';
+const S2 = 'msg_session_two_1234567890';
+const S3 = 'msg_session_three_123456789';
+const S_PREV = 'msg_session_prev_123456789';
+const S_NEXT = 'msg_session_next_123456789';
+const S_STALE = 'msg_session_stale_123456789';
 
-const LIST_PAGES = getFunctionName(api.conversation.listPages);
-const LIST_PAGE_MESSAGES = getFunctionName(api.conversation.listPageMessages);
+const LIST_SESSIONS = getFunctionName(api.conversation.listSessions);
+const GET_SESSION_MESSAGE_COUNT = getFunctionName(api.conversation.getSessionMessageCount);
+const LIST_SESSION_MESSAGES = getFunctionName(api.conversation.listSessionMessages);
 
-interface PageWindowLike {
-  pages: {
-    pageId: string;
+interface SessionWindowLike {
+  sessions: {
+    sessionId: string;
     startedAt: number;
     endExclusive: number | null;
     contentPreview: string;
-    startsNewSession?: boolean;
+    messageCount: number;
   }[];
-  selectedPageId: string | null;
-  prevPageId: string | null;
-  nextPageId: string | null;
+  selectedSessionId: string | null;
+  prevSessionId: string | null;
+  nextSessionId: string | null;
+  hasTimelineMessages: boolean;
 }
 
-interface PageMessagesBatch {
+interface SessionMessagesBatch {
   page: Message[];
   isDone: boolean;
   continueCursor: string;
 }
 
 interface BatchQueryArgs {
-  pageId: string;
+  sessionMarkerId: string;
   paginationOpts: { cursor: string | null };
+  [key: string]: unknown;
+}
+
+interface SessionsQueryArgs {
   [key: string]: unknown;
 }
 
@@ -57,39 +64,47 @@ function message(id: string, creationTime: number, overrides: Partial<Message> =
   } as Message;
 }
 
-function pageStart(id: string, creationTime: number, overrides: Partial<Message> = {}): Message {
+function marker(id: string, creationTime: number, overrides: Partial<Message> = {}): Message {
   return message(id, creationTime, {
     senderRole: 'user',
     targetRole: 'planner',
     content: `request ${id}`,
+    startInNewSession: true,
     ...overrides,
   });
 }
 
-function page(
-  pageId: string,
+function session(
+  sessionId: string,
   startedAt: number,
   endExclusive: number | null,
-  startsNewSession?: boolean
-): PageWindowLike['pages'][number] {
+  messageCount: number
+): SessionWindowLike['sessions'][number] {
   return {
-    pageId,
+    sessionId,
     startedAt,
     endExclusive,
-    contentPreview: `request ${pageId}`,
-    ...(startsNewSession === undefined ? {} : { startsNewSession }),
+    contentPreview: `request ${sessionId}`,
+    messageCount,
   };
 }
 
 function windowFor(
-  pages: PageWindowLike['pages'],
-  selectedPageId: string | null,
-  extras: Partial<PageWindowLike> = {}
-): PageWindowLike {
-  return { pages, selectedPageId, prevPageId: null, nextPageId: null, ...extras };
+  sessions: SessionWindowLike['sessions'],
+  selectedSessionId: string | null,
+  extras: Partial<SessionWindowLike> = {}
+): SessionWindowLike {
+  return {
+    sessions,
+    selectedSessionId,
+    prevSessionId: null,
+    nextSessionId: null,
+    hasTimelineMessages: sessions.length > 0,
+    ...extras,
+  };
 }
 
-function paginate(all: Message[], cursor: string | null): PageMessagesBatch {
+function paginate(all: Message[], cursor: string | null): SessionMessagesBatch {
   const start = cursor ? Number(cursor) : 0;
   const batch = all.slice(start, start + 50);
   const next = start + batch.length;
@@ -97,18 +112,31 @@ function paginate(all: Message[], cursor: string | null): PageMessagesBatch {
 }
 
 function makeBackend(config: {
-  window: PageWindowLike;
-  messagesByPage?: Record<string, Message[]>;
-  listPageMessages?: (args: BatchQueryArgs, callIndex: number) => PageMessagesBatch;
+  window: SessionWindowLike | Error;
+  messagesBySession?: Record<string, Message[]>;
+  listSessionMessages?: (args: BatchQueryArgs, callIndex: number) => SessionMessagesBatch;
 }) {
   let batchCall = 0;
   const query = vi.fn(async (endpoint: unknown, args: BatchQueryArgs) => {
     const name = getFunctionName(endpoint as never);
-    if (name === LIST_PAGES) return config.window;
-    if (name === LIST_PAGE_MESSAGES) {
+    if (name === LIST_SESSIONS) {
+      if (config.window instanceof Error) throw config.window;
+      return config.window;
+    }
+    if (name === GET_SESSION_MESSAGE_COUNT) {
+      if (config.window instanceof Error) throw config.window;
+      const session = config.window.sessions.find(
+        (candidate) => candidate.sessionId === args.sessionMarkerId
+      );
+      return { messageCount: session?.messageCount ?? 0, capped: false };
+    }
+    if (name === LIST_SESSION_MESSAGES) {
       const callIndex = batchCall++;
-      if (config.listPageMessages) return config.listPageMessages(args, callIndex);
-      return paginate(config.messagesByPage?.[args.pageId] ?? [], args.paginationOpts.cursor);
+      if (config.listSessionMessages) return config.listSessionMessages(args, callIndex);
+      return paginate(
+        config.messagesBySession?.[args.sessionMarkerId] ?? [],
+        args.paginationOpts.cursor
+      );
     }
     throw new Error('unexpected endpoint');
   });
@@ -176,11 +204,11 @@ function messageFiles(fs: ReturnType<typeof createFakeFs>) {
   return fs.writeOrder.filter((path) => !path.endsWith('manifest.json'));
 }
 
-function listPagesArgs(backend: ReturnType<typeof makeBackend>) {
+function sessionsQueryArgs(backend: ReturnType<typeof makeBackend>): SessionsQueryArgs {
   const call = backend.query.mock.calls.find(
-    ([endpoint]) => getFunctionName(endpoint as never) === LIST_PAGES
+    ([endpoint]) => getFunctionName(endpoint as never) === LIST_SESSIONS
   );
-  return call?.[1] as Record<string, unknown>;
+  return call?.[1] as SessionsQueryArgs;
 }
 
 afterEach(() => {
@@ -188,42 +216,78 @@ afterEach(() => {
 });
 
 describe('resolveDownloadOutputDir', () => {
-  test('resolves an absolute path under cwd without a format level', () => {
+  test('resolves an absolute path under the sessions folder', () => {
     const path = resolveDownloadOutputDir('/home/user/project');
-    expect(path).toMatch(/^\/home\/user\/project\/\.chatroom\/downloads\/messages\/[^/]+$/);
+    expect(path).toMatch(/^\/home\/user\/project\/\.chatroom\/downloads\/sessions\/[^/]+$/);
     expect(path).not.toMatch(/^\./);
   });
 });
 
 describe('downloadMessagesEffect', () => {
-  test('regression: a first batch with exactly one message writes it once', async () => {
-    const start = pageStart(P1, 1_000);
-    const { exit, fs } = await runDownload(
+  test('downloads the latest session by default', async () => {
+    const start = marker(S1, 5_000);
+    const timeline = message('msg_latest_timeline', 5_001);
+    const { exit, fs, backend } = await runDownload(
       {
-        window: windowFor([page(P1, 1_000, null)], P1),
-        listPageMessages: (_args, callIndex) =>
-          callIndex === 0
-            ? { page: [start], isDone: false, continueCursor: 'c1' }
-            : { page: [], isDone: true, continueCursor: '' },
+        window: windowFor([session(S1, 5_000, null, 2)], S1),
+        messagesBySession: { [S1]: [start, timeline] },
       },
       { role: 'builder' }
     );
 
     expect(exit._tag).toBe('Success');
     const manifest = readManifest(fs);
-    expect(manifest.messages.map((m: { id: string }) => m.id)).toEqual([P1]);
-    expect(messageFiles(fs)).toHaveLength(1);
+    expect(manifest.messages.map((m: { id: string }) => m.id)).toEqual([S1, 'msg_latest_timeline']);
+    const args = sessionsQueryArgs(backend);
+    expect(args).toMatchObject({ before: 0, after: 0 });
+    expect(args.selectedSessionMarkerId).toBeUndefined();
+  });
+
+  test('downloads the named session and passes the marker id and end bound', async () => {
+    const start = marker(S2, 2_000);
+    const reply = message('msg_two_reply', 2_001);
+    const { exit, fs, backend } = await runDownload(
+      {
+        window: windowFor([session(S2, 2_000, 3_000, 2)], S2, {
+          prevSessionId: S1,
+          nextSessionId: S3,
+        }),
+        messagesBySession: { [S2]: [start, reply] },
+      },
+      { role: 'builder', sessionId: S2 }
+    );
+
+    expect(exit._tag).toBe('Success');
+    expect(sessionsQueryArgs(backend)).toMatchObject({ selectedSessionMarkerId: S2 });
+    const batchCall = backend.query.mock.calls.find(
+      ([endpoint]) => getFunctionName(endpoint as never) === LIST_SESSION_MESSAGES
+    );
+    expect(batchCall?.[1]).toMatchObject({
+      sessionMarkerId: S2,
+      endExclusive: 3_000,
+      includeDocumentBodies: true,
+    });
+    const manifest = readManifest(fs);
+    expect(manifest.selection).toEqual({ sessionId: S2 });
+    expect(manifest.session).toEqual({
+      sessionId: S2,
+      startedAt: new Date(2_000).toISOString(),
+      endExclusive: new Date(3_000).toISOString(),
+      messageCount: 2,
+    });
+    expect(manifest.prevSessionId).toBe(S1);
+    expect(manifest.nextSessionId).toBe(S3);
   });
 
   test('pages through 120 messages in 50-row batches without duplicates', async () => {
     const all = [
-      pageStart(P1, 1_000),
+      marker(S1, 1_000),
       ...Array.from({ length: 119 }, (_, i) => message(`msg_timeline_${i}`, 1_001 + i)),
     ];
     const { exit, fs } = await runDownload(
       {
-        window: windowFor([page(P1, 1_000, null)], P1),
-        messagesByPage: { [P1]: all },
+        window: windowFor([session(S1, 1_000, null, 120)], S1),
+        messagesBySession: { [S1]: all },
       },
       { role: 'builder' }
     );
@@ -236,101 +300,133 @@ describe('downloadMessagesEffect', () => {
     expect(messageFiles(fs)).toHaveLength(120);
   });
 
-  test('downloads the latest page by default', async () => {
-    const start = pageStart(P_LATEST, 5_000);
-    const timeline = message('msg_latest_timeline', 5_001);
-    const { exit, fs, backend } = await runDownload(
-      {
-        window: windowFor([page(P_LATEST, 5_000, null)], P_LATEST),
-        messagesByPage: { [P_LATEST]: [start, timeline] },
-      },
-      { role: 'builder' }
-    );
-
-    expect(exit._tag).toBe('Success');
-    const manifest = readManifest(fs);
-    expect(manifest.messages.map((m: { id: string }) => m.id)).toEqual([
-      P_LATEST,
-      'msg_latest_timeline',
-    ]);
-    const args = listPagesArgs(backend);
-    expect(args).toMatchObject({ before: 0, after: 0 });
-    expect(args.pageId).toBeUndefined();
-  });
-
-  test('--before=1 adds the previous page with matching boundary', async () => {
-    const start1 = pageStart(P1, 1_000);
-    const timeline1 = message('msg_p1_timeline', 1_001);
-    const start2 = pageStart(P2, 2_000);
-    const timeline2 = message('msg_p2_timeline', 2_001);
-    const { exit, fs, backend } = await runDownload(
-      {
-        window: windowFor([page(P1, 1_000, 2_000), page(P2, 2_000, null)], P2),
-        messagesByPage: { [P1]: [start1, timeline1], [P2]: [start2, timeline2] },
-      },
-      { role: 'builder', before: '1' }
-    );
-
-    expect(exit._tag).toBe('Success');
-    const manifest = readManifest(fs);
-    expect(manifest.pages.map((p: { pageId: string }) => p.pageId)).toEqual([P1, P2]);
-    expect(manifest.pages[0].endExclusive).toBe(manifest.pages[1].startedAt);
-    expect(manifest.pages[0].endExclusive).toBe(new Date(2_000).toISOString());
-    expect(manifest.messages.map((m: { id: string }) => m.id)).toEqual([
-      P1,
-      'msg_p1_timeline',
-      P2,
-      'msg_p2_timeline',
-    ]);
-    expect(listPagesArgs(backend)).toMatchObject({ before: 1, after: 0 });
-  });
-
-  test('--page-id with --after=1 adds the next page', async () => {
-    const startMid = pageStart(P_MID, 1_000);
-    const startNext = pageStart(P_NEXT, 2_000);
-    const { exit, fs, backend } = await runDownload(
-      {
-        window: windowFor([page(P_MID, 1_000, 2_000), page(P_NEXT, 2_000, null)], P_MID),
-        messagesByPage: { [P_MID]: [startMid], [P_NEXT]: [startNext] },
-      },
-      { role: 'builder', pageId: P_MID, after: '1' }
-    );
-
-    expect(exit._tag).toBe('Success');
-    const manifest = readManifest(fs);
-    expect(manifest.messages.map((m: { id: string }) => m.id)).toEqual([P_MID, P_NEXT]);
-    expect(listPagesArgs(backend)).toMatchObject({
-      pageId: P_MID,
-      before: 0,
-      after: 1,
+  test('writes the documented session manifest shape with no page keys', async () => {
+    const start = marker(S1, 1_000);
+    const handoff = message('msg_handoff', 1_001, {
+      type: 'handoff',
+      senderRole: 'planner',
+      targetRole: 'user',
+      senderAgent: { harness: 'claude-sdk', model: 'anthropic/claude-sonnet-4' },
     });
-  });
-
-  test('open-page guard excludes a newer start and completes the page', async () => {
-    const start = pageStart(P1, 1_000);
-    const timeline = message('msg_timeline', 1_001);
-    const newerStart = pageStart('msg_newer_start_1234567890', 1_002);
     const { exit, fs } = await runDownload(
       {
-        window: windowFor([page(P1, 1_000, null)], P1),
-        messagesByPage: { [P1]: [start, timeline, newerStart] },
+        window: windowFor([session(S1, 1_000, null, 2)], S1, { prevSessionId: S_PREV }),
+        messagesBySession: { [S1]: [start, handoff] },
       },
       { role: 'builder' }
     );
 
     expect(exit._tag).toBe('Success');
     const manifest = readManifest(fs);
-    expect(manifest.messages.map((m: { id: string }) => m.id)).toEqual([P1, 'msg_timeline']);
-    expect(manifest.pages[0]).toMatchObject({ pageId: P1, messageCount: 2, complete: true });
+    expect(Object.keys(manifest).sort()).toEqual(
+      [
+        'chatroomId',
+        'downloadedAt',
+        'format',
+        'selection',
+        'session',
+        'prevSessionId',
+        'nextSessionId',
+        'count',
+        'complete',
+        'truncated',
+        'oldestDownloadedAt',
+        'newestDownloadedAt',
+        'messages',
+      ].sort()
+    );
+    expect(Object.keys(manifest.selection)).toEqual(['sessionId']);
+    expect(Object.keys(manifest.session).sort()).toEqual(
+      ['sessionId', 'startedAt', 'endExclusive', 'messageCount'].sort()
+    );
+    expect(Object.keys(manifest.messages[1]).sort()).toEqual(
+      [
+        'id',
+        'file',
+        'createdAt',
+        'senderRole',
+        'targetRole',
+        'senderAgent',
+        'startsNewSession',
+      ].sort()
+    );
+    expect(manifest).not.toHaveProperty('pages');
+    expect(manifest).not.toHaveProperty('prevPageId');
+    expect(manifest).not.toHaveProperty('nextPageId');
+    expect(manifest.messages[1]).not.toHaveProperty('pageId');
+    expect(JSON.stringify(manifest)).not.toContain('pageId');
   });
 
-  test('truncates at --max-messages and suggests the doubled cap', async () => {
-    const all = [pageStart(P1, 1_000), message('msg_t1', 1_001), message('msg_t2', 1_002)];
+  test('the marker file alone carries the new-session tag', async () => {
+    const start = marker(S1, 1_000);
+    const timeline = message('msg_marked_timeline', 1_001);
+    const { exit, fs } = await runDownload(
+      {
+        window: windowFor([session(S1, 1_000, null, 2)], S1),
+        messagesBySession: { [S1]: [start, timeline] },
+      },
+      { role: 'builder' }
+    );
+
+    expect(exit._tag).toBe('Success');
+    const manifest = readManifest(fs);
+    expect(manifest.messages.map((m: { startsNewSession: boolean }) => m.startsNewSession)).toEqual(
+      [true, false]
+    );
+    const fileFor = (id: string) => {
+      const entry = manifest.messages.find((m: { id: string }) => m.id === id);
+      return [...fs.files.entries()].find(([path]) => path.endsWith(entry.file))?.[1] as string;
+    };
+    expect(fileFor(S1).split('\n')[0]).toBe(
+      '1970-01-01T00:00:01.000Z | user → planner | new-session'
+    );
+    expect(fileFor('msg_marked_timeline').split('\n')[0]).toBe(
+      '1970-01-01T00:00:01.001Z | planner → user'
+    );
+  });
+
+  test('tags from the message marker, not from the session ref', async () => {
+    const start = message(S1, 1_000, { senderRole: 'user', targetRole: 'planner' });
+    const { exit, fs } = await runDownload(
+      {
+        window: windowFor([session(S1, 1_000, null, 1)], S1),
+        messagesBySession: { [S1]: [start] },
+      },
+      { role: 'builder' }
+    );
+
+    expect(exit._tag).toBe('Success');
+    const manifest = readManifest(fs);
+    expect(manifest.messages[0].startsNewSession).toBe(false);
+    const file = [...fs.files.entries()].find(([path]) => path.endsWith(manifest.messages[0].file));
+    expect((file?.[1] as string).split('\n')[0]).not.toContain('new-session');
+  });
+
+  test('open-session guard excludes a later marker', async () => {
+    const start = marker(S1, 1_000);
+    const timeline = message('msg_timeline', 1_001);
+    const newerMarker = marker(S_NEXT, 1_002);
+    const { exit, fs } = await runDownload(
+      {
+        window: windowFor([session(S1, 1_000, null, 2)], S1),
+        messagesBySession: { [S1]: [start, timeline, newerMarker] },
+      },
+      { role: 'builder' }
+    );
+
+    expect(exit._tag).toBe('Success');
+    const manifest = readManifest(fs);
+    expect(manifest.messages.map((m: { id: string }) => m.id)).toEqual([S1, 'msg_timeline']);
+    expect(manifest.complete).toBe(true);
+  });
+
+  test('truncates at --max-messages and prints the retry command', async () => {
+    const all = [marker(S1, 1_000), message('msg_t1', 1_001), message('msg_t2', 1_002)];
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const { exit, fs } = await runDownload(
       {
-        window: windowFor([page(P1, 1_000, null)], P1),
-        messagesByPage: { [P1]: all },
+        window: windowFor([session(S1, 1_000, null, 3)], S1),
+        messagesBySession: { [S1]: all },
       },
       { role: 'builder', maxMessages: '2' }
     );
@@ -340,12 +436,10 @@ describe('downloadMessagesEffect', () => {
     expect(manifest.count).toBe(2);
     expect(manifest.complete).toBe(false);
     expect(manifest.truncated).toBe(true);
-    expect(manifest.pages[0]).toMatchObject({ pageId: P1, messageCount: 2, complete: false });
+    expect(manifest.session.messageCount).toBe(3);
     const output = log.mock.calls.map((call) => call.join(' ')).join('\n');
-    expect(output).toContain('--max-messages=4');
-    expect(output).toContain(
-      'ls lists the newest file first; manifest.json lists messages oldest first'
-    );
+    expect(output).toContain('complete=false truncated=true messageCount=3');
+    expect(output).toContain(`--session-id=${S1} --max-messages=4`);
   });
 
   test('at the absolute cap prints the limit line instead of a repeated command', async () => {
@@ -353,13 +447,13 @@ describe('downloadMessagesEffect', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const { exit, fs } = await runDownload(
       {
-        window: windowFor([page(P1, 1_000, null)], P1),
-        listPageMessages: (args) => {
+        window: windowFor([session(S1, 1_000, null, total)], S1),
+        listSessionMessages: (args) => {
           const start = args.paginationOpts.cursor ? Number(args.paginationOpts.cursor) : 0;
           const page_: Message[] = [];
           for (let index = start; index < Math.min(start + 50, total); index += 1) {
             page_.push(
-              index === 0 ? pageStart(P1, 1_000) : message(`msg_cap_${index}`, 1_000 + index)
+              index === 0 ? marker(S1, 1_000) : message(`msg_cap_${index}`, 1_000 + index)
             );
           }
           const next = start + page_.length;
@@ -379,11 +473,11 @@ describe('downloadMessagesEffect', () => {
   });
 
   test('does not report truncation when the cap lands exactly at the end', async () => {
-    const all = [pageStart(P1, 1_000), message('msg_t1', 1_001)];
+    const all = [marker(S1, 1_000), message('msg_t1', 1_001)];
     const { exit, fs } = await runDownload(
       {
-        window: windowFor([page(P1, 1_000, null)], P1),
-        messagesByPage: { [P1]: all },
+        window: windowFor([session(S1, 1_000, null, 2)], S1),
+        messagesBySession: { [S1]: all },
       },
       { role: 'builder', maxMessages: '2' }
     );
@@ -393,145 +487,71 @@ describe('downloadMessagesEffect', () => {
     expect(manifest.count).toBe(2);
     expect(manifest.complete).toBe(true);
     expect(manifest.truncated).toBe(false);
-    expect(manifest.pages[0].complete).toBe(true);
   });
 
-  test('prints the no-pages line and writes nothing for an empty chatroom', async () => {
+  test('prints the empty-state line and writes nothing for an empty chatroom', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const { exit, fs } = await runDownload({ window: windowFor([], null) }, { role: 'builder' });
+    const { exit, fs } = await runDownload(
+      { window: windowFor([], null, { hasTimelineMessages: false }) },
+      { role: 'builder' }
+    );
 
     expect(exit._tag).toBe('Success');
-    expect(log.mock.calls[0]?.[0]).toBe('📭 No pages: this chatroom has no user messages yet.');
+    expect(log.mock.calls[0]?.[0]).toBe(
+      '📭 No conversation sessions: this chatroom has no messages yet.'
+    );
     expect(fs.writeOrder).toHaveLength(0);
     expect(fs.rm).not.toHaveBeenCalled();
   });
 
-  test('writes the documented manifest shape', async () => {
-    const start = pageStart(P1, 1_000);
-    const handoff = message('msg_handoff', 1_001, {
-      type: 'handoff',
-      senderRole: 'planner',
-      targetRole: 'user',
-      senderAgent: { harness: 'claude-sdk', model: 'anthropic/claude-sonnet-4' },
-    });
+  test('fails with NoNewSessionMarker when the room has messages but no marker', async () => {
     const { exit, fs } = await runDownload(
-      {
-        window: windowFor([page(P1, 1_000, null)], P1),
-        messagesByPage: { [P1]: [start, handoff] },
-      },
-      { role: 'builder', pageId: P1 }
+      { window: windowFor([], null, { hasTimelineMessages: true }) },
+      { role: 'builder' }
     );
 
-    expect(exit._tag).toBe('Success');
-    const manifest = readManifest(fs);
-    expect(Object.keys(manifest).sort()).toEqual(
-      [
-        'chatroomId',
-        'downloadedAt',
-        'format',
-        'selection',
-        'pages',
-        'prevPageId',
-        'nextPageId',
-        'count',
-        'complete',
-        'truncated',
-        'oldestDownloadedAt',
-        'newestDownloadedAt',
-        'messages',
-      ].sort()
-    );
-    expect(Object.keys(manifest.selection).sort()).toEqual(['after', 'before', 'pageId']);
-    expect(Object.keys(manifest.pages[0]).sort()).toEqual(
-      ['pageId', 'startedAt', 'endExclusive', 'messageCount', 'complete', 'startsNewSession'].sort()
-    );
-    expect(Object.keys(manifest.messages[1]).sort()).toEqual(
-      ['id', 'file', 'createdAt', 'pageId', 'senderRole', 'targetRole', 'senderAgent'].sort()
-    );
+    expect(extractError(exit)).toEqual({ _tag: 'NoNewSessionMarker' });
+    expect(fs.writeOrder).toHaveLength(0);
+    expect(fs.rm).not.toHaveBeenCalled();
   });
 
-  test('asks the backend for New Session markers on the page query', async () => {
-    const start = pageStart(P1, 1_000);
-    const { exit, backend } = await runDownload(
+  test('maps SESSION_NOT_FOUND and NOT_A_SESSION_START and writes no files', async () => {
+    const notFound = await runDownload(
       {
-        window: windowFor([page(P1, 1_000, null)], P1),
-        messagesByPage: { [P1]: [start] },
+        window: new ConvexError({ code: 'SESSION_NOT_FOUND', message: 'not found' }),
+      },
+      { role: 'builder', sessionId: S_STALE }
+    );
+    expect(extractError(notFound.exit)).toEqual({ _tag: 'SessionNotFound', sessionId: S_STALE });
+    expect(notFound.fs.writeOrder).toHaveLength(0);
+    expect(notFound.fs.rm).not.toHaveBeenCalled();
+
+    const notStart = await runDownload(
+      {
+        window: new ConvexError({ code: 'NOT_A_SESSION_START', message: 'not a marker' }),
+      },
+      { role: 'builder', sessionId: S1 }
+    );
+    expect(extractError(notStart.exit)).toEqual({ _tag: 'NotASessionStart', sessionId: S1 });
+    expect(notStart.fs.writeOrder).toHaveLength(0);
+    expect(notStart.fs.rm).not.toHaveBeenCalled();
+  });
+
+  test('maps a backend without the session query to BackendWithoutSessions', async () => {
+    const { exit, fs } = await runDownload(
+      {
+        window: new Error("Could not find public function for 'conversation:listSessions'"),
       },
       { role: 'builder' }
     );
 
-    expect(exit._tag).toBe('Success');
-    expect(listPagesArgs(backend)).toMatchObject({ includeNewSessionMarkers: true });
-  });
-
-  test('flags a marked page in the manifest and tags the marker message header', async () => {
-    const start = pageStart(P1, 1_000, { startInNewSession: true });
-    const timeline = message('msg_marked_timeline', 1_001);
-    const nextStart = pageStart(P2, 2_000);
-    const { exit, fs } = await runDownload(
-      {
-        window: windowFor([page(P1, 1_000, 2_000, true), page(P2, 2_000, null)], P2),
-        messagesByPage: { [P1]: [start, timeline], [P2]: [nextStart] },
-      },
-      { role: 'builder', before: '1' }
-    );
-
-    expect(exit._tag).toBe('Success');
-    const manifest = readManifest(fs);
-    expect(manifest.pages).toEqual([
-      expect.objectContaining({ pageId: P1, startsNewSession: true }),
-      expect.objectContaining({ pageId: P2, startsNewSession: false }),
-    ]);
-    const fileFor = (id: string) => {
-      const entry = manifest.messages.find((m: { id: string }) => m.id === id);
-      return [...fs.files.entries()].find(([path]) => path.endsWith(entry.file))?.[1] as string;
-    };
-    expect(fileFor(P1).split('\n')[0]).toBe(
-      '1970-01-01T00:00:01.000Z | user → planner | new-session'
-    );
-    expect(fileFor('msg_marked_timeline').split('\n')[0]).toBe(
-      '1970-01-01T00:00:01.001Z | planner → user'
-    );
-    expect(fileFor(P2).split('\n')[0]).toBe('1970-01-01T00:00:02.000Z | user → planner');
-  });
-
-  test('tags from the message marker, not from the page ref', async () => {
-    const start = pageStart(P1, 1_000);
-    const { exit, fs } = await runDownload(
-      {
-        window: windowFor([page(P1, 1_000, null, true)], P1),
-        messagesByPage: { [P1]: [start] },
-      },
-      { role: 'builder' }
-    );
-
-    expect(exit._tag).toBe('Success');
-    const manifest = readManifest(fs);
-    // The manifest page entry stays page-derived.
-    expect(manifest.pages[0].startsNewSession).toBe(true);
-    const file = [...fs.files.entries()].find(([path]) => path.endsWith(manifest.messages[0].file));
-    expect((file?.[1] as string).split('\n')[0]).not.toContain('new-session');
-  });
-
-  test('sets every page flag to false when no page is marked', async () => {
-    const start = pageStart(P1, 1_000);
-    const { exit, fs } = await runDownload(
-      {
-        window: windowFor([page(P1, 1_000, null)], P1),
-        messagesByPage: { [P1]: [start] },
-      },
-      { role: 'builder' }
-    );
-
-    expect(exit._tag).toBe('Success');
-    const manifest = readManifest(fs);
-    expect(manifest.pages[0].startsNewSession).toBe(false);
-    const file = [...fs.files.entries()].find(([path]) => path.endsWith(manifest.messages[0].file));
-    expect((file?.[1] as string).split('\n')[0]).not.toContain('new-session');
+    expect(extractError(exit)).toEqual({ _tag: 'BackendWithoutSessions' });
+    expect(fs.writeOrder).toHaveLength(0);
+    expect(fs.rm).not.toHaveBeenCalled();
   });
 
   test('retains the senderAgent snapshot in the manifest and linear header', async () => {
-    const legacyRow = pageStart(P1, 1_000);
+    const legacyRow = marker(S1, 1_000);
     const handoffRow = message('msg_handoff_snapshot_456', 2_000, {
       type: 'handoff',
       senderRole: 'planner',
@@ -540,8 +560,8 @@ describe('downloadMessagesEffect', () => {
     });
     const { exit, fs } = await runDownload(
       {
-        window: windowFor([page(P1, 1_000, null)], P1),
-        messagesByPage: { [P1]: [legacyRow, handoffRow] },
+        window: windowFor([session(S1, 1_000, null, 2)], S1),
+        messagesBySession: { [S1]: [legacyRow, handoffRow] },
       },
       { role: 'builder' }
     );
@@ -555,66 +575,12 @@ describe('downloadMessagesEffect', () => {
     expect(fileFor(handoffRow._id).split('\n')[0]).toBe(
       '1970-01-01T00:00:02.000Z | planner → user | harness=claude-sdk model=anthropic/claude-sonnet-4'
     );
-    expect(fileFor(legacyRow._id).split('\n')[0]).toBe('1970-01-01T00:00:01.000Z | user → planner');
     expect(entryFor(handoffRow._id).senderAgent).toStrictEqual(handoffRow.senderAgent);
     expect(entryFor(legacyRow._id)).not.toHaveProperty('senderAgent');
   });
 
-  test('writes a document row with its type, citation and no document body', async () => {
-    const start = pageStart(P1, 1_000);
-    const documentRow = message('msg_document_row_123', 2_000, {
-      type: 'document',
-      senderRole: 'architect',
-      targetRole: undefined,
-      content: '**Release notes** (design, version 2)\n\nCite as: doc_artifact_123@2',
-      documentId: 'doc_artifact_123',
-      documentGroupId: 'group-release',
-      documentVersion: 2,
-      documentKind: 'design',
-      documentLabel: 'Release notes',
-    });
-    const { exit, fs } = await runDownload(
-      {
-        window: windowFor([page(P1, 1_000, null)], P1),
-        messagesByPage: { [P1]: [start, documentRow] },
-      },
-      { role: 'builder' }
-    );
-
-    expect(exit._tag).toBe('Success');
-    const manifest = readManifest(fs);
-    const entry = manifest.messages.find((m: { id: string }) => m.id === documentRow._id);
-    const file = [...fs.files.entries()].find(([path]) => path.endsWith(entry.file))?.[1] as string;
-
-    expect(file.split('\n')[0]).toBe('1970-01-01T00:00:02.000Z | architect | type=document');
-    expect(file).toContain('Release notes');
-    expect(file).toContain('design, version 2');
-    expect(file).toContain('Cite as: doc_artifact_123@2');
-    expect(file).not.toContain('## '); // never the rendered document body
-  });
-
-  test('asks the backend for document bodies on every page fetch', async () => {
-    const start = pageStart(P1, 1_000);
-    const { exit, backend } = await runDownload(
-      {
-        window: windowFor([page(P1, 1_000, null)], P1),
-        messagesByPage: { [P1]: [start] },
-      },
-      { role: 'builder' }
-    );
-
-    expect(exit._tag).toBe('Success');
-    const batchCalls = backend.query.mock.calls.filter(
-      ([endpoint]) => getFunctionName(endpoint as never) === LIST_PAGE_MESSAGES
-    );
-    expect(batchCalls.length).toBeGreaterThan(0);
-    for (const [, args] of batchCalls) {
-      expect(args).toMatchObject({ includeDocumentBodies: true });
-    }
-  });
-
-  test('writes the pinned document block when the row carries a body', async () => {
-    const start = pageStart(P1, 1_000);
+  test('writes a document row with its pinned body block', async () => {
+    const start = marker(S1, 1_000);
     const documentRow = message('msg_document_body_123', 2_000, {
       type: 'document',
       senderRole: 'architect',
@@ -635,8 +601,8 @@ describe('downloadMessagesEffect', () => {
     });
     const { exit, fs } = await runDownload(
       {
-        window: windowFor([page(P1, 1_000, null)], P1),
-        messagesByPage: { [P1]: [start, documentRow] },
+        window: windowFor([session(S1, 1_000, null, 2)], S1),
+        messagesBySession: { [S1]: [start, documentRow] },
       },
       { role: 'builder' }
     );
@@ -659,49 +625,23 @@ describe('downloadMessagesEffect', () => {
     expect(file).toContain('[/document]');
   });
 
-  test('names a document whose body fell outside the history budget', async () => {
-    const start = pageStart(P1, 1_000);
-    const documentRow = message('msg_document_budget_123', 2_000, {
-      type: 'document',
-      senderRole: 'architect',
-      targetRole: undefined,
-      content: '**Release notes** (design, version 2)\n\nCite as: doc_artifact_123@2',
-      documentId: 'doc_artifact_123',
-      documentGroupId: 'group-release',
-      documentVersion: 2,
-      documentKind: 'design',
-      documentLabel: 'Release notes',
-      documentBody: { status: 'not-rendered', version: 2 },
-    });
-    const { exit, fs } = await runDownload(
+  test('asks the backend for document bodies on every session fetch', async () => {
+    const start = marker(S1, 1_000);
+    const { exit, backend } = await runDownload(
       {
-        window: windowFor([page(P1, 1_000, null)], P1),
-        messagesByPage: { [P1]: [start, documentRow] },
+        window: windowFor([session(S1, 1_000, null, 1)], S1),
+        messagesBySession: { [S1]: [start] },
       },
       { role: 'builder' }
     );
 
     expect(exit._tag).toBe('Success');
-    const manifest = readManifest(fs);
-    const entry = manifest.messages.find((m: { id: string }) => m.id === documentRow._id);
-    const file = [...fs.files.entries()].find(([path]) => path.endsWith(entry.file))?.[1] as string;
-
-    expect(file).toContain('[document doc_artifact_123@2]');
-    expect(file).toContain('Body: not rendered: history document budget');
-    expect(file).toContain(`Read: chatroom document read`);
-  });
-
-  test('a stale --page-id fails with PageNotFound and writes no files', async () => {
-    const { exit, fs } = await runDownload(
-      {
-        window: windowFor([page(P_LATEST, 1_000, null)], P_LATEST),
-        messagesByPage: { [P_LATEST]: [pageStart(P_LATEST, 1_000)] },
-      },
-      { role: 'builder', pageId: P_STALE }
+    const batchCalls = backend.query.mock.calls.filter(
+      ([endpoint]) => getFunctionName(endpoint as never) === LIST_SESSION_MESSAGES
     );
-
-    expect(extractError(exit)).toEqual({ _tag: 'PageNotFound', pageId: P_STALE });
-    expect(fs.writeOrder).toHaveLength(0);
-    expect(fs.rm).not.toHaveBeenCalled();
+    expect(batchCalls.length).toBeGreaterThan(0);
+    for (const [, args] of batchCalls) {
+      expect(args).toMatchObject({ includeDocumentBodies: true });
+    }
   });
 });

@@ -87,10 +87,12 @@ Pages are derived from existing rows through the
 ## Consequences
 
 - One page API (`conversation.listPages`, `listPageMessages`,
-  `subscribePageTail`) serves the webapp and the CLI. The CLI uses
-  `messages pages | download | send` and shares its selector flags through
-  `page-selection.ts`.
+  `subscribePageTail`) serves the webapp. The CLI reads history through the
+  conversation-session queries (`conversation.listSessions`,
+  `conversation.listSessionMessages`) and the `messages sessions | download |
+send` commands. `listPages` and `listPageMessages` stay for older CLI versions
+  and the webapp.
 - Dead endpoints and the whole `messageList` module are removed, along with
   index `chatroom_messages.by_chatroom_senderRole_createdAt`.
-- Prompts and docs use page vocabulary. `INVALID_PAGE` replaces
-  `INVALID_ANCHOR`.
+- Prompts and docs use conversation-session vocabulary for agent history.
+  `INVALID_PAGE` replaces `INVALID_ANCHOR`.

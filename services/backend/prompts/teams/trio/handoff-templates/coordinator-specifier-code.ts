@@ -61,6 +61,6 @@ ${getFileReferenceGuidanceComment()}
 <commit, branch, push, and PR expectations from the user; or \`None stated.\`>
 
 ## History pointers
-<message ids or a \`--page-id\` the specifier must download (page ids come from \`${cliCommand(exampleCli, 'messages', 'pages')}\`), including the latest package report when this package continues a task; or \`None.\`>
+<message ids or a session id the specifier must download (session ids come from \`${cliCommand(exampleCli, 'messages', 'sessions')}\`), including the latest package report when this package continues a task; or \`None.\`>
 \`\`\``;
 }

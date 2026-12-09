@@ -69,8 +69,15 @@ const CONVEX_URL = 'http://127.0.0.1:3210';
  * instead of bare command names (~202 characters), so the measured value rose
  * from the earlier 25,743. The marker text lands in role guidance, not in this
  * init. The fixed margin leaves 163 characters spare.
+ *
+ * Measured again on 2026-12-09 after the conversation-session history migration:
+ * this prompt renders at 26,026 characters. The reference commands now list the
+ * conversation sessions and download a session by id, and the history-retrieval
+ * sentence names the session id, so the measured value rose by 81 characters.
+ * The session definition and the read rules land in role guidance, not in this
+ * init. The fixed margin still leaves 163 characters spare.
  */
-const NATIVE_DUO_PLANNER_INIT_MEASURED_LENGTH = 25945;
+const NATIVE_DUO_PLANNER_INIT_MEASURED_LENGTH = 26026;
 const NATIVE_DUO_PLANNER_INIT_MARGIN = 163;
 const NATIVE_DUO_PLANNER_INIT_MAX_LENGTH =
   NATIVE_DUO_PLANNER_INIT_MEASURED_LENGTH + NATIVE_DUO_PLANNER_INIT_MARGIN;

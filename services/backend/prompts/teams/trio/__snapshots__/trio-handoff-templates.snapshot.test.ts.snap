@@ -166,7 +166,7 @@ Precedence is by kind, never by prose: user message > \`prd\` > plan > \`design\
 <commit, branch, push, and PR expectations from the user; or \`None stated.\`>
 
 ## History pointers
-<message ids or a \`--page-id\` the specifier must download (page ids come from \`chatroom messages pages\`), including the latest package report when this package continues a task; or \`None.\`>
+<message ids or a session id the specifier must download (session ids come from \`chatroom messages sessions\`), including the latest package report when this package continues a task; or \`None.\`>
 \`\`\`
 
 ### Grounding reference

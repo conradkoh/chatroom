@@ -1,21 +1,72 @@
-import { paginationOptsValidator } from 'convex/server';
+import { paginationOptsValidator, type PaginationOptions } from 'convex/server';
 import { v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
+import type { Id } from './_generated/dataModel';
 import { query } from './_generated/server';
+import type { QueryCtx } from './_generated/server';
 import { requireChatroomAccess } from './auth/chatroomAccess';
 import { clampPageSpan } from '../src/domain/entities/conversation-page';
+import { clampSessionSpan } from '../src/domain/entities/conversation-session';
 import { NON_TIMELINE_MESSAGE_TYPES } from '../src/domain/entities/message';
 import {
   getPageStartOrNull,
   resolvePageWindow,
 } from '../src/domain/usecase/conversation/resolve-page-window';
+import {
+  findSessionEndExclusive,
+  getSessionMarkerOrThrow,
+  resolveSessionMessageCount,
+  resolveSessionWindow,
+} from '../src/domain/usecase/conversation/resolve-session-window';
 import { enrichMessages } from '../src/domain/usecase/message/enrich-messages';
 
 /** Max rows returned by the reactive tail. */
 const MAX_PAGE_TAIL_LIMIT = 100;
 
-/** Pages (start messages) before and after the selected one, with ids and previews. */
+/**
+ * Reads one ascending timeline batch in `[startedAt, endExclusive)`.
+ *
+ * `listPageMessages` and `listSessionMessages` share this read, so their range,
+ * timeline filter, order and enrichment cannot drift.
+ */
+async function readTimelineBatch(
+  ctx: QueryCtx,
+  args: {
+    chatroomId: Id<'chatroom_rooms'>;
+    startedAt: number;
+    endExclusive: number | null;
+    paginationOpts: PaginationOptions;
+    includeDocumentBodies: boolean;
+  }
+) {
+  const result = await ctx.db
+    .query('chatroom_messages')
+    .withIndex('by_chatroom', (q) => {
+      const range = q.eq('chatroomId', args.chatroomId).gte('_creationTime', args.startedAt);
+      return args.endExclusive === null ? range : range.lt('_creationTime', args.endExclusive);
+    })
+    .filter((q) => q.and(...NON_TIMELINE_MESSAGE_TYPES.map((t) => q.neq(q.field('type'), t))))
+    .order('asc')
+    .paginate(args.paginationOpts);
+  return {
+    ...result,
+    page: await enrichMessages(ctx, result.page, {
+      documents: args.includeDocumentBodies,
+    }),
+  };
+}
+
+/**
+ * Pages (start messages) before and after the selected one, with ids and previews.
+ *
+ * @deprecated Deprecated for new agent and CLI use. Older published CLI versions still
+ * call this query, and the webapp timeline still calls it through
+ * `apps/webapp/src/modules/chatroom/features/conversation/hooks/useConversation.ts`.
+ * New agent and CLI code must use `listSessions` and `listSessionMessages`. Remove this
+ * query after the webapp migrates to the session queries and the team confirms that
+ * older CLI versions no longer need it.
+ */
 export const listPages = query({
   args: {
     ...SessionIdArg,
@@ -38,7 +89,17 @@ export const listPages = query({
   },
 });
 
-/** Timeline messages of one page, paginated ascending. `endExclusive: null` means the open latest page. */
+/**
+ * Timeline messages of one page, paginated ascending. `endExclusive: null` means the
+ * open latest page.
+ *
+ * @deprecated Deprecated for new agent and CLI use. Older published CLI versions still
+ * call this query, and the webapp timeline still calls it through
+ * `apps/webapp/src/modules/chatroom/features/conversation/hooks/useConversation.ts`.
+ * New agent and CLI code must use `listSessions` and `listSessionMessages`. Remove this
+ * query after the webapp migrates to the session queries and the team confirms that
+ * older CLI versions no longer need it.
+ */
 export const listPageMessages = query({
   args: {
     ...SessionIdArg,
@@ -57,22 +118,107 @@ export const listPageMessages = query({
     await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     const start = await getPageStartOrNull(ctx, args.chatroomId, args.pageId);
     if (!start) return { page: [], isDone: true, continueCursor: '' };
-    const end = args.endExclusive ?? null;
-    const result = await ctx.db
-      .query('chatroom_messages')
-      .withIndex('by_chatroom', (q) => {
-        const range = q.eq('chatroomId', args.chatroomId).gte('_creationTime', start._creationTime);
-        return end === null ? range : range.lt('_creationTime', end);
-      })
-      .filter((q) => q.and(...NON_TIMELINE_MESSAGE_TYPES.map((t) => q.neq(q.field('type'), t))))
-      .order('asc')
-      .paginate(args.paginationOpts);
-    return {
-      ...result,
-      page: await enrichMessages(ctx, result.page, {
-        documents: args.includeDocumentBodies ?? false,
-      }),
-    };
+    return readTimelineBatch(ctx, {
+      chatroomId: args.chatroomId,
+      startedAt: start._creationTime,
+      endExclusive: args.endExclusive ?? null,
+      paginationOpts: args.paginationOpts,
+      includeDocumentBodies: args.includeDocumentBodies ?? false,
+    });
+  },
+});
+
+/**
+ * Conversation sessions around the selected one, ascending by marker time.
+ *
+ * The session id is the New Session marker message `_id`. Omit
+ * `selectedSessionMarkerId` to centre the window on the latest session. Each
+ * session reports its marker time, the next marker time (or `null` for the open
+ * latest session) and a preview. It reports no message count: call
+ * `getSessionMessageCount` once per visible row, so one query never reads the
+ * row range of every visible session.
+ */
+export const listSessions = query({
+  args: {
+    ...SessionIdArg,
+    chatroomId: v.id('chatroom_rooms'),
+    selectedSessionMarkerId: v.optional(v.id('chatroom_messages')),
+    before: v.optional(v.number()),
+    after: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    return resolveSessionWindow(ctx, {
+      chatroomId: args.chatroomId,
+      selectedSessionMarkerId: args.selectedSessionMarkerId,
+      before: clampSessionSpan(args.before),
+      after: clampSessionSpan(args.after),
+    });
+  },
+});
+
+/**
+ * The timeline message count for one conversation session.
+ *
+ * Reads one session's row range, so the session list can call it once per
+ * visible row without one query reading every visible session. The `capped`
+ * flag is true when the session holds more than `MAX_SESSION_MESSAGES` rows.
+ */
+export const getSessionMessageCount = query({
+  args: {
+    ...SessionIdArg,
+    chatroomId: v.id('chatroom_rooms'),
+    sessionMarkerId: v.id('chatroom_messages'),
+  },
+  handler: async (ctx, args) => {
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    return resolveSessionMessageCount(ctx, args.chatroomId, args.sessionMarkerId);
+  },
+});
+
+/**
+ * Timeline messages of one conversation session, paginated ascending.
+ *
+ * `sessionMarkerId` must be a New Session marker in this chatroom; otherwise the
+ * query rejects with `SESSION_NOT_FOUND` or `NOT_A_SESSION_START`. The range
+ * starts at the marker row, inclusive. The backend derives the end from the next
+ * marker, so a caller cannot read past the session or widen it with `null`. A
+ * supplied `endExclusive` may narrow the range but never extend it.
+ */
+export const listSessionMessages = query({
+  args: {
+    ...SessionIdArg,
+    chatroomId: v.id('chatroom_rooms'),
+    sessionMarkerId: v.id('chatroom_messages'),
+    endExclusive: v.union(v.number(), v.null()),
+    paginationOpts: paginationOptsValidator,
+    /** Agent history surfaces only: resolve each document row's pinned body excerpt. */
+    includeDocumentBodies: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    const marker = await getSessionMarkerOrThrow(ctx, args.chatroomId, args.sessionMarkerId);
+    // The next marker owns the session end. The backend never trusts a wider
+    // caller boundary: a supplied value can only narrow the range, and `null`
+    // cannot open a closed session.
+    const derivedEndExclusive = await findSessionEndExclusive(
+      ctx,
+      args.chatroomId,
+      marker._creationTime
+    );
+    const endExclusive =
+      derivedEndExclusive === null
+        ? args.endExclusive
+        : args.endExclusive === null
+          ? derivedEndExclusive
+          : Math.min(args.endExclusive, derivedEndExclusive);
+    return readTimelineBatch(ctx, {
+      chatroomId: args.chatroomId,
+      startedAt: marker._creationTime,
+      endExclusive,
+      paginationOpts: args.paginationOpts,
+      includeDocumentBodies: args.includeDocumentBodies ?? false,
+    });
   },
 });
 

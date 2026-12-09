@@ -136,33 +136,31 @@ describe('Duo Team > Builder > System Prompt', () => {
 
       ### History Retrieval
 
-      **Pages:** a page is one user message and everything after it, up to the next user message. Its id is that user message's id.
+      **Conversation session:** the chatroom history span for one New Session marker. It starts at the marker, inclusive, and ends just before the next marker. The latest session ends at the chatroom end. The session id is the marker message id. A conversation session is chatroom history; it is not the harness \`session\`.
 
-      **New Session marker:** the composer New Session toggle marks one user message as a New Session marker. \`messages pages\` shows \`[new-session]\` on its page. \`messages download\` records \`startsNewSession: true\` in \`manifest.json\` and \` | new-session\` in the linear header. The marker changes only the messages you read; it does not change the harness \`session\`.
+      **New Session marker:** the composer New Session toggle marks one user message as a New Session marker. The marker message id is the session id. \`messages download\` writes \`startsNewSession\` in \`manifest.json\` and \` | new-session\` in the marker file header.
 
-      **Current context:** the span from the most recent New Session marker at or before the user's message, through that message and the later work. When there is no marker, the current context starts at the chatroom start. The latest page alone is not the whole request.
+      **Reading history:**
+      - Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages sessions --chatroom-id="000000000000010002chatroom_rooms" --role="builder"\` first. It lists conversation sessions with ids, start times, previews and message counts.
+      - Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="builder" --session-id="<session-id>"\` to download one whole session. **Always use for history summaries** that span more than the available context.
 
       **Reading a user message:**
-      - When the delivered \`<task>\` says \`new-session="false"\`, read the current context before you respond.
-      - When it says \`new-session="true"\`, start at that message and read earlier messages only when the message cites them.
-      - When a tool cannot return the whole span, read as far back as it returns, then name the boundary you reached.
+      - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
+      - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+      - If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
+      - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
-      **When to use which source:**
-      - \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="000000000000010002chatroom_rooms" --role="builder"\` — list recent pages with ids, start times and previews. Use it to find an earlier request.
-      - \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="builder"\` — download the latest page to disk. **Always use for history summaries** that span more than the available context.
+      **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
 
       **If sources disagree:** \`messages download\` is authoritative for message content.
 
-      **Navigating pages:** \`--before=<n>\` adds n earlier pages and \`--after=<n>\` adds n later pages. \`--page-id=<id>\` starts from a page you picked in the \`messages pages\` output (default: latest; a \`[new-session]\` row starts the current context). Example: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="builder" --page-id="<page-id>" --after=1\` adds the page after it.
+      **Truncation:** if output shows \`truncated=true\`, re-run with the \`--max-messages\` value the hint prints. A truncated session is not complete.
 
-      **Truncation:** if output shows \`truncated=true\`, re-run with the \`--max-messages\` value the hint prints.
-
-      **After download:** Use the **absolute path printed by the CLI** (paths are relative to your working directory, which may not be the repo root).
+      **After download:** Use the **absolute path printed by the CLI** (paths are relative to your working directory, which may not be the repo root). \`manifest.json\` names the session range, the marker and the messages.
 
       \`\`\`bash
-      CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="000000000000010002chatroom_rooms" --role="builder"
-      CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="builder"
-      CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="builder" --before=1
+      CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages sessions --chatroom-id="000000000000010002chatroom_rooms" --role="builder"
+      CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="builder" --session-id="<session-id>"
       # Then use the path printed in output:
       ls "<printed-path>/"
       cat "<printed-path>/manifest.json"
@@ -170,8 +168,8 @@ describe('Duo Team > Builder > System Prompt', () => {
       \`\`\`
 
       ### Reference commands
-      - Download message history: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="builder"\`
-      - List pages: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="000000000000010002chatroom_rooms" --role="builder"\`
+      - List conversation sessions: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages sessions --chatroom-id="000000000000010002chatroom_rooms" --role="builder"\`
+      - Download a conversation session: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="builder" --session-id="<session-id>"\`
       - Git log: \`git log --oneline -10\`
       - View the coding standards audit template: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document view-template --kind coding-standards-audit\`
 
@@ -179,7 +177,7 @@ describe('Duo Team > Builder > System Prompt', () => {
       - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="000000000000010002chatroom_rooms" --role="builder"\`
       - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="000000000000010002chatroom_rooms" --role="builder"\`
 
-      **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="000000000000010002chatroom_rooms" --role="builder"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="builder"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+      **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages sessions --chatroom-id="000000000000010002chatroom_rooms" --role="builder"\`, then download the session you need with \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="builder" --session-id="<session-id>"\` (required for cross-task summaries). Use the absolute path printed by the CLI.
 
       ## Two-Level Model: Session vs Chatroom Task
 
@@ -235,8 +233,9 @@ describe('Duo Team > Builder > System Prompt', () => {
 
       NOTE: If you are an agent that has undergone compaction or summarization, run:
         CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="000000000000010002chatroom_rooms" --role="builder"
-      to reload your full system and role prompt. Then download the latest page, which holds your current task and all work since:
-        CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="builder"
+      to reload your full system and role prompt. Then list the conversation sessions and download the one that holds your current task:
+        CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages sessions --chatroom-id="000000000000010002chatroom_rooms" --role="builder"
+        CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="builder" --session-id="<session-id>"
 
       Agents on the \`get-next-task\` loop do not support in-session compaction. After context is lost, run \`get-next-task\` again to rejoin the chatroom.
 
@@ -361,8 +360,8 @@ describe('Duo Team > Builder > System Prompt', () => {
 
 
       ### Reference commands
-      - Download message history: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="builder"\`
-      - List pages: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="000000000000010002chatroom_rooms" --role="builder"\`
+      - List conversation sessions: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages sessions --chatroom-id="000000000000010002chatroom_rooms" --role="builder"\`
+      - Download a conversation session: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="builder" --session-id="<session-id>"\`
       - Git log: \`git log --oneline -10\`
       - View the coding standards audit template: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom document view-template --kind coding-standards-audit\`
 
@@ -370,7 +369,7 @@ describe('Duo Team > Builder > System Prompt', () => {
       - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="000000000000010002chatroom_rooms" --role="builder"\`
       - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="000000000000010002chatroom_rooms" --role="builder"\`
 
-      **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="000000000000010002chatroom_rooms" --role="builder"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="builder"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+      **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages sessions --chatroom-id="000000000000010002chatroom_rooms" --role="builder"\`, then download the session you need with \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="builder" --session-id="<session-id>"\` (required for cross-task summaries). Use the absolute path printed by the CLI.
 
       ### Next
 

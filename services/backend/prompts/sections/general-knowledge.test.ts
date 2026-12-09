@@ -40,7 +40,8 @@ describe('general knowledge sections', () => {
       .map((section) => section.content)
       .join('\n');
     expect(text).toContain('messages download');
-    expect(text).toContain('messages pages');
+    expect(text).toContain('messages sessions');
+    expect(text).not.toContain('messages pages');
     expect(text).not.toContain('messages anchor');
     expect(text).not.toMatch(/chatroom context|context read/i);
   });
@@ -64,9 +65,11 @@ describe('general knowledge sections', () => {
       .map((section) => section.content)
       .join('\n');
     expect(text).toContain(
-      '**History retrieval:** Run `my-cli messages pages --chatroom-id="room" --role="verifier"`'
+      '**History retrieval:** Run `my-cli messages sessions --chatroom-id="room" --role="verifier"`'
     );
-    expect(text).toContain('and `my-cli messages download --chatroom-id="room" --role="verifier"`');
+    expect(text).toContain(
+      'then download the session you need with `my-cli messages download --chatroom-id="room" --role="verifier" --session-id="<session-id>"`'
+    );
     expect(text).not.toContain('Run `messages pages` and `messages download`');
   });
   it('can omit history for wrappers', () => {

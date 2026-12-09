@@ -144,6 +144,10 @@ export type BackendErrorCode =
   | 'INVALID_PAGE'
   | 'MESSAGE_NOT_FOUND'
 
+  // ── Conversation sessions ───────────────────────────────────────────
+  | 'SESSION_NOT_FOUND'
+  | 'NOT_A_SESSION_START'
+
   // ── Git clone & workspace ─────────────────────────────────────────
   | 'INVALID_REPO_URL'
   | 'INVALID_WORKING_DIR'
@@ -493,6 +497,12 @@ export const BACKEND_ERROR_CODES = {
   /** Message not found */
   MESSAGE_NOT_FOUND: 'MESSAGE_NOT_FOUND',
 
+  // ── Conversation sessions ───────────────────────────────────────────
+  /** The session marker id is missing, deleted, or from another chatroom */
+  SESSION_NOT_FOUND: 'SESSION_NOT_FOUND',
+  /** The message id is not a New Session marker */
+  NOT_A_SESSION_START: 'NOT_A_SESSION_START',
+
   // ── Git clone & workspace ─────────────────────────────────────────
   /** Git repository URL failed validation */
   INVALID_REPO_URL: 'INVALID_REPO_URL',
@@ -837,6 +847,8 @@ export const NON_FATAL_ERROR_CODES: readonly BackendErrorCode[] = [
   BACKEND_ERROR_CODES.INVALID_ITEM_STATUS,
   BACKEND_ERROR_CODES.INVALID_MESSAGE,
   BACKEND_ERROR_CODES.INVALID_PAGE,
+  BACKEND_ERROR_CODES.SESSION_NOT_FOUND,
+  BACKEND_ERROR_CODES.NOT_A_SESSION_START,
   BACKEND_ERROR_CODES.INVALID_STATE,
   BACKEND_ERROR_CODES.INVALID_CONVERSION,
   BACKEND_ERROR_CODES.INVALID_STDIN_FORMAT,

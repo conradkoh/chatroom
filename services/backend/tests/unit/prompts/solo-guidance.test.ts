@@ -97,8 +97,10 @@ describe('solo > getSoloGuidance', () => {
   test('contains proof of verification workflow before handoff to user', () => {
     const guidance = getSoloGuidance({ ...baseParams, nativeIntegration: false });
     expect(guidance).toContain('Before handoff to `user` (proof of verification)');
-    expect(guidance).toContain('select the start page of the current context');
-    expect(guidance).toContain('--before=<n>');
+    expect(guidance).toContain("find the session that holds the user's request");
+    expect(guidance).toContain('--session-id="<session-id>"');
+    expect(guidance).not.toContain('select the start page');
+    expect(guidance).not.toContain('--page-id');
     expect(guidance).not.toContain('messages anchor');
     expect(guidance).toContain('**do not** hand off to user');
   });

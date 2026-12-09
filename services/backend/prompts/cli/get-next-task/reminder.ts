@@ -5,7 +5,10 @@
  * Follows prompt engineering guidelines: outcome-driven with rationale.
  */
 
-import { messagesDownloadCommand } from '../../utils/proof-of-verification';
+import {
+  messagesDownloadCommand,
+  messagesSessionsCommand,
+} from '../../utils/proof-of-verification';
 import { isVerifierRole } from '../../utils/verifier-role';
 import { cliCommand } from '../command-surface';
 
@@ -54,9 +57,19 @@ After interruption or restart: complete any in-progress work, then restore a sin
  */
 export const getWaitForTaskGuidance = getNextTaskGuidance;
 
-/** Every role recovers by downloading the latest page: its user message and all work since. */
-function latestPageDownloadCommand(params: CompactionRecoveryParams): string {
+/** Every role recovers by listing the conversation sessions and downloading the one that holds its task. */
+function sessionDownloadCommand(params: CompactionRecoveryParams): string {
   return messagesDownloadCommand({
+    chatroomId: params.chatroomId,
+    role: params.role,
+    cli: params.cli,
+    sessionId: '<session-id>',
+  });
+}
+
+/** The `messages sessions` list both reminders share. */
+function listSessionsCommand(params: CompactionRecoveryParams): string {
+  return messagesSessionsCommand({
     chatroomId: params.chatroomId,
     role: params.role,
     cli: params.cli,
@@ -77,10 +90,11 @@ function reloadPromptCommand(params: CompactionRecoveryParams): string {
  * Used in the system prompt's Getting Started section for durable agent recovery guidance.
  *
  * Every role runs the same two steps: reload the system and role prompt, then
- * download the latest page. That page holds the user's last message and all work
- * since. Only the noun for that user message differs: the verifier's verification
- * request, or the current task for every other role. The verifier's request is a
- * handoff, not a user message, so it sits inside the latest page too.
+ * list the conversation sessions and download the one that holds its task. That
+ * session holds the user's last message and all work since. Only the noun for
+ * that user message differs: the verifier's verification request, or the current
+ * task for every other role. The verifier's request is a handoff, not a user
+ * message, so it sits inside the latest session too.
  *
  * @param params - Contains the resolved cli, chatroomId, and role
  */
@@ -89,8 +103,9 @@ export function getCompactionRecoveryNote(params: CompactionRecoveryParams): str
   const subject = isVerifierRole(params.role) ? 'your verification request' : 'your current task';
   return `NOTE: If you are an agent that has undergone compaction or summarization, run:
   ${reload}
-to reload your full system and role prompt. Then download the latest page, which holds ${subject} and all work since:
-  ${latestPageDownloadCommand(params)}`;
+to reload your full system and role prompt. Then list the conversation sessions and download the one that holds ${subject}:
+  ${listSessionsCommand(params)}
+  ${sessionDownloadCommand(params)}`;
 }
 
 /**
@@ -99,11 +114,11 @@ to reload your full system and role prompt. Then download the latest page, which
  * The full version lives in the system prompt's Getting Started section.
  *
  * Every role, the verifier included, reloads its prompt and re-reads the
- * latest page.
+ * conversation session that holds its task.
  *
  * @param params - Contains the resolved cli, chatroomId, and role
  */
 export function getCompactionRecoveryOneLiner(params: CompactionRecoveryParams): string {
   const reload = reloadPromptCommand(params);
-  return `Context compacted? Run \`${reload}\` to reload prompt, then \`${latestPageDownloadCommand(params)}\` to re-read the latest page.`;
+  return `Context compacted? Run \`${reload}\` to reload prompt, then \`${listSessionsCommand(params)}\` and \`${sessionDownloadCommand(params)}\` to re-read the conversation session that holds your task.`;
 }

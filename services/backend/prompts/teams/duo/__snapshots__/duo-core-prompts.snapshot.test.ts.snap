@@ -522,7 +522,7 @@ CHATROOM_GROUNDING_END
 4. **No ceremonial handoffs** — never hand back just to acknowledge, thank, or echo receipt. A handback to the sender is only valid when it carries concrete rework feedback (step 3). Handoffs to \`user\` are reserved for the final deliverable from the entry-point role.
 
 **Before handoff to \`user\` (proof of verification):**
-1. Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="test-chatroom-id" --role="planner"\` and select the start page of the current context. Download with \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="test-chatroom-id" --role="planner"\` and add \`--before=<n>\` until the download starts at that page. Re-check that span before you hand off.
+1. Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages sessions --chatroom-id="test-chatroom-id" --role="planner"\` and find the session that holds the user's request. Download it with \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="test-chatroom-id" --role="planner" --session-id="<session-id>"\`. Re-check the whole session before you hand off.
 2. If the download is truncated, re-run with the \`--max-messages\` value the hint prints
 3. Validate the work against all requirements; validate commits and PRs when the task changed files (not just the last slice)
 4. Incomplete → continue next phase or rework; **do not** hand off to user
@@ -672,7 +672,7 @@ CHATROOM_GROUNDING_END
 4. **No ceremonial handoffs** — never hand back just to acknowledge, thank, or echo receipt. A handback to the sender is only valid when it carries concrete rework feedback (step 3). Handoffs to \`user\` are reserved for the final deliverable from the entry-point role.
 
 **Before handoff to \`user\` (proof of verification):**
-1. Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="test-chatroom-id" --role="planner"\` and select the start page of the current context. Download with \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="test-chatroom-id" --role="planner"\` and add \`--before=<n>\` until the download starts at that page. Re-check that span before you hand off.
+1. Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages sessions --chatroom-id="test-chatroom-id" --role="planner"\` and find the session that holds the user's request. Download it with \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="test-chatroom-id" --role="planner" --session-id="<session-id>"\`. Re-check the whole session before you hand off.
 2. If the download is truncated, re-run with the \`--max-messages\` value the hint prints
 3. Validate the work against all requirements; validate commits and PRs when the task changed files (not just the last slice)
 4. Incomplete → continue next phase or rework; **do not** hand off to user

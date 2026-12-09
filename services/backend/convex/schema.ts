@@ -676,6 +676,9 @@ export default defineSchema({
     // Index for efficient origin message lookup (non-follow-up user messages)
     // Fields ordered: chatroomId (always filtered) → senderRole ('user') → type ('message') → _creationTime (ordering)
     .index('by_chatroom_senderRole_type_createdAt', ['chatroomId', 'senderRole', 'type'])
+    // New Session markers: one entry per row whose marker field is present. The session
+    // history read filters on `startInNewSession === true`, in _creationTime order.
+    .index('by_chatroom_startInNewSession', ['chatroomId', 'startInNewSession'])
     .index('by_scheduledPromptId', ['scheduledPromptId'])
     .index('by_chatroom_terminalHandoffKey', ['chatroomId', 'terminalHandoffKey']),
 

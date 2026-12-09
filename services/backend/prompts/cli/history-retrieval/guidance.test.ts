@@ -2,59 +2,53 @@ import { describe, expect, test } from 'vitest';
 
 import { getHistoryRetrievalGuidance } from './guidance';
 
+const PARAMS = {
+  chatroomId: 'room-1',
+  role: 'planner',
+  cli: 'chatroom',
+} as const;
+
 describe('getHistoryRetrievalGuidance', () => {
   test('includes source priority and truncation guidance', () => {
-    const text = getHistoryRetrievalGuidance({
-      chatroomId: 'room-1',
-      role: 'planner',
-      cli: 'chatroom',
-    });
+    const text = getHistoryRetrievalGuidance(PARAMS);
     expect(text).not.toMatch(/chatroom context|context read/i);
     expect(text).toContain('messages download');
     expect(text).toContain('truncated=true');
     expect(text).toContain('absolute path printed by the CLI');
   });
 
-  test('defines a page, the New Session marker and the current context', () => {
-    const text = getHistoryRetrievalGuidance({
-      chatroomId: 'room-1',
-      role: 'planner',
-      cli: 'chatroom',
-    });
-    expect(text).toContain('**Pages:**');
-    expect(text).toContain('a page is one user message and everything after it');
-    expect(text).toContain("Its id is that user message's id");
+  test('defines a conversation session and separates it from the harness session', () => {
+    const text = getHistoryRetrievalGuidance(PARAMS);
+    expect(text).toContain('**Conversation session:**');
+    expect(text.match(/\*\*Conversation session:\*\*/g)).toHaveLength(1);
+    expect(text).toContain(
+      'A conversation session is chatroom history; it is not the harness `session`.'
+    );
     expect(text).toContain('**New Session marker:**');
-    expect(text).toContain('**Current context:**');
     expect(text).toContain('new-session="false"');
     expect(text).toContain('new-session="true"');
-    expect(text).toContain(
-      'When the delivered `<task>` says `new-session="false"`, read the current context before you respond.'
-    );
-    expect(text).toContain('The latest page alone is not the whole request.');
-    expect(text).toContain('not change the harness');
-    expect(text).toContain('[new-session]');
-    expect(text).not.toContain("The **latest page** is the user's current request");
+    expect(text).toContain('read the session that contains the message');
+    expect(text).toContain('the message is before the first New Session marker');
+    expect(text).toContain('Read no session.');
+    expect(text).toContain('no New Session marker exists');
   });
 
-  test('teaches page commands: pages, download, before, page-id', () => {
-    const text = getHistoryRetrievalGuidance({
-      chatroomId: 'room-1',
-      role: 'planner',
-      cli: 'chatroom',
-    });
-    expect(text).toContain('chatroom messages pages --chatroom-id="room-1" --role="planner"');
-    expect(text).toContain('chatroom messages download --chatroom-id="room-1" --role="planner"');
-    expect(text).toContain('--before=1');
-    expect(text).toContain('--page-id="<page-id>"');
+  test('recommends the session commands and no page command', () => {
+    const text = getHistoryRetrievalGuidance(PARAMS);
+    expect(text).toContain('chatroom messages sessions --chatroom-id="room-1" --role="planner"');
+    expect(text).toContain(
+      'chatroom messages download --chatroom-id="room-1" --role="planner" --session-id="<session-id>"'
+    );
+    expect(text).toContain('--before=<n>');
+    expect(text).toContain('`messages download` takes no `--before` or `--after` flag');
+    expect(text).not.toContain('messages pages');
+    expect(text).not.toContain('--page-id');
+    expect(text).not.toContain('chatroom start');
+    expect(text).not.toContain('latest page');
   });
 
   test('names none of the removed history forms', () => {
-    const text = getHistoryRetrievalGuidance({
-      chatroomId: 'room-1',
-      role: 'planner',
-      cli: 'chatroom',
-    });
+    const text = getHistoryRetrievalGuidance(PARAMS);
     for (const forbidden of [
       'messages anchor',
       '--since-message-id',
@@ -83,6 +77,6 @@ describe('getHistoryRetrievalGuidance', () => {
     });
     expect(text).not.toMatch(/chatroom context|context read/i);
     expect(text).toContain('messages download');
-    expect(text).toContain('messages pages');
+    expect(text).toContain('messages sessions');
   });
 });

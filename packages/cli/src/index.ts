@@ -547,7 +547,7 @@ harnessCommand
 
 // Centralized lifecycle heartbeat — fires before every chatroom-aware command.
 // This replaces the per-handler sendLifecycleHeartbeat calls and also covers
-// commands like `messages pages`, `messages download` and `backlog` that previously had no coverage.
+// commands like `messages sessions`, `messages download` and `backlog` that previously had no coverage.
 program.hook('preAction', async (_thisCommand, actionCommand) => {
   // `agent config *` names a target role, not the caller: it must not mark that role as seen.
   if (actionCommand.parent?.name() === 'config' && actionCommand.parent.parent?.name() === 'agent')

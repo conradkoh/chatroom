@@ -39,8 +39,8 @@ captured when the handoff is emitted and never refreshed.
    and the accessible description cannot disagree.
 7. **CLI parity.** `chatroom messages download` includes the same snapshot in
    its handoff output, so scripts and the webapp read one backend field. The
-   command downloads the latest page by default; `--page-id`, `--before` and
-   `--after` select other pages.
+   command downloads the latest conversation session by default; `--session-id`
+   selects another session.
 
 ## Known limits and fallbacks
 
