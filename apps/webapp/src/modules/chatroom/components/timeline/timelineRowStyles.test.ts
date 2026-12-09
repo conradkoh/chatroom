@@ -10,7 +10,9 @@ import {
   TIMELINE_AGENT_PLACEMENT,
   TIMELINE_BAR_META_PLAIN,
   TIMELINE_FOOTER_TIMESTAMP,
+  TIMELINE_HANDOFF_BODY,
   TIMELINE_HANDOFF_CHIPS,
+  TIMELINE_HANDOFF_CHIPS_ROW,
   TIMELINE_HANDOFF_DURATION_SLOT,
   TIMELINE_HANDOFF_FOOTER,
   TIMELINE_HANDOFF_FOOTER_AGENT_ROW,
@@ -118,6 +120,25 @@ describe('TIMELINE_HANDOFF_CHIPS', () => {
   it('indents chips to the preview text', () => {
     expect(TIMELINE_HANDOFF_CHIPS).toBe('pl-[2.375rem]');
     expect(TIMELINE_HANDOFF_CHIPS).toContain('pl-[2.375rem]');
+  });
+});
+
+describe('TIMELINE_HANDOFF_BODY', () => {
+  it('is a column stack so the cluster and the bar order by DOM and by `order`', () => {
+    expect(TIMELINE_HANDOFF_BODY).toContain('flex');
+    expect(TIMELINE_HANDOFF_BODY).toContain('flex-col');
+  });
+});
+
+describe('TIMELINE_HANDOFF_CHIPS_ROW', () => {
+  it('heads the row below sm and returns after the bar from sm', () => {
+    expect(TIMELINE_HANDOFF_CHIPS_ROW).toContain('sm:order-last');
+    expect(TIMELINE_HANDOFF_CHIPS_ROW).toContain('max-sm:pt-2');
+    expect(TIMELINE_HANDOFF_CHIPS_ROW).toContain('max-sm:pb-0');
+    expect(TIMELINE_HANDOFF_CHIPS_ROW).toContain('empty:hidden');
+    expect(TIMELINE_HANDOFF_CHIPS_ROW).toContain('gap-1.5');
+    expect(TIMELINE_HANDOFF_CHIPS_ROW).toContain('pr-4');
+    expect(TIMELINE_HANDOFF_CHIPS_ROW).not.toMatch(HARD_CODED_COLOUR);
   });
 });
 

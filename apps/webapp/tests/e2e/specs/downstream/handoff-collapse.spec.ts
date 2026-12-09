@@ -543,22 +543,103 @@ test.describe('Timeline handoff collapse', { tag: [TAG_DOWNSTREAM] }, () => {
     expect(sidePlan.height).toBeLessThanOrEqual(64);
   });
 
-  for (const width of [375, 320]) {
-    test(`lines the attachment chips up with the preview text at ${width}px`, async ({ page }) => {
+  for (const width of [320, 375]) {
+    test(`puts the chip cluster above the preview and the stamp last at ${width}px`, async ({
+      page,
+    }) => {
       await page.setViewportSize({ width, height: 800 });
-      const fixture = page.getByTestId('collapse-chips');
-      const chipButton = fixture.getByRole('button', { name: 'View attached task' });
-      await expect(chipButton).toBeVisible();
-      // The chip's outer shell (the element with the border) is what carries the chip's left edge.
-      // Confirm which element that is in the DOM before measuring. Its left edge is the chips row's left
-      // edge. Record the choice in the commit message if it is not the button's direct parent.
-      const chipShell = chipButton.locator('xpath=..');
+      const fixture = page.getByTestId('collapse-chips-stack');
+      const header = fixture.getByTestId('timeline-message-header');
+      const cluster = fixture.getByTestId('timeline-handoff-chips');
+      const trigger = fixture.getByTestId('timeline-handoff-trigger');
       const preview = fixture.getByTestId('timeline-handoff-preview');
+      const timestamp = fixture.getByTestId('timeline-handoff-timestamp');
+      const agent = fixture.getByTestId('timeline-sender-agent');
+
+      const headerBox = await readBox(header);
+      const clusterBox = await readBox(cluster);
+      const triggerBox = await readBox(trigger);
       const previewBox = await readBox(preview);
-      const chipBox = await readBox(chipShell);
-      expect(Math.abs(chipBox.x - previewBox.x)).toBeLessThanOrEqual(1);
+      const timeBox = await readBox(timestamp);
+      const agentBox = await readBox(agent);
+
+      // A chip's outer shell (its bordered parent) carries the chip's top and left edge.
+      const docChipShell = fixture.getByTestId('handoff-document-chip').locator('xpath=..');
+      const taskChipShell = cluster
+        .getByRole('button', { name: 'View attached task' })
+        .locator('xpath=..');
+      const docChipBox = await readBox(docChipShell);
+      const taskChipBox = await readBox(taskChipShell);
+      const stripBox = await readBox(cluster.getByTestId('message-file-attachments'));
+
+      // Gaps: the cluster's border box touches the header, and its `max-sm:pt-2` puts the first
+      // chip 8px lower. The bar's `py-2` puts the preview 8px under the cluster.
+      expect(Math.abs(clusterBox.y - (headerBox.y + headerBox.height))).toBeLessThanOrEqual(1);
+      expect(Math.abs(docChipBox.y - (headerBox.y + headerBox.height) - 8)).toBeLessThanOrEqual(1);
+      expect(Math.abs(triggerBox.y - (clusterBox.y + clusterBox.height))).toBeLessThanOrEqual(1);
+      expect(Math.abs(previewBox.y - (clusterBox.y + clusterBox.height) - 8)).toBeLessThanOrEqual(
+        1
+      );
+
+      // Order: cluster, preview, timestamp, then the harness · model line.
+      expect(clusterBox.y + clusterBox.height).toBeLessThanOrEqual(previewBox.y);
+      expect(timeBox.y).toBeGreaterThanOrEqual(previewBox.y + previewBox.height - 1);
+      expect(agentBox.y).toBeGreaterThanOrEqual(timeBox.y + timeBox.height - 1);
+
+      // The 38px indent lines the chips up with the preview text.
+      expect(Math.abs(docChipBox.x - clusterBox.x - 38)).toBeLessThanOrEqual(1);
+      expect(Math.abs(docChipBox.x - previewBox.x)).toBeLessThanOrEqual(1);
+
+      // Order inside the cluster: document chip, task chip, file strip.
+      expect(docChipBox.y).toBeLessThanOrEqual(taskChipBox.y);
+      expect(taskChipBox.y).toBeLessThanOrEqual(stripBox.y);
+
+      // No horizontal overflow.
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth
+        )
+      ).toBe(true);
     });
   }
+
+  test('keeps the chip cluster below the summary bar from 640px', async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 800 });
+    const fixture = page.getByTestId('collapse-chips-stack');
+    const trigger = fixture.getByTestId('timeline-handoff-trigger');
+    const cluster = fixture.getByTestId('timeline-handoff-chips');
+    const preview = fixture.getByTestId('timeline-handoff-preview');
+
+    const triggerBox = await readBox(trigger);
+    const clusterBox = await readBox(cluster);
+    const previewBox = await readBox(preview);
+
+    // Desktop order stays bar then chips, and the border boxes touch as before.
+    expect(Math.abs(clusterBox.y - (triggerBox.y + triggerBox.height))).toBeLessThanOrEqual(1);
+    // The 38px indent still aligns the chips with the preview text.
+    const docChipShell = fixture.getByTestId('handoff-document-chip').locator('xpath=..');
+    const docChipBox = await readBox(docChipShell);
+    expect(Math.abs(docChipBox.x - clusterBox.x - 38)).toBeLessThanOrEqual(1);
+    expect(Math.abs(docChipBox.x - previewBox.x)).toBeLessThanOrEqual(1);
+  });
+
+  test('leaves the chip cluster outside the row button', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 });
+    const fixture = page.getByTestId('collapse-chips-stack');
+    const cluster = fixture.getByTestId('timeline-handoff-chips');
+    const chip = fixture.getByRole('button', { name: 'View attached task' });
+
+    expect(await cluster.evaluate((el) => el.closest('button') === null)).toBe(true);
+
+    await expect(chip).toHaveCount(1);
+    await chip.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('timeline-handoff-dialog')).toHaveCount(0);
+    await expect(fixture.getByTestId('timeline-handoff-trigger')).toHaveAttribute(
+      'aria-haspopup',
+      'dialog'
+    );
+  });
 
   test('shows the duration and the full date in the summary bar on desktop', async ({ page }) => {
     const trigger = page.getByTestId('collapse-normal').getByTestId('timeline-handoff-trigger');

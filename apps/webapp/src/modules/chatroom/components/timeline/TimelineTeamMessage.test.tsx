@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useSessionQuery } from 'convex-helpers/react/sessions';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { TIMELINE_BAR_META_PLAIN } from './timelineRowStyles';
+import { TIMELINE_BAR_META_PLAIN, TIMELINE_HANDOFF_CHIPS } from './timelineRowStyles';
 import { TimelineTeamMessage } from './TimelineTeamMessage';
 import type * as AttachmentsModule from '../../attachments';
 import type * as PreviewModule from '../../timeline/handoffPreview';
@@ -790,28 +790,58 @@ Edge case X
       expect(preview.textContent?.endsWith('…')).toBe(true);
     });
 
-    it('renders attachment chips under the bar when collapsed', () => {
+    it('renders attachment chips above the bar when collapsed', () => {
       const withAttachments: Message = {
         ...COLLAPSIBLE_HANDOFF,
         attachedTasks: [{ _id: 'task-1', content: 'Attached task' }],
       };
       render(collapsible(withAttachments));
 
-      const row = screen.getByTestId('timeline-team-message');
-      const chipsWrapper = row.querySelector('.pl-\\[2\\.375rem\\]');
-      expect(chipsWrapper).not.toBeNull();
-      expect(chipsWrapper).toHaveTextContent('Attached task');
+      const cluster = screen.getByTestId('timeline-handoff-chips');
+      const trigger = screen.getByTestId('timeline-handoff-trigger');
+      expect(cluster).toHaveClass(TIMELINE_HANDOFF_CHIPS);
+      expect(cluster).toHaveTextContent('Attached task');
+      // Order, not just placement: the trigger follows the cluster in the DOM.
+      expect(
+        cluster.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      // Interactive chips must never nest inside the row button.
+      expect(cluster.closest('button')).toBeNull();
       expect(screen.queryByTestId('timeline-message-footer')).not.toBeInTheDocument();
     });
 
-    it('renders file attachment rows under the bar when collapsed without media', () => {
+    it('renders file attachment rows inside the cluster above the bar', () => {
       render(
         <TimelineTeamMessage message={FILE_ATTACHMENT_MESSAGE} chatroomId="room-1" collapsible />
       );
 
-      expect(screen.getByTestId('message-file-attachments')).toBeInTheDocument();
+      const cluster = screen.getByTestId('timeline-handoff-chips');
+      const trigger = screen.getByTestId('timeline-handoff-trigger');
+      expect(within(cluster).getByTestId('message-file-attachments')).toBeInTheDocument();
       expect(screen.getByText('shot.png')).toBeInTheDocument();
       expect(screen.queryByAltText('shot.png')).not.toBeInTheDocument();
+      expect(
+        cluster.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+    });
+
+    it('renders an empty chip cluster when the row has no chips', () => {
+      render(collapsible());
+
+      // `empty:hidden` on the cluster depends on this: an empty wrapper adds no height.
+      expect(screen.getByTestId('timeline-handoff-chips')).toBeEmptyDOMElement();
+    });
+
+    it('does not open the details dialog when a chip is activated', () => {
+      const withAttachments: Message = {
+        ...COLLAPSIBLE_HANDOFF,
+        attachedTasks: [{ _id: 'task-1', content: 'Attached task' }],
+      };
+      render(collapsible(withAttachments));
+
+      fireEvent.click(screen.getByRole('button', { name: 'View attached task' }));
+
+      expect(screen.queryByTestId('timeline-handoff-dialog')).not.toBeInTheDocument();
     });
 
     it('shows the image in the dialog but not on the bar, because the row passes showMedia only to the dialog', () => {
@@ -878,7 +908,7 @@ Edge case X
       ].join('\n'),
     };
 
-    it('renders the chip row under the bar while the row stays collapsed', () => {
+    it('renders the chip row above the bar while the row stays collapsed', () => {
       render(<TimelineTeamMessage message={CITED_HANDOFF} chatroomId="room-1" collapsible />);
 
       const row = screen.getByTestId('timeline-team-message');
@@ -887,7 +917,7 @@ Edge case X
       expect(chips).toBeInTheDocument();
       expect(within(row).getAllByTestId('handoff-document-chip')).toHaveLength(2);
       expect(
-        trigger.compareDocumentPosition(chips) & Node.DOCUMENT_POSITION_FOLLOWING
+        chips.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_FOLLOWING
       ).toBeTruthy();
       // The body is not mounted, so the chips are the only way to reach a cited document.
       expect(screen.queryByRole('dialog')).toBeNull();
