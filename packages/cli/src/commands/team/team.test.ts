@@ -1,5 +1,5 @@
 import { TEAM_PRESET_IDS } from '@workspace/shared/domain/team-kind';
-import { TEAM_PRESETS } from '@workspace/shared/domain/team-presets';
+import { DEFAULT_TEAM_PRESET_ID, TEAM_PRESETS } from '@workspace/shared/domain/team-presets';
 import { describe, expect, test, vi } from 'vitest';
 
 import { getTeam, listTeamPresets, setTeam } from './index.js';
@@ -32,6 +32,14 @@ describe('team commands', () => {
     expect(log.mock.calls.join('\n')).toContain(
       'trio-v2 — Trio v2 (coordinator, product-manager, architect, prompt-engineer, researcher, triage, reviewer, uiux-engineer, game-asset-designer, verifier, prime, refine) entry: coordinator'
     );
+    log.mockRestore();
+  });
+
+  test('prints the default preset first', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await listTeamPresets();
+    const lines = log.mock.calls.map(([line]) => String(line));
+    expect(lines[1]).toMatch(new RegExp(`^  ${DEFAULT_TEAM_PRESET_ID} — `));
     log.mockRestore();
   });
 

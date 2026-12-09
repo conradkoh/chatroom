@@ -158,7 +158,7 @@ describe('chatrooms.createWithWorkspace', () => {
     expect(await roomCount(sessionId)).toBe(before);
   });
 
-  test('creates a Trio room when given the default team the new-chatroom wizard sends', async () => {
+  test('creates a Trio v2 room when given the default team the new-chatroom wizard sends', async () => {
     const { sessionId, machineId } = await setupMachine('test-cw-default', 'machine-cw-default');
 
     const { chatroomId } = await createWithWorkspace(sessionId, machineId, {
@@ -170,8 +170,8 @@ describe('chatrooms.createWithWorkspace', () => {
       chatroomId,
     });
     expect(team).toMatchObject({
-      teamId: 'trio',
-      teamStructureId: 'trio@1',
+      teamId: 'trio-v2',
+      teamStructureId: 'trio-v2@1',
       entryPoint: 'coordinator',
     });
   });
