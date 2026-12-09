@@ -26,7 +26,7 @@ Each template command calls `api.prompts.templates.getCliTemplate` first. `chatr
 6. **No cache on disk.** A cache would hide backend edits and would break the no-rebuild outcome. Every command reads the current backend text.
 7. **Public reference documents.** `chatroom guidelines view` and `chatroom guidelines list` no longer require a session. `composeGuidelines` in `services/backend/prompts/review-guidelines/index.ts` is the one composition for the text. A backend failure prints the bundled composition with one warning.
 8. **Kill switch.** `CHATROOM_TEMPLATE_SOURCE=bundled` forces local rendering and makes no query. The default is `backend`.
-9. **Init and get-next-task paths.** `init.integration-section` renders `services/backend/prompts/cli/init/section6-template.ts`, the canonical home of the Section 6 text. The CLI rejects a backend section without both `<chatroom>` tags and writes the bundled section with one warning. `get-next-task.guidance` and `get-next-task.reminder` reuse `services/backend/prompts/cli/get-next-task/reminder.ts`. The CLI fetches both ids in parallel inside the existing print branch and shares one warning.
+9. **Init and get-next-task paths.** `init.integration-section` renders `services/backend/prompts/cli/init/section6-template.ts`, the canonical home of the Section 6 text. The CLI rejects a backend section that does not hold exactly one `<chatroom>` tag before one `</chatroom>` tag, and writes the bundled section with one warning. `get-next-task.guidance` and `get-next-task.reminder` reuse `services/backend/prompts/cli/get-next-task/reminder.ts`. The CLI fetches both ids in parallel inside the existing print branch and shares one warning.
 
 ## Guards
 
@@ -40,7 +40,7 @@ Each template command calls `api.prompts.templates.getCliTemplate` first. `chatr
 - A template edit reaches every CLI that contains the resolver, with no rebuild.
 - A CLI installed before this change has no resolver. It needs one `chatroom update` to receive the new path.
 - A new document kind still needs a CLI release, because the local `publishableKind` check owns the accepted kinds.
-- `chatroom init` and `chatroom get-next-task` now use the contract. The `init` text lives at `services/backend/prompts/cli/init/section6-template.ts`, and the CLI validates the `<chatroom>` tags before writing.
+- `chatroom init` and `chatroom get-next-task` now use the contract. The `init` text lives at `services/backend/prompts/cli/init/section6-template.ts`, and the CLI validates the `<chatroom>` tag pair before writing.
 - `chatroom document view-project-stability-pyramid` stays bundled. Its source is a repository file that Convex cannot read.
 - The README Section 6 example can differ from the text `chatroom init` writes. Aligning the two is a prompt-engineering follow-up.
 

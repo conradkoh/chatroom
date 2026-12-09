@@ -78,6 +78,33 @@ describe('resolveInitSectionText', () => {
     expect(warningCount()).toBe(1);
   });
 
+  it('returns the bundled text with one warning for a second tag pair', async () => {
+    const text = await resolveInitSectionText(
+      backendReturning({
+        ...CONTRACT,
+        status: 'ok',
+        text: `${BUNDLED}\n\n${BUNDLED}`,
+      })
+    );
+
+    expect(text).toBe(BUNDLED);
+    expect(warningCount()).toBe(1);
+  });
+
+  it('returns the bundled text and names the counts for an extra open tag', async () => {
+    const text = await resolveInitSectionText(
+      backendReturning({
+        ...CONTRACT,
+        status: 'ok',
+        text: '<chatroom>\n## CHATROOM INTEGRATION\n<chatroom>\nDuplicate open.\n</chatroom>',
+      })
+    );
+
+    expect(text).toBe(BUNDLED);
+    expect(warningCount()).toBe(1);
+    expect(errorSpy.mock.calls.join(' ')).toContain('(found 2 and 1)');
+  });
+
   it('returns the bundled text with one warning when the query rejects', async () => {
     const text = await resolveInitSectionText({
       fetchTemplate: async () => {

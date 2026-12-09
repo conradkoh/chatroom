@@ -1,9 +1,9 @@
 /**
  * Canonical `chatroom init` integration section.
  *
- * The CLI imports this renderer as its bundled fallback and validates the
- * <chatroom> tags before it writes a user file. The public template query
- * renders the same function.
+ * The CLI imports this renderer as its bundled fallback and checks for exactly
+ * one `<chatroom>` tag pair before it writes a user file. The public template
+ * query renders the same function.
  *
  * Constraints:
  * - Pure module: no console, no fs, no DB, no ambient env.
