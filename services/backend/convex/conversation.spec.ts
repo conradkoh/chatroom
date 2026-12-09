@@ -1,4 +1,3 @@
-import { createTaskEnvelope } from '@workspace/shared/domain/task-envelope';
 import { ConvexError } from 'convex/values';
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, test } from 'vitest';
@@ -6,7 +5,6 @@ import { describe, expect, test } from 'vitest';
 import { t } from '../test.setup';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
-import type { PersistedTaskEnvelopeV1 } from './lib/taskEnvelope';
 import { readTimelineMessagesForTest } from '../tests/helpers/timeline';
 
 async function createTestSession(id: string) {
@@ -32,6 +30,7 @@ async function insertTimelineMessage(
   extra?: {
     type?: 'message' | 'handoff' | 'join' | 'progress' | undefined;
     targetRole?: string | undefined;
+    startInNewSession?: boolean | undefined;
   }
 ): Promise<Id<'chatroom_messages'>> {
   return await t.run(async (ctx) => {
@@ -41,6 +40,9 @@ async function insertTimelineMessage(
       content,
       type: extra?.type ?? 'message',
       ...(extra?.targetRole ? { targetRole: extra.targetRole } : {}),
+      ...(extra?.startInNewSession !== undefined
+        ? { startInNewSession: extra.startInNewSession }
+        : {}),
     })) as Id<'chatroom_messages'>;
   });
 }
@@ -84,47 +86,6 @@ async function getMessageCreationTime(id: Id<'chatroom_messages'>): Promise<numb
   return await t.run(async (ctx) => {
     const row = await ctx.db.get('chatroom_messages', id);
     return row!._creationTime;
-  });
-}
-
-/**
- * Inserts a task that owns the given message's policy snapshot and links it.
- * `sessionPolicy` writes an explicit envelope; `startInNewSession` writes only
- * the legacy scalar. Both omitted means a task with no stored policy.
- */
-async function insertTaskForMessage(
-  chatroomId: Id<'chatroom_rooms'>,
-  messageId: Id<'chatroom_messages'>,
-  policy: {
-    sessionPolicy?: 'new' | 'continue';
-    startInNewSession?: boolean;
-    /** Stored envelope, including the retired literals a read path must remap. */
-    taskEnvelope?: PersistedTaskEnvelopeV1;
-  }
-): Promise<Id<'chatroom_tasks'>> {
-  const envelope =
-    policy.taskEnvelope ??
-    (policy.sessionPolicy === undefined
-      ? undefined
-      : createTaskEnvelope({ sessionPolicy: policy.sessionPolicy }));
-  return await t.run(async (ctx) => {
-    const now = Date.now();
-    const taskId = await ctx.db.insert('chatroom_tasks', {
-      chatroomId,
-      createdBy: 'user',
-      content: 'Task for the page start',
-      status: 'pending',
-      assignedTo: 'planner',
-      createdAt: now,
-      updatedAt: now,
-      queuePosition: 1,
-      ...(envelope === undefined ? {} : { taskEnvelope: envelope }),
-      ...(policy.startInNewSession === undefined
-        ? {}
-        : { startInNewSession: policy.startInNewSession }),
-    });
-    await ctx.db.patch('chatroom_messages', messageId, { taskId });
-    return taskId;
   });
 }
 
@@ -345,8 +306,9 @@ describe('listPages', () => {
   test('omits startsNewSession from every page unless the caller asks for markers', async () => {
     const { sessionId } = await createTestSession('conversation-markers-off');
     const chatroomId = await createChatroom(sessionId);
-    const u1 = await insertTimelineMessage(chatroomId, 'user', 'u1');
-    await insertTaskForMessage(chatroomId, u1, { sessionPolicy: 'new' });
+    const u1 = await insertTimelineMessage(chatroomId, 'user', 'u1', {
+      startInNewSession: true,
+    });
 
     const result = await t.query(api.conversation.listPages, {
       sessionId,
@@ -358,15 +320,16 @@ describe('listPages', () => {
     expect(result.pages[0]).not.toHaveProperty('startsNewSession');
   });
 
-  test('marks exactly the page whose linked task requests a new session', async () => {
+  test('marks exactly the page whose start message carries the marker', async () => {
     const { sessionId } = await createTestSession('conversation-markers-on');
     const chatroomId = await createChatroom(sessionId);
-    const u1 = await insertTimelineMessage(chatroomId, 'user', 'u1');
+    const u1 = await insertTimelineMessage(chatroomId, 'user', 'u1', {
+      startInNewSession: true,
+    });
     const u2 = await insertTimelineMessage(chatroomId, 'user', 'u2');
-    const u3 = await insertTimelineMessage(chatroomId, 'user', 'u3');
-    await insertTaskForMessage(chatroomId, u1, { sessionPolicy: 'new' });
-    await insertTaskForMessage(chatroomId, u2, { sessionPolicy: 'continue' });
-    await insertTaskForMessage(chatroomId, u3, { sessionPolicy: 'new' });
+    const u3 = await insertTimelineMessage(chatroomId, 'user', 'u3', {
+      startInNewSession: true,
+    });
 
     const result = await t.query(api.conversation.listPages, {
       sessionId,
@@ -383,75 +346,67 @@ describe('listPages', () => {
     ]);
   });
 
-  test('treats a legacy startInNewSession marker and an absent policy correctly', async () => {
-    const { sessionId } = await createTestSession('conversation-markers-legacy');
+  test('reads the marker from the message row, not the linked task policy', async () => {
+    const { sessionId } = await createTestSession('conversation-markers-message-wins');
     const chatroomId = await createChatroom(sessionId);
-    const legacyNew = await insertTimelineMessage(chatroomId, 'user', 'legacy new');
-    const noPolicy = await insertTimelineMessage(chatroomId, 'user', 'no policy');
-    const legacyFalse = await insertTimelineMessage(chatroomId, 'user', 'legacy false');
-    await insertTaskForMessage(chatroomId, legacyNew, { startInNewSession: true });
-    await insertTaskForMessage(chatroomId, noPolicy, {});
-    await insertTaskForMessage(chatroomId, legacyFalse, { startInNewSession: false });
+    const markedByTaskOnly = await insertTimelineMessage(chatroomId, 'user', 'task only');
+    const markedByMessage = await insertTimelineMessage(chatroomId, 'user', 'message marker', {
+      startInNewSession: true,
+    });
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      const taskWithNew = await ctx.db.insert('chatroom_tasks', {
+        chatroomId,
+        createdBy: 'user',
+        content: 'task requests a new session',
+        status: 'pending',
+        assignedTo: 'planner',
+        sourceMessageId: markedByTaskOnly,
+        createdAt: now,
+        updatedAt: now,
+        queuePosition: 1,
+        startInNewSession: true,
+        taskEnvelope: {
+          version: 1,
+          conversationMode: 'code',
+          sessionPolicy: 'new',
+          handoffWorkflow: { preset: 'team', phase: 'implementation' },
+        },
+      });
+      await ctx.db.patch('chatroom_messages', markedByTaskOnly, { taskId: taskWithNew });
+      const taskWithContinue = await ctx.db.insert('chatroom_tasks', {
+        chatroomId,
+        createdBy: 'user',
+        content: 'task continues the session',
+        status: 'pending',
+        assignedTo: 'planner',
+        sourceMessageId: markedByMessage,
+        createdAt: now,
+        updatedAt: now,
+        queuePosition: 2,
+        startInNewSession: false,
+      });
+      await ctx.db.patch('chatroom_messages', markedByMessage, { taskId: taskWithContinue });
+    });
 
     const result = await t.query(api.conversation.listPages, {
       sessionId,
       chatroomId,
-      pageId: legacyFalse,
-      before: 2,
+      pageId: markedByMessage,
+      before: 1,
       includeNewSessionMarkers: true,
     });
 
     expect(result.pages.map((p) => [p.pageId, p.startsNewSession])).toEqual([
-      [legacyNew, true],
-      [noPolicy, false],
-      [legacyFalse, false],
+      [markedByTaskOnly, false],
+      [markedByMessage, true],
     ]);
   });
 
-  test('remaps retired enhanced literals on a linked task instead of throwing', async () => {
-    const { sessionId } = await createTestSession('conversation-markers-retired-mode');
+  test('treats a page start without the marker field as not marked', async () => {
+    const { sessionId } = await createTestSession('conversation-markers-absent');
     const chatroomId = await createChatroom(sessionId);
-    const u1 = await insertTimelineMessage(chatroomId, 'user', 'retired mode');
-    await insertTaskForMessage(chatroomId, u1, {
-      taskEnvelope: {
-        version: 1,
-        conversationMode: 'code:enhanced',
-        sessionPolicy: 'new',
-        handoffWorkflow: { preset: 'enhanced-team', phase: 'enhancement' },
-      },
-    });
-
-    const result = await t.query(api.conversation.listPages, {
-      sessionId,
-      chatroomId,
-      pageId: u1,
-      includeNewSessionMarkers: true,
-    });
-
-    expect(result.pages[0]!.startsNewSession).toBe(true);
-  });
-
-  test('treats a page start with no linked task as not marked', async () => {
-    const { sessionId } = await createTestSession('conversation-markers-no-task');
-    const chatroomId = await createChatroom(sessionId);
-    const u1 = await insertTimelineMessage(chatroomId, 'user', 'no linked task');
-
-    const result = await t.query(api.conversation.listPages, {
-      sessionId,
-      chatroomId,
-      pageId: u1,
-      includeNewSessionMarkers: true,
-    });
-
-    expect(result.pages[0]!.startsNewSession).toBe(false);
-  });
-
-  test('treats a deleted linked task as not marked', async () => {
-    const { sessionId } = await createTestSession('conversation-markers-deleted-task');
-    const chatroomId = await createChatroom(sessionId);
-    const u1 = await insertTimelineMessage(chatroomId, 'user', 'deleted task');
-    const taskId = await insertTaskForMessage(chatroomId, u1, { sessionPolicy: 'new' });
-    await t.run((ctx) => ctx.db.delete('chatroom_tasks', taskId));
+    const u1 = await insertTimelineMessage(chatroomId, 'user', 'no marker field');
 
     const result = await t.query(api.conversation.listPages, {
       sessionId,

@@ -85,7 +85,7 @@ function clampMaxMessages(raw: string | undefined): number {
 interface Collected {
   message: Message;
   pageId: string;
-  /** True only for the message that starts a marker page. */
+  /** True for the message that carries the New Session marker. */
   startsNewSession: boolean;
 }
 
@@ -165,7 +165,8 @@ function fetchWindowPages(
           collected.push({
             message,
             pageId: page.pageId,
-            startsNewSession: message._id === page.pageId && page.startsNewSession === true,
+            // The marker belongs to the message, not to its page position.
+            startsNewSession: message.startInNewSession === true,
           });
           messageCount += 1;
         }

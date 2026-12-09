@@ -57,11 +57,12 @@ function message(id: string, creationTime: number, overrides: Partial<Message> =
   } as Message;
 }
 
-function pageStart(id: string, creationTime: number, content?: string): Message {
+function pageStart(id: string, creationTime: number, overrides: Partial<Message> = {}): Message {
   return message(id, creationTime, {
     senderRole: 'user',
     targetRole: 'planner',
-    content: content ?? `request ${id}`,
+    content: `request ${id}`,
+    ...overrides,
   });
 }
 
@@ -463,8 +464,8 @@ describe('downloadMessagesEffect', () => {
     expect(listPagesArgs(backend)).toMatchObject({ includeNewSessionMarkers: true });
   });
 
-  test('flags a marked page in the manifest and tags only its start file header', async () => {
-    const start = pageStart(P1, 1_000);
+  test('flags a marked page in the manifest and tags the marker message header', async () => {
+    const start = pageStart(P1, 1_000, { startInNewSession: true });
     const timeline = message('msg_marked_timeline', 1_001);
     const nextStart = pageStart(P2, 2_000);
     const { exit, fs } = await runDownload(
@@ -492,6 +493,24 @@ describe('downloadMessagesEffect', () => {
       '1970-01-01T00:00:01.001Z | planner → user'
     );
     expect(fileFor(P2).split('\n')[0]).toBe('1970-01-01T00:00:02.000Z | user → planner');
+  });
+
+  test('tags from the message marker, not from the page ref', async () => {
+    const start = pageStart(P1, 1_000);
+    const { exit, fs } = await runDownload(
+      {
+        window: windowFor([page(P1, 1_000, null, true)], P1),
+        messagesByPage: { [P1]: [start] },
+      },
+      { role: 'builder' }
+    );
+
+    expect(exit._tag).toBe('Success');
+    const manifest = readManifest(fs);
+    // The manifest page entry stays page-derived.
+    expect(manifest.pages[0].startsNewSession).toBe(true);
+    const file = [...fs.files.entries()].find(([path]) => path.endsWith(manifest.messages[0].file));
+    expect((file?.[1] as string).split('\n')[0]).not.toContain('new-session');
   });
 
   test('sets every page flag to false when no page is marked', async () => {
