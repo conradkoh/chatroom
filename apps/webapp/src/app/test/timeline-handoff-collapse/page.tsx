@@ -42,6 +42,33 @@ const CHIPS: Message = {
   ],
 };
 
+/** Render-only legacy file shape: the backend rejects files on a handoff to a non-user target. */
+const CHIPS_FILE = [
+  {
+    _id: 'e2e-chip-file',
+    status: 'available',
+    filename: 'shot.png',
+    mimeType: 'image/png',
+    sizeBytes: 1536,
+  },
+] as Message['attachedFiles'];
+
+/** Citation section last, so the two-line preview stays the leading prose. */
+const CHIPS_STACK: Message = {
+  ...NORMAL,
+  _id: 'e2e-collapse-chips-stack',
+  content:
+    'Cited one design note and one attached task before handing off.\n\n' +
+    '## Document ids\n\n' +
+    '- `e2eDocChipId0000000001@3` — guide — Chips order note\n',
+  attachedTasks: [
+    { _id: 'e2e-attached-task-2', content: 'Attached task for the chips order fixture' },
+  ],
+  attachedFiles: CHIPS_FILE,
+  // The stamp's last line is the harness · model row, so the fixture must carry one.
+  senderAgent: { harness: 'builder', model: 'claude-sonnet-5' },
+};
+
 const EMPTY: Message = {
   _id: 'e2e-collapse-empty',
   type: 'handoff',
@@ -366,6 +393,15 @@ export default function TimelineHandoffCollapseTestPage() {
             chatroomId="e2e-chatroom"
             handoffDurationMs={252_000}
             collapsible={isCollapsible(CHIPS)}
+          />
+        </section>
+
+        <section data-testid="collapse-chips-stack">
+          <TimelineTeamMessage
+            message={CHIPS_STACK}
+            chatroomId="e2e-chatroom"
+            handoffDurationMs={252_000}
+            collapsible={isCollapsible(CHIPS_STACK)}
           />
         </section>
       </main>
