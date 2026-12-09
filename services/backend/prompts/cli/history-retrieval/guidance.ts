@@ -33,7 +33,7 @@ export function getHistoryRetrievalGuidance(params: HistoryRetrievalGuidancePara
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
-**Session list window:** \`--session-id=<id>\` centres the list on one session. \`--before=<n>\` and \`--after=<n>\` add n earlier or later conversation sessions.
+**Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
 
 **If sources disagree:** \`messages download\` is authoritative for message content.
 

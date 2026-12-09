@@ -58,7 +58,7 @@ After interruption or restart: complete any in-progress work, then restore a sin
 export const getWaitForTaskGuidance = getNextTaskGuidance;
 
 /** Every role recovers by listing the conversation sessions and downloading the one that holds its task. */
-function latestSessionDownloadCommand(params: CompactionRecoveryParams): string {
+function sessionDownloadCommand(params: CompactionRecoveryParams): string {
   return messagesDownloadCommand({
     chatroomId: params.chatroomId,
     role: params.role,
@@ -105,7 +105,7 @@ export function getCompactionRecoveryNote(params: CompactionRecoveryParams): str
   ${reload}
 to reload your full system and role prompt. Then list the conversation sessions and download the one that holds ${subject}:
   ${listSessionsCommand(params)}
-  ${latestSessionDownloadCommand(params)}`;
+  ${sessionDownloadCommand(params)}`;
 }
 
 /**
@@ -120,5 +120,5 @@ to reload your full system and role prompt. Then list the conversation sessions 
  */
 export function getCompactionRecoveryOneLiner(params: CompactionRecoveryParams): string {
   const reload = reloadPromptCommand(params);
-  return `Context compacted? Run \`${reload}\` to reload prompt, then \`${listSessionsCommand(params)}\` and \`${latestSessionDownloadCommand(params)}\` to re-read the conversation session that holds your task.`;
+  return `Context compacted? Run \`${reload}\` to reload prompt, then \`${listSessionsCommand(params)}\` and \`${sessionDownloadCommand(params)}\` to re-read the conversation session that holds your task.`;
 }

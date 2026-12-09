@@ -496,6 +496,7 @@ chatroom handoff --chatroom-id="audit" --role="architect" --next-role="triage"
       );
       expect(prompt.text, label).toContain('messages sessions');
       expect(prompt.text, label).toMatch(/messages download .*--session-id="<session-id>"/);
+      expect(prompt.text, label).not.toMatch(/messages download[^\n`]*--(before|after)/);
       for (const forbidden of FORBIDDEN_PAGE_HISTORY) {
         expect(prompt.text, label).not.toContain(forbidden);
       }

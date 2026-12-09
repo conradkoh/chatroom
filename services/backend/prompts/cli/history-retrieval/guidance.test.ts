@@ -38,6 +38,7 @@ describe('getHistoryRetrievalGuidance', () => {
       'chatroom messages download --chatroom-id="room-1" --role="planner" --session-id="<session-id>"'
     );
     expect(text).toContain('--before=<n>');
+    expect(text).toContain('`messages download` takes no `--before` or `--after` flag');
     expect(text).not.toContain('messages pages');
     expect(text).not.toContain('--page-id');
     expect(text).not.toContain('chatroom start');

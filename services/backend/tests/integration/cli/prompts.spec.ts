@@ -43,6 +43,9 @@ describe('Context Gaining Prompt', () => {
     expect(guidance).toContain(
       'chatroom messages sessions --chatroom-id="test-chatroom-123" --role="builder"'
     );
+    expect(guidance).toContain(
+      'chatroom messages download --chatroom-id="test-chatroom-123" --role="builder" --session-id="<session-id>"'
+    );
     expect(guidance).toContain('list the conversation sessions');
     expect(guidance).not.toContain('latest page');
     expect(guidance).not.toContain('messages anchor');
