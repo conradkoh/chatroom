@@ -94,18 +94,24 @@ test.describe('Main composer send', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
     }) => {
       const sessionId = await readSessionId(page);
       const client = new ConvexHttpClient(getConvexUrl());
-      const chatroomId = await client.mutation(api.chatrooms.create, {
-        sessionId,
-        teamStructureId: 'duo@1',
-      });
-      await page.goto(`/app/chatroom?id=${chatroomId}`);
 
-      const setupWorkspaceDialog = page.getByRole('dialog').filter({
-        has: page.getByRole('heading', { name: 'Setup Workspace' }),
-      });
-      await expect(setupWorkspaceDialog).toBeVisible({ timeout: 30_000 });
-      await setupWorkspaceDialog.getByRole('button', { name: 'Close' }).click();
-      await expect(setupWorkspaceDialog).toHaveCount(0);
+      // A fresh room has no pending task, so the first send writes a timeline row
+      // instead of a queued row.
+      const openEmptyChatroom = async () => {
+        const chatroomId = await client.mutation(api.chatrooms.create, {
+          sessionId,
+          teamStructureId: 'duo@1',
+        });
+        await page.goto(`/app/chatroom?id=${chatroomId}`);
+        const setupWorkspaceDialog = page.getByRole('dialog').filter({
+          has: page.getByRole('heading', { name: 'Setup Workspace' }),
+        });
+        await expect(setupWorkspaceDialog).toBeVisible({ timeout: 30_000 });
+        await setupWorkspaceDialog.getByRole('button', { name: 'Close' }).click();
+        await expect(setupWorkspaceDialog).toHaveCount(0);
+      };
+
+      await openEmptyChatroom();
 
       const composer = page.getByPlaceholder('Type a message...');
       await expect(composer).toBeEditable({ timeout: 15_000 });
@@ -136,10 +142,6 @@ test.describe('Main composer send', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
       // The toggle is one-shot.
       await expect(toggle).toHaveAttribute('aria-pressed', 'false');
 
-      // Second message without the marker: the row renders no marker at all.
-      const plain = await send('Continue in the same session.');
-      await expect(plain.getByTestId('timeline-new-session-marker')).toHaveCount(0);
-
       // The header row keeps its 32px height and never overflows at the smallest width.
       for (const width of [320, 375, 640]) {
         await page.setViewportSize({ width, height: 800 });
@@ -153,6 +155,13 @@ test.describe('Main composer send', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
         await expect(marked.getByTestId('timeline-message-route')).toContainText('user');
         await expect(marked.getByTestId('timeline-message-route')).toContainText('planner');
       }
+
+      // A second fresh room proves the unmarked case. The first room has a pending
+      // task, so a second send there would queue and never reach the timeline.
+      await page.setViewportSize({ width: 375, height: 812 });
+      await openEmptyChatroom();
+      const plain = await send('Continue in the same session.');
+      await expect(plain.getByTestId('timeline-new-session-marker')).toHaveCount(0);
     });
   });
 });
