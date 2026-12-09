@@ -160,15 +160,13 @@ export function getSenderClasses(role: string): string {
   return `${base} text-chatroom-status-info`;
 }
 
-/** Full-width summary bar for collapsible handoff rows. It opens the details dialog, so the row height never changes. Below `sm` the meta wraps to a second row. */
+/**
+ * Full-width summary bar for collapsible handoff rows. It opens the details dialog, so the row height never changes. Below `sm` the meta wraps to a second row. The summary starts at the row padding: no leading icon slot.
+ */
 export const TIMELINE_HANDOFF_TRIGGER =
   'group/handoff-trigger flex w-full items-start gap-2 max-sm:flex-wrap max-sm:gap-y-1 px-4 py-2 text-left cursor-pointer ' +
   'transition-[background-color,opacity] duration-100 motion-reduce:transition-none hover:bg-chatroom-bg-hover active:opacity-80 ' +
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-chatroom-accent';
-
-/** Static 14px Maximize2 icon in the icon slot, centred on the first 20px text line. */
-export const TIMELINE_HANDOFF_OPEN_ICON =
-  'mt-[3px] shrink-0 text-chatroom-text-muted group-hover/handoff-trigger:text-chatroom-text-primary';
 
 /** Collapsed preview text: the primary scan content of the row. */
 export const TIMELINE_HANDOFF_PREVIEW_TEXT =
@@ -194,11 +192,11 @@ export const TIMELINE_HANDOFF_META_TIME_ROW =
   'flex h-5 items-center justify-end gap-2 whitespace-nowrap max-sm:h-4 max-sm:max-w-full';
 
 /**
- * Collapsed-row attachment chips. 38px (2.375rem) = 16px bar padding (px-4) + 14px
- * icon + 8px gap-2, so the chips line up with the preview text. The cluster heads the row below `sm`;
+ * Collapsed-row attachment chips. 16px (`pl-4`) = the bar's `px-4`, so the chips line up with
+ * the preview text. The cluster heads the row below `sm`;
  * see TIMELINE_HANDOFF_CHIPS_ROW for the order.
  */
-export const TIMELINE_HANDOFF_CHIPS = 'pl-[2.375rem]';
+export const TIMELINE_HANDOFF_CHIPS = 'pl-4';
 
 /**
  * Collapsed-row body stack. The chip cluster comes first in the DOM, so below `sm` the row reads
@@ -232,7 +230,7 @@ export const TIMELINE_PLAN_CONTROL =
 /** Plan bar content column: title line over the phase overview line. */
 export const TIMELINE_PLAN_SUMMARY_COLUMN = 'flex min-w-0 flex-1 flex-col gap-0.5';
 
-/** Plan title: one 20px line, bold, truncates. Centres the 14px icon (mt-[3px]) like the handoff bar. */
+/** Plan title: one 20px line, bold, truncates. */
 export const TIMELINE_PLAN_SUMMARY_TITLE =
   'block min-w-0 truncate text-sm font-bold leading-5 text-chatroom-text-primary';
 

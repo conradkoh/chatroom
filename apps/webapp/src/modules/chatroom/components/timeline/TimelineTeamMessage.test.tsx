@@ -1340,16 +1340,17 @@ Edge case X
       expect(within(meta).getByTestId('timeline-handoff-duration-slot')).toBeInTheDocument();
     });
 
-    it('lays out the collapsed bar as icon, then content, then meta, all inside the same button', () => {
+    it('lays out the collapsed bar as content then meta, with no expand icon', () => {
       render(<TimelineTeamMessage message={SNAPSHOT_HANDOFF} chatroomId="room-1" collapsible />);
 
       const trigger = screen.getByTestId('timeline-handoff-trigger');
       const children = Array.from(trigger.children);
-      expect(children).toHaveLength(3);
-      expect(children[0].tagName.toLowerCase()).toBe('svg');
+      expect(children).toHaveLength(2);
+      expect(trigger.querySelector('svg')).toBeNull();
+      const preview = screen.getByTestId('timeline-handoff-preview');
       const meta = screen.getByTestId('timeline-handoff-meta');
+      expect(children[0]).toBe(preview);
       expect(meta.parentElement).toBe(trigger);
-      expect(children.indexOf(meta)).toBe(children.length - 1);
       expect(children.at(-1)).toBe(meta);
     });
 

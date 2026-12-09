@@ -586,8 +586,8 @@ test.describe('Timeline handoff collapse', { tag: [TAG_DOWNSTREAM] }, () => {
       expect(timeBox.y).toBeGreaterThanOrEqual(previewBox.y + previewBox.height - 1);
       expect(agentBox.y).toBeGreaterThanOrEqual(timeBox.y + timeBox.height - 1);
 
-      // The 38px indent lines the chips up with the preview text.
-      expect(Math.abs(docChipBox.x - clusterBox.x - 38)).toBeLessThanOrEqual(1);
+      // The 16px indent lines the chips up with the preview text.
+      expect(Math.abs(docChipBox.x - clusterBox.x - 16)).toBeLessThanOrEqual(1);
       expect(Math.abs(docChipBox.x - previewBox.x)).toBeLessThanOrEqual(1);
 
       // Order inside the cluster: document chip, task chip, file strip.
@@ -616,10 +616,10 @@ test.describe('Timeline handoff collapse', { tag: [TAG_DOWNSTREAM] }, () => {
 
     // Desktop order stays bar then chips, and the border boxes touch as before.
     expect(Math.abs(clusterBox.y - (triggerBox.y + triggerBox.height))).toBeLessThanOrEqual(1);
-    // The 38px indent still aligns the chips with the preview text.
+    // The 16px indent still aligns the chips with the preview text.
     const docChipShell = fixture.getByTestId('handoff-document-chip').locator('xpath=..');
     const docChipBox = await readBox(docChipShell);
-    expect(Math.abs(docChipBox.x - clusterBox.x - 38)).toBeLessThanOrEqual(1);
+    expect(Math.abs(docChipBox.x - clusterBox.x - 16)).toBeLessThanOrEqual(1);
     expect(Math.abs(docChipBox.x - previewBox.x)).toBeLessThanOrEqual(1);
   });
 
