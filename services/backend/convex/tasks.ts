@@ -17,6 +17,7 @@ import { areAllAgentsWaiting, getAndIncrementQueuePosition } from './lib/chatroo
 import { makePromoteNextTaskDeps } from './lib/promoteNextTaskDeps';
 import { normalizePersistedTaskEnvelope } from './lib/taskEnvelope';
 import { WorkspaceTaskInboxEventType } from '../src/domain/entities/chatroom-workspace-task-inbox';
+import { startsPage } from '../src/domain/entities/conversation-page';
 import {
   normalizeMarkdownContent,
   withMarkdownContent,
@@ -145,10 +146,23 @@ export const updateTaskStartInNewSession = mutation({
       args.startInNewSession ? 'new' : 'continue'
     );
 
+    const projection = deriveTaskPolicyProjection(next);
     await ctx.db.patch('chatroom_tasks', args.taskId, {
-      ...deriveTaskPolicyProjection(next),
+      ...projection,
       updatedAt: Date.now(),
     });
+
+    // Mirror the policy onto the message-level marker so the timeline and the
+    // history surfaces cannot disagree with the delivered task.
+    if (task.sourceMessageId) {
+      const source = await ctx.db.get('chatroom_messages', task.sourceMessageId);
+      if (source && source.chatroomId === task.chatroomId && startsPage(source)) {
+        await ctx.db.patch('chatroom_messages', source._id, {
+          startInNewSession: projection.startInNewSession ? true : undefined,
+        });
+      }
+    }
+
     const updatedTask = await ctx.db.get('chatroom_tasks', args.taskId);
     if (updatedTask) {
       await writeWorkspaceTaskInboxEvent(ctx, WorkspaceTaskInboxEventType.TaskUpdated, updatedTask);
