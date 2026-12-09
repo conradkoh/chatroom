@@ -1,7 +1,10 @@
+import type { SessionMessageCount } from '@workspace/backend/src/domain/entities/conversation-session';
+import { getFunctionName } from 'convex/server';
 import { Effect } from 'effect';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { listSessionsEffect } from './sessions.js';
+import { api } from '../../api.js';
 import { commandServicesLayerFromDeps } from '../../infrastructure/services/index.js';
 
 const CHATROOM_ID = 'jn7fmvz7sd76z5wwgj1m7ty6vd7z81x2';
@@ -9,8 +12,26 @@ const S1 = 'msg_session_one_1234567890';
 const S2 = 'msg_session_two_1234567890';
 const S3 = 'msg_session_three_123456789';
 
-function layerReturning(window: unknown) {
-  const query = vi.fn(async (_endpoint: unknown, _args: unknown) => window);
+const LIST_SESSIONS = getFunctionName(api.conversation.listSessions);
+const GET_SESSION_MESSAGE_COUNT = getFunctionName(api.conversation.getSessionMessageCount);
+
+interface CountQueryArgs {
+  sessionMarkerId: string;
+  [key: string]: unknown;
+}
+
+function layerReturning(config: {
+  window: unknown;
+  counts?: Record<string, SessionMessageCount> | undefined;
+}) {
+  const query = vi.fn(async (endpoint: unknown, args: CountQueryArgs) => {
+    const name = getFunctionName(endpoint as never);
+    if (name === LIST_SESSIONS) return config.window;
+    if (name === GET_SESSION_MESSAGE_COUNT) {
+      return config.counts?.[args.sessionMarkerId] ?? { messageCount: 0, capped: false };
+    }
+    throw new Error(`unexpected endpoint: ${name}`);
+  });
   return {
     query,
     layer: commandServicesLayerFromDeps({
@@ -33,7 +54,6 @@ function windowWith(
     startedAt: number;
     endExclusive: number | null;
     contentPreview: string;
-    messageCount: number;
   }[],
   selectedSessionId: string | null,
   extras: Record<string, unknown> = {}
@@ -61,19 +81,23 @@ describe('listSessionsEffect', () => {
           startedAt: 1_000,
           endExclusive: 2_000,
           contentPreview: 'first  session\ncontent',
-          messageCount: 4,
         },
         {
           sessionId: S2,
           startedAt: 2_000,
           endExclusive: null,
           contentPreview: 'latest session',
-          messageCount: 7,
         },
       ],
       S2
     );
-    const { layer } = layerReturning(window);
+    const { layer } = layerReturning({
+      window,
+      counts: {
+        [S1]: { messageCount: 4, capped: false },
+        [S2]: { messageCount: 7, capped: false },
+      },
+    });
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
 
     await Effect.runPromise(
@@ -95,8 +119,64 @@ describe('listSessionsEffect', () => {
     );
   });
 
+  test('queries one session count per visible session and never counts inside the list', async () => {
+    const window = windowWith(
+      [
+        { sessionId: S1, startedAt: 1_000, endExclusive: 2_000, contentPreview: 'one' },
+        { sessionId: S2, startedAt: 2_000, endExclusive: 3_000, contentPreview: 'two' },
+        { sessionId: S3, startedAt: 3_000, endExclusive: null, contentPreview: 'three' },
+      ],
+      S3
+    );
+    const { layer, query } = layerReturning({
+      window,
+      counts: {
+        [S1]: { messageCount: 1, capped: false },
+        [S2]: { messageCount: 2, capped: false },
+        [S3]: { messageCount: 3, capped: false },
+      },
+    });
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    await Effect.runPromise(
+      listSessionsEffect(CHATROOM_ID, { role: 'builder' }).pipe(Effect.provide(layer))
+    );
+
+    const calls = query.mock.calls.map(([endpoint, args]) => ({
+      name: getFunctionName(endpoint as never),
+      sessionMarkerId: (args as CountQueryArgs).sessionMarkerId,
+    }));
+    expect(calls.filter((call) => call.name === LIST_SESSIONS)).toHaveLength(1);
+    expect(
+      calls
+        .filter((call) => call.name === GET_SESSION_MESSAGE_COUNT)
+        .map((call) => call.sessionMarkerId)
+    ).toEqual([S1, S2, S3]);
+  });
+
+  test('marks a capped message count with a plus sign', async () => {
+    const window = windowWith(
+      [{ sessionId: S1, startedAt: 1_000, endExclusive: null, contentPreview: 'large' }],
+      S1
+    );
+    const { layer } = layerReturning({
+      window,
+      counts: { [S1]: { messageCount: 5000, capped: true } },
+    });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    await Effect.runPromise(
+      listSessionsEffect(CHATROOM_ID, { role: 'builder' }).pipe(Effect.provide(layer))
+    );
+
+    const output = log.mock.calls.map((call) => call.join(' ')).join('\n');
+    expect(output).toContain('msgs=5000+  [latest]');
+  });
+
   test('prints the empty-chatroom line and nothing else', async () => {
-    const { layer } = layerReturning(windowWith([], null, { hasTimelineMessages: false }));
+    const { layer } = layerReturning({
+      window: windowWith([], null, { hasTimelineMessages: false }),
+    });
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
 
     await Effect.runPromise(
@@ -112,25 +192,19 @@ describe('listSessionsEffect', () => {
   test('tags a selected non-latest session and prints neighbour ids', async () => {
     const window = windowWith(
       [
-        {
-          sessionId: S1,
-          startedAt: 1_000,
-          endExclusive: 2_000,
-          contentPreview: 'older session',
-          messageCount: 1,
-        },
-        {
-          sessionId: S2,
-          startedAt: 2_000,
-          endExclusive: null,
-          contentPreview: 'latest session',
-          messageCount: 1,
-        },
+        { sessionId: S1, startedAt: 1_000, endExclusive: 2_000, contentPreview: 'older session' },
+        { sessionId: S2, startedAt: 2_000, endExclusive: null, contentPreview: 'latest session' },
       ],
       S1,
       { prevSessionId: S3, nextSessionId: S2 }
     );
-    const { layer } = layerReturning(window);
+    const { layer } = layerReturning({
+      window,
+      counts: {
+        [S1]: { messageCount: 1, capped: false },
+        [S2]: { messageCount: 1, capped: false },
+      },
+    });
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
 
     await Effect.runPromise(
@@ -148,7 +222,9 @@ describe('listSessionsEffect', () => {
   });
 
   test('passes the defaults and the explicit selection to the backend', async () => {
-    const { layer, query } = layerReturning(windowWith([], null, { hasTimelineMessages: false }));
+    const { layer, query } = layerReturning({
+      window: windowWith([], null, { hasTimelineMessages: false }),
+    });
     vi.spyOn(console, 'log').mockImplementation(() => {});
 
     await Effect.runPromise(
@@ -169,7 +245,9 @@ describe('listSessionsEffect', () => {
   });
 
   test('rejects a chatroom with messages but no marker', async () => {
-    const { layer } = layerReturning(windowWith([], null, { hasTimelineMessages: true }));
+    const { layer } = layerReturning({
+      window: windowWith([], null, { hasTimelineMessages: true }),
+    });
 
     const exit = await Effect.runPromiseExit(
       listSessionsEffect(CHATROOM_ID, { role: 'builder' }).pipe(Effect.provide(layer))

@@ -19,6 +19,7 @@ const S_NEXT = 'msg_session_next_123456789';
 const S_STALE = 'msg_session_stale_123456789';
 
 const LIST_SESSIONS = getFunctionName(api.conversation.listSessions);
+const GET_SESSION_MESSAGE_COUNT = getFunctionName(api.conversation.getSessionMessageCount);
 const LIST_SESSION_MESSAGES = getFunctionName(api.conversation.listSessionMessages);
 
 interface SessionWindowLike {
@@ -121,6 +122,13 @@ function makeBackend(config: {
     if (name === LIST_SESSIONS) {
       if (config.window instanceof Error) throw config.window;
       return config.window;
+    }
+    if (name === GET_SESSION_MESSAGE_COUNT) {
+      if (config.window instanceof Error) throw config.window;
+      const session = config.window.sessions.find(
+        (candidate) => candidate.sessionId === args.sessionMarkerId
+      );
+      return { messageCount: session?.messageCount ?? 0, capped: false };
     }
     if (name === LIST_SESSION_MESSAGES) {
       const callIndex = batchCall++;

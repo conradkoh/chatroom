@@ -7,6 +7,8 @@ import { describe, expect, test, vi } from 'vitest';
 import {
   formatSessionSelectionError,
   parseSessionSelection,
+  resolveSessionMessageCount,
+  resolveSessionMessageCounts,
   resolveSessionRange,
 } from './session-selection.js';
 import { api } from '../../api.js';
@@ -49,7 +51,6 @@ const WINDOW = {
       startedAt: 1_000,
       endExclusive: null,
       contentPreview: 'do it',
-      messageCount: 2,
     },
   ],
   selectedSessionId: SESSION_ID,
@@ -262,6 +263,73 @@ describe('resolveSessionRange', () => {
     );
 
     expect(extractError(exit)).toEqual({ _tag: 'QueryFailed', cause });
+  });
+});
+
+describe('resolveSessionMessageCount', () => {
+  test('queries the count for one session marker', async () => {
+    const { backend, query } = backendReturning({ messageCount: 4, capped: false });
+
+    const count = await Effect.runPromise(
+      resolveSessionMessageCount(backend, {
+        authSessionId: 'sess123',
+        chatroomId: CHATROOM_ID,
+        sessionId: SESSION_ID,
+      })
+    );
+
+    expect(count).toEqual({ messageCount: 4, capped: false });
+    expect(getFunctionName(query.mock.calls[0]?.[0] as never)).toBe(
+      getFunctionName(api.conversation.getSessionMessageCount)
+    );
+    expect(query.mock.calls[0]?.[1]).toMatchObject({
+      sessionId: 'sess123',
+      chatroomId: CHATROOM_ID,
+      sessionMarkerId: SESSION_ID,
+    });
+  });
+
+  test('queries one count per session and preserves the input order', async () => {
+    const ids = ['msg_a', 'msg_b', 'msg_c'];
+    const query = vi.fn((_endpoint: unknown, args: unknown) => {
+      const id = (args as { sessionMarkerId: string }).sessionMarkerId;
+      return Effect.succeed({ messageCount: ids.indexOf(id) + 1, capped: false });
+    });
+    const backend = {
+      query,
+      mutation: () => Effect.succeed(undefined),
+      action: () => Effect.succeed(undefined),
+    } as unknown as BackendServiceShape;
+
+    const counts = await Effect.runPromise(
+      resolveSessionMessageCounts(backend, {
+        authSessionId: 'sess123',
+        chatroomId: CHATROOM_ID,
+        sessionIds: ids,
+      })
+    );
+
+    expect(query).toHaveBeenCalledTimes(3);
+    expect(counts).toEqual([
+      { messageCount: 1, capped: false },
+      { messageCount: 2, capped: false },
+      { messageCount: 3, capped: false },
+    ]);
+  });
+
+  test('maps a missing marker to SessionNotFound', async () => {
+    const error = new ConvexError({ code: 'SESSION_NOT_FOUND', message: 'not found' });
+    const { backend } = backendFailing(error as unknown as Error);
+
+    const exit = await Effect.runPromiseExit(
+      resolveSessionMessageCount(backend, {
+        authSessionId: 'sess123',
+        chatroomId: CHATROOM_ID,
+        sessionId: SESSION_ID,
+      })
+    );
+
+    expect(extractError(exit)).toEqual({ _tag: 'SessionNotFound', sessionId: SESSION_ID });
   });
 });
 

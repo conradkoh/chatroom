@@ -11,6 +11,7 @@
 
 import {
   MAX_SESSION_SPAN,
+  type SessionMessageCount,
   type SessionWindow,
 } from '@workspace/backend/src/domain/entities/conversation-session';
 import { Effect } from 'effect';
@@ -129,6 +130,45 @@ export const resolveSessionRange = (
     return window;
   });
 };
+
+/**
+ * Calls `conversation.getSessionMessageCount` for one session.
+ *
+ * The count is a separate query so the list never reads every visible session's
+ * row range in one execution.
+ */
+export const resolveSessionMessageCount = (
+  backend: BackendServiceShape,
+  args: { authSessionId: string; chatroomId: string; sessionId: string }
+): Effect.Effect<SessionMessageCount, SessionSelectionError> =>
+  backend
+    .query<SessionMessageCount>(api.conversation.getSessionMessageCount, {
+      sessionId: args.authSessionId,
+      chatroomId: args.chatroomId as Id<'chatroom_rooms'>,
+      sessionMarkerId: args.sessionId as Id<'chatroom_messages'>,
+    })
+    .pipe(Effect.mapError((cause) => mapSessionQueryError(cause, args.sessionId)));
+
+/**
+ * Calls the count query once per session, one call at a time.
+ *
+ * The calls are sequential on purpose: each query reads at most one session's
+ * row range and the list never multiplies a full-row read across the window.
+ */
+export const resolveSessionMessageCounts = (
+  backend: BackendServiceShape,
+  args: { authSessionId: string; chatroomId: string; sessionIds: readonly string[] }
+): Effect.Effect<readonly SessionMessageCount[], SessionSelectionError> =>
+  Effect.forEach(
+    args.sessionIds,
+    (sessionId) =>
+      resolveSessionMessageCount(backend, {
+        authSessionId: args.authSessionId,
+        chatroomId: args.chatroomId,
+        sessionId,
+      }),
+    { concurrency: 1 }
+  );
 
 /** One message per error, naming the command to run next. */
 // fallow-ignore-next-line complexity

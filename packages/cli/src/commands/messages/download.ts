@@ -31,6 +31,7 @@ import {
 } from './messages-fs-service.js';
 import {
   parseSessionSelection,
+  resolveSessionMessageCount,
   resolveSessionRange,
   type SessionSelection,
   type SessionSelectionError,
@@ -344,13 +345,21 @@ export const downloadMessagesEffect = (chatroomId: string, options: DownloadMess
       ...selection,
     });
 
-    const session = window.sessions.at(0);
-    if (!session) {
+    const summary = window.sessions.at(0);
+    if (!summary) {
       yield* Effect.sync(() => {
         console.log('📭 No conversation sessions: this chatroom has no messages yet.');
       });
       return;
     }
+
+    // The list reads no counts; this one query reads only the selected range.
+    const count = yield* resolveSessionMessageCount(backend, {
+      authSessionId,
+      chatroomId,
+      sessionId: summary.sessionId,
+    });
+    const session: SessionRef = { ...summary, messageCount: count.messageCount };
 
     // Fetch everything before touching the filesystem so a query failure
     // leaves the output directory untouched.

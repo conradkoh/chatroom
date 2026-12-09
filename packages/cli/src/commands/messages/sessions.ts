@@ -14,6 +14,7 @@ import type { MessagesError } from './errors.js';
 import { messagesCommandLayer, messagesErrorLine } from './errors.js';
 import {
   parseSessionSelection,
+  resolveSessionMessageCounts,
   resolveSessionRange,
   type SessionSelectionError,
 } from './session-selection.js';
@@ -48,23 +49,34 @@ export const listSessionsEffect = (chatroomId: string, options: ListSessionsOpti
       ...selection,
     });
 
+    if (window.sessions.length === 0) {
+      yield* Effect.sync(() => {
+        console.log('📭 No conversation sessions: this chatroom has no messages yet.');
+      });
+      return;
+    }
+
+    // One count query per visible session. No query reads every visible row range.
+    const counts = yield* resolveSessionMessageCounts(backend, {
+      authSessionId,
+      chatroomId,
+      sessionIds: window.sessions.map((session) => session.sessionId),
+    });
+
     // fallow-ignore-next-line complexity
     yield* Effect.sync(() => {
-      if (window.sessions.length === 0) {
-        console.log('📭 No conversation sessions: this chatroom has no messages yet.');
-        return;
-      }
-
       const lines = [
         `🗂 Conversation sessions in chatroom ${chatroomId} (${window.sessions.length} shown)`,
       ];
-      for (const session of window.sessions) {
+      for (const [index, session] of window.sessions.entries()) {
         const tags: string[] = [];
         if (session.endExclusive === null) tags.push('[latest]');
         if (session.sessionId === window.selectedSessionId) tags.push('[selected]');
         const suffix = tags.length > 0 ? `  ${tags.join('  ')}` : '';
+        const count = counts[index];
+        const msgs = `${count?.messageCount ?? 0}${count?.capped === true ? '+' : ''}`;
         lines.push(
-          `  ${session.sessionId}  ${new Date(session.startedAt).toISOString()}  ${toSessionPreview(session.contentPreview)}  msgs=${session.messageCount}${suffix}`
+          `  ${session.sessionId}  ${new Date(session.startedAt).toISOString()}  ${toSessionPreview(session.contentPreview)}  msgs=${msgs}${suffix}`
         );
       }
       lines.push(
