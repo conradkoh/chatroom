@@ -25,6 +25,7 @@ import {
   TIMELINE_HANDOFF_TRIGGER_LABEL,
   TIMELINE_MESSAGE_BODY,
   TIMELINE_MESSAGE_HEADER_STICKY,
+  TIMELINE_NEW_SESSION_MARKER,
   TIMELINE_PLAN_CONTROL,
   TIMELINE_PLAN_LABEL,
   TIMELINE_ROW_ROOT,
@@ -66,6 +67,16 @@ describe('TIMELINE_MESSAGE_HEADER_STICKY', () => {
     expect(TIMELINE_MESSAGE_HEADER_STICKY).toContain(
       'w-[calc(100%-var(--timeline-scrollbar-width,0px))]'
     );
+  });
+});
+
+describe('TIMELINE_NEW_SESSION_MARKER', () => {
+  it('is a bare amber glyph that never shrinks and uses no palette colour', () => {
+    expect(TIMELINE_NEW_SESSION_MARKER).toContain('inline-flex');
+    expect(TIMELINE_NEW_SESSION_MARKER).toContain('shrink-0');
+    expect(TIMELINE_NEW_SESSION_MARKER).toContain('text-chatroom-status-warning');
+    expect(TIMELINE_NEW_SESSION_MARKER).not.toMatch(HARD_CODED_COLOUR);
+    expect(TIMELINE_NEW_SESSION_MARKER).not.toMatch(/\bbg-|\bborder\b|\bpx-|\bpy-/);
   });
 });
 

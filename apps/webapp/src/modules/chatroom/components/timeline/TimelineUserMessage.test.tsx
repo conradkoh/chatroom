@@ -206,3 +206,83 @@ describe('TimelineUserMessage prompt record control', () => {
     expect(within(row).queryByTestId('timeline-handoff-preview')).not.toBeInTheDocument();
   });
 });
+
+describe('TimelineUserMessage New Session marker', () => {
+  const markerOf = () => screen.queryByTestId('timeline-new-session-marker');
+
+  it('renders no marker node when the field is absent or false', () => {
+    render(<TimelineUserMessage message={createMessage()} chatroomId="room-1" />);
+    expect(markerOf()).toBeNull();
+
+    render(
+      <TimelineUserMessage
+        message={createMessage({ startInNewSession: false })}
+        chatroomId="room-1"
+      />
+    );
+    expect(markerOf()).toBeNull();
+  });
+
+  it('renders the marker first in the left group and before the route', () => {
+    render(
+      <TimelineUserMessage
+        message={createMessage({ targetRole: 'planner', startInNewSession: true })}
+        chatroomId="room-1"
+      />
+    );
+    const marker = markerOf() as HTMLElement;
+    const route = screen.getByTestId('timeline-message-route');
+    const row = route.parentElement as HTMLElement;
+    expect(row.firstElementChild?.firstElementChild).toBe(marker);
+    expect(marker.compareDocumentPosition(route) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(row.lastElementChild).toBe(route);
+  });
+
+  it('sits before the queued badge', () => {
+    render(
+      <TimelineUserMessage
+        message={createMessage({ isQueued: true, startInNewSession: true, targetRole: 'planner' })}
+        chatroomId="room-1"
+      />
+    );
+    const marker = markerOf() as HTMLElement;
+    const queued = screen.getByText('queued');
+    expect(marker.compareDocumentPosition(queued) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('sits before the Telegram and Scheduled badges and keeps both', () => {
+    render(
+      <TimelineUserMessage
+        message={createMessage({
+          sourcePlatform: 'telegram',
+          scheduledPromptId: 'prompt-1',
+          startInNewSession: true,
+        })}
+        chatroomId="room-1"
+      />
+    );
+    const marker = markerOf() as HTMLElement;
+    expect(
+      marker.compareDocumentPosition(screen.getByText('Telegram')) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(
+      marker.compareDocumentPosition(screen.getByTestId('scheduled-message-badge')) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(screen.getByTestId('scheduled-message-badge').tagName).toBe('BUTTON');
+  });
+
+  it('keeps the header at exactly one row with the marker', () => {
+    render(
+      <TimelineUserMessage
+        message={createMessage({ startInNewSession: true })}
+        chatroomId="room-1"
+      />
+    );
+    const row = screen.getByTestId('timeline-message-header').firstElementChild as HTMLElement;
+    expect(row).toHaveClass('h-8', 'items-center', 'gap-2', 'min-w-0');
+    expect(row).not.toHaveClass('flex-wrap');
+    expect(row.children).toHaveLength(2);
+  });
+});
