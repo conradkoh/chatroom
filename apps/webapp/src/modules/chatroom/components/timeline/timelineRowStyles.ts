@@ -196,7 +196,6 @@ export const TIMELINE_HANDOFF_CHIPS = 'pl-[2.375rem]';
  * Collapsed-row body stack. The chip cluster comes first in the DOM, so below `sm` the row reads
  * chips, then the preview, then the stamp, and the stamp stays the last line of the row.
  */
-// fallow-ignore-next-line unused-export
 export const TIMELINE_HANDOFF_BODY = 'flex flex-col';
 
 /**
@@ -205,7 +204,6 @@ export const TIMELINE_HANDOFF_BODY = 'flex flex-col';
  * From `sm` it moves after the bar (`sm:order-last`) and keeps its 8px bottom gap.
  * `empty:hidden` keeps a chip-less row unchanged in height.
  */
-// fallow-ignore-next-line unused-export
 export const TIMELINE_HANDOFF_CHIPS_ROW =
   'flex flex-col gap-1.5 pr-4 pb-2 empty:hidden max-sm:pt-2 max-sm:pb-0 sm:order-last';
 

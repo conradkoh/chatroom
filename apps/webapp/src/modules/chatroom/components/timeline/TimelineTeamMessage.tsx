@@ -10,7 +10,9 @@ import { TimelinePlanSummary } from './TimelinePlanSummary';
 import { TimelineRecordBar } from './TimelineRecordBar';
 import {
   TIMELINE_BAR_META_PLAIN,
+  TIMELINE_HANDOFF_BODY,
   TIMELINE_HANDOFF_CHIPS,
+  TIMELINE_HANDOFF_CHIPS_ROW,
   TIMELINE_HANDOFF_META,
   TIMELINE_HANDOFF_META_DURATION_SLOT,
   TIMELINE_HANDOFF_META_TIME_ROW,
@@ -281,24 +283,27 @@ const TimelineTeamMessageContent = memo(function TimelineTeamMessageContent({
 
       {collapsible ? (
         <>
-          <TimelineHandoffTrigger
-            buttonRef={triggerRef}
-            preview={preview}
-            previewId={previewId}
-            planSummary={planSummary}
-            type={message.type}
-            senderAgent={message.senderAgent}
-            creationTime={message._creationTime}
-            handoffDurationMs={handoffDurationMs}
-            handoffDurationSlow={handoffDurationSlow}
-            onOpen={handleOpenDetails}
-          />
-          <div
-            className={cn(TIMELINE_HANDOFF_CHIPS, 'flex flex-col gap-1.5 pr-4 pb-2 empty:hidden')}
-          >
-            <HandoffDocumentChipsForMessage message={message} chatroomId={chatroomId} />
-            <MessageAttachmentChips message={message} />
-            <TimelineFileAttachments files={message.attachedFiles} showMedia={false} />
+          <div className={TIMELINE_HANDOFF_BODY}>
+            <div
+              data-testid="timeline-handoff-chips"
+              className={cn(TIMELINE_HANDOFF_CHIPS, TIMELINE_HANDOFF_CHIPS_ROW)}
+            >
+              <HandoffDocumentChipsForMessage message={message} chatroomId={chatroomId} />
+              <MessageAttachmentChips message={message} />
+              <TimelineFileAttachments files={message.attachedFiles} showMedia={false} />
+            </div>
+            <TimelineHandoffTrigger
+              buttonRef={triggerRef}
+              preview={preview}
+              previewId={previewId}
+              planSummary={planSummary}
+              type={message.type}
+              senderAgent={message.senderAgent}
+              creationTime={message._creationTime}
+              handoffDurationMs={handoffDurationMs}
+              handoffDurationSlow={handoffDurationSlow}
+              onOpen={handleOpenDetails}
+            />
           </div>
           {detailsMounted && (
             <TimelineHandoffDetailsDialog
