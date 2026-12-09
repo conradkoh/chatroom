@@ -5,6 +5,8 @@
  * dependencies it needs, so tests only mock what's relevant.
  */
 
+import type { CliTemplateBackend } from '../../infrastructure/templates/index.js';
+
 /** File system operations for project initialization */
 export interface InitFsOps {
   access: (path: string) => Promise<void>;
@@ -16,7 +18,9 @@ export interface InitFsOps {
  * All external dependencies for the init command.
  *
  * - `fs`: File system operations for reading and writing agent files
+ * - `templates`: Template port; production uses the Convex adapter, tests use a fake
  */
 export interface InitDeps {
   fs: InitFsOps;
+  templates: CliTemplateBackend;
 }
