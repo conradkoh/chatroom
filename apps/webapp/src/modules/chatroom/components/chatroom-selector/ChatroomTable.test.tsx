@@ -113,4 +113,14 @@ describe('ChatroomTable tap feedback', () => {
     expect(row).toHaveAttribute('data-opening', 'true');
     expect(within(row).getByRole('status')).toBeInTheDocument();
   });
+
+  it('marks the row as opening when the row is activated from the keyboard', () => {
+    const { onSelect } = renderTable(makeChatroom());
+    const row = screen.getByText('Alpha').closest('[role="button"]') as HTMLElement;
+
+    fireEvent.keyDown(row, { key: 'Enter' });
+
+    expect(onSelect).toHaveBeenCalledWith('chr-1');
+    expect(row).toHaveAttribute('aria-busy', 'true');
+  });
 });
