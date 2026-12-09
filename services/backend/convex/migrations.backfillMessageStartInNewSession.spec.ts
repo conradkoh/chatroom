@@ -42,13 +42,15 @@ async function seedMessage(
     content: string;
     taskId?: Id<'chatroom_tasks'>;
     startInNewSession?: boolean;
+    senderRole?: 'user' | 'planner';
+    type?: 'message' | 'handoff';
   }
 ): Promise<Id<'chatroom_messages'>> {
   return await t.run(async (ctx) =>
     ctx.db.insert('chatroom_messages', {
       chatroomId,
-      senderRole: 'user',
-      type: 'message',
+      senderRole: fields.senderRole ?? 'user',
+      type: fields.type ?? 'message',
       content: fields.content,
       ...(fields.taskId === undefined ? {} : { taskId: fields.taskId }),
       ...(fields.startInNewSession === undefined
@@ -173,6 +175,30 @@ describe('migration: backfillMessageStartInNewSession', () => {
 
     const message = await t.run(async (ctx) => ctx.db.get('chatroom_messages', messageId));
     expect(message?.startInNewSession).toBe(true);
+  });
+
+  test('leaves a non-start linked message unmarked even when its task requests new', async () => {
+    const chatroomId = await createChatroom('mig-marker-non-start');
+    const newTask = await seedTask(chatroomId, { envelopeNew: true });
+    const handoff = await seedMessage(chatroomId, {
+      content: 'handoff body',
+      taskId: newTask,
+      senderRole: 'planner',
+      type: 'handoff',
+    });
+    const agentMessage = await seedMessage(chatroomId, {
+      content: 'agent message body',
+      taskId: newTask,
+      senderRole: 'planner',
+    });
+
+    await runMigration();
+
+    const rows = await readMarkers(chatroomId);
+    const marker = (id: Id<'chatroom_messages'>) =>
+      rows.find((row) => row._id === id)?.startInNewSession;
+    expect(marker(handoff)).toBeUndefined();
+    expect(marker(agentMessage)).toBeUndefined();
   });
 
   test('never writes false and is idempotent across runs', async () => {

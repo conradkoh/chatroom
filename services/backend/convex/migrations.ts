@@ -20,6 +20,7 @@ import {
   normalizeMachineFavoriteScopeKey,
 } from './utils/machineFavoriteScopeKey';
 import type { AgentHarness } from '../src/domain/entities/agent';
+import { startsPage } from '../src/domain/entities/conversation-page';
 import { migrateFavoriteModelForHarness } from '../src/domain/entities/harness/model-provider';
 import { getTeamStructure } from '../src/domain/entities/team-presets';
 import { isActiveWorkspace } from '../src/domain/entities/workspace';
@@ -898,12 +899,16 @@ export const backfillMessageReadModelState = migrations.define({
  * Backfills the message-level New Session marker for rows written before the
  * column existed. Idempotent: rows that already carry the field are skipped, and
  * only markers are patched. Absence stays absence, which means `continue`.
+ *
+ * Only a page-start user message may carry the marker, so a linked handoff row
+ * stays unmarked even when its task requests a new session.
  */
 export const backfillMessageStartInNewSession = migrations.define({
   table: 'chatroom_messages',
   batchSize: 100,
   migrateOne: async (ctx, message) => {
     if (message.startInNewSession !== undefined || !message.taskId) return;
+    if (!startsPage(message)) return;
     const task = await ctx.db.get('chatroom_tasks', message.taskId);
     if (!task || task.chatroomId !== message.chatroomId) return;
     if (!persistedTaskRequestsNewSession(task)) return;
