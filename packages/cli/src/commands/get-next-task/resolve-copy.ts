@@ -8,7 +8,6 @@
  */
 
 import { getNextTaskGuidance, getNextTaskReminder } from '@workspace/backend/prompts/cli/index.js';
-import type { CliTemplateId } from '@workspace/backend/prompts/cli/templates/contract.js';
 
 import {
   getCliTemplateSource,
@@ -17,6 +16,9 @@ import {
   type CliTemplateBackend,
 } from '../../infrastructure/templates/index.js';
 
+/** The only two ids this command reads. */
+type GetNextTaskTemplateId = 'get-next-task.guidance' | 'get-next-task.reminder';
+
 export interface GetNextTaskCopy {
   guidance: string;
   reminder: string;
@@ -24,7 +26,7 @@ export interface GetNextTaskCopy {
 
 /** Resolve one text; any failure returns its bundled copy and reports once. */
 async function resolveOne(
-  id: CliTemplateId,
+  id: GetNextTaskTemplateId,
   bundled: () => string,
   backend: CliTemplateBackend,
   onFallback: (reason: unknown) => void

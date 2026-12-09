@@ -212,4 +212,22 @@ describe('get-next-task — agent config ownership', () => {
 
     consoleSpy.mockRestore();
   }, 15_000);
+
+  it('makes no template call when the init prompt is absent', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const fetchTemplate = vi.fn<CliTemplateBackend['fetchTemplate']>(async () => ({
+      contractVersion: 1,
+      status: 'none',
+    }));
+
+    const { getNextTask } = await import('./index.js');
+
+    await getNextTask(
+      TEST_CHATROOM_ID,
+      { role: 'builder' },
+      { templates: { fetchTemplate } }
+    ).catch(() => {});
+
+    expect(fetchTemplate).not.toHaveBeenCalled();
+  }, 15_000);
 });
