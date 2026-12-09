@@ -1,5 +1,3 @@
-// fallow-ignore-file unused-file
-// The five template commands import this barrel in the next commit.
 /**
  * Runtime template resolution — public exports.
  *
@@ -11,8 +9,6 @@ export {
   CliTemplateInvalidError,
   resolveCliTemplate,
   type CliTemplateBackend,
-  type CliTemplateSource,
-  type ResolveCliTemplateOptions,
 } from './cli-template-resolver.js';
 export {
   createConvexTemplateBackend,

@@ -1,5 +1,3 @@
-// fallow-ignore-file unused-file
-// The five template commands import this module in the next commit.
 /**
  * Convex adapter for the CLI template resolver port.
  *

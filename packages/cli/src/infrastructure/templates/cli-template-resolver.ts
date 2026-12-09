@@ -1,6 +1,3 @@
-// fallow-ignore-file unused-file
-// The five template commands import this module in the next commit; the
-// resolver lands first so its tests fix the fallback contract.
 /**
  * CLI template resolver port.
  *
@@ -26,7 +23,6 @@ export interface CliTemplateBackend {
 }
 
 /** A backend refusal the user must see; never replace it with stale bundled text. */
-// fallow-ignore-next-line unused-export
 export class CliTemplateInvalidError extends Error {
   constructor(
     readonly code: string,
@@ -112,7 +108,6 @@ function fallback(
   return bundledResult(options);
 }
 
-// fallow-ignore-next-line unused-export
 export async function resolveCliTemplate(
   request: CliTemplateRequest,
   options: ResolveCliTemplateOptions

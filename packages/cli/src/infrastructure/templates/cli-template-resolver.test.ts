@@ -12,12 +12,8 @@ import type {
 } from '@workspace/backend/prompts/cli/templates/contract.js';
 import { describe, expect, it, vi } from 'vitest';
 
-import {
-  CliTemplateInvalidError,
-  resolveCliTemplate,
-  type CliTemplateBackend,
-  type ResolveCliTemplateOptions,
-} from './index.js';
+import type { ResolveCliTemplateOptions } from './cli-template-resolver.js';
+import { CliTemplateInvalidError, resolveCliTemplate, type CliTemplateBackend } from './index.js';
 
 const REQUEST: CliTemplateRequest = { id: 'grounding.view-template' };
 
