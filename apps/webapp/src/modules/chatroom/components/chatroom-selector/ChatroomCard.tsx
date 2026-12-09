@@ -9,6 +9,7 @@ import { ChatroomActionsMenu } from './ChatroomActionsMenu';
 import { ChatroomFavoriteButton } from './ChatroomFavoriteButton';
 import { isChatroomShownInTab, type TabType } from './chatroomSelectorModel';
 import { ChatroomStatusIndicator } from './ChatroomStatusIndicator';
+import { useChatroomOpening } from './useChatroomOpening';
 import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
 import { useChatroomStatus } from '../../hooks/useChatroomStatus';
 import { getChatroomDisplayName } from '../../viewModels/chatroomViewModel';
@@ -38,14 +39,9 @@ export const ChatroomCard = memo(function ChatroomCard({
   activeTab,
 }: ChatroomCardProps) {
   const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
-  const [opening, setOpening] = useState(false);
+  const { opening, handleSelect } = useChatroomOpening(onSelect, chatroom._id);
   const toggleFavorite = useSessionMutation(api.chatrooms.toggleFavorite);
   const { activityStatus, state } = useCardStatus(chatroom._id);
-
-  const handleSelect = useCallback(() => {
-    setOpening(true);
-    onSelect(chatroom._id);
-  }, [onSelect, chatroom._id]);
 
   const handleToggleFavorite = useCallback(
     async (e: React.MouseEvent) => {

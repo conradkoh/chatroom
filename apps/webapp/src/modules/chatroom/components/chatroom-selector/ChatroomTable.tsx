@@ -9,6 +9,7 @@ import { ChatroomActionsMenu } from './ChatroomActionsMenu';
 import { ChatroomFavoriteButton } from './ChatroomFavoriteButton';
 import { isChatroomShownInTab, type TabType } from './chatroomSelectorModel';
 import { ChatroomStatusIndicator } from './ChatroomStatusIndicator';
+import { useChatroomOpening } from './useChatroomOpening';
 import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
 import { getChatroomDisplayName, isChatroomCompleted } from '../../viewModels/chatroomViewModel';
 import { LifecycleConfirmDialog } from '../LifecycleConfirmDialog';
@@ -57,12 +58,7 @@ function ChatroomTableRow({
   onArchive,
 }: ChatroomTableRowProps) {
   const canArchive = !isChatroomCompleted(chatroom, status?.state);
-  const [opening, setOpening] = useState(false);
-
-  const handleSelect = useCallback(() => {
-    setOpening(true);
-    onSelect(chatroom._id);
-  }, [onSelect, chatroom._id]);
+  const { opening, handleSelect } = useChatroomOpening(onSelect, chatroom._id);
 
   return (
     <div
