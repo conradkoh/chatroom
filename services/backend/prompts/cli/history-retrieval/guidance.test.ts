@@ -28,6 +28,8 @@ describe('getHistoryRetrievalGuidance', () => {
     expect(text).toContain('new-session="false"');
     expect(text).toContain('new-session="true"');
     expect(text).toContain('read the session that contains the message');
+    expect(text).toContain('the message is before the first New Session marker');
+    expect(text).toContain('Read no session.');
     expect(text).toContain('no New Session marker exists');
   });
 

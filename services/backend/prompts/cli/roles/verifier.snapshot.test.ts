@@ -79,6 +79,13 @@ describe('verifier guidance snapshots', () => {
 
     expect(guidance).toContain('messages sessions');
     expect(guidance).toContain('the session that contains the message');
+    expect(guidance).toContain(
+      'download the latest session with `chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier"`'
+    );
+    expect(guidance).toContain(
+      'download the previous session named in the list with `chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier" --session-id="<session-id>"`'
+    );
+    expect(guidance).toContain('the message is before the first New Session marker');
     expect(guidance).toContain('no New Session marker exists');
     expect(guidance).toContain('Name the session id');
     expect(guidance).toContain('Do not mark a requirement');

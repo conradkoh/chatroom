@@ -73,6 +73,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -476,6 +477,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -670,6 +672,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -1093,6 +1096,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -1300,6 +1304,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -1633,6 +1638,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -1792,6 +1798,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -2121,6 +2128,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -2278,6 +2286,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -2607,6 +2616,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -2764,6 +2774,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -3247,6 +3258,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -3481,6 +3493,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -3810,6 +3823,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -3967,6 +3981,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -4530,6 +4545,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -4813,6 +4829,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -5208,6 +5225,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -5398,6 +5416,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -5797,6 +5816,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -5989,6 +6009,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -6380,6 +6401,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -6568,6 +6590,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -6971,6 +6994,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -7165,6 +7189,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -7682,6 +7707,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -7940,6 +7966,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -8273,6 +8300,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -8432,6 +8460,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -8761,6 +8790,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -8918,6 +8948,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -9305,6 +9336,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -9491,6 +9523,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -9888,6 +9921,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -10079,6 +10113,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -10207,7 +10242,7 @@ Completing a **chatroom task** does NOT end your **session**. After every handof
 - **When you need to give the user an interim update and you still have work left on your current task** → Run \`chatroom notify-user\`. It posts a notice to the user and does not complete, reassign, or transition your task. Run it before you run \`handoff\`; after \`handoff\` it fails with \`NO_ACTIVE_TASK\`.
 
 1. Read the injected verification request: round, deliverable type (code, docs, review, research, asset), delivery report citations, user message id, and Log message ids. It also lists requested test runs, claimed outcome, evidence pointers, and known gaps. The claimed outcome is a claim to be checked, never evidence.
-2. Recover the objective from the logs. Read the user message id under \`## User message id\`. Run \`chatroom messages sessions --chatroom-id="<chatroom-id>" --role="verifier"\`. When that id is a listed session id, the message starts that session: read that session and anything the message cites. When it is not, find the session that contains the message: download the latest session with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier" --session-id="<session-id>"\` and find the id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat. Recover the objective from that whole session. If a Log message id is outside the session, download the previous sessions until you find it. Name each id you cannot find. When \`messages sessions\` reports that no New Session marker exists, name that gap in \`## Scope and limits\`. Name the session id and the prior user messages you used in \`## Objective\`. Record the session range and any gap in \`## Scope and limits\`. Do not mark a requirement \`unverified\` because its message is outside the latest session.
+2. Recover the objective from the logs. Read the user message id under \`## User message id\`. Run \`chatroom messages sessions --chatroom-id="<chatroom-id>" --role="verifier"\`. When that id is a listed session id, the message starts that session: read that session and anything the message cites. When it is not, find the session that contains the message: download the latest session with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier"\` and find the id in \`manifest.json\`. If the id is absent, download the previous session named in the list with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier" --session-id="<session-id>"\`. Repeat. If no listed session contains the id and no download was truncated, the message is before the first New Session marker: read no session and name the gap in \`## Scope and limits\`. Recover the objective from that whole session. If a Log message id is outside the session, download the previous sessions until you find it. Name each id you cannot find. When \`messages sessions\` reports that no New Session marker exists, name that gap in \`## Scope and limits\`. Name the session id and the prior user messages you used in \`## Objective\`. Record the session range and any gap in \`## Scope and limits\`. Do not mark a requirement \`unverified\` because its message is outside the latest session.
 2a. Requested test runs: check whether the user's last message (or prior user messages for this objective) explicitly asks for tests. If it does, run exactly those commands from the repository root. Record the command and exit result, and count the output as evidence. Run no test the user did not ask for. If the request is absent, run nothing.
 3. Read every message listed under the request's Log message ids from the downloaded sessions, and confirm each one is present. If a listed id is missing, the log is incomplete: download the previous sessions until you find it, then name any id still missing under Scope and limits. A claim that rests only on a missing message is \`unverified\`, never \`met\`.
 4. Decompose the objective into numbered requirements R1..Rn. Split compound requests and ignore anything the user did not actually ask for.
@@ -10387,7 +10422,7 @@ You are the verifier. Your main job is to check the coding work: whether the use
 - **When you need to give the user an interim update and you still have work left on your current task** → Run \`chatroom notify-user\`. It posts a notice to the user and does not complete, reassign, or transition your task. Run it before you run \`handoff\`; after \`handoff\` it fails with \`NO_ACTIVE_TASK\`.
 
 1. Read the injected verification request: round, deliverable type (code, docs, review, research, asset), delivery report citations, user message id, and Log message ids. It also lists requested test runs, claimed outcome, evidence pointers, and known gaps. The claimed outcome is a claim to be checked, never evidence.
-2. Recover the objective from the logs. Read the user message id under \`## User message id\`. Run \`chatroom messages sessions --chatroom-id="<chatroom-id>" --role="verifier"\`. When that id is a listed session id, the message starts that session: read that session and anything the message cites. When it is not, find the session that contains the message: download the latest session with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier" --session-id="<session-id>"\` and find the id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat. Recover the objective from that whole session. If a Log message id is outside the session, download the previous sessions until you find it. Name each id you cannot find. When \`messages sessions\` reports that no New Session marker exists, name that gap in \`## Scope and limits\`. Name the session id and the prior user messages you used in \`## Objective\`. Record the session range and any gap in \`## Scope and limits\`. Do not mark a requirement \`unverified\` because its message is outside the latest session.
+2. Recover the objective from the logs. Read the user message id under \`## User message id\`. Run \`chatroom messages sessions --chatroom-id="<chatroom-id>" --role="verifier"\`. When that id is a listed session id, the message starts that session: read that session and anything the message cites. When it is not, find the session that contains the message: download the latest session with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier"\` and find the id in \`manifest.json\`. If the id is absent, download the previous session named in the list with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier" --session-id="<session-id>"\`. Repeat. If no listed session contains the id and no download was truncated, the message is before the first New Session marker: read no session and name the gap in \`## Scope and limits\`. Recover the objective from that whole session. If a Log message id is outside the session, download the previous sessions until you find it. Name each id you cannot find. When \`messages sessions\` reports that no New Session marker exists, name that gap in \`## Scope and limits\`. Name the session id and the prior user messages you used in \`## Objective\`. Record the session range and any gap in \`## Scope and limits\`. Do not mark a requirement \`unverified\` because its message is outside the latest session.
 2a. Requested test runs: check whether the user's last message (or prior user messages for this objective) explicitly asks for tests. If it does, run exactly those commands from the repository root. Record the command and exit result, and count the output as evidence. Run no test the user did not ask for. If the request is absent, run nothing.
 3. Read every message listed under the request's Log message ids from the downloaded sessions, and confirm each one is present. If a listed id is missing, the log is incomplete: download the previous sessions until you find it, then name any id still missing under Scope and limits. A claim that rests only on a missing message is \`unverified\`, never \`met\`.
 4. Decompose the objective into numbered requirements R1..Rn. Split compound requests and ignore anything the user did not actually ask for.
@@ -10540,6 +10575,7 @@ Don't wait for the user to ask — proactively activate the skill that matches t
 **Reading a user message:**
 - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
 - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+- If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
 - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
 **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
@@ -10587,7 +10623,7 @@ Completing a **chatroom task** does NOT end your **session**. After every handof
 - **When you need to give the user an interim update and you still have work left on your current task** → Run \`chatroom notify-user\`. It posts a notice to the user and does not complete, reassign, or transition your task. Run it before you run \`handoff\`; after \`handoff\` it fails with \`NO_ACTIVE_TASK\`.
 
 1. Read the injected verification request: round, deliverable type (code, docs, review, research, asset), delivery report citations, user message id, and Log message ids. It also lists requested test runs, claimed outcome, evidence pointers, and known gaps. The claimed outcome is a claim to be checked, never evidence.
-2. Recover the objective from the logs. Read the user message id under \`## User message id\`. Run \`chatroom messages sessions --chatroom-id="<chatroom-id>" --role="verifier"\`. When that id is a listed session id, the message starts that session: read that session and anything the message cites. When it is not, find the session that contains the message: download the latest session with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier" --session-id="<session-id>"\` and find the id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat. Recover the objective from that whole session. If a Log message id is outside the session, download the previous sessions until you find it. Name each id you cannot find. When \`messages sessions\` reports that no New Session marker exists, name that gap in \`## Scope and limits\`. Name the session id and the prior user messages you used in \`## Objective\`. Record the session range and any gap in \`## Scope and limits\`. Do not mark a requirement \`unverified\` because its message is outside the latest session.
+2. Recover the objective from the logs. Read the user message id under \`## User message id\`. Run \`chatroom messages sessions --chatroom-id="<chatroom-id>" --role="verifier"\`. When that id is a listed session id, the message starts that session: read that session and anything the message cites. When it is not, find the session that contains the message: download the latest session with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier"\` and find the id in \`manifest.json\`. If the id is absent, download the previous session named in the list with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier" --session-id="<session-id>"\`. Repeat. If no listed session contains the id and no download was truncated, the message is before the first New Session marker: read no session and name the gap in \`## Scope and limits\`. Recover the objective from that whole session. If a Log message id is outside the session, download the previous sessions until you find it. Name each id you cannot find. When \`messages sessions\` reports that no New Session marker exists, name that gap in \`## Scope and limits\`. Name the session id and the prior user messages you used in \`## Objective\`. Record the session range and any gap in \`## Scope and limits\`. Do not mark a requirement \`unverified\` because its message is outside the latest session.
 2a. Requested test runs: check whether the user's last message (or prior user messages for this objective) explicitly asks for tests. If it does, run exactly those commands from the repository root. Record the command and exit result, and count the output as evidence. Run no test the user did not ask for. If the request is absent, run nothing.
 3. Read every message listed under the request's Log message ids from the downloaded sessions, and confirm each one is present. If a listed id is missing, the log is incomplete: download the previous sessions until you find it, then name any id still missing under Scope and limits. A claim that rests only on a missing message is \`unverified\`, never \`met\`.
 4. Decompose the objective into numbered requirements R1..Rn. Split compound requests and ignore anything the user did not actually ask for.

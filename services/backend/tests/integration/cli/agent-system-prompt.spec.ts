@@ -186,6 +186,7 @@ describe('Remote Agent System Prompt (rolePrompt)', () => {
       **Reading a user message:**
       - When the delivered \`<task>\` says \`new-session="true"\`, read the session whose id is the task's \`origin-message-id\`. Read earlier messages only when the message cites them.
       - When it says \`new-session="false"\`, read the session that contains the message. Download the latest session and find the message id in \`manifest.json\`. If the id is absent, download the previous session named in the list. Repeat.
+      - If no listed session contains the message and no download was truncated, the message is before the first New Session marker. Read no session. Name the gap in your reply or handoff.
       - When \`messages sessions\` reports that no New Session marker exists, name that gap in your reply or handoff.
 
       **Session list window:** the \`messages sessions\` command accepts \`--session-id=<id>\` to centre the list on one session, and \`--before=<n>\` or \`--after=<n>\` to add n earlier or later conversation sessions. \`messages download\` takes no \`--before\` or \`--after\` flag.
