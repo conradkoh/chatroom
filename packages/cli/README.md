@@ -28,6 +28,7 @@ This opens your browser for authentication. Confirm in the browser to complete t
 
 In the web app, click **+ New** and select a team:
 
+- **Trio v2** (default) - coordinator, prime, refine
 - **Duo** - planner, builder
 - **Solo** - solo agent
 - **Trio** - coordinator, specifier, builder
