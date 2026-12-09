@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -96,5 +96,21 @@ describe('ChatroomTable actions', () => {
     await user.click(screen.getByText('Archive Chat'));
 
     expect(onSelect).not.toHaveBeenCalled();
+  });
+});
+
+describe('ChatroomTable tap feedback', () => {
+  it('marks the tapped row as opening before the chatroom screen arrives', () => {
+    const { onSelect } = renderTable(makeChatroom());
+    const row = screen.getByText('Alpha').closest('[role="button"]') as HTMLElement;
+
+    expect(row).toHaveAttribute('aria-busy', 'false');
+
+    fireEvent.click(screen.getByText('Alpha'));
+
+    expect(onSelect).toHaveBeenCalledWith('chr-1');
+    expect(row).toHaveAttribute('aria-busy', 'true');
+    expect(row).toHaveAttribute('data-opening', 'true');
+    expect(within(row).getByRole('status')).toBeInTheDocument();
   });
 });

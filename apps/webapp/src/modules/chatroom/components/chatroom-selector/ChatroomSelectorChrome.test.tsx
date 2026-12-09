@@ -6,7 +6,7 @@ import { ChatroomSelector } from '../ChatroomSelector';
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/app',
-  useRouter: () => ({ push: vi.fn(), back: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), prefetch: vi.fn(), back: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
 

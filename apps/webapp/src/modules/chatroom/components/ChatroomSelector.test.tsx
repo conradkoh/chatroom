@@ -7,6 +7,7 @@ import type { ChatroomWithStatus } from '../context/ChatroomListingContext';
 
 const mocks = vi.hoisted(() => ({
   push: vi.fn(),
+  prefetch: vi.fn(),
   pathname: '/app',
   searchParams: {
     create: null as string | null,
@@ -19,7 +20,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: mocks.push, back: vi.fn() }),
+  useRouter: () => ({ push: mocks.push, prefetch: mocks.prefetch, back: vi.fn() }),
   usePathname: () => mocks.pathname,
   useSearchParams: () => ({ get: (key: string) => mocks.searchParams[key] ?? null }),
 }));
@@ -138,6 +139,13 @@ describe('ChatroomSelector browser', () => {
     fireEvent.click(screen.getByRole('button', { name: '+ New' }));
 
     expect(mocks.push).toHaveBeenCalledWith('/app?create=true');
+  });
+
+  it('warms the chatroom route so the first tap does not wait for the route chunk', () => {
+    mocks.listing.chatrooms = [chatroom('room-a', 'Alpha room')];
+    render(<ChatroomSelector onSelect={vi.fn()} />);
+
+    expect(mocks.prefetch).toHaveBeenCalledWith('/app/chatroom');
   });
 });
 

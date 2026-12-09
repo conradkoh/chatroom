@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -91,5 +91,26 @@ describe('ChatroomCard actions', () => {
     await user.click(screen.getByText('Archive Chat'));
 
     expect(onSelect).not.toHaveBeenCalled();
+  });
+});
+
+describe('ChatroomCard tap feedback', () => {
+  beforeEach(() => {
+    mockStatuses.clear();
+  });
+
+  it('marks the tapped card as opening before the chatroom screen arrives', () => {
+    mockStatuses.set('chr-1', { state: 'active' });
+    const { onSelect } = renderCard(makeChatroom());
+    const card = screen.getByText('Alpha').closest('[role="button"]') as HTMLElement;
+
+    expect(card).toHaveAttribute('aria-busy', 'false');
+
+    fireEvent.click(card);
+
+    expect(onSelect).toHaveBeenCalledWith('chr-1');
+    expect(card).toHaveAttribute('aria-busy', 'true');
+    expect(card).toHaveAttribute('data-opening', 'true');
+    expect(within(card).getByRole('status')).toBeInTheDocument();
   });
 });
