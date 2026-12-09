@@ -295,6 +295,7 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
       senderAgent: { rule: 'copy' },
       acknowledgedAt: { rule: 'copy' },
       completedAt: { rule: 'copy' },
+      startInNewSession: { rule: 'copy' },
       supersedesPlanId: { rule: 'ref', table: 'chatroom_messages' },
       documentId: { rule: 'ref', table: 'chatroom_artifacts' },
       documentGroupId: { rule: 'copy' },

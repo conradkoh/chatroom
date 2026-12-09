@@ -14,6 +14,7 @@ import {
   withoutRetiredHarnessNames,
   withoutRetiredHarnesses,
 } from './lib/retiredHarnesses';
+import { persistedTaskRequestsNewSession } from './lib/taskEnvelope';
 import {
   isLegacyMachineFavoriteScopeKey,
   normalizeMachineFavoriteScopeKey,
@@ -893,6 +894,23 @@ export const backfillMessageReadModelState = migrations.define({
   },
 });
 
+/**
+ * Backfills the message-level New Session marker for rows written before the
+ * column existed. Idempotent: rows that already carry the field are skipped, and
+ * only markers are patched. Absence stays absence, which means `continue`.
+ */
+export const backfillMessageStartInNewSession = migrations.define({
+  table: 'chatroom_messages',
+  batchSize: 100,
+  migrateOne: async (ctx, message) => {
+    if (message.startInNewSession !== undefined || !message.taskId) return;
+    const task = await ctx.db.get('chatroom_tasks', message.taskId);
+    if (!task || task.chatroomId !== message.chatroomId) return;
+    if (!persistedTaskRequestsNewSession(task)) return;
+    return { startInNewSession: true };
+  },
+});
+
 // ========================================
 // Batch Runners
 // ========================================
@@ -1139,6 +1157,7 @@ const allMigrationReferences = [
   internal.migrations.backfillPrimaryWorkspaceForChatroom,
   internal.migrations.backfillMessageReadModels,
   internal.migrations.backfillMessageReadModelState,
+  internal.migrations.backfillMessageStartInNewSession,
   // Retired CLI harness data purge (run before the schema narrowing ships)
   internal.migrations.purgeRetiredCliHarnessModelFilters,
   internal.migrations.purgeRetiredCliHarnessLaunchRequests,
