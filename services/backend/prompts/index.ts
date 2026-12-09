@@ -44,7 +44,7 @@ export { getHandoffFileSnippet } from './utils/index';
 export { ATTACHMENTS_GUIDE_CONTENT } from './attachments/attachments-guide-content.js';
 
 // Guidelines and policies
-export { getReviewGuidelines } from './review-guidelines';
+export { getReviewGuidelines } from './review-guidelines/review';
 export { getSecurityPolicy } from './policies/security';
 export { getDesignPolicy } from './policies/design';
 export { getPerformancePolicy } from './policies/performance';

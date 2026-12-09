@@ -6,13 +6,11 @@
  * These tests focus on the Effect pipeline behavior, not the boundary layer.
  */
 
-import type { SessionId } from 'convex-helpers/server/sessions';
 import { Effect, Exit, Layer, Cause } from 'effect';
 import { describe, it, expect } from 'vitest';
 
 import { viewGuidelinesEffect, listGuidelineTypesEffect, type GuidelinesError } from './index.js';
 import { BackendService } from '../../infrastructure/services/backend.js';
-import { SessionService } from '../../infrastructure/services/session.js';
 
 // ─── Test Layers ───────────────────────────────────────────────────────────
 
@@ -30,22 +28,12 @@ const makeTestBackendThatFails = (error: Error) =>
     action: () => Effect.die('not called') as any,
   });
 
-const makeTestSession = (sessionId: SessionId | null) =>
-  Layer.succeed(SessionService, {
-    getSessionId: () => Effect.succeed(sessionId),
-    getConvexUrl: () => Effect.succeed('https://test.convex.cloud'),
-    getOtherSessionUrls: () => Effect.succeed([]),
-  });
-
 // ─── Tests ─────────────────────────────────────────────────────────────────
 
 describe('viewGuidelinesEffect', () => {
   it('fails with InvalidType when type is not valid', async () => {
     const exit = await Effect.runPromiseExit(
-      viewGuidelinesEffect({ type: 'invalid-type' }).pipe(
-        Effect.provide(makeTestSession('sess-1' as SessionId)),
-        Effect.provide(makeTestBackend({}))
-      )
+      viewGuidelinesEffect({ type: 'invalid-type' }).pipe(Effect.provide(makeTestBackend({})))
     );
 
     expect(Exit.isFailure(exit)).toBe(true);
@@ -61,24 +49,6 @@ describe('viewGuidelinesEffect', () => {
     }
   });
 
-  it('fails with NotAuthenticated when session has no session ID', async () => {
-    const exit = await Effect.runPromiseExit(
-      viewGuidelinesEffect({ type: 'coding' }).pipe(
-        Effect.provide(makeTestSession(null)),
-        Effect.provide(makeTestBackend({}))
-      )
-    );
-
-    expect(Exit.isFailure(exit)).toBe(true);
-    if (Exit.isFailure(exit)) {
-      const error = Cause.findErrorOption(exit.cause).pipe((option) =>
-        option._tag === 'Some' ? option.value : null
-      ) as GuidelinesError | null;
-      expect(error).not.toBeNull();
-      expect(error?._tag).toBe('NotAuthenticated');
-    }
-  });
-
   it('succeeds and returns guidelines when backend returns valid data', async () => {
     const mockGuidelines = {
       title: 'Coding Guidelines',
@@ -86,36 +56,22 @@ describe('viewGuidelinesEffect', () => {
     };
 
     const exit = await Effect.runPromiseExit(
-      viewGuidelinesEffect({ type: 'coding' }).pipe(
-        Effect.provide(makeTestSession('sess-1' as SessionId)),
-        Effect.provide(makeTestBackend(mockGuidelines))
-      )
+      viewGuidelinesEffect({ type: 'coding' }).pipe(Effect.provide(makeTestBackend(mockGuidelines)))
     );
 
     expect(Exit.isSuccess(exit)).toBe(true);
   });
 
-  it('fails with BackendError when backend query throws', async () => {
+  it('falls back to the bundled composition when the backend query fails', async () => {
     const testError = new Error('Backend failure');
 
     const exit = await Effect.runPromiseExit(
       viewGuidelinesEffect({ type: 'coding' }).pipe(
-        Effect.provide(makeTestSession('sess-1' as SessionId)),
         Effect.provide(makeTestBackendThatFails(testError))
       )
     );
 
-    expect(Exit.isFailure(exit)).toBe(true);
-    if (Exit.isFailure(exit)) {
-      const error = Cause.findErrorOption(exit.cause).pipe((option) =>
-        option._tag === 'Some' ? option.value : null
-      ) as GuidelinesError | null;
-      expect(error).not.toBeNull();
-      expect(error?._tag).toBe('BackendError');
-      if (error?._tag === 'BackendError') {
-        expect(error.cause.message).toBe('Backend failure');
-      }
-    }
+    expect(Exit.isSuccess(exit)).toBe(true);
   });
 
   it('accepts all valid guideline types', async () => {
@@ -124,10 +80,7 @@ describe('viewGuidelinesEffect', () => {
 
     for (const type of validTypes) {
       const exit = await Effect.runPromiseExit(
-        viewGuidelinesEffect({ type }).pipe(
-          Effect.provide(makeTestSession('sess-1' as SessionId)),
-          Effect.provide(makeTestBackend(mockGuidelines))
-        )
+        viewGuidelinesEffect({ type }).pipe(Effect.provide(makeTestBackend(mockGuidelines)))
       );
 
       expect(Exit.isSuccess(exit)).toBe(true);
@@ -136,24 +89,6 @@ describe('viewGuidelinesEffect', () => {
 });
 
 describe('listGuidelineTypesEffect', () => {
-  it('fails with NotAuthenticated when no session', async () => {
-    const exit = await Effect.runPromiseExit(
-      listGuidelineTypesEffect().pipe(
-        Effect.provide(makeTestSession(null)),
-        Effect.provide(makeTestBackend([]))
-      )
-    );
-
-    expect(Exit.isFailure(exit)).toBe(true);
-    if (Exit.isFailure(exit)) {
-      const error = Cause.findErrorOption(exit.cause).pipe((option) =>
-        option._tag === 'Some' ? option.value : null
-      ) as GuidelinesError | null;
-      expect(error).not.toBeNull();
-      expect(error?._tag).toBe('NotAuthenticated');
-    }
-  });
-
   it('succeeds and returns guideline types when backend returns valid data', async () => {
     const mockTypes = [
       { type: 'coding', description: 'Code review guidelines' },
@@ -161,35 +96,19 @@ describe('listGuidelineTypesEffect', () => {
     ];
 
     const exit = await Effect.runPromiseExit(
-      listGuidelineTypesEffect().pipe(
-        Effect.provide(makeTestSession('sess-1' as SessionId)),
-        Effect.provide(makeTestBackend(mockTypes))
-      )
+      listGuidelineTypesEffect().pipe(Effect.provide(makeTestBackend(mockTypes)))
     );
 
     expect(Exit.isSuccess(exit)).toBe(true);
   });
 
-  it('fails with BackendError when backend query throws', async () => {
+  it('falls back to the bundled types when the backend query fails', async () => {
     const testError = new Error('Backend down');
 
     const exit = await Effect.runPromiseExit(
-      listGuidelineTypesEffect().pipe(
-        Effect.provide(makeTestSession('sess-1' as SessionId)),
-        Effect.provide(makeTestBackendThatFails(testError))
-      )
+      listGuidelineTypesEffect().pipe(Effect.provide(makeTestBackendThatFails(testError)))
     );
 
-    expect(Exit.isFailure(exit)).toBe(true);
-    if (Exit.isFailure(exit)) {
-      const error = Cause.findErrorOption(exit.cause).pipe((option) =>
-        option._tag === 'Some' ? option.value : null
-      ) as GuidelinesError | null;
-      expect(error).not.toBeNull();
-      expect(error?._tag).toBe('BackendError');
-      if (error?._tag === 'BackendError') {
-        expect(error.cause.message).toBe('Backend down');
-      }
-    }
+    expect(Exit.isSuccess(exit)).toBe(true);
   });
 });

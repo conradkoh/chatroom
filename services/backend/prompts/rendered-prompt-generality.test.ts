@@ -9,7 +9,7 @@ import { listHandoffTemplatePairs, renderHandoffTemplate } from './cli/handoff-t
 import { getDesignPolicy } from './policies/design';
 import { getPerformancePolicy } from './policies/performance';
 import { getSecurityPolicy } from './policies/security';
-import { getReviewGuidelines } from './review-guidelines';
+import { getReviewGuidelines } from './review-guidelines/review';
 import {
   CHARACTERISATION_CHATROOM_ID,
   CHARACTERISATION_CONVEX_URL,
