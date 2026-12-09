@@ -14,7 +14,7 @@ import {
   resolvePageWindow,
 } from '../src/domain/usecase/conversation/resolve-page-window';
 import {
-  getSessionMarkerOrNull,
+  getSessionMarkerOrThrow,
   resolveSessionWindow,
 } from '../src/domain/usecase/conversation/resolve-session-window';
 import { enrichMessages } from '../src/domain/usecase/message/enrich-messages';
@@ -173,7 +173,7 @@ export const listSessionMessages = query({
   },
   handler: async (ctx, args) => {
     await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
-    const marker = await getSessionMarkerOrNull(ctx, args.chatroomId, args.sessionMarkerId);
+    const marker = await getSessionMarkerOrThrow(ctx, args.chatroomId, args.sessionMarkerId);
     return readTimelineBatch(ctx, {
       chatroomId: args.chatroomId,
       startedAt: marker._creationTime,

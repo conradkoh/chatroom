@@ -26,7 +26,7 @@ const EMPTY_SESSION_WINDOW: SessionWindow = {
  * another chatroom, so a caller cannot tell whether a foreign id exists. Throws
  * `NOT_A_SESSION_START` for a row in this chatroom that is not a marker.
  */
-export async function getSessionMarkerOrNull(
+export async function getSessionMarkerOrThrow(
   ctx: QueryCtx,
   chatroomId: Id<'chatroom_rooms'>,
   sessionMarkerId: Id<'chatroom_messages'>
@@ -177,7 +177,7 @@ async function resolveSelectedMarker(
   selectedSessionMarkerId: Id<'chatroom_messages'> | undefined
 ): Promise<Doc<'chatroom_messages'> | null> {
   if (selectedSessionMarkerId) {
-    return await getSessionMarkerOrNull(ctx, chatroomId, selectedSessionMarkerId);
+    return await getSessionMarkerOrThrow(ctx, chatroomId, selectedSessionMarkerId);
   }
   return await findLatestMarker(ctx, chatroomId);
 }
