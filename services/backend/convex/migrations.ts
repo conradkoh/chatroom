@@ -905,7 +905,10 @@ export const backfillMessageReadModelState = migrations.define({
  */
 export const backfillMessageStartInNewSession = migrations.define({
   table: 'chatroom_messages',
-  batchSize: 100,
+  // A message row may hold about 1 MiB of content, and `migrateOne` also reads
+  // its task row. The library default of 100 rows could read more than Convex's
+  // 16 MiB per-mutation read limit, so this batch stays small.
+  batchSize: 10,
   migrateOne: async (ctx, message) => {
     if (message.startInNewSession !== undefined || !message.taskId) return;
     if (!startsPage(message)) return;
