@@ -181,6 +181,12 @@ message, so the two cannot disagree. `sessionPolicyConsumedAt` clears only the
 task scalar, never the message marker. The backfill migration
 `backfillMessageStartInNewSession` patches historical marker rows once.
 
+The backfill cannot restore every historical marker. When a task written before
+the task envelope existed had its legacy `startInNewSession` scalar consumed,
+the scalar is gone and no envelope records the request. That message stays
+unmarked after the backfill. This affects only legacy tasks that a native
+harness delivered before this deploy. No code can recover the cleared value.
+
 The marker is one-shot and per message. It changes no page boundary, page id,
 `startedAt` or `endExclusive`. A session span covers one or more consecutive
 pages: it starts at the most recent marker at or before a message and runs
