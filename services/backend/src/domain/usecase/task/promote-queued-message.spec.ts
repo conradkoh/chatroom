@@ -489,4 +489,19 @@ describe('promoteQueuedMessage — message-level New Session marker', () => {
 
     expect(message?.startInNewSession).toBe(true);
   });
+
+  test('leaves a Telegram-sourced user message unmarked', async () => {
+    const { sessionId } = await createTestSession('promote-marker-telegram');
+    const chatroomId = await createChatroom(sessionId);
+
+    const queuedMessageId = await createQueueRecord(chatroomId, 'from telegram', {
+      sourcePlatform: 'telegram',
+    });
+
+    const result = await t.run(async (ctx) => promoteQueuedMessage(ctx, queuedMessageId));
+    const message = await t.run(async (ctx) => ctx.db.get('chatroom_messages', result!.messageId));
+
+    expect(message?.sourcePlatform).toBe('telegram');
+    expect(message?.startInNewSession).toBeUndefined();
+  });
 });
