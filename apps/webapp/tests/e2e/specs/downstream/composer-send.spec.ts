@@ -85,4 +85,74 @@ test.describe('Main composer send', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
       assignedTo: ENTRY_POINT_ROLE,
     });
   });
+
+  test.describe('New Session marker', () => {
+    test.use({ viewport: { width: 375, height: 812 } });
+
+    test('marks only the message that started a new session, at 375, 320 and 640px', async ({
+      authenticatedPage: page,
+    }) => {
+      const sessionId = await readSessionId(page);
+      const client = new ConvexHttpClient(getConvexUrl());
+      const chatroomId = await client.mutation(api.chatrooms.create, {
+        sessionId,
+        teamStructureId: 'duo@1',
+      });
+      await page.goto(`/app/chatroom?id=${chatroomId}`);
+
+      const setupWorkspaceDialog = page.getByRole('dialog').filter({
+        has: page.getByRole('heading', { name: 'Setup Workspace' }),
+      });
+      await expect(setupWorkspaceDialog).toBeVisible({ timeout: 30_000 });
+      await setupWorkspaceDialog.getByRole('button', { name: 'Close' }).click();
+      await expect(setupWorkspaceDialog).toHaveCount(0);
+
+      const composer = page.getByPlaceholder('Type a message...');
+      await expect(composer).toBeEditable({ timeout: 15_000 });
+      const sendButton = page
+        .locator('[data-main-chat-composer]')
+        .getByRole('button', { name: 'Send message' });
+      const toggle = page.getByTestId('planner-new-session-toggle');
+
+      const send = async (text: string) => {
+        await composer.pressSequentially(text);
+        await expect(sendButton).toBeEnabled({ timeout: 15_000 });
+        await sendButton.click();
+        const row = page.locator('[data-testid="timeline-user-message"]').filter({ hasText: text });
+        await expect(row).toBeVisible({ timeout: 15_000 });
+        return row;
+      };
+
+      // First message: marker on, one send.
+      await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+      await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+      const marked = await send('Start a new session with this message.');
+      const marker = marked.getByTestId('timeline-new-session-marker');
+      await expect(marker).toBeVisible();
+      await expect(marker).toHaveAttribute('aria-label', 'Started a new session');
+      // Resolved token, light mode: --chatroom-status-warning #b45309.
+      await expect(marker).toHaveCSS('color', 'rgb(180, 83, 9)');
+      // The toggle is one-shot.
+      await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+      // Second message without the marker: the row renders no marker at all.
+      const plain = await send('Continue in the same session.');
+      await expect(plain.getByTestId('timeline-new-session-marker')).toHaveCount(0);
+
+      // The header row keeps its 32px height and never overflows at the smallest width.
+      for (const width of [320, 375, 640]) {
+        await page.setViewportSize({ width, height: 800 });
+        const header = marked.getByTestId('timeline-message-header');
+        const headerRow = header.locator(':scope > div').first();
+        const headerBox = await headerRow.boundingBox();
+        expect(headerBox?.height).toBeCloseTo(32, 0);
+        await expect(headerRow).not.toHaveClass(/flex-wrap/);
+        expect(await marker.isVisible()).toBe(true);
+        expect(await headerRow.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5)).toBe(true);
+        await expect(marked.getByTestId('timeline-message-route')).toContainText('user');
+        await expect(marked.getByTestId('timeline-message-route')).toContainText('planner');
+      }
+    });
+  });
 });
