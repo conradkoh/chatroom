@@ -163,13 +163,6 @@ export const TimelineHandoffDetailsDialog = memo(function TimelineHandoffDetails
           data-testid="timeline-handoff-dialog-body"
           className="px-4 py-3 overscroll-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-chatroom-accent"
         >
-          {message.type === 'handoff' ? (
-            <HandoffDocumentChips
-              content={message.content}
-              chatroomId={chatroomId}
-              className="mb-2"
-            />
-          ) : null}
           {!isPlan && message.content.trim() === '' ? (
             <p
               data-testid="timeline-handoff-dialog-empty"
@@ -182,6 +175,13 @@ export const TimelineHandoffDetailsDialog = memo(function TimelineHandoffDetails
               <TimelineTeamMessageBody message={message} />
             </div>
           )}
+          {message.type === 'handoff' ? (
+            <HandoffDocumentChips
+              content={message.content}
+              chatroomId={chatroomId}
+              className="mt-3"
+            />
+          ) : null}
           <div className="mt-3 empty:hidden">
             <MessageAttachmentChips message={message} />
           </div>

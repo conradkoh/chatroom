@@ -924,7 +924,7 @@ Edge case X
       expect(screen.queryByTestId('timeline-markdown-body')).not.toBeInTheDocument();
     });
 
-    it('renders the chip row above the body in an eager row', () => {
+    it('renders the chip row between the body and the footer in an eager row', () => {
       render(
         <TimelineTeamMessage
           message={{ ...CITED_HANDOFF, targetRole: 'user' }}
@@ -934,11 +934,17 @@ Edge case X
 
       const chips = screen.getByTestId('handoff-document-chips');
       const body = screen.getByTestId('timeline-markdown-body');
-      expect(chips.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      const footer = screen.getByTestId('timeline-message-footer');
+      expect(body.compareDocumentPosition(chips) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(chips.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
-    it('renders the chip row at the top of the details dialog', () => {
-      render(<TimelineTeamMessage message={CITED_HANDOFF} chatroomId="room-1" collapsible />);
+    it('renders the chip row between the body, the attachment chips and the footer in the details dialog', () => {
+      const message: Message = {
+        ...CITED_HANDOFF,
+        attachedTasks: [{ _id: 'task-1', content: 'Attached task' }],
+      };
+      render(<TimelineTeamMessage message={message} chatroomId="room-1" collapsible />);
 
       fireEvent.click(screen.getByTestId('timeline-handoff-trigger'));
 
@@ -948,11 +954,17 @@ Edge case X
       const body = within(dialog).getByTestId('timeline-handoff-dialog-body');
       const chips = within(body).getByTestId('handoff-document-chips');
       const content = within(body).getByTestId('timeline-markdown-body');
+      const attachment = within(body).getByRole('button', { name: 'View attached task' });
+      const footer = within(dialog).getByTestId('timeline-message-footer');
       expect(chips).toBeInTheDocument();
       expect(within(chips).getAllByTestId('handoff-document-chip')).toHaveLength(2);
       expect(
-        chips.compareDocumentPosition(content) & Node.DOCUMENT_POSITION_FOLLOWING
+        content.compareDocumentPosition(chips) & Node.DOCUMENT_POSITION_FOLLOWING
       ).toBeTruthy();
+      expect(
+        chips.compareDocumentPosition(attachment) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      expect(chips.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
     it('renders no chip row for a handoff without a citation section', () => {
