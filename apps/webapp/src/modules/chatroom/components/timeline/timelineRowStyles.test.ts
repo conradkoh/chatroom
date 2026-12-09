@@ -20,7 +20,6 @@ import {
   TIMELINE_HANDOFF_META,
   TIMELINE_HANDOFF_META_DURATION_SLOT,
   TIMELINE_HANDOFF_META_TIME_ROW,
-  TIMELINE_HANDOFF_OPEN_ICON,
   TIMELINE_HANDOFF_PREVIEW_TEXT,
   TIMELINE_HANDOFF_TIMESTAMP,
   TIMELINE_HANDOFF_TRIGGER,
@@ -104,15 +103,6 @@ describe('TIMELINE_HANDOFF_TRIGGER', () => {
   });
 });
 
-describe('TIMELINE_HANDOFF_OPEN_ICON', () => {
-  it('is a static icon: no rotation or transition classes', () => {
-    expect(TIMELINE_HANDOFF_OPEN_ICON).toContain('mt-[3px]');
-    expect(TIMELINE_HANDOFF_OPEN_ICON).not.toContain('transition-transform');
-    expect(TIMELINE_HANDOFF_OPEN_ICON).not.toContain('rotate');
-    expect(TIMELINE_HANDOFF_OPEN_ICON).not.toContain('duration-');
-  });
-});
-
 describe('TIMELINE_HANDOFF_PREVIEW_TEXT', () => {
   it('clamps the preview to two wrapped lines', () => {
     expect(TIMELINE_HANDOFF_PREVIEW_TEXT).toContain('line-clamp-2');
@@ -128,9 +118,8 @@ describe('TIMELINE_HANDOFF_TRIGGER_LABEL', () => {
 });
 
 describe('TIMELINE_HANDOFF_CHIPS', () => {
-  it('indents chips to the preview text', () => {
-    expect(TIMELINE_HANDOFF_CHIPS).toBe('pl-[2.375rem]');
-    expect(TIMELINE_HANDOFF_CHIPS).toContain('pl-[2.375rem]');
+  it('indents chips to the row padding so they line up with the preview text', () => {
+    expect(TIMELINE_HANDOFF_CHIPS).toBe('pl-4');
   });
 });
 
