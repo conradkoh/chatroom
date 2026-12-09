@@ -133,9 +133,10 @@ prev page: <pageId|none>   next page: <pageId|none>
   window.
 - Tag order is `[new-session]`, then `[latest]`, then `[selected]`. A page with
   no tag prints no suffix.
-- `[new-session]` marks a page whose start message links to a task that requests
-  a new session. Without that request the page prints no tag. The tag does not
-  change page identity or the tag order of the other tags.
+- `[new-session]` marks a page whose start message carries the New Session
+  marker (`chatroom_messages.startInNewSession`). Without that marker the page
+  prints no tag. The tag does not change page identity or the tag order of the
+  other tags.
 - `[latest]` marks the open latest page (`endExclusive === null`).
 - `[selected]` marks the page the window was resolved from.
 - `prev page` / `next page` are the pages immediately outside the window.
@@ -154,9 +155,10 @@ followed by `<senderRole>-to-<targetRole|all>_<messageId>.md`. The content is th
 `linear` serialization profile. `ls` lists files newest first, while
 `manifest.json` lists messages oldest first.
 
-The `linear` header of a page start message whose page carries the New Session
-marker ends with ` | new-session`. No other message file carries that tag. The
-tag follows any type tag and sender snapshot, for example:
+The `linear` header of a message whose `startInNewSession` field is true ends
+with ` | new-session`. The tag follows the message, not its page position, so no
+other message file carries the tag. The tag follows any type tag and sender
+snapshot, for example:
 
 ```
 2026-12-09T00:00:00.000Z | user → planner | new-session
@@ -182,14 +184,14 @@ tag follows any type tag and sender snapshot, for example:
 
 Each `pages[]` entry:
 
-| Key                | Meaning                                                                                |
-| ------------------ | -------------------------------------------------------------------------------------- |
-| `pageId`           | Start message id.                                                                      |
-| `startedAt`        | ISO timestamp of the start message.                                                    |
-| `endExclusive`     | ISO timestamp of the next start, or `null` for the open latest page.                   |
-| `messageCount`     | Messages written from this page.                                                       |
-| `complete`         | `true` when the page was read to its end (or its open guard).                          |
-| `startsNewSession` | `true` when the page start message's linked task requests a new session; else `false`. |
+| Key                | Meaning                                                                          |
+| ------------------ | -------------------------------------------------------------------------------- |
+| `pageId`           | Start message id.                                                                |
+| `startedAt`        | ISO timestamp of the start message.                                              |
+| `endExclusive`     | ISO timestamp of the next start, or `null` for the open latest page.             |
+| `messageCount`     | Messages written from this page.                                                 |
+| `complete`         | `true` when the page was read to its end (or its open guard).                    |
+| `startsNewSession` | `true` when the page start message carries the New Session marker; else `false`. |
 
 Each `messages[]` entry:
 

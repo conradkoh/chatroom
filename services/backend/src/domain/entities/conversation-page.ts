@@ -54,8 +54,8 @@ export interface PageRef {
   /** First `PAGE_PREVIEW_MAX_CHARS` characters of the start content. */
   contentPreview: string;
   /**
-   * Present only when the caller asks for markers. True when the start message's
-   * linked task requests a new session.
+   * Present only when the caller asks for markers. True when the start message
+   * row carries the New Session marker (`startInNewSession === true`).
    */
   startsNewSession?: boolean | undefined;
 }

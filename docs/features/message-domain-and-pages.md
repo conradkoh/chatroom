@@ -167,23 +167,32 @@ m.type === 'message'`. The comparison is **exact lowercase `'user'`**, matching
 
 ### New Session marker
 
-A **New Session marker** is a page start whose linked task requests a fresh
-session. The task is the snapshot owner: an explicit task envelope
-`sessionPolicy === 'new'` wins, and without an envelope a legacy
-`startInNewSession === true` requests a fresh session. A page start with no
-linked task, a deleted task, or no stored policy is not a marker.
+A **New Session marker** is a user `message` row that requested a fresh session.
+The marker is stored on the message row as `startInNewSession`. It is written
+once at insert from the message's normalized task envelope
+(`sessionPolicy === 'new'`); a legacy `startInNewSession === true` request maps to
+the same policy. A row without the field requested `continue`. That covers
+historical rows, every non-user row, and every row that requested no new session.
+
+The task envelope on `chatroom_tasks` stays the policy owner. The message column
+is a read projection for the timeline and the history surfaces. A pending-task
+toggle (`tasks.updateTaskStartInNewSession`) re-syncs the linked page-start
+message, so the two cannot disagree. `sessionPolicyConsumedAt` clears only the
+task scalar, never the message marker. The backfill migration
+`backfillMessageStartInNewSession` patches historical marker rows once.
 
 The marker is one-shot and per message. It changes no page boundary, page id,
-`startedAt` or `endExclusive`, and it adds no column. A session span covers one
-or more consecutive pages: it starts at the most recent marker at or before a
-message and runs through that message and the work after it. When no marker
-exists, the span starts at the chatroom start. Page identity stays exactly as
-the invariants above define it.
+`startedAt` or `endExclusive`. A session span covers one or more consecutive
+pages: it starts at the most recent marker at or before a message and runs
+through that message and the work after it. When no marker exists, the span
+starts at the chatroom start. Page identity stays exactly as the invariants above
+define it.
 
-The marker is resolved on read only when the caller asks for it, so the webapp
-page query keeps its payload and reads no task documents. `messages pages` prints
-`[new-session]` for a marked page, and `messages download` records
-`startsNewSession` per page and `| new-session` in the marker's `linear` header.
+`conversation.listPages` reads `PageRef.startsNewSession` from the start message
+row when `includeNewSessionMarkers` is true. It reads no task document. `messages
+pages` prints `[new-session]` for a marked page. `messages download` records
+`startsNewSession` per page and writes `| new-session` on each downloaded message
+whose field is true.
 
 ### Start-message identity and `endExclusive`
 
