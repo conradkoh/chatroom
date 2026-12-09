@@ -1,0 +1,204 @@
+import { ConvexError } from 'convex/values';
+
+import type { Doc, Id } from '../../../../convex/_generated/dataModel';
+import type { QueryCtx } from '../../../../convex/_generated/server';
+import { isNewSessionMarker } from '../../entities/conversation-page';
+import {
+  MAX_SESSION_MESSAGES,
+  toSessionPreview,
+  type SessionRef,
+  type SessionWindow,
+} from '../../entities/conversation-session';
+import { NON_TIMELINE_MESSAGE_TYPES } from '../../entities/message';
+
+const EMPTY_SESSION_WINDOW: SessionWindow = {
+  sessions: [],
+  selectedSessionId: null,
+  prevSessionId: null,
+  nextSessionId: null,
+  hasTimelineMessages: false,
+};
+
+/**
+ * Returns the New Session marker row for `sessionMarkerId`.
+ *
+ * Throws `SESSION_NOT_FOUND` for a missing row, a deleted row, or a row in
+ * another chatroom, so a caller cannot tell whether a foreign id exists. Throws
+ * `NOT_A_SESSION_START` for a row in this chatroom that is not a marker.
+ */
+export async function getSessionMarkerOrNull(
+  ctx: QueryCtx,
+  chatroomId: Id<'chatroom_rooms'>,
+  sessionMarkerId: Id<'chatroom_messages'>
+): Promise<Doc<'chatroom_messages'>> {
+  const row = await ctx.db.get('chatroom_messages', sessionMarkerId);
+  if (!row || row.chatroomId !== chatroomId) {
+    throw new ConvexError({
+      code: 'SESSION_NOT_FOUND',
+      message: 'Conversation session not found',
+    });
+  }
+  if (!isNewSessionMarker(row)) {
+    throw new ConvexError({
+      code: 'NOT_A_SESSION_START',
+      message: 'Message is not a New Session marker, so earlier messages are not in a session',
+    });
+  }
+  return row;
+}
+
+/**
+ * Reads up to `take` markers on one side of `bound.time`, in time order.
+ *
+ * The index equality selects candidate rows; `isNewSessionMarker` stays the
+ * rule and re-checks every row before use.
+ */
+async function readMarkers(
+  ctx: QueryCtx,
+  chatroomId: Id<'chatroom_rooms'>,
+  bound: { op: 'lt' | 'gt'; time: number } | null,
+  order: 'asc' | 'desc',
+  take: number
+): Promise<Doc<'chatroom_messages'>[]> {
+  const rows = await ctx.db
+    .query('chatroom_messages')
+    .withIndex('by_chatroom_startInNewSession', (q) => {
+      const prefix = q.eq('chatroomId', chatroomId).eq('startInNewSession', true);
+      if (!bound) return prefix;
+      return bound.op === 'lt'
+        ? prefix.lt('_creationTime', bound.time)
+        : prefix.gt('_creationTime', bound.time);
+    })
+    .order(order)
+    .take(take);
+  return rows.filter(isNewSessionMarker);
+}
+
+/** The latest marker in the chatroom, or null when the chatroom has none. */
+async function findLatestMarker(
+  ctx: QueryCtx,
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<Doc<'chatroom_messages'> | null> {
+  const rows = await ctx.db
+    .query('chatroom_messages')
+    .withIndex('by_chatroom_startInNewSession', (q) =>
+      q.eq('chatroomId', chatroomId).eq('startInNewSession', true)
+    )
+    .order('desc')
+    .take(1);
+  return rows.find(isNewSessionMarker) ?? null;
+}
+
+/** True when the chatroom has at least one timeline row. */
+async function hasTimelineMessages(
+  ctx: QueryCtx,
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<boolean> {
+  const row = await ctx.db
+    .query('chatroom_messages')
+    .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+    .filter((q) => q.and(...NON_TIMELINE_MESSAGE_TYPES.map((t) => q.neq(q.field('type'), t))))
+    .take(1);
+  return row.length > 0;
+}
+
+/**
+ * Counts the timeline rows in `[startedAt, endExclusive)`, capped at
+ * `MAX_SESSION_MESSAGES`. The cap equals the download ceiling, so the count is
+ * the number of rows a full download writes.
+ */
+async function countSessionMessages(
+  ctx: QueryCtx,
+  chatroomId: Id<'chatroom_rooms'>,
+  startedAt: number,
+  endExclusive: number | null
+): Promise<number> {
+  const rows = await ctx.db
+    .query('chatroom_messages')
+    .withIndex('by_chatroom', (q) => {
+      const range = q.eq('chatroomId', chatroomId).gte('_creationTime', startedAt);
+      return endExclusive === null ? range : range.lt('_creationTime', endExclusive);
+    })
+    .filter((q) => q.and(...NON_TIMELINE_MESSAGE_TYPES.map((t) => q.neq(q.field('type'), t))))
+    .take(MAX_SESSION_MESSAGES);
+  return rows.length;
+}
+
+/**
+ * Resolves a contiguous window of sessions around the selected session,
+ * ascending by marker time.
+ *
+ * Reads only marker rows through `by_chatroom_startInNewSession`: the requested
+ * marker when a selection is given, the latest marker otherwise, and two index
+ * takes (`before + 1` older, `after + 1` newer) for the edges. Each visible
+ * session's count is one bounded range read on `by_chatroom`.
+ */
+// fallow-ignore-next-line complexity
+export async function resolveSessionWindow(
+  ctx: QueryCtx,
+  args: {
+    chatroomId: Id<'chatroom_rooms'>;
+    selectedSessionMarkerId?: Id<'chatroom_messages'> | undefined;
+    before: number;
+    after: number;
+  }
+): Promise<SessionWindow> {
+  const { chatroomId, before, after } = args;
+
+  const selected = await resolveSelectedMarker(ctx, chatroomId, args.selectedSessionMarkerId);
+  if (!selected) {
+    return {
+      ...EMPTY_SESSION_WINDOW,
+      hasTimelineMessages: await hasTimelineMessages(ctx, chatroomId),
+    };
+  }
+
+  const [older, newer] = await Promise.all([
+    readMarkers(ctx, chatroomId, { op: 'lt', time: selected._creationTime }, 'desc', before + 1),
+    readMarkers(ctx, chatroomId, { op: 'gt', time: selected._creationTime }, 'asc', after + 1),
+  ]);
+
+  const chain = [...older.slice(0, before).reverse(), selected, ...newer.slice(0, after)];
+  const boundary = newer[after]?._creationTime ?? null;
+
+  return {
+    sessions: await toSessionRefs(ctx, chatroomId, chain, boundary),
+    selectedSessionId: selected._id,
+    prevSessionId: older[before]?._id ?? null,
+    nextSessionId: newer[after]?._id ?? null,
+    hasTimelineMessages: true,
+  };
+}
+
+/** The requested marker, or the latest marker when no selection is given. */
+async function resolveSelectedMarker(
+  ctx: QueryCtx,
+  chatroomId: Id<'chatroom_rooms'>,
+  selectedSessionMarkerId: Id<'chatroom_messages'> | undefined
+): Promise<Doc<'chatroom_messages'> | null> {
+  if (selectedSessionMarkerId) {
+    return await getSessionMarkerOrNull(ctx, chatroomId, selectedSessionMarkerId);
+  }
+  return await findLatestMarker(ctx, chatroomId);
+}
+
+/** Maps an ascending marker chain to session refs, each ending where the next begins. */
+async function toSessionRefs(
+  ctx: QueryCtx,
+  chatroomId: Id<'chatroom_rooms'>,
+  chain: Doc<'chatroom_messages'>[],
+  chainBoundary: number | null
+): Promise<SessionRef[]> {
+  const refs: SessionRef[] = [];
+  for (const [index, marker] of chain.entries()) {
+    const endExclusive = chain[index + 1]?._creationTime ?? chainBoundary;
+    refs.push({
+      sessionId: marker._id,
+      startedAt: marker._creationTime,
+      endExclusive,
+      contentPreview: toSessionPreview(marker.content),
+      messageCount: await countSessionMessages(ctx, chatroomId, marker._creationTime, endExclusive),
+    });
+  }
+  return refs;
+}
