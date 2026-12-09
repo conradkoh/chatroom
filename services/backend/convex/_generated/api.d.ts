@@ -119,6 +119,7 @@ import type * as participants from "../participants.js";
 import type * as plans from "../plans.js";
 import type * as presentations from "../presentations.js";
 import type * as promptRecords from "../promptRecords.js";
+import type * as prompts_templates from "../prompts/templates.js";
 import type * as prompts_webapp from "../prompts/webapp.js";
 import type * as repositoryLedger from "../repositoryLedger.js";
 import type * as savedCommandValidation from "../savedCommandValidation.js";
@@ -282,6 +283,7 @@ declare const fullApi: ApiFromModules<{
   plans: typeof plans;
   presentations: typeof presentations;
   promptRecords: typeof promptRecords;
+  "prompts/templates": typeof prompts_templates;
   "prompts/webapp": typeof prompts_webapp;
   repositoryLedger: typeof repositoryLedger;
   savedCommandValidation: typeof savedCommandValidation;
