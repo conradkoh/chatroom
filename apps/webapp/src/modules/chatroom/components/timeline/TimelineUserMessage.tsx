@@ -1,6 +1,7 @@
 'use client';
 
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
+import { isNewSessionMarker } from '@workspace/backend/src/domain/entities/conversation-page';
 import { ArrowRight } from 'lucide-react';
 import { memo, useCallback, useRef, useState, type ReactNode } from 'react';
 
@@ -27,8 +28,8 @@ interface UserMessageHeaderProps {
   statusBadges: ReactNode;
   routeEl: ReactNode;
   isQueued?: boolean;
-  /** True only when the message row stores the new-session policy. */
-  startInNewSession?: boolean;
+  /** True when the message row carries the durable New Session marker. */
+  startInNewSession: boolean;
 }
 
 function UserMessageHeader({
@@ -126,7 +127,7 @@ export const TimelineUserMessage = memo(function TimelineUserMessage({
           statusBadges={statusBadges}
           routeEl={routeEl}
           isQueued={message.isQueued}
-          startInNewSession={message.startInNewSession === true}
+          startInNewSession={isNewSessionMarker(message)}
         />
       </div>
 

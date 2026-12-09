@@ -208,11 +208,12 @@ describe('TimelineUserMessage prompt record control', () => {
 });
 
 describe('TimelineUserMessage New Session marker', () => {
-  const markerOf = () => screen.queryByTestId('timeline-new-session-marker');
+  const queryMarker = () => screen.queryByTestId('timeline-new-session-marker');
+  const getMarker = () => screen.getByTestId('timeline-new-session-marker');
 
   it('renders no marker node when the field is absent or false', () => {
     render(<TimelineUserMessage message={createMessage()} chatroomId="room-1" />);
-    expect(markerOf()).toBeNull();
+    expect(queryMarker()).toBeNull();
 
     render(
       <TimelineUserMessage
@@ -220,7 +221,7 @@ describe('TimelineUserMessage New Session marker', () => {
         chatroomId="room-1"
       />
     );
-    expect(markerOf()).toBeNull();
+    expect(queryMarker()).toBeNull();
   });
 
   it('renders the marker first in the left group and before the route', () => {
@@ -230,7 +231,7 @@ describe('TimelineUserMessage New Session marker', () => {
         chatroomId="room-1"
       />
     );
-    const marker = markerOf() as HTMLElement;
+    const marker = getMarker();
     const route = screen.getByTestId('timeline-message-route');
     const row = route.parentElement as HTMLElement;
     expect(row.firstElementChild?.firstElementChild).toBe(marker);
@@ -245,7 +246,7 @@ describe('TimelineUserMessage New Session marker', () => {
         chatroomId="room-1"
       />
     );
-    const marker = markerOf() as HTMLElement;
+    const marker = getMarker();
     const queued = screen.getByText('queued');
     expect(marker.compareDocumentPosition(queued) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
@@ -261,7 +262,7 @@ describe('TimelineUserMessage New Session marker', () => {
         chatroomId="room-1"
       />
     );
-    const marker = markerOf() as HTMLElement;
+    const marker = getMarker();
     expect(
       marker.compareDocumentPosition(screen.getByText('Telegram')) &
         Node.DOCUMENT_POSITION_FOLLOWING
