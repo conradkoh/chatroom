@@ -112,7 +112,7 @@ export function registerAgentCommands(parent: Command, deps: AgentCommandDeps): 
   handoffCommandGroup
     .command('view-template')
     .description(
-      'Print the handoff template for one sender → recipient pair (requires --from and --to)'
+      'Print the handoff template for one sender → recipient pair (requires --from and --to; reads the latest template from the backend; uses the bundled copy when offline)'
     )
     .option('--from <role>', 'Sending role (the role that runs the handoff)')
     .option('--to <role>', 'Receiving role (the --next-role of the handoff)')
