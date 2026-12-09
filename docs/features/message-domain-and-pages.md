@@ -214,8 +214,9 @@ one index and download one readable directory instead of traversing pages.
 Session invariants:
 
 1. A session is identified by its **marker message id** (`sessionId` = `_id` of
-   the `chatroom_messages` row whose `startInNewSession` is true). No session
-   table, session id column or separate identifier exists.
+   the `chatroom_messages` row whose `startInNewSession` is true and which also
+   starts a page). No session table, session id column or separate identifier
+   exists.
 2. A session covers `_creationTime ∈ [startedAt, endExclusive)`. `startedAt` is
    the marker's `_creationTime`; `endExclusive` is the next marker's
    `_creationTime`, or `null` for the **latest session, which is open**.
@@ -229,7 +230,8 @@ Session invariants:
 6. A queued user message is not a marker until it is promoted to a
    `chatroom_messages` row.
 7. `messageCount` is the number of timeline rows a full download of the session
-   writes, capped at `MAX_SESSION_MESSAGES` (5000).
+   writes, capped at `MAX_SESSION_MESSAGES` (5000). The list reports a capped
+   count as `<n>+`.
 
 Pages and sessions are both derived spans over the same rows. Page identity is
 unchanged, and the webapp keeps using the page API.
@@ -283,11 +285,17 @@ Session API, in the same module:
 
 - `conversation.listSessions({ sessionId, chatroomId, selectedSessionMarkerId?, before?, after? })`
   → `SessionWindow` (`sessions`, `selectedSessionId`, `prevSessionId`,
-  `nextSessionId`, `hasTimelineMessages`). Each session ref carries `sessionId`,
-  `startedAt`, `endExclusive`, `contentPreview` and `messageCount`.
+  `nextSessionId`, `hasTimelineMessages`). Each session summary carries
+  `sessionId`, `startedAt`, `endExclusive` and `contentPreview`. It carries no
+  message count, so one query never reads the row range of every visible session.
+- `conversation.getSessionMessageCount({ sessionId, chatroomId, sessionMarkerId })`
+  → `{ messageCount, capped }`. Reads one session's row range. The CLI calls it
+  once per visible row, one call at a time.
 - `conversation.listSessionMessages({ sessionId, chatroomId, sessionMarkerId, endExclusive, paginationOpts, includeDocumentBodies? })`
   → `{ page: Message[], isDone, continueCursor }`. The range starts at the marker
-  row, inclusive. A missing, deleted or foreign marker rejects with
+  row, inclusive. The backend derives the end from the next marker. A supplied
+  `endExclusive` may narrow the range but never widen it, so `null` cannot open a
+  closed session. A missing, deleted or foreign marker rejects with
   `SESSION_NOT_FOUND`; a row that is not a marker rejects with
   `NOT_A_SESSION_START`.
 

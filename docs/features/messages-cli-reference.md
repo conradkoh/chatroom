@@ -129,7 +129,9 @@ prev session: <sessionId|none>   next session: <sessionId|none>
 - The preview is the marker content with whitespace collapsed and trimmed, capped
   at 120 characters.
 - `msgs` is the number of timeline messages a full download of that session
-  writes. `join` and `progress` rows are not counted.
+  writes. `join` and `progress` rows are not counted. The command reads one
+  count query per visible session, so one query never reads every visible row
+  range. A count at the 5000 ceiling prints `msgs=5000+`.
 - Tag order is `[latest]`, then `[selected]`. A session with no tag prints no
   suffix.
 - `[latest]` marks the open latest session (`endExclusive === null`).
