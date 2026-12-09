@@ -197,6 +197,7 @@ function toMessage(doc: Doc<'chatroom_messages'>, attachments: ResolvedAttachmen
     targetRole: doc.targetRole,
     content: doc.content,
     taskId: doc.taskId,
+    startInNewSession: doc.startInNewSession,
     taskOriginMessageId: doc.taskOriginMessageId,
     acknowledgedAt: doc.acknowledgedAt,
     completedAt: doc.completedAt,
