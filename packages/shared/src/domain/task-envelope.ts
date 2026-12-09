@@ -244,6 +244,8 @@ export interface NewSessionPolicySource {
  * - An explicit envelope wins and is validated; a malformed explicit envelope throws.
  * - Without an envelope, only `startInNewSession === true` requests a new session.
  * - A legacy conversation mode is never read, so retired mode values do not throw.
+ * - A Convex read path must remap retired literals first; use `persistedTaskRequestsNewSession`
+ *   in `convex/lib/taskEnvelope.ts`.
  */
 export function requestsNewSession(source: NewSessionPolicySource): boolean {
   if (source.taskEnvelope !== undefined) {
