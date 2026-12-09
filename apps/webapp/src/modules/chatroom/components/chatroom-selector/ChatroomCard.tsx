@@ -15,6 +15,9 @@ import { getChatroomDisplayName } from '../../viewModels/chatroomViewModel';
 import { createChatroomSelectKeyDown } from '../chatroom-select-keydown';
 import { LifecycleConfirmDialog } from '../LifecycleConfirmDialog';
 
+import { ChatroomLoader } from '@/components/ui/chatroom-loader';
+import { cn } from '@/lib/utils';
+
 export interface ChatroomCardProps {
   chatroom: ChatroomWithStatus;
   onSelect: (chatroomId: string) => void;
@@ -35,8 +38,14 @@ export const ChatroomCard = memo(function ChatroomCard({
   activeTab,
 }: ChatroomCardProps) {
   const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
+  const [opening, setOpening] = useState(false);
   const toggleFavorite = useSessionMutation(api.chatrooms.toggleFavorite);
   const { activityStatus, state } = useCardStatus(chatroom._id);
+
+  const handleSelect = useCallback(() => {
+    setOpening(true);
+    onSelect(chatroom._id);
+  }, [onSelect, chatroom._id]);
 
   const handleToggleFavorite = useCallback(
     async (e: React.MouseEvent) => {
@@ -67,15 +76,24 @@ export const ChatroomCard = memo(function ChatroomCard({
         <div
           role="button"
           tabIndex={0}
-          className="bg-chatroom-bg-surface border-2 border-chatroom-border p-2 text-left transition-all duration-100 hover:bg-chatroom-bg-hover hover:border-chatroom-border-strong cursor-pointer w-full"
-          onClick={() => onSelect(chatroom._id)}
-          onKeyDown={createChatroomSelectKeyDown(() => onSelect(chatroom._id))}
+          aria-busy={opening}
+          data-opening={opening}
+          className={cn(
+            'bg-chatroom-bg-surface border-2 border-chatroom-border p-2 text-left transition-all duration-100 hover:bg-chatroom-bg-hover hover:border-chatroom-border-strong cursor-pointer w-full',
+            opening && 'bg-chatroom-bg-hover border-chatroom-border-strong cursor-progress'
+          )}
+          onClick={handleSelect}
+          onKeyDown={createChatroomSelectKeyDown(handleSelect)}
           data-chat-status={activityStatus ?? 'loading'}
         >
           {/* Card Main */}
           <div className="flex justify-between items-center">
             <div className="flex items-center gap-2 flex-1 min-w-0 pr-2">
-              <ChatroomStatusIndicator activityStatus={activityStatus} />
+              {opening ? (
+                <ChatroomLoader size="sm" />
+              ) : (
+                <ChatroomStatusIndicator activityStatus={activityStatus} />
+              )}
               <span className="text-xs font-bold uppercase tracking-wide text-chatroom-text-secondary truncate">
                 {getChatroomDisplayName(chatroom)}
               </span>

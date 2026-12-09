@@ -2,7 +2,7 @@
 
 import { MessageSquare } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 
 import { AppSectionTabs } from './AppSectionTabs';
 import { ChatroomBrowser } from './chatroom-selector/ChatroomBrowser';
@@ -85,6 +85,12 @@ export function ChatroomSelector({ onSelect }: ChatroomSelectorProps) {
   const searchParams = useSearchParams();
   const showCreateForm = searchParams.get('create') === 'true';
   const { chatrooms, statuses, isLoading } = useChatroomListingStatuses();
+
+  // Warm the chatroom route while the user reads the listing. The first tap then
+  // renders the chatroom shell instead of waiting for the route chunk.
+  useEffect(() => {
+    router.prefetch('/app/chatroom');
+  }, [router]);
 
   const handleOpenCreateForm = useCallback(() => {
     router.push('/app?create=true');
