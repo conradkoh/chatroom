@@ -1,13 +1,13 @@
 /**
- * Shared support for the page-based `messages` commands.
+ * Shared support for the conversation-session `messages` commands.
  *
  * `MessagesError` is the session/chatroom/query failure union; the two helpers
- * below keep `pages.ts` and `download.ts` from duplicating their entry-point
+ * below keep `sessions.ts` and `download.ts` from duplicating their entry-point
  * wiring and their common error formatting.
  */
 
-import type { PageSelectionError } from './page-selection.js';
-import { formatPageSelectionError } from './page-selection.js';
+import type { SessionSelectionError } from './session-selection.js';
+import { formatSessionSelectionError } from './session-selection.js';
 import type { CommandServicesDeps } from '../../infrastructure/services/index.js';
 import { commandServicesLayerFromDeps } from '../../infrastructure/services/index.js';
 
@@ -41,7 +41,7 @@ export async function messagesCommandLayer(deps?: CommandServicesDeps) {
 }
 
 /**
- * Formats the errors shared by `pages` and `download`, or returns null for
+ * Formats the errors shared by `sessions` and `download`, or returns null for
  * command-specific errors (output directory, file writes).
  */
 // fallow-ignore-next-line complexity
@@ -52,11 +52,13 @@ export function messagesErrorLine(err: unknown, chatroomId: string, role: string
       return '❌ Not authenticated';
     case 'InvalidChatroomId':
       return '❌ Invalid chatroom ID';
-    case 'PageNotFound':
-    case 'InvalidPage':
-    case 'InvalidPageSelection':
+    case 'SessionNotFound':
+    case 'NotASessionStart':
+    case 'NoNewSessionMarker':
+    case 'BackendWithoutSessions':
+    case 'InvalidSessionSelection':
     case 'QueryFailed':
-      return formatPageSelectionError(err as PageSelectionError, chatroomId, role);
+      return formatSessionSelectionError(err as SessionSelectionError, chatroomId, role);
     default:
       return null;
   }

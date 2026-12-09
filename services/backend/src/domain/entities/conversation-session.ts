@@ -30,7 +30,6 @@ import type { Id } from '../../../convex/_generated/dataModel';
 /** Hard ceiling for a session download and for the reported session message count. */
 export const MAX_SESSION_MESSAGES = 5000;
 /** Max before/after session span for listSessions. */
-// fallow-ignore-next-line unused-export
 export const MAX_SESSION_SPAN = 50;
 /** Preview cap; the page preview uses the same rule. */
 const SESSION_PREVIEW_MAX_CHARS = 120;

@@ -782,75 +782,73 @@ export function registerAgentCommands(parent: Command, deps: AgentCommandDeps): 
 
   const messagesCommand = parent
     .command('messages')
-    .description('Read chatroom history by page, and send user messages');
+    .description('Read chatroom history by conversation session, and send user messages');
 
-  const withPageSelector = (cmd: Command, defaultBefore: number): Command =>
-    cmd
-      .option(
-        '--page-id <messageId>',
-        'Page to start from, identified by its start (user) message id (default: latest page)'
-      )
-      .option(
-        '--before <n>',
-        `Also include n pages before the selected page (default: ${defaultBefore}, max 50)`
-      )
-      .option('--after <n>', 'Also include n pages after the selected page (default: 0, max 50)');
-
-  withPageSelector(
-    messagesCommand
-      .command('pages')
-      .description('List pages: each starts at a user message and runs until the next user message')
-      .requiredOption('--chatroom-id <id>', 'Chatroom identifier')
-      .requiredOption('--role <role>', 'Your role'),
-    9
-  ).action(
-    async (options: {
-      chatroomId: string;
-      role: string;
-      pageId?: string | undefined;
-      before?: string | undefined;
-      after?: string | undefined;
-    }) => {
-      await prepare();
-      const { listPages } = await import('../messages/pages.js');
-      await listPages(options.chatroomId, options);
-    }
-  );
-
-  withPageSelector(
-    messagesCommand
-      .command('download')
-      .description('Download the selected page(s) as files for reading and grep')
-      .requiredOption('--chatroom-id <id>', 'Chatroom identifier')
-      .requiredOption('--role <role>', 'Your role')
-      .option('--max-messages <n>', 'Stop after n messages (default: 500, max: 5000)')
-      .option(
-        '--output-dir <path>',
-        'Output directory (default: .chatroom/downloads/messages/<download-id>)'
-      ),
-    0
-  ).action(
-    async (options: {
-      chatroomId: string;
-      role: string;
-      pageId?: string | undefined;
-      before?: string | undefined;
-      after?: string | undefined;
-      maxMessages?: string | undefined;
-      outputDir?: string | undefined;
-    }) => {
-      await prepare();
-      if (options.maxMessages !== undefined) {
-        const parsed = Number(options.maxMessages);
-        if (!Number.isInteger(parsed) || parsed < 1) {
-          console.error('❌ --max-messages must be a positive integer');
-          process.exit(1);
-        }
+  messagesCommand
+    .command('sessions')
+    .description('List conversation sessions: each starts at a New Session marker')
+    .requiredOption('--chatroom-id <id>', 'Chatroom identifier')
+    .requiredOption('--role <role>', 'Your role')
+    .option(
+      '--session-id <messageId>',
+      'Session to centre the window on, by its New Session marker message id (default: latest session)'
+    )
+    .option(
+      '--before <n>',
+      'Also include n sessions before the selected session (default: 9, max 50)'
+    )
+    .option(
+      '--after <n>',
+      'Also include n sessions after the selected session (default: 0, max 50)'
+    )
+    .action(
+      async (options: {
+        chatroomId: string;
+        role: string;
+        sessionId?: string | undefined;
+        before?: string | undefined;
+        after?: string | undefined;
+      }) => {
+        await prepare();
+        const { listSessions } = await import('../messages/sessions.js');
+        await listSessions(options.chatroomId, options);
       }
-      const { downloadMessages } = await import('../messages/download.js');
-      await downloadMessages(options.chatroomId, options);
-    }
-  );
+    );
+
+  messagesCommand
+    .command('download')
+    .description('Download one conversation session as files for reading and grep')
+    .requiredOption('--chatroom-id <id>', 'Chatroom identifier')
+    .requiredOption('--role <role>', 'Your role')
+    .option(
+      '--session-id <messageId>',
+      'Session to download, by its New Session marker message id (default: latest session)'
+    )
+    .option('--max-messages <n>', 'Stop after n messages (default: 500, max: 5000)')
+    .option(
+      '--output-dir <path>',
+      'Output directory (default: .chatroom/downloads/sessions/<download-id>)'
+    )
+    .action(
+      async (options: {
+        chatroomId: string;
+        role: string;
+        sessionId?: string | undefined;
+        maxMessages?: string | undefined;
+        outputDir?: string | undefined;
+      }) => {
+        await prepare();
+        if (options.maxMessages !== undefined) {
+          const parsed = Number(options.maxMessages);
+          if (!Number.isInteger(parsed) || parsed < 1) {
+            console.error('❌ --max-messages must be a positive integer');
+            process.exit(1);
+          }
+        }
+        const { downloadMessages } = await import('../messages/download.js');
+        await downloadMessages(options.chatroomId, options);
+      }
+    );
 
   // User ingress: the host CLI sends user messages. The backend access policy is the second line of defence.
   messagesCommand

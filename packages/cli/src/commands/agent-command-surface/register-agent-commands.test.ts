@@ -72,13 +72,25 @@ describe('registerAgentCommands', () => {
     );
   });
 
-  it('advertises user ingress on the messages group and registers send', () => {
+  it('advertises user ingress on the messages group and registers the session surface', () => {
     expect(findCommand(root, 'messages').description()).toBe(
-      'Read chatroom history by page, and send user messages'
+      'Read chatroom history by conversation session, and send user messages'
     );
-    expect(subcommandNames(findCommand(root, 'messages'))).toEqual(
-      expect.arrayContaining(['pages', 'download', 'send'])
+    expect(subcommandNames(findCommand(root, 'messages'))).toEqual([
+      'sessions',
+      'download',
+      'send',
+    ]);
+  });
+
+  it('registers no page command or page selector on the messages group', () => {
+    const messages = findCommand(root, 'messages');
+    const flags = messages.commands.flatMap((command) =>
+      command.options.map((option) => option.long)
     );
+    expect(subcommandNames(messages)).not.toContain('pages');
+    expect(flags).not.toContain('--page-id');
+    expect(flags).toEqual(expect.arrayContaining(['--session-id', '--max-messages']));
   });
 
   it('registers the static project stability pyramid command in the document group', () => {
