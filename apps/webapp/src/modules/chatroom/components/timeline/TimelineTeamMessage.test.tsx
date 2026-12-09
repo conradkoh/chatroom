@@ -825,6 +825,13 @@ Edge case X
       ).toBeTruthy();
     });
 
+    it('renders an empty chip cluster when the row has no chips', () => {
+      render(collapsible());
+
+      // `empty:hidden` on the cluster depends on this: an empty wrapper adds no height.
+      expect(screen.getByTestId('timeline-handoff-chips')).toBeEmptyDOMElement();
+    });
+
     it('does not open the details dialog when a chip is activated', () => {
       const withAttachments: Message = {
         ...COLLAPSIBLE_HANDOFF,
