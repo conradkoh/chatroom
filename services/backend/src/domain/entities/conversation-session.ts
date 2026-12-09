@@ -34,7 +34,11 @@ export const MAX_SESSION_SPAN = 50;
 /** Preview cap; the page preview uses the same rule. */
 const SESSION_PREVIEW_MAX_CHARS = 120;
 
-export interface SessionRef {
+/**
+ * One row of the session list. The list reads no session rows, so the count is
+ * absent; the CLI fetches it with `getSessionMessageCount` for each visible row.
+ */
+export interface SessionSummary {
   /** `_id` of the New Session marker message. The session id. */
   sessionId: Id<'chatroom_messages'>;
   /** Marker `_creationTime`. */
@@ -43,13 +47,25 @@ export interface SessionRef {
   endExclusive: number | null;
   /** Marker content, whitespace-collapsed and trimmed, first 120 chars. */
   contentPreview: string;
+}
+
+/** A session summary with its timeline message count. */
+export interface SessionRef extends SessionSummary {
   /** Timeline rows in [startedAt, endExclusive), capped at MAX_SESSION_MESSAGES. */
   messageCount: number;
 }
 
+/** One session's timeline message count. */
+export interface SessionMessageCount {
+  /** Timeline rows in the session, capped at MAX_SESSION_MESSAGES. */
+  messageCount: number;
+  /** True when the session has more rows than MAX_SESSION_MESSAGES. */
+  capped: boolean;
+}
+
 /** Resolved session window around the selected session; ids are marker message `_id`s. */
 export interface SessionWindow {
-  sessions: SessionRef[];
+  sessions: SessionSummary[];
   selectedSessionId: Id<'chatroom_messages'> | null;
   /** Session immediately before `sessions[0]`. */
   prevSessionId: Id<'chatroom_messages'> | null;

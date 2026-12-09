@@ -107,7 +107,6 @@ describe('listSessions', () => {
     });
 
     expect(result.sessions.map((session) => session.sessionId)).toEqual([m1, m2, m3]);
-    expect(result.sessions.map((session) => session.messageCount)).toEqual([2, 3, 2]);
     expect(result.sessions.map((session) => session.endExclusive)).toEqual([m2Time, m3Time, null]);
     expect(result.sessions.map((session) => session.contentPreview)).toEqual([
       'start one new',
@@ -119,6 +118,34 @@ describe('listSessions', () => {
     expect(result.nextSessionId).toBeNull();
     expect(result.hasTimelineMessages).toBe(true);
     expect(result.sessions[0]!.startedAt).toBe(await getMessageCreationTime(m1));
+    // The list carries no message count; a separate query owns each count.
+    expect(Object.keys(result.sessions[0]!).sort()).toEqual([
+      'contentPreview',
+      'endExclusive',
+      'sessionId',
+      'startedAt',
+    ]);
+  });
+
+  test('caps the maximum window without reading session rows', async () => {
+    const { sessionId } = await createTestSession('conversation-sessions-large-window');
+    const chatroomId = await createChatroom(sessionId);
+
+    for (let index = 0; index < 60; index += 1) {
+      await insertMarker(chatroomId, `session ${index}`);
+    }
+
+    const result = await t.query(api.conversation.listSessions, {
+      sessionId,
+      chatroomId,
+      before: 50,
+      after: 50,
+    });
+
+    expect(result.sessions).toHaveLength(51);
+    for (const session of result.sessions) {
+      expect(session).not.toHaveProperty('messageCount');
+    }
   });
 
   test('centres the window on the selected marker and reports adjacent sessions', async () => {
@@ -175,7 +202,6 @@ describe('listSessions', () => {
     });
 
     expect(result.sessions.map((session) => session.sessionId)).toEqual([m1, m2]);
-    expect(result.sessions.map((session) => session.messageCount)).toEqual([3, 1]);
 
     const negative = await t.query(api.conversation.listSessions, {
       sessionId,
@@ -186,6 +212,44 @@ describe('listSessions', () => {
     expect(negative.sessions.map((session) => session.sessionId)).toEqual([m2]);
     expect(negative.prevSessionId).toBe(m1);
     expect(negative.nextSessionId).toBeNull();
+  });
+
+  test('ignores a row that carries the field but is not a page start', async () => {
+    const { sessionId } = await createTestSession('conversation-sessions-stray-marker');
+    const chatroomId = await createChatroom(sessionId);
+
+    const m1 = await insertMarker(chatroomId, 'one');
+    // A non-page-start row that carries the marker field must not split a session.
+    const stray = await insertMessage(chatroomId, 'planner', 'stray row', {
+      type: 'handoff',
+      startInNewSession: true,
+    });
+    const m2 = await insertMarker(chatroomId, 'two');
+
+    const [m1Time, m2Time, strayTime] = await Promise.all([
+      getMessageCreationTime(m1),
+      getMessageCreationTime(m2),
+      getMessageCreationTime(stray),
+    ]);
+    expect(strayTime).toBeGreaterThan(m1Time);
+    expect(strayTime).toBeLessThan(m2Time);
+
+    const result = await t.query(api.conversation.listSessions, {
+      sessionId,
+      chatroomId,
+      before: 9,
+      after: 0,
+    });
+
+    expect(result.sessions.map((session) => session.sessionId)).toEqual([m1, m2]);
+    expect(result.sessions.map((session) => session.endExclusive)).toEqual([m2Time, null]);
+
+    const count = await t.query(api.conversation.getSessionMessageCount, {
+      sessionId,
+      chatroomId,
+      sessionMarkerId: m1,
+    });
+    expect(count).toEqual({ messageCount: 2, capped: false });
   });
 
   test('rejects a selected id that is not a marker in this chatroom', async () => {
@@ -260,6 +324,52 @@ describe('listSessions', () => {
   });
 });
 
+describe('getSessionMessageCount', () => {
+  test('counts one session and excludes non-timeline rows', async () => {
+    const { sessionId } = await createTestSession('conversation-count');
+    const chatroomId = await createChatroom(sessionId);
+
+    const m1 = await insertMarker(chatroomId, 'one');
+    await insertMessage(chatroomId, 'planner', 'reply', { type: 'handoff' });
+    await insertMessage(chatroomId, 'planner', 'progress', { type: 'progress' });
+    await insertMessage(chatroomId, 'planner', 'join', { type: 'join' });
+
+    const m2 = await insertMarker(chatroomId, 'two');
+    await insertMessage(chatroomId, 'planner', 'two reply', { type: 'handoff' });
+
+    const first = await t.query(api.conversation.getSessionMessageCount, {
+      sessionId,
+      chatroomId,
+      sessionMarkerId: m1,
+    });
+    const latest = await t.query(api.conversation.getSessionMessageCount, {
+      sessionId,
+      chatroomId,
+      sessionMarkerId: m2,
+    });
+
+    expect(first).toEqual({ messageCount: 2, capped: false });
+    expect(latest).toEqual({ messageCount: 2, capped: false });
+  });
+
+  test('rejects a missing or deleted session id', async () => {
+    const { sessionId } = await createTestSession('conversation-count-errors');
+    const chatroomId = await createChatroom(sessionId);
+
+    const deleted = await insertMarker(chatroomId, 'deleted');
+    await t.run((ctx) => ctx.db.delete('chatroom_messages', deleted));
+
+    await expectConvexErrorCode(
+      t.query(api.conversation.getSessionMessageCount, {
+        sessionId,
+        chatroomId,
+        sessionMarkerId: deleted,
+      }),
+      'SESSION_NOT_FOUND'
+    );
+  });
+});
+
 describe('listSessionMessages', () => {
   test('returns the middle session range and excludes earlier rows, later markers, and progress', async () => {
     const { sessionId } = await createTestSession('conversation-session-middle');
@@ -297,6 +407,41 @@ describe('listSessionMessages', () => {
     expect(ids).not.toContain(m3);
     expect(result.page.map((message) => message.type)).toEqual(['message', 'handoff']);
     expect(result.isDone).toBe(true);
+  });
+
+  test('derives the session end and refuses a boundary past the next marker', async () => {
+    const { sessionId } = await createTestSession('conversation-session-bounded');
+    const chatroomId = await createChatroom(sessionId);
+
+    const m1 = await insertMarker(chatroomId, 'session one');
+    const oneReply = await insertMessage(chatroomId, 'planner', 'one reply', { type: 'handoff' });
+    const m2 = await insertMarker(chatroomId, 'session two');
+    const twoReply = await insertMessage(chatroomId, 'planner', 'two reply', { type: 'handoff' });
+
+    const paginationOpts = { numItems: 50, cursor: null };
+    const m2Time = await getMessageCreationTime(m2);
+
+    // `null` on a closed session cannot open the range into the next session.
+    const withNull = await t.query(api.conversation.listSessionMessages, {
+      sessionId,
+      chatroomId,
+      sessionMarkerId: m1,
+      endExclusive: null,
+      paginationOpts,
+    });
+    expect(withNull.page.map((message) => message._id)).toEqual([m1, oneReply]);
+
+    // A boundary past the next marker is clamped to the derived session end.
+    const withWideBoundary = await t.query(api.conversation.listSessionMessages, {
+      sessionId,
+      chatroomId,
+      sessionMarkerId: m1,
+      endExclusive: m2Time + 1_000_000,
+      paginationOpts,
+    });
+    expect(withWideBoundary.page.map((message) => message._id)).toEqual([m1, oneReply]);
+    expect(withWideBoundary.page.map((message) => message._id)).not.toContain(m2);
+    expect(withWideBoundary.page.map((message) => message._id)).not.toContain(twoReply);
   });
 
   test('runs open when endExclusive is null and stops at the chatroom end', async () => {

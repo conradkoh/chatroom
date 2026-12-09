@@ -14,7 +14,9 @@ import {
   resolvePageWindow,
 } from '../src/domain/usecase/conversation/resolve-page-window';
 import {
+  findSessionEndExclusive,
   getSessionMarkerOrThrow,
+  resolveSessionMessageCount,
   resolveSessionWindow,
 } from '../src/domain/usecase/conversation/resolve-session-window';
 import { enrichMessages } from '../src/domain/usecase/message/enrich-messages';
@@ -132,7 +134,9 @@ export const listPageMessages = query({
  * The session id is the New Session marker message `_id`. Omit
  * `selectedSessionMarkerId` to centre the window on the latest session. Each
  * session reports its marker time, the next marker time (or `null` for the open
- * latest session), a preview and its timeline message count.
+ * latest session) and a preview. It reports no message count: call
+ * `getSessionMessageCount` once per visible row, so one query never reads the
+ * row range of every visible session.
  */
 export const listSessions = query({
   args: {
@@ -154,12 +158,32 @@ export const listSessions = query({
 });
 
 /**
+ * The timeline message count for one conversation session.
+ *
+ * Reads one session's row range, so the session list can call it once per
+ * visible row without one query reading every visible session. The `capped`
+ * flag is true when the session holds more than `MAX_SESSION_MESSAGES` rows.
+ */
+export const getSessionMessageCount = query({
+  args: {
+    ...SessionIdArg,
+    chatroomId: v.id('chatroom_rooms'),
+    sessionMarkerId: v.id('chatroom_messages'),
+  },
+  handler: async (ctx, args) => {
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    return resolveSessionMessageCount(ctx, args.chatroomId, args.sessionMarkerId);
+  },
+});
+
+/**
  * Timeline messages of one conversation session, paginated ascending.
  *
  * `sessionMarkerId` must be a New Session marker in this chatroom; otherwise the
  * query rejects with `SESSION_NOT_FOUND` or `NOT_A_SESSION_START`. The range
- * starts at the marker row, inclusive, and ends before `endExclusive`, or runs
- * open when `endExclusive` is `null`.
+ * starts at the marker row, inclusive. The backend derives the end from the next
+ * marker, so a caller cannot read past the session or widen it with `null`. A
+ * supplied `endExclusive` may narrow the range but never extend it.
  */
 export const listSessionMessages = query({
   args: {
@@ -174,10 +198,24 @@ export const listSessionMessages = query({
   handler: async (ctx, args) => {
     await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     const marker = await getSessionMarkerOrThrow(ctx, args.chatroomId, args.sessionMarkerId);
+    // The next marker owns the session end. The backend never trusts a wider
+    // caller boundary: a supplied value can only narrow the range, and `null`
+    // cannot open a closed session.
+    const derivedEndExclusive = await findSessionEndExclusive(
+      ctx,
+      args.chatroomId,
+      marker._creationTime
+    );
+    const endExclusive =
+      derivedEndExclusive === null
+        ? args.endExclusive
+        : args.endExclusive === null
+          ? derivedEndExclusive
+          : Math.min(args.endExclusive, derivedEndExclusive);
     return readTimelineBatch(ctx, {
       chatroomId: args.chatroomId,
       startedAt: marker._creationTime,
-      endExclusive: args.endExclusive,
+      endExclusive,
       paginationOpts: args.paginationOpts,
       includeDocumentBodies: args.includeDocumentBodies ?? false,
     });
