@@ -37,7 +37,7 @@ export function ChatroomDashboardLoadingShell() {
             <Skeleton className="h-24 w-full" />
             <Skeleton className="h-12 w-3/4" />
             <div className="mt-auto flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-chatroom-text-muted">
-              <ChatroomLoader size="sm" />
+              <ChatroomLoader size="sm" label="Opening chatroom" />
               <span>Opening chatroom…</span>
             </div>
           </div>

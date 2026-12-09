@@ -16,7 +16,7 @@ describe('ChatroomDashboardLoadingShell', () => {
   it('announces the wait and keeps the activity bar frame', () => {
     render(<ChatroomDashboardLoadingShell />);
 
-    expect(screen.getByRole('status')).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Opening chatroom' })).toBeInTheDocument();
     expect(screen.getByText('Opening chatroom…')).toBeInTheDocument();
     expect(screen.getByTestId('chatroom-loading-activity-bar')).toBeInTheDocument();
   });
