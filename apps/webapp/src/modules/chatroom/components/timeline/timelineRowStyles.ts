@@ -187,9 +187,27 @@ export const TIMELINE_HANDOFF_META_TIME_ROW =
 
 /**
  * Collapsed-row attachment chips. 38px (2.375rem) = 16px bar padding (px-4) + 14px
- * icon + 8px gap-2, so the chips line up with the preview text above them.
+ * icon + 8px gap-2, so the chips line up with the preview text. The cluster heads the row below `sm`;
+ * see TIMELINE_HANDOFF_CHIPS_ROW for the order.
  */
 export const TIMELINE_HANDOFF_CHIPS = 'pl-[2.375rem]';
+
+/**
+ * Collapsed-row body stack. The chip cluster comes first in the DOM, so below `sm` the row reads
+ * chips, then the preview, then the stamp, and the stamp stays the last line of the row.
+ */
+// fallow-ignore-next-line unused-export
+export const TIMELINE_HANDOFF_BODY = 'flex flex-col';
+
+/**
+ * Chip cluster of a collapsed row: document chips, attachment chips, then the file strip.
+ * Below `sm` it heads the row: 8px under the header, 0 below because the bar's `py-2` supplies the gap.
+ * From `sm` it moves after the bar (`sm:order-last`) and keeps its 8px bottom gap.
+ * `empty:hidden` keeps a chip-less row unchanged in height.
+ */
+// fallow-ignore-next-line unused-export
+export const TIMELINE_HANDOFF_CHIPS_ROW =
+  'flex flex-col gap-1.5 pr-4 pb-2 empty:hidden max-sm:pt-2 max-sm:pb-0 sm:order-last';
 
 /** 10px caps label used for plan-level and per-phase section labels. */
 export const TIMELINE_PLAN_LABEL =
