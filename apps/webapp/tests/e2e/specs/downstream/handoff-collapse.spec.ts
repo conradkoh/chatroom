@@ -563,11 +563,20 @@ test.describe('Timeline handoff collapse', { tag: [TAG_DOWNSTREAM] }, () => {
       const timeBox = await readBox(timestamp);
       const agentBox = await readBox(agent);
 
-      // The cluster's top padding starts its content 8px under the header.
-      expect(clusterBox.y).toBeGreaterThanOrEqual(headerBox.y + headerBox.height - 1);
+      // A chip's outer shell (its bordered parent) carries the chip's top and left edge.
+      const docChipShell = fixture.getByTestId('handoff-document-chip').locator('xpath=..');
+      const taskChipShell = cluster
+        .getByRole('button', { name: 'View attached task' })
+        .locator('xpath=..');
+      const docChipBox = await readBox(docChipShell);
+      const taskChipBox = await readBox(taskChipShell);
+      const stripBox = await readBox(cluster.getByTestId('message-file-attachments'));
+
+      // Gaps: the cluster's border box touches the header, and its `max-sm:pt-2` puts the first
+      // chip 8px lower. The bar's `py-2` puts the preview 8px under the cluster.
       expect(Math.abs(clusterBox.y - (headerBox.y + headerBox.height))).toBeLessThanOrEqual(1);
-      // The bar's py-2 starts the preview 8px under the cluster.
-      expect(triggerBox.y).toBeGreaterThanOrEqual(clusterBox.y + clusterBox.height - 1);
+      expect(Math.abs(docChipBox.y - (headerBox.y + headerBox.height) - 8)).toBeLessThanOrEqual(1);
+      expect(Math.abs(triggerBox.y - (clusterBox.y + clusterBox.height))).toBeLessThanOrEqual(1);
       expect(Math.abs(previewBox.y - (clusterBox.y + clusterBox.height) - 8)).toBeLessThanOrEqual(
         1
       );
@@ -578,14 +587,7 @@ test.describe('Timeline handoff collapse', { tag: [TAG_DOWNSTREAM] }, () => {
       expect(agentBox.y).toBeGreaterThanOrEqual(timeBox.y + timeBox.height - 1);
 
       // The 38px indent lines the chips up with the preview text.
-      // A chip's outer shell (its bordered parent) carries its left edge.
-      const docChipShell = fixture.getByTestId('handoff-document-chip').locator('xpath=..');
-      const taskChipShell = cluster
-        .getByRole('button', { name: 'View attached task' })
-        .locator('xpath=..');
-      const docChipBox = await readBox(docChipShell);
-      const taskChipBox = await readBox(taskChipShell);
-      const stripBox = await readBox(cluster.getByTestId('message-file-attachments'));
+      expect(Math.abs(docChipBox.x - clusterBox.x - 38)).toBeLessThanOrEqual(1);
       expect(Math.abs(docChipBox.x - previewBox.x)).toBeLessThanOrEqual(1);
 
       // Order inside the cluster: document chip, task chip, file strip.
@@ -612,11 +614,12 @@ test.describe('Timeline handoff collapse', { tag: [TAG_DOWNSTREAM] }, () => {
     const clusterBox = await readBox(cluster);
     const previewBox = await readBox(preview);
 
-    // Desktop order stays bar then chips.
-    expect(clusterBox.y).toBeGreaterThanOrEqual(triggerBox.y + triggerBox.height - 1);
+    // Desktop order stays bar then chips, and the border boxes touch as before.
+    expect(Math.abs(clusterBox.y - (triggerBox.y + triggerBox.height))).toBeLessThanOrEqual(1);
     // The 38px indent still aligns the chips with the preview text.
     const docChipShell = fixture.getByTestId('handoff-document-chip').locator('xpath=..');
     const docChipBox = await readBox(docChipShell);
+    expect(Math.abs(docChipBox.x - clusterBox.x - 38)).toBeLessThanOrEqual(1);
     expect(Math.abs(docChipBox.x - previewBox.x)).toBeLessThanOrEqual(1);
   });
 

@@ -33,15 +33,6 @@ const NORMAL: Message = {
   _creationTime: CREATION_TIME,
 };
 
-/** Same handoff with one attached task: the attachment chips indent must line up with the preview text. */
-const CHIPS: Message = {
-  ...NORMAL,
-  _id: 'e2e-collapse-chips',
-  attachedTasks: [
-    { _id: 'e2e-attached-task', content: 'Attached task for the chips indent fixture' },
-  ],
-};
-
 /** Render-only legacy file shape: the backend rejects files on a handoff to a non-user target. */
 const CHIPS_FILE = [
   {
@@ -385,15 +376,6 @@ export default function TimelineHandoffCollapseTestPage() {
             </div>
             <div aria-hidden="true" className="h-[480px]" />
           </div>
-        </section>
-
-        <section data-testid="collapse-chips">
-          <TimelineTeamMessage
-            message={CHIPS}
-            chatroomId="e2e-chatroom"
-            handoffDurationMs={252_000}
-            collapsible={isCollapsible(CHIPS)}
-          />
         </section>
 
         <section data-testid="collapse-chips-stack">
