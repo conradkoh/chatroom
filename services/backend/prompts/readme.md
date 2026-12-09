@@ -78,7 +78,7 @@ These files render bytes that change with the caller, so they are not independen
 
 ## Runtime template reads
 
-`services/backend/convex/prompts/templates.ts` serves the five CLI templates at runtime. It calls the existing pure renderers in `cli/handoff/`, `cli/handoff-templates/`, `cli/document/`, `cli/plan/`, and `cli/grounding/`. It adds no template text and no second registry. The published CLI keeps a bundled copy as the offline fallback.
+`services/backend/convex/prompts/templates.ts` serves the CLI templates at runtime. It calls the existing pure renderers in `cli/handoff/`, `cli/handoff-templates/`, `cli/document/`, `cli/plan/`, `cli/grounding/`, `cli/init/`, and `cli/get-next-task/`. The `cli/init/` renderer is also the `chatroom init` bundled fallback. It adds no template text and no second registry. The published CLI keeps a bundled copy as the offline fallback.
 
 ## Legacy scope
 

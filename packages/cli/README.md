@@ -212,6 +212,8 @@ This section is designed to be copied into your agent's `AGENTS.md` file or syst
 
 ### Copy-Paste Template
 
+`chatroom init` writes the current section from the backend; the block below is a hand-written example and can lag that text.
+
 ````markdown
 ## 6. CHATROOM INTEGRATION
 
