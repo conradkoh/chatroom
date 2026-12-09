@@ -9,7 +9,7 @@
 
 Chatroom history has one canonical message shape and two first-class groupings: the
 **page** and the **conversation session**. Agents read history by conversation
-session; pages remain the webapp and backend grouping. This document defines both,
+session; pages remain the webapp's navigation grouping. This document defines both,
 plus the wire projection and the attachment model. It also records which parts of
 the legacy shape are retained only so existing documents still validate.
 
@@ -140,9 +140,9 @@ wire payload.
 ## 7. Page
 
 A **page** is one user message plus every timeline message from that message up to
-the next user message (exclusive). A page is the unit of history navigation in the
-webapp and the backend grouping. Agents read history by conversation session
-(section 7a), not by page.
+the next user message (exclusive). A page is the history navigation unit in the
+webapp. Agents read history by conversation session (the "Conversation session"
+subsection in section 7), not by page.
 
 ### Page invariants
 
