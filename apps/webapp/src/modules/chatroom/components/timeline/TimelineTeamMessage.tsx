@@ -319,12 +319,12 @@ const TimelineTeamMessageContent = memo(function TimelineTeamMessageContent({
         </>
       ) : (
         <div className={cn('px-4 py-3', TIMELINE_MESSAGE_BODY)}>
+          <TimelineTeamMessageBody message={message} />
           <HandoffDocumentChipsForMessage
             message={message}
             chatroomId={chatroomId}
-            className="mb-2"
+            className="mt-2"
           />
-          <TimelineTeamMessageBody message={message} />
           <div className="mt-2 empty:hidden">
             <MessageAttachmentChips message={message} />
           </div>

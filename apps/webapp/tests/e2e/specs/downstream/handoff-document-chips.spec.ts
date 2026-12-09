@@ -99,7 +99,7 @@ async function seed(page: Page): Promise<Seed> {
   });
 
   // The entry-agent handoff cites the document in `## Document ids`, so the chip row
-  // must render above the eager body.
+  // must render below the eager body and above the footer.
   const cited = await client.mutation(api.messages.handoff, {
     sessionId,
     chatroomId,
@@ -148,7 +148,7 @@ test.describe('Handoff document chips', { tag: [TAG_DOWNSTREAM] }, () => {
   });
 
   test(
-    'shows a cited document above the handoff content and opens it at the cited version',
+    'shows a cited document below the handoff content and opens it at the cited version',
     { tag: [TAG_MAIN] },
     async ({ authenticatedPage: page }) => {
       const { chatroomId, documentId } = await seed(page);
@@ -167,9 +167,12 @@ test.describe('Handoff document chips', { tag: [TAG_DOWNSTREAM] }, () => {
 
       const chipBox = await chip.boundingBox();
       const bodyBox = await row.locator('.prose').first().boundingBox();
+      const footerBox = await row.getByTestId('timeline-message-footer').boundingBox();
       expect(chipBox, 'the chip should have a measurable box').not.toBeNull();
       expect(bodyBox, 'the handoff body should have a measurable box').not.toBeNull();
-      expect(chipBox!.y).toBeLessThan(bodyBox!.y);
+      expect(footerBox, 'the handoff footer should have a measurable box').not.toBeNull();
+      expect(chipBox!.y).toBeGreaterThanOrEqual(bodyBox!.y + bodyBox!.height);
+      expect(chipBox!.y + chipBox!.height).toBeLessThanOrEqual(footerBox!.y);
 
       await page.setViewportSize({ width: 390, height: 844 });
       expect(

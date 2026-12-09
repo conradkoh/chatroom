@@ -18,7 +18,7 @@ export interface HandoffDocumentChipsProps {
 }
 
 /**
- * The cited-document chips of one handoff, above its content.
+ * The cited-document chips of one handoff, below its content.
  *
  * A parent that uses `empty:hidden` depends on the `null` return: an empty wrapper would
  * add a gap where no citation list exists.
