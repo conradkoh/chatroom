@@ -11,7 +11,11 @@
 
 import * as nodePath from 'node:path';
 
-import { startsPage, type PageRef } from '@workspace/backend/src/domain/entities/conversation-page';
+import {
+  isNewSessionMarker,
+  startsPage,
+  type PageRef,
+} from '@workspace/backend/src/domain/entities/conversation-page';
 import type { Message } from '@workspace/backend/src/domain/entities/message';
 import { serializeMessage } from '@workspace/backend/src/domain/usecase/message/serialize-message';
 import { Effect, Layer } from 'effect';
@@ -166,7 +170,7 @@ function fetchWindowPages(
             message,
             pageId: page.pageId,
             // The marker belongs to the message, not to its page position.
-            startsNewSession: message.startInNewSession === true,
+            startsNewSession: isNewSessionMarker(message),
           });
           messageCount += 1;
         }

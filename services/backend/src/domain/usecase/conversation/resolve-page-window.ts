@@ -3,6 +3,7 @@ import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { QueryCtx } from '../../../../convex/_generated/server';
 import {
+  isNewSessionMarker,
   PAGE_PREVIEW_MAX_CHARS,
   PAGE_START_SENDER_ROLE,
   PAGE_START_TYPE,
@@ -102,7 +103,7 @@ function toPageRefs(
       startedAt: start._creationTime,
       endExclusive: next ? next._creationTime : chainBoundary,
       contentPreview: start.content.slice(0, PAGE_PREVIEW_MAX_CHARS),
-      ...(includeMarkers ? { startsNewSession: start.startInNewSession === true } : {}),
+      ...(includeMarkers ? { startsNewSession: isNewSessionMarker(start) } : {}),
     };
   });
 }
@@ -120,14 +121,14 @@ function timeAt(rows: Doc<'chatroom_messages'>[], index: number): number | null 
  * span provide `prevPageId`/`nextPageId` and the boundary that ends the last
  * page in the chain.
  */
-async function buildPageWindow(
+function buildPageWindow(
   selected: Doc<'chatroom_messages'>,
   older: Doc<'chatroom_messages'>[],
   newer: Doc<'chatroom_messages'>[],
   before: number,
   after: number,
   includeNewSessionMarkers: boolean
-): Promise<PageWindow> {
+): PageWindow {
   const chain = [...older.slice(0, before).reverse(), selected, ...newer.slice(0, after)];
   return {
     pages: toPageRefs(chain, timeAt(newer, after), includeNewSessionMarkers),
@@ -182,7 +183,7 @@ export async function resolvePageWindow(
     readStarts(ctx, chatroomId, { op: 'gt', time: selected._creationTime }, 'asc', after + 1),
   ]);
 
-  return await buildPageWindow(
+  return buildPageWindow(
     selected,
     older,
     newer,
