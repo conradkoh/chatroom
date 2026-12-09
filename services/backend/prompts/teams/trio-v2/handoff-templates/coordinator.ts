@@ -104,7 +104,7 @@ ${getFileReferenceGuidanceComment()}
 <commit, branch, push, and PR expectations from the user; or \`None stated.\`>
 
 ## History pointers
-<message ids or a \`--page-id\` Prime must download (page ids come from \`${cliCommand(exampleCli, 'messages', 'pages')}\`); or \`None.\`>
+<message ids or a session id Prime must download (session ids come from \`${cliCommand(exampleCli, 'messages', 'sessions')}\`); or \`None.\`>
 \`\`\``;
 }
 
@@ -139,7 +139,7 @@ ${getDocumentPrecedenceLine(exampleCli)}
 <the local checks Refine must run; or \`Run the checks the change range already names.\`>
 
 ## History pointers
-<message ids or a \`--page-id\` Refine must download; or \`None.\`>
+<message ids or a session id Refine must download; or \`None.\`>
 \`\`\``;
 }
 
