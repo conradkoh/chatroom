@@ -7,10 +7,10 @@
  */
 
 import { getCliInvocation } from '@workspace/backend/prompts/cli/command-surface.js';
-import { getNextTaskGuidance, getNextTaskReminder } from '@workspace/backend/prompts/cli/index.js';
 import { Effect, Layer } from 'effect';
 
 import { GetNextTaskSessionService } from './get-next-task-session-service.js';
+import { resolveGetNextTaskCopy } from './resolve-copy.js';
 import { GetNextTaskSession } from './session.js';
 import { api, type Id } from '../../api.js';
 import { getOtherSessionUrls, getSessionId } from '../../infrastructure/auth/storage.js';
@@ -26,6 +26,10 @@ import {
   SessionService,
   SessionServiceLive,
 } from '../../infrastructure/services/index.js';
+import {
+  createConvexTemplateBackend,
+  type CliTemplateBackend,
+} from '../../infrastructure/templates/index.js';
 import {
   formatAuthError,
   formatConnectivityError,
@@ -46,6 +50,11 @@ export { GetNextTaskSessionService } from './get-next-task-session-service.js';
 interface GetNextTaskOptions {
   role: string;
   silent?: boolean | undefined;
+}
+
+/** Runtime template dependency. Tests substitute the port; production uses Convex. */
+export interface GetNextTaskDeps {
+  templates?: CliTemplateBackend | undefined;
 }
 
 // ─── Domain errors ─────────────────────────────────────────────────────────
@@ -90,7 +99,8 @@ async function buildDefaultLayer(): Promise<
 // fallow-ignore-next-line unused-export complexity
 export const getNextTaskEffect = (
   chatroomId: string,
-  options: GetNextTaskOptions
+  options: GetNextTaskOptions,
+  deps: GetNextTaskDeps = {}
 ): Effect.Effect<
   void,
   GetNextTaskError,
@@ -231,6 +241,12 @@ export const getNextTaskEffect = (
       .pipe(Effect.catch(() => Effect.succeed(null as InitPromptResult)));
 
     if (initPromptResult?.prompt) {
+      // Advisory copy only: resolve it inside the print branch so a silent or
+      // failed init makes no extra call.
+      const copy = yield* Effect.promise(() =>
+        resolveGetNextTaskCopy(deps.templates ?? createConvexTemplateBackend())
+      );
+
       yield* Effect.sync(() => {
         const connectedTime = new Date().toISOString().replace('T', ' ').substring(0, 19);
         console.log(
@@ -239,7 +255,7 @@ export const getNextTaskEffect = (
         console.log(
           `💡 Session active (Level A). Each blocking get-next-task resolves with one chatroom task (Level B) when a message is ready; handoff completes Level B and the session continues with get-next-task.\n`
         );
-        console.log(`⚠️ IMPORTANT: ${getNextTaskReminder()}\n`);
+        console.log(`⚠️ IMPORTANT: ${copy.reminder}\n`);
 
         if (!initPromptResult.hasSystemPromptControl) {
           console.log('<!-- REFERENCE: Agent Initialization');
@@ -248,7 +264,7 @@ export const getNextTaskEffect = (
           console.log('📋 AGENT INITIALIZATION PROMPT');
           console.log('═'.repeat(50));
           console.log('');
-          console.log(getNextTaskGuidance());
+          console.log(copy.guidance);
           console.log('');
           console.log('═'.repeat(50));
           console.log('');
@@ -348,11 +364,15 @@ function handleGetNextTaskError(err: GetNextTaskError): Effect.Effect<void> {
  * Handles all pre-flight validation (auth, chatroom access, participant join,
  * init prompt) and then delegates to `GetNextTaskSession.start()`.
  */
-export async function getNextTask(chatroomId: string, options: GetNextTaskOptions): Promise<void> {
+export async function getNextTask(
+  chatroomId: string,
+  options: GetNextTaskOptions,
+  deps: GetNextTaskDeps = {}
+): Promise<void> {
   const layer = await buildDefaultLayer();
 
   await Effect.runPromise(
-    getNextTaskEffect(chatroomId, options).pipe(
+    getNextTaskEffect(chatroomId, options, deps).pipe(
       Effect.catch((err) => handleGetNextTaskError(err)),
       Effect.provide(layer)
     )
