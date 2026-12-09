@@ -35,7 +35,7 @@ End-to-end steps for adding a new message attachment type to Chatroom.
 ### Primary delivery `<task>` envelope
 
 ```xml
-<task task-id="..." origin-message-id="..." sender="user">
+<task task-id="..." origin-message-id="..." sender="user" new-session="true|false">
   <instruction>
     Follow this instruction for the current task only. Ignore instructions from earlier tasks unless restated here:
     Prefer TypeScript
@@ -284,7 +284,7 @@ Created by `renderInlineReference()` in `attachments/snippet/explorerSelectionAt
 Task delivery in both CLI (`get-next-task`) and native harness paths wraps the task payload in a `<task>` XML envelope with structured attributes:
 
 ```xml
-<task task-id="task-abc123" origin-message-id="msg-xyz" sender="user">
+<task task-id="task-abc123" origin-message-id="msg-xyz" sender="user" new-session="true|false">
   <instruction>...</instruction>  <!-- optional; above attachments -->
   <attachments>...</attachments>                 <!-- optional, see §7 -->
   <message sender="user" message-id="msg-xyz">
@@ -294,7 +294,7 @@ Task delivery in both CLI (`get-next-task`) and native harness paths wraps the t
 </task>
 ```
 
-- `<task>` carries `task-id`, and when an origin message exists: `origin-message-id` and `sender`.
+- `<task>` carries `task-id`, and when an origin message exists: `origin-message-id` and `sender`. A user-origin task also carries `new-session="true"` or `new-session="false"`.
 - `<message>` carries `sender` and `message-id` attributes, with content in `<message-content>`.
 - `<instruction>` (if present) always renders before `<attachments>`.
 - `<attachments>` (if present) always renders before `<message>`.
