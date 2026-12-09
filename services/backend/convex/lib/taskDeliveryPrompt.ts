@@ -272,7 +272,7 @@ function requireTaskInChatroom(
   if (task.chatroomId !== chatroomId) {
     throw new ConvexError({
       code: 'INVALID_TASK',
-      message: 'Invalid task reference: task belongs to a different chatroom.',
+      message: 'Invalid task reference: task belongs to different chatroom.',
     });
   }
 }
@@ -285,7 +285,7 @@ function requireMessageInChatroom(
   if (message && message.chatroomId !== chatroomId) {
     throw new ConvexError({
       code: 'INVALID_MESSAGE',
-      message: 'Invalid message reference: message belongs to a different chatroom.',
+      message: 'Invalid message reference: message belongs to different chatroom.',
     });
   }
 }
