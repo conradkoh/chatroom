@@ -212,7 +212,7 @@ describe('Solo Team > Solo > System Prompt', () => {
       - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="000000000000010002chatroom_rooms" --role="solo"\`
       - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="000000000000010002chatroom_rooms" --role="solo"\`
 
-      **History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+      **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="000000000000010002chatroom_rooms" --role="solo"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="solo"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
       ## Two-Level Model: Session vs Chatroom Task
 
@@ -445,7 +445,7 @@ describe('Solo Team > Solo > System Prompt', () => {
       - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="000000000000010002chatroom_rooms" --role="solo"\`
       - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="000000000000010002chatroom_rooms" --role="solo"\`
 
-      **History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+      **History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="000000000000010002chatroom_rooms" --role="solo"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="000000000000010002chatroom_rooms" --role="solo"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
       ### Next
 

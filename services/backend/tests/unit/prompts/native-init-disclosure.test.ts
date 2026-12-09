@@ -62,14 +62,15 @@ const CONVEX_URL = 'http://127.0.0.1:3210';
  * (~43 characters).
  *
  * Measured on 2026-12-09 after the New Session marker prompt change: this
- * prompt renders at 25,743 characters through the same `composeNativeSystemPrompt`
+ * prompt renders at 25,945 characters through the same `composeNativeSystemPrompt`
  * call the length test below uses (duo/planner, `cursor-sdk`,
- * `TEAM_CONFIGS.duo`). The shared reference commands drop the latest-page framing
- * and the history-retrieval sentence stops inlining one command, so the measured
- * value fell from the earlier 26,416. The marker text lands in role guidance, not
- * in this init. The fixed margin leaves 163 characters spare.
+ * `TEAM_CONFIGS.duo`). The shared reference commands drop the latest-page framing,
+ * and the history-retrieval sentence now inlines both resolved CLI commands
+ * instead of bare command names (~202 characters), so the measured value rose
+ * from the earlier 25,743. The marker text lands in role guidance, not in this
+ * init. The fixed margin leaves 163 characters spare.
  */
-const NATIVE_DUO_PLANNER_INIT_MEASURED_LENGTH = 25743;
+const NATIVE_DUO_PLANNER_INIT_MEASURED_LENGTH = 25945;
 const NATIVE_DUO_PLANNER_INIT_MARGIN = 163;
 const NATIVE_DUO_PLANNER_INIT_MAX_LENGTH =
   NATIVE_DUO_PLANNER_INIT_MEASURED_LENGTH + NATIVE_DUO_PLANNER_INIT_MARGIN;

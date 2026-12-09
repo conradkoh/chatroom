@@ -105,7 +105,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="architect"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="architect"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="architect"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="architect"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Two-Level Model: Session vs Chatroom Task
 
@@ -274,7 +274,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="architect"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="architect"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="architect"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="architect"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ### Next
 
@@ -336,7 +336,7 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="architect"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="architect"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="architect"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="architect"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -510,7 +510,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="architect"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="architect"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="architect"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="architect"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -599,7 +599,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="architect"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="architect"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="architect"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="architect"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
 `;
 
 exports[`duo role prompts (characterisation) > builder init prompt (cli) 1`] = `
@@ -707,7 +707,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="builder"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="builder"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="builder"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="builder"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Two-Level Model: Session vs Chatroom Task
 
@@ -898,7 +898,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="builder"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="builder"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="builder"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="builder"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ### Next
 
@@ -960,7 +960,7 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="builder"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="builder"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="builder"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="builder"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -1150,7 +1150,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="builder"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="builder"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="builder"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="builder"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -1261,7 +1261,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="builder"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="builder"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="builder"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="builder"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
 `;
 
 exports[`duo role prompts (characterisation) > coordinator init prompt (cli) 1`] = `
@@ -1369,7 +1369,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="coordinator"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="coordinator"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="coordinator"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="coordinator"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Two-Level Model: Session vs Chatroom Task
 
@@ -1503,7 +1503,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="coordinator"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="coordinator"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="coordinator"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="coordinator"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ### Next
 
@@ -1565,7 +1565,7 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="coordinator"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="coordinator"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="coordinator"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="coordinator"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -1704,7 +1704,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="coordinator"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="coordinator"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="coordinator"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="coordinator"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -1758,7 +1758,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="coordinator"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="coordinator"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="coordinator"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="coordinator"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
 `;
 
 exports[`duo role prompts (characterisation) > designer init prompt (cli) 1`] = `
@@ -1866,7 +1866,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="designer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="designer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="designer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="designer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Two-Level Model: Session vs Chatroom Task
 
@@ -1998,7 +1998,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="designer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="designer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="designer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="designer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ### Next
 
@@ -2060,7 +2060,7 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="designer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="designer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="designer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="designer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -2197,7 +2197,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="designer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="designer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="designer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="designer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -2249,7 +2249,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="designer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="designer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="designer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="designer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
 `;
 
 exports[`duo role prompts (characterisation) > enhancer init prompt (cli) 1`] = `
@@ -2357,7 +2357,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="enhancer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="enhancer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="enhancer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="enhancer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Two-Level Model: Session vs Chatroom Task
 
@@ -2489,7 +2489,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="enhancer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="enhancer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="enhancer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="enhancer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ### Next
 
@@ -2551,7 +2551,7 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="enhancer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="enhancer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="enhancer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="enhancer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -2688,7 +2688,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="enhancer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="enhancer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="enhancer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="enhancer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -2740,7 +2740,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="enhancer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="enhancer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="enhancer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="enhancer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
 `;
 
 exports[`duo role prompts (characterisation) > game-asset-designer init prompt (cli) 1`] = `
@@ -2848,7 +2848,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="game-asset-designer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="game-asset-designer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="game-asset-designer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="game-asset-designer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Two-Level Model: Session vs Chatroom Task
 
@@ -3057,7 +3057,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="game-asset-designer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="game-asset-designer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="game-asset-designer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="game-asset-designer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ### Next
 
@@ -3119,7 +3119,7 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="game-asset-designer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="game-asset-designer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="game-asset-designer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="game-asset-designer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -3333,7 +3333,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="game-asset-designer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="game-asset-designer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="game-asset-designer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="game-asset-designer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -3462,7 +3462,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="game-asset-designer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="game-asset-designer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="game-asset-designer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="game-asset-designer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
 `;
 
 exports[`duo role prompts (characterisation) > legacy-role init prompt (cli) 1`] = `
@@ -3570,7 +3570,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="legacy-role"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="legacy-role"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="legacy-role"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="legacy-role"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Two-Level Model: Session vs Chatroom Task
 
@@ -3702,7 +3702,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="legacy-role"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="legacy-role"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="legacy-role"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="legacy-role"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ### Next
 
@@ -3764,7 +3764,7 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="legacy-role"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="legacy-role"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="legacy-role"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="legacy-role"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -3901,7 +3901,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="legacy-role"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="legacy-role"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="legacy-role"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="legacy-role"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -3953,7 +3953,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="legacy-role"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="legacy-role"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="legacy-role"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="legacy-role"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
 `;
 
 exports[`duo role prompts (characterisation) > planner init prompt (cli) 1`] = `
@@ -4061,7 +4061,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="planner"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="planner"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="planner"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="planner"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Two-Level Model: Session vs Chatroom Task
 
@@ -4361,7 +4361,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="planner"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="planner"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="planner"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="planner"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ### Next
 
@@ -4423,7 +4423,7 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="planner"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="planner"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="planner"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="planner"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -4710,7 +4710,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="planner"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="planner"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="planner"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="planner"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -4930,7 +4930,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="planner"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="planner"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="planner"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="planner"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
 `;
 
 exports[`duo role prompts (characterisation) > product-manager init prompt (cli) 1`] = `
@@ -5038,7 +5038,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="product-manager"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="product-manager"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="product-manager"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="product-manager"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Two-Level Model: Session vs Chatroom Task
 
@@ -5203,7 +5203,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="product-manager"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="product-manager"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="product-manager"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="product-manager"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ### Next
 
@@ -5265,7 +5265,7 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="product-manager"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="product-manager"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="product-manager"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="product-manager"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -5435,7 +5435,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="product-manager"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="product-manager"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="product-manager"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="product-manager"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -5520,7 +5520,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="product-manager"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="product-manager"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="product-manager"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="product-manager"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
 `;
 
 exports[`duo role prompts (characterisation) > prompt-engineer init prompt (cli) 1`] = `
@@ -5628,7 +5628,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="prompt-engineer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="prompt-engineer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="prompt-engineer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="prompt-engineer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Two-Level Model: Session vs Chatroom Task
 
@@ -5795,7 +5795,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="prompt-engineer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="prompt-engineer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="prompt-engineer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="prompt-engineer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ### Next
 
@@ -5857,7 +5857,7 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="prompt-engineer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="prompt-engineer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="prompt-engineer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="prompt-engineer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -6029,7 +6029,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="prompt-engineer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="prompt-engineer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="prompt-engineer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="prompt-engineer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -6116,7 +6116,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="prompt-engineer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="prompt-engineer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="prompt-engineer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="prompt-engineer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
 `;
 
 exports[`duo role prompts (characterisation) > researcher init prompt (cli) 1`] = `
@@ -6224,7 +6224,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="researcher"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="researcher"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="researcher"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="researcher"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Two-Level Model: Session vs Chatroom Task
 
@@ -6387,7 +6387,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="researcher"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="researcher"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="researcher"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="researcher"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ### Next
 
@@ -6449,7 +6449,7 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="researcher"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="researcher"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="researcher"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="researcher"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -6617,7 +6617,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="researcher"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="researcher"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="researcher"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="researcher"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -6700,7 +6700,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="researcher"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="researcher"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="researcher"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="researcher"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
 `;
 
 exports[`duo role prompts (characterisation) > reviewer init prompt (cli) 1`] = `
@@ -6808,7 +6808,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="reviewer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="reviewer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="reviewer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="reviewer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Two-Level Model: Session vs Chatroom Task
 
@@ -6977,7 +6977,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="reviewer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="reviewer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="reviewer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="reviewer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ### Next
 
@@ -7039,7 +7039,7 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="reviewer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="reviewer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="reviewer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="reviewer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -7213,7 +7213,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="reviewer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="reviewer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="reviewer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="reviewer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -7302,7 +7302,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="reviewer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="reviewer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="reviewer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="reviewer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
 `;
 
 exports[`duo role prompts (characterisation) > solo init prompt (cli) 1`] = `
@@ -7410,7 +7410,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="solo"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="solo"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="solo"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="solo"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Two-Level Model: Session vs Chatroom Task
 
@@ -7643,7 +7643,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="solo"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="solo"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="solo"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="solo"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ### Next
 
@@ -7705,7 +7705,7 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="solo"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="solo"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="solo"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="solo"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -7929,7 +7929,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="solo"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="solo"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="solo"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="solo"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -8082,7 +8082,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="solo"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="solo"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="solo"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="solo"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
 `;
 
 exports[`duo role prompts (characterisation) > specifier init prompt (cli) 1`] = `
@@ -8190,7 +8190,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="specifier"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="specifier"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="specifier"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="specifier"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Two-Level Model: Session vs Chatroom Task
 
@@ -8324,7 +8324,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="specifier"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="specifier"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="specifier"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="specifier"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ### Next
 
@@ -8386,7 +8386,7 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="specifier"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="specifier"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="specifier"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="specifier"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -8525,7 +8525,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="specifier"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="specifier"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="specifier"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="specifier"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -8579,7 +8579,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="specifier"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="specifier"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="specifier"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="specifier"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
 `;
 
 exports[`duo role prompts (characterisation) > tester init prompt (cli) 1`] = `
@@ -8687,7 +8687,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="tester"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="tester"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="tester"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="tester"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Two-Level Model: Session vs Chatroom Task
 
@@ -8819,7 +8819,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="tester"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="tester"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="tester"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="tester"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ### Next
 
@@ -8881,7 +8881,7 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="tester"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="tester"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="tester"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="tester"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -9018,7 +9018,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="tester"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="tester"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="tester"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="tester"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -9070,7 +9070,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="tester"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="tester"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="tester"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="tester"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
 `;
 
 exports[`duo role prompts (characterisation) > triage init prompt (cli) 1`] = `
@@ -9178,7 +9178,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="triage"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="triage"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="triage"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="triage"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Two-Level Model: Session vs Chatroom Task
 
@@ -9339,7 +9339,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="triage"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="triage"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="triage"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="triage"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ### Next
 
@@ -9401,7 +9401,7 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="triage"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="triage"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="triage"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="triage"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -9567,7 +9567,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="triage"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="triage"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="triage"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="triage"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -9648,7 +9648,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="triage"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="triage"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="triage"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="triage"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
 `;
 
 exports[`duo role prompts (characterisation) > uiux-engineer init prompt (cli) 1`] = `
@@ -9756,7 +9756,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="uiux-engineer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="uiux-engineer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="uiux-engineer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="uiux-engineer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Two-Level Model: Session vs Chatroom Task
 
@@ -9922,7 +9922,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="uiux-engineer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="uiux-engineer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="uiux-engineer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="uiux-engineer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ### Next
 
@@ -9984,7 +9984,7 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="uiux-engineer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="uiux-engineer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="uiux-engineer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="uiux-engineer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -10155,7 +10155,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="uiux-engineer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="uiux-engineer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="uiux-engineer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="uiux-engineer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -10241,7 +10241,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="uiux-engineer"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="uiux-engineer"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="uiux-engineer"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="uiux-engineer"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
 `;
 
 exports[`duo role prompts (characterisation) > verifier init prompt (cli) 1`] = `
@@ -10349,7 +10349,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="verifier"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="verifier"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="verifier"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="verifier"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Two-Level Model: Session vs Chatroom Task
 
@@ -10447,7 +10447,7 @@ Completing a **chatroom task** does NOT end your **session**. After every handof
 - **When you need to give the user an interim update and you still have work left on your current task** → Run \`chatroom notify-user\`. It posts a notice to the user and does not complete, reassign, or transition your task. Run it before you run \`handoff\`; after \`handoff\` it fails with \`NO_ACTIVE_TASK\`.
 
 1. Read the injected verification request: round, deliverable type (code, docs, review, research, asset), delivery report citations, user message id, and Log message ids. It also lists requested test runs, claimed outcome, evidence pointers, and known gaps. The claimed outcome is a claim to be checked, never evidence.
-2. Recover the objective from the logs. Read the user message id under \`## User message id\`. Run \`chatroom messages pages --chatroom-id="<chatroom-id>" --role="verifier"\` and find the row with that id. When the row has \`[new-session]\`, read that message and anything it cites. When it does not, find the most recent \`[new-session]\` row above it. Read from that page to the user message, inclusive. Recover the objective from that span. Download the latest page with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier"\` and add \`--before=<n>\` until the range starts at the marker page. If the download is truncated, raise \`--max-messages\` and download again. If a message id under Log message ids falls outside the range, download its page with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier" --page-id=<page-id>\`. If the user message id is not in the pages list, download from that id with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier" --page-id=<page-id>\` and report the mismatch. Name the marker id and the prior user messages you used in \`## Objective\`. Record the range you read and any gap in \`## Scope and limits\`. Do not mark a requirement \`unverified\` because its message is outside the latest page.
+2. Recover the objective from the logs. Read the user message id under \`## User message id\`. Run \`chatroom messages pages --chatroom-id="<chatroom-id>" --role="verifier"\` and find the row with that id. When the row has \`[new-session]\`, read that message and anything it cites. When it does not, find the most recent \`[new-session]\` row above it. When no \`[new-session]\` row exists, start at the first page and write \`marker: none\`. Read from that page to the user message, inclusive. Recover the objective from that span. Download the latest page with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier"\` and add \`--before=<n>\` until the range starts at the marker page, or at the first page when there is no marker. If the download is truncated, raise \`--max-messages\` and download again. If a message id under Log message ids falls outside the range, download its page with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier" --page-id=<page-id>\`. If the user message id is not in the pages list, download from that id with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier" --page-id=<page-id>\` and report the range you read. Name the marker id, or \`marker: none\`, and the prior user messages you used in \`## Objective\`. Record the range you read and any gap in \`## Scope and limits\`. Do not mark a requirement \`unverified\` because its message is outside the latest page.
 2a. Requested test runs: check whether the user's last message (or prior user messages for this objective) explicitly asks for tests. If it does, run exactly those commands from the repository root. Record the command and exit result, and count the output as evidence. Run no test the user did not ask for. If the request is absent, run nothing.
 3. Read every message listed under the request's Log message ids from the downloaded range, and confirm each one is present. If a listed id is missing, the log is incomplete: download again from that id, then name any id still missing under Scope and limits. A claim that rests only on a missing message is \`unverified\`, never \`met\`.
 4. Decompose the objective into numbered requirements R1..Rn. Split compound requests and ignore anything the user did not actually ask for.
@@ -10547,7 +10547,7 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="verifier"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="verifier"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="verifier"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="verifier"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ### Next
 
@@ -10609,7 +10609,7 @@ Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom skill list --chatroom-i
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="verifier"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="verifier"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="verifier"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="verifier"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -10627,7 +10627,7 @@ You are the verifier. Your main job is to check the coding work: whether the use
 - **When you need to give the user an interim update and you still have work left on your current task** → Run \`chatroom notify-user\`. It posts a notice to the user and does not complete, reassign, or transition your task. Run it before you run \`handoff\`; after \`handoff\` it fails with \`NO_ACTIVE_TASK\`.
 
 1. Read the injected verification request: round, deliverable type (code, docs, review, research, asset), delivery report citations, user message id, and Log message ids. It also lists requested test runs, claimed outcome, evidence pointers, and known gaps. The claimed outcome is a claim to be checked, never evidence.
-2. Recover the objective from the logs. Read the user message id under \`## User message id\`. Run \`chatroom messages pages --chatroom-id="<chatroom-id>" --role="verifier"\` and find the row with that id. When the row has \`[new-session]\`, read that message and anything it cites. When it does not, find the most recent \`[new-session]\` row above it. Read from that page to the user message, inclusive. Recover the objective from that span. Download the latest page with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier"\` and add \`--before=<n>\` until the range starts at the marker page. If the download is truncated, raise \`--max-messages\` and download again. If a message id under Log message ids falls outside the range, download its page with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier" --page-id=<page-id>\`. If the user message id is not in the pages list, download from that id with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier" --page-id=<page-id>\` and report the mismatch. Name the marker id and the prior user messages you used in \`## Objective\`. Record the range you read and any gap in \`## Scope and limits\`. Do not mark a requirement \`unverified\` because its message is outside the latest page.
+2. Recover the objective from the logs. Read the user message id under \`## User message id\`. Run \`chatroom messages pages --chatroom-id="<chatroom-id>" --role="verifier"\` and find the row with that id. When the row has \`[new-session]\`, read that message and anything it cites. When it does not, find the most recent \`[new-session]\` row above it. When no \`[new-session]\` row exists, start at the first page and write \`marker: none\`. Read from that page to the user message, inclusive. Recover the objective from that span. Download the latest page with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier"\` and add \`--before=<n>\` until the range starts at the marker page, or at the first page when there is no marker. If the download is truncated, raise \`--max-messages\` and download again. If a message id under Log message ids falls outside the range, download its page with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier" --page-id=<page-id>\`. If the user message id is not in the pages list, download from that id with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier" --page-id=<page-id>\` and report the range you read. Name the marker id, or \`marker: none\`, and the prior user messages you used in \`## Objective\`. Record the range you read and any gap in \`## Scope and limits\`. Do not mark a requirement \`unverified\` because its message is outside the latest page.
 2a. Requested test runs: check whether the user's last message (or prior user messages for this objective) explicitly asks for tests. If it does, run exactly those commands from the repository root. Record the command and exit result, and count the output as evidence. Run no test the user did not ask for. If the request is absent, run nothing.
 3. Read every message listed under the request's Log message ids from the downloaded range, and confirm each one is present. If a listed id is missing, the log is incomplete: download again from that id, then name any id still missing under Scope and limits. A claim that rests only on a missing message is \`unverified\`, never \`met\`.
 4. Decompose the objective into numbered requirements R1..Rn. Split compound requests and ignore anything the user did not actually ask for.
@@ -10812,7 +10812,7 @@ rg "pattern" "<printed-path>/"
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="verifier"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="verifier"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="verifier"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="verifier"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.
 
 ## Writing standard
 
@@ -10830,7 +10830,7 @@ Completing a **chatroom task** does NOT end your **session**. After every handof
 - **When you need to give the user an interim update and you still have work left on your current task** → Run \`chatroom notify-user\`. It posts a notice to the user and does not complete, reassign, or transition your task. Run it before you run \`handoff\`; after \`handoff\` it fails with \`NO_ACTIVE_TASK\`.
 
 1. Read the injected verification request: round, deliverable type (code, docs, review, research, asset), delivery report citations, user message id, and Log message ids. It also lists requested test runs, claimed outcome, evidence pointers, and known gaps. The claimed outcome is a claim to be checked, never evidence.
-2. Recover the objective from the logs. Read the user message id under \`## User message id\`. Run \`chatroom messages pages --chatroom-id="<chatroom-id>" --role="verifier"\` and find the row with that id. When the row has \`[new-session]\`, read that message and anything it cites. When it does not, find the most recent \`[new-session]\` row above it. Read from that page to the user message, inclusive. Recover the objective from that span. Download the latest page with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier"\` and add \`--before=<n>\` until the range starts at the marker page. If the download is truncated, raise \`--max-messages\` and download again. If a message id under Log message ids falls outside the range, download its page with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier" --page-id=<page-id>\`. If the user message id is not in the pages list, download from that id with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier" --page-id=<page-id>\` and report the mismatch. Name the marker id and the prior user messages you used in \`## Objective\`. Record the range you read and any gap in \`## Scope and limits\`. Do not mark a requirement \`unverified\` because its message is outside the latest page.
+2. Recover the objective from the logs. Read the user message id under \`## User message id\`. Run \`chatroom messages pages --chatroom-id="<chatroom-id>" --role="verifier"\` and find the row with that id. When the row has \`[new-session]\`, read that message and anything it cites. When it does not, find the most recent \`[new-session]\` row above it. When no \`[new-session]\` row exists, start at the first page and write \`marker: none\`. Read from that page to the user message, inclusive. Recover the objective from that span. Download the latest page with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier"\` and add \`--before=<n>\` until the range starts at the marker page, or at the first page when there is no marker. If the download is truncated, raise \`--max-messages\` and download again. If a message id under Log message ids falls outside the range, download its page with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier" --page-id=<page-id>\`. If the user message id is not in the pages list, download from that id with \`chatroom messages download --chatroom-id="<chatroom-id>" --role="verifier" --page-id=<page-id>\` and report the range you read. Name the marker id, or \`marker: none\`, and the prior user messages you used in \`## Objective\`. Record the range you read and any gap in \`## Scope and limits\`. Do not mark a requirement \`unverified\` because its message is outside the latest page.
 2a. Requested test runs: check whether the user's last message (or prior user messages for this objective) explicitly asks for tests. If it does, run exactly those commands from the repository root. Record the command and exit result, and count the output as evidence. Run no test the user did not ask for. If the request is absent, run nothing.
 3. Read every message listed under the request's Log message ids from the downloaded range, and confirm each one is present. If a listed id is missing, the log is incomplete: download again from that id, then name any id still missing under Scope and limits. A claim that rests only on a missing message is \`unverified\`, never \`met\`.
 4. Decompose the objective into numbered requirements R1..Rn. Split compound requests and ignore anything the user did not actually ask for.
@@ -10930,5 +10930,5 @@ A foreground \`get-next-task\` blocks until the user or team message is ready, t
 - Reload system prompt: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-system-prompt --chatroom-id="characterisation-chatroom" --role="verifier"\`
 - Reload role guidance: \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom get-role-guidance --chatroom-id="characterisation-chatroom" --role="verifier"\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
+**History retrieval:** Run \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages pages --chatroom-id="characterisation-chatroom" --role="verifier"\` and \`CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom messages download --chatroom-id="characterisation-chatroom" --role="verifier"\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI."
 `;

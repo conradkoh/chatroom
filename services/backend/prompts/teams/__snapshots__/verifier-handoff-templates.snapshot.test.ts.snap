@@ -86,7 +86,7 @@ This review is non-binding. It uses chatroom logs, plus the requested test runs 
 <exactly one of ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE as the value; ACHIEVED only if every requirement, every user expectation, and every applicable coding standards line is met; NOT_ACHIEVED if any of them is unmet (a log shows the work was not done, or contradicts it); INCONCLUSIVE if none is unmet but any is unverified (the logs are silent)>
 
 ## Objective
-<user message id, any prior user messages used, objective in 1-2 sentences>
+<user message id, the New Session marker id or \`none\`, any prior user messages used, objective in 1-2 sentences>
 
 ## Requirements
 <numbered \`R1 — <requirement> — met | unmet | unverified — <evidence ref>\`>
@@ -213,7 +213,7 @@ This review is non-binding. It uses chatroom logs, plus the requested test runs 
 <exactly one of ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE as the value; ACHIEVED only if every requirement, every user expectation, and every applicable coding standards line is met; NOT_ACHIEVED if any of them is unmet (a log shows the work was not done, or contradicts it); INCONCLUSIVE if none is unmet but any is unverified (the logs are silent)>
 
 ## Objective
-<user message id, any prior user messages used, objective in 1-2 sentences>
+<user message id, the New Session marker id or \`none\`, any prior user messages used, objective in 1-2 sentences>
 
 ## Requirements
 <numbered \`R1 — <requirement> — met | unmet | unverified — <evidence ref>\`>
@@ -340,7 +340,7 @@ This review is non-binding. It uses chatroom logs, plus the requested test runs 
 <exactly one of ACHIEVED, NOT_ACHIEVED, INCONCLUSIVE as the value; ACHIEVED only if every requirement, every user expectation, and every applicable coding standards line is met; NOT_ACHIEVED if any of them is unmet (a log shows the work was not done, or contradicts it); INCONCLUSIVE if none is unmet but any is unverified (the logs are silent)>
 
 ## Objective
-<user message id, any prior user messages used, objective in 1-2 sentences>
+<user message id, the New Session marker id or \`none\`, any prior user messages used, objective in 1-2 sentences>
 
 ## Requirements
 <numbered \`R1 — <requirement> — met | unmet | unverified — <evidence ref>\`>

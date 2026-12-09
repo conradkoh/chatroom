@@ -150,7 +150,7 @@ This review is non-binding. It uses chatroom logs, plus the requested test runs 
 <exactly one of ${VERIFIER_VERDICTS.join(', ')} as the value; ${VERIFIER_VERDICT_RULE}>
 
 ## Objective
-<user message id, any prior user messages used, objective in 1-2 sentences>
+<user message id, the New Session marker id or \`none\`, any prior user messages used, objective in 1-2 sentences>
 
 ## Requirements
 <numbered \`R1 — <requirement> — met | unmet | unverified — <evidence ref>\`>

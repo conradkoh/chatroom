@@ -29,7 +29,7 @@ export function getGeneralCommandsReferenceContent(params: GeneralKnowledgeParam
 - Reload system prompt: \`${cliCommand(cli, 'get-system-prompt', `--chatroom-id="${chatroomId}" --role="${role}"`)}\`
 - Reload role guidance: \`${roleGuidanceCommand({ chatroomId, role, cli })}\`
 
-**History retrieval:** Run \`messages pages\` and \`messages download\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.`;
+**History retrieval:** Run \`${messagesPagesCommand({ chatroomId, role, cli })}\` and \`${messagesDownloadCommand({ chatroomId, role, cli })}\` for searchable history (required for cross-task summaries). Use the absolute path printed by the CLI.`;
 }
 export function getGeneralKnowledgeSections(
   params: GeneralKnowledgeParams,
