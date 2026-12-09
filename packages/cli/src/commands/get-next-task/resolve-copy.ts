@@ -8,6 +8,7 @@
  */
 
 import { getNextTaskGuidance, getNextTaskReminder } from '@workspace/backend/prompts/cli/index.js';
+import type { CliTemplateId } from '@workspace/backend/prompts/cli/templates/contract.js';
 
 import {
   getCliTemplateSource,
@@ -17,7 +18,7 @@ import {
 } from '../../infrastructure/templates/index.js';
 
 /** The only two ids this command reads. */
-type GetNextTaskTemplateId = 'get-next-task.guidance' | 'get-next-task.reminder';
+type GetNextTaskTemplateId = Extract<CliTemplateId, `get-next-task.${string}`>;
 
 export interface GetNextTaskCopy {
   guidance: string;
