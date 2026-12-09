@@ -21,9 +21,12 @@ const SQUARE_CLASSES = {
 export function ChatroomLoader({
   className,
   size = 'md',
+  label = 'Loading',
 }: {
   className?: string;
   size?: keyof typeof SIZE_CLASSES;
+  /** Announced name for the status region, when the caller knows what is loading. */
+  label?: string;
 }) {
   return (
     <span
@@ -33,7 +36,7 @@ export function ChatroomLoader({
         className
       )}
       role="status"
-      aria-label="Loading"
+      aria-label={label}
     >
       {[0, 1, 2, 3].map((index) => (
         <span key={index} className={cn('chatroom-loader-square shrink-0', SQUARE_CLASSES[size])} />

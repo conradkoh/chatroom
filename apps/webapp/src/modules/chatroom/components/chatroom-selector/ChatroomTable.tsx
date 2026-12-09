@@ -9,11 +9,14 @@ import { ChatroomActionsMenu } from './ChatroomActionsMenu';
 import { ChatroomFavoriteButton } from './ChatroomFavoriteButton';
 import { isChatroomShownInTab, type TabType } from './chatroomSelectorModel';
 import { ChatroomStatusIndicator } from './ChatroomStatusIndicator';
+import { useChatroomOpening } from './useChatroomOpening';
 import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
 import { getChatroomDisplayName, isChatroomCompleted } from '../../viewModels/chatroomViewModel';
 import { LifecycleConfirmDialog } from '../LifecycleConfirmDialog';
 
+import { ChatroomLoader } from '@/components/ui/chatroom-loader';
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
+import { cn } from '@/lib/utils';
 
 /** Stops clicks inside a row cell from also selecting the row. */
 function StopClickPropagation({
@@ -55,17 +58,23 @@ function ChatroomTableRow({
   onArchive,
 }: ChatroomTableRowProps) {
   const canArchive = !isChatroomCompleted(chatroom, status?.state);
+  const { opening, handleSelect } = useChatroomOpening(onSelect, chatroom._id);
 
   return (
     <div
       role="button"
       tabIndex={0}
-      className="grid grid-cols-[32px_1fr_auto_40px] gap-4 px-4 py-3 border-b border-chatroom-border last:border-b-0 hover:bg-chatroom-bg-hover transition-all duration-100 text-left w-full cursor-pointer"
-      onClick={() => onSelect(chatroom._id)}
+      aria-busy={opening}
+      data-opening={opening}
+      className={cn(
+        'grid grid-cols-[32px_1fr_auto_40px] gap-4 px-4 py-3 border-b border-chatroom-border last:border-b-0 hover:bg-chatroom-bg-hover transition-all duration-100 text-left w-full cursor-pointer',
+        opening && 'bg-chatroom-bg-hover cursor-progress'
+      )}
+      onClick={handleSelect}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          onSelect(chatroom._id);
+          handleSelect();
         }
       }}
     >
@@ -84,7 +93,11 @@ function ChatroomTableRow({
       </div>
       {/* Status */}
       <div className="flex items-center min-w-[120px]">
-        <ChatroomStatusIndicator activityStatus={status?.activityStatus} />
+        {opening ? (
+          <ChatroomLoader size="sm" />
+        ) : (
+          <ChatroomStatusIndicator activityStatus={status?.activityStatus} />
+        )}
       </div>
       {/* Actions */}
       <StopClickPropagation className="flex items-center justify-center">

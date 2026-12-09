@@ -33,6 +33,7 @@ import {
 import { ActivityBar, type ActivityView } from './components/ActivityBar';
 import { AgentPanel } from './components/AgentPanel';
 import { ThemeToggleButton } from '../theme/ThemeToggleButton';
+import { ChatroomDashboardLoadingShell } from './components/ChatroomDashboardLoadingShell';
 import {
   ChatroomTitleEditor,
   type ChatroomTitleEditorProps,
@@ -135,7 +136,6 @@ import { pendingHighlightForLocation } from './workspace/utils/openFileLocation'
 import { resolveWorkspaceFileLinkOpenTarget } from './workspace/utils/workspaceFileLink';
 
 import { InlineFeedback, type Feedback } from '@/components/inline-feedback';
-import { ChatroomLoader } from '@/components/ui/chatroom-loader';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { PromptsProvider } from '@/contexts/PromptsContext';
 import { getKeyboardInsetLayoutStyle } from '@/hooks/getKeyboardInsetLayoutStyle';
@@ -1849,11 +1849,7 @@ function ChatroomDashboardContent({
     isSmallScreen === undefined ||
     workspaceLoading
   ) {
-    return (
-      <div className="chatroom-root flex items-center justify-center h-full bg-chatroom-bg-primary text-chatroom-text-muted">
-        <ChatroomLoader size="md" />
-      </div>
-    );
+    return <ChatroomDashboardLoadingShell />;
   }
 
   if (chatroom === null) {
