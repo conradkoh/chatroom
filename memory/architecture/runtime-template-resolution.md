@@ -14,7 +14,7 @@ The published CLI bundled the handoff, document, plan, and grounding renderers a
 
 ## Invariant
 
-Each template command calls `api.prompts.templates.getCliTemplate` first. `chatroom init` and `chatroom get-next-task` call the same query for their ids. The backend performs every substitution and returns final text. A transport failure, a timeout, a malformed response, or an older backend prints the bundled text with one stderr warning. A backend `invalid` result prints the backend message and exits 1; it never prints stale bundled text. `chatroom init` validates the `<chatroom>` tags before it writes. `chatroom get-next-task` treats both texts as advisory and never fails on a template error.
+Each template command calls `api.prompts.templates.getCliTemplate` first. `chatroom init` and `chatroom get-next-task` call the same query for their ids. The backend performs every substitution and returns final text. A transport failure, a timeout, a malformed response, or an older backend prints the bundled text with one stderr warning. For the five template commands, a backend `invalid` result prints the backend message and exits 1; it never prints stale bundled text. `chatroom init` validates the `<chatroom>` tags before it writes. `chatroom get-next-task` treats both texts as advisory and never fails on a template error.
 
 ## Decisions
 
