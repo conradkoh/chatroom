@@ -13,7 +13,7 @@ export interface TeamDefinition {
 }
 
 export interface TeamsConfig {
-  defaultTeam: string;
+  defaultTeam: TeamPresetId;
   teams: Record<string, TeamDefinition>;
 }
 

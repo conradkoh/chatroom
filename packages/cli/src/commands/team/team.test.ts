@@ -1,5 +1,5 @@
 import { TEAM_PRESET_IDS } from '@workspace/shared/domain/team-kind';
-import { DEFAULT_TEAM_PRESET_ID, TEAM_PRESETS } from '@workspace/shared/domain/team-presets';
+import { TEAM_PRESETS } from '@workspace/shared/domain/team-presets';
 import { describe, expect, test, vi } from 'vitest';
 
 import { getTeam, listTeamPresets, setTeam } from './index.js';
@@ -39,7 +39,8 @@ describe('team commands', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     await listTeamPresets();
     const lines = log.mock.calls.map(([line]) => String(line));
-    expect(lines[1]).toMatch(new RegExp(`^  ${DEFAULT_TEAM_PRESET_ID} — `));
+    const printedIds = lines.slice(1).map((line) => line.split(' — ')[0]?.trim());
+    expect(printedIds).toEqual(['trio-v2', 'duo', 'solo', 'trio']);
     log.mockRestore();
   });
 
