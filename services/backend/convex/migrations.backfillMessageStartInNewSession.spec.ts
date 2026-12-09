@@ -144,6 +144,37 @@ describe('migration: backfillMessageStartInNewSession', () => {
     expect(marker(deletedTask)).toBeUndefined();
   });
 
+  test('resolves a stored retired-mode envelope through the policy reader', async () => {
+    const chatroomId = await createChatroom('mig-marker-retired-mode');
+    const taskId = await t.run(async (ctx) => {
+      const now = Date.now();
+      return await ctx.db.insert('chatroom_tasks', {
+        chatroomId,
+        createdBy: 'user',
+        content: 'retired mode task',
+        status: 'completed',
+        createdAt: now,
+        updatedAt: now,
+        queuePosition: 0,
+        taskEnvelope: {
+          version: 1,
+          conversationMode: 'code:enhanced',
+          sessionPolicy: 'new',
+          handoffWorkflow: { preset: 'enhanced-team', phase: 'enhancement' },
+        },
+      });
+    });
+    const messageId = await seedMessage(chatroomId, {
+      content: 'retired mode request',
+      taskId,
+    });
+
+    await runMigration();
+
+    const message = await t.run(async (ctx) => ctx.db.get('chatroom_messages', messageId));
+    expect(message?.startInNewSession).toBe(true);
+  });
+
   test('never writes false and is idempotent across runs', async () => {
     const chatroomId = await createChatroom('mig-marker-idem');
     const newTask = await seedTask(chatroomId, { envelopeNew: true });
