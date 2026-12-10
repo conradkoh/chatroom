@@ -15,6 +15,7 @@ import { MACHINE_SCOPED_TABLES } from '../src/domain/usecase/machine/machine-sco
 import { t } from '../test.setup';
 
 const NINETY_ONE_DAYS_MS = 91 * 24 * 60 * 60 * 1000;
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const FLEET_IMAGE = 'chatroom-ephemeral:1.166.0';
 
 type WriteOverrides = Partial<{
@@ -340,6 +341,29 @@ describe('machine query projections', () => {
 
     const lastSeen = await t.query(api.machines.listMachineLastSeen, { sessionId });
     expect(lastSeen.machines.map((machine) => machine.machineId)).toEqual([registeredId]);
+  });
+
+  test('keeps an ephemeral row whose fleetSyncedAt is 30 days old', async () => {
+    const { sessionId } = await createTestSession('ephemeral-retention');
+    const machineId = 'ephemeral-retention';
+    await writeEphemeral(sessionId, machineId);
+    const syncedAt = Date.now() - THIRTY_DAYS_MS;
+    await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query('chatroom_machines')
+        .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
+        .first();
+      if (!row) throw new Error(`No machine row for ${machineId}`);
+      await ctx.db.patch(row._id, { fleetSyncedAt: syncedAt });
+    });
+
+    const { machines } = await t.query(api.machines.getUserMachines, { sessionId });
+    const machine = machines.find((row) => row.machineId === machineId);
+    expect(machine?.type).toBe('ephemeral');
+    if (machine?.type !== 'ephemeral') throw new Error('expected an ephemeral machine');
+    expect(machine.fleet.syncedAt).toBe(syncedAt);
+    expect(await machineRow(machineId)).not.toBeNull();
+    expect(await latestTombstone(machineId)).toBeNull();
   });
 });
 
