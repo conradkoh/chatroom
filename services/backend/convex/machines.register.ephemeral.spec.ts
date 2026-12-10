@@ -36,16 +36,22 @@ function registerAsSession(sessionId: SessionId, machineId: string, hostname = '
   });
 }
 
-function writeEphemeralMirror(sessionId: SessionId, machineId: string, fleetCreatedAt: number) {
-  return t.mutation(api.machines.writeEphemeralMachine, {
-    sessionId,
-    machineId,
-    hostname: 'slice-2-host',
-    os: 'darwin',
-    fleetState: 'running',
-    fleetImage: FLEET_IMAGE,
-    fleetCreatedAt,
-  });
+/** Insert the row shape that slice 2 wrote, with no writer left in the codebase. */
+function insertSlice2Row(userId: Id<'users'>, machineId: string, fleetCreatedAt: number) {
+  return t.run((ctx) =>
+    ctx.db.insert('chatroom_machines', {
+      machineId,
+      userId,
+      hostname: 'slice-2-host',
+      os: 'darwin',
+      registeredAt: Date.now(),
+      type: 'ephemeral',
+      fleetState: 'running',
+      fleetImage: FLEET_IMAGE,
+      fleetCreatedAt,
+      fleetSyncedAt: Date.now(),
+    })
+  );
 }
 
 async function rowsForUser(userId: Id<'users'>) {
@@ -162,7 +168,7 @@ describe('machines.register with a machine credential', () => {
     const { cliSessionId } = await createCliSessionFor(userId, 'reg-ephemeral-upgrade');
     const machineId = 'reg-ephemeral-upgrade-machine';
 
-    await writeEphemeralMirror(sessionId, machineId, now() - 300_000);
+    await insertSlice2Row(userId, machineId, now() - 300_000);
     await t.mutation(api.machines.setMachineAlias, {
       sessionId,
       machineId,

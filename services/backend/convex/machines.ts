@@ -37,7 +37,6 @@ import {
   type ModelFilter,
 } from '../src/domain/entities/harness/model-filter';
 import {
-  ephemeralFleetStateValidator,
   isValidFleetCreatedAt,
   isValidFleetImage,
   MAX_FLEET_IMAGE_LENGTH,
@@ -58,10 +57,7 @@ import { startAgent as startAgentUseCase } from '../src/domain/usecase/agent/sta
 import { isValidOutboxOrder } from '../src/domain/usecase/agent/team-switch-observation';
 import { startMachineDeletion } from '../src/domain/usecase/machine/delete-machine';
 import { enqueueMachineCommand } from '../src/domain/usecase/machine/enqueue-machine-command';
-import {
-  deleteEphemeralMirror,
-  writeEphemeralMirror,
-} from '../src/domain/usecase/machine/ephemeral-mirror';
+import { deleteEphemeralMirror } from '../src/domain/usecase/machine/ephemeral-mirror';
 import { getAssignedTaskForAction as getAssignedTaskForActionForMachine } from '../src/domain/usecase/machine/get-assigned-task-for-action';
 import { latestMachineDeletion } from '../src/domain/usecase/machine/latest-deletion';
 import {
@@ -462,26 +458,6 @@ export const deleteMachine = mutation({
       inlineBudget: MACHINE_PURGE_BUDGET,
       requireOffline: true,
     });
-  },
-});
-
-/**
- * Mirror one ephemeral machine from its host. Best-effort by design: the host
- * outbox retries, so a failure here never fails the local fleet command.
- */
-export const writeEphemeralMachine = mutation({
-  args: {
-    ...SessionIdArg,
-    machineId: v.string(),
-    hostname: v.string(),
-    os: v.string(),
-    fleetState: ephemeralFleetStateValidator,
-    fleetImage: v.string(),
-    fleetCreatedAt: v.number(),
-  },
-  handler: async (ctx, args) => {
-    const auth = await requireSession(ctx, args.sessionId);
-    return writeEphemeralMirror(ctx, { ...args, userId: auth.userId });
   },
 });
 

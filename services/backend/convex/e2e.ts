@@ -213,6 +213,7 @@ export const seedPromptRecord = mutation({
 
 interface SeedEphemeralMachineArgs {
   machineId: string;
+  hostname: string;
   fleetImage: string;
   fleetCreatedAt: number;
   online: boolean;
@@ -238,8 +239,13 @@ async function upsertSeededEphemeralMachine(
 
   const fleet = {
     type: 'ephemeral' as const,
+    hostname: input.hostname,
     fleetImage: input.fleetImage,
     fleetCreatedAt: input.fleetCreatedAt,
+    // The transitional slice 2 projection still reads these fields. The card
+    // package removes them from the projection and this seed can drop them then.
+    fleetState: 'running' as const,
+    fleetSyncedAt: Date.now(),
   };
   if (existing) {
     await ctx.db.patch('chatroom_machines', existing._id, fleet);
@@ -248,7 +254,6 @@ async function upsertSeededEphemeralMachine(
   await ctx.db.insert('chatroom_machines', {
     machineId: input.machineId,
     userId,
-    hostname: 'ephemeral-e2e',
     os: 'linux',
     registeredAt: Date.now(),
     ...fleet,
@@ -294,6 +299,7 @@ export const seedEphemeralMachine = mutation({
   args: {
     ...SessionIdArg,
     machineId: v.string(),
+    hostname: v.optional(v.string()),
     fleetImage: v.string(),
     fleetCreatedAt: v.number(),
     online: v.optional(v.boolean()),
@@ -304,6 +310,7 @@ export const seedEphemeralMachine = mutation({
     const auth = await requireSession(ctx, args.sessionId);
     const input: SeedEphemeralMachineArgs = {
       ...args,
+      hostname: args.hostname ?? 'ephemeral-e2e',
       online: args.online ?? true,
     };
 

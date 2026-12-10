@@ -25,7 +25,7 @@ interface MixedSeed {
 }
 
 /**
- * One ephemeral machine through the host mirror mutation and one registered machine with a
+ * One ephemeral machine through the e2e seeder and one registered machine with a
  * connected daemon. `page` must already be authenticated, so both rows belong to its owner.
  */
 async function seedMixedList(page: Page, prefix: string): Promise<MixedSeed> {
@@ -38,14 +38,13 @@ async function seedMixedList(page: Page, prefix: string): Promise<MixedSeed> {
   });
 
   const ephemeralId = crypto.randomUUID().replace(/-/g, '').slice(0, 12);
-  await client.mutation(api.machines.writeEphemeralMachine, {
+  await client.mutation(api.e2e.seedEphemeralMachine, {
     sessionId,
     machineId: ephemeralId,
     hostname: `${prefix}-fleet`,
-    os: 'linux',
-    fleetState: 'running',
     fleetImage: FLEET_IMAGE,
     fleetCreatedAt: CREATED_AT,
+    online: true,
   });
 
   return { client, sessionId, ephemeralId, registeredId };
