@@ -15,6 +15,8 @@ import { spawn } from 'node:child_process';
 
 /** Default deadline for `gh auth token`. */
 const GITHUB_TOKEN_TIMEOUT_MS = 5_000;
+/** Grace after SIGTERM, so a child that ignores the signal cannot hold create open. */
+const KILL_ESCALATION_MS = 250;
 /** A token is short. Cap the capture so a misbehaving command cannot grow it. */
 const MAX_OUTPUT_BYTES = 64 * 1024;
 
@@ -48,23 +50,41 @@ const runHostCommand: HostCommandRunner = (command, args, timeoutMs) =>
       shell: false,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: process.env,
+      // One process group, so the deadline stops the command and every child it
+      // started. A leftover child that holds the output pipe would otherwise
+      // keep the read open past the deadline.
+      detached: true,
     });
 
     let stdout = '';
     let stderr = '';
     let timedOut = false;
     let settled = false;
+    let escalation: NodeJS.Timeout | undefined;
 
     const finish = (result: HostCommandResult): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (escalation !== undefined) clearTimeout(escalation);
       resolve(result);
+    };
+
+    /** Signal the whole group. A group that already exited needs no signal. */
+    const signalGroup = (signal: NodeJS.Signals): void => {
+      const pid = child.pid;
+      if (pid === undefined) return;
+      try {
+        process.kill(-pid, signal);
+      } catch {
+        // The group is already gone.
+      }
     };
 
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill('SIGTERM');
+      signalGroup('SIGTERM');
+      escalation = setTimeout(() => signalGroup('SIGKILL'), KILL_ESCALATION_MS);
     }, timeoutMs);
 
     child.stdout?.on('data', (chunk: Buffer) => {

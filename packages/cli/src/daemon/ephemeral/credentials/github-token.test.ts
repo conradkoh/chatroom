@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -110,5 +110,27 @@ describe('host GitHub token command', () => {
       token: null,
       reason: 'gh auth token did not finish in 100 ms',
     });
+  });
+
+  it('stops a command that ignores the deadline signal', async () => {
+    const marker = join(binDir, 'exited');
+    // Ignore SIGTERM, so only the SIGKILL escalation can end the command. The
+    // trap writes a marker on a normal exit, which SIGKILL never allows. The
+    // deadline allows time for the shell to install its traps first.
+    await writeGh(
+      [
+        `trap 'printf exited > "${marker}"' EXIT`,
+        'trap "" TERM',
+        'i=0',
+        'while [ "$i" -lt 50 ]; do /bin/sleep 0.1; i=$((i + 1)); done',
+      ].join('\n')
+    );
+    vi.stubEnv('PATH', binDir);
+
+    expect(await readHostGitHubToken({ timeoutMs: 500 })).toEqual({
+      token: null,
+      reason: 'gh auth token did not finish in 500 ms',
+    });
+    await expect(stat(marker)).rejects.toThrow();
   });
 });
