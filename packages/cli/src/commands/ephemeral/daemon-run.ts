@@ -9,6 +9,7 @@
  */
 
 import { rm } from 'node:fs/promises';
+import { hostname } from 'node:os';
 
 import {
   acquireFleetSingleton,
@@ -17,15 +18,21 @@ import {
 } from '../../daemon/ephemeral/application/daemon-lifecycle.js';
 import { createConvexRegistrationProbe } from '../../daemon/ephemeral/application/wait-for-registration.js';
 import { createConvexMachineCredentialClient } from '../../daemon/ephemeral/auth/machine-credential-client.js';
-import type { DaemonDeps } from '../../daemon/ephemeral/deps.js';
+import type { CreateDeps, DaemonDeps } from '../../daemon/ephemeral/deps.js';
+import { fleetImageRef } from '../../daemon/ephemeral/image.js';
 import { pidPath } from '../../daemon/ephemeral/paths.js';
+import { executeStartRequest } from '../../daemon/ephemeral/requests/execute-start-request.js';
+import { createHostRequestPoller } from '../../daemon/ephemeral/requests/host-request-poller.js';
+import { createConvexStartRequestClient } from '../../daemon/ephemeral/requests/start-request-client.js';
 import { createDockerodeRuntime } from '../../daemon/ephemeral/runtime/dockerode-runtime.js';
 import { startChannelServer } from '../../daemon/ephemeral/server/channel-server.js';
+import { ensureFleetId } from '../../daemon/ephemeral/state/state-store.js';
 import { createConvexMachineSyncClient } from '../../daemon/ephemeral/sync/sync-client.js';
 import { daemonSyncPort } from '../../daemon/ephemeral/sync/sync-port.js';
 import { createFleetSync } from '../../daemon/ephemeral/sync/sync-service.js';
 import { getSessionId } from '../../infrastructure/auth/storage.js';
 import { getConvexClient, getConvexUrl } from '../../infrastructure/convex/client.js';
+import { getVersion } from '../../version.js';
 
 export async function fleetDaemonRun(): Promise<void> {
   const singleton = await acquireFleetSingleton();
@@ -39,14 +46,19 @@ export async function fleetDaemonRun(): Promise<void> {
   };
 
   const convexUrl = getConvexUrl();
+  const credentialClient = createConvexMachineCredentialClient({
+    getSessionId,
+    getClient: getConvexClient,
+    getConvexUrl,
+  });
+  const registrationProbe = createConvexRegistrationProbe({
+    getSessionId,
+    getClient: getConvexClient,
+  });
   const deps: DaemonDeps = {
     runtime: createDockerodeRuntime(),
-    credentialClient: createConvexMachineCredentialClient({
-      getSessionId,
-      getClient: getConvexClient,
-      getConvexUrl,
-    }),
-    registrationProbe: createConvexRegistrationProbe({ getSessionId, getClient: getConvexClient }),
+    credentialClient,
+    registrationProbe,
     convexUrl,
     warn,
   };
@@ -65,14 +77,39 @@ export async function fleetDaemonRun(): Promise<void> {
   await markPreviousRunOrphans(deps);
 
   const server = await startChannelServer(deps);
+
+  const startRequestClient = createConvexStartRequestClient({
+    getSessionId,
+    getClient: getConvexClient,
+  });
+  const createDeps: CreateDeps = { ...deps, credentialClient, registrationProbe };
+  const poller = createHostRequestPoller({
+    client: startRequestClient,
+    hostId: await ensureFleetId(deps.homeDir),
+    hostName: hostname(),
+    execute: (request) =>
+      executeStartRequest({
+        requestId: request.requestId,
+        deps: createDeps,
+        client: startRequestClient,
+        image: fleetImageRef(getVersion()),
+        warn,
+      }),
+    now: () => Date.now(),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    warn,
+  });
+
   // Start the timers only after the socket listens: a failed bind must not
   // leave an interval that keeps a half-started daemon alive.
   sync.start();
+  poller.start();
   deps.requestShutdown = () => {
-    void server.close();
+    void poller.stop().then(() => server.close());
   };
 
   const cleanup = async (): Promise<void> => {
+    await poller.stop();
     try {
       await stopAllAndMarkStopped(deps);
     } catch (error) {
@@ -93,6 +130,7 @@ export async function fleetDaemonRun(): Promise<void> {
   });
 
   await server.closed;
+  await poller.stop();
   // A `daemon stop` request reaches here: flush the stopped state before exit.
   await sync.stop();
   await rm(pidPath(), { force: true });

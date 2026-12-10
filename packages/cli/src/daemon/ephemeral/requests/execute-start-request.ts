@@ -1,0 +1,123 @@
+/**
+ * Run one claimed start request through the shared create core.
+ *
+ * The executor binds a claim to exactly one `createMachine` call and one
+ * terminal report. It never re-implements a step: the progress callback maps
+ * the create core's milestones, and the error mapper names the cause.
+ *
+ * A progress write that fails three times is a warning. Progress never fails a
+ * create: the machine work already happened, and the lease sweep is the
+ * backstop for a terminal write that cannot be delivered.
+ */
+
+import type { EphemeralStartStepId } from '@workspace/backend/src/domain/entities/ephemeral-start.js';
+
+import { createMachine } from '../application/create-machine.js';
+import type { CreateDeps } from '../deps.js';
+import { shortIdOf } from '../protocol.js';
+import { categoryFor, defaultFailureFor } from './error-category.js';
+import { transitionsFor } from './progress-mapper.js';
+import type { StepTransition } from './progress-mapper.js';
+import type { EphemeralStartRequestId, StartRequestClient } from './start-request-client.js';
+import { FleetCauseError } from '../runtime/errors.js';
+
+/** How many times one progress write is retried before it is warned. */
+const PROGRESS_WRITE_ATTEMPTS = 3;
+
+export interface ExecuteStartRequestInput {
+  requestId: EphemeralStartRequestId;
+  deps: CreateDeps;
+  client: StartRequestClient;
+  image: string;
+  warn?: (message: string) => void;
+}
+
+/** Report one step, retrying a transient backend failure. Never throws. */
+async function reportWithRetry(
+  client: StartRequestClient,
+  input: {
+    requestId: EphemeralStartRequestId;
+    step: EphemeralStartStepId;
+    state: 'running' | 'succeeded';
+    machineId?: string;
+  },
+  warn: ((message: string) => void) | undefined
+): Promise<void> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < PROGRESS_WRITE_ATTEMPTS; attempt += 1) {
+    try {
+      await client.reportStep(input);
+      return;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  warn?.(
+    `Could not report step ${input.step} for start request ${input.requestId}: ${(lastError as Error).message}`
+  );
+}
+
+/** Report one mapped transition and track the active step for the error map. */
+async function reportTransition(
+  client: StartRequestClient,
+  requestId: EphemeralStartRequestId,
+  transition: StepTransition,
+  warn: ((message: string) => void) | undefined
+): Promise<void> {
+  await reportWithRetry(
+    client,
+    {
+      requestId,
+      step: transition.step,
+      state: transition.state,
+      ...(transition.machineId === undefined ? {} : { machineId: transition.machineId }),
+    },
+    warn
+  );
+}
+
+/** Run one claimed request and write exactly one terminal outcome. */
+// fallow-ignore-next-line complexity
+export async function executeStartRequest(input: ExecuteStartRequestInput): Promise<void> {
+  const warn = input.warn ?? input.deps.warn;
+  let activeStep: EphemeralStartStepId = 'prepare-image';
+
+  let view;
+  try {
+    view = await createMachine(
+      input.deps,
+      { image: input.image, type: 'docker' },
+      {
+        onProgress: async (milestone, detail) => {
+          const machineId =
+            detail?.runtimeId === undefined ? undefined : shortIdOf(detail.runtimeId);
+          for (const transition of transitionsFor(milestone, machineId)) {
+            activeStep = transition.step;
+            await reportTransition(input.client, input.requestId, transition, warn);
+          }
+        },
+      }
+    );
+  } catch (error) {
+    const failure =
+      error instanceof FleetCauseError
+        ? categoryFor({ cause: error.cause, activeStep })
+        : defaultFailureFor(activeStep);
+    warn?.(
+      `Start request ${input.requestId} failed at ${failure.failedStep}: ${(error as Error).message}`
+    );
+    await input.client.complete({
+      requestId: input.requestId,
+      status: 'failed',
+      errorCategory: failure.errorCategory,
+      failedStep: failure.failedStep,
+    });
+    return;
+  }
+
+  await input.client.complete({
+    requestId: input.requestId,
+    status: 'ready',
+    machineId: view.machineId,
+  });
+}
