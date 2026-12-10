@@ -1,4 +1,4 @@
-# Fleet image for the ephemeral container fleet.
+# Fleet image for the ephemeral machine fleet.
 #
 # The host builds the CLI tarball (`pnpm --filter chatroom-cli publish:prepare`)
 # and copies it into the build context. The image installs that tarball, so the
