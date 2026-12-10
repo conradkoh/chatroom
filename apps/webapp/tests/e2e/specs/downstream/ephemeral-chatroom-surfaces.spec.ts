@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { api } from '@workspace/backend/convex/_generated/api';
+import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { ConvexHttpClient } from 'convex/browser';
 import type { SessionId } from 'convex-helpers/server/sessions';
 
@@ -34,7 +35,7 @@ const CHILD_NAMES = {
 interface SeededRoom {
   client: ConvexHttpClient;
   sessionId: SessionId;
-  parentChatroomId: string;
+  parentChatroomId: Id<'chatroom_rooms'>;
 }
 
 async function createParent(page: Page): Promise<SeededRoom> {
@@ -50,7 +51,7 @@ async function createParent(page: Page): Promise<SeededRoom> {
 async function seedEligibility(room: SeededRoom, scenario: 'eligible' | 'host-offline') {
   await room.client.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
     sessionId: room.sessionId,
-    parentChatroomId: room.parentChatroomId as never,
+    parentChatroomId: room.parentChatroomId,
     eligibility: scenario,
   });
 }
@@ -58,7 +59,7 @@ async function seedEligibility(room: SeededRoom, scenario: 'eligible' | 'host-of
 async function seedAllPhases(room: SeededRoom): Promise<void> {
   await room.client.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
     sessionId: room.sessionId,
-    parentChatroomId: room.parentChatroomId as never,
+    parentChatroomId: room.parentChatroomId,
     eligibility: 'eligible',
     children: Object.entries(CHILD_NAMES).map(([phase, name]) => ({
       phase: phase as keyof typeof CHILD_NAMES,

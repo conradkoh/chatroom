@@ -582,6 +582,32 @@ async function seedOneEphemeralChild(
   return chatroomId;
 }
 
+/** Replace one parent's seeded children, inserting in argument order. */
+async function reseedChildren(
+  ctx: MutationCtx,
+  input: {
+    userId: Id<'users'>;
+    parentChatroomId: Id<'chatroom_rooms'>;
+    now: number;
+    children: NonNullable<SeedEphemeralChatroomArgs['children']>;
+  }
+): Promise<Id<'chatroom_rooms'>[]> {
+  await deleteSeededChildren(ctx, input.parentChatroomId);
+  // Insert sequentially so the newest-first read is deterministic.
+  const ids: Id<'chatroom_rooms'>[] = [];
+  for (const spec of input.children) {
+    ids.push(
+      await seedOneEphemeralChild(ctx, {
+        userId: input.userId,
+        parentChatroomId: input.parentChatroomId,
+        now: input.now,
+        spec,
+      })
+    );
+  }
+  return ids;
+}
+
 /**
  * Seeds the ephemeral-chatroom surfaces for the Playwright spec without a host
  * or Docker: one eligibility scenario on a main parent, and any children in the
@@ -630,20 +656,15 @@ export const seedEphemeralChatroomSurfaces = mutation({
       });
     }
 
-    let childChatroomIds: Id<'chatroom_rooms'>[] = [];
-    if (args.children !== undefined) {
-      await deleteSeededChildren(ctx, args.parentChatroomId);
-      childChatroomIds = await Promise.all(
-        args.children.map((spec) =>
-          seedOneEphemeralChild(ctx, {
+    const childChatroomIds =
+      args.children === undefined
+        ? []
+        : await reseedChildren(ctx, {
             userId: access.session.userId,
             parentChatroomId: args.parentChatroomId,
             now,
-            spec,
-          })
-        )
-      );
-    }
+            children: args.children,
+          });
 
     return { childChatroomIds };
   },
