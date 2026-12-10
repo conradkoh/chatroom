@@ -16,21 +16,42 @@
  *   as orphaned, and both still delete;
  * - no command output contains a credential value or a network port;
  * - the four legacy breakout containers are unchanged.
+ *
+ * The proof uses a temporary HOME and a CLI session for the local Convex
+ * development deployment, so it needs the local backend and never touches the
+ * developer's login or fleet state.
  */
 
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { api } from '@workspace/backend/convex/_generated/api.js';
+import { ConvexHttpClient } from 'convex/browser';
+
 const cliRoot = join(import.meta.dir, '..');
+const repoRoot = join(cliRoot, '..', '..');
+const backendDir = join(repoRoot, 'services', 'backend');
 const entry = join(cliRoot, 'dist', 'index.js');
 // The built bundle uses node:sqlite through @cursor/sdk; Bun cannot resolve it.
-const nodeBinary = process.env['CHATROOM_NODE_BIN'] ?? 'node';
-const home = homedir();
-const fleetStatePath = join(home, '.chatroom', 'fleet', 'state.json');
-const fleetPidPath = join(home, '.chatroom', 'fleet', 'fleet.pid');
-const credentialsDir = join(home, '.chatroom', 'fleet', 'credentials');
+// Resolve the real interpreter before a temporary HOME hides the mise shim.
+// fallow-ignore-next-line complexity
+function resolveNodeBinary(): string {
+  const configured = process.env['CHATROOM_NODE_BIN'];
+  if (configured !== undefined && configured.length > 0) return configured;
+  const result = spawnSync('node', ['-p', 'process.execPath'], { encoding: 'utf8' });
+  const resolved = result.stdout?.trim();
+  return result.status === 0 && resolved !== undefined && resolved.length > 0 ? resolved : 'node';
+}
+const nodeBinary = resolveNodeBinary();
+
+let home = '';
+let cliEnv: NodeJS.ProcessEnv = process.env;
+const fleetStatePath = () => join(home, '.chatroom', 'fleet', 'state.json');
+const fleetPidPath = () => join(home, '.chatroom', 'fleet', 'fleet.pid');
+const credentialsDir = () => join(home, '.chatroom', 'fleet', 'credentials');
 
 const NETWORK_PORT = /(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):\d+/;
 const LEGACY_LABEL = 'dev.chatroom.managed=true';
@@ -61,8 +82,8 @@ function record(result: Result): Result {
   return result;
 }
 
-function run(args: string[]): Result {
-  const result = spawnSync(nodeBinary, [entry, ...args], { encoding: 'utf8' });
+function run(args: string[], env: NodeJS.ProcessEnv = cliEnv): Result {
+  const result = spawnSync(nodeBinary, [entry, ...args], { encoding: 'utf8', env });
   return record({
     status: result.status,
     stdout: result.stdout ?? '',
@@ -72,7 +93,7 @@ function run(args: string[]): Result {
 
 function runAsync(args: string[]): Promise<Result> {
   return new Promise((resolve) => {
-    const child = spawn(nodeBinary, [entry, ...args]);
+    const child = spawn(nodeBinary, [entry, ...args], { env: cliEnv });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (chunk: Buffer) => {
@@ -138,7 +159,7 @@ function fleetContainerIds(): string[] {
 }
 
 function readState(): { machines: Record<string, { id: string; credentialId: string }> } {
-  const raw = readFileSync(fleetStatePath, 'utf8');
+  const raw = readFileSync(fleetStatePath(), 'utf8');
   return JSON.parse(raw) as { machines: Record<string, { id: string; credentialId: string }> };
 }
 
@@ -146,7 +167,7 @@ function credentialFiles(): { id: string; path: string; value: string }[] {
   const state = readState();
   const result: { id: string; path: string; value: string }[] = [];
   for (const record of Object.values(state.machines)) {
-    const path = join(credentialsDir, `${record.credentialId}.token`);
+    const path = join(credentialsDir(), `${record.credentialId}.token`);
     assert(existsSync(path), `credential file is missing for ${record.id}`);
     assert(statSync(path).isFile(), `credential path is not a regular file for ${record.id}`);
     assert(
@@ -209,8 +230,67 @@ function checkOutputs(): void {
   assert(!NETWORK_PORT.test(output), 'a command output contains a network port');
 }
 
+/** Resolve the local development deployment from the repo config or `CONVEX_URL`. */
+// fallow-ignore-next-line complexity
+function resolveLocalConvexUrl(): string {
+  const configured = process.env['CHATROOM_CONVEX_URL'] ?? process.env['CONVEX_URL'];
+  if (configured !== undefined && configured.length > 0) {
+    const url = new URL(configured);
+    return `http://127.0.0.1:${url.port}`;
+  }
+
+  const configPath = join(backendDir, '.convex', 'local', 'default', 'config.json');
+  assert(existsSync(configPath), `the local Convex config is missing at ${configPath}`);
+  const config = parseJson(readFileSync(configPath, 'utf8'), 'local Convex config') as {
+    ports?: { cloud?: number };
+  };
+  const port = config.ports?.cloud;
+  assert(typeof port === 'number' && port > 0, 'the local Convex config has no cloud port');
+  return `http://127.0.0.1:${port}`;
+}
+
+/** Create one CLI session through the browser approval flow. */
+async function createCliSession(convexUrl: string): Promise<string> {
+  const client = new ConvexHttpClient(convexUrl);
+  const webSessionId = `proof-web-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  await client.mutation(api.auth.loginAnon, { sessionId: webSessionId as never });
+  const request = await client.mutation(api.cliAuth.createAuthRequest, {
+    deviceName: 'proof-ephemeral',
+  });
+  const approved = await client.mutation(api.cliAuth.approveAuthRequest, {
+    requestId: request.requestId,
+    sessionId: webSessionId as never,
+  });
+  assert(approved.success, `approveAuthRequest failed: ${approved.error}`);
+  const status = await client.query(api.cliAuth.getAuthRequestStatus, {
+    requestId: request.requestId,
+  });
+  assert(status.status === 'approved', 'the CLI auth request is approved');
+  return status.sessionId;
+}
+
+/** Write the temporary auth file for the proof session. */
+async function writeAuthFile(convexUrl: string, sessionId: string): Promise<void> {
+  const dir = join(home, '.chatroom');
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const auth = {
+    version: 2,
+    sessions: {
+      [convexUrl]: { sessionId, createdAt: new Date().toISOString() },
+    },
+  };
+  writeFileSync(
+    join(dir, 'auth.jsonc'),
+    `// Temporary proof session\n${JSON.stringify(auth, null, 2)}\n`,
+    { mode: 0o600 }
+  );
+}
+
 function cleanup(): void {
-  spawnSync(nodeBinary, [entry, 'ephemeral', 'daemon', 'stop'], { encoding: 'utf8' });
+  spawnSync(nodeBinary, [entry, 'ephemeral', 'daemon', 'stop'], {
+    encoding: 'utf8',
+    env: cliEnv,
+  });
   const ids = fleetContainerIds();
   if (ids.length > 0) docker(['rm', '-f', ...ids]);
 }
@@ -219,6 +299,14 @@ function cleanup(): void {
 async function main(): Promise<void> {
   const legacyBefore = legacyCount();
   ensureImageAndBuild();
+
+  const convexUrl = resolveLocalConvexUrl();
+  const sessionId = await createCliSession(convexUrl);
+  home = await mkdtemp(join(tmpdir(), 'chatroom-pe-'));
+  cliEnv = { ...process.env, HOME: home, CHATROOM_CONVEX_URL: convexUrl };
+  await writeAuthFile(convexUrl, sessionId);
+  console.log(`Local Convex: ${convexUrl}`);
+  console.log(`Temporary HOME: ${home}`);
 
   // The rename leaves no container command and no --container-id option.
   const containerGroup = run(['ephemeral', 'container', 'list']);
@@ -311,7 +399,7 @@ async function main(): Promise<void> {
   // Hard kill then start: leftovers report as orphaned and still delete.
   const orphanId = createOne();
   captureCredentials();
-  const daemonPid = Number.parseInt(readFileSync(fleetPidPath, 'utf8').trim(), 10);
+  const daemonPid = Number.parseInt(readFileSync(fleetPidPath(), 'utf8').trim(), 10);
   assert(Number.isFinite(daemonPid) && daemonPid > 0, 'the daemon PID file is valid');
   process.kill(daemonPid, 'SIGKILL');
   await waitForExit(daemonPid, 5000);
@@ -350,11 +438,13 @@ async function main(): Promise<void> {
   console.log(`✅ the ${legacyBefore} legacy breakout containers are unchanged`);
 
   assert(fleetContainerIds().length === 0, 'the fleet is empty at the end');
+  await rm(home, { recursive: true, force: true });
   console.log('\nPASS: ephemeral machine fleet proof');
 }
 
 main().catch((error: unknown) => {
   console.error(`\n❌ ${error instanceof Error ? error.message : String(error)}`);
   cleanup();
+  if (home.length > 0) void rm(home, { recursive: true, force: true });
   process.exit(1);
 });
