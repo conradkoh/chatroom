@@ -1,5 +1,6 @@
 'use client';
 
+import { EphemeralMachineCard } from './EphemeralMachineCard';
 import { MachineCard } from './MachineCard';
 import type { MachineRowModel } from '../hooks/useMachineRows';
 
@@ -16,14 +17,18 @@ export function MachineList({
 }) {
   return (
     <ul className="space-y-3" data-testid="machine-list">
-      {rows.map((row) => (
-        <MachineCard
-          key={row.machine.machineId}
-          row={row}
-          expanded={row.machine.machineId === expandedMachineId}
-          onToggle={() => onToggle(row.machine.machineId)}
-        />
-      ))}
+      {rows.map((row) =>
+        row.isEphemeral ? (
+          <EphemeralMachineCard key={row.machine.machineId} row={row} />
+        ) : (
+          <MachineCard
+            key={row.machine.machineId}
+            row={row}
+            expanded={row.machine.machineId === expandedMachineId}
+            onToggle={() => onToggle(row.machine.machineId)}
+          />
+        )
+      )}
     </ul>
   );
 }

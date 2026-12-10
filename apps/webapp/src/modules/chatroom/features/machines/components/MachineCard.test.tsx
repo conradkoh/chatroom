@@ -205,6 +205,19 @@ describe('MachineList / MachineCard', () => {
     expect(status.className).toContain('text-chatroom-status-success');
   });
 
+  it('keeps the registered card unchanged and adds no type label', () => {
+    renderRow(makeRow({ connected: true, usage: USAGE }));
+
+    const card = screen.getByTestId('machine-card');
+    expect(card.getAttribute('data-machine-type')).toBe('registered');
+    expect(screen.queryByTestId('machine-type-label')).toBeNull();
+    expect(screen.getByTestId('machine-status').textContent).toBe('Online');
+    expect(screen.getByTestId('machine-usage').textContent).toBe('3 workspaces · 2 chatrooms');
+    expect(screen.getByText('macOS')).toBeDefined();
+    expect(screen.getByText(/Registered Nov 3, 2026/)).toBeDefined();
+    expect(screen.getByTestId('machine-expander')).toBeDefined();
+  });
+
   it('shows Checking… while connectivity is unresolved and never Offline', () => {
     renderRow(makeRow({ connected: undefined }));
 

@@ -57,6 +57,16 @@ export function formatRegisteredDate(registeredAt: number): string {
   });
 }
 
+/** 'running' → 'Running', 'stopped' → 'Stopped'. */
+export function formatFleetState(state: 'running' | 'stopped'): string {
+  return state === 'running' ? 'Running' : 'Stopped';
+}
+
+/** 'Synced just now' / 'Synced 5 minutes ago' / 'Synced 3 days ago'. */
+export function formatSyncLine(syncedAt: number, now: number): string {
+  return `Synced ${formatLastSeen(syncedAt, now)}`;
+}
+
 function countLabel(count: number, unit: string, capped: boolean): string {
   const plural = capped || count !== 1 ? 's' : '';
   const plus = capped ? '+' : '';
