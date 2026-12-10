@@ -1305,12 +1305,27 @@ export default defineSchema({
     daemonConnected: v.optional(v.boolean()),
     // Last time the user requested a capabilities refresh for this machine (cooldown)
     lastCapabilitiesRefreshRequestedAt: v.optional(v.number()),
+    /**
+     * Machine kind. Absent means 'registered'. Only the fleet mirror writes
+     * 'ephemeral', and it is never converted back. Registered rows never set it.
+     */
+    type: v.optional(v.union(v.literal('registered'), v.literal('ephemeral'))),
+    /** Fleet mirror. Ephemeral rows only. Two card states by product decision. */
+    fleetState: v.optional(v.union(v.literal('running'), v.literal('stopped'))),
+    /** Fleet image reference shown on the card. */
+    fleetImage: v.optional(v.string()),
+    /** When the host created the machine (epoch ms). Not registeredAt. */
+    fleetCreatedAt: v.optional(v.number()),
+    /** When the backend last accepted a mirror write (epoch ms, backend clock). */
+    fleetSyncedAt: v.optional(v.number()),
   })
     // machineId is client-generated (UUID). Convex doesn't support unique indexes,
     // so uniqueness is enforced at the application layer in register() mutation.
     // Convex mutations are serializable, so the check-then-insert is race-safe.
     .index('by_machineId', ['machineId'])
-    .index('by_userId', ['userId']),
+    .index('by_userId', ['userId'])
+    // Sparse: registered rows have no `type`, so they are absent from this index.
+    .index('by_type_fleetSyncedAt', ['type', 'fleetSyncedAt']),
 
   /**
    * Machine liveness data - volatile fields separated from the main machine record
