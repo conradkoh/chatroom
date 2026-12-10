@@ -20,7 +20,8 @@
     "ephemeral:image": "bun run scripts/build-ephemeral-image.ts",
     "proof:ephemeral": "bun run scripts/proof-ephemeral.ts",
     "proof:ephemeral-auth": "bun run scripts/proof-ephemeral-auth.ts",
-    "proof:ephemeral-start-request": "bun run scripts/proof-ephemeral-start-request.ts"
+    "proof:ephemeral-start-request": "bun run scripts/proof-ephemeral-start-request.ts",
+    "proof:ephemeral-chatroom": "bun run scripts/proof-ephemeral-chatroom.ts"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.293",
