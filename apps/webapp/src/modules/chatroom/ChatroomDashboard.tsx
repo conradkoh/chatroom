@@ -45,7 +45,7 @@ import {
   type SettingsTab,
   type CommandItem,
 } from './components/CommandPalette';
-import { CREATE_FAILED_COPY } from './components/ephemeral/ephemeralCopy';
+import { useCreateEphemeralChatroom } from './components/ephemeral/useCreateEphemeralChatroom';
 import { FileSelectorModal, FilePreviewDialog, useFileSelector } from './components/FileSelector';
 import { isBinaryFile } from './components/FileSelector/binaryDetection';
 import type { FileEntry } from './components/FileSelector/useFileSelector';
@@ -1573,23 +1573,16 @@ function ChatroomDashboardContent({
     router.push('/app?create=true');
   }, [router]);
 
-  // One palette click creates one ephemeral child. The idempotency key is new
-  // per attempt; a failed call reports in the dashboard's existing feedback.
-  const ephemeralCreatePending = useRef(false);
-  const handleCreateEphemeralChatroom = useCallback(async () => {
-    if (ephemeralCreatePending.current) return;
-    ephemeralCreatePending.current = true;
-    try {
-      await createEphemeralChatroom({
-        parentChatroomId: chatroomId as Id<'chatroom_rooms'>,
-        idempotencyKey: crypto.randomUUID(),
-      });
-    } catch {
-      reportDashboardFeedback({ tone: 'error', message: CREATE_FAILED_COPY });
-    } finally {
-      ephemeralCreatePending.current = false;
-    }
-  }, [chatroomId, createEphemeralChatroom, reportDashboardFeedback]);
+  // One palette click creates one ephemeral child; a failure reports in place.
+  const reportEphemeralCreateFailure = useCallback(
+    (message: string) => reportDashboardFeedback({ tone: 'error', message }),
+    [reportDashboardFeedback]
+  );
+  const handleCreateEphemeralChatroom = useCreateEphemeralChatroom({
+    parentChatroomId: chatroomId as Id<'chatroom_rooms'>,
+    create: createEphemeralChatroom,
+    reportFailure: reportEphemeralCreateFailure,
+  });
 
   const handleGoToMachines = useCallback(() => {
     router.push('/app/machines');
