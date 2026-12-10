@@ -3,7 +3,8 @@
  *
  * Order is the security contract:
  *
- * 1. The image must exist.
+ * 1. The image must exist and the backend URL must map. A bad URL fails before
+ *    the token read and before any host file.
  * 2. The host reads the GitHub token with a bounded `gh auth token` call. A
  *    missing token is one warning, not a failure.
  * 3. The stable fleet id is persisted, then Docker creates the container.
@@ -234,15 +235,15 @@ export async function createMachine(
     ]);
   }
 
+  // Map the backend URL before any other work. An invalid URL must fail create
+  // before the token read, the state write or any credential file.
+  const containerUrl = planContainerConvexUrl(options.convexUrl).containerUrl;
+
   const warnings: string[] = [];
   const githubToken = await readGitHubToken(deps);
   if (githubToken.token === null) {
     warnings.push(`No GitHub token was passed to the ephemeral machine: ${githubToken.reason}.`);
   }
-
-  // Map the backend URL before any host file is written. An invalid URL must
-  // fail create without leaving credential files behind.
-  const containerUrl = planContainerConvexUrl(options.convexUrl).containerUrl;
 
   const fleetId = await ensureFleetId(deps.homeDir);
   const probeCredentialId = randomUUID();

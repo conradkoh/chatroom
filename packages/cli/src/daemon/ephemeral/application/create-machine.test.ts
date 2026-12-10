@@ -79,17 +79,29 @@ describe('createMachine', () => {
     expect(runtime.events).toEqual([]);
   });
 
-  it('fails on an invalid backend URL before it writes any credential file', async () => {
+  it('fails on an invalid backend URL before it reads the token or writes any file', async () => {
     const runtime = new FakeContainerRuntime();
+    let tokenReads = 0;
     const failure = await captureFailure(
-      createMachine(deps(runtime, { homeDir: home, convexUrl: 'not a url' }), {
-        image: IMAGE,
-        type: 'docker',
-      })
+      createMachine(
+        deps(runtime, {
+          homeDir: home,
+          convexUrl: 'not a url',
+          githubTokenReader: async () => {
+            tokenReads += 1;
+            return { token: GITHUB_TOKEN };
+          },
+        }),
+        {
+          image: IMAGE,
+          type: 'docker',
+        }
+      )
     );
 
     expect(failure.cause).toBe('backend-unavailable');
     expect(runtime.events).toEqual([]);
+    expect(tokenReads).toBe(0);
     expect(await readdir(credentialsDir(home)).catch(() => [])).toEqual([]);
   });
 
