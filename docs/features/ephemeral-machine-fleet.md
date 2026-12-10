@@ -23,6 +23,8 @@ design for the full decision record.
   retires the mirror identity and state writes. The host keeps only the delete.
 - Slice 3 adds the machine credential, the reduced in-container daemon and
   revocation on delete.
+- Slice 3 also passes the host GitHub token to each new machine as one read-only
+  file.
 - macOS is verified on one host: macOS arm64, Docker server 29.8.2 through
   OrbStack, Node v24.10.0.
 - **Linux is unverified.** No Linux host was available. Do not claim Linux
@@ -100,9 +102,17 @@ There is no alias and no deprecation shim.
   reachable backend.
 - `--type` accepts `docker` and defaults to `docker`. Another value exits 1 and
   lists the supported values.
-- Create order is `docker create`, mint, write both credential files, `docker
+- Create order is `docker create`, mint, write every credential file, `docker
 start`, probe handshake, registration. A mint failure removes the container
   and never starts it.
+- Before `docker create`, create reads the host GitHub token with `gh auth
+token` in a shell-free child process. The read has a five-second deadline.
+- A missing, unauthenticated or slow `gh` does not block create. Create mounts
+  no GitHub token file, writes one warning to the fleet log and continues.
+- When the read succeeds, create delivers the token as a third read-only mount
+  and names that path in `CHATROOM_GITHUB_TOKEN_FILE`.
+- The token value never appears in the image, the container environment, argv or
+  a log line.
 - The backend address comes from the host's own `CHATROOM_CONVEX_URL` value. A
   loopback address maps to `host.docker.internal`; a hosted address is
   unchanged. The image carries no address.
@@ -148,7 +158,7 @@ start`, probe handshake, registration. A mint failure removes the container
 ### Delete
 
 - `delete --machine-id=<id>` stops the machine's Docker container, removes it,
-  revokes both host credential files and removes the record.
+  revokes every host credential file and removes the record.
 - `delete` queues a backend delete after the local record is gone. The daemon
   flushes it. With no daemon, the local fallback queues it and the next daemon
   boot drains it.
@@ -171,7 +181,8 @@ start`, probe handshake, registration. A mint failure removes the container
 The daemon writes one record per ephemeral machine to
 `~/.chatroom/fleet/state.json`, under the `machines` field of a version 2 file.
 The record carries the runtime id, the image, the creation time, a recorded
-state and the credential file name.
+state, the probe credential file name and, when present, the machine credential
+and GitHub token file names.
 
 A version 1 state file stored the records under `containers`. The reader maps
 that field into `machines`, so an existing fleet is not lost. The next write
@@ -224,6 +235,38 @@ row.
 stop` reaches the daemon and `markDaemonOffline` runs.
 - A slice 2 row keeps its id, type and alias. The first registration from its
   machine upgrades it in place.
+
+### Host GitHub token
+
+The host passes its own GitHub token to each new machine, so a tool inside the
+machine can authenticate to GitHub without an interactive login. The token is
+host configuration. It is not a chatroom credential, the backend never sees it,
+and no backend call can revoke it.
+
+- Create reads the token with `gh auth token`. The read is a child process with
+  an argument array, no shell and a five-second deadline.
+- A missing, unauthenticated or slow `gh` does not block create. Create mounts
+  no token file, writes one warning to the fleet log and still creates the
+  machine.
+- The warning names the missing token and its reason. The reason is one of:
+  `gh` is not installed, `gh` is not authenticated, the deadline expired, or
+  `gh` printed no token. The reason never contains a token value.
+- On success the token file is
+  `~/.chatroom/fleet/credentials/<token-id>.github-token` with mode `0600`, in a
+  directory with mode `0700`. The fleet mounts it read-only at
+  `/run/chatroom/fleet/github-token`.
+- `CHATROOM_GITHUB_TOKEN_FILE` carries the mount path. The environment never
+  carries the value.
+- The in-container daemon reads the file once before it starts any child. It
+  sets `GH_TOKEN` and `GITHUB_TOKEN` on its own environment with the same value.
+  Every descendant inherits both variables. The daemon writes one presence line
+  to its log. The line names both variables and never the value.
+- A child that runs `gh` or `git` then authenticates without an interactive
+  login, when the tool is present. The image does not install `gh` or `git`.
+- Delete removes the host token file. A failed create removes it during
+  rollback.
+- The machine keeps the token it received. There is no rotation, refresh or
+  reissue after create.
 
 ### Retired mirror writes
 
@@ -335,27 +378,34 @@ backend; no process listens for an inbound connection.
 - The host also writes the minted backend token to
   `~/.chatroom/fleet/credentials/<credential-id>.auth-token` with mode `0600`,
   in the same directory.
+- When the host read succeeds, the host also writes the GitHub token to
+  `~/.chatroom/fleet/credentials/<token-id>.github-token` with mode `0600`, in
+  the same directory.
 - Measured: Docker accepts a bind mount whose host source is missing at
   `create` time, then creates a directory at that source on `start`. The
-  daemon therefore creates both credential paths as empty owner-only files
-  before `create`, writes both values into those same files between `create`
-  and `start`, and refuses to start the Docker container unless both paths are
-  regular files. The in-place write keeps the inodes that Docker bound.
-- The daemon mounts both files read-only at
-  `/run/chatroom/fleet/credential` and `/run/chatroom/fleet/auth-token`. It
-  never passes either value through an environment variable, the image, argv or
-  a log line.
+  daemon therefore creates every credential path as an empty owner-only file
+  before `create`, writes every value into those same files between `create`
+  and `start`, and refuses to start the Docker container unless every path is a
+  regular file. The in-place write keeps the inodes that Docker bound.
+- The daemon mounts the files read-only at `/run/chatroom/fleet/credential`,
+  `/run/chatroom/fleet/auth-token` and `/run/chatroom/fleet/github-token`. It
+  mounts the GitHub token file only when the host read succeeded. It never
+  passes a value through an environment variable, the image, argv or a log line.
 - The container environment carries only non-secret values: the mapped backend
-  URL, the fleet image, the creation time and the credential file path.
+  URL, the fleet image, the creation time, the machine credential file path and,
+  when present, the GitHub token file path.
 - The probe inside the machine reads the probe file and returns the value. The
   daemon compares that value with the file it minted. A wrong value is a
   rejected handshake.
 - The container daemon reads the auth file and sends the value as `sessionId`
   to the six allowlisted machine endpoints. The backend hashes it and binds it
   to the requested machine id.
-- Deleting a machine removes both host credential files and revokes the backend
-  credential. A copy left inside a deleted Docker container matches no active
-  credential.
+- The container daemon reads the GitHub token file before it starts any child.
+  It sets `GH_TOKEN` and `GITHUB_TOKEN` on its own environment, so every
+  descendant inherits both.
+- Deleting a machine removes every host credential file and revokes the backend
+  machine credential. A copy left inside a deleted Docker container matches no
+  active credential.
 - A machine cannot start an action on any fleet record. Only a host CLI
   request, carried by the daemon, changes fleet state.
 - The Docker API is root-equivalent. Slice 1 already needs that API to create
@@ -449,11 +499,16 @@ the developer's login or fleet. It passes when all of these hold:
 3. Exactly one capability row and one online status row exist for the id.
 4. The minted token appears in no command output, container environment or
    container config.
-5. `docker restart` keeps one row and the machine returns online.
-6. `machine delete` removes the row and writes a tombstone with
-   `initiatedBy: user`.
-7. Replaying the deleted credential returns `NOT_AUTHENTICATED`.
-8. No ephemeral row remains for the proof user.
+5. The GitHub token arrives as one read-only mount from an owner-only host
+   file. The container environment carries only its path. The proof uses a
+   proof-only `gh` shim, so it never reads the developer's GitHub token.
+6. The daemon reports that child processes inherit `GH_TOKEN` and
+   `GITHUB_TOKEN`. The container log contains no token value.
+7. `docker restart` keeps one row and the machine returns online.
+8. `machine delete` removes the row, writes a tombstone with
+   `initiatedBy: user` and removes the host GitHub token file.
+9. Replaying the deleted credential returns `NOT_AUTHENTICATED`.
+10. No ephemeral row remains for the proof user.
 
 The proof needs the local backend to be reachable from the container through
 `host.docker.internal`. A failure there is a real finding, not a flake.
@@ -534,6 +589,11 @@ pnpm --filter chatroom-cli proof:ephemeral-auth
   folder, task-inbox, local-web or outbox subsystem.
 - No credential rotation, expiry, manual reissue or management page. A
   credential lives until the machine is deleted or its host session is revoked.
+- The host GitHub token has no rotation, refresh or management command. A
+  machine keeps the token it received until the machine is deleted. The backend
+  never sees or revokes it.
+- The image does not install `gh` or `git`. The GitHub token is exposed so a
+  tool that a later slice adds can use it.
 - No `--format=json` for `ping` and `delete`. Exit codes carry the result.
 - No user-supplied image, volume, bind mount or file copy.
 - No backend-initiated delete, start, stop or shell on the host.
