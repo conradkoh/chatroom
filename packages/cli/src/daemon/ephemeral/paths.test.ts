@@ -1,0 +1,50 @@
+import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import {
+  CREDENTIAL_MOUNT_PATH,
+  credentialPath,
+  credentialsDir,
+  ensureFleetDir,
+  fleetDir,
+  logPath,
+  pidPath,
+  socketPath,
+  statePath,
+} from './paths.js';
+
+describe('fleet paths', () => {
+  let home: string;
+
+  beforeEach(async () => {
+    home = await mkdtemp(join(tmpdir(), 'fleet-paths-'));
+  });
+
+  afterEach(async () => {
+    await rm(home, { recursive: true, force: true });
+  });
+
+  it('keeps every path under the fleet directory', () => {
+    const root = join(home, '.chatroom', 'fleet');
+    expect(fleetDir(home)).toBe(root);
+    expect(socketPath(home)).toBe(join(root, 'fleet.sock'));
+    expect(statePath(home)).toBe(join(root, 'state.json'));
+    expect(pidPath(home)).toBe(join(root, 'fleet.pid'));
+    expect(logPath(home)).toBe(join(root, 'fleet.log'));
+    expect(credentialsDir(home)).toBe(join(root, 'credentials'));
+    expect(credentialPath('abc', home)).toBe(join(root, 'credentials', 'abc.token'));
+  });
+
+  it('uses a file mount target inside the container', () => {
+    expect(CREDENTIAL_MOUNT_PATH).toBe('/run/chatroom/fleet/credential');
+  });
+
+  it('creates owner-only directories', async () => {
+    await ensureFleetDir(home);
+    expect((await stat(fleetDir(home))).mode & 0o777).toBe(0o700);
+    expect((await stat(credentialsDir(home))).mode & 0o777).toBe(0o700);
+  });
+});
