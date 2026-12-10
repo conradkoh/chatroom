@@ -19,8 +19,9 @@ design for the full decision record.
 ## Status
 
 - Slice 1 is local only.
-- Slice 2 added the backend mirror and the Machines list projection. Slice 3
-  retires the mirror identity and state writes. The host keeps only the delete.
+- Slice 2 added the backend identity and state writes and the Machines list
+  projection. Slice 3 retires those host writes. The host keeps only the
+  delete.
 - Slice 3 adds the machine credential, the reduced in-container daemon and
   revocation on delete.
 - Slice 3 also passes the host GitHub token to each new machine as one read-only
@@ -244,13 +245,15 @@ host configuration. It is not a chatroom credential, the backend never sees it,
 and no backend call can revoke it.
 
 - Create reads the token with `gh auth token`. The read is a child process with
-  an argument array, no shell and a five-second deadline.
+  an argument array, no shell and a five-second deadline. The deadline stops the
+  command and every child it started.
 - A missing, unauthenticated or slow `gh` does not block create. Create mounts
   no token file, writes one warning to the fleet log and still creates the
   machine.
 - The warning names the missing token and its reason. The reason is one of:
-  `gh` is not installed, `gh` is not authenticated, the deadline expired, or
-  `gh` printed no token. The reason never contains a token value.
+  `gh` is not installed, `gh` is not authenticated, the deadline expired,
+  `gh` printed no token, `gh` printed an unexpected value, or the read failed.
+  The reason never contains a token value.
 - On success the token file is
   `~/.chatroom/fleet/credentials/<token-id>.github-token` with mode `0600`, in a
   directory with mode `0700`. The fleet mounts it read-only at
@@ -268,11 +271,11 @@ and no backend call can revoke it.
 - The machine keeps the token it received. There is no rotation, refresh or
   reissue after create.
 
-### Retired mirror writes
+### Retired backend writes
 
-- The host no longer writes ephemeral identity or state. `enqueueRecordUpsert`,
-  `payloadForRecord`, `mirrorState`, the outbox heartbeat and
-  `machines.writeEphemeralMachine` are gone.
+- The host no longer writes ephemeral identity or state. The slice 2 upsert and
+  state helpers, the outbox heartbeat and `machines.writeEphemeralMachine` are
+  gone.
 - The fleet state file remains the host's own record of its containers. It is
   not a backend source of truth for an ephemeral row.
 - The backend row now projects `fleet.image` and `fleet.createdAt` from the
