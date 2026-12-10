@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { ensureFleetDir, pidPath } from '../paths.js';
-import { connectFleet } from './fleet-channel-client.js';
+import { connectFleet, waitForFleetReady } from './fleet-channel-client.js';
 import { FakeContainerRuntime } from '../runtime/fake-container-runtime.js';
 import { startChannelServer } from '../server/channel-server.js';
 import type { ChannelServer } from '../server/channel-server.js';
@@ -48,5 +48,17 @@ describe('fleet channel client', () => {
       (error: unknown) => error
     );
     expect((failure as { cause: string }).cause).toBe('daemon-not-running');
+  });
+
+  it('reports not ready when no daemon answers', async () => {
+    expect(await waitForFleetReady(50, 10, home)).toBe(false);
+  });
+
+  it('reports ready after one status round trip', async () => {
+    await ensureFleetDir(home);
+    await writeFile(pidPath(home), String(process.pid));
+    server = await startChannelServer({ runtime: new FakeContainerRuntime(), homeDir: home });
+
+    expect(await waitForFleetReady(1000, 20, home)).toBe(true);
   });
 });

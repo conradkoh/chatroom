@@ -6,6 +6,7 @@ import {
   decodeRequest,
   decodeResponse,
   encodeLine,
+  parseFleetResult,
   shortIdOf,
 } from './protocol.js';
 
@@ -60,5 +61,60 @@ describe('fleet protocol', () => {
   it('returns the first 12 characters as the short id', () => {
     expect(shortIdOf('0123456789abcdef')).toBe('0123456789ab');
     expect(shortIdOf('short')).toBe('short');
+  });
+
+  it('rejects a create type other than docker at the boundary', () => {
+    expect(() =>
+      decodeRequest('{"v":1,"id":"r-1","op":"create","args":{"type":"podman"}}')
+    ).toThrow(/Invalid fleet request/);
+  });
+
+  it('rejects ping and delete without a container id', () => {
+    expect(() => decodeRequest('{"v":1,"id":"r-1","op":"ping","args":{}}')).toThrow(
+      /Invalid fleet request/
+    );
+    expect(() =>
+      decodeRequest('{"v":1,"id":"r-1","op":"delete","args":{"containerId":""}}')
+    ).toThrow(/Invalid fleet request/);
+  });
+
+  it('rejects an unknown argument key', () => {
+    expect(() => decodeRequest('{"v":1,"id":"r-1","op":"list","args":{"all":true}}')).toThrow(
+      /Invalid fleet request/
+    );
+  });
+
+  it('rejects a cause outside the known set', () => {
+    expect(() =>
+      decodeResponse('{"v":1,"id":"r-1","ok":false,"error":{"cause":"explode","message":"x"}}')
+    ).toThrow(/Invalid fleet response/);
+  });
+});
+
+describe('parseFleetResult', () => {
+  const view = {
+    id: '0123456789abcdef',
+    shortId: '0123456789ab',
+    type: 'docker' as const,
+    state: 'running' as const,
+    image: 'chatroom-ephemeral:1.0.0',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    channel: '/home/me/.chatroom/fleet/fleet.sock',
+  };
+
+  it('parses a list result for the list operation', () => {
+    expect(parseFleetResult('list', [view])).toEqual([view]);
+  });
+
+  it('rejects a result that does not match the operation', () => {
+    expect(() => parseFleetResult('create', { id: 'only-an-id' })).toThrow(
+      /Invalid fleet create result/
+    );
+  });
+
+  it('rejects a state outside the state union', () => {
+    expect(() => parseFleetResult('list', [{ ...view, state: 'paused' }])).toThrow(
+      /Invalid fleet list result/
+    );
   });
 });

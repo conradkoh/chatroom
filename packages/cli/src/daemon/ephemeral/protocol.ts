@@ -2,12 +2,15 @@
  * Fleet wire protocol.
  *
  * Both legs use the same framing: one JSON object per line, version 1. A
- * request names one operation and an opaque argument object. A response is
- * either a result or a named cause with a human message.
+ * request names one operation and an argument object. A response is either a
+ * result or a named cause with a human message.
  *
  * The host CLI speaks this protocol over the `AF_UNIX` socket. The daemon
  * speaks the same shape to the in-container probe over Docker exec, but the
  * probe writes a single unsolicited line and takes no request.
+ *
+ * Every request, result and cause is a zod schema. The TypeScript types are
+ * derived from those schemas, so a runtime check and its type cannot disagree.
  */
 
 import { z } from 'zod';
@@ -16,97 +19,10 @@ const PROTOCOL_VERSION = 1;
 /** One request or response line must not exceed this size. */
 export const MAX_LINE_BYTES = 1024 * 1024;
 
-export type FleetOp = 'status' | 'create' | 'list' | 'ping' | 'delete' | 'shutdown';
-
 /**
  * Every failure the fleet can report. `protocol-error` covers a malformed
  * request line; the other values map to the PRD R11 causes.
  */
-export type FleetCause =
-  | 'docker-unavailable'
-  | 'docker-socket-denied'
-  | 'docker-api-error'
-  | 'image-missing'
-  | 'unknown-container'
-  | 'container-stopped'
-  | 'handshake-timeout'
-  | 'rejected-handshake'
-  | 'daemon-not-running'
-  | 'state-unreadable'
-  | 'protocol-error';
-
-export interface FleetRequest {
-  v: 1;
-  id: string;
-  op: FleetOp;
-  args: unknown;
-}
-
-export interface FleetErrorBody {
-  cause: FleetCause;
-  message: string;
-  hint?: string | undefined;
-}
-
-export type FleetResponse =
-  | { v: 1; id: string; ok: true; result: unknown }
-  | { v: 1; id: string; ok: false; error: FleetErrorBody };
-
-/** Merged view state for one container. */
-export type FleetStateView = 'running' | 'stopped' | 'orphaned' | 'not-found';
-
-export interface FleetContainerView {
-  id: string;
-  shortId: string;
-  type: 'docker';
-  state: FleetStateView;
-  image: string;
-  createdAt: string;
-  channel: string;
-  cause?: 'runtime' | 'daemon-stop' | 'previous-daemon-run' | 'unrecorded';
-}
-
-export interface CreateView {
-  id: string;
-  shortId: string;
-  type: 'docker';
-  image: string;
-  state: 'running';
-  createdAt: string;
-}
-
-export interface PingView {
-  containerId: string;
-  shortId: string;
-  version: string;
-  image: string;
-  rttMs: number;
-  versionMismatch: boolean;
-}
-
-export interface DeleteView {
-  containerId: string;
-  shortId: string;
-  removed: 'container' | 'record-only';
-}
-
-export interface DaemonStatusView {
-  running: true;
-  pid: number;
-  channel: string;
-  stateDir: string;
-  containers: number;
-}
-
-export class FleetProtocolError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'FleetProtocolError';
-  }
-}
-
-const FLEET_OPS = ['status', 'create', 'list', 'ping', 'delete', 'shutdown'] as const;
-
 const FLEET_CAUSES = [
   'docker-unavailable',
   'docker-socket-denied',
@@ -120,31 +36,128 @@ const FLEET_CAUSES = [
   'state-unreadable',
   'protocol-error',
 ] as const;
+export type FleetCause = (typeof FLEET_CAUSES)[number];
 
-const requestSchema = z.object({
-  v: z.literal(PROTOCOL_VERSION),
+/** Merged view state for one container. */
+const fleetStateViewSchema = z.enum(['running', 'stopped', 'orphaned', 'not-found']);
+export type FleetStateView = z.infer<typeof fleetStateViewSchema>;
+
+const fleetContainerViewSchema = z.object({
   id: z.string().min(1),
-  op: z.enum(FLEET_OPS),
-  args: z.unknown(),
+  shortId: z.string().min(1),
+  type: z.literal('docker'),
+  state: fleetStateViewSchema,
+  image: z.string().min(1),
+  createdAt: z.string().min(1),
+  channel: z.string().min(1),
+  cause: z.enum(['runtime', 'daemon-stop', 'previous-daemon-run', 'unrecorded']).optional(),
 });
+export type FleetContainerView = z.infer<typeof fleetContainerViewSchema>;
+
+const createViewSchema = z.object({
+  id: z.string().min(1),
+  shortId: z.string().min(1),
+  type: z.literal('docker'),
+  image: z.string().min(1),
+  state: z.literal('running'),
+  createdAt: z.string().min(1),
+});
+export type CreateView = z.infer<typeof createViewSchema>;
+
+const pingViewSchema = z.object({
+  containerId: z.string().min(1),
+  shortId: z.string().min(1),
+  version: z.string().min(1),
+  image: z.string().min(1),
+  rttMs: z.number().nonnegative(),
+  versionMismatch: z.boolean(),
+});
+export type PingView = z.infer<typeof pingViewSchema>;
+
+const deleteViewSchema = z.object({
+  containerId: z.string().min(1),
+  shortId: z.string().min(1),
+  removed: z.enum(['container', 'record-only']),
+});
+export type DeleteView = z.infer<typeof deleteViewSchema>;
+
+const daemonStatusViewSchema = z.object({
+  running: z.literal(true),
+  pid: z.number().int().positive(),
+  channel: z.string().min(1),
+  stateDir: z.string().min(1),
+  containers: z.number().int().nonnegative(),
+});
+export type DaemonStatusView = z.infer<typeof daemonStatusViewSchema>;
+
+/**
+ * The result shape of each operation. `parseFleetResult` validates a decoded
+ * response against the schema for its operation.
+ */
+export interface FleetOpResults {
+  status: DaemonStatusView;
+  create: CreateView;
+  list: FleetContainerView[];
+  ping: PingView;
+  delete: DeleteView;
+  shutdown: { stopped: number };
+}
+
+const fleetResultSchemas: { [K in FleetOp]: z.ZodType<FleetOpResults[K]> } = {
+  status: daemonStatusViewSchema,
+  create: createViewSchema,
+  list: z.array(fleetContainerViewSchema),
+  ping: pingViewSchema,
+  delete: deleteViewSchema,
+  shutdown: z.object({ stopped: z.number().int().nonnegative() }),
+};
+
+const fleetErrorBodySchema = z.object({
+  cause: z.enum(FLEET_CAUSES),
+  message: z.string(),
+  hint: z.string().optional(),
+});
+export type FleetErrorBody = z.infer<typeof fleetErrorBodySchema>;
+
+const emptyArgsSchema = z.strictObject({});
+const createArgsSchema = z.strictObject({
+  type: z.literal('docker').optional(),
+  image: z.string().min(1).optional(),
+});
+const containerIdArgsSchema = z.strictObject({ containerId: z.string().min(1) });
+
+const requestEnvelope = { v: z.literal(PROTOCOL_VERSION), id: z.string().min(1) };
+
+const fleetRequestSchema = z.discriminatedUnion('op', [
+  z.object({ ...requestEnvelope, op: z.literal('status'), args: emptyArgsSchema }),
+  z.object({ ...requestEnvelope, op: z.literal('create'), args: createArgsSchema }),
+  z.object({ ...requestEnvelope, op: z.literal('list'), args: emptyArgsSchema }),
+  z.object({ ...requestEnvelope, op: z.literal('ping'), args: containerIdArgsSchema }),
+  z.object({ ...requestEnvelope, op: z.literal('delete'), args: containerIdArgsSchema }),
+  z.object({ ...requestEnvelope, op: z.literal('shutdown'), args: emptyArgsSchema }),
+]);
+export type FleetRequest = z.infer<typeof fleetRequestSchema>;
+/** One operation name, derived from the request union. */
+export type FleetOp = FleetRequest['op'];
+/** Argument shape for one operation, derived from the request union. */
+export type FleetOpArgs<Op extends FleetOp> = Extract<FleetRequest, { op: Op }>['args'];
+
+export type FleetResponse =
+  | { v: 1; id: string; ok: true; result: unknown }
+  | { v: 1; id: string; ok: false; error: FleetErrorBody };
+
+export class FleetProtocolError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'FleetProtocolError';
+  }
+}
+
+const responseEnvelope = { v: z.literal(PROTOCOL_VERSION), id: z.string().min(1) };
 
 const responseSchema = z.discriminatedUnion('ok', [
-  z.object({
-    v: z.literal(PROTOCOL_VERSION),
-    id: z.string().min(1),
-    ok: z.literal(true),
-    result: z.unknown(),
-  }),
-  z.object({
-    v: z.literal(PROTOCOL_VERSION),
-    id: z.string().min(1),
-    ok: z.literal(false),
-    error: z.object({
-      cause: z.enum(FLEET_CAUSES),
-      message: z.string(),
-      hint: z.string().optional(),
-    }),
-  }),
+  z.object({ ...responseEnvelope, ok: z.literal(true), result: z.unknown() }),
+  z.object({ ...responseEnvelope, ok: z.literal(false), error: fleetErrorBodySchema }),
 ]);
 
 /** Encode one protocol line. The newline is part of the frame. */
@@ -161,7 +174,7 @@ function assertLineSize(line: string): void {
 /** Decode one request line. Throws `FleetProtocolError` on any invalid shape. */
 export function decodeRequest(line: string): FleetRequest {
   assertLineSize(line);
-  const parsed = requestSchema.safeParse(parseJson(line));
+  const parsed = fleetRequestSchema.safeParse(parseJson(line));
   if (!parsed.success) {
     throw new FleetProtocolError(`Invalid fleet request: ${parsed.error.message}`);
   }
@@ -174,6 +187,21 @@ export function decodeResponse(line: string): FleetResponse {
   const parsed = responseSchema.safeParse(parseJson(line));
   if (!parsed.success) {
     throw new FleetProtocolError(`Invalid fleet response: ${parsed.error.message}`);
+  }
+  return parsed.data;
+}
+
+/**
+ * Validate one decoded response result against the schema for its operation.
+ * Throws `FleetProtocolError` when the result does not match.
+ */
+export function parseFleetResult<Op extends FleetOp>(op: Op, result: unknown): FleetOpResults[Op] {
+  // The mapped lookup cannot prove the link between the generic key and the
+  // mapped value type, so this one cast restores the schema-to-result pairing.
+  const schema = fleetResultSchemas[op] as z.ZodType<FleetOpResults[Op]>;
+  const parsed = schema.safeParse(result);
+  if (!parsed.success) {
+    throw new FleetProtocolError(`Invalid fleet ${op} result: ${parsed.error.message}`);
   }
   return parsed.data;
 }

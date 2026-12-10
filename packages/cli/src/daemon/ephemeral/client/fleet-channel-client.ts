@@ -11,13 +11,16 @@ import * as net from 'node:net';
 
 import { isFleetDaemonAlive } from '../liveness.js';
 import { socketPath } from '../paths.js';
-import { MAX_LINE_BYTES, decodeResponse, encodeLine } from '../protocol.js';
+import { MAX_LINE_BYTES, decodeResponse, encodeLine, parseFleetResult } from '../protocol.js';
 import type {
   CreateView,
   DaemonStatusView,
   DeleteView,
   FleetContainerView,
   FleetOp,
+  FleetOpArgs,
+  FleetOpResults,
+  FleetRequest,
   PingView,
 } from '../protocol.js';
 import { FleetCauseError } from '../runtime/errors.js';
@@ -98,13 +101,20 @@ interface CallOptions {
   timeoutMs: number;
 }
 
-function call(op: FleetOp, args: unknown, options: CallOptions): Promise<unknown> {
+function call<Op extends FleetOp>(
+  op: Op,
+  args: FleetOpArgs<Op>,
+  options: CallOptions
+): Promise<FleetOpResults[Op]> {
   const path = socketPath(options.homeDir);
-  const request = { v: 1 as const, id: `r-${randomUUID()}`, op, args };
+  // `op` and `args` come from one correlated pair, but TypeScript cannot tie
+  // a generic key to a generic argument type. The request schema re-checks the
+  // pair on the daemon side.
+  const request = { v: 1 as const, id: `r-${randomUUID()}`, op, args } as FleetRequest;
 
   return openSocket(path, DEFAULT_CONNECT_TIMEOUT_MS).then(
     (socket) =>
-      new Promise<unknown>((resolve, reject) => {
+      new Promise<FleetOpResults[Op]>((resolve, reject) => {
         let buffer = '';
         let settled = false;
 
@@ -145,7 +155,8 @@ function call(op: FleetOp, args: unknown, options: CallOptions): Promise<unknown
               throw new FleetCauseError('protocol-error', 'The fleet response id does not match.');
             }
             if (response.ok) {
-              finish(() => resolve(response.result));
+              const result = parseFleetResult(op, response.result);
+              finish(() => resolve(result));
             } else {
               finish(() =>
                 reject(
@@ -196,29 +207,12 @@ export async function connectFleet(options: ConnectFleetOptions): Promise<FleetC
   socket.destroy();
 
   return {
-    status: () =>
-      call(
-        'status',
-        {},
-        { homeDir, timeoutMs: DEFAULT_CALL_TIMEOUT_MS }
-      ) as Promise<DaemonStatusView>,
-    create: (input) =>
-      call('create', input, {
-        homeDir,
-        timeoutMs: CREATE_CALL_TIMEOUT_MS,
-      }) as Promise<CreateView>,
-    list: () =>
-      call('list', {}, { homeDir, timeoutMs: DEFAULT_CALL_TIMEOUT_MS }) as Promise<
-        FleetContainerView[]
-      >,
-    ping: (input) =>
-      call('ping', input, { homeDir, timeoutMs: DEFAULT_CALL_TIMEOUT_MS }) as Promise<PingView>,
-    delete: (input) =>
-      call('delete', input, { homeDir, timeoutMs: DEFAULT_CALL_TIMEOUT_MS }) as Promise<DeleteView>,
-    shutdown: () =>
-      call('shutdown', {}, { homeDir, timeoutMs: SHUTDOWN_CALL_TIMEOUT_MS }) as Promise<{
-        stopped: number;
-      }>,
+    status: () => call('status', {}, { homeDir, timeoutMs: DEFAULT_CALL_TIMEOUT_MS }),
+    create: (input) => call('create', input, { homeDir, timeoutMs: CREATE_CALL_TIMEOUT_MS }),
+    list: () => call('list', {}, { homeDir, timeoutMs: DEFAULT_CALL_TIMEOUT_MS }),
+    ping: (input) => call('ping', input, { homeDir, timeoutMs: DEFAULT_CALL_TIMEOUT_MS }),
+    delete: (input) => call('delete', input, { homeDir, timeoutMs: DEFAULT_CALL_TIMEOUT_MS }),
+    shutdown: () => call('shutdown', {}, { homeDir, timeoutMs: SHUTDOWN_CALL_TIMEOUT_MS }),
   };
 }
 

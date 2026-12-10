@@ -15,24 +15,10 @@ import { pingContainer } from '../application/ping-container.js';
 import type { DaemonDeps } from '../deps.js';
 import { fleetImageRef } from '../image.js';
 import { socketPath, fleetDir } from '../paths.js';
-import type { DaemonStatusView, FleetRequest, FleetResponse } from '../protocol.js';
+import type { DaemonStatusView, FleetOpArgs, FleetRequest, FleetResponse } from '../protocol.js';
 import { FleetProtocolError } from '../protocol.js';
 import { FleetCauseError } from '../runtime/errors.js';
 import { readFleetState } from '../state/state-store.js';
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
-function requireString(args: Record<string, unknown>, key: string): string {
-  const value = args[key];
-  if (typeof value !== 'string' || value.length === 0) {
-    throw new FleetCauseError('protocol-error', `Request argument "${key}" is required.`);
-  }
-  return value;
-}
 
 async function status(deps: DaemonDeps): Promise<DaemonStatusView> {
   const { state } = await readFleetState(deps.homeDir);
@@ -45,34 +31,38 @@ async function status(deps: DaemonDeps): Promise<DaemonStatusView> {
   };
 }
 
+function createFromArgs(
+  deps: DaemonDeps,
+  args: FleetOpArgs<'create'>
+): ReturnType<typeof createContainer> {
+  return createContainer(deps, {
+    image: args.image ?? fleetImageRef(getVersion()),
+    type: args.type ?? 'docker',
+  });
+}
+
+async function shutdown(deps: DaemonDeps): Promise<{ stopped: number }> {
+  const stopped = await stopAllAndMarkStopped(deps);
+  deps.requestShutdown?.();
+  return { stopped };
+}
+
+// A single switch over the operation union is the dispatcher's whole job.
 // fallow-ignore-next-line complexity
 async function runOperation(deps: DaemonDeps, request: FleetRequest): Promise<unknown> {
-  const args = asRecord(request.args);
   switch (request.op) {
     case 'status':
       return status(deps);
-    case 'create': {
-      const type = args['type'] ?? 'docker';
-      if (type !== 'docker') {
-        throw new FleetCauseError('protocol-error', 'Unsupported container type.');
-      }
-      const image = args['image'] ?? fleetImageRef(getVersion());
-      if (typeof image !== 'string') {
-        throw new FleetCauseError('protocol-error', 'The image reference must be a string.');
-      }
-      return createContainer(deps, { image, type });
-    }
+    case 'create':
+      return createFromArgs(deps, request.args);
     case 'list':
       return listFleetContainers(deps);
     case 'ping':
-      return pingContainer(deps, { containerId: requireString(args, 'containerId') });
+      return pingContainer(deps, { containerId: request.args.containerId });
     case 'delete':
-      return deleteContainer(deps, { containerId: requireString(args, 'containerId') });
-    case 'shutdown': {
-      const stopped = await stopAllAndMarkStopped(deps);
-      deps.requestShutdown?.();
-      return { stopped };
-    }
+      return deleteContainer(deps, { containerId: request.args.containerId });
+    case 'shutdown':
+      return shutdown(deps);
   }
 }
 

@@ -4,24 +4,25 @@
  * The probe prints one JSON line. The daemon reads the last non-empty line so
  * a shell banner or a warning printed before the response cannot break the
  * handshake. This module is shared by the container command and the daemon.
+ *
+ * The response crosses a container boundary, so it is external input: the
+ * schema parses it once and the TypeScript type is derived from the schema.
  */
+
+import { z } from 'zod';
 
 import { FleetProtocolError } from '../protocol.js';
 
-export interface ProbeResponse {
-  v: 1;
-  credential?: string;
-  version?: string;
-  pong?: boolean;
-  error?: string;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
+const probeResponseSchema = z.object({
+  v: z.literal(1),
+  credential: z.string().min(1).optional(),
+  version: z.string().min(1).optional(),
+  pong: z.boolean().optional(),
+  error: z.string().min(1).optional(),
+});
+export type ProbeResponse = z.infer<typeof probeResponseSchema>;
 
 /** Parse the last non-empty stdout line. Throws `FleetProtocolError` when invalid. */
-// fallow-ignore-next-line complexity
 export function parseProbeResponse(stdout: string): ProbeResponse {
   const line = stdout
     .split('\n')
@@ -30,20 +31,18 @@ export function parseProbeResponse(stdout: string): ProbeResponse {
     .at(-1);
   if (line === undefined) throw new FleetProtocolError('The probe returned no output.');
 
-  let parsed: unknown;
+  let json: unknown;
   try {
-    parsed = JSON.parse(line);
+    json = JSON.parse(line);
   } catch {
     throw new FleetProtocolError('The probe output is not valid JSON.');
   }
-  if (!isRecord(parsed) || parsed['v'] !== 1) {
-    throw new FleetProtocolError('The probe output does not match protocol version 1.');
-  }
 
-  const response: ProbeResponse = { v: 1 };
-  if (typeof parsed['credential'] === 'string') response.credential = parsed['credential'];
-  if (typeof parsed['version'] === 'string') response.version = parsed['version'];
-  if (typeof parsed['pong'] === 'boolean') response.pong = parsed['pong'];
-  if (typeof parsed['error'] === 'string') response.error = parsed['error'];
-  return response;
+  const parsed = probeResponseSchema.safeParse(json);
+  if (!parsed.success) {
+    throw new FleetProtocolError(
+      `The probe output does not match protocol version 1: ${parsed.error.message}`
+    );
+  }
+  return parsed.data;
 }

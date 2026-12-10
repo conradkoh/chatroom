@@ -34,7 +34,7 @@ describe('fleet reconciliation table', () => {
 
   it('filters an unrecorded missing container out of the list', () => {
     expect(resolveState(undefined, 'missing')).toBe('not-found');
-    const views = mergeFleet({}, [], '/tmp/fleet.sock');
+    const views = mergeFleet({}, [runtime('gone', 'missing')], '/tmp/fleet.sock');
     expect(views).toEqual([]);
   });
 
