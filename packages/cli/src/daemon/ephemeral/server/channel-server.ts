@@ -14,7 +14,7 @@ import * as net from 'node:net';
 
 import type { DaemonDeps } from '../deps.js';
 import { FILE_MODE, ensureFleetDir, socketPath } from '../paths.js';
-import { MAX_LINE_BYTES, decodeRequest, encodeLine } from '../protocol.js';
+import { MAX_LINE_BYTES, PROTOCOL_VERSION, decodeRequest, encodeLine } from '../protocol.js';
 import type { FleetResponse } from '../protocol.js';
 import { dispatch } from './dispatch.js';
 
@@ -25,7 +25,7 @@ export interface ChannelServer {
 
 function errorResponse(message: string): FleetResponse {
   return {
-    v: 1,
+    v: PROTOCOL_VERSION,
     id: `error-${randomUUID()}`,
     ok: false,
     error: { cause: 'protocol-error', message },

@@ -1,7 +1,7 @@
 /**
  * Fleet wire protocol.
  *
- * Both legs use the same framing: one JSON object per line, version 1. A
+ * Both legs use the same framing: one JSON object per line, version 2. A
  * request names one operation and an argument object. A response is either a
  * result or a named cause with a human message.
  *
@@ -15,7 +15,7 @@
 
 import { z } from 'zod';
 
-const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 /** One request or response line must not exceed this size. */
 export const MAX_LINE_BYTES = 1024 * 1024;
 
@@ -145,8 +145,8 @@ export type FleetOp = FleetRequest['op'];
 export type FleetOpArgs<Op extends FleetOp> = Extract<FleetRequest, { op: Op }>['args'];
 
 export type FleetResponse =
-  | { v: 1; id: string; ok: true; result: unknown }
-  | { v: 1; id: string; ok: false; error: FleetErrorBody };
+  | { v: typeof PROTOCOL_VERSION; id: string; ok: true; result: unknown }
+  | { v: typeof PROTOCOL_VERSION; id: string; ok: false; error: FleetErrorBody };
 
 export class FleetProtocolError extends Error {
   constructor(message: string) {
@@ -173,10 +173,21 @@ function assertLineSize(line: string): void {
   }
 }
 
+/** Reject a line from another protocol version with one clear message. */
+function assertVersion(value: unknown): void {
+  const version = (value as { v?: unknown } | null | undefined)?.v;
+  if (typeof version !== 'number' || version === PROTOCOL_VERSION) return;
+  throw new FleetProtocolError(
+    `Fleet protocol version mismatch: this CLI speaks version ${PROTOCOL_VERSION} and the other end sent version ${version}. Both ends must ship together.`
+  );
+}
+
 /** Decode one request line. Throws `FleetProtocolError` on any invalid shape. */
 export function decodeRequest(line: string): FleetRequest {
   assertLineSize(line);
-  const parsed = fleetRequestSchema.safeParse(parseJson(line));
+  const value = parseJson(line);
+  assertVersion(value);
+  const parsed = fleetRequestSchema.safeParse(value);
   if (!parsed.success) {
     throw new FleetProtocolError(`Invalid fleet request: ${parsed.error.message}`);
   }
@@ -186,7 +197,9 @@ export function decodeRequest(line: string): FleetRequest {
 /** Decode one response line. Throws `FleetProtocolError` on any invalid shape. */
 export function decodeResponse(line: string): FleetResponse {
   assertLineSize(line);
-  const parsed = responseSchema.safeParse(parseJson(line));
+  const value = parseJson(line);
+  assertVersion(value);
+  const parsed = responseSchema.safeParse(value);
   if (!parsed.success) {
     throw new FleetProtocolError(`Invalid fleet response: ${parsed.error.message}`);
   }

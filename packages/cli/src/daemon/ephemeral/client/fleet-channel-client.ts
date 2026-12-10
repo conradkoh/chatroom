@@ -11,7 +11,13 @@ import * as net from 'node:net';
 
 import { isFleetDaemonAlive } from '../liveness.js';
 import { socketPath } from '../paths.js';
-import { MAX_LINE_BYTES, decodeResponse, encodeLine, parseFleetResult } from '../protocol.js';
+import {
+  MAX_LINE_BYTES,
+  PROTOCOL_VERSION,
+  decodeResponse,
+  encodeLine,
+  parseFleetResult,
+} from '../protocol.js';
 import type {
   CreateView,
   DaemonStatusView,
@@ -110,7 +116,7 @@ function call<Op extends FleetOp>(
   // `op` and `args` come from one correlated pair, but TypeScript cannot tie
   // a generic key to a generic argument type. The request schema re-checks the
   // pair on the daemon side.
-  const request = { v: 1 as const, id: `r-${randomUUID()}`, op, args } as FleetRequest;
+  const request = { v: PROTOCOL_VERSION, id: `r-${randomUUID()}`, op, args } as FleetRequest;
 
   return openSocket(path, DEFAULT_CONNECT_TIMEOUT_MS).then(
     (socket) =>

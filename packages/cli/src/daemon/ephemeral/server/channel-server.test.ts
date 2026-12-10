@@ -44,7 +44,7 @@ describe('channel server', () => {
     const path = socketPath(home);
     expect((await stat(path)).mode & 0o777).toBe(0o600);
 
-    const raw = await send(path, encodeLine({ v: 1, id: 'r-1', op: 'status', args: {} }));
+    const raw = await send(path, encodeLine({ v: 2, id: 'r-1', op: 'status', args: {} }));
     const response = decodeResponse(raw) as Extract<FleetResponse, { ok: true }>;
     expect(response.ok).toBe(true);
     expect(response.id).toBe('r-1');
@@ -53,7 +53,7 @@ describe('channel server', () => {
 
   it('answers a list request with one array', async () => {
     server = await startChannelServer({ runtime: new FakeContainerRuntime(), homeDir: home });
-    const raw = await send(socketPath(home), encodeLine({ v: 1, id: 'r-2', op: 'list', args: {} }));
+    const raw = await send(socketPath(home), encodeLine({ v: 2, id: 'r-2', op: 'list', args: {} }));
     const response = decodeResponse(raw) as Extract<FleetResponse, { ok: true }>;
     expect(response.ok).toBe(true);
     expect(response.result).toEqual([]);
@@ -71,7 +71,7 @@ describe('channel server', () => {
     server = await startChannelServer({ runtime: new FakeContainerRuntime(), homeDir: home });
     const raw = await send(
       socketPath(home),
-      encodeLine({ v: 1, id: 'r-3', op: 'ping', args: { machineId: 'missing' } })
+      encodeLine({ v: 2, id: 'r-3', op: 'ping', args: { machineId: 'missing' } })
     );
     const response = decodeResponse(raw) as Extract<FleetResponse, { ok: false }>;
     expect(response.error.cause).toBe('unknown-machine');

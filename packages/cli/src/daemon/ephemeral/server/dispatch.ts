@@ -16,7 +16,7 @@ import type { DaemonDeps } from '../deps.js';
 import { fleetImageRef } from '../image.js';
 import { socketPath, fleetDir } from '../paths.js';
 import type { DaemonStatusView, FleetOpArgs, FleetRequest, FleetResponse } from '../protocol.js';
-import { FleetProtocolError } from '../protocol.js';
+import { FleetProtocolError, PROTOCOL_VERSION } from '../protocol.js';
 import { FleetCauseError } from '../runtime/errors.js';
 import { readFleetState } from '../state/state-store.js';
 
@@ -78,11 +78,11 @@ function toCause(error: unknown): FleetCauseError {
 export async function dispatch(deps: DaemonDeps, request: FleetRequest): Promise<FleetResponse> {
   try {
     const result = await runOperation(deps, request);
-    return { v: 1, id: request.id, ok: true, result };
+    return { v: PROTOCOL_VERSION, id: request.id, ok: true, result };
   } catch (error) {
     const cause = toCause(error);
     return {
-      v: 1,
+      v: PROTOCOL_VERSION,
       id: request.id,
       ok: false,
       error: {

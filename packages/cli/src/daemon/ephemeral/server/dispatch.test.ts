@@ -26,11 +26,11 @@ describe('fleet dispatch', () => {
   it('answers status with the process pid and the recorded machine count', async () => {
     const response = await dispatch(
       { runtime: new FakeContainerRuntime(), homeDir: home },
-      { v: 1, id: 'r-1', op: 'status', args: {} }
+      { v: 2, id: 'r-1', op: 'status', args: {} }
     );
 
     expect(response).toEqual({
-      v: 1,
+      v: 2,
       id: 'r-1',
       ok: true,
       result: {
@@ -47,7 +47,7 @@ describe('fleet dispatch', () => {
     const runtime = new FakeContainerRuntime();
     const response = await dispatch(
       { runtime, homeDir: home },
-      { v: 1, id: 'r-2', op: 'create', args: {} }
+      { v: 2, id: 'r-2', op: 'create', args: {} }
     );
 
     expect(response.ok).toBe(true);
@@ -64,7 +64,7 @@ describe('fleet dispatch', () => {
   it('answers ping for an unknown machine with one cause and one hint', async () => {
     const response = await dispatch(
       { runtime: new FakeContainerRuntime(), homeDir: home },
-      { v: 1, id: 'r-3', op: 'ping', args: { machineId: 'missing' } }
+      { v: 2, id: 'r-3', op: 'ping', args: { machineId: 'missing' } }
     );
 
     expect(response.ok).toBe(false);
@@ -86,10 +86,10 @@ describe('fleet dispatch', () => {
 
     const response = await dispatch(
       { runtime, homeDir: home, requestShutdown },
-      { v: 1, id: 'r-4', op: 'shutdown', args: {} }
+      { v: 2, id: 'r-4', op: 'shutdown', args: {} }
     );
 
-    expect(response).toEqual({ v: 1, id: 'r-4', ok: true, result: { stopped: 1 } });
+    expect(response).toEqual({ v: 2, id: 'r-4', ok: true, result: { stopped: 1 } });
     expect(requestShutdown).toHaveBeenCalledOnce();
     expect(runtime.machines.get('a')?.status).toBe('exited');
   });
@@ -102,7 +102,7 @@ describe('fleet dispatch', () => {
 
     const response = await dispatch(
       { runtime, homeDir: home },
-      { v: 1, id: 'r-5', op: 'ping', args: { machineId: 'a' } }
+      { v: 2, id: 'r-5', op: 'ping', args: { machineId: 'a' } }
     );
 
     expect(response.ok).toBe(false);

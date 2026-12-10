@@ -13,7 +13,7 @@ import {
 describe('fleet protocol', () => {
   it('round-trips a request', () => {
     const request: FleetRequest = {
-      v: 1,
+      v: 2,
       id: 'r-1',
       op: 'ping',
       args: { machineId: 'abc' },
@@ -22,13 +22,13 @@ describe('fleet protocol', () => {
   });
 
   it('round-trips a success response', () => {
-    const response = { v: 1 as const, id: 'r-1', ok: true as const, result: { version: '1.0.0' } };
+    const response = { v: 2 as const, id: 'r-1', ok: true as const, result: { version: '1.0.0' } };
     expect(decodeResponse(encodeLine(response))).toEqual(response);
   });
 
   it('round-trips an error response with a hint', () => {
     const response = {
-      v: 1 as const,
+      v: 2 as const,
       id: 'r-1',
       ok: false as const,
       error: { cause: 'unknown-machine' as const, message: 'No match', hint: 'Run list' },
@@ -36,14 +36,20 @@ describe('fleet protocol', () => {
     expect(decodeResponse(encodeLine(response))).toEqual(response);
   });
 
-  it('rejects an unsupported version', () => {
-    expect(() => decodeRequest('{"v":2,"id":"r-1","op":"list","args":{}}')).toThrow(
-      /Invalid fleet request/
+  it('names the protocol version in a mismatch', () => {
+    expect(() => decodeRequest('{"v":1,"id":"r-1","op":"list","args":{}}')).toThrow(
+      /version mismatch: this CLI speaks version 2 and the other end sent version 1/
+    );
+  });
+
+  it('rejects a response from another protocol version', () => {
+    expect(() => decodeResponse('{"v":1,"id":"r-1","ok":true,"result":{}}')).toThrow(
+      /version mismatch/
     );
   });
 
   it('rejects an unknown operation', () => {
-    expect(() => decodeRequest('{"v":1,"id":"r-1","op":"explode","args":{}}')).toThrow(
+    expect(() => decodeRequest('{"v":2,"id":"r-1","op":"explode","args":{}}')).toThrow(
       /Invalid fleet request/
     );
   });
@@ -65,28 +71,28 @@ describe('fleet protocol', () => {
 
   it('rejects a create type other than docker at the boundary', () => {
     expect(() =>
-      decodeRequest('{"v":1,"id":"r-1","op":"create","args":{"type":"podman"}}')
+      decodeRequest('{"v":2,"id":"r-1","op":"create","args":{"type":"podman"}}')
     ).toThrow(/Invalid fleet request/);
   });
 
   it('rejects ping and delete without a machine id', () => {
-    expect(() => decodeRequest('{"v":1,"id":"r-1","op":"ping","args":{}}')).toThrow(
+    expect(() => decodeRequest('{"v":2,"id":"r-1","op":"ping","args":{}}')).toThrow(
       /Invalid fleet request/
     );
-    expect(() => decodeRequest('{"v":1,"id":"r-1","op":"delete","args":{"machineId":""}}')).toThrow(
+    expect(() => decodeRequest('{"v":2,"id":"r-1","op":"delete","args":{"machineId":""}}')).toThrow(
       /Invalid fleet request/
     );
   });
 
   it('rejects an unknown argument key', () => {
-    expect(() => decodeRequest('{"v":1,"id":"r-1","op":"list","args":{"all":true}}')).toThrow(
+    expect(() => decodeRequest('{"v":2,"id":"r-1","op":"list","args":{"all":true}}')).toThrow(
       /Invalid fleet request/
     );
   });
 
   it('rejects a cause outside the known set', () => {
     expect(() =>
-      decodeResponse('{"v":1,"id":"r-1","ok":false,"error":{"cause":"explode","message":"x"}}')
+      decodeResponse('{"v":2,"id":"r-1","ok":false,"error":{"cause":"explode","message":"x"}}')
     ).toThrow(/Invalid fleet response/);
   });
 });
