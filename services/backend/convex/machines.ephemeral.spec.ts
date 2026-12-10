@@ -327,6 +327,9 @@ describe('machine query projections', () => {
 
     const usage = await t.query(api.machines.getMachineUsage, { sessionId });
     expect(usage.machines.map((machine) => machine.machineId)).toEqual([registeredId]);
+
+    const lastSeen = await t.query(api.machines.listMachineLastSeen, { sessionId });
+    expect(lastSeen.machines.map((machine) => machine.machineId)).toEqual([registeredId]);
   });
 });
 

@@ -993,6 +993,8 @@ export const getMachineUsage = query({
  * Last-seen for OFFLINE machines only; null when online. Never reads
  * chatroom_machineLiveness for online machines (so online rows take no dependency
  * on the 90-second liveness write). Offline with no liveness row → null.
+ * Ephemeral rows are omitted: they have no status or liveness row, and the
+ * Machines card reads their fleet state from `getUserMachines`.
  */
 export const listMachineLastSeen = query({
   args: {
@@ -1011,21 +1013,23 @@ export const listMachineLastSeen = query({
 
     return {
       machines: await Promise.all(
-        machines.map(async (machine) => {
-          const status = await ctx.db
-            .query('chatroom_machineStatus')
-            .withIndex('by_machineId', (q) => q.eq('machineId', machine.machineId))
-            .first();
-          if (status?.status === 'online') {
-            return { machineId: machine.machineId, lastSeenAt: null };
-          }
+        machines
+          .filter((machine) => machine.type !== 'ephemeral')
+          .map(async (machine) => {
+            const status = await ctx.db
+              .query('chatroom_machineStatus')
+              .withIndex('by_machineId', (q) => q.eq('machineId', machine.machineId))
+              .first();
+            if (status?.status === 'online') {
+              return { machineId: machine.machineId, lastSeenAt: null };
+            }
 
-          const liveness = await ctx.db
-            .query('chatroom_machineLiveness')
-            .withIndex('by_machineId', (q) => q.eq('machineId', machine.machineId))
-            .first();
-          return { machineId: machine.machineId, lastSeenAt: liveness?.lastSeenAt ?? null };
-        })
+            const liveness = await ctx.db
+              .query('chatroom_machineLiveness')
+              .withIndex('by_machineId', (q) => q.eq('machineId', machine.machineId))
+              .first();
+            return { machineId: machine.machineId, lastSeenAt: liveness?.lastSeenAt ?? null };
+          })
       ),
     };
   },
