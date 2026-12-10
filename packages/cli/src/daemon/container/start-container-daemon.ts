@@ -71,38 +71,75 @@ function createStopSignal(): Promise<void> {
   });
 }
 
-function reportOutcome(outcome: Exclude<RegistrationOutcome, 'stopped'>): void {
+function reportOutcome(
+  outcome: Exclude<RegistrationOutcome, 'stopped'>,
+  setExitCode: (code: number) => void
+): void {
   if (outcome === 'revoked') {
     console.error('❌ The machine credential was revoked. The machine stops and will not retry.');
-    process.exitCode = 1;
+    setExitCode(1);
     return;
   }
   console.error('❌ The machine is being deleted. The machine stops.');
-  process.exitCode = 0;
+  setExitCode(0);
 }
 
-/** Run the container daemon body. Returns after a stop or a terminal outcome. */
-export async function startContainerDaemon(
-  options: { stopSignal?: Promise<void> } = {}
-): Promise<void> {
-  // Expose GitHub credentials before any child process can start. A missing
-  // token is one warning on stderr; it never stops the daemon.
-  applyContainerGitHubToken();
+function setDefaultExitCode(code: number): void {
+  process.exitCode = code;
+}
 
-  const identity: ContainerIdentity | null = readContainerIdentity();
+function reportTerminalOutcome(
+  outcome: RegistrationOutcome,
+  setExitCode: ((code: number) => void) | undefined
+): void {
+  if (outcome === 'stopped') return;
+  reportOutcome(outcome, setExitCode ?? setDefaultExitCode);
+}
+
+function resolveIdentity(options: ContainerDaemonOptions): ContainerIdentity {
+  const identity = options.identity ?? readContainerIdentity();
   if (identity === null) {
     throw new Error('The container daemon requires CHATROOM_MACHINE_CREDENTIAL_FILE.');
   }
+  return identity;
+}
 
-  const client = new ConvexHttpClient(identity.convexUrl);
+function resolveBackend(
+  override: ContainerBackend | undefined,
+  identity: ContainerIdentity
+): ContainerBackend {
+  if (override !== undefined) return override;
+  return createConvexContainerBackend(new ConvexHttpClient(identity.convexUrl));
+}
+
+export interface ContainerDaemonOptions {
+  /** Override the identity that is normally read from the credential file. */
+  identity?: ContainerIdentity;
+  /** Override the Convex backend. Tests pass a fake backend. */
+  backend?: ContainerBackend;
+  /** Resolves when the process receives a stop request. */
+  stopSignal?: Promise<void>;
+  /** Expose the mounted GitHub token. Tests pass a no-op. */
+  applyGitHubToken?: () => void;
+  /** Set the process exit code. Tests capture the code instead. */
+  setExitCode?: (code: number) => void;
+}
+
+/** Run the container daemon body. Returns after a stop or a terminal outcome. */
+export async function startContainerDaemon(options: ContainerDaemonOptions = {}): Promise<void> {
+  // Expose GitHub credentials before any child process can start. A missing
+  // token is one warning on stderr; it never stops the daemon.
+  (options.applyGitHubToken ?? applyContainerGitHubToken)();
+
+  const identity = resolveIdentity(options);
   const outcome = await runRegistrationLoop({
     identity,
-    backend: createConvexContainerBackend(client),
+    backend: resolveBackend(options.backend, identity),
     hostname: `ephemeral-${identity.machineId}`,
     os: process.platform,
     stopSignal: options.stopSignal ?? createStopSignal(),
     warn: (message) => console.error(`⚠️  ${message}`),
   });
 
-  if (outcome !== 'stopped') reportOutcome(outcome);
+  reportTerminalOutcome(outcome, options.setExitCode);
 }
