@@ -32,7 +32,7 @@ export interface ConvexMachineCredentialClientDeps {
   getConvexUrl: () => string;
 }
 
-function backendFailure(url: string, message: string, hints: string[]): FleetCauseError {
+function backendFailure(message: string, hints: string[]): FleetCauseError {
   return new FleetCauseError('backend-unavailable', message, hints);
 }
 
@@ -49,7 +49,6 @@ export function createConvexMachineCredentialClient(
     const sessionId = await deps.getSessionId();
     if (sessionId === null) {
       throw backendFailure(
-        url,
         `Not signed in for ${url}. Create needs a host CLI session to mint the machine credential.`,
         [`Run: ${formatAuthLoginCommand(url)}`]
       );
@@ -67,12 +66,12 @@ export function createConvexMachineCredentialClient(
         });
       } catch (error) {
         if (isNetworkError(error)) {
-          throw backendFailure(url, `Cannot reach the backend at ${url}.`, [
+          throw backendFailure(`Cannot reach the backend at ${url}.`, [
             `Run: ${formatAuthLoginCommand(url)}`,
             'Check that the backend is running and retry.',
           ]);
         }
-        throw backendFailure(url, `Cannot mint a machine credential: ${getErrorMessage(error)}`, [
+        throw backendFailure(`Cannot mint a machine credential: ${getErrorMessage(error)}`, [
           'Check the backend deployment and retry the create.',
         ]);
       }
