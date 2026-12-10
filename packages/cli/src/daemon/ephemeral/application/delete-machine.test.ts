@@ -95,6 +95,39 @@ describe('deleteMachine', () => {
     expect((await readFleetState(home)).state.machines).toEqual({});
   });
 
+  it('accepts a unique runtime id prefix and removes the full runtime id', async () => {
+    const fullId = '0123456789abcdef0123456789abcdef';
+    await prepareCredentialPath('cred-a', home);
+    await seedRecord(home, fullId, 'cred-a');
+    const runtime = new FakeContainerRuntime();
+    runtime.seed(dockerContainer(fullId, FLEET_LABELS));
+
+    const view = await deleteMachine({ runtime, homeDir: home }, { machineId: '012345' });
+
+    expect(view.runtimeId).toBe(fullId);
+    expect(runtime.machines.has(fullId)).toBe(false);
+  });
+
+  it('rejects an ambiguous prefix before any Docker call', async () => {
+    const first = '0123456789abcdef0123456789abcdef';
+    const second = '0123456789abfedcba9876543210fe';
+    await seedRecord(home, first, 'cred-1');
+    await seedRecord(home, second, 'cred-2');
+    const runtime = new FakeContainerRuntime();
+
+    const failure = await deleteMachine({ runtime, homeDir: home }, { machineId: '0123' }).catch(
+      (error: unknown) => error
+    );
+
+    expect((failure as { cause: string }).cause).toBe('unknown-machine');
+    expect((failure as Error).message).toBe(
+      'More than one ephemeral machine matches 0123. Use a longer id.'
+    );
+    expect(runtime.events).toEqual([]);
+    expect((await readFleetState(home)).state.machines).toHaveProperty(first);
+    expect((await readFleetState(home)).state.machines).toHaveProperty(second);
+  });
+
   it('fails with unknown-machine for an id the fleet does not know', async () => {
     const failure = await deleteMachine(
       { runtime: new FakeContainerRuntime(), homeDir: home },

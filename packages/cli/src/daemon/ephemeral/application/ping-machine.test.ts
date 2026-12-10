@@ -102,6 +102,63 @@ describe('pingMachine', () => {
     expect(view.version).toBe('1.0.0');
   });
 
+  it('accepts a unique runtime id prefix and probes the full runtime id', async () => {
+    const fullId = '0123456789abcdef0123456789abcdef';
+    await prepareCredentialPath('cred-a', home);
+    const credential = await writePreparedCredential('cred-a', home);
+    await updateFleetState((state) => {
+      state.machines[fullId] = {
+        id: fullId,
+        type: 'docker',
+        image: IMAGE,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        recordedState: 'running',
+        recordedAt: '2026-01-01T00:00:00.000Z',
+        credentialId: 'cred-a',
+      };
+      return state;
+    }, home);
+    const runtime = new FakeContainerRuntime({
+      probe: () => ({
+        stdout: `${JSON.stringify({ v: 1, credential, version: '1.0.0', pong: true })}\n`,
+        stderr: '',
+      }),
+    });
+    runtime.seed(runtimeMachine(fullId, 'running'));
+
+    const view = await pingMachine({ runtime, homeDir: home }, { machineId: '012345' });
+
+    expect(view.runtimeId).toBe(fullId);
+  });
+
+  it('rejects an ambiguous prefix before any Docker call', async () => {
+    const first = '0123456789abcdef0123456789abcdef';
+    const second = '0123456789abfedcba9876543210fe';
+    await updateFleetState((state) => {
+      for (const id of [first, second]) {
+        state.machines[id] = {
+          id,
+          type: 'docker',
+          image: IMAGE,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          recordedState: 'running',
+          recordedAt: '2026-01-01T00:00:00.000Z',
+          credentialId: `credential-${id}`,
+        };
+      }
+      return state;
+    }, home);
+    const runtime = new FakeContainerRuntime();
+
+    const failure = await pingMachine({ runtime, homeDir: home }, { machineId: '0123' }).catch(
+      (error: unknown) => error
+    );
+
+    expect((failure as { cause: string }).cause).toBe('unknown-machine');
+    expect((failure as Error).message).toContain('More than one ephemeral machine matches');
+    expect(runtime.events).toEqual([]);
+  });
+
   it('fails with unknown-machine when the machine does not exist', async () => {
     const failure = await pingMachine(
       { runtime: new FakeContainerRuntime(), homeDir: home },
