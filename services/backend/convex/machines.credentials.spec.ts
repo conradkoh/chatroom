@@ -220,6 +220,16 @@ describe('machine credential scope', () => {
     await expect(t.query(api.documents.list, { sessionId, chatroomId })).rejects.toMatchObject({
       data: { code: 'AUTH_FAILED' },
     });
+    const handoff = await t.mutation(api.messages.handoff, {
+      sessionId,
+      chatroomId,
+      senderRole: 'planner',
+      content: 'machine credential must not post',
+      targetRole: 'builder',
+    });
+    expect(handoff.success).toBe(false);
+    expect(handoff.error?.code).toBe('AUTH_FAILED');
+    expect(handoff.messageId).toBeNull();
     await expect(
       t.query(api.daemon.machineCommandInbox.list, { sessionId, machineId })
     ).rejects.toMatchObject({ data: { code: 'NOT_AUTHENTICATED' } });
