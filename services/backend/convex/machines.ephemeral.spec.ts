@@ -269,6 +269,16 @@ describe('machines.writeEphemeralMachine', () => {
     ).rejects.toMatchObject({ data: { code: 'VALIDATION_ERROR' } });
     expect(await machineRow('ephemeral-write-validation')).toBeNull();
   });
+
+  test('rejects a fleetCreatedAt beyond the clock tolerance', async () => {
+    const { sessionId } = await createTestSession('ephemeral-write-future');
+    const machineId = 'ephemeral-write-future';
+
+    await expect(
+      writeEphemeral(sessionId, machineId, { fleetCreatedAt: Date.now() + 10 * 60 * 1000 })
+    ).rejects.toMatchObject({ data: { code: 'VALIDATION_ERROR' } });
+    expect(await machineRow(machineId)).toBeNull();
+  });
 });
 
 // ─── 2. Query projections and filters ────────────────────────────────────────
@@ -413,6 +423,9 @@ describe('chatroomCleanup.cleanupMachines ephemeral scan', () => {
     await writeEphemeral(sessionId, freshId);
     await registerMachine(sessionId, registeredId);
     await ageFleetSync(staleId, NINETY_ONE_DAYS_MS);
+    // Registered rows carry no `type`, so the sparse index cannot select them even
+    // when `fleetSyncedAt` is stale.
+    await ageFleetSync(registeredId, NINETY_ONE_DAYS_MS);
 
     await t.mutation(internal.chatroomCleanup.cleanupMachines, {});
     await t.finishAllScheduledFunctions(() => vi.runAllTimers());
