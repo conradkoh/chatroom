@@ -22,7 +22,6 @@ import {
   isTerminalStartStatus,
   isTimeError,
   isValidFleetHostValue,
-  nextStep,
   stepIndex,
 } from '../../entities/ephemeral-start';
 import type {
@@ -312,7 +311,11 @@ export async function reportStartStep(
 
   const now = Date.now();
   const steps = patchStep(row.steps, input.step, input.state, now);
-  const currentStep = input.state === 'running' ? input.step : nextStep(input.step);
+  // Derive the current step from the array, never from the reported step. A
+  // replayed earlier report then cannot move the pointer backwards.
+  const currentStep = steps.find(
+    (entry) => entry.state === 'pending' || entry.state === 'running'
+  )?.id;
   await ctx.db.patch('chatroom_ephemeralStartRequests', row._id, {
     status: 'running',
     steps,

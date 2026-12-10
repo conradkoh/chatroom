@@ -433,6 +433,34 @@ describe('reportStep', () => {
     });
   });
 
+  test('keeps currentStep forward when an earlier report is replayed', async () => {
+    const { sessionId, hostSessionId } = await owner('step-replay');
+    const requestId = await requestIdFor(sessionId);
+    await claim(hostSessionId);
+
+    await t.mutation(api.ephemeralStarts.reportStep, {
+      sessionId: hostSessionId,
+      requestId,
+      step: 'prepare-image',
+      state: 'succeeded',
+    });
+    await t.mutation(api.ephemeralStarts.reportStep, {
+      sessionId: hostSessionId,
+      requestId,
+      step: 'deliver-credentials',
+      state: 'succeeded',
+    });
+    expect((await rowFor(requestId)).currentStep).toBe('create-machine');
+
+    await t.mutation(api.ephemeralStarts.reportStep, {
+      sessionId: hostSessionId,
+      requestId,
+      step: 'prepare-image',
+      state: 'succeeded',
+    });
+    expect((await rowFor(requestId)).currentStep).toBe('create-machine');
+  });
+
   test('rejects a step before the previous step succeeded', async () => {
     const { sessionId, hostSessionId } = await owner('step-order');
     const requestId = await requestIdFor(sessionId);
