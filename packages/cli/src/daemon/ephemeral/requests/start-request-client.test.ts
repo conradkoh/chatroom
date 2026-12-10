@@ -7,9 +7,11 @@ import {
   type EphemeralStartRequestId,
 } from './start-request-client.js';
 import { api } from '../../../api.js';
+import type { Id } from '../../../api.js';
 
 const SESSION = 'host-session-1' as unknown as SessionId;
 const REQUEST_ID = 'request-1' as unknown as EphemeralStartRequestId;
+const CHATROOM_ID = 'chatroom-1' as Id<'chatroom_rooms'>;
 
 interface Call {
   name: unknown;
@@ -134,8 +136,8 @@ describe('createConvexStartRequestClient', () => {
 
   it('reports the workspace copy on the setup mutation', async () => {
     const { client, backend } = clientWith();
-    await client.markWorkspaceCopied({ chatroomId: 'chatroom-1' });
-    await client.markWorkspaceCopied({ chatroomId: 'chatroom-1', machineId: 'machine-1' });
+    await client.markWorkspaceCopied({ chatroomId: CHATROOM_ID });
+    await client.markWorkspaceCopied({ chatroomId: CHATROOM_ID, machineId: 'machine-1' });
 
     expect(backend.calls).toEqual([
       {

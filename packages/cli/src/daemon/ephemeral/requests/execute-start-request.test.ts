@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import type { Id } from '../../../api.js';
 import type { MachineCredentialClient } from '../auth/machine-credential-client.js';
 import type { CreateDeps } from '../deps.js';
 import { executeStartRequest } from './execute-start-request.js';
@@ -18,6 +19,8 @@ import { FakeContainerRuntime } from '../runtime/fake-container-runtime.js';
 
 const IMAGE = 'chatroom-ephemeral:1.0.0';
 const REQUEST_ID = 'request-1' as unknown as EphemeralStartRequestId;
+const CHATROOM_ID = 'chatroom-1' as Id<'chatroom_rooms'>;
+const PARENT_ID = 'parent-1' as Id<'chatroom_rooms'>;
 
 class RecordingClient implements StartRequestClient {
   readonly reports: Parameters<StartRequestClient['reportStep']>[0][] = [];
@@ -40,7 +43,7 @@ class RecordingClient implements StartRequestClient {
     this.completes.push(input);
   }
 
-  async markWorkspaceCopied(input: { chatroomId: string }): Promise<void> {
+  async markWorkspaceCopied(input: { chatroomId: Id<'chatroom_rooms'> }): Promise<void> {
     this.copies.push(input.chatroomId);
   }
 }
@@ -171,7 +174,7 @@ describe('executeStartRequest', () => {
     const source = join(home, 'parent-workspace');
     await mkdir(source, { recursive: true });
     await writeFile(join(source, 'file.txt'), 'hello\n');
-    const target = workspaceDirForChatroom('chatroom-1', home);
+    const target = workspaceDirForChatroom(CHATROOM_ID, home);
     const runtime = new FakeContainerRuntime();
     const client = new RecordingClient();
 
@@ -181,8 +184,8 @@ describe('executeStartRequest', () => {
       client,
       image: IMAGE,
       setup: {
-        chatroomId: 'chatroom-1',
-        parentChatroomId: 'parent-1',
+        chatroomId: CHATROOM_ID,
+        parentChatroomId: PARENT_ID,
         sourceMachineId: 'machine-parent',
         sourceWorkingDir: source,
       },
@@ -202,7 +205,7 @@ describe('executeStartRequest', () => {
   it('fails a missing workspace copy with no failed step and removes the temp folder', async () => {
     const runtime = new FakeContainerRuntime();
     const client = new RecordingClient();
-    const chatroomId = 'chatroom-missing';
+    const chatroomId = 'chatroom-missing' as Id<'chatroom_rooms'>;
     const target = workspaceDirForChatroom(chatroomId, home);
 
     await executeStartRequest({
@@ -212,7 +215,7 @@ describe('executeStartRequest', () => {
       image: IMAGE,
       setup: {
         chatroomId,
-        parentChatroomId: 'parent-1',
+        parentChatroomId: PARENT_ID,
         sourceMachineId: 'machine-parent',
         sourceWorkingDir: join(home, 'missing-source'),
       },

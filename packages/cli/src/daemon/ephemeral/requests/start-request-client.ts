@@ -22,8 +22,8 @@ export type EphemeralStartRequestId = Id<'chatroom_ephemeralStartRequests'>;
 
 /** The ephemeral chatroom facts a claimed request needs for its workspace copy. */
 export interface ClaimedStartSetup {
-  chatroomId: string;
-  parentChatroomId: string;
+  chatroomId: Id<'chatroom_rooms'>;
+  parentChatroomId: Id<'chatroom_rooms'>;
   sourceMachineId: string;
   sourceWorkingDir: string;
 }
@@ -62,7 +62,10 @@ export interface StartRequestClient {
     )
   ): Promise<void>;
   /** Report that the setup's workspace copy finished. */
-  markWorkspaceCopied(input: { chatroomId: string; machineId?: string }): Promise<void>;
+  markWorkspaceCopied(input: {
+    chatroomId: Id<'chatroom_rooms'>;
+    machineId?: string;
+  }): Promise<void>;
 }
 
 export interface ConvexStartRequestClientDeps {
@@ -124,7 +127,7 @@ export function createConvexStartRequestClient(
       const { client, sessionId } = await withSession();
       await client.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
         sessionId,
-        chatroomId: input.chatroomId as never,
+        chatroomId: input.chatroomId,
         ...(input.machineId === undefined ? {} : { machineId: input.machineId }),
       });
     },

@@ -17,6 +17,7 @@
 
 import type { EphemeralStartStepId } from '@workspace/backend/src/domain/entities/ephemeral-start.js';
 
+import type { Id } from '../../../api.js';
 import { createMachine } from '../application/create-machine.js';
 import type { CreateDeps } from '../deps.js';
 import { WORKSPACE_MOUNT_PATH, workspaceDirForChatroom } from '../paths.js';
@@ -92,7 +93,7 @@ async function reportTransition(
 /** Report the workspace copy, retrying a transient backend failure. */
 async function reportCopy(
   client: StartRequestClient,
-  chatroomId: string,
+  chatroomId: Id<'chatroom_rooms'>,
   warn: ((message: string) => void) | undefined
 ): Promise<void> {
   let lastError: unknown;
