@@ -1,9 +1,14 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { hostname, tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { ConvexError } from 'convex/values';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ContainerIdentity } from './credential-file.js';
 import type { ContainerBackend } from './registration.js';
 import { startContainerDaemon } from './start-container-daemon.js';
+import { CONTAINER_ENV } from '../ephemeral/paths.js';
 
 const IDENTITY: ContainerIdentity = {
   credential: 'crm_test-token',
@@ -63,5 +68,52 @@ describe('startContainerDaemon', () => {
     });
 
     expect(exitCodes).toEqual([0]);
+  });
+});
+
+describe('startContainerDaemon identity read', () => {
+  let home: string;
+
+  beforeEach(async () => {
+    home = await mkdtemp(join(tmpdir(), 'container-daemon-'));
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    delete process.env[CONTAINER_ENV.credentialFile];
+    delete process.env[CONTAINER_ENV.convexUrl];
+    await rm(home, { recursive: true, force: true });
+  });
+
+  it('retries an empty credential file until the mount settles', async () => {
+    const credentialFile = join(home, 'auth-token');
+    await writeFile(credentialFile, '');
+    process.env[CONTAINER_ENV.credentialFile] = credentialFile;
+    process.env[CONTAINER_ENV.convexUrl] = 'http://host.docker.internal:3210';
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    let stop!: () => void;
+    const stopSignal = new Promise<void>((resolve) => {
+      stop = resolve;
+    });
+    const registered: string[] = [];
+    const backend: ContainerBackend = {
+      register: async (input) => {
+        registered.push(input.machineId);
+      },
+      markOnline: async () => {
+        stop();
+      },
+      markOffline: async () => undefined,
+      refreshCapabilities: async () => undefined,
+      heartbeat: async () => undefined,
+    };
+
+    setTimeout(() => {
+      void writeFile(credentialFile, 'crm_test-token');
+    }, 50);
+    await startContainerDaemon({ backend, stopSignal, applyGitHubToken: () => undefined });
+
+    expect(registered).toEqual([hostname()]);
   });
 });

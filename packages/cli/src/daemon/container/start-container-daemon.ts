@@ -12,7 +12,7 @@
 
 import { ConvexHttpClient } from 'convex/browser';
 
-import { readContainerIdentity } from './credential-file.js';
+import { ContainerIdentityError, readContainerIdentity } from './credential-file.js';
 import type { ContainerIdentity } from './credential-file.js';
 import { applyContainerGitHubToken } from './github-token.js';
 import { runRegistrationLoop } from './registration.js';
@@ -104,6 +104,27 @@ function resolveIdentity(options: ContainerDaemonOptions): ContainerIdentity {
   return identity;
 }
 
+/** A credential mount can lag a start by a moment. Retry that read for a
+ * bounded time, then fail as before. */
+const IDENTITY_RETRY_MS = 5_000;
+const IDENTITY_RETRY_INTERVAL_MS = 100;
+
+function shouldRetryIdentity(error: unknown, deadline: number): boolean {
+  return error instanceof ContainerIdentityError && Date.now() < deadline;
+}
+
+async function readIdentityWhenReady(options: ContainerDaemonOptions): Promise<ContainerIdentity> {
+  const deadline = Date.now() + IDENTITY_RETRY_MS;
+  for (;;) {
+    try {
+      return resolveIdentity(options);
+    } catch (error) {
+      if (!shouldRetryIdentity(error, deadline)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, IDENTITY_RETRY_INTERVAL_MS));
+    }
+  }
+}
+
 function resolveBackend(
   override: ContainerBackend | undefined,
   identity: ContainerIdentity
@@ -131,7 +152,7 @@ export async function startContainerDaemon(options: ContainerDaemonOptions = {})
   // token is one warning on stderr; it never stops the daemon.
   (options.applyGitHubToken ?? applyContainerGitHubToken)();
 
-  const identity = resolveIdentity(options);
+  const identity = await readIdentityWhenReady(options);
   const outcome = await runRegistrationLoop({
     identity,
     backend: resolveBackend(options.backend, identity),

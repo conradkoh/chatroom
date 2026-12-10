@@ -236,6 +236,8 @@ row.
   reads or writes `machine.json`.
 - The image entry point is Node running `dist/index.js` as PID 1, so `docker
 stop` reaches the daemon and `markDaemonOffline` runs.
+- The daemon retries a missing or empty machine credential file for up to five
+  seconds while the read-only mount settles. After that it exits 1.
 - A slice 2 row keeps its id, type and alias. The first registration from its
   machine upgrades it in place.
 

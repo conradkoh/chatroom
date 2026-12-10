@@ -35,15 +35,23 @@ export function isContainerMode(env: NodeJS.ProcessEnv = process.env): boolean {
   return nonEmpty(env[CONTAINER_ENV.credentialFile]) !== undefined;
 }
 
+/** A credential-file read that the container daemon can retry while a mount settles. */
+export class ContainerIdentityError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ContainerIdentityError';
+  }
+}
+
 function readCredential(path: string): string {
   let value: string;
   try {
     value = readFileSync(path, 'utf8').trim();
   } catch {
-    throw new Error(`Cannot read the machine credential file at ${path}.`);
+    throw new ContainerIdentityError(`Cannot read the machine credential file at ${path}.`);
   }
   if (value.length === 0) {
-    throw new Error(`The machine credential file at ${path} is empty.`);
+    throw new ContainerIdentityError(`The machine credential file at ${path} is empty.`);
   }
   return value;
 }
