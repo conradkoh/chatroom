@@ -1,4 +1,8 @@
-import { getMachineDisplayName, type UserMachine } from '../../../types/machine';
+import {
+  getMachineDisplayName,
+  type MachineFleetState,
+  type UserMachine,
+} from '../../../types/machine';
 
 /** 'darwin' → 'macOS', 'linux' → 'Linux', 'win32' → 'Windows'; anything else is shown raw. */
 export function formatOs(os: string): string {
@@ -58,7 +62,7 @@ export function formatRegisteredDate(registeredAt: number): string {
 }
 
 /** 'running' → 'Running', 'stopped' → 'Stopped'. */
-export function formatFleetState(state: 'running' | 'stopped'): string {
+export function formatFleetState(state: MachineFleetState): string {
   return state === 'running' ? 'Running' : 'Stopped';
 }
 
