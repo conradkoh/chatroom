@@ -47,7 +47,10 @@ status: stable
   `fleetImage` and `fleetCreatedAt`, or upgrades a slice 2 row in place while
   keeping its id, type and alias. A credential on a registered row, a session on an
   ephemeral row, and either path on another user's row are refused and change
-  nothing.
+  nothing. A session that sends `fleetImage` or `fleetCreatedAt` is refused
+  (`VALIDATION_ERROR`), and a credential's image length and creation clock are
+  bounded exactly like the mirror write (`isValidFleetImage`,
+  `isValidFleetCreatedAt`).
 - Revocation is a patch (`revokedAt`, `revokedReason`), never a delete, so a repeat
   revoke is idempotent and auditable. `revokeMachineAuthority` revokes every
   credential for the machine inside the delete transaction, and
