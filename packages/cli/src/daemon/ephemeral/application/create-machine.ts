@@ -241,6 +241,10 @@ export async function createMachine(
     warnings.push(`No GitHub token was passed to the ephemeral machine: ${githubToken.reason}.`);
   }
 
+  // Map the backend URL before any host file is written. An invalid URL must
+  // fail create without leaving credential files behind.
+  const containerUrl = planContainerConvexUrl(options.convexUrl).containerUrl;
+
   const fleetId = await ensureFleetId(deps.homeDir);
   const probeCredentialId = randomUUID();
   const authCredentialId = randomUUID();
@@ -264,7 +268,6 @@ export async function createMachine(
   }
 
   const createdAt = new Date();
-  const containerUrl = planContainerConvexUrl(options.convexUrl).containerUrl;
 
   let id: string;
   try {
