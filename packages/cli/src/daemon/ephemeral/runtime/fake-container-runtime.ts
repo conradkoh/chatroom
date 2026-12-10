@@ -58,6 +58,9 @@ export class FakeContainerRuntime implements ContainerRuntime {
       },
       credentialHostPath: input.credential.hostPath,
       authCredentialHostPath: input.authCredential.hostPath,
+      ...(input.githubToken === undefined
+        ? {}
+        : { githubTokenHostPath: input.githubToken.hostPath }),
     });
     return { id };
   }

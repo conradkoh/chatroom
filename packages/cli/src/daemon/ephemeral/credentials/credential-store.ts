@@ -6,12 +6,23 @@
  * fleet mounts that file read-only into exactly one machine. The value is a
  * statement of identity, not transport access: the daemon compares the value
  * that the probe in the machine returns with the file it minted.
+ *
+ * The same directory also holds the minted backend machine credential
+ * (`.auth-token`) and, when the host has one, the host GitHub token
+ * (`.github-token`). Each file is owner-only and mounted read-only into exactly
+ * one machine.
  */
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 
-import { FILE_MODE, authCredentialPath, credentialPath, ensureFleetDir } from '../paths.js';
+import {
+  FILE_MODE,
+  authCredentialPath,
+  credentialPath,
+  ensureFleetDir,
+  githubTokenPath,
+} from '../paths.js';
 
 const CREDENTIAL_BYTES = 32;
 
@@ -96,6 +107,28 @@ export async function writeAuthCredential(
   await writeInPlace(authCredentialPath(credentialId, homeDir), value);
 }
 
+/** Create the GitHub token path as an empty owner-only file. */
+export async function prepareGitHubTokenPath(
+  githubTokenId: string,
+  homeDir?: string
+): Promise<string> {
+  await ensureFleetDir(homeDir);
+  const path = githubTokenPath(githubTokenId, homeDir);
+  const handle = await fs.open(path, 'wx', FILE_MODE);
+  await handle.close();
+  await fs.chmod(path, FILE_MODE);
+  return path;
+}
+
+/** Write the host GitHub token into the prepared file, in place. */
+export async function writeGitHubToken(
+  githubTokenId: string,
+  value: string,
+  homeDir?: string
+): Promise<void> {
+  await writeInPlace(githubTokenPath(githubTokenId, homeDir), value);
+}
+
 /** Read one credential. Returns null when the file is missing or empty. */
 export async function readCredential(
   credentialId: string,
@@ -123,6 +156,16 @@ export async function revokeCredential(credentialId: string, homeDir?: string): 
 export async function revokeAuthCredential(credentialId: string, homeDir?: string): Promise<void> {
   try {
     await fs.unlink(authCredentialPath(credentialId, homeDir));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw error;
+  }
+}
+
+/** Revoke one GitHub token file. A missing file is not an error. */
+export async function revokeGitHubToken(githubTokenId: string, homeDir?: string): Promise<void> {
+  try {
+    await fs.unlink(githubTokenPath(githubTokenId, homeDir));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
     throw error;

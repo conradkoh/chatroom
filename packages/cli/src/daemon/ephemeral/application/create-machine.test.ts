@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { MachineCredentialClient } from '../auth/machine-credential-client.js';
 import type { CreateDeps } from '../deps.js';
-import { authCredentialPath, credentialPath, statePath } from '../paths.js';
+import { authCredentialPath, credentialPath, credentialsDir, statePath } from '../paths.js';
 import { createMachine } from './create-machine.js';
 import { FleetCauseError } from '../runtime/errors.js';
 import { FakeContainerRuntime } from '../runtime/fake-container-runtime.js';
@@ -14,6 +14,7 @@ import { readFleetState } from '../state/state-store.js';
 
 const IMAGE = 'chatroom-ephemeral:1.0.0';
 const BACKEND = 'http://127.0.0.1:3210';
+const GITHUB_TOKEN = 'ghp_test-token';
 
 async function captureFailure(promise: Promise<unknown>): Promise<FleetCauseError> {
   try {
@@ -52,6 +53,7 @@ function deps(runtime: FakeContainerRuntime, overrides: Partial<CreateDeps> = {}
     convexUrl: BACKEND,
     credentialClient: new FakeCredentialClient(),
     registrationProbe: { isConnected: async () => true },
+    githubTokenReader: async () => ({ token: GITHUB_TOKEN }),
     ...overrides,
   } as CreateDeps;
 }
@@ -77,9 +79,20 @@ describe('createMachine', () => {
     expect(runtime.events).toEqual([]);
   });
 
-  it('creates both credential paths before create and writes them before start', async () => {
-    const atCreate = { probeRegular: false, probeValue: 'not-read', authRegular: false };
-    const atStart = { probeValue: '', authValue: '', env: {} as Record<string, string> };
+  it('creates every credential path before create and writes them before start', async () => {
+    const atCreate = {
+      probeRegular: false,
+      probeValue: 'not-read',
+      authRegular: false,
+      githubRegular: false,
+      githubValue: 'not-read',
+    };
+    const atStart = {
+      probeValue: '',
+      authValue: '',
+      githubValue: '',
+      env: {} as Record<string, string>,
+    };
     const runtime = new FakeContainerRuntime({
       beforeCreate: async (input) => {
         const probe = await stat(input.credential.hostPath);
@@ -87,6 +100,10 @@ describe('createMachine', () => {
         atCreate.probeRegular = probe.isFile();
         atCreate.probeValue = (await readFile(input.credential.hostPath, 'utf8')).trim();
         atCreate.authRegular = auth.isFile();
+        const githubPath = input.githubToken?.hostPath ?? '';
+        const github = await stat(githubPath);
+        atCreate.githubRegular = github.isFile();
+        atCreate.githubValue = (await readFile(githubPath, 'utf8')).trim();
         atStart.env = input.env;
       },
       beforeStart: async (machine) => {
@@ -94,6 +111,7 @@ describe('createMachine', () => {
         const auth = machine.authCredentialHostPath ?? '';
         atStart.probeValue = (await readFile(probe, 'utf8')).trim();
         atStart.authValue = (await readFile(auth, 'utf8')).trim();
+        atStart.githubValue = (await readFile(machine.githubTokenHostPath ?? '', 'utf8')).trim();
       },
     });
 
@@ -108,37 +126,46 @@ describe('createMachine', () => {
     expect(view.machineId).toBe('machine-0000');
     expect(runtime.events.slice(0, 3)).toEqual(['create', 'start', 'execProbe']);
     // Docker accepts a missing source at create and makes a directory at start,
-    // so both paths must exist at create time.
+    // so every path must exist at create time.
     expect(atCreate.probeRegular).toBe(true);
     expect(atCreate.probeValue).toBe('');
     expect(atCreate.authRegular).toBe(true);
-    // The probe value and the minted machine credential are written before start.
+    expect(atCreate.githubRegular).toBe(true);
+    expect(atCreate.githubValue).toBe('');
+    // The probe value, the minted machine credential and the host GitHub token
+    // are written before start.
     expect(atStart.probeValue.length).toBeGreaterThan(0);
     expect(atStart.authValue).toBe('crm_proof-token');
+    expect(atStart.githubValue).toBe(GITHUB_TOKEN);
 
     const input = runtime.createInputs[0];
     expect(input?.credential.target).toBe('/run/chatroom/fleet/credential');
     expect(input?.authCredential.target).toBe('/run/chatroom/fleet/auth-token');
+    expect(input?.githubToken?.target).toBe('/run/chatroom/fleet/github-token');
     expect(input?.env).toEqual({
       CHATROOM_CONVEX_URL: 'http://host.docker.internal:3210',
       CHATROOM_MACHINE_IMAGE: IMAGE,
       CHATROOM_MACHINE_CREATED_AT: expect.any(String),
       CHATROOM_MACHINE_CREDENTIAL_FILE: '/run/chatroom/fleet/auth-token',
+      CHATROOM_GITHUB_TOKEN_FILE: '/run/chatroom/fleet/github-token',
     });
 
     const probePath = input?.credential.hostPath ?? '';
     const authPath = input?.authCredential.hostPath ?? '';
+    const githubPath = input?.githubToken?.hostPath ?? '';
     expect(probePath).toContain(join('.chatroom', 'fleet', 'credentials'));
     expect((await stat(probePath)).mode & 0o777).toBe(0o600);
     expect((await stat(authPath)).mode & 0o777).toBe(0o600);
+    expect((await stat(githubPath)).mode & 0o777).toBe(0o600);
 
     const { state } = await readFleetState(home);
     expect(state.machines[view.runtimeId]?.recordedState).toBe('running');
     expect(state.machines[view.runtimeId]?.image).toBe(IMAGE);
     expect(state.machines[view.runtimeId]?.authCredentialId).toBeTruthy();
+    expect(state.machines[view.runtimeId]?.githubTokenId).toBeTruthy();
   });
 
-  it('never puts the machine credential in the container environment or argv', async () => {
+  it('never puts a credential in the container environment or argv', async () => {
     const runtime = new FakeContainerRuntime();
     await createMachine(deps(runtime, { homeDir: home }), { image: IMAGE, type: 'docker' });
 
@@ -146,8 +173,89 @@ describe('createMachine', () => {
     expect(input).toBeDefined();
     const created = JSON.stringify(input);
     expect(created).not.toContain('crm_proof-token');
+    expect(created).not.toContain(GITHUB_TOKEN);
     expect(Object.keys(input?.env ?? {})).not.toContain('CHATROOM_MACHINE_CREDENTIAL');
     expect(Object.values(input?.env ?? {})).not.toContain('crm_proof-token');
+    expect(Object.values(input?.env ?? {})).not.toContain(GITHUB_TOKEN);
+  });
+
+  it('creates a machine without a GitHub mount when no token is available and warns once', async () => {
+    const runtime = new FakeContainerRuntime();
+    const warnings: string[] = [];
+
+    const view = await createMachine(
+      deps(runtime, {
+        homeDir: home,
+        githubTokenReader: async () => ({
+          token: null,
+          reason: 'gh is not authenticated',
+        }),
+        warn: (message) => warnings.push(message),
+      }),
+      { image: IMAGE, type: 'docker' }
+    );
+
+    expect(view.state).toBe('running');
+    expect(runtime.machines.size).toBe(1);
+    expect(warnings).toEqual([
+      'No GitHub token was passed to the ephemeral machine: gh is not authenticated.',
+    ]);
+
+    const input = runtime.createInputs[0];
+    expect(input?.githubToken).toBeUndefined();
+    expect(input?.env).not.toHaveProperty('CHATROOM_GITHUB_TOKEN_FILE');
+    expect(
+      (await readFleetState(home)).state.machines[view.runtimeId]?.githubTokenId
+    ).toBeUndefined();
+    const files = await readdir(credentialsDir(home));
+    expect(files.some((name) => name.endsWith('.github-token'))).toBe(false);
+  });
+
+  it('treats a thrown token read as a missing token and still creates the machine', async () => {
+    const runtime = new FakeContainerRuntime();
+    const warnings: string[] = [];
+
+    const view = await createMachine(
+      deps(runtime, {
+        homeDir: home,
+        githubTokenReader: async () => {
+          throw new Error('gh exploded');
+        },
+        warn: (message) => warnings.push(message),
+      }),
+      { image: IMAGE, type: 'docker' }
+    );
+
+    expect(view.state).toBe('running');
+    expect(warnings).toEqual([
+      'No GitHub token was passed to the ephemeral machine: the GitHub token read failed.',
+    ]);
+    expect(runtime.createInputs[0]?.githubToken).toBeUndefined();
+  });
+
+  it('removes the host GitHub token file when create rolls back', async () => {
+    const runtime = new FakeContainerRuntime({
+      probe: () => {
+        throw new Error('probe not ready');
+      },
+    });
+
+    const failure = await captureFailure(
+      createMachine(
+        deps(runtime, { homeDir: home }),
+        { image: IMAGE, type: 'docker' },
+        { handshakeTimeoutMs: 20, pollIntervalMs: 5 }
+      )
+    );
+
+    expect(failure.cause).toBe('handshake-timeout');
+    const githubPath = runtime.createInputs[0]?.githubToken?.hostPath ?? '';
+    expect(githubPath).toContain('.github-token');
+    await expect(stat(githubPath)).rejects.toThrow();
+    const files = (await readdir(credentialsDir(home))).filter((name) =>
+      name.endsWith('.github-token')
+    );
+    expect(files).toEqual([]);
   });
 
   it('mints exactly one credential after create and before start', async () => {
@@ -247,7 +355,7 @@ describe('createMachine', () => {
     await expect(stat(input?.authCredential.hostPath ?? '')).rejects.toThrow();
   });
 
-  it('removes the machine and both credentials when the handshake times out', async () => {
+  it('removes the machine and every credential when the handshake times out', async () => {
     const runtime = new FakeContainerRuntime({
       probe: () => {
         throw new Error('probe not ready');
@@ -270,6 +378,7 @@ describe('createMachine', () => {
     const input = runtime.createInputs[0];
     await expect(stat(input?.credential.hostPath ?? '')).rejects.toThrow();
     await expect(stat(input?.authCredential.hostPath ?? '')).rejects.toThrow();
+    await expect(stat(input?.githubToken?.hostPath ?? '')).rejects.toThrow();
   });
 
   it('rejects a probe that answers with a different credential and cleans up', async () => {

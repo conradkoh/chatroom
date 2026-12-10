@@ -23,6 +23,7 @@ function deps(runtime: FakeContainerRuntime, home: string, overrides: Partial<Da
       revoke: async () => undefined,
     },
     registrationProbe: { isConnected: async () => true },
+    githubTokenReader: async () => ({ token: null, reason: 'the gh command is not installed' }),
     ...overrides,
   };
 }

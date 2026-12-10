@@ -4,8 +4,8 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { prepareCredentialPath } from '../credentials/credential-store.js';
-import { credentialPath } from '../paths.js';
+import { prepareCredentialPath, prepareGitHubTokenPath } from '../credentials/credential-store.js';
+import { credentialPath, githubTokenPath } from '../paths.js';
 import { deleteMachine } from './delete-machine.js';
 import { FakeContainerRuntime } from '../runtime/fake-container-runtime.js';
 import { readFleetState, updateFleetState } from '../state/state-store.js';
@@ -63,6 +63,44 @@ describe('deleteMachine', () => {
     expect(runtime.machines.size).toBe(0);
     expect((await readFleetState(home)).state.machines).toEqual({});
     await expect(stat(credentialPath('cred-a', home))).rejects.toThrow();
+  });
+
+  it('removes the host GitHub token file recorded for the machine', async () => {
+    await prepareCredentialPath('cred-a', home);
+    await prepareGitHubTokenPath('gh-a', home);
+    await updateFleetState((state) => {
+      state.machines['a'] = {
+        id: 'a',
+        type: 'docker',
+        image: IMAGE,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        recordedState: 'running',
+        recordedAt: '2026-01-01T00:00:00.000Z',
+        credentialId: 'cred-a',
+        githubTokenId: 'gh-a',
+      };
+      return state;
+    }, home);
+    const runtime = new FakeContainerRuntime();
+    runtime.seed(dockerContainer('a', FLEET_LABELS));
+
+    await deleteMachine({ runtime, homeDir: home }, { machineId: 'a' });
+
+    await expect(stat(githubTokenPath('gh-a', home))).rejects.toThrow();
+  });
+
+  it('removes a GitHub token at its mount source for an orphan machine', async () => {
+    const hostPath = githubTokenPath('orphan-gh', home);
+    await prepareGitHubTokenPath('orphan-gh', home);
+    const runtime = new FakeContainerRuntime();
+    runtime.seed({
+      ...dockerContainer('orphan-1', FLEET_LABELS),
+      githubTokenHostPath: hostPath,
+    });
+
+    await deleteMachine({ runtime, homeDir: home }, { machineId: 'orphan-1' });
+
+    await expect(stat(hostPath)).rejects.toThrow();
   });
 
   it('cleans a record whose Docker container already vanished and exits as record-only', async () => {

@@ -23,6 +23,8 @@ export interface FleetRuntimeMachine {
   credentialHostPath?: string;
   /** Host source path of the machine credential mount, when the container carries one. */
   authCredentialHostPath?: string;
+  /** Host source path of the GitHub token mount, when the container carries one. */
+  githubTokenHostPath?: string;
 }
 
 export interface CreateContainerInput {
@@ -32,6 +34,8 @@ export interface CreateContainerInput {
   credential: { hostPath: string; target: string };
   /** The backend machine credential file. */
   authCredential: { hostPath: string; target: string };
+  /** The host GitHub token file. Absent when the host has no token. */
+  githubToken?: { hostPath: string; target: string };
   /** Non-secret environment values. No credential value may appear here. */
   env: Record<string, string>;
 }

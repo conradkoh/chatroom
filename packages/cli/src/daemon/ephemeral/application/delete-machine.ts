@@ -12,7 +12,11 @@
 import * as fs from 'node:fs/promises';
 import { sep } from 'node:path';
 
-import { revokeAuthCredential, revokeCredential } from '../credentials/credential-store.js';
+import {
+  revokeAuthCredential,
+  revokeCredential,
+  revokeGitHubToken,
+} from '../credentials/credential-store.js';
 import type { BaseDeps } from '../deps.js';
 import { credentialsDir } from '../paths.js';
 import { shortIdOf } from '../protocol.js';
@@ -69,9 +73,13 @@ export async function deleteMachine(
     if (record.authCredentialId !== undefined) {
       await revokeAuthCredential(record.authCredentialId, deps.homeDir);
     }
+    if (record.githubTokenId !== undefined) {
+      await revokeGitHubToken(record.githubTokenId, deps.homeDir);
+    }
   }
   await revokeMountedCredential(container?.credentialHostPath, deps.homeDir);
   await revokeMountedCredential(container?.authCredentialHostPath, deps.homeDir);
+  await revokeMountedCredential(container?.githubTokenHostPath, deps.homeDir);
 
   if (container !== null) await deps.runtime.remove(runtimeId);
 

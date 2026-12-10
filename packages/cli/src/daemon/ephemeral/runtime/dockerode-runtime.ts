@@ -5,12 +5,12 @@
  * to named causes with `mapDockerError`; nothing above this file sees a
  * dockerode error.
  *
- * Two read-only binds carry the probe credential and the machine credential.
- * No port is published and no network mode is set. `start` refuses to run when
- * either host source is not a regular file, because Docker would otherwise
- * create a directory at the missing source and the mount could never carry the
- * credential. The image supplies the command, and the environment carries only
- * non-secret values.
+ * Three read-only binds carry the probe credential, the machine credential and,
+ * when the host has one, the host GitHub token. No port is published and no
+ * network mode is set. `start` refuses to run when any host source is not a
+ * regular file, because Docker would otherwise create a directory at the
+ * missing source and the mount could never carry the credential. The image
+ * supplies the command, and the environment carries only non-secret values.
  */
 
 import { stat } from 'node:fs/promises';
@@ -20,7 +20,11 @@ import type { Duplex } from 'node:stream';
 import Docker from 'dockerode';
 import type { ContainerCreateOptions } from 'dockerode';
 
-import { AUTH_CREDENTIAL_MOUNT_PATH, CREDENTIAL_MOUNT_PATH } from '../paths.js';
+import {
+  AUTH_CREDENTIAL_MOUNT_PATH,
+  CREDENTIAL_MOUNT_PATH,
+  GITHUB_TOKEN_MOUNT_PATH,
+} from '../paths.js';
 import { resolveDockerEndpoint } from './endpoint.js';
 import type { DockerEndpoint } from './endpoint.js';
 import { FleetCauseError, mapDockerError } from './errors.js';
@@ -73,12 +77,15 @@ function connectionOptions(endpoint: DockerEndpoint): Docker.DockerOptions {
 function mountField(mounts: readonly { Destination?: string; Source?: string }[] | undefined): {
   credentialHostPath?: string;
   authCredentialHostPath?: string;
+  githubTokenHostPath?: string;
 } {
   const credential = mounts?.find((mount) => mount.Destination === CREDENTIAL_MOUNT_PATH)?.Source;
   const auth = mounts?.find((mount) => mount.Destination === AUTH_CREDENTIAL_MOUNT_PATH)?.Source;
+  const github = mounts?.find((mount) => mount.Destination === GITHUB_TOKEN_MOUNT_PATH)?.Source;
   return {
     ...(credential === undefined ? {} : { credentialHostPath: credential }),
     ...(auth === undefined ? {} : { authCredentialHostPath: auth }),
+    ...(github === undefined ? {} : { githubTokenHostPath: github }),
   };
 }
 
@@ -115,6 +122,29 @@ export function createDockerodeRuntime(
   }
 
   async function create(input: CreateContainerInput): Promise<{ id: string }> {
+    const mounts: Docker.MountSettings[] = [
+      {
+        Type: 'bind',
+        Source: input.credential.hostPath,
+        Target: input.credential.target,
+        ReadOnly: true,
+      },
+      {
+        Type: 'bind',
+        Source: input.authCredential.hostPath,
+        Target: input.authCredential.target,
+        ReadOnly: true,
+      },
+    ];
+    if (input.githubToken !== undefined) {
+      mounts.push({
+        Type: 'bind',
+        Source: input.githubToken.hostPath,
+        Target: input.githubToken.target,
+        ReadOnly: true,
+      });
+    }
+
     const options: ContainerCreateOptions = {
       Image: input.image,
       // The image supplies the command. The daemon must be PID 1 so docker stop
@@ -124,26 +154,14 @@ export function createDockerodeRuntime(
         [FLEET_MANAGED_LABEL]: FLEET_MANAGED_VALUE,
         [FLEET_ID_LABEL]: input.fleetId,
       },
-      HostConfig: {
-        Mounts: [
-          {
-            Type: 'bind',
-            Source: input.credential.hostPath,
-            Target: input.credential.target,
-            ReadOnly: true,
-          },
-          {
-            Type: 'bind',
-            Source: input.authCredential.hostPath,
-            Target: input.authCredential.target,
-            ReadOnly: true,
-          },
-        ],
-      },
+      HostConfig: { Mounts: mounts },
     };
     try {
       const container = await docker.createContainer(options);
-      mountSources.set(container.id, [input.credential.hostPath, input.authCredential.hostPath]);
+      mountSources.set(
+        container.id,
+        mounts.map((mount) => mount.Source)
+      );
       return { id: container.id };
     } catch (error) {
       map(error);

@@ -48,13 +48,14 @@ describe('fleet state store', () => {
       version: '2' as const,
       fleetId: 'fleet-1',
       updatedAt: '',
-      machines: { a: record('a') },
+      machines: { a: { ...record('a'), githubTokenId: 'gh-token-a' } },
     };
     await writeFleetState(state, home);
     expect((await stat(statePath(home))).mode & 0o777).toBe(0o600);
     const read = await readFleetState(home);
     expect(read.state.fleetId).toBe('fleet-1');
     expect(read.state.machines['a']?.credentialId).toBe('credential-a');
+    expect(read.state.machines['a']?.githubTokenId).toBe('gh-token-a');
   });
 
   it('writes version 2 with the machines field', async () => {

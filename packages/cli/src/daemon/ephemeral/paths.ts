@@ -18,6 +18,8 @@ export const FILE_MODE = 0o600;
 export const CREDENTIAL_MOUNT_PATH = '/run/chatroom/fleet/credential';
 /** Read-only path where the machine credential file is mounted inside a container. */
 export const AUTH_CREDENTIAL_MOUNT_PATH = '/run/chatroom/fleet/auth-token';
+/** Read-only path where the host GitHub token file is mounted inside a container. */
+export const GITHUB_TOKEN_MOUNT_PATH = '/run/chatroom/fleet/github-token';
 
 /**
  * Non-secret environment keys that the host injects at create.
@@ -29,6 +31,7 @@ export const AUTH_CREDENTIAL_MOUNT_PATH = '/run/chatroom/fleet/auth-token';
  */
 export const CONTAINER_ENV = {
   credentialFile: 'CHATROOM_MACHINE_CREDENTIAL_FILE',
+  githubTokenFile: 'CHATROOM_GITHUB_TOKEN_FILE',
   image: 'CHATROOM_MACHINE_IMAGE',
   createdAt: 'CHATROOM_MACHINE_CREATED_AT',
   convexUrl: 'CHATROOM_CONVEX_URL',
@@ -82,6 +85,11 @@ export function credentialPath(credentialId: string, homeDir: string = homedir()
 /** `~/.chatroom/fleet/credentials/<credentialId>.auth-token`. */
 export function authCredentialPath(credentialId: string, homeDir: string = homedir()): string {
   return join(credentialsDir(homeDir), `${credentialId}.auth-token`);
+}
+
+/** `~/.chatroom/fleet/credentials/<githubTokenId>.github-token`. */
+export function githubTokenPath(githubTokenId: string, homeDir: string = homedir()): string {
+  return join(credentialsDir(homeDir), `${githubTokenId}.github-token`);
 }
 
 /** Create the fleet directory tree with owner-only modes. */

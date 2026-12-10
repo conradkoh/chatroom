@@ -4,18 +4,21 @@
  * Order is the security contract:
  *
  * 1. The image must exist.
- * 2. The stable fleet id is persisted, then Docker creates the container. Docker
- *    accepts a missing bind source at create time.
- * 3. The host mints one machine credential for the new id. A mint failure
+ * 2. The host reads the GitHub token with a bounded `gh auth token` call. A
+ *    missing token is one warning, not a failure.
+ * 3. The stable fleet id is persisted, then Docker creates the container.
+ *    Docker accepts a missing bind source at create time.
+ * 4. The host mints one machine credential for the new id. A mint failure
  *    removes the container and never starts it.
- * 4. Both credential files are written in place at the exact mount sources.
- *    Docker would create a *directory* at a missing source on start, so `start`
- *    is allowed only after both paths are regular files.
- * 5. The daemon polls the probe until the chatroom CLI in the machine answers with
- *    the matching probe credential, then waits until the machine registers.
+ * 5. Every host credential file is written in place at the exact mount
+ *    source. Docker would create a *directory* at a missing source on start,
+ *    so `start` is allowed only after every path is a regular file.
+ * 6. The daemon polls the probe until the chatroom CLI in the machine answers
+ *    with the matching probe credential, then waits until the machine
+ *    registers.
  *
- * A failure after create stops and removes the Docker container, removes both
- * host credential files, and revokes the backend credential.
+ * A failure after create stops and removes the Docker container, removes every
+ * host credential file, and revokes the backend credential.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -27,13 +30,23 @@ import {
   credentialsEqual,
   prepareAuthCredentialPath,
   prepareCredentialPath,
+  prepareGitHubTokenPath,
   revokeAuthCredential,
   revokeCredential,
+  revokeGitHubToken,
   writeAuthCredential,
+  writeGitHubToken,
   writePreparedCredential,
 } from '../credentials/credential-store.js';
+import { readHostGitHubToken } from '../credentials/github-token.js';
+import type { GitHubTokenRead } from '../credentials/github-token.js';
 import type { CreateDeps } from '../deps.js';
-import { AUTH_CREDENTIAL_MOUNT_PATH, CONTAINER_ENV, CREDENTIAL_MOUNT_PATH } from '../paths.js';
+import {
+  AUTH_CREDENTIAL_MOUNT_PATH,
+  CONTAINER_ENV,
+  CREDENTIAL_MOUNT_PATH,
+  GITHUB_TOKEN_MOUNT_PATH,
+} from '../paths.js';
 import { parseProbeResponse } from '../probe/probe-protocol.js';
 import { shortIdOf } from '../protocol.js';
 import type { CreateView } from '../protocol.js';
@@ -84,14 +97,16 @@ async function assertRegularFile(path: string, label: string): Promise<void> {
   }
 }
 
-/** Remove both host credential files. A missing file is not an error. */
+/** Remove every host credential file. A missing file is not an error. */
 async function removeHostCredentials(
   probeCredentialId: string,
   authCredentialId: string,
+  githubTokenId: string,
   homeDir: string | undefined
 ): Promise<void> {
   await revokeCredential(probeCredentialId, homeDir).catch(() => undefined);
   await revokeAuthCredential(authCredentialId, homeDir).catch(() => undefined);
+  await revokeGitHubToken(githubTokenId, homeDir).catch(() => undefined);
 }
 
 export interface CreateRollbackInput {
@@ -99,12 +114,13 @@ export interface CreateRollbackInput {
   machineId: string;
   probeCredentialId: string;
   authCredentialId: string;
+  githubTokenId: string;
   homeDir?: string;
   credentialClient: CreateDeps['credentialClient'];
   warn?: (message: string) => void;
 }
 
-/** Remove the container, both host files and the backend credential. */
+/** Remove the container, every host file and the backend credential. */
 // fallow-ignore-next-line complexity
 async function rollback(input: CreateRollbackInput): Promise<void> {
   try {
@@ -117,7 +133,12 @@ async function rollback(input: CreateRollbackInput): Promise<void> {
   } catch {
     // Best effort: the original failure is the cause the caller reports.
   }
-  await removeHostCredentials(input.probeCredentialId, input.authCredentialId, input.homeDir);
+  await removeHostCredentials(
+    input.probeCredentialId,
+    input.authCredentialId,
+    input.githubTokenId,
+    input.homeDir
+  );
   try {
     await input.credentialClient.revoke(shortIdOf(input.machineId));
   } catch (error) {
@@ -179,6 +200,19 @@ async function waitForHandshake(
   }
 }
 
+/**
+ * Read the host GitHub token. A throw inside the reader is a missing token,
+ * never a failed create: the machine must still start without GitHub access.
+ */
+async function readGitHubToken(deps: CreateDeps): Promise<GitHubTokenRead> {
+  const reader = deps.githubTokenReader ?? readHostGitHubToken;
+  try {
+    return await reader();
+  } catch {
+    return { token: null, reason: 'the GitHub token read failed' };
+  }
+}
+
 /** Create one ephemeral machine and return its view after registration. */
 // fallow-ignore-next-line complexity
 export async function createMachine(
@@ -201,16 +235,27 @@ export async function createMachine(
     ]);
   }
 
+  const warnings: string[] = [];
+  const githubToken = await readGitHubToken(deps);
+  if (githubToken.token === null) {
+    warnings.push(`No GitHub token was passed to the ephemeral machine: ${githubToken.reason}.`);
+  }
+
   const fleetId = await ensureFleetId(deps.homeDir);
   const probeCredentialId = randomUUID();
   const authCredentialId = randomUUID();
+  const githubTokenId = randomUUID();
   let probeHostPath: string;
   let authHostPath: string;
+  let githubHostPath: string | undefined;
   try {
     probeHostPath = await prepareCredentialPath(probeCredentialId, deps.homeDir);
     authHostPath = await prepareAuthCredentialPath(authCredentialId, deps.homeDir);
+    if (githubToken.token !== null) {
+      githubHostPath = await prepareGitHubTokenPath(githubTokenId, deps.homeDir);
+    }
   } catch (error) {
-    await removeHostCredentials(probeCredentialId, authCredentialId, deps.homeDir);
+    await removeHostCredentials(probeCredentialId, authCredentialId, githubTokenId, deps.homeDir);
     throw new FleetCauseError(
       'state-unreadable',
       `Cannot prepare the credential files: ${(error as Error).message}`,
@@ -228,15 +273,21 @@ export async function createMachine(
       fleetId,
       credential: { hostPath: probeHostPath, target: CREDENTIAL_MOUNT_PATH },
       authCredential: { hostPath: authHostPath, target: AUTH_CREDENTIAL_MOUNT_PATH },
+      ...(githubHostPath === undefined
+        ? {}
+        : { githubToken: { hostPath: githubHostPath, target: GITHUB_TOKEN_MOUNT_PATH } }),
       env: {
         [CONTAINER_ENV.convexUrl]: containerUrl,
         [CONTAINER_ENV.image]: input.image,
         [CONTAINER_ENV.createdAt]: String(createdAt.getTime()),
         [CONTAINER_ENV.credentialFile]: AUTH_CREDENTIAL_MOUNT_PATH,
+        ...(githubHostPath === undefined
+          ? {}
+          : { [CONTAINER_ENV.githubTokenFile]: GITHUB_TOKEN_MOUNT_PATH }),
       },
     }));
   } catch (error) {
-    await removeHostCredentials(probeCredentialId, authCredentialId, deps.homeDir);
+    await removeHostCredentials(probeCredentialId, authCredentialId, githubTokenId, deps.homeDir);
     throw error;
   }
 
@@ -246,11 +297,11 @@ export async function createMachine(
     machineId: id,
     probeCredentialId,
     authCredentialId,
+    githubTokenId,
     credentialClient: deps.credentialClient,
     ...(deps.homeDir === undefined ? {} : { homeDir: deps.homeDir }),
     ...(deps.warn === undefined ? {} : { warn: deps.warn }),
   };
-  const warnings: string[] = [];
   let probeCredential = '';
 
   try {
@@ -261,6 +312,10 @@ export async function createMachine(
       await writeAuthCredential(authCredentialId, minted.credential, deps.homeDir);
       await assertRegularFile(probeHostPath, 'probe credential file');
       await assertRegularFile(authHostPath, 'machine credential file');
+      if (githubToken.token !== null && githubHostPath !== undefined) {
+        await writeGitHubToken(githubTokenId, githubToken.token, deps.homeDir);
+        await assertRegularFile(githubHostPath, 'GitHub token file');
+      }
     } catch (error) {
       if (error instanceof FleetCauseError) throw error;
       throw new FleetCauseError(
@@ -304,6 +359,7 @@ export async function createMachine(
     recordedAt: new Date().toISOString(),
     credentialId: probeCredentialId,
     authCredentialId,
+    ...(githubToken.token === null ? {} : { githubTokenId }),
   };
 
   try {

@@ -34,6 +34,8 @@ export interface MachineRecord {
   credentialId: string;
   /** Name of the machine credential file. Absent on a slice 2 record. */
   authCredentialId?: string;
+  /** Name of the host GitHub token file. Absent when the host had no token. */
+  githubTokenId?: string;
 }
 
 export interface FleetState {
@@ -76,6 +78,10 @@ function parseRecord(raw: unknown): MachineRecord | null {
     typeof raw.authCredentialId === 'string' && /^[A-Za-z0-9_-]+$/.test(raw.authCredentialId)
       ? raw.authCredentialId
       : undefined;
+  const githubTokenId =
+    typeof raw.githubTokenId === 'string' && /^[A-Za-z0-9_-]+$/.test(raw.githubTokenId)
+      ? raw.githubTokenId
+      : undefined;
   return {
     id: raw.id,
     type: 'docker',
@@ -85,6 +91,7 @@ function parseRecord(raw: unknown): MachineRecord | null {
     recordedAt: raw.recordedAt,
     credentialId: raw.credentialId,
     ...(authCredentialId === undefined ? {} : { authCredentialId }),
+    ...(githubTokenId === undefined ? {} : { githubTokenId }),
   };
 }
 

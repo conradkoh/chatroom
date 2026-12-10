@@ -8,6 +8,7 @@
 
 import type { RegistrationProbe } from './application/wait-for-registration.js';
 import type { MachineCredentialClient } from './auth/machine-credential-client.js';
+import type { GitHubTokenReader } from './credentials/github-token.js';
 import type { ContainerRuntime } from './runtime/runtime-port.js';
 import type { MachineSyncPort } from './sync/sync-port.js';
 
@@ -20,6 +21,8 @@ export interface BaseDeps {
   warn?: (message: string) => void;
   /** Queue backend deletes. Absent means "do not queue" (unit tests). */
   sync?: MachineSyncPort;
+  /** Read the host GitHub token. Defaults to a bounded `gh auth token`. */
+  githubTokenReader?: GitHubTokenReader;
 }
 
 export interface DaemonDeps extends BaseDeps {

@@ -4,16 +4,19 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { authCredentialPath, credentialPath } from '../paths.js';
+import { authCredentialPath, credentialPath, githubTokenPath } from '../paths.js';
 import {
   credentialsEqual,
   prepareAuthCredentialPath,
   prepareCredentialPath,
+  prepareGitHubTokenPath,
   readCredential,
   revokeAuthCredential,
   revokeCredential,
+  revokeGitHubToken,
   writeAuthCredential,
   writeCredentialValue,
+  writeGitHubToken,
   writePreparedCredential,
 } from './credential-store.js';
 
@@ -84,6 +87,19 @@ describe('credential store', () => {
     await prepareCredentialPath('cred-1', home);
     await writeCredentialValue('cred-1', 'probe-value', home);
     expect(await readCredential('cred-1', home)).toBe('probe-value');
+  });
+
+  it('writes the host GitHub token into its prepared owner-only file', async () => {
+    const path = await prepareGitHubTokenPath('gh-1', home);
+    expect(path).toBe(githubTokenPath('gh-1', home));
+    const before = (await stat(path)).ino;
+    await writeGitHubToken('gh-1', 'ghp_host-token', home);
+    const after = await stat(githubTokenPath('gh-1', home));
+    expect(after.ino).toBe(before);
+    expect((after.mode & 0o777).toString(8)).toBe('600');
+    await revokeGitHubToken('gh-1', home);
+    await expect(stat(githubTokenPath('gh-1', home))).rejects.toThrow();
+    await expect(revokeGitHubToken('gh-1', home)).resolves.toBeUndefined();
   });
 
   it('compares in constant time and rejects missing values', () => {
