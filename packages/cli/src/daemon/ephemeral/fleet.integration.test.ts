@@ -59,6 +59,11 @@ describe('fleet integration', () => {
             getSessionId,
             getClient: getConvexClient,
           }),
+          // Never read the developer's GitHub token from an integration test.
+          githubTokenReader: async () => ({
+            token: null,
+            reason: 'the integration test supplies no GitHub token',
+          }),
         },
         { image, type: 'docker' }
       );

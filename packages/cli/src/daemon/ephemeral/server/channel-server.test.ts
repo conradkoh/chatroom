@@ -22,6 +22,7 @@ function deps(home: string) {
       revoke: async () => undefined,
     },
     registrationProbe: { isConnected: async () => true },
+    githubTokenReader: async () => ({ token: null, reason: 'the gh command is not installed' }),
   };
 }
 
