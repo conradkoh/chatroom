@@ -1,0 +1,307 @@
+# Ephemeral container fleet
+
+The ephemeral container fleet runs disposable Docker containers that each carry
+the `chatroom` CLI. One host-side CLI controls the fleet. The fleet never
+contacts Convex, never registers a machine, and never opens a network listener.
+
+This document covers slice 1. Read the product requirements and the design for
+the full decision record.
+
+## Status
+
+- Slice 1 is local only.
+- macOS is verified on one host: macOS arm64, Docker server 29.8.2 through
+  OrbStack, Node v24.10.0.
+- **Linux is unverified.** No Linux host was available. Do not claim Linux
+  support until the Linux run passes. The intended Linux target is rootful
+  Docker Engine.
+- Rootless Linux, Windows, Podman, Kubernetes, remote Docker over `tcp://` or
+  SSH, and Docker Desktop for Linux are out of scope.
+
+## Commands
+
+```text
+chatroom ephemeral daemon start
+chatroom ephemeral daemon stop
+chatroom ephemeral daemon status [--require-running]
+chatroom ephemeral container create [--type=docker] [--format=text|json]
+chatroom ephemeral container list [--format=text|json]
+chatroom ephemeral container ping --container-id=<id>
+chatroom ephemeral container delete --container-id=<id>
+```
+
+No command requires `chatroom auth login`, `--chatroom-id`, `--role`, or a
+network connection.
+
+`daemon run` and `container probe` are hidden commands. The daemon and the
+container call them. Do not call them by hand.
+
+## Product behaviour
+
+### Daemon
+
+- `daemon start` starts one detached process. It returns after a real `status`
+  round trip over the channel.
+- A second `daemon start` reports the running PID and starts nothing.
+- `daemon stop` stops every fleet container, rewrites every record as
+  `stopped`, removes the socket and removes the PID file. It prints the number
+  of containers it stopped.
+- `daemon status` prints the state, the PID, the channel path, the state
+  directory and the container count.
+- `daemon status` exits 1 only when the daemon is absent and
+  `--require-running` is set.
+- The fleet keeps one daemon per host. The state lives in
+  `~/.chatroom/fleet`. It does not share the machine daemon's PID file or state
+  directory.
+
+### Create
+
+- `container create` requires a running fleet daemon.
+- `--type` accepts `docker` and defaults to `docker`. Another value exits 1 and
+  lists the supported values.
+- The command returns only after the `chatroom` CLI inside the container
+  answers one handshake with the credential that the daemon minted.
+- Text output shows the container id, the image and the state `running`.
+- `--format=json` prints one object on stdout.
+- Two parallel creates are safe. Each create gets its own credential and its
+  own record.
+- A failed create removes its container, its credential and its record.
+
+### List
+
+- `list` merges the fleet records with the Docker label query. It shows the
+  runtime, not only cached records.
+- Each row shows the id, type, state, image, creation time and channel path.
+- `--format=json` prints one array on stdout. An empty fleet prints `[]` and
+  exits 0.
+- `list` works when the fleet daemon is dead. It reads the state file and the
+  Docker label query directly. It never waits for a socket.
+- `list` never prints a credential.
+
+### Ping
+
+- `ping` sends one authenticated probe to the `chatroom` CLI inside the
+  container.
+- It prints the reply, the in-container CLI version, the image and the round
+  trip in milliseconds.
+- Exit 0 means the in-container CLI answered with the expected credential.
+- A version mismatch is a warning. It is not a failure.
+- `ping` changes no state.
+- `ping` exits 1 with one of these causes: `unknown-container`,
+  `container-stopped`, `handshake-timeout`, `rejected-handshake`.
+- A stopped container fails with `container-stopped` before any exec.
+
+### Delete
+
+- `delete` stops the container, removes it, revokes the credential file and
+  removes the record.
+- `delete` works on running, stopped and orphaned containers.
+- `delete` on an id that the fleet does not know exits 1 and changes nothing.
+- `delete` on an id whose container already vanished removes the stale record,
+  prints that it cleaned up a missing container, and exits 0.
+- The fleet removes only containers that carry both fleet labels. A pasted
+  legacy breakout id cannot destroy a breakout container.
+- `delete` works when the fleet daemon is dead, provided the PID is provably
+  dead.
+
+## Lifecycle and state
+
+The daemon writes one record per container to
+`~/.chatroom/fleet/state.json`. The record carries the runtime id, the image,
+the creation time, a recorded state and the credential file name.
+
+`list` combines the record with the live runtime status:
+
+| Record   | Runtime | Reported state | Cause                |
+| -------- | ------- | -------------- | -------------------- |
+| absent   | running | `orphaned`     | unrecorded           |
+| absent   | exited  | `orphaned`     | unrecorded           |
+| running  | running | `running`      | none                 |
+| running  | exited  | `stopped`      | runtime              |
+| stopped  | running | `running`      | runtime restarted it |
+| stopped  | exited  | `stopped`      | daemon stop          |
+| orphaned | running | `orphaned`     | previous daemon run  |
+| orphaned | exited  | `orphaned`     | previous daemon run  |
+| any      | missing | `not-found`    | runtime              |
+
+An unrecorded container that no longer exists is filtered out. A recorded
+container that no longer exists is reported as `not-found`.
+
+## Orphan rule
+
+- The daemon touches only containers that carry both fleet labels:
+  `dev.chatroom.fleet.managed=true` and `dev.chatroom.fleet.id=<fleet-id>`.
+- A container with the fleet labels but no record is `orphaned`. It stays
+  addressable by its runtime id and it can be deleted.
+- A lost or corrupt state file mints a new fleet id. The label query requires
+  the fleet label key, not a fixed value, so earlier containers still appear as
+  orphans.
+- The fleet never queries `dev.chatroom.managed=true`. The four retired
+  breakout containers on the development host use that key. They never appear
+  in `list` and `delete` never removes them.
+- A `daemon stop` marks records `stopped` and keeps them. A hard kill leaves
+  records `running`; the next `daemon start` marks them `orphaned`.
+- Slice 1 has no automatic sweeper. The user deletes orphans by hand.
+
+## Security boundary
+
+The channel has two legs:
+
+1. The host CLI reaches the fleet daemon over an `AF_UNIX` socket at
+   `~/.chatroom/fleet/fleet.sock`. The socket file mode is `0600`.
+2. The daemon reaches the container over the Docker exec stream. The daemon
+   starts every interaction.
+
+The container never dials the daemon. A bind-mounted Unix socket fails on macOS
+because the socket lives in the macOS kernel and the container runs in a Linux
+VM. The measured failure is `ECONNREFUSED`. The two-leg design opens zero
+network sockets, which is stronger than "no listener on an interface".
+
+- No command prints a port number.
+- No command, error or JSON output contains a credential value.
+- The daemon mints one credential per container. The value is 32 random bytes
+  as base64url. The host file is
+  `~/.chatroom/fleet/credentials/<credential-id>.token` with mode `0600`, in a
+  directory with mode `0700`.
+- Docker rejects a bind mount whose host source is missing. The daemon
+  therefore creates the credential path as an empty owner-only file before
+  `create`, writes the value into that same file between `create` and `start`,
+  and refuses to start the container unless the path is a regular file. The
+  in-place write keeps the inode that Docker bound.
+- The daemon mounts that one file read-only at
+  `/run/chatroom/fleet/credential`. It never passes the credential through an
+  environment variable.
+- The in-container probe reads the file and returns the value. The daemon
+  compares that value with the file it minted. A wrong value is a rejected
+  handshake.
+- Deleting a container removes the host credential file. A copy left inside a
+  deleted container matches no fleet record.
+- A container cannot start an action on any fleet record. Only a host CLI
+  request, carried by the daemon, changes fleet state.
+- The Docker API is root-equivalent. Slice 1 already needs that API to create
+  containers, so the exec leg adds no new privilege.
+
+## Failure causes
+
+Every failure uses the standard `❌` message and one `💡` suggestion.
+
+| Cause                  | Meaning                                                   |
+| ---------------------- | --------------------------------------------------------- |
+| `docker-unavailable`   | No Docker socket, or Docker is not running                |
+| `docker-socket-denied` | The Docker socket is not permitted for this user          |
+| `docker-api-error`     | Docker answered with an error status                      |
+| `image-missing`        | The fleet image is absent; run `ephemeral:image`          |
+| `unknown-container`    | No fleet container matches the id                         |
+| `container-stopped`    | The container is not running                              |
+| `handshake-timeout`    | The in-container CLI did not answer in time               |
+| `rejected-handshake`   | The probe answered with a different or missing credential |
+| `daemon-not-running`   | The fleet channel is absent or not answering              |
+| `state-unreadable`     | The credential file or the state file cannot be used      |
+| `protocol-error`       | A request or response line is malformed                   |
+
+A TCP Docker endpoint never prints its authority. The message says "the Docker
+endpoint from `DOCKER_HOST`" instead.
+
+## Fleet image
+
+The image installs the CLI tarball from the current branch:
+
+```bash
+pnpm --filter chatroom-cli ephemeral:image
+```
+
+This runs `publish:prepare`, copies the tarball into
+`packages/cli/.ephemeral-image/`, and builds `chatroom-ephemeral:<version>` for
+the host architecture. The tag carries the CLI version. `list` shows the image,
+so a stale build is visible.
+
+The image is local. Slice 1 does not publish it to a registry.
+
+## Experiment success condition
+
+Run both host families. A pass on one family does not prove the other.
+
+```bash
+pnpm --filter chatroom-cli proof:ephemeral
+```
+
+The macOS run passes when all of these hold:
+
+1. One `daemon start` starts one fleet daemon. No command prints a port.
+2. Two parallel `container create` calls produce two containers. Each create is
+   confirmed by its own handshake.
+3. `container list --format=json` parses and contains exactly those two ids.
+4. `container ping` on each id returns a version and a round trip.
+5. `container delete` on each id leaves an empty fleet. `docker ps -a` filtered
+   by `dev.chatroom.fleet.managed=true` is empty.
+6. After `daemon stop` and `daemon start`, leftover containers appear as
+   `stopped` or `orphaned`, and every one still deletes.
+7. No command output contains a credential value or a port number.
+8. The four legacy breakout containers are unchanged.
+
+The Linux run uses the same sequence on rootful Docker Engine. It is a release
+gate. It is unverified in this slice.
+
+## Recovery: delete everything
+
+Use these steps when a proof or an experiment leaves containers behind.
+
+1. Stop the daemon:
+
+   ```bash
+   chatroom ephemeral daemon stop
+   ```
+
+2. List every fleet container:
+
+   ```bash
+   docker ps -a --filter label=dev.chatroom.fleet.managed=true
+   ```
+
+3. Delete each container through the CLI. If the daemon is dead, the local
+   fallback still works:
+
+   ```bash
+   chatroom ephemeral container delete --container-id=<id>
+   ```
+
+4. Confirm that the fleet is empty:
+
+   ```bash
+   chatroom ephemeral container list --format=json
+   docker ps -a --filter label=dev.chatroom.fleet.managed=true
+   ```
+
+5. Remove the fleet directory only after every container is gone. This removes
+   the state file, the socket, the log and any leftover credentials:
+
+   ```bash
+   rm -rf ~/.chatroom/fleet
+   ```
+
+The legacy breakout containers carry `dev.chatroom.managed=true`. These steps
+never select them and never delete them. Use the command in
+`docs/migrations/v1.161.0-remove-breakout-rooms.md` if you want to remove them.
+
+## Verification
+
+```bash
+# Unit suites
+pnpm --filter chatroom-cli test
+
+# Docker-gated integration suite; skips when Docker is absent or the image is missing
+pnpm --filter chatroom-cli test:integration
+
+# End-to-end proof on the current host
+pnpm --filter chatroom-cli proof:ephemeral
+```
+
+## Limits of slice 1
+
+- One fleet per host.
+- No resident in-container client, streaming, watch mode, health check,
+  auto-restart or auto-scaling.
+- No credential rotation, audit log or multi-user access control.
+- No `--format=json` for `ping` and `delete`. Exit codes carry the result.
+- No user-supplied image, volume, bind mount or file copy.
+- No machine row, Convex table, schema field or auth pre-flight.
