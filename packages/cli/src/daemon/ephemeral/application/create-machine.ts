@@ -336,7 +336,6 @@ export async function createMachine(
         sleep: options.sleep,
       });
     } catch (error) {
-      for (const warning of warnings) deps.warn?.(warning);
       if (error instanceof FleetCauseError) throw error;
       throw new FleetCauseError(
         'registration-timeout',
@@ -345,6 +344,8 @@ export async function createMachine(
       );
     }
   } catch (error) {
+    // One warning sink: the outer catch reports every collected warning once,
+    // however the create failed.
     for (const warning of warnings) deps.warn?.(warning);
     await rollback(rollbackInput);
     throw error;

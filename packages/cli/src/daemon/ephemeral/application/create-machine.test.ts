@@ -355,6 +355,29 @@ describe('createMachine', () => {
     await expect(stat(input?.authCredential.hostPath ?? '')).rejects.toThrow();
   });
 
+  it('warns once about a missing GitHub token when registration times out', async () => {
+    const warnings: string[] = [];
+    const runtime = new FakeContainerRuntime();
+
+    const failure = await captureFailure(
+      createMachine(
+        deps(runtime, {
+          homeDir: home,
+          registrationProbe: { isConnected: async () => false },
+          githubTokenReader: async () => ({ token: null, reason: 'gh is not authenticated' }),
+          warn: (message) => warnings.push(message),
+        }),
+        { image: IMAGE, type: 'docker' },
+        { handshakeTimeoutMs: 200, registrationTimeoutMs: 20, pollIntervalMs: 5 }
+      )
+    );
+
+    expect(failure.cause).toBe('registration-timeout');
+    expect(warnings).toEqual([
+      'No GitHub token was passed to the ephemeral machine: gh is not authenticated.',
+    ]);
+  });
+
   it('removes the machine and every credential when the handshake times out', async () => {
     const runtime = new FakeContainerRuntime({
       probe: () => {
