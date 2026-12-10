@@ -4,8 +4,19 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { assertFleetDaemonAbsent, isFleetDaemonAlive } from './liveness.js';
+import {
+  assertFleetDaemonAbsent,
+  isFleetDaemonAlive,
+  processStartMarker,
+  signalFleetDaemon,
+} from './liveness.js';
 import { ensureFleetDir, pidPath } from './paths.js';
+
+function ownMarker(): string {
+  const marker = processStartMarker(process.pid);
+  if (marker === null) throw new Error('The test host cannot read a process start time');
+  return marker;
+}
 
 describe('fleet liveness', () => {
   let home: string;
@@ -30,9 +41,9 @@ describe('fleet liveness', () => {
     expect(() => assertFleetDaemonAbsent(home)).not.toThrow();
   });
 
-  it('refuses the fallback while a live daemon owns the state', async () => {
+  it('refuses the fallback while the identity matches', async () => {
     await ensureFleetDir(home);
-    await writeFile(pidPath(home), String(process.pid));
+    await writeFile(pidPath(home), `${process.pid}\n${ownMarker()}\n`);
     expect(isFleetDaemonAlive(home)).toBe(true);
 
     let cause: string | undefined;
@@ -42,5 +53,19 @@ describe('fleet liveness', () => {
       cause = (error as { cause?: string }).cause;
     }
     expect(cause).toBe('daemon-not-running');
+  });
+
+  it('treats a live PID with a different start marker as stale', async () => {
+    await ensureFleetDir(home);
+    await writeFile(pidPath(home), `${process.pid}\nThu Jan 01 00:00:00 1970\n`);
+    expect(isFleetDaemonAlive(home)).toBe(false);
+  });
+
+  it('never signals an unrelated live process named by a stale file', async () => {
+    await ensureFleetDir(home);
+    await writeFile(pidPath(home), `${process.pid}\nThu Jan 01 00:00:00 1970\n`);
+    expect(signalFleetDaemon('SIGTERM')).toBe(false);
+    // The test process is still alive, so the stale marker was not trusted.
+    expect(process.kill(process.pid, 0)).toBe(true);
   });
 });

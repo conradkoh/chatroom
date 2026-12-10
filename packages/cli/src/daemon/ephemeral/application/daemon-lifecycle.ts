@@ -11,52 +11,47 @@
 import * as fs from 'node:fs/promises';
 
 import type { BaseDeps, DaemonDeps } from '../deps.js';
+import { isFleetDaemonRecord, processStartMarker, readFleetPidRecord } from '../liveness.js';
 import { FILE_MODE, ensureFleetDir, pidPath } from '../paths.js';
+import { FleetCauseError } from '../runtime/errors.js';
 import type { FleetRuntimeContainer } from '../runtime/runtime-port.js';
 import { readFleetState, updateFleetState } from '../state/state-store.js';
 
-/** Acquire the single fleet-daemon lock. Stale PID files are replaced. */
+/** Acquire the single fleet-daemon lock. A stale PID file is replaced. */
 // fallow-ignore-next-line complexity
 export async function acquireFleetSingleton(
   homeDir?: string
 ): Promise<{ acquired: boolean; pid: number }> {
   await ensureFleetDir(homeDir);
   const path = pidPath(homeDir);
+  const marker = processStartMarker(process.pid);
+  if (marker === null) {
+    throw new FleetCauseError(
+      'state-unreadable',
+      'Cannot read the daemon start time; refusing to claim the fleet lock.',
+      ['Check that the ps command is available and retry.']
+    );
+  }
 
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const handle = await fs.open(path, 'wx', FILE_MODE);
-      await handle.writeFile(String(process.pid));
+      await handle.writeFile(`${process.pid}\n${marker}\n`);
       await handle.close();
       return { acquired: true, pid: process.pid };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-      const existing = await readPid(path);
-      if (existing !== null && isAlive(existing)) return { acquired: false, pid: existing };
+      const existing = readFleetPidRecord(homeDir);
+      // Only a live process with the recorded start marker holds the lock.
+      if (existing !== null && isFleetDaemonRecord(existing)) {
+        return { acquired: false, pid: existing.pid };
+      }
       // Stale file: remove it and try once more.
       await fs.rm(path, { force: true });
     }
   }
 
-  return { acquired: false, pid: (await readPid(path)) ?? 0 };
-}
-
-async function readPid(path: string): Promise<number | null> {
-  try {
-    const pid = Number.parseInt((await fs.readFile(path, 'utf8')).trim(), 10);
-    return Number.isFinite(pid) && pid > 0 ? pid : null;
-  } catch {
-    return null;
-  }
-}
-
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
+  return { acquired: false, pid: readFleetPidRecord(homeDir)?.pid ?? 0 };
 }
 
 /** Flip every record that a previous process left running to `orphaned`. */

@@ -4,11 +4,19 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { processStartMarker } from '../liveness.js';
 import { ensureFleetDir, pidPath } from '../paths.js';
 import { connectFleet, waitForFleetReady } from './fleet-channel-client.js';
 import { FakeContainerRuntime } from '../runtime/fake-container-runtime.js';
 import { startChannelServer } from '../server/channel-server.js';
 import type { ChannelServer } from '../server/channel-server.js';
+
+async function writeLiveIdentity(home: string): Promise<void> {
+  const marker = processStartMarker(process.pid);
+  if (marker === null) throw new Error('The test host cannot read a process start time');
+  await ensureFleetDir(home);
+  await writeFile(pidPath(home), `${process.pid}\n${marker}\n`);
+}
 
 describe('fleet channel client', () => {
   let home: string;
@@ -32,8 +40,7 @@ describe('fleet channel client', () => {
   });
 
   it('connects to a live daemon and answers status and list', async () => {
-    await ensureFleetDir(home);
-    await writeFile(pidPath(home), String(process.pid));
+    await writeLiveIdentity(home);
     server = await startChannelServer({ runtime: new FakeContainerRuntime(), homeDir: home });
 
     const client = await connectFleet({ requireRunning: true, homeDir: home });
@@ -55,8 +62,7 @@ describe('fleet channel client', () => {
   });
 
   it('reports ready after one status round trip', async () => {
-    await ensureFleetDir(home);
-    await writeFile(pidPath(home), String(process.pid));
+    await writeLiveIdentity(home);
     server = await startChannelServer({ runtime: new FakeContainerRuntime(), homeDir: home });
 
     expect(await waitForFleetReady(1000, 20, home)).toBe(true);
