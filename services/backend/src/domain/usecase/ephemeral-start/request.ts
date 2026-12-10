@@ -1,0 +1,91 @@
+/**
+ * Ephemeral start request — the accept path and the read guard.
+ *
+ * `requestEphemeralStart` is the only mutation that inserts a request row. It
+ * is serializable, so a check-then-insert on `(userId, idempotencyKey)` cannot
+ * race a second call: the second call reads the first row and returns it.
+ *
+ * `getEphemeralStart` is the whole UI read path. One document by id, plus an
+ * owner check. A foreign row and an absent row both return `null`, so a caller
+ * cannot probe another user's request.
+ */
+
+import { ConvexError } from 'convex/values';
+
+import { BACKEND_ERROR_CODES } from '../../../../config/errorCodes';
+import type { Doc, Id } from '../../../../convex/_generated/dataModel';
+import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
+import type { EphemeralStartStatus } from '../../entities/ephemeral-start';
+import {
+  EPHEMERAL_START_MAX_IDEMPOTENCY_KEY_LENGTH,
+  EPHEMERAL_START_QUEUE_DEADLINE_MS,
+  initialSteps,
+  isValidIdempotencyKey,
+} from '../../entities/ephemeral-start';
+
+export interface RequestEphemeralStartInput {
+  userId: Id<'users'>;
+  idempotencyKey: string;
+}
+
+export interface RequestEphemeralStartResult {
+  requestId: Id<'chatroom_ephemeralStartRequests'>;
+  status: EphemeralStartStatus;
+}
+
+function invalidIdempotencyKey(): ConvexError<{ code: string; message: string; fields: string[] }> {
+  return new ConvexError({
+    code: BACKEND_ERROR_CODES.VALIDATION_ERROR,
+    message: `idempotencyKey must be between 1 and ${EPHEMERAL_START_MAX_IDEMPOTENCY_KEY_LENGTH} characters`,
+    fields: ['idempotencyKey'],
+  });
+}
+
+/**
+ * Accept one start request for the owner. The same `(userId, idempotencyKey)`
+ * returns the existing request and never inserts a second row.
+ */
+export async function requestEphemeralStart(
+  ctx: MutationCtx,
+  input: RequestEphemeralStartInput
+): Promise<RequestEphemeralStartResult> {
+  const idempotencyKey = input.idempotencyKey.trim();
+  if (!isValidIdempotencyKey(idempotencyKey)) throw invalidIdempotencyKey();
+
+  const existing = await ctx.db
+    .query('chatroom_ephemeralStartRequests')
+    .withIndex('by_userId_idempotencyKey', (q) =>
+      q.eq('userId', input.userId).eq('idempotencyKey', idempotencyKey)
+    )
+    .first();
+  if (existing !== null) {
+    return { requestId: existing._id, status: existing.status };
+  }
+
+  const now = Date.now();
+  const requestId = await ctx.db.insert('chatroom_ephemeralStartRequests', {
+    userId: input.userId,
+    idempotencyKey,
+    status: 'queued',
+    steps: initialSteps(),
+    attemptCount: 0,
+    queueDeadline: now + EPHEMERAL_START_QUEUE_DEADLINE_MS,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  return { requestId, status: 'queued' };
+}
+
+/**
+ * Read one request owned by the caller. Returns `null` when the row is absent
+ * or belongs to another user.
+ */
+export async function getEphemeralStart(
+  ctx: QueryCtx,
+  input: { userId: Id<'users'>; requestId: Id<'chatroom_ephemeralStartRequests'> }
+): Promise<Doc<'chatroom_ephemeralStartRequests'> | null> {
+  const row = await ctx.db.get('chatroom_ephemeralStartRequests', input.requestId);
+  if (row === null || row.userId !== input.userId) return null;
+  return row;
+}
