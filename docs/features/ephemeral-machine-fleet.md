@@ -1,21 +1,26 @@
 # Ephemeral machine fleet
 
 The ephemeral machine fleet runs disposable Docker containers that each carry
-the `chatroom` CLI. One host-side CLI controls the fleet. The fleet never
-contacts Convex, never registers a machine, and never opens a network listener.
+the `chatroom` CLI. One host-side CLI controls the fleet. The fleet does not
+register a machine daemon and never opens a network listener. Slice 2 mirrors
+ephemeral machine state to Convex through a persistent outbox, so the Machines
+list can show it. The host state stays the source of truth.
 
 An **ephemeral machine** is a disposable Docker container that the fleet daemon
-manages, that carries the chatroom CLI, and that has no `chatroom_machines` row,
-no chatroom, and no workspace. It is a machine entity in the user's sense, not a
-registered machine in Convex. Do not confuse it with `chatroom machine daemon`,
+manages, that carries the chatroom CLI, and that has no chatroom and no
+workspace. It is a machine entity in the user's sense, not a daemon host in
+Convex. In slice 1 it had no `chatroom_machines` row. Slice 2 adds one mirror
+row with `type: 'ephemeral'`. Do not confuse it with `chatroom machine daemon`,
 which manages one registered host.
 
-This document covers slice 1. Read the product requirements and the design for
-the full decision record.
+This document covers slices 1 and 2. Read the product requirements and the
+design for the full decision record.
 
 ## Status
 
 - Slice 1 is local only.
+- Slice 2 adds the backend mirror, the outbox, delete propagation and the
+  Machines list projection. Registered-machine behaviour is unchanged.
 - macOS is verified on one host: macOS arm64, Docker server 29.8.2 through
   OrbStack, Node v24.10.0.
 - **Linux is unverified.** No Linux host was available. Do not claim Linux
@@ -37,7 +42,9 @@ chatroom ephemeral machine delete --machine-id=<id>
 ```
 
 No command requires `chatroom auth login`, `--chatroom-id`, `--role`, or a
-network connection.
+network connection. The mirror uses a stored CLI session when one exists. A
+command never fails, blocks or slows because the session or the backend is
+absent.
 
 `daemon run` and `probe` are hidden commands. The daemon and the machine call
 them. Do not call them by hand.
@@ -55,7 +62,9 @@ There is no alias and no deprecation shim.
 - `machine ping` and `machine delete` also accept a runtime id prefix of four or
   more characters. An ambiguous prefix fails with a named cause and changes
   nothing. A full id always resolves; a short id resolves when it is unique.
-- An ephemeral `machineId` is not a `chatroom_machines.machineId`.
+- An ephemeral `machineId` is the row key of its mirror row in
+  `chatroom_machines`, when a stored CLI session exists. It is not a registered
+  machine id and it never gains capability or status rows.
 
 ## Product behaviour
 
@@ -119,6 +128,9 @@ There is no alias and no deprecation shim.
 
 - `delete --machine-id=<id>` stops the machine's Docker container, removes it,
   revokes the credential file and removes the record.
+- `delete` queues a backend mirror delete after the local record is gone. The
+  daemon flushes it. With no daemon, the local fallback queues it and the next
+  daemon boot drains it.
 - `delete` works on running, stopped and orphaned machines.
 - `delete` on an id that the fleet does not know exits 1 and changes nothing.
 - `delete` on an id whose Docker container already vanished removes the stale
@@ -158,6 +170,57 @@ An unrecorded machine whose Docker container no longer exists is filtered out.
 A recorded machine whose Docker container no longer exists is reported as
 `not-found`.
 
+## Backend mirror (slice 2)
+
+The host state is the source of truth. The backend row is a mirror for
+visibility, and a host-side outbox retries every write until it lands.
+
+- A mirror row carries `type: 'ephemeral'`, the fleet state, the fleet image,
+  the host creation time and the backend sync time.
+- The mirror never writes `alias`. A rename belongs to the backend and survives
+  the next sync.
+- An ephemeral row has no capability, status, liveness, workspace, agent,
+  chatroom or project-root row. The machine delete guard treats a missing
+  status as offline, so the existing path applies without a new guard.
+- The existing 90-day cleanup may remove a row whose host never syncs again.
+  Silence is not a delete signal; only the cleanup or a host delete removes a
+  row.
+- `getUserMachines` returns the type and the fleet projection. The
+  daemon-oriented queries omit ephemeral rows.
+
+### Outbox
+
+- The outbox is `~/.chatroom/fleet/outbox/`, with one JSON file per machine id,
+  mode `0600` in a directory with mode `0700`.
+- A file holds the latest desired outcome. A delete replaces an upsert and an
+  upsert never replaces a delete, so a deleted machine cannot resurrect.
+- A write is atomic: a temp file then a rename. A crash never leaves a
+  half-written entry.
+- The fleet daemon drains the outbox on boot, after an enqueue, every 30
+  seconds, on a 60-second heartbeat, and within five seconds on shutdown.
+- The heartbeat re-queues an upsert for every local record, so a corrupt file
+  is repaired on the next beat.
+- A retryable failure keeps the entry and backs off from one second to a
+  five-minute cap. A permanent conflict, such as a type conflict or a foreign
+  owner, drops the entry and logs one warning. A missing session is retryable.
+- The outbox contains no credential value. It carries only machine id, backend
+  URL, state, image, host name, OS, creation time and retry metadata.
+
+### Offline and recovery rules
+
+- A local command never waits for, fails on, or prints a backend error. The
+  command reports its own local result.
+- A create with an unreachable backend still exits 0 and leaves a pending
+  outbox file. The row appears when the backend returns and the daemon retries.
+- A delete with an unreachable backend still exits 0. The row disappears on the
+  next successful drain.
+- A pending entry survives a daemon restart and a host reboot.
+- A silently offline host keeps its last mirrored row and sync time. The list
+  does not claim the machine is gone.
+- If the host state file is lost, the list keeps the last known rows. A later
+  host delete still removes the row, because delete resolves the runtime id
+  from Docker and queues the delete even with no local record.
+
 ## Orphan rule
 
 - The daemon touches only Docker containers that carry both fleet labels:
@@ -185,8 +248,10 @@ The channel has two legs:
 
 The machine never dials the daemon. A bind-mounted Unix socket fails on macOS
 because the socket lives in the macOS kernel and the Docker container runs in a
-Linux VM. The measured failure is `ECONNREFUSED`. The two-leg design opens zero
-network sockets, which is stronger than "no listener on an interface".
+Linux VM. The measured failure is `ECONNREFUSED`. The two-leg design opens no
+listening network socket, which is stronger than "no listener on an interface".
+Slice 2 adds one outbound Convex client in the fleet daemon. It connects to the
+configured backend; the container still dials nothing.
 
 - No command prints a port number.
 - No command, error or JSON output contains a credential value.
@@ -276,6 +341,29 @@ The macOS run passes when all of these hold:
 The Linux run uses the same sequence on rootful Docker Engine. It is a release
 gate. It is unverified in this slice.
 
+### Mirror proof (slice 2)
+
+Run this against the local Convex development deployment and Docker:
+
+```bash
+pnpm --filter chatroom-cli proof:ephemeral-sync
+```
+
+The proof uses a temporary HOME and an anonymous session, so it never touches
+the developer's login or fleet. It passes when all of these hold:
+
+1. `daemon start` and `machine create` mirror exactly one row with
+   `type: 'ephemeral'`, state `running`, the fleet image, a creation time and a
+   sync time.
+2. No capability, status or liveness row exists for the machine.
+3. `daemon stop` mirrors `stopped`; `daemon start` keeps the row and advances
+   the sync time.
+4. `machine delete` removes the row and writes a tombstone with
+   `initiatedBy: user`.
+5. A delete with no daemon leaves an outbox file; the next `daemon start`
+   drains it and the row disappears.
+6. No ephemeral row remains for the proof user.
+
 ## Recovery: delete everything
 
 Use these steps when a proof or an experiment leaves machines behind.
@@ -293,7 +381,7 @@ Use these steps when a proof or an experiment leaves machines behind.
    ```
 
 3. Delete each machine through the CLI. If the daemon is dead, the local
-   fallback still works:
+   fallback still works and queues the backend delete:
 
    ```bash
    chatroom ephemeral machine delete --machine-id=<id>
@@ -306,12 +394,24 @@ Use these steps when a proof or an experiment leaves machines behind.
    docker ps -a --filter label=dev.chatroom.fleet.managed=true
    ```
 
-5. Remove the fleet directory only after every Docker container is gone. This
-   removes the state file, the socket, the log and any leftover credentials:
+5. Start the daemon once so any queued mirror delete drains, then stop it:
+
+   ```bash
+   chatroom ephemeral daemon start
+   chatroom ephemeral daemon stop
+   ```
+
+6. Remove the fleet directory only after every Docker container is gone. This
+   removes the state file, the socket, the log, the outbox and any leftover
+   credentials:
 
    ```bash
    rm -rf ~/.chatroom/fleet
    ```
+
+A row whose delete never drained stays visible until the next drain or the
+90-day cleanup. Never remove the fleet directory while an outbox file remains,
+because that file is the only copy of a pending delete.
 
 The legacy breakout Docker containers carry `dev.chatroom.managed=true`. These
 steps never select them and never delete them. Use the command in
@@ -328,9 +428,12 @@ pnpm --filter chatroom-cli test:integration
 
 # End-to-end proof on the current host
 pnpm --filter chatroom-cli proof:ephemeral
+
+# Slice 2 mirror proof; needs the local Convex development deployment and Docker
+pnpm --filter chatroom-cli proof:ephemeral-sync
 ```
 
-## Limits of slice 1
+## Limits of slices 1 and 2
 
 - One fleet per host.
 - No resident in-machine client, streaming, watch mode, health check,
@@ -338,4 +441,11 @@ pnpm --filter chatroom-cli proof:ephemeral
 - No credential rotation, audit log or multi-user access control.
 - No `--format=json` for `ping` and `delete`. Exit codes carry the result.
 - No user-supplied image, volume, bind mount or file copy.
-- No machine row, Convex table, schema field or auth pre-flight.
+- No backend-initiated delete, start, stop or shell on the host.
+- No new machine control, route, tab or filter in the webapp.
+- No export, import, project roots, repositories, backups, harness chips or
+  usage for an ephemeral machine.
+- No live streaming faster than the sync beat, and no alert when a host stops
+  syncing.
+- No schema, mutation or cleanup change outside the mirror contract that slice
+  2 already added.
