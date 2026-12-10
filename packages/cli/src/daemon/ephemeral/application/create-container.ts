@@ -205,18 +205,30 @@ export async function createContainer(
     throw error;
   }
 
-  await updateFleetState((state) => {
-    state.containers[id] = {
-      id,
-      type: 'docker',
-      image: input.image,
-      createdAt,
-      recordedState: 'running',
-      recordedAt: new Date().toISOString(),
-      credentialId,
-    };
-    return state;
-  }, deps.homeDir);
+  try {
+    await updateFleetState((state) => {
+      state.containers[id] = {
+        id,
+        type: 'docker',
+        image: input.image,
+        createdAt,
+        recordedState: 'running',
+        recordedAt: new Date().toISOString(),
+        credentialId,
+      };
+      return state;
+    }, deps.homeDir);
+  } catch (error) {
+    // The record write is part of create. If it fails, R2 still requires that
+    // no half-created container or credential survives.
+    await rollback(deps.runtime, id, credentialId, deps.homeDir);
+    if (error instanceof FleetCauseError) throw error;
+    throw new FleetCauseError(
+      'state-unreadable',
+      `Cannot write the fleet state: ${(error as Error).message}`,
+      ['Check the fleet directory and retry the create.']
+    );
+  }
 
   return {
     id,

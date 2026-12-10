@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { credentialPath } from '../paths.js';
+import { credentialPath, statePath } from '../paths.js';
 import { createContainer } from './create-container.js';
 import { FleetCauseError } from '../runtime/errors.js';
 import { FakeContainerRuntime } from '../runtime/fake-container-runtime.js';
@@ -70,7 +70,8 @@ describe('createContainer', () => {
     expect(view.id).toBe('container-0000');
     expect(view.shortId).toBe('container-00');
     expect(runtime.events.slice(0, 3)).toEqual(['create', 'start', 'execProbe']);
-    // Docker rejects a missing bind source, so the path exists at create time.
+    // Docker accepts a missing source at create and makes a directory at start,
+    // so the path must exist at create time.
     expect(atCreate.regularFile).toBe(true);
     expect(atCreate.value).toBe('');
     // The credential value is minted after create and before start.
@@ -128,6 +129,27 @@ describe('createContainer', () => {
 
     expect(failure.cause).toBe('rejected-handshake');
     expect(runtime.containers.size).toBe(0);
+  });
+
+  it('removes the container and credential when the record write fails', async () => {
+    const runtime = new FakeContainerRuntime({
+      beforeStart: async () => {
+        // Make the atomic rename fail after the handshake succeeds.
+        await rm(statePath(home), { force: true });
+        await mkdir(statePath(home), { recursive: true });
+      },
+    });
+
+    const failure = await captureFailure(
+      createContainer({ runtime, homeDir: home }, { image: IMAGE, type: 'docker' })
+    );
+
+    expect(failure.cause).toBe('state-unreadable');
+    expect(runtime.events).toContain('remove');
+    expect(runtime.containers.size).toBe(0);
+
+    const hostPath = runtime.createInputs[0]?.credential.hostPath ?? '';
+    await expect(stat(hostPath)).rejects.toThrow();
   });
 
   it('never starts the container when the credential path is not a regular file', async () => {
