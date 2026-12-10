@@ -154,6 +154,10 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
     fields: {
       status: { rule: 'copy' },
       name: { rule: 'copy' },
+      type: { rule: 'system', note: 'An imported chatroom is always a main chatroom.' },
+      parentChatroomId: dropDeprecated(
+        'Ephemeral children are disposable and never exported; a parent link is not carried.'
+      ),
       lastActivityAt: { rule: 'copy' },
       nextQueuePosition: { rule: 'copy' },
       standingInstructions: { rule: 'copy' },
@@ -615,6 +619,11 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
     classification: 'excluded',
     keyedBy: 'chatroomId',
     reason: 'Live connection state; participants rejoin the imported room.',
+  },
+  chatroom_ephemeralSetups: {
+    classification: 'excluded',
+    keyedBy: 'chatroomId',
+    reason: 'Ephemeral setup facts are runtime state; disposable children are never exported.',
   },
   chatroom_connectionCloseRequests: {
     classification: 'excluded',

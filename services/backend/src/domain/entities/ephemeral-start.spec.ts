@@ -10,6 +10,8 @@ import { describe, expect, test } from 'vitest';
 
 import {
   EPHEMERAL_START_ERRORS,
+  WORKSPACE_CATEGORIES,
+  requiresFailedStep,
   EPHEMERAL_START_ERROR_MESSAGES,
   EPHEMERAL_START_STEPS,
   EPHEMERAL_START_TERMINAL_STATUSES,
@@ -56,9 +58,15 @@ describe('ephemeral start literal domains', () => {
     ]);
   });
 
-  test('error validator matches the nine categories', () => {
+  test('error validator matches the eleven categories', () => {
     expect(validatorMembers(ephemeralStartErrorValidator)).toEqual([...EPHEMERAL_START_ERRORS]);
-    expect(EPHEMERAL_START_ERRORS).toHaveLength(9);
+    expect(EPHEMERAL_START_ERRORS).toHaveLength(11);
+    // The two workspace categories own no machine step.
+    expect(WORKSPACE_CATEGORIES).toEqual(['workspace-missing', 'workspace-copy-failed']);
+    for (const category of WORKSPACE_CATEGORIES) {
+      expect(requiresFailedStep(category)).toBe(false);
+    }
+    expect(requiresFailedStep('image-unavailable')).toBe(true);
   });
 
   test('every category has fixed copy', () => {

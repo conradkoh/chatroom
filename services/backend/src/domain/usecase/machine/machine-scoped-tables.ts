@@ -69,6 +69,8 @@ export const MACHINE_SCOPED_EXEMPTIONS: Record<string, string> = {
   chatroom_workspaces:
     'Soft-detached by detachActiveWorkspaces; rows kept with removedAt (same as workspaces.removeWorkspace).',
   chatroom_participants: 'Chatroom-owned optional reference; chatrooms are preserved.',
+  chatroom_ephemeralSetups:
+    'Chatroom-owned setup facts; deleted with the chatroom by the host-pulled delete, not by a machine purge.',
   chatroom_commandRunTailsV2:
     'No machine index; deleted through the chatroom_commandRunsV2 deleteRow (per run).',
 };

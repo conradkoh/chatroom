@@ -299,6 +299,7 @@ rebuilt decisions into `omitted`, using these exact reasons:
 - `chatroom_messageReadModels` — Read models are derived from imported messages.
 - `chatroom_observation` — Runtime observation timestamps; rebuilt by the daemon.
 - `chatroom_participants` — Live connection state; participants rejoin the imported room.
+- `chatroom_ephemeralSetups` — Ephemeral setup facts are runtime state; disposable children are never exported.
 - `chatroom_read_cursors` — Per-user read position; absence means unread.
 - `chatroom_skillActivations` — Runtime skill activation log; not portable.
 - `chatroom_taskCounts` — Task counts are derived from imported tasks.

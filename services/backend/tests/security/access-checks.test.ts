@@ -54,6 +54,9 @@ const ACCESS_CHECK_PATTERNS = [
   // convex/backlog.ts — requireBacklogItem wraps requireChatroomAccess and adds the
   // item-ownership check on top of it
   'requireBacklogItem',
+  // convex/backlog.ts — requireBacklogChatroom resolves an ephemeral room to its
+  // parent, then calls requireChatroomAccess on both
+  'requireBacklogChatroom',
   // savedCommandsAuth.ts — scope-aware access for saved commands
   'requireSavedCommandAccess',
   // scheduledPrompts.ts — delegates to requireChatroomAccess
