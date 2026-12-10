@@ -13,8 +13,8 @@ reduced daemon inside the container. That daemon registers one
 its capabilities. Do not confuse it with `chatroom machine daemon`, which
 manages one registered host.
 
-This document covers slices 1, 2 and 3. Read the product requirements and the
-design for the full decision record.
+This document covers slices 1, 2, 3 and 4. Read the product requirements and
+the design for the full decision record.
 
 ## Status
 
@@ -26,6 +26,9 @@ design for the full decision record.
   revocation on delete.
 - Slice 3 also passes the host GitHub token to each new machine as one read-only
   file.
+- Slice 4 adds one backend mutation that starts a machine asynchronously, a
+  durable request row with six named setup steps, and a host pull loop in the
+  fleet daemon. No UI is built in this slice.
 - macOS is verified on one host: macOS arm64, Docker server 29.8.2 through
   OrbStack, Node v24.10.0.
 - **Linux is unverified.** No Linux host was available. Do not claim Linux
@@ -348,6 +351,109 @@ and no backend call can revoke it.
   the host deletes it. A live slice 3 row is covered by the capability scan,
   because `register` writes a capability row with `lastSeenAt`.
 
+## Backend-triggered start requests (slice 4)
+
+One authenticated mutation accepts a start request. It starts nothing
+synchronously. It inserts a `queued` row with six `pending` steps and returns
+the request id. A connected host of the owner claims the request over its own
+session, runs the same create core as `chatroom ephemeral machine create`, and
+writes the steps and one terminal outcome. One query by request id returns the
+whole row for the UI.
+
+### Tables
+
+- `chatroom_ephemeralStartRequests` holds one attempt to start one machine. It
+  carries the owner, the caller idempotency key, the status, the six steps, the
+  attempt count, the claim, the lease, the queue and run deadlines, the machine
+  id once a container exists, the terminal outcome and the retention time.
+- `chatroom_fleetHosts` holds one presence row per owner and stable fleet id.
+  It is host state. It is never written to `chatroom_machines`,
+  `chatroom_machineStatus` or `chatroom_machineLiveness`.
+- The request table has a top-level `machineId`, so `MACHINE_SCOPED_TABLES`
+  covers it. Machine delete removes its requests in the tombstone transaction.
+
+### Statuses and steps
+
+- A request is `queued`, `claimed`, `running`, `ready`, `failed` or
+  `timed_out`. `ready`, `failed` and `timed_out` are terminal.
+- The six steps are, in order: claim a host; prepare the image; mint and
+  deliver credentials; create and start the machine; open the command channel;
+  register the daemon. A step is `pending`, `running`, `succeeded`, `failed` or
+  `skipped`.
+- Steps move forward only. A step that already failed or was skipped never
+  changes again. Step 3 covers the container create because the machine id is
+  the Docker id and must exist before the credential mint. Step 4 covers the
+  container start. No two steps are ever `running`.
+- `ready` is accepted only when all six steps succeeded and a machine id is
+  present. A repeated terminal call returns `ignored` and changes nothing.
+
+### Claim, lease and deadlines
+
+- Only a host authenticated as the owning user can claim. A request is never
+  visible to another user. The first eligible host wins and the row names it.
+- A claim sets `claimed`, the host id and name, the attempt count, a two-minute
+  lease, a ten-minute run deadline and step 1 `succeeded`.
+- A claimed host renews the lease every 30 seconds. `renew` extends only the
+  lease and clamps it to the run deadline. It never moves the run deadline.
+- A lease that expires before three attempts returns the request to `queued`
+  and keeps the attempt count. The next claim increments it. At three attempts
+  the request fails with `host-lost`.
+- A queued request that no host claims in five minutes becomes `timed_out` with
+  `no-host`. A claimed request that does not finish within ten minutes becomes
+  `timed_out` with `setup-timeout` and never requeues.
+- The run deadline is checked before the lease in the sweep. At the run
+  deadline both timestamps have passed, because `renew` clamps the lease. The
+  run deadline must win, or `setup-timeout` would be unreachable.
+- A run-deadline expiry is `setup-timeout`. A dead host is `host-lost`. A slow
+  but live host is never reported as a dead host.
+
+### Error categories and copy
+
+The backend owns the user-facing copy. The host sends only a category and the
+failed step. The nine categories are `no-host`, `host-lost`, `setup-timeout`,
+`image-unavailable`, `docker-unavailable`, `credential-failed`,
+`channel-failed`, `registration-failed` and `credential-revoked`. The backend
+sweep writes the three time causes. The host never sends them. A rejected call
+is a typed error and inserts no row.
+
+### Presence, retention and cleanup
+
+- A claim and a renew upsert the host presence row. An idle host writes at most
+  once per ten seconds.
+- A terminal request is kept for seven days, then the sweep deletes it. A live
+  request has no retention time and is never deleted.
+- A presence row is removed one day after its host stops reporting.
+- The sweep runs every minute. It takes a bounded batch per category and
+  reschedules itself when a batch fills.
+- A requeue or a swept terminal failure with a recorded machine id revokes that
+  machine's credential. The revocation reasons are `start-request-lost` and
+  `setup-timeout`.
+
+### The CLI create path is unchanged
+
+`chatroom ephemeral machine create` still returns after registration. It passes
+no progress callback, writes no request row and reports failures in its own
+output. The backend path passes a progress callback to the same create core.
+The six steps are a projection of that one order.
+
+### Known risks
+
+- A killed host can leave a live container that no other host can see. The
+  retry creates a second machine. The orphan is visible in that host's
+  `machine list` as `orphaned` and is deletable after that daemon restarts.
+- A host killed after the mint but before rollback can leave a credential with
+  no machine row. The host reports the machine id at `container-created`, and
+  the sweep revokes that credential on a requeue or a swept failure.
+
+### Not in slice 4
+
+- No UI screen, table, route or component.
+- No cancel, host selection, priority, quota, retry-in-place, prewarm or
+  pooling.
+- No workload, chatroom, role, task or workspace binding.
+- No change to the fleet channel, the probe credential or the machine
+  credential rules.
+
 ## Orphan rule
 
 - The daemon touches only Docker containers that carry both fleet labels:
@@ -592,9 +698,12 @@ pnpm --filter chatroom-cli proof:ephemeral
 
 # Slice 3 authentication proof; needs the local Convex development deployment and Docker
 pnpm --filter chatroom-cli proof:ephemeral-auth
+
+# Slice 4 start-request proof; needs the local Convex development deployment and Docker
+pnpm --filter chatroom-cli proof:ephemeral-start-request
 ```
 
-## Limits of slices 1 to 3
+## Limits of slices 1 to 4
 
 - One fleet per host.
 - The in-container daemon is reduced. It runs no agent, workspace, file, git,
@@ -610,6 +719,10 @@ pnpm --filter chatroom-cli proof:ephemeral-auth
 - No user-supplied image, volume, bind mount or file copy.
 - No backend-initiated delete, start, stop or shell on the host.
 - No new machine control, route, tab or filter in the webapp.
+- No start-request UI in slice 4. The contract, steps, states and copy are
+  ready for the UI, but no screen is built.
+- No cancel, host selection, priority, quota, retry-in-place, prewarm or
+  pooling for a start request. A retry is a new request with a new key.
 - No export, import, project roots, repositories, backups, harness chips or
   usage for an ephemeral machine.
 - No alert when a machine goes offline or its credential is revoked.
