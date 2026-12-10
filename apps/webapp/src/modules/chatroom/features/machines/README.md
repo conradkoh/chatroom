@@ -1,9 +1,10 @@
 # machines feature
 
-The `/app/machines` tab: every computer that has registered a daemon for the current account,
-with live connectivity, usage counts, harness chips, an inline alias editor, owner-only deletion
-and an expandable body whose first section manages project roots. The route itself is a thin
-wrapper at [`apps/webapp/src/app/app/machines/page.tsx`](../../../../app/app/machines/page.tsx)
+The `/app/machines` tab: every machine owned by the current account, registered or ephemeral.
+Registered machines show live connectivity, usage counts, harness chips, an inline alias editor,
+owner-only deletion and an expandable body whose first section manages project roots. Ephemeral
+machines show their fleet state and sync time in a compact card with no body. The route itself is a
+thin wrapper at [`apps/webapp/src/app/app/machines/page.tsx`](../../../../app/app/machines/page.tsx)
 around `MachinesPage`.
 
 The section strip (`Chatrooms | Machines`) is shared with the chatroom list and lives at
@@ -14,8 +15,9 @@ The section strip (`Chatrooms | Machines`) is shared with the chatroom list and 
 | Path                                                    | Role                                                                                                                      |
 | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `MachinesPage.tsx`                                      | Page shell: section strip, heading, error boundary around the querying content.                                           |
-| `components/MachineList.tsx`                            | Ordered card list. Order comes from `useMachineRows`.                                                                     |
-| `components/MachineCard.tsx`                            | One machine: status dot, alias field, status line, usage, harness chips, actions menu and the expandable body.            |
+| `components/MachineList.tsx`                            | Ordered card list. Routes a row by `isEphemeral`. Order comes from `useMachineRows`.                                      |
+| `components/MachineCard.tsx`                            | One registered machine: status dot, alias field, status line, usage, harness chips, actions menu and the expandable body. |
+| `components/EphemeralMachineCard.tsx`                   | One ephemeral machine: type label, alias field, one fleet status, meta line, sync line and actions menu. No body.         |
 | `components/MachineHarnessChips.tsx`                    | Per-card harness chips from `useMachineCapabilities`.                                                                     |
 | `components/MachineProjectRoots.tsx`                    | Expanded card's first section: roots list, add form, offline/limit notes.                                                 |
 | `components/AddProjectRootForm.tsx`                     | Typed path field with the inline remote browser, add state, error and success notes.                                      |
@@ -27,13 +29,13 @@ The section strip (`Chatrooms | Machines`) is shared with the chatroom list and 
 | `components/BulkCreateButton.tsx`                       | Bulk trigger for the visible no-chatroom rows, or the done line when every shown row has a chatroom.                      |
 | `components/BulkCreateDialog.tsx`                       | Confirm, pending, summary and error phases for one bulk-create session, walking batches of 50.                            |
 | `components/LedgerNotice.tsx`                           | Warning/error callout shared by ledger failures and snapshot banners.                                                     |
-| `components/MachineActionsMenu.tsx`                     | Descriptor-driven card menu. Safe actions first, destructive actions after a separator.                                   |
+| `components/MachineActionsMenu.tsx`                     | Descriptor-driven card menu. Safe actions first, destructive actions after a separator, disabled items with a reason.     |
 | `components/machineActions.ts`                          | `MachineAction` descriptor type and `buildMachineActions` (descriptor ids: `rename, export, import, delete`).             |
 | `components/DeleteMachineDialog.tsx`                    | Blocked and confirm variants for deletion, with the live online→offline flip.                                             |
 | `../transfer/components/ImportDialog.tsx`               | Import dialog mounted by the card.                                                                                        |
 | `../transfer/components/import/ImportTargetMachine.tsx` | Locked target strip shown on every import step.                                                                           |
 | `components/MachineAliasField.tsx`                      | Inline alias editor shared with `AgentSettingsModal`.                                                                     |
-| `components/MachinesStates.tsx`                         | Loading skeletons, empty state with the daemon start command, and the error-boundary fallback.                            |
+| `components/MachinesStates.tsx`                         | Loading skeletons, empty state with both machine commands, and the error-boundary fallback.                               |
 | `hooks/useMachineRows.ts`                               | Joins the registry with connectivity, last-seen and usage into row models.                                                |
 | `hooks/useRepositoryLedger.ts`                          | Owns the on-demand snapshot lifecycle and its view states; discards only the requests it created, on collapse or unmount. |
 | `hooks/useBulkCreateChatrooms.ts`                       | Calls `chatrooms.createManyWithWorkspace`; `createOne` is the same call with one directory.                               |
@@ -67,6 +69,30 @@ The page deliberately splits the registry from live daemon state:
   `machineId`) via `sortMachinesByDisplayName`, so heartbeats never reshuffle cards.
 - `connected === undefined` renders `Checking…` and is treated as "not yet known": it never
   enables the delete action. Only the registry query drives the page-level loading state.
+
+## Ephemeral machines
+
+Ephemeral machines appear in the same list, in the same order, with no new route, tab, filter or
+section. `MachineRowModel.isEphemeral` routes the row: `MachineCard` keeps every registered row and
+`EphemeralMachineCard` renders the ephemeral variant.
+
+- **Data boundary.** `getUserMachines` returns `type` and, for an ephemeral row, a `fleet`
+  projection (`state`, `image`, `createdAt`, `syncedAt`). `useMachineRows` joins no connectivity,
+  last-seen or usage value to an ephemeral row, and the card subscribes to no per-machine query.
+  Every field it renders comes from the registry row.
+- **Card content.** The type label `Ephemeral`, the display name, exactly one fleet state
+  (`Running` or `Stopped`), the machine id, the image, `Created <date>` and a separate relative
+  `Synced <time>` line. A stopped machine is not an error, so it takes no failure colour.
+- **No body.** The card renders no expander, no body, no status dot, no online/offline text, no
+  last-seen line, no harness chips and no usage count. The absent expander is the signal that there
+  is no body.
+- **Actions.** The menu keeps its four descriptors in order. Rename stays enabled and sets the
+  alias, which the host sync never touches. Export, import and delete are disabled with one reason
+  each: `Needs a machine daemon to read chatrooms`, `Needs a machine daemon to create chatrooms`
+  and `Delete it on the host: chatroom ephemeral machine delete`.
+- **Pickers.** `useConnectedMachines` filters ephemeral rows, so the new-chatroom wizard, the
+  switch-workspace step, the setup checklist and the machine picker never offer a machine that
+  cannot run an agent.
 
 ## Harness chips
 
@@ -182,7 +208,9 @@ and [docs/cleanup-policies.md](../../../../../../../docs/cleanup-policies.md).
 
 ## Import
 
-- The **Import chatrooms…** item sits between Export and Delete (`machine-action-import`). It is never disabled, so it works for online, offline and still-checking machines.
+- The **Import chatrooms…** item sits between Export and Delete (`machine-action-import`). On a
+  registered card it is enabled for online, offline and still-checking machines; on an ephemeral
+  card it is disabled with its reason.
 - `MachineCard` owns `ImportDialog` the way it owns `DeleteMachineDialog`: mounted only while open, outside `MachineCardBody` so collapsing the card cannot unmount it mid-flow, with `finalFocusRef={menuTriggerRef}`. The dialog is locked to the card's machine and shows the `import-target` strip on every step.
 - `InterruptedImportNotice` is mounted at page level, above the list and outside the error boundary, so it shows in loading, empty and error states. It names no machine: the stored record has none.
 - `MachinesEmptyState` carries one hint line (`machines-empty-import-hint`) that points to the card menu.
@@ -190,9 +218,11 @@ and [docs/cleanup-policies.md](../../../../../../../docs/cleanup-policies.md).
 ## Action-area extension point
 
 `machineActions.ts` defines `MachineAction` (`id`, `label`, `icon`, optional `destructive`,
-`onSelect`) and `buildMachineActions`. Adding a machine-level action such as "Update daemon" is
-one more `id` in the union plus one descriptor entry: `MachineActionsMenu` renders whatever it is
-given, with no layout change. New actions must reuse the backend invariants above.
+optional `disabled` and `disabledReason`, `onSelect`) and `buildMachineActions`. The optional second
+argument, `MachineActionAvailability`, disables named actions with a one-line reason. Adding a
+machine-level action such as "Update daemon" is one more `id` in the union plus one descriptor
+entry: `MachineActionsMenu` renders whatever it is given, with no layout change. New actions must
+reuse the backend invariants above.
 
 ## Single alias editor
 
