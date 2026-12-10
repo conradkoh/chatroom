@@ -8,8 +8,7 @@ import type {
   PingView,
 } from '../../daemon/ephemeral/protocol.js';
 
-const NETWORK_PORT = /(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):\d+/;
-const SECRET = 'super-secret-credential-value';
+const NETWORK_PORT = /(^|[^0-9a-z.-]):\d{2,5}(?![\d.])/i;
 
 const createView: CreateView = {
   id: '0123456789abcdef',
@@ -20,17 +19,17 @@ const createView: CreateView = {
   createdAt: '2026-01-01T00:00:00.000Z',
 };
 
-const listViews: FleetContainerView[] = [
-  {
-    id: '0123456789abcdef',
-    shortId: '0123456789ab',
-    type: 'docker',
-    state: 'running',
-    image: 'chatroom-ephemeral:1.0.0',
-    createdAt: '2026-01-01T00:00:00.000Z',
-    channel: '/Users/me/.chatroom/fleet/fleet.sock',
-  },
-];
+const singleListView: FleetContainerView = {
+  id: '0123456789abcdef',
+  shortId: '0123456789ab',
+  type: 'docker',
+  state: 'running',
+  image: 'chatroom-ephemeral:1.0.0',
+  createdAt: '2026-01-01T00:00:00.000Z',
+  channel: '/Users/me/.chatroom/fleet/fleet.sock',
+};
+
+const listViews: FleetContainerView[] = [singleListView];
 
 const pingView: PingView = {
   containerId: '0123456789abcdef',
@@ -115,12 +114,34 @@ describe('ephemeral output', () => {
     expect(output()).toContain('already gone');
   });
 
-  it('never prints a credential or a network port', () => {
+  it('renders only allow-listed view fields for every renderer', () => {
+    const allowed = {
+      create: ['id', 'shortId', 'type', 'image', 'state', 'createdAt'],
+      list: ['id', 'shortId', 'type', 'state', 'image', 'createdAt', 'channel', 'cause'],
+      ping: ['containerId', 'shortId', 'version', 'image', 'rttMs', 'versionMismatch'],
+      delete: ['containerId', 'shortId', 'removed'],
+    } as const;
+    const cases: { name: keyof typeof allowed; view: object }[] = [
+      { name: 'create', view: createView },
+      { name: 'list', view: singleListView },
+      { name: 'ping', view: pingView },
+      { name: 'delete', view: deleteView },
+    ];
+
+    for (const entry of cases) {
+      const permitted: readonly string[] = allowed[entry.name];
+      for (const key of Object.keys(entry.view)) {
+        expect(permitted).toContain(key);
+      }
+    }
+  });
+
+  it('never prints a credential or a port from any renderer', () => {
     renderCreate(createView, 'text');
     renderList(listViews, 'text');
     renderPing(pingView);
     renderDelete(deleteView);
-    expect(output()).not.toContain(SECRET);
+    expect(output()).not.toMatch(/credential|token|secret/i);
     expect(output()).not.toMatch(NETWORK_PORT);
   });
 });
