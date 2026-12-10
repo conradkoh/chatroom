@@ -7,6 +7,14 @@ import { mutation } from './_generated/server';
 import type { MutationCtx } from './_generated/server';
 import { requireChatroomAccess } from './auth/chatroomAccess';
 import { requireSession } from './auth/session';
+import { isMainChatroom } from '../src/domain/entities/chatroom';
+import {
+  initialSteps,
+  ephemeralStartErrorValidator,
+  ephemeralStartStepIdValidator,
+  type EphemeralStartError,
+  type EphemeralStartStepId,
+} from '../src/domain/entities/ephemeral-start';
 import {
   deliverySnapshotRow,
   systemSnapshotRow,
@@ -320,5 +328,323 @@ export const seedEphemeralMachine = mutation({
     await seedMachinePresence(ctx, input);
 
     return { machineId: args.machineId };
+  },
+});
+
+// ─── Ephemeral chatroom surfaces ────────────────────────────────────────────
+
+/** The eligibility outcomes the palette spec can seed. */
+const seededEligibilityScenarioValidator = v.union(
+  v.literal('eligible'),
+  v.literal('workspace-missing'),
+  v.literal('host-offline'),
+  v.literal('host-unbound'),
+  v.literal('docker-unknown'),
+  v.literal('docker-unavailable')
+);
+
+/** The six setup phases the nested-row spec can seed. */
+const seededEphemeralPhaseValidator = v.union(
+  v.literal('preparing'),
+  v.literal('starting'),
+  v.literal('ready'),
+  v.literal('failed'),
+  v.literal('deleting'),
+  v.literal('delete-failed')
+);
+
+export interface SeedEphemeralChatroomArgs {
+  sessionId: string;
+  parentChatroomId: Id<'chatroom_rooms'>;
+  eligibility?:
+    | 'eligible'
+    | 'workspace-missing'
+    | 'host-offline'
+    | 'host-unbound'
+    | 'docker-unknown'
+    | 'docker-unavailable'
+    | undefined;
+  children?: SeedEphemeralChildSpec[] | undefined;
+}
+
+interface SeedEphemeralChildSpec {
+  phase: 'preparing' | 'starting' | 'ready' | 'failed' | 'deleting' | 'delete-failed';
+  name?: string | undefined;
+  errorCategory?: EphemeralStartError | undefined;
+  failedStep?: EphemeralStartStepId | undefined;
+  deleteError?: string | undefined;
+}
+
+/** Remove every seeded child of one parent, with its setup and current request. */
+async function deleteSeededChildren(
+  ctx: MutationCtx,
+  parentChatroomId: Id<'chatroom_rooms'>
+): Promise<void> {
+  const children = await ctx.db
+    .query('chatroom_rooms')
+    .withIndex('by_parentChatroomId', (q) => q.eq('parentChatroomId', parentChatroomId))
+    .collect();
+  for (const child of children) {
+    const setups = await ctx.db
+      .query('chatroom_ephemeralSetups')
+      .withIndex('by_chatroomId', (q) => q.eq('chatroomId', child._id))
+      .collect();
+    for (const setup of setups) {
+      if (setup.startRequestId !== undefined) {
+        await ctx.db.delete('chatroom_ephemeralStartRequests', setup.startRequestId);
+      }
+      await ctx.db.delete('chatroom_ephemeralSetups', setup._id);
+    }
+    await ctx.db.delete('chatroom_rooms', child._id);
+  }
+}
+
+/** Clear the parent's workspace and host rows so each scenario owns its own answer. */
+// fallow-ignore-next-line complexity
+async function resetSeededEligibility(
+  ctx: MutationCtx,
+  input: { userId: Id<'users'>; parentChatroomId: Id<'chatroom_rooms'> }
+): Promise<void> {
+  const workspaces = await ctx.db
+    .query('chatroom_workspaces')
+    .withIndex('by_chatroom', (q) => q.eq('chatroomId', input.parentChatroomId))
+    .collect();
+  for (const workspace of workspaces) {
+    const capabilities = await ctx.db
+      .query('chatroom_machineCapabilities')
+      .withIndex('by_machineId', (q) => q.eq('machineId', workspace.machineId))
+      .collect();
+    for (const capability of capabilities) {
+      await ctx.db.delete('chatroom_machineCapabilities', capability._id);
+    }
+    await ctx.db.delete('chatroom_workspaces', workspace._id);
+  }
+
+  const primaries = await ctx.db
+    .query('chatroom_primaryWorkspaces')
+    .withIndex('by_chatroom', (q) => q.eq('chatroomId', input.parentChatroomId))
+    .collect();
+  for (const primary of primaries) {
+    await ctx.db.delete('chatroom_primaryWorkspaces', primary._id);
+  }
+
+  const hosts = await ctx.db
+    .query('chatroom_fleetHosts')
+    .filter((q) => q.eq(q.field('userId'), input.userId))
+    .collect();
+  for (const host of hosts) {
+    await ctx.db.delete('chatroom_fleetHosts', host._id);
+  }
+}
+
+/** Write the workspace, presence and capability rows one scenario needs. */
+// fallow-ignore-next-line complexity
+async function seedEligibilityScenario(
+  ctx: MutationCtx,
+  input: {
+    userId: Id<'users'>;
+    parentChatroomId: Id<'chatroom_rooms'>;
+    scenario: NonNullable<SeedEphemeralChatroomArgs['eligibility']>;
+    now: number;
+  }
+): Promise<void> {
+  const machineId = `e2e-ephemeral-source-${crypto.randomUUID()}`;
+  if (input.scenario !== 'workspace-missing') {
+    const workspaceId = await ctx.db.insert('chatroom_workspaces', {
+      chatroomId: input.parentChatroomId,
+      machineId,
+      workingDir: '/tmp/e2e-ephemeral-workspace',
+      hostname: 'e2e-ephemeral-host',
+      registeredAt: input.now,
+      registeredBy: 'e2e',
+    });
+    await ctx.db.insert('chatroom_primaryWorkspaces', {
+      chatroomId: input.parentChatroomId,
+      workspaceId,
+      updatedAt: input.now,
+    });
+  }
+
+  if (input.scenario === 'workspace-missing' || input.scenario === 'host-offline') return;
+
+  await ctx.db.insert('chatroom_fleetHosts', {
+    userId: input.userId,
+    fleetHostId: `e2e-fleet-${crypto.randomUUID()}`,
+    hostName: 'e2e-fleet-host',
+    servedMachineId: input.scenario === 'host-unbound' ? 'e2e-unbound-machine' : machineId,
+    // A future timestamp keeps the seeded presence fresh for the whole spec;
+    // no real host writes this row.
+    lastSeenAt: input.now + 10 * 60_000,
+    createdAt: input.now,
+  });
+
+  if (input.scenario === 'host-unbound' || input.scenario === 'docker-unknown') return;
+
+  await ctx.db.insert('chatroom_machineCapabilities', {
+    machineId,
+    lastSeenAt: input.now,
+    dockerAvailable: input.scenario === 'eligible',
+    dockerCheckedAt: input.now,
+    updatedAt: input.now,
+  });
+}
+
+/** One child row with the facts that derive the requested phase. */
+// fallow-ignore-next-line complexity
+async function seedOneEphemeralChild(
+  ctx: MutationCtx,
+  input: {
+    userId: Id<'users'>;
+    parentChatroomId: Id<'chatroom_rooms'>;
+    now: number;
+    spec: NonNullable<SeedEphemeralChatroomArgs['children']>[number];
+  }
+): Promise<Id<'chatroom_rooms'>> {
+  const { spec, now } = input;
+  const machineId = `e2e-ephemeral-child-${crypto.randomUUID()}`;
+  const chatroomId = await ctx.db.insert('chatroom_rooms', {
+    status: 'active',
+    ownerId: input.userId,
+    type: 'ephemeral',
+    parentChatroomId: input.parentChatroomId,
+    name: spec.name ?? `Ephemeral ${spec.phase}`,
+    lastActivityAt: now,
+  });
+
+  const needsRequest =
+    spec.phase === 'preparing' ||
+    spec.phase === 'starting' ||
+    spec.phase === 'ready' ||
+    spec.phase === 'failed';
+  let startRequestId: Id<'chatroom_ephemeralStartRequests'> | undefined;
+  if (needsRequest) {
+    const status =
+      spec.phase === 'preparing'
+        ? 'queued'
+        : spec.phase === 'starting'
+          ? 'running'
+          : spec.phase === 'ready'
+            ? 'ready'
+            : 'failed';
+    startRequestId = await ctx.db.insert('chatroom_ephemeralStartRequests', {
+      userId: input.userId,
+      idempotencyKey: `e2e-${crypto.randomUUID()}`,
+      status,
+      steps: initialSteps(),
+      attemptCount: 1,
+      hostId: 'e2e-seed-host',
+      hostName: 'e2e-seed-host',
+      queueDeadline: now + 5 * 60_000,
+      createdAt: now,
+      updatedAt: now,
+      ...(spec.phase === 'ready'
+        ? { machineId, completedAt: now }
+        : spec.phase === 'failed'
+          ? {
+              errorCategory: spec.errorCategory ?? 'workspace-copy-failed',
+              errorMessage: 'seeded failure',
+              ...(spec.failedStep === undefined ? {} : { failedStep: spec.failedStep }),
+            }
+          : {}),
+    });
+  }
+
+  const copyCompleted = spec.phase === 'starting' || spec.phase === 'ready';
+  await ctx.db.insert('chatroom_ephemeralSetups', {
+    chatroomId,
+    parentChatroomId: input.parentChatroomId,
+    userId: input.userId,
+    idempotencyKey: `e2e-${crypto.randomUUID()}`,
+    sourceMachineId: 'e2e-seed-source',
+    sourceWorkingDir: '/tmp/e2e-seed-source',
+    machineId,
+    createdAt: now,
+    updatedAt: now,
+    ...(startRequestId === undefined ? {} : { startRequestId }),
+    ...(copyCompleted ? { copyCompletedAt: now } : {}),
+    ...(spec.phase === 'deleting'
+      ? {
+          deleteState: 'requested' as const,
+          deleteRequestedAt: now,
+          deleteHostId: 'e2e-seed-host',
+          deleteAttemptCount: 1,
+        }
+      : {}),
+    ...(spec.phase === 'delete-failed'
+      ? {
+          deleteState: 'failed' as const,
+          deleteRequestedAt: now - 1_000,
+          deleteAttemptCount: 3,
+          deleteError: spec.deleteError ?? 'host-offline',
+        }
+      : {}),
+  });
+  return chatroomId;
+}
+
+/**
+ * Seeds the ephemeral-chatroom surfaces for the Playwright spec without a host
+ * or Docker: one eligibility scenario on a main parent, and any children in the
+ * six phases the nested row renders. Gated by E2E_SEEDING_ENABLED (must be
+ * "true"); throws FORBIDDEN otherwise. Consumer: the webapp's ephemeral
+ * chatroom surfaces spec.
+ */
+export const seedEphemeralChatroomSurfaces = mutation({
+  args: {
+    ...SessionIdArg,
+    parentChatroomId: v.id('chatroom_rooms'),
+    eligibility: v.optional(seededEligibilityScenarioValidator),
+    children: v.optional(
+      v.array(
+        v.object({
+          phase: seededEphemeralPhaseValidator,
+          name: v.optional(v.string()),
+          errorCategory: v.optional(ephemeralStartErrorValidator),
+          failedStep: v.optional(ephemeralStartStepIdValidator),
+          deleteError: v.optional(v.string()),
+        })
+      )
+    ),
+  },
+  handler: async (ctx, args) => {
+    assertE2eSeedingEnabled();
+    const access = await requireChatroomAccess(ctx, args.sessionId, args.parentChatroomId);
+    if (!isMainChatroom(access.chatroom)) {
+      throw new ConvexError({
+        code: 'INVALID_STATE',
+        message: 'The parent must be a main chatroom',
+      });
+    }
+
+    const now = Date.now();
+    if (args.eligibility !== undefined) {
+      await resetSeededEligibility(ctx, {
+        userId: access.session.userId,
+        parentChatroomId: args.parentChatroomId,
+      });
+      await seedEligibilityScenario(ctx, {
+        userId: access.session.userId,
+        parentChatroomId: args.parentChatroomId,
+        scenario: args.eligibility,
+        now,
+      });
+    }
+
+    let childChatroomIds: Id<'chatroom_rooms'>[] = [];
+    if (args.children !== undefined) {
+      await deleteSeededChildren(ctx, args.parentChatroomId);
+      childChatroomIds = await Promise.all(
+        args.children.map((spec) =>
+          seedOneEphemeralChild(ctx, {
+            userId: access.session.userId,
+            parentChatroomId: args.parentChatroomId,
+            now,
+            spec,
+          })
+        )
+      );
+    }
+
+    return { childChatroomIds };
   },
 });

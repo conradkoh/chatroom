@@ -225,3 +225,111 @@ test('seedEphemeralMachine writes the online and offline legs', async () => {
   expect(offline.status).toBeNull();
   expect(offline.liveness?.lastSeenAt).toBe(lastSeenAt);
 });
+
+test('seedEphemeralChatroomSurfaces throws FORBIDDEN when env disabled', async () => {
+  const { sessionId } = await createTestSession(
+    `e2e-seed-ephemeral-forbidden-${Math.random().toString(36).slice(2)}`
+  );
+  const parentChatroomId = await createDuoTeamChatroom(sessionId);
+
+  await expect(
+    t.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+      sessionId,
+      parentChatroomId,
+      eligibility: 'eligible',
+    })
+  ).rejects.toMatchObject({ data: { code: 'FORBIDDEN' } });
+});
+
+test('seedEphemeralChatroomSurfaces seeds one eligibility answer per scenario', async () => {
+  vi.stubEnv('E2E_SEEDING_ENABLED', 'true');
+  const { sessionId } = await createTestSession(
+    `e2e-seed-ephemeral-eligibility-${Math.random().toString(36).slice(2)}`
+  );
+  const parentChatroomId = await createDuoTeamChatroom(sessionId);
+
+  const scenarios = [
+    { scenario: 'workspace-missing', reason: 'workspace-missing' },
+    { scenario: 'host-offline', reason: 'host-offline' },
+    { scenario: 'host-unbound', reason: 'host-unbound' },
+    { scenario: 'docker-unknown', reason: 'docker-unknown' },
+    { scenario: 'docker-unavailable', reason: 'docker-unavailable' },
+    { scenario: 'eligible', reason: undefined },
+  ] as const;
+
+  for (const entry of scenarios) {
+    await t.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+      sessionId,
+      parentChatroomId,
+      eligibility: entry.scenario,
+    });
+    const eligibility = await t.query(api.chatrooms.getEphemeralEligibility, {
+      sessionId,
+      parentChatroomId,
+    });
+    if (entry.reason === undefined) {
+      expect(eligibility).toMatchObject({ eligible: true });
+    } else {
+      expect(eligibility).toMatchObject({ eligible: false, reason: entry.reason });
+    }
+  }
+});
+
+test('seedEphemeralChatroomSurfaces seeds all six child phases', async () => {
+  vi.stubEnv('E2E_SEEDING_ENABLED', 'true');
+  const { sessionId } = await createTestSession(
+    `e2e-seed-ephemeral-children-${Math.random().toString(36).slice(2)}`
+  );
+  const parentChatroomId = await createDuoTeamChatroom(sessionId);
+
+  const phases = ['preparing', 'starting', 'ready', 'failed', 'deleting', 'delete-failed'] as const;
+  const result = await t.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+    sessionId,
+    parentChatroomId,
+    children: phases.map((phase) => ({
+      phase,
+      name: `Child ${phase}`,
+      ...(phase === 'failed'
+        ? { errorCategory: 'docker-unavailable' as const, failedStep: 'prepare-image' as const }
+        : {}),
+      ...(phase === 'delete-failed' ? { deleteError: 'host-offline' } : {}),
+    })),
+  });
+  expect(result.childChatroomIds).toHaveLength(phases.length);
+
+  const children = await t.query(api.chatrooms.listEphemeralChildren, {
+    sessionId,
+    parentChatroomId,
+  });
+  expect(children.map((child) => child.phase).sort()).toEqual([...phases].sort());
+  const failed = children.find((child) => child.phase === 'failed');
+  expect(failed).toMatchObject({
+    errorCategory: 'docker-unavailable',
+    failedStep: 'prepare-image',
+  });
+  const deleteFailed = children.find((child) => child.phase === 'delete-failed');
+  expect(deleteFailed?.deleteError).toBe('host-offline');
+});
+
+test('seedEphemeralChatroomSurfaces rejects an ephemeral parent', async () => {
+  vi.stubEnv('E2E_SEEDING_ENABLED', 'true');
+  const { sessionId } = await createTestSession(
+    `e2e-seed-ephemeral-parent-${Math.random().toString(36).slice(2)}`
+  );
+  const parentChatroomId = await createDuoTeamChatroom(sessionId);
+  const seeded = await t.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+    sessionId,
+    parentChatroomId,
+    children: [{ phase: 'preparing' }],
+  });
+  const ephemeralParentId = seeded.childChatroomIds[0];
+  if (ephemeralParentId === undefined) throw new Error('missing seeded child');
+
+  await expect(
+    t.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+      sessionId,
+      parentChatroomId: ephemeralParentId,
+      children: [{ phase: 'preparing' }],
+    })
+  ).rejects.toMatchObject({ data: { code: 'INVALID_STATE' } });
+});
