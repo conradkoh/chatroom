@@ -53,8 +53,21 @@ describe('waitForRegistration', () => {
     expect(failure).toBeInstanceOf(FleetCauseError);
     const error = failure as FleetCauseError;
     expect(error.cause).toBe('registration-timeout');
-    expect(error.message).toContain('within 1 seconds');
+    expect(error.message).toContain('within 1 second.');
     expect(error.hints.length).toBeGreaterThan(0);
+  });
+
+  it('pluralises a timeout of more than one second', async () => {
+    const probe: RegistrationProbe = { isConnected: async () => false };
+    const fake = clock();
+    const failure = await waitForRegistration(probe, 'machine-0001', {
+      timeoutMs: 2_000,
+      pollIntervalMs: 1_000,
+      now: fake.now,
+      sleep: fake.sleep,
+    }).catch((error: unknown) => error);
+
+    expect((failure as FleetCauseError).message).toContain('within 2 seconds.');
   });
 
   it('fails on the first call when the timeout is zero', async () => {

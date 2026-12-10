@@ -32,6 +32,12 @@ export interface WaitForRegistrationOptions {
   sleep?: (ms: number) => Promise<void>;
 }
 
+/** One readable duration for the timeout message. Whole seconds, rounded up. */
+function describeTimeout(timeoutMs: number): string {
+  const seconds = Math.ceil(timeoutMs / 1000);
+  return seconds === 1 ? '1 second' : `${seconds} seconds`;
+}
+
 /** Poll until the machine is online or the deadline passes. */
 // fallow-ignore-next-line complexity
 export async function waitForRegistration(
@@ -51,7 +57,7 @@ export async function waitForRegistration(
     if (now() >= deadline) {
       throw new FleetCauseError(
         'registration-timeout',
-        `The machine did not register within ${Math.ceil(timeoutMs / 1000)} seconds.`,
+        `The machine did not register within ${describeTimeout(timeoutMs)}.`,
         [
           'Run: chatroom ephemeral machine list',
           'Check the fleet log for the container daemon output.',
