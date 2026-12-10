@@ -201,4 +201,27 @@ describe('MachineActionsMenu', () => {
     expect(onDelete).not.toHaveBeenCalled();
     expect(screen.getByRole('menu')).toBeInTheDocument();
   });
+
+  it('reaches a disabled item with the arrow keys and keeps the menu open on Enter or Space', async () => {
+    const { onExport } = renderMenu({
+      disabled: { export: 'Needs a machine daemon to read chatrooms' },
+    });
+    const user = userEvent.setup();
+
+    screen.getByTestId('machine-actions-trigger').focus();
+    await user.keyboard('{Enter}');
+    await screen.findAllByRole('menuitem');
+    expect(screen.getByTestId('machine-action-rename')).toHaveFocus();
+
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByTestId('machine-action-export')).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+    await user.keyboard(' ');
+    expect(onExport).not.toHaveBeenCalled();
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByTestId('machine-action-import')).toHaveFocus();
+  });
 });

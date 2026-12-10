@@ -89,7 +89,8 @@ section. `MachineRowModel.isEphemeral` routes the row: `MachineCard` keeps every
 - **Actions.** The menu keeps its four descriptors in order. Rename stays enabled and sets the
   alias, which the host sync never touches. Export, import and delete are disabled with one reason
   each: `Needs a machine daemon to read chatrooms`, `Needs a machine daemon to create chatrooms`
-  and `Delete it on the host: chatroom ephemeral machine delete`.
+  and `Delete it on the host: chatroom ephemeral machine delete`. A disabled item stays focusable,
+  so the arrow keys reach its reason, while Enter and Space run nothing.
 - **Pickers.** `useConnectedMachines` filters ephemeral rows, so the new-chatroom wizard, the
   switch-workspace step, the setup checklist and the machine picker never offer a machine that
   cannot run an agent.
