@@ -24,6 +24,8 @@ interface Call {
 
 class RecordingBackend implements ContainerBackend {
   readonly calls: Call[] = [];
+  /** Errors that the next register calls throw, in order. */
+  readonly registerFailures: unknown[] = [];
   registerFailure: unknown = null;
   heartbeatFailure: unknown = null;
   registerAttempts = 0;
@@ -31,6 +33,8 @@ class RecordingBackend implements ContainerBackend {
   async register(input: ContainerRegisterInput): Promise<unknown> {
     this.registerAttempts += 1;
     this.calls.push({ name: 'register', input });
+    const queued = this.registerFailures.shift();
+    if (queued !== undefined) throw queued;
     if (this.registerFailure !== null) throw this.registerFailure;
     return undefined;
   }
@@ -128,7 +132,10 @@ describe('runRegistrationLoop', () => {
 
   it('retries a network failure and recovers without a host action', async () => {
     const backend = new RecordingBackend();
-    backend.registerFailure = new Error('fetch failed');
+    backend.registerFailures.push(new Error('fetch failed'), new Error('fetch failed'));
+    // The first heartbeat after the recovery ends the loop, so the test needs
+    // no wall-clock race to observe the retry and the recovery.
+    backend.heartbeatFailure = convexCode('NOT_AUTHENTICATED');
     const warnings: string[] = [];
 
     const loop = runRegistrationLoop({
@@ -138,22 +145,25 @@ describe('runRegistrationLoop', () => {
       os: 'linux',
       stopSignal: stopped(),
       availableHarnesses: [],
-      baseRetryMs: 5,
-      maxRetryMs: 10,
-      heartbeatIntervalMs: 10,
+      baseRetryMs: 1,
+      maxRetryMs: 1,
+      heartbeatIntervalMs: 1,
       warn: (message) => warnings.push(message),
     });
 
-    setTimeout(() => {
-      backend.registerFailure = null;
-    }, 15);
-    setTimeout(() => {
-      backend.heartbeatFailure = convexCode('NOT_AUTHENTICATED');
-    }, 40);
-
     await expect(loop).resolves.toBe('revoked');
-    expect(backend.registerAttempts).toBeGreaterThan(1);
-    expect(warnings.some((warning) => warning.includes('attempt 1'))).toBe(true);
+    expect(backend.registerAttempts).toBe(3);
+    expect(backend.calls.map((call) => call.name)).toEqual([
+      'register',
+      'register',
+      'register',
+      'markOnline',
+      'refreshCapabilities',
+      'heartbeat',
+    ]);
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]).toContain('attempt 1');
+    expect(warnings[1]).toContain('attempt 2');
   });
 
   it('stops without retrying when the credential is revoked', async () => {
