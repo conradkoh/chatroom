@@ -89,6 +89,7 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('convex-helpers/react/sessions', () => ({
   useSessionId: () => ['session-1', () => {}],
+  useSessionQuery: () => undefined,
   useSessionMutation: (mutationRef: unknown) => {
     const ref = mutationRef as { name?: string };
     if (ref && typeof ref === 'object' && 'name' in ref) {

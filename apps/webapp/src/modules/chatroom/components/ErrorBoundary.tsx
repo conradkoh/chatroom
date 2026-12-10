@@ -48,7 +48,8 @@ export class ErrorBoundary extends Component<Props, State> {
       if (typeof fallback === 'function') {
         return fallback(this.state.error ?? new Error('Unknown error'));
       }
-      if (fallback) return fallback;
+      // `null` is an explicit silent fallback; only `undefined` asks for the default UI.
+      if (fallback !== undefined) return fallback;
 
       return (
         <div className="error">

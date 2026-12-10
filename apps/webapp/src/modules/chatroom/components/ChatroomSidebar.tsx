@@ -5,11 +5,12 @@ import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useSessionMutation } from 'convex-helpers/react/sessions';
 import { Archive, ChevronDown, Mail, MailOpen, MessageSquare, Star } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import React, { memo, useCallback, useMemo, useState } from 'react';
+import React, { memo, useCallback, useMemo, useRef, useState } from 'react';
 
 import { createChatroomSelectKeyDown } from './chatroom-select-keydown';
 import { ChatroomSidebarAgentActions } from './ChatroomSidebarAgentActions';
 import { ChatroomSidebarSkeleton } from './ChatroomSidebarSkeleton';
+import { EphemeralChildren } from './ephemeral/EphemeralChildren';
 import { LifecycleConfirmDialog } from './LifecycleConfirmDialog';
 import type { ChatroomWithStatus } from '../context/ChatroomListingContext';
 import { InterruptedImportNotice } from '../features/transfer/components/InterruptedImportNotice';
@@ -47,6 +48,7 @@ interface ChatroomSidebarItemTriggerProps {
   showStart: boolean;
   onSelect: (chatroomId: string) => void;
   report: ReportFeedback;
+  triggerRef: React.RefObject<HTMLDivElement | null>;
 }
 
 function ChatroomSidebarItemIdentity({
@@ -84,11 +86,13 @@ function ChatroomSidebarItemTrigger({
   showStart,
   onSelect,
   report,
+  triggerRef,
 }: ChatroomSidebarItemTriggerProps) {
   return (
     <ContextMenuTrigger
       render={
         <div
+          ref={triggerRef}
           role="button"
           tabIndex={0}
           className={`w-full cursor-pointer text-left px-3 py-2 flex items-center gap-2 transition-all duration-100 border-b border-chatroom-border ${
@@ -162,6 +166,7 @@ const ChatroomSidebarItem = memo(function ChatroomSidebarItem({
 }: ChatroomSidebarItemProps) {
   const displayName = getChatroomDisplayName(chatroom);
   const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
+  const triggerRef = useRef<HTMLDivElement>(null);
   const markAsRead = useSessionMutation(api.chatrooms.markAsRead);
   const markAsUnread = useSessionMutation(api.chatrooms.markAsUnread);
   const { status: chatroomStatus } = useChatroomStatus(chatroom._id);
@@ -212,6 +217,7 @@ const ChatroomSidebarItem = memo(function ChatroomSidebarItem({
           showStart={Boolean(showStartButton)}
           onSelect={onSelect}
           report={report}
+          triggerRef={triggerRef}
         />
         <ChatroomSidebarItemMenu
           isCompleted={isCompleted}
@@ -220,6 +226,11 @@ const ChatroomSidebarItem = memo(function ChatroomSidebarItem({
           onArchive={handleArchive}
         />
       </ContextMenu>
+
+      <EphemeralChildren
+        parentChatroomId={chatroom._id as Id<'chatroom_rooms'>}
+        onChildDeleteSettled={() => triggerRef.current?.focus()}
+      />
 
       <InlineFeedback
         feedback={feedback}
