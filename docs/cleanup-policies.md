@@ -140,15 +140,15 @@ hard-delete workspaces and cover roughly 30 of the ~60 machine-keyed tables. Tho
 tables were listed by hand and already stale. It now soft-detaches workspaces and
 covers every table in `MACHINE_SCOPED_TABLES`.
 
-An ephemeral machine row writes no capability projection, so the capability scan
-cannot see it. `cleanupMachines` also scans the sparse `by_type_fleetSyncedAt`
-index for ephemeral rows whose host last synced more than 90 days ago. A
-registered row has no `type`, so it never enters that index.
+Machines are processed 50 per run by `cleanupMachines` from the capability
+projection scan, and the job reschedules itself while a batch is full. The purge
+itself is not inline: each machine schedules its own
+`machineDeletion.purgeBatch` chain.
 
-Machines are still processed 50 per run by `cleanupMachines` for each scan (the
-capability projection scan and the ephemeral scan), and the job reschedules
-itself when either scan returned a full batch. The purge itself is not inline:
-each machine schedules its own `machineDeletion.purgeBatch` chain.
+Every machine that registers writes a capability row with `lastSeenAt`, including
+an ephemeral machine registered by its in-machine daemon. The capability scan is
+therefore the only 90-day machine scan; the slice 2 `by_type_fleetSyncedAt`
+ephemeral scan and its index are gone.
 
 ## Source Files
 

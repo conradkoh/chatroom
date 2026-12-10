@@ -13,36 +13,55 @@ status: stable
 - One use case, `startMachineDeletion` (`services/backend/src/domain/usecase/machine/delete-machine.ts`), serves both callers:
   - user: `machines.deleteMachine` (`services/backend/convex/machines.ts`), offline-only (`requireOffline: true`), first purge slice inline with `MACHINE_PURGE_BUDGET`;
   - system: `chatroomCleanup.cleanupMachines` (90 days since `lastSeenAt`), `requireOffline: false`, `inlineBudget: 0`.
-- Tombstone-first: in one transaction the use case runs the guards (ownership always; offline proof for user-initiated deletes). It inserts a `chatroom_machineDeletions` row (`status: 'purging'`) and deletes the `chatroom_machines` row. With `inlineBudget: 0` the purge is only scheduled.
-- Deleting the machine row revokes daemon authority: every daemon mutation authorizes through `requireMachineOwner` → `checkAccess`, whose `getMachineByMachineId` dependency reads `chatroom_machines` (`services/backend/modules/auth/accessCheck.ts`).
+- Tombstone-first: in one transaction the use case runs the guards (ownership always; offline proof for user-initiated deletes). It inserts a `chatroom_machineDeletions` row (`status: 'purging'`) and deletes the `chatroom_machines` row. With `inlineBudget: 0` the purge is only scheduled. Every machine credential for the id is revoked in the same transaction, so a delete never leaves a working token.
+- Deleting the machine row revokes daemon authority: every daemon mutation authorizes through `requireMachineOwner` → `checkAccess`, whose `getMachineByMachineId` dependency reads `chatroom_machines` (`services/backend/modules/auth/accessCheck.ts`). The six credential-aware endpoints resolve the credential instead, and the credential is revoked in the same transaction.
 - `machines.register` only creates a machine when no `purging` tombstone exists for that `machineId`; otherwise it throws `MACHINE_DELETION_IN_PROGRESS`. Repeating a delete after completion returns `already_deleted`.
 - A daemon that is still running but was marked offline by a stale heartbeat can re-register as a new machine after a purge completes. So a "deleted" machine can reappear until the daemon is stopped.
 - Purge runs in budgeted batches through `machineDeletion.purgeBatch`; an empty verification pass marks the tombstone `completed`. `machineDeletion.sweepMachineDeletions` (every 5 minutes) restarts dead chains, fails them after `MACHINE_PURGE_MAX_RESTARTS` (10), and prunes completed tombstones after `MACHINE_DELETION_RETENTION_MS` (7 days). Failed tombstones are kept.
 
-## Ephemeral machine mirror
+## Ephemeral machine mirror and machine credentials
 
-- An ephemeral machine row mirrors the host fleet state in
-  `~/.chatroom/fleet/state.json`. The host is the source of truth; the backend
-  never drives it.
-- `machines.writeEphemeralMachine` calls
-  `services/backend/src/domain/usecase/machine/ephemeral-mirror.ts`. It inserts or
-  patches one `chatroom_machines` row with `type: 'ephemeral'` and the `fleet*`
-  fields. It writes no capability, status, liveness, workspace, agent or
-  project-root row, so `MACHINE_SCOPED_TABLES` is unchanged.
-- An untyped row is a registered machine (`normalizeMachineType` in
-  `services/backend/src/domain/entities/machine.ts`). The mirror never converts a
-  row type. `machines.register` refuses an ephemeral `machineId` with
-  `MACHINE_TYPE_CONFLICT`.
+- An ephemeral machine row has `type: 'ephemeral'`. The slice 2 host mirror
+  (`machines.writeEphemeralMachine` →
+  `services/backend/src/domain/usecase/machine/ephemeral-mirror.ts`) inserts or
+  patches the `fleet*` fields from `~/.chatroom/fleet/state.json`. It is
+  transitional: the slice 3 in-machine daemon becomes the single writer, and the
+  mirror write retires in the CLI package.
+- `chatroom_machineCredentials` is the delegated, machine-scoped principal. A host
+  `cliSessions` row mints one credential per machine through
+  `machines.createMachineCredential` → `mintMachineCredential`
+  (`services/backend/src/domain/usecase/machine/machine-credential.ts`). The raw
+  token (`crm_` + 43 base64url characters) is returned once; only its SHA-256 hex is
+  stored. A second mint revokes the first, so one active credential exists per id.
+- A credential never resolves on the shared `sessionId → userId` bundle. Only
+  `modules/auth/machine-credential.ts` resolves it, and only six endpoints accept it:
+  `register`, `markDaemonOnline`, `markDaemonOffline`, `daemonHeartbeat`,
+  `refreshCapabilities`, `reportCapabilitiesRefreshResult`, each for its own
+  `machineId` only. Every other machine endpoint keeps `requireMachineOwner`, so
+  chatrooms, documents, messages, workspace files, command inboxes and deletion
+  stay session-only. Delegation is one level deep by construction: a credential is
+  not a `cliSessions` row, so it cannot mint another.
+- `machines.register` accepts a credential and inserts `type: 'ephemeral'` with
+  `fleetImage` and `fleetCreatedAt`, or upgrades a slice 2 row in place while
+  keeping its id, type and alias. A credential on a registered row, a session on an
+  ephemeral row, and either path on another user's row are refused and change
+  nothing.
+- Revocation is a patch (`revokedAt`, `revokedReason`), never a delete, so a repeat
+  revoke is idempotent and auditable. `revokeMachineAuthority` revokes every
+  credential for the machine inside the delete transaction, and
+  `cliAuth.revokeSession` cascades to every credential the session minted. The
+  machine purge removes the rows later through `MACHINE_SCOPED_TABLES`.
 - The mirror patch omits `alias`. A rename stays backend-owned and survives the
   next sync.
 - Deletion reuses `startMachineDeletion` with a user tombstone and the purge
-  budget. A `purging` tombstone blocks a mirror write.
+  budget. A `purging` tombstone blocks a mirror write and a mint.
 - `getUserMachines` returns a discriminated `type` and, for an ephemeral row, a
-  `fleet` projection. `listMachines`, `listMachineConnectivity`,
-  `getMachineUsage` and `listMachineLastSeen` omit ephemeral rows.
-- A sparse `by_type_fleetSyncedAt` index selects ephemeral rows whose host last
-  synced more than 90 days ago. `cleanupMachines` expires them. Registered rows
-  have no `type`, so they never enter that index.
+  `fleet` projection. `listMachineConnectivity` and `listMachineLastSeen` include
+  ephemeral rows, so the card reads real status and last seen; `listMachines` and
+  `getMachineUsage` still omit them.
+- The 90-day cleanup has one scan: the capability `lastSeenAt` index. Register
+  writes a capability row for ephemeral rows too, so the slice 2
+  `by_type_fleetSyncedAt` scan and index are gone.
 
 ## Machine backup requests
 

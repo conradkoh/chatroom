@@ -5,7 +5,6 @@
  * tombstone rule, deletion through the shared tombstone-first path, the query
  * projections, the daemon-oriented query filters, and the 90-day cleanup scan.
  */
-
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -15,7 +14,6 @@ import { MACHINE_SCOPED_TABLES } from '../src/domain/usecase/machine/machine-sco
 import { t } from '../test.setup';
 
 const NINETY_ONE_DAYS_MS = 91 * 24 * 60 * 60 * 1000;
-const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const FLEET_IMAGE = 'chatroom-ephemeral:1.166.0';
 
 type WriteOverrides = Partial<{
@@ -116,17 +114,6 @@ async function workspaceRowCount(machineId: string): Promise<number> {
       .withIndex('by_machine', (q) => q.eq('machineId', machineId))
       .collect();
     return rows.length;
-  });
-}
-
-async function ageFleetSync(machineId: string, ageMs: number): Promise<void> {
-  await t.run(async (ctx) => {
-    const row = await ctx.db
-      .query('chatroom_machines')
-      .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
-      .first();
-    if (!row) throw new Error(`No machine row for ${machineId}`);
-    await ctx.db.patch(row._id, { fleetSyncedAt: Date.now() - ageMs });
   });
 }
 
@@ -322,7 +309,7 @@ describe('machine query projections', () => {
     expect(ephemeral.fleet.syncedAt).toBeGreaterThan(0);
   });
 
-  test('daemon-oriented queries omit ephemeral rows', async () => {
+  test('daemon-oriented queries include ephemeral rows for status and last seen', async () => {
     const { sessionId } = await createTestSession('ephemeral-query-filters');
     const registeredId = 'filter-registered';
     const ephemeralId = 'filter-ephemeral';
@@ -330,40 +317,20 @@ describe('machine query projections', () => {
     await registerMachine(sessionId, registeredId);
     await writeEphemeral(sessionId, ephemeralId);
 
+    // Stable identity and usage stay registered-only.
     const list = await t.query(api.machines.listMachines, { sessionId });
     expect(list.machines.map((machine) => machine.machineId)).toEqual([registeredId]);
-
-    const connectivity = await t.query(api.machines.listMachineConnectivity, { sessionId });
-    expect(connectivity.machines.map((machine) => machine.machineId)).toEqual([registeredId]);
 
     const usage = await t.query(api.machines.getMachineUsage, { sessionId });
     expect(usage.machines.map((machine) => machine.machineId)).toEqual([registeredId]);
 
+    // Status and last seen now include the ephemeral row. It has no status or
+    // liveness row yet, so it reads offline with no last-seen value.
+    const connectivity = await t.query(api.machines.listMachineConnectivity, { sessionId });
+    expect(connectivity.machines).toContainEqual({ machineId: ephemeralId, connected: false });
+
     const lastSeen = await t.query(api.machines.listMachineLastSeen, { sessionId });
-    expect(lastSeen.machines.map((machine) => machine.machineId)).toEqual([registeredId]);
-  });
-
-  test('keeps an ephemeral row whose fleetSyncedAt is 30 days old', async () => {
-    const { sessionId } = await createTestSession('ephemeral-retention');
-    const machineId = 'ephemeral-retention';
-    await writeEphemeral(sessionId, machineId);
-    const syncedAt = Date.now() - THIRTY_DAYS_MS;
-    await t.run(async (ctx) => {
-      const row = await ctx.db
-        .query('chatroom_machines')
-        .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
-        .first();
-      if (!row) throw new Error(`No machine row for ${machineId}`);
-      await ctx.db.patch(row._id, { fleetSyncedAt: syncedAt });
-    });
-
-    const { machines } = await t.query(api.machines.getUserMachines, { sessionId });
-    const machine = machines.find((row) => row.machineId === machineId);
-    expect(machine?.type).toBe('ephemeral');
-    if (machine?.type !== 'ephemeral') throw new Error('expected an ephemeral machine');
-    expect(machine.fleet.syncedAt).toBe(syncedAt);
-    expect(await machineRow(machineId)).not.toBeNull();
-    expect(await latestTombstone(machineId)).toBeNull();
+    expect(lastSeen.machines).toContainEqual({ machineId: ephemeralId, lastSeenAt: null });
   });
 });
 
@@ -446,7 +413,7 @@ describe('machines.deleteMachine', () => {
 
 // ─── 4. 90-day cleanup ───────────────────────────────────────────────────────
 
-describe('chatroomCleanup.cleanupMachines ephemeral scan', () => {
+describe('chatroomCleanup.cleanupMachines', () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -455,7 +422,17 @@ describe('chatroomCleanup.cleanupMachines ephemeral scan', () => {
     vi.useRealTimers();
   });
 
-  test('starts a deletion for a stale ephemeral row and leaves a fresh one and registered rows alone', async () => {
+  async function insertCapability(machineId: string, lastSeenAt: number): Promise<void> {
+    await t.run((ctx) =>
+      ctx.db.insert('chatroom_machineCapabilities', {
+        machineId,
+        lastSeenAt,
+        updatedAt: lastSeenAt,
+      })
+    );
+  }
+
+  test('expires an ephemeral row through its stale capability row and leaves a fresh one alone', async () => {
     const { sessionId } = await createTestSession('ephemeral-cleanup');
     const staleId = 'ephemeral-cleanup-stale';
     const freshId = 'ephemeral-cleanup-fresh';
@@ -464,10 +441,10 @@ describe('chatroomCleanup.cleanupMachines ephemeral scan', () => {
     await writeEphemeral(sessionId, staleId);
     await writeEphemeral(sessionId, freshId);
     await registerMachine(sessionId, registeredId);
-    await ageFleetSync(staleId, NINETY_ONE_DAYS_MS);
-    // Registered rows carry no `type`, so the sparse index cannot select them even
-    // when `fleetSyncedAt` is stale.
-    await ageFleetSync(registeredId, NINETY_ONE_DAYS_MS);
+    // A registering daemon writes the capability row; the registered machine got
+    // one from `register`, and the ephemeral rows get one here to prove the scan.
+    await insertCapability(staleId, Date.now() - NINETY_ONE_DAYS_MS);
+    await insertCapability(freshId, Date.now());
 
     await t.mutation(internal.chatroomCleanup.cleanupMachines, {});
     await t.finishAllScheduledFunctions(() => vi.runAllTimers());
@@ -485,5 +462,17 @@ describe('chatroomCleanup.cleanupMachines ephemeral scan', () => {
     const registered = await machineRow(registeredId);
     expect(registered).not.toBeNull();
     expect(await latestTombstone(registeredId)).toBeNull();
+  });
+
+  test('leaves an ephemeral row with no capability row alone', async () => {
+    const { sessionId } = await createTestSession('ephemeral-cleanup-no-capability');
+    const machineId = 'ephemeral-cleanup-no-capability';
+    await writeEphemeral(sessionId, machineId);
+
+    await t.mutation(internal.chatroomCleanup.cleanupMachines, {});
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+
+    expect(await machineRow(machineId)).not.toBeNull();
+    expect(await latestTombstone(machineId)).toBeNull();
   });
 });

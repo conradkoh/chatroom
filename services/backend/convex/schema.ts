@@ -1307,27 +1307,33 @@ export default defineSchema({
     // Last time the user requested a capabilities refresh for this machine (cooldown)
     lastCapabilitiesRefreshRequestedAt: v.optional(v.number()),
     /**
-     * Machine kind. Absent means 'registered' (see `normalizeMachineType`). Only
-     * the fleet mirror writes 'ephemeral', and it is never converted back.
-     * Registered rows never set it.
+     * Machine kind. Absent means 'registered' (see `normalizeMachineType`). The
+     * fleet mirror writes 'ephemeral', and a machine credential adds it on
+     * registration. A row never changes kind.
      */
     type: v.optional(machineTypeValidator),
-    /** Fleet mirror. Ephemeral rows only. Two card states by product decision. */
+    /**
+     * Fleet mirror. Ephemeral rows only.
+     * @deprecated Transitional slice 2 field. The in-machine daemon status replaces
+     * it; no writer after the daemon package lands.
+     */
     fleetState: v.optional(ephemeralFleetStateValidator),
     /** Fleet image reference shown on the card. */
     fleetImage: v.optional(v.string()),
     /** When the host created the machine (epoch ms). Not registeredAt. */
     fleetCreatedAt: v.optional(v.number()),
-    /** When the backend last accepted a mirror write (epoch ms, backend clock). */
+    /**
+     * When the backend last accepted a mirror write (epoch ms, backend clock).
+     * @deprecated Transitional slice 2 field. Cleaning up by capability
+     * `lastSeenAt` replaces it.
+     */
     fleetSyncedAt: v.optional(v.number()),
   })
     // machineId is client-generated (UUID). Convex doesn't support unique indexes,
     // so uniqueness is enforced at the application layer in register() mutation.
     // Convex mutations are serializable, so the check-then-insert is race-safe.
     .index('by_machineId', ['machineId'])
-    .index('by_userId', ['userId'])
-    // Sparse: registered rows have no `type`, so they are absent from this index.
-    .index('by_type_fleetSyncedAt', ['type', 'fleetSyncedAt']),
+    .index('by_userId', ['userId']),
 
   /**
    * Machine liveness data - volatile fields separated from the main machine record
