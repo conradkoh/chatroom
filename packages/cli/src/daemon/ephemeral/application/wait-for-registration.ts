@@ -15,7 +15,6 @@ import { api } from '../../../api.js';
 import { asConvexSessionId } from '../../entry/daemon-types.js';
 import { FleetCauseError } from '../runtime/errors.js';
 
-// fallow-ignore-next-line unused-export
 export const REGISTRATION_TIMEOUT_MS = 60_000;
 // fallow-ignore-next-line unused-export
 export const REGISTRATION_POLL_MS = 500;

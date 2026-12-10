@@ -50,14 +50,13 @@ import {
 import { parseProbeResponse } from '../probe/probe-protocol.js';
 import { shortIdOf } from '../protocol.js';
 import type { CreateView } from '../protocol.js';
-import { waitForRegistration } from './wait-for-registration.js';
+import { waitForRegistration, REGISTRATION_TIMEOUT_MS } from './wait-for-registration.js';
 import { FleetCauseError } from '../runtime/errors.js';
 import type { ContainerRuntime } from '../runtime/runtime-port.js';
 import { ensureFleetId, updateFleetState } from '../state/state-store.js';
 import type { MachineRecord } from '../state/state-store.js';
 
 const DEFAULT_HANDSHAKE_TIMEOUT_MS = 15_000;
-const DEFAULT_REGISTRATION_TIMEOUT_MS = 60_000;
 const DEFAULT_POLL_INTERVAL_MS = 250;
 
 /**
@@ -222,7 +221,7 @@ export async function createMachine(
 ): Promise<CreateView> {
   const options: Required<CreateMachineOptions> = {
     handshakeTimeoutMs: overrides.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS,
-    registrationTimeoutMs: overrides.registrationTimeoutMs ?? DEFAULT_REGISTRATION_TIMEOUT_MS,
+    registrationTimeoutMs: overrides.registrationTimeoutMs ?? REGISTRATION_TIMEOUT_MS,
     pollIntervalMs: overrides.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS,
     sleep: overrides.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
     now: overrides.now ?? (() => Date.now()),
