@@ -1,0 +1,223 @@
+/**
+ * The fleet channel client.
+ *
+ * The commands talk to the daemon through this port. Every call opens one
+ * `AF_UNIX` connection, writes one request line and reads one response line.
+ * Each call has a timeout, so a dead or wedged daemon can never hang a command.
+ */
+
+import { randomUUID } from 'node:crypto';
+import * as net from 'node:net';
+
+import { isFleetDaemonAlive } from '../liveness.js';
+import { socketPath } from '../paths.js';
+import { MAX_LINE_BYTES, decodeResponse, encodeLine } from '../protocol.js';
+import type {
+  CreateView,
+  DaemonStatusView,
+  DeleteView,
+  FleetContainerView,
+  FleetOp,
+  PingView,
+} from '../protocol.js';
+import { FleetCauseError } from '../runtime/errors.js';
+
+export interface FleetChannelClient {
+  status(): Promise<DaemonStatusView>;
+  create(input: { type: 'docker'; image: string }): Promise<CreateView>;
+  list(): Promise<FleetContainerView[]>;
+  ping(input: { containerId: string }): Promise<PingView>;
+  delete(input: { containerId: string }): Promise<DeleteView>;
+  shutdown(): Promise<{ stopped: number }>;
+}
+
+export interface ConnectFleetOptions {
+  requireRunning: boolean;
+  homeDir?: string | undefined;
+  timeoutMs?: number | undefined;
+}
+
+const DEFAULT_CONNECT_TIMEOUT_MS = 5000;
+const DEFAULT_CALL_TIMEOUT_MS = 20_000;
+const CREATE_CALL_TIMEOUT_MS = 40_000;
+const SHUTDOWN_CALL_TIMEOUT_MS = 60_000;
+
+function daemonDownHint(): string[] {
+  return ['Run: chatroom ephemeral daemon start', 'Then run: chatroom ephemeral daemon status'];
+}
+
+function mapConnectError(error: NodeJS.ErrnoException, path: string): FleetCauseError {
+  if (error.code === 'ENOENT' || error.code === 'ECONNREFUSED') {
+    return new FleetCauseError(
+      'daemon-not-running',
+      'The fleet daemon is not running.',
+      daemonDownHint()
+    );
+  }
+  return new FleetCauseError(
+    'daemon-not-running',
+    `Cannot connect to the fleet channel at ${path}.`,
+    daemonDownHint()
+  );
+}
+
+function openSocket(path: string, timeoutMs: number): Promise<net.Socket> {
+  return new Promise((resolve, reject) => {
+    const socket = net.createConnection(path);
+    const timer = setTimeout(() => {
+      socket.destroy();
+      reject(
+        new FleetCauseError(
+          'daemon-not-running',
+          'The fleet daemon did not accept the connection.',
+          daemonDownHint()
+        )
+      );
+    }, timeoutMs);
+
+    const cleanup = (): void => {
+      clearTimeout(timer);
+      socket.off('error', onError);
+    };
+    const onError = (error: NodeJS.ErrnoException): void => {
+      cleanup();
+      socket.destroy();
+      reject(mapConnectError(error, path));
+    };
+
+    socket.once('error', onError);
+    socket.once('connect', () => {
+      cleanup();
+      resolve(socket);
+    });
+  });
+}
+
+interface CallOptions {
+  homeDir?: string | undefined;
+  timeoutMs: number;
+}
+
+function call(op: FleetOp, args: unknown, options: CallOptions): Promise<unknown> {
+  const path = socketPath(options.homeDir);
+  const request = { v: 1 as const, id: `r-${randomUUID()}`, op, args };
+
+  return openSocket(path, DEFAULT_CONNECT_TIMEOUT_MS).then(
+    (socket) =>
+      new Promise<unknown>((resolve, reject) => {
+        let buffer = '';
+        let settled = false;
+
+        const finish = (action: () => void): void => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          socket.destroy();
+          action();
+        };
+
+        const timer = setTimeout(() => {
+          finish(() => {
+            reject(
+              new FleetCauseError(
+                'daemon-not-running',
+                'The fleet daemon did not answer in time.',
+                ['Run: chatroom ephemeral daemon status']
+              )
+            );
+          });
+        }, options.timeoutMs);
+
+        // fallow-ignore-next-line complexity
+        socket.on('data', (chunk: Buffer) => {
+          buffer += chunk.toString('utf8');
+          if (Buffer.byteLength(buffer, 'utf8') > MAX_LINE_BYTES) {
+            finish(() => {
+              reject(new FleetCauseError('protocol-error', 'The fleet response is too large.'));
+            });
+            return;
+          }
+          const newline = buffer.indexOf('\n');
+          if (newline === -1) return;
+          try {
+            const response = decodeResponse(buffer.slice(0, newline));
+            if (response.id !== request.id) {
+              throw new FleetCauseError('protocol-error', 'The fleet response id does not match.');
+            }
+            if (response.ok) {
+              finish(() => resolve(response.result));
+            } else {
+              finish(() =>
+                reject(
+                  new FleetCauseError(
+                    response.error.cause,
+                    response.error.message,
+                    response.error.hint
+                  )
+                )
+              );
+            }
+          } catch (error) {
+            finish(() => reject(error));
+          }
+        });
+
+        socket.on('error', (error) => {
+          finish(() => reject(mapConnectError(error as NodeJS.ErrnoException, path)));
+        });
+
+        socket.on('end', () => {
+          if (settled) return;
+          finish(() => {
+            reject(
+              new FleetCauseError('protocol-error', 'The fleet daemon closed the connection early.')
+            );
+          });
+        });
+
+        socket.write(encodeLine(request));
+      })
+  );
+}
+
+/** Connect to the fleet daemon and return the command client. */
+export async function connectFleet(options: ConnectFleetOptions): Promise<FleetChannelClient> {
+  const { homeDir, timeoutMs = DEFAULT_CONNECT_TIMEOUT_MS } = options;
+
+  if (options.requireRunning && !isFleetDaemonAlive(homeDir)) {
+    throw new FleetCauseError(
+      'daemon-not-running',
+      'The fleet daemon is not running.',
+      daemonDownHint()
+    );
+  }
+
+  const socket = await openSocket(socketPath(homeDir), timeoutMs);
+  socket.destroy();
+
+  return {
+    status: () =>
+      call(
+        'status',
+        {},
+        { homeDir, timeoutMs: DEFAULT_CALL_TIMEOUT_MS }
+      ) as Promise<DaemonStatusView>,
+    create: (input) =>
+      call('create', input, {
+        homeDir,
+        timeoutMs: CREATE_CALL_TIMEOUT_MS,
+      }) as Promise<CreateView>,
+    list: () =>
+      call('list', {}, { homeDir, timeoutMs: DEFAULT_CALL_TIMEOUT_MS }) as Promise<
+        FleetContainerView[]
+      >,
+    ping: (input) =>
+      call('ping', input, { homeDir, timeoutMs: DEFAULT_CALL_TIMEOUT_MS }) as Promise<PingView>,
+    delete: (input) =>
+      call('delete', input, { homeDir, timeoutMs: DEFAULT_CALL_TIMEOUT_MS }) as Promise<DeleteView>,
+    shutdown: () =>
+      call('shutdown', {}, { homeDir, timeoutMs: SHUTDOWN_CALL_TIMEOUT_MS }) as Promise<{
+        stopped: number;
+      }>,
+  };
+}

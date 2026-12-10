@@ -1,0 +1,143 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { mintCredential } from '../credentials/credential-store.js';
+import { credentialPath } from '../paths.js';
+import { pingContainer } from './ping-container.js';
+import { FakeContainerRuntime } from '../runtime/fake-container-runtime.js';
+import { updateFleetState } from '../state/state-store.js';
+
+const IMAGE = 'chatroom-ephemeral:1.0.0';
+
+function container(id: string, status: 'running' | 'exited', credentialHostPath?: string) {
+  return {
+    id,
+    image: IMAGE,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    status,
+    labels: { 'dev.chatroom.fleet.managed': 'true', 'dev.chatroom.fleet.id': 'fleet-1' },
+    ...(credentialHostPath === undefined ? {} : { credentialHostPath }),
+  };
+}
+
+describe('pingContainer', () => {
+  let home: string;
+
+  beforeEach(async () => {
+    home = await mkdtemp(join(tmpdir(), 'fleet-ping-'));
+  });
+
+  afterEach(async () => {
+    await rm(home, { recursive: true, force: true });
+  });
+
+  it('returns the in-container version and the round trip', async () => {
+    const credential = await mintCredential('cred-a', home);
+    await updateFleetState((state) => {
+      state.containers['a'] = {
+        id: 'a',
+        type: 'docker',
+        image: IMAGE,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        recordedState: 'running',
+        recordedAt: '2026-01-01T00:00:00.000Z',
+        credentialId: 'cred-a',
+      };
+      return state;
+    }, home);
+
+    const runtime = new FakeContainerRuntime({
+      probe: () => ({
+        stdout: `warning\n${JSON.stringify({ v: 1, credential, version: '9.9.9', pong: true })}\n`,
+        stderr: '',
+      }),
+    });
+    runtime.seed(container('a', 'running'));
+
+    let tick = 0;
+    const view = await pingContainer({ runtime, homeDir: home }, { containerId: 'a' }, () => {
+      tick += 17;
+      return tick;
+    });
+
+    expect(view.version).toBe('9.9.9');
+    expect(view.rttMs).toBe(17);
+    expect(view.versionMismatch).toBe(true);
+    expect(view.shortId).toBe('a');
+  });
+
+  it('fails with unknown-container when the container does not exist', async () => {
+    const failure = await pingContainer(
+      { runtime: new FakeContainerRuntime(), homeDir: home },
+      { containerId: 'missing' }
+    ).catch((error: unknown) => error);
+    expect((failure as { cause: string }).cause).toBe('unknown-container');
+  });
+
+  it('fails with container-stopped without attempting an exec', async () => {
+    const runtime = new FakeContainerRuntime();
+    runtime.seed(container('a', 'exited'));
+    const failure = await pingContainer({ runtime, homeDir: home }, { containerId: 'a' }).catch(
+      (error: unknown) => error
+    );
+    expect((failure as { cause: string }).cause).toBe('container-stopped');
+    expect(runtime.events).not.toContain('execProbe');
+  });
+
+  it('fails with rejected-handshake when the credential differs', async () => {
+    await mintCredential('cred-a', home);
+    await updateFleetState((state) => {
+      state.containers['a'] = {
+        id: 'a',
+        type: 'docker',
+        image: IMAGE,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        recordedState: 'running',
+        recordedAt: '2026-01-01T00:00:00.000Z',
+        credentialId: 'cred-a',
+      };
+      return state;
+    }, home);
+    const runtime = new FakeContainerRuntime({
+      probe: () => ({
+        stdout: `${JSON.stringify({ v: 1, credential: 'different', version: '1.0.0', pong: true })}\n`,
+        stderr: '',
+      }),
+    });
+    runtime.seed(container('a', 'running'));
+
+    const failure = await pingContainer({ runtime, homeDir: home }, { containerId: 'a' }).catch(
+      (error: unknown) => error
+    );
+    expect((failure as { cause: string }).cause).toBe('rejected-handshake');
+  });
+
+  it('reads the credential of an orphan from its mount source', async () => {
+    const credential = 'orphan-credential-value';
+    const hostPath = credentialPath('orphan', home);
+    await mintCredential('orphan', home);
+    await writeFile(hostPath, credential);
+    const runtime = new FakeContainerRuntime({
+      probe: () => ({
+        stdout: `${JSON.stringify({ v: 1, credential, version: '1.0.0', pong: true })}\n`,
+        stderr: '',
+      }),
+    });
+    runtime.seed(container('orphan-1', 'running', hostPath));
+
+    const view = await pingContainer({ runtime, homeDir: home }, { containerId: 'orphan-1' });
+    expect(view.version).toBe('1.0.0');
+  });
+
+  it('fails with rejected-handshake when no credential exists', async () => {
+    const runtime = new FakeContainerRuntime();
+    runtime.seed(container('a', 'running'));
+    const failure = await pingContainer({ runtime, homeDir: home }, { containerId: 'a' }).catch(
+      (error: unknown) => error
+    );
+    expect((failure as { cause: string }).cause).toBe('rejected-handshake');
+  });
+});
