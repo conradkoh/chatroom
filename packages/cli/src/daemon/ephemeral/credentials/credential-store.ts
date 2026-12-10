@@ -59,20 +59,6 @@ export async function writePreparedCredential(
   return value;
 }
 
-/** Mint one credential and return its value. The file is the only delivery path. */
-// fallow-ignore-next-line unused-export
-export async function mintCredential(credentialId: string, homeDir?: string): Promise<string> {
-  await ensureFleetDir(homeDir);
-  const path = credentialPath(credentialId, homeDir);
-  const value = randomBytes(CREDENTIAL_BYTES).toString('base64url');
-  const temp = `${path}.tmp.${process.pid}.${randomBytes(4).toString('hex')}`;
-  await fs.writeFile(temp, value, { mode: FILE_MODE });
-  await fs.rename(temp, path);
-  // writeFile's mode only applies on create; the file may already exist.
-  await fs.chmod(path, FILE_MODE);
-  return value;
-}
-
 /** Read one credential. Returns null when the file is missing or empty. */
 export async function readCredential(
   credentialId: string,

@@ -221,3 +221,27 @@ export async function connectFleet(options: ConnectFleetOptions): Promise<FleetC
       }>,
   };
 }
+
+/**
+ * Wait for a real status round trip after a detached daemon starts.
+ *
+ * Readiness is one answered `status` call, never a fixed sleep.
+ */
+export async function waitForFleetReady(
+  ms: number,
+  intervalMs: number,
+  homeDir?: string
+): Promise<boolean> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    try {
+      const client = await connectFleet({ requireRunning: false, homeDir, timeoutMs: 1000 });
+      await client.status();
+      return true;
+    } catch {
+      // Not ready yet.
+    }
+    if (Date.now() >= deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+}

@@ -178,17 +178,6 @@ export function decodeResponse(line: string): FleetResponse {
   return parsed.data;
 }
 
-/**
- * Decode a line as either side of the protocol. The `ok` key discriminates a
- * response; a request always carries `op`.
- */
-// fallow-ignore-next-line unused-export
-export function decodeLine(line: string): FleetRequest | FleetResponse {
-  const parsed = parseJson(line);
-  const isResponse = typeof parsed === 'object' && parsed !== null && 'ok' in parsed;
-  return isResponse ? decodeResponse(line) : decodeRequest(line);
-}
-
 /** First 12 characters of a runtime id. */
 export function shortIdOf(id: string): string {
   return id.slice(0, 12);

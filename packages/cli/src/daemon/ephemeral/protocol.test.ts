@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import type { FleetRequest } from './protocol.js';
 import {
   MAX_LINE_BYTES,
-  decodeLine,
   decodeRequest,
   decodeResponse,
   encodeLine,
@@ -34,11 +33,6 @@ describe('fleet protocol', () => {
       error: { cause: 'unknown-container' as const, message: 'No match', hint: 'Run list' },
     };
     expect(decodeResponse(encodeLine(response))).toEqual(response);
-  });
-
-  it('discriminates a request from a response', () => {
-    expect(decodeLine('{"v":1,"id":"r-1","op":"list","args":{}}')).toMatchObject({ op: 'list' });
-    expect(decodeLine('{"v":1,"id":"r-1","ok":true,"result":[]}')).toMatchObject({ ok: true });
   });
 
   it('rejects an unsupported version', () => {

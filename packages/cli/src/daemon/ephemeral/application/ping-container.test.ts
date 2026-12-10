@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { mintCredential } from '../credentials/credential-store.js';
+import { prepareCredentialPath, writePreparedCredential } from '../credentials/credential-store.js';
 import { credentialPath } from '../paths.js';
 import { pingContainer } from './ping-container.js';
 import { FakeContainerRuntime } from '../runtime/fake-container-runtime.js';
@@ -35,7 +35,8 @@ describe('pingContainer', () => {
   });
 
   it('returns the in-container version and the round trip', async () => {
-    const credential = await mintCredential('cred-a', home);
+    await prepareCredentialPath('cred-a', home);
+    const credential = await writePreparedCredential('cred-a', home);
     await updateFleetState((state) => {
       state.containers['a'] = {
         id: 'a',
@@ -88,7 +89,8 @@ describe('pingContainer', () => {
   });
 
   it('fails with rejected-handshake when the credential differs', async () => {
-    await mintCredential('cred-a', home);
+    await prepareCredentialPath('cred-a', home);
+    await writePreparedCredential('cred-a', home);
     await updateFleetState((state) => {
       state.containers['a'] = {
         id: 'a',
@@ -118,7 +120,7 @@ describe('pingContainer', () => {
   it('reads the credential of an orphan from its mount source', async () => {
     const credential = 'orphan-credential-value';
     const hostPath = credentialPath('orphan', home);
-    await mintCredential('orphan', home);
+    await prepareCredentialPath('orphan', home);
     await writeFile(hostPath, credential);
     const runtime = new FakeContainerRuntime({
       probe: () => ({

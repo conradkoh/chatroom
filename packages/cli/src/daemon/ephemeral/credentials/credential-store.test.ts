@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { credentialPath } from '../paths.js';
 import {
   credentialsEqual,
-  mintCredential,
   prepareCredentialPath,
   readCredential,
   revokeCredential,
@@ -25,9 +24,11 @@ describe('credential store', () => {
     await rm(home, { recursive: true, force: true });
   });
 
-  it('mints an owner-only file and reads the same value', async () => {
-    const value = await mintCredential('cred-1', home);
-    expect(value.length).toBeGreaterThanOrEqual(40);
+  it('writes a URL-safe value of 32 bytes into an owner-only file', async () => {
+    await prepareCredentialPath('cred-1', home);
+    const value = await writePreparedCredential('cred-1', home);
+    // 32 bytes encode to 43 base64url characters.
+    expect(value).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect((await stat(credentialPath('cred-1', home))).mode & 0o777).toBe(0o600);
     expect(await readCredential('cred-1', home)).toBe(value);
   });
@@ -55,7 +56,8 @@ describe('credential store', () => {
   });
 
   it('revokes idempotently', async () => {
-    await mintCredential('cred-1', home);
+    await prepareCredentialPath('cred-1', home);
+    await writePreparedCredential('cred-1', home);
     await revokeCredential('cred-1', home);
     expect(await readCredential('cred-1', home)).toBeNull();
     await expect(revokeCredential('cred-1', home)).resolves.toBeUndefined();

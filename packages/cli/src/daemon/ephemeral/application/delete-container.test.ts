@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { mintCredential } from '../credentials/credential-store.js';
+import { prepareCredentialPath } from '../credentials/credential-store.js';
 import { credentialPath } from '../paths.js';
 import { deleteContainer } from './delete-container.js';
 import { FakeContainerRuntime } from '../runtime/fake-container-runtime.js';
@@ -51,7 +51,7 @@ describe('deleteContainer', () => {
   });
 
   it('revokes the credential, removes the container and forgets the record', async () => {
-    await mintCredential('cred-a', home);
+    await prepareCredentialPath('cred-a', home);
     await seedRecord(home, 'a', 'cred-a');
     const runtime = new FakeContainerRuntime();
     runtime.seed(container('a', FLEET_LABELS));
@@ -66,7 +66,7 @@ describe('deleteContainer', () => {
   });
 
   it('cleans a record whose container already vanished and exits as record-only', async () => {
-    await mintCredential('cred-a', home);
+    await prepareCredentialPath('cred-a', home);
     await seedRecord(home, 'a', 'cred-a');
 
     const view = await deleteContainer(
@@ -103,7 +103,7 @@ describe('deleteContainer', () => {
 
   it('removes an orphan container and the credential at its mount source', async () => {
     const hostPath = credentialPath('orphan-cred', home);
-    await mintCredential('orphan-cred', home);
+    await prepareCredentialPath('orphan-cred', home);
     const runtime = new FakeContainerRuntime();
     runtime.seed(container('orphan-1', FLEET_LABELS, hostPath));
 

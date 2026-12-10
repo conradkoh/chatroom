@@ -8,12 +8,12 @@
 
 import { failWithCause, parseFormat } from './options.js';
 import { renderList } from './output.js';
+import { listFleetContainers } from '../../daemon/ephemeral/application/list-containers.js';
 import { connectFleet } from '../../daemon/ephemeral/client/fleet-channel-client.js';
 import { isFleetDaemonAlive } from '../../daemon/ephemeral/liveness.js';
 import type { FleetContainerView } from '../../daemon/ephemeral/protocol.js';
 import { createDockerodeRuntime } from '../../daemon/ephemeral/runtime/dockerode-runtime.js';
 import { FleetCauseError } from '../../daemon/ephemeral/runtime/errors.js';
-import { listFleetLocally } from '../../daemon/ephemeral/state/local-fallback.js';
 
 function warn(message: string): void {
   console.error(`⚠️  ${message}`);
@@ -34,7 +34,7 @@ async function listViews(): Promise<FleetContainerView[]> {
       if (!channelGone || isFleetDaemonAlive()) throw error;
     }
   }
-  return listFleetLocally({ runtime: createDockerodeRuntime(), warn });
+  return listFleetContainers({ runtime: createDockerodeRuntime(), warn });
 }
 
 export async function containerList(options: { format: string }): Promise<void> {

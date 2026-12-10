@@ -9,7 +9,7 @@
 import { spawn } from 'node:child_process';
 import { closeSync, chmodSync, openSync } from 'node:fs';
 
-import { waitForFleetReady } from '../../daemon/ephemeral/application/daemon-lifecycle.js';
+import { waitForFleetReady } from '../../daemon/ephemeral/client/fleet-channel-client.js';
 import { isFleetDaemonAlive, readFleetPid } from '../../daemon/ephemeral/liveness.js';
 import {
   FILE_MODE,

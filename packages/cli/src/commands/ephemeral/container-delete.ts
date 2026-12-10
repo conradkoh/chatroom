@@ -8,15 +8,12 @@
 
 import { failWithCause } from './options.js';
 import { renderDelete } from './output.js';
+import { deleteContainer } from '../../daemon/ephemeral/application/delete-container.js';
 import { connectFleet } from '../../daemon/ephemeral/client/fleet-channel-client.js';
-import { isFleetDaemonAlive } from '../../daemon/ephemeral/liveness.js';
+import { assertFleetDaemonAbsent, isFleetDaemonAlive } from '../../daemon/ephemeral/liveness.js';
 import type { DeleteView } from '../../daemon/ephemeral/protocol.js';
 import { createDockerodeRuntime } from '../../daemon/ephemeral/runtime/dockerode-runtime.js';
 import { FleetCauseError } from '../../daemon/ephemeral/runtime/errors.js';
-import {
-  assertFleetDaemonAbsent,
-  deleteFleetContainerLocally,
-} from '../../daemon/ephemeral/state/local-fallback.js';
 
 // fallow-ignore-next-line complexity
 async function deleteView(containerId: string): Promise<DeleteView> {
@@ -34,7 +31,7 @@ async function deleteView(containerId: string): Promise<DeleteView> {
   const warn = (message: string): void => {
     console.error(`⚠️  ${message}`);
   };
-  return deleteFleetContainerLocally({ runtime: createDockerodeRuntime(), warn }, containerId);
+  return deleteContainer({ runtime: createDockerodeRuntime(), warn }, { containerId });
 }
 
 export async function containerDelete(options: { containerId: string }): Promise<void> {
