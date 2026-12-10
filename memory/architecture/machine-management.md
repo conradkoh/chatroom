@@ -19,6 +19,31 @@ status: stable
 - A daemon that is still running but was marked offline by a stale heartbeat can re-register as a new machine after a purge completes. So a "deleted" machine can reappear until the daemon is stopped.
 - Purge runs in budgeted batches through `machineDeletion.purgeBatch`; an empty verification pass marks the tombstone `completed`. `machineDeletion.sweepMachineDeletions` (every 5 minutes) restarts dead chains, fails them after `MACHINE_PURGE_MAX_RESTARTS` (10), and prunes completed tombstones after `MACHINE_DELETION_RETENTION_MS` (7 days). Failed tombstones are kept.
 
+## Ephemeral machine mirror
+
+- An ephemeral machine row mirrors the host fleet state in
+  `~/.chatroom/fleet/state.json`. The host is the source of truth; the backend
+  never drives it.
+- `machines.writeEphemeralMachine` calls
+  `services/backend/src/domain/usecase/machine/ephemeral-mirror.ts`. It inserts or
+  patches one `chatroom_machines` row with `type: 'ephemeral'` and the `fleet*`
+  fields. It writes no capability, status, liveness, workspace, agent or
+  project-root row, so `MACHINE_SCOPED_TABLES` is unchanged.
+- An untyped row is a registered machine (`normalizeMachineType` in
+  `services/backend/src/domain/entities/machine.ts`). The mirror never converts a
+  row type. `machines.register` refuses an ephemeral `machineId` with
+  `MACHINE_TYPE_CONFLICT`.
+- The mirror patch omits `alias`. A rename stays backend-owned and survives the
+  next sync.
+- Deletion reuses `startMachineDeletion` with a user tombstone and the purge
+  budget. A `purging` tombstone blocks a mirror write.
+- `getUserMachines` returns a discriminated `type` and, for an ephemeral row, a
+  `fleet` projection. `listMachines`, `listMachineConnectivity`,
+  `getMachineUsage` and `listMachineLastSeen` omit ephemeral rows.
+- A sparse `by_type_fleetSyncedAt` index selects ephemeral rows whose host last
+  synced more than 90 days ago. `cleanupMachines` expires them. Registered rows
+  have no `type`, so they never enter that index.
+
 ## Machine backup requests
 
 - Backups are listed and downloaded on demand from a machine's daemon; nothing is uploaded
