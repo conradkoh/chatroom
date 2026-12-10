@@ -65,7 +65,7 @@ async function writeEntry(entry: OutboxEntry, homeDir?: string): Promise<void> {
 }
 
 /** Read one entry. A missing, corrupt or mismatched file reads as absent. */
-// fallow-ignore-next-line unused-export, complexity
+// fallow-ignore-next-line complexity
 export async function readOutboxEntry(
   machineId: string,
   homeDir?: string
