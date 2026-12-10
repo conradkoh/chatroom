@@ -241,6 +241,20 @@ describe('ephemeralStarts.request and get', () => {
       })
     ).toBeNull();
   });
+
+  test('never returns the claim session id to the reader', async () => {
+    const { sessionId, hostSessionId } = await owner('request-read-claim');
+    const requestId = await requestIdFor(sessionId);
+    await claim(hostSessionId);
+
+    const record = await t.query(api.ephemeralStarts.get, { sessionId, requestId });
+    expect(record).not.toBeNull();
+    expect(Object.keys(record as object)).not.toContain('claimedBySessionId');
+    expect(record?.status).toBe('claimed');
+
+    // The stored row keeps the claim so renew and step reports can prove it.
+    expect((await rowFor(requestId)).claimedBySessionId).toBe(hostSessionId);
+  });
 });
 
 // ─── Claim, lease and steps ─────────────────────────────────────────────────

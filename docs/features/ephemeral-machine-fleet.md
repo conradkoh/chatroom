@@ -358,7 +358,8 @@ synchronously. It inserts a `queued` row with six `pending` steps and returns
 the request id. A connected host of the owner claims the request over its own
 session, runs the same create core as `chatroom ephemeral machine create`, and
 writes the steps and one terminal outcome. One query by request id returns the
-whole row for the UI.
+record for the UI. It omits the claim session id, because a stored session
+authenticates as a bearer token.
 
 ### Tables
 

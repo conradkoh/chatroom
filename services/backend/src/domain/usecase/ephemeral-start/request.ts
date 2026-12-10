@@ -33,6 +33,24 @@ export interface RequestEphemeralStartResult {
   status: EphemeralStartStatus;
 }
 
+export interface GetEphemeralStartInput {
+  userId: Id<'users'>;
+  requestId: Id<'chatroom_ephemeralStartRequests'>;
+}
+
+/** One request as the UI reads it. The claim session id stays private. */
+export type EphemeralStartRecord = Omit<
+  Doc<'chatroom_ephemeralStartRequests'>,
+  'claimedBySessionId'
+>;
+
+/** Drop the claim session id from one stored row. */
+function toStartRecord(row: Doc<'chatroom_ephemeralStartRequests'>): EphemeralStartRecord {
+  const record = { ...row };
+  delete record.claimedBySessionId;
+  return record;
+}
+
 function invalidIdempotencyKey(): ConvexError<{ code: string; message: string; fields: string[] }> {
   return new ConvexError({
     code: BACKEND_ERROR_CODES.VALIDATION_ERROR,
@@ -80,12 +98,15 @@ export async function requestEphemeralStart(
 /**
  * Read one request owned by the caller. Returns `null` when the row is absent
  * or belongs to another user.
+ *
+ * The claim session id is removed. A stored session authenticates as a bearer
+ * token, so the read path never returns it.
  */
 export async function getEphemeralStart(
   ctx: QueryCtx,
-  input: { userId: Id<'users'>; requestId: Id<'chatroom_ephemeralStartRequests'> }
-): Promise<Doc<'chatroom_ephemeralStartRequests'> | null> {
+  input: GetEphemeralStartInput
+): Promise<EphemeralStartRecord | null> {
   const row = await ctx.db.get('chatroom_ephemeralStartRequests', input.requestId);
   if (row === null || row.userId !== input.userId) return null;
-  return row;
+  return toStartRecord(row);
 }
