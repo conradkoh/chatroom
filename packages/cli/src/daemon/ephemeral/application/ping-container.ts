@@ -16,6 +16,7 @@ import { parseProbeResponse } from '../probe/probe-protocol.js';
 import type { PingView } from '../protocol.js';
 import { shortIdOf } from '../protocol.js';
 import { FleetCauseError } from '../runtime/errors.js';
+import { isFleetContainer } from '../runtime/runtime-port.js';
 import { readFleetState } from '../state/state-store.js';
 
 async function expectedCredential(
@@ -50,6 +51,13 @@ export async function pingContainer(
     throw new FleetCauseError('unknown-container', `No container matches ${input.containerId}.`, [
       'Run: chatroom ephemeral container list',
     ]);
+  }
+  if (!isFleetContainer(runtime)) {
+    throw new FleetCauseError(
+      'unknown-container',
+      `Container ${shortIdOf(input.containerId)} is not a fleet container.`,
+      ['Run: chatroom ephemeral container list']
+    );
   }
   if (runtime.status !== 'running') {
     throw new FleetCauseError(

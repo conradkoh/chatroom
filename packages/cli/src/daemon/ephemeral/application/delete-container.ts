@@ -17,21 +17,8 @@ import { credentialsDir } from '../paths.js';
 import { shortIdOf } from '../protocol.js';
 import type { DeleteView } from '../protocol.js';
 import { FleetCauseError } from '../runtime/errors.js';
-import {
-  FLEET_ID_LABEL,
-  FLEET_MANAGED_LABEL,
-  FLEET_MANAGED_VALUE,
-} from '../runtime/runtime-port.js';
-import type { FleetRuntimeContainer } from '../runtime/runtime-port.js';
+import { isFleetContainer } from '../runtime/runtime-port.js';
 import { readFleetState, updateFleetState } from '../state/state-store.js';
-
-function isFleetContainer(container: FleetRuntimeContainer): boolean {
-  return (
-    container.labels[FLEET_MANAGED_LABEL] === FLEET_MANAGED_VALUE &&
-    typeof container.labels[FLEET_ID_LABEL] === 'string' &&
-    container.labels[FLEET_ID_LABEL].length > 0
-  );
-}
 
 /** Remove one host credential file only when it lives under the fleet credentials directory. */
 async function revokeMountedCredential(

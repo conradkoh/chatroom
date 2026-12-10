@@ -47,3 +47,12 @@ export interface ContainerRuntime {
   /** True when the image reference exists locally. */
   imageExists(ref: string): Promise<boolean>;
 }
+
+/** True only when the container carries both fleet labels. */
+export function isFleetContainer(container: FleetRuntimeContainer): boolean {
+  return (
+    container.labels[FLEET_MANAGED_LABEL] === FLEET_MANAGED_VALUE &&
+    typeof container.labels[FLEET_ID_LABEL] === 'string' &&
+    container.labels[FLEET_ID_LABEL].length > 0
+  );
+}

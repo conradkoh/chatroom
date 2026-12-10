@@ -78,6 +78,20 @@ describe('pingContainer', () => {
     expect((failure as { cause: string }).cause).toBe('unknown-container');
   });
 
+  it('fails with unknown-container when the container lacks the fleet labels', async () => {
+    const runtime = new FakeContainerRuntime();
+    runtime.seed({
+      ...container('a', 'running'),
+      labels: { 'dev.chatroom.managed': 'true' },
+    });
+
+    const failure = await pingContainer({ runtime, homeDir: home }, { containerId: 'a' }).catch(
+      (error: unknown) => error
+    );
+    expect((failure as { cause: string }).cause).toBe('unknown-container');
+    expect(runtime.events).not.toContain('execProbe');
+  });
+
   it('fails with container-stopped without attempting an exec', async () => {
     const runtime = new FakeContainerRuntime();
     runtime.seed(container('a', 'exited'));
