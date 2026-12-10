@@ -1,31 +1,35 @@
 # Ephemeral machine fleet
 
 The ephemeral machine fleet runs disposable Docker containers that each carry
-the `chatroom` CLI. One host-side CLI controls the fleet. The fleet does not
-register a machine daemon and never opens a network listener. Slice 2 mirrors
-ephemeral machine state to Convex through a persistent outbox, so the Machines
-list can show it. The host state stays the source of truth.
+the `chatroom` CLI. One host-side CLI controls the fleet. Each container runs a
+reduced chatroom daemon that owns its machine row. The host never opens a
+network listener.
 
 An **ephemeral machine** is a disposable Docker container that the fleet daemon
 manages, that carries the chatroom CLI, and that has no chatroom and no
-workspace. It is a machine entity in the user's sense, not a daemon host in
-Convex. In slice 1 it had no `chatroom_machines` row. Slice 2 adds one mirror
-row with `type: 'ephemeral'`. Do not confuse it with `chatroom machine daemon`,
-which manages one registered host.
+workspace. Slice 3 gives each machine its own backend credential and starts the
+reduced daemon inside the container. That daemon registers one
+`chatroom_machines` row with `type: 'ephemeral'`, sends heartbeats, and reports
+its capabilities. Do not confuse it with `chatroom machine daemon`, which
+manages one registered host.
 
-This document covers slices 1 and 2. Read the product requirements and the
+This document covers slices 1, 2 and 3. Read the product requirements and the
 design for the full decision record.
 
 ## Status
 
 - Slice 1 is local only.
-- Slice 2 adds the backend mirror, the outbox, delete propagation and the
-  Machines list projection. Registered-machine behaviour is unchanged.
+- Slice 2 added the backend mirror and the Machines list projection. Slice 3
+  retires the mirror identity and state writes. The host keeps only the delete.
+- Slice 3 adds the machine credential, the reduced in-container daemon and
+  revocation on delete.
 - macOS is verified on one host: macOS arm64, Docker server 29.8.2 through
   OrbStack, Node v24.10.0.
 - **Linux is unverified.** No Linux host was available. Do not claim Linux
   support until the Linux run passes. The intended Linux target is rootful
-  Docker Engine.
+  Docker Engine. Local-backend reachability from a Linux container is also
+  unverified: a loopback host URL maps to `host.docker.internal`, which a
+  rootful Linux Docker Engine does not resolve without extra host wiring.
 - Rootless Linux, Windows, Podman, Kubernetes, remote Docker over `tcp://` or
   SSH, and Docker Desktop for Linux are out of scope.
 
@@ -41,10 +45,10 @@ chatroom ephemeral machine ping --machine-id=<id>
 chatroom ephemeral machine delete --machine-id=<id>
 ```
 
-No command requires `chatroom auth login`, `--chatroom-id`, `--role`, or a
-network connection. The mirror uses a stored CLI session when one exists. A
-command never fails, blocks or slows because the session or the backend is
-absent.
+`machine create` requires a stored CLI session for the selected backend and a
+reachable backend. It mints the machine credential before it starts the
+container. Other commands need no `--chatroom-id` or `--role`, and no command
+blocks because the backend is slow.
 
 `daemon run` and `probe` are hidden commands. The daemon and the machine call
 them. Do not call them by hand.
@@ -62,9 +66,13 @@ There is no alias and no deprecation shim.
 - `machine ping` and `machine delete` also accept a runtime id prefix of four or
   more characters. An ambiguous prefix fails with a named cause and changes
   nothing. A full id always resolves; a short id resolves when it is unique.
-- An ephemeral `machineId` is the row key of its mirror row in
-  `chatroom_machines`, when a stored CLI session exists. It is not a registered
-  machine id and it never gains capability or status rows.
+- An ephemeral `machineId` is the row key of its machine row in
+  `chatroom_machines`. The in-container daemon registers it. It is not a
+  registered machine id, and it never gains a chatroom or workspace binding.
+- The container daemon reads the machine id from `os.hostname()`. Docker sets
+  the container hostname to the first 12 characters of the container id, which
+  is the id the host mints the credential for. The host cannot send the id in
+  the environment, because Docker fixes the environment at `create` time.
 
 ## Product behaviour
 
@@ -83,21 +91,34 @@ There is no alias and no deprecation shim.
 - The fleet keeps one daemon per host. The state lives in
   `~/.chatroom/fleet`. It does not share the machine daemon's PID file or state
   directory.
+- The daemon also queues backend deletes. It never writes ephemeral identity or
+  state; the in-container daemon owns that row.
 
 ### Create
 
-- `machine create` requires a running fleet daemon.
+- `machine create` requires a running fleet daemon, a stored CLI session and a
+  reachable backend.
 - `--type` accepts `docker` and defaults to `docker`. Another value exits 1 and
   lists the supported values.
+- Create order is `docker create`, mint, write both credential files, `docker
+start`, probe handshake, registration. A mint failure removes the container
+  and never starts it.
+- The backend address comes from the host's own `CHATROOM_CONVEX_URL` value. A
+  loopback address maps to `host.docker.internal`; a hosted address is
+  unchanged. The image carries no address.
 - The command returns only after the `chatroom` CLI inside the machine answers
-  one handshake with the credential that the daemon minted.
+  one probe handshake and the in-container daemon registers and marks itself
+  online.
 - Text output shows the machine id, the runtime id, the image and the state
   `running`.
 - `--format=json` prints one object on stdout. Its identifier field is
   `machineId`; the full runtime id is `runtimeId`.
-- Two parallel creates are safe. Each create gets its own credential and its
-  own record.
-- A failed create removes its Docker container, its credential and its record.
+- Two parallel creates are safe. Each create mints its own credential and gets
+  its own record.
+- A failed create removes its Docker container, its host credential files and
+  its record, and revokes the backend credential.
+- A backend that is unreachable or a session that is absent exits 1 and starts
+  no container. The message names the backend and the login command.
 
 ### List
 
@@ -127,11 +148,13 @@ There is no alias and no deprecation shim.
 ### Delete
 
 - `delete --machine-id=<id>` stops the machine's Docker container, removes it,
-  revokes the credential file and removes the record.
-- `delete` queues a backend mirror delete after the local record is gone. The
-  daemon flushes it. With no daemon, the local fallback queues it and the next
-  daemon boot drains it.
-- `delete` prints the host result and one mirror line. The mirror is `deleted`
+  revokes both host credential files and removes the record.
+- `delete` queues a backend delete after the local record is gone. The daemon
+  flushes it. With no daemon, the local fallback queues it and the next daemon
+  boot drains it.
+- The backend delete revokes the machine credential in the same transaction as
+  the tombstone. A repeat delete succeeds and still revokes.
+- `delete` prints the host result and one backend line. The line is `deleted`
   after a completed flush, `pending` when the outbox keeps the delete, and
   `skipped` with a reason when no backend session exists.
 - `delete` works on running, stopped and orphaned machines.
@@ -173,59 +196,102 @@ An unrecorded machine whose Docker container no longer exists is filtered out.
 A recorded machine whose Docker container no longer exists is reported as
 `not-found`.
 
-## Backend mirror (slice 2)
+## Machine credential and in-machine daemon (slice 3)
 
-The host state is the source of truth. The backend row is a mirror for
-visibility, and a host-side outbox retries every write until it lands.
+Each ephemeral machine authenticates as itself. The host mints one credential,
+delivers it as a read-only file, and the in-container daemon owns the machine
+row.
 
-- A mirror row carries `type: 'ephemeral'`, the fleet state, the fleet image,
-  the host creation time and the backend sync time.
-- The mirror never writes `alias`. A rename belongs to the backend and survives
-  the next sync.
-- An ephemeral row has no capability, status, liveness, workspace, agent,
-  chatroom or project-root row. The machine delete guard treats a missing
-  status as offline, so the existing path applies without a new guard.
-- The existing 90-day cleanup may remove a row whose host never syncs again.
-  Silence is not a delete signal; only the cleanup or a host delete removes a
-  row.
-- `getUserMachines` returns the type and the fleet projection. The
-  daemon-oriented queries omit ephemeral rows.
+- The host mints one credential per create through
+  `machines.createMachineCredential`. The raw token (`crm_` plus 43 base64url
+  characters) is returned once. The backend stores only its SHA-256 hash.
+- The credential binds the owner and one machine id. A second mint for the same
+  id revokes the first.
+- Delegation is one level deep. Only an active host `cliSessions` row may mint.
+  A machine credential cannot mint another credential.
+- A machine credential authorizes machine operations only:
+  `register`, `markDaemonOnline`, `markDaemonOffline`, `daemonHeartbeat`,
+  `refreshCapabilities` and `reportCapabilitiesRefreshResult`, each for its own
+  machine id. It authorizes no chatroom, document, message, workspace file,
+  command inbox or machine delete.
+- The container daemon registers `type: 'ephemeral'` with the fleet image and
+  the host creation time, marks online, reports its capabilities, then
+  heartbeats every five minutes.
+- It is a reduced daemon. It starts no agent, workspace, file, git, folder,
+  task-inbox, local-web or outbox stack. It never calls `initDaemon` and never
+  reads or writes `machine.json`.
+- The image entry point is Node running `dist/index.js` as PID 1, so `docker
+stop` reaches the daemon and `markDaemonOffline` runs.
+- A slice 2 row keeps its id, type and alias. The first registration from its
+  machine upgrades it in place.
+
+### Retired mirror writes
+
+- The host no longer writes ephemeral identity or state. `enqueueRecordUpsert`,
+  `payloadForRecord`, `mirrorState`, the outbox heartbeat and
+  `machines.writeEphemeralMachine` are gone.
+- The fleet state file remains the host's own record of its containers. It is
+  not a backend source of truth for an ephemeral row.
+- The backend row now projects `fleet.image` and `fleet.createdAt` from the
+  registration. The card package replaces the old fleet-state and sync fields
+  with the daemon status and last seen.
+
+### Revocation and the host-lost limit
+
+- A host delete revokes every credential for the machine in the tombstone
+  transaction. A replayed token is rejected on the next call.
+- Revoking the delegating host `cliSessions` row revokes every credential that
+  session minted. The cascade is bounded by the number of machines that session
+  created.
+- Revocation is a patch, not a delete: a repeat revoke is idempotent and
+  auditable. The machine purge removes the row later.
+- Host loss limit: if the host is lost before it can delete, the credential
+  keeps working until the user revokes the delegating host session or the
+  90-day cleanup deletes the row. There is no credential management page in
+  this slice.
+- `chatroom auth logout` does not revoke. Use the webapp session revoke when a
+  cascade is needed.
 
 ### Outbox
 
 - The outbox is `~/.chatroom/fleet/outbox/`, with one JSON file per machine id,
   mode `0600` in a directory with mode `0700`.
-- A file holds the latest desired outcome. A delete replaces an upsert and an
-  upsert never replaces a delete, so a deleted machine cannot resurrect.
+- A file holds one pending delete and its retry state. Slice 2 upsert files are
+  not read; the current on-disk version is 2.
 - A write is atomic: a temp file then a rename. A crash never leaves a
   half-written entry.
 - The fleet daemon drains the outbox on boot, after an enqueue, every 30
-  seconds, on a 60-second heartbeat, and within five seconds on shutdown.
-- The heartbeat re-queues an upsert for every local record, so a corrupt file
-  is repaired on the next beat. The re-queue keeps the retry count and the next
-  attempt time, so a beat never restarts the backoff.
+  seconds, and within five seconds on shutdown.
 - A delivery removes its entry only when the file still holds the entry that was
-  sent. An in-flight upsert therefore cannot erase a newer delete.
+  sent. An in-flight delete therefore cannot erase a newer delete.
 - A retryable failure keeps the entry and backs off from one second to a
   five-minute cap. A permanent conflict, such as a type conflict or a foreign
   owner, drops the entry and logs one warning. A missing session is retryable.
 - The outbox contains no credential value. It carries only machine id, backend
-  URL, state, image, host name, OS, creation time and retry metadata.
+  URL and retry metadata.
 
 ### Offline and recovery rules
 
-- A local command never waits for, fails on, or prints a backend error. The
-  command reports its own local result.
-- A create with an unreachable backend still exits 0 and leaves a pending
-  outbox file. The row appears when the backend returns and the daemon retries.
+- Create with an unreachable backend exits 1 and starts no container.
+- A credential rejection at registration exits 1, removes the container and
+  revokes the credential.
+- After a successful create, a backend outage leaves the machine running. Its
+  daemon retries with backoff from one second to a 60-second cap and recovers
+  without host action.
+- A revoked credential makes the container daemon stop retrying and exit
+  non-zero. A machine that is being deleted exits 0.
+- A stopped or removed container makes the row read offline after the heartbeat
+  timeout. The row stays until the host deletes it.
 - A delete with an unreachable backend still exits 0. The row disappears on the
   next successful drain.
 - A pending entry survives a daemon restart and a host reboot.
-- A silently offline host keeps its last mirrored row and sync time. The list
-  does not claim the machine is gone.
 - If the host state file is lost, the list keeps the last known rows. A later
   host delete still removes the row, because delete resolves the runtime id
   from Docker and queues the delete even with no local record.
+- Slice 2 cleanup limitation: a slice 2 row that never starts the daemon has no
+  capability row. The 90-day capability scan cannot see it, so it stays until
+  the host deletes it. A live slice 3 row is covered by the capability scan,
+  because `register` writes a capability row with `lastSeenAt`.
 
 ## Orphan rule
 
@@ -256,29 +322,40 @@ The machine never dials the daemon. A bind-mounted Unix socket fails on macOS
 because the socket lives in the macOS kernel and the Docker container runs in a
 Linux VM. The measured failure is `ECONNREFUSED`. The two-leg design opens no
 listening network socket, which is stronger than "no listener on an interface".
-Slice 2 adds one outbound Convex client in the fleet daemon. It connects to the
-configured backend; the container still dials nothing.
+Slice 2 added one outbound Convex client in the fleet daemon. Slice 3 adds one
+outbound Convex client in each container. Both connect to the configured
+backend; no process listens for an inbound connection.
 
 - No command prints a port number.
 - No command, error or JSON output contains a credential value.
-- The daemon mints one credential per machine. The value is 32 random bytes as
-  base64url. The host file is
+- The host mints one probe credential per machine. The value is 32 random bytes
+  as base64url. The host file is
   `~/.chatroom/fleet/credentials/<credential-id>.token` with mode `0600`, in a
   directory with mode `0700`.
+- The host also writes the minted backend token to
+  `~/.chatroom/fleet/credentials/<credential-id>.auth-token` with mode `0600`,
+  in the same directory.
 - Measured: Docker accepts a bind mount whose host source is missing at
   `create` time, then creates a directory at that source on `start`. The
-  daemon therefore creates the credential path as an empty owner-only file
-  before `create`, writes the value into that same file between `create` and
-  `start`, and refuses to start the Docker container unless the path is a
-  regular file. The in-place write keeps the inode that Docker bound.
-- The daemon mounts that one file read-only at
-  `/run/chatroom/fleet/credential`. It never passes the credential through an
-  environment variable.
-- The probe inside the machine reads the file and returns the value. The daemon
-  compares that value with the file it minted. A wrong value is a rejected
-  handshake.
-- Deleting a machine removes the host credential file. A copy left inside a
-  deleted Docker container matches no fleet record.
+  daemon therefore creates both credential paths as empty owner-only files
+  before `create`, writes both values into those same files between `create`
+  and `start`, and refuses to start the Docker container unless both paths are
+  regular files. The in-place write keeps the inodes that Docker bound.
+- The daemon mounts both files read-only at
+  `/run/chatroom/fleet/credential` and `/run/chatroom/fleet/auth-token`. It
+  never passes either value through an environment variable, the image, argv or
+  a log line.
+- The container environment carries only non-secret values: the mapped backend
+  URL, the fleet image, the creation time and the credential file path.
+- The probe inside the machine reads the probe file and returns the value. The
+  daemon compares that value with the file it minted. A wrong value is a
+  rejected handshake.
+- The container daemon reads the auth file and sends the value as `sessionId`
+  to the six allowlisted machine endpoints. The backend hashes it and binds it
+  to the requested machine id.
+- Deleting a machine removes both host credential files and revokes the backend
+  credential. A copy left inside a deleted Docker container matches no active
+  credential.
 - A machine cannot start an action on any fleet record. Only a host CLI
   request, carried by the daemon, changes fleet state.
 - The Docker API is root-equivalent. Slice 1 already needs that API to create
@@ -299,7 +376,9 @@ Every failure uses the standard `❌` message and one `💡` suggestion.
 | `handshake-timeout`    | The in-machine CLI did not answer in time                 |
 | `rejected-handshake`   | The probe answered with a different or missing credential |
 | `daemon-not-running`   | The fleet channel is absent or not answering              |
-| `state-unreadable`     | The credential file or the state file cannot be used      |
+| `state-unreadable`     | A credential file or the state file cannot be used        |
+| `backend-unavailable`  | The backend is unreachable, or the URL or session is bad  |
+| `registration-timeout` | The in-machine daemon did not register in time            |
 | `protocol-error`       | A request or response line is malformed                   |
 
 A TCP Docker endpoint never prints its authority. The message names the
@@ -329,6 +408,10 @@ Run both host families. A pass on one family does not prove the other.
 pnpm --filter chatroom-cli proof:ephemeral
 ```
 
+The proof uses a temporary HOME and a CLI session for the local Convex
+development deployment, so it needs that deployment and Docker. It never
+touches the developer's login or fleet state.
+
 The macOS run passes when all of these hold:
 
 1. One `daemon start` starts one fleet daemon. No command prints a port.
@@ -347,29 +430,33 @@ The macOS run passes when all of these hold:
 The Linux run uses the same sequence on rootful Docker Engine. It is a release
 gate. It is unverified in this slice.
 
-### Mirror proof (slice 2)
+### Authentication proof (slice 3)
 
-Run this against the local Convex development deployment and Docker:
+Run this against the local Convex development deployment on
+`127.0.0.1:3210` and Docker through OrbStack:
 
 ```bash
-pnpm --filter chatroom-cli proof:ephemeral-sync
+pnpm --filter chatroom-cli proof:ephemeral-auth
 ```
 
 The proof uses a temporary HOME and an anonymous session, so it never touches
 the developer's login or fleet. It passes when all of these hold:
 
-1. `daemon start` and `machine create` mirror exactly one row with
-   `type: 'ephemeral'`, state `running`, the fleet image, a creation time and a
-   sync time.
-2. No capability, status or liveness row exists for the machine.
-3. `daemon stop` mirrors `stopped`; `daemon start` keeps the row and advances
-   the sync time.
-4. `machine delete` removes the row and writes a tombstone with
+1. `daemon start` and `machine create` return only after the in-machine daemon
+   registered. The command prints the machine id.
+2. Exactly one row exists with `type: 'ephemeral'`, the fleet image and a
+   creation time, and `getDaemonStatus` reports it online.
+3. Exactly one capability row and one online status row exist for the id.
+4. The minted token appears in no command output, container environment or
+   container config.
+5. `docker restart` keeps one row and the machine returns online.
+6. `machine delete` removes the row and writes a tombstone with
    `initiatedBy: user`.
-5. A delete with no daemon leaves an outbox file; the next `daemon start`
-   drains it and the row disappears.
-6. A delete with the backend unreachable exits 0 and prints `Mirror: pending`.
-7. No ephemeral row remains for the proof user.
+7. Replaying the deleted credential returns `NOT_AUTHENTICATED`.
+8. No ephemeral row remains for the proof user.
+
+The proof needs the local backend to be reachable from the container through
+`host.docker.internal`. A failure there is a real finding, not a flake.
 
 ## Recovery: delete everything
 
@@ -401,7 +488,7 @@ Use these steps when a proof or an experiment leaves machines behind.
    docker ps -a --filter label=dev.chatroom.fleet.managed=true
    ```
 
-5. Start the daemon once so any queued mirror delete drains, then stop it:
+5. Start the daemon once so any queued backend delete drains, then stop it:
 
    ```bash
    chatroom ephemeral daemon start
@@ -436,23 +523,27 @@ pnpm --filter chatroom-cli test:integration
 # End-to-end proof on the current host
 pnpm --filter chatroom-cli proof:ephemeral
 
-# Slice 2 mirror proof; needs the local Convex development deployment and Docker
-pnpm --filter chatroom-cli proof:ephemeral-sync
+# Slice 3 authentication proof; needs the local Convex development deployment and Docker
+pnpm --filter chatroom-cli proof:ephemeral-auth
 ```
 
-## Limits of slices 1 and 2
+## Limits of slices 1 to 3
 
 - One fleet per host.
-- No resident in-machine client, streaming, watch mode, health check,
-  auto-restart or auto-scaling.
-- No credential rotation, audit log or multi-user access control.
+- The in-container daemon is reduced. It runs no agent, workspace, file, git,
+  folder, task-inbox, local-web or outbox subsystem.
+- No credential rotation, expiry, manual reissue or management page. A
+  credential lives until the machine is deleted or its host session is revoked.
 - No `--format=json` for `ping` and `delete`. Exit codes carry the result.
 - No user-supplied image, volume, bind mount or file copy.
 - No backend-initiated delete, start, stop or shell on the host.
 - No new machine control, route, tab or filter in the webapp.
 - No export, import, project roots, repositories, backups, harness chips or
   usage for an ephemeral machine.
-- No live streaming faster than the sync beat, and no alert when a host stops
-  syncing.
-- No schema, mutation or cleanup change outside the mirror contract that slice
-  2 already added.
+- No alert when a machine goes offline or its credential is revoked.
+- No native Linux local-backend support. The mapping to `host.docker.internal`
+  is unverified on rootful Linux and must stay unclaimed there.
+- A slice 2 row that never registers has no capability row and no writer. Only
+  a host delete removes it.
+- Host loss limit: a lost host leaves a working credential until the user
+  revokes the delegating host session or the 90-day cleanup removes the row.

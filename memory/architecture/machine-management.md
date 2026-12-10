@@ -19,14 +19,14 @@ status: stable
 - A daemon that is still running but was marked offline by a stale heartbeat can re-register as a new machine after a purge completes. So a "deleted" machine can reappear until the daemon is stopped.
 - Purge runs in budgeted batches through `machineDeletion.purgeBatch`; an empty verification pass marks the tombstone `completed`. `machineDeletion.sweepMachineDeletions` (every 5 minutes) restarts dead chains, fails them after `MACHINE_PURGE_MAX_RESTARTS` (10), and prunes completed tombstones after `MACHINE_DELETION_RETENTION_MS` (7 days). Failed tombstones are kept.
 
-## Ephemeral machine mirror and machine credentials
+## Ephemeral machines and machine credentials
 
-- An ephemeral machine row has `type: 'ephemeral'`. The slice 2 host mirror
-  (`machines.writeEphemeralMachine` →
-  `services/backend/src/domain/usecase/machine/ephemeral-mirror.ts`) inserts or
-  patches the `fleet*` fields from `~/.chatroom/fleet/state.json`. It is
-  transitional: the slice 3 in-machine daemon becomes the single writer, and the
-  mirror write retires in the CLI package.
+- An ephemeral machine row has `type: 'ephemeral'`. The slice 3 in-container
+  daemon is the single writer: it registers, marks online, heartbeats and
+  reports capabilities with its machine credential. The slice 2 host mirror
+  (`machines.writeEphemeralMachine`) is removed. The host keeps only the delete
+  (`machines.deleteEphemeralMachine` →
+  `services/backend/src/domain/usecase/machine/ephemeral-mirror.ts`).
 - `chatroom_machineCredentials` is the delegated, machine-scoped principal. A host
   `cliSessions` row mints one credential per machine through
   `machines.createMachineCredential` → `mintMachineCredential`
@@ -49,29 +49,28 @@ status: stable
   ephemeral row, and either path on another user's row are refused and change
   nothing. A session that sends `fleetImage` or `fleetCreatedAt` is refused
   (`VALIDATION_ERROR`), and a credential's image length and creation clock are
-  bounded exactly like the mirror write (`isValidFleetImage`,
-  `isValidFleetCreatedAt`).
+  bounded by `isValidFleetImage` and `isValidFleetCreatedAt`.
 - Revocation is a patch (`revokedAt`, `revokedReason`), never a delete, so a repeat
   revoke is idempotent and auditable. `revokeMachineAuthority` revokes every
   credential for the machine inside the delete transaction, and
   `cliAuth.revokeSession` and `chatroomCleanup.cleanupCliSessions` both cascade to
   every credential their session minted. The machine purge removes the rows later
   through `MACHINE_SCOPED_TABLES`.
-- The mirror patch omits `alias`. A rename stays backend-owned and survives the
-  next sync.
+- `register` never writes `alias`. A rename stays backend-owned and survives a
+  re-registration.
 - Deletion reuses `startMachineDeletion` with a user tombstone and the purge
   budget. The host path does not require an offline status, because the host is the
   deletion authority and has already stopped the container. A `purging` tombstone
-  blocks a mirror write and a mint.
+  blocks a registration and a mint.
 - `getUserMachines` returns a discriminated `type` and, for an ephemeral row, a
   `fleet` projection. `listMachineConnectivity` and `listMachineLastSeen` include
   ephemeral rows, so the card reads real status and last seen; `listMachines` and
   `getMachineUsage` still omit them.
 - The 90-day cleanup has one scan: the capability `lastSeenAt` index. Register
   writes a capability row for ephemeral rows too, so the slice 2
-  `by_type_fleetSyncedAt` scan and index are gone. A transitional row written by
-  `writeEphemeralMachine` writes no capability row, so that scan cannot see it; it
-  stays until the host deletes it or the CLI retires the mirror write.
+  `by_type_fleetSyncedAt` scan and index are gone. A slice 2 row that never
+  registers has no capability row, so that scan cannot see it; it stays until the
+  host deletes it.
 
 ## Machine backup requests
 
