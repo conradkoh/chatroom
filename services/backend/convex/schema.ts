@@ -17,6 +17,7 @@ import {
   gitCloneErrorCodeValidator,
   gitCloneStatusValidator,
 } from '../src/domain/entities/git-clone-request';
+import { ephemeralFleetStateValidator, machineTypeValidator } from '../src/domain/entities/machine';
 import {
   backupErrorCodeValidator,
   inventoryEntryValidator,
@@ -1306,12 +1307,13 @@ export default defineSchema({
     // Last time the user requested a capabilities refresh for this machine (cooldown)
     lastCapabilitiesRefreshRequestedAt: v.optional(v.number()),
     /**
-     * Machine kind. Absent means 'registered'. Only the fleet mirror writes
-     * 'ephemeral', and it is never converted back. Registered rows never set it.
+     * Machine kind. Absent means 'registered' (see `normalizeMachineType`). Only
+     * the fleet mirror writes 'ephemeral', and it is never converted back.
+     * Registered rows never set it.
      */
-    type: v.optional(v.union(v.literal('registered'), v.literal('ephemeral'))),
+    type: v.optional(machineTypeValidator),
     /** Fleet mirror. Ephemeral rows only. Two card states by product decision. */
-    fleetState: v.optional(v.union(v.literal('running'), v.literal('stopped'))),
+    fleetState: v.optional(ephemeralFleetStateValidator),
     /** Fleet image reference shown on the card. */
     fleetImage: v.optional(v.string()),
     /** When the host created the machine (epoch ms). Not registeredAt. */

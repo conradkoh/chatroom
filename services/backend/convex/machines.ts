@@ -31,6 +31,11 @@ import {
   pruneHiddenFavorites,
   type ModelFilter,
 } from '../src/domain/entities/harness/model-filter';
+import {
+  ephemeralFleetStateValidator,
+  normalizeMachineType,
+  type EphemeralFleetState,
+} from '../src/domain/entities/machine';
 import { applyAgentActivityHeartbeat } from '../src/domain/usecase/agent/apply-agent-activity-heartbeat';
 import { assertAgentTargetIsActiveWorkspace } from '../src/domain/usecase/agent/assert-agent-target-in-active-workspace';
 import { assertMachineBelongsToChatroom } from '../src/domain/usecase/agent/assert-machine-belongs-to-chatroom';
@@ -344,7 +349,7 @@ export const writeEphemeralMachine = mutation({
     machineId: v.string(),
     hostname: v.string(),
     os: v.string(),
-    fleetState: v.union(v.literal('running'), v.literal('stopped')),
+    fleetState: ephemeralFleetStateValidator,
     fleetImage: v.string(),
     fleetCreatedAt: v.number(),
   },
@@ -763,6 +768,31 @@ export const listMachines = query({
 });
 
 /**
+ * Cold projection of one machine owned by the caller. The union is
+ * discriminated on `type`, so `fleet` is present exactly when the row is
+ * ephemeral and a consumer can narrow without a fallback.
+ */
+interface UserMachineBase {
+  machineId: string;
+  hostname: string;
+  alias: string | undefined;
+  os: string;
+  registeredAt: number;
+}
+
+type UserMachineProjection =
+  | (UserMachineBase & { type: 'registered' })
+  | (UserMachineBase & {
+      type: 'ephemeral';
+      fleet: {
+        state: EphemeralFleetState;
+        image: string;
+        createdAt: number;
+        syncedAt: number;
+      };
+    });
+
+/**
  * Narrow registration list for machines owned by the current user.
  * Cold read only: chatroom_machines metadata — no daemon-fed tables
  * (capabilities/status) so the subscription only invalidates on register/rename.
@@ -784,26 +814,30 @@ export const getUserMachines = query({
       .withIndex('by_userId', (q) => q.eq('userId', auth.userId))
       .collect();
 
-    return {
-      machines: machines.map((machine) => ({
+    const projections = machines.map((machine): UserMachineProjection => {
+      const base: UserMachineBase = {
         machineId: machine.machineId,
         hostname: machine.hostname,
         alias: machine.alias,
         os: machine.os,
         registeredAt: machine.registeredAt,
-        type: machine.type === 'ephemeral' ? ('ephemeral' as const) : ('registered' as const),
-        ...(machine.type === 'ephemeral'
-          ? {
-              fleet: {
-                state: machine.fleetState ?? ('stopped' as const),
-                image: machine.fleetImage ?? '',
-                createdAt: machine.fleetCreatedAt ?? machine.registeredAt,
-                syncedAt: machine.fleetSyncedAt ?? machine.registeredAt,
-              },
-            }
-          : {}),
-      })),
-    };
+      };
+      if (normalizeMachineType(machine.type) !== 'ephemeral') {
+        return { ...base, type: 'registered' };
+      }
+      return {
+        ...base,
+        type: 'ephemeral',
+        fleet: {
+          state: machine.fleetState ?? 'stopped',
+          image: machine.fleetImage ?? '',
+          createdAt: machine.fleetCreatedAt ?? machine.registeredAt,
+          syncedAt: machine.fleetSyncedAt ?? machine.registeredAt,
+        },
+      };
+    });
+
+    return { machines: projections };
   },
 });
 

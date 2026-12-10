@@ -301,12 +301,14 @@ describe('machine query projections', () => {
 
     const ephemeral = machines.find((machine) => machine.machineId === ephemeralId)!;
     expect(ephemeral.type).toBe('ephemeral');
+    // The union is discriminated: `fleet` is required once `type` is 'ephemeral'.
+    if (ephemeral.type !== 'ephemeral') throw new Error('expected an ephemeral machine');
     expect(ephemeral.fleet).toMatchObject({
       state: 'stopped',
       image: FLEET_IMAGE,
       createdAt,
     });
-    expect(ephemeral.fleet!.syncedAt).toBeGreaterThan(0);
+    expect(ephemeral.fleet.syncedAt).toBeGreaterThan(0);
   });
 
   test('daemon-oriented queries omit ephemeral rows', async () => {

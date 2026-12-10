@@ -27,9 +27,7 @@ import { MACHINE_PURGE_BUDGET } from './machine-scoped-tables';
 import { BACKEND_ERROR_CODES } from '../../../../config/errorCodes';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
-
-const EPHEMERAL_FLEET_STATES = ['running', 'stopped'] as const;
-export type EphemeralFleetState = (typeof EPHEMERAL_FLEET_STATES)[number];
+import { normalizeMachineType, type EphemeralFleetState } from '../../entities/machine';
 
 export interface EphemeralMirrorInput {
   userId: Id<'users'>;
@@ -97,12 +95,6 @@ function assertFleetCreatedAt(value: number, now: number): void {
   }
 }
 
-function assertFleetState(value: EphemeralFleetState): void {
-  if (!EPHEMERAL_FLEET_STATES.includes(value)) {
-    throw invalidMirrorInput('fleetState', 'fleetState must be running or stopped');
-  }
-}
-
 /** Validate the mirror write before any database read. Pure given its input. */
 function validateEphemeralMirrorInput(
   input: Omit<EphemeralMirrorInput, 'userId'>,
@@ -113,7 +105,6 @@ function validateEphemeralMirrorInput(
   assertLength('os', input.os, MAX_OS_LENGTH);
   assertLength('fleetImage', input.fleetImage, MAX_FLEET_IMAGE_LENGTH);
   assertFleetCreatedAt(input.fleetCreatedAt, now);
-  assertFleetState(input.fleetState);
 }
 
 function findMachineByMachineId(ctx: MutationCtx, machineId: string) {
@@ -126,7 +117,7 @@ function findMachineByMachineId(ctx: MutationCtx, machineId: string) {
 /** Owner first, then type: a caller cannot probe another user's row type. */
 function assertMirrorTarget(existing: MachineRow, userId: Id<'users'>): void {
   if (existing.userId !== userId) throw notAuthorizedForMachine();
-  if ((existing.type ?? 'registered') !== 'ephemeral') {
+  if (normalizeMachineType(existing.type) !== 'ephemeral') {
     throw machineTypeConflict('This machineId belongs to a registered machine');
   }
 }
