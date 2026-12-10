@@ -27,6 +27,13 @@ export interface FleetRuntimeMachine {
   githubTokenHostPath?: string;
 }
 
+/** One read-write host directory. The machine sees nothing else of the host filesystem. */
+export interface DirectoryMount {
+  hostPath: string;
+  target: string;
+  readOnly?: false;
+}
+
 export interface CreateContainerInput {
   image: string;
   fleetId: string;
@@ -36,6 +43,8 @@ export interface CreateContainerInput {
   authCredential: { hostPath: string; target: string };
   /** The host GitHub token file. Absent when the host has no token. */
   githubToken?: { hostPath: string; target: string };
+  /** The copied workspace, mounted read-write. Absent for a slice 2/3 machine. */
+  workspace?: DirectoryMount;
   /** Non-secret environment values. No credential value may appear here. */
   env: Record<string, string>;
 }

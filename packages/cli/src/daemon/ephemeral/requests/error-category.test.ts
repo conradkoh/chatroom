@@ -56,6 +56,15 @@ describe('categoryFor', () => {
     });
   });
 
+  it('maps a workspace failure with no failed step', () => {
+    expect(categoryFor({ cause: 'workspace-missing', activeStep: 'prepare-image' })).toEqual({
+      errorCategory: 'workspace-missing',
+    });
+    expect(categoryFor({ cause: 'workspace-copy-failed', activeStep: 'prepare-image' })).toEqual({
+      errorCategory: 'workspace-copy-failed',
+    });
+  });
+
   it('never returns a time-based category', () => {
     const causes: readonly FleetCause[] = FLEET_CAUSES;
     const steps = [
@@ -70,7 +79,11 @@ describe('categoryFor', () => {
       for (const activeStep of steps) {
         const result = categoryFor({ cause, activeStep });
         expect(TIME_CAUSES).not.toContain(result.errorCategory);
-        expect(result.failedStep).toBe(activeStep);
+        if (cause === 'workspace-missing' || cause === 'workspace-copy-failed') {
+          expect(result.failedStep).toBeUndefined();
+        } else {
+          expect(result.failedStep).toBe(activeStep);
+        }
       }
     }
   });

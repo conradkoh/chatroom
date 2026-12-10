@@ -594,8 +594,12 @@ ephemeralMachine
   .command('create')
   .description('Create an ephemeral machine and wait for its CLI handshake')
   .option('--type <type>', 'Ephemeral machine runtime type', 'docker')
+  .option(
+    '--from-dir <dir>',
+    'Copy this host directory into the machine workspace before the create'
+  )
   .option('--format <format>', 'Output format: text or json', 'text')
-  .action(async (options: { type: string; format: string }) => {
+  .action(async (options: { type: string; format: string; fromDir?: string }) => {
     const { machineCreate } = await import('./commands/ephemeral/index.js');
     await machineCreate(options);
   });

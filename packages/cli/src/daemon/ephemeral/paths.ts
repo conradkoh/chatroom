@@ -20,6 +20,8 @@ export const CREDENTIAL_MOUNT_PATH = '/run/chatroom/fleet/credential';
 export const AUTH_CREDENTIAL_MOUNT_PATH = '/run/chatroom/fleet/auth-token';
 /** Read-only path where the host GitHub token file is mounted inside a container. */
 export const GITHUB_TOKEN_MOUNT_PATH = '/run/chatroom/fleet/github-token';
+/** Read-write path where the per-chatroom copied workspace is mounted. */
+export const WORKSPACE_MOUNT_PATH = '/workspace';
 
 /**
  * Non-secret environment keys that the host injects at create.
@@ -90,6 +92,25 @@ export function authCredentialPath(credentialId: string, homeDir: string = homed
 /** `~/.chatroom/fleet/credentials/<githubTokenId>.github-token`. */
 export function githubTokenPath(githubTokenId: string, homeDir: string = homedir()): string {
   return join(credentialsDir(homeDir), `${githubTokenId}.github-token`);
+}
+
+/** `~/.chatroom/fleet/workspaces` — one copied workspace per ephemeral chatroom. */
+// fallow-ignore-next-line unused-export
+export function workspacesDir(homeDir: string = homedir()): string {
+  return join(fleetDir(homeDir), 'workspaces');
+}
+
+/** Reject a key that could escape the workspaces directory. */
+function assertWorkspaceKey(key: string): void {
+  if (!/^[A-Za-z0-9_-]+$/.test(key)) {
+    throw new Error(`Invalid workspace key: ${key}`);
+  }
+}
+
+/** `~/.chatroom/fleet/workspaces/<chatroomId>` — the machine's only workspace mount. */
+export function workspaceDirForChatroom(chatroomId: string, homeDir: string = homedir()): string {
+  assertWorkspaceKey(chatroomId);
+  return join(workspacesDir(homeDir), chatroomId);
 }
 
 /** Create the fleet directory tree with owner-only modes. */

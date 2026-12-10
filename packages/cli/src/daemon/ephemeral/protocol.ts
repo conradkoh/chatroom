@@ -38,6 +38,8 @@ export const FLEET_CAUSES = [
   'backend-unavailable',
   'registration-timeout',
   'credential-revoked',
+  'workspace-missing',
+  'workspace-copy-failed',
   'protocol-error',
 ] as const;
 export type FleetCause = (typeof FLEET_CAUSES)[number];
@@ -142,6 +144,8 @@ const emptyArgsSchema = z.strictObject({});
 const createArgsSchema = z.strictObject({
   type: z.literal('docker').optional(),
   image: z.string().min(1).optional(),
+  /** Copy this host directory into a new per-create workspace before the create. */
+  fromDir: z.string().min(1).optional(),
 });
 const machineIdArgsSchema = z.strictObject({ machineId: z.string().min(1) });
 

@@ -54,7 +54,7 @@ function toStatus(state: string): RuntimeStatus {
 
 /** Build the dockerode client options for one endpoint. */
 // fallow-ignore-next-line complexity
-function connectionOptions(endpoint: DockerEndpoint): Docker.DockerOptions {
+export function dockerConnectionOptions(endpoint: DockerEndpoint): Docker.DockerOptions {
   if (endpoint.kind === 'unix') return { socketPath: endpoint.path };
   const url = new URL(endpoint.url.replace(/^tcp:/, 'http:'));
   // The resolver rejects every other scheme. Check again here so a hand-built
@@ -92,7 +92,7 @@ function mountField(mounts: readonly { Destination?: string; Source?: string }[]
 export function createDockerodeRuntime(
   endpoint: DockerEndpoint = resolveDockerEndpoint()
 ): ContainerRuntime {
-  const docker = new Docker(connectionOptions(endpoint));
+  const docker = new Docker(dockerConnectionOptions(endpoint));
   const mountSources = new Map<string, string[]>();
 
   function map(error: unknown): never {
@@ -144,6 +144,15 @@ export function createDockerodeRuntime(
         ReadOnly: true,
       });
     }
+    const fileSources = mounts.map((mount) => mount.Source);
+    if (input.workspace !== undefined) {
+      mounts.push({
+        Type: 'bind',
+        Source: input.workspace.hostPath,
+        Target: input.workspace.target,
+        ReadOnly: false,
+      });
+    }
 
     const options: ContainerCreateOptions = {
       Image: input.image,
@@ -158,10 +167,9 @@ export function createDockerodeRuntime(
     };
     try {
       const container = await docker.createContainer(options);
-      mountSources.set(
-        container.id,
-        mounts.map((mount) => mount.Source)
-      );
+      // Only the read-only files are checked before start. The workspace bind
+      // source is a directory the copy has already created.
+      mountSources.set(container.id, fileSources);
       return { id: container.id };
     } catch (error) {
       map(error);

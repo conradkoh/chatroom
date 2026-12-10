@@ -18,6 +18,7 @@ import { daemonSessionToLayers } from './daemon-layers.js';
 import { asConvexSessionId } from './daemon-types.js';
 import type { DaemonSessionInit, SessionId } from './daemon-types.js';
 import { formatTimestamp } from './daemon-utils.js';
+import { createDockerAvailabilityProbe } from './docker-availability.js';
 import { api } from '../../api.js';
 import { DaemonEventBus } from './events/event-bus.js';
 import { registerEventListenersEffect } from './events/register-listeners.js';
@@ -317,16 +318,18 @@ const registerMachineEffect = (
   config: MachineConfig
 ): Effect.Effect<void, never, never> =>
   Effect.catch(
-    Effect.tryPromise(() =>
-      client.mutation(api.machines.register, {
+    Effect.tryPromise(async () => {
+      const dockerAvailable = await createDockerAvailabilityProbe().check();
+      return await client.mutation(api.machines.register, {
         sessionId: asConvexSessionId(sessionId),
         machineId: config.machineId,
         hostname: config.hostname,
         os: config.os,
         availableHarnesses: config.availableHarnesses,
         harnessVersions: config.harnessVersions,
-      })
-    ),
+        ...(dockerAvailable === undefined ? {} : { dockerAvailable }),
+      });
+    }),
     (error) =>
       Effect.sync(() => {
         console.warn(`⚠️  Machine registration update failed: ${getErrorMessage(error)}`);

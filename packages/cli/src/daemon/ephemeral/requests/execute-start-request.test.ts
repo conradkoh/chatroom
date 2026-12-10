@@ -37,6 +37,8 @@ class RecordingClient implements StartRequestClient {
   async complete(input: Parameters<StartRequestClient['complete']>[0]): Promise<void> {
     this.completes.push(input);
   }
+
+  async markWorkspaceCopied(): Promise<void> {}
 }
 
 class FakeCredentials implements MachineCredentialClient {

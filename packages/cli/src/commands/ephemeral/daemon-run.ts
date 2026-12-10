@@ -21,6 +21,8 @@ import { createConvexMachineCredentialClient } from '../../daemon/ephemeral/auth
 import type { CreateDeps, DaemonDeps } from '../../daemon/ephemeral/deps.js';
 import { fleetImageRef } from '../../daemon/ephemeral/image.js';
 import { pidPath } from '../../daemon/ephemeral/paths.js';
+import { createConvexDeleteRequestClient } from '../../daemon/ephemeral/requests/delete-request-client.js';
+import { executeDeleteRequest } from '../../daemon/ephemeral/requests/execute-delete-request.js';
 import { executeStartRequest } from '../../daemon/ephemeral/requests/execute-start-request.js';
 import { createHostRequestPoller } from '../../daemon/ephemeral/requests/host-request-poller.js';
 import { createConvexStartRequestClient } from '../../daemon/ephemeral/requests/start-request-client.js';
@@ -32,6 +34,7 @@ import { daemonSyncPort } from '../../daemon/ephemeral/sync/sync-port.js';
 import { createFleetSync } from '../../daemon/ephemeral/sync/sync-service.js';
 import { getSessionId } from '../../infrastructure/auth/storage.js';
 import { getConvexClient, getConvexUrl } from '../../infrastructure/convex/client.js';
+import { loadMachineConfig } from '../../infrastructure/machine/index.js';
 import { getVersion } from '../../version.js';
 
 export async function fleetDaemonRun(): Promise<void> {
@@ -83,16 +86,32 @@ export async function fleetDaemonRun(): Promise<void> {
     getClient: getConvexClient,
   });
   const createDeps: CreateDeps = { ...deps, credentialClient, registrationProbe };
+  const fleetId = await ensureFleetId(deps.homeDir);
+  const machineConfig = await loadMachineConfig().catch(() => null);
+  const deleteRequestClient = createConvexDeleteRequestClient({
+    getSessionId,
+    getClient: getConvexClient,
+    hostId: fleetId,
+  });
   const poller = createHostRequestPoller({
     client: startRequestClient,
-    hostId: await ensureFleetId(deps.homeDir),
+    hostId: fleetId,
     hostName: hostname(),
+    // A host with no registered machine advertises nothing, so eligibility
+    // cannot bind a workspace to it.
+    servedMachineId: machineConfig?.machineId ?? null,
+    deletes: {
+      client: deleteRequestClient,
+      execute: (claimed) =>
+        executeDeleteRequest({ claimed, deps: createDeps, client: deleteRequestClient, warn }),
+    },
     execute: (request) =>
       executeStartRequest({
         requestId: request.requestId,
         deps: createDeps,
         client: startRequestClient,
         image: fleetImageRef(getVersion()),
+        ...(request.setup === undefined ? {} : { setup: request.setup }),
         warn,
       }),
     now: () => Date.now(),

@@ -29,6 +29,8 @@ class FakeClient implements StartRequestClient {
   async reportStep(): Promise<void> {}
 
   async complete(): Promise<void> {}
+
+  async markWorkspaceCopied(): Promise<void> {}
 }
 
 function deferred(): { promise: Promise<void>; resolve: () => void } {

@@ -47,6 +47,7 @@ import {
   CONTAINER_ENV,
   CREDENTIAL_MOUNT_PATH,
   GITHUB_TOKEN_MOUNT_PATH,
+  WORKSPACE_MOUNT_PATH,
 } from '../paths.js';
 import { parseProbeResponse } from '../probe/probe-protocol.js';
 import { shortIdOf } from '../protocol.js';
@@ -56,6 +57,7 @@ import { FleetCauseError } from '../runtime/errors.js';
 import type { ContainerRuntime } from '../runtime/runtime-port.js';
 import { ensureFleetId, updateFleetState } from '../state/state-store.js';
 import type { MachineRecord } from '../state/state-store.js';
+import { copyWorkspace, detectGitAvailable } from '../workspace/workspace-copy.js';
 
 const DEFAULT_HANDSHAKE_TIMEOUT_MS = 15_000;
 const DEFAULT_POLL_INTERVAL_MS = 250;
@@ -70,6 +72,7 @@ const TRANSIENT_PROBE_ERRORS: ReadonlySet<string> = new Set(['credential-unreada
 /** The milestones a create reports to an optional progress consumer. */
 export type CreateMilestone =
   | 'credentials-preparing'
+  | 'workspace-copied'
   | 'image-ready'
   | 'container-created'
   | 'credentials-delivered'
@@ -90,6 +93,14 @@ export interface CreateMachineOptions {
   now?: () => number;
   /** Override the host backend URL. Defaults to `getConvexUrl()`. */
   convexUrl?: string;
+  /** Copy this host directory into `targetDir` before any Docker work. */
+  fromDir?: { sourceDir: string; targetDir: string };
+  /** Container path for the copied workspace. Defaults to `/workspace`. */
+  workspaceTarget?: string;
+  /** The ephemeral chatroom that owns the copied workspace, for delete cleanup. */
+  ephemeralChatroomId?: string;
+  /** Override the git probe. Defaults to probing `git --version`. */
+  gitAvailable?: boolean;
   /** Report one create milestone. A throw is a warning; it never fails a create. */
   onProgress?: (milestone: CreateMilestone, detail?: CreateProgressDetail) => Promise<void> | void;
 }
@@ -189,7 +200,12 @@ async function waitForHandshake(
   machineId: string,
   credential: string,
   warnings: string[],
-  options: Required<Omit<CreateMachineOptions, 'onProgress'>>
+  options: {
+    handshakeTimeoutMs: number;
+    pollIntervalMs: number;
+    now: () => number;
+    sleep: (ms: number) => Promise<void>;
+  }
 ): Promise<void> {
   const deadline = options.now() + options.handshakeTimeoutMs;
 
@@ -255,16 +271,32 @@ export async function createMachine(
   input: { image: string; type: 'docker' },
   overrides: CreateMachineOptions = {}
 ): Promise<CreateView> {
-  const options: Required<Omit<CreateMachineOptions, 'onProgress'>> = {
+  const options = {
     handshakeTimeoutMs: overrides.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS,
     registrationTimeoutMs: overrides.registrationTimeoutMs ?? REGISTRATION_TIMEOUT_MS,
     pollIntervalMs: overrides.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS,
-    sleep: overrides.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+    sleep: overrides.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms))),
     now: overrides.now ?? (() => Date.now()),
     convexUrl: overrides.convexUrl ?? deps.convexUrl ?? getConvexUrl(),
   };
+  const workspaceTarget = overrides.workspaceTarget ?? WORKSPACE_MOUNT_PATH;
 
   await reportProgress(overrides.onProgress, deps.warn, 'credentials-preparing');
+
+  if (overrides.fromDir !== undefined) {
+    const gitAvailable = overrides.gitAvailable ?? (await detectGitAvailable());
+    const copied = await copyWorkspace({
+      sourceDir: overrides.fromDir.sourceDir,
+      targetDir: overrides.fromDir.targetDir,
+      gitAvailable,
+    });
+    if (!copied.ok) {
+      throw new FleetCauseError(copied.cause, copied.detail, [
+        'Check the parent workspace on this host, then retry the create.',
+      ]);
+    }
+    await reportProgress(overrides.onProgress, deps.warn, 'workspace-copied');
+  }
 
   if (!(await deps.runtime.imageExists(input.image))) {
     throw new FleetCauseError('image-missing', `The fleet image is not present: ${input.image}`, [
@@ -317,6 +349,14 @@ export async function createMachine(
       ...(githubHostPath === undefined
         ? {}
         : { githubToken: { hostPath: githubHostPath, target: GITHUB_TOKEN_MOUNT_PATH } }),
+      ...(overrides.fromDir === undefined
+        ? {}
+        : {
+            workspace: {
+              hostPath: overrides.fromDir.targetDir,
+              target: workspaceTarget,
+            },
+          }),
       env: {
         [CONTAINER_ENV.convexUrl]: containerUrl,
         [CONTAINER_ENV.image]: input.image,
@@ -423,6 +463,9 @@ export async function createMachine(
     credentialId: probeCredentialId,
     authCredentialId,
     ...(githubToken.token === null ? {} : { githubTokenId }),
+    ...(overrides.ephemeralChatroomId === undefined
+      ? {}
+      : { ephemeralChatroomId: overrides.ephemeralChatroomId }),
   };
 
   try {

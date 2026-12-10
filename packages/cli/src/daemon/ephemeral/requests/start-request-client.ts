@@ -13,11 +13,20 @@ import type {
 import type { ConvexHttpClient } from 'convex/browser';
 import type { SessionId } from 'convex-helpers/server/sessions';
 
+import { createSessionCaller, optionalSession } from './session-call.js';
 import { api } from '../../../api.js';
 import type { Id } from '../../../api.js';
 
 /** The request id the backend returns at accept time. */
 export type EphemeralStartRequestId = Id<'chatroom_ephemeralStartRequests'>;
+
+/** The ephemeral chatroom facts a claimed request needs for its workspace copy. */
+export interface ClaimedStartSetup {
+  chatroomId: string;
+  parentChatroomId: string;
+  sourceMachineId: string;
+  sourceWorkingDir: string;
+}
 
 /** The minimal claim the host needs to run one create. */
 export interface ClaimedStartRequest {
@@ -25,10 +34,16 @@ export interface ClaimedStartRequest {
   attemptCount: number;
   machineId?: string;
   runDeadline?: number;
+  /** Present only when the request belongs to an ephemeral chatroom setup. */
+  setup?: ClaimedStartSetup;
 }
 
 export interface StartRequestClient {
-  claimNext(input: { hostId: string; hostName: string }): Promise<ClaimedStartRequest | null>;
+  claimNext(input: {
+    hostId: string;
+    hostName: string;
+    servedMachineId?: string | null;
+  }): Promise<ClaimedStartRequest | null>;
   renew(requestId: EphemeralStartRequestId): Promise<void>;
   reportStep(input: {
     requestId: EphemeralStartRequestId;
@@ -39,9 +54,15 @@ export interface StartRequestClient {
   complete(
     input: { requestId: EphemeralStartRequestId } & (
       | { status: 'ready'; machineId: string }
-      | { status: 'failed'; errorCategory: EphemeralStartError; failedStep: EphemeralStartStepId }
+      | {
+          status: 'failed';
+          errorCategory: EphemeralStartError;
+          failedStep?: EphemeralStartStepId;
+        }
     )
   ): Promise<void>;
+  /** Report that the setup's workspace copy finished. */
+  markWorkspaceCopied(input: { chatroomId: string; machineId?: string }): Promise<void>;
 }
 
 export interface ConvexStartRequestClientDeps {
@@ -53,26 +74,17 @@ export interface ConvexStartRequestClientDeps {
 export function createConvexStartRequestClient(
   deps: ConvexStartRequestClientDeps
 ): StartRequestClient {
-  async function withSession(): Promise<{
-    client: ConvexHttpClient;
-    sessionId: SessionId;
-  }> {
-    const sessionId = await deps.getSessionId();
-    if (sessionId === null) {
-      throw new Error('No stored CLI session for the backend.');
-    }
-    return { client: await deps.getClient(), sessionId };
-  }
+  const withSession = createSessionCaller(deps);
 
   return {
     async claimNext(input) {
-      const sessionId = await deps.getSessionId();
-      if (sessionId === null) return null;
-      const client = await deps.getClient();
-      return await client.mutation(api.ephemeralStarts.claimNext, {
-        sessionId,
+      const session = await optionalSession(deps);
+      if (session === null) return null;
+      return await session.client.mutation(api.ephemeralStarts.claimNext, {
+        sessionId: session.sessionId,
         hostId: input.hostId,
         hostName: input.hostName,
+        ...(input.servedMachineId === undefined ? {} : { servedMachineId: input.servedMachineId }),
       });
     },
     async renew(requestId) {
@@ -105,7 +117,15 @@ export function createConvexStartRequestClient(
         requestId: input.requestId,
         status: 'failed',
         errorCategory: input.errorCategory,
-        failedStep: input.failedStep,
+        ...(input.failedStep === undefined ? {} : { failedStep: input.failedStep }),
+      });
+    },
+    async markWorkspaceCopied(input) {
+      const { client, sessionId } = await withSession();
+      await client.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
+        sessionId,
+        chatroomId: input.chatroomId as never,
+        ...(input.machineId === undefined ? {} : { machineId: input.machineId }),
       });
     },
   };

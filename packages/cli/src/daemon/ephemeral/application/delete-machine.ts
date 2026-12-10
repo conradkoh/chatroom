@@ -26,6 +26,7 @@ import { FleetCauseError } from '../runtime/errors.js';
 import { isFleetMachine } from '../runtime/runtime-port.js';
 import { readFleetState, updateFleetState } from '../state/state-store.js';
 import { enqueueRecordDelete } from '../sync/enqueue-delete.js';
+import { removeWorkspaceDir } from '../workspace/workspace-copy.js';
 
 /** Remove one host credential file only when it lives under the fleet credentials directory. */
 async function revokeMountedCredential(
@@ -88,6 +89,12 @@ export async function deleteMachine(
       delete next.machines[runtimeId];
       return next;
     }, deps.homeDir);
+  }
+
+  // A chatroom-owned machine also owns its copied workspace. Remove it with
+  // the machine, including when the container was already gone.
+  if (record?.ephemeralChatroomId !== undefined) {
+    await removeWorkspaceDir(record.ephemeralChatroomId, deps.homeDir);
   }
 
   // A host delete is terminal. Queue it after the local record is gone, on the

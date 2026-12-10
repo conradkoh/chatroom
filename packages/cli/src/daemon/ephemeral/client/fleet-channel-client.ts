@@ -33,7 +33,7 @@ import { FleetCauseError } from '../runtime/errors.js';
 
 export interface FleetChannelClient {
   status(): Promise<DaemonStatusView>;
-  create(input: { type: 'docker'; image: string }): Promise<CreateView>;
+  create(input: { type: 'docker'; image: string; fromDir?: string }): Promise<CreateView>;
   list(): Promise<FleetMachineView[]>;
   ping(input: { machineId: string }): Promise<PingView>;
   delete(input: { machineId: string }): Promise<DeleteView>;

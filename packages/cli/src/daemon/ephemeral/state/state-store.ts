@@ -36,6 +36,11 @@ export interface MachineRecord {
   authCredentialId?: string;
   /** Name of the host GitHub token file. Absent when the host had no token. */
   githubTokenId?: string;
+  /**
+   * The ephemeral chatroom whose copied workspace this machine mounts. Delete
+   * removes `~/.chatroom/fleet/workspaces/<id>` with the machine.
+   */
+  ephemeralChatroomId?: string;
 }
 
 export interface FleetState {
@@ -82,6 +87,10 @@ function parseRecord(raw: unknown): MachineRecord | null {
     typeof raw.githubTokenId === 'string' && /^[A-Za-z0-9_-]+$/.test(raw.githubTokenId)
       ? raw.githubTokenId
       : undefined;
+  const ephemeralChatroomId =
+    typeof raw.ephemeralChatroomId === 'string' && /^[A-Za-z0-9_-]+$/.test(raw.ephemeralChatroomId)
+      ? raw.ephemeralChatroomId
+      : undefined;
   return {
     id: raw.id,
     type: 'docker',
@@ -92,6 +101,7 @@ function parseRecord(raw: unknown): MachineRecord | null {
     credentialId: raw.credentialId,
     ...(authCredentialId === undefined ? {} : { authCredentialId }),
     ...(githubTokenId === undefined ? {} : { githubTokenId }),
+    ...(ephemeralChatroomId === undefined ? {} : { ephemeralChatroomId }),
   };
 }
 

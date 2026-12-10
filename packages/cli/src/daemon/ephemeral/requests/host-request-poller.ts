@@ -7,6 +7,7 @@
  * inbound backend call.
  */
 
+import type { ClaimedDelete, DeleteRequestClient } from './delete-request-client.js';
 import type { ClaimedStartRequest, StartRequestClient } from './start-request-client.js';
 
 const DEFAULT_POLL_INTERVAL_MS = 5_000;
@@ -25,7 +26,14 @@ export interface HostRequestPollerArgs {
   client: StartRequestClient;
   hostId: string;
   hostName: string;
+  /** The registered machine this fleet host runs beside. `null` clears presence. */
+  servedMachineId?: string | null;
   execute: (request: ClaimedStartRequest) => Promise<void>;
+  /** Host-pulled chatroom deletes. A delete is served before a start. */
+  deletes?: {
+    client: DeleteRequestClient;
+    execute: (claimed: ClaimedDelete) => Promise<void>;
+  };
   pollIntervalMs?: number;
   leaseRenewMs?: number;
   now: () => number;
@@ -86,10 +94,37 @@ export function createHostRequestPoller(args: HostRequestPollerArgs): HostReques
     }
   }
 
+  /** Serve one delete before one start, so a user waiting on a delete is not queued behind a create. */
+  // fallow-ignore-next-line complexity
+  async function claimDelete(): Promise<boolean> {
+    if (args.deletes === undefined) return false;
+    let claimed: ClaimedDelete | null;
+    try {
+      claimed = await args.deletes.client.claimNext({ hostId: args.hostId });
+    } catch (error) {
+      args.warn(`Could not poll for a delete request: ${(error as Error).message}`);
+      return true;
+    }
+    if (claimed === null) return false;
+    try {
+      await args.deletes.execute(claimed);
+    } catch (error) {
+      args.warn(`Delete request ${claimed.chatroomId} did not finish: ${(error as Error).message}`);
+    }
+    return true;
+  }
+
+  // fallow-ignore-next-line complexity
   async function claimAndRun(): Promise<void> {
+    if (await claimDelete()) return;
+
     let claimed: ClaimedStartRequest | null;
     try {
-      claimed = await args.client.claimNext({ hostId: args.hostId, hostName: args.hostName });
+      claimed = await args.client.claimNext({
+        hostId: args.hostId,
+        hostName: args.hostName,
+        ...(args.servedMachineId === undefined ? {} : { servedMachineId: args.servedMachineId }),
+      });
     } catch (error) {
       args.warn(`Could not poll for a start request: ${(error as Error).message}`);
       return;

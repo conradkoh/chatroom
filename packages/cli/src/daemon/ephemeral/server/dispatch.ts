@@ -6,6 +6,8 @@
  * `protocol-error`; nothing throws out of the dispatcher.
  */
 
+import { randomUUID } from 'node:crypto';
+
 import { getVersion } from '../../../version.js';
 import { createMachine } from '../application/create-machine.js';
 import { stopAllAndMarkStopped } from '../application/daemon-lifecycle.js';
@@ -14,7 +16,7 @@ import { listFleetMachines } from '../application/list-machines.js';
 import { pingMachine } from '../application/ping-machine.js';
 import type { DaemonDeps } from '../deps.js';
 import { fleetImageRef } from '../image.js';
-import { socketPath, fleetDir } from '../paths.js';
+import { WORKSPACE_MOUNT_PATH, socketPath, fleetDir, workspaceDirForChatroom } from '../paths.js';
 import type { DaemonStatusView, FleetOpArgs, FleetRequest, FleetResponse } from '../protocol.js';
 import { FleetProtocolError, PROTOCOL_VERSION } from '../protocol.js';
 import { FleetCauseError } from '../runtime/errors.js';
@@ -46,12 +48,23 @@ function createFromArgs(
       ]
     );
   }
+  const workspaceKey = args.fromDir === undefined ? undefined : randomUUID();
   return createMachine(
     { ...deps, credentialClient, registrationProbe },
     {
       image: args.image ?? fleetImageRef(getVersion()),
       type: args.type ?? 'docker',
-    }
+    },
+    workspaceKey === undefined || args.fromDir === undefined
+      ? {}
+      : {
+          fromDir: {
+            sourceDir: args.fromDir,
+            targetDir: workspaceDirForChatroom(workspaceKey, deps.homeDir),
+          },
+          workspaceTarget: WORKSPACE_MOUNT_PATH,
+          ephemeralChatroomId: workspaceKey,
+        }
   );
 }
 

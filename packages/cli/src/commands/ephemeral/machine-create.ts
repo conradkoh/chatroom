@@ -11,12 +11,20 @@ import { connectFleet } from '../../daemon/ephemeral/client/fleet-channel-client
 import { fleetImageRef } from '../../daemon/ephemeral/image.js';
 import { getVersion } from '../../version.js';
 
-export async function machineCreate(options: { type: string; format: string }): Promise<void> {
+export async function machineCreate(options: {
+  type: string;
+  format: string;
+  fromDir?: string;
+}): Promise<void> {
   try {
     const type = parseType(options.type);
     const format = parseFormat(options.format);
     const client = await connectFleet({ requireRunning: true });
-    const view = await client.create({ type, image: fleetImageRef(getVersion()) });
+    const view = await client.create({
+      type,
+      image: fleetImageRef(getVersion()),
+      ...(options.fromDir === undefined ? {} : { fromDir: options.fromDir }),
+    });
     renderCreate(view, format);
   } catch (error) {
     failWithCause(error);

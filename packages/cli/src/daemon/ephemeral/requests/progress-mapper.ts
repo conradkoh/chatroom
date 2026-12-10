@@ -26,6 +26,9 @@ const FIXED_TRANSITIONS: Record<
   readonly StepTransition[]
 > = {
   'credentials-preparing': [],
+  // The copy runs before the six machine steps; the executor writes the setup
+  // row directly, so this milestone has no step transition.
+  'workspace-copied': [],
   'image-ready': [
     { step: 'prepare-image', state: 'succeeded' },
     { step: 'deliver-credentials', state: 'running' },

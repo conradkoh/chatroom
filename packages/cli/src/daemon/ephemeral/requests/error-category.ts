@@ -16,7 +16,8 @@ import type { FleetCause } from '../protocol.js';
 
 export interface StartCategory {
   errorCategory: EphemeralStartError;
-  failedStep: EphemeralStartStepId;
+  /** Absent for the two workspace categories, which have no machine step. */
+  failedStep?: EphemeralStartStepId;
 }
 
 /** The default category for a failure that reports no specific cause. */
@@ -58,10 +59,15 @@ function backendCategory(step: EphemeralStartStepId, cause: FleetCause): Ephemer
 }
 
 /** Map one fleet cause and the step that was active to the terminal category. */
+// fallow-ignore-next-line complexity
 export function categoryFor(input: {
   cause: FleetCause;
   activeStep: EphemeralStartStepId;
 }): StartCategory {
+  // The copy runs before the six steps, so its categories name no step.
+  if (input.cause === 'workspace-missing' || input.cause === 'workspace-copy-failed') {
+    return { errorCategory: input.cause };
+  }
   const failedStep = input.activeStep;
   if (input.cause === 'backend-unavailable' || input.cause === 'state-unreadable') {
     return { errorCategory: backendCategory(failedStep, input.cause), failedStep };
