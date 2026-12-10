@@ -1,12 +1,12 @@
 // fallow-ignore-file code-duplication
 /**
- * End-to-end proof for the ephemeral container fleet.
+ * End-to-end proof for the ephemeral machine fleet.
  *
  * Run: pnpm --filter chatroom-cli proof:ephemeral
  *
  * This is the primary slice gate. It runs the built CLI as real subprocesses
  * and exercises the real `AF_UNIX` channel, the real Docker exec leg and real
- * containers. It asserts the PRD experiment success condition:
+ * machines. It asserts the PRD experiment success condition:
  *
  * - two parallel creates, both confirmed by a handshake;
  * - JSON list contains both ids exactly once;
@@ -137,15 +137,15 @@ function fleetContainerIds(): string[] {
   return ids.length === 0 ? [] : ids.split('\n');
 }
 
-function readState(): { containers: Record<string, { id: string; credentialId: string }> } {
+function readState(): { machines: Record<string, { id: string; credentialId: string }> } {
   const raw = readFileSync(fleetStatePath, 'utf8');
-  return JSON.parse(raw) as { containers: Record<string, { id: string; credentialId: string }> };
+  return JSON.parse(raw) as { machines: Record<string, { id: string; credentialId: string }> };
 }
 
 function credentialFiles(): { id: string; path: string; value: string }[] {
   const state = readState();
   const result: { id: string; path: string; value: string }[] = [];
-  for (const record of Object.values(state.containers)) {
+  for (const record of Object.values(state.machines)) {
     const path = join(credentialsDir, `${record.credentialId}.token`);
     assert(existsSync(path), `credential file is missing for ${record.id}`);
     assert(statSync(path).isFile(), `credential path is not a regular file for ${record.id}`);
@@ -165,18 +165,21 @@ function captureCredentials(): void {
 }
 
 function createOne(): string {
-  const result = must(run(['ephemeral', 'container', 'create', '--format=json']), 'create');
-  const parsed = parseJson(result.stdout, 'create') as { id?: string; state?: string };
-  assert(typeof parsed.id === 'string' && parsed.id.length > 0, 'create printed an id');
+  const result = must(run(['ephemeral', 'machine', 'create', '--format=json']), 'create');
+  const parsed = parseJson(result.stdout, 'create') as { machineId?: string; state?: string };
+  assert(
+    typeof parsed.machineId === 'string' && parsed.machineId.length > 0,
+    'create printed a machineId'
+  );
   assert(parsed.state === 'running', 'create printed state running');
-  return parsed.id;
+  return parsed.machineId;
 }
 
-function listJson(): { id: string; state: string }[] {
-  const result = must(run(['ephemeral', 'container', 'list', '--format=json']), 'list');
+function listJson(): { machineId: string; state: string }[] {
+  const result = must(run(['ephemeral', 'machine', 'list', '--format=json']), 'list');
   const parsed = parseJson(result.stdout, 'list');
   assert(Array.isArray(parsed), 'list printed a JSON array');
-  return parsed as { id: string; state: string }[];
+  return parsed as { machineId: string; state: string }[];
 }
 
 function pidAlive(pid: number): boolean {
@@ -217,6 +220,21 @@ async function main(): Promise<void> {
   const legacyBefore = legacyCount();
   ensureImageAndBuild();
 
+  // The rename leaves no container command and no --container-id option.
+  const containerGroup = run(['ephemeral', 'container', 'list']);
+  assert(containerGroup.status !== 0, 'ephemeral container is not a registered command');
+  assert(
+    `${containerGroup.stdout}${containerGroup.stderr}`.includes('unknown command'),
+    'the container group reports an unknown command'
+  );
+  const containerOption = run(['ephemeral', 'machine', 'list', '--container-id', 'x']);
+  assert(containerOption.status !== 0, '--container-id is rejected');
+  assert(
+    `${containerOption.stdout}${containerOption.stderr}`.includes('unknown option'),
+    '--container-id reports an unknown option'
+  );
+  console.log('✅ the container command group and --container-id are absent');
+
   // A stopped daemon is the only sane starting point.
   run(['ephemeral', 'daemon', 'stop']);
   const started = must(run(['ephemeral', 'daemon', 'start']), 'daemon start');
@@ -227,25 +245,30 @@ async function main(): Promise<void> {
   assert(status.stdout.includes('is running'), 'status reports running');
   assert(status.stdout.includes('fleet.sock'), 'status prints the channel path');
   assert(status.stdout.includes('PID:'), 'status prints the PID');
-  assert(status.stdout.includes('Containers: 0'), 'status prints the container count');
+  assert(status.stdout.includes('Machines: 0'), 'status prints the machine count');
   console.log('✅ daemon start, second start and status');
 
   const parallel = await Promise.all([
-    runAsync(['ephemeral', 'container', 'create', '--format=json']),
-    runAsync(['ephemeral', 'container', 'create', '--format=json']),
+    runAsync(['ephemeral', 'machine', 'create', '--format=json']),
+    runAsync(['ephemeral', 'machine', 'create', '--format=json']),
   ]);
   const ids = parallel.map((result, index) => {
     must(result, `parallel create ${index + 1}`);
-    const parsed = parseJson(result.stdout, `parallel create ${index + 1}`) as { id?: string };
-    assert(typeof parsed.id === 'string' && parsed.id.length > 0, 'parallel create printed an id');
-    return parsed.id;
+    const parsed = parseJson(result.stdout, `parallel create ${index + 1}`) as {
+      machineId?: string;
+    };
+    assert(
+      typeof parsed.machineId === 'string' && parsed.machineId.length > 0,
+      'parallel create printed a machineId'
+    );
+    return parsed.machineId;
   });
-  assert(ids[0] !== ids[1], 'two parallel creates produced two different ids');
+  assert(ids[0] !== ids[1], 'two parallel creates produced two different machine ids');
   console.log(`✅ two parallel creates: ${ids.join(', ')}`);
 
   const listed = listJson();
   for (const id of ids) {
-    const matches = listed.filter((view) => view.id === id);
+    const matches = listed.filter((view) => view.machineId === id);
     assert(matches.length === 1, `list contains ${id} exactly once`);
     assert(matches[0]?.state === 'running', `${id} is running in list`);
   }
@@ -253,12 +276,12 @@ async function main(): Promise<void> {
 
   captureCredentials();
   const credentials = credentialFiles();
-  assert(credentials.length === 2, 'two credential files exist while both containers run');
+  assert(credentials.length === 2, 'two credential files exist while both machines run');
   console.log('✅ two credential files are regular files with mode 0600');
 
   const versions: string[] = [];
   for (const id of ids) {
-    const ping = must(run(['ephemeral', 'container', 'ping', '--container-id', id]), `ping ${id}`);
+    const ping = must(run(['ephemeral', 'machine', 'ping', '--machine-id', id]), `ping ${id}`);
     const match = /Version: (.+)/.exec(ping.stdout);
     assert(match !== null, `ping ${id} printed a version`);
     assert(/Round trip: \d+ ms/.test(ping.stdout), `ping ${id} printed a round trip`);
@@ -267,9 +290,9 @@ async function main(): Promise<void> {
   console.log(`✅ ping returned a version on both: ${versions.join(', ')}`);
 
   for (const id of ids)
-    must(run(['ephemeral', 'container', 'delete', '--container-id', id]), `delete ${id}`);
-  assert(listJson().length === 0, 'list is empty after deleting both containers');
-  assert(fleetContainerIds().length === 0, 'no fleet container remains after delete');
+    must(run(['ephemeral', 'machine', 'delete', '--machine-id', id]), `delete ${id}`);
+  assert(listJson().length === 0, 'list is empty after deleting both machines');
+  assert(fleetContainerIds().length === 0, 'no fleet Docker container remains after delete');
   console.log('✅ delete leaves an empty fleet');
 
   // Stop then start: leftovers report as stopped and still delete.
@@ -277,13 +300,13 @@ async function main(): Promise<void> {
   captureCredentials();
   must(run(['ephemeral', 'daemon', 'stop']), 'daemon stop');
   const stoppedList = listJson();
-  const stoppedView = stoppedList.find((view) => view.id === stoppedId);
-  assert(stoppedView?.state === 'stopped', 'a stopped fleet reports its container as stopped');
+  const stoppedView = stoppedList.find((view) => view.machineId === stoppedId);
+  assert(stoppedView?.state === 'stopped', 'a stopped fleet reports its machine as stopped');
   must(run(['ephemeral', 'daemon', 'start']), 'daemon start after stop');
-  const restartedView = listJson().find((view) => view.id === stoppedId);
-  assert(restartedView?.state === 'stopped', 'a restarted daemon keeps the container stopped');
-  must(run(['ephemeral', 'container', 'delete', '--container-id', stoppedId]), 'delete stopped');
-  console.log('✅ daemon stop/start shows a stopped container that still deletes');
+  const restartedView = listJson().find((view) => view.machineId === stoppedId);
+  assert(restartedView?.state === 'stopped', 'a restarted daemon keeps the machine stopped');
+  must(run(['ephemeral', 'machine', 'delete', '--machine-id', stoppedId]), 'delete stopped');
+  console.log('✅ daemon stop/start shows a stopped machine that still deletes');
 
   // Hard kill then start: leftovers report as orphaned and still delete.
   const orphanId = createOne();
@@ -293,12 +316,15 @@ async function main(): Promise<void> {
   process.kill(daemonPid, 'SIGKILL');
   await waitForExit(daemonPid, 5000);
   must(run(['ephemeral', 'daemon', 'start']), 'daemon start after a hard kill');
-  const orphanView = listJson().find((view) => view.id === orphanId);
-  assert(orphanView?.state === 'orphaned', 'a hard kill leaves the container orphaned');
-  must(run(['ephemeral', 'container', 'delete', '--container-id', orphanId]), 'delete orphan');
+  const orphanView = listJson().find((view) => view.machineId === orphanId);
+  assert(orphanView?.state === 'orphaned', 'a hard kill leaves the machine orphaned');
+  must(run(['ephemeral', 'machine', 'delete', '--machine-id', orphanId]), 'delete orphan');
   assert(listJson().length === 0, 'list is empty after deleting the orphan');
-  assert(fleetContainerIds().length === 0, 'no fleet container remains after deleting the orphan');
-  console.log('✅ hard kill/start shows an orphaned container that still deletes');
+  assert(
+    fleetContainerIds().length === 0,
+    'no fleet Docker container remains after deleting the orphan'
+  );
+  console.log('✅ hard kill/start shows an orphaned machine that still deletes');
 
   must(run(['ephemeral', 'daemon', 'stop']), 'final daemon stop');
 
@@ -307,7 +333,7 @@ async function main(): Promise<void> {
   assert(absentStatus.stdout.includes('not running'), 'status reports not running');
   const requiredStatus = run(['ephemeral', 'daemon', 'status', '--require-running']);
   assert(requiredStatus.status === 1, 'status --require-running exits 1 when absent');
-  const createWithoutDaemon = run(['ephemeral', 'container', 'create']);
+  const createWithoutDaemon = run(['ephemeral', 'machine', 'create']);
   assert(createWithoutDaemon.status === 1, 'create exits 1 when the daemon is absent');
   assert(
     `${createWithoutDaemon.stdout}${createWithoutDaemon.stderr}`.includes('daemon is not running'),
@@ -324,7 +350,7 @@ async function main(): Promise<void> {
   console.log(`✅ the ${legacyBefore} legacy breakout containers are unchanged`);
 
   assert(fleetContainerIds().length === 0, 'the fleet is empty at the end');
-  console.log('\nPASS: ephemeral container fleet proof');
+  console.log('\nPASS: ephemeral machine fleet proof');
 }
 
 main().catch((error: unknown) => {
