@@ -2,15 +2,16 @@
  * Machine entity — the machine-kind, fleet-state and fleet-field vocabulary.
  *
  * `chatroom_machines.type` is absent for a registered machine and `'ephemeral'`
- * for a machine that the host fleet mirrors. An untyped row always reads as
- * registered. The mirror never writes `registered` and never converts a row.
+ * for a machine that the ephemeral fleet reports. An untyped row always reads as
+ * registered. The in-machine daemon owns its ephemeral row and never converts it.
  *
- * `fleetState` belongs to ephemeral rows only. The host fleet is the source of
- * truth; the backend stores the state that the Machines card renders.
+ * `fleetState` belongs to ephemeral rows only. It is a transitional projection
+ * for the Machines card: slice 3 removes the host mirror, so the in-machine
+ * daemon writes liveness through the machine-status path, not `fleetState`.
  *
- * The fleet field rules are pure predicates, so the mirror write and the
- * credential registration validate a value the same way and map a failure to
- * their own error. See `ephemeral-mirror.ts` and `machines.register`.
+ * The fleet field rules are pure predicates, so the machine registration and the
+ * ephemeral delete validate a value the same way and map a failure to their own
+ * error. See `delete-ephemeral-machine.ts` and `machines.register`.
  *
  * One tuple per domain drives the type, the Convex validator and the schema
  * field, so the schema and the call sites cannot drift.
@@ -35,10 +36,10 @@ export const machineTypeValidator = v.union(...toLiteralValidators(MACHINE_TYPES
 
 // ─── Fleet state ────────────────────────────────────────────────────────────
 
-/** Fleet states the backend mirrors. The host fleet reports more; the card shows two. */
+/** Fleet states the backend stores for an ephemeral row. The card shows two. */
 const EPHEMERAL_FLEET_STATES = ['running', 'stopped'] as const;
 
-/** TS type of a mirrored fleet state. */
+/** TS type of a stored fleet state. */
 export type EphemeralFleetState = (typeof EPHEMERAL_FLEET_STATES)[number];
 
 /** Convex validator for `chatroom_machines.fleetState`. */

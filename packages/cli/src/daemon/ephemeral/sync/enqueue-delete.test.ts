@@ -4,10 +4,10 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { enqueueRecordDelete } from './enqueue-delete.js';
 import { enqueueDelete, readOutboxEntry } from './outbox-store.js';
-import { enqueueRecordDelete } from './sync-payload.js';
 
-describe('backend delete payload', () => {
+describe('enqueueRecordDelete', () => {
   let home: string;
 
   beforeEach(async () => {

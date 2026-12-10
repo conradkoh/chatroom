@@ -36,4 +36,3 @@ export const outboxEntrySchema = z.strictObject({
 
 /** One pending backend delete. */
 export type OutboxEntry = z.infer<typeof outboxEntrySchema>;
-export type OutboxDeleteEntry = OutboxEntry;

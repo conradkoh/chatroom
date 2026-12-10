@@ -55,9 +55,9 @@ import { requestAgentRestart } from '../src/domain/usecase/agent/request-agent-r
 import { authorizeRoomOwnerMachine } from '../src/domain/usecase/agent/room-owner-machine';
 import { startAgent as startAgentUseCase } from '../src/domain/usecase/agent/start-agent';
 import { isValidOutboxOrder } from '../src/domain/usecase/agent/team-switch-observation';
+import { deleteEphemeralMachine as deleteEphemeralMachineUseCase } from '../src/domain/usecase/machine/delete-ephemeral-machine';
 import { startMachineDeletion } from '../src/domain/usecase/machine/delete-machine';
 import { enqueueMachineCommand } from '../src/domain/usecase/machine/enqueue-machine-command';
-import { deleteEphemeralMirror } from '../src/domain/usecase/machine/ephemeral-mirror';
 import { getAssignedTaskForAction as getAssignedTaskForActionForMachine } from '../src/domain/usecase/machine/get-assigned-task-for-action';
 import { latestMachineDeletion } from '../src/domain/usecase/machine/latest-deletion';
 import {
@@ -469,7 +469,10 @@ export const deleteEphemeralMachine = mutation({
   args: { ...SessionIdArg, machineId: v.string() },
   handler: async (ctx, args) => {
     const auth = await requireSession(ctx, args.sessionId);
-    return deleteEphemeralMirror(ctx, { userId: auth.userId, machineId: args.machineId });
+    return deleteEphemeralMachineUseCase(ctx, {
+      userId: auth.userId,
+      machineId: args.machineId,
+    });
   },
 });
 

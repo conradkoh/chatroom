@@ -25,7 +25,7 @@ import {
   normalizeMachineType,
 } from '../../entities/machine';
 
-export type MirrorDeleteResult = { status: 'deleted' } | { status: 'already_deleted' };
+export type DeleteEphemeralResult = { status: 'deleted' } | { status: 'already_deleted' };
 
 type MachineRow = Doc<'chatroom_machines'>;
 
@@ -74,10 +74,10 @@ function assertDeleteTarget(existing: MachineRow, userId: Id<'users'>): void {
  * A row that is already gone still revokes its credentials, so a repeat delete
  * cannot leave a working token behind.
  */
-export async function deleteEphemeralMirror(
+export async function deleteEphemeralMachine(
   ctx: MutationCtx,
   input: { userId: Id<'users'>; machineId: string }
-): Promise<MirrorDeleteResult> {
+): Promise<DeleteEphemeralResult> {
   if (!isValidMachineId(input.machineId)) throw invalidMachineId();
 
   const existing = await findMachineByMachineId(ctx, input.machineId);

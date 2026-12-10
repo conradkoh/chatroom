@@ -1,5 +1,5 @@
 /**
- * Host-side outbox helpers.
+ * Queue one host backend delete.
  *
  * The only host backend write that remains is the delete. The in-machine daemon
  * owns identity, liveness, status and capabilities, so this module has no

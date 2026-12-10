@@ -21,7 +21,7 @@ import { resolveRuntimeId } from './resolve-runtime-id.js';
 import { FleetCauseError } from '../runtime/errors.js';
 import { isFleetMachine } from '../runtime/runtime-port.js';
 import { readFleetState, updateFleetState } from '../state/state-store.js';
-import { enqueueRecordDelete } from '../sync/sync-payload.js';
+import { enqueueRecordDelete } from '../sync/enqueue-delete.js';
 
 /** Remove one host credential file only when it lives under the fleet credentials directory. */
 async function revokeMountedCredential(
@@ -85,7 +85,7 @@ export async function deleteMachine(
   // A host delete is terminal. Queue it after the local record is gone, on the
   // container path and the record-only path, so a lost local record still
   // removes a stale backend row. The daemon waits for its flush and reports the
-  // mirror outcome; the local fallback reports a pending entry.
+  // backend delete outcome; the local fallback reports a pending entry.
   const mirror = await enqueueRecordDelete(deps.sync, shortIdOf(runtimeId), deps.warn);
 
   return {

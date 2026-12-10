@@ -26,7 +26,7 @@ status: stable
   reports capabilities with its machine credential. The slice 2 host mirror
   (`machines.writeEphemeralMachine`) is removed. The host keeps only the delete
   (`machines.deleteEphemeralMachine` →
-  `services/backend/src/domain/usecase/machine/ephemeral-mirror.ts`).
+  `services/backend/src/domain/usecase/machine/delete-ephemeral-machine.ts`).
 - `chatroom_machineCredentials` is the delegated, machine-scoped principal. A host
   `cliSessions` row mints one credential per machine through
   `machines.createMachineCredential` → `mintMachineCredential`

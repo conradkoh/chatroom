@@ -13,12 +13,7 @@
 import * as fs from 'node:fs/promises';
 
 import { FILE_MODE, ensureFleetDir, outboxDir, outboxPath } from '../paths.js';
-import {
-  OUTBOX_VERSION,
-  outboxEntrySchema,
-  type OutboxDeleteEntry,
-  type OutboxEntry,
-} from './outbox-entry-schema.js';
+import { OUTBOX_VERSION, outboxEntrySchema, type OutboxEntry } from './outbox-entry-schema.js';
 
 /** Serialize read-modify-write operations per outbox file. */
 const writeChains = new Map<string, Promise<unknown>>();
@@ -108,7 +103,7 @@ export async function enqueueDelete(
   homeDir?: string
 ): Promise<void> {
   await serialize(outboxPath(machineId, homeDir), async () => {
-    const entry: OutboxDeleteEntry = {
+    const entry: OutboxEntry = {
       version: OUTBOX_VERSION,
       machineId,
       convexUrl,
