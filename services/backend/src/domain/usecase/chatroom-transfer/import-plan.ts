@@ -42,13 +42,13 @@ import {
   contentOf,
   IMPORT_CHUNK_MAX_BYTES,
   IMPORT_CHUNK_MAX_ROWS,
-  sha256Hex,
   TRANSFER_ERROR_CODES,
   type ChatroomExportContent,
   type ChatroomExportFileV1,
   type ExportRow,
   type TransferErrorCode,
 } from '../../entities/chatroom-transfer-file';
+import { sha256Hex } from '../../entities/sha256';
 import { normalizeWorkingDir } from '../agent/workspace-match';
 
 // ---------------------------------------------------------------------------

@@ -135,9 +135,6 @@ function assertPlainObject(value: object): void {
   }
 }
 
-/** Lowercase hex SHA-256 via the Web Crypto API (Node >= 20 and the Convex edge runtime). */
-export { sha256Hex };
-
 /**
  * Bundle format (`chatroom export`).
  *

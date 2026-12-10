@@ -23,12 +23,21 @@
 import { ConvexError } from 'convex/values';
 
 import { startMachineDeletion } from './delete-machine';
+import { latestMachineDeletion } from './latest-deletion';
 import { revokeMachineCredentials } from './machine-credential';
 import { MACHINE_PURGE_BUDGET } from './machine-scoped-tables';
 import { BACKEND_ERROR_CODES } from '../../../../config/errorCodes';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
-import { normalizeMachineType, type EphemeralFleetState } from '../../entities/machine';
+import {
+  isValidFleetCreatedAt,
+  isValidFleetImage,
+  isValidMachineId,
+  MAX_FLEET_IMAGE_LENGTH,
+  MAX_MACHINE_ID_LENGTH,
+  normalizeMachineType,
+  type EphemeralFleetState,
+} from '../../entities/machine';
 
 export interface EphemeralMirrorInput {
   userId: Id<'users'>;
@@ -46,12 +55,8 @@ export type MirrorDeleteResult = { status: 'deleted' } | { status: 'already_dele
 
 type MachineRow = Doc<'chatroom_machines'>;
 
-const MAX_MACHINE_ID_LENGTH = 128;
 const MAX_HOSTNAME_LENGTH = 255;
 const MAX_OS_LENGTH = 32;
-const MAX_FLEET_IMAGE_LENGTH = 512;
-/** Tolerance for a host clock that runs ahead of the backend clock. */
-const FUTURE_CREATED_AT_TOLERANCE_MS = 5 * 60 * 1000;
 
 function invalidMirrorInput(
   field: string,
@@ -86,9 +91,7 @@ function assertLength(field: string, value: string, maxLength: number): void {
 }
 
 function assertFleetCreatedAt(value: number, now: number): void {
-  const valid =
-    Number.isInteger(value) && value > 0 && value <= now + FUTURE_CREATED_AT_TOLERANCE_MS;
-  if (!valid) {
+  if (!isValidFleetCreatedAt(value, now)) {
     throw invalidMirrorInput(
       'fleetCreatedAt',
       'fleetCreatedAt must be a positive epoch time in milliseconds, not in the future'
@@ -101,10 +104,20 @@ function validateEphemeralMirrorInput(
   input: Omit<EphemeralMirrorInput, 'userId'>,
   now: number
 ): void {
-  assertLength('machineId', input.machineId, MAX_MACHINE_ID_LENGTH);
+  if (!isValidMachineId(input.machineId)) {
+    throw invalidMirrorInput(
+      'machineId',
+      `machineId must be between 1 and ${MAX_MACHINE_ID_LENGTH} characters`
+    );
+  }
   assertLength('hostname', input.hostname, MAX_HOSTNAME_LENGTH);
   assertLength('os', input.os, MAX_OS_LENGTH);
-  assertLength('fleetImage', input.fleetImage, MAX_FLEET_IMAGE_LENGTH);
+  if (!isValidFleetImage(input.fleetImage)) {
+    throw invalidMirrorInput(
+      'fleetImage',
+      `fleetImage must be between 1 and ${MAX_FLEET_IMAGE_LENGTH} characters`
+    );
+  }
   assertFleetCreatedAt(input.fleetCreatedAt, now);
 }
 
@@ -147,11 +160,7 @@ async function insertEphemeralMachine(
   input: EphemeralMirrorInput,
   now: number
 ): Promise<boolean> {
-  const latestDeletion = await ctx.db
-    .query('chatroom_machineDeletions')
-    .withIndex('by_machineId', (q) => q.eq('machineId', input.machineId))
-    .order('desc')
-    .first();
+  const latestDeletion = await latestMachineDeletion(ctx, input.machineId);
   if (latestDeletion?.status === 'purging') return false;
 
   await ctx.db.insert('chatroom_machines', {
@@ -203,7 +212,12 @@ export async function deleteEphemeralMirror(
   ctx: MutationCtx,
   input: { userId: Id<'users'>; machineId: string }
 ): Promise<MirrorDeleteResult> {
-  assertLength('machineId', input.machineId, MAX_MACHINE_ID_LENGTH);
+  if (!isValidMachineId(input.machineId)) {
+    throw invalidMirrorInput(
+      'machineId',
+      `machineId must be between 1 and ${MAX_MACHINE_ID_LENGTH} characters`
+    );
+  }
 
   const existing = await findMachineByMachineId(ctx, input.machineId);
   if (!existing) {

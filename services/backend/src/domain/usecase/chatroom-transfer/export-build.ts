@@ -35,13 +35,13 @@ import {
   CHATROOM_EXPORT_KIND,
   ChatroomTransferError,
   contentOf,
-  sha256Hex,
   TRANSFER_ERROR_CODES,
   type ChatroomExportContent,
   type ChatroomExportFileV1,
   type ExportCategory,
   type ExportRow,
 } from '../../entities/chatroom-transfer-file';
+import { sha256Hex } from '../../entities/sha256';
 
 /** The single room row's key. Ordinal prefixes keep every other key unique. */
 const ROOM_KEY = 'r0';

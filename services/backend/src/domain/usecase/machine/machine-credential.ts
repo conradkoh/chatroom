@@ -27,6 +27,8 @@ import { latestMachineDeletion } from './latest-deletion';
 import { BACKEND_ERROR_CODES } from '../../../../config/errorCodes';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
+import { isValidMachineId, MAX_MACHINE_ID_LENGTH } from '../../entities/machine';
+import type { MachineCredentialRevocationReason } from '../../entities/machine-credential';
 import { sha256Hex } from '../../entities/sha256';
 
 /** Prefix every machine credential carries, so a session id can never be mistaken for one. */
@@ -35,11 +37,7 @@ const MACHINE_CREDENTIAL_PREFIX = 'crm_';
 /** Random bytes behind one credential. 32 bytes encode to 43 base64url characters. */
 const MACHINE_CREDENTIAL_BYTES = 32;
 
-const MAX_MACHINE_ID_LENGTH = 128;
 const BASE64URL_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-
-/** Reasons a credential row records when it is revoked. */
-type RevocationReason = 'superseded' | 'machine-deleted' | 'host-session-revoked';
 
 /** The minimal identity a resolved credential carries. */
 export interface MachineCredential {
@@ -99,7 +97,7 @@ function invalidMachineId(): ConvexError<{ code: string; message: string }> {
 }
 
 function assertMachineId(machineId: string): void {
-  if (machineId.length < 1 || machineId.length > MAX_MACHINE_ID_LENGTH) {
+  if (!isValidMachineId(machineId)) {
     throw invalidMachineId();
   }
 }
@@ -129,7 +127,7 @@ export async function resolveMachineCredential(
 export async function revokeMachineCredentials(
   ctx: MutationCtx,
   machineId: string,
-  reason: RevocationReason
+  reason: MachineCredentialRevocationReason
 ): Promise<number> {
   const rows = await ctx.db
     .query('chatroom_machineCredentials')
@@ -146,7 +144,7 @@ export async function revokeMachineCredentials(
 export async function revokeCredentialsForCliSession(
   ctx: MutationCtx,
   cliSessionDocId: Id<'cliSessions'>,
-  reason: RevocationReason
+  reason: MachineCredentialRevocationReason
 ): Promise<number> {
   const rows = await ctx.db
     .query('chatroom_machineCredentials')
@@ -159,7 +157,7 @@ export async function revokeCredentialsForCliSession(
 async function revokeRows(
   ctx: MutationCtx,
   rows: readonly { _id: Id<'chatroom_machineCredentials'>; revokedAt?: number }[],
-  reason: RevocationReason
+  reason: MachineCredentialRevocationReason
 ): Promise<number> {
   const now = Date.now();
   let revoked = 0;

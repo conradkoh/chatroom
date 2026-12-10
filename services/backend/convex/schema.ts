@@ -24,6 +24,7 @@ import {
   machineBackupStatusValidator,
 } from '../src/domain/entities/machine-backup';
 import { machineCommandPayloadValidator } from '../src/domain/entities/machine-command';
+import { machineCredentialRevocationReasonValidator } from '../src/domain/entities/machine-credential';
 import { messageTypeValidator } from '../src/domain/entities/message';
 import {
   promptDeliveryKindValidator,
@@ -1408,7 +1409,7 @@ export default defineSchema({
     delegatingCliSessionId: v.id('cliSessions'),
     createdAt: v.number(),
     revokedAt: v.optional(v.number()),
-    revokedReason: v.optional(v.string()),
+    revokedReason: v.optional(machineCredentialRevocationReasonValidator),
   })
     .index('by_tokenHash', ['tokenHash'])
     .index('by_machineId', ['machineId'])

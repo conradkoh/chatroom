@@ -10,6 +10,9 @@ import { describe, expect, test } from 'vitest';
 
 import {
   ephemeralFleetStateValidator,
+  isValidFleetCreatedAt,
+  isValidFleetImage,
+  isValidMachineId,
   machineTypeValidator,
   normalizeMachineType,
 } from './machine';
@@ -35,5 +38,49 @@ describe('normalizeMachineType', () => {
 
   test('keeps a stored ephemeral kind', () => {
     expect(normalizeMachineType('ephemeral')).toBe('ephemeral');
+  });
+});
+
+describe('isValidMachineId', () => {
+  test('accepts one character and 128 characters', () => {
+    expect(isValidMachineId('m')).toBe(true);
+    expect(isValidMachineId('m'.repeat(128))).toBe(true);
+  });
+
+  test('refuses an empty id and 129 characters', () => {
+    expect(isValidMachineId('')).toBe(false);
+    expect(isValidMachineId('m'.repeat(129))).toBe(false);
+  });
+});
+
+describe('isValidFleetImage', () => {
+  test('accepts one character and 512 characters', () => {
+    expect(isValidFleetImage('i')).toBe(true);
+    expect(isValidFleetImage('i'.repeat(512))).toBe(true);
+  });
+
+  test('refuses an empty image and 513 characters', () => {
+    expect(isValidFleetImage('')).toBe(false);
+    expect(isValidFleetImage('i'.repeat(513))).toBe(false);
+  });
+});
+
+describe('isValidFleetCreatedAt', () => {
+  const now = Date.UTC(2026, 11, 10, 12);
+
+  test('accepts a positive integer at or before now', () => {
+    expect(isValidFleetCreatedAt(now - 60_000, now)).toBe(true);
+    expect(isValidFleetCreatedAt(now, now)).toBe(true);
+  });
+
+  test('accepts five minutes ahead and refuses six', () => {
+    expect(isValidFleetCreatedAt(now + 5 * 60_000, now)).toBe(true);
+    expect(isValidFleetCreatedAt(now + 6 * 60_000, now)).toBe(false);
+  });
+
+  test('refuses zero, a negative value and a fractional value', () => {
+    expect(isValidFleetCreatedAt(0, now)).toBe(false);
+    expect(isValidFleetCreatedAt(-1, now)).toBe(false);
+    expect(isValidFleetCreatedAt(now - 0.5, now)).toBe(false);
   });
 });
