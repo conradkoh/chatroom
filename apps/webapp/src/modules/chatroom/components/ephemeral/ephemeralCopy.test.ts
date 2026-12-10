@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  CHILD_ACTIONS,
+  CREATE_FAILED_COPY,
+  DELETE_CONFIRM,
+  ELIGIBILITY_REASON_LABELS,
+  EPHEMERAL_ERROR_LABELS,
+  EPHEMERAL_STATE_LABELS,
+  EPHEMERAL_STEP_LABELS,
+  lookupDeleteFailure,
+  NEW_EPHEMERAL_CHATROOM_LABEL,
+} from './ephemeralCopy';
+
+describe('ephemeralCopy', () => {
+  it('labels the palette command', () => {
+    expect(NEW_EPHEMERAL_CHATROOM_LABEL).toBe('New Ephemeral Chatroom');
+  });
+
+  it('covers the five non-not-main eligibility reasons', () => {
+    expect(ELIGIBILITY_REASON_LABELS).toEqual({
+      'workspace-missing': 'This chatroom has no workspace to copy.',
+      'host-offline': 'The workspace host is offline.',
+      'host-unbound': 'The workspace host does not report its machine id.',
+      'docker-unknown': 'Checking Docker on the workspace host.',
+      'docker-unavailable': 'Docker is not available on the workspace host.',
+    });
+  });
+
+  it('covers the eleven failure categories including the two workspace ones', () => {
+    expect(Object.keys(EPHEMERAL_ERROR_LABELS)).toHaveLength(11);
+    expect(EPHEMERAL_ERROR_LABELS['workspace-missing']).toBe('Workspace not found');
+    expect(EPHEMERAL_ERROR_LABELS['workspace-copy-failed']).toBe('Workspace copy failed');
+    expect(EPHEMERAL_ERROR_LABELS['docker-unavailable']).toBe('Docker unavailable');
+    expect(EPHEMERAL_ERROR_LABELS['registration-failed']).toBe('Daemon registration failed');
+  });
+
+  it('keeps the six step labels in create-core order', () => {
+    expect(Object.keys(EPHEMERAL_STEP_LABELS)).toEqual([
+      'claim-host',
+      'prepare-image',
+      'deliver-credentials',
+      'create-machine',
+      'open-channel',
+      'register-daemon',
+    ]);
+    expect(EPHEMERAL_STEP_LABELS['claim-host']).toBe('Claim a host');
+    expect(EPHEMERAL_STEP_LABELS['register-daemon']).toBe('Register the daemon');
+  });
+
+  it('maps the six phases to six words', () => {
+    expect(EPHEMERAL_STATE_LABELS).toEqual({
+      preparing: 'Preparing',
+      starting: 'Starting',
+      ready: 'Ready',
+      failed: 'Failed',
+      deleting: 'Deleting',
+      'delete-failed': 'Delete failed',
+    });
+  });
+
+  it('maps the two host delete failures and falls back safely', () => {
+    expect(lookupDeleteFailure('host-offline')).toBe(
+      'Host is not connected. Start it, then retry.'
+    );
+    expect(lookupDeleteFailure('host-lost')).toBe('Host stopped responding. Try again.');
+    expect(lookupDeleteFailure('something-new')).toBe('Delete failed. Try again.');
+    expect(lookupDeleteFailure(undefined)).toBe('Delete failed. Try again.');
+  });
+
+  it('pins the action and confirmation copy', () => {
+    expect(CHILD_ACTIONS).toEqual({
+      retrySetup: 'Retry setup',
+      retryDelete: 'Retry delete',
+      delete: 'Delete ephemeral chatroom',
+    });
+    expect(DELETE_CONFIRM).toEqual({
+      title: 'Delete ephemeral chatroom?',
+      body: 'Its machine and copied workspace are removed from the host. This cannot be undone.',
+      cancel: 'Cancel',
+      confirm: 'Delete chatroom',
+    });
+    expect(CREATE_FAILED_COPY).toBe('Could not create the ephemeral chatroom. Try again.');
+  });
+});
