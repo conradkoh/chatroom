@@ -1,0 +1,24 @@
+/**
+ * `chatroom ephemeral container create`.
+ *
+ * Requires a running fleet daemon. Sends one create request and prints the new
+ * container only after the in-container CLI answered its handshake.
+ */
+
+import { failWithCause, parseFormat, parseType } from './options.js';
+import { renderCreate } from './output.js';
+import { connectFleet } from '../../daemon/ephemeral/client/fleet-channel-client.js';
+import { fleetImageRef } from '../../daemon/ephemeral/image.js';
+import { getVersion } from '../../version.js';
+
+export async function containerCreate(options: { type: string; format: string }): Promise<void> {
+  try {
+    const type = parseType(options.type);
+    const format = parseFormat(options.format);
+    const client = await connectFleet({ requireRunning: true });
+    const view = await client.create({ type, image: fleetImageRef(getVersion()) });
+    renderCreate(view, format);
+  } catch (error) {
+    failWithCause(error);
+  }
+}

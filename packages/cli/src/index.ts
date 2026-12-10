@@ -543,6 +543,98 @@ harnessCommand
     await harnessStatus();
   });
 
+// ============================================================================
+// EPHEMERAL CONTAINER FLEET (no auth; local process and local containers)
+// ============================================================================
+
+const ephemeralCommand = program
+  .command('ephemeral')
+  .description('Ephemeral container fleet (containers run the chatroom CLI; no chatroom or login)');
+
+const ephemeralDaemon = ephemeralCommand.command('daemon').description('Manage the fleet daemon');
+
+ephemeralDaemon
+  .command('start')
+  .description('Start the fleet daemon in the background')
+  .action(async () => {
+    const { fleetDaemonStart } = await import('./commands/ephemeral/index.js');
+    await fleetDaemonStart();
+  });
+
+ephemeralDaemon
+  .command('stop')
+  .description('Stop the fleet daemon and stop every fleet container')
+  .action(async () => {
+    const { fleetDaemonStop } = await import('./commands/ephemeral/index.js');
+    await fleetDaemonStop();
+  });
+
+ephemeralDaemon
+  .command('status')
+  .description('Show fleet daemon status')
+  .option('--require-running', 'Exit 1 when the fleet daemon is not running')
+  .action(async (options: { requireRunning?: boolean }) => {
+    const { fleetDaemonStatus } = await import('./commands/ephemeral/index.js');
+    await fleetDaemonStatus(options);
+  });
+
+ephemeralDaemon
+  .command('run', { hidden: true })
+  .description('Run the fleet daemon in the foreground (internal)')
+  .action(async () => {
+    const { fleetDaemonRun } = await import('./commands/ephemeral/index.js');
+    await fleetDaemonRun();
+  });
+
+const ephemeralContainer = ephemeralCommand
+  .command('container')
+  .description('Manage fleet containers');
+
+ephemeralContainer
+  .command('create')
+  .description('Create a container and wait for its CLI handshake')
+  .option('--type <type>', 'Container runtime type', 'docker')
+  .option('--format <format>', 'Output format: text or json', 'text')
+  .action(async (options: { type: string; format: string }) => {
+    const { containerCreate } = await import('./commands/ephemeral/index.js');
+    await containerCreate(options);
+  });
+
+ephemeralContainer
+  .command('list')
+  .description('List fleet containers')
+  .option('--format <format>', 'Output format: text or json', 'text')
+  .action(async (options: { format: string }) => {
+    const { containerList } = await import('./commands/ephemeral/index.js');
+    await containerList(options);
+  });
+
+ephemeralContainer
+  .command('ping')
+  .description('Send one authenticated probe to the chatroom CLI in a container')
+  .requiredOption('--container-id <id>', 'Container id')
+  .action(async (options: { containerId: string }) => {
+    const { containerPing } = await import('./commands/ephemeral/index.js');
+    await containerPing(options);
+  });
+
+ephemeralContainer
+  .command('delete')
+  .description('Stop, remove and forget a fleet container')
+  .requiredOption('--container-id <id>', 'Container id')
+  .action(async (options: { containerId: string }) => {
+    const { containerDelete } = await import('./commands/ephemeral/index.js');
+    await containerDelete(options);
+  });
+
+ephemeralCommand
+  .command('probe', { hidden: true })
+  .description('Answer a fleet daemon probe (in-container, internal)')
+  .action(async () => {
+    const { ephemeralProbe } = await import('./commands/ephemeral/index.js');
+    await ephemeralProbe();
+  });
+
 // Centralized lifecycle heartbeat — fires before every chatroom-aware command.
 // This replaces the per-handler sendLifecycleHeartbeat calls and also covers
 // commands like `messages sessions`, `messages download` and `backlog` that previously had no coverage.
