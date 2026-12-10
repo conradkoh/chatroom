@@ -3,7 +3,9 @@
  *
  * It reads its identity from the read-only credential file and the non-secret
  * environment, registers its own machine row, reports capabilities, marks
- * online, heartbeats, and marks offline on a stop. It never calls
+ * online, heartbeats, and marks offline on a stop. When the host mounted a
+ * GitHub token, it copies that token into `GH_TOKEN` and `GITHUB_TOKEN` before
+ * it starts any child, so `gh` and `git` inherit it. It never calls
  * `initDaemon`, never reads or writes `machine.json`, and starts no agent,
  * workspace, file, git, folder, local-web or outbox subsystem.
  */
@@ -12,6 +14,7 @@ import { ConvexHttpClient } from 'convex/browser';
 
 import { readContainerIdentity } from './credential-file.js';
 import type { ContainerIdentity } from './credential-file.js';
+import { applyContainerGitHubToken } from './github-token.js';
 import { runRegistrationLoop } from './registration.js';
 import type { ContainerBackend, RegistrationOutcome } from './registration.js';
 import { api } from '../../api.js';
@@ -82,6 +85,10 @@ function reportOutcome(outcome: Exclude<RegistrationOutcome, 'stopped'>): void {
 export async function startContainerDaemon(
   options: { stopSignal?: Promise<void> } = {}
 ): Promise<void> {
+  // Expose GitHub credentials before any child process can start. A missing
+  // token is one warning on stderr; it never stops the daemon.
+  applyContainerGitHubToken();
+
   const identity: ContainerIdentity | null = readContainerIdentity();
   if (identity === null) {
     throw new Error('The container daemon requires CHATROOM_MACHINE_CREDENTIAL_FILE.');
