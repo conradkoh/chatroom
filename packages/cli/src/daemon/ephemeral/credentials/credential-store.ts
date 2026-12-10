@@ -27,7 +27,7 @@ import {
 const CREDENTIAL_BYTES = 32;
 
 /**
- * Create the credential path as an empty owner-only file.
+ * Create one credential file as an empty owner-only file.
  *
  * Measured: Docker accepts a bind mount whose host source is missing at
  * `create` time, then creates a directory at that source on `start`. So the
@@ -35,29 +35,28 @@ const CREDENTIAL_BYTES = 32;
  * before `start`; the machine never starts with an empty file because the
  * create use case checks the value is a regular file before it starts.
  */
-export async function prepareCredentialPath(
-  credentialId: string,
-  homeDir?: string
-): Promise<string> {
+async function prepareOwnerOnlyFile(path: string, homeDir: string | undefined): Promise<string> {
   await ensureFleetDir(homeDir);
-  const path = credentialPath(credentialId, homeDir);
   const handle = await fs.open(path, 'wx', FILE_MODE);
   await handle.close();
   await fs.chmod(path, FILE_MODE);
   return path;
 }
 
-/** Create the machine-credential path as an empty owner-only file. */
+/** Prepare the probe credential path. */
+export async function prepareCredentialPath(
+  credentialId: string,
+  homeDir?: string
+): Promise<string> {
+  return prepareOwnerOnlyFile(credentialPath(credentialId, homeDir), homeDir);
+}
+
+/** Prepare the machine-credential path. */
 export async function prepareAuthCredentialPath(
   credentialId: string,
   homeDir?: string
 ): Promise<string> {
-  await ensureFleetDir(homeDir);
-  const path = authCredentialPath(credentialId, homeDir);
-  const handle = await fs.open(path, 'wx', FILE_MODE);
-  await handle.close();
-  await fs.chmod(path, FILE_MODE);
-  return path;
+  return prepareOwnerOnlyFile(authCredentialPath(credentialId, homeDir), homeDir);
 }
 
 /**
@@ -107,17 +106,12 @@ export async function writeAuthCredential(
   await writeInPlace(authCredentialPath(credentialId, homeDir), value);
 }
 
-/** Create the GitHub token path as an empty owner-only file. */
+/** Prepare the GitHub token path. */
 export async function prepareGitHubTokenPath(
   githubTokenId: string,
   homeDir?: string
 ): Promise<string> {
-  await ensureFleetDir(homeDir);
-  const path = githubTokenPath(githubTokenId, homeDir);
-  const handle = await fs.open(path, 'wx', FILE_MODE);
-  await handle.close();
-  await fs.chmod(path, FILE_MODE);
-  return path;
+  return prepareOwnerOnlyFile(githubTokenPath(githubTokenId, homeDir), homeDir);
 }
 
 /** Write the host GitHub token into the prepared file, in place. */
@@ -142,34 +136,29 @@ export async function readCredential(
   }
 }
 
-/** Revoke one credential. A missing file is not an error. */
+/** Remove one credential file. A missing file is not an error. */
+async function revokeFile(path: string): Promise<void> {
+  try {
+    await fs.unlink(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw error;
+  }
+}
+
+/** Revoke the probe credential file. */
 export async function revokeCredential(credentialId: string, homeDir?: string): Promise<void> {
-  try {
-    await fs.unlink(credentialPath(credentialId, homeDir));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
-    throw error;
-  }
+  await revokeFile(credentialPath(credentialId, homeDir));
 }
 
-/** Revoke one machine credential file. A missing file is not an error. */
+/** Revoke the machine credential file. */
 export async function revokeAuthCredential(credentialId: string, homeDir?: string): Promise<void> {
-  try {
-    await fs.unlink(authCredentialPath(credentialId, homeDir));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
-    throw error;
-  }
+  await revokeFile(authCredentialPath(credentialId, homeDir));
 }
 
-/** Revoke one GitHub token file. A missing file is not an error. */
+/** Revoke the GitHub token file. */
 export async function revokeGitHubToken(githubTokenId: string, homeDir?: string): Promise<void> {
-  try {
-    await fs.unlink(githubTokenPath(githubTokenId, homeDir));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
-    throw error;
-  }
+  await revokeFile(githubTokenPath(githubTokenId, homeDir));
 }
 
 /** Constant-time comparison. A missing presented or expected value never matches. */
