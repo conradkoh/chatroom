@@ -156,8 +156,11 @@ for (const viewport of VIEWPORTS) {
 
       await enabledRow.click();
       await expect(page.getByPlaceholder('Type a command...')).toHaveCount(0);
-      await expect(childRow(page, 'preparing')).toBeVisible({ timeout: 15_000 });
-      await expect(page.getByTestId('ephemeral-child-row')).toHaveCount(1);
+      // The sidebar is mounted but CSS-hidden below the lg breakpoint.
+      await expect(page.getByTestId('ephemeral-child-row')).toHaveCount(1, { timeout: 15_000 });
+      if (viewport.name === 'desktop') {
+        await expect(childRow(page, 'preparing')).toBeVisible();
+      }
       await expectNoHorizontalScroll(page);
     });
   });
