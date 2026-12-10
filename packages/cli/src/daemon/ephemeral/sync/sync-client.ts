@@ -11,7 +11,7 @@ import type { ConvexHttpClient } from 'convex/browser';
 import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { MachineSyncRetryable } from './failure.js';
-import type { OutboxPayload } from './outbox-store.js';
+import type { OutboxPayload } from './outbox-entry-schema.js';
 import { api } from '../../../api.js';
 
 export interface MachineSyncClient {

@@ -11,8 +11,8 @@
  *   so the next daemon boot drains the entry.
  */
 
+import type { OutboxPayload } from './outbox-entry-schema.js';
 import { enqueueDelete, enqueueUpsert } from './outbox-store.js';
-import type { OutboxPayload } from './outbox-store.js';
 import type { FleetSync } from './sync-service.js';
 
 /** Ask an immediate flush after each enqueue. The command never waits on it. */

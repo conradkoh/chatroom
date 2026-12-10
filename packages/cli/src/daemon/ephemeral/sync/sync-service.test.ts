@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -6,6 +6,8 @@ import { ConvexError } from 'convex/values';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MachineSyncRetryable } from './failure.js';
+import { outboxDir, outboxPath } from '../paths.js';
+import type { OutboxPayload } from './outbox-entry-schema.js';
 import {
   enqueueDelete,
   enqueueUpsert,
@@ -13,7 +15,6 @@ import {
   readOutboxEntry,
   recordFailure,
 } from './outbox-store.js';
-import type { OutboxPayload } from './outbox-store.js';
 import type { MachineSyncClient } from './sync-client.js';
 import { createFleetSync, SHUTDOWN_FLUSH_MS, SYNC_MAX_BACKOFF_MS } from './sync-service.js';
 import type { RecordedState } from '../state/state-store.js';
@@ -277,6 +278,22 @@ describe('fleet mirror sync service', () => {
     const byId = new Map(client.writes.map((write) => [write.machineId, write]));
     expect(byId.get('a')?.fleetState).toBe('running');
     expect(byId.get('b')?.fleetState).toBe('stopped');
+    await sync.stop();
+  });
+
+  it('repairs a corrupt outbox file from the heartbeat', async () => {
+    await seedRecords({ a: 'running' });
+    await mkdir(outboxDir(home), { recursive: true });
+    await writeFile(outboxPath('a', home), '{not json');
+    const client = new FakeClient();
+    const sync = service(client);
+    sync.start();
+
+    await vi.waitFor(() => {
+      expect(client.writes).toHaveLength(1);
+    });
+    expect(client.writes[0]?.machineId).toBe('a');
+    expect(client.writes[0]?.fleetState).toBe('running');
     await sync.stop();
   });
 

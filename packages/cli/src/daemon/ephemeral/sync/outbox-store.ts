@@ -17,90 +17,14 @@
 import * as fs from 'node:fs/promises';
 
 import { FILE_MODE, ensureFleetDir, outboxDir, outboxPath } from '../paths.js';
-
-const OUTBOX_VERSION = 1;
-
-export type OutboxKind = 'upsert' | 'delete';
-
-/** The host-side machine fields that the backend mirrors. */
-export interface OutboxPayload {
-  hostname: string;
-  os: string;
-  fleetState: 'running' | 'stopped';
-  fleetImage: string;
-  fleetCreatedAt: number;
-}
-
-/** One pending mirror entry. `payload` is present only for an upsert. */
-export interface OutboxEntry {
-  version: 1;
-  machineId: string;
-  convexUrl: string;
-  kind: OutboxKind;
-  attempts: number;
-  nextAttemptAt: number;
-  updatedAt: number;
-  payload?: OutboxPayload;
-  lastError?: string;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isNonEmptyString(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0;
-}
-
-function isFiniteNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value);
-}
-
-// fallow-ignore-next-line complexity
-function parsePayload(raw: unknown): OutboxPayload | null {
-  if (!isRecord(raw)) return null;
-  if (!isNonEmptyString(raw['hostname'])) return null;
-  if (!isNonEmptyString(raw['os'])) return null;
-  if (raw['fleetState'] !== 'running' && raw['fleetState'] !== 'stopped') return null;
-  if (!isNonEmptyString(raw['fleetImage'])) return null;
-  if (!isFiniteNumber(raw['fleetCreatedAt'])) return null;
-  return {
-    hostname: raw['hostname'],
-    os: raw['os'],
-    fleetState: raw['fleetState'],
-    fleetImage: raw['fleetImage'],
-    fleetCreatedAt: raw['fleetCreatedAt'],
-  };
-}
-
-// fallow-ignore-next-line complexity
-function parseEntry(raw: unknown): OutboxEntry | null {
-  if (!isRecord(raw)) return null;
-  if (raw['version'] !== OUTBOX_VERSION) return null;
-  if (!isNonEmptyString(raw['machineId'])) return null;
-  if (!isNonEmptyString(raw['convexUrl'])) return null;
-  if (raw['kind'] !== 'upsert' && raw['kind'] !== 'delete') return null;
-  if (!isFiniteNumber(raw['attempts']) || raw['attempts'] < 0) return null;
-  if (!isFiniteNumber(raw['nextAttemptAt'])) return null;
-  if (!isFiniteNumber(raw['updatedAt'])) return null;
-
-  const entry: OutboxEntry = {
-    version: OUTBOX_VERSION,
-    machineId: raw['machineId'],
-    convexUrl: raw['convexUrl'],
-    kind: raw['kind'],
-    attempts: Math.floor(raw['attempts']),
-    nextAttemptAt: raw['nextAttemptAt'],
-    updatedAt: raw['updatedAt'],
-  };
-  if (raw['kind'] === 'upsert') {
-    const payload = parsePayload(raw['payload']);
-    if (payload === null) return null;
-    entry.payload = payload;
-  }
-  if (isNonEmptyString(raw['lastError'])) entry.lastError = raw['lastError'];
-  return entry;
-}
+import {
+  OUTBOX_VERSION,
+  outboxEntrySchema,
+  type OutboxDeleteEntry,
+  type OutboxEntry,
+  type OutboxPayload,
+  type OutboxUpsertEntry,
+} from './outbox-entry-schema.js';
 
 /** Serialize read-modify-write operations per outbox file. */
 const writeChains = new Map<string, Promise<unknown>>();
@@ -152,13 +76,15 @@ export async function readOutboxEntry(
   } catch {
     return null;
   }
+  let json: unknown;
   try {
-    const entry = parseEntry(JSON.parse(content));
-    if (entry === null || entry.machineId !== machineId) return null;
-    return entry;
+    json = JSON.parse(content);
   } catch {
     return null;
   }
+  const parsed = outboxEntrySchema.safeParse(json);
+  if (!parsed.success || parsed.data.machineId !== machineId) return null;
+  return parsed.data;
 }
 
 /** List every readable entry, sorted by machine id. Corrupt files are skipped. */
@@ -194,19 +120,17 @@ export async function enqueueUpsert(
   await serialize(outboxPath(machineId, homeDir), async () => {
     const existing = await readOutboxEntry(machineId, homeDir);
     if (existing?.kind === 'delete') return;
-    await writeEntry(
-      {
-        version: OUTBOX_VERSION,
-        machineId,
-        convexUrl,
-        kind: 'upsert',
-        attempts: 0,
-        nextAttemptAt: 0,
-        updatedAt: Date.now(),
-        payload,
-      },
-      homeDir
-    );
+    const entry: OutboxUpsertEntry = {
+      version: OUTBOX_VERSION,
+      machineId,
+      convexUrl,
+      kind: 'upsert',
+      attempts: 0,
+      nextAttemptAt: 0,
+      updatedAt: Date.now(),
+      payload,
+    };
+    await writeEntry(entry, homeDir);
   });
 }
 
@@ -217,18 +141,16 @@ export async function enqueueDelete(
   homeDir?: string
 ): Promise<void> {
   await serialize(outboxPath(machineId, homeDir), async () => {
-    await writeEntry(
-      {
-        version: OUTBOX_VERSION,
-        machineId,
-        convexUrl,
-        kind: 'delete',
-        attempts: 0,
-        nextAttemptAt: 0,
-        updatedAt: Date.now(),
-      },
-      homeDir
-    );
+    const entry: OutboxDeleteEntry = {
+      version: OUTBOX_VERSION,
+      machineId,
+      convexUrl,
+      kind: 'delete',
+      attempts: 0,
+      nextAttemptAt: 0,
+      updatedAt: Date.now(),
+    };
+    await writeEntry(entry, homeDir);
   });
 }
 

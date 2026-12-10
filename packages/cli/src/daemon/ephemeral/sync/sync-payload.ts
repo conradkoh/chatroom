@@ -10,14 +10,11 @@
 
 import { hostname as osHostname } from 'node:os';
 
-import type { OutboxPayload } from './outbox-store.js';
+import type { MirroredFleetState, OutboxPayload } from './outbox-entry-schema.js';
 import type { MachineSyncPort } from './sync-port.js';
 import { getErrorMessage } from '../../../utils/convex-error.js';
 import { shortIdOf } from '../protocol.js';
 import type { MachineRecord, RecordedState } from '../state/state-store.js';
-
-/** The two fleet states that the backend stores and the card renders. */
-export type MirroredFleetState = 'running' | 'stopped';
 
 /** The host identity that the mirror writes. */
 export interface SyncHost {

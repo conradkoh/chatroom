@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { fleetDir, outboxDir, outboxPath } from '../paths.js';
+import { outboxEntrySchema } from './outbox-entry-schema.js';
+import type { OutboxPayload } from './outbox-entry-schema.js';
 import {
   enqueueDelete,
   enqueueUpsert,
@@ -13,7 +15,6 @@ import {
   recordFailure,
   removeOutboxEntry,
 } from './outbox-store.js';
-import type { OutboxPayload } from './outbox-store.js';
 
 const URL = 'http://127.0.0.1:3210';
 
@@ -46,8 +47,7 @@ describe('fleet mirror outbox', () => {
     expect(files).toEqual(['abc.json']);
 
     const entry = await readOutboxEntry('abc', home);
-    expect(entry?.kind).toBe('upsert');
-    expect(entry?.payload?.hostname).toBe('second');
+    expect(entry).toMatchObject({ kind: 'upsert', payload: { hostname: 'second' } });
   });
 
   it('lets a delete replace an upsert', async () => {
@@ -55,8 +55,8 @@ describe('fleet mirror outbox', () => {
     await enqueueDelete('abc', URL, home);
 
     const entry = await readOutboxEntry('abc', home);
-    expect(entry?.kind).toBe('delete');
-    expect(entry?.payload).toBeUndefined();
+    expect(entry).toMatchObject({ kind: 'delete' });
+    expect(entry).not.toHaveProperty('payload');
   });
 
   it('keeps a delete when a late upsert arrives', async () => {
@@ -114,6 +114,34 @@ describe('fleet mirror outbox', () => {
     expect((await listOutboxEntries(home)).map((entry) => entry.machineId)).toEqual(['abc']);
   });
 
+  it('reads an entry that fails the schema as absent', async () => {
+    const invalid = {
+      version: 1,
+      machineId: 'bad',
+      convexUrl: URL,
+      kind: 'delete',
+      attempts: 0,
+      nextAttemptAt: 0,
+      updatedAt: 1,
+      // A delete must never carry a payload.
+      payload: payload(),
+    };
+    await mkdir(outboxDir(home), { recursive: true });
+    await writeFile(outboxPath('bad', home), JSON.stringify(invalid));
+
+    expect(await readOutboxEntry('bad', home)).toBeNull();
+    expect(await listOutboxEntries(home)).toEqual([]);
+  });
+
+  it('ignores an entry stored under a different machine id', async () => {
+    await enqueueUpsert('abc', payload(), URL, home);
+    await mkdir(outboxDir(home), { recursive: true });
+    await writeFile(outboxPath('def', home), await readFile(outboxPath('abc', home), 'utf8'));
+
+    expect(await readOutboxEntry('def', home)).toBeNull();
+    expect((await listOutboxEntries(home)).map((entry) => entry.machineId)).toEqual(['abc']);
+  });
+
   it('records a retryable failure on the current entry', async () => {
     await enqueueUpsert('abc', payload(), URL, home);
     const entry = await readOutboxEntry('abc', home);
@@ -168,5 +196,6 @@ describe('fleet mirror outbox', () => {
     };
     expect(raw.version).toBe(1);
     expect(raw.convexUrl).toBe(URL);
+    expect(outboxEntrySchema.safeParse(raw).success).toBe(true);
   });
 });

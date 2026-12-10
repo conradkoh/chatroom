@@ -12,13 +12,13 @@
  */
 
 import { classifyFailure, describeFailure, MachineSyncRetryable } from './failure.js';
+import type { OutboxEntry } from './outbox-entry-schema.js';
 import {
   enqueueUpsert as enqueueOutboxUpsert,
   listOutboxEntries,
   recordFailure,
   removeOutboxEntry,
 } from './outbox-store.js';
-import type { OutboxEntry } from './outbox-store.js';
 import type { MachineSyncClient } from './sync-client.js';
 import { machineIdForRecord, payloadForRecord } from './sync-payload.js';
 import { getErrorMessage } from '../../../utils/convex-error.js';
@@ -74,7 +74,6 @@ export function createFleetSync(args: FleetSyncArgs): FleetSync {
 
   async function sendEntry(entry: OutboxEntry): Promise<unknown> {
     if (entry.kind === 'delete') return await client.deleteEphemeralMachine(entry.machineId);
-    if (entry.payload === undefined) return { status: 'skipped' };
     return await client.writeEphemeralMachine({
       machineId: entry.machineId,
       ...entry.payload,
