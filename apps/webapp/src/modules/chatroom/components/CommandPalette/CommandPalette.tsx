@@ -62,6 +62,7 @@ function areCommandPaletteRowsEqual(
       previousCommand.id === command.id &&
       previousCommand.label === command.label &&
       previousCommand.detail === command.detail &&
+      previousCommand.disabled === command.disabled &&
       previousCommand.icon === command.icon &&
       previousCommand.shortcut === command.shortcut &&
       previousCommand.category === command.category &&
@@ -248,6 +249,8 @@ export function CommandPalette({
 
   const handleSelect = useCallback(
     (command: CommandItem) => {
+      // A disabled row explains why it cannot run; never action it or rank it.
+      if (command.disabled) return;
       trackUsage(command);
 
       if (command.showOutputInline && command.script) {
