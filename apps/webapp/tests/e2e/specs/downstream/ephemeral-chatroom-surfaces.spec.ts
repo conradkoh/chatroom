@@ -220,6 +220,7 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
 
     // The ready row navigates to the child.
     const readyChatroomId = await childRow(page, 'ready').getAttribute('data-chatroom-id');
+    expect(readyChatroomId).toBeTruthy();
     await childRow(page, 'ready').getByRole('button', { name: CHILD_NAMES.ready }).click();
     await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${readyChatroomId}`));
 
