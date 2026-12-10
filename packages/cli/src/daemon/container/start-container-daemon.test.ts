@@ -82,16 +82,18 @@ describe('startContainerDaemon identity read', () => {
     vi.restoreAllMocks();
     delete process.env[CONTAINER_ENV.credentialFile];
     delete process.env[CONTAINER_ENV.convexUrl];
+    delete process.env[CONTAINER_ENV.githubTokenFile];
+    delete process.env['GH_TOKEN'];
+    delete process.env['GITHUB_TOKEN'];
     await rm(home, { recursive: true, force: true });
   });
 
-  it('retries an empty credential file until the mount settles', async () => {
-    const credentialFile = join(home, 'auth-token');
-    await writeFile(credentialFile, '');
-    process.env[CONTAINER_ENV.credentialFile] = credentialFile;
-    process.env[CONTAINER_ENV.convexUrl] = 'http://host.docker.internal:3210';
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-
+  /** A backend that signals a stop once the machine is online. */
+  function stopOnOnline(): {
+    backend: ContainerBackend;
+    stopSignal: Promise<void>;
+    registered: string[];
+  } {
     let stop!: () => void;
     const stopSignal = new Promise<void>((resolve) => {
       stop = resolve;
@@ -108,12 +110,43 @@ describe('startContainerDaemon identity read', () => {
       refreshCapabilities: async () => undefined,
       heartbeat: async () => undefined,
     };
+    return { backend, stopSignal, registered };
+  }
 
+  it('retries an empty credential file until the mount settles', async () => {
+    const credentialFile = join(home, 'auth-token');
+    await writeFile(credentialFile, '');
+    process.env[CONTAINER_ENV.credentialFile] = credentialFile;
+    process.env[CONTAINER_ENV.convexUrl] = 'http://host.docker.internal:3210';
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const { backend, stopSignal, registered } = stopOnOnline();
     setTimeout(() => {
       void writeFile(credentialFile, 'crm_test-token');
     }, 50);
     await startContainerDaemon({ backend, stopSignal, applyGitHubToken: () => undefined });
 
     expect(registered).toEqual([hostname()]);
+  });
+
+  it('retries an empty token mount and exposes the token to child processes', async () => {
+    const credentialFile = join(home, 'auth-token');
+    const tokenFile = join(home, 'github-token');
+    await writeFile(credentialFile, 'crm_test-token');
+    await writeFile(tokenFile, '');
+    process.env[CONTAINER_ENV.credentialFile] = credentialFile;
+    process.env[CONTAINER_ENV.convexUrl] = 'http://host.docker.internal:3210';
+    process.env[CONTAINER_ENV.githubTokenFile] = tokenFile;
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    const { backend, stopSignal } = stopOnOnline();
+    setTimeout(() => {
+      void writeFile(tokenFile, 'ghp_settled-token\n');
+    }, 50);
+    await startContainerDaemon({ backend, stopSignal });
+
+    expect(process.env['GH_TOKEN']).toBe('ghp_settled-token');
+    expect(process.env['GITHUB_TOKEN']).toBe('ghp_settled-token');
   });
 });

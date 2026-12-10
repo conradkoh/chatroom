@@ -238,6 +238,9 @@ row.
 stop` reaches the daemon and `markDaemonOffline` runs.
 - The daemon retries a missing or empty machine credential file for up to five
   seconds while the read-only mount settles. After that it exits 1.
+- The daemon retries an empty or unreadable GitHub token file the same way. If
+  the file is still unreadable after five seconds, the daemon warns and runs
+  without a token.
 - A slice 2 row keeps its id, type and alias. The first registration from its
   machine upgrades it in place.
 
@@ -264,8 +267,10 @@ and no backend call can revoke it.
   `/run/chatroom/fleet/github-token`.
 - `CHATROOM_GITHUB_TOKEN_FILE` carries the mount path. The environment never
   carries the value.
-- The in-container daemon reads the file once before it starts any child. It
-  sets `GH_TOKEN` and `GITHUB_TOKEN` on its own environment with the same value.
+- The in-container daemon reads the file before it starts any child. If the
+  mount still looks empty or unreadable, it retries for up to five seconds,
+  then warns and runs without a token. It sets `GH_TOKEN` and `GITHUB_TOKEN` on
+  its own environment with the same value.
   Every descendant inherits both variables. The daemon writes one presence line
   to its log. The line names both variables and never the value.
 - A child that runs `gh` or `git` then authenticates without an interactive
@@ -407,9 +412,9 @@ backend; no process listens for an inbound connection.
 - The container daemon reads the auth file and sends the value as `sessionId`
   to the six allowlisted machine endpoints. The backend hashes it and binds it
   to the requested machine id.
-- The container daemon reads the GitHub token file before it starts any child.
-  It sets `GH_TOKEN` and `GITHUB_TOKEN` on its own environment, so every
-  descendant inherits both.
+- The container daemon reads the GitHub token file before it starts any child,
+  retrying while a fresh mount still looks empty. It sets `GH_TOKEN` and
+  `GITHUB_TOKEN` on its own environment, so every descendant inherits both.
 - Deleting a machine removes every host credential file and revokes the backend
   machine credential. A copy left inside a deleted Docker container matches no
   active credential.

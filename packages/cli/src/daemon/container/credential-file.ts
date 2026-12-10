@@ -15,6 +15,7 @@
 import { readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 
+import { MountNotReadyError } from './mount-read.js';
 import { CONTAINER_ENV } from '../ephemeral/paths.js';
 
 export interface ContainerIdentity {
@@ -35,23 +36,15 @@ export function isContainerMode(env: NodeJS.ProcessEnv = process.env): boolean {
   return nonEmpty(env[CONTAINER_ENV.credentialFile]) !== undefined;
 }
 
-/** A credential-file read that the container daemon can retry while a mount settles. */
-export class ContainerIdentityError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'ContainerIdentityError';
-  }
-}
-
 function readCredential(path: string): string {
   let value: string;
   try {
     value = readFileSync(path, 'utf8').trim();
   } catch {
-    throw new ContainerIdentityError(`Cannot read the machine credential file at ${path}.`);
+    throw new MountNotReadyError(`Cannot read the machine credential file at ${path}.`);
   }
   if (value.length === 0) {
-    throw new ContainerIdentityError(`The machine credential file at ${path} is empty.`);
+    throw new MountNotReadyError(`The machine credential file at ${path} is empty.`);
   }
   return value;
 }

@@ -12,9 +12,10 @@
 
 import { ConvexHttpClient } from 'convex/browser';
 
-import { ContainerIdentityError, readContainerIdentity } from './credential-file.js';
+import { readContainerIdentity } from './credential-file.js';
 import type { ContainerIdentity } from './credential-file.js';
 import { applyContainerGitHubToken } from './github-token.js';
+import { readWhenMountSettles } from './mount-read.js';
 import { runRegistrationLoop } from './registration.js';
 import type { ContainerBackend, RegistrationOutcome } from './registration.js';
 import { api } from '../../api.js';
@@ -106,23 +107,8 @@ function resolveIdentity(options: ContainerDaemonOptions): ContainerIdentity {
 
 /** A credential mount can lag a start by a moment. Retry that read for a
  * bounded time, then fail as before. */
-const IDENTITY_RETRY_MS = 5_000;
-const IDENTITY_RETRY_INTERVAL_MS = 100;
-
-function shouldRetryIdentity(error: unknown, deadline: number): boolean {
-  return error instanceof ContainerIdentityError && Date.now() < deadline;
-}
-
 async function readIdentityWhenReady(options: ContainerDaemonOptions): Promise<ContainerIdentity> {
-  const deadline = Date.now() + IDENTITY_RETRY_MS;
-  for (;;) {
-    try {
-      return resolveIdentity(options);
-    } catch (error) {
-      if (!shouldRetryIdentity(error, deadline)) throw error;
-      await new Promise((resolve) => setTimeout(resolve, IDENTITY_RETRY_INTERVAL_MS));
-    }
-  }
+  return readWhenMountSettles(() => resolveIdentity(options));
 }
 
 function resolveBackend(
@@ -141,18 +127,21 @@ export interface ContainerDaemonOptions {
   /** Resolves when the process receives a stop request. */
   stopSignal?: Promise<void>;
   /** Expose the mounted GitHub token. Tests pass a no-op. */
-  applyGitHubToken?: () => void;
+  applyGitHubToken?: () => void | Promise<void>;
   /** Set the process exit code. Tests capture the code instead. */
   setExitCode?: (code: number) => void;
 }
 
 /** Run the container daemon body. Returns after a stop or a terminal outcome. */
 export async function startContainerDaemon(options: ContainerDaemonOptions = {}): Promise<void> {
+  // Resolve the identity first: a broken credential is fatal, so fail before
+  // the optional token read. Both reads tolerate a mount that is still settling.
+  const identity = await readIdentityWhenReady(options);
+
   // Expose GitHub credentials before any child process can start. A missing
   // token is one warning on stderr; it never stops the daemon.
-  (options.applyGitHubToken ?? applyContainerGitHubToken)();
+  await (options.applyGitHubToken ?? applyContainerGitHubToken)();
 
-  const identity = await readIdentityWhenReady(options);
   const outcome = await runRegistrationLoop({
     identity,
     backend: resolveBackend(options.backend, identity),
