@@ -180,9 +180,12 @@ async function expireRuns(ctx: MutationCtx, now: number): Promise<boolean> {
 async function deleteExpired(ctx: MutationCtx, now: number): Promise<boolean> {
   const rows = await ctx.db
     .query('chatroom_ephemeralStartRequests')
-    .withIndex('by_expiresAt', (q) => q.lt('expiresAt', now))
+    // A live row has no `expiresAt`. The lower bound excludes the undefined
+    // entries an optional index field carries, so a live row is never deleted.
+    .withIndex('by_expiresAt', (q) => q.gt('expiresAt', 0).lt('expiresAt', now))
     .take(EPHEMERAL_START_SWEEP_BATCH);
   for (const row of rows) {
+    if (row.expiresAt === undefined) continue;
     await ctx.db.delete('chatroom_ephemeralStartRequests', row._id);
   }
   return rows.length > 0;
@@ -203,6 +206,10 @@ async function deleteStaleHosts(ctx: MutationCtx, now: number): Promise<boolean>
 /**
  * Run one sweep pass. `didWork` tells the Convex mutation whether a bounded
  * batch was consumed and another pass should be scheduled.
+ *
+ * The run deadline is checked before the lease. `renew` clamps the lease to the
+ * run deadline, so at the deadline both timestamps have passed. The run
+ * deadline must win: it is the absolute ten-minute cap and it never requeues.
  */
 // fallow-ignore-next-line complexity
 export async function sweepEphemeralStarts(
@@ -210,8 +217,8 @@ export async function sweepEphemeralStarts(
   now: number
 ): Promise<{ didWork: boolean }> {
   const queued = await expireQueued(ctx, now);
-  const leases = await expireLeases(ctx, now);
   const runs = await expireRuns(ctx, now);
+  const leases = await expireLeases(ctx, now);
   const retention = await deleteExpired(ctx, now);
   const presence = await deleteStaleHosts(ctx, now);
   return { didWork: queued || leases || runs || retention || presence };
