@@ -11,7 +11,7 @@ import {
   ephemeralStartErrorValidator,
   ephemeralStartStatusValidator,
   ephemeralStartStepIdValidator,
-  ephemeralStartStepStateValidator,
+  ephemeralStartStepValidator,
 } from '../src/domain/entities/ephemeral-start';
 import { fileAttachmentStatusValidator } from '../src/domain/entities/file-attachment';
 import {
@@ -1433,14 +1433,7 @@ export default defineSchema({
     userId: v.id('users'),
     idempotencyKey: v.string(),
     status: ephemeralStartStatusValidator,
-    steps: v.array(
-      v.object({
-        id: ephemeralStartStepIdValidator,
-        state: ephemeralStartStepStateValidator,
-        startedAt: v.optional(v.number()),
-        finishedAt: v.optional(v.number()),
-      })
-    ),
+    steps: v.array(ephemeralStartStepValidator),
     currentStep: v.optional(ephemeralStartStepIdValidator),
     attemptCount: v.number(),
     hostId: v.optional(v.string()),

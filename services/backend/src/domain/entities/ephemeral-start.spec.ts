@@ -21,7 +21,6 @@ import {
   isTerminalStartStatus,
   isTimeError,
   isValidIdempotencyKey,
-  nextStep,
   stepIndex,
 } from './ephemeral-start';
 
@@ -74,11 +73,10 @@ describe('ephemeral start pure helpers', () => {
     expect(initialSteps()).toEqual(EPHEMERAL_START_STEPS.map((id) => ({ id, state: 'pending' })));
   });
 
-  test('the step order drives index and next', () => {
+  test('the step order drives the step index', () => {
     expect(stepIndex('claim-host')).toBe(0);
+    expect(stepIndex('prepare-image')).toBe(1);
     expect(stepIndex('register-daemon')).toBe(5);
-    expect(nextStep('claim-host')).toBe('prepare-image');
-    expect(nextStep('register-daemon')).toBeUndefined();
   });
 
   test('terminal statuses are ready, failed and timed out', () => {

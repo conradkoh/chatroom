@@ -15,7 +15,7 @@
  * @see docs/conventions/domain-models.md
  */
 
-import { v } from 'convex/values';
+import { v, type Infer } from 'convex/values';
 import { z } from 'zod';
 
 import { toLiteralValidators } from './_shared/v-literals-of';
@@ -55,17 +55,21 @@ const ephemeralStartStepStateSchema = z.enum([
 export type EphemeralStartStepState = z.infer<typeof ephemeralStartStepStateSchema>;
 
 /** Convex validator for one setup step state. */
+// fallow-ignore-next-line unused-export
 export const ephemeralStartStepStateValidator = v.union(
   ...toLiteralValidators(ephemeralStartStepStateSchema.options)
 );
 
-/** The stored step shape carried by every request row. */
-export interface EphemeralStartStep {
-  id: EphemeralStartStepId;
-  state: EphemeralStartStepState;
-  startedAt?: number;
-  finishedAt?: number;
-}
+/** Convex validator for one stored setup step. */
+export const ephemeralStartStepValidator = v.object({
+  id: ephemeralStartStepIdValidator,
+  state: ephemeralStartStepStateValidator,
+  startedAt: v.optional(v.number()),
+  finishedAt: v.optional(v.number()),
+});
+
+/** The stored step shape carried by every request row, derived from its validator. */
+export type EphemeralStartStep = Infer<typeof ephemeralStartStepValidator>;
 
 // ─── Statuses ───────────────────────────────────────────────────────────────
 
@@ -93,11 +97,15 @@ export const ephemeralStartStatusValidator = v.union(
 
 /** Terminal statuses. A terminal request is immutable. */
 // fallow-ignore-next-line unused-export
-export const EPHEMERAL_START_TERMINAL_STATUSES = ['ready', 'failed', 'timed_out'] as const;
+export const EPHEMERAL_START_TERMINAL_STATUSES = [
+  'ready',
+  'failed',
+  'timed_out',
+] as const satisfies readonly EphemeralStartStatus[];
 
 /** True when a request status is terminal. */
 export function isTerminalStartStatus(status: EphemeralStartStatus): boolean {
-  return (EPHEMERAL_START_TERMINAL_STATUSES as readonly EphemeralStartStatus[]).includes(status);
+  return EPHEMERAL_START_TERMINAL_STATUSES.some((value) => value === status);
 }
 
 // ─── Errors ─────────────────────────────────────────────────────────────────
@@ -126,11 +134,15 @@ export const EPHEMERAL_START_ERRORS = ephemeralStartErrorSchema.options;
 export const ephemeralStartErrorValidator = v.union(...toLiteralValidators(EPHEMERAL_START_ERRORS));
 
 /** Causes that only the backend sweep may write. */
-const EPHEMERAL_START_TIME_ERRORS = ['no-host', 'host-lost', 'setup-timeout'] as const;
+const EPHEMERAL_START_TIME_ERRORS = [
+  'no-host',
+  'host-lost',
+  'setup-timeout',
+] as const satisfies readonly EphemeralStartError[];
 
 /** True when only the backend sweep may write this category. */
 export function isTimeError(category: EphemeralStartError): boolean {
-  return (EPHEMERAL_START_TIME_ERRORS as readonly EphemeralStartError[]).includes(category);
+  return EPHEMERAL_START_TIME_ERRORS.some((value) => value === category);
 }
 
 /** Fixed user-facing copy. The host never sends text. */
@@ -180,7 +192,7 @@ export const FLEET_HOST_RETENTION_MS = FLEET_HOST_PRESENCE_WINDOW_MS + 24 * 60 *
 export const EPHEMERAL_START_SWEEP_BATCH = 50;
 
 /** Longest host id or host name the backend stores. */
-const MAX_FLEET_HOST_LENGTH = 255;
+export const MAX_FLEET_HOST_LENGTH = 255;
 
 // ─── Derived helpers ────────────────────────────────────────────────────────
 
@@ -192,11 +204,6 @@ export function initialSteps(): EphemeralStartStep[] {
 /** Zero-based position of a step. */
 export function stepIndex(step: EphemeralStartStepId): number {
   return EPHEMERAL_START_STEPS.indexOf(step);
-}
-
-/** The next step, or undefined after the last one. */
-export function nextStep(step: EphemeralStartStepId): EphemeralStartStepId | undefined {
-  return EPHEMERAL_START_STEPS[stepIndex(step) + 1];
 }
 
 /** True when an idempotency key is non-empty and within the stored limit. */
