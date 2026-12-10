@@ -20,8 +20,9 @@ function deps(home: string) {
     credentialClient: {
       mint: async () => ({ credential: 'crm_channel-token' }),
       revoke: async () => undefined,
+      validateHostSession: async () => 'active' as const,
     },
-    registrationProbe: { isConnected: async () => true },
+    registrationProbe: { isConnected: async () => true, machineExists: async () => true },
     githubTokenReader: async () => ({ token: null, reason: 'the gh command is not installed' }),
   };
 }

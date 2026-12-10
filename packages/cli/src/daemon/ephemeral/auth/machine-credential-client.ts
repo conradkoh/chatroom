@@ -24,6 +24,8 @@ export interface MachineCredentialClient {
   mint(input: { machineId: string }): Promise<{ credential: string }>;
   /** Delete the ephemeral row, which revokes the machine credential. */
   revoke(machineId: string): Promise<void>;
+  /** Report the stored host session as active, revoked or not observable. */
+  validateHostSession(): Promise<'active' | 'revoked' | 'unknown'>;
 }
 
 export interface ConvexMachineCredentialClientDeps {
@@ -79,6 +81,18 @@ export function createConvexMachineCredentialClient(
     async revoke(machineId) {
       const { client, sessionId } = await withSession();
       await client.mutation(api.machines.deleteEphemeralMachine, { sessionId, machineId });
+    },
+    async validateHostSession() {
+      const sessionId = await deps.getSessionId();
+      if (sessionId === null) return 'unknown';
+      try {
+        const client = await deps.getClient();
+        const result = await client.query(api.cliAuth.validateSession, { sessionId });
+        return result.valid ? 'active' : 'revoked';
+      } catch {
+        // A network or backend failure cannot prove a revocation.
+        return 'unknown';
+      }
     },
   };
 }

@@ -32,6 +32,7 @@ class FakeCredentialClient implements MachineCredentialClient {
   mintFailure: unknown = null;
   revokeFailure: unknown = null;
   onMint: (() => void) | null = null;
+  session: 'active' | 'revoked' | 'unknown' = 'active';
 
   async mint(input: { machineId: string }): Promise<{ credential: string }> {
     this.minted.push(input.machineId);
@@ -44,6 +45,10 @@ class FakeCredentialClient implements MachineCredentialClient {
     this.revoked.push(machineId);
     if (this.revokeFailure !== null) throw this.revokeFailure;
   }
+
+  async validateHostSession(): Promise<'active' | 'revoked' | 'unknown'> {
+    return this.session;
+  }
 }
 
 function deps(runtime: FakeContainerRuntime, overrides: Partial<CreateDeps> = {}): CreateDeps {
@@ -52,7 +57,7 @@ function deps(runtime: FakeContainerRuntime, overrides: Partial<CreateDeps> = {}
     homeDir: '',
     convexUrl: BACKEND,
     credentialClient: new FakeCredentialClient(),
-    registrationProbe: { isConnected: async () => true },
+    registrationProbe: { isConnected: async () => true, machineExists: async () => true },
     githubTokenReader: async () => ({ token: GITHUB_TOKEN }),
     ...overrides,
   } as CreateDeps;
@@ -362,7 +367,7 @@ describe('createMachine', () => {
         deps(runtime, {
           homeDir: home,
           credentialClient,
-          registrationProbe: { isConnected: async () => false },
+          registrationProbe: { isConnected: async () => false, machineExists: async () => true },
           warn: (message) => failures.push(message),
         }),
         { image: IMAGE, type: 'docker' },
@@ -389,7 +394,7 @@ describe('createMachine', () => {
       createMachine(
         deps(runtime, {
           homeDir: home,
-          registrationProbe: { isConnected: async () => false },
+          registrationProbe: { isConnected: async () => false, machineExists: async () => true },
           githubTokenReader: async () => ({ token: null, reason: 'gh is not authenticated' }),
           warn: (message) => warnings.push(message),
         }),

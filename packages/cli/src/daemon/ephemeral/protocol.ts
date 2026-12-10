@@ -36,6 +36,7 @@ const FLEET_CAUSES = [
   'state-unreadable',
   'backend-unavailable',
   'registration-timeout',
+  'credential-revoked',
   'protocol-error',
 ] as const;
 export type FleetCause = (typeof FLEET_CAUSES)[number];

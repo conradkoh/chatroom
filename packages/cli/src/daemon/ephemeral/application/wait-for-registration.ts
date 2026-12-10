@@ -22,6 +22,8 @@ export const REGISTRATION_POLL_MS = 500;
 export interface RegistrationProbe {
   /** True when the backend reports the machine row as online. */
   isConnected(machineId: string): Promise<boolean>;
+  /** True when the owner still has a machine row with this id. */
+  machineExists(machineId: string): Promise<boolean>;
 }
 
 export interface WaitForRegistrationOptions {
@@ -87,6 +89,20 @@ export function createConvexRegistrationProbe(
         machineId,
       });
       return result.connected;
+    },
+    async machineExists(machineId) {
+      const sessionId = await deps.getSessionId();
+      if (sessionId === null) return true;
+      try {
+        const client = await deps.getClient();
+        const result = await client.query(api.machines.getUserMachines, {
+          sessionId: asConvexSessionId(sessionId),
+        });
+        return result.machines.some((machine) => machine.machineId === machineId);
+      } catch {
+        // The observation failed. Do not claim the row is missing.
+        return true;
+      }
     },
   };
 }

@@ -21,8 +21,9 @@ function deps(runtime: FakeContainerRuntime, home: string, overrides: Partial<Da
     credentialClient: {
       mint: async () => ({ credential: 'crm_dispatch-token' }),
       revoke: async () => undefined,
+      validateHostSession: async () => 'active' as const,
     },
-    registrationProbe: { isConnected: async () => true },
+    registrationProbe: { isConnected: async () => true, machineExists: async () => true },
     githubTokenReader: async () => ({ token: null, reason: 'the gh command is not installed' }),
     ...overrides,
   };

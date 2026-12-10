@@ -20,6 +20,7 @@ describe('waitForRegistration', () => {
     const answers = [false, false, true];
     const probe: RegistrationProbe = {
       isConnected: async () => answers.shift() ?? true,
+      machineExists: async () => true,
     };
     const fake = clock();
     const polls: string[] = [];
@@ -30,6 +31,7 @@ describe('waitForRegistration', () => {
           polls.push(machineId);
           return await probe.isConnected(machineId);
         },
+        machineExists: async () => true,
       },
       'machine-0001',
       { timeoutMs: 100, pollIntervalMs: 10, now: fake.now, sleep: fake.sleep }
@@ -41,7 +43,10 @@ describe('waitForRegistration', () => {
 
   it('fails with registration-timeout when the deadline passes', async () => {
     const fake = clock();
-    const probe: RegistrationProbe = { isConnected: async () => false };
+    const probe: RegistrationProbe = {
+      isConnected: async () => false,
+      machineExists: async () => true,
+    };
 
     const failure = await waitForRegistration(probe, 'machine-0001', {
       timeoutMs: 50,
@@ -58,7 +63,10 @@ describe('waitForRegistration', () => {
   });
 
   it('pluralises a timeout of more than one second', async () => {
-    const probe: RegistrationProbe = { isConnected: async () => false };
+    const probe: RegistrationProbe = {
+      isConnected: async () => false,
+      machineExists: async () => true,
+    };
     const fake = clock();
     const failure = await waitForRegistration(probe, 'machine-0001', {
       timeoutMs: 2_000,
@@ -71,7 +79,10 @@ describe('waitForRegistration', () => {
   });
 
   it('fails on the first call when the timeout is zero', async () => {
-    const probe: RegistrationProbe = { isConnected: async () => false };
+    const probe: RegistrationProbe = {
+      isConnected: async () => false,
+      machineExists: async () => true,
+    };
     await expect(
       waitForRegistration(probe, 'machine-0001', {
         timeoutMs: 0,

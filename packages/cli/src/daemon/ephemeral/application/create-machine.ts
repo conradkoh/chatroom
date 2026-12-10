@@ -67,6 +67,21 @@ const DEFAULT_POLL_INTERVAL_MS = 250;
  */
 const TRANSIENT_PROBE_ERRORS: ReadonlySet<string> = new Set(['credential-unreadable']);
 
+/** The milestones a create reports to an optional progress consumer. */
+export type CreateMilestone =
+  | 'credentials-preparing'
+  | 'image-ready'
+  | 'container-created'
+  | 'credentials-delivered'
+  | 'container-started'
+  | 'channel-open'
+  | 'registered';
+
+export interface CreateProgressDetail {
+  /** The full runtime id, available after the container exists. */
+  runtimeId?: string;
+}
+
 export interface CreateMachineOptions {
   handshakeTimeoutMs?: number;
   registrationTimeoutMs?: number;
@@ -75,6 +90,26 @@ export interface CreateMachineOptions {
   now?: () => number;
   /** Override the host backend URL. Defaults to `getConvexUrl()`. */
   convexUrl?: string;
+  /** Report one create milestone. A throw is a warning; it never fails a create. */
+  onProgress?: (milestone: CreateMilestone, detail?: CreateProgressDetail) => Promise<void> | void;
+}
+
+/**
+ * Report one milestone. Progress is diagnostic only: a throwing consumer logs
+ * one warning and the create continues.
+ */
+async function reportProgress(
+  onProgress: CreateMachineOptions['onProgress'],
+  warn: ((message: string) => void) | undefined,
+  milestone: CreateMilestone,
+  detail?: CreateProgressDetail
+): Promise<void> {
+  if (onProgress === undefined) return;
+  try {
+    await onProgress(milestone, detail);
+  } catch (error) {
+    warn?.(`Progress report failed at ${milestone}: ${(error as Error).message}`);
+  }
 }
 
 async function assertRegularFile(path: string, label: string): Promise<void> {
@@ -154,7 +189,7 @@ async function waitForHandshake(
   machineId: string,
   credential: string,
   warnings: string[],
-  options: Required<CreateMachineOptions>
+  options: Required<Omit<CreateMachineOptions, 'onProgress'>>
 ): Promise<void> {
   const deadline = options.now() + options.handshakeTimeoutMs;
 
@@ -220,7 +255,7 @@ export async function createMachine(
   input: { image: string; type: 'docker' },
   overrides: CreateMachineOptions = {}
 ): Promise<CreateView> {
-  const options: Required<CreateMachineOptions> = {
+  const options: Required<Omit<CreateMachineOptions, 'onProgress'>> = {
     handshakeTimeoutMs: overrides.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS,
     registrationTimeoutMs: overrides.registrationTimeoutMs ?? REGISTRATION_TIMEOUT_MS,
     pollIntervalMs: overrides.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS,
@@ -228,6 +263,8 @@ export async function createMachine(
     now: overrides.now ?? (() => Date.now()),
     convexUrl: overrides.convexUrl ?? deps.convexUrl ?? getConvexUrl(),
   };
+
+  await reportProgress(overrides.onProgress, deps.warn, 'credentials-preparing');
 
   if (!(await deps.runtime.imageExists(input.image))) {
     throw new FleetCauseError('image-missing', `The fleet image is not present: ${input.image}`, [
@@ -238,6 +275,7 @@ export async function createMachine(
   // Map the backend URL before any other work. An invalid URL must fail create
   // before the token read, the state write or any credential file.
   const containerUrl = planContainerConvexUrl(options.convexUrl).containerUrl;
+  await reportProgress(overrides.onProgress, deps.warn, 'image-ready');
 
   const warnings: string[] = [];
   const githubToken = await readGitHubToken(deps);
@@ -295,6 +333,7 @@ export async function createMachine(
   }
 
   const machineId = shortIdOf(id);
+  await reportProgress(overrides.onProgress, deps.warn, 'container-created', { runtimeId: id });
   const rollbackInput: CreateRollbackInput = {
     runtime: deps.runtime,
     machineId: id,
@@ -328,8 +367,11 @@ export async function createMachine(
       );
     }
 
+    await reportProgress(overrides.onProgress, deps.warn, 'credentials-delivered');
     await deps.runtime.start(id);
+    await reportProgress(overrides.onProgress, deps.warn, 'container-started');
     await waitForHandshake(deps.runtime, id, probeCredential, warnings, options);
+    await reportProgress(overrides.onProgress, deps.warn, 'channel-open');
 
     try {
       await waitForRegistration(deps.registrationProbe, machineId, {
@@ -339,13 +381,30 @@ export async function createMachine(
         sleep: options.sleep,
       });
     } catch (error) {
-      if (error instanceof FleetCauseError) throw error;
-      throw new FleetCauseError(
-        'registration-timeout',
-        'The ephemeral machine did not register in time.',
-        ['Run: chatroom ephemeral machine list', 'Check the fleet log.']
-      );
+      let failure =
+        error instanceof FleetCauseError
+          ? error
+          : new FleetCauseError(
+              'registration-timeout',
+              'The ephemeral machine did not register in time.',
+              ['Run: chatroom ephemeral machine list', 'Check the fleet log.']
+            );
+      if (failure.cause === 'registration-timeout') {
+        const [session, exists] = await Promise.all([
+          deps.credentialClient.validateHostSession().catch(() => 'unknown' as const),
+          deps.registrationProbe.machineExists(machineId).catch(() => true),
+        ]);
+        if (session === 'revoked' || !exists) {
+          failure = new FleetCauseError(
+            'credential-revoked',
+            'The machine credential was revoked during setup.',
+            ['Start a new machine request.']
+          );
+        }
+      }
+      throw failure;
     }
+    await reportProgress(overrides.onProgress, deps.warn, 'registered');
   } catch (error) {
     // One warning sink: the outer catch reports every collected warning once,
     // however the create failed.
