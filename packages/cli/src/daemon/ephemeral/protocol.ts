@@ -34,6 +34,8 @@ const FLEET_CAUSES = [
   'rejected-handshake',
   'daemon-not-running',
   'state-unreadable',
+  'backend-unavailable',
+  'registration-timeout',
   'protocol-error',
 ] as const;
 export type FleetCause = (typeof FLEET_CAUSES)[number];
