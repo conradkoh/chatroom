@@ -45,6 +45,10 @@ import { startAgent as startAgentUseCase } from '../src/domain/usecase/agent/sta
 import { isValidOutboxOrder } from '../src/domain/usecase/agent/team-switch-observation';
 import { startMachineDeletion } from '../src/domain/usecase/machine/delete-machine';
 import { enqueueMachineCommand } from '../src/domain/usecase/machine/enqueue-machine-command';
+import {
+  deleteEphemeralMirror,
+  writeEphemeralMirror,
+} from '../src/domain/usecase/machine/ephemeral-mirror';
 import { getAssignedTaskForAction as getAssignedTaskForActionForMachine } from '../src/domain/usecase/machine/get-assigned-task-for-action';
 import {
   getMachineAvailableModels,
@@ -241,6 +245,13 @@ export const register = mutation({
         );
       }
 
+      if (existing.type === 'ephemeral') {
+        throw new ConvexError({
+          code: BACKEND_ERROR_CODES.MACHINE_TYPE_CONFLICT,
+          message: 'This machineId belongs to an ephemeral machine',
+        });
+      }
+
       if (existing.hostname !== args.hostname) {
         console.warn(
           `[chatroom] Machine "${args.machineId}" hostname changed from "${existing.hostname}" to "${args.hostname}" — updating registration.`
@@ -320,6 +331,38 @@ export const deleteMachine = mutation({
       inlineBudget: MACHINE_PURGE_BUDGET,
       requireOffline: true,
     });
+  },
+});
+
+/**
+ * Mirror one ephemeral machine from its host. Best-effort by design: the host
+ * outbox retries, so a failure here never fails the local fleet command.
+ */
+export const writeEphemeralMachine = mutation({
+  args: {
+    ...SessionIdArg,
+    machineId: v.string(),
+    hostname: v.string(),
+    os: v.string(),
+    fleetState: v.union(v.literal('running'), v.literal('stopped')),
+    fleetImage: v.string(),
+    fleetCreatedAt: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const auth = await requireSession(ctx, args.sessionId);
+    return writeEphemeralMirror(ctx, { ...args, userId: auth.userId });
+  },
+});
+
+/**
+ * Delete one ephemeral machine through the tombstone-first path. A repeat or an
+ * absent row returns `already_deleted`; a registered row is refused.
+ */
+export const deleteEphemeralMachine = mutation({
+  args: { ...SessionIdArg, machineId: v.string() },
+  handler: async (ctx, args) => {
+    const auth = await requireSession(ctx, args.sessionId);
+    return deleteEphemeralMirror(ctx, { userId: auth.userId, machineId: args.machineId });
   },
 });
 
@@ -697,21 +740,23 @@ export const listMachines = query({
 
     return {
       machines: await Promise.all(
-        machines.map(async (m) => {
-          const capabilities = await ctx.db
-            .query('chatroom_machineCapabilities')
-            .withIndex('by_machineId', (q) => q.eq('machineId', m.machineId))
-            .first();
-          return {
-            machineId: m.machineId,
-            hostname: m.hostname,
-            alias: m.alias,
-            os: m.os,
-            availableHarnesses: capabilities?.availableHarnesses ?? [],
-            harnessVersions: capabilities?.harnessVersions ?? {},
-            registeredAt: m.registeredAt,
-          };
-        })
+        machines
+          .filter((m) => m.type !== 'ephemeral')
+          .map(async (m) => {
+            const capabilities = await ctx.db
+              .query('chatroom_machineCapabilities')
+              .withIndex('by_machineId', (q) => q.eq('machineId', m.machineId))
+              .first();
+            return {
+              machineId: m.machineId,
+              hostname: m.hostname,
+              alias: m.alias,
+              os: m.os,
+              availableHarnesses: capabilities?.availableHarnesses ?? [],
+              harnessVersions: capabilities?.harnessVersions ?? {},
+              registeredAt: m.registeredAt,
+            };
+          })
       ),
     };
   },
@@ -721,6 +766,8 @@ export const listMachines = query({
  * Narrow registration list for machines owned by the current user.
  * Cold read only: chatroom_machines metadata — no daemon-fed tables
  * (capabilities/status) so the subscription only invalidates on register/rename.
+ * Ephemeral rows also carry the fleet projection; a host sync touches that row on
+ * its sync beat, which is the only extra invalidation.
  */
 export const getUserMachines = query({
   args: {
@@ -744,6 +791,17 @@ export const getUserMachines = query({
         alias: machine.alias,
         os: machine.os,
         registeredAt: machine.registeredAt,
+        type: machine.type === 'ephemeral' ? ('ephemeral' as const) : ('registered' as const),
+        ...(machine.type === 'ephemeral'
+          ? {
+              fleet: {
+                state: machine.fleetState ?? ('stopped' as const),
+                image: machine.fleetImage ?? '',
+                createdAt: machine.fleetCreatedAt ?? machine.registeredAt,
+                syncedAt: machine.fleetSyncedAt ?? machine.registeredAt,
+              },
+            }
+          : {}),
       })),
     };
   },
@@ -848,17 +906,19 @@ export const listMachineConnectivity = query({
 
     return {
       machines: await Promise.all(
-        machines.map(async (machine) => {
-          const machineStatus = await ctx.db
-            .query('chatroom_machineStatus')
-            .withIndex('by_machineId', (q) => q.eq('machineId', machine.machineId))
-            .first();
+        machines
+          .filter((machine) => machine.type !== 'ephemeral')
+          .map(async (machine) => {
+            const machineStatus = await ctx.db
+              .query('chatroom_machineStatus')
+              .withIndex('by_machineId', (q) => q.eq('machineId', machine.machineId))
+              .first();
 
-          return {
-            machineId: machine.machineId,
-            connected: machineStatus?.status === 'online',
-          };
-        })
+            return {
+              machineId: machine.machineId,
+              connected: machineStatus?.status === 'online',
+            };
+          })
       ),
     };
   },
@@ -884,10 +944,12 @@ export const getMachineUsage = query({
 
     return {
       machines: await Promise.all(
-        machines.map(async (machine) => ({
-          machineId: machine.machineId,
-          ...(await getMachineUsageUseCase(ctx, machine.machineId)),
-        }))
+        machines
+          .filter((machine) => machine.type !== 'ephemeral')
+          .map(async (machine) => ({
+            machineId: machine.machineId,
+            ...(await getMachineUsageUseCase(ctx, machine.machineId)),
+          }))
       ),
     };
   },
