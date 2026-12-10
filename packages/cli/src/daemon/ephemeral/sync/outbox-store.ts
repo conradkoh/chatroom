@@ -107,10 +107,53 @@ export async function listOutboxEntries(homeDir?: string): Promise<OutboxEntry[]
   return entries;
 }
 
+/** True when the stored entry is a delete, which an upsert must never replace. */
+function isPendingDelete(existing: OutboxEntry | null): boolean {
+  return existing !== null && existing.kind === 'delete';
+}
+
+/** The stored upsert for this backend, or null when there is none. */
+function previousUpsert(existing: OutboxEntry | null, convexUrl: string): OutboxUpsertEntry | null {
+  if (existing === null || existing.kind !== 'upsert') return null;
+  return existing.convexUrl === convexUrl ? existing : null;
+}
+
+/** A fresh entry starts at zero; a re-queued entry keeps its retry position. */
+function retryOf(previous: OutboxUpsertEntry | null): {
+  attempts: number;
+  nextAttemptAt: number;
+} {
+  if (previous === null) return { attempts: 0, nextAttemptAt: 0 };
+  return { attempts: previous.attempts, nextAttemptAt: previous.nextAttemptAt };
+}
+
 /**
- * Queue an upsert. A pending delete wins: a state write never resurrects a
- * machine that the host deleted.
+ * Build the next upsert entry. A pending delete wins: a state write never
+ * resurrects a machine that the host deleted. A repeat upsert for the same
+ * backend keeps its retry backoff, so the heartbeat cannot restart the curve.
  */
+function nextUpsertEntry(
+  existing: OutboxEntry | null,
+  machineId: string,
+  payload: OutboxPayload,
+  convexUrl: string
+): OutboxUpsertEntry | null {
+  if (isPendingDelete(existing)) return null;
+  const previous = previousUpsert(existing, convexUrl);
+  const entry: OutboxUpsertEntry = {
+    version: OUTBOX_VERSION,
+    machineId,
+    convexUrl,
+    kind: 'upsert',
+    ...retryOf(previous),
+    updatedAt: Date.now(),
+    payload,
+  };
+  if (previous !== null && previous.lastError !== undefined) entry.lastError = previous.lastError;
+  return entry;
+}
+
+/** Queue an upsert, replacing the payload and keeping the retry backoff. */
 export async function enqueueUpsert(
   machineId: string,
   payload: OutboxPayload,
@@ -119,18 +162,8 @@ export async function enqueueUpsert(
 ): Promise<void> {
   await serialize(outboxPath(machineId, homeDir), async () => {
     const existing = await readOutboxEntry(machineId, homeDir);
-    if (existing?.kind === 'delete') return;
-    const entry: OutboxUpsertEntry = {
-      version: OUTBOX_VERSION,
-      machineId,
-      convexUrl,
-      kind: 'upsert',
-      attempts: 0,
-      nextAttemptAt: 0,
-      updatedAt: Date.now(),
-      payload,
-    };
-    await writeEntry(entry, homeDir);
+    const entry = nextUpsertEntry(existing, machineId, payload, convexUrl);
+    if (entry !== null) await writeEntry(entry, homeDir);
   });
 }
 
@@ -178,9 +211,20 @@ export async function recordFailure(
   });
 }
 
-/** Remove one entry. A missing file is not an error. */
-export async function removeOutboxEntry(machineId: string, homeDir?: string): Promise<void> {
+/**
+ * Remove one entry only when the stored file still holds the entry that was
+ * sent. An in-flight upsert must never erase a newer delete for the same
+ * machine. A missing or replaced file is not an error.
+ */
+export async function removeOutboxEntryIfKind(
+  machineId: string,
+  kind: OutboxEntry['kind'],
+  updatedAt: number,
+  homeDir?: string
+): Promise<void> {
   await serialize(outboxPath(machineId, homeDir), async () => {
+    const current = await readOutboxEntry(machineId, homeDir);
+    if (current === null || current.kind !== kind || current.updatedAt !== updatedAt) return;
     await fs.rm(outboxPath(machineId, homeDir), { force: true });
   });
 }

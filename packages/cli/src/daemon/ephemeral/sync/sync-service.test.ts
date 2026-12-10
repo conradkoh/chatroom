@@ -42,11 +42,14 @@ class FakeClient implements MachineSyncClient {
   writeOutcome: 'written' | 'skipped' = 'written';
   deleteOutcome: 'deleted' | 'already_deleted' = 'deleted';
   hang = false;
+  /** Runs inside a slow write, so a test can enqueue a newer entry mid-flight. */
+  duringWrite: (() => Promise<void>) | null = null;
 
   async writeEphemeralMachine(
     input: { machineId: string } & OutboxPayload
   ): Promise<{ status: 'written' | 'skipped' }> {
     this.writes.push(input);
+    if (this.duringWrite !== null) await this.duringWrite();
     if (this.hang) return await new Promise<never>(() => undefined);
     if (this.writeFailure !== null) throw this.writeFailure;
     return { status: this.writeOutcome };
@@ -263,6 +266,55 @@ describe('fleet mirror sync service', () => {
 
     expect(client.writes).toEqual([]);
     expect(client.deletes).toEqual(['abc']);
+  });
+
+  it('keeps a delete that arrives while an upsert is in flight', async () => {
+    const client = new FakeClient();
+    const clock = createClock();
+    const sync = service(client, clock);
+    await enqueueUpsert('abc', payload(), URL, home);
+    client.duringWrite = async () => {
+      await enqueueDelete('abc', URL, home);
+    };
+
+    await sync.flushNow(1_000);
+
+    // The upsert succeeded, but its removal must not erase the newer delete.
+    expect((await readOutboxEntry('abc', home))?.kind).toBe('delete');
+
+    client.duringWrite = null;
+    clock.advance(1_000);
+    await sync.flushNow(1_000);
+
+    expect(client.deletes).toEqual(['abc']);
+    expect(await listOutboxEntries(home)).toEqual([]);
+  });
+
+  it('keeps the retry backoff when the heartbeat re-queues a failing upsert', async () => {
+    await seedRecords({ a: 'running' });
+    const client = new FakeClient();
+    client.writeFailure = new Error('fetch failed');
+    const clock = createClock();
+    const sync = service(client, clock);
+
+    await enqueueUpsert('a', payload(), URL, home);
+    await sync.flushNow(1_000);
+    const failed = await readOutboxEntry('a', home);
+    expect(failed?.attempts).toBe(1);
+    expect(failed?.nextAttemptAt).toBe(clock.at() + 1_000);
+    if (failed === null) return;
+
+    // Age only the write time so the next heartbeat is observable.
+    await writeFile(outboxPath('a', home), `${JSON.stringify({ ...failed, updatedAt: 1 })}\n`);
+
+    sync.start();
+    await vi.waitFor(async () => {
+      expect((await readOutboxEntry('a', home))?.updatedAt).toBeGreaterThan(1);
+    });
+    const requeued = await readOutboxEntry('a', home);
+    expect(requeued?.attempts).toBe(1);
+    expect(requeued?.nextAttemptAt).toBe(failed.nextAttemptAt);
+    await sync.stop();
   });
 
   it('enqueues one upsert per record on the heartbeat', async () => {

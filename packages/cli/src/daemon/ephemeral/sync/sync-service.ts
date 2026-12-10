@@ -17,7 +17,7 @@ import {
   enqueueUpsert as enqueueOutboxUpsert,
   listOutboxEntries,
   recordFailure,
-  removeOutboxEntry,
+  removeOutboxEntryIfKind,
 } from './outbox-store.js';
 import type { MachineSyncClient } from './sync-client.js';
 import { machineIdForRecord, payloadForRecord } from './sync-payload.js';
@@ -84,11 +84,11 @@ export function createFleetSync(args: FleetSyncArgs): FleetSync {
   async function handleDeliveryFailure(entry: OutboxEntry, error: unknown): Promise<void> {
     const failure = classifyFailure(error);
     if (failure === 'converged') {
-      await removeOutboxEntry(entry.machineId, homeDir);
+      await removeOutboxEntryIfKind(entry.machineId, entry.kind, entry.updatedAt, homeDir);
       return;
     }
     if (failure === 'permanent') {
-      await removeOutboxEntry(entry.machineId, homeDir);
+      await removeOutboxEntryIfKind(entry.machineId, entry.kind, entry.updatedAt, homeDir);
       warn(`Dropped the mirror ${entry.kind} for ${entry.machineId}: ${errorDescription(error)}`);
       return;
     }
@@ -106,7 +106,7 @@ export function createFleetSync(args: FleetSyncArgs): FleetSync {
   async function deliverEntry(entry: OutboxEntry): Promise<void> {
     try {
       await sendEntry(entry);
-      await removeOutboxEntry(entry.machineId, homeDir);
+      await removeOutboxEntryIfKind(entry.machineId, entry.kind, entry.updatedAt, homeDir);
     } catch (error) {
       await handleDeliveryFailure(entry, error);
     }
@@ -114,7 +114,9 @@ export function createFleetSync(args: FleetSyncArgs): FleetSync {
 
   async function drainEntry(entry: OutboxEntry): Promise<void> {
     if (entry.convexUrl !== convexUrl) {
-      await removeOutboxEntry(entry.machineId, homeDir).catch(() => undefined);
+      await removeOutboxEntryIfKind(entry.machineId, entry.kind, entry.updatedAt, homeDir).catch(
+        () => undefined
+      );
       warn(
         `Dropped the mirror ${entry.kind} for ${entry.machineId}: it targets a different backend.`
       );

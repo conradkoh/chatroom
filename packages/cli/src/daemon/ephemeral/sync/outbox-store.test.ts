@@ -13,7 +13,7 @@ import {
   listOutboxEntries,
   readOutboxEntry,
   recordFailure,
-  removeOutboxEntry,
+  removeOutboxEntryIfKind,
 } from './outbox-store.js';
 
 const URL = 'http://127.0.0.1:3210';
@@ -168,11 +168,42 @@ describe('fleet mirror outbox', () => {
     expect((await readOutboxEntry('abc', home))?.kind).toBe('delete');
   });
 
-  it('removes an entry and tolerates a missing file', async () => {
+  it('removes the entry it was given and tolerates a missing file', async () => {
     await enqueueUpsert('abc', payload(), URL, home);
-    await removeOutboxEntry('abc', home);
+    const entry = await readOutboxEntry('abc', home);
+    if (entry === null) throw new Error('expected an outbox entry');
+
+    await removeOutboxEntryIfKind('abc', entry.kind, entry.updatedAt, home);
     expect(await readOutboxEntry('abc', home)).toBeNull();
-    await expect(removeOutboxEntry('abc', home)).resolves.toBeUndefined();
+    await expect(
+      removeOutboxEntryIfKind('abc', entry.kind, entry.updatedAt, home)
+    ).resolves.toBeUndefined();
+  });
+
+  it('keeps a delete that replaced the upsert it was given', async () => {
+    await enqueueUpsert('abc', payload(), URL, home);
+    const sent = await readOutboxEntry('abc', home);
+    if (sent === null) throw new Error('expected an outbox entry');
+
+    await enqueueDelete('abc', URL, home);
+    await removeOutboxEntryIfKind('abc', sent.kind, sent.updatedAt, home);
+
+    expect((await readOutboxEntry('abc', home))?.kind).toBe('delete');
+  });
+
+  it('keeps a newer upsert that replaced the one it was given', async () => {
+    await enqueueUpsert('abc', payload('first'), URL, home);
+    const sent = await readOutboxEntry('abc', home);
+    if (sent === null) throw new Error('expected an outbox entry');
+    await writeFile(outboxPath('abc', home), JSON.stringify({ ...sent, updatedAt: 1 }));
+
+    await enqueueUpsert('abc', payload('second'), URL, home);
+    await removeOutboxEntryIfKind('abc', sent.kind, 1, home);
+
+    expect(await readOutboxEntry('abc', home)).toMatchObject({
+      kind: 'upsert',
+      payload: { hostname: 'second' },
+    });
   });
 
   it('leaves no temp file when the write fails', async () => {
