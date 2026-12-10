@@ -402,6 +402,24 @@ describe('machines.deleteEphemeralMachine', () => {
   });
 });
 
+describe('machines.deleteMachine', () => {
+  test('refuses an ephemeral row and points at the fleet command', async () => {
+    const { sessionId } = await createTestSession('ephemeral-delete-registered-path');
+    const machineId = 'ephemeral-delete-registered-path';
+    await writeEphemeral(sessionId, machineId);
+
+    const failure = await t
+      .mutation(api.machines.deleteMachine, { sessionId, machineId })
+      .catch((error: unknown) => error);
+    const data = (failure as { data?: { code?: string; message?: string } }).data;
+
+    expect(data?.code).toBe('MACHINE_TYPE_CONFLICT');
+    expect(data?.message).toContain('chatroom ephemeral machine delete');
+    expect(await machineRow(machineId)).not.toBeNull();
+    expect(await latestTombstone(machineId)).toBeNull();
+  });
+});
+
 // ─── 4. 90-day cleanup ───────────────────────────────────────────────────────
 
 describe('chatroomCleanup.cleanupMachines ephemeral scan', () => {

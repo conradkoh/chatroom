@@ -328,6 +328,13 @@ export const deleteMachine = mutation({
     // for other users, but for a missing row we want startMachineDeletion's
     // already_deleted / MACHINE_NOT_FOUND semantics.
     if (exists) await requireMachineOwner(ctx, args.sessionId, args.machineId);
+    if (exists?.type === 'ephemeral') {
+      throw new ConvexError({
+        code: BACKEND_ERROR_CODES.MACHINE_TYPE_CONFLICT,
+        message:
+          'This machineId belongs to an ephemeral machine. Run: chatroom ephemeral machine delete --machine-id=<id>',
+      });
+    }
 
     return startMachineDeletion(ctx, {
       machineId: args.machineId,
