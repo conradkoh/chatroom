@@ -163,11 +163,12 @@ network sockets, which is stronger than "no listener on an interface".
   as base64url. The host file is
   `~/.chatroom/fleet/credentials/<credential-id>.token` with mode `0600`, in a
   directory with mode `0700`.
-- Docker rejects a bind mount whose host source is missing. The daemon
-  therefore creates the credential path as an empty owner-only file before
-  `create`, writes the value into that same file between `create` and `start`,
-  and refuses to start the container unless the path is a regular file. The
-  in-place write keeps the inode that Docker bound.
+- Measured: Docker accepts a bind mount whose host source is missing at
+  `create` time, then creates a directory at that source on `start`. The
+  daemon therefore creates the credential path as an empty owner-only file
+  before `create`, writes the value into that same file between `create` and
+  `start`, and refuses to start the container unless the path is a regular
+  file. The in-place write keeps the inode that Docker bound.
 - The daemon mounts that one file read-only at
   `/run/chatroom/fleet/credential`. It never passes the credential through an
   environment variable.

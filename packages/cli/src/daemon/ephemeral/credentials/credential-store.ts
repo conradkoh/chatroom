@@ -18,7 +18,8 @@ const CREDENTIAL_BYTES = 32;
 /**
  * Create the credential path as an empty owner-only file.
  *
- * Docker rejects a bind mount whose host source is missing (HTTP 400), so the
+ * Measured: Docker accepts a bind mount whose host source is missing at
+ * `create` time, then creates a directory at that source on `start`. So the
  * path must exist before `create`. The value is written after `create` and
  * before `start`; the container never starts with an empty file because the
  * create use case checks the value is a regular file before it starts.
