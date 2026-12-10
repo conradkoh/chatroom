@@ -8,7 +8,7 @@ import { readHostGitHubToken } from './github-token.js';
 import type { HostCommandResult } from './github-token.js';
 
 function result(overrides: Partial<HostCommandResult> = {}): HostCommandResult {
-  return { exitCode: 0, stdout: '', stderr: '', timedOut: false, missing: false, ...overrides };
+  return { exitCode: 0, stdout: '', timedOut: false, missing: false, ...overrides };
 }
 
 describe('host GitHub token', () => {
@@ -19,21 +19,16 @@ describe('host GitHub token', () => {
     expect(read).toEqual({ token: 'ghp_example-token' });
   });
 
-  it('names a missing gh command and keeps the reason free of output', async () => {
+  it('names a missing gh command without echoing any output', async () => {
     const read = await readHostGitHubToken({
-      run: async () => result({ exitCode: null, missing: true, stderr: 'secret-noise' }),
+      run: async () => result({ exitCode: null, missing: true }),
     });
     expect(read).toEqual({ token: null, reason: 'the gh command is not installed' });
-    expect(JSON.stringify(read)).not.toContain('secret-noise');
   });
 
-  it('names an unauthenticated gh command without echoing its stderr', async () => {
+  it('names an unauthenticated gh command without echoing its output', async () => {
     const read = await readHostGitHubToken({
-      run: async () =>
-        result({
-          exitCode: 1,
-          stderr: 'no oauth token found for github.com. Run gh auth login.',
-        }),
+      run: async () => result({ exitCode: 1 }),
     });
     expect(read).toEqual({ token: null, reason: 'gh is not authenticated' });
   });

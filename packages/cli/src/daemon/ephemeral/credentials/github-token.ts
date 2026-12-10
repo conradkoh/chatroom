@@ -24,7 +24,6 @@ export interface HostCommandResult {
   /** Exit code, or null when the command did not exit. */
   exitCode: number | null;
   stdout: string;
-  stderr: string;
   /** True when the command exceeded the deadline and was stopped. */
   timedOut: boolean;
   /** True when the executable is absent. */
@@ -57,7 +56,6 @@ const runHostCommand: HostCommandRunner = (command, args, timeoutMs) =>
     });
 
     let stdout = '';
-    let stderr = '';
     let timedOut = false;
     let settled = false;
     let escalation: NodeJS.Timeout | undefined;
@@ -91,22 +89,20 @@ const runHostCommand: HostCommandRunner = (command, args, timeoutMs) =>
       if (stdout.length >= MAX_OUTPUT_BYTES) return;
       stdout += chunk.toString('utf8');
     });
-    child.stderr?.on('data', (chunk: Buffer) => {
-      if (stderr.length >= MAX_OUTPUT_BYTES) return;
-      stderr += chunk.toString('utf8');
-    });
+    // Drain stderr so a full pipe cannot block the child, and keep nothing. The
+    // command can print a credential; its error text never reaches a reason.
+    child.stderr?.resume();
 
     child.once('error', (error) => {
       finish({
         exitCode: null,
         stdout,
-        stderr,
         timedOut,
         missing: (error as NodeJS.ErrnoException).code === 'ENOENT',
       });
     });
     child.once('close', (exitCode) => {
-      finish({ exitCode, stdout, stderr, timedOut, missing: false });
+      finish({ exitCode, stdout, timedOut, missing: false });
     });
   });
 
