@@ -8,6 +8,7 @@
 
 import { internal } from './_generated/api';
 import { internalMutation } from './_generated/server';
+import type { MutationCtx } from './_generated/server';
 import { deleteCliSessionLastUsedAt } from './lib/lastAtProjections';
 import { startMachineDeletion } from '../src/domain/usecase/machine/delete-machine';
 import { deleteMachineAvailableModels } from '../src/domain/usecase/machine/machine-available-models';
@@ -126,8 +127,43 @@ export const cleanupReadCursors = internalMutation({
 // ─── Machines Cleanup (90-day inactive) ─────────────────────────────────────
 
 /**
- * Delete machines whose dedicated last-seen projection is older than 90 days.
- * The projection index is the source of truth for stale recency.
+ * Start a system deletion for every ephemeral machine whose host last synced more
+ * than 90 days ago. Ephemeral machines write no capability projection, so the scan
+ * below cannot see them; this sparse-index scan is the only path that expires them.
+ * Returns the number of deletions started.
+ */
+async function cleanupStaleEphemeralMachines(
+  ctx: MutationCtx,
+  cutoff: number
+): Promise<{ started: number; batchFull: boolean }> {
+  const staleMachines = await ctx.db
+    .query('chatroom_machines')
+    .withIndex('by_type_fleetSyncedAt', (q) =>
+      q.eq('type', 'ephemeral').lt('fleetSyncedAt', cutoff)
+    )
+    .take(50);
+
+  let started = 0;
+  for (const machine of staleMachines) {
+    const result = await startMachineDeletion(ctx, {
+      machineId: machine.machineId,
+      userId: machine.userId,
+      initiatedBy: 'system',
+      inlineBudget: 0,
+      requireOffline: false,
+    });
+    if (result.status === 'deleted') started++;
+  }
+
+  return { started, batchFull: staleMachines.length === 50 };
+}
+
+/**
+ * Delete machines whose dedicated last-seen projection is older than 90 days,
+ * plus ephemeral machines whose host last synced more than 90 days ago.
+ * The projection index is the source of truth for stale recency for registered
+ * machines; the sparse `by_type_fleetSyncedAt` index is the source for ephemeral
+ * machines, because an ephemeral machine writes no capability projection.
  *
  * Each stale machine is handed to the shared `startMachineDeletion` use case
  * (the same path as the user-facing `machines.deleteMachine`) with
@@ -138,8 +174,8 @@ export const cleanupReadCursors = internalMutation({
  * messages are preserved. See memory/architecture/machine-management.md.
  *
  * Orphan projections (capabilities row without a machine) are cleaned inline.
- * At most 50 projections are processed per run; the job reschedules itself if
- * the batch was full.
+ * At most 50 projections and 50 ephemeral rows are processed per run; the job
+ * reschedules itself if either batch was full.
  */
 export const cleanupMachines = internalMutation({
   args: {},
@@ -174,14 +210,21 @@ export const cleanupMachines = internalMutation({
       if (result.status === 'deleted') startedDeletions++;
     }
 
+    const ephemeral = await cleanupStaleEphemeralMachines(ctx, cutoff);
+
     if (startedDeletions > 0) {
       console.warn(
         `[ChatroomCleanup] Started deletion of ${startedDeletions} inactive machines (90d+); purge runs via machineDeletion.purgeBatch`
       );
     }
+    if (ephemeral.started > 0) {
+      console.warn(
+        `[ChatroomCleanup] Started deletion of ${ephemeral.started} stale ephemeral machines (90d+); purge runs via machineDeletion.purgeBatch`
+      );
+    }
 
-    // Self-reschedule if we hit the batch limit
-    if (oldMachineProjections.length === 50) {
+    // Self-reschedule if either batch hit its limit
+    if (oldMachineProjections.length === 50 || ephemeral.batchFull) {
       await ctx.scheduler.runAfter(0, internal.chatroomCleanup.cleanupMachines);
     }
   },
