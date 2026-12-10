@@ -5,7 +5,8 @@
  * backend URL, image and creation time are non-secret environment values. The
  * machine id is the container hostname: Docker sets it to the first 12
  * characters of the container id, which is exactly the id the host minted the
- * credential for.
+ * credential for. `CHATROOM_MACHINE_ID` is a test and local override. Production
+ * leaves it unset, so the container hostname remains the id source.
  *
  * `isContainerMode` is the only branch the daemon entry needs. A process with
  * no credential file path is an ordinary host daemon, not a container daemon.

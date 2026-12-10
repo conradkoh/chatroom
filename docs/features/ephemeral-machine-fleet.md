@@ -76,6 +76,8 @@ There is no alias and no deprecation shim.
   the container hostname to the first 12 characters of the container id, which
   is the id the host mints the credential for. The host cannot send the id in
   the environment, because Docker fixes the environment at `create` time.
+- `CHATROOM_MACHINE_ID` is a test and local override for the machine id.
+  Production leaves it unset, so the container hostname remains the id source.
 
 ## Product behaviour
 
