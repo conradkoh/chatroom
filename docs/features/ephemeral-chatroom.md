@@ -1,0 +1,180 @@
+# Ephemeral chatrooms
+
+An ephemeral chatroom is a disposable child of a main chatroom. It runs on its
+own ephemeral machine with a copy of the parent workspace, and it uses the
+parent's backlog. The user deletes it when the work is done.
+
+This page records the backend contract and the host behaviour. The palette row
+and the nested sidebar row are a later slice. The machine fleet itself is
+described in [ephemeral-machine-fleet.md](ephemeral-machine-fleet.md).
+
+## The chatroom row
+
+`chatroom_rooms.type` is optional and has two values: `main` and `ephemeral`.
+An absent value means `main`. Every new chatroom writes a value. One
+idempotent migration (`migrations:backfillChatroomRoomType`) sets `main` on old
+rows and never overwrites a value. A later slice makes the field mandatory.
+
+An ephemeral row carries `parentChatroomId` and names exactly one owned `main`
+chatroom. A main row never carries the field. Nesting is one level: an
+ephemeral chatroom cannot be a parent, and a chatroom's type never changes.
+
+## Listing and the parent query
+
+`chatrooms.listByUser` and `chatrooms.listByUserWithStatus` return main
+chatrooms only. Each item carries its normalized `type`, so a consumer can tell
+the two kinds apart without a second query.
+
+`chatrooms.listEphemeralChildren({ parentChatroomId })` returns one parent's
+children newest first. Each child carries its name, the derived phase, the
+machine id, the failure category and step when there is one, the delete reason
+when there is one, and `missingParent`.
+
+The phase is derived at read time and never stored:
+
+| Fact                                         | Phase           |
+| -------------------------------------------- | --------------- |
+| no request, or a queued request, and no copy | `preparing`     |
+| a claimed or running request with no copy    | `preparing`     |
+| a claimed or running request with a copy     | `starting`      |
+| a ready request with a copy                  | `ready`         |
+| a failed or timed-out request                | `failed`        |
+| `deleteState` is `requested` or `claimed`    | `deleting`      |
+| `deleteState` is `failed`                    | `delete-failed` |
+
+Setup churn lives in `chatroom_ephemeralSetups`, so the app-wide listing is
+invalidated only when a chatroom row is created or deleted.
+
+## Eligibility
+
+`chatrooms.getEphemeralEligibility` answers one question: can this parent start
+a child now? It is eligible only when all five hold:
+
+1. the parent exists, is owned by the caller, and is `main`;
+2. its primary workspace is active;
+3. a fresh fleet host of the caller advertises that workspace's machine;
+4. that machine reports Docker as available;
+5. the fleet host can be named as the request target.
+
+Each refusal names one reason: `not-main`, `workspace-missing`, `host-offline`,
+`host-unbound`, `docker-unknown` or `docker-unavailable`. Absent Docker
+availability is unknown, not unavailable.
+
+A machine reports `dockerAvailable` and `dockerCheckedAt` with its capability
+report. The fleet host stores `servedMachineId` on its presence row.
+
+## Create and retry
+
+`chatrooms.createEphemeralChatroom({ parentChatroomId, idempotencyKey })`
+writes the child, its setup row and a targeted start request in one
+transaction. It returns `{ chatroomId, startRequestId }` at once; readiness
+takes minutes and is watched through the request.
+
+The same `(user, idempotencyKey)` returns the stored ids and writes nothing. A
+different key creates a second child. A missing, foreign or ephemeral parent is
+rejected before any write.
+
+`chatrooms.retryEphemeralChatroom({ chatroomId })` starts one new request for
+the same child. A child that is not `failed` returns its current request id and
+creates nothing. A retry clears the copy facts, so the phase returns to
+`preparing`.
+
+## The workspace copy
+
+The target host copies the parent's primary workspace directory. The source is
+the parent directory; the destination is
+`~/.chatroom/fleet/workspaces/<chatroomId>`.
+
+When `git` is available and the source is a work tree, the copy lists the
+working tree with `git ls-files --cached --others --exclude-standard`. It copies
+tracked, modified and untracked files and never copies Git objects. When git is
+unavailable or the source is not a work tree, a recursive copy produces the
+same files and skips `.git` and `node_modules`.
+
+The destination is always replaced, never appended. A missing source fails with
+`workspace-missing`; a failed copy fails with `workspace-copy-failed`. Neither
+category names a failed machine step. A failed copy removes the temporary
+folder and creates no container.
+
+The host reports the finished copy with
+`chatrooms.writeEphemeralWorkspaceCopied`. The phase moves from `preparing` to
+`starting` only after that write.
+
+## The machine mount
+
+The copied directory is the machine's only host directory mount. It is mounted
+read-write at `/workspace`. The probe credential, the machine credential and the
+host GitHub token remain read-only file mounts.
+
+The copy work and the machine use one folder per chatroom. Nothing mounts the
+parent directory, so work in the child cannot change the parent's files.
+
+## The start request
+
+The slice 4 request gains an optional `targetHostId`. The workspace host is the
+target, so a host without the source cannot claim the request. A request with no
+target keeps the any-host claim. The claim reads a bounded batch and picks the
+first request that is untargeted or targeted to it.
+
+The claim returned to the host also carries the setup facts: the chatroom id and
+the source machine and directory. That is how the host copies the right
+workspace without a workload field on the request row.
+
+The six machine steps and the nine machine categories are unchanged. Slice 5
+adds only the two workspace categories.
+
+## Backlog inheritance
+
+An ephemeral chatroom has no backlog rows.
+
+`requireBacklogChatroom` resolves the addressed chatroom to its parent before
+any read or write. Every backlog handler uses it, so the single-row rule holds
+by construction: no `chatroom_backlog` row stores an ephemeral chatroom id.
+The caller may address the child, and access is checked on both the child and
+the parent.
+
+## Delete
+
+Deleting a child is host-pulled. No backend-to-host control path is added.
+
+1. `chatrooms.deleteEphemeralChatroom({ chatroomId })` checks the owner and the
+   type.
+2. A setup that no host ever claimed and that has no machine deletes at once.
+3. Otherwise the mutation sets `deleteState: requested`, the target host, the
+   request time and a zero attempt count. The child phase reads `deleting`.
+4. The fleet daemon claims the delete before any start request. A claim sets
+   `claimed` and a two-minute lease.
+5. The host runs the existing `deleteMachine` (container, credential files and
+   record), removes the chatroom temp folder, then acknowledges.
+6. `chatrooms.writeEphemeralDeleteAcknowledged` runs the machine delete again
+   (idempotent) and deletes the setup, primary selection, workspace rows and
+   chatroom row in one transaction.
+
+A container that is already gone is a success. A host failure records
+`deleteState: failed` with a reason, and the phase reads `delete-failed`. A
+repeat delete call returns the current state; on a failed delete it is the
+explicit user retry that resets the state. A lost lease requeues the delete; at
+three lost claims it fails with `host-lost`. A requested delete that no host
+claims within five minutes fails with `host-offline`.
+
+The host CLI `chatroom ephemeral machine delete` remains the offline escape
+hatch.
+
+## Parent delete
+
+A parent delete never cascades. The children keep their rows and report
+`missingParent: true`. Each child can still be deleted, and its delete does not
+read the parent row.
+
+## Local checks
+
+```bash
+pnpm --filter backend test
+pnpm --filter chatroom-cli test
+pnpm typecheck
+pnpm --filter chatroom-cli proof:ephemeral-chatroom
+```
+
+The proof needs the local Convex deployment (pushed by the dev watcher), Docker,
+the fleet image and the fleet daemon. It uses a temporary HOME and an anonymous
+session.
