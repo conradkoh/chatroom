@@ -142,4 +142,31 @@ describe('pingContainer', () => {
     );
     expect((failure as { cause: string }).cause).toBe('rejected-handshake');
   });
+
+  it('reports a probe error as rejected-handshake', async () => {
+    await prepareCredentialPath('cred-a', home);
+    await writePreparedCredential('cred-a', home);
+    await updateFleetState((state) => {
+      state.containers['a'] = {
+        id: 'a',
+        type: 'docker',
+        image: IMAGE,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        recordedState: 'running',
+        recordedAt: '2026-01-01T00:00:00.000Z',
+        credentialId: 'cred-a',
+      };
+      return state;
+    }, home);
+    const runtime = new FakeContainerRuntime({
+      probe: () => ({ stdout: '{"v":1,"error":"credential-unreadable"}\n', stderr: '' }),
+    });
+    runtime.seed(container('a', 'running'));
+
+    const failure = await pingContainer({ runtime, homeDir: home }, { containerId: 'a' }).catch(
+      (error: unknown) => error
+    );
+    expect((failure as { cause: string }).cause).toBe('rejected-handshake');
+    expect((failure as Error).message).toContain('credential-unreadable');
+  });
 });

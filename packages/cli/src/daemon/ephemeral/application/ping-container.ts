@@ -78,6 +78,13 @@ export async function pingContainer(
   const elapsed = now() - started;
 
   const response = parseProbeResponse(stdout);
+  if (response.error !== undefined) {
+    throw new FleetCauseError(
+      'rejected-handshake',
+      `The in-container probe reported: ${response.error}`,
+      ['Delete the container and create a new one.']
+    );
+  }
   if (!credentialsEqual(response.credential, expected)) {
     throw new FleetCauseError('rejected-handshake', 'The container rejected the fleet handshake.', [
       'Delete the container and create a new one.',

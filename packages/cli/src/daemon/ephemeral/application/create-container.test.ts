@@ -158,4 +158,23 @@ describe('createContainer', () => {
     expect(runtime.containers.size).toBe(0);
     expect(credentialPath('unused', home)).toContain('.token');
   });
+
+  it('rejects a probe that reports an unreadable credential and cleans up', async () => {
+    const runtime = new FakeContainerRuntime({
+      probe: () => ({ stdout: '{"v":1,"error":"credential-unreadable"}\n', stderr: '' }),
+    });
+
+    const failure = await captureFailure(
+      createContainer(
+        { runtime, homeDir: home },
+        { image: IMAGE, type: 'docker' },
+        { handshakeTimeoutMs: 50, pollIntervalMs: 5 }
+      )
+    );
+
+    expect(failure.cause).toBe('rejected-handshake');
+    expect(failure.message).toContain('credential-unreadable');
+    expect(runtime.events).toContain('remove');
+    expect(runtime.containers.size).toBe(0);
+  });
 });

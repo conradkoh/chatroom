@@ -101,6 +101,13 @@ async function waitForHandshake(
     try {
       const { stdout } = await runtime.execProbe(containerId);
       const response = parseProbeResponse(stdout);
+      if (response.error !== undefined) {
+        throw new FleetCauseError(
+          'rejected-handshake',
+          `The in-container probe reported: ${response.error}`,
+          ['Delete the container and create a new one.']
+        );
+      }
       if (response.pong === true && credentialsEqual(response.credential, credential)) {
         return;
       }
