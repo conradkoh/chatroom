@@ -19,6 +19,7 @@ import {
   EPHEMERAL_START_LEASE_MS,
   EPHEMERAL_START_RETENTION_MS,
   EPHEMERAL_START_RUN_DEADLINE_MS,
+  MAX_FLEET_HOST_LENGTH,
   isTerminalStartStatus,
   isTimeError,
   isValidFleetHostValue,
@@ -30,7 +31,7 @@ import type {
   EphemeralStartStepId,
   EphemeralStartStepState,
 } from '../../entities/ephemeral-start';
-import { isValidMachineId } from '../../entities/machine';
+import { MAX_MACHINE_ID_LENGTH, isValidMachineId } from '../../entities/machine';
 
 /** How often an idle host refreshes its presence row. */
 const FLEET_HOST_PRESENCE_WRITE_MS = 10_000;
@@ -62,7 +63,9 @@ function notAuthorized(message: string): ConvexError<{ code: string; message: st
 
 function assertHostValue(value: string, field: string): void {
   if (!isValidFleetHostValue(value)) {
-    throw validationError(`${field} must be between 1 and 255 characters`, [field]);
+    throw validationError(`${field} must be between 1 and ${MAX_FLEET_HOST_LENGTH} characters`, [
+      field,
+    ]);
   }
 }
 
@@ -304,7 +307,9 @@ export async function reportStartStep(
   const row = await loadLiveClaim(ctx, input);
   if (row === null) return { ok: true, ignored: true };
   if (input.machineId !== undefined && !isValidMachineId(input.machineId)) {
-    throw validationError('machineId must be between 1 and 128 characters', ['machineId']);
+    throw validationError(`machineId must be between 1 and ${MAX_MACHINE_ID_LENGTH} characters`, [
+      'machineId',
+    ]);
   }
 
   assertStepCanMove(row, input.step, input.state);
@@ -335,6 +340,11 @@ function failedPatch(
 ) {
   if (isTimeError(outcome.errorCategory)) {
     throw validationError('A host cannot report a time-based failure', ['errorCategory']);
+  }
+  if (outcome.failedStep === 'claim-host') {
+    // The claim itself records this step as succeeded, so a failure here would
+    // make the step table dishonest.
+    throw validationError('A host cannot fail the claim step', ['failedStep']);
   }
   const steps = patchStep(row.steps, outcome.failedStep, 'failed', now);
   return {
@@ -386,7 +396,9 @@ export async function completeStartRequest(
 
   const { machineId } = input.outcome;
   if (!isValidMachineId(machineId)) {
-    throw validationError('machineId must be between 1 and 128 characters', ['machineId']);
+    throw validationError(`machineId must be between 1 and ${MAX_MACHINE_ID_LENGTH} characters`, [
+      'machineId',
+    ]);
   }
   if (row.steps.some((step) => step.state !== 'succeeded')) {
     throw validationError('Every step must succeed before the request is ready', ['steps']);

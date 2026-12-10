@@ -670,6 +670,17 @@ describe('complete', () => {
     ).rejects.toMatchObject({ data: { code: 'VALIDATION_ERROR' } });
   });
 
+  test('rejects a host failure at the claim step', async () => {
+    const { sessionId, hostSessionId } = await owner('complete-claim-host');
+    const requestId = await requestIdFor(sessionId);
+    await claim(hostSessionId);
+
+    await expect(
+      completeFailed(requestId, hostSessionId, 'image-unavailable', 'claim-host')
+    ).rejects.toMatchObject({ data: { code: 'VALIDATION_ERROR' } });
+    expect((await rowFor(requestId)).status).toBe('claimed');
+  });
+
   test('rejects a session that does not hold the claim', async () => {
     const { sessionId, userId, hostSessionId } = await owner('complete-session');
     const otherHost = await createCliSessionFor(userId, 'complete-other-host');

@@ -415,7 +415,8 @@ failed step. The nine categories are `no-host`, `host-lost`, `setup-timeout`,
 `image-unavailable`, `docker-unavailable`, `credential-failed`,
 `channel-failed`, `registration-failed` and `credential-revoked`. The backend
 sweep writes the three time causes. The host never sends them. A rejected call
-is a typed error and inserts no row.
+is a typed error and inserts no row. A host cannot fail the `claim-host` step,
+because the claim itself records that step as succeeded.
 
 ### Presence, retention and cleanup
 
