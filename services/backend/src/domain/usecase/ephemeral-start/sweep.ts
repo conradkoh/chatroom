@@ -13,6 +13,12 @@
 import type { Doc } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import {
+  EPHEMERAL_DELETE_DEADLINE_MS,
+  EPHEMERAL_DELETE_HOST_LOST,
+  EPHEMERAL_DELETE_HOST_OFFLINE,
+  EPHEMERAL_DELETE_MAX_ATTEMPTS,
+} from '../../entities/chatroom';
+import {
   EPHEMERAL_START_ERROR_MESSAGES,
   EPHEMERAL_START_MAX_ATTEMPTS,
   EPHEMERAL_START_QUEUE_DEADLINE_MS,
@@ -191,6 +197,58 @@ async function deleteExpired(ctx: MutationCtx, now: number): Promise<boolean> {
   return rows.length > 0;
 }
 
+/**
+ * Requeue a claimed delete whose lease expired, or fail it at the attempt
+ * limit. The host may still finish the work; the acknowledgement accepts a
+ * stale claim.
+ */
+async function expireClaimedDeletes(ctx: MutationCtx, now: number): Promise<boolean> {
+  const rows = await ctx.db
+    .query('chatroom_ephemeralSetups')
+    .withIndex('by_deleteState_deleteLeaseExpiresAt', (q) =>
+      q.eq('deleteState', 'claimed').lte('deleteLeaseExpiresAt', now)
+    )
+    .take(EPHEMERAL_START_SWEEP_BATCH);
+
+  for (const row of rows) {
+    if ((row.deleteAttemptCount ?? 0) >= EPHEMERAL_DELETE_MAX_ATTEMPTS) {
+      await ctx.db.patch('chatroom_ephemeralSetups', row._id, {
+        deleteState: 'failed',
+        deleteError: EPHEMERAL_DELETE_HOST_LOST,
+        deleteLeaseExpiresAt: undefined,
+        updatedAt: now,
+      });
+      continue;
+    }
+    await ctx.db.patch('chatroom_ephemeralSetups', row._id, {
+      deleteState: 'requested',
+      deleteRequestedAt: now,
+      deleteLeaseExpiresAt: undefined,
+      updatedAt: now,
+    });
+  }
+  return rows.length > 0;
+}
+
+/** Fail a requested delete that no host claimed in the queue window. */
+async function expireRequestedDeletes(ctx: MutationCtx, now: number): Promise<boolean> {
+  const rows = await ctx.db
+    .query('chatroom_ephemeralSetups')
+    .withIndex('by_deleteState_deleteRequestedAt', (q) =>
+      q.eq('deleteState', 'requested').lte('deleteRequestedAt', now - EPHEMERAL_DELETE_DEADLINE_MS)
+    )
+    .take(EPHEMERAL_START_SWEEP_BATCH);
+  for (const row of rows) {
+    await ctx.db.patch('chatroom_ephemeralSetups', row._id, {
+      deleteState: 'failed',
+      deleteError: EPHEMERAL_DELETE_HOST_OFFLINE,
+      deleteLeaseExpiresAt: undefined,
+      updatedAt: now,
+    });
+  }
+  return rows.length > 0;
+}
+
 /** Delete presence rows of hosts that stopped reporting a day ago. */
 async function deleteStaleHosts(ctx: MutationCtx, now: number): Promise<boolean> {
   const rows = await ctx.db
@@ -219,9 +277,14 @@ export async function sweepEphemeralStarts(
   const queued = await expireQueued(ctx, now);
   const runs = await expireRuns(ctx, now);
   const leases = await expireLeases(ctx, now);
+  const claimedDeletes = await expireClaimedDeletes(ctx, now);
+  const requestedDeletes = await expireRequestedDeletes(ctx, now);
   const retention = await deleteExpired(ctx, now);
   const presence = await deleteStaleHosts(ctx, now);
-  return { didWork: queued || leases || runs || retention || presence };
+  return {
+    didWork:
+      queued || leases || runs || claimedDeletes || requestedDeletes || retention || presence,
+  };
 }
 
 /** Delete every start request that names one deleted machine. */

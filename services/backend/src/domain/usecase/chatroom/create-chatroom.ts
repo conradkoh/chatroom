@@ -22,6 +22,7 @@ export async function insertChatroomWithTeam(
   const chatroomId = await ctx.db.insert('chatroom_rooms', {
     status: 'active',
     ownerId: input.ownerId,
+    type: 'main',
     ...(input.name ? { name: input.name } : {}),
   });
   await upsertActiveTeamStructure(ctx, {

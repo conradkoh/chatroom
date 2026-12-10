@@ -965,6 +965,19 @@ export const stripTimelineMachineSignalFields = migrations.define({
   },
 });
 
+/**
+ * Backfill the chatroom type. An absent type already means `main`, so this
+ * migration changes no behaviour; it only writes the meaning down. It is
+ * idempotent and never overwrites a value that is already set.
+ */
+export const backfillChatroomRoomType = migrations.define({
+  table: 'chatroom_rooms',
+  migrateOne: async (_ctx, room) => {
+    if (room.type !== undefined) return;
+    return migrationPatch<Doc<'chatroom_rooms'>>({ type: 'main' });
+  },
+});
+
 // --- Retired CLI harness data purge (run before the schema narrowing ships) ---
 // Each migration is idempotent: rows without a retired harness return undefined
 // and are skipped. Rows are read through Record<string, unknown> because the
@@ -1163,6 +1176,8 @@ const allMigrationReferences = [
   internal.migrations.backfillActiveTeamStructures,
   internal.migrations.backfillMachineObservedWorkspaceViews,
   internal.migrations.backfillPrimaryWorkspaceForChatroom,
+  // Chatroom type (run before the later slice makes the field mandatory)
+  internal.migrations.backfillChatroomRoomType,
   internal.migrations.backfillMessageReadModels,
   internal.migrations.backfillMessageReadModelState,
   internal.migrations.backfillMessageStartInNewSession,

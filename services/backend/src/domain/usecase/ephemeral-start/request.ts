@@ -26,6 +26,13 @@ import {
 export interface RequestEphemeralStartInput {
   userId: Id<'users'>;
   idempotencyKey: string;
+  /**
+   * The fleet host that must claim the request. Absent keeps the any-host
+   * claim. A workspace copy pins the request to the host with the source.
+   */
+  targetHostId?: string | undefined;
+  /** Override the accept time. Callers inside one transaction share one `now`. */
+  now?: number | undefined;
 }
 
 export interface RequestEphemeralStartResult {
@@ -63,6 +70,7 @@ function invalidIdempotencyKey(): ConvexError<{ code: string; message: string; f
  * Accept one start request for the owner. The same `(userId, idempotencyKey)`
  * returns the existing request and never inserts a second row.
  */
+// fallow-ignore-next-line complexity
 export async function requestEphemeralStart(
   ctx: MutationCtx,
   input: RequestEphemeralStartInput
@@ -80,7 +88,7 @@ export async function requestEphemeralStart(
     return { requestId: existing._id, status: existing.status };
   }
 
-  const now = Date.now();
+  const now = input.now ?? Date.now();
   const requestId = await ctx.db.insert('chatroom_ephemeralStartRequests', {
     userId: input.userId,
     idempotencyKey,
@@ -88,6 +96,7 @@ export async function requestEphemeralStart(
     steps: initialSteps(),
     attemptCount: 0,
     queueDeadline: now + EPHEMERAL_START_QUEUE_DEADLINE_MS,
+    ...(input.targetHostId === undefined ? {} : { targetHostId: input.targetHostId }),
     createdAt: now,
     updatedAt: now,
   });

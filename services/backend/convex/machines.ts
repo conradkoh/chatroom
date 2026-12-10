@@ -158,12 +158,15 @@ async function upsertMachineCapabilities(
     availableHarnesses?: readonly AgentHarness[] | undefined;
     harnessVersions?: Record<string, { version: string; major: number }> | undefined;
     availableModels?: Record<string, string[]> | undefined;
+    /** Absent means unknown and never overwrites a known value. */
+    dockerAvailable?: boolean | undefined;
   }
 ): Promise<Record<string, string[]> | undefined> {
   if (
     input.availableModels === undefined &&
     input.availableHarnesses === undefined &&
-    input.harnessVersions === undefined
+    input.harnessVersions === undefined &&
+    input.dockerAvailable === undefined
   ) {
     // Nothing to write.
     return undefined;
@@ -191,7 +194,8 @@ async function upsertMachineCapabilities(
       (input.availableHarnesses === undefined ||
         JSON.stringify(existing.availableHarnesses) === JSON.stringify(input.availableHarnesses)) &&
       (input.harnessVersions === undefined ||
-        JSON.stringify(existing.harnessVersions) === JSON.stringify(input.harnessVersions))
+        JSON.stringify(existing.harnessVersions) === JSON.stringify(input.harnessVersions)) &&
+      (input.dockerAvailable === undefined || existing.dockerAvailable === input.dockerAvailable)
     ) {
       return finalModels;
     }
@@ -201,6 +205,9 @@ async function upsertMachineCapabilities(
         ? { availableHarnesses: [...input.availableHarnesses] }
         : {}),
       ...(input.harnessVersions !== undefined ? { harnessVersions: input.harnessVersions } : {}),
+      ...(input.dockerAvailable === undefined
+        ? {}
+        : { dockerAvailable: input.dockerAvailable, dockerCheckedAt: Date.now() }),
       updatedAt: Date.now(),
     });
   } else {
@@ -211,6 +218,9 @@ async function upsertMachineCapabilities(
         ? { availableHarnesses: [...input.availableHarnesses] }
         : {}),
       ...(input.harnessVersions !== undefined ? { harnessVersions: input.harnessVersions } : {}),
+      ...(input.dockerAvailable === undefined
+        ? {}
+        : { dockerAvailable: input.dockerAvailable, dockerCheckedAt: Date.now() }),
       updatedAt: Date.now(),
     });
   }
@@ -297,6 +307,8 @@ export const register = mutation({
     availableHarnesses: v.array(agentHarnessValidator),
     harnessVersions: v.optional(v.record(v.string(), harnessVersionValidator)),
     availableModels: v.optional(v.record(v.string(), v.array(v.string()))),
+    /** Whether the host can reach Docker. Absent means unknown. */
+    dockerAvailable: v.optional(v.boolean()),
     /** Fleet image reference. Machine credentials only. */
     fleetImage: v.optional(v.string()),
     /** When the host created the machine (epoch ms). Machine credentials only. */
@@ -370,6 +382,7 @@ export const register = mutation({
         availableHarnesses: args.availableHarnesses,
         harnessVersions: args.harnessVersions,
         availableModels: args.availableModels,
+        dockerAvailable: args.dockerAvailable,
       });
 
       return { machineId: args.machineId, isNew: false };
@@ -398,6 +411,7 @@ export const register = mutation({
       availableHarnesses: args.availableHarnesses,
       harnessVersions: args.harnessVersions,
       availableModels: args.availableModels,
+      dockerAvailable: args.dockerAvailable,
     });
 
     return { machineId: args.machineId, isNew: true };
@@ -519,6 +533,8 @@ export const refreshCapabilities = mutation({
     availableHarnesses: v.array(agentHarnessValidator),
     harnessVersions: v.optional(v.record(v.string(), harnessVersionValidator)),
     availableModels: v.optional(v.record(v.string(), v.array(v.string()))),
+    /** Whether the host can reach Docker. Absent means unknown. */
+    dockerAvailable: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     // An ordinary session keeps the legacy ownership errors below; a machine
@@ -545,6 +561,7 @@ export const refreshCapabilities = mutation({
       availableHarnesses: args.availableHarnesses,
       harnessVersions: args.harnessVersions,
       availableModels: args.availableModels,
+      dockerAvailable: args.dockerAvailable,
     });
     // Counts describe what was persisted (post-write-policy), not what the daemon
     // sent: the UI must never warn about a list this write kept.

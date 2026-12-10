@@ -23,6 +23,7 @@ import {
   isTerminalStartStatus,
   isTimeError,
   isValidFleetHostValue,
+  requiresFailedStep,
   stepIndex,
 } from '../../entities/ephemeral-start';
 import type {
@@ -163,13 +164,32 @@ async function loadLiveClaim(
 /**
  * Upsert one fleet host presence row. An idle host writes at most once per ten
  * seconds, so a five-second poll cannot spam the table.
+ *
+ * `servedMachineId` is tri-state: a string advertises the machine the host runs
+ * beside, `null` clears it because the host has no machine, and `undefined`
+ * leaves the stored value alone (a lease renew cannot know the machine).
  */
+// fallow-ignore-next-line complexity
 async function touchFleetHost(
   ctx: MutationCtx,
-  input: { userId: Id<'users'>; hostId: string; hostName: string; now: number }
+  input: {
+    userId: Id<'users'>;
+    hostId: string;
+    hostName: string;
+    servedMachineId?: string | null;
+    now: number;
+  }
 ): Promise<void> {
   assertHostValue(input.hostId, 'hostId');
   assertHostValue(input.hostName, 'hostName');
+  if (input.servedMachineId !== undefined && input.servedMachineId !== null) {
+    if (!isValidMachineId(input.servedMachineId)) {
+      throw validationError(
+        `servedMachineId must be between 1 and ${MAX_MACHINE_ID_LENGTH} characters`,
+        ['servedMachineId']
+      );
+    }
+  }
 
   const existing = await ctx.db
     .query('chatroom_fleetHosts')
@@ -185,14 +205,23 @@ async function touchFleetHost(
       hostName: input.hostName,
       lastSeenAt: input.now,
       createdAt: input.now,
+      ...(typeof input.servedMachineId === 'string'
+        ? { servedMachineId: input.servedMachineId }
+        : {}),
     });
     return;
   }
 
-  if (input.now - existing.lastSeenAt < FLEET_HOST_PRESENCE_WRITE_MS) return;
+  const servedChanged =
+    input.servedMachineId !== undefined &&
+    (existing.servedMachineId ?? null) !== input.servedMachineId;
+  if (!servedChanged && input.now - existing.lastSeenAt < FLEET_HOST_PRESENCE_WRITE_MS) return;
   await ctx.db.patch('chatroom_fleetHosts', existing._id, {
     hostName: input.hostName,
     lastSeenAt: input.now,
+    ...(input.servedMachineId === undefined
+      ? {}
+      : { servedMachineId: input.servedMachineId ?? undefined }),
   });
 }
 
@@ -207,6 +236,7 @@ export async function claimNextStartRequest(
     hostId: string;
     hostName: string;
     sessionId: string;
+    servedMachineId?: string | null;
   }
 ): Promise<ClaimedStartRequest | null> {
   const now = Date.now();
@@ -214,17 +244,24 @@ export async function claimNextStartRequest(
     userId: input.userId,
     hostId: input.hostId,
     hostName: input.hostName,
+    ...(input.servedMachineId === undefined ? {} : { servedMachineId: input.servedMachineId }),
     now,
   });
 
-  const row = await ctx.db
+  // Convex cannot express "targeted to me or untargeted" in one index range,
+  // so read a bounded batch and pick the first eligible row. An untargeted
+  // request behind a targeted one stays claimable.
+  const batch = await ctx.db
     .query('chatroom_ephemeralStartRequests')
     .withIndex('by_userId_status_queueDeadline', (q) =>
       q.eq('userId', input.userId).eq('status', 'queued').gt('queueDeadline', now)
     )
     .order('asc')
-    .first();
-  if (row === null) return null;
+    .take(20);
+  const row = batch.find(
+    (candidate) => candidate.targetHostId === undefined || candidate.targetHostId === input.hostId
+  );
+  if (row === undefined) return null;
 
   const attemptCount = row.attemptCount + 1;
   await ctx.db.patch('chatroom_ephemeralStartRequests', row._id, {
@@ -332,26 +369,37 @@ export async function reportStartStep(
   return { ok: true };
 }
 
-/** Mark the failed step and store the fixed copy for the category. */
+/** Mark the failed step, when the category has one, and store the fixed copy. */
+// fallow-ignore-next-line complexity
 function failedPatch(
   row: StartRequestRow,
-  outcome: { errorCategory: EphemeralStartError; failedStep: EphemeralStartStepId },
+  outcome: { errorCategory: EphemeralStartError; failedStep?: EphemeralStartStepId },
   now: number
 ) {
   if (isTimeError(outcome.errorCategory)) {
     throw validationError('A host cannot report a time-based failure', ['errorCategory']);
+  }
+  const needsStep = requiresFailedStep(outcome.errorCategory);
+  if (needsStep && outcome.failedStep === undefined) {
+    throw validationError('This error category needs a failed step', ['failedStep']);
+  }
+  if (!needsStep && outcome.failedStep !== undefined) {
+    throw validationError('A workspace failure has no failed step', ['failedStep']);
   }
   if (outcome.failedStep === 'claim-host') {
     // The claim itself records this step as succeeded, so a failure here would
     // make the step table dishonest.
     throw validationError('A host cannot fail the claim step', ['failedStep']);
   }
-  const steps = patchStep(row.steps, outcome.failedStep, 'failed', now);
+  const steps =
+    outcome.failedStep === undefined
+      ? row.steps
+      : patchStep(row.steps, outcome.failedStep, 'failed', now);
   return {
     status: 'failed' as const,
     steps,
     currentStep: undefined,
-    failedStep: outcome.failedStep,
+    ...(outcome.failedStep === undefined ? {} : { failedStep: outcome.failedStep }),
     errorCategory: outcome.errorCategory,
     errorMessage: EPHEMERAL_START_ERROR_MESSAGES[outcome.errorCategory],
     completedAt: now,
@@ -376,7 +424,7 @@ export async function completeStartRequest(
       | {
           status: 'failed';
           errorCategory: EphemeralStartError;
-          failedStep: EphemeralStartStepId;
+          failedStep?: EphemeralStartStepId;
         };
   }
 ): Promise<{ ok: true; ignored?: boolean }> {
@@ -391,6 +439,7 @@ export async function completeStartRequest(
       row._id,
       failedPatch(row, input.outcome, now)
     );
+    await syncSetupMachineId(ctx, row._id, row.machineId, now);
     return { ok: true };
   }
 
@@ -412,6 +461,28 @@ export async function completeStartRequest(
     expiresAt: now + EPHEMERAL_START_RETENTION_MS,
     updatedAt: now,
   });
+  await syncSetupMachineId(ctx, row._id, machineId, now);
 
   return { ok: true };
+}
+
+/**
+ * Copy the machine id onto the setup row so delete can find the machine. The
+ * phase is still derived at read time; no phase field is written.
+ */
+async function syncSetupMachineId(
+  ctx: MutationCtx,
+  requestId: Id<'chatroom_ephemeralStartRequests'>,
+  machineId: string | undefined,
+  now: number
+): Promise<void> {
+  const setup = await ctx.db
+    .query('chatroom_ephemeralSetups')
+    .withIndex('by_startRequestId', (q) => q.eq('startRequestId', requestId))
+    .first();
+  if (setup === null) return;
+  await ctx.db.patch('chatroom_ephemeralSetups', setup._id, {
+    ...(machineId === undefined ? {} : { machineId }),
+    updatedAt: now,
+  });
 }

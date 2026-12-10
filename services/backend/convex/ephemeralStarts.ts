@@ -19,6 +19,7 @@ import { BACKEND_ERROR_CODES } from '../config/errorCodes';
 import {
   ephemeralStartErrorValidator,
   ephemeralStartStepIdValidator,
+  requiresFailedStep,
 } from '../src/domain/entities/ephemeral-start';
 import {
   completeStartRequest,
@@ -77,6 +78,11 @@ export const claimNext = mutation({
     ...SessionIdArg,
     hostId: v.string(),
     hostName: v.string(),
+    /**
+     * The registered machine the host runs beside. `null` clears a stale value
+     * because the host has no machine; absent leaves the stored value alone.
+     */
+    servedMachineId: v.optional(v.union(v.string(), v.null())),
   },
   handler: async (ctx, args) => {
     const auth = await requireSession(ctx, args.sessionId);
@@ -85,6 +91,7 @@ export const claimNext = mutation({
       hostId: args.hostId,
       hostName: args.hostName,
       sessionId: args.sessionId,
+      ...(args.servedMachineId === undefined ? {} : { servedMachineId: args.servedMachineId }),
     });
   },
 });
@@ -153,11 +160,11 @@ export const complete = mutation({
       });
     }
 
-    if (args.errorCategory === undefined || args.failedStep === undefined) {
-      throw validationError('A failed request needs an error category and a failed step', [
-        'errorCategory',
-        'failedStep',
-      ]);
+    if (args.errorCategory === undefined) {
+      throw validationError('A failed request needs an error category', ['errorCategory']);
+    }
+    if (requiresFailedStep(args.errorCategory) && args.failedStep === undefined) {
+      throw validationError('A failed request needs a failed step', ['failedStep']);
     }
     return await completeStartRequest(ctx, {
       userId: auth.userId,
@@ -166,7 +173,7 @@ export const complete = mutation({
       outcome: {
         status: 'failed',
         errorCategory: args.errorCategory,
-        failedStep: args.failedStep,
+        ...(args.failedStep === undefined ? {} : { failedStep: args.failedStep }),
       },
     });
   },

@@ -121,6 +121,8 @@ const ephemeralStartErrorSchema = z.enum([
   'channel-failed',
   'registration-failed',
   'credential-revoked',
+  'workspace-missing',
+  'workspace-copy-failed',
 ]);
 
 /** TS type of one terminal error category. */
@@ -145,6 +147,21 @@ export function isTimeError(category: EphemeralStartError): boolean {
   return EPHEMERAL_START_TIME_ERRORS.some((value) => value === category);
 }
 
+/**
+ * The two categories the workspace copy owns. The copy runs before the six
+ * machine steps, so a failure has no step to name.
+ */
+const WORKSPACE_ERRORS = ['workspace-missing', 'workspace-copy-failed'] as const;
+
+/** Readonly tuple of the workspace-owned categories. */
+// fallow-ignore-next-line unused-export
+export const WORKSPACE_CATEGORIES = WORKSPACE_ERRORS;
+
+/** False only for the two workspace categories, which carry no failed step. */
+export function requiresFailedStep(category: EphemeralStartError): boolean {
+  return !WORKSPACE_ERRORS.some((value) => value === category);
+}
+
 /** Fixed user-facing copy. The host never sends text. */
 export const EPHEMERAL_START_ERROR_MESSAGES: Record<EphemeralStartError, string> = {
   'no-host': 'No machine host is connected. Start the fleet daemon on a host, then try again.',
@@ -160,6 +177,9 @@ export const EPHEMERAL_START_ERROR_MESSAGES: Record<EphemeralStartError, string>
   'registration-failed': 'The machine started, but its daemon did not register. Try again.',
   'credential-revoked':
     'The machine credential was revoked, so setup stopped. Start a new request.',
+  'workspace-missing':
+    'The parent workspace is no longer on the host. Check the workspace, then try again.',
+  'workspace-copy-failed': 'The workspace could not be copied to the machine. Try again.',
 };
 
 // ─── Constants ──────────────────────────────────────────────────────────────
@@ -183,7 +203,7 @@ export const EPHEMERAL_START_RUN_DEADLINE_MS = 10 * 60_000;
 export const EPHEMERAL_START_RETENTION_MS = 7 * 24 * 60 * 60_000;
 
 /** A host whose last-seen time is older than this is not present. */
-const FLEET_HOST_PRESENCE_WINDOW_MS = 30_000;
+export const FLEET_HOST_PRESENCE_WINDOW_MS = 30_000;
 
 /** A stopped host's presence row is kept this long, then deleted. */
 export const FLEET_HOST_RETENTION_MS = FLEET_HOST_PRESENCE_WINDOW_MS + 24 * 60 * 60_000;
