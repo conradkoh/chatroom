@@ -11,6 +11,8 @@ import {
   ensureFleetDir,
   fleetDir,
   logPath,
+  outboxDir,
+  outboxPath,
   pidPath,
   socketPath,
   statePath,
@@ -36,6 +38,8 @@ describe('fleet paths', () => {
     expect(logPath(home)).toBe(join(root, 'fleet.log'));
     expect(credentialsDir(home)).toBe(join(root, 'credentials'));
     expect(credentialPath('abc', home)).toBe(join(root, 'credentials', 'abc.token'));
+    expect(outboxDir(home)).toBe(join(root, 'outbox'));
+    expect(outboxPath('abc', home)).toBe(join(root, 'outbox', 'abc.json'));
   });
 
   it('uses a file mount target inside the container', () => {

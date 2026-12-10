@@ -47,6 +47,16 @@ export function credentialsDir(homeDir: string = homedir()): string {
   return join(fleetDir(homeDir), 'credentials');
 }
 
+/** `~/.chatroom/fleet/outbox` — one pending mirror entry per machine id. */
+export function outboxDir(homeDir: string = homedir()): string {
+  return join(fleetDir(homeDir), 'outbox');
+}
+
+/** `~/.chatroom/fleet/outbox/<machineId>.json` — the pending mirror entry. */
+export function outboxPath(machineId: string, homeDir: string = homedir()): string {
+  return join(outboxDir(homeDir), `${machineId}.json`);
+}
+
 /** `~/.chatroom/fleet/credentials/<credentialId>.token`. */
 export function credentialPath(credentialId: string, homeDir: string = homedir()): string {
   return join(credentialsDir(homeDir), `${credentialId}.token`);
