@@ -8,14 +8,14 @@
 
 import type { MachineSyncPort } from './sync-port.js';
 import { getErrorMessage } from '../../../utils/convex-error.js';
-import type { MirrorDeleteOutcome } from '../protocol.js';
+import type { BackendDeleteOutcome } from '../protocol.js';
 
 /** Queue one delete. A queue failure warns and never fails the command. */
 export async function enqueueRecordDelete(
   port: MachineSyncPort | undefined,
   machineId: string,
   warn?: (message: string) => void
-): Promise<MirrorDeleteOutcome> {
+): Promise<BackendDeleteOutcome> {
   if (port === undefined) return { status: 'skipped', reason: 'no backend session' };
   try {
     return await port.enqueueDelete(machineId);

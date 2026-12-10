@@ -7,7 +7,7 @@ function convex(code: string): ConvexError<{ code: string }> {
   return new ConvexError({ code });
 }
 
-describe('mirror failure classification', () => {
+describe('backend delete failure classification', () => {
   it('treats a type conflict as permanent', () => {
     expect(classifyFailure(convex('MACHINE_TYPE_CONFLICT'))).toBe('permanent');
   });
@@ -16,7 +16,7 @@ describe('mirror failure classification', () => {
     expect(classifyFailure(convex('NOT_AUTHORIZED_MACHINE'))).toBe('permanent');
   });
 
-  it('treats invalid mirror input as permanent', () => {
+  it('treats invalid backend delete input as permanent', () => {
     expect(classifyFailure(convex('VALIDATION_ERROR'))).toBe('permanent');
   });
 

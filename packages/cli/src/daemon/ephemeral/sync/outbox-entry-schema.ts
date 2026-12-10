@@ -1,7 +1,7 @@
 /**
  * Durable schema for one backend delete.
  *
- * Slice 2 mirrored identity and state through this outbox. Slice 3 makes the
+ * Slice 2 wrote identity and state through this outbox. Slice 3 makes the
  * in-machine daemon the single writer of its machine row, so the only host
  * backend write that remains is the delete. One file per machine id holds one
  * pending delete and its retry state.

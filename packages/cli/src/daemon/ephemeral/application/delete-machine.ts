@@ -94,12 +94,12 @@ export async function deleteMachine(
   // container path and the record-only path, so a lost local record still
   // removes a stale backend row. The daemon waits for its flush and reports the
   // backend delete outcome; the local fallback reports a pending entry.
-  const mirror = await enqueueRecordDelete(deps.sync, shortIdOf(runtimeId), deps.warn);
+  const backend = await enqueueRecordDelete(deps.sync, shortIdOf(runtimeId), deps.warn);
 
   return {
     machineId: shortIdOf(runtimeId),
     runtimeId,
     removed: container !== null ? 'docker-container' : 'record-only',
-    mirror,
+    backend,
   };
 }

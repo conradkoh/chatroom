@@ -71,14 +71,14 @@ export function renderPing(view: PingView): void {
   }
 }
 
-function mirrorLine(mirror: DeleteView['mirror']): string {
-  switch (mirror.status) {
+function backendLine(backend: DeleteView['backend']): string {
+  switch (backend.status) {
     case 'deleted':
       return 'deleted';
     case 'pending':
       return 'pending — the daemon retries this automatically';
     case 'skipped':
-      return `skipped — ${mirror.reason}`;
+      return `skipped — ${backend.reason}`;
   }
 }
 
@@ -90,5 +90,5 @@ export function renderDelete(view: DeleteView): void {
       ? '   Result: Docker container removed'
       : '   Result: stale record removed; the Docker container was already gone'
   );
-  console.log(`   Mirror: ${mirrorLine(view.mirror)}`);
+  console.log(`   Backend: ${backendLine(view.backend)}`);
 }

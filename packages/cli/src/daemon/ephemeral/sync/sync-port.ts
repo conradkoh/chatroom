@@ -12,7 +12,7 @@
  *   so the next daemon boot drains the entry and the delete is pending.
  */
 
-import type { MirrorDeleteOutcome } from '../protocol.js';
+import type { BackendDeleteOutcome } from '../protocol.js';
 import { enqueueDelete } from './outbox-store.js';
 import type { FleetSync } from './sync-service.js';
 
@@ -24,7 +24,7 @@ export interface MachineSyncPort {
    * Queue one delete. The daemon adapter waits for its bounded flush and reports
    * the outcome; the command adapter reports it as pending.
    */
-  enqueueDelete(machineId: string): Promise<MirrorDeleteOutcome>;
+  enqueueDelete(machineId: string): Promise<BackendDeleteOutcome>;
 }
 
 /** Daemon adapter: persist the entry, then flush and report the delete outcome. */

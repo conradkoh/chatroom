@@ -67,12 +67,12 @@ export function credentialsDir(homeDir: string = homedir()): string {
   return join(fleetDir(homeDir), 'credentials');
 }
 
-/** `~/.chatroom/fleet/outbox` — one pending mirror entry per machine id. */
+/** `~/.chatroom/fleet/outbox` — one pending backend delete per machine id. */
 export function outboxDir(homeDir: string = homedir()): string {
   return join(fleetDir(homeDir), 'outbox');
 }
 
-/** `~/.chatroom/fleet/outbox/<machineId>.json` — the pending mirror entry. */
+/** `~/.chatroom/fleet/outbox/<machineId>.json` — the pending backend delete. */
 export function outboxPath(machineId: string, homeDir: string = homedir()): string {
   return join(outboxDir(homeDir), `${machineId}.json`);
 }

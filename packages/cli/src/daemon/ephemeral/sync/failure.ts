@@ -1,5 +1,5 @@
 /**
- * Mirror failure classification.
+ * Backend delete failure classification.
  *
  * The outbox retries a transient failure and drops a permanent one. A type
  * conflict or a foreign owner is permanent: the retry can never succeed, and
@@ -33,7 +33,7 @@ const PERMANENT_CODES: ReadonlySet<string> = new Set([
 /** The backend already reached the wanted outcome. */
 const CONVERGED_CODES: ReadonlySet<string> = new Set(['MACHINE_NOT_FOUND']);
 
-/** Classify one mirror attempt failure. An unknown failure is retryable. */
+/** Classify one backend delete attempt failure. An unknown failure is retryable. */
 export function classifyFailure(error: unknown): FailureClass {
   const code = getConvexErrorCode(error);
   if (code !== undefined) {

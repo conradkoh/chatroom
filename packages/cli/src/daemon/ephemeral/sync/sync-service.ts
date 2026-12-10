@@ -10,7 +10,7 @@
  * reported its own result. A failed call keeps its outbox entry and backs off;
  * a permanent conflict drops the entry and warns once.
  *
- * Slice 2 also mirrored identity and state on a heartbeat. Slice 3 removed that
+ * Slice 2 also wrote identity and state on a heartbeat. Slice 3 removed that
  * write: the in-machine daemon owns its machine row.
  */
 
@@ -24,7 +24,7 @@ import {
 } from './outbox-store.js';
 import type { MachineSyncClient } from './sync-client.js';
 import { getErrorMessage } from '../../../utils/convex-error.js';
-import type { MirrorDeleteOutcome } from '../protocol.js';
+import type { BackendDeleteOutcome } from '../protocol.js';
 
 const SYNC_SCAN_MS = 30_000;
 // Exported so the retry contract is asserted in tests, not duplicated there.
@@ -45,7 +45,7 @@ export interface FleetSync {
    * Drain inside the deadline and report the outcome for one delete. A missing
    * session reports `skipped`; a surviving entry reports `pending`.
    */
-  flushDelete(machineId: string, deadlineMs: number): Promise<MirrorDeleteOutcome>;
+  flushDelete(machineId: string, deadlineMs: number): Promise<BackendDeleteOutcome>;
 }
 
 export interface FleetSyncArgs {
@@ -162,7 +162,7 @@ export function createFleetSync(args: FleetSyncArgs): FleetSync {
    * reach the backend, so the delete is skipped. Otherwise the drain runs and
    * the outbox entry decides: gone means deleted, present means pending.
    */
-  async function flushDelete(machineId: string, deadlineMs: number): Promise<MirrorDeleteOutcome> {
+  async function flushDelete(machineId: string, deadlineMs: number): Promise<BackendDeleteOutcome> {
     let hasSession: boolean;
     try {
       hasSession = await client.hasSession();

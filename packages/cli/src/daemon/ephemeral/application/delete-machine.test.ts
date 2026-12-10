@@ -211,7 +211,7 @@ describe('deleteMachine', () => {
     expect((await stat(outside)).isFile()).toBe(true);
   });
 
-  it('queues one mirror delete after the local record is gone', async () => {
+  it('queues one backend delete after the local record is gone', async () => {
     await prepareCredentialPath('cred-a', home);
     await seedRecord(home, '0123456789abcdef', 'cred-a');
     const runtime = new FakeContainerRuntime();
@@ -238,7 +238,7 @@ describe('deleteMachine', () => {
     expect(deletes).toEqual([view.machineId]);
   });
 
-  it('queues a mirror delete when only a stale record exists', async () => {
+  it('queues a backend delete when only a stale record exists', async () => {
     await prepareCredentialPath('cred-a', home);
     await seedRecord(home, '0123456789abcdef', 'cred-a');
 
@@ -261,7 +261,7 @@ describe('deleteMachine', () => {
     expect(deletes).toEqual([view.machineId]);
   });
 
-  it('reports the mirror as deleted when the daemon flush completes', async () => {
+  it('reports the backend delete as deleted when the daemon flush completes', async () => {
     await prepareCredentialPath('cred-a', home);
     await seedRecord(home, 'a', 'cred-a');
 
@@ -276,10 +276,10 @@ describe('deleteMachine', () => {
       { machineId: 'a' }
     );
 
-    expect(view.mirror).toEqual({ status: 'deleted' });
+    expect(view.backend).toEqual({ status: 'deleted' });
   });
 
-  it('reports the mirror as pending when the delete stays in the outbox', async () => {
+  it('reports the backend delete as pending when the delete stays in the outbox', async () => {
     await prepareCredentialPath('cred-a', home);
     await seedRecord(home, 'a', 'cred-a');
 
@@ -294,10 +294,10 @@ describe('deleteMachine', () => {
       { machineId: 'a' }
     );
 
-    expect(view.mirror).toEqual({ status: 'pending' });
+    expect(view.backend).toEqual({ status: 'pending' });
   });
 
-  it('reports the mirror as skipped when no backend session exists', async () => {
+  it('reports the backend delete as skipped when no backend session exists', async () => {
     await prepareCredentialPath('cred-a', home);
     await seedRecord(home, 'a', 'cred-a');
 
@@ -306,10 +306,10 @@ describe('deleteMachine', () => {
       { machineId: 'a' }
     );
 
-    expect(view.mirror).toEqual({ status: 'skipped', reason: 'no backend session' });
+    expect(view.backend).toEqual({ status: 'skipped', reason: 'no backend session' });
   });
 
-  it('still deletes when the mirror queue fails', async () => {
+  it('still deletes when the backend delete queue fails', async () => {
     await prepareCredentialPath('cred-a', home);
     await seedRecord(home, 'a', 'cred-a');
     const warnings: string[] = [];
@@ -329,7 +329,7 @@ describe('deleteMachine', () => {
     );
 
     expect(view.removed).toBe('record-only');
-    expect(view.mirror.status).toBe('skipped');
+    expect(view.backend.status).toBe('skipped');
     expect((await readFleetState(home)).state.machines).toEqual({});
     expect(warnings.some((warning) => warning.includes('outbox unavailable'))).toBe(true);
   });

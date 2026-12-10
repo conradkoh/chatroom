@@ -44,7 +44,7 @@ const deleteView: DeleteView = {
   machineId: '0123456789ab',
   runtimeId: '0123456789abcdef',
   removed: 'docker-container',
-  mirror: { status: 'deleted' },
+  backend: { status: 'deleted' },
 };
 
 describe('ephemeral output', () => {
@@ -120,18 +120,18 @@ describe('ephemeral output', () => {
     expect(output()).toContain('already gone');
   });
 
-  it('renders each mirror status with its meaning', () => {
+  it('renders each backend status with its meaning', () => {
     renderDelete(deleteView);
-    expect(output()).toContain('Mirror: deleted');
+    expect(output()).toContain('Backend: deleted');
     lines = [];
-    renderDelete({ ...deleteView, mirror: { status: 'pending' } });
-    expect(output()).toContain('Mirror: pending — the daemon retries this automatically');
+    renderDelete({ ...deleteView, backend: { status: 'pending' } });
+    expect(output()).toContain('Backend: pending — the daemon retries this automatically');
     lines = [];
     renderDelete({
       ...deleteView,
-      mirror: { status: 'skipped', reason: 'no stored CLI session for the backend' },
+      backend: { status: 'skipped', reason: 'no stored CLI session for the backend' },
     });
-    expect(output()).toContain('Mirror: skipped — no stored CLI session for the backend');
+    expect(output()).toContain('Backend: skipped — no stored CLI session for the backend');
   });
 
   it('renders only allow-listed view fields for every renderer', () => {
@@ -139,7 +139,7 @@ describe('ephemeral output', () => {
       create: ['machineId', 'runtimeId', 'type', 'image', 'state', 'createdAt'],
       list: ['machineId', 'runtimeId', 'type', 'state', 'image', 'createdAt', 'channel', 'cause'],
       ping: ['machineId', 'runtimeId', 'version', 'image', 'rttMs', 'versionMismatch'],
-      delete: ['machineId', 'runtimeId', 'removed', 'mirror'],
+      delete: ['machineId', 'runtimeId', 'removed', 'backend'],
     } as const;
     const cases: { name: keyof typeof allowed; view: object }[] = [
       { name: 'create', view: createView },
