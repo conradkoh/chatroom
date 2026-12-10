@@ -24,8 +24,6 @@ import type { FleetStateView, FleetContainerView } from '../protocol.js';
 import type { FleetRecord } from './state-store.js';
 import type { FleetRuntimeContainer, RuntimeStatus } from '../runtime/runtime-port.js';
 
-export type { RuntimeStatus } from '../runtime/runtime-port.js';
-
 /** Resolve one record and one runtime status to a view state. */
 // fallow-ignore-next-line unused-export, complexity
 export function resolveState(
