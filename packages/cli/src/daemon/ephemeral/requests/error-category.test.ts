@@ -1,14 +1,17 @@
-import type { EphemeralStartError } from '@workspace/backend/src/domain/entities/ephemeral-start.js';
+import type {
+  EphemeralStartError,
+  EphemeralStartStepId,
+} from '@workspace/backend/src/domain/entities/ephemeral-start.js';
 import { describe, expect, it } from 'vitest';
 
-import type { FleetCause } from '../protocol.js';
+import { FLEET_CAUSES, type FleetCause } from '../protocol.js';
 import { categoryFor, defaultFailureFor } from './error-category.js';
 
 const TIME_CAUSES: EphemeralStartError[] = ['no-host', 'host-lost', 'setup-timeout'];
 
 describe('categoryFor', () => {
   it('maps each fixed fleet cause to its category', () => {
-    const cases: [FleetCause, EphemeralStartError, string][] = [
+    const cases: [FleetCause, EphemeralStartError, EphemeralStartStepId][] = [
       ['image-missing', 'image-unavailable', 'prepare-image'],
       ['docker-unavailable', 'docker-unavailable', 'create-machine'],
       ['docker-socket-denied', 'docker-unavailable', 'create-machine'],
@@ -21,12 +24,7 @@ describe('categoryFor', () => {
     ];
 
     for (const [cause, errorCategory, activeStep] of cases) {
-      expect(
-        categoryFor({
-          cause,
-          activeStep: activeStep as Parameters<typeof categoryFor>[0]['activeStep'],
-        })
-      ).toEqual({ errorCategory, failedStep: activeStep });
+      expect(categoryFor({ cause, activeStep })).toEqual({ errorCategory, failedStep: activeStep });
     }
   });
 
@@ -59,22 +57,7 @@ describe('categoryFor', () => {
   });
 
   it('never returns a time-based category', () => {
-    const causes: FleetCause[] = [
-      'docker-unavailable',
-      'docker-socket-denied',
-      'docker-api-error',
-      'image-missing',
-      'unknown-machine',
-      'machine-stopped',
-      'handshake-timeout',
-      'rejected-handshake',
-      'daemon-not-running',
-      'state-unreadable',
-      'backend-unavailable',
-      'registration-timeout',
-      'credential-revoked',
-      'protocol-error',
-    ];
+    const causes: readonly FleetCause[] = FLEET_CAUSES;
     const steps = [
       'prepare-image',
       'deliver-credentials',

@@ -23,7 +23,8 @@ export const MAX_LINE_BYTES = 1024 * 1024;
  * Every failure the fleet can report. `protocol-error` covers a malformed
  * request line; the other values map to the PRD R11 causes.
  */
-const FLEET_CAUSES = [
+// fallow-ignore-next-line unused-export
+export const FLEET_CAUSES = [
   'docker-unavailable',
   'docker-socket-denied',
   'docker-api-error',
