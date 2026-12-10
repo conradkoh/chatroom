@@ -58,6 +58,18 @@ describe('ErrorBoundary', () => {
     expect(screen.queryByText('healthy')).not.toBeInTheDocument();
   });
 
+  it('renders nothing when the explicit fallback is null', () => {
+    const { container } = render(
+      <ErrorBoundary fallback={null}>
+        <Thrower shouldThrow label="healthy" />
+      </ErrorBoundary>
+    );
+
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reload' })).not.toBeInTheDocument();
+  });
+
   it('keeps the fallback while the resetKey is unchanged', () => {
     const { rerender } = render(
       <ErrorBoundary resetKey="a" fallback={<p>row failed</p>}>
