@@ -2,6 +2,9 @@
 
 /* eslint-disable @typescript-eslint/no-non-null-assertion -- legacy non-null assertions in command builders */
 
+import { api } from '@workspace/backend/convex/_generated/api';
+import type { Id } from '@workspace/backend/convex/_generated/dataModel';
+import { useSessionQuery } from 'convex-helpers/react/sessions';
 import {
   AlertTriangle,
   ArrowRightLeft,
@@ -38,6 +41,11 @@ import {
   savedCommandScopeKeywords,
 } from '../../types/savedCommand';
 import { toTitleCase } from '../AgentPanel/PromptViewerModal';
+import {
+  ELIGIBILITY_REASON_LABELS,
+  NEW_EPHEMERAL_CHATROOM_LABEL,
+} from '../ephemeral/ephemeralCopy';
+import type { EphemeralEligibility } from '../ephemeral/types';
 
 export type { SettingsTab };
 
@@ -54,6 +62,10 @@ interface UseCommandPaletteCommandsProps {
   /** Navigation callbacks */
   onOpenChatroomSwitcher: () => void;
   onCreateNewChatroom?: (() => void) | null;
+  /** The open chatroom, or null when no chatroom is open. Gates the ephemeral row. */
+  currentChatroomId?: string | null;
+  /** Creates one ephemeral chatroom under the open chatroom. */
+  onCreateEphemeralChatroom?: (() => void) | null;
   onGoToMachines?: (() => void) | null;
   onOpenFileSelector: () => void;
   /** Workspace action callbacks — conditionally available (legacy single-workspace) */
@@ -137,6 +149,8 @@ export function useCommandPaletteCommands({
   onCreateBacklogItem,
   onOpenChatroomSwitcher,
   onCreateNewChatroom,
+  currentChatroomId,
+  onCreateEphemeralChatroom,
   onGoToMachines,
   onOpenFileSelector,
   onOpenInVSCode,
@@ -175,6 +189,11 @@ export function useCommandPaletteCommands({
 }: UseCommandPaletteCommandsProps): CommandItem[] {
   const { favorites } = useCommandFavorites();
   const { clearUsage } = useCommandUsage();
+  // The row is built only while a chatroom is open; a non-main answer hides it.
+  const eligibility: EphemeralEligibility | undefined = useSessionQuery(
+    api.chatrooms.getEphemeralEligibility,
+    currentChatroomId ? { parentChatroomId: currentChatroomId as Id<'chatroom_rooms'> } : 'skip'
+  );
 
   return useMemo<CommandItem[]>(() => {
     const commands: CommandItem[] = [];
@@ -264,6 +283,24 @@ export function useCommandPaletteCommands({
         category: 'Navigate',
         keywords: ['new', 'create', 'chatroom', 'new chatroom'],
         action: onCreateNewChatroom,
+      });
+    }
+
+    // Hidden while eligibility loads, when no chatroom is open, and on a
+    // non-main chatroom. Every other ineligible answer keeps the row visible
+    // and explains itself in the detail line.
+    if (eligibility && eligibility.reason !== 'not-main') {
+      const disabled = !eligibility.eligible;
+      const reason = eligibility.reason ? ELIGIBILITY_REASON_LABELS[eligibility.reason] : undefined;
+      commands.push({
+        id: 'nav-new-ephemeral-chatroom',
+        label: NEW_EPHEMERAL_CHATROOM_LABEL,
+        icon: <Plus size={14} />,
+        category: 'Navigate',
+        keywords: ['new', 'create', 'chatroom', 'ephemeral', 'disposable', 'copy'],
+        detail: disabled ? reason : undefined,
+        disabled,
+        action: onCreateEphemeralChatroom ?? (() => {}),
       });
     }
 
@@ -626,6 +663,8 @@ export function useCommandPaletteCommands({
     onCreateBacklogItem,
     onOpenChatroomSwitcher,
     onCreateNewChatroom,
+    eligibility,
+    onCreateEphemeralChatroom,
     onGoToMachines,
     onOpenFileSelector,
     onOpenInVSCode,

@@ -273,7 +273,11 @@ export function CommandPalette({
             <span className="flex-shrink-0 text-chatroom-text-muted">{command.icon}</span>
           )}
           <span className="flex-1 min-w-0">
-            <span className="text-sm font-bold uppercase tracking-wide text-chatroom-text-primary block truncate">
+            <span
+              className={`text-sm font-bold uppercase tracking-wide block truncate ${
+                command.disabled ? 'text-chatroom-text-muted' : 'text-chatroom-text-primary'
+              }`}
+            >
               {command.label}
             </span>
             {command.detail && (
@@ -287,7 +291,7 @@ export function CommandPalette({
               {command.shortcut}
             </span>
           )}
-          {!isSearching && getScore(command) > 0 && (
+          {!command.disabled && !isSearching && getScore(command) > 0 && (
             <span
               className="w-1.5 h-1.5 rounded-full bg-blue-500/60 flex-shrink-0"
               title="Recently used"

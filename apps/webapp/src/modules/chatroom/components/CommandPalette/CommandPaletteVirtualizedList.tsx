@@ -68,9 +68,12 @@ export function CommandPaletteVirtualizedList({
           key={command.id}
           value={command.label}
           keywords={command.keywords}
+          disabled={command.disabled}
           onSelect={() => onSelect(command)}
           className={cn(
             'flex flex-row items-center gap-2 rounded-none cursor-pointer text-chatroom-text-primary hover:bg-chatroom-bg-hover data-[selected=true]:bg-chatroom-bg-hover data-[selected=true]:text-chatroom-text-primary box-border overflow-hidden',
+            command.disabled &&
+              'cursor-default opacity-60 hover:bg-transparent data-[selected=true]:bg-transparent',
             isBlacklisted?.(command) && 'opacity-50'
           )}
           style={{

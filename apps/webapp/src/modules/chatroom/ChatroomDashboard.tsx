@@ -45,6 +45,7 @@ import {
   type SettingsTab,
   type CommandItem,
 } from './components/CommandPalette';
+import { CREATE_FAILED_COPY } from './components/ephemeral/ephemeralCopy';
 import { FileSelectorModal, FilePreviewDialog, useFileSelector } from './components/FileSelector';
 import { isBinaryFile } from './components/FileSelector/binaryDetection';
 import type { FileEntry } from './components/FileSelector/useFileSelector';
@@ -1120,6 +1121,7 @@ function ChatroomDashboardContent({
 
   // Mark chatroom as read mutation (for unread indicators)
   const markAsRead = useSessionMutation(api.chatrooms.markAsRead);
+  const createEphemeralChatroom = useSessionMutation(api.chatrooms.createEphemeralChatroom);
 
   // Mark chatroom as read when it loads (and periodically while viewing)
   useEffect(() => {
@@ -1571,6 +1573,24 @@ function ChatroomDashboardContent({
     router.push('/app?create=true');
   }, [router]);
 
+  // One palette click creates one ephemeral child. The idempotency key is new
+  // per attempt; a failed call reports in the dashboard's existing feedback.
+  const ephemeralCreatePending = useRef(false);
+  const handleCreateEphemeralChatroom = useCallback(async () => {
+    if (ephemeralCreatePending.current) return;
+    ephemeralCreatePending.current = true;
+    try {
+      await createEphemeralChatroom({
+        parentChatroomId: chatroomId as Id<'chatroom_rooms'>,
+        idempotencyKey: crypto.randomUUID(),
+      });
+    } catch {
+      reportDashboardFeedback({ tone: 'error', message: CREATE_FAILED_COPY });
+    } finally {
+      ephemeralCreatePending.current = false;
+    }
+  }, [chatroomId, createEphemeralChatroom, reportDashboardFeedback]);
+
   const handleGoToMachines = useCallback(() => {
     router.push('/app/machines');
   }, [router]);
@@ -1633,6 +1653,8 @@ function ChatroomDashboardContent({
     onOpenPendingReview: handleCmdOpenPendingReview,
     onOpenChatroomSwitcher: handleOpenChatroomSwitcher,
     onCreateNewChatroom: handleCreateNewChatroom,
+    currentChatroomId: chatroomId,
+    onCreateEphemeralChatroom: handleCreateEphemeralChatroom,
     onGoToMachines: handleGoToMachines,
     onOpenFileSelector: handleOpenFileSelector,
     onOpenInVSCode: handleOpenInVSCode,

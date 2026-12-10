@@ -12,6 +12,11 @@ export type CommandItem = {
   label: string;
   /** Optional detail line shown below the label (e.g. workspace hostname + path). */
   detail?: string;
+  /**
+   * Shown, skipped by the palette's arrow keys and never actioned. `detail`
+   * carries the reason line.
+   */
+  disabled?: boolean;
   icon?: React.ReactNode;
   category: string;
   shortcut?: string;

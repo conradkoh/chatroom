@@ -25,6 +25,15 @@ vi.mock('../../features/run-command/hooks/useCommandUsage', () => ({
   }),
 }));
 
+const { mockEligibilityState } = vi.hoisted(() => ({
+  mockEligibilityState: { value: undefined as unknown },
+}));
+
+vi.mock('convex-helpers/react/sessions', () => ({
+  useSessionQuery: (_ref: unknown, args: unknown) =>
+    args === 'skip' ? undefined : mockEligibilityState.value,
+}));
+
 describe('useCommandPaletteCommands', () => {
   const baseProps = {
     onOpenSettings: vi.fn(),
@@ -34,6 +43,10 @@ describe('useCommandPaletteCommands', () => {
     onOpenChatroomSwitcher: vi.fn(),
     onOpenFileSelector: vi.fn(),
   };
+
+  beforeEach(() => {
+    mockEligibilityState.value = undefined;
+  });
 
   it('adds a New Chatroom navigation command when a callback is provided', () => {
     const onCreateNewChatroom = vi.fn();
@@ -686,6 +699,125 @@ describe('useCommandPaletteCommands', () => {
 
       expect(allScore > 0).toBe(allPrs);
       expect(reviewScore > 0).toBe(reviewRequested);
+    });
+  });
+
+  describe('New Ephemeral Chatroom command', () => {
+    const eligible = {
+      eligible: true,
+      parentChatroomId: 'chatroom-1',
+      targetHostId: 'host-1',
+      sourceMachineId: 'machine-1',
+      sourceWorkingDir: '/work',
+    };
+
+    it('places an enabled row directly after New Chatroom', () => {
+      mockEligibilityState.value = eligible;
+      const onCreateEphemeralChatroom = vi.fn();
+
+      const { result } = renderHook(() =>
+        useCommandPaletteCommands({
+          ...baseProps,
+          onCreateNewChatroom: vi.fn(),
+          currentChatroomId: 'chatroom-1',
+          onCreateEphemeralChatroom,
+        })
+      );
+
+      const navigate = result.current.filter((command) => command.category === 'Navigate');
+      expect(navigate.map((command) => command.id)).toEqual([
+        'nav-switch-chatroom',
+        'nav-new-chatroom',
+        'nav-new-ephemeral-chatroom',
+        'nav-go-to-file',
+      ]);
+
+      const row = navigate.find((command) => command.id === 'nav-new-ephemeral-chatroom');
+      expect(row).toMatchObject({
+        label: 'New Ephemeral Chatroom',
+        category: 'Navigate',
+        keywords: ['new', 'create', 'chatroom', 'ephemeral', 'disposable', 'copy'],
+      });
+      expect(row?.disabled).toBe(false);
+      expect(row?.detail).toBeUndefined();
+
+      row?.action();
+      expect(onCreateEphemeralChatroom).toHaveBeenCalledTimes(1);
+    });
+
+    it('is absent when no chatroom is open', () => {
+      mockEligibilityState.value = eligible;
+
+      const { result } = renderHook(() =>
+        useCommandPaletteCommands({
+          ...baseProps,
+          onCreateNewChatroom: vi.fn(),
+          currentChatroomId: null,
+          onCreateEphemeralChatroom: vi.fn(),
+        })
+      );
+
+      expect(result.current.some((command) => command.id === 'nav-new-ephemeral-chatroom')).toBe(
+        false
+      );
+    });
+
+    it('is absent while eligibility loads', () => {
+      const { result } = renderHook(() =>
+        useCommandPaletteCommands({
+          ...baseProps,
+          onCreateNewChatroom: vi.fn(),
+          currentChatroomId: 'chatroom-1',
+          onCreateEphemeralChatroom: vi.fn(),
+        })
+      );
+
+      expect(result.current.some((command) => command.id === 'nav-new-ephemeral-chatroom')).toBe(
+        false
+      );
+    });
+
+    it('is absent on a non-main chatroom', () => {
+      mockEligibilityState.value = { eligible: false, reason: 'not-main', parentChatroomId: 'x' };
+
+      const { result } = renderHook(() =>
+        useCommandPaletteCommands({
+          ...baseProps,
+          onCreateNewChatroom: vi.fn(),
+          currentChatroomId: 'chatroom-1',
+          onCreateEphemeralChatroom: vi.fn(),
+        })
+      );
+
+      expect(result.current.some((command) => command.id === 'nav-new-ephemeral-chatroom')).toBe(
+        false
+      );
+    });
+
+    it.each([
+      ['workspace-missing', 'This chatroom has no workspace to copy.'],
+      ['host-offline', 'The workspace host is offline.'],
+      ['host-unbound', 'The workspace host does not report its machine id.'],
+      ['docker-unknown', 'Checking Docker on the workspace host.'],
+      ['docker-unavailable', 'Docker is not available on the workspace host.'],
+    ])('shows %s as a disabled row with its reason', (reason, detail) => {
+      mockEligibilityState.value = {
+        eligible: false,
+        reason,
+        parentChatroomId: 'chatroom-1',
+      };
+
+      const { result } = renderHook(() =>
+        useCommandPaletteCommands({
+          ...baseProps,
+          onCreateNewChatroom: vi.fn(),
+          currentChatroomId: 'chatroom-1',
+          onCreateEphemeralChatroom: vi.fn(),
+        })
+      );
+
+      const row = result.current.find((command) => command.id === 'nav-new-ephemeral-chatroom');
+      expect(row).toMatchObject({ disabled: true, detail });
     });
   });
 });
