@@ -1,0 +1,108 @@
+/**
+ * Ephemeral start entity — validator sync.
+ *
+ * The step, state, status and error tuples are stored in the schema, so the
+ * validator members are pinned against the source schema by hand. An edit to
+ * one list alone fails this spec.
+ */
+
+import { describe, expect, test } from 'vitest';
+
+import {
+  EPHEMERAL_START_ERRORS,
+  EPHEMERAL_START_ERROR_MESSAGES,
+  EPHEMERAL_START_STEPS,
+  EPHEMERAL_START_TERMINAL_STATUSES,
+  ephemeralStartErrorValidator,
+  ephemeralStartStatusValidator,
+  ephemeralStartStepIdValidator,
+  ephemeralStartStepStateValidator,
+  initialSteps,
+  isTerminalStartStatus,
+  isTimeError,
+  isValidIdempotencyKey,
+  nextStep,
+  stepIndex,
+} from './ephemeral-start';
+
+function validatorMembers(validator: unknown): string[] {
+  return (validator as { members: readonly { value: string }[] }).members.map(
+    (member) => member.value
+  );
+}
+
+describe('ephemeral start literal domains', () => {
+  test('step validator matches the step tuple', () => {
+    expect(validatorMembers(ephemeralStartStepIdValidator)).toEqual([...EPHEMERAL_START_STEPS]);
+  });
+
+  test('step state validator matches the documented states', () => {
+    expect(validatorMembers(ephemeralStartStepStateValidator)).toEqual([
+      'pending',
+      'running',
+      'succeeded',
+      'failed',
+      'skipped',
+    ]);
+  });
+
+  test('status validator matches the documented statuses', () => {
+    expect(validatorMembers(ephemeralStartStatusValidator)).toEqual([
+      'queued',
+      'claimed',
+      'running',
+      'ready',
+      'failed',
+      'timed_out',
+    ]);
+  });
+
+  test('error validator matches the nine categories', () => {
+    expect(validatorMembers(ephemeralStartErrorValidator)).toEqual([...EPHEMERAL_START_ERRORS]);
+    expect(EPHEMERAL_START_ERRORS).toHaveLength(9);
+  });
+
+  test('every category has fixed copy', () => {
+    for (const category of EPHEMERAL_START_ERRORS) {
+      expect(EPHEMERAL_START_ERROR_MESSAGES[category].length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('ephemeral start pure helpers', () => {
+  test('initial steps are the six pending steps in order', () => {
+    expect(initialSteps()).toEqual(EPHEMERAL_START_STEPS.map((id) => ({ id, state: 'pending' })));
+  });
+
+  test('the step order drives index and next', () => {
+    expect(stepIndex('claim-host')).toBe(0);
+    expect(stepIndex('register-daemon')).toBe(5);
+    expect(nextStep('claim-host')).toBe('prepare-image');
+    expect(nextStep('register-daemon')).toBeUndefined();
+  });
+
+  test('terminal statuses are ready, failed and timed out', () => {
+    expect(EPHEMERAL_START_TERMINAL_STATUSES).toEqual(['ready', 'failed', 'timed_out']);
+    expect(isTerminalStartStatus('queued')).toBe(false);
+    expect(isTerminalStartStatus('claimed')).toBe(false);
+    expect(isTerminalStartStatus('running')).toBe(false);
+    expect(isTerminalStartStatus('ready')).toBe(true);
+    expect(isTerminalStartStatus('failed')).toBe(true);
+    expect(isTerminalStartStatus('timed_out')).toBe(true);
+  });
+
+  test('time causes are only no-host, host-lost and setup-timeout', () => {
+    expect(EPHEMERAL_START_ERRORS.filter(isTimeError)).toEqual([
+      'no-host',
+      'host-lost',
+      'setup-timeout',
+    ]);
+  });
+
+  test('an idempotency key is 1 to 128 characters', () => {
+    expect(isValidIdempotencyKey('')).toBe(false);
+    expect(isValidIdempotencyKey('a')).toBe(true);
+    expect(isValidIdempotencyKey('a'.repeat(128))).toBe(true);
+    expect(isValidIdempotencyKey('a'.repeat(129))).toBe(false);
+  });
+});

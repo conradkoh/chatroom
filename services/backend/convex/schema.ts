@@ -7,6 +7,12 @@ import { agentHarnessValidator, agentTypeValidator } from '../src/domain/entitie
 import { workspaceAgentConfigInboxEventValidator } from '../src/domain/entities/chatroom-workspace-agent-config-inbox';
 import { workspaceTaskInboxEventValidator } from '../src/domain/entities/chatroom-workspace-task-inbox';
 import { documentKindValidator } from '../src/domain/entities/document';
+import {
+  ephemeralStartErrorValidator,
+  ephemeralStartStatusValidator,
+  ephemeralStartStepIdValidator,
+  ephemeralStartStepStateValidator,
+} from '../src/domain/entities/ephemeral-start';
 import { fileAttachmentStatusValidator } from '../src/domain/entities/file-attachment';
 import {
   folderBrowseEntryValidator,
@@ -1414,6 +1420,68 @@ export default defineSchema({
     .index('by_tokenHash', ['tokenHash'])
     .index('by_machineId', ['machineId'])
     .index('by_delegatingCliSessionId', ['delegatingCliSessionId']),
+
+  /**
+   * One attempt to start one ephemeral machine from the backend (slice 4).
+   *
+   * Owner-scoped and host-claimed. The host writes progress and the terminal
+   * outcome; the backend sweep writes every time-based transition (queue
+   * deadline, lease expiry, run deadline and retention). The row never contains
+   * a credential, a token or a Docker command line.
+   */
+  chatroom_ephemeralStartRequests: defineTable({
+    userId: v.id('users'),
+    idempotencyKey: v.string(),
+    status: ephemeralStartStatusValidator,
+    steps: v.array(
+      v.object({
+        id: ephemeralStartStepIdValidator,
+        state: ephemeralStartStepStateValidator,
+        startedAt: v.optional(v.number()),
+        finishedAt: v.optional(v.number()),
+      })
+    ),
+    currentStep: v.optional(ephemeralStartStepIdValidator),
+    attemptCount: v.number(),
+    hostId: v.optional(v.string()),
+    hostName: v.optional(v.string()),
+    claimedBySessionId: v.optional(v.string()),
+    leaseExpiresAt: v.optional(v.number()),
+    machineId: v.optional(v.string()),
+    queueDeadline: v.number(),
+    runDeadline: v.optional(v.number()),
+    errorCategory: v.optional(ephemeralStartErrorValidator),
+    failedStep: v.optional(ephemeralStartStepIdValidator),
+    errorMessage: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    completedAt: v.optional(v.number()),
+    expiresAt: v.optional(v.number()),
+  })
+    .index('by_userId_idempotencyKey', ['userId', 'idempotencyKey'])
+    .index('by_userId_status_queueDeadline', ['userId', 'status', 'queueDeadline'])
+    .index('by_status_queueDeadline', ['status', 'queueDeadline'])
+    .index('by_status_leaseExpiresAt', ['status', 'leaseExpiresAt'])
+    .index('by_status_runDeadline', ['status', 'runDeadline'])
+    .index('by_expiresAt', ['expiresAt'])
+    .index('by_machineId', ['machineId']),
+
+  /**
+   * Fleet host presence (slice 4). One row per owner and stable fleet id.
+   *
+   * A host writes its row when it claims and renews a start request. The row is
+   * host state, never machine state: it is not written into `chatroom_machines`,
+   * `chatroom_machineStatus` or `chatroom_machineLiveness`.
+   */
+  chatroom_fleetHosts: defineTable({
+    userId: v.id('users'),
+    fleetHostId: v.string(),
+    hostName: v.string(),
+    lastSeenAt: v.number(),
+    createdAt: v.number(),
+  })
+    .index('by_userId_fleetHostId', ['userId', 'fleetHostId'])
+    .index('by_lastSeenAt', ['lastSeenAt']),
 
   /**
    * User-intent project roots for a machine. One row per root so two browser tabs never
