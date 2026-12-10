@@ -2,9 +2,10 @@
  * Fleet state file.
  *
  * The state file is versioned JSON at `~/.chatroom/fleet/state.json`. It holds
- * one fleet id and one record per ephemeral machine. Writes are atomic (temp
- * file then rename) and serialized in-process, so two concurrent creates
- * cannot interleave a read-modify-write.
+ * one fleet id and one record per ephemeral machine. Version 2 stores records
+ * under `machines`; a version 1 file under `containers` is read and mapped.
+ * Writes are atomic (temp file then rename) and serialized in-process, so two
+ * concurrent creates cannot interleave a read-modify-write.
  *
  * A missing or corrupt file is not fatal. The reader starts from an empty
  * record set with a freshly minted fleet id and returns a warning. The Docker
@@ -17,7 +18,8 @@ import * as fs from 'node:fs/promises';
 
 import { FILE_MODE, ensureFleetDir, statePath } from '../paths.js';
 
-const STATE_VERSION = '1';
+const STATE_VERSION = '2';
+const LEGACY_STATE_VERSION = '1';
 
 export type RecordedState = 'running' | 'stopped' | 'orphaned';
 
@@ -33,7 +35,7 @@ export interface MachineRecord {
 }
 
 export interface FleetState {
-  version: '1';
+  version: '2';
   fleetId: string;
   updatedAt: string;
   machines: Record<string, MachineRecord>;
@@ -79,18 +81,29 @@ function parseRecord(raw: unknown): MachineRecord | null {
   };
 }
 
-// fallow-ignore-next-line complexity
-function parseState(raw: unknown): FleetState | null {
-  if (!isRecord(raw)) return null;
-  if (raw.version !== STATE_VERSION) return null;
-  if (typeof raw.fleetId !== 'string' || raw.fleetId.length === 0) return null;
-  if (!isRecord(raw.machines)) return null;
+function parseRecords(raw: Record<string, unknown>): Record<string, MachineRecord> | null {
   const machines: Record<string, MachineRecord> = {};
-  for (const [id, value] of Object.entries(raw.machines)) {
+  for (const [id, value] of Object.entries(raw)) {
     const record = parseRecord(value);
     if (record === null || record.id !== id) return null;
     machines[id] = record;
   }
+  return machines;
+}
+
+// fallow-ignore-next-line complexity
+function parseState(raw: unknown): FleetState | null {
+  if (!isRecord(raw)) return null;
+  if (typeof raw.fleetId !== 'string' || raw.fleetId.length === 0) return null;
+
+  // Version 1 stored the records under `containers`. Map them to `machines`
+  // so an existing fleet survives the rename. The next write stores version 2.
+  const recordsField = raw.version === LEGACY_STATE_VERSION ? raw.containers : raw.machines;
+  if (raw.version !== STATE_VERSION && raw.version !== LEGACY_STATE_VERSION) return null;
+  if (!isRecord(recordsField)) return null;
+  const machines = parseRecords(recordsField);
+  if (machines === null) return null;
+
   return {
     version: STATE_VERSION,
     fleetId: raw.fleetId,

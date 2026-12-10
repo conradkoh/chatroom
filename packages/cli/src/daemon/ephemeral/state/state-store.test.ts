@@ -33,14 +33,14 @@ describe('fleet state store', () => {
   it('starts from an empty state when the file is missing', async () => {
     const { state, warning } = await readFleetState(home);
     expect(warning).toBeUndefined();
-    expect(state.version).toBe('1');
+    expect(state.version).toBe('2');
     expect(state.fleetId.length).toBeGreaterThan(0);
     expect(state.machines).toEqual({});
   });
 
   it('writes and reads a state round trip with owner-only mode', async () => {
     const state = {
-      version: '1' as const,
+      version: '2' as const,
       fleetId: 'fleet-1',
       updatedAt: '',
       machines: { a: record('a') },
@@ -52,8 +52,43 @@ describe('fleet state store', () => {
     expect(read.state.machines['a']?.credentialId).toBe('credential-a');
   });
 
+  it('writes version 2 with the machines field', async () => {
+    await writeFleetState(
+      { version: '2', fleetId: 'fleet-1', updatedAt: '', machines: { a: record('a') } },
+      home
+    );
+    const raw = JSON.parse(await readFile(statePath(home), 'utf8')) as {
+      version: string;
+      machines: Record<string, unknown>;
+      containers?: unknown;
+    };
+    expect(raw.version).toBe('2');
+    expect(Object.keys(raw.machines)).toEqual(['a']);
+    expect(raw.containers).toBeUndefined();
+  });
+
+  it('reads a version 1 file by mapping containers into machines', async () => {
+    await writeFleetState({ version: '2', fleetId: 'fleet-1', updatedAt: '', machines: {} }, home);
+    await writeFile(
+      statePath(home),
+      JSON.stringify({
+        version: '1',
+        fleetId: 'fleet-1',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        containers: { a: record('a') },
+      })
+    );
+
+    const { state, warning } = await readFleetState(home);
+
+    expect(warning).toBeUndefined();
+    expect(state.version).toBe('2');
+    expect(state.fleetId).toBe('fleet-1');
+    expect(state.machines['a']?.credentialId).toBe('credential-a');
+  });
+
   it('warns and returns an empty state for corrupt JSON', async () => {
-    await writeFleetState({ version: '1', fleetId: 'fleet-1', updatedAt: '', machines: {} }, home);
+    await writeFleetState({ version: '2', fleetId: 'fleet-1', updatedAt: '', machines: {} }, home);
     await writeFile(statePath(home), '{not json');
     const read = await readFleetState(home);
     expect(read.warning).toMatch(/not valid JSON/);
@@ -61,7 +96,7 @@ describe('fleet state store', () => {
   });
 
   it('warns and returns an empty state for an invalid shape', async () => {
-    await writeFleetState({ version: '1', fleetId: 'fleet-1', updatedAt: '', machines: {} }, home);
+    await writeFleetState({ version: '2', fleetId: 'fleet-1', updatedAt: '', machines: {} }, home);
     await writeFile(statePath(home), JSON.stringify({ version: '2' }));
     const read = await readFleetState(home);
     expect(read.warning).toMatch(/invalid shape/);
@@ -69,14 +104,14 @@ describe('fleet state store', () => {
 
   it('rejects a record with an unsafe credential id', async () => {
     const state = {
-      version: '1' as const,
+      version: '2' as const,
       fleetId: 'fleet-1',
       updatedAt: '',
       machines: {
         a: { ...record('a'), credentialId: '../../outside' },
       },
     };
-    await writeFleetState({ version: '1', fleetId: 'fleet-1', updatedAt: '', machines: {} }, home);
+    await writeFleetState({ version: '2', fleetId: 'fleet-1', updatedAt: '', machines: {} }, home);
     await writeFile(statePath(home), JSON.stringify(state));
     const read = await readFleetState(home);
     expect(read.warning).toMatch(/invalid shape/);
