@@ -27,7 +27,15 @@ export class FleetCauseError extends Error {
 }
 
 function endpointLabel(endpoint: DockerEndpoint): string {
-  return endpoint.kind === 'unix' ? endpoint.path : 'the Docker endpoint from DOCKER_HOST';
+  if (endpoint.kind === 'unix') return endpoint.path;
+  switch (endpoint.source) {
+    case 'context':
+      return 'the Docker endpoint from the active Docker context';
+    case 'default':
+      return 'the default Docker endpoint';
+    default:
+      return 'the Docker endpoint from DOCKER_HOST';
+  }
 }
 
 // fallow-ignore-next-line complexity

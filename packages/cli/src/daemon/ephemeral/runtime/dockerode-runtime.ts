@@ -47,9 +47,19 @@ function toStatus(state: string): RuntimeStatus {
 }
 
 /** Build the dockerode client options for one endpoint. */
+// fallow-ignore-next-line complexity
 function connectionOptions(endpoint: DockerEndpoint): Docker.DockerOptions {
   if (endpoint.kind === 'unix') return { socketPath: endpoint.path };
   const url = new URL(endpoint.url.replace(/^tcp:/, 'http:'));
+  // The resolver rejects every other scheme. Check again here so a hand-built
+  // endpoint can never turn into an unintended transport.
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new FleetCauseError(
+      'docker-unavailable',
+      'The Docker endpoint scheme is not supported.',
+      ['Set DOCKER_HOST to unix://, tcp://, http:// or https://, or unset it.']
+    );
+  }
   return {
     host: url.hostname,
     port: url.port.length > 0 ? Number(url.port) : 2375,

@@ -19,19 +19,43 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-export type DockerEndpoint = { kind: 'unix'; path: string } | { kind: 'tcp'; url: string };
+import { FleetCauseError } from './errors.js';
+
+/** Where the endpoint string came from, so error text can name the right source. */
+export type DockerEndpointSource = 'env' | 'context' | 'default';
+
+export type DockerEndpoint =
+  | { kind: 'unix'; path: string; source: DockerEndpointSource }
+  | { kind: 'tcp'; url: string; source: DockerEndpointSource };
+
+const SUPPORTED_SCHEMES = 'unix://, tcp://, http:// or https://';
+
+function unsupportedScheme(scheme: string): FleetCauseError {
+  return new FleetCauseError(
+    'docker-unavailable',
+    `The Docker endpoint scheme is not supported: ${scheme}.`,
+    [`Set DOCKER_HOST to ${SUPPORTED_SCHEMES}, or unset it.`]
+  );
+}
 
 /** Parse a Docker endpoint string such as `unix:///path` or `tcp://host:port`. */
-// fallow-ignore-next-line unused-export
-export function parseDockerHost(value: string): DockerEndpoint {
+// fallow-ignore-next-line complexity, unused-export
+export function parseDockerHost(
+  value: string,
+  source: DockerEndpointSource = 'env'
+): DockerEndpoint {
   const trimmed = value.trim();
   if (trimmed.startsWith('unix://')) {
-    return { kind: 'unix', path: trimmed.slice('unix://'.length) };
+    return { kind: 'unix', path: trimmed.slice('unix://'.length), source };
   }
-  if (/^(tcp|http|https|ssh|npipe):\/\//.test(trimmed)) {
-    return { kind: 'tcp', url: trimmed };
+  if (/^(tcp|http|https):\/\//.test(trimmed)) {
+    return { kind: 'tcp', url: trimmed, source };
   }
-  return { kind: 'unix', path: trimmed };
+  // A scheme-shaped value is external input. Reject it here, before the adapter
+  // can send a request over an unintended transport.
+  const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(trimmed);
+  if (scheme !== null) throw unsupportedScheme(scheme[1] ?? 'unknown');
+  return { kind: 'unix', path: trimmed, source };
 }
 
 // fallow-ignore-next-line complexity
@@ -69,18 +93,18 @@ export function resolveDockerEndpoint(
   homeDir: string = homedir()
 ): DockerEndpoint {
   const fromEnv = env['DOCKER_HOST']?.trim();
-  if (fromEnv) return parseDockerHost(fromEnv);
+  if (fromEnv) return parseDockerHost(fromEnv, 'env');
 
   const fromContextName = env['DOCKER_CONTEXT']?.trim();
   const context = fromContextName || readCurrentContext(homeDir) || 'default';
   if (context !== 'default') {
     const host = readContextHost(context, homeDir);
-    if (host !== null) return parseDockerHost(host);
+    if (host !== null) return parseDockerHost(host, 'context');
   }
 
   if (process.platform === 'darwin') {
     const desktopSocket = join(homeDir, '.docker', 'run', 'docker.sock');
-    if (existsSync(desktopSocket)) return { kind: 'unix', path: desktopSocket };
+    if (existsSync(desktopSocket)) return { kind: 'unix', path: desktopSocket, source: 'default' };
   }
-  return { kind: 'unix', path: '/var/run/docker.sock' };
+  return { kind: 'unix', path: '/var/run/docker.sock', source: 'default' };
 }
