@@ -12,14 +12,18 @@
  *   registered and marked the row online;
  * - the row carries `type: 'ephemeral'`, the fleet image and a creation time;
  * - the credential never appears in the container config or any command output;
+ * - the host GitHub token arrives as one owner-only read-only mount and the
+ *   container daemon exposes it as GH_TOKEN and GITHUB_TOKEN to its children;
  * - exactly one capability and one status row exist for the machine id;
  * - a container restart keeps one row and the machine returns online;
- * - delete removes the row, writes a user tombstone and revokes the credential;
+ * - delete removes the row, writes a user tombstone, removes the GitHub token
+ *   file and revokes the credential;
  * - replaying the old credential is rejected.
  */
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -28,6 +32,7 @@ import { api } from '@workspace/backend/convex/_generated/api.js';
 import { ConvexHttpClient } from 'convex/browser';
 
 import { fleetImageRef } from '../src/daemon/ephemeral/image.js';
+import { GITHUB_TOKEN_MOUNT_PATH } from '../src/daemon/ephemeral/paths.js';
 import { getVersion } from '../src/version.js';
 
 const cliRoot = join(import.meta.dir, '..');
@@ -60,6 +65,8 @@ let cliEnv: NodeJS.ProcessEnv = process.env;
 let home = '';
 const allOutput: string[] = [];
 const secrets: string[] = [];
+/** A known token printed by a proof-only `gh` shim. Never the developer's token. */
+const proofGitHubToken = `ghp_proof_${randomUUID().replace(/-/g, '')}`;
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`Assertion failed: ${message}`);
@@ -103,7 +110,7 @@ function spawnSyncResult(result: {
 }
 
 function docker(args: string[]): Result {
-  return spawnSyncResult(spawnSync('docker', args, { encoding: 'utf8' }));
+  return record(spawnSyncResult(spawnSync('docker', args, { encoding: 'utf8' })));
 }
 
 function parseJson(text: string, label: string): unknown {
@@ -169,6 +176,19 @@ async function writeAuthFile(convexUrl: string, sessionId: string): Promise<void
       mode: 0o600,
     }
   );
+}
+
+/**
+ * Write a proof-only `gh` shim and return the PATH that reaches it. It prints a
+ * known token, so the proof never depends on the developer's GitHub login and
+ * never reads the real token.
+ */
+async function writeFakeGh(): Promise<string> {
+  const binDir = join(home, 'bin');
+  await mkdir(binDir, { recursive: true, mode: 0o700 });
+  const path = join(binDir, 'gh');
+  writeFileSync(path, `#!/bin/sh\nprintf '%s\\n' '${proofGitHubToken}'\n`, { mode: 0o755 });
+  return `${binDir}:${process.env['PATH'] ?? ''}`;
 }
 
 /**
@@ -332,7 +352,9 @@ async function main(): Promise<void> {
   const image = ensureBuildAndImage();
 
   home = await mkdtemp(join(tmpdir(), 'chatroom-proof-auth-'));
-  cliEnv = { ...process.env, HOME: home, CHATROOM_CONVEX_URL: convexUrl };
+  const proofPath = await writeFakeGh();
+  cliEnv = { ...process.env, HOME: home, CHATROOM_CONVEX_URL: convexUrl, PATH: proofPath };
+  secrets.push(proofGitHubToken);
 
   const sessionId = await createSession(convexUrl);
   await writeAuthFile(convexUrl, sessionId);
@@ -372,12 +394,55 @@ async function main(): Promise<void> {
   const inspected = docker(['inspect', created.runtimeId]);
   assert(inspected.status === 0, 'docker inspect succeeds');
   assertCredentialAbsent(inspected.stdout, 'the container config');
+  assert(
+    !inspected.stdout.includes(proofGitHubToken),
+    'the container config does not contain the GitHub token'
+  );
+  interface InspectMount {
+    Source?: string;
+    Destination?: string;
+    RW?: boolean;
+  }
   const inspect = parseJson(inspected.stdout, 'docker inspect') as {
     Config?: { Env?: string[] };
+    Mounts?: InspectMount[];
   }[];
   const envJson = JSON.stringify(inspect[0]?.Config?.Env ?? []);
   assertCredentialAbsent(envJson, 'the container environment');
   console.log('✅ the credential is absent from the container config and environment');
+
+  // ── The GitHub token arrives as one read-only owner-only file ───────────
+  const githubMount = (inspect[0]?.Mounts ?? []).find(
+    (mount) => mount.Destination === GITHUB_TOKEN_MOUNT_PATH
+  );
+  assert(githubMount !== undefined, 'the GitHub token file is mounted');
+  assert(githubMount.RW === false, 'the GitHub token mount is read-only');
+  const githubSource = githubMount.Source ?? '';
+  assert(githubSource.length > 0 && existsSync(githubSource), 'the GitHub token source exists');
+  assert(
+    (statSync(githubSource).mode & 0o777).toString(8) === '600',
+    'the GitHub token source is owner-only'
+  );
+  const containerEnv = inspect[0]?.Config?.Env ?? [];
+  assert(
+    containerEnv.includes(`CHATROOM_GITHUB_TOKEN_FILE=${GITHUB_TOKEN_MOUNT_PATH}`),
+    'the container environment names the token file path'
+  );
+  assert(
+    !containerEnv.some((entry) => entry.includes(proofGitHubToken)),
+    'the GitHub token is not an environment value'
+  );
+  console.log('✅ the GitHub token is one owner-only read-only mount, not an environment value');
+
+  const logs = docker(['logs', created.runtimeId]);
+  assert(logs.status === 0, 'docker logs succeeds');
+  const logText = `${logs.stdout}\n${logs.stderr}`;
+  assert(
+    logText.includes('Child processes inherit GH_TOKEN and GITHUB_TOKEN'),
+    'the daemon reports that child processes inherit both GitHub variables'
+  );
+  assert(!logText.includes(proofGitHubToken), 'the daemon logs no GitHub token value');
+  console.log('✅ the daemon exposes GH_TOKEN and GITHUB_TOKEN to child processes');
 
   // ── Restart keeps one row and returns online ────────────────────────────
   const restarted = docker(['restart', created.runtimeId]);
@@ -395,6 +460,13 @@ async function main(): Promise<void> {
     run(['ephemeral', 'machine', 'delete', '--machine-id', created.machineId]),
     'machine delete'
   );
+  const credentialsDir = join(home, '.chatroom', 'fleet', 'credentials');
+  const remainingFiles = existsSync(credentialsDir) ? readdirSync(credentialsDir) : [];
+  assert(
+    !remainingFiles.some((name) => name.endsWith('.github-token')),
+    'delete removes the host GitHub token file'
+  );
+  console.log('✅ delete removed the host GitHub token file');
   await waitForNoRow(client, sessionId, created.machineId);
   const tombstones = rowsFor('chatroom_machineDeletions', created.machineId);
   assert(
@@ -426,9 +498,12 @@ async function main(): Promise<void> {
   assert(remaining.length === 0, 'no ephemeral row remains for the proof user');
 
   for (const secret of secrets) {
-    assert(!allOutput.join('\n').includes(secret), 'a command output contains a credential value');
+    assert(
+      !allOutput.join('\n').includes(secret),
+      'a command output contains a credential or token value'
+    );
   }
-  console.log('✅ no command output contains the credential');
+  console.log('✅ no command output contains the credential or the GitHub token');
 
   must(run(['ephemeral', 'daemon', 'stop']), 'final daemon stop');
   await rm(home, { recursive: true, force: true });
