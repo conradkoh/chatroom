@@ -142,7 +142,7 @@ export function createDockerodeRuntime(
       if (info === null || !info.isFile()) {
         throw new FleetCauseError(
           'state-unreadable',
-          'The credential file is not a regular file; refusing to start the container.'
+          'The credential file is not a regular file; refusing to start the ephemeral machine.'
         );
       }
     }
@@ -224,7 +224,10 @@ export function createDockerodeRuntime(
       const timer = setTimeout(() => {
         stream.destroy();
         reject(
-          new FleetCauseError('handshake-timeout', 'The in-container probe did not answer in time.')
+          new FleetCauseError(
+            'handshake-timeout',
+            'The probe in the ephemeral machine did not answer in time.'
+          )
         );
       }, PROBE_TIMEOUT_MS);
 

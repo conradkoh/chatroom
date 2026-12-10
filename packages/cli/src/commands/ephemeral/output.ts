@@ -66,7 +66,7 @@ export function renderPing(view: PingView): void {
   console.log(`   Round trip: ${view.rttMs} ms`);
   if (view.versionMismatch) {
     console.log(
-      `⚠️  Version mismatch: host ${getVersion()}, machine ${view.version}. Rebuild the fleet image.`
+      `⚠️  Version mismatch: host ${getVersion()}, ephemeral machine ${view.version}. Rebuild the fleet image.`
     );
   }
 }

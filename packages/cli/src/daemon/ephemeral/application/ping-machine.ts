@@ -59,15 +59,18 @@ export async function pingMachine(
   if (!isFleetMachine(runtime)) {
     throw new FleetCauseError(
       'unknown-machine',
-      `Machine ${shortIdOf(runtimeId)} is not a fleet machine.`,
+      `Ephemeral machine ${shortIdOf(runtimeId)} is not a fleet machine.`,
       ['Run: chatroom ephemeral machine list']
     );
   }
   if (runtime.status !== 'running') {
     throw new FleetCauseError(
       'machine-stopped',
-      `Machine ${shortIdOf(runtimeId)} is not running (state ${runtime.status}).`,
-      ['Run: chatroom ephemeral machine delete --machine-id=<id>', 'Then create a new machine.']
+      `Ephemeral machine ${shortIdOf(runtimeId)} is not running (state ${runtime.status}).`,
+      [
+        'Run: chatroom ephemeral machine delete --machine-id=<id>',
+        'Then create a new ephemeral machine.',
+      ]
     );
   }
 
@@ -77,8 +80,8 @@ export async function pingMachine(
   if (expected === null) {
     throw new FleetCauseError(
       'rejected-handshake',
-      'The fleet has no credential record for that machine.',
-      ['Delete the machine and create a new one.']
+      'The fleet has no credential record for that ephemeral machine.',
+      ['Delete the ephemeral machine and create a new one.']
     );
   }
 
@@ -90,21 +93,23 @@ export async function pingMachine(
   if (response.error !== undefined) {
     throw new FleetCauseError(
       'rejected-handshake',
-      `The probe in the machine reported: ${response.error}`,
-      ['Delete the machine and create a new one.']
+      `The probe in the ephemeral machine reported: ${response.error}`,
+      ['Delete the ephemeral machine and create a new one.']
     );
   }
   if (!credentialsEqual(response.credential, expected)) {
     throw new FleetCauseError(
       'rejected-handshake',
       'The ephemeral machine rejected the fleet handshake.',
-      ['Delete the machine and create a new one.']
+      ['Delete the ephemeral machine and create a new one.']
     );
   }
   if (response.pong !== true || response.version === undefined) {
-    throw new FleetCauseError('rejected-handshake', 'The machine did not answer the probe.', [
-      'Check the fleet log.',
-    ]);
+    throw new FleetCauseError(
+      'rejected-handshake',
+      'The ephemeral machine did not answer the probe.',
+      ['Check the fleet log.']
+    );
   }
 
   return {

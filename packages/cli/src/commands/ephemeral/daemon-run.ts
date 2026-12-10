@@ -43,7 +43,9 @@ export async function fleetDaemonRun(): Promise<void> {
     try {
       await stopAllAndMarkStopped(deps);
     } catch (error) {
-      console.error(`⚠️  Shutdown could not stop every machine: ${(error as Error).message}`);
+      console.error(
+        `⚠️  Shutdown could not stop every ephemeral machine: ${(error as Error).message}`
+      );
     }
     await server.close();
     await rm(pidPath(), { force: true });

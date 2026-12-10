@@ -51,14 +51,14 @@ async function assertRegularFile(path: string): Promise<void> {
   } catch {
     throw new FleetCauseError(
       'state-unreadable',
-      'The credential file is missing before the machine starts.',
+      'The credential file is missing before the ephemeral machine starts.',
       ['Retry the create. If it fails again, check the fleet directory.']
     );
   }
   if (!stat.isFile()) {
     throw new FleetCauseError(
       'state-unreadable',
-      'The credential path is not a regular file before the machine starts.',
+      'The credential path is not a regular file before the ephemeral machine starts.',
       ['Remove the path and retry the create.']
     );
   }
@@ -104,8 +104,8 @@ async function waitForHandshake(
       if (response.error !== undefined) {
         throw new FleetCauseError(
           'rejected-handshake',
-          `The probe in the machine reported: ${response.error}`,
-          ['Delete the machine and create a new one.']
+          `The probe in the ephemeral machine reported: ${response.error}`,
+          ['Delete the ephemeral machine and create a new one.']
         );
       }
       if (response.pong === true && credentialsEqual(response.credential, credential)) {
@@ -115,7 +115,7 @@ async function waitForHandshake(
         throw new FleetCauseError(
           'rejected-handshake',
           'The ephemeral machine answered with a different credential.',
-          ['Delete the machine and create a new one.']
+          ['Delete the ephemeral machine and create a new one.']
         );
       }
     } catch (error) {
@@ -126,7 +126,7 @@ async function waitForHandshake(
     if (options.now() >= deadline) {
       throw new FleetCauseError(
         'handshake-timeout',
-        'The chatroom CLI in the machine did not answer in time.',
+        'The chatroom CLI in the ephemeral machine did not answer in time.',
         ['Run: chatroom ephemeral machine ping --machine-id=<id>', 'Check the fleet log.']
       );
     }

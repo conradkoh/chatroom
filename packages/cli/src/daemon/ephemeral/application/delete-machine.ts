@@ -51,7 +51,7 @@ export async function deleteMachine(
   if (container !== null && !isFleetMachine(container)) {
     throw new FleetCauseError(
       'unknown-machine',
-      `Machine ${shortIdOf(runtimeId)} is not a fleet machine.`,
+      `Ephemeral machine ${shortIdOf(runtimeId)} is not a fleet machine.`,
       ['Run: chatroom ephemeral machine list']
     );
   }
