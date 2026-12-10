@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { statePath } from '../paths.js';
+import { statePath, ensureFleetDir } from '../paths.js';
 import { ensureFleetId, readFleetState, updateFleetState, writeFleetState } from './state-store.js';
 
 function record(id: string) {
@@ -29,6 +29,11 @@ describe('fleet state store', () => {
   afterEach(async () => {
     await rm(home, { recursive: true, force: true });
   });
+
+  async function writeRaw(content: unknown): Promise<void> {
+    await ensureFleetDir(home);
+    await writeFile(statePath(home), JSON.stringify(content));
+  }
 
   it('starts from an empty state when the file is missing', async () => {
     const { state, warning } = await readFleetState(home);
@@ -69,15 +74,12 @@ describe('fleet state store', () => {
 
   it('reads a version 1 file by mapping containers into machines', async () => {
     await writeFleetState({ version: '2', fleetId: 'fleet-1', updatedAt: '', machines: {} }, home);
-    await writeFile(
-      statePath(home),
-      JSON.stringify({
-        version: '1',
-        fleetId: 'fleet-1',
-        updatedAt: '2026-01-01T00:00:00.000Z',
-        containers: { a: record('a') },
-      })
-    );
+    await writeRaw({
+      version: '1',
+      fleetId: 'fleet-1',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      containers: { a: record('a') },
+    });
 
     const { state, warning } = await readFleetState(home);
 
@@ -85,6 +87,54 @@ describe('fleet state store', () => {
     expect(state.version).toBe('2');
     expect(state.fleetId).toBe('fleet-1');
     expect(state.machines['a']?.credentialId).toBe('credential-a');
+  });
+
+  it('warns for an unknown state version and returns an empty state', async () => {
+    await writeRaw({
+      version: '3',
+      fleetId: 'fleet-1',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      machines: { a: record('a') },
+    });
+
+    const read = await readFleetState(home);
+
+    expect(read.warning).toMatch(/invalid shape/);
+    expect(read.state.machines).toEqual({});
+  });
+
+  it('rejects a version 1 record with an unsafe credential id', async () => {
+    await writeRaw({
+      version: '1',
+      fleetId: 'fleet-1',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      containers: { a: { ...record('a'), credentialId: '../../outside' } },
+    });
+
+    const read = await readFleetState(home);
+
+    expect(read.warning).toMatch(/invalid shape/);
+    expect(read.state.machines).toEqual({});
+  });
+
+  it('rewrites a version 1 file as version 2 with machines on the next write', async () => {
+    await writeRaw({
+      version: '1',
+      fleetId: 'fleet-1',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      containers: { a: record('a') },
+    });
+
+    await updateFleetState((state) => state, home);
+
+    const raw = JSON.parse(await readFile(statePath(home), 'utf8')) as {
+      version: string;
+      machines: Record<string, unknown>;
+      containers?: unknown;
+    };
+    expect(raw.version).toBe('2');
+    expect(Object.keys(raw.machines)).toEqual(['a']);
+    expect(raw.containers).toBeUndefined();
   });
 
   it('warns and returns an empty state for corrupt JSON', async () => {
