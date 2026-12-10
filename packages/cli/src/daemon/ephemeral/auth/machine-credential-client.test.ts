@@ -20,11 +20,19 @@ class FakeBackendClient {
   readonly calls: Call[] = [];
   failure: unknown = null;
   result: unknown = { credential: 'crm_minted' };
+  queryResult: unknown = { valid: true, userId: 'user-1' };
+  queryFailure: unknown = null;
 
   async mutation(name: unknown, args: Record<string, unknown>): Promise<unknown> {
     this.calls.push({ name, args });
     if (this.failure !== null) throw this.failure;
     return this.result;
+  }
+
+  async query(name: unknown, args: Record<string, unknown>): Promise<unknown> {
+    this.calls.push({ name, args });
+    if (this.queryFailure !== null) throw this.queryFailure;
+    return this.queryResult;
   }
 }
 
@@ -127,5 +135,40 @@ describe('createConvexMachineCredentialClient', () => {
 
     expect(failure.cause).toBe('backend-unavailable');
     expect(backend.calls).toEqual([]);
+  });
+
+  it('reports an active host session', async () => {
+    const { client, backend } = clientWith();
+
+    await expect(client.validateHostSession()).resolves.toBe('active');
+    expect(backend.calls).toEqual([
+      {
+        name: api.cliAuth.validateSession,
+        args: { sessionId: HOST_SESSION },
+      },
+    ]);
+  });
+
+  it('reports a revoked host session', async () => {
+    const backend = new FakeBackendClient();
+    backend.queryResult = { valid: false, reason: 'Session revoked' };
+    const { client } = clientWith({ backend });
+
+    await expect(client.validateHostSession()).resolves.toBe('revoked');
+  });
+
+  it('reports unknown without a stored session and makes no call', async () => {
+    const { client, backend } = clientWith({ sessionId: null });
+
+    await expect(client.validateHostSession()).resolves.toBe('unknown');
+    expect(backend.calls).toEqual([]);
+  });
+
+  it('reports unknown when the backend cannot be reached', async () => {
+    const backend = new FakeBackendClient();
+    backend.queryFailure = new Error('fetch failed');
+    const { client } = clientWith({ backend });
+
+    await expect(client.validateHostSession()).resolves.toBe('unknown');
   });
 });

@@ -386,6 +386,96 @@ describe('createMachine', () => {
     await expect(stat(input?.authCredential.hostPath ?? '')).rejects.toThrow();
   });
 
+  it('emits every milestone in the documented order', async () => {
+    const runtime = new FakeContainerRuntime();
+    const milestones: string[] = [];
+
+    await createMachine(
+      deps(runtime, { homeDir: home }),
+      { image: IMAGE, type: 'docker' },
+      {
+        onProgress: (milestone) => {
+          milestones.push(milestone);
+        },
+      }
+    );
+
+    expect(milestones).toEqual([
+      'credentials-preparing',
+      'image-ready',
+      'container-created',
+      'credentials-delivered',
+      'container-started',
+      'channel-open',
+      'registered',
+    ]);
+  });
+
+  it('never fails a create when the progress callback throws', async () => {
+    const runtime = new FakeContainerRuntime();
+    const warnings: string[] = [];
+
+    const view = await createMachine(
+      deps(runtime, { homeDir: home, warn: (message) => warnings.push(message) }),
+      { image: IMAGE, type: 'docker' },
+      {
+        onProgress: () => {
+          throw new Error('progress sink is down');
+        },
+      }
+    );
+
+    expect(view.state).toBe('running');
+    expect(runtime.events).toContain('start');
+    expect(warnings[0]).toContain('Progress report failed at credentials-preparing');
+  });
+
+  it('reports credential-revoked when the session is revoked on registration timeout', async () => {
+    const credentialClient = new FakeCredentialClient();
+    credentialClient.session = 'revoked';
+    const runtime = new FakeContainerRuntime();
+
+    const failure = await captureFailure(
+      createMachine(
+        deps(runtime, {
+          homeDir: home,
+          credentialClient,
+          registrationProbe: {
+            isConnected: async () => false,
+            machineExists: async () => true,
+          },
+        }),
+        { image: IMAGE, type: 'docker' },
+        { handshakeTimeoutMs: 200, registrationTimeoutMs: 20, pollIntervalMs: 5 }
+      )
+    );
+
+    expect(failure.cause).toBe('credential-revoked');
+    expect(runtime.machines.size).toBe(0);
+    expect(credentialClient.revoked).toEqual(['machine-0000']);
+  });
+
+  it('reports credential-revoked when the machine row is missing on registration timeout', async () => {
+    const runtime = new FakeContainerRuntime();
+
+    const failure = await captureFailure(
+      createMachine(
+        deps(runtime, {
+          homeDir: home,
+          registrationProbe: {
+            isConnected: async () => false,
+            machineExists: async () => false,
+          },
+        }),
+        { image: IMAGE, type: 'docker' },
+        { handshakeTimeoutMs: 200, registrationTimeoutMs: 20, pollIntervalMs: 5 }
+      )
+    );
+
+    expect(failure.cause).toBe('credential-revoked');
+    expect(runtime.machines.size).toBe(0);
+  });
+
   it('warns once about a missing GitHub token when registration times out', async () => {
     const warnings: string[] = [];
     const runtime = new FakeContainerRuntime();
