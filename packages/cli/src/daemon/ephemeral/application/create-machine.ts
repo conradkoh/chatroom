@@ -33,6 +33,8 @@ import type { CreateView } from '../protocol.js';
 import { FleetCauseError } from '../runtime/errors.js';
 import type { ContainerRuntime } from '../runtime/runtime-port.js';
 import { ensureFleetId, updateFleetState } from '../state/state-store.js';
+import type { MachineRecord } from '../state/state-store.js';
+import { enqueueRecordUpsert } from '../sync/sync-payload.js';
 
 const DEFAULT_HANDSHAKE_TIMEOUT_MS = 15_000;
 const DEFAULT_POLL_INTERVAL_MS = 250;
@@ -217,17 +219,19 @@ export async function createMachine(
     throw error;
   }
 
+  const record: MachineRecord = {
+    id,
+    type: 'docker',
+    image: input.image,
+    createdAt,
+    recordedState: 'running',
+    recordedAt: new Date().toISOString(),
+    credentialId,
+  };
+
   try {
     await updateFleetState((state) => {
-      state.machines[id] = {
-        id,
-        type: 'docker',
-        image: input.image,
-        createdAt,
-        recordedState: 'running',
-        recordedAt: new Date().toISOString(),
-        credentialId,
-      };
+      state.machines[id] = record;
       return state;
     }, deps.homeDir);
   } catch (error) {
@@ -241,6 +245,10 @@ export async function createMachine(
       ['Check the fleet directory and retry the create.']
     );
   }
+
+  // Queue after the record is durable. A queue failure warns; a local create
+  // never fails or waits because the backend is unavailable.
+  await enqueueRecordUpsert(deps.sync, record, deps.warn);
 
   return {
     machineId: shortIdOf(id),

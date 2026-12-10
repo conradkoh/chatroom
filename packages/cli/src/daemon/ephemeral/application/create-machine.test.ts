@@ -233,4 +233,59 @@ describe('createMachine', () => {
     const hostPath = runtime.createInputs[0]?.credential.hostPath ?? '';
     await expect(stat(hostPath)).rejects.toThrow();
   });
+
+  it('queues one mirror upsert after the local record is durable', async () => {
+    const runtime = new FakeContainerRuntime();
+    const upserts: { machineId: string; payload: { fleetState: string } }[] = [];
+    const deletes: string[] = [];
+
+    const view = await createMachine(
+      {
+        runtime,
+        homeDir: home,
+        sync: {
+          enqueueUpsert: async (machineId, payload) => {
+            // The record must already exist when the mirror write is queued.
+            const { state } = await readFleetState(home);
+            expect(state.machines[machineId]?.credentialId).toBeTruthy();
+            upserts.push({ machineId, payload });
+          },
+          enqueueDelete: async (machineId) => {
+            deletes.push(machineId);
+          },
+        },
+      },
+      { image: IMAGE, type: 'docker' }
+    );
+
+    expect(upserts).toHaveLength(1);
+    expect(upserts[0]?.machineId).toBe(view.machineId);
+    expect(upserts[0]?.payload.fleetState).toBe('running');
+    expect(deletes).toEqual([]);
+  });
+
+  it('still succeeds when the mirror queue fails', async () => {
+    const warnings: string[] = [];
+
+    const view = await createMachine(
+      {
+        runtime: new FakeContainerRuntime(),
+        homeDir: home,
+        warn: (message) => warnings.push(message),
+        sync: {
+          enqueueUpsert: async () => {
+            throw new Error('outbox unavailable');
+          },
+          enqueueDelete: async () => undefined,
+        },
+      },
+      { image: IMAGE, type: 'docker' }
+    );
+
+    expect(view.state).toBe('running');
+    expect((await readFleetState(home)).state.machines[view.runtimeId]?.recordedState).toBe(
+      'running'
+    );
+    expect(warnings.some((warning) => warning.includes('outbox unavailable'))).toBe(true);
+  });
 });

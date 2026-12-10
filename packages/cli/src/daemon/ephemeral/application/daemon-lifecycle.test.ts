@@ -124,4 +124,52 @@ describe('daemon lifecycle', () => {
     expect(stopped).toBe(1);
     expect(warnings.length).toBeGreaterThan(0);
   });
+
+  it('queues the orphaned state for every record it flips', async () => {
+    await updateFleetState((state) => {
+      state.machines['a'] = record('a', 'running');
+      state.machines['b'] = record('b', 'stopped');
+      return state;
+    }, home);
+
+    const upserts: { machineId: string; fleetState: string }[] = [];
+    const count = await markPreviousRunOrphans({
+      runtime: new FakeContainerRuntime(),
+      homeDir: home,
+      sync: {
+        enqueueUpsert: async (machineId, payload) => {
+          upserts.push({ machineId, fleetState: payload.fleetState });
+        },
+        enqueueDelete: async () => undefined,
+      },
+    });
+
+    expect(count).toBe(1);
+    expect(upserts).toEqual([{ machineId: 'a', fleetState: 'stopped' }]);
+  });
+
+  it('queues the stopped state for every record on shutdown', async () => {
+    await updateFleetState((state) => {
+      state.machines['a'] = record('a', 'running');
+      state.machines['b'] = record('b', 'orphaned');
+      return state;
+    }, home);
+
+    const upserts: { machineId: string; fleetState: string }[] = [];
+    await stopAllAndMarkStopped({
+      runtime: new FakeContainerRuntime(),
+      homeDir: home,
+      sync: {
+        enqueueUpsert: async (machineId, payload) => {
+          upserts.push({ machineId, fleetState: payload.fleetState });
+        },
+        enqueueDelete: async () => undefined,
+      },
+    });
+
+    expect(upserts).toEqual([
+      { machineId: 'a', fleetState: 'stopped' },
+      { machineId: 'b', fleetState: 'stopped' },
+    ]);
+  });
 });

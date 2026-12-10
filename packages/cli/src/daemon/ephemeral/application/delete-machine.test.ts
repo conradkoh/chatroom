@@ -172,4 +172,79 @@ describe('deleteMachine', () => {
 
     expect((await stat(outside)).isFile()).toBe(true);
   });
+
+  it('queues one mirror delete after the local record is gone', async () => {
+    await prepareCredentialPath('cred-a', home);
+    await seedRecord(home, '0123456789abcdef', 'cred-a');
+    const runtime = new FakeContainerRuntime();
+    runtime.seed(dockerContainer('0123456789abcdef', FLEET_LABELS));
+
+    const deletes: string[] = [];
+    const view = await deleteMachine(
+      {
+        runtime,
+        homeDir: home,
+        sync: {
+          enqueueUpsert: async () => undefined,
+          enqueueDelete: async (machineId) => {
+            const { state } = await readFleetState(home);
+            expect(state.machines).toEqual({});
+            deletes.push(machineId);
+          },
+        },
+      },
+      { machineId: '0123456789abcdef' }
+    );
+
+    expect(view.removed).toBe('docker-container');
+    expect(deletes).toEqual([view.machineId]);
+  });
+
+  it('queues a mirror delete when only a stale record exists', async () => {
+    await prepareCredentialPath('cred-a', home);
+    await seedRecord(home, '0123456789abcdef', 'cred-a');
+
+    const deletes: string[] = [];
+    const view = await deleteMachine(
+      {
+        runtime: new FakeContainerRuntime(),
+        homeDir: home,
+        sync: {
+          enqueueUpsert: async () => undefined,
+          enqueueDelete: async (machineId) => {
+            deletes.push(machineId);
+          },
+        },
+      },
+      { machineId: '0123456789abcdef' }
+    );
+
+    expect(view.removed).toBe('record-only');
+    expect(deletes).toEqual([view.machineId]);
+  });
+
+  it('still deletes when the mirror queue fails', async () => {
+    await prepareCredentialPath('cred-a', home);
+    await seedRecord(home, 'a', 'cred-a');
+    const warnings: string[] = [];
+
+    const view = await deleteMachine(
+      {
+        runtime: new FakeContainerRuntime(),
+        homeDir: home,
+        warn: (message) => warnings.push(message),
+        sync: {
+          enqueueUpsert: async () => undefined,
+          enqueueDelete: async () => {
+            throw new Error('outbox unavailable');
+          },
+        },
+      },
+      { machineId: 'a' }
+    );
+
+    expect(view.removed).toBe('record-only');
+    expect((await readFleetState(home)).state.machines).toEqual({});
+    expect(warnings.some((warning) => warning.includes('outbox unavailable'))).toBe(true);
+  });
 });

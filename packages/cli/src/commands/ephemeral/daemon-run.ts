@@ -2,11 +2,13 @@
  * `chatroom ephemeral daemon run` — the foreground daemon process body.
  *
  * This process opens the `AF_UNIX` channel, answers requests, and owns the
- * ephemeral machines. It never contacts Convex, never reads a session and never
- * opens a network listener. `daemon start` spawns it detached.
+ * ephemeral machines. It mirrors machine state to Convex through a persistent
+ * outbox with the stored CLI session, and never registers a machine daemon.
+ * It never opens a network listener. `daemon start` spawns it detached.
  */
 
 import { rm } from 'node:fs/promises';
+import { hostname } from 'node:os';
 
 import {
   acquireFleetSingleton,
@@ -17,6 +19,11 @@ import type { DaemonDeps } from '../../daemon/ephemeral/deps.js';
 import { pidPath } from '../../daemon/ephemeral/paths.js';
 import { createDockerodeRuntime } from '../../daemon/ephemeral/runtime/dockerode-runtime.js';
 import { startChannelServer } from '../../daemon/ephemeral/server/channel-server.js';
+import { createConvexMachineSyncClient } from '../../daemon/ephemeral/sync/sync-client.js';
+import { daemonSyncPort } from '../../daemon/ephemeral/sync/sync-port.js';
+import { createFleetSync } from '../../daemon/ephemeral/sync/sync-service.js';
+import { getSessionId } from '../../infrastructure/auth/storage.js';
+import { getConvexClient, getConvexUrl } from '../../infrastructure/convex/client.js';
 
 export async function fleetDaemonRun(): Promise<void> {
   const singleton = await acquireFleetSingleton();
@@ -25,14 +32,30 @@ export async function fleetDaemonRun(): Promise<void> {
     return;
   }
 
+  const warn = (message: string): void => {
+    console.error(`⚠️  ${message}`);
+  };
   const deps: DaemonDeps = {
     runtime: createDockerodeRuntime(),
-    warn: (message) => console.error(`⚠️  ${message}`),
+    warn,
   };
+
+  const convexUrl = getConvexUrl();
+  const sync = createFleetSync({
+    client: createConvexMachineSyncClient({ getSessionId, getClient: getConvexClient }),
+    convexUrl,
+    hostname: hostname(),
+    os: process.platform,
+    now: () => Date.now(),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    warn,
+  });
+  deps.sync = daemonSyncPort(sync, convexUrl);
 
   // Reconcile before the channel accepts connections, so a create that
   // follows `daemon start` cannot race the orphan marking.
   await markPreviousRunOrphans(deps);
+  sync.start();
 
   const server = await startChannelServer(deps);
   deps.requestShutdown = () => {
@@ -47,6 +70,7 @@ export async function fleetDaemonRun(): Promise<void> {
         `⚠️  Shutdown could not stop every ephemeral machine: ${(error as Error).message}`
       );
     }
+    await sync.stop();
     await server.close();
     await rm(pidPath(), { force: true });
   };
@@ -59,5 +83,7 @@ export async function fleetDaemonRun(): Promise<void> {
   });
 
   await server.closed;
+  // A `daemon stop` request reaches here: flush the stopped state before exit.
+  await sync.stop();
   await rm(pidPath(), { force: true });
 }

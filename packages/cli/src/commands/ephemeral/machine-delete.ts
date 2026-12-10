@@ -15,6 +15,8 @@ import { assertFleetDaemonAbsent, isFleetDaemonAlive } from '../../daemon/epheme
 import type { DeleteView } from '../../daemon/ephemeral/protocol.js';
 import { createDockerodeRuntime } from '../../daemon/ephemeral/runtime/dockerode-runtime.js';
 import { FleetCauseError } from '../../daemon/ephemeral/runtime/errors.js';
+import { queueOnlySyncPort } from '../../daemon/ephemeral/sync/sync-port.js';
+import { getConvexUrl } from '../../infrastructure/convex/client.js';
 
 // fallow-ignore-next-line complexity
 async function deleteView(machineId: string): Promise<DeleteView> {
@@ -32,7 +34,16 @@ async function deleteView(machineId: string): Promise<DeleteView> {
   const warn = (message: string): void => {
     console.error(`⚠️  ${message}`);
   };
-  return deleteMachine({ runtime: createDockerodeRuntime(), warn }, { machineId });
+  return deleteMachine(
+    {
+      runtime: createDockerodeRuntime(),
+      warn,
+      // No daemon owns the flush. Persist the delete so the next daemon boot
+      // drains it, and never fail or wait on the backend.
+      sync: queueOnlySyncPort(getConvexUrl()),
+    },
+    { machineId }
+  );
 }
 
 export async function machineDelete(options: { machineId: string }): Promise<void> {
