@@ -14,8 +14,25 @@ import { join } from 'node:path';
 const FLEET_DIR_MODE = 0o700;
 /** Owner-only file mode for the state, PID and credential files. */
 export const FILE_MODE = 0o600;
-/** Read-only path where the credential file is mounted inside a container. */
+/** Read-only path where the probe credential file is mounted inside a container. */
 export const CREDENTIAL_MOUNT_PATH = '/run/chatroom/fleet/credential';
+/** Read-only path where the machine credential file is mounted inside a container. */
+export const AUTH_CREDENTIAL_MOUNT_PATH = '/run/chatroom/fleet/auth-token';
+
+/**
+ * Non-secret environment keys that the host injects at create.
+ *
+ * The machine id is absent on purpose. Docker sets the container hostname to the
+ * first 12 characters of the container id, which is the machine id that the host
+ * mints and registers. The host cannot know that id before `docker create`, and
+ * Docker environment variables are fixed at create time.
+ */
+export const CONTAINER_ENV = {
+  credentialFile: 'CHATROOM_MACHINE_CREDENTIAL_FILE',
+  image: 'CHATROOM_MACHINE_IMAGE',
+  createdAt: 'CHATROOM_MACHINE_CREATED_AT',
+  convexUrl: 'CHATROOM_CONVEX_URL',
+} as const;
 
 /** `~/.chatroom/fleet`. */
 export function fleetDir(homeDir: string = homedir()): string {
@@ -60,6 +77,11 @@ export function outboxPath(machineId: string, homeDir: string = homedir()): stri
 /** `~/.chatroom/fleet/credentials/<credentialId>.token`. */
 export function credentialPath(credentialId: string, homeDir: string = homedir()): string {
   return join(credentialsDir(homeDir), `${credentialId}.token`);
+}
+
+/** `~/.chatroom/fleet/credentials/<credentialId>.auth-token`. */
+export function authCredentialPath(credentialId: string, homeDir: string = homedir()): string {
+  return join(credentialsDir(homeDir), `${credentialId}.auth-token`);
 }
 
 /** Create the fleet directory tree with owner-only modes. */

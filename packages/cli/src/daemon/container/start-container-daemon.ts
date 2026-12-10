@@ -1,0 +1,101 @@
+/**
+ * The reduced chatroom daemon that runs inside an ephemeral machine.
+ *
+ * It reads its identity from the read-only credential file and the non-secret
+ * environment, registers its own machine row, reports capabilities, marks
+ * online, heartbeats, and marks offline on a stop. It never calls
+ * `initDaemon`, never reads or writes `machine.json`, and starts no agent,
+ * workspace, file, git, folder, local-web or outbox subsystem.
+ */
+
+import { ConvexHttpClient } from 'convex/browser';
+
+import { readContainerIdentity } from './credential-file.js';
+import type { ContainerIdentity } from './credential-file.js';
+import { runRegistrationLoop } from './registration.js';
+import type { ContainerBackend, RegistrationOutcome } from './registration.js';
+import { api } from '../../api.js';
+import type { AgentHarness } from '../entry/daemon-types.js';
+import { asConvexSessionId } from '../entry/daemon-types.js';
+
+/** The only real adapter for the container registration port. */
+function createConvexContainerBackend(client: ConvexHttpClient): ContainerBackend {
+  return {
+    async register(input) {
+      return await client.mutation(api.machines.register, {
+        sessionId: asConvexSessionId(input.sessionId),
+        machineId: input.machineId,
+        hostname: input.hostname,
+        os: input.os,
+        availableHarnesses: input.availableHarnesses as AgentHarness[],
+        ...(input.fleetImage === undefined ? {} : { fleetImage: input.fleetImage }),
+        ...(input.fleetCreatedAt === undefined ? {} : { fleetCreatedAt: input.fleetCreatedAt }),
+      });
+    },
+    async markOnline(input) {
+      return await client.mutation(api.machines.markDaemonOnline, {
+        sessionId: asConvexSessionId(input.sessionId),
+        machineId: input.machineId,
+      });
+    },
+    async markOffline(input) {
+      return await client.mutation(api.machines.markDaemonOffline, {
+        sessionId: asConvexSessionId(input.sessionId),
+        machineId: input.machineId,
+      });
+    },
+    async refreshCapabilities(input) {
+      return await client.mutation(api.machines.refreshCapabilities, {
+        sessionId: asConvexSessionId(input.sessionId),
+        machineId: input.machineId,
+        availableHarnesses: input.availableHarnesses as AgentHarness[],
+      });
+    },
+    async heartbeat(input) {
+      return await client.mutation(api.machines.daemonHeartbeat, {
+        sessionId: asConvexSessionId(input.sessionId),
+        machineId: input.machineId,
+      });
+    },
+  };
+}
+
+/** Resolve once when the process receives SIGTERM or SIGINT. */
+function createStopSignal(): Promise<void> {
+  return new Promise((resolve) => {
+    process.once('SIGTERM', resolve);
+    process.once('SIGINT', resolve);
+  });
+}
+
+function reportOutcome(outcome: Exclude<RegistrationOutcome, 'stopped'>): void {
+  if (outcome === 'revoked') {
+    console.error('❌ The machine credential was revoked. The machine stops and will not retry.');
+    process.exitCode = 1;
+    return;
+  }
+  console.error('❌ The machine is being deleted. The machine stops.');
+  process.exitCode = 0;
+}
+
+/** Run the container daemon body. Returns after a stop or a terminal outcome. */
+export async function startContainerDaemon(
+  options: { stopSignal?: Promise<void> } = {}
+): Promise<void> {
+  const identity: ContainerIdentity | null = readContainerIdentity();
+  if (identity === null) {
+    throw new Error('The container daemon requires CHATROOM_MACHINE_CREDENTIAL_FILE.');
+  }
+
+  const client = new ConvexHttpClient(identity.convexUrl);
+  const outcome = await runRegistrationLoop({
+    identity,
+    backend: createConvexContainerBackend(client),
+    hostname: `ephemeral-${identity.machineId}`,
+    os: process.platform,
+    stopSignal: options.stopSignal ?? createStopSignal(),
+    warn: (message) => console.error(`⚠️  ${message}`),
+  });
+
+  if (outcome !== 'stopped') reportOutcome(outcome);
+}

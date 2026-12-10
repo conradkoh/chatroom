@@ -12,7 +12,7 @@
 import * as fs from 'node:fs/promises';
 import { sep } from 'node:path';
 
-import { revokeCredential } from '../credentials/credential-store.js';
+import { revokeAuthCredential, revokeCredential } from '../credentials/credential-store.js';
 import type { BaseDeps } from '../deps.js';
 import { credentialsDir } from '../paths.js';
 import { shortIdOf } from '../protocol.js';
@@ -64,8 +64,14 @@ export async function deleteMachine(
     );
   }
 
-  if (record !== undefined) await revokeCredential(record.credentialId, deps.homeDir);
+  if (record !== undefined) {
+    await revokeCredential(record.credentialId, deps.homeDir);
+    if (record.authCredentialId !== undefined) {
+      await revokeAuthCredential(record.authCredentialId, deps.homeDir);
+    }
+  }
   await revokeMountedCredential(container?.credentialHostPath, deps.homeDir);
+  await revokeMountedCredential(container?.authCredentialHostPath, deps.homeDir);
 
   if (container !== null) await deps.runtime.remove(runtimeId);
 

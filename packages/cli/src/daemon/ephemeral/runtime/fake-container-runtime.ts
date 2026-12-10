@@ -57,6 +57,7 @@ export class FakeContainerRuntime implements ContainerRuntime {
         'dev.chatroom.fleet.id': input.fleetId,
       },
       credentialHostPath: input.credential.hostPath,
+      authCredentialHostPath: input.authCredential.hostPath,
     });
     return { id };
   }

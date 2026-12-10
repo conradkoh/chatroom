@@ -18,8 +18,12 @@ import { getVersion } from '../../version.js';
 import { createMachine } from './application/create-machine.js';
 import { deleteMachine } from './application/delete-machine.js';
 import { pingMachine } from './application/ping-machine.js';
+import { createConvexRegistrationProbe } from './application/wait-for-registration.js';
+import { createConvexMachineCredentialClient } from './auth/machine-credential-client.js';
 import { fleetImageRef } from './image.js';
 import { createDockerodeRuntime } from './runtime/dockerode-runtime.js';
+import { getSessionId } from '../../infrastructure/auth/storage.js';
+import { getConvexClient, getConvexUrl } from '../../infrastructure/convex/client.js';
 
 describe('fleet integration', () => {
   it('creates, pings and deletes a real ephemeral machine', async (context) => {
@@ -41,7 +45,23 @@ describe('fleet integration', () => {
 
     const home = await mkdtemp(join(tmpdir(), 'fleet-integration-'));
     try {
-      const created = await createMachine({ runtime, homeDir: home }, { image, type: 'docker' });
+      const created = await createMachine(
+        {
+          runtime,
+          homeDir: home,
+          convexUrl: getConvexUrl(),
+          credentialClient: createConvexMachineCredentialClient({
+            getSessionId,
+            getClient: getConvexClient,
+            getConvexUrl,
+          }),
+          registrationProbe: createConvexRegistrationProbe({
+            getSessionId,
+            getClient: getConvexClient,
+          }),
+        },
+        { image, type: 'docker' }
+      );
       expect(created.state).toBe('running');
 
       const ping = await pingMachine({ runtime, homeDir: home }, { machineId: created.machineId });

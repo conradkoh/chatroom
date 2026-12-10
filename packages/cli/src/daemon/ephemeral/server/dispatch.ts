@@ -31,14 +31,28 @@ async function status(deps: DaemonDeps): Promise<DaemonStatusView> {
   };
 }
 
+// fallow-ignore-next-line complexity
 function createFromArgs(
   deps: DaemonDeps,
   args: FleetOpArgs<'create'>
 ): ReturnType<typeof createMachine> {
-  return createMachine(deps, {
-    image: args.image ?? fleetImageRef(getVersion()),
-    type: args.type ?? 'docker',
-  });
+  const { credentialClient, registrationProbe } = deps;
+  if (credentialClient === undefined || registrationProbe === undefined) {
+    throw new FleetCauseError(
+      'backend-unavailable',
+      'The fleet daemon has no backend credential client.',
+      [
+        'Restart the fleet daemon: chatroom ephemeral daemon stop && chatroom ephemeral daemon start',
+      ]
+    );
+  }
+  return createMachine(
+    { ...deps, credentialClient, registrationProbe },
+    {
+      image: args.image ?? fleetImageRef(getVersion()),
+      type: args.type ?? 'docker',
+    }
+  );
 }
 
 async function shutdown(deps: DaemonDeps): Promise<{ stopped: number }> {

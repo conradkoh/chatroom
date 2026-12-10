@@ -4,12 +4,16 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { credentialPath } from '../paths.js';
+import { authCredentialPath, credentialPath } from '../paths.js';
 import {
   credentialsEqual,
+  prepareAuthCredentialPath,
   prepareCredentialPath,
   readCredential,
+  revokeAuthCredential,
   revokeCredential,
+  writeAuthCredential,
+  writeCredentialValue,
   writePreparedCredential,
 } from './credential-store.js';
 
@@ -61,6 +65,25 @@ describe('credential store', () => {
     await revokeCredential('cred-1', home);
     expect(await readCredential('cred-1', home)).toBeNull();
     await expect(revokeCredential('cred-1', home)).resolves.toBeUndefined();
+  });
+
+  it('writes a supplied machine credential into its prepared auth file', async () => {
+    const path = await prepareAuthCredentialPath('cred-2', home);
+    const before = (await stat(path)).ino;
+    await writeAuthCredential('cred-2', 'crm_minted-token', home);
+    const after = await stat(authCredentialPath('cred-2', home));
+    expect(after.ino).toBe(before);
+    expect((after.mode & 0o777).toString(8)).toBe('600');
+    expect(await stat(path)).toBeTruthy();
+    await revokeAuthCredential('cred-2', home);
+    await expect(stat(authCredentialPath('cred-2', home))).rejects.toThrow();
+    await expect(revokeAuthCredential('cred-2', home)).resolves.toBeUndefined();
+  });
+
+  it('writes a supplied value into the probe file in place', async () => {
+    await prepareCredentialPath('cred-1', home);
+    await writeCredentialValue('cred-1', 'probe-value', home);
+    expect(await readCredential('cred-1', home)).toBe('probe-value');
   });
 
   it('compares in constant time and rejects missing values', () => {

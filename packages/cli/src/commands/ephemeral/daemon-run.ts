@@ -2,19 +2,21 @@
  * `chatroom ephemeral daemon run` — the foreground daemon process body.
  *
  * This process opens the `AF_UNIX` channel, answers requests, and owns the
- * ephemeral machines. It mirrors machine state to Convex through a persistent
- * outbox with the stored CLI session, and never registers a machine daemon.
- * It never opens a network listener. `daemon start` spawns it detached.
+ * ephemeral machines. It queues backend deletes through a persistent outbox
+ * with the stored CLI session, and never registers a machine daemon. The
+ * in-machine daemon owns each machine row. It never opens a network listener.
+ * `daemon start` spawns it detached.
  */
 
 import { rm } from 'node:fs/promises';
-import { hostname } from 'node:os';
 
 import {
   acquireFleetSingleton,
   markPreviousRunOrphans,
   stopAllAndMarkStopped,
 } from '../../daemon/ephemeral/application/daemon-lifecycle.js';
+import { createConvexRegistrationProbe } from '../../daemon/ephemeral/application/wait-for-registration.js';
+import { createConvexMachineCredentialClient } from '../../daemon/ephemeral/auth/machine-credential-client.js';
 import type { DaemonDeps } from '../../daemon/ephemeral/deps.js';
 import { pidPath } from '../../daemon/ephemeral/paths.js';
 import { createDockerodeRuntime } from '../../daemon/ephemeral/runtime/dockerode-runtime.js';
@@ -35,17 +37,23 @@ export async function fleetDaemonRun(): Promise<void> {
   const warn = (message: string): void => {
     console.error(`⚠️  ${message}`);
   };
+
+  const convexUrl = getConvexUrl();
   const deps: DaemonDeps = {
     runtime: createDockerodeRuntime(),
+    credentialClient: createConvexMachineCredentialClient({
+      getSessionId,
+      getClient: getConvexClient,
+      getConvexUrl,
+    }),
+    registrationProbe: createConvexRegistrationProbe({ getSessionId, getClient: getConvexClient }),
+    convexUrl,
     warn,
   };
 
-  const convexUrl = getConvexUrl();
   const sync = createFleetSync({
     client: createConvexMachineSyncClient({ getSessionId, getClient: getConvexClient }),
     convexUrl,
-    hostname: hostname(),
-    os: process.platform,
     now: () => Date.now(),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     warn,

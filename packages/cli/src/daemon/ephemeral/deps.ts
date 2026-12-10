@@ -6,19 +6,33 @@
  * alternate root, not a mock.
  */
 
+import type { RegistrationProbe } from './application/wait-for-registration.js';
+import type { MachineCredentialClient } from './auth/machine-credential-client.js';
 import type { ContainerRuntime } from './runtime/runtime-port.js';
 import type { MachineSyncPort } from './sync/sync-port.js';
 
 export interface BaseDeps {
   runtime: ContainerRuntime;
   homeDir?: string;
+  /** The host's backend URL. Defaults to the CLI Convex URL. */
+  convexUrl?: string;
   /** Diagnostic sink. Diagnostics never go to stdout. */
   warn?: (message: string) => void;
-  /** Mirror state into the backend. Absent means "do not sync" (unit tests). */
+  /** Queue backend deletes. Absent means "do not queue" (unit tests). */
   sync?: MachineSyncPort;
 }
 
 export interface DaemonDeps extends BaseDeps {
+  /** Host-session credential mint and rollback revoke for create. */
+  credentialClient?: MachineCredentialClient;
+  /** Host-session observation of the in-machine registration. */
+  registrationProbe?: RegistrationProbe;
   /** Ask the channel server to stop accepting connections after a shutdown reply. */
   requestShutdown?: () => void;
 }
+
+/** The dependencies that create needs. The fleet daemon always provides them. */
+export type CreateDeps = DaemonDeps & {
+  credentialClient: MachineCredentialClient;
+  registrationProbe: RegistrationProbe;
+};

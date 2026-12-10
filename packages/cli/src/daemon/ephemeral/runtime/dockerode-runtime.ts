@@ -5,10 +5,12 @@
  * to named causes with `mapDockerError`; nothing above this file sees a
  * dockerode error.
  *
- * The credential mount is a single read-only bind. No port is published and no
- * network mode is set. `start` refuses to run when the host credential source
- * is not a regular file, because Docker would otherwise create a directory at
- * the missing source and the mount could never carry the credential.
+ * Two read-only binds carry the probe credential and the machine credential.
+ * No port is published and no network mode is set. `start` refuses to run when
+ * either host source is not a regular file, because Docker would otherwise
+ * create a directory at the missing source and the mount could never carry the
+ * credential. The image supplies the command, and the environment carries only
+ * non-secret values.
  */
 
 import { stat } from 'node:fs/promises';
@@ -18,7 +20,7 @@ import type { Duplex } from 'node:stream';
 import Docker from 'dockerode';
 import type { ContainerCreateOptions } from 'dockerode';
 
-import { CREDENTIAL_MOUNT_PATH } from '../paths.js';
+import { AUTH_CREDENTIAL_MOUNT_PATH, CREDENTIAL_MOUNT_PATH } from '../paths.js';
 import { resolveDockerEndpoint } from './endpoint.js';
 import type { DockerEndpoint } from './endpoint.js';
 import { FleetCauseError, mapDockerError } from './errors.js';
@@ -67,18 +69,24 @@ function connectionOptions(endpoint: DockerEndpoint): Docker.DockerOptions {
   };
 }
 
+// fallow-ignore-next-line complexity
 function mountField(mounts: readonly { Destination?: string; Source?: string }[] | undefined): {
   credentialHostPath?: string;
+  authCredentialHostPath?: string;
 } {
-  const source = mounts?.find((mount) => mount.Destination === CREDENTIAL_MOUNT_PATH)?.Source;
-  return source === undefined ? {} : { credentialHostPath: source };
+  const credential = mounts?.find((mount) => mount.Destination === CREDENTIAL_MOUNT_PATH)?.Source;
+  const auth = mounts?.find((mount) => mount.Destination === AUTH_CREDENTIAL_MOUNT_PATH)?.Source;
+  return {
+    ...(credential === undefined ? {} : { credentialHostPath: credential }),
+    ...(auth === undefined ? {} : { authCredentialHostPath: auth }),
+  };
 }
 
 export function createDockerodeRuntime(
   endpoint: DockerEndpoint = resolveDockerEndpoint()
 ): ContainerRuntime {
   const docker = new Docker(connectionOptions(endpoint));
-  const mountSources = new Map<string, string>();
+  const mountSources = new Map<string, string[]>();
 
   function map(error: unknown): never {
     if (error instanceof FleetCauseError) throw error;
@@ -109,7 +117,9 @@ export function createDockerodeRuntime(
   async function create(input: CreateContainerInput): Promise<{ id: string }> {
     const options: ContainerCreateOptions = {
       Image: input.image,
-      Cmd: ['sleep', 'infinity'],
+      // The image supplies the command. The daemon must be PID 1 so docker stop
+      // reaches its SIGTERM handler.
+      Env: Object.entries(input.env).map(([key, value]) => `${key}=${value}`),
       Labels: {
         [FLEET_MANAGED_LABEL]: FLEET_MANAGED_VALUE,
         [FLEET_ID_LABEL]: input.fleetId,
@@ -122,12 +132,18 @@ export function createDockerodeRuntime(
             Target: input.credential.target,
             ReadOnly: true,
           },
+          {
+            Type: 'bind',
+            Source: input.authCredential.hostPath,
+            Target: input.authCredential.target,
+            ReadOnly: true,
+          },
         ],
       },
     };
     try {
       const container = await docker.createContainer(options);
-      mountSources.set(container.id, input.credential.hostPath);
+      mountSources.set(container.id, [input.credential.hostPath, input.authCredential.hostPath]);
       return { id: container.id };
     } catch (error) {
       map(error);
@@ -136,13 +152,12 @@ export function createDockerodeRuntime(
 
   // fallow-ignore-next-line complexity
   async function start(id: string): Promise<void> {
-    const source = mountSources.get(id);
-    if (source !== undefined) {
+    for (const source of mountSources.get(id) ?? []) {
       const info = await stat(source).catch(() => null);
       if (info === null || !info.isFile()) {
         throw new FleetCauseError(
           'state-unreadable',
-          'The credential file is not a regular file; refusing to start the ephemeral machine.'
+          'A credential file is not a regular file; refusing to start the ephemeral machine.'
         );
       }
     }

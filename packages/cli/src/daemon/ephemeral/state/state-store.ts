@@ -30,8 +30,10 @@ export interface MachineRecord {
   createdAt: string;
   recordedState: RecordedState;
   recordedAt: string;
-  /** Name of the host credential file that belongs to this ephemeral machine. */
+  /** Name of the probe credential file that belongs to this ephemeral machine. */
   credentialId: string;
+  /** Name of the machine credential file. Absent on a slice 2 record. */
+  authCredentialId?: string;
 }
 
 export interface FleetState {
@@ -70,6 +72,10 @@ function parseRecord(raw: unknown): MachineRecord | null {
   if (typeof raw.credentialId !== 'string' || !/^[A-Za-z0-9_-]+$/.test(raw.credentialId)) {
     return null;
   }
+  const authCredentialId =
+    typeof raw.authCredentialId === 'string' && /^[A-Za-z0-9_-]+$/.test(raw.authCredentialId)
+      ? raw.authCredentialId
+      : undefined;
   return {
     id: raw.id,
     type: 'docker',
@@ -78,6 +84,7 @@ function parseRecord(raw: unknown): MachineRecord | null {
     recordedState: raw.recordedState,
     recordedAt: raw.recordedAt,
     credentialId: raw.credentialId,
+    ...(authCredentialId === undefined ? {} : { authCredentialId }),
   };
 }
 

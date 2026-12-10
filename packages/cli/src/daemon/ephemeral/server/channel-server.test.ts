@@ -12,6 +12,19 @@ import { startChannelServer } from './channel-server.js';
 import type { ChannelServer } from './channel-server.js';
 import { FakeContainerRuntime } from '../runtime/fake-container-runtime.js';
 
+function deps(home: string) {
+  return {
+    runtime: new FakeContainerRuntime(),
+    homeDir: home,
+    convexUrl: 'http://127.0.0.1:3210',
+    credentialClient: {
+      mint: async () => ({ credential: 'crm_channel-token' }),
+      revoke: async () => undefined,
+    },
+    registrationProbe: { isConnected: async () => true },
+  };
+}
+
 function send(path: string, line: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const socket = net.createConnection(path);
@@ -40,7 +53,7 @@ describe('channel server', () => {
   });
 
   it('binds an owner-only unix socket and answers a status request', async () => {
-    server = await startChannelServer({ runtime: new FakeContainerRuntime(), homeDir: home });
+    server = await startChannelServer(deps(home));
     const path = socketPath(home);
     expect((await stat(path)).mode & 0o777).toBe(0o600);
 
@@ -52,7 +65,7 @@ describe('channel server', () => {
   });
 
   it('answers a list request with one array', async () => {
-    server = await startChannelServer({ runtime: new FakeContainerRuntime(), homeDir: home });
+    server = await startChannelServer(deps(home));
     const raw = await send(socketPath(home), encodeLine({ v: 2, id: 'r-2', op: 'list', args: {} }));
     const response = decodeResponse(raw) as Extract<FleetResponse, { ok: true }>;
     expect(response.ok).toBe(true);
@@ -60,7 +73,7 @@ describe('channel server', () => {
   });
 
   it('answers a malformed line with protocol-error and does not crash', async () => {
-    server = await startChannelServer({ runtime: new FakeContainerRuntime(), homeDir: home });
+    server = await startChannelServer(deps(home));
     const raw = await send(socketPath(home), 'not json\n');
     const response = decodeResponse(raw) as Extract<FleetResponse, { ok: false }>;
     expect(response.ok).toBe(false);
@@ -68,7 +81,7 @@ describe('channel server', () => {
   });
 
   it('answers a failed operation with a named cause', async () => {
-    server = await startChannelServer({ runtime: new FakeContainerRuntime(), homeDir: home });
+    server = await startChannelServer(deps(home));
     const raw = await send(
       socketPath(home),
       encodeLine({ v: 2, id: 'r-3', op: 'ping', args: { machineId: 'missing' } })

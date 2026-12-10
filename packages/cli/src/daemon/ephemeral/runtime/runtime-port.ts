@@ -19,14 +19,21 @@ export interface FleetRuntimeMachine {
   createdAt: string;
   status: RuntimeStatus;
   labels: Record<string, string>;
-  /** Host source path of the credential mount, when the container carries one. */
+  /** Host source path of the probe credential mount, when the container carries one. */
   credentialHostPath?: string;
+  /** Host source path of the machine credential mount, when the container carries one. */
+  authCredentialHostPath?: string;
 }
 
 export interface CreateContainerInput {
   image: string;
   fleetId: string;
+  /** The probe credential file. */
   credential: { hostPath: string; target: string };
+  /** The backend machine credential file. */
+  authCredential: { hostPath: string; target: string };
+  /** Non-secret environment values. No credential value may appear here. */
+  env: Record<string, string>;
 }
 
 export interface ContainerRuntime {

@@ -9,8 +9,23 @@ import { fleetImageRef } from '../image.js';
 import { fleetDir, socketPath } from '../paths.js';
 import { parseFleetResult } from '../protocol.js';
 import { dispatch } from './dispatch.js';
+import type { DaemonDeps } from '../deps.js';
 import { FakeContainerRuntime } from '../runtime/fake-container-runtime.js';
 import { readFleetState } from '../state/state-store.js';
+
+function deps(runtime: FakeContainerRuntime, home: string, overrides: Partial<DaemonDeps> = {}) {
+  return {
+    runtime,
+    homeDir: home,
+    convexUrl: 'http://127.0.0.1:3210',
+    credentialClient: {
+      mint: async () => ({ credential: 'crm_dispatch-token' }),
+      revoke: async () => undefined,
+    },
+    registrationProbe: { isConnected: async () => true },
+    ...overrides,
+  };
+}
 
 describe('fleet dispatch', () => {
   let home: string;
@@ -24,10 +39,12 @@ describe('fleet dispatch', () => {
   });
 
   it('answers status with the process pid and the recorded machine count', async () => {
-    const response = await dispatch(
-      { runtime: new FakeContainerRuntime(), homeDir: home },
-      { v: 2, id: 'r-1', op: 'status', args: {} }
-    );
+    const response = await dispatch(deps(new FakeContainerRuntime(), home), {
+      v: 2,
+      id: 'r-1',
+      op: 'status',
+      args: {},
+    });
 
     expect(response).toEqual({
       v: 2,
@@ -45,10 +62,12 @@ describe('fleet dispatch', () => {
 
   it('creates the current fleet image when the request names none', async () => {
     const runtime = new FakeContainerRuntime();
-    const response = await dispatch(
-      { runtime, homeDir: home },
-      { v: 2, id: 'r-2', op: 'create', args: {} }
-    );
+    const response = await dispatch(deps(runtime, home), {
+      v: 2,
+      id: 'r-2',
+      op: 'create',
+      args: {},
+    });
 
     expect(response.ok).toBe(true);
     if (!response.ok) return;
@@ -62,10 +81,12 @@ describe('fleet dispatch', () => {
   });
 
   it('answers ping for an unknown machine with one cause and one hint', async () => {
-    const response = await dispatch(
-      { runtime: new FakeContainerRuntime(), homeDir: home },
-      { v: 2, id: 'r-3', op: 'ping', args: { machineId: 'missing' } }
-    );
+    const response = await dispatch(deps(new FakeContainerRuntime(), home), {
+      v: 2,
+      id: 'r-3',
+      op: 'ping',
+      args: { machineId: 'missing' },
+    });
 
     expect(response.ok).toBe(false);
     if (response.ok) return;
@@ -84,10 +105,12 @@ describe('fleet dispatch', () => {
     });
     const requestShutdown = vi.fn();
 
-    const response = await dispatch(
-      { runtime, homeDir: home, requestShutdown },
-      { v: 2, id: 'r-4', op: 'shutdown', args: {} }
-    );
+    const response = await dispatch(deps(runtime, home, { requestShutdown }), {
+      v: 2,
+      id: 'r-4',
+      op: 'shutdown',
+      args: {},
+    });
 
     expect(response).toEqual({ v: 2, id: 'r-4', ok: true, result: { stopped: 1 } });
     expect(requestShutdown).toHaveBeenCalledOnce();
@@ -100,10 +123,12 @@ describe('fleet dispatch', () => {
       throw new Error('boom');
     };
 
-    const response = await dispatch(
-      { runtime, homeDir: home },
-      { v: 2, id: 'r-5', op: 'ping', args: { machineId: 'a' } }
-    );
+    const response = await dispatch(deps(runtime, home), {
+      v: 2,
+      id: 'r-5',
+      op: 'ping',
+      args: { machineId: 'a' },
+    });
 
     expect(response.ok).toBe(false);
     if (response.ok) return;

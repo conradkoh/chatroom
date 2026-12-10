@@ -6,37 +6,45 @@
  * 1. The image must exist.
  * 2. The stable fleet id is persisted, then Docker creates the container. Docker
  *    accepts a missing bind source at create time.
- * 3. The credential file is minted at the exact mount source. Docker would
- *    create a *directory* at a missing source on start, so `start` is allowed
- *    only after the path is a regular file.
- * 4. The daemon polls one probe until the chatroom CLI in the machine answers with the
- *    matching credential.
+ * 3. The host mints one machine credential for the new id. A mint failure
+ *    removes the container and never starts it.
+ * 4. Both credential files are written in place at the exact mount sources.
+ *    Docker would create a *directory* at a missing source on start, so `start`
+ *    is allowed only after both paths are regular files.
+ * 5. The daemon polls the probe until the chatroom CLI in the machine answers with
+ *    the matching probe credential, then waits until the machine registers.
  *
- * A failure after create stops and removes the Docker container and revokes the
- * credential, so a failed create leaves no trace.
+ * A failure after create stops and removes the Docker container, removes both
+ * host credential files, and revokes the backend credential.
  */
 
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 
+import { getConvexUrl } from '../../../infrastructure/convex/client.js';
+import { planContainerConvexUrl } from '../../../infrastructure/convex/container-url.js';
 import {
   credentialsEqual,
+  prepareAuthCredentialPath,
   prepareCredentialPath,
+  revokeAuthCredential,
   revokeCredential,
+  writeAuthCredential,
   writePreparedCredential,
 } from '../credentials/credential-store.js';
-import type { DaemonDeps } from '../deps.js';
-import { CREDENTIAL_MOUNT_PATH } from '../paths.js';
+import type { CreateDeps } from '../deps.js';
+import { AUTH_CREDENTIAL_MOUNT_PATH, CONTAINER_ENV, CREDENTIAL_MOUNT_PATH } from '../paths.js';
 import { parseProbeResponse } from '../probe/probe-protocol.js';
 import { shortIdOf } from '../protocol.js';
 import type { CreateView } from '../protocol.js';
+import { waitForRegistration } from './wait-for-registration.js';
 import { FleetCauseError } from '../runtime/errors.js';
 import type { ContainerRuntime } from '../runtime/runtime-port.js';
 import { ensureFleetId, updateFleetState } from '../state/state-store.js';
 import type { MachineRecord } from '../state/state-store.js';
-import { enqueueRecordUpsert } from '../sync/sync-payload.js';
 
 const DEFAULT_HANDSHAKE_TIMEOUT_MS = 15_000;
+const DEFAULT_REGISTRATION_TIMEOUT_MS = 60_000;
 const DEFAULT_POLL_INTERVAL_MS = 250;
 
 /**
@@ -48,51 +56,74 @@ const TRANSIENT_PROBE_ERRORS: ReadonlySet<string> = new Set(['credential-unreada
 
 export interface CreateMachineOptions {
   handshakeTimeoutMs?: number;
+  registrationTimeoutMs?: number;
   pollIntervalMs?: number;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
+  /** Override the host backend URL. Defaults to `getConvexUrl()`. */
+  convexUrl?: string;
 }
 
-async function assertRegularFile(path: string): Promise<void> {
+async function assertRegularFile(path: string, label: string): Promise<void> {
   let stat: Awaited<ReturnType<typeof fs.stat>>;
   try {
     stat = await fs.stat(path);
   } catch {
     throw new FleetCauseError(
       'state-unreadable',
-      'The credential file is missing before the ephemeral machine starts.',
+      `The ${label} is missing before the ephemeral machine starts.`,
       ['Retry the create. If it fails again, check the fleet directory.']
     );
   }
   if (!stat.isFile()) {
     throw new FleetCauseError(
       'state-unreadable',
-      'The credential path is not a regular file before the ephemeral machine starts.',
+      `The ${label} is not a regular file before the ephemeral machine starts.`,
       ['Remove the path and retry the create.']
     );
   }
 }
 
-async function rollback(
-  runtime: ContainerRuntime,
-  machineId: string,
-  credentialId: string,
+/** Remove both host credential files. A missing file is not an error. */
+async function removeHostCredentials(
+  probeCredentialId: string,
+  authCredentialId: string,
   homeDir: string | undefined
 ): Promise<void> {
+  await revokeCredential(probeCredentialId, homeDir).catch(() => undefined);
+  await revokeAuthCredential(authCredentialId, homeDir).catch(() => undefined);
+}
+
+export interface CreateRollbackInput {
+  runtime: ContainerRuntime;
+  machineId: string;
+  probeCredentialId: string;
+  authCredentialId: string;
+  homeDir?: string;
+  credentialClient: CreateDeps['credentialClient'];
+  warn?: (message: string) => void;
+}
+
+/** Remove the container, both host files and the backend credential. */
+// fallow-ignore-next-line complexity
+async function rollback(input: CreateRollbackInput): Promise<void> {
   try {
-    await runtime.stop(machineId);
+    await input.runtime.stop(input.machineId);
   } catch {
     // The Docker container may never have started.
   }
   try {
-    await runtime.remove(machineId);
+    await input.runtime.remove(input.machineId);
   } catch {
     // Best effort: the original failure is the cause the caller reports.
   }
+  await removeHostCredentials(input.probeCredentialId, input.authCredentialId, input.homeDir);
   try {
-    await revokeCredential(credentialId, homeDir);
-  } catch {
-    // Best effort.
+    await input.credentialClient.revoke(shortIdOf(input.machineId));
+  } catch (error) {
+    input.warn?.(
+      `Could not revoke the machine credential for ${shortIdOf(input.machineId)}: ${(error as Error).message}`
+    );
   }
 }
 
@@ -148,18 +179,20 @@ async function waitForHandshake(
   }
 }
 
-/** Create one ephemeral machine and return its view after a successful handshake. */
+/** Create one ephemeral machine and return its view after registration. */
 // fallow-ignore-next-line complexity
 export async function createMachine(
-  deps: DaemonDeps,
+  deps: CreateDeps,
   input: { image: string; type: 'docker' },
   overrides: CreateMachineOptions = {}
 ): Promise<CreateView> {
   const options: Required<CreateMachineOptions> = {
     handshakeTimeoutMs: overrides.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS,
+    registrationTimeoutMs: overrides.registrationTimeoutMs ?? DEFAULT_REGISTRATION_TIMEOUT_MS,
     pollIntervalMs: overrides.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS,
     sleep: overrides.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
     now: overrides.now ?? (() => Date.now()),
+    convexUrl: overrides.convexUrl ?? deps.convexUrl ?? getConvexUrl(),
   };
 
   if (!(await deps.runtime.imageExists(input.image))) {
@@ -169,53 +202,96 @@ export async function createMachine(
   }
 
   const fleetId = await ensureFleetId(deps.homeDir);
-  const credentialId = randomUUID();
-  let hostPath: string;
+  const probeCredentialId = randomUUID();
+  const authCredentialId = randomUUID();
+  let probeHostPath: string;
+  let authHostPath: string;
   try {
-    hostPath = await prepareCredentialPath(credentialId, deps.homeDir);
+    probeHostPath = await prepareCredentialPath(probeCredentialId, deps.homeDir);
+    authHostPath = await prepareAuthCredentialPath(authCredentialId, deps.homeDir);
   } catch (error) {
+    await removeHostCredentials(probeCredentialId, authCredentialId, deps.homeDir);
     throw new FleetCauseError(
       'state-unreadable',
-      `Cannot prepare the credential file: ${(error as Error).message}`,
+      `Cannot prepare the credential files: ${(error as Error).message}`,
       ['Check the fleet directory and retry the create.']
     );
   }
+
+  const createdAt = new Date();
+  const containerUrl = planContainerConvexUrl(options.convexUrl).containerUrl;
 
   let id: string;
   try {
     ({ id } = await deps.runtime.create({
       image: input.image,
       fleetId,
-      credential: { hostPath, target: CREDENTIAL_MOUNT_PATH },
+      credential: { hostPath: probeHostPath, target: CREDENTIAL_MOUNT_PATH },
+      authCredential: { hostPath: authHostPath, target: AUTH_CREDENTIAL_MOUNT_PATH },
+      env: {
+        [CONTAINER_ENV.convexUrl]: containerUrl,
+        [CONTAINER_ENV.image]: input.image,
+        [CONTAINER_ENV.createdAt]: String(createdAt.getTime()),
+        [CONTAINER_ENV.credentialFile]: AUTH_CREDENTIAL_MOUNT_PATH,
+      },
     }));
   } catch (error) {
-    await revokeCredential(credentialId, deps.homeDir).catch(() => undefined);
+    await removeHostCredentials(probeCredentialId, authCredentialId, deps.homeDir);
     throw error;
   }
 
-  const createdAt = new Date().toISOString();
+  const machineId = shortIdOf(id);
+  const rollbackInput: CreateRollbackInput = {
+    runtime: deps.runtime,
+    machineId: id,
+    probeCredentialId,
+    authCredentialId,
+    credentialClient: deps.credentialClient,
+    ...(deps.homeDir === undefined ? {} : { homeDir: deps.homeDir }),
+    ...(deps.warn === undefined ? {} : { warn: deps.warn }),
+  };
   const warnings: string[] = [];
+  let probeCredential = '';
 
   try {
-    let credential: string;
+    const minted = await deps.credentialClient.mint({ machineId });
+
     try {
-      // The value is written between create and start. Docker only needed the
-      // path to exist; the machine must never start without the value.
-      credential = await writePreparedCredential(credentialId, deps.homeDir);
-      await assertRegularFile(hostPath);
+      probeCredential = await writePreparedCredential(probeCredentialId, deps.homeDir);
+      await writeAuthCredential(authCredentialId, minted.credential, deps.homeDir);
+      await assertRegularFile(probeHostPath, 'probe credential file');
+      await assertRegularFile(authHostPath, 'machine credential file');
     } catch (error) {
       if (error instanceof FleetCauseError) throw error;
       throw new FleetCauseError(
         'state-unreadable',
-        `Cannot write the credential file: ${(error as Error).message}`,
+        `Cannot write a credential file: ${(error as Error).message}`,
         ['Check the fleet directory and retry the create.']
       );
     }
+
     await deps.runtime.start(id);
-    await waitForHandshake(deps.runtime, id, credential, warnings, options);
+    await waitForHandshake(deps.runtime, id, probeCredential, warnings, options);
+
+    try {
+      await waitForRegistration(deps.registrationProbe, machineId, {
+        timeoutMs: options.registrationTimeoutMs,
+        pollIntervalMs: options.pollIntervalMs,
+        now: options.now,
+        sleep: options.sleep,
+      });
+    } catch (error) {
+      for (const warning of warnings) deps.warn?.(warning);
+      if (error instanceof FleetCauseError) throw error;
+      throw new FleetCauseError(
+        'registration-timeout',
+        'The ephemeral machine did not register in time.',
+        ['Run: chatroom ephemeral machine list', 'Check the fleet log.']
+      );
+    }
   } catch (error) {
     for (const warning of warnings) deps.warn?.(warning);
-    await rollback(deps.runtime, id, credentialId, deps.homeDir);
+    await rollback(rollbackInput);
     throw error;
   }
 
@@ -223,10 +299,11 @@ export async function createMachine(
     id,
     type: 'docker',
     image: input.image,
-    createdAt,
+    createdAt: createdAt.toISOString(),
     recordedState: 'running',
     recordedAt: new Date().toISOString(),
-    credentialId,
+    credentialId: probeCredentialId,
+    authCredentialId,
   };
 
   try {
@@ -235,9 +312,7 @@ export async function createMachine(
       return state;
     }, deps.homeDir);
   } catch (error) {
-    // The record write is part of create. If it fails, R2 still requires that
-    // no half-created Docker container or credential survives.
-    await rollback(deps.runtime, id, credentialId, deps.homeDir);
+    await rollback(rollbackInput);
     if (error instanceof FleetCauseError) throw error;
     throw new FleetCauseError(
       'state-unreadable',
@@ -246,16 +321,14 @@ export async function createMachine(
     );
   }
 
-  // Queue after the record is durable. A queue failure warns; a local create
-  // never fails or waits because the backend is unavailable.
-  await enqueueRecordUpsert(deps.sync, record, deps.warn);
+  for (const warning of warnings) deps.warn?.(warning);
 
   return {
-    machineId: shortIdOf(id),
+    machineId,
     runtimeId: id,
     type: 'docker',
     state: 'running',
     image: input.image,
-    createdAt,
+    createdAt: createdAt.toISOString(),
   };
 }

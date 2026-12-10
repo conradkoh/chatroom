@@ -11,7 +11,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 
-import { FILE_MODE, credentialPath, ensureFleetDir } from '../paths.js';
+import { FILE_MODE, authCredentialPath, credentialPath, ensureFleetDir } from '../paths.js';
 
 const CREDENTIAL_BYTES = 32;
 
@@ -36,19 +36,27 @@ export async function prepareCredentialPath(
   return path;
 }
 
+/** Create the machine-credential path as an empty owner-only file. */
+export async function prepareAuthCredentialPath(
+  credentialId: string,
+  homeDir?: string
+): Promise<string> {
+  await ensureFleetDir(homeDir);
+  const path = authCredentialPath(credentialId, homeDir);
+  const handle = await fs.open(path, 'wx', FILE_MODE);
+  await handle.close();
+  await fs.chmod(path, FILE_MODE);
+  return path;
+}
+
 /**
- * Write the credential value into the prepared file, in place.
+ * Write a supplied value into a prepared file, in place.
  *
  * The write must keep the inode that Docker bound at create time. A
  * temp-and-rename replacement can leave the machine attached to the empty
  * inode on a shared-filesystem host, so the create path uses this function.
  */
-export async function writePreparedCredential(
-  credentialId: string,
-  homeDir?: string
-): Promise<string> {
-  const path = credentialPath(credentialId, homeDir);
-  const value = randomBytes(CREDENTIAL_BYTES).toString('base64url');
+async function writeInPlace(path: string, value: string): Promise<void> {
   const handle = await fs.open(path, 'r+');
   try {
     await handle.truncate(0);
@@ -57,7 +65,35 @@ export async function writePreparedCredential(
     await handle.close();
   }
   await fs.chmod(path, FILE_MODE);
+}
+
+/** Write a supplied value into the prepared probe credential file. */
+// fallow-ignore-next-line unused-export
+export async function writeCredentialValue(
+  credentialId: string,
+  value: string,
+  homeDir?: string
+): Promise<void> {
+  await writeInPlace(credentialPath(credentialId, homeDir), value);
+}
+
+/** Mint and write the random probe value into its prepared file. */
+export async function writePreparedCredential(
+  credentialId: string,
+  homeDir?: string
+): Promise<string> {
+  const value = randomBytes(CREDENTIAL_BYTES).toString('base64url');
+  await writeCredentialValue(credentialId, value, homeDir);
   return value;
+}
+
+/** Write the minted backend token into the prepared auth file. */
+export async function writeAuthCredential(
+  credentialId: string,
+  value: string,
+  homeDir?: string
+): Promise<void> {
+  await writeInPlace(authCredentialPath(credentialId, homeDir), value);
 }
 
 /** Read one credential. Returns null when the file is missing or empty. */
@@ -77,6 +113,16 @@ export async function readCredential(
 export async function revokeCredential(credentialId: string, homeDir?: string): Promise<void> {
   try {
     await fs.unlink(credentialPath(credentialId, homeDir));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw error;
+  }
+}
+
+/** Revoke one machine credential file. A missing file is not an error. */
+export async function revokeAuthCredential(credentialId: string, homeDir?: string): Promise<void> {
+  try {
+    await fs.unlink(authCredentialPath(credentialId, homeDir));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
     throw error;
