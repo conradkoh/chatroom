@@ -6,12 +6,25 @@ import type { Doc, Id } from './_generated/dataModel';
 import { mutation } from './_generated/server';
 import type { MutationCtx } from './_generated/server';
 import { requireChatroomAccess } from './auth/chatroomAccess';
+import { requireSession } from './auth/session';
 import {
   deliverySnapshotRow,
   systemSnapshotRow,
   templateSnapshotRow,
   type PromptSnapshotRow,
 } from '../src/domain/entities/prompt-record';
+import { deleteMachineProjectionRows } from '../src/domain/usecase/machine/machine-projections';
+
+/** Fail closed unless the deployment opted into e2e seeding. */
+function assertE2eSeedingEnabled(): void {
+  if (process.env.E2E_SEEDING_ENABLED !== 'true') {
+    throw new ConvexError({
+      code: 'FORBIDDEN',
+      message:
+        'E2E seeding is disabled. Run: cd services/backend && npx convex env set E2E_SEEDING_ENABLED true',
+    });
+  }
+}
 
 /**
  * E2E-only seeding mutation — dev tooling, not a real feature.
@@ -28,13 +41,7 @@ import {
 export const promoteSessionToSystemAdmin = mutation({
   args: { ...SessionIdArg },
   handler: async (ctx, args) => {
-    if (process.env.E2E_SEEDING_ENABLED !== 'true') {
-      throw new ConvexError({
-        code: 'FORBIDDEN',
-        message:
-          'E2E seeding is disabled. Run: cd services/backend && npx convex env set E2E_SEEDING_ENABLED true',
-      });
-    }
+    assertE2eSeedingEnabled();
 
     const session = await ctx.db
       .query('sessions')
@@ -161,13 +168,7 @@ export const seedPromptRecord = mutation({
   },
   // fallow-ignore-next-line complexity
   handler: async (ctx, args) => {
-    if (process.env.E2E_SEEDING_ENABLED !== 'true') {
-      throw new ConvexError({
-        code: 'FORBIDDEN',
-        message:
-          'E2E seeding is disabled. Run: cd services/backend && npx convex env set E2E_SEEDING_ENABLED true',
-      });
-    }
+    assertE2eSeedingEnabled();
     const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     const message = await ctx.db.get('chatroom_messages', args.messageId);
     if (!message || message.chatroomId !== chatroom._id) {
@@ -207,5 +208,110 @@ export const seedPromptRecord = mutation({
         : {}),
     });
     return { deliveryId };
+  },
+});
+
+interface SeedEphemeralMachineArgs {
+  machineId: string;
+  fleetImage: string;
+  fleetCreatedAt: number;
+  online: boolean;
+  lastSeenAt?: number | undefined;
+}
+
+/** Insert or patch the seeded row. A foreign owner is denied, never adopted. */
+async function upsertSeededEphemeralMachine(
+  ctx: MutationCtx,
+  input: SeedEphemeralMachineArgs,
+  userId: Id<'users'>
+): Promise<void> {
+  const existing = await ctx.db
+    .query('chatroom_machines')
+    .withIndex('by_machineId', (q) => q.eq('machineId', input.machineId))
+    .first();
+  if (existing && existing.userId !== userId) {
+    throw new ConvexError({
+      code: 'ACCESS_DENIED',
+      message: 'This machineId belongs to another user',
+    });
+  }
+
+  const fleet = {
+    type: 'ephemeral' as const,
+    fleetImage: input.fleetImage,
+    fleetCreatedAt: input.fleetCreatedAt,
+  };
+  if (existing) {
+    await ctx.db.patch('chatroom_machines', existing._id, fleet);
+    return;
+  }
+  await ctx.db.insert('chatroom_machines', {
+    machineId: input.machineId,
+    userId,
+    hostname: 'ephemeral-e2e',
+    os: 'linux',
+    registeredAt: Date.now(),
+    ...fleet,
+  });
+}
+
+/** Write the requested leg: online, or offline with an optional last-seen value. */
+async function seedMachinePresence(
+  ctx: MutationCtx,
+  input: SeedEphemeralMachineArgs
+): Promise<void> {
+  if (input.online) {
+    const now = Date.now();
+    await ctx.db.insert('chatroom_machineStatus', {
+      machineId: input.machineId,
+      status: 'online',
+      lastTransitionAt: now,
+    });
+    await ctx.db.insert('chatroom_machineLiveness', {
+      machineId: input.machineId,
+      lastSeenAt: now,
+    });
+    return;
+  }
+  if (input.lastSeenAt !== undefined) {
+    await ctx.db.insert('chatroom_machineLiveness', {
+      machineId: input.machineId,
+      lastSeenAt: input.lastSeenAt,
+    });
+  }
+}
+
+/**
+ * Seeds one ephemeral machine row for the Machines-card specs, so a Playwright
+ * spec can exercise the card without a host fleet or a container. Gated by
+ * E2E_SEEDING_ENABLED (must be "true"); throws FORBIDDEN otherwise.
+ *
+ * `online: true` writes a fresh status and liveness row. `online: false` removes
+ * them, so the card reads offline; an optional `lastSeenAt` then gives it a
+ * relative last-seen value. Consumer: the webapp package's Machines spec.
+ */
+export const seedEphemeralMachine = mutation({
+  args: {
+    ...SessionIdArg,
+    machineId: v.string(),
+    fleetImage: v.string(),
+    fleetCreatedAt: v.number(),
+    online: v.optional(v.boolean()),
+    lastSeenAt: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    assertE2eSeedingEnabled();
+    const auth = await requireSession(ctx, args.sessionId);
+    const input: SeedEphemeralMachineArgs = {
+      ...args,
+      online: args.online ?? true,
+    };
+
+    await upsertSeededEphemeralMachine(ctx, input, auth.userId);
+    // Reset the projections so the seed owns the status leg it asks for.
+    await deleteMachineProjectionRows(ctx, args.machineId);
+    await seedMachinePresence(ctx, input);
+
+    return { machineId: args.machineId };
   },
 });
