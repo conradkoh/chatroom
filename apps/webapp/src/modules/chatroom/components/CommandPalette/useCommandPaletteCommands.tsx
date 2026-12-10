@@ -162,7 +162,6 @@ export function useCommandPaletteCommands({
   onViewAllGitHubPullRequests,
   onViewReviewRequestedGitHubPullRequests,
   onViewGitHubRepository,
-  onOpenWorkspaceDetails,
   runnableCommands,
   onOpenProcessesPanelWithCommand,
   onRunCommand,
@@ -676,7 +675,6 @@ export function useCommandPaletteCommands({
     onViewAllGitHubPullRequests,
     onViewReviewRequestedGitHubPullRequests,
     onViewGitHubRepository,
-    onOpenWorkspaceDetails,
     runnableCommands,
     onOpenProcessesPanelWithCommand,
     onRunCommand,
@@ -701,5 +699,6 @@ export function useCommandPaletteCommands({
     onSwitchToSourceControl,
     onSwitchToPullRequests,
     onOpenAgenticSearch,
+    clearUsage,
   ]);
 }
