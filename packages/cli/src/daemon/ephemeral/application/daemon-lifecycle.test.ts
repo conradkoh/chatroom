@@ -140,7 +140,7 @@ describe('daemon lifecycle', () => {
         enqueueUpsert: async (machineId, payload) => {
           upserts.push({ machineId, fleetState: payload.fleetState });
         },
-        enqueueDelete: async () => undefined,
+        enqueueDelete: async () => ({ status: 'pending' as const }),
       },
     });
 
@@ -163,7 +163,7 @@ describe('daemon lifecycle', () => {
         enqueueUpsert: async (machineId, payload) => {
           upserts.push({ machineId, fleetState: payload.fleetState });
         },
-        enqueueDelete: async () => undefined,
+        enqueueDelete: async () => ({ status: 'pending' as const }),
       },
     });
 

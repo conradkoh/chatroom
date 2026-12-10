@@ -21,15 +21,22 @@ function payload(): OutboxPayload {
   };
 }
 
-function fakeSync(): { sync: FleetSync; flushNow: ReturnType<typeof vi.fn> } {
+function fakeSync(): {
+  sync: FleetSync;
+  flushNow: ReturnType<typeof vi.fn>;
+  flushDelete: ReturnType<typeof vi.fn>;
+} {
   const flushNow = vi.fn(async () => undefined);
+  const flushDelete = vi.fn(async () => ({ status: 'deleted' as const }));
   return {
     sync: {
       start: vi.fn(),
       stop: vi.fn(async () => undefined),
       flushNow,
+      flushDelete,
     },
     flushNow,
+    flushDelete,
   };
 }
 
@@ -53,25 +60,29 @@ describe('mirror sync port', () => {
     expect(flushNow).toHaveBeenCalledOnce();
   });
 
-  it('persists a delete and requests one immediate flush in the daemon', async () => {
-    const { sync, flushNow } = fakeSync();
+  it('persists a delete, flushes it and reports the daemon outcome', async () => {
+    const { sync, flushNow, flushDelete } = fakeSync();
 
-    await daemonSyncPort(sync, URL, home).enqueueDelete('abc');
+    const outcome = await daemonSyncPort(sync, URL, home).enqueueDelete('abc');
 
     expect(await readOutboxEntry('abc', home)).toMatchObject({ kind: 'delete' });
-    expect(flushNow).toHaveBeenCalledOnce();
+    expect(flushDelete).toHaveBeenCalledOnce();
+    expect(flushNow).not.toHaveBeenCalled();
+    expect(outcome).toEqual({ status: 'deleted' });
   });
 
   it('persists without flushing when no daemon owns the outbox', async () => {
-    const { sync, flushNow } = fakeSync();
+    const { sync, flushNow, flushDelete } = fakeSync();
     const port = queueOnlySyncPort(URL, home);
 
     await port.enqueueUpsert('abc', payload());
-    await port.enqueueDelete('def');
+    const outcome = await port.enqueueDelete('def');
 
     expect(await readOutboxEntry('abc', home)).toMatchObject({ kind: 'upsert' });
     expect(await readOutboxEntry('def', home)).toMatchObject({ kind: 'delete' });
     expect(flushNow).not.toHaveBeenCalled();
+    expect(flushDelete).not.toHaveBeenCalled();
+    expect(outcome).toEqual({ status: 'pending' });
     expect(sync.start).not.toHaveBeenCalled();
   });
 });

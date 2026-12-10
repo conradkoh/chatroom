@@ -131,6 +131,9 @@ There is no alias and no deprecation shim.
 - `delete` queues a backend mirror delete after the local record is gone. The
   daemon flushes it. With no daemon, the local fallback queues it and the next
   daemon boot drains it.
+- `delete` prints the host result and one mirror line. The mirror is `deleted`
+  after a completed flush, `pending` when the outbox keeps the delete, and
+  `skipped` with a reason when no backend session exists.
 - `delete` works on running, stopped and orphaned machines.
 - `delete` on an id that the fleet does not know exits 1 and changes nothing.
 - `delete` on an id whose Docker container already vanished removes the stale
@@ -199,7 +202,10 @@ visibility, and a host-side outbox retries every write until it lands.
 - The fleet daemon drains the outbox on boot, after an enqueue, every 30
   seconds, on a 60-second heartbeat, and within five seconds on shutdown.
 - The heartbeat re-queues an upsert for every local record, so a corrupt file
-  is repaired on the next beat.
+  is repaired on the next beat. The re-queue keeps the retry count and the next
+  attempt time, so a beat never restarts the backoff.
+- A delivery removes its entry only when the file still holds the entry that was
+  sent. An in-flight upsert therefore cannot erase a newer delete.
 - A retryable failure keeps the entry and backs off from one second to a
   five-minute cap. A permanent conflict, such as a type conflict or a foreign
   owner, drops the entry and logs one warning. A missing session is retryable.
@@ -362,7 +368,8 @@ the developer's login or fleet. It passes when all of these hold:
    `initiatedBy: user`.
 5. A delete with no daemon leaves an outbox file; the next `daemon start`
    drains it and the row disappears.
-6. No ephemeral row remains for the proof user.
+6. A delete with the backend unreachable exits 0 and prints `Mirror: pending`.
+7. No ephemeral row remains for the proof user.
 
 ## Recovery: delete everything
 

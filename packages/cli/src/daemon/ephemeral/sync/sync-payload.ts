@@ -13,6 +13,7 @@ import { hostname as osHostname } from 'node:os';
 import type { MirroredFleetState, OutboxPayload } from './outbox-entry-schema.js';
 import type { MachineSyncPort } from './sync-port.js';
 import { getErrorMessage } from '../../../utils/convex-error.js';
+import type { MirrorDeleteOutcome } from '../protocol.js';
 import { shortIdOf } from '../protocol.js';
 import type { MachineRecord, RecordedState } from '../state/state-store.js';
 
@@ -72,11 +73,13 @@ export async function enqueueRecordDelete(
   port: MachineSyncPort | undefined,
   machineId: string,
   warn?: (message: string) => void
-): Promise<void> {
-  if (port === undefined) return;
+): Promise<MirrorDeleteOutcome> {
+  if (port === undefined) return { status: 'skipped', reason: 'no backend session' };
   try {
-    await port.enqueueDelete(machineId);
+    return await port.enqueueDelete(machineId);
   } catch (error) {
-    warn?.(`Could not queue the mirror delete for ${machineId}: ${getErrorMessage(error)}`);
+    const message = getErrorMessage(error);
+    warn?.(`Could not queue the mirror delete for ${machineId}: ${message}`);
+    return { status: 'skipped', reason: `could not queue the mirror delete: ${message}` };
   }
 }

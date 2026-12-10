@@ -190,6 +190,7 @@ describe('deleteMachine', () => {
             const { state } = await readFleetState(home);
             expect(state.machines).toEqual({});
             deletes.push(machineId);
+            return { status: 'pending' };
           },
         },
       },
@@ -213,6 +214,7 @@ describe('deleteMachine', () => {
           enqueueUpsert: async () => undefined,
           enqueueDelete: async (machineId) => {
             deletes.push(machineId);
+            return { status: 'pending' };
           },
         },
       },
@@ -221,6 +223,56 @@ describe('deleteMachine', () => {
 
     expect(view.removed).toBe('record-only');
     expect(deletes).toEqual([view.machineId]);
+  });
+
+  it('reports the mirror as deleted when the daemon flush completes', async () => {
+    await prepareCredentialPath('cred-a', home);
+    await seedRecord(home, 'a', 'cred-a');
+
+    const view = await deleteMachine(
+      {
+        runtime: new FakeContainerRuntime(),
+        homeDir: home,
+        sync: {
+          enqueueUpsert: async () => undefined,
+          enqueueDelete: async () => ({ status: 'deleted' }),
+        },
+      },
+      { machineId: 'a' }
+    );
+
+    expect(view.mirror).toEqual({ status: 'deleted' });
+  });
+
+  it('reports the mirror as pending when the delete stays in the outbox', async () => {
+    await prepareCredentialPath('cred-a', home);
+    await seedRecord(home, 'a', 'cred-a');
+
+    const view = await deleteMachine(
+      {
+        runtime: new FakeContainerRuntime(),
+        homeDir: home,
+        sync: {
+          enqueueUpsert: async () => undefined,
+          enqueueDelete: async () => ({ status: 'pending' }),
+        },
+      },
+      { machineId: 'a' }
+    );
+
+    expect(view.mirror).toEqual({ status: 'pending' });
+  });
+
+  it('reports the mirror as skipped when no backend session exists', async () => {
+    await prepareCredentialPath('cred-a', home);
+    await seedRecord(home, 'a', 'cred-a');
+
+    const view = await deleteMachine(
+      { runtime: new FakeContainerRuntime(), homeDir: home },
+      { machineId: 'a' }
+    );
+
+    expect(view.mirror).toEqual({ status: 'skipped', reason: 'no backend session' });
   });
 
   it('still deletes when the mirror queue fails', async () => {
@@ -244,6 +296,7 @@ describe('deleteMachine', () => {
     );
 
     expect(view.removed).toBe('record-only');
+    expect(view.mirror.status).toBe('skipped');
     expect((await readFleetState(home)).state.machines).toEqual({});
     expect(warnings.some((warning) => warning.includes('outbox unavailable'))).toBe(true);
   });

@@ -76,10 +76,23 @@ const pingViewSchema = z.object({
 });
 export type PingView = z.infer<typeof pingViewSchema>;
 
+/**
+ * The mirror half of a delete. `deleted` means the outbox has nothing left to
+ * send; `pending` means the outbox kept the entry and the daemon retries;
+ * `skipped` means no backend session exists, so the mirror did nothing.
+ */
+const mirrorDeleteOutcomeSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('deleted') }),
+  z.object({ status: z.literal('pending') }),
+  z.object({ status: z.literal('skipped'), reason: z.string().min(1) }),
+]);
+export type MirrorDeleteOutcome = z.infer<typeof mirrorDeleteOutcomeSchema>;
+
 const deleteViewSchema = z.object({
   machineId: z.string().min(1),
   runtimeId: z.string().min(1),
   removed: z.enum(['docker-container', 'record-only']),
+  mirror: mirrorDeleteOutcomeSchema,
 });
 export type DeleteView = z.infer<typeof deleteViewSchema>;
 

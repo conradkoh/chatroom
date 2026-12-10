@@ -15,6 +15,8 @@ import type { OutboxPayload } from './outbox-entry-schema.js';
 import { api } from '../../../api.js';
 
 export interface MachineSyncClient {
+  /** True when the CLI holds a stored session for the current backend. */
+  hasSession(): Promise<boolean>;
   writeEphemeralMachine(
     input: { machineId: string } & OutboxPayload
   ): Promise<{ status: 'written' | 'skipped' }>;
@@ -44,6 +46,9 @@ export function createConvexMachineSyncClient(
   }
 
   return {
+    async hasSession() {
+      return (await deps.getSessionId()) !== null;
+    },
     async writeEphemeralMachine(input) {
       const { client, sessionId } = await withSession();
       return await client.mutation(api.machines.writeEphemeralMachine, {

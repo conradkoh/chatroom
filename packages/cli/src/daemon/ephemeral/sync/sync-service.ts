@@ -16,12 +16,14 @@ import type { OutboxEntry } from './outbox-entry-schema.js';
 import {
   enqueueUpsert as enqueueOutboxUpsert,
   listOutboxEntries,
+  readOutboxEntry,
   recordFailure,
   removeOutboxEntryIfKind,
 } from './outbox-store.js';
 import type { MachineSyncClient } from './sync-client.js';
 import { machineIdForRecord, payloadForRecord } from './sync-payload.js';
 import { getErrorMessage } from '../../../utils/convex-error.js';
+import type { MirrorDeleteOutcome } from '../protocol.js';
 import type { MachineRecord } from '../state/state-store.js';
 import { readFleetState } from '../state/state-store.js';
 
@@ -41,6 +43,11 @@ export interface FleetSync {
   stop(): Promise<void>;
   /** Drain until the entry list is empty or the deadline passes. Never throws. */
   flushNow(deadlineMs: number): Promise<void>;
+  /**
+   * Drain inside the deadline and report the mirror outcome for one delete. A
+   * missing session reports `skipped`; a surviving entry reports `pending`.
+   */
+  flushDelete(machineId: string, deadlineMs: number): Promise<MirrorDeleteOutcome>;
 }
 
 export interface FleetSyncArgs {
@@ -196,6 +203,28 @@ export function createFleetSync(args: FleetSyncArgs): FleetSync {
     await queueDrain(deadline);
   }
 
+  /**
+   * Report the mirror outcome for one delete. Without a stored session nothing
+   * can reach the backend, so the mirror is skipped. Otherwise the drain runs
+   * and the outbox entry decides: gone means deleted, present means pending.
+   */
+  async function flushDelete(machineId: string, deadlineMs: number): Promise<MirrorDeleteOutcome> {
+    let hasSession: boolean;
+    try {
+      hasSession = await client.hasSession();
+    } catch {
+      // The delete is queued; the daemon retries, so report it as pending.
+      return { status: 'pending' };
+    }
+    if (!hasSession) {
+      return { status: 'skipped', reason: 'no stored CLI session for the backend' };
+    }
+    await flushNow(deadlineMs);
+    return (await readOutboxEntry(machineId, homeDir)) === null
+      ? { status: 'deleted' }
+      : { status: 'pending' };
+  }
+
   function clearTimers(): void {
     if (scanTimer !== null) clearInterval(scanTimer);
     if (heartbeatTimer !== null) clearInterval(heartbeatTimer);
@@ -230,5 +259,6 @@ export function createFleetSync(args: FleetSyncArgs): FleetSync {
     },
     stop,
     flushNow,
+    flushDelete,
   };
 }

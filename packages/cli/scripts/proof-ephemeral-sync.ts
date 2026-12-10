@@ -67,10 +67,10 @@ function must(result: Result, label: string): Result {
   return result;
 }
 
-function run(args: string[]): Result {
+function run(args: string[], env: NodeJS.ProcessEnv = cliEnv): Result {
   const result = spawnSync(nodeBinary, [entry, ...args], {
     encoding: 'utf8',
-    env: cliEnv,
+    env,
   });
   return {
     status: result.status,
@@ -329,6 +329,28 @@ async function main(): Promise<void> {
   await waitForNoRow(client, sessionId, localId);
   assert(!existsSync(outboxFile), 'the boot drain removed the outbox entry');
   console.log('✅ a delete with no daemon queued an entry that the next boot drained');
+
+  // ── Delete with the backend down reports a pending mirror ───────────────
+  const offlineId = createMachine();
+  await waitForRow(client, sessionId, offlineId);
+  must(run(['ephemeral', 'daemon', 'stop']), 'daemon stop before the backend-down delete');
+  const downEnv = { ...cliEnv, CHATROOM_CONVEX_URL: 'http://127.0.0.1:1' };
+  const downDelete = must(
+    run(['ephemeral', 'machine', 'delete', '--machine-id', offlineId], downEnv),
+    'backend-down machine delete'
+  );
+  assert(
+    downDelete.stdout.includes('Mirror: pending'),
+    `the backend-down delete reports a pending mirror\nstdout:\n${truncate(downDelete.stdout)}`
+  );
+  console.log('✅ a backend-down delete exits 0 and reports the mirror as pending');
+
+  // The row reached the backend before the backend-down delete; remove it with
+  // the reachable client so the final empty-fleet assertion holds.
+  await client.mutation(api.machines.deleteEphemeralMachine, {
+    sessionId: sessionId as never,
+    machineId: offlineId,
+  });
 
   must(run(['ephemeral', 'daemon', 'stop']), 'final daemon stop');
 

@@ -41,9 +41,14 @@ class FakeClient implements MachineSyncClient {
   deleteFailure: unknown = null;
   writeOutcome: 'written' | 'skipped' = 'written';
   deleteOutcome: 'deleted' | 'already_deleted' = 'deleted';
+  session = true;
   hang = false;
   /** Runs inside a slow write, so a test can enqueue a newer entry mid-flight. */
   duringWrite: (() => Promise<void>) | null = null;
+
+  async hasSession(): Promise<boolean> {
+    return this.session;
+  }
 
   async writeEphemeralMachine(
     input: { machineId: string } & OutboxPayload
@@ -315,6 +320,30 @@ describe('fleet mirror sync service', () => {
     expect(requeued?.attempts).toBe(1);
     expect(requeued?.nextAttemptAt).toBe(failed.nextAttemptAt);
     await sync.stop();
+  });
+
+  it('reports the delete mirror as skipped, pending or deleted', async () => {
+    const client = new FakeClient();
+    const clock = createClock();
+    const sync = service(client, clock);
+    await enqueueDelete('abc', URL, home);
+
+    client.session = false;
+    expect(await sync.flushDelete('abc', 1_000)).toEqual({
+      status: 'skipped',
+      reason: 'no stored CLI session for the backend',
+    });
+    expect(client.deletes).toEqual([]);
+
+    client.session = true;
+    client.deleteFailure = new Error('fetch failed');
+    expect(await sync.flushDelete('abc', 1_000)).toEqual({ status: 'pending' });
+    expect(await readOutboxEntry('abc', home)).toMatchObject({ kind: 'delete', attempts: 1 });
+
+    client.deleteFailure = null;
+    clock.advance(1_000);
+    expect(await sync.flushDelete('abc', 1_000)).toEqual({ status: 'deleted' });
+    expect(await listOutboxEntries(home)).toEqual([]);
   });
 
   it('enqueues one upsert per record on the heartbeat', async () => {

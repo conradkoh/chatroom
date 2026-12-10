@@ -252,6 +252,7 @@ describe('createMachine', () => {
           },
           enqueueDelete: async (machineId) => {
             deletes.push(machineId);
+            return { status: 'pending' };
           },
         },
       },
@@ -276,7 +277,7 @@ describe('createMachine', () => {
           enqueueUpsert: async () => {
             throw new Error('outbox unavailable');
           },
-          enqueueDelete: async () => undefined,
+          enqueueDelete: async () => ({ status: 'pending' as const }),
         },
       },
       { image: IMAGE, type: 'docker' }
