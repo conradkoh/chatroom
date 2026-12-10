@@ -23,7 +23,7 @@ import { DAEMON_LIVENESS_WRITE_INTERVAL_MS } from '../config/reliability';
 import { checkAccess, requireAccess } from '../modules/auth/accessCheck';
 import { getMachineOwner, requireMachineOwner } from './auth/cli/machineAccess';
 import {
-  resolveMachineActorForRegistration,
+  resolveMachineActor,
   requireHostCliSession,
   requireMachineActor,
 } from '../modules/auth/machine-credential';
@@ -38,6 +38,9 @@ import {
 } from '../src/domain/entities/harness/model-filter';
 import {
   ephemeralFleetStateValidator,
+  isValidFleetCreatedAt,
+  isValidFleetImage,
+  MAX_FLEET_IMAGE_LENGTH,
   normalizeMachineType,
   type EphemeralFleetState,
 } from '../src/domain/entities/machine';
@@ -60,6 +63,7 @@ import {
   writeEphemeralMirror,
 } from '../src/domain/usecase/machine/ephemeral-mirror';
 import { getAssignedTaskForAction as getAssignedTaskForActionForMachine } from '../src/domain/usecase/machine/get-assigned-task-for-action';
+import { latestMachineDeletion } from '../src/domain/usecase/machine/latest-deletion';
 import {
   getMachineAvailableModels,
   upsertMachineAvailableModels,
@@ -221,13 +225,73 @@ async function upsertMachineCapabilities(
 // MACHINE REGISTRATION
 // ============================================================================
 
-/** Registers or updates a machine record for the current user. */
 // Harness version validator
 const harnessVersionValidator = v.object({
   version: v.string(),
   major: v.number(),
 });
 
+/** Fleet fields a credential registration stores on `chatroom_machines`. */
+type FleetRegistrationFields = Partial<
+  Pick<Doc<'chatroom_machines'>, 'type' | 'fleetImage' | 'fleetCreatedAt'>
+>;
+
+/**
+ * Validate the fleet fields before any database read. A session that sends one is
+ * a caller bug, so refuse it instead of dropping it. The bounds match the mirror
+ * write, so two writers cannot accept different values.
+ */
+function assertFleetRegistrationArgs(
+  args: { fleetImage?: string; fleetCreatedAt?: number },
+  isCredential: boolean,
+  now: number
+): void {
+  if (!isCredential) {
+    if (args.fleetImage !== undefined || args.fleetCreatedAt !== undefined) {
+      throw new ConvexError({
+        code: BACKEND_ERROR_CODES.VALIDATION_ERROR,
+        message: 'fleetImage and fleetCreatedAt require a machine credential',
+      });
+    }
+    return;
+  }
+  if (args.fleetImage !== undefined && !isValidFleetImage(args.fleetImage)) {
+    throw new ConvexError({
+      code: BACKEND_ERROR_CODES.VALIDATION_ERROR,
+      message: `fleetImage must be between 1 and ${MAX_FLEET_IMAGE_LENGTH} characters`,
+    });
+  }
+  if (args.fleetCreatedAt !== undefined && !isValidFleetCreatedAt(args.fleetCreatedAt, now)) {
+    throw new ConvexError({
+      code: BACKEND_ERROR_CODES.VALIDATION_ERROR,
+      message: 'fleetCreatedAt must be a positive epoch time in milliseconds, not in the future',
+    });
+  }
+}
+
+/**
+ * The machine-kind and fleet columns a registration writes. A session writes none
+ * of them, so a registered row keeps its type and never gains fleet data.
+ */
+function fleetRegistrationFields(
+  args: { fleetImage?: string; fleetCreatedAt?: number },
+  isCredential: boolean
+): FleetRegistrationFields {
+  if (!isCredential) return {};
+  return {
+    type: 'ephemeral',
+    ...(args.fleetImage !== undefined ? { fleetImage: args.fleetImage } : {}),
+    ...(args.fleetCreatedAt !== undefined ? { fleetCreatedAt: args.fleetCreatedAt } : {}),
+  };
+}
+
+/**
+ * Registers or updates a machine record for the current user.
+ *
+ * A machine credential registers an ephemeral row (`type: 'ephemeral'`) and may
+ * send the fleet fields. An ordinary session registers a stable row and may not
+ * send them. Repeating a registration patches the same row.
+ */
 export const register = mutation({
   args: {
     ...SessionIdArg,
@@ -243,7 +307,7 @@ export const register = mutation({
     fleetCreatedAt: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const actor = await resolveMachineActorForRegistration(ctx, args.sessionId, args.machineId);
+    const actor = await resolveMachineActor(ctx, args.sessionId, args.machineId);
     if (!actor) {
       if (isMachineCredentialToken(args.sessionId)) {
         throw new ConvexError({
@@ -256,6 +320,8 @@ export const register = mutation({
     const userId = actor.userId;
     const isCredential = actor.kind === 'credential';
     const now = Date.now();
+    assertFleetRegistrationArgs(args, isCredential, now);
+    const fleetFields = fleetRegistrationFields(args, isCredential);
 
     // Check if machine already exists
     const existing = await ctx.db
@@ -301,11 +367,7 @@ export const register = mutation({
       await ctx.db.patch('chatroom_machines', existing._id, {
         hostname: args.hostname,
         os: args.os,
-        ...(isCredential ? { type: 'ephemeral' as const } : {}),
-        ...(isCredential && args.fleetImage !== undefined ? { fleetImage: args.fleetImage } : {}),
-        ...(isCredential && args.fleetCreatedAt !== undefined
-          ? { fleetCreatedAt: args.fleetCreatedAt }
-          : {}),
+        ...fleetFields,
       });
       await upsertMachineCapabilities(ctx, args.machineId, {
         lastSeenAt: now,
@@ -319,11 +381,7 @@ export const register = mutation({
 
     // Create new machine registration. Capabilities are stored separately so
     // listMachines remains a lightweight stable-identity query.
-    const pendingDeletion = await ctx.db
-      .query('chatroom_machineDeletions')
-      .withIndex('by_machineId', (q) => q.eq('machineId', args.machineId))
-      .order('desc')
-      .first();
+    const pendingDeletion = await latestMachineDeletion(ctx, args.machineId);
     if (pendingDeletion?.status === 'purging') {
       throw new ConvexError({
         code: BACKEND_ERROR_CODES.MACHINE_DELETION_IN_PROGRESS,
@@ -337,13 +395,7 @@ export const register = mutation({
       hostname: args.hostname,
       os: args.os,
       registeredAt: now,
-      ...(isCredential
-        ? {
-            type: 'ephemeral' as const,
-            ...(args.fleetImage !== undefined ? { fleetImage: args.fleetImage } : {}),
-            ...(args.fleetCreatedAt !== undefined ? { fleetCreatedAt: args.fleetCreatedAt } : {}),
-          }
-        : {}),
+      ...fleetFields,
     });
     await upsertMachineCapabilities(ctx, args.machineId, {
       lastSeenAt: now,
@@ -493,8 +545,9 @@ export const refreshCapabilities = mutation({
     // An ordinary session keeps the legacy ownership errors below; a machine
     // credential is verified against its own machine row here.
     const session = await getSession(ctx, args.sessionId);
-    const actor = session ?? (await requireMachineActor(ctx, args.sessionId, args.machineId));
-    const userId = actor.userId;
+    const userId = session
+      ? session.userId
+      : (await requireMachineActor(ctx, args.sessionId, args.machineId)).userId;
 
     const existing = await ctx.db
       .query('chatroom_machines')
@@ -858,8 +911,9 @@ type UserMachineProjection =
  * Narrow registration list for machines owned by the current user.
  * Cold read only: chatroom_machines metadata — no daemon-fed tables
  * (capabilities/status) so the subscription only invalidates on register/rename.
- * Ephemeral rows also carry the fleet projection; a host sync touches that row on
- * its sync beat, which is the only extra invalidation.
+ * Ephemeral rows also carry the fleet projection. An ephemeral row is written by
+ * its own daemon at registration, and status and last seen come from the separate
+ * projection queries.
  */
 export const getUserMachines = query({
   args: {

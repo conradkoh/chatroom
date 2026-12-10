@@ -13,6 +13,8 @@
  *   SHA-256 hex digest is stored; the raw value is returned once and never again.
  * - At most one active credential exists per `machineId`. A mint revokes the
  *   earlier active row first, so a retried create leaves one usable token.
+ * - A mint refuses a machine id that another user owns, so it cannot revoke that
+ *   owner's live credential (cross-tenant denial of service).
  * - Revocation is a patch (`revokedAt`, `revokedReason`), never a delete, so a
  *   repeat revoke is idempotent and the reason is auditable. The machine purge
  *   removes the rows later through `MACHINE_SCOPED_TABLES`.
@@ -96,6 +98,13 @@ function invalidMachineId(): ConvexError<{ code: string; message: string }> {
   });
 }
 
+function notAuthorizedForMachine(): ConvexError<{ code: string; message: string }> {
+  return new ConvexError({
+    code: BACKEND_ERROR_CODES.NOT_AUTHORIZED_MACHINE,
+    message: 'Not authorized for this machine',
+  });
+}
+
 function assertMachineId(machineId: string): void {
   if (!isValidMachineId(machineId)) {
     throw invalidMachineId();
@@ -173,12 +182,30 @@ async function revokeRows(
 }
 
 /**
+ * Refuse a machine id that already belongs to another user. Without this guard a
+ * caller could mint for a guessed id and the mint's supersede step would revoke
+ * the owner's live credential, which is a cross-tenant denial of service.
+ */
+async function assertMachineIdUnclaimed(
+  ctx: MutationCtx,
+  machineId: string,
+  userId: Id<'users'>
+): Promise<void> {
+  const machine = await ctx.db
+    .query('chatroom_machines')
+    .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
+    .first();
+  if (machine && machine.userId !== userId) throw notAuthorizedForMachine();
+}
+
+/**
  * Mint one credential for a machine. The caller has already proved an active
  * host CLI session and passes its row id.
  *
  * Refuses while a `purging` tombstone exists, so a retried create can never
- * resurrect a deleted machine. Revokes the machine's earlier active credential
- * first, so an interrupted create leaves exactly one usable token.
+ * resurrect a deleted machine. Refuses a machine id that another user owns, so a
+ * mint cannot revoke that owner's credential. Revokes the machine's earlier active
+ * credential first, so an interrupted create leaves exactly one usable token.
  */
 export async function mintMachineCredential(
   ctx: MutationCtx,
@@ -194,6 +221,7 @@ export async function mintMachineCredential(
     });
   }
 
+  await assertMachineIdUnclaimed(ctx, input.machineId, input.userId);
   await revokeMachineCredentials(ctx, input.machineId, 'superseded');
 
   const credential = generateMachineCredential();

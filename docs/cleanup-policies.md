@@ -150,6 +150,10 @@ an ephemeral machine registered by its in-machine daemon. The capability scan is
 therefore the only 90-day machine scan; the slice 2 `by_type_fleetSyncedAt`
 ephemeral scan and its index are gone.
 
+One transitional exception: a row written by the slice 2 host mirror
+(`writeEphemeralMachine`) writes no capability row, so this scan cannot see it.
+Such a row stays until the host deletes it or the CLI retires the mirror write.
+
 ## Source Files
 
 - `services/backend/convex/machineCommandCleanup.ts` — Machine command inbox cleanup and lease recovery

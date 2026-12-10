@@ -7,8 +7,9 @@
  * documents, messages, workspace files and deletion. This helper is imported by
  * the six allowlisted machine endpoints only.
  *
- * - `resolveMachineActorForRegistration` — no machine-row check; `machines.register`
- *   creates or patches the row and runs its own ownership and type guards.
+ * - `resolveMachineActor` — no machine-row check; returns `null` for an unknown
+ *   session. `machines.register` uses it because it creates or patches the row and
+ *   runs its own ownership and type guards.
  * - `requireMachineActor` — credential or session, plus the machine row proves the
  *   actor owns the requested id. Use for status, heartbeat and capability writes.
  *
@@ -74,7 +75,7 @@ export async function requireHostCliSession(
  * Resolve a credential or a session for `machineId`, without checking the machine
  * row. A credential that targets another machine id is refused.
  */
-export async function resolveMachineActorForRegistration(
+export async function resolveMachineActor(
   ctx: QueryCtx | MutationCtx,
   sessionId: string,
   machineId: string
@@ -124,7 +125,7 @@ export async function requireMachineActor(
   sessionId: string,
   machineId: string
 ): Promise<MachineActor> {
-  const actor = await resolveMachineActorForRegistration(ctx, sessionId, machineId);
+  const actor = await resolveMachineActor(ctx, sessionId, machineId);
   if (!actor) throw notAuthenticated();
 
   if (actor.kind === 'credential') await assertCredentialOwnsMachineRow(ctx, actor);

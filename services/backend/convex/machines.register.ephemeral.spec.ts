@@ -194,10 +194,12 @@ describe('machines.register with a machine credential', () => {
     const { userId: ownerId } = await createTestSession('reg-owner');
     const { userId: otherId } = await createTestSession('reg-other');
     const machineId = 'reg-other-users-machine';
-    await registerAsSession('reg-owner' as SessionId, machineId, 'owner-host');
 
+    // Mint first: the mint refuses an id another user already owns, so the row
+    // must appear after the mint to exercise the register guard.
     const { cliSessionId } = await createCliSessionFor(otherId, 'reg-other');
     const { credential } = await mintCredential(cliSessionId, machineId);
+    await registerAsSession('reg-owner' as SessionId, machineId, 'owner-host');
 
     await expect(registerWithCredential(credential, machineId)).rejects.toMatchObject({
       data: { code: 'NOT_AUTHORIZED_MACHINE' },
@@ -231,6 +233,47 @@ describe('machines.register with a machine credential', () => {
     await expect(registerWithCredential(credential, machineId)).rejects.toMatchObject({
       data: { code: 'MACHINE_DELETION_IN_PROGRESS' },
     });
+    expect(await machineRow(machineId)).toBeNull();
+  });
+
+  test('refuses fleet fields from a session and writes nothing', async () => {
+    const { sessionId } = await createTestSession('reg-fleet-session');
+    const machineId = 'reg-fleet-session-machine';
+
+    await expect(
+      t.mutation(api.machines.register, {
+        sessionId,
+        machineId,
+        hostname: 'host-a',
+        os: 'linux',
+        availableHarnesses: ['opencode-sdk'],
+        fleetImage: FLEET_IMAGE,
+      })
+    ).rejects.toMatchObject({ data: { code: 'VALIDATION_ERROR' } });
+    expect(await machineRow(machineId)).toBeNull();
+  });
+
+  test('refuses an oversized fleet image from a credential', async () => {
+    const { userId } = await createTestSession('reg-fleet-image');
+    const { cliSessionId } = await createCliSessionFor(userId, 'reg-fleet-image');
+    const machineId = 'reg-fleet-image-machine';
+    const { credential } = await mintCredential(cliSessionId, machineId);
+
+    await expect(
+      registerWithCredential(credential, machineId, { fleetImage: 'i'.repeat(513) })
+    ).rejects.toMatchObject({ data: { code: 'VALIDATION_ERROR' } });
+    expect(await machineRow(machineId)).toBeNull();
+  });
+
+  test('refuses a fleet creation time more than five minutes ahead', async () => {
+    const { userId } = await createTestSession('reg-fleet-clock');
+    const { cliSessionId } = await createCliSessionFor(userId, 'reg-fleet-clock');
+    const machineId = 'reg-fleet-clock-machine';
+    const { credential } = await mintCredential(cliSessionId, machineId);
+
+    await expect(
+      registerWithCredential(credential, machineId, { fleetCreatedAt: now() + 6 * 60_000 })
+    ).rejects.toMatchObject({ data: { code: 'VALIDATION_ERROR' } });
     expect(await machineRow(machineId)).toBeNull();
   });
 });

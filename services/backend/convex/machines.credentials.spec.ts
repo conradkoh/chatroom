@@ -111,6 +111,43 @@ describe('machines.createMachineCredential', () => {
     });
     expect(await credentialRowsFor(machineId)).toEqual([]);
   });
+
+  test('refuses a machineId longer than 128 characters', async () => {
+    const { userId } = await createTestSession('cred-mint-long-id');
+    const { cliSessionId } = await createCliSessionFor(userId, 'long-id');
+    const machineId = 'm'.repeat(129);
+
+    await expect(mintCredential(cliSessionId, machineId)).rejects.toMatchObject({
+      data: { code: 'VALIDATION_ERROR' },
+    });
+    expect(await credentialRowsFor(machineId)).toEqual([]);
+  });
+
+  test("refuses another user's machineId and leaves its credential active", async () => {
+    const { userId: ownerId } = await createTestSession('cred-mint-owner');
+    const { userId: otherId } = await createTestSession('cred-mint-other');
+    const machineId = 'cred-mint-owned-machine';
+    const owner = await createCliSessionFor(ownerId, 'mint-owner');
+    const other = await createCliSessionFor(otherId, 'mint-other');
+
+    const { credential } = await mintCredential(owner.cliSessionId, machineId);
+    await registerWithCredential(credential, machineId);
+
+    await expect(mintCredential(other.cliSessionId, machineId)).rejects.toMatchObject({
+      data: { code: 'NOT_AUTHORIZED_MACHINE' },
+    });
+
+    // A failed mint must not supersede the owner's live credential.
+    const rows = await credentialRowsFor(machineId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.revokedAt).toBeUndefined();
+    await expect(
+      t.mutation(api.machines.markDaemonOnline, {
+        sessionId: credential as SessionId,
+        machineId,
+      })
+    ).resolves.toEqual({ success: true });
+  });
 });
 
 describe('machine credential scope', () => {
@@ -239,6 +276,33 @@ describe('machine credential scope', () => {
     await expect(
       t.mutation(api.machines.deleteMachine, { sessionId, machineId })
     ).rejects.toMatchObject({ data: { code: 'NOT_AUTHENTICATED' } });
+  });
+
+  test('refuses a credential whose machine row belongs to another user', async () => {
+    const { sessionId: webSessionId, machineId, credential } = await mintedMachine('cred-swap');
+    const { userId: otherId } = await createTestSession('cred-swap-other');
+    await registerWithCredential(credential, machineId);
+
+    // Move the row to another owner: a stale credential then points at a machine it
+    // no longer owns, so it must not authorize a write.
+    await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query('chatroom_machines')
+        .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
+        .first();
+      if (!row) throw new Error('machine row missing');
+      await ctx.db.patch('chatroom_machines', row._id, { userId: otherId });
+    });
+
+    await expect(
+      t.mutation(api.machines.markDaemonOnline, {
+        sessionId: credential as SessionId,
+        machineId,
+      })
+    ).rejects.toMatchObject({ data: { code: 'NOT_AUTHORIZED_MACHINE' } });
+
+    const { machines } = await t.query(api.machines.getUserMachines, { sessionId: webSessionId });
+    expect(machines.map((machine) => machine.machineId)).not.toContain(machineId);
   });
 
   test('a delete revokes the credential in the same transaction', async () => {

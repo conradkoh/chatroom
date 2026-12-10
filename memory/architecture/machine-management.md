@@ -33,6 +33,8 @@ status: stable
   (`services/backend/src/domain/usecase/machine/machine-credential.ts`). The raw
   token (`crm_` + 43 base64url characters) is returned once; only its SHA-256 hex is
   stored. A second mint revokes the first, so one active credential exists per id.
+  A mint for a machine id that another user owns is refused, so a caller cannot
+  revoke that owner's live credential.
 - A credential never resolves on the shared `sessionId → userId` bundle. Only
   `modules/auth/machine-credential.ts` resolves it, and only six endpoints accept it:
   `register`, `markDaemonOnline`, `markDaemonOffline`, `daemonHeartbeat`,
@@ -61,7 +63,9 @@ status: stable
   `getMachineUsage` still omit them.
 - The 90-day cleanup has one scan: the capability `lastSeenAt` index. Register
   writes a capability row for ephemeral rows too, so the slice 2
-  `by_type_fleetSyncedAt` scan and index are gone.
+  `by_type_fleetSyncedAt` scan and index are gone. A transitional row written by
+  `writeEphemeralMachine` writes no capability row, so that scan cannot see it; it
+  stays until the host deletes it or the CLI retires the mirror write.
 
 ## Machine backup requests
 
