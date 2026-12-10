@@ -37,7 +37,11 @@ export interface StartMachineDeletionInput {
   userId: Id<'users'>;
   /** Work done in the calling transaction: MACHINE_PURGE_BUDGET for users, 0 for system. */
   inlineBudget: number;
-  /** Users may only delete offline machines; the 90-day cleanup runs with false. */
+  /**
+   * `true` refuses a machine whose status reads online. The user-facing delete
+   * uses `true`; the 90-day cleanup and the host ephemeral delete (the host has
+   * already stopped the container) use `false`.
+   */
   requireOffline: boolean;
 }
 

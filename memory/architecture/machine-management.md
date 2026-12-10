@@ -13,7 +13,7 @@ status: stable
 - One use case, `startMachineDeletion` (`services/backend/src/domain/usecase/machine/delete-machine.ts`), serves both callers:
   - user: `machines.deleteMachine` (`services/backend/convex/machines.ts`), offline-only (`requireOffline: true`), first purge slice inline with `MACHINE_PURGE_BUDGET`;
   - system: `chatroomCleanup.cleanupMachines` (90 days since `lastSeenAt`), `requireOffline: false`, `inlineBudget: 0`.
-- Tombstone-first: in one transaction the use case runs the guards (ownership always; offline proof for user-initiated deletes). It inserts a `chatroom_machineDeletions` row (`status: 'purging'`) and deletes the `chatroom_machines` row. With `inlineBudget: 0` the purge is only scheduled. Every machine credential for the id is revoked in the same transaction, so a delete never leaves a working token.
+- Tombstone-first: in one transaction the use case runs the guards (ownership always; offline proof for a session-initiated delete, never for the 90-day cleanup or the host ephemeral delete, which has already stopped the container). It inserts a `chatroom_machineDeletions` row (`status: 'purging'`) and deletes the `chatroom_machines` row. With `inlineBudget: 0` the purge is only scheduled. Every machine credential for the id is revoked in the same transaction, so a delete never leaves a working token.
 - Deleting the machine row revokes daemon authority: every daemon mutation authorizes through `requireMachineOwner` → `checkAccess`, whose `getMachineByMachineId` dependency reads `chatroom_machines` (`services/backend/modules/auth/accessCheck.ts`). The six credential-aware endpoints resolve the credential instead, and the credential is revoked in the same transaction.
 - `machines.register` only creates a machine when no `purging` tombstone exists for that `machineId`; otherwise it throws `MACHINE_DELETION_IN_PROGRESS`. Repeating a delete after completion returns `already_deleted`.
 - A daemon that is still running but was marked offline by a stale heartbeat can re-register as a new machine after a purge completes. So a "deleted" machine can reappear until the daemon is stopped.
@@ -54,12 +54,15 @@ status: stable
 - Revocation is a patch (`revokedAt`, `revokedReason`), never a delete, so a repeat
   revoke is idempotent and auditable. `revokeMachineAuthority` revokes every
   credential for the machine inside the delete transaction, and
-  `cliAuth.revokeSession` cascades to every credential the session minted. The
-  machine purge removes the rows later through `MACHINE_SCOPED_TABLES`.
+  `cliAuth.revokeSession` and `chatroomCleanup.cleanupCliSessions` both cascade to
+  every credential their session minted. The machine purge removes the rows later
+  through `MACHINE_SCOPED_TABLES`.
 - The mirror patch omits `alias`. A rename stays backend-owned and survives the
   next sync.
 - Deletion reuses `startMachineDeletion` with a user tombstone and the purge
-  budget. A `purging` tombstone blocks a mirror write and a mint.
+  budget. The host path does not require an offline status, because the host is the
+  deletion authority and has already stopped the container. A `purging` tombstone
+  blocks a mirror write and a mint.
 - `getUserMachines` returns a discriminated `type` and, for an ephemeral row, a
   `fleet` projection. `listMachineConnectivity` and `listMachineLastSeen` include
   ephemeral rows, so the card reads real status and last seen; `listMachines` and

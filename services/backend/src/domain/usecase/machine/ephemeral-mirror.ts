@@ -202,8 +202,11 @@ export async function writeEphemeralMirror(
 
 /**
  * Delete one ephemeral machine through the shared tombstone-first path. The caller
- * has already authenticated the session and the host is the deletion authority, so
- * `requireOffline: true` is safe: a missing status counts as offline.
+ * has already authenticated the session and the host is the deletion authority: it
+ * already stopped the container, so this path does not require an offline status
+ * (`requireOffline: false`). With a real in-machine daemon the row can still read
+ * online, because the host deletes before the daemon's status flips. A missing
+ * status also counts as offline.
  *
  * A row that is already gone still revokes its credentials, so a repeat delete
  * cannot leave a working token behind.
@@ -231,7 +234,7 @@ export async function deleteEphemeralMirror(
     userId: input.userId,
     initiatedBy: 'user',
     inlineBudget: MACHINE_PURGE_BUDGET,
-    requireOffline: true,
+    requireOffline: false,
   });
 
   return result.status === 'deleted' ? { status: 'deleted' } : { status: 'already_deleted' };

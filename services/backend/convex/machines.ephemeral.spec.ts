@@ -12,6 +12,12 @@ import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { MACHINE_SCOPED_TABLES } from '../src/domain/usecase/machine/machine-scoped-tables';
 import { t } from '../test.setup';
+import {
+  createCliSessionFor,
+  credentialRowsFor,
+  mintCredential,
+  registerWithCredential,
+} from '../tests/helpers/machine-credentials';
 
 const NINETY_ONE_DAYS_MS = 91 * 24 * 60 * 60 * 1000;
 const FLEET_IMAGE = 'chatroom-ephemeral:1.166.0';
@@ -350,6 +356,45 @@ describe('machines.deleteEphemeralMachine', () => {
     expect(tombstone).not.toBeNull();
     expect(tombstone!.initiatedBy).toBe('user');
     expect(tombstone!.status).toBe('completed');
+  });
+
+  test('deletes a machine whose status reads online and revokes its credential', async () => {
+    const { sessionId } = await createTestSession('ephemeral-delete-online');
+    const machineId = 'ephemeral-delete-online';
+    await writeEphemeral(sessionId, machineId);
+
+    const userId = await userIdFor(sessionId);
+    const { cliSessionId } = await createCliSessionFor(userId, 'ephemeral-delete-online');
+    const { credential } = await mintCredential(cliSessionId, machineId);
+
+    // A real in-machine daemon leaves the row online. The host already stopped the
+    // container when it calls this path, so the status must not block the delete.
+    await t.run((ctx) =>
+      ctx.db.insert('chatroom_machineStatus', {
+        machineId,
+        status: 'online',
+        lastTransitionAt: Date.now(),
+      })
+    );
+
+    const result = await t.mutation(api.machines.deleteEphemeralMachine, { sessionId, machineId });
+    expect(result).toEqual({ status: 'deleted' });
+    expect(await machineRow(machineId)).toBeNull();
+
+    const tombstone = await latestTombstone(machineId);
+    expect(tombstone).not.toBeNull();
+    expect(tombstone!.initiatedBy).toBe('user');
+
+    // The inline purge may already remove the credential row; either way no active
+    // credential survives the delete transaction.
+    const active = (await credentialRowsFor(machineId)).filter(
+      (row) => row.revokedAt === undefined
+    );
+    expect(active).toEqual([]);
+
+    await expect(registerWithCredential(credential, machineId)).rejects.toMatchObject({
+      data: { code: 'NOT_AUTHENTICATED' },
+    });
   });
 
   test('returns already_deleted for a repeat or an absent row', async () => {
