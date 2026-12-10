@@ -23,7 +23,7 @@ describe('fleet dispatch', () => {
     await rm(home, { recursive: true, force: true });
   });
 
-  it('answers status with the process pid and the recorded container count', async () => {
+  it('answers status with the process pid and the recorded machine count', async () => {
     const response = await dispatch(
       { runtime: new FakeContainerRuntime(), homeDir: home },
       { v: 1, id: 'r-1', op: 'status', args: {} }
@@ -38,7 +38,7 @@ describe('fleet dispatch', () => {
         pid: process.pid,
         channel: socketPath(home),
         stateDir: fleetDir(home),
-        containers: 0,
+        machines: 0,
       },
     });
   });
@@ -56,22 +56,24 @@ describe('fleet dispatch', () => {
     expect(view.image).toBe(fleetImageRef(getVersion()));
     expect(view.state).toBe('running');
     expect(runtime.createInputs[0]?.image).toBe(fleetImageRef(getVersion()));
-    expect((await readFleetState(home)).state.containers[view.id]?.recordedState).toBe('running');
+    expect((await readFleetState(home)).state.machines[view.runtimeId]?.recordedState).toBe(
+      'running'
+    );
   });
 
-  it('answers ping for an unknown container with one cause and one hint', async () => {
+  it('answers ping for an unknown machine with one cause and one hint', async () => {
     const response = await dispatch(
       { runtime: new FakeContainerRuntime(), homeDir: home },
-      { v: 1, id: 'r-3', op: 'ping', args: { containerId: 'missing' } }
+      { v: 1, id: 'r-3', op: 'ping', args: { machineId: 'missing' } }
     );
 
     expect(response.ok).toBe(false);
     if (response.ok) return;
-    expect(response.error.cause).toBe('unknown-container');
-    expect(response.error.hint).toContain('container list');
+    expect(response.error.cause).toBe('unknown-machine');
+    expect(response.error.hint).toContain('machine list');
   });
 
-  it('stops every container and asks the server to close on shutdown', async () => {
+  it('stops every machine and asks the server to close on shutdown', async () => {
     const runtime = new FakeContainerRuntime();
     runtime.seed({
       id: 'a',
@@ -89,7 +91,7 @@ describe('fleet dispatch', () => {
 
     expect(response).toEqual({ v: 1, id: 'r-4', ok: true, result: { stopped: 1 } });
     expect(requestShutdown).toHaveBeenCalledOnce();
-    expect(runtime.containers.get('a')?.status).toBe('exited');
+    expect(runtime.machines.get('a')?.status).toBe('exited');
   });
 
   it('maps an unexpected error to docker-api-error', async () => {
@@ -100,7 +102,7 @@ describe('fleet dispatch', () => {
 
     const response = await dispatch(
       { runtime, homeDir: home },
-      { v: 1, id: 'r-5', op: 'ping', args: { containerId: 'a' } }
+      { v: 1, id: 'r-5', op: 'ping', args: { machineId: 'a' } }
     );
 
     expect(response.ok).toBe(false);

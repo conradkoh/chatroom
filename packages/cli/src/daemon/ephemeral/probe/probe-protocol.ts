@@ -1,9 +1,9 @@
 /**
- * In-container probe response.
+ * Probe response from inside a machine.
  *
  * The probe prints one JSON line. The daemon reads the last non-empty line so
  * a shell banner or a warning printed before the response cannot break the
- * handshake. This module is shared by the container command and the daemon.
+ * handshake. This module is shared by the probe command and the daemon.
  *
  * The response crosses a container boundary, so it is external input: the
  * schema parses it once and the TypeScript type is derived from the schema.

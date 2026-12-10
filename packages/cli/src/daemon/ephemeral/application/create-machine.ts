@@ -1,5 +1,5 @@
 /**
- * Create one fleet container.
+ * Create one ephemeral machine.
  *
  * Order is the security contract:
  *
@@ -9,10 +9,10 @@
  * 3. The credential file is minted at the exact mount source. Docker would
  *    create a *directory* at a missing source on start, so `start` is allowed
  *    only after the path is a regular file.
- * 4. The daemon polls one probe until the in-container CLI answers with the
+ * 4. The daemon polls one probe until the chatroom CLI in the machine answers with the
  *    matching credential.
  *
- * A failure after create stops and removes the container and revokes the
+ * A failure after create stops and removes the Docker container and revokes the
  * credential, so a failed create leaves no trace.
  */
 
@@ -37,7 +37,7 @@ import { ensureFleetId, updateFleetState } from '../state/state-store.js';
 const DEFAULT_HANDSHAKE_TIMEOUT_MS = 15_000;
 const DEFAULT_POLL_INTERVAL_MS = 250;
 
-export interface CreateContainerOptions {
+export interface CreateMachineOptions {
   handshakeTimeoutMs?: number;
   pollIntervalMs?: number;
   sleep?: (ms: number) => Promise<void>;
@@ -51,14 +51,14 @@ async function assertRegularFile(path: string): Promise<void> {
   } catch {
     throw new FleetCauseError(
       'state-unreadable',
-      'The credential file is missing before container start.',
+      'The credential file is missing before the machine starts.',
       ['Retry the create. If it fails again, check the fleet directory.']
     );
   }
   if (!stat.isFile()) {
     throw new FleetCauseError(
       'state-unreadable',
-      'The credential path is not a regular file before container start.',
+      'The credential path is not a regular file before the machine starts.',
       ['Remove the path and retry the create.']
     );
   }
@@ -66,17 +66,17 @@ async function assertRegularFile(path: string): Promise<void> {
 
 async function rollback(
   runtime: ContainerRuntime,
-  containerId: string,
+  machineId: string,
   credentialId: string,
   homeDir: string | undefined
 ): Promise<void> {
   try {
-    await runtime.stop(containerId);
+    await runtime.stop(machineId);
   } catch {
-    // The container may never have started.
+    // The Docker container may never have started.
   }
   try {
-    await runtime.remove(containerId);
+    await runtime.remove(machineId);
   } catch {
     // Best effort: the original failure is the cause the caller reports.
   }
@@ -90,22 +90,22 @@ async function rollback(
 // fallow-ignore-next-line complexity
 async function waitForHandshake(
   runtime: ContainerRuntime,
-  containerId: string,
+  machineId: string,
   credential: string,
   warnings: string[],
-  options: Required<CreateContainerOptions>
+  options: Required<CreateMachineOptions>
 ): Promise<void> {
   const deadline = options.now() + options.handshakeTimeoutMs;
 
   for (;;) {
     try {
-      const { stdout } = await runtime.execProbe(containerId);
+      const { stdout } = await runtime.execProbe(machineId);
       const response = parseProbeResponse(stdout);
       if (response.error !== undefined) {
         throw new FleetCauseError(
           'rejected-handshake',
-          `The in-container probe reported: ${response.error}`,
-          ['Delete the container and create a new one.']
+          `The probe in the machine reported: ${response.error}`,
+          ['Delete the machine and create a new one.']
         );
       }
       if (response.pong === true && credentialsEqual(response.credential, credential)) {
@@ -114,8 +114,8 @@ async function waitForHandshake(
       if (response.credential !== undefined && !credentialsEqual(response.credential, credential)) {
         throw new FleetCauseError(
           'rejected-handshake',
-          'The container answered with a different credential.',
-          ['Delete the container and create a new one.']
+          'The ephemeral machine answered with a different credential.',
+          ['Delete the machine and create a new one.']
         );
       }
     } catch (error) {
@@ -126,22 +126,22 @@ async function waitForHandshake(
     if (options.now() >= deadline) {
       throw new FleetCauseError(
         'handshake-timeout',
-        'The chatroom CLI in the container did not answer in time.',
-        ['Run: chatroom ephemeral container ping --container-id=<id>', 'Check the fleet log.']
+        'The chatroom CLI in the machine did not answer in time.',
+        ['Run: chatroom ephemeral machine ping --machine-id=<id>', 'Check the fleet log.']
       );
     }
     await options.sleep(options.pollIntervalMs);
   }
 }
 
-/** Create one container and return its view after a successful handshake. */
+/** Create one ephemeral machine and return its view after a successful handshake. */
 // fallow-ignore-next-line complexity
-export async function createContainer(
+export async function createMachine(
   deps: DaemonDeps,
   input: { image: string; type: 'docker' },
-  overrides: CreateContainerOptions = {}
+  overrides: CreateMachineOptions = {}
 ): Promise<CreateView> {
-  const options: Required<CreateContainerOptions> = {
+  const options: Required<CreateMachineOptions> = {
     handshakeTimeoutMs: overrides.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS,
     pollIntervalMs: overrides.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS,
     sleep: overrides.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
@@ -186,7 +186,7 @@ export async function createContainer(
     let credential: string;
     try {
       // The value is written between create and start. Docker only needed the
-      // path to exist; the container must never start without the value.
+      // path to exist; the machine must never start without the value.
       credential = await writePreparedCredential(credentialId, deps.homeDir);
       await assertRegularFile(hostPath);
     } catch (error) {
@@ -207,7 +207,7 @@ export async function createContainer(
 
   try {
     await updateFleetState((state) => {
-      state.containers[id] = {
+      state.machines[id] = {
         id,
         type: 'docker',
         image: input.image,
@@ -220,7 +220,7 @@ export async function createContainer(
     }, deps.homeDir);
   } catch (error) {
     // The record write is part of create. If it fails, R2 still requires that
-    // no half-created container or credential survives.
+    // no half-created Docker container or credential survives.
     await rollback(deps.runtime, id, credentialId, deps.homeDir);
     if (error instanceof FleetCauseError) throw error;
     throw new FleetCauseError(
@@ -231,8 +231,8 @@ export async function createContainer(
   }
 
   return {
-    id,
-    shortId: shortIdOf(id),
+    machineId: shortIdOf(id),
+    runtimeId: id,
     type: 'docker',
     state: 'running',
     image: input.image,

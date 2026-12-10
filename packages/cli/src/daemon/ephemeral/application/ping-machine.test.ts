@@ -6,13 +6,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { prepareCredentialPath, writePreparedCredential } from '../credentials/credential-store.js';
 import { credentialPath } from '../paths.js';
-import { pingContainer } from './ping-container.js';
+import { pingMachine } from './ping-machine.js';
 import { FakeContainerRuntime } from '../runtime/fake-container-runtime.js';
 import { updateFleetState } from '../state/state-store.js';
 
 const IMAGE = 'chatroom-ephemeral:1.0.0';
 
-function container(id: string, status: 'running' | 'exited', credentialHostPath?: string) {
+function runtimeMachine(id: string, status: 'running' | 'exited', credentialHostPath?: string) {
   return {
     id,
     image: IMAGE,
@@ -23,7 +23,7 @@ function container(id: string, status: 'running' | 'exited', credentialHostPath?
   };
 }
 
-describe('pingContainer', () => {
+describe('pingMachine', () => {
   let home: string;
 
   beforeEach(async () => {
@@ -34,11 +34,11 @@ describe('pingContainer', () => {
     await rm(home, { recursive: true, force: true });
   });
 
-  it('returns the in-container version and the round trip', async () => {
+  it('returns the in-machine version and the round trip', async () => {
     await prepareCredentialPath('cred-a', home);
     const credential = await writePreparedCredential('cred-a', home);
     await updateFleetState((state) => {
-      state.containers['a'] = {
+      state.machines['a'] = {
         id: 'a',
         type: 'docker',
         image: IMAGE,
@@ -56,10 +56,10 @@ describe('pingContainer', () => {
         stderr: '',
       }),
     });
-    runtime.seed(container('a', 'running'));
+    runtime.seed(runtimeMachine('a', 'running'));
 
     let tick = 0;
-    const view = await pingContainer({ runtime, homeDir: home }, { containerId: 'a' }, () => {
+    const view = await pingMachine({ runtime, homeDir: home }, { machineId: 'a' }, () => {
       tick += 17;
       return tick;
     });
@@ -67,38 +67,70 @@ describe('pingContainer', () => {
     expect(view.version).toBe('9.9.9');
     expect(view.rttMs).toBe(17);
     expect(view.versionMismatch).toBe(true);
-    expect(view.shortId).toBe('a');
+    expect(view.machineId).toBe('a');
   });
 
-  it('fails with unknown-container when the container does not exist', async () => {
-    const failure = await pingContainer(
+  it('accepts the runtime short id and probes the full runtime id', async () => {
+    const fullId = '0123456789abcdef0123456789abcdef';
+    const shortId = '0123456789ab';
+    await prepareCredentialPath('cred-a', home);
+    const credential = await writePreparedCredential('cred-a', home);
+    await updateFleetState((state) => {
+      state.machines[fullId] = {
+        id: fullId,
+        type: 'docker',
+        image: IMAGE,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        recordedState: 'running',
+        recordedAt: '2026-01-01T00:00:00.000Z',
+        credentialId: 'cred-a',
+      };
+      return state;
+    }, home);
+    const runtime = new FakeContainerRuntime({
+      probe: () => ({
+        stdout: `${JSON.stringify({ v: 1, credential, version: '1.0.0', pong: true })}\n`,
+        stderr: '',
+      }),
+    });
+    runtime.seed(runtimeMachine(fullId, 'running'));
+
+    const view = await pingMachine({ runtime, homeDir: home }, { machineId: shortId });
+
+    expect(view.machineId).toBe(shortId);
+    expect(view.runtimeId).toBe(fullId);
+    expect(view.version).toBe('1.0.0');
+  });
+
+  it('fails with unknown-machine when the machine does not exist', async () => {
+    const failure = await pingMachine(
       { runtime: new FakeContainerRuntime(), homeDir: home },
-      { containerId: 'missing' }
+      { machineId: 'missing' }
     ).catch((error: unknown) => error);
-    expect((failure as { cause: string }).cause).toBe('unknown-container');
+    expect((failure as { cause: string }).cause).toBe('unknown-machine');
   });
 
-  it('fails with unknown-container when the container lacks the fleet labels', async () => {
+  it('fails with unknown-machine when the Docker container lacks the fleet labels', async () => {
     const runtime = new FakeContainerRuntime();
     runtime.seed({
-      ...container('a', 'running'),
+      ...runtimeMachine('a', 'running'),
       labels: { 'dev.chatroom.managed': 'true' },
     });
 
-    const failure = await pingContainer({ runtime, homeDir: home }, { containerId: 'a' }).catch(
+    const failure = await pingMachine({ runtime, homeDir: home }, { machineId: 'a' }).catch(
       (error: unknown) => error
     );
-    expect((failure as { cause: string }).cause).toBe('unknown-container');
+    expect((failure as { cause: string }).cause).toBe('unknown-machine');
     expect(runtime.events).not.toContain('execProbe');
   });
 
-  it('fails with container-stopped without attempting an exec', async () => {
+  it('fails with machine-stopped without attempting an exec', async () => {
     const runtime = new FakeContainerRuntime();
-    runtime.seed(container('a', 'exited'));
-    const failure = await pingContainer({ runtime, homeDir: home }, { containerId: 'a' }).catch(
+    runtime.seed(runtimeMachine('a', 'exited'));
+    const failure = await pingMachine({ runtime, homeDir: home }, { machineId: 'a' }).catch(
       (error: unknown) => error
     );
-    expect((failure as { cause: string }).cause).toBe('container-stopped');
+    expect((failure as { cause: string }).cause).toBe('machine-stopped');
     expect(runtime.events).not.toContain('execProbe');
   });
 
@@ -106,7 +138,7 @@ describe('pingContainer', () => {
     await prepareCredentialPath('cred-a', home);
     await writePreparedCredential('cred-a', home);
     await updateFleetState((state) => {
-      state.containers['a'] = {
+      state.machines['a'] = {
         id: 'a',
         type: 'docker',
         image: IMAGE,
@@ -123,9 +155,9 @@ describe('pingContainer', () => {
         stderr: '',
       }),
     });
-    runtime.seed(container('a', 'running'));
+    runtime.seed(runtimeMachine('a', 'running'));
 
-    const failure = await pingContainer({ runtime, homeDir: home }, { containerId: 'a' }).catch(
+    const failure = await pingMachine({ runtime, homeDir: home }, { machineId: 'a' }).catch(
       (error: unknown) => error
     );
     expect((failure as { cause: string }).cause).toBe('rejected-handshake');
@@ -142,16 +174,16 @@ describe('pingContainer', () => {
         stderr: '',
       }),
     });
-    runtime.seed(container('orphan-1', 'running', hostPath));
+    runtime.seed(runtimeMachine('orphan-1', 'running', hostPath));
 
-    const view = await pingContainer({ runtime, homeDir: home }, { containerId: 'orphan-1' });
+    const view = await pingMachine({ runtime, homeDir: home }, { machineId: 'orphan-1' });
     expect(view.version).toBe('1.0.0');
   });
 
   it('fails with rejected-handshake when no credential exists', async () => {
     const runtime = new FakeContainerRuntime();
-    runtime.seed(container('a', 'running'));
-    const failure = await pingContainer({ runtime, homeDir: home }, { containerId: 'a' }).catch(
+    runtime.seed(runtimeMachine('a', 'running'));
+    const failure = await pingMachine({ runtime, homeDir: home }, { machineId: 'a' }).catch(
       (error: unknown) => error
     );
     expect((failure as { cause: string }).cause).toBe('rejected-handshake');
@@ -161,7 +193,7 @@ describe('pingContainer', () => {
     await prepareCredentialPath('cred-a', home);
     await writePreparedCredential('cred-a', home);
     await updateFleetState((state) => {
-      state.containers['a'] = {
+      state.machines['a'] = {
         id: 'a',
         type: 'docker',
         image: IMAGE,
@@ -175,9 +207,9 @@ describe('pingContainer', () => {
     const runtime = new FakeContainerRuntime({
       probe: () => ({ stdout: '{"v":1,"error":"credential-unreadable"}\n', stderr: '' }),
     });
-    runtime.seed(container('a', 'running'));
+    runtime.seed(runtimeMachine('a', 'running'));
 
-    const failure = await pingContainer({ runtime, homeDir: home }, { containerId: 'a' }).catch(
+    const failure = await pingMachine({ runtime, homeDir: home }, { machineId: 'a' }).catch(
       (error: unknown) => error
     );
     expect((failure as { cause: string }).cause).toBe('rejected-handshake');

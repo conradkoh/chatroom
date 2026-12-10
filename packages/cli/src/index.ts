@@ -544,12 +544,12 @@ harnessCommand
   });
 
 // ============================================================================
-// EPHEMERAL CONTAINER FLEET (no auth; local process and local containers)
+// EPHEMERAL MACHINE FLEET (no auth; local process and local Docker containers)
 // ============================================================================
 
 const ephemeralCommand = program
   .command('ephemeral')
-  .description('Ephemeral container fleet (containers run the chatroom CLI; no chatroom or login)');
+  .description('Ephemeral machine fleet (machines run the chatroom CLI; no chatroom or login)');
 
 const ephemeralDaemon = ephemeralCommand.command('daemon').description('Manage the fleet daemon');
 
@@ -563,7 +563,7 @@ ephemeralDaemon
 
 ephemeralDaemon
   .command('stop')
-  .description('Stop the fleet daemon and stop every fleet container')
+  .description('Stop the fleet daemon and stop every ephemeral machine')
   .action(async () => {
     const { fleetDaemonStop } = await import('./commands/ephemeral/index.js');
     await fleetDaemonStop();
@@ -586,50 +586,50 @@ ephemeralDaemon
     await fleetDaemonRun();
   });
 
-const ephemeralContainer = ephemeralCommand
-  .command('container')
-  .description('Manage fleet containers');
+const ephemeralMachine = ephemeralCommand
+  .command('machine')
+  .description('Manage ephemeral machines');
 
-ephemeralContainer
+ephemeralMachine
   .command('create')
-  .description('Create a container and wait for its CLI handshake')
-  .option('--type <type>', 'Container runtime type', 'docker')
+  .description('Create an ephemeral machine and wait for its CLI handshake')
+  .option('--type <type>', 'Ephemeral machine runtime type', 'docker')
   .option('--format <format>', 'Output format: text or json', 'text')
   .action(async (options: { type: string; format: string }) => {
-    const { containerCreate } = await import('./commands/ephemeral/index.js');
-    await containerCreate(options);
+    const { machineCreate } = await import('./commands/ephemeral/index.js');
+    await machineCreate(options);
   });
 
-ephemeralContainer
+ephemeralMachine
   .command('list')
-  .description('List fleet containers')
+  .description('List ephemeral machines')
   .option('--format <format>', 'Output format: text or json', 'text')
   .action(async (options: { format: string }) => {
-    const { containerList } = await import('./commands/ephemeral/index.js');
-    await containerList(options);
+    const { machineList } = await import('./commands/ephemeral/index.js');
+    await machineList(options);
   });
 
-ephemeralContainer
+ephemeralMachine
   .command('ping')
-  .description('Send one authenticated probe to the chatroom CLI in a container')
-  .requiredOption('--container-id <id>', 'Container id')
-  .action(async (options: { containerId: string }) => {
-    const { containerPing } = await import('./commands/ephemeral/index.js');
-    await containerPing(options);
+  .description('Send one authenticated probe to the chatroom CLI in an ephemeral machine')
+  .requiredOption('--machine-id <id>', 'Ephemeral machine id')
+  .action(async (options: { machineId: string }) => {
+    const { machinePing } = await import('./commands/ephemeral/index.js');
+    await machinePing(options);
   });
 
-ephemeralContainer
+ephemeralMachine
   .command('delete')
-  .description('Stop, remove and forget a fleet container')
-  .requiredOption('--container-id <id>', 'Container id')
-  .action(async (options: { containerId: string }) => {
-    const { containerDelete } = await import('./commands/ephemeral/index.js');
-    await containerDelete(options);
+  .description('Stop, remove and forget an ephemeral machine')
+  .requiredOption('--machine-id <id>', 'Ephemeral machine id')
+  .action(async (options: { machineId: string }) => {
+    const { machineDelete } = await import('./commands/ephemeral/index.js');
+    await machineDelete(options);
   });
 
 ephemeralCommand
   .command('probe', { hidden: true })
-  .description('Answer a fleet daemon probe (in-container, internal)')
+  .description('Answer a fleet daemon probe (inside an ephemeral machine, internal)')
   .action(async () => {
     const { ephemeralProbe } = await import('./commands/ephemeral/index.js');
     await ephemeralProbe();

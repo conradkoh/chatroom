@@ -4,24 +4,24 @@ import { renderCreate, renderDelete, renderList, renderPing } from './output.js'
 import type {
   CreateView,
   DeleteView,
-  FleetContainerView,
+  FleetMachineView,
   PingView,
 } from '../../daemon/ephemeral/protocol.js';
 
 const NETWORK_PORT = /(^|[^0-9a-z.-]):\d{2,5}(?![\d.])/i;
 
 const createView: CreateView = {
-  id: '0123456789abcdef',
-  shortId: '0123456789ab',
+  machineId: '0123456789ab',
+  runtimeId: '0123456789abcdef',
   type: 'docker',
   image: 'chatroom-ephemeral:1.0.0',
   state: 'running',
   createdAt: '2026-01-01T00:00:00.000Z',
 };
 
-const singleListView: FleetContainerView = {
-  id: '0123456789abcdef',
-  shortId: '0123456789ab',
+const singleListView: FleetMachineView = {
+  machineId: '0123456789ab',
+  runtimeId: '0123456789abcdef',
   type: 'docker',
   state: 'running',
   image: 'chatroom-ephemeral:1.0.0',
@@ -29,11 +29,11 @@ const singleListView: FleetContainerView = {
   channel: '/Users/me/.chatroom/fleet/fleet.sock',
 };
 
-const listViews: FleetContainerView[] = [singleListView];
+const listViews: FleetMachineView[] = [singleListView];
 
 const pingView: PingView = {
-  containerId: '0123456789abcdef',
-  shortId: '0123456789ab',
+  machineId: '0123456789ab',
+  runtimeId: '0123456789abcdef',
   version: '1.0.0',
   image: 'chatroom-ephemeral:1.0.0',
   rttMs: 76,
@@ -41,9 +41,9 @@ const pingView: PingView = {
 };
 
 const deleteView: DeleteView = {
-  containerId: '0123456789abcdef',
-  shortId: '0123456789ab',
-  removed: 'container',
+  machineId: '0123456789ab',
+  runtimeId: '0123456789abcdef',
+  removed: 'docker-container',
 };
 
 describe('ephemeral output', () => {
@@ -65,17 +65,20 @@ describe('ephemeral output', () => {
     return lines.join('\n');
   }
 
-  it('renders create text with the id, image and state', () => {
+  it('renders create text with the machine id, image and state', () => {
     renderCreate(createView, 'text');
-    expect(output()).toContain(createView.id);
+    expect(output()).toContain('Created ephemeral machine 0123456789ab');
+    expect(output()).toContain(createView.runtimeId);
     expect(output()).toContain(createView.image);
     expect(output()).toContain('running');
   });
 
-  it('renders create JSON as one parseable object', () => {
+  it('renders create JSON as one parseable object with machineId', () => {
     renderCreate(createView, 'json');
     expect(lines).toHaveLength(1);
     expect(JSON.parse(lines[0] ?? '{}')).toEqual(createView);
+    expect(JSON.parse(lines[0] ?? '{}')).toMatchObject({ machineId: '0123456789ab' });
+    expect(lines[0]).not.toContain('containerId');
   });
 
   it('renders an empty list as [] in JSON and exits cleanly', () => {
@@ -85,18 +88,20 @@ describe('ephemeral output', () => {
 
   it('renders an empty list as text', () => {
     renderList([], 'text');
-    expect(output()).toContain('No fleet containers');
+    expect(output()).toContain('No ephemeral machines');
   });
 
-  it('renders list JSON as one array with every id once', () => {
+  it('renders list JSON as one array with every machineId once and no containerId', () => {
     renderList(listViews, 'json');
-    const parsed = JSON.parse(lines[0] ?? '[]') as FleetContainerView[];
+    const parsed = JSON.parse(lines[0] ?? '[]') as FleetMachineView[];
     expect(parsed).toHaveLength(1);
-    expect(parsed[0]?.id).toBe(listViews[0]?.id);
+    expect(parsed[0]?.machineId).toBe(listViews[0]?.machineId);
+    expect(lines[0]).not.toContain('containerId');
   });
 
   it('renders ping with the version and round trip', () => {
     renderPing(pingView);
+    expect(output()).toContain('Ephemeral machine 0123456789ab answered');
     expect(output()).toContain('1.0.0');
     expect(output()).toContain('76 ms');
   });
@@ -108,7 +113,7 @@ describe('ephemeral output', () => {
 
   it('renders both delete results', () => {
     renderDelete(deleteView);
-    expect(output()).toContain('container removed');
+    expect(output()).toContain('Docker container removed');
     lines = [];
     renderDelete({ ...deleteView, removed: 'record-only' });
     expect(output()).toContain('already gone');
@@ -116,10 +121,10 @@ describe('ephemeral output', () => {
 
   it('renders only allow-listed view fields for every renderer', () => {
     const allowed = {
-      create: ['id', 'shortId', 'type', 'image', 'state', 'createdAt'],
-      list: ['id', 'shortId', 'type', 'state', 'image', 'createdAt', 'channel', 'cause'],
-      ping: ['containerId', 'shortId', 'version', 'image', 'rttMs', 'versionMismatch'],
-      delete: ['containerId', 'shortId', 'removed'],
+      create: ['machineId', 'runtimeId', 'type', 'image', 'state', 'createdAt'],
+      list: ['machineId', 'runtimeId', 'type', 'state', 'image', 'createdAt', 'channel', 'cause'],
+      ping: ['machineId', 'runtimeId', 'version', 'image', 'rttMs', 'versionMismatch'],
+      delete: ['machineId', 'runtimeId', 'removed'],
     } as const;
     const cases: { name: keyof typeof allowed; view: object }[] = [
       { name: 'create', view: createView },

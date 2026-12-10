@@ -26,7 +26,7 @@ import { FLEET_ID_LABEL, FLEET_MANAGED_LABEL, FLEET_MANAGED_VALUE } from './runt
 import type {
   ContainerRuntime,
   CreateContainerInput,
-  FleetRuntimeContainer,
+  FleetRuntimeMachine,
   RuntimeStatus,
 } from './runtime-port.js';
 
@@ -85,7 +85,7 @@ export function createDockerodeRuntime(
     throw mapDockerError(error, endpoint);
   }
 
-  async function listFleetContainers(): Promise<FleetRuntimeContainer[]> {
+  async function listFleetMachines(): Promise<FleetRuntimeMachine[]> {
     try {
       const list = await docker.listContainers({
         all: true,
@@ -172,7 +172,7 @@ export function createDockerodeRuntime(
     }
   }
 
-  async function inspect(id: string): Promise<FleetRuntimeContainer | null> {
+  async function inspect(id: string): Promise<FleetRuntimeMachine | null> {
     try {
       const info = await docker.getContainer(id).inspect();
       return {
@@ -253,7 +253,7 @@ export function createDockerodeRuntime(
   }
 
   return {
-    listFleetContainers,
+    listFleetMachines,
     create,
     start,
     stop,

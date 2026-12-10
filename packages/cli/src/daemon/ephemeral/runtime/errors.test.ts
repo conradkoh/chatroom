@@ -39,9 +39,9 @@ describe('mapDockerError', () => {
     expect(error.message).toContain('/tmp/docker.sock');
   });
 
-  it('maps 404 to unknown-container and 409 to container-stopped', () => {
-    expect(mapDockerError(status(404), unixEndpoint).cause).toBe('unknown-container');
-    expect(mapDockerError(status(409), unixEndpoint).cause).toBe('container-stopped');
+  it('maps 404 to unknown-machine and 409 to machine-stopped', () => {
+    expect(mapDockerError(status(404), unixEndpoint).cause).toBe('unknown-machine');
+    expect(mapDockerError(status(409), unixEndpoint).cause).toBe('machine-stopped');
   });
 
   it('maps another status to docker-api-error with the status and reason', () => {

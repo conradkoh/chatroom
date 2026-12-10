@@ -42,7 +42,7 @@ export function logPath(homeDir: string = homedir()): string {
   return join(fleetDir(homeDir), 'fleet.log');
 }
 
-/** `~/.chatroom/fleet/credentials` — one credential file per container. */
+/** `~/.chatroom/fleet/credentials` — one credential file per ephemeral machine. */
 export function credentialsDir(homeDir: string = homedir()): string {
   return join(fleetDir(homeDir), 'credentials');
 }

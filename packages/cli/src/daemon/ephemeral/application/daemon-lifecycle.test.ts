@@ -57,8 +57,8 @@ describe('daemon lifecycle', () => {
 
   it('marks only running records as orphaned', async () => {
     await updateFleetState((state) => {
-      state.containers['a'] = record('a', 'running');
-      state.containers['b'] = record('b', 'stopped');
+      state.machines['a'] = record('a', 'running');
+      state.machines['b'] = record('b', 'stopped');
       return state;
     }, home);
 
@@ -68,14 +68,14 @@ describe('daemon lifecycle', () => {
     });
     expect(count).toBe(1);
     const { state } = await readFleetState(home);
-    expect(state.containers['a']?.recordedState).toBe('orphaned');
-    expect(state.containers['b']?.recordedState).toBe('stopped');
+    expect(state.machines['a']?.recordedState).toBe('orphaned');
+    expect(state.machines['b']?.recordedState).toBe('stopped');
   });
 
-  it('stops every running fleet container and marks every record stopped', async () => {
+  it('stops every running ephemeral machine and marks every record stopped', async () => {
     await updateFleetState((state) => {
-      state.containers['a'] = record('a', 'running');
-      state.containers['b'] = record('b', 'running');
+      state.machines['a'] = record('a', 'running');
+      state.machines['b'] = record('b', 'running');
       return state;
     }, home);
 
@@ -94,13 +94,13 @@ describe('daemon lifecycle', () => {
     expect(stopped).toBe(2);
     expect(runtime.events.filter((event) => event === 'stop')).toHaveLength(2);
     const { state } = await readFleetState(home);
-    expect(state.containers['a']?.recordedState).toBe('stopped');
-    expect(state.containers['b']?.recordedState).toBe('stopped');
+    expect(state.machines['a']?.recordedState).toBe('stopped');
+    expect(state.machines['b']?.recordedState).toBe('stopped');
   });
 
-  it('stops recorded containers when the runtime listing fails', async () => {
+  it('stops recorded machines when the runtime listing fails', async () => {
     await updateFleetState((state) => {
-      state.containers['a'] = record('a', 'running');
+      state.machines['a'] = record('a', 'running');
       return state;
     }, home);
     const runtime = new FakeContainerRuntime();
@@ -111,7 +111,7 @@ describe('daemon lifecycle', () => {
       status: 'running',
       labels: FLEET_LABELS,
     });
-    runtime.listFleetContainers = async () => {
+    runtime.listFleetMachines = async () => {
       throw new Error('docker down');
     };
 

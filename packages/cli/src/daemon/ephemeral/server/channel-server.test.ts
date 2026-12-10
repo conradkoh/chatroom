@@ -71,9 +71,9 @@ describe('channel server', () => {
     server = await startChannelServer({ runtime: new FakeContainerRuntime(), homeDir: home });
     const raw = await send(
       socketPath(home),
-      encodeLine({ v: 1, id: 'r-3', op: 'ping', args: { containerId: 'missing' } })
+      encodeLine({ v: 1, id: 'r-3', op: 'ping', args: { machineId: 'missing' } })
     );
     const response = decodeResponse(raw) as Extract<FleetResponse, { ok: false }>;
-    expect(response.error.cause).toBe('unknown-container');
+    expect(response.error.cause).toBe('unknown-machine');
   });
 });

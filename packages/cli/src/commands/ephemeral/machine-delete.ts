@@ -1,14 +1,15 @@
 /**
- * `chatroom ephemeral container delete`.
+ * `chatroom ephemeral machine delete`.
  *
  * Uses the daemon when it is alive and the local path only when the PID is
- * provably dead. Revokes the credential, removes the container and forgets the
- * record. A vanished container still clears its record and exits 0.
+ * provably dead. Revokes the credential, removes the Docker container and
+ * forgets the record. A vanished Docker container still clears its record and
+ * exits 0.
  */
 
 import { failWithCause } from './options.js';
 import { renderDelete } from './output.js';
-import { deleteContainer } from '../../daemon/ephemeral/application/delete-container.js';
+import { deleteMachine } from '../../daemon/ephemeral/application/delete-machine.js';
 import { connectFleet } from '../../daemon/ephemeral/client/fleet-channel-client.js';
 import { assertFleetDaemonAbsent, isFleetDaemonAlive } from '../../daemon/ephemeral/liveness.js';
 import type { DeleteView } from '../../daemon/ephemeral/protocol.js';
@@ -16,11 +17,11 @@ import { createDockerodeRuntime } from '../../daemon/ephemeral/runtime/dockerode
 import { FleetCauseError } from '../../daemon/ephemeral/runtime/errors.js';
 
 // fallow-ignore-next-line complexity
-async function deleteView(containerId: string): Promise<DeleteView> {
+async function deleteView(machineId: string): Promise<DeleteView> {
   if (isFleetDaemonAlive()) {
     try {
       const client = await connectFleet({ requireRunning: false });
-      return await client.delete({ containerId });
+      return await client.delete({ machineId });
     } catch (error) {
       const channelGone = error instanceof FleetCauseError && error.cause === 'daemon-not-running';
       if (!channelGone || isFleetDaemonAlive()) throw error;
@@ -31,12 +32,12 @@ async function deleteView(containerId: string): Promise<DeleteView> {
   const warn = (message: string): void => {
     console.error(`⚠️  ${message}`);
   };
-  return deleteContainer({ runtime: createDockerodeRuntime(), warn }, { containerId });
+  return deleteMachine({ runtime: createDockerodeRuntime(), warn }, { machineId });
 }
 
-export async function containerDelete(options: { containerId: string }): Promise<void> {
+export async function machineDelete(options: { machineId: string }): Promise<void> {
   try {
-    renderDelete(await deleteView(options.containerId));
+    renderDelete(await deleteView(options.machineId));
   } catch (error) {
     failWithCause(error);
   }

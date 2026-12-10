@@ -35,7 +35,7 @@ describe('fleet state store', () => {
     expect(warning).toBeUndefined();
     expect(state.version).toBe('1');
     expect(state.fleetId.length).toBeGreaterThan(0);
-    expect(state.containers).toEqual({});
+    expect(state.machines).toEqual({});
   });
 
   it('writes and reads a state round trip with owner-only mode', async () => {
@@ -43,31 +43,25 @@ describe('fleet state store', () => {
       version: '1' as const,
       fleetId: 'fleet-1',
       updatedAt: '',
-      containers: { a: record('a') },
+      machines: { a: record('a') },
     };
     await writeFleetState(state, home);
     expect((await stat(statePath(home))).mode & 0o777).toBe(0o600);
     const read = await readFleetState(home);
     expect(read.state.fleetId).toBe('fleet-1');
-    expect(read.state.containers['a']?.credentialId).toBe('credential-a');
+    expect(read.state.machines['a']?.credentialId).toBe('credential-a');
   });
 
   it('warns and returns an empty state for corrupt JSON', async () => {
-    await writeFleetState(
-      { version: '1', fleetId: 'fleet-1', updatedAt: '', containers: {} },
-      home
-    );
+    await writeFleetState({ version: '1', fleetId: 'fleet-1', updatedAt: '', machines: {} }, home);
     await writeFile(statePath(home), '{not json');
     const read = await readFleetState(home);
     expect(read.warning).toMatch(/not valid JSON/);
-    expect(read.state.containers).toEqual({});
+    expect(read.state.machines).toEqual({});
   });
 
   it('warns and returns an empty state for an invalid shape', async () => {
-    await writeFleetState(
-      { version: '1', fleetId: 'fleet-1', updatedAt: '', containers: {} },
-      home
-    );
+    await writeFleetState({ version: '1', fleetId: 'fleet-1', updatedAt: '', machines: {} }, home);
     await writeFile(statePath(home), JSON.stringify({ version: '2' }));
     const read = await readFleetState(home);
     expect(read.warning).toMatch(/invalid shape/);
@@ -78,14 +72,11 @@ describe('fleet state store', () => {
       version: '1' as const,
       fleetId: 'fleet-1',
       updatedAt: '',
-      containers: {
+      machines: {
         a: { ...record('a'), credentialId: '../../outside' },
       },
     };
-    await writeFleetState(
-      { version: '1', fleetId: 'fleet-1', updatedAt: '', containers: {} },
-      home
-    );
+    await writeFleetState({ version: '1', fleetId: 'fleet-1', updatedAt: '', machines: {} }, home);
     await writeFile(statePath(home), JSON.stringify(state));
     const read = await readFleetState(home);
     expect(read.warning).toMatch(/invalid shape/);
@@ -102,13 +93,13 @@ describe('fleet state store', () => {
     await Promise.all(
       Array.from({ length: 20 }, (_, index) =>
         updateFleetState((state) => {
-          state.containers[`c${index}`] = record(`c${index}`);
+          state.machines[`c${index}`] = record(`c${index}`);
           return state;
         }, home)
       )
     );
     const { state } = await readFleetState(home);
-    expect(Object.keys(state.containers)).toHaveLength(20);
+    expect(Object.keys(state.machines)).toHaveLength(20);
     const raw = await readFile(statePath(home), 'utf8');
     expect(() => JSON.parse(raw)).not.toThrow();
   });

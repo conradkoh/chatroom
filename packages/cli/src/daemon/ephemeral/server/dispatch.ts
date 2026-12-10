@@ -7,11 +7,11 @@
  */
 
 import { getVersion } from '../../../version.js';
-import { createContainer } from '../application/create-container.js';
+import { createMachine } from '../application/create-machine.js';
 import { stopAllAndMarkStopped } from '../application/daemon-lifecycle.js';
-import { deleteContainer } from '../application/delete-container.js';
-import { listFleetContainers } from '../application/list-containers.js';
-import { pingContainer } from '../application/ping-container.js';
+import { deleteMachine } from '../application/delete-machine.js';
+import { listFleetMachines } from '../application/list-machines.js';
+import { pingMachine } from '../application/ping-machine.js';
 import type { DaemonDeps } from '../deps.js';
 import { fleetImageRef } from '../image.js';
 import { socketPath, fleetDir } from '../paths.js';
@@ -27,15 +27,15 @@ async function status(deps: DaemonDeps): Promise<DaemonStatusView> {
     pid: process.pid,
     channel: socketPath(deps.homeDir),
     stateDir: fleetDir(deps.homeDir),
-    containers: Object.keys(state.containers).length,
+    machines: Object.keys(state.machines).length,
   };
 }
 
 function createFromArgs(
   deps: DaemonDeps,
   args: FleetOpArgs<'create'>
-): ReturnType<typeof createContainer> {
-  return createContainer(deps, {
+): ReturnType<typeof createMachine> {
+  return createMachine(deps, {
     image: args.image ?? fleetImageRef(getVersion()),
     type: args.type ?? 'docker',
   });
@@ -56,11 +56,11 @@ async function runOperation(deps: DaemonDeps, request: FleetRequest): Promise<un
     case 'create':
       return createFromArgs(deps, request.args);
     case 'list':
-      return listFleetContainers(deps);
+      return listFleetMachines(deps);
     case 'ping':
-      return pingContainer(deps, { containerId: request.args.containerId });
+      return pingMachine(deps, { machineId: request.args.machineId });
     case 'delete':
-      return deleteContainer(deps, { containerId: request.args.containerId });
+      return deleteMachine(deps, { machineId: request.args.machineId });
     case 'shutdown':
       return shutdown(deps);
   }

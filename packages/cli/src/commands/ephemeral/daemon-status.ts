@@ -2,7 +2,7 @@
  * `chatroom ephemeral daemon status`.
  *
  * Prints running or not running, the PID, the channel address, the state
- * directory and the fleet container count. `--require-running` is the only
+ * directory and the ephemeral machine count. `--require-running` is the only
  * condition that exits 1.
  */
 
@@ -12,13 +12,13 @@ import { fleetDir, socketPath } from '../../daemon/ephemeral/paths.js';
 import { readFleetState } from '../../daemon/ephemeral/state/state-store.js';
 import { formatError } from '../../utils/error-formatting.js';
 
-async function containerCount(): Promise<number> {
+async function machineCount(): Promise<number> {
   try {
     const client = await connectFleet({ requireRunning: true, timeoutMs: 2000 });
-    return (await client.status()).containers;
+    return (await client.status()).machines;
   } catch {
     const { state } = await readFleetState();
-    return Object.keys(state.containers).length;
+    return Object.keys(state.machines).length;
   }
 }
 
@@ -39,5 +39,5 @@ export async function fleetDaemonStatus(options: { requireRunning?: boolean }): 
   console.log(`   PID: ${readFleetPid()}`);
   console.log(`   Channel: ${socketPath()}`);
   console.log(`   State dir: ${fleetDir()}`);
-  console.log(`   Containers: ${await containerCount()}`);
+  console.log(`   Machines: ${await machineCount()}`);
 }

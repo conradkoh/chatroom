@@ -87,13 +87,13 @@ export function mapDockerError(error: unknown, endpoint: DockerEndpoint): FleetC
   const status = errorStatus(error);
   const reason = errorReason(error);
   if (status === 404) {
-    return new FleetCauseError('unknown-container', 'No container matches that id.', [
-      'Run: chatroom ephemeral container list',
+    return new FleetCauseError('unknown-machine', 'No ephemeral machine matches that id.', [
+      'Run: chatroom ephemeral machine list',
     ]);
   }
   if (status === 409) {
-    return new FleetCauseError('container-stopped', 'The container is not running.', [
-      'Run: chatroom ephemeral container list',
+    return new FleetCauseError('machine-stopped', 'The ephemeral machine is not running.', [
+      'Run: chatroom ephemeral machine list',
     ]);
   }
   if (status !== undefined) {

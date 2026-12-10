@@ -1,11 +1,11 @@
 /**
- * Per-container credential store.
+ * Per-machine credential store.
  *
  * A credential is 32 random bytes as base64url, written atomically to
  * `~/.chatroom/fleet/credentials/<credentialId>.token` with mode 0600. The
- * fleet mounts that file read-only into exactly one container. The value is a
+ * fleet mounts that file read-only into exactly one machine. The value is a
  * statement of identity, not transport access: the daemon compares the value
- * that the in-container probe returns with the file it minted.
+ * that the probe in the machine returns with the file it minted.
  */
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -21,7 +21,7 @@ const CREDENTIAL_BYTES = 32;
  * Measured: Docker accepts a bind mount whose host source is missing at
  * `create` time, then creates a directory at that source on `start`. So the
  * path must exist before `create`. The value is written after `create` and
- * before `start`; the container never starts with an empty file because the
+ * before `start`; the machine never starts with an empty file because the
  * create use case checks the value is a regular file before it starts.
  */
 export async function prepareCredentialPath(
@@ -40,7 +40,7 @@ export async function prepareCredentialPath(
  * Write the credential value into the prepared file, in place.
  *
  * The write must keep the inode that Docker bound at create time. A
- * temp-and-rename replacement can leave the container attached to the empty
+ * temp-and-rename replacement can leave the machine attached to the empty
  * inode on a shared-filesystem host, so the create path uses this function.
  */
 export async function writePreparedCredential(

@@ -2,14 +2,14 @@
  * Fleet state file.
  *
  * The state file is versioned JSON at `~/.chatroom/fleet/state.json`. It holds
- * one fleet id and one record per container. Writes are atomic (temp file then
- * rename) and serialized in-process, so two concurrent creates cannot
- * interleave a read-modify-write.
+ * one fleet id and one record per ephemeral machine. Writes are atomic (temp
+ * file then rename) and serialized in-process, so two concurrent creates
+ * cannot interleave a read-modify-write.
  *
  * A missing or corrupt file is not fatal. The reader starts from an empty
  * record set with a freshly minted fleet id and returns a warning. The Docker
  * label query requires the fleet label key, not a fixed value, so earlier
- * containers still appear as orphans and stay deletable.
+ * machines still appear as orphans and stay deletable.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -21,14 +21,14 @@ const STATE_VERSION = '1';
 
 export type RecordedState = 'running' | 'stopped' | 'orphaned';
 
-export interface FleetRecord {
+export interface MachineRecord {
   id: string;
   type: 'docker';
   image: string;
   createdAt: string;
   recordedState: RecordedState;
   recordedAt: string;
-  /** Name of the host credential file that belongs to this container. */
+  /** Name of the host credential file that belongs to this ephemeral machine. */
   credentialId: string;
 }
 
@@ -36,7 +36,7 @@ export interface FleetState {
   version: '1';
   fleetId: string;
   updatedAt: string;
-  containers: Record<string, FleetRecord>;
+  machines: Record<string, MachineRecord>;
 }
 
 export interface FleetStateRead {
@@ -45,7 +45,7 @@ export interface FleetStateRead {
 }
 
 function emptyState(fleetId: string = randomUUID()): FleetState {
-  return { version: STATE_VERSION, fleetId, updatedAt: new Date().toISOString(), containers: {} };
+  return { version: STATE_VERSION, fleetId, updatedAt: new Date().toISOString(), machines: {} };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -57,7 +57,7 @@ function isRecordedState(value: unknown): value is RecordedState {
 }
 
 // fallow-ignore-next-line complexity
-function parseRecord(raw: unknown): FleetRecord | null {
+function parseRecord(raw: unknown): MachineRecord | null {
   if (!isRecord(raw)) return null;
   if (typeof raw.id !== 'string' || raw.id.length === 0) return null;
   if (raw.type !== 'docker') return null;
@@ -84,18 +84,18 @@ function parseState(raw: unknown): FleetState | null {
   if (!isRecord(raw)) return null;
   if (raw.version !== STATE_VERSION) return null;
   if (typeof raw.fleetId !== 'string' || raw.fleetId.length === 0) return null;
-  if (!isRecord(raw.containers)) return null;
-  const containers: Record<string, FleetRecord> = {};
-  for (const [id, value] of Object.entries(raw.containers)) {
+  if (!isRecord(raw.machines)) return null;
+  const machines: Record<string, MachineRecord> = {};
+  for (const [id, value] of Object.entries(raw.machines)) {
     const record = parseRecord(value);
     if (record === null || record.id !== id) return null;
-    containers[id] = record;
+    machines[id] = record;
   }
   return {
     version: STATE_VERSION,
     fleetId: raw.fleetId,
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
-    containers,
+    machines,
   };
 }
 
@@ -168,7 +168,7 @@ export async function updateFleetState(
 }
 
 /**
- * Ensure a stable fleet id exists on disk before a container is created.
+ * Ensure a stable fleet id exists on disk before a machine is created.
  * Minting in memory and writing later would give two parallel creates
  * different ids, so the id is persisted first.
  */

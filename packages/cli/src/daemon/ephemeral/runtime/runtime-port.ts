@@ -13,7 +13,7 @@ export const FLEET_MANAGED_VALUE = 'true';
 
 export type RuntimeStatus = 'running' | 'exited' | 'missing';
 
-export interface FleetRuntimeContainer {
+export interface FleetRuntimeMachine {
   id: string;
   image: string;
   createdAt: string;
@@ -31,7 +31,7 @@ export interface CreateContainerInput {
 
 export interface ContainerRuntime {
   /** List every container that carries both fleet labels. */
-  listFleetContainers(): Promise<FleetRuntimeContainer[]>;
+  listFleetMachines(): Promise<FleetRuntimeMachine[]>;
   /** Create one stopped container with the fleet labels and the read-only mount. */
   create(input: CreateContainerInput): Promise<{ id: string }>;
   /** Start one container. The credential file must be a regular file first. */
@@ -41,7 +41,7 @@ export interface ContainerRuntime {
   /** Remove one container, force when running. A missing container is not an error. */
   remove(id: string): Promise<void>;
   /** Inspect one container. Returns null on 404. */
-  inspect(id: string): Promise<FleetRuntimeContainer | null>;
+  inspect(id: string): Promise<FleetRuntimeMachine | null>;
   /** Run the in-container probe and return its captured streams. */
   execProbe(id: string): Promise<{ stdout: string; stderr: string }>;
   /** True when the image reference exists locally. */
@@ -49,10 +49,10 @@ export interface ContainerRuntime {
 }
 
 /** True only when the container carries both fleet labels. */
-export function isFleetContainer(container: FleetRuntimeContainer): boolean {
+export function isFleetMachine(machine: FleetRuntimeMachine): boolean {
   return (
-    container.labels[FLEET_MANAGED_LABEL] === FLEET_MANAGED_VALUE &&
-    typeof container.labels[FLEET_ID_LABEL] === 'string' &&
-    container.labels[FLEET_ID_LABEL].length > 0
+    machine.labels[FLEET_MANAGED_LABEL] === FLEET_MANAGED_VALUE &&
+    typeof machine.labels[FLEET_ID_LABEL] === 'string' &&
+    machine.labels[FLEET_ID_LABEL].length > 0
   );
 }

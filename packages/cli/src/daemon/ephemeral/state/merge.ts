@@ -3,7 +3,7 @@
  *
  * Records describe what the daemon last wrote. The runtime describes what
  * Docker reports now. `mergeFleet` combines the two with the table below so
- * every container has one state and one cause.
+ * every ephemeral machine has one state and one cause.
  *
  * | record     | runtime | state     |
  * | ---------- | ------- | --------- |
@@ -20,14 +20,14 @@
  */
 
 import { shortIdOf } from '../protocol.js';
-import type { FleetStateView, FleetContainerView } from '../protocol.js';
-import type { FleetRecord } from './state-store.js';
-import type { FleetRuntimeContainer, RuntimeStatus } from '../runtime/runtime-port.js';
+import type { FleetStateView, FleetMachineView } from '../protocol.js';
+import type { MachineRecord } from './state-store.js';
+import type { FleetRuntimeMachine, RuntimeStatus } from '../runtime/runtime-port.js';
 
 /** Resolve one record and one runtime status to a view state. */
 // fallow-ignore-next-line unused-export, complexity
 export function resolveState(
-  record: FleetRecord | undefined,
+  record: MachineRecord | undefined,
   runtime: RuntimeStatus
 ): FleetStateView {
   if (record === undefined) {
@@ -40,9 +40,9 @@ export function resolveState(
 
 // fallow-ignore-next-line complexity
 function causeOf(
-  record: FleetRecord | undefined,
+  record: MachineRecord | undefined,
   state: FleetStateView
-): FleetContainerView['cause'] {
+): FleetMachineView['cause'] {
   if (record === undefined) return 'unrecorded';
   if (state === 'not-found') return 'runtime';
   if (state === 'orphaned') return 'previous-daemon-run';
@@ -52,14 +52,14 @@ function causeOf(
   return record.recordedState === 'stopped' ? 'runtime' : undefined;
 }
 
-/** Merge records with runtime containers into the list view. */
+/** Merge records with runtime machines into the list view. */
 // fallow-ignore-next-line complexity
 export function mergeFleet(
-  records: Record<string, FleetRecord>,
-  runtimes: FleetRuntimeContainer[],
+  records: Record<string, MachineRecord>,
+  runtimes: FleetRuntimeMachine[],
   channel: string
-): FleetContainerView[] {
-  const views: FleetContainerView[] = [];
+): FleetMachineView[] {
+  const views: FleetMachineView[] = [];
   const seen = new Set<string>();
 
   for (const runtime of runtimes) {
@@ -69,8 +69,8 @@ export function mergeFleet(
     if (state === 'not-found') continue;
     const cause = causeOf(record, state);
     views.push({
-      id: runtime.id,
-      shortId: shortIdOf(runtime.id),
+      machineId: shortIdOf(runtime.id),
+      runtimeId: runtime.id,
       type: 'docker',
       state,
       image: record?.image ?? runtime.image,
@@ -83,8 +83,8 @@ export function mergeFleet(
   for (const record of Object.values(records)) {
     if (seen.has(record.id)) continue;
     views.push({
-      id: record.id,
-      shortId: shortIdOf(record.id),
+      machineId: shortIdOf(record.id),
+      runtimeId: record.id,
       type: 'docker',
       state: 'not-found',
       image: record.image,
@@ -94,6 +94,8 @@ export function mergeFleet(
     });
   }
 
-  views.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  views.sort(
+    (a, b) => a.createdAt.localeCompare(b.createdAt) || a.runtimeId.localeCompare(b.runtimeId)
+  );
   return views;
 }

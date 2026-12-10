@@ -16,7 +16,7 @@ describe('fleet protocol', () => {
       v: 1,
       id: 'r-1',
       op: 'ping',
-      args: { containerId: 'abc' },
+      args: { machineId: 'abc' },
     };
     expect(decodeRequest(encodeLine(request))).toEqual(request);
   });
@@ -31,7 +31,7 @@ describe('fleet protocol', () => {
       v: 1 as const,
       id: 'r-1',
       ok: false as const,
-      error: { cause: 'unknown-container' as const, message: 'No match', hint: 'Run list' },
+      error: { cause: 'unknown-machine' as const, message: 'No match', hint: 'Run list' },
     };
     expect(decodeResponse(encodeLine(response))).toEqual(response);
   });
@@ -69,13 +69,13 @@ describe('fleet protocol', () => {
     ).toThrow(/Invalid fleet request/);
   });
 
-  it('rejects ping and delete without a container id', () => {
+  it('rejects ping and delete without a machine id', () => {
     expect(() => decodeRequest('{"v":1,"id":"r-1","op":"ping","args":{}}')).toThrow(
       /Invalid fleet request/
     );
-    expect(() =>
-      decodeRequest('{"v":1,"id":"r-1","op":"delete","args":{"containerId":""}}')
-    ).toThrow(/Invalid fleet request/);
+    expect(() => decodeRequest('{"v":1,"id":"r-1","op":"delete","args":{"machineId":""}}')).toThrow(
+      /Invalid fleet request/
+    );
   });
 
   it('rejects an unknown argument key', () => {
@@ -93,8 +93,8 @@ describe('fleet protocol', () => {
 
 describe('parseFleetResult', () => {
   const view = {
-    id: '0123456789abcdef',
-    shortId: '0123456789ab',
+    machineId: '0123456789ab',
+    runtimeId: '0123456789abcdef',
     type: 'docker' as const,
     state: 'running' as const,
     image: 'chatroom-ephemeral:1.0.0',
@@ -107,7 +107,7 @@ describe('parseFleetResult', () => {
   });
 
   it('rejects a result that does not match the operation', () => {
-    expect(() => parseFleetResult('create', { id: 'only-an-id' })).toThrow(
+    expect(() => parseFleetResult('create', { machineId: 'only-an-id' })).toThrow(
       /Invalid fleet create result/
     );
   });

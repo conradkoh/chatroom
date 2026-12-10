@@ -16,7 +16,7 @@ import type {
   CreateView,
   DaemonStatusView,
   DeleteView,
-  FleetContainerView,
+  FleetMachineView,
   FleetOp,
   FleetOpArgs,
   FleetOpResults,
@@ -28,9 +28,9 @@ import { FleetCauseError } from '../runtime/errors.js';
 export interface FleetChannelClient {
   status(): Promise<DaemonStatusView>;
   create(input: { type: 'docker'; image: string }): Promise<CreateView>;
-  list(): Promise<FleetContainerView[]>;
-  ping(input: { containerId: string }): Promise<PingView>;
-  delete(input: { containerId: string }): Promise<DeleteView>;
+  list(): Promise<FleetMachineView[]>;
+  ping(input: { machineId: string }): Promise<PingView>;
+  delete(input: { machineId: string }): Promise<DeleteView>;
   shutdown(): Promise<{ stopped: number }>;
 }
 

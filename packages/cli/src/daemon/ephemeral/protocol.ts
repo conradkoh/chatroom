@@ -6,7 +6,7 @@
  * result or a named cause with a human message.
  *
  * The host CLI speaks this protocol over the `AF_UNIX` socket. The daemon
- * speaks the same shape to the in-container probe over Docker exec, but the
+ * speaks the same shape to the in-machine probe over Docker exec, but the
  * probe writes a single unsolicited line and takes no request.
  *
  * Every request, result and cause is a zod schema. The TypeScript types are
@@ -28,8 +28,8 @@ const FLEET_CAUSES = [
   'docker-socket-denied',
   'docker-api-error',
   'image-missing',
-  'unknown-container',
-  'container-stopped',
+  'unknown-machine',
+  'machine-stopped',
   'handshake-timeout',
   'rejected-handshake',
   'daemon-not-running',
@@ -38,13 +38,15 @@ const FLEET_CAUSES = [
 ] as const;
 export type FleetCause = (typeof FLEET_CAUSES)[number];
 
-/** Merged view state for one container. */
+/** Merged view state for one ephemeral machine. */
 const fleetStateViewSchema = z.enum(['running', 'stopped', 'orphaned', 'not-found']);
 export type FleetStateView = z.infer<typeof fleetStateViewSchema>;
 
-const fleetContainerViewSchema = z.object({
-  id: z.string().min(1),
-  shortId: z.string().min(1),
+const fleetMachineViewSchema = z.object({
+  /** The ephemeral machine id: the runtime short id. */
+  machineId: z.string().min(1),
+  /** The full runtime id. Not a chatroom_machines.machineId. */
+  runtimeId: z.string().min(1),
   type: z.literal('docker'),
   state: fleetStateViewSchema,
   image: z.string().min(1),
@@ -52,11 +54,11 @@ const fleetContainerViewSchema = z.object({
   channel: z.string().min(1),
   cause: z.enum(['runtime', 'daemon-stop', 'previous-daemon-run', 'unrecorded']).optional(),
 });
-export type FleetContainerView = z.infer<typeof fleetContainerViewSchema>;
+export type FleetMachineView = z.infer<typeof fleetMachineViewSchema>;
 
 const createViewSchema = z.object({
-  id: z.string().min(1),
-  shortId: z.string().min(1),
+  machineId: z.string().min(1),
+  runtimeId: z.string().min(1),
   type: z.literal('docker'),
   image: z.string().min(1),
   state: z.literal('running'),
@@ -65,8 +67,8 @@ const createViewSchema = z.object({
 export type CreateView = z.infer<typeof createViewSchema>;
 
 const pingViewSchema = z.object({
-  containerId: z.string().min(1),
-  shortId: z.string().min(1),
+  machineId: z.string().min(1),
+  runtimeId: z.string().min(1),
   version: z.string().min(1),
   image: z.string().min(1),
   rttMs: z.number().nonnegative(),
@@ -75,9 +77,9 @@ const pingViewSchema = z.object({
 export type PingView = z.infer<typeof pingViewSchema>;
 
 const deleteViewSchema = z.object({
-  containerId: z.string().min(1),
-  shortId: z.string().min(1),
-  removed: z.enum(['container', 'record-only']),
+  machineId: z.string().min(1),
+  runtimeId: z.string().min(1),
+  removed: z.enum(['docker-container', 'record-only']),
 });
 export type DeleteView = z.infer<typeof deleteViewSchema>;
 
@@ -86,7 +88,7 @@ const daemonStatusViewSchema = z.object({
   pid: z.number().int().positive(),
   channel: z.string().min(1),
   stateDir: z.string().min(1),
-  containers: z.number().int().nonnegative(),
+  machines: z.number().int().nonnegative(),
 });
 export type DaemonStatusView = z.infer<typeof daemonStatusViewSchema>;
 
@@ -97,7 +99,7 @@ export type DaemonStatusView = z.infer<typeof daemonStatusViewSchema>;
 export interface FleetOpResults {
   status: DaemonStatusView;
   create: CreateView;
-  list: FleetContainerView[];
+  list: FleetMachineView[];
   ping: PingView;
   delete: DeleteView;
   shutdown: { stopped: number };
@@ -106,7 +108,7 @@ export interface FleetOpResults {
 const fleetResultSchemas: { [K in FleetOp]: z.ZodType<FleetOpResults[K]> } = {
   status: daemonStatusViewSchema,
   create: createViewSchema,
-  list: z.array(fleetContainerViewSchema),
+  list: z.array(fleetMachineViewSchema),
   ping: pingViewSchema,
   delete: deleteViewSchema,
   shutdown: z.object({ stopped: z.number().int().nonnegative() }),
@@ -124,7 +126,7 @@ const createArgsSchema = z.strictObject({
   type: z.literal('docker').optional(),
   image: z.string().min(1).optional(),
 });
-const containerIdArgsSchema = z.strictObject({ containerId: z.string().min(1) });
+const machineIdArgsSchema = z.strictObject({ machineId: z.string().min(1) });
 
 const requestEnvelope = { v: z.literal(PROTOCOL_VERSION), id: z.string().min(1) };
 
@@ -132,8 +134,8 @@ const fleetRequestSchema = z.discriminatedUnion('op', [
   z.object({ ...requestEnvelope, op: z.literal('status'), args: emptyArgsSchema }),
   z.object({ ...requestEnvelope, op: z.literal('create'), args: createArgsSchema }),
   z.object({ ...requestEnvelope, op: z.literal('list'), args: emptyArgsSchema }),
-  z.object({ ...requestEnvelope, op: z.literal('ping'), args: containerIdArgsSchema }),
-  z.object({ ...requestEnvelope, op: z.literal('delete'), args: containerIdArgsSchema }),
+  z.object({ ...requestEnvelope, op: z.literal('ping'), args: machineIdArgsSchema }),
+  z.object({ ...requestEnvelope, op: z.literal('delete'), args: machineIdArgsSchema }),
   z.object({ ...requestEnvelope, op: z.literal('shutdown'), args: emptyArgsSchema }),
 ]);
 export type FleetRequest = z.infer<typeof fleetRequestSchema>;

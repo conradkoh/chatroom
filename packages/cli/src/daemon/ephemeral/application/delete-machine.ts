@@ -1,11 +1,12 @@
 /**
- * Delete one fleet container.
+ * Delete one ephemeral machine.
  *
- * Revoke, remove, forget. A container is a fleet container only when it
- * carries both fleet labels; an id without them is unknown and nothing
- * changes, so a pasted legacy breakout id cannot destroy that container.
+ * Revoke, remove, forget. A machine is a fleet machine only when its Docker
+ * container carries both fleet labels; an id without them is unknown and
+ * nothing changes, so a pasted legacy breakout id cannot destroy that Docker
+ * container.
  *
- * A record whose container already vanished still clears and exits 0.
+ * A record whose Docker container already vanished still clears and exits 0.
  */
 
 import * as fs from 'node:fs/promises';
@@ -16,8 +17,9 @@ import type { BaseDeps } from '../deps.js';
 import { credentialsDir } from '../paths.js';
 import { shortIdOf } from '../protocol.js';
 import type { DeleteView } from '../protocol.js';
+import { resolveRuntimeId } from './resolve-runtime-id.js';
 import { FleetCauseError } from '../runtime/errors.js';
-import { isFleetContainer } from '../runtime/runtime-port.js';
+import { isFleetMachine } from '../runtime/runtime-port.js';
 import { readFleetState, updateFleetState } from '../state/state-store.js';
 
 /** Remove one host credential file only when it lives under the fleet credentials directory. */
@@ -35,46 +37,47 @@ async function revokeMountedCredential(
   }
 }
 
-/** Delete one container, its credential and its record. */
+/** Delete one ephemeral machine, its credential and its record. */
 // fallow-ignore-next-line complexity
-export async function deleteContainer(
+export async function deleteMachine(
   deps: BaseDeps,
-  input: { containerId: string }
+  input: { machineId: string }
 ): Promise<DeleteView> {
   const { state } = await readFleetState(deps.homeDir);
-  const record = state.containers[input.containerId];
-  const container = await deps.runtime.inspect(input.containerId);
+  const runtimeId = (await resolveRuntimeId(deps, input.machineId)) ?? input.machineId;
+  const record = state.machines[runtimeId];
+  const container = await deps.runtime.inspect(runtimeId);
 
-  if (container !== null && !isFleetContainer(container)) {
+  if (container !== null && !isFleetMachine(container)) {
     throw new FleetCauseError(
-      'unknown-container',
-      `Container ${shortIdOf(input.containerId)} is not a fleet container.`,
-      ['Run: chatroom ephemeral container list']
+      'unknown-machine',
+      `Machine ${shortIdOf(runtimeId)} is not a fleet machine.`,
+      ['Run: chatroom ephemeral machine list']
     );
   }
   if (record === undefined && container === null) {
     throw new FleetCauseError(
-      'unknown-container',
-      `No fleet container matches ${input.containerId}.`,
-      ['Run: chatroom ephemeral container list']
+      'unknown-machine',
+      `No ephemeral machine matches ${input.machineId}.`,
+      ['Run: chatroom ephemeral machine list']
     );
   }
 
   if (record !== undefined) await revokeCredential(record.credentialId, deps.homeDir);
   await revokeMountedCredential(container?.credentialHostPath, deps.homeDir);
 
-  if (container !== null) await deps.runtime.remove(input.containerId);
+  if (container !== null) await deps.runtime.remove(runtimeId);
 
   if (record !== undefined) {
     await updateFleetState((next) => {
-      delete next.containers[input.containerId];
+      delete next.machines[runtimeId];
       return next;
     }, deps.homeDir);
   }
 
   return {
-    containerId: input.containerId,
-    shortId: shortIdOf(input.containerId),
-    removed: container !== null ? 'container' : 'record-only',
+    machineId: shortIdOf(runtimeId),
+    runtimeId,
+    removed: container !== null ? 'docker-container' : 'record-only',
   };
 }

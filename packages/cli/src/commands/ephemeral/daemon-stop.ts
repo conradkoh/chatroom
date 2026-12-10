@@ -1,7 +1,7 @@
 /**
  * `chatroom ephemeral daemon stop`.
  *
- * Ask the daemon to stop every fleet container, rewrite each record as
+ * Ask the daemon to stop every ephemeral machine, rewrite each record as
  * `stopped`, unlink the socket and exit. A daemon that does not answer is
  * signalled, but only after its identity is verified: a stale PID file must
  * never signal an unrelated process. A wedged daemon is escalated to SIGKILL,
@@ -37,11 +37,11 @@ async function waitForExit(ms: number): Promise<boolean> {
 
 async function recordedStoppedCount(): Promise<number> {
   const { state } = await readFleetState();
-  return Object.values(state.containers).filter((record) => record.recordedState === 'stopped')
+  return Object.values(state.machines).filter((record) => record.recordedState === 'stopped')
     .length;
 }
 
-/** Stop containers from the host after a hard kill, so R1 still holds. */
+/** Stop machines from the host after a hard kill, so R1 still holds. */
 async function stopContainersLocally(): Promise<number> {
   const warn = (message: string): void => {
     console.error(`⚠️  ${message}`);
@@ -49,7 +49,7 @@ async function stopContainersLocally(): Promise<number> {
   try {
     return await stopAllAndMarkStopped({ runtime: createDockerodeRuntime(), warn });
   } catch (error) {
-    console.error(`⚠️  Could not stop every fleet container: ${(error as Error).message}`);
+    console.error(`⚠️  Could not stop every ephemeral machine: ${(error as Error).message}`);
     return 0;
   }
 }
@@ -99,5 +99,5 @@ export async function fleetDaemonStop(): Promise<void> {
       : Math.max(0, (await recordedStoppedCount()) - stoppedBefore));
 
   cleanupFiles();
-  console.log(`✅ Fleet daemon stopped (${stopped} containers stopped)`);
+  console.log(`✅ Fleet daemon stopped (${stopped} machines stopped)`);
 }

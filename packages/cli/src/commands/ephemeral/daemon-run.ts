@@ -2,7 +2,7 @@
  * `chatroom ephemeral daemon run` — the foreground daemon process body.
  *
  * This process opens the `AF_UNIX` channel, answers requests, and owns the
- * fleet containers. It never contacts Convex, never reads a session and never
+ * ephemeral machines. It never contacts Convex, never reads a session and never
  * opens a network listener. `daemon start` spawns it detached.
  */
 
@@ -43,7 +43,7 @@ export async function fleetDaemonRun(): Promise<void> {
     try {
       await stopAllAndMarkStopped(deps);
     } catch (error) {
-      console.error(`⚠️  Shutdown could not stop every container: ${(error as Error).message}`);
+      console.error(`⚠️  Shutdown could not stop every machine: ${(error as Error).message}`);
     }
     await server.close();
     await rm(pidPath(), { force: true });

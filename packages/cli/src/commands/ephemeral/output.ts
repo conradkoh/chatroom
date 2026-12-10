@@ -9,7 +9,7 @@ import type { OutputFormat } from './options.js';
 import type {
   CreateView,
   DeleteView,
-  FleetContainerView,
+  FleetMachineView,
   PingView,
 } from '../../daemon/ephemeral/protocol.js';
 import { getVersion } from '../../version.js';
@@ -19,15 +19,15 @@ export function renderCreate(view: CreateView, format: OutputFormat): void {
     console.log(JSON.stringify(view));
     return;
   }
-  console.log(`✅ Created container ${view.shortId}`);
-  console.log(`   ID: ${view.id}`);
+  console.log(`✅ Created ephemeral machine ${view.machineId}`);
+  console.log(`   ID: ${view.runtimeId}`);
   console.log(`   Image: ${view.image}`);
   console.log(`   State: ${view.state}`);
 }
 
-function listRow(view: FleetContainerView): string {
+function listRow(view: FleetMachineView): string {
   return [
-    view.id.padEnd(20),
+    view.machineId.padEnd(20),
     view.type.padEnd(7),
     view.state.padEnd(9),
     view.image.padEnd(26),
@@ -36,18 +36,18 @@ function listRow(view: FleetContainerView): string {
   ].join(' ');
 }
 
-export function renderList(views: FleetContainerView[], format: OutputFormat): void {
+export function renderList(views: FleetMachineView[], format: OutputFormat): void {
   if (format === 'json') {
     console.log(JSON.stringify(views));
     return;
   }
   if (views.length === 0) {
-    console.log('⚪ No fleet containers');
+    console.log('⚪ No ephemeral machines');
     return;
   }
   console.log(
     [
-      'ID'.padEnd(20),
+      'MACHINE'.padEnd(20),
       'TYPE'.padEnd(7),
       'STATE'.padEnd(9),
       'IMAGE'.padEnd(26),
@@ -59,24 +59,24 @@ export function renderList(views: FleetContainerView[], format: OutputFormat): v
 }
 
 export function renderPing(view: PingView): void {
-  console.log(`✅ Container ${view.shortId} answered`);
-  console.log(`   ID: ${view.containerId}`);
+  console.log(`✅ Ephemeral machine ${view.machineId} answered`);
+  console.log(`   ID: ${view.runtimeId}`);
   console.log(`   Version: ${view.version}`);
   console.log(`   Image: ${view.image}`);
   console.log(`   Round trip: ${view.rttMs} ms`);
   if (view.versionMismatch) {
     console.log(
-      `⚠️  Version mismatch: host ${getVersion()}, container ${view.version}. Rebuild the fleet image.`
+      `⚠️  Version mismatch: host ${getVersion()}, machine ${view.version}. Rebuild the fleet image.`
     );
   }
 }
 
 export function renderDelete(view: DeleteView): void {
-  console.log(`✅ Deleted container ${view.shortId}`);
-  console.log(`   ID: ${view.containerId}`);
+  console.log(`✅ Deleted ephemeral machine ${view.machineId}`);
+  console.log(`   ID: ${view.runtimeId}`);
   console.log(
-    view.removed === 'container'
-      ? '   Result: container removed'
-      : '   Result: stale record removed; the container was already gone'
+    view.removed === 'docker-container'
+      ? '   Result: Docker container removed'
+      : '   Result: stale record removed; the Docker container was already gone'
   );
 }

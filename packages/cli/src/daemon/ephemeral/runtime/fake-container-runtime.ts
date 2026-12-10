@@ -11,31 +11,31 @@ import * as fs from 'node:fs/promises';
 import type {
   ContainerRuntime,
   CreateContainerInput,
-  FleetRuntimeContainer,
+  FleetRuntimeMachine,
 } from './runtime-port.js';
 
 export interface FakeRuntimeOptions {
   imageAvailable?: boolean;
   /** Override the probe answer. Defaults to reading the mounted credential file. */
   probe?: (
-    container: FleetRuntimeContainer
+    machine: FleetRuntimeMachine
   ) => Promise<{ stdout: string; stderr: string }> | { stdout: string; stderr: string };
-  /** Runs inside `create`, before the container record is stored. */
+  /** Runs inside `create`, before the machine record is stored. */
   beforeCreate?: (input: CreateContainerInput) => Promise<void>;
-  /** Runs inside `start`, before the container is marked running. */
-  beforeStart?: (container: FleetRuntimeContainer) => Promise<void>;
+  /** Runs inside `start`, before the machine is marked running. */
+  beforeStart?: (machine: FleetRuntimeMachine) => Promise<void>;
 }
 
 export class FakeContainerRuntime implements ContainerRuntime {
   readonly events: string[] = [];
-  readonly containers = new Map<string, FleetRuntimeContainer>();
+  readonly machines = new Map<string, FleetRuntimeMachine>();
   readonly createInputs: CreateContainerInput[] = [];
   private next = 0;
 
   constructor(private readonly options: FakeRuntimeOptions = {}) {}
 
-  seed(container: FleetRuntimeContainer): void {
-    this.containers.set(container.id, container);
+  seed(machine: FleetRuntimeMachine): void {
+    this.machines.set(machine.id, machine);
   }
 
   async imageExists(): Promise<boolean> {
@@ -46,8 +46,8 @@ export class FakeContainerRuntime implements ContainerRuntime {
     this.events.push('create');
     this.createInputs.push(input);
     if (this.options.beforeCreate) await this.options.beforeCreate(input);
-    const id = `container-${String(this.next++).padStart(4, '0')}`;
-    this.containers.set(id, {
+    const id = `machine-${String(this.next++).padStart(4, '0')}`;
+    this.machines.set(id, {
       id,
       image: input.image,
       createdAt: new Date().toISOString(),
@@ -63,42 +63,42 @@ export class FakeContainerRuntime implements ContainerRuntime {
 
   async start(id: string): Promise<void> {
     this.events.push('start');
-    const container = this.containers.get(id);
-    if (container === undefined) throw new Error(`no container ${id}`);
-    if (this.options.beforeStart) await this.options.beforeStart(container);
-    this.containers.set(id, { ...container, status: 'running' });
+    const machine = this.machines.get(id);
+    if (machine === undefined) throw new Error(`no machine ${id}`);
+    if (this.options.beforeStart) await this.options.beforeStart(machine);
+    this.machines.set(id, { ...machine, status: 'running' });
   }
 
   async stop(id: string): Promise<void> {
     this.events.push('stop');
-    const container = this.containers.get(id);
-    if (container !== undefined) this.containers.set(id, { ...container, status: 'exited' });
+    const machine = this.machines.get(id);
+    if (machine !== undefined) this.machines.set(id, { ...machine, status: 'exited' });
   }
 
   async remove(id: string): Promise<void> {
     this.events.push('remove');
-    this.containers.delete(id);
+    this.machines.delete(id);
   }
 
-  async inspect(id: string): Promise<FleetRuntimeContainer | null> {
+  async inspect(id: string): Promise<FleetRuntimeMachine | null> {
     this.events.push('inspect');
-    return this.containers.get(id) ?? null;
+    return this.machines.get(id) ?? null;
   }
 
   async execProbe(id: string): Promise<{ stdout: string; stderr: string }> {
     this.events.push('execProbe');
-    const container = this.containers.get(id);
-    if (container === undefined) throw new Error(`no container ${id}`);
-    if (this.options.probe) return this.options.probe(container);
-    const credential = await fs.readFile(container.credentialHostPath ?? '', 'utf8');
+    const machine = this.machines.get(id);
+    if (machine === undefined) throw new Error(`no machine ${id}`);
+    if (this.options.probe) return this.options.probe(machine);
+    const credential = await fs.readFile(machine.credentialHostPath ?? '', 'utf8');
     return {
       stdout: `${JSON.stringify({ v: 1, credential: credential.trim(), version: '1.0.0', pong: true })}\n`,
       stderr: '',
     };
   }
 
-  async listFleetContainers(): Promise<FleetRuntimeContainer[]> {
+  async listFleetMachines(): Promise<FleetRuntimeMachine[]> {
     this.events.push('list');
-    return [...this.containers.values()];
+    return [...this.machines.values()];
   }
 }

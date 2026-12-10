@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { containerCreate } from './container-create.js';
-import { containerList } from './container-list.js';
+import { machineCreate } from './machine-create.js';
+import { machineList } from './machine-list.js';
 import { parseFormat, parseType } from './options.js';
 
 class ExitSignal extends Error {
@@ -48,7 +48,7 @@ describe('ephemeral option parsers', () => {
     expect(parseFormat('text')).toBe('text');
     expect(parseFormat('json')).toBe('json');
 
-    expect(await exitedWith(() => containerList({ format: 'yaml' }))).toBe(1);
+    expect(await exitedWith(() => machineList({ format: 'yaml' }))).toBe(1);
     expect(errors.join('\n')).toContain('Invalid --format');
     expect(errors.join('\n')).toContain('Got: yaml');
     expect(errors.join('\n')).toContain('Expected: text, json');
@@ -57,14 +57,14 @@ describe('ephemeral option parsers', () => {
   it('accepts docker and rejects another type with exit 1', async () => {
     expect(parseType('docker')).toBe('docker');
 
-    expect(await exitedWith(() => containerCreate({ type: 'podman', format: 'text' }))).toBe(1);
+    expect(await exitedWith(() => machineCreate({ type: 'podman', format: 'text' }))).toBe(1);
     expect(errors.join('\n')).toContain('Invalid --type');
     expect(errors.join('\n')).toContain('Got: podman');
     expect(errors.join('\n')).toContain('Expected: docker');
   });
 
   it('rejects an invalid format before it contacts the daemon', async () => {
-    expect(await exitedWith(() => containerCreate({ type: 'docker', format: 'xml' }))).toBe(1);
+    expect(await exitedWith(() => machineCreate({ type: 'docker', format: 'xml' }))).toBe(1);
     expect(errors.join('\n')).toContain('Invalid --format');
   });
 });

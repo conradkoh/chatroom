@@ -1,8 +1,8 @@
 /**
- * Ping one container.
+ * Ping one ephemeral machine.
  *
- * Success means the chatroom CLI inside the container answered with the
- * credential the daemon minted for that exact container. A reply from Docker
+ * Success means the chatroom CLI inside the machine answered with the
+ * credential the daemon minted for that exact machine. A reply from Docker
  * or the operating system is not success. The version check is a warning, not
  * a failure.
  */
@@ -15,16 +15,17 @@ import type { DaemonDeps } from '../deps.js';
 import { parseProbeResponse } from '../probe/probe-protocol.js';
 import type { PingView } from '../protocol.js';
 import { shortIdOf } from '../protocol.js';
+import { resolveRuntimeId } from './resolve-runtime-id.js';
 import { FleetCauseError } from '../runtime/errors.js';
-import { isFleetContainer } from '../runtime/runtime-port.js';
+import { isFleetMachine } from '../runtime/runtime-port.js';
 import { readFleetState } from '../state/state-store.js';
 
 async function expectedCredential(
-  containerId: string,
+  runtimeId: string,
   homeDir: string | undefined
 ): Promise<string | null> {
   const { state } = await readFleetState(homeDir);
-  const record = state.containers[containerId];
+  const record = state.machines[runtimeId];
   if (record) return readCredential(record.credentialId, homeDir);
   return null;
 }
@@ -39,74 +40,76 @@ async function expectedCredentialFromMount(hostPath: string | undefined): Promis
   }
 }
 
-/** Send one authenticated probe and return the in-container version and round trip. */
+/** Send one authenticated probe and return the in-machine version and round trip. */
 // fallow-ignore-next-line complexity
-export async function pingContainer(
+export async function pingMachine(
   deps: DaemonDeps,
-  input: { containerId: string },
+  input: { machineId: string },
   now: () => number = () => performance.now()
 ): Promise<PingView> {
-  const runtime = await deps.runtime.inspect(input.containerId);
+  const runtimeId = (await resolveRuntimeId(deps, input.machineId)) ?? input.machineId;
+  const runtime = await deps.runtime.inspect(runtimeId);
   if (runtime === null) {
-    throw new FleetCauseError('unknown-container', `No container matches ${input.containerId}.`, [
-      'Run: chatroom ephemeral container list',
-    ]);
-  }
-  if (!isFleetContainer(runtime)) {
     throw new FleetCauseError(
-      'unknown-container',
-      `Container ${shortIdOf(input.containerId)} is not a fleet container.`,
-      ['Run: chatroom ephemeral container list']
+      'unknown-machine',
+      `No ephemeral machine matches ${input.machineId}.`,
+      ['Run: chatroom ephemeral machine list']
+    );
+  }
+  if (!isFleetMachine(runtime)) {
+    throw new FleetCauseError(
+      'unknown-machine',
+      `Machine ${shortIdOf(runtimeId)} is not a fleet machine.`,
+      ['Run: chatroom ephemeral machine list']
     );
   }
   if (runtime.status !== 'running') {
     throw new FleetCauseError(
-      'container-stopped',
-      `Container ${shortIdOf(input.containerId)} is not running (state ${runtime.status}).`,
-      [
-        'Run: chatroom ephemeral container delete --container-id=<id>',
-        'Then create a new container.',
-      ]
+      'machine-stopped',
+      `Machine ${shortIdOf(runtimeId)} is not running (state ${runtime.status}).`,
+      ['Run: chatroom ephemeral machine delete --machine-id=<id>', 'Then create a new machine.']
     );
   }
 
   const expected =
-    (await expectedCredential(input.containerId, deps.homeDir)) ??
+    (await expectedCredential(runtimeId, deps.homeDir)) ??
     (await expectedCredentialFromMount(runtime.credentialHostPath));
   if (expected === null) {
     throw new FleetCauseError(
       'rejected-handshake',
-      'The fleet has no credential record for that container.',
-      ['Delete the container and create a new one.']
+      'The fleet has no credential record for that machine.',
+      ['Delete the machine and create a new one.']
     );
   }
 
   const started = now();
-  const { stdout } = await deps.runtime.execProbe(input.containerId);
+  const { stdout } = await deps.runtime.execProbe(runtimeId);
   const elapsed = now() - started;
 
   const response = parseProbeResponse(stdout);
   if (response.error !== undefined) {
     throw new FleetCauseError(
       'rejected-handshake',
-      `The in-container probe reported: ${response.error}`,
-      ['Delete the container and create a new one.']
+      `The probe in the machine reported: ${response.error}`,
+      ['Delete the machine and create a new one.']
     );
   }
   if (!credentialsEqual(response.credential, expected)) {
-    throw new FleetCauseError('rejected-handshake', 'The container rejected the fleet handshake.', [
-      'Delete the container and create a new one.',
-    ]);
+    throw new FleetCauseError(
+      'rejected-handshake',
+      'The ephemeral machine rejected the fleet handshake.',
+      ['Delete the machine and create a new one.']
+    );
   }
   if (response.pong !== true || response.version === undefined) {
-    throw new FleetCauseError('rejected-handshake', 'The container did not answer the probe.', [
+    throw new FleetCauseError('rejected-handshake', 'The machine did not answer the probe.', [
       'Check the fleet log.',
     ]);
   }
 
   return {
-    containerId: input.containerId,
-    shortId: shortIdOf(input.containerId),
+    machineId: shortIdOf(runtimeId),
+    runtimeId,
     version: response.version,
     image: runtime.image,
     rttMs: Math.max(0, Math.round(elapsed)),
