@@ -1,25 +1,24 @@
 /**
- * Mirror client port and its Convex adapter.
+ * Backend delete client port and its Convex adapter.
  *
  * The sync service depends on `MachineSyncClient`, never on Convex directly.
  * The adapter resolves the stored CLI session on every call, because the user
  * may sign in or out while the daemon runs. No session is retryable: the
- * outbox keeps the entry and the next beat tries again.
+ * outbox keeps the entry and the next scan tries again.
+ *
+ * Slice 2 also carried the mirror write through this client. Slice 3 retired
+ * it: the in-machine daemon owns the machine row.
  */
 
 import type { ConvexHttpClient } from 'convex/browser';
 import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { MachineSyncRetryable } from './failure.js';
-import type { OutboxPayload } from './outbox-entry-schema.js';
 import { api } from '../../../api.js';
 
 export interface MachineSyncClient {
   /** True when the CLI holds a stored session for the current backend. */
   hasSession(): Promise<boolean>;
-  writeEphemeralMachine(
-    input: { machineId: string } & OutboxPayload
-  ): Promise<{ status: 'written' | 'skipped' }>;
   deleteEphemeralMachine(machineId: string): Promise<{ status: 'deleted' | 'already_deleted' }>;
 }
 
@@ -30,7 +29,7 @@ export interface ConvexMachineSyncClientDeps {
   getClient: () => Promise<ConvexHttpClient>;
 }
 
-/** Create the only real mirror adapter. */
+/** Create the only real delete adapter. */
 export function createConvexMachineSyncClient(
   deps: ConvexMachineSyncClientDeps
 ): MachineSyncClient {
@@ -48,18 +47,6 @@ export function createConvexMachineSyncClient(
   return {
     async hasSession() {
       return (await deps.getSessionId()) !== null;
-    },
-    async writeEphemeralMachine(input) {
-      const { client, sessionId } = await withSession();
-      return await client.mutation(api.machines.writeEphemeralMachine, {
-        sessionId,
-        machineId: input.machineId,
-        hostname: input.hostname,
-        os: input.os,
-        fleetState: input.fleetState,
-        fleetImage: input.fleetImage,
-        fleetCreatedAt: input.fleetCreatedAt,
-      });
     },
     async deleteEphemeralMachine(machineId) {
       const { client, sessionId } = await withSession();

@@ -125,51 +125,48 @@ describe('daemon lifecycle', () => {
     expect(warnings.length).toBeGreaterThan(0);
   });
 
-  it('queues the orphaned state for every record it flips', async () => {
+  it('queues no backend write when it flips records to orphaned', async () => {
     await updateFleetState((state) => {
       state.machines['a'] = record('a', 'running');
       state.machines['b'] = record('b', 'stopped');
       return state;
     }, home);
 
-    const upserts: { machineId: string; fleetState: string }[] = [];
+    const queued: string[] = [];
     const count = await markPreviousRunOrphans({
       runtime: new FakeContainerRuntime(),
       homeDir: home,
       sync: {
-        enqueueUpsert: async (machineId, payload) => {
-          upserts.push({ machineId, fleetState: payload.fleetState });
+        enqueueDelete: async (machineId) => {
+          queued.push(machineId);
+          return { status: 'pending' as const };
         },
-        enqueueDelete: async () => ({ status: 'pending' as const }),
       },
     });
 
     expect(count).toBe(1);
-    expect(upserts).toEqual([{ machineId: 'a', fleetState: 'stopped' }]);
+    expect(queued).toEqual([]);
   });
 
-  it('queues the stopped state for every record on shutdown', async () => {
+  it('queues no backend write when it marks records stopped on shutdown', async () => {
     await updateFleetState((state) => {
       state.machines['a'] = record('a', 'running');
       state.machines['b'] = record('b', 'orphaned');
       return state;
     }, home);
 
-    const upserts: { machineId: string; fleetState: string }[] = [];
+    const queued: string[] = [];
     await stopAllAndMarkStopped({
       runtime: new FakeContainerRuntime(),
       homeDir: home,
       sync: {
-        enqueueUpsert: async (machineId, payload) => {
-          upserts.push({ machineId, fleetState: payload.fleetState });
+        enqueueDelete: async (machineId) => {
+          queued.push(machineId);
+          return { status: 'pending' as const };
         },
-        enqueueDelete: async () => ({ status: 'pending' as const }),
       },
     });
 
-    expect(upserts).toEqual([
-      { machineId: 'a', fleetState: 'stopped' },
-      { machineId: 'b', fleetState: 'stopped' },
-    ]);
+    expect(queued).toEqual([]);
   });
 });

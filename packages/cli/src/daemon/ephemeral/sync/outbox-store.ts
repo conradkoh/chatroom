@@ -1,17 +1,13 @@
 /**
- * Persistent mirror outbox.
+ * Persistent backend-delete outbox.
  *
  * One JSON file per ephemeral machine id under `~/.chatroom/fleet/outbox/`. The
- * file holds the latest desired backend outcome, not a log:
+ * file holds one pending delete and its retry state. Writes are atomic (temp
+ * file then rename) with owner-only modes, so a crash never leaves a
+ * half-written entry. A corrupt or unreadable entry reads as absent.
  *
- * - a delete always replaces an upsert, because a deleted machine is terminal;
- * - an upsert never replaces a delete, so a retried state write cannot
- *   resurrect a machine that the host already deleted;
- * - writes are atomic (temp file then rename) with owner-only modes, so a
- *   crash never leaves a half-written entry.
- *
- * A corrupt or unreadable entry reads as absent. The fleet heartbeat re-enqueues
- * an upsert for every local record, so the next beat repairs the gap.
+ * Slice 2 also stored upserts here. Slice 3 retired that path: the in-machine
+ * daemon owns its machine row, so the host has no identity or state write left.
  */
 
 import * as fs from 'node:fs/promises';
@@ -22,8 +18,6 @@ import {
   outboxEntrySchema,
   type OutboxDeleteEntry,
   type OutboxEntry,
-  type OutboxPayload,
-  type OutboxUpsertEntry,
 } from './outbox-entry-schema.js';
 
 /** Serialize read-modify-write operations per outbox file. */
@@ -107,67 +101,7 @@ export async function listOutboxEntries(homeDir?: string): Promise<OutboxEntry[]
   return entries;
 }
 
-/** True when the stored entry is a delete, which an upsert must never replace. */
-function isPendingDelete(existing: OutboxEntry | null): boolean {
-  return existing !== null && existing.kind === 'delete';
-}
-
-/** The stored upsert for this backend, or null when there is none. */
-function previousUpsert(existing: OutboxEntry | null, convexUrl: string): OutboxUpsertEntry | null {
-  if (existing === null || existing.kind !== 'upsert') return null;
-  return existing.convexUrl === convexUrl ? existing : null;
-}
-
-/** A fresh entry starts at zero; a re-queued entry keeps its retry position. */
-function retryOf(previous: OutboxUpsertEntry | null): {
-  attempts: number;
-  nextAttemptAt: number;
-} {
-  if (previous === null) return { attempts: 0, nextAttemptAt: 0 };
-  return { attempts: previous.attempts, nextAttemptAt: previous.nextAttemptAt };
-}
-
-/**
- * Build the next upsert entry. A pending delete wins: a state write never
- * resurrects a machine that the host deleted. A repeat upsert for the same
- * backend keeps its retry backoff, so the heartbeat cannot restart the curve.
- */
-function nextUpsertEntry(
-  existing: OutboxEntry | null,
-  machineId: string,
-  payload: OutboxPayload,
-  convexUrl: string
-): OutboxUpsertEntry | null {
-  if (isPendingDelete(existing)) return null;
-  const previous = previousUpsert(existing, convexUrl);
-  const entry: OutboxUpsertEntry = {
-    version: OUTBOX_VERSION,
-    machineId,
-    convexUrl,
-    kind: 'upsert',
-    ...retryOf(previous),
-    updatedAt: Date.now(),
-    payload,
-  };
-  if (previous !== null && previous.lastError !== undefined) entry.lastError = previous.lastError;
-  return entry;
-}
-
-/** Queue an upsert, replacing the payload and keeping the retry backoff. */
-export async function enqueueUpsert(
-  machineId: string,
-  payload: OutboxPayload,
-  convexUrl: string,
-  homeDir?: string
-): Promise<void> {
-  await serialize(outboxPath(machineId, homeDir), async () => {
-    const existing = await readOutboxEntry(machineId, homeDir);
-    const entry = nextUpsertEntry(existing, machineId, payload, convexUrl);
-    if (entry !== null) await writeEntry(entry, homeDir);
-  });
-}
-
-/** Queue a delete. A delete replaces any pending upsert and resets its backoff. */
+/** Queue a delete. A repeat delete resets the retry position. */
 export async function enqueueDelete(
   machineId: string,
   convexUrl: string,
@@ -187,10 +121,7 @@ export async function enqueueDelete(
   });
 }
 
-/**
- * Persist a retryable failure and its next attempt time. A delete that replaced
- * the entry while the attempt was in flight is kept as a delete.
- */
+/** Persist a retryable failure and its next attempt time. */
 export async function recordFailure(
   entry: OutboxEntry,
   error: string,
@@ -213,8 +144,7 @@ export async function recordFailure(
 
 /**
  * Remove one entry only when the stored file still holds the entry that was
- * sent. An in-flight upsert must never erase a newer delete for the same
- * machine. A missing or replaced file is not an error.
+ * sent. A missing or re-queued file is not an error.
  */
 export async function removeOutboxEntryIfKind(
   machineId: string,

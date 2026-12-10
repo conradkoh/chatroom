@@ -16,8 +16,6 @@ import { FILE_MODE, ensureFleetDir, pidPath } from '../paths.js';
 import { FleetCauseError } from '../runtime/errors.js';
 import type { FleetRuntimeMachine } from '../runtime/runtime-port.js';
 import { readFleetState, updateFleetState } from '../state/state-store.js';
-import type { FleetState } from '../state/state-store.js';
-import { enqueueRecordUpsert } from '../sync/sync-payload.js';
 
 /** Acquire the single fleet-daemon lock. A stale PID file is replaced. */
 // fallow-ignore-next-line complexity
@@ -56,34 +54,19 @@ export async function acquireFleetSingleton(
   return { acquired: false, pid: readFleetPidRecord(homeDir)?.pid ?? 0 };
 }
 
-/** Queue one stopped-state upsert for every changed record. */
-async function enqueueChangedStates(
-  deps: BaseDeps,
-  ids: string[],
-  state: FleetState
-): Promise<void> {
-  for (const id of ids) {
-    const record = state.machines[id];
-    if (record !== undefined) await enqueueRecordUpsert(deps.sync, record, deps.warn);
-  }
-}
-
 /** Flip every record that a previous process left running to `orphaned`. */
 export async function markPreviousRunOrphans(deps: BaseDeps): Promise<number> {
   let count = 0;
-  const changed: string[] = [];
-  const next = await updateFleetState((state) => {
+  await updateFleetState((state) => {
     for (const record of Object.values(state.machines)) {
       if (record.recordedState !== 'running') continue;
       record.recordedState = 'orphaned';
       record.recordedAt = new Date().toISOString();
-      changed.push(record.id);
       count++;
     }
     return state;
   }, deps.homeDir);
 
-  await enqueueChangedStates(deps, changed, next);
   return count;
 }
 
@@ -132,16 +115,13 @@ export async function stopAllAndMarkStopped(deps: DaemonDeps): Promise<number> {
     stopped = await stopRecordedMachines(deps);
   }
 
-  const changed: string[] = [];
-  const next = await updateFleetState((state) => {
+  await updateFleetState((state) => {
     for (const record of Object.values(state.machines)) {
       record.recordedState = 'stopped';
       record.recordedAt = new Date().toISOString();
-      changed.push(record.id);
     }
     return state;
   }, deps.homeDir);
 
-  await enqueueChangedStates(deps, changed, next);
   return stopped;
 }

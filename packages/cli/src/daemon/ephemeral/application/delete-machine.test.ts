@@ -185,7 +185,6 @@ describe('deleteMachine', () => {
         runtime,
         homeDir: home,
         sync: {
-          enqueueUpsert: async () => undefined,
           enqueueDelete: async (machineId) => {
             const { state } = await readFleetState(home);
             expect(state.machines).toEqual({});
@@ -211,7 +210,6 @@ describe('deleteMachine', () => {
         runtime: new FakeContainerRuntime(),
         homeDir: home,
         sync: {
-          enqueueUpsert: async () => undefined,
           enqueueDelete: async (machineId) => {
             deletes.push(machineId);
             return { status: 'pending' };
@@ -234,7 +232,6 @@ describe('deleteMachine', () => {
         runtime: new FakeContainerRuntime(),
         homeDir: home,
         sync: {
-          enqueueUpsert: async () => undefined,
           enqueueDelete: async () => ({ status: 'deleted' }),
         },
       },
@@ -253,7 +250,6 @@ describe('deleteMachine', () => {
         runtime: new FakeContainerRuntime(),
         homeDir: home,
         sync: {
-          enqueueUpsert: async () => undefined,
           enqueueDelete: async () => ({ status: 'pending' }),
         },
       },
@@ -286,7 +282,6 @@ describe('deleteMachine', () => {
         homeDir: home,
         warn: (message) => warnings.push(message),
         sync: {
-          enqueueUpsert: async () => undefined,
           enqueueDelete: async () => {
             throw new Error('outbox unavailable');
           },

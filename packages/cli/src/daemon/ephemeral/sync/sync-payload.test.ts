@@ -1,53 +1,69 @@
-import { hostname } from 'node:os';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { machineIdForRecord, mirrorState, payloadForRecord } from './sync-payload.js';
-import type { MachineRecord, RecordedState } from '../state/state-store.js';
+import { enqueueDelete, readOutboxEntry } from './outbox-store.js';
+import { enqueueRecordDelete } from './sync-payload.js';
 
-function record(recordedState: RecordedState): MachineRecord {
-  return {
-    id: '0123456789abcdef0123456789abcdef',
-    type: 'docker',
-    image: 'chatroom-ephemeral:1.0.0',
-    createdAt: '2026-01-02T03:04:05.000Z',
-    recordedState,
-    recordedAt: '2026-01-02T03:04:06.000Z',
-    credentialId: 'credential-1',
-  };
-}
+describe('backend delete payload', () => {
+  let home: string;
 
-describe('mirror payload', () => {
-  it('maps the host states to the two card states', () => {
-    expect(mirrorState('running')).toBe('running');
-    expect(mirrorState('stopped')).toBe('stopped');
-    expect(mirrorState('orphaned')).toBe('stopped');
+  beforeEach(async () => {
+    home = await mkdtemp(join(tmpdir(), 'fleet-payload-'));
   });
 
-  it('uses the first 12 characters of the runtime id', () => {
-    expect(machineIdForRecord(record('running'))).toBe('0123456789ab');
+  afterEach(async () => {
+    await rm(home, { recursive: true, force: true });
   });
 
-  it('maps a record to the mirror payload with an epoch creation time', () => {
-    const payload = payloadForRecord(record('running'), { hostname: 'host-a', os: 'darwin' });
+  it('queues one delete and no other write', async () => {
+    const queued: string[] = [];
+    const outcome = await enqueueRecordDelete(
+      {
+        enqueueDelete: async (machineId) => {
+          queued.push(machineId);
+          return { status: 'pending' };
+        },
+      },
+      '0123456789ab'
+    );
 
-    expect(payload).toEqual({
-      hostname: 'host-a',
-      os: 'darwin',
-      fleetState: 'running',
-      fleetImage: 'chatroom-ephemeral:1.0.0',
-      fleetCreatedAt: Date.parse('2026-01-02T03:04:05.000Z'),
+    expect(queued).toEqual(['0123456789ab']);
+    expect(outcome).toEqual({ status: 'pending' });
+  });
+
+  it('warns and reports skipped when the queue fails', async () => {
+    const warnings: string[] = [];
+    const outcome = await enqueueRecordDelete(
+      {
+        enqueueDelete: async () => {
+          throw new Error('outbox unavailable');
+        },
+      },
+      'abc',
+      (message) => warnings.push(message)
+    );
+
+    expect(outcome).toEqual({
+      status: 'skipped',
+      reason: 'could not queue the backend delete: outbox unavailable',
     });
+    expect(warnings[0]).toContain('outbox unavailable');
   });
 
-  it('maps orphaned to stopped in the payload', () => {
-    const payload = payloadForRecord(record('orphaned'), { hostname: 'host-a', os: 'linux' });
-    expect(payload.fleetState).toBe('stopped');
-  });
+  it('writes a delete entry for the queued machine', async () => {
+    await enqueueRecordDelete(
+      {
+        enqueueDelete: async (machineId) => {
+          await enqueueDelete(machineId, 'http://127.0.0.1:3210', home);
+          return { status: 'pending' };
+        },
+      },
+      'abc'
+    );
 
-  it('falls back to this host identity', () => {
-    const payload = payloadForRecord(record('stopped'));
-    expect(payload.hostname).toBe(hostname());
-    expect(payload.os).toBe(process.platform);
+    expect(await readOutboxEntry('abc', home)).toMatchObject({ kind: 'delete' });
   });
 });
