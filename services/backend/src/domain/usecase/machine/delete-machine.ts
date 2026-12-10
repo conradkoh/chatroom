@@ -29,6 +29,7 @@ import { BACKEND_ERROR_CODES } from '../../../../config/errorCodes';
 import { internal } from '../../../../convex/_generated/api';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
+import { deleteStartRequestsForMachine } from '../ephemeral-start/sweep';
 
 export interface StartMachineDeletionInput {
   machineId: string;
@@ -145,6 +146,8 @@ async function revokeMachineAuthority(
   await deleteMachineProjectionRows(ctx, machineId);
   await deleteMachineAvailableModels(ctx, machineId);
   await revokeMachineCredentials(ctx, machineId, 'machine-deleted');
+  // A deleted machine leaves no start history that points at a missing machine.
+  await deleteStartRequestsForMachine(ctx, machineId);
 }
 
 /** Persist batch counters and optionally close the tombstone. */

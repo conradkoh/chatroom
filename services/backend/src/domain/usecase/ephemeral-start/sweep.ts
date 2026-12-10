@@ -1,0 +1,233 @@
+/**
+ * Ephemeral start request — every time-based transition and cleanup.
+ *
+ * Only this module writes a time cause. A queue-deadline expiry reports
+ * `no-host`; a run-deadline expiry reports `setup-timeout` and never requeues;
+ * a lease expiry at the third claim reports `host-lost`. A requeue or a swept
+ * terminal failure revokes the credential of any machine the host recorded.
+ *
+ * Each category takes one bounded batch and reports whether it did work, so the
+ * Convex mutation can schedule another pass when a batch filled up.
+ */
+
+import type { Doc } from '../../../../convex/_generated/dataModel';
+import type { MutationCtx } from '../../../../convex/_generated/server';
+import {
+  EPHEMERAL_START_ERROR_MESSAGES,
+  EPHEMERAL_START_MAX_ATTEMPTS,
+  EPHEMERAL_START_QUEUE_DEADLINE_MS,
+  EPHEMERAL_START_RETENTION_MS,
+  EPHEMERAL_START_SWEEP_BATCH,
+  FLEET_HOST_RETENTION_MS,
+  initialSteps,
+} from '../../entities/ephemeral-start';
+import type { EphemeralStartStep, EphemeralStartStepId } from '../../entities/ephemeral-start';
+import { revokeMachineCredentials } from '../machine/machine-credential';
+
+type StartRequestRow = Doc<'chatroom_ephemeralStartRequests'>;
+
+/** The step the request is working on, or the last step that could fail. */
+function activeStepOf(row: StartRequestRow): EphemeralStartStepId {
+  if (row.currentStep !== undefined) return row.currentStep;
+  const running = row.steps.find((step) => step.state === 'running');
+  if (running !== undefined) return running.id;
+  return 'register-daemon';
+}
+
+/** Mark one step failed and leave the earlier steps untouched. */
+function stepsWithFailure(
+  steps: readonly EphemeralStartStep[],
+  failedStep: EphemeralStartStepId,
+  now: number
+): EphemeralStartStep[] {
+  return steps.map((step) =>
+    step.id === failedStep
+      ? { id: step.id, state: 'failed', startedAt: step.startedAt ?? now, finishedAt: now }
+      : step
+  );
+}
+
+/** Mark the claim step failed and every later step skipped. */
+function stepsWithNoHost(now: number): EphemeralStartStep[] {
+  return initialSteps().map((step, index) => {
+    if (index === 0) {
+      return { id: step.id, state: 'failed', startedAt: now, finishedAt: now };
+    }
+    return { id: step.id, state: 'skipped', finishedAt: now };
+  });
+}
+
+/** Terminal patch shared by every swept failure. */
+function terminalPatch(
+  steps: EphemeralStartStep[],
+  failedStep: EphemeralStartStepId,
+  category: 'no-host' | 'host-lost' | 'setup-timeout',
+  now: number
+) {
+  return {
+    status:
+      category === 'no-host' || category === 'setup-timeout'
+        ? ('timed_out' as const)
+        : ('failed' as const),
+    steps,
+    currentStep: undefined,
+    failedStep,
+    errorCategory: category,
+    errorMessage: EPHEMERAL_START_ERROR_MESSAGES[category],
+    completedAt: now,
+    expiresAt: now + EPHEMERAL_START_RETENTION_MS,
+    updatedAt: now,
+  };
+}
+
+/** Requeue one lost claim. The attempt count is kept; the step table restarts. */
+function requeuePatch(now: number) {
+  return {
+    status: 'queued' as const,
+    hostId: undefined,
+    hostName: undefined,
+    claimedBySessionId: undefined,
+    leaseExpiresAt: undefined,
+    runDeadline: undefined,
+    currentStep: undefined,
+    steps: initialSteps(),
+    queueDeadline: now + EPHEMERAL_START_QUEUE_DEADLINE_MS,
+    updatedAt: now,
+  };
+}
+
+/** Expire queued requests, requeue or fail lost claims, and time out slow runs. */
+async function expireQueued(ctx: MutationCtx, now: number): Promise<boolean> {
+  const rows = await ctx.db
+    .query('chatroom_ephemeralStartRequests')
+    .withIndex('by_status_queueDeadline', (q) => q.eq('status', 'queued').lte('queueDeadline', now))
+    .take(EPHEMERAL_START_SWEEP_BATCH);
+
+  for (const row of rows) {
+    await ctx.db.patch(
+      'chatroom_ephemeralStartRequests',
+      row._id,
+      terminalPatch(stepsWithNoHost(now), 'claim-host', 'no-host', now)
+    );
+  }
+  return rows.length > 0;
+}
+
+/** Requeue a lost claim, or fail it once the third claim is lost. */
+async function expireLeases(ctx: MutationCtx, now: number): Promise<boolean> {
+  const rows = await ctx.db
+    .query('chatroom_ephemeralStartRequests')
+    .withIndex('by_status_leaseExpiresAt', (q) =>
+      q.eq('status', 'claimed').lte('leaseExpiresAt', now)
+    )
+    .take(EPHEMERAL_START_SWEEP_BATCH);
+  const runningRows = await ctx.db
+    .query('chatroom_ephemeralStartRequests')
+    .withIndex('by_status_leaseExpiresAt', (q) =>
+      q.eq('status', 'running').lte('leaseExpiresAt', now)
+    )
+    .take(EPHEMERAL_START_SWEEP_BATCH);
+  const candidates = [...rows, ...runningRows];
+
+  for (const row of candidates) {
+    if (row.machineId !== undefined) {
+      await revokeMachineCredentials(ctx, row.machineId, 'start-request-lost');
+    }
+    if (row.attemptCount >= EPHEMERAL_START_MAX_ATTEMPTS) {
+      const failedStep = activeStepOf(row);
+      await ctx.db.patch(
+        'chatroom_ephemeralStartRequests',
+        row._id,
+        terminalPatch(stepsWithFailure(row.steps, failedStep, now), failedStep, 'host-lost', now)
+      );
+      continue;
+    }
+    await ctx.db.patch('chatroom_ephemeralStartRequests', row._id, requeuePatch(now));
+  }
+  return candidates.length > 0;
+}
+
+/**
+ * Expire a claimed run. A live host that keeps renewing still reaches this
+ * branch, so the category is `setup-timeout` and the request never requeues.
+ */
+async function expireRuns(ctx: MutationCtx, now: number): Promise<boolean> {
+  const claimed = await ctx.db
+    .query('chatroom_ephemeralStartRequests')
+    .withIndex('by_status_runDeadline', (q) => q.eq('status', 'claimed').lte('runDeadline', now))
+    .take(EPHEMERAL_START_SWEEP_BATCH);
+  const running = await ctx.db
+    .query('chatroom_ephemeralStartRequests')
+    .withIndex('by_status_runDeadline', (q) => q.eq('status', 'running').lte('runDeadline', now))
+    .take(EPHEMERAL_START_SWEEP_BATCH);
+  const candidates = [...claimed, ...running];
+
+  for (const row of candidates) {
+    if (row.machineId !== undefined) {
+      await revokeMachineCredentials(ctx, row.machineId, 'setup-timeout');
+    }
+    const failedStep = activeStepOf(row);
+    await ctx.db.patch(
+      'chatroom_ephemeralStartRequests',
+      row._id,
+      terminalPatch(stepsWithFailure(row.steps, failedStep, now), failedStep, 'setup-timeout', now)
+    );
+  }
+  return candidates.length > 0;
+}
+
+/** Delete terminal requests past their seven-day retention. */
+async function deleteExpired(ctx: MutationCtx, now: number): Promise<boolean> {
+  const rows = await ctx.db
+    .query('chatroom_ephemeralStartRequests')
+    .withIndex('by_expiresAt', (q) => q.lt('expiresAt', now))
+    .take(EPHEMERAL_START_SWEEP_BATCH);
+  for (const row of rows) {
+    await ctx.db.delete('chatroom_ephemeralStartRequests', row._id);
+  }
+  return rows.length > 0;
+}
+
+/** Delete presence rows of hosts that stopped reporting a day ago. */
+async function deleteStaleHosts(ctx: MutationCtx, now: number): Promise<boolean> {
+  const rows = await ctx.db
+    .query('chatroom_fleetHosts')
+    .withIndex('by_lastSeenAt', (q) => q.lt('lastSeenAt', now - FLEET_HOST_RETENTION_MS))
+    .take(100);
+  for (const row of rows) {
+    await ctx.db.delete('chatroom_fleetHosts', row._id);
+  }
+  return rows.length > 0;
+}
+
+/**
+ * Run one sweep pass. `didWork` tells the Convex mutation whether a bounded
+ * batch was consumed and another pass should be scheduled.
+ */
+// fallow-ignore-next-line complexity
+export async function sweepEphemeralStarts(
+  ctx: MutationCtx,
+  now: number
+): Promise<{ didWork: boolean }> {
+  const queued = await expireQueued(ctx, now);
+  const leases = await expireLeases(ctx, now);
+  const runs = await expireRuns(ctx, now);
+  const retention = await deleteExpired(ctx, now);
+  const presence = await deleteStaleHosts(ctx, now);
+  return { didWork: queued || leases || runs || retention || presence };
+}
+
+/** Delete every start request that names one deleted machine. */
+export async function deleteStartRequestsForMachine(
+  ctx: MutationCtx,
+  machineId: string
+): Promise<number> {
+  const rows = await ctx.db
+    .query('chatroom_ephemeralStartRequests')
+    .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
+    .collect();
+  for (const row of rows) {
+    await ctx.db.delete('chatroom_ephemeralStartRequests', row._id);
+  }
+  return rows.length;
+}

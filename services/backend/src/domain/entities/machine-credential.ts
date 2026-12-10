@@ -24,6 +24,8 @@ const machineCredentialRevocationReasonSchema = z.enum([
   'superseded',
   'machine-deleted',
   'host-session-revoked',
+  'start-request-lost',
+  'setup-timeout',
 ]);
 
 // ─── Derived shapes ─────────────────────────────────────────────────────────

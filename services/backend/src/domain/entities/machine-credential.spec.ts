@@ -18,6 +18,8 @@ describe('machineCredentialRevocationReasonValidator', () => {
       'superseded',
       'machine-deleted',
       'host-session-revoked',
+      'start-request-lost',
+      'setup-timeout',
     ]);
   });
 });
