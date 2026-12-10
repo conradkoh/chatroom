@@ -37,6 +37,13 @@ import { ensureFleetId, updateFleetState } from '../state/state-store.js';
 const DEFAULT_HANDSHAKE_TIMEOUT_MS = 15_000;
 const DEFAULT_POLL_INTERVAL_MS = 250;
 
+/**
+ * Probe errors that a cold start can report before the credential mount is
+ * visible inside the machine. The create path retries these until the
+ * handshake deadline. Any other probe error is a rejection.
+ */
+const TRANSIENT_PROBE_ERRORS: ReadonlySet<string> = new Set(['credential-unreadable']);
+
 export interface CreateMachineOptions {
   handshakeTimeoutMs?: number;
   pollIntervalMs?: number;
@@ -102,16 +109,21 @@ async function waitForHandshake(
       const { stdout } = await runtime.execProbe(machineId);
       const response = parseProbeResponse(stdout);
       if (response.error !== undefined) {
-        throw new FleetCauseError(
-          'rejected-handshake',
-          `The probe in the ephemeral machine reported: ${response.error}`,
-          ['Delete the ephemeral machine and create a new one.']
-        );
-      }
-      if (response.pong === true && credentialsEqual(response.credential, credential)) {
+        if (!TRANSIENT_PROBE_ERRORS.has(response.error)) {
+          throw new FleetCauseError(
+            'rejected-handshake',
+            `The probe in the ephemeral machine reported: ${response.error}`,
+            ['Delete the ephemeral machine and create a new one.']
+          );
+        }
+        const warning = `The probe in the ephemeral machine reported: ${response.error}`;
+        if (!warnings.includes(warning)) warnings.push(warning);
+      } else if (response.pong === true && credentialsEqual(response.credential, credential)) {
         return;
-      }
-      if (response.credential !== undefined && !credentialsEqual(response.credential, credential)) {
+      } else if (
+        response.credential !== undefined &&
+        !credentialsEqual(response.credential, credential)
+      ) {
         throw new FleetCauseError(
           'rejected-handshake',
           'The ephemeral machine answered with a different credential.',

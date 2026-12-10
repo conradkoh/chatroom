@@ -178,22 +178,59 @@ describe('createMachine', () => {
     expect(credentialPath('unused', home)).toContain('.token');
   });
 
-  it('rejects a probe that reports an unreadable credential and cleans up', async () => {
+  it('retries a probe that reports an unreadable credential until the credential is visible', async () => {
+    let probes = 0;
+    const runtime = new FakeContainerRuntime({
+      probe: async (machine) => {
+        probes += 1;
+        if (probes === 1) {
+          return { stdout: '{"v":1,"error":"credential-unreadable"}\n', stderr: '' };
+        }
+        const credential = (await readFile(machine.credentialHostPath ?? '', 'utf8')).trim();
+        return {
+          stdout: `${JSON.stringify({ v: 1, credential, version: '1.0.0', pong: true })}\n`,
+          stderr: '',
+        };
+      },
+    });
+
+    const view = await createMachine(
+      { runtime, homeDir: home },
+      { image: IMAGE, type: 'docker' },
+      { handshakeTimeoutMs: 200, pollIntervalMs: 5 }
+    );
+
+    expect(probes).toBe(2);
+    expect(view.state).toBe('running');
+    expect((await readFleetState(home)).state.machines[view.runtimeId]?.recordedState).toBe(
+      'running'
+    );
+    expect(runtime.machines.size).toBe(1);
+  });
+
+  it('times out and cleans up when every probe reports an unreadable credential', async () => {
+    const warnings: string[] = [];
     const runtime = new FakeContainerRuntime({
       probe: () => ({ stdout: '{"v":1,"error":"credential-unreadable"}\n', stderr: '' }),
     });
 
     const failure = await captureFailure(
       createMachine(
-        { runtime, homeDir: home },
+        { runtime, homeDir: home, warn: (message) => warnings.push(message) },
         { image: IMAGE, type: 'docker' },
         { handshakeTimeoutMs: 50, pollIntervalMs: 5 }
       )
     );
 
-    expect(failure.cause).toBe('rejected-handshake');
-    expect(failure.message).toContain('credential-unreadable');
+    expect(failure.cause).toBe('handshake-timeout');
+    expect(warnings).toEqual([
+      'The probe in the ephemeral machine reported: credential-unreadable',
+    ]);
     expect(runtime.events).toContain('remove');
     expect(runtime.machines.size).toBe(0);
+    expect((await readFleetState(home)).state.machines).toEqual({});
+
+    const hostPath = runtime.createInputs[0]?.credential.hostPath ?? '';
+    await expect(stat(hostPath)).rejects.toThrow();
   });
 });
