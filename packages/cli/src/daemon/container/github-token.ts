@@ -15,10 +15,8 @@ import { readFileSync } from 'node:fs';
 
 import { CONTAINER_ENV } from '../ephemeral/paths.js';
 
-interface GitHubTokenFileRead {
-  token: string | null;
-  warning?: string;
-}
+/** A read is a token or, when the token is absent, an optional warning. */
+type GitHubTokenFileRead = { token: string } | { token: null; warning?: string };
 
 function nonEmpty(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
@@ -51,18 +49,12 @@ function readGitHubTokenFile(path: string | undefined): GitHubTokenFileRead {
   return { token: value };
 }
 
-/** Copy the token into the process environment so descendants inherit it. */
-function exposeGitHubToken(token: string | null, env: NodeJS.ProcessEnv): boolean {
-  if (token === null) return false;
-  env['GH_TOKEN'] = token;
-  env['GITHUB_TOKEN'] = token;
-  return true;
-}
-
 /**
- * Read and expose the token in one step. Returns true when the environment now
- * carries a token. The default sinks write one warning and one presence line to
- * the container log. The presence line names both variables and no value.
+ * Read the mounted token and copy it into the process environment, so every
+ * descendant inherits it. Returns true when the environment now carries a token.
+ * A failure is one warning with no value. The default sinks write that warning
+ * and one presence line to the container log; the presence line never carries
+ * the value.
  */
 export function applyContainerGitHubToken(
   env: NodeJS.ProcessEnv = process.env,
@@ -70,8 +62,12 @@ export function applyContainerGitHubToken(
   info: (message: string) => void = (message) => console.log(message)
 ): boolean {
   const read = readGitHubTokenFile(env[CONTAINER_ENV.githubTokenFile]);
-  if (read.warning !== undefined) warn(read.warning);
-  if (!exposeGitHubToken(read.token, env)) return false;
+  if (read.token === null) {
+    if (read.warning !== undefined) warn(read.warning);
+    return false;
+  }
+  env['GH_TOKEN'] = read.token;
+  env['GITHUB_TOKEN'] = read.token;
   info('GitHub token loaded. Child processes inherit GH_TOKEN and GITHUB_TOKEN.');
   return true;
 }
