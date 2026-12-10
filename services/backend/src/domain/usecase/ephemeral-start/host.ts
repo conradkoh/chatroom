@@ -39,12 +39,21 @@ const FLEET_HOST_PRESENCE_WRITE_MS = 10_000;
 
 type StartRequestRow = Doc<'chatroom_ephemeralStartRequests'>;
 
+/** The ephemeral chatroom facts a claimed request needs for its workspace copy. */
+export interface ClaimedStartSetup {
+  chatroomId: Id<'chatroom_rooms'>;
+  parentChatroomId: Id<'chatroom_rooms'>;
+  sourceMachineId: string;
+  sourceWorkingDir: string;
+}
+
 /** The minimal claim the host needs to run one create. */
 export interface ClaimedStartRequest {
   requestId: Id<'chatroom_ephemeralStartRequests'>;
   attemptCount: number;
   machineId?: string;
   runDeadline?: number;
+  setup?: ClaimedStartSetup;
 }
 
 function validationError(
@@ -229,6 +238,7 @@ async function touchFleetHost(
  * Claim the owner's oldest unexpired queued request. Returns `null` when no
  * request is queued. A second host sees the claimed row and gets `null`.
  */
+// fallow-ignore-next-line complexity
 export async function claimNextStartRequest(
   ctx: MutationCtx,
   input: {
@@ -277,11 +287,28 @@ export async function claimNextStartRequest(
     updatedAt: now,
   });
 
+  // The host needs the copy source for an ephemeral setup. The request row
+  // itself carries no workload reference, so the setup is joined here.
+  const setup = await ctx.db
+    .query('chatroom_ephemeralSetups')
+    .withIndex('by_startRequestId', (q) => q.eq('startRequestId', row._id))
+    .first();
+
   return {
     requestId: row._id,
     attemptCount,
     ...(row.machineId === undefined ? {} : { machineId: row.machineId }),
     runDeadline: now + EPHEMERAL_START_RUN_DEADLINE_MS,
+    ...(setup === null
+      ? {}
+      : {
+          setup: {
+            chatroomId: setup.chatroomId,
+            parentChatroomId: setup.parentChatroomId,
+            sourceMachineId: setup.sourceMachineId,
+            sourceWorkingDir: setup.sourceWorkingDir,
+          },
+        }),
   };
 }
 

@@ -91,6 +91,7 @@ export interface DeriveEphemeralPhaseInput {
  * terminal request failure; then readiness, which needs both the request and
  * the copy; then the copy/start split.
  */
+// fallow-ignore-next-line complexity
 export function deriveEphemeralPhase(input: DeriveEphemeralPhaseInput): EphemeralSetupPhase {
   if (input.deleteState === 'failed') return 'delete-failed';
   if (input.deleteState === 'requested' || input.deleteState === 'claimed') return 'deleting';
