@@ -189,7 +189,10 @@ test.describe('Machines tab', { tag: [TAG_DOWNSTREAM, TAG_NAV] }, () => {
 
       const empty = page.getByTestId('machines-empty');
       await expect(empty).toBeVisible({ timeout: 15_000 });
-      await expect(empty).toContainText('No machines registered');
+      await expect(empty).toContainText('No machines yet');
+      await expect(page.getByTestId('machines-empty-body')).toContainText(
+        'chatroom ephemeral machine create'
+      );
       // Non-production deployments prefix the command with CHATROOM_CONVEX_URL.
       await expect(page.getByTestId('machines-empty-command')).toContainText(
         'chatroom machine daemon start'

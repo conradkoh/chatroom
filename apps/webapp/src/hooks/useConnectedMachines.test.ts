@@ -59,6 +59,33 @@ describe('useConnectedMachines', () => {
     expect(result.current.connectedMachineIds.size).toBe(0);
   });
 
+  it('keeps ephemeral machines out of every picker, even when connectivity reports them', () => {
+    const ephemeral = {
+      machineId: 'machine-ephemeral',
+      hostname: 'fleet-host',
+      type: 'ephemeral',
+      fleet: {
+        state: 'running',
+        image: 'chatroom-ephemeral:1.166.0',
+        createdAt: 1,
+        syncedAt: 2,
+      },
+    } as UserMachine;
+
+    mocks.machines = [online, ephemeral];
+    mocks.isLoading = false;
+    mocks.connectivity = new Map([
+      ['machine-online', { connected: true }],
+      ['machine-ephemeral', { connected: true }],
+    ]);
+
+    const { result } = renderHook(() => useConnectedMachines());
+
+    expect(result.current.machines).toEqual([online]);
+    expect(result.current.connectedMachines).toEqual([online]);
+    expect(result.current.connectedMachineIds).toEqual(new Set(['machine-online']));
+  });
+
   it('passes the registry loading state through', () => {
     mocks.machines = [];
     mocks.isLoading = true;

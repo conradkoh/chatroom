@@ -20,7 +20,7 @@ export function MachinesLoadingState() {
   );
 }
 
-/** No machines registered yet — shows the command that registers one. */
+/** No machines yet — shows both ways to get one: a daemon host or an ephemeral machine. */
 export function MachinesEmptyState() {
   const daemonStartCommand = getDaemonStartCommand();
 
@@ -30,9 +30,10 @@ export function MachinesEmptyState() {
       className="flex flex-col items-center gap-3 border-2 border-dashed border-chatroom-border p-8 text-center"
     >
       <Server size={40} className="text-chatroom-text-muted" />
-      <p className="text-sm font-bold">No machines registered</p>
-      <p className="text-xs text-chatroom-text-muted">
-        Run this command on a computer to register it. It appears here once the daemon connects.
+      <p className="text-sm font-bold">No machines yet</p>
+      <p data-testid="machines-empty-body" className="max-w-md text-xs text-chatroom-text-muted">
+        Start the chatroom daemon on a host, or create an ephemeral machine with{' '}
+        <code className="break-all font-mono">chatroom ephemeral machine create</code>.
       </p>
       <div className="flex items-center gap-2">
         <code
