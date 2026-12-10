@@ -352,6 +352,19 @@ describe('host-pulled delete', () => {
     expect(retried?.deleteState).toBe('requested');
     expect(retried?.deleteHostId).toBeUndefined();
     expect(retried?.deleteError).toBeUndefined();
+
+    // The retried delete must be claimable and acknowledgeable by the host that
+    // claims it; the claim records the holder even when the request had none.
+    const reclaimed = await claimDelete(session, seed.hostId);
+    expect(reclaimed).toMatchObject({ chatroomId: child.chatroomId, attemptCount: 1 });
+    expect((await setupFor(child.chatroomId))?.deleteHostId).toBe(seed.hostId);
+    await t.mutation(api.chatrooms.writeEphemeralDeleteAcknowledged, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+      hostId: seed.hostId,
+    });
+    expect(await t.run((ctx) => ctx.db.get('chatroom_rooms', child.chatroomId))).toBeNull();
+    expect(await setupFor(child.chatroomId)).toBeNull();
   });
 
   test('a lease expiry requeues the delete; a lost host at three attempts fails it', async () => {

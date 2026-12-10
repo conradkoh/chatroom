@@ -143,7 +143,8 @@ Deleting a child is host-pulled. No backend-to-host control path is added.
 3. Otherwise the mutation sets `deleteState: requested`, the target host, the
    request time and a zero attempt count. The child phase reads `deleting`.
 4. The fleet daemon claims the delete before any start request. A claim sets
-   `claimed` and a two-minute lease.
+   `claimed`, records the claiming host and takes a two-minute lease. The
+   recorded host is the only host that can acknowledge or fail the delete.
 5. The host runs the existing `deleteMachine` (container, credential files and
    record), removes the chatroom temp folder, then acknowledges.
 6. `chatrooms.writeEphemeralDeleteAcknowledged` runs the machine delete again
@@ -153,9 +154,10 @@ Deleting a child is host-pulled. No backend-to-host control path is added.
 A container that is already gone is a success. A host failure records
 `deleteState: failed` with a reason, and the phase reads `delete-failed`. A
 repeat delete call returns the current state; on a failed delete it is the
-explicit user retry that resets the state. A lost lease requeues the delete; at
-three lost claims it fails with `host-lost`. A requested delete that no host
-claims within five minutes fails with `host-offline`.
+explicit user retry that resets the state, including the target host. The next
+host to claim the retried delete becomes the recorded holder. A lost lease
+requeues the delete; at three lost claims it fails with `host-lost`. A requested
+delete that no host claims within five minutes fails with `host-offline`.
 
 The host CLI `chatroom ephemeral machine delete` remains the offline escape
 hatch.

@@ -64,6 +64,10 @@ export async function claimNextEphemeralDelete(
   const attemptCount = (row.deleteAttemptCount ?? 0) + 1;
   await ctx.db.patch('chatroom_ephemeralSetups', row._id, {
     deleteState: 'claimed',
+    // Record the claim holder so the acknowledgement can prove the same host
+    // finished the work. A user retry clears this field, so the first host to
+    // claim the retried delete becomes the holder.
+    deleteHostId: input.hostId,
     deleteAttemptCount: attemptCount,
     deleteLeaseExpiresAt: input.now + EPHEMERAL_DELETE_LEASE_MS,
     deleteRequestedAt: input.now,
