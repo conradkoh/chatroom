@@ -46,7 +46,9 @@ describe('createConvexStartRequestClient', () => {
     const { client, backend } = clientWith();
     backend.claimResult = { requestId: REQUEST_ID, attemptCount: 1, runDeadline: 100 };
 
-    await expect(client.claimNext({ hostId: 'host-1', hostName: 'host-one' })).resolves.toEqual({
+    await expect(
+      client.claimNext({ hostId: 'host-1', hostName: 'host-one', servedMachineId: 'machine-1' })
+    ).resolves.toEqual({
       requestId: REQUEST_ID,
       attemptCount: 1,
       runDeadline: 100,
@@ -54,7 +56,12 @@ describe('createConvexStartRequestClient', () => {
     expect(backend.calls).toEqual([
       {
         name: api.ephemeralStarts.claimNext,
-        args: { sessionId: SESSION, hostId: 'host-1', hostName: 'host-one' },
+        args: {
+          sessionId: SESSION,
+          hostId: 'host-1',
+          hostName: 'host-one',
+          servedMachineId: 'machine-1',
+        },
       },
     ]);
   });
@@ -120,6 +127,44 @@ describe('createConvexStartRequestClient', () => {
           step: 'deliver-credentials',
           state: 'running',
           machineId: 'machine-1',
+        },
+      },
+    ]);
+  });
+
+  it('reports the workspace copy on the setup mutation', async () => {
+    const { client, backend } = clientWith();
+    await client.markWorkspaceCopied({ chatroomId: 'chatroom-1' });
+    await client.markWorkspaceCopied({ chatroomId: 'chatroom-1', machineId: 'machine-1' });
+
+    expect(backend.calls).toEqual([
+      {
+        name: api.chatrooms.writeEphemeralWorkspaceCopied,
+        args: { sessionId: SESSION, chatroomId: 'chatroom-1' },
+      },
+      {
+        name: api.chatrooms.writeEphemeralWorkspaceCopied,
+        args: { sessionId: SESSION, chatroomId: 'chatroom-1', machineId: 'machine-1' },
+      },
+    ]);
+  });
+
+  it('completes a workspace failure without a failed step', async () => {
+    const { client, backend } = clientWith();
+    await client.complete({
+      requestId: REQUEST_ID,
+      status: 'failed',
+      errorCategory: 'workspace-copy-failed',
+    });
+
+    expect(backend.calls).toEqual([
+      {
+        name: api.ephemeralStarts.complete,
+        args: {
+          sessionId: SESSION,
+          requestId: REQUEST_ID,
+          status: 'failed',
+          errorCategory: 'workspace-copy-failed',
         },
       },
     ]);

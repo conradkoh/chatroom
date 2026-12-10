@@ -168,6 +168,26 @@ describe('fleet state store', () => {
     expect(read.warning).toMatch(/invalid shape/);
   });
 
+  it('round-trips the ephemeral chatroom id and rejects an unsafe one', async () => {
+    await updateFleetState((state) => {
+      state.machines['a'] = { ...record('a'), ephemeralChatroomId: 'chatroom-1' };
+      return state;
+    }, home);
+    expect((await readFleetState(home)).state.machines['a']?.ephemeralChatroomId).toBe(
+      'chatroom-1'
+    );
+
+    const raw = JSON.parse(await readFile(statePath(home), 'utf8')) as {
+      machines: { a: Record<string, unknown> };
+    };
+    raw.machines.a['ephemeralChatroomId'] = '../escape';
+    await writeFile(statePath(home), JSON.stringify(raw));
+    const read = await readFleetState(home);
+    // An unsafe key is dropped; the machine record itself stays usable.
+    expect(read.state.machines['a']?.id).toBe('a');
+    expect(read.state.machines['a']?.ephemeralChatroomId).toBeUndefined();
+  });
+
   it('keeps one fleet id across calls', async () => {
     const first = await ensureFleetId(home);
     const second = await ensureFleetId(home);

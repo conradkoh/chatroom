@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -12,6 +12,7 @@ import type {
   EphemeralStartRequestId,
   StartRequestClient,
 } from './start-request-client.js';
+import { workspaceDirForChatroom } from '../paths.js';
 import { FleetCauseError } from '../runtime/errors.js';
 import { FakeContainerRuntime } from '../runtime/fake-container-runtime.js';
 
@@ -21,6 +22,7 @@ const REQUEST_ID = 'request-1' as unknown as EphemeralStartRequestId;
 class RecordingClient implements StartRequestClient {
   readonly reports: Parameters<StartRequestClient['reportStep']>[0][] = [];
   readonly completes: Parameters<StartRequestClient['complete']>[0][] = [];
+  readonly copies: string[] = [];
   reportFailure: Error | null = null;
 
   async claimNext(): Promise<ClaimedStartRequest | null> {
@@ -38,7 +40,9 @@ class RecordingClient implements StartRequestClient {
     this.completes.push(input);
   }
 
-  async markWorkspaceCopied(): Promise<void> {}
+  async markWorkspaceCopied(input: { chatroomId: string }): Promise<void> {
+    this.copies.push(input.chatroomId);
+  }
 }
 
 class FakeCredentials implements MachineCredentialClient {
@@ -161,6 +165,65 @@ describe('executeStartRequest', () => {
         failedStep: 'deliver-credentials',
       },
     ]);
+  });
+
+  it('copies the setup workspace, reports it before the steps and mounts it', async () => {
+    const source = join(home, 'parent-workspace');
+    await mkdir(source, { recursive: true });
+    await writeFile(join(source, 'file.txt'), 'hello\n');
+    const target = workspaceDirForChatroom('chatroom-1', home);
+    const runtime = new FakeContainerRuntime();
+    const client = new RecordingClient();
+
+    await executeStartRequest({
+      requestId: REQUEST_ID,
+      deps: deps(runtime),
+      client,
+      image: IMAGE,
+      setup: {
+        chatroomId: 'chatroom-1',
+        parentChatroomId: 'parent-1',
+        sourceMachineId: 'machine-parent',
+        sourceWorkingDir: source,
+      },
+    });
+
+    expect(client.copies).toEqual(['chatroom-1']);
+    expect(await readFile(join(target, 'file.txt'), 'utf8')).toBe('hello\n');
+    expect(runtime.createInputs[0]?.workspace).toEqual({
+      hostPath: target,
+      target: '/workspace',
+    });
+    expect(client.completes).toEqual([
+      { requestId: REQUEST_ID, status: 'ready', machineId: 'machine-0000' },
+    ]);
+  });
+
+  it('fails a missing workspace copy with no failed step and removes the temp folder', async () => {
+    const runtime = new FakeContainerRuntime();
+    const client = new RecordingClient();
+    const chatroomId = 'chatroom-missing';
+    const target = workspaceDirForChatroom(chatroomId, home);
+
+    await executeStartRequest({
+      requestId: REQUEST_ID,
+      deps: deps(runtime),
+      client,
+      image: IMAGE,
+      setup: {
+        chatroomId,
+        parentChatroomId: 'parent-1',
+        sourceMachineId: 'machine-parent',
+        sourceWorkingDir: join(home, 'missing-source'),
+      },
+    });
+
+    expect(client.copies).toEqual([]);
+    expect(runtime.events).toEqual([]);
+    expect(client.completes).toEqual([
+      { requestId: REQUEST_ID, status: 'failed', errorCategory: 'workspace-missing' },
+    ]);
+    await expect(stat(target)).rejects.toBeTruthy();
   });
 
   it('warns on a progress write failure and still completes the create', async () => {

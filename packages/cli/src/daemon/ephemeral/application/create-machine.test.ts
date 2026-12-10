@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -108,6 +108,54 @@ describe('createMachine', () => {
     expect(runtime.events).toEqual([]);
     expect(tokenReads).toBe(0);
     expect(await readdir(credentialsDir(home)).catch(() => [])).toEqual([]);
+  });
+
+  it('copies a source directory, mounts it read-write and reports the copy before the image', async () => {
+    const source = join(home, 'parent');
+    await mkdir(source, { recursive: true });
+    await writeFile(join(source, 'app.ts'), 'export const value = 1;\n');
+    const target = join(home, 'workspace');
+    const milestones: string[] = [];
+    const runtime = new FakeContainerRuntime();
+
+    const view = await createMachine(
+      deps(runtime, { homeDir: home }),
+      { image: IMAGE, type: 'docker' },
+      {
+        fromDir: { sourceDir: source, targetDir: target },
+        ephemeralChatroomId: 'chatroom-1',
+        gitAvailable: false,
+        onProgress: (milestone) => {
+          milestones.push(milestone);
+        },
+      }
+    );
+
+    expect(await readFile(join(target, 'app.ts'), 'utf8')).toBe('export const value = 1;\n');
+    expect(runtime.createInputs[0]?.workspace).toEqual({
+      hostPath: target,
+      target: '/workspace',
+    });
+    expect(milestones.indexOf('workspace-copied')).toBeGreaterThanOrEqual(0);
+    expect(milestones.indexOf('workspace-copied')).toBeLessThan(milestones.indexOf('image-ready'));
+    const state = await readFleetState(home);
+    expect(state.state.machines[view.runtimeId]?.ephemeralChatroomId).toBe('chatroom-1');
+  });
+
+  it('fails with workspace-missing before any container exists', async () => {
+    const runtime = new FakeContainerRuntime();
+    const failure = await captureFailure(
+      createMachine(
+        deps(runtime, { homeDir: home }),
+        { image: IMAGE, type: 'docker' },
+        {
+          fromDir: { sourceDir: join(home, 'missing'), targetDir: join(home, 'workspace') },
+          gitAvailable: false,
+        }
+      )
+    );
+    expect(failure.cause).toBe('workspace-missing');
+    expect(runtime.events).toEqual([]);
   });
 
   it('creates every credential path before create and writes them before start', async () => {

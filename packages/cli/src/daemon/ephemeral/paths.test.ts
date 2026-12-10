@@ -8,6 +8,7 @@ import {
   AUTH_CREDENTIAL_MOUNT_PATH,
   CREDENTIAL_MOUNT_PATH,
   GITHUB_TOKEN_MOUNT_PATH,
+  WORKSPACE_MOUNT_PATH,
   authCredentialPath,
   credentialPath,
   credentialsDir,
@@ -20,6 +21,8 @@ import {
   pidPath,
   socketPath,
   statePath,
+  workspaceDirForChatroom,
+  workspacesDir,
 } from './paths.js';
 
 describe('fleet paths', () => {
@@ -46,12 +49,15 @@ describe('fleet paths', () => {
     expect(githubTokenPath('abc', home)).toBe(join(root, 'credentials', 'abc.github-token'));
     expect(outboxDir(home)).toBe(join(root, 'outbox'));
     expect(outboxPath('abc', home)).toBe(join(root, 'outbox', 'abc.json'));
+    expect(workspacesDir(home)).toBe(join(root, 'workspaces'));
+    expect(workspaceDirForChatroom('abc', home)).toBe(join(root, 'workspaces', 'abc'));
   });
 
   it('uses a file mount target inside the container', () => {
     expect(CREDENTIAL_MOUNT_PATH).toBe('/run/chatroom/fleet/credential');
     expect(AUTH_CREDENTIAL_MOUNT_PATH).toBe('/run/chatroom/fleet/auth-token');
     expect(GITHUB_TOKEN_MOUNT_PATH).toBe('/run/chatroom/fleet/github-token');
+    expect(WORKSPACE_MOUNT_PATH).toBe('/workspace');
   });
 
   it('creates owner-only directories', async () => {

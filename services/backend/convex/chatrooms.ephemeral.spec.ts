@@ -1,0 +1,769 @@
+/**
+ * Ephemeral chatrooms — the backend contract (slice 5).
+ *
+ * Covers the type and listing rule, the eligibility rule, create idempotency
+ * and parent validation, the parent query's derived phase, retry, the targeted
+ * claim, the two workspace categories, and the backlog redirect.
+ *
+ * Delete lives in `chatrooms.ephemeralDelete.spec.ts`.
+ */
+import type { SessionId } from 'convex-helpers/server/sessions';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+
+import { t } from '../test.setup';
+import { api, internal } from './_generated/api';
+import type { Doc, Id } from './_generated/dataModel';
+import { EPHEMERAL_SETUP_PHASES, deriveEphemeralPhase } from '../src/domain/entities/chatroom';
+import { EPHEMERAL_START_STEPS } from '../src/domain/entities/ephemeral-start';
+import { createTestSession } from '../tests/helpers/machine-credentials';
+
+const T0 = 1_800_000_000_000;
+
+type ChatroomId = Id<'chatroom_rooms'>;
+type SetupRow = Doc<'chatroom_ephemeralSetups'>;
+
+interface Owner {
+  sessionId: SessionId;
+  userId: Id<'users'>;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(T0);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+function at(offsetMs: number): void {
+  vi.setSystemTime(T0 + offsetMs);
+}
+
+async function owner(label: string): Promise<Owner> {
+  const { sessionId, userId } = await createTestSession(label);
+  return { sessionId, userId };
+}
+
+async function seedRoom(
+  userId: Id<'users'>,
+  name: string,
+  type?: 'main' | 'ephemeral'
+): Promise<ChatroomId> {
+  return await t.run((ctx) =>
+    ctx.db.insert('chatroom_rooms', {
+      status: 'active',
+      ownerId: userId,
+      name,
+      ...(type === undefined ? {} : { type }),
+    })
+  );
+}
+
+async function seedMachine(machineId: string, userId: Id<'users'>): Promise<void> {
+  await t.run((ctx) =>
+    ctx.db.insert('chatroom_machines', {
+      machineId,
+      userId,
+      hostname: 'proof-host',
+      os: 'darwin',
+      registeredAt: T0,
+    })
+  );
+}
+
+async function seedWorkspace(
+  chatroomId: ChatroomId,
+  machineId: string,
+  workingDir = '/Users/proof/repo'
+): Promise<Id<'chatroom_workspaces'>> {
+  const workspaceId = await t.run((ctx) =>
+    ctx.db.insert('chatroom_workspaces', {
+      chatroomId,
+      machineId,
+      workingDir,
+      hostname: 'proof-host',
+      registeredAt: T0,
+      registeredBy: 'user',
+    })
+  );
+  await t.run((ctx) =>
+    ctx.db.insert('chatroom_primaryWorkspaces', {
+      chatroomId,
+      workspaceId,
+      updatedAt: T0,
+    })
+  );
+  return workspaceId;
+}
+
+async function seedHost(
+  userId: Id<'users'>,
+  input: { hostId?: string; servedMachineId?: string; lastSeenAt?: number } = {}
+): Promise<void> {
+  await t.run((ctx) =>
+    ctx.db.insert('chatroom_fleetHosts', {
+      userId,
+      fleetHostId: input.hostId ?? 'host-a',
+      hostName: input.hostId ?? 'host-a',
+      servedMachineId: input.servedMachineId ?? 'machine-parent',
+      lastSeenAt: input.lastSeenAt ?? T0,
+      createdAt: T0,
+    })
+  );
+}
+
+async function seedDocker(machineId: string, dockerAvailable?: boolean): Promise<void> {
+  await t.run((ctx) =>
+    ctx.db.insert('chatroom_machineCapabilities', {
+      machineId,
+      dockerAvailable,
+      dockerCheckedAt: dockerAvailable === undefined ? undefined : T0,
+      updatedAt: T0,
+    })
+  );
+}
+
+/** A parent with one workspace, a fresh host bound to it, and Docker reported. */
+async function seedEligibleParent(
+  session: Owner,
+  label: string
+): Promise<{ parentId: ChatroomId; machineId: string; hostId: string }> {
+  const parentId = await seedRoom(session.userId, label, 'main');
+  const machineId = `machine-${label}`;
+  const hostId = `host-${label}`;
+  await seedMachine(machineId, session.userId);
+  await seedWorkspace(parentId, machineId);
+  await seedHost(session.userId, { hostId, servedMachineId: machineId });
+  await seedDocker(machineId, true);
+  return { parentId, machineId, hostId };
+}
+
+async function setupFor(chatroomId: ChatroomId): Promise<SetupRow | null> {
+  return await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_ephemeralSetups')
+      .withIndex('by_chatroomId', (q) => q.eq('chatroomId', chatroomId))
+      .first()
+  );
+}
+
+/** The single fresh host a fixture seeded for this owner. */
+async function onlyHostId(session: Owner): Promise<string> {
+  const hosts = await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_fleetHosts')
+      .withIndex('by_userId_fleetHostId', (q) => q.eq('userId', session.userId))
+      .collect()
+  );
+  expect(hosts).toHaveLength(1);
+  return hosts[0]!.fleetHostId;
+}
+
+async function createChild(
+  session: Owner,
+  parentId: ChatroomId,
+  key: string
+): Promise<{ chatroomId: ChatroomId; startRequestId: Id<'chatroom_ephemeralStartRequests'> }> {
+  return await t.mutation(api.chatrooms.createEphemeralChatroom, {
+    sessionId: session.sessionId,
+    parentChatroomId: parentId,
+    idempotencyKey: key,
+  });
+}
+
+async function claim(
+  session: Owner,
+  hostId?: string
+): Promise<{
+  requestId: Id<'chatroom_ephemeralStartRequests'>;
+  attemptCount: number;
+  setup?: { chatroomId: string; sourceMachineId: string; sourceWorkingDir: string };
+} | null> {
+  const resolvedHostId = hostId ?? (await onlyHostId(session));
+  const presence = await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_fleetHosts')
+      .withIndex('by_userId_fleetHostId', (q) =>
+        q.eq('userId', session.userId).eq('fleetHostId', resolvedHostId)
+      )
+      .first()
+  );
+  return await t.mutation(api.ephemeralStarts.claimNext, {
+    sessionId: session.sessionId,
+    hostId: resolvedHostId,
+    hostName: `${resolvedHostId}-name`,
+    servedMachineId: presence?.servedMachineId ?? null,
+  });
+}
+
+async function completeReady(
+  session: Owner,
+  requestId: Id<'chatroom_ephemeralStartRequests'>,
+  machineId: string
+): Promise<void> {
+  for (const step of EPHEMERAL_START_STEPS.slice(1)) {
+    await t.mutation(api.ephemeralStarts.reportStep, {
+      sessionId: session.sessionId,
+      requestId,
+      step,
+      state: 'succeeded',
+    });
+  }
+  await t.mutation(api.ephemeralStarts.complete, {
+    sessionId: session.sessionId,
+    requestId,
+    status: 'ready',
+    machineId,
+  });
+}
+
+// ─── Type and listing ───────────────────────────────────────────────────────
+
+describe('chatroom type and listing', () => {
+  test('a new main chatroom writes an explicit type and a legacy row reads main', async () => {
+    const session = await owner('type-writes');
+    const created = await t.mutation(api.chatrooms.create, { sessionId: session.sessionId });
+    const row = await t.run((ctx) => ctx.db.get('chatroom_rooms', created));
+    expect(row?.type).toBe('main');
+
+    const legacyId = await seedRoom(session.userId, 'legacy-row');
+    const listing = await t.query(api.chatrooms.listByUser, { sessionId: session.sessionId });
+    expect(listing.map((room) => room._id)).toContain(legacyId);
+    const legacy = listing.find((room) => room._id === legacyId);
+    expect(legacy?.type).toBe('main');
+  });
+
+  test('the listing returns main chatrooms only and every item carries a type', async () => {
+    const session = await owner('listing-main-only');
+    const parentId = await seedRoom(session.userId, 'main-parent', 'main');
+    const childId = await seedRoom(session.userId, 'child', 'ephemeral');
+
+    const listing = await t.query(api.chatrooms.listByUser, { sessionId: session.sessionId });
+    expect(listing.map((room) => room._id)).toEqual([parentId]);
+    expect(listing[0]?.type).toBe('main');
+
+    const withStatus = await t.query(api.chatrooms.listByUserWithStatus, {
+      sessionId: session.sessionId,
+    });
+    expect(withStatus.map((room) => room._id)).toEqual([parentId]);
+    expect(withStatus[0]?.type).toBe('main');
+    expect(withStatus.map((room) => room._id)).not.toContain(childId);
+  });
+
+  test('a parent query returns its children newest first and an empty parent returns []', async () => {
+    const session = await owner('parent-query');
+    const parentId = await seedRoom(session.userId, 'parent', 'main');
+    const emptyId = await seedRoom(session.userId, 'empty-parent', 'main');
+    expect(
+      await t.query(api.chatrooms.listEphemeralChildren, {
+        sessionId: session.sessionId,
+        parentChatroomId: emptyId,
+      })
+    ).toEqual([]);
+
+    await t.run((ctx) =>
+      ctx.db.insert('chatroom_rooms', {
+        status: 'active',
+        ownerId: session.userId,
+        name: 'first',
+        type: 'ephemeral',
+        parentChatroomId: parentId,
+      })
+    );
+    at(1);
+    await t.run((ctx) =>
+      ctx.db.insert('chatroom_rooms', {
+        status: 'active',
+        ownerId: session.userId,
+        name: 'second',
+        type: 'ephemeral',
+        parentChatroomId: parentId,
+      })
+    );
+
+    const children = await t.query(api.chatrooms.listEphemeralChildren, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+    });
+    expect(children.map((child) => child.name)).toEqual(['second', 'first']);
+    expect(children.every((child) => child.type === 'ephemeral')).toBe(true);
+    expect(children.every((child) => child.missingParent === false)).toBe(true);
+  });
+});
+
+// ─── Eligibility ────────────────────────────────────────────────────────────
+
+describe('getEphemeralEligibility', () => {
+  test('rejects a missing, foreign or ephemeral parent', async () => {
+    const session = await owner('eligibility-parent');
+    const other = await owner('eligibility-other');
+    const foreignId = await seedRoom(other.userId, 'foreign', 'main');
+    const ephemeralId = await seedRoom(session.userId, 'child', 'ephemeral');
+
+    const staleId = await seedRoom(session.userId, 'eligibility-stale', 'main');
+    await t.run((ctx) => ctx.db.delete('chatroom_rooms', staleId));
+    for (const parentChatroomId of [staleId, foreignId, ephemeralId]) {
+      const result = await t.query(api.chatrooms.getEphemeralEligibility, {
+        sessionId: session.sessionId,
+        parentChatroomId,
+      });
+      expect(result).toMatchObject({ eligible: false, reason: 'not-main' });
+    }
+  });
+
+  test('reports workspace-missing, host-offline, host-unbound, docker-unknown and docker-unavailable', async () => {
+    const session = await owner('eligibility-reasons');
+
+    const noWorkspace = await seedRoom(session.userId, 'no-workspace', 'main');
+    expect(
+      await t.query(api.chatrooms.getEphemeralEligibility, {
+        sessionId: session.sessionId,
+        parentChatroomId: noWorkspace,
+      })
+    ).toMatchObject({ reason: 'workspace-missing' });
+
+    const offline = await seedEligibleParent(session, 'offline');
+    const offlineHost = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_fleetHosts')
+        .withIndex('by_userId_fleetHostId', (q) =>
+          q.eq('userId', session.userId).eq('fleetHostId', offline.hostId)
+        )
+        .first()
+    );
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_fleetHosts', offlineHost!._id, { lastSeenAt: T0 - 60_000 })
+    );
+    expect(
+      await t.query(api.chatrooms.getEphemeralEligibility, {
+        sessionId: session.sessionId,
+        parentChatroomId: offline.parentId,
+      })
+    ).toMatchObject({ reason: 'host-offline' });
+
+    const unbound = await seedEligibleParent(session, 'unbound');
+    const unboundHost = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_fleetHosts')
+        .withIndex('by_userId_fleetHostId', (q) =>
+          q.eq('userId', session.userId).eq('fleetHostId', unbound.hostId)
+        )
+        .first()
+    );
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_fleetHosts', unboundHost!._id, {
+        servedMachineId: 'another-machine',
+        lastSeenAt: T0,
+      })
+    );
+    expect(
+      await t.query(api.chatrooms.getEphemeralEligibility, {
+        sessionId: session.sessionId,
+        parentChatroomId: unbound.parentId,
+      })
+    ).toMatchObject({ reason: 'host-unbound' });
+
+    const unknown = await seedEligibleParent(session, 'unknown');
+    const unknownMachine = `machine-${'unknown'}`;
+    await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_machineCapabilities')
+        .withIndex('by_machineId', (q) => q.eq('machineId', unknownMachine))
+        .first()
+        .then(
+          (row) =>
+            row &&
+            ctx.db.patch('chatroom_machineCapabilities', row._id, {
+              dockerAvailable: undefined,
+            })
+        )
+    );
+    expect(
+      await t.query(api.chatrooms.getEphemeralEligibility, {
+        sessionId: session.sessionId,
+        parentChatroomId: unknown.parentId,
+      })
+    ).toMatchObject({ reason: 'docker-unknown' });
+
+    const unavailable = await seedEligibleParent(session, 'unavailable');
+    await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_machineCapabilities')
+        .withIndex('by_machineId', (q) => q.eq('machineId', `machine-${'unavailable'}`))
+        .first()
+        .then(
+          (row) =>
+            row && ctx.db.patch('chatroom_machineCapabilities', row._id, { dockerAvailable: false })
+        )
+    );
+    expect(
+      await t.query(api.chatrooms.getEphemeralEligibility, {
+        sessionId: session.sessionId,
+        parentChatroomId: unavailable.parentId,
+      })
+    ).toMatchObject({ reason: 'docker-unavailable' });
+  });
+
+  test('accepts a main parent with a fresh bound host and Docker available', async () => {
+    const session = await owner('eligibility-ok');
+    const { parentId, machineId, hostId } = await seedEligibleParent(session, 'ok');
+    expect(
+      await t.query(api.chatrooms.getEphemeralEligibility, {
+        sessionId: session.sessionId,
+        parentChatroomId: parentId,
+      })
+    ).toEqual({
+      eligible: true,
+      parentChatroomId: parentId,
+      targetHostId: hostId,
+      sourceMachineId: machineId,
+      sourceWorkingDir: '/Users/proof/repo',
+    });
+  });
+});
+
+// ─── Create, idempotency and retry ──────────────────────────────────────────
+
+describe('createEphemeralChatroom', () => {
+  test('writes the child, setup and targeted request in one call', async () => {
+    const session = await owner('create-one');
+    const { parentId, machineId } = await seedEligibleParent(session, 'create-one');
+
+    const result = await createChild(session, parentId, 'key-1');
+    const child = await t.run((ctx) => ctx.db.get('chatroom_rooms', result.chatroomId));
+    expect(child).toMatchObject({
+      type: 'ephemeral',
+      parentChatroomId: parentId,
+      ownerId: session.userId,
+    });
+    expect(child?.name).toContain('ephemeral');
+
+    const setup = await setupFor(result.chatroomId);
+    expect(setup).toMatchObject({
+      parentChatroomId: parentId,
+      userId: session.userId,
+      idempotencyKey: 'key-1',
+      startRequestId: result.startRequestId,
+      sourceMachineId: machineId,
+      sourceWorkingDir: '/Users/proof/repo',
+    });
+
+    const request = await t.run((ctx) =>
+      ctx.db.get('chatroom_ephemeralStartRequests', result.startRequestId)
+    );
+    expect(request).toMatchObject({ status: 'queued', targetHostId: `host-${'create-one'}` });
+  });
+
+  test('the same key returns the same ids and creates nothing; a different key creates a second child', async () => {
+    const session = await owner('create-keys');
+    const { parentId } = await seedEligibleParent(session, 'create-keys');
+
+    const first = await createChild(session, parentId, 'key-1');
+    const repeated = await createChild(session, parentId, 'key-1');
+    expect(repeated).toEqual(first);
+    expect(
+      await t.run((ctx) =>
+        ctx.db
+          .query('chatroom_ephemeralSetups')
+          .withIndex('by_userId_idempotencyKey', (q) => q.eq('userId', session.userId))
+          .collect()
+      )
+    ).toHaveLength(1);
+
+    at(1);
+    const second = await createChild(session, parentId, 'key-2');
+    expect(second.chatroomId).not.toBe(first.chatroomId);
+    expect(
+      await t.run((ctx) =>
+        ctx.db
+          .query('chatroom_ephemeralSetups')
+          .withIndex('by_userId_idempotencyKey', (q) => q.eq('userId', session.userId))
+          .collect()
+      )
+    ).toHaveLength(2);
+  });
+
+  test('rejects an ephemeral, foreign or missing parent and creates nothing', async () => {
+    const session = await owner('create-reject');
+    const other = await owner('create-reject-other');
+    const { parentId } = await seedEligibleParent(session, 'create-reject');
+    const child = await createChild(session, parentId, 'key-child');
+    const foreignId = await seedRoom(other.userId, 'foreign', 'main');
+    const staleId = await seedRoom(session.userId, 'deleted-parent', 'main');
+    await t.run((ctx) => ctx.db.delete('chatroom_rooms', staleId));
+    const before = await t.run(async (ctx) => ({
+      rooms: (await ctx.db.query('chatroom_rooms').collect()).length,
+      setups: (await ctx.db.query('chatroom_ephemeralSetups').collect()).length,
+      requests: (await ctx.db.query('chatroom_ephemeralStartRequests').collect()).length,
+    }));
+
+    for (const parentChatroomId of [child.chatroomId, foreignId, staleId]) {
+      await expect(
+        createChild(session, parentChatroomId, `reject-${String(parentChatroomId)}`)
+      ).rejects.toBeTruthy();
+    }
+
+    const afterCounts = await t.run(async (ctx) => ({
+      rooms: (await ctx.db.query('chatroom_rooms').collect()).length,
+      setups: (await ctx.db.query('chatroom_ephemeralSetups').collect()).length,
+      requests: (await ctx.db.query('chatroom_ephemeralStartRequests').collect()).length,
+    }));
+    expect(afterCounts.rooms).toBe(before.rooms);
+    expect(afterCounts.setups).toBe(before.setups);
+    expect(afterCounts.requests).toBe(before.requests);
+  });
+
+  test('retry replaces the request on a failed child and returns the current id otherwise', async () => {
+    const session = await owner('create-retry');
+    const { parentId } = await seedEligibleParent(session, 'create-retry');
+    const child = await createChild(session, parentId, 'key-retry');
+
+    // Preparing: retry returns the current request and creates nothing.
+    await expect(
+      t.mutation(api.chatrooms.retryEphemeralChatroom, {
+        sessionId: session.sessionId,
+        chatroomId: child.chatroomId,
+      })
+    ).resolves.toEqual({ startRequestId: child.startRequestId });
+
+    const claimed = await claim(session);
+    expect(claimed?.requestId).toBe(child.startRequestId);
+    await t.mutation(api.ephemeralStarts.complete, {
+      sessionId: session.sessionId,
+      requestId: child.startRequestId,
+      status: 'failed',
+      errorCategory: 'workspace-missing',
+    });
+
+    at(100);
+    const retried = await t.mutation(api.chatrooms.retryEphemeralChatroom, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    expect(retried.startRequestId).not.toBe(child.startRequestId);
+    expect(
+      await t.run((ctx) =>
+        ctx.db
+          .query('chatroom_ephemeralSetups')
+          .withIndex('by_userId_idempotencyKey', (q) => q.eq('userId', session.userId))
+          .collect()
+      )
+    ).toHaveLength(1);
+    expect(
+      await t.run((ctx) =>
+        ctx.db
+          .query('chatroom_rooms')
+          .withIndex('by_ownerId', (q) => q.eq('ownerId', session.userId))
+          .collect()
+      )
+    ).toHaveLength(2);
+  });
+});
+
+// ─── Phase, claim target and workspace categories ───────────────────────────
+
+describe('phase, target and workspace categories', () => {
+  test('the phase reads preparing, starting and ready from the facts', async () => {
+    const session = await owner('phases');
+    const { parentId } = await seedEligibleParent(session, 'phases');
+    const child = await createChild(session, parentId, 'key-phase');
+    expect(
+      (
+        await t.query(api.chatrooms.listEphemeralChildren, {
+          sessionId: session.sessionId,
+          parentChatroomId: parentId,
+        })
+      )[0]?.phase
+    ).toBe('preparing');
+
+    const claimed = await claim(session);
+    expect(claimed?.requestId).toBe(child.startRequestId);
+    await t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    expect(
+      (
+        await t.query(api.chatrooms.listEphemeralChildren, {
+          sessionId: session.sessionId,
+          parentChatroomId: parentId,
+        })
+      )[0]?.phase
+    ).toBe('starting');
+
+    await completeReady(session, child.startRequestId, 'machine-child');
+    const ready = (
+      await t.query(api.chatrooms.listEphemeralChildren, {
+        sessionId: session.sessionId,
+        parentChatroomId: parentId,
+      })
+    )[0];
+    expect(ready).toMatchObject({ phase: 'ready', machineId: 'machine-child' });
+    expect(EPHEMERAL_SETUP_PHASES).toContain(ready?.phase);
+  });
+
+  test('a targeted request is claimable only by the target host', async () => {
+    const session = await owner('claim-target');
+    const { parentId, hostId } = await seedEligibleParent(session, 'claim-target');
+    await createChild(session, parentId, 'key-target');
+
+    await expect(claim(session, 'host-b')).resolves.toBeNull();
+    const claimed = await claim(session, hostId);
+    expect(claimed?.setup).toMatchObject({
+      chatroomId: expect.any(String),
+      sourceMachineId: 'machine-claim-target',
+      sourceWorkingDir: '/Users/proof/repo',
+    });
+  });
+
+  test('an untargeted request keeps the any-host claim', async () => {
+    const session = await owner('claim-any');
+    const { parentId } = await seedEligibleParent(session, 'claim-any');
+    await t.mutation(api.ephemeralStarts.request, {
+      sessionId: session.sessionId,
+      idempotencyKey: 'direct-request',
+    });
+    const claimed = await claim(session, 'host-b');
+    expect(claimed).not.toBeNull();
+    expect(claimed?.setup).toBeUndefined();
+    // The parent seed is only here to keep the fixture shape explicit.
+    expect(parentId).toBeTruthy();
+  });
+
+  test('a workspace failure stores no failed step; a machine failure still needs one', async () => {
+    const session = await owner('workspace-category');
+    const { parentId } = await seedEligibleParent(session, 'workspace-category');
+    const child = await createChild(session, parentId, 'key-workspace');
+    await claim(session);
+
+    await t.mutation(api.ephemeralStarts.complete, {
+      sessionId: session.sessionId,
+      requestId: child.startRequestId,
+      status: 'failed',
+      errorCategory: 'workspace-copy-failed',
+    });
+    const childView = (
+      await t.query(api.chatrooms.listEphemeralChildren, {
+        sessionId: session.sessionId,
+        parentChatroomId: parentId,
+      })
+    )[0];
+    expect(childView).toMatchObject({
+      phase: 'failed',
+      errorCategory: 'workspace-copy-failed',
+    });
+    expect(childView?.failedStep).toBeUndefined();
+
+    const direct = await t.mutation(api.ephemeralStarts.request, {
+      sessionId: session.sessionId,
+      idempotencyKey: 'direct-failure',
+    });
+    await claim(session);
+    await expect(
+      t.mutation(api.ephemeralStarts.complete, {
+        sessionId: session.sessionId,
+        requestId: direct.requestId,
+        status: 'failed',
+        errorCategory: 'image-unavailable',
+      })
+    ).rejects.toMatchObject({ data: { code: 'VALIDATION_ERROR' } });
+  });
+});
+
+// ─── Backlog redirect ───────────────────────────────────────────────────────
+
+describe('backlog redirect', () => {
+  test('every read and write from the child uses the parent row', async () => {
+    const session = await owner('backlog-redirect');
+    const { parentId } = await seedEligibleParent(session, 'backlog-redirect');
+    const child = await createChild(session, parentId, 'key-backlog');
+
+    const itemId = await t.mutation(api.backlog.createBacklogItem, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+      content: 'Work from the child',
+      createdBy: 'user',
+    });
+    const stored = await t.run((ctx) => ctx.db.get('chatroom_backlog', itemId));
+    expect(stored?.chatroomId).toBe(parentId);
+
+    const fromChild = await t.query(api.backlog.listBacklogItems, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    expect(fromChild.map((item) => item._id)).toEqual([itemId]);
+
+    await t.mutation(api.backlog.updateBacklogItem, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+      itemId,
+      content: 'Updated from the child',
+    });
+    expect((await t.run((ctx) => ctx.db.get('chatroom_backlog', itemId)))?.content).toBe(
+      'Updated from the child'
+    );
+
+    const byIds = await t.query(api.backlog.getBacklogItemsByIds, {
+      sessionId: session.sessionId,
+      itemIds: [itemId],
+      chatroomId: child.chatroomId,
+    });
+    expect(byIds.map((item) => item._id)).toEqual([itemId]);
+
+    await t.mutation(api.backlog.markBacklogItemForReview, {
+      sessionId: session.sessionId,
+      chatroomId: parentId,
+      itemId,
+    });
+    const reviewFromChild = await t.query(api.backlog.listBacklogItems, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+      statusFilter: 'pending_user_review',
+    });
+    expect(reviewFromChild.map((item) => item._id)).toEqual([itemId]);
+
+    const childRows = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_backlog')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', child.chatroomId))
+        .collect()
+    );
+    expect(childRows).toEqual([]);
+  });
+});
+
+// ─── Migration ──────────────────────────────────────────────────────────────
+
+describe('backfillChatroomRoomType', () => {
+  test('sets main on legacy rows, never overwrites, and is idempotent', async () => {
+    const session = await owner('type-backfill');
+    const legacyId = await seedRoom(session.userId, 'legacy-backfill');
+    const explicitId = await seedRoom(session.userId, 'ephemeral-backfill', 'ephemeral');
+
+    await t.mutation(internal.migrations.backfillChatroomRoomType, {
+      cursor: null,
+      batchSize: 100,
+      reset: true,
+    });
+    expect((await t.run((ctx) => ctx.db.get('chatroom_rooms', legacyId)))?.type).toBe('main');
+    expect((await t.run((ctx) => ctx.db.get('chatroom_rooms', explicitId)))?.type).toBe(
+      'ephemeral'
+    );
+
+    await t.mutation(internal.migrations.backfillChatroomRoomType, {
+      cursor: null,
+      batchSize: 100,
+      reset: true,
+    });
+    expect((await t.run((ctx) => ctx.db.get('chatroom_rooms', legacyId)))?.type).toBe('main');
+    expect((await t.run((ctx) => ctx.db.get('chatroom_rooms', explicitId)))?.type).toBe(
+      'ephemeral'
+    );
+  });
+});
+
+// Keep the derived helper covered from the module that owns it.
+test('the spec phase table matches the entity helper', () => {
+  expect(deriveEphemeralPhase({ requestStatus: 'ready', copyCompletedAt: 1 })).toBe('ready');
+});

@@ -1,11 +1,11 @@
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { prepareCredentialPath, prepareGitHubTokenPath } from '../credentials/credential-store.js';
-import { credentialPath, githubTokenPath } from '../paths.js';
+import { credentialPath, githubTokenPath, workspaceDirForChatroom } from '../paths.js';
 import { deleteMachine } from './delete-machine.js';
 import { FakeContainerRuntime } from '../runtime/fake-container-runtime.js';
 import { readFleetState, updateFleetState } from '../state/state-store.js';
@@ -63,6 +63,32 @@ describe('deleteMachine', () => {
     expect(runtime.machines.size).toBe(0);
     expect((await readFleetState(home)).state.machines).toEqual({});
     await expect(stat(credentialPath('cred-a', home))).rejects.toThrow();
+  });
+
+  it('removes the copied chatroom workspace with the machine', async () => {
+    await prepareCredentialPath('cred-a', home);
+    await updateFleetState((state) => {
+      state.machines['a'] = {
+        id: 'a',
+        type: 'docker',
+        image: IMAGE,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        recordedState: 'running',
+        recordedAt: '2026-01-01T00:00:00.000Z',
+        credentialId: 'cred-a',
+        ephemeralChatroomId: 'chatroom-1',
+      };
+      return state;
+    }, home);
+    const workspaceDir = workspaceDirForChatroom('chatroom-1', home);
+    await mkdir(workspaceDir, { recursive: true });
+    await writeFile(`${workspaceDir}/file.txt`, 'copied\n');
+    const runtime = new FakeContainerRuntime();
+    runtime.seed(dockerContainer('a', FLEET_LABELS));
+
+    await deleteMachine({ runtime, homeDir: home }, { machineId: 'a' });
+
+    await expect(stat(workspaceDir)).rejects.toThrow();
   });
 
   it('removes the host GitHub token file recorded for the machine', async () => {
