@@ -4,6 +4,7 @@
 
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
+import type { EphemeralEligibility } from '@workspace/backend/src/domain/usecase/chatroom/ephemeral-eligibility';
 import { useSessionQuery } from 'convex-helpers/react/sessions';
 import {
   AlertTriangle,
@@ -45,7 +46,6 @@ import {
   ELIGIBILITY_REASON_LABELS,
   NEW_EPHEMERAL_CHATROOM_LABEL,
 } from '../ephemeral/ephemeralCopy';
-import type { EphemeralEligibility } from '../ephemeral/types';
 
 export type { SettingsTab };
 
@@ -81,8 +81,6 @@ interface UseCommandPaletteCommandsProps {
   /** Opens pull requests awaiting the current user's review */
   onViewReviewRequestedGitHubPullRequests?: (() => void) | null;
   onViewGitHubRepository?: (() => void) | null;
-  /** @deprecated Use onSwitchToSourceControl instead. */
-  onOpenWorkspaceDetails?: (() => void) | null;
   /** Switch to the Source Control activity view */
   onSwitchToSourceControl?: (() => void) | null;
   /** Switch to the Pull Requests activity view */

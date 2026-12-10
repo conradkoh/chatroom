@@ -6,6 +6,7 @@ import {
   DELETE_CONFIRM,
   ELIGIBILITY_REASON_LABELS,
   EPHEMERAL_ERROR_LABELS,
+  EPHEMERAL_GROUP_LABEL,
   EPHEMERAL_STATE_LABELS,
   EPHEMERAL_STEP_LABELS,
   lookupDeleteFailure,
@@ -13,8 +14,9 @@ import {
 } from './ephemeralCopy';
 
 describe('ephemeralCopy', () => {
-  it('labels the palette command', () => {
+  it('labels the palette command and the nested group', () => {
     expect(NEW_EPHEMERAL_CHATROOM_LABEL).toBe('New Ephemeral Chatroom');
+    expect(EPHEMERAL_GROUP_LABEL).toBe('Ephemeral chatrooms');
   });
 
   it('covers the five non-not-main eligibility reasons', () => {

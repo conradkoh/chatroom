@@ -10,8 +10,7 @@ import type {
   EphemeralStartError,
   EphemeralStartStepId,
 } from '@workspace/backend/src/domain/entities/ephemeral-start';
-
-import type { EphemeralEligibilityReason } from './types';
+import type { EphemeralEligibilityReason } from '@workspace/backend/src/domain/usecase/chatroom/ephemeral-eligibility';
 
 export const NEW_EPHEMERAL_CHATROOM_LABEL = 'New Ephemeral Chatroom';
 
