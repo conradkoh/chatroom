@@ -52,6 +52,9 @@ There is no alias and no deprecation shim.
 - `machine create` and `machine list` print `machineId`.
 - `machine ping` and `machine delete` accept `machineId`. They also resolve the
   full runtime id, which the JSON field `runtimeId` carries.
+- `machine ping` and `machine delete` also accept a runtime id prefix of four or
+  more characters. An ambiguous prefix fails with a named cause and changes
+  nothing. A full id always resolves; a short id resolves when it is unique.
 - An ephemeral `machineId` is not a `chatroom_machines.machineId`.
 
 ## Product behaviour
@@ -228,8 +231,9 @@ Every failure uses the standard `❌` message and one `💡` suggestion.
 | `state-unreadable`     | The credential file or the state file cannot be used      |
 | `protocol-error`       | A request or response line is malformed                   |
 
-A TCP Docker endpoint never prints its authority. The message says "the Docker
-endpoint from `DOCKER_HOST`" instead.
+A TCP Docker endpoint never prints its authority. The message names the
+endpoint source instead: "the Docker endpoint from `DOCKER_HOST`", "the Docker
+endpoint from the active Docker context", or "the default Docker endpoint".
 
 ## Fleet image
 
