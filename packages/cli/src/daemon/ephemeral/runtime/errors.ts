@@ -6,9 +6,10 @@
  * module maps both families to the named causes the CLI prints and adds one
  * actionable hint.
  *
- * A TCP endpoint never prints its authority: the message names
- * "the Docker endpoint from DOCKER_HOST" instead, so no output can carry a
- * host and port pair.
+ * A TCP endpoint never prints its authority: the message names the endpoint
+ * source instead ("the Docker endpoint from DOCKER_HOST", "from the active
+ * Docker context", or "the default Docker endpoint"), so no output can carry
+ * a host and port pair.
  */
 
 import type { FleetCause } from '../protocol.js';
