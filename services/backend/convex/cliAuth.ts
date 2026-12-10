@@ -6,6 +6,7 @@ import { SessionIdArg } from 'convex-helpers/server/sessions';
 import { mutation, query } from './_generated/server';
 import { upsertCliSessionLastUsedAt } from './lib/lastAtProjections';
 import { omitUndefined } from './lib/omitUndefined';
+import { revokeCredentialsForCliSession } from '../src/domain/usecase/machine/machine-credential';
 
 // Auth request expires after 5 minutes
 const AUTH_REQUEST_EXPIRY_MS = 5 * 60 * 1000;
@@ -397,6 +398,10 @@ export const revokeSession = mutation({
       revokedAt: Date.now(),
       revokedReason: args.reason || 'Manually revoked',
     });
+
+    // Delegation is one level deep: every machine credential this session minted
+    // stops working now. Bounded by the number of machines the session created.
+    await revokeCredentialsForCliSession(ctx, cliSession._id, 'host-session-revoked');
 
     return { success: true as const };
   },

@@ -15,6 +15,8 @@
  * `JSON.stringify`, so a round trip through the file is stable.
  */
 
+import { sha256Hex } from './sha256';
+
 export const CHATROOM_EXPORT_FORMAT_VERSION = 1 as const;
 export const CHATROOM_EXPORT_KIND = 'chatroom-export' as const;
 
@@ -134,10 +136,7 @@ function assertPlainObject(value: object): void {
 }
 
 /** Lowercase hex SHA-256 via the Web Crypto API (Node >= 20 and the Convex edge runtime). */
-export async function sha256Hex(text: string): Promise<string> {
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
-}
+export { sha256Hex };
 
 /**
  * Bundle format (`chatroom export`).

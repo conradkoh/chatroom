@@ -9,6 +9,7 @@ import type { MutationCtx, QueryCtx } from './_generated/server';
 import { mutation, query } from './_generated/server';
 import { requireChatroomAccess } from './auth/chatroomAccess';
 import { getSession, requireSession } from './auth/session';
+import { agentHarnessValidator } from './schema';
 import { str } from './utils/types';
 import {
   agentActivityFactValidator,
@@ -21,7 +22,11 @@ import { BACKEND_ERROR_CODES } from '../config/errorCodes';
 import { DAEMON_LIVENESS_WRITE_INTERVAL_MS } from '../config/reliability';
 import { checkAccess, requireAccess } from '../modules/auth/accessCheck';
 import { getMachineOwner, requireMachineOwner } from './auth/cli/machineAccess';
-import { agentHarnessValidator } from './schema';
+import {
+  resolveMachineActorForRegistration,
+  requireHostCliSession,
+  requireMachineActor,
+} from '../modules/auth/machine-credential';
 import {
   AgentStartReasonCode,
   machineCommandTypeValidator,
@@ -59,6 +64,10 @@ import {
   getMachineAvailableModels,
   upsertMachineAvailableModels,
 } from '../src/domain/usecase/machine/machine-available-models';
+import {
+  isMachineCredentialToken,
+  mintMachineCredential,
+} from '../src/domain/usecase/machine/machine-credential';
 import { MACHINE_PURGE_BUDGET } from '../src/domain/usecase/machine/machine-scoped-tables';
 import { getMachineUsage as getMachineUsageUseCase } from '../src/domain/usecase/machine/machine-usage';
 import { getActiveTeamStructure } from '../src/domain/usecase/team/active-team-structure';
@@ -228,13 +237,24 @@ export const register = mutation({
     availableHarnesses: v.array(agentHarnessValidator),
     harnessVersions: v.optional(v.record(v.string(), harnessVersionValidator)),
     availableModels: v.optional(v.record(v.string(), v.array(v.string()))),
+    /** Fleet image reference. Machine credentials only. */
+    fleetImage: v.optional(v.string()),
+    /** When the host created the machine (epoch ms). Machine credentials only. */
+    fleetCreatedAt: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const auth = await getSession(ctx, args.sessionId);
-    if (!auth) {
+    const actor = await resolveMachineActorForRegistration(ctx, args.sessionId, args.machineId);
+    if (!actor) {
+      if (isMachineCredentialToken(args.sessionId)) {
+        throw new ConvexError({
+          code: BACKEND_ERROR_CODES.NOT_AUTHENTICATED,
+          message: 'Machine credential is revoked or unknown',
+        });
+      }
       throw new Error('Authentication required');
     }
-    const userId = auth.userId;
+    const userId = actor.userId;
+    const isCredential = actor.kind === 'credential';
     const now = Date.now();
 
     // Check if machine already exists
@@ -245,12 +265,25 @@ export const register = mutation({
 
     if (existing) {
       if (existing.userId !== userId) {
+        if (isCredential) {
+          throw new ConvexError({
+            code: BACKEND_ERROR_CODES.NOT_AUTHORIZED_MACHINE,
+            message: 'Not authorized for this machine',
+          });
+        }
         throw new Error(
           `machineId "${args.machineId}" is already registered to another user. Generate a new machineId (delete local config and re-run "chatroom machine register").`
         );
       }
 
-      if (existing.type === 'ephemeral') {
+      const existingType = normalizeMachineType(existing.type);
+      if (isCredential && existingType !== 'ephemeral') {
+        throw new ConvexError({
+          code: BACKEND_ERROR_CODES.MACHINE_TYPE_CONFLICT,
+          message: 'This machineId belongs to a registered machine',
+        });
+      }
+      if (!isCredential && existingType === 'ephemeral') {
         throw new ConvexError({
           code: BACKEND_ERROR_CODES.MACHINE_TYPE_CONFLICT,
           message: 'This machineId belongs to an ephemeral machine',
@@ -264,10 +297,15 @@ export const register = mutation({
       }
 
       // Update stable machine identity. Volatile capabilities live in the
-      // daemon-fed capability read model.
+      // daemon-fed capability read model. `alias` stays backend-owned.
       await ctx.db.patch('chatroom_machines', existing._id, {
         hostname: args.hostname,
         os: args.os,
+        ...(isCredential ? { type: 'ephemeral' as const } : {}),
+        ...(isCredential && args.fleetImage !== undefined ? { fleetImage: args.fleetImage } : {}),
+        ...(isCredential && args.fleetCreatedAt !== undefined
+          ? { fleetCreatedAt: args.fleetCreatedAt }
+          : {}),
       });
       await upsertMachineCapabilities(ctx, args.machineId, {
         lastSeenAt: now,
@@ -299,6 +337,13 @@ export const register = mutation({
       hostname: args.hostname,
       os: args.os,
       registeredAt: now,
+      ...(isCredential
+        ? {
+            type: 'ephemeral' as const,
+            ...(args.fleetImage !== undefined ? { fleetImage: args.fleetImage } : {}),
+            ...(args.fleetCreatedAt !== undefined ? { fleetCreatedAt: args.fleetCreatedAt } : {}),
+          }
+        : {}),
     });
     await upsertMachineCapabilities(ctx, args.machineId, {
       lastSeenAt: now,
@@ -308,6 +353,28 @@ export const register = mutation({
     });
 
     return { machineId: args.machineId, isNew: true };
+  },
+});
+
+/**
+ * Mint one machine credential for a machine id. Host CLI sessions only, one
+ * credential per create: a second mint revokes the first. A web session and a
+ * machine credential both receive `NOT_AUTHENTICATED`, which keeps delegation one
+ * level deep.
+ */
+export const createMachineCredential = mutation({
+  args: {
+    ...SessionIdArg,
+    machineId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const cliSession = await requireHostCliSession(ctx, args.sessionId);
+
+    return await mintMachineCredential(ctx, {
+      userId: cliSession.userId,
+      machineId: args.machineId,
+      cliSessionDocId: cliSession.cliSessionDocId,
+    });
   },
 });
 
@@ -423,11 +490,11 @@ export const refreshCapabilities = mutation({
     availableModels: v.optional(v.record(v.string(), v.array(v.string()))),
   },
   handler: async (ctx, args) => {
-    const auth = await getSession(ctx, args.sessionId);
-    if (!auth) {
-      throw new Error('Authentication required');
-    }
-    const userId = auth.userId;
+    // An ordinary session keeps the legacy ownership errors below; a machine
+    // credential is verified against its own machine row here.
+    const session = await getSession(ctx, args.sessionId);
+    const actor = session ?? (await requireMachineActor(ctx, args.sessionId, args.machineId));
+    const userId = actor.userId;
 
     const existing = await ctx.db
       .query('chatroom_machines')
@@ -601,25 +668,13 @@ export const reportCapabilitiesRefreshResult = mutation({
     modelCounts: v.optional(v.record(v.string(), v.number())),
   },
   handler: async (ctx, args) => {
-    const auth = await getSession(ctx, args.sessionId);
-    if (!auth) {
-      throw new Error('Authentication required');
-    }
-    const userId = auth.userId;
-
-    const machine = await ctx.db
-      .query('chatroom_machines')
-      .withIndex('by_machineId', (q) => q.eq('machineId', args.machineId))
-      .first();
-    if (!machine || machine.userId !== userId) {
-      throw new Error('Machine not found or not owned by the current user');
-    }
+    const actor = await requireMachineActor(ctx, args.sessionId, args.machineId);
 
     const batch = await ctx.db.get('chatroom_capabilities_refresh_batches', args.batchId);
     if (!batch) {
       throw new Error('Refresh batch not found');
     }
-    if (batch.userId !== userId) {
+    if (batch.userId !== actor.userId) {
       throw new Error('Refresh batch does not belong to the current user');
     }
 
@@ -1052,7 +1107,7 @@ export const markDaemonOnline = mutation({
     machineId: v.string(),
   },
   handler: async (ctx, args) => {
-    await requireMachineOwner(ctx, args.sessionId, args.machineId);
+    await requireMachineActor(ctx, args.sessionId, args.machineId);
     await setDaemonStatus(ctx, args.machineId, 'online');
     return { success: true };
   },
@@ -1065,7 +1120,7 @@ export const markDaemonOffline = mutation({
     machineId: v.string(),
   },
   handler: async (ctx, args) => {
-    await requireMachineOwner(ctx, args.sessionId, args.machineId);
+    await requireMachineActor(ctx, args.sessionId, args.machineId);
     await setDaemonStatus(ctx, args.machineId, 'offline');
     return { success: true };
   },
@@ -1173,7 +1228,7 @@ export const daemonHeartbeat = mutation({
     machineId: v.string(),
   },
   handler: async (ctx, args) => {
-    await requireMachineOwner(ctx, args.sessionId, args.machineId);
+    await requireMachineActor(ctx, args.sessionId, args.machineId);
     const now = Date.now();
     const existingLiveness = await ctx.db
       .query('chatroom_machineLiveness')

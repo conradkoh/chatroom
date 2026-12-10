@@ -23,6 +23,7 @@
 import { ConvexError } from 'convex/values';
 
 import { startMachineDeletion } from './delete-machine';
+import { revokeMachineCredentials } from './machine-credential';
 import { MACHINE_PURGE_BUDGET } from './machine-scoped-tables';
 import { BACKEND_ERROR_CODES } from '../../../../config/errorCodes';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
@@ -193,8 +194,10 @@ export async function writeEphemeralMirror(
 /**
  * Delete one ephemeral machine through the shared tombstone-first path. The caller
  * has already authenticated the session and the host is the deletion authority, so
- * `requireOffline: true` is safe: an ephemeral machine has no status row, and a
- * missing status counts as offline.
+ * `requireOffline: true` is safe: a missing status counts as offline.
+ *
+ * A row that is already gone still revokes its credentials, so a repeat delete
+ * cannot leave a working token behind.
  */
 export async function deleteEphemeralMirror(
   ctx: MutationCtx,
@@ -203,7 +206,10 @@ export async function deleteEphemeralMirror(
   assertLength('machineId', input.machineId, MAX_MACHINE_ID_LENGTH);
 
   const existing = await findMachineByMachineId(ctx, input.machineId);
-  if (!existing) return { status: 'already_deleted' };
+  if (!existing) {
+    await revokeMachineCredentials(ctx, input.machineId, 'machine-deleted');
+    return { status: 'already_deleted' };
+  }
   assertMirrorTarget(existing, input.userId);
 
   const result = await startMachineDeletion(ctx, {

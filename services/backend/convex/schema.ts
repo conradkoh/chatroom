@@ -1380,6 +1380,35 @@ export default defineSchema({
     .index('by_status_updatedAt', ['status', 'updatedAt']),
 
   /**
+   * Machine-scoped credential delegated by a host CLI session.
+   *
+   * The raw bearer value is never stored: `tokenHash` is its SHA-256 hex digest.
+   * A credential acts only for its own `machineId` and only on six machine
+   * endpoints; it never resolves on the shared session bundle, so it cannot reach
+   * chatrooms, documents, messages, workspace files or machine deletion.
+   *
+   * At most one credential is active per machine: a mint revokes the earlier one.
+   * Revoked rows are retained for idempotency and audit, and the purge removes
+   * them with the machine. See `machine-credential.ts`.
+   */
+  chatroom_machineCredentials: defineTable({
+    /** The ephemeral machine this credential acts for. */
+    machineId: v.string(),
+    /** Owner, bound at mint from the delegating host CLI session. */
+    userId: v.id('users'),
+    /** SHA-256 hex of the bearer value. The raw value is never stored. */
+    tokenHash: v.string(),
+    /** The host CLI session that minted it. One level of delegation. */
+    delegatingCliSessionId: v.id('cliSessions'),
+    createdAt: v.number(),
+    revokedAt: v.optional(v.number()),
+    revokedReason: v.optional(v.string()),
+  })
+    .index('by_tokenHash', ['tokenHash'])
+    .index('by_machineId', ['machineId'])
+    .index('by_delegatingCliSessionId', ['delegatingCliSessionId']),
+
+  /**
    * User-intent project roots for a machine. One row per root so two browser tabs never
    * overwrite each other's edits; uniqueness/nesting/limit are enforced in the serializable
    * mutation (`src/domain/usecase/machine/project-roots.ts`). Tiny, low-frequency writes.
