@@ -1,0 +1,100 @@
+/**
+ * Docker failure mapping.
+ *
+ * `dockerode` reports transport failures as a Node error code (`ENOENT`,
+ * `EACCES`, `ECONNREFUSED`) and API failures as a numeric `statusCode`. This
+ * module maps both families to the named causes the CLI prints and adds one
+ * actionable hint.
+ *
+ * A TCP endpoint never prints its authority: the message names
+ * "the Docker endpoint from DOCKER_HOST" instead, so no output can carry a
+ * host and port pair.
+ */
+
+import type { FleetCause } from '../protocol.js';
+import type { DockerEndpoint } from './endpoint.js';
+
+export class FleetCauseError extends Error {
+  cause: FleetCause;
+  hints: string[];
+
+  constructor(cause: FleetCause, message: string, hints: string | string[] = []) {
+    super(message);
+    this.name = 'FleetCauseError';
+    this.cause = cause;
+    this.hints = typeof hints === 'string' ? [hints] : hints;
+  }
+}
+
+function endpointLabel(endpoint: DockerEndpoint): string {
+  return endpoint.kind === 'unix' ? endpoint.path : 'the Docker endpoint from DOCKER_HOST';
+}
+
+// fallow-ignore-next-line complexity
+function errorCode(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null || !('code' in error)) return undefined;
+  const code = (error as { code: unknown }).code;
+  return typeof code === 'string' ? code : undefined;
+}
+
+// fallow-ignore-next-line complexity
+function errorStatus(error: unknown): number | undefined {
+  if (typeof error !== 'object' || error === null || !('statusCode' in error)) return undefined;
+  const status = (error as { statusCode: unknown }).statusCode;
+  return typeof status === 'number' ? status : undefined;
+}
+
+// fallow-ignore-next-line complexity
+function errorReason(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null || !('reason' in error)) return undefined;
+  const reason = (error as { reason: unknown }).reason;
+  return typeof reason === 'string' && reason.length > 0 ? reason : undefined;
+}
+
+/** Map a dockerode or transport failure to a named fleet cause. */
+// fallow-ignore-next-line complexity
+export function mapDockerError(error: unknown, endpoint: DockerEndpoint): FleetCauseError {
+  const target = endpointLabel(endpoint);
+  const code = errorCode(error);
+
+  if (code === 'ENOENT') {
+    return new FleetCauseError('docker-unavailable', `No Docker socket at ${target}.`, [
+      'Start Docker Desktop, OrbStack, Colima, or Docker Engine and retry.',
+    ]);
+  }
+  if (code === 'EACCES') {
+    return new FleetCauseError(
+      'docker-socket-denied',
+      `The Docker socket is not permitted for this user: ${target}.`,
+      ['Check the ownership and mode of the Docker socket.']
+    );
+  }
+  if (code === 'ECONNREFUSED' || code === 'EPIPE') {
+    return new FleetCauseError('docker-unavailable', `Docker is not running at ${target}.`, [
+      'Start Docker Desktop, OrbStack, Colima, or Docker Engine and retry.',
+    ]);
+  }
+
+  const status = errorStatus(error);
+  const reason = errorReason(error);
+  if (status === 404) {
+    return new FleetCauseError('unknown-container', 'No container matches that id.', [
+      'Run: chatroom ephemeral container list',
+    ]);
+  }
+  if (status === 409) {
+    return new FleetCauseError('container-stopped', 'The container is not running.', [
+      'Run: chatroom ephemeral container list',
+    ]);
+  }
+  if (status !== undefined) {
+    const detail = reason ? `: ${reason}` : '';
+    return new FleetCauseError('docker-api-error', `Docker API error (status ${status})${detail}.`);
+  }
+
+  // A TCP endpoint may appear in a transport message. Keep the message generic.
+  const detail = endpoint.kind === 'unix' && error instanceof Error ? `: ${error.message}` : '';
+  return new FleetCauseError('docker-api-error', `Docker request failed${detail}.`, [
+    'Check that Docker is running and retry.',
+  ]);
+}
