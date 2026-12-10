@@ -55,9 +55,11 @@ export async function fleetDaemonRun(): Promise<void> {
   // Reconcile before the channel accepts connections, so a create that
   // follows `daemon start` cannot race the orphan marking.
   await markPreviousRunOrphans(deps);
-  sync.start();
 
   const server = await startChannelServer(deps);
+  // Start the timers only after the socket listens: a failed bind must not
+  // leave an interval that keeps a half-started daemon alive.
+  sync.start();
   deps.requestShutdown = () => {
     void server.close();
   };
