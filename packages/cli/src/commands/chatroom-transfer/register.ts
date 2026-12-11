@@ -13,8 +13,8 @@ import type { ChatroomTransferDeps } from './deps.js';
 import { exportMachineChatrooms, formatTransferError, type ExportOptions } from './export.js';
 import { createNodeChatroomTransferFs } from './file-io.js';
 import { importChatroom, type ImportOptions } from './import.js';
-import { createTerminalPrompt } from './transfer-prompt.js';
 import { createConvexCommandDeps } from '../../infrastructure/deps/create-convex-command-deps.js';
+import { createTerminalPrompt } from '../../utils/terminal-prompt.js';
 import { getVersion } from '../../version.js';
 
 /** The production dependency graph: Convex client, machine identity and real file system. */

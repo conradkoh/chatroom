@@ -21,13 +21,7 @@ import {
   MACHINE_RESET_COMMAND,
 } from '../../utils/cli-command-formatting.js';
 import { getErrorMessage } from '../../utils/convex-error.js';
-import { createTerminalPrompt } from '../chatroom-transfer/transfer-prompt.js';
-
-/** Local confirmation port, so tests do not stty the real terminal. */
-export interface MachineResetPrompt {
-  isInteractive: () => boolean;
-  ask: (question: string) => Promise<string>;
-}
+import { createTerminalPrompt, type TerminalPrompt } from '../../utils/terminal-prompt.js';
 
 /** All external effects of the reset command. */
 export interface MachineResetDeps {
@@ -35,7 +29,7 @@ export interface MachineResetDeps {
   loadMachineConfig: () => Promise<MachineConfig | null>;
   rotateMachineIdentity: () => Promise<RotatedMachineIdentity>;
   isDaemonRunning: () => { running: boolean; pid: number | null };
-  prompt: MachineResetPrompt;
+  prompt: TerminalPrompt;
   out: (line: string) => void;
   err: (line: string) => void;
   exit: (code: number) => void;

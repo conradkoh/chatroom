@@ -7,9 +7,10 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
-import type { MachineResetDeps, MachineResetPrompt } from './reset.js';
+import type { MachineResetDeps } from './reset.js';
 import { machineReset } from './reset.js';
 import type { MachineConfig } from '../../infrastructure/machine/types.js';
+import type { TerminalPrompt } from '../../utils/terminal-prompt.js';
 
 const CURRENT_URL = 'http://127.0.0.1:3210';
 const OLD_ID = '4d4c9146-662f-482d-b5cf-3a326d7c4eb7';
@@ -35,7 +36,7 @@ function createDeps(overrides: Partial<MachineResetDeps> = {}) {
     previous: currentConfig(),
     next: { ...currentConfig(), machineId: NEW_ID },
   });
-  const prompt: MachineResetPrompt = {
+  const prompt: TerminalPrompt = {
     isInteractive: vi.fn().mockReturnValue(true),
     ask: vi.fn().mockResolvedValue('y'),
   };

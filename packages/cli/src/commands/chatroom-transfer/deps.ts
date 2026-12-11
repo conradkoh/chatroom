@@ -8,6 +8,7 @@
  */
 
 import type { BackendOps, SessionOps } from '../../infrastructure/deps/index.js';
+import type { TerminalPrompt } from '../../utils/terminal-prompt.js';
 
 /**
  * File system operations used to publish an export file.
@@ -44,17 +45,8 @@ export interface TransferSignals {
 }
 
 /**
- * Terminal question port for the bundle selection prompt.
- *
- * Injected so a test answers deterministically and so a bundle import can prove
- * it refuses to guess when there is no terminal.
+ * Every dependency an export or import command needs, including its output channels.
  */
-export interface TransferPrompt {
-  isInteractive: () => boolean;
-  ask: (question: string) => Promise<string>;
-}
-
-/** Every dependency an export or import command needs, including its output channels. */
 export interface ChatroomTransferDeps {
   backend: BackendOps;
   session: SessionOps;
@@ -70,5 +62,5 @@ export interface ChatroomTransferDeps {
   /** SIGINT/SIGTERM registration for the import write phase. */
   signals: TransferSignals;
   /** Asks the user a question on the terminal. */
-  prompt: TransferPrompt;
+  prompt: TerminalPrompt;
 }
