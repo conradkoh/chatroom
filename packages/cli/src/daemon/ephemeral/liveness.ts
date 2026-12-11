@@ -82,9 +82,10 @@ export function isFleetDaemonAlive(homeDir?: string): boolean {
 /**
  * Signal the fleet daemon only after its identity is verified. Returns false
  * when the file names anything else, so a stale file is never signalled.
+ * Tests pass their temporary home so they never signal a real daemon.
  */
-export function signalFleetDaemon(signal: NodeJS.Signals): boolean {
-  const record = readFleetPidRecord();
+export function signalFleetDaemon(signal: NodeJS.Signals, homeDir?: string): boolean {
+  const record = readFleetPidRecord(homeDir);
   if (record === null || !isFleetDaemonRecord(record)) return false;
   try {
     process.kill(record.pid, signal);

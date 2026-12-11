@@ -64,7 +64,7 @@ describe('fleet liveness', () => {
   it('never signals an unrelated live process named by a stale file', async () => {
     await ensureFleetDir(home);
     await writeFile(pidPath(home), `${process.pid}\nThu Jan 01 00:00:00 1970\n`);
-    expect(signalFleetDaemon('SIGTERM')).toBe(false);
+    expect(signalFleetDaemon('SIGTERM', home)).toBe(false);
     // The test process is still alive, so the stale marker was not trusted.
     expect(process.kill(process.pid, 0)).toBe(true);
   });
