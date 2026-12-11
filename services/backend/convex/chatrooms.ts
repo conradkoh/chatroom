@@ -131,6 +131,37 @@ export const createManyWithWorkspace = mutation({
   },
 });
 
+/**
+ * Route gate: resolves a raw `?id=` string to an owned chatroom.
+ *
+ * The argument is a string, not `v.id('chatroom_rooms')`, because a link minted
+ * by another deployment can decode to a different local table. A typed
+ * validator rejects such a value before this handler runs. Always answer
+ * `not-found` for a missing, foreign, or non-chatroom row so the route can
+ * explain the stale link and stop before any typed chatroom query runs.
+ */
+export const resolveId = query({
+  args: {
+    ...SessionIdArg,
+    rawId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const auth = await requireSession(ctx, args.sessionId);
+
+    const chatroomId = ctx.db.normalizeId('chatroom_rooms', args.rawId);
+    if (chatroomId === null) {
+      return { status: 'not-found' as const };
+    }
+
+    const chatroom = await ctx.db.get('chatroom_rooms', chatroomId);
+    if (!chatroom || chatroom.ownerId !== auth.userId) {
+      return { status: 'not-found' as const };
+    }
+
+    return { status: 'valid' as const, chatroomId };
+  },
+});
+
 /** Returns a chatroom by ID. */
 export const get = query({
   args: {
