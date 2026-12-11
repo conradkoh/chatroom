@@ -11,18 +11,14 @@
  * the URL and code to stdout only.
  */
 
+import { formatLoginCode } from '@workspace/backend/modules/auth/codeUtils';
 import type { SessionId } from 'convex-helpers/server/sessions';
 
 import type { AuthLoginUrlDeps, CreateLoginCodeResult, LoginUrlAuthContext } from './deps.js';
 import { api } from '../../api.js';
 import { getConvexClient } from '../../infrastructure/convex/client.js';
 import { getConvexErrorCode, getErrorMessage } from '../../utils/convex-error.js';
-import {
-  buildLoginUrl,
-  formatLoginCode,
-  getWebAppUrl,
-  isAbsoluteHttpUrl,
-} from '../auth-shared/web-app-url.js';
+import { buildLoginUrl, getWebAppUrl, isAbsoluteHttpUrl } from '../auth-shared/web-app-url.js';
 
 // ─── Re-exports for testing ────────────────────────────────────────────────
 

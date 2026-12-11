@@ -1,10 +1,12 @@
 /**
- * Shared webapp URL resolution for browser-facing auth commands.
+ * Shared webapp URL helpers for browser-facing auth commands.
  *
  * `chatroom auth login` and `chatroom auth login-url` both send the user to a
  * webapp page. The production Convex deployment resolves to the production
  * webapp. Any other backend requires `CHATROOM_WEB_URL`.
  */
+
+import { formatLoginCode } from '@workspace/backend/modules/auth/codeUtils';
 
 import { getConvexUrl } from '../../infrastructure/convex/client.js';
 import type { ProcessOps } from '../auth-login/deps.js';
@@ -64,12 +66,6 @@ export function isAbsoluteHttpUrl(value: string): boolean {
   } catch {
     return false;
   }
-}
-
-/** Formats an 8-character login code with a dash after the fourth character. */
-export function formatLoginCode(code: string): string {
-  if (code.length !== 8) return code;
-  return `${code.slice(0, 4)}-${code.slice(4)}`;
 }
 
 /**
