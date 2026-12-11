@@ -14,7 +14,10 @@ import { t } from '../test.setup';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { EPHEMERAL_SETUP_PHASES, deriveEphemeralPhase } from '../src/domain/entities/chatroom';
-import { EPHEMERAL_START_STEPS } from '../src/domain/entities/ephemeral-start';
+import {
+  EPHEMERAL_START_STEPS,
+  EPHEMERAL_START_RETENTION_MS,
+} from '../src/domain/entities/ephemeral-start';
 import { createTestSession } from '../tests/helpers/machine-credentials';
 
 const T0 = 1_800_000_000_000;
@@ -844,6 +847,93 @@ describe('phase, target and workspace categories', () => {
         errorCategory: 'image-unavailable',
       })
     ).rejects.toMatchObject({ data: { code: 'VALIDATION_ERROR' } });
+  });
+});
+
+// ─── Retention and the requestless setup ───────────────────────────────────
+
+describe('request retention and the requestless setup', () => {
+  async function sweepAt(offsetMs: number): Promise<void> {
+    at(offsetMs);
+    await t.mutation(internal.ephemeralStarts.sweep, {});
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+  }
+
+  async function readyChild(
+    session: Owner,
+    parentId: ChatroomId,
+    key: string
+  ): Promise<{ chatroomId: ChatroomId; startRequestId: Id<'chatroom_ephemeralStartRequests'> }> {
+    const child = await createChild(session, parentId, key);
+    await claim(session);
+    await t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    await completeReady(session, child.startRequestId, 'machine-child');
+    return child;
+  }
+
+  test('a ready child keeps its request and phase after the seven-day retention', async () => {
+    const session = await owner('retention-ready');
+    const { parentId } = await seedEligibleParent(session, 'retention-ready');
+    const child = await readyChild(session, parentId, 'key-retention-ready');
+
+    await sweepAt(EPHEMERAL_START_RETENTION_MS + 1);
+
+    const request = await t.run((ctx) =>
+      ctx.db.get('chatroom_ephemeralStartRequests', child.startRequestId)
+    );
+    expect(request).not.toBeNull();
+    expect(request?.expiresAt).toBe(
+      T0 + EPHEMERAL_START_RETENTION_MS + 1 + EPHEMERAL_START_RETENTION_MS
+    );
+
+    const view = (
+      await t.query(api.chatrooms.listEphemeralChildren, {
+        sessionId: session.sessionId,
+        parentChatroomId: parentId,
+      })
+    )[0];
+    expect(view).toMatchObject({ phase: 'ready', machineId: 'machine-child' });
+
+    await expect(
+      t.mutation(api.chatrooms.retryEphemeralChatroom, {
+        sessionId: session.sessionId,
+        chatroomId: child.chatroomId,
+      })
+    ).resolves.toEqual({ startRequestId: child.startRequestId });
+  });
+
+  test('a legacy setup without its request still reads ready and refuses a retry', async () => {
+    const session = await owner('retention-legacy');
+    const { parentId } = await seedEligibleParent(session, 'retention-legacy');
+    const child = await readyChild(session, parentId, 'key-retention-legacy');
+
+    await t.run((ctx) => ctx.db.delete('chatroom_ephemeralStartRequests', child.startRequestId));
+
+    const view = (
+      await t.query(api.chatrooms.listEphemeralChildren, {
+        sessionId: session.sessionId,
+        parentChatroomId: parentId,
+      })
+    )[0];
+    expect(view).toMatchObject({ phase: 'ready', machineId: 'machine-child' });
+
+    await expect(
+      t.mutation(api.chatrooms.retryEphemeralChatroom, {
+        sessionId: session.sessionId,
+        chatroomId: child.chatroomId,
+      })
+    ).rejects.toMatchObject({ data: { code: 'CONFLICT' } });
+
+    const requests = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_ephemeralStartRequests')
+        .withIndex('by_userId_idempotencyKey', (q) => q.eq('userId', session.userId))
+        .collect()
+    );
+    expect(requests).toEqual([]);
   });
 });
 

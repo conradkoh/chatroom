@@ -182,7 +182,7 @@ async function expireRuns(ctx: MutationCtx, now: number): Promise<boolean> {
   return candidates.length > 0;
 }
 
-/** Delete terminal requests past their seven-day retention. */
+/** Delete terminal requests past their seven-day retention, unless a setup still references them. */
 async function deleteExpired(ctx: MutationCtx, now: number): Promise<boolean> {
   const rows = await ctx.db
     .query('chatroom_ephemeralStartRequests')
@@ -192,6 +192,21 @@ async function deleteExpired(ctx: MutationCtx, now: number): Promise<boolean> {
     .take(EPHEMERAL_START_SWEEP_BATCH);
   for (const row of rows) {
     if (row.expiresAt === undefined) continue;
+
+    // The child derives its phase and its retry guard from this request. Keep it
+    // while its setup exists: renewing the window moves the row out of this scan,
+    // so the batch always makes progress and cannot loop on the same rows.
+    const setup = await ctx.db
+      .query('chatroom_ephemeralSetups')
+      .withIndex('by_startRequestId', (q) => q.eq('startRequestId', row._id))
+      .first();
+    if (setup !== null) {
+      await ctx.db.patch('chatroom_ephemeralStartRequests', row._id, {
+        expiresAt: now + EPHEMERAL_START_RETENTION_MS,
+      });
+      continue;
+    }
+
     await ctx.db.delete('chatroom_ephemeralStartRequests', row._id);
   }
   return rows.length > 0;

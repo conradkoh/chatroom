@@ -83,13 +83,15 @@ export const ephemeralDeleteStateValidator = v.union(
 export interface DeriveEphemeralPhaseInput {
   requestStatus?: EphemeralPhaseRequestStatus | undefined;
   copyCompletedAt?: number | undefined;
+  machineId?: string | undefined;
   deleteState?: EphemeralDeleteState | undefined;
 }
 
 /**
  * Derive the one phase the nested row shows. A delete state wins; then a
  * terminal request failure; then readiness, which needs both the request and
- * the copy; then the copy/start split.
+ * the copy; then the copy/start split. When the request is absent, the setup
+ * facts decide, so a retained row never falls back to `preparing`.
  */
 // fallow-ignore-next-line complexity
 export function deriveEphemeralPhase(input: DeriveEphemeralPhaseInput): EphemeralSetupPhase {
@@ -101,6 +103,13 @@ export function deriveEphemeralPhase(input: DeriveEphemeralPhaseInput): Ephemera
   if (status === 'ready') return input.copyCompletedAt === undefined ? 'starting' : 'ready';
   if (status === 'claimed' || status === 'running') {
     return input.copyCompletedAt === undefined ? 'preparing' : 'starting';
+  }
+  // The request can be absent after retention. A recorded machine or copy still
+  // proves the child started, so a setup never falls back to `preparing`.
+  if (status === undefined) {
+    return input.copyCompletedAt === undefined && input.machineId === undefined
+      ? 'preparing'
+      : 'ready';
   }
   return 'preparing';
 }

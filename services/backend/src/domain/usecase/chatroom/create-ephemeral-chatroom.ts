@@ -218,10 +218,16 @@ export async function retryEphemeralChatroom(
   const phase = deriveEphemeralPhase({
     requestStatus: current?.status,
     copyCompletedAt: setup.copyCompletedAt,
+    machineId: setup.machineId,
     deleteState: setup.deleteState,
   });
   if (current !== null && phase !== 'failed') {
     return { startRequestId: current._id };
+  }
+  // A legacy setup can lose its request to the old retention rule. When a machine
+  // was recorded, refuse the retry instead of starting a second one.
+  if (setup.machineId !== undefined && phase !== 'failed') {
+    throw conflict('The ephemeral chatroom already has a machine; delete it before retrying');
   }
 
   const eligibility = await getEphemeralEligibility(ctx, {

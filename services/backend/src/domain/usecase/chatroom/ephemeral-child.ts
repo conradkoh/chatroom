@@ -44,6 +44,7 @@ export function buildEphemeralChild(input: {
     phase: deriveEphemeralPhase({
       requestStatus: request?.status,
       copyCompletedAt: setup?.copyCompletedAt,
+      machineId: setup?.machineId,
       deleteState: setup?.deleteState,
     }),
     missingParent: input.missingParent,
