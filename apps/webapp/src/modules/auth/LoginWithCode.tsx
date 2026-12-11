@@ -140,6 +140,12 @@ function LoginStatus({ phase }: { phase: LoginPhase }) {
   return <FailureAlert failure={phase} copy={failureCopyFor(phase)} />;
 }
 
+/** The form's only public contract: the route passes a link intent once. */
+export interface LoginWithCodeProps {
+  /** null or undefined means manual entry. */
+  linkIntent?: LoginLinkIntent | null;
+}
+
 /**
  * Displays login form for users to authenticate using temporary login codes.
  *
@@ -153,7 +159,7 @@ function LoginStatus({ phase }: { phase: LoginPhase }) {
 // One phase machine: fragment verification, manual fallback, and the success dwell
 // share the same state contract, so the branches stay in one component.
 // fallow-ignore-next-line complexity
-export function LoginWithCode({ linkIntent = null }: { linkIntent?: LoginLinkIntent | null }) {
+export function LoginWithCode({ linkIntent = null }: LoginWithCodeProps) {
   const router = useRouter();
   const verifyLoginCode = useSessionMutation(api.auth.verifyLoginCode);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -212,7 +218,9 @@ export function LoginWithCode({ linkIntent = null }: { linkIntent?: LoginLinkInt
   const failure = phase.kind === 'failed' ? phase : null;
   const failureCopy = failure ? failureCopyFor(failure) : null;
   const hideForm = failure?.failure === 'disabled';
-  const describedBy = fieldError ? 'code-error' : failureCopy ? 'code-status' : 'code-hint';
+  // The helper row is empty outside idle, so only the status row changes height.
+  const showHint = phase.kind === 'idle';
+  const describedBy = fieldError ? 'code-error' : showHint ? 'code-hint' : 'code-status';
 
   const handleCodeChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     setFieldError(null);
@@ -261,11 +269,11 @@ export function LoginWithCode({ linkIntent = null }: { linkIntent?: LoginLinkInt
                 <p id="code-error" className="text-sm text-destructive text-center" role="alert">
                   {fieldError}
                 </p>
-              ) : failureCopy ? null : (
+              ) : showHint ? (
                 <p id="code-hint" className="text-xs text-muted-foreground text-center">
                   Enter the 8-character code from your other device
                 </p>
-              )}
+              ) : null}
             </div>
           </div>
 

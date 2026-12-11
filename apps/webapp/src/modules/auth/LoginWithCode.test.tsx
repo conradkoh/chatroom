@@ -101,6 +101,9 @@ describe('LoginWithCode', () => {
     });
 
     expect(screen.getByText('Signed in as Ada. Redirecting to the app...')).toBeInTheDocument();
+    expect(
+      screen.queryByText('Enter the 8-character code from your other device')
+    ).not.toBeInTheDocument();
     expect(mocks.replace).not.toHaveBeenCalled();
 
     act(() => {
@@ -129,6 +132,14 @@ describe('LoginWithCode', () => {
     expect(screen.getByLabelText('Enter login code')).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Continue' })).toHaveAttribute('aria-busy', 'true');
+    // The helper row is empty while verifying, and the status row describes the field.
+    expect(
+      screen.queryByText('Enter the 8-character code from your other device')
+    ).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Enter login code')).toHaveAttribute(
+      'aria-describedby',
+      'code-status'
+    );
   });
 
   it('verifies once under Strict Mode', async () => {
