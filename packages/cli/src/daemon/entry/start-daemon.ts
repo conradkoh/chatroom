@@ -10,6 +10,7 @@ import { resolvePersistenceDbPath } from './persistence-path.js';
 import { resolveLocalWebPort } from './resolve-local-web-port.js';
 import { startAllSubscribers } from './subscriber-registry.js';
 import { api, type Id } from '../../api.js';
+import { fleetDaemonStart } from '../../commands/ephemeral/daemon-start.js';
 import { getConvexWsClient } from '../../infrastructure/convex/client.js';
 import { createLogServer, resolveLogsDbPath } from '../../infrastructure/log-server/index.js';
 import { loadDaemonState } from '../../infrastructure/machine/daemon-state.js';
@@ -214,6 +215,14 @@ export async function startDaemon(): Promise<void> {
       nativeDelivery = manager;
     },
   });
+
+  // The fleet needs the machine identity that initDaemon persisted. This is
+  // also the last await before runtime.run() blocks until shutdown.
+  try {
+    await fleetDaemonStart({ fatal: false });
+  } catch (error) {
+    console.warn(`⚠️  The fleet daemon did not start: ${(error as Error).message}`);
+  }
 
   try {
     await runtime.run();

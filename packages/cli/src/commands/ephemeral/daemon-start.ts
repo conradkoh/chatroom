@@ -38,12 +38,30 @@ export interface FleetDaemonStartOptions {
   homeDir?: string;
   /** Spawn implementation. Defaults to `node:child_process.spawn`. */
   spawn?: ProcessSpawner;
+  /**
+   * Exit 1 when the daemon cannot start. Defaults to true.
+   * A supervised caller passes false, so a fleet failure cannot restart-loop it.
+   */
+  fatal?: boolean;
 }
 
 // fallow-ignore-next-line complexity
 export async function fleetDaemonStart(options: FleetDaemonStartOptions = {}): Promise<void> {
   const { homeDir } = options;
   const spawnProcess = options.spawn ?? spawn;
+  const fatal = options.fatal ?? true;
+
+  const fail = (message: string, suggestions: string[]): void => {
+    if (!fatal) {
+      console.warn(`⚠️  ${message}`);
+      for (const suggestion of suggestions) {
+        console.warn(`   ${suggestion}`);
+      }
+      return;
+    }
+    formatError(message, suggestions);
+    process.exit(1);
+  };
 
   if (isFleetDaemonAlive(homeDir)) {
     console.log(`✅ Fleet daemon already running (PID: ${readFleetPid(homeDir)})`);
@@ -54,8 +72,8 @@ export async function fleetDaemonStart(options: FleetDaemonStartOptions = {}): P
   await ensureFleetDir(homeDir);
   const entry = process.argv[1];
   if (entry === undefined) {
-    formatError('Cannot resolve the CLI entry point.', ['Run: chatroom ephemeral daemon start']);
-    process.exit(1);
+    fail('Cannot resolve the CLI entry point.', ['Run: chatroom ephemeral daemon start']);
+    return;
   }
 
   const log = logPath(homeDir);
@@ -77,11 +95,11 @@ export async function fleetDaemonStart(options: FleetDaemonStartOptions = {}): P
     } catch {
       // Already gone.
     }
-    formatError('The fleet daemon did not accept connections.', [
+    fail('The fleet daemon did not accept connections.', [
       `See ${log}`,
       'Run: chatroom ephemeral daemon status',
     ]);
-    process.exit(1);
+    return;
   }
 
   const runningPid = readFleetPid(homeDir);
