@@ -275,7 +275,7 @@ test('seedEphemeralChatroomSurfaces seeds one eligibility answer per scenario', 
   }
 });
 
-test('seedEphemeralChatroomSurfaces registers the seeded machine and reset removes it', async () => {
+test('seedEphemeralChatroomSurfaces registers the seeded machine and reset removes only it', async () => {
   vi.stubEnv('E2E_SEEDING_ENABLED', 'true');
   const { sessionId } = await createTestSession(
     `e2e-seed-ephemeral-machine-${Math.random().toString(36).slice(2)}`
@@ -300,6 +300,29 @@ test('seedEphemeralChatroomSurfaces registers the seeded machine and reset remov
     t.query(api.daemon.machineCommandInbox.list, { sessionId, machineId })
   ).resolves.toEqual([]);
 
+  // A real machine on the same parent is user-owned data the reset must keep.
+  const room = await t.run((ctx) => ctx.db.get('chatroom_rooms', parentChatroomId));
+  const userId = room?.ownerId;
+  if (userId === undefined) throw new Error('missing chatroom owner');
+  const realMachineId = `e2e-run-real-${Math.random().toString(36).slice(2)}`;
+  await t.run(async (ctx) => {
+    await ctx.db.insert('chatroom_machines', {
+      machineId: realMachineId,
+      userId,
+      hostname: 'e2e-real-host',
+      os: 'linux',
+      registeredAt: Date.now(),
+    });
+    await ctx.db.insert('chatroom_workspaces', {
+      chatroomId: parentChatroomId,
+      machineId: realMachineId,
+      workingDir: '/tmp/e2e-real-workspace',
+      hostname: 'e2e-real-host',
+      registeredAt: Date.now(),
+      registeredBy: 'e2e',
+    });
+  });
+
   // The reset runs before the next scenario; it must remove the seeded machine.
   await t.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
     sessionId,
@@ -313,6 +336,13 @@ test('seedEphemeralChatroomSurfaces registers the seeded machine and reset remov
       .first()
   );
   expect(machineAfterReset).toBeNull();
+  const realMachineAfterReset = await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_machines')
+      .withIndex('by_machineId', (q) => q.eq('machineId', realMachineId))
+      .first()
+  );
+  expect(realMachineAfterReset?.machineId).toBe(realMachineId);
 });
 
 test('seedEphemeralChatroomSurfaces keeps a starting child through a sweep', async () => {
