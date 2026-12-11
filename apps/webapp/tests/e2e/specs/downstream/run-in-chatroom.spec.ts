@@ -58,7 +58,8 @@ async function seedRooms(page: Page, suffix: string): Promise<SeededRooms> {
   const client = new ConvexHttpClient(getConvexUrl());
   const sourceName = `Run source ${suffix}`;
   const targetName = `Run target ${suffix}`;
-  // A workspace keeps the Setup Workspace dialog from stealing landing focus.
+  // The workspace skips the checklist's first step; the dialog still opens and
+  // `dismissSetupChecklist` closes it before any page interaction.
   const machineId = await seedConnectedMachine(client, sessionId, { idPrefix: 'e2e-run' });
   const sourceChatroomId = await createNamedChatroom(client, sessionId, sourceName, machineId);
   const targetChatroomId = await createNamedChatroom(client, sessionId, targetName, machineId);
@@ -69,6 +70,13 @@ async function seedRooms(page: Page, suffix: string): Promise<SeededRooms> {
     createdBy: 'user',
   });
   return { client, sessionId, sourceChatroomId, targetChatroomId, sourceName, targetName };
+}
+
+/** The first visit auto-opens the setup checklist; close it so the page is interactive. */
+async function dismissSetupChecklist(page: Page): Promise<void> {
+  const close = page.getByRole('dialog').getByLabel('Close').first();
+  await close.waitFor({ state: 'visible', timeout: 15_000 }).catch(() => undefined);
+  if (await close.isVisible()) await close.click();
 }
 
 /** The mobile sidebar starts closed; the title menu opens it. */
@@ -116,6 +124,7 @@ for (const viewport of VIEWPORTS) {
 
       // Keep a draft in the destination: a run must not destroy it.
       await page.goto(`/app/chatroom?id=${rooms.targetChatroomId}`);
+      await dismissSetupChecklist(page);
       await page.evaluate(
         ({ chatroomId }) => {
           localStorage.setItem(
@@ -127,6 +136,7 @@ for (const viewport of VIEWPORTS) {
       );
 
       await page.goto(`/app/chatroom?id=${rooms.sourceChatroomId}`);
+      await dismissSetupChecklist(page);
       await openBacklogItem(page, isMobile);
       await openPicker(page);
 
@@ -198,6 +208,7 @@ test.describe('run in chatroom ephemeral setup', { tag: [TAG_DOWNSTREAM] }, () =
     expect(eligibility.targetHostId).toBeTruthy();
 
     await page.goto(`/app/chatroom?id=${parentChatroomId}`);
+    await dismissSetupChecklist(page);
     await openBacklogItem(page, false);
     await openPicker(page);
 
