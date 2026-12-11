@@ -181,6 +181,7 @@ describe('authLoginUrl failures', () => {
     await authLoginUrl({}, deps);
 
     expect(getAllErrorOutput()).toContain('CHATROOM_WEB_URL Required');
+    expect(getAllErrorOutput()).not.toContain('Invalid webapp URL');
     expect(deps.process.exit).toHaveBeenCalledWith(1);
     expect(deps.backend.createLoginCode).not.toHaveBeenCalled();
   });
