@@ -9,6 +9,10 @@
  *
  * A child that already has a primary workspace keeps it. The report is
  * idempotent, so a retried copy never creates a second workspace.
+ *
+ * A failed registration never fails the caller. The copy is a host fact, and a
+ * rolled-back copy fact leaves the child in `starting` with no retry. This use
+ * case logs one warning and returns instead.
  */
 
 import type { Id } from '../../../../convex/_generated/dataModel';
@@ -25,27 +29,40 @@ export interface RegisterEphemeralWorkspaceInput {
   workingDir: string;
 }
 
-/**
- * Create the workspace row and its primary selection. Returns the selected
- * workspace id, or `null` when the source machine row is gone.
- */
+/** Create the workspace row and its primary selection, or log why it is absent. */
 export async function registerEphemeralWorkspace(
   ctx: MutationCtx,
   input: RegisterEphemeralWorkspaceInput
-): Promise<Id<'chatroom_workspaces'> | null> {
+): Promise<void> {
+  try {
+    await register(ctx, input);
+  } catch (error) {
+    console.warn(
+      `[registerEphemeralWorkspace] Could not register the copied workspace for chatroom ${input.chatroomId}:`,
+      error
+    );
+  }
+}
+
+async function register(ctx: MutationCtx, input: RegisterEphemeralWorkspaceInput): Promise<void> {
   const workingDir = normalizeWorkingDir(input.workingDir);
 
   const machine = await ctx.db
     .query('chatroom_machines')
     .withIndex('by_machineId', (q) => q.eq('machineId', input.sourceMachineId))
     .first();
-  if (machine === null) return null;
+  if (machine === null) {
+    console.warn(
+      `[registerEphemeralWorkspace] Source machine ${input.sourceMachineId} is missing, so chatroom ${input.chatroomId} has no copied workspace.`
+    );
+    return;
+  }
 
   const primary = await ctx.db
     .query('chatroom_primaryWorkspaces')
     .withIndex('by_chatroom', (q) => q.eq('chatroomId', input.chatroomId))
     .first();
-  if (primary !== null) return primary.workspaceId;
+  if (primary !== null) return;
 
   const workspaceId = await registerWorkspace(ctx, {
     chatroomId: input.chatroomId,
@@ -55,5 +72,4 @@ export async function registerEphemeralWorkspace(
     registeredBy: 'host',
   });
   await insertInitialPrimaryWorkspace(ctx, { chatroomId: input.chatroomId, workspaceId });
-  return workspaceId;
 }

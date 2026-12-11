@@ -148,6 +148,26 @@ async function setupFor(chatroomId: ChatroomId): Promise<SetupRow | null> {
   );
 }
 
+async function workspacesFor(chatroomId: ChatroomId): Promise<Doc<'chatroom_workspaces'>[]> {
+  return await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_workspaces')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+      .collect()
+  );
+}
+
+async function primaryFor(
+  chatroomId: ChatroomId
+): Promise<Doc<'chatroom_primaryWorkspaces'> | null> {
+  return await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_primaryWorkspaces')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+      .first()
+  );
+}
+
 /** The single fresh host a fixture seeded for this owner. */
 async function onlyHostId(session: Owner): Promise<string> {
   const hosts = await t.run((ctx) =>
@@ -679,12 +699,7 @@ describe('phase, target and workspace categories', () => {
       workingDir,
     });
 
-    const workspaces = await t.run((ctx) =>
-      ctx.db
-        .query('chatroom_workspaces')
-        .withIndex('by_chatroom', (q) => q.eq('chatroomId', child.chatroomId))
-        .collect()
-    );
+    const workspaces = await workspacesFor(child.chatroomId);
     expect(workspaces).toHaveLength(1);
     expect(workspaces[0]).toMatchObject({
       machineId,
@@ -693,14 +708,75 @@ describe('phase, target and workspace categories', () => {
       registeredBy: 'host',
     });
 
-    const primary = await t.run((ctx) =>
-      ctx.db
-        .query('chatroom_primaryWorkspaces')
-        .withIndex('by_chatroom', (q) => q.eq('chatroomId', child.chatroomId))
-        .first()
-    );
+    const primary = await primaryFor(child.chatroomId);
     expect(primary?.workspaceId).toBe(workspaces[0]!._id);
     expect((await setupFor(child.chatroomId))?.machineId).toBe('machine-child');
+  });
+
+  test('a child that already has a primary workspace keeps it', async () => {
+    const session = await owner('workspace-kept');
+    const { parentId } = await seedEligibleParent(session, 'workspace-kept');
+    const child = await createChild(session, parentId, 'key-workspace-kept');
+    await claim(session);
+    // A workspace the user picked before the copy report arrives.
+    const chosen = await seedWorkspace(child.chatroomId, 'machine-chosen', '/Users/me/picked');
+
+    await t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+      machineId: 'machine-child',
+      workingDir: '/Users/proof/.chatroom/fleet/workspaces/child-workspace-kept',
+    });
+
+    const workspaces = await workspacesFor(child.chatroomId);
+    expect(workspaces.map((row) => row._id)).toEqual([chosen]);
+    expect((await primaryFor(child.chatroomId))?.workspaceId).toBe(chosen);
+  });
+
+  test('an unusable copy path keeps the copy fact and registers no workspace', async () => {
+    const session = await owner('workspace-copy-invalid');
+    const { parentId } = await seedEligibleParent(session, 'workspace-copy-invalid');
+    const child = await createChild(session, parentId, 'key-workspace-copy-invalid');
+    await claim(session);
+
+    // A relative path cannot be a workspace root, so registration refuses it.
+    await expect(
+      t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
+        sessionId: session.sessionId,
+        chatroomId: child.chatroomId,
+        machineId: 'machine-child',
+        workingDir: 'relative/copy',
+      })
+    ).resolves.toEqual({ ok: true });
+
+    expect((await setupFor(child.chatroomId))?.copyCompletedAt).toBe(T0);
+    expect(await workspacesFor(child.chatroomId)).toHaveLength(0);
+  });
+
+  test('a missing source machine keeps the copy fact and registers no workspace', async () => {
+    const session = await owner('workspace-copy-no-machine');
+    const { parentId, machineId } = await seedEligibleParent(session, 'workspace-copy-no-machine');
+    const child = await createChild(session, parentId, 'key-workspace-copy-no-machine');
+    await claim(session);
+    await t.run(async (ctx) => {
+      const machine = await ctx.db
+        .query('chatroom_machines')
+        .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
+        .first();
+      if (machine !== null) await ctx.db.delete('chatroom_machines', machine._id);
+    });
+
+    await expect(
+      t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
+        sessionId: session.sessionId,
+        chatroomId: child.chatroomId,
+        machineId: 'machine-child',
+        workingDir: '/Users/proof/.chatroom/fleet/workspaces/child-workspace-copy-no-machine',
+      })
+    ).resolves.toEqual({ ok: true });
+
+    expect((await setupFor(child.chatroomId))?.copyCompletedAt).toBe(T0);
+    expect(await workspacesFor(child.chatroomId)).toHaveLength(0);
   });
 
   test('a targeted request is claimable only by the target host', async () => {
