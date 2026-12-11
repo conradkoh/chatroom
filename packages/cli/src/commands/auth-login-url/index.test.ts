@@ -123,22 +123,21 @@ function getAllErrorOutput(): string {
 // ---------------------------------------------------------------------------
 
 describe('authLoginUrl output', () => {
-  it('prints the user, URL, formatted code, expiry, and credential warning', async () => {
+  it('prints the user, URL, formatted code, expiry, and credential warning in order', async () => {
     const deps = createDeps();
 
     await authLoginUrl({}, deps);
 
-    const output = getAllLogOutput();
-    expect(output).toContain('👤 User: Test User');
-    expect(output).toContain('🔗 One-time login URL (valid for 60 seconds):');
-    expect(output).toContain('http://localhost:3000/login/code#code=ABCD-1234');
-    expect(output).toContain('Code: ABCD-1234');
-    expect(output).toContain('Expires: 12:01:00 PM (in 60 seconds)');
-    expect(output).toContain(
-      '⚠️  Treat this URL as a password. It works once and expires in 60 seconds.'
-    );
-    expect(output).toContain('   Do not paste it into a chat, an issue, or a server log.');
-    expect(output).toContain('   This replaces any other active login code for your account.');
+    expect(logSpy.mock.calls.map((call: unknown[]) => (call as string[])[0])).toEqual([
+      '👤 User: Test User',
+      '🔗 One-time login URL (valid for 60 seconds):',
+      'http://localhost:3000/login/code#code=ABCD-1234',
+      'Code: ABCD-1234',
+      'Expires: 12:01:00 PM (in 60 seconds)',
+      '⚠️  Treat this URL as a password. It works once and expires in 60 seconds.',
+      '   Do not paste it into a chat, an issue, or a server log.',
+      '   This replaces any other active login code for your account.',
+    ]);
     expect(deps.process.exit).not.toHaveBeenCalled();
   });
 
