@@ -36,6 +36,17 @@ export interface HandoffGatewayOps {
   }): Promise<HandoffResult>;
 }
 
+/** A pending upload reservation returned by `beginUpload`. */
+export interface FileAttachmentUploadReservation {
+  attachmentId: string;
+  uploadUrl: string;
+  /**
+   * Deployment site origin, set only when the backend declares it. Older
+   * backends omit it, so the guard falls back to its original origin rules.
+   */
+  siteOrigin?: string;
+}
+
 /**
  * Port for the file-attachment upload lifecycle.
  *
@@ -50,7 +61,7 @@ export interface FileAttachmentUploaderOps {
     senderRole: string;
     filename: string;
     sizeBytes: number;
-  }): Promise<{ attachmentId: string; uploadUrl: string; siteOrigin?: string }>;
+  }): Promise<FileAttachmentUploadReservation>;
   uploadBytes(args: {
     sessionId: string;
     attachmentId: string;
