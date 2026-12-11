@@ -407,6 +407,34 @@ export const revokeSession = mutation({
   },
 });
 
+/**
+ * Revokes the calling CLI session and every machine credential it minted.
+ * Idempotent: an unknown or already revoked token returns `revoked: false`, so
+ * logout can run twice. The caller holds the token, so this adds no authority.
+ */
+export const revokeOwnSession = mutation({
+  args: { ...SessionIdArg },
+  returns: v.object({ success: v.literal(true), revoked: v.boolean() }),
+  handler: async (ctx, args) => {
+    const session = await ctx.db
+      .query('cliSessions')
+      .withIndex('by_sessionId', (q) => q.eq('sessionId', args.sessionId))
+      .first();
+    if (!session || !session.isActive) {
+      return { success: true as const, revoked: false };
+    }
+
+    await ctx.db.patch('cliSessions', session._id, {
+      isActive: false,
+      revokedAt: Date.now(),
+      revokedReason: 'logout',
+    });
+    await revokeCredentialsForCliSession(ctx, session._id, 'host-session-revoked');
+
+    return { success: true as const, revoked: true };
+  },
+});
+
 /** Returns all CLI sessions for the authenticated user. */
 export const listUserSessions = query({
   args: {
