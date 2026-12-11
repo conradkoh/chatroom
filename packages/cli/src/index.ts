@@ -71,6 +71,15 @@ authCommand
     await authStatus();
   });
 
+authCommand
+  .command('login-url')
+  .description('Create a one-time URL that signs a browser in as you')
+  .option('--url-only', 'Print only the URL')
+  .action(async (options: { urlOnly?: boolean | undefined }) => {
+    const { authLoginUrl } = await import('./commands/auth-login-url/index.js');
+    await authLoginUrl({ urlOnly: options.urlOnly });
+  });
+
 // ============================================================================
 // UPDATE COMMAND (no auth required)
 // ============================================================================

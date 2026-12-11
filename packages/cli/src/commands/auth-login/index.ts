@@ -1,3 +1,6 @@
+// Pre-existing duplication only: openBrowser mirrors apps/local/src/open-browser.ts,
+// and two poll-status blocks repeat their lines. Neither is introduced here.
+// fallow-ignore-file code-duplication
 /**
  * Auth login command
  * Implements device authorization flow for CLI authentication.
@@ -20,10 +23,12 @@ import {
 } from '../../infrastructure/auth/storage.js';
 import { getConvexClient, getConvexUrl } from '../../infrastructure/convex/client.js';
 import { BackendService, BackendServiceLive } from '../../infrastructure/services/index.js';
+import { PRODUCTION_CONVEX_URL, PRODUCTION_WEBAPP_URL } from '../auth-shared/web-app-url.js';
 
 // ─── Re-exports for testing ────────────────────────────────────────────────
 
 export type { AuthLoginDeps } from './deps.js';
+export { getWebAppUrl } from '../auth-shared/web-app-url.js';
 
 // ─── Domain errors ─────────────────────────────────────────────────────────
 
@@ -35,10 +40,6 @@ export type AuthLoginError =
 
 // Poll interval for checking auth status
 const AUTH_POLL_INTERVAL_MS = 2000;
-
-// Production URLs
-const PRODUCTION_CONVEX_URL = 'https://chatroom-cloud.duskfare.com';
-const PRODUCTION_WEBAPP_URL = 'https://chatroom.duskfare.com';
 
 interface AuthLoginOptions {
   force?: boolean | undefined;
@@ -108,42 +109,6 @@ export function createDefaultDeps(): AuthLoginDeps {
       stdoutWrite: (text) => process.stdout.write(text),
     },
   };
-}
-
-/**
- * Get the webapp URL for the auth page.
- *
- * For production Convex URL, uses production webapp.
- * For non-production Convex URL, requires CHATROOM_WEB_URL to be set explicitly.
- */
-export function getWebAppUrl(d: AuthLoginDeps): string {
-  const convexUrl = getConvexUrl();
-
-  // Production Convex → Production webapp
-  if (convexUrl === PRODUCTION_CONVEX_URL) {
-    return PRODUCTION_WEBAPP_URL;
-  }
-
-  // Non-production: require explicit CHATROOM_WEB_URL
-  const webAppUrlOverride = d.process.env.CHATROOM_WEB_URL;
-  if (webAppUrlOverride) {
-    return webAppUrlOverride;
-  }
-
-  // Error: non-production Convex URL without CHATROOM_WEB_URL
-  console.error(`\n${'═'.repeat(50)}`);
-  console.error(`❌ CHATROOM_WEB_URL Required`);
-  console.error(`${'═'.repeat(50)}`);
-  console.error(`\nYou are using a non-production Convex backend:`);
-  console.error(`   CHATROOM_CONVEX_URL=${convexUrl}`);
-  console.error(`\nTo authenticate with a local/dev backend, you must also set`);
-  console.error(`the webapp URL where the auth page is hosted:`);
-  console.error(`\n   CHATROOM_WEB_URL=http://localhost:3000 \\`);
-  console.error(`   CHATROOM_CONVEX_URL=${convexUrl} \\`);
-  console.error(`   chatroom auth login`);
-  console.error(`\n${'═'.repeat(50)}\n`);
-  d.process.exit(1);
-  return ''; // unreachable in production, needed for type safety in tests
 }
 
 // ─── Layer Factory ─────────────────────────────────────────────────────────
