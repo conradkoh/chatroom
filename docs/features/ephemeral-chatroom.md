@@ -97,8 +97,11 @@ category names a failed machine step. A failed copy removes the temporary
 folder and creates no container.
 
 The host reports the finished copy with
-`chatrooms.writeEphemeralWorkspaceCopied`. The phase moves from `preparing` to
-`starting` only after that write.
+`chatrooms.writeEphemeralWorkspaceCopied`. The report carries the absolute host
+path of the copy. The backend registers that path as the child's primary
+workspace on the source machine, so the chatroom is usable without a manual
+setup step. A retried report keeps one workspace and one selection. The phase
+moves from `preparing` to `starting` only after that write.
 
 ## The machine mount
 

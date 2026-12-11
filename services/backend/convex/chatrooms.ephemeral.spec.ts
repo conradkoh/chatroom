@@ -658,6 +658,51 @@ describe('phase, target and workspace categories', () => {
     expect(EPHEMERAL_SETUP_PHASES).toContain(ready?.phase);
   });
 
+  test('the host copy registers the child workspace on the source machine', async () => {
+    const session = await owner('workspace-copy');
+    const { parentId, machineId } = await seedEligibleParent(session, 'workspace-copy');
+    const child = await createChild(session, parentId, 'key-workspace-copy');
+    await claim(session);
+    const workingDir = '/Users/proof/.chatroom/fleet/workspaces/child-workspace-copy';
+
+    await t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+      machineId: 'machine-child',
+      workingDir,
+    });
+    // A retried report keeps one workspace and one primary selection.
+    await t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+      machineId: 'machine-child',
+      workingDir,
+    });
+
+    const workspaces = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_workspaces')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', child.chatroomId))
+        .collect()
+    );
+    expect(workspaces).toHaveLength(1);
+    expect(workspaces[0]).toMatchObject({
+      machineId,
+      workingDir,
+      hostname: 'proof-host',
+      registeredBy: 'host',
+    });
+
+    const primary = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_primaryWorkspaces')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', child.chatroomId))
+        .first()
+    );
+    expect(primary?.workspaceId).toBe(workspaces[0]!._id);
+    expect((await setupFor(child.chatroomId))?.machineId).toBe('machine-child');
+  });
+
   test('a targeted request is claimable only by the target host', async () => {
     const session = await owner('claim-target');
     const { parentId, hostId } = await seedEligibleParent(session, 'claim-target');

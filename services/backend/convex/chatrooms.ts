@@ -48,6 +48,7 @@ import {
 } from '../src/domain/usecase/chatroom/list-owned-chatrooms';
 import { planObservationWrite } from '../src/domain/usecase/chatroom/plan-observation-write';
 import { upsertReadCursor } from '../src/domain/usecase/chatroom/read-cursor';
+import { registerEphemeralWorkspace } from '../src/domain/usecase/chatroom/register-ephemeral-workspace';
 import {
   clearChatroomUnread,
   markChatroomUnread,
@@ -449,6 +450,11 @@ export const writeEphemeralWorkspaceCopied = mutation({
     ...SessionIdArg,
     chatroomId: v.id('chatroom_rooms'),
     machineId: v.optional(v.string()),
+    /**
+     * The absolute host path of the copied directory. The host reports it so
+     * the source machine's daemon can run the child's agents in the copy.
+     */
+    workingDir: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
@@ -467,6 +473,13 @@ export const writeEphemeralWorkspaceCopied = mutation({
       ...(args.machineId === undefined ? {} : { machineId: args.machineId }),
       updatedAt: now,
     });
+    if (args.workingDir !== undefined) {
+      await registerEphemeralWorkspace(ctx, {
+        chatroomId: args.chatroomId,
+        sourceMachineId: setup.sourceMachineId,
+        workingDir: args.workingDir,
+      });
+    }
     return { ok: true as const };
   },
 });

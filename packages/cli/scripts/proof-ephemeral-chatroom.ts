@@ -430,6 +430,13 @@ async function main(): Promise<void> {
 
   const copyDir = workspaceDirForChatroom(first.chatroomId, home);
   assert(existsSync(copyDir), 'the host copied the parent workspace');
+  const primary = (await client.query(api.workspaces.getPrimaryWorkspaceForChatroom, {
+    sessionId: sessionId as never,
+    chatroomId: first.chatroomId as never,
+  })) as { machineId: string; workingDir: string } | null;
+  assert(primary !== null, 'the ready child has a primary workspace');
+  assert(primary.machineId === workspaceMachineId, 'the child runs on the source machine');
+  assert(primary.workingDir === copyDir, 'the child workspace is the host copy');
   assert(
     (await readFile(join(copyDir, 'tracked.txt'), 'utf8')).includes('edited'),
     'the copy includes the uncommitted edit'

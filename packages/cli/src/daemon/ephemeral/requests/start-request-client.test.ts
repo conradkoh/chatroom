@@ -134,10 +134,14 @@ describe('createConvexStartRequestClient', () => {
     ]);
   });
 
-  it('reports the workspace copy on the setup mutation', async () => {
+  it('reports the workspace copy and its host path on the setup mutation', async () => {
     const { client, backend } = clientWith();
     await client.markWorkspaceCopied({ chatroomId: CHATROOM_ID });
-    await client.markWorkspaceCopied({ chatroomId: CHATROOM_ID, machineId: 'machine-1' });
+    await client.markWorkspaceCopied({
+      chatroomId: CHATROOM_ID,
+      machineId: 'machine-1',
+      workingDir: '/Users/proof/.chatroom/fleet/workspaces/chatroom-1',
+    });
 
     expect(backend.calls).toEqual([
       {
@@ -146,7 +150,12 @@ describe('createConvexStartRequestClient', () => {
       },
       {
         name: api.chatrooms.writeEphemeralWorkspaceCopied,
-        args: { sessionId: SESSION, chatroomId: 'chatroom-1', machineId: 'machine-1' },
+        args: {
+          sessionId: SESSION,
+          chatroomId: 'chatroom-1',
+          machineId: 'machine-1',
+          workingDir: '/Users/proof/.chatroom/fleet/workspaces/chatroom-1',
+        },
       },
     ]);
   });

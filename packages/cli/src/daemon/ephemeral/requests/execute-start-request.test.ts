@@ -25,7 +25,7 @@ const PARENT_ID = 'parent-1' as Id<'chatroom_rooms'>;
 class RecordingClient implements StartRequestClient {
   readonly reports: Parameters<StartRequestClient['reportStep']>[0][] = [];
   readonly completes: Parameters<StartRequestClient['complete']>[0][] = [];
-  readonly copies: string[] = [];
+  readonly copies: Parameters<StartRequestClient['markWorkspaceCopied']>[0][] = [];
   reportFailure: Error | null = null;
 
   async claimNext(): Promise<ClaimedStartRequest | null> {
@@ -43,8 +43,10 @@ class RecordingClient implements StartRequestClient {
     this.completes.push(input);
   }
 
-  async markWorkspaceCopied(input: { chatroomId: Id<'chatroom_rooms'> }): Promise<void> {
-    this.copies.push(input.chatroomId);
+  async markWorkspaceCopied(
+    input: Parameters<StartRequestClient['markWorkspaceCopied']>[0]
+  ): Promise<void> {
+    this.copies.push(input);
   }
 }
 
@@ -191,7 +193,7 @@ describe('executeStartRequest', () => {
       },
     });
 
-    expect(client.copies).toEqual(['chatroom-1']);
+    expect(client.copies).toEqual([{ chatroomId: CHATROOM_ID, workingDir: target }]);
     expect(await readFile(join(target, 'file.txt'), 'utf8')).toBe('hello\n');
     expect(runtime.createInputs[0]?.workspace).toEqual({
       hostPath: target,

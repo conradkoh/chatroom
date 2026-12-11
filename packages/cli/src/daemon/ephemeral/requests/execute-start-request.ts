@@ -94,12 +94,13 @@ async function reportTransition(
 async function reportCopy(
   client: StartRequestClient,
   chatroomId: Id<'chatroom_rooms'>,
+  workingDir: string,
   warn: ((message: string) => void) | undefined
 ): Promise<void> {
   let lastError: unknown;
   for (let attempt = 0; attempt < PROGRESS_WRITE_ATTEMPTS; attempt += 1) {
     try {
-      await client.markWorkspaceCopied({ chatroomId });
+      await client.markWorkspaceCopied({ chatroomId, workingDir });
       return;
     } catch (error) {
       lastError = error;
@@ -128,6 +129,13 @@ async function discardCopy(
 export async function executeStartRequest(input: ExecuteStartRequestInput): Promise<void> {
   const warn = input.warn ?? input.deps.warn;
   const setup = input.setup;
+  const setupCopy =
+    setup === undefined
+      ? null
+      : {
+          setup,
+          copyDir: workspaceDirForChatroom(setup.chatroomId, input.deps.homeDir),
+        };
   let activeStep: EphemeralStartStepId = 'prepare-image';
 
   let view;
@@ -136,20 +144,20 @@ export async function executeStartRequest(input: ExecuteStartRequestInput): Prom
       input.deps,
       { image: input.image, type: 'docker' },
       {
-        ...(setup === undefined
+        ...(setupCopy === null
           ? {}
           : {
               fromDir: {
-                sourceDir: setup.sourceWorkingDir,
-                targetDir: workspaceDirForChatroom(setup.chatroomId, input.deps.homeDir),
+                sourceDir: setupCopy.setup.sourceWorkingDir,
+                targetDir: setupCopy.copyDir,
               },
               workspaceTarget: WORKSPACE_MOUNT_PATH,
-              ephemeralChatroomId: setup.chatroomId,
+              ephemeralChatroomId: setupCopy.setup.chatroomId,
             }),
         // fallow-ignore-next-line complexity
         onProgress: async (milestone, detail) => {
-          if (milestone === 'workspace-copied' && setup !== undefined) {
-            await reportCopy(input.client, setup.chatroomId, warn);
+          if (milestone === 'workspace-copied' && setupCopy !== null) {
+            await reportCopy(input.client, setupCopy.setup.chatroomId, setupCopy.copyDir, warn);
             return;
           }
           const machineId =

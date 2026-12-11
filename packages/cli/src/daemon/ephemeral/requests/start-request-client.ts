@@ -61,10 +61,12 @@ export interface StartRequestClient {
         }
     )
   ): Promise<void>;
-  /** Report that the setup's workspace copy finished. */
+  /** Report that the setup's workspace copy finished, with its host path. */
   markWorkspaceCopied(input: {
     chatroomId: Id<'chatroom_rooms'>;
     machineId?: string;
+    /** The absolute host path the backend registers as the child workspace. */
+    workingDir?: string;
   }): Promise<void>;
 }
 
@@ -129,6 +131,7 @@ export function createConvexStartRequestClient(
         sessionId,
         chatroomId: input.chatroomId,
         ...(input.machineId === undefined ? {} : { machineId: input.machineId }),
+        ...(input.workingDir === undefined ? {} : { workingDir: input.workingDir }),
       });
     },
   };
