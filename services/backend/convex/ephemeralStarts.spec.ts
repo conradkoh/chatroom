@@ -19,6 +19,7 @@ import {
   EPHEMERAL_START_RETENTION_MS,
   EPHEMERAL_START_RUN_DEADLINE_MS,
   EPHEMERAL_START_STEPS,
+  FLEET_HOST_PRESENCE_WINDOW_MS,
   FLEET_HOST_RETENTION_MS,
 } from '../src/domain/entities/ephemeral-start';
 import type {
@@ -934,6 +935,89 @@ describe('retention and presence', () => {
     await sweepAt(20_000 + FLEET_HOST_RETENTION_MS + 1);
     hosts = await hostsFor();
     expect(hosts).toEqual([]);
+  });
+});
+
+describe('hasConnectedHost', () => {
+  test('returns no presence for an unauthenticated session', async () => {
+    const result = await t.query(api.ephemeralStarts.hasConnectedHost, {
+      sessionId: 'missing-session' as SessionId,
+    });
+    expect(result).toEqual({ connected: false, hostCount: 0 });
+  });
+
+  test('counts a fresh host owned by the caller', async () => {
+    const { sessionId, userId } = await owner('presence-gate-fresh');
+    await t.run((ctx) =>
+      ctx.db.insert('chatroom_fleetHosts', {
+        userId,
+        fleetHostId: 'host-fresh',
+        hostName: 'Host Fresh',
+        lastSeenAt: T0 - 1,
+        createdAt: T0 - 1,
+      })
+    );
+
+    expect(await t.query(api.ephemeralStarts.hasConnectedHost, { sessionId })).toEqual({
+      connected: true,
+      hostCount: 1,
+    });
+  });
+
+  test('ignores a host at the edge of the presence window', async () => {
+    const { sessionId, userId } = await owner('presence-gate-stale');
+    await t.run((ctx) =>
+      ctx.db.insert('chatroom_fleetHosts', {
+        userId,
+        fleetHostId: 'host-stale',
+        hostName: 'Host Stale',
+        lastSeenAt: T0 - FLEET_HOST_PRESENCE_WINDOW_MS,
+        createdAt: T0 - FLEET_HOST_PRESENCE_WINDOW_MS,
+      })
+    );
+
+    expect(await t.query(api.ephemeralStarts.hasConnectedHost, { sessionId })).toEqual({
+      connected: false,
+      hostCount: 0,
+    });
+  });
+
+  test('never counts another owner host', async () => {
+    const caller = await owner('presence-gate-caller');
+    const other = await owner('presence-gate-other');
+    await t.run((ctx) =>
+      ctx.db.insert('chatroom_fleetHosts', {
+        userId: other.userId,
+        fleetHostId: 'host-other',
+        hostName: 'Host Other',
+        lastSeenAt: T0,
+        createdAt: T0,
+      })
+    );
+
+    expect(
+      await t.query(api.ephemeralStarts.hasConnectedHost, { sessionId: caller.sessionId })
+    ).toEqual({ connected: false, hostCount: 0 });
+  });
+
+  test('counts every fresh host of the caller', async () => {
+    const { sessionId, userId } = await owner('presence-gate-many');
+    await t.run(async (ctx) => {
+      for (const suffix of ['a', 'b']) {
+        await ctx.db.insert('chatroom_fleetHosts', {
+          userId,
+          fleetHostId: `host-${suffix}`,
+          hostName: `Host ${suffix}`,
+          lastSeenAt: T0,
+          createdAt: T0,
+        });
+      }
+    });
+
+    expect(await t.query(api.ephemeralStarts.hasConnectedHost, { sessionId })).toEqual({
+      connected: true,
+      hostCount: 2,
+    });
   });
 });
 

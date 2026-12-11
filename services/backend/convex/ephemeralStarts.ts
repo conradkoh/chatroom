@@ -27,6 +27,7 @@ import {
   renewStartLease,
   reportStartStep,
 } from '../src/domain/usecase/ephemeral-start/host';
+import { getFleetHostPresence } from '../src/domain/usecase/ephemeral-start/presence';
 import {
   getEphemeralStart,
   requestEphemeralStart,
@@ -69,6 +70,22 @@ export const get = query({
     const auth = await getSession(ctx, args.sessionId);
     if (auth === null) return null;
     return await getEphemeralStart(ctx, { userId: auth.userId, requestId: args.requestId });
+  },
+});
+
+/**
+ * Whether the caller has a fleet host inside the slice 4 presence window.
+ * The create-ephemeral gate reads this; it is owner-scoped and says nothing
+ * about Docker availability.
+ */
+export const hasConnectedHost = query({
+  args: {
+    ...SessionIdArg,
+  },
+  handler: async (ctx, args) => {
+    const auth = await getSession(ctx, args.sessionId);
+    if (auth === null) return { connected: false, hostCount: 0 };
+    return await getFleetHostPresence(ctx, { userId: auth.userId, now: Date.now() });
   },
 });
 

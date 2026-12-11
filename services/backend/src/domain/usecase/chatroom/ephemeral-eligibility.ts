@@ -13,7 +13,7 @@
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
 import { isMainChatroom } from '../../entities/chatroom';
-import { FLEET_HOST_PRESENCE_WINDOW_MS } from '../../entities/ephemeral-start';
+import { listFreshOwnedHosts } from '../ephemeral-start/presence';
 import { getPrimaryWorkspaceForChatroom } from '../workspace/get-primary-workspace-for-chatroom';
 
 type DbCtx = QueryCtx | MutationCtx;
@@ -39,8 +39,7 @@ export interface EphemeralEligibility {
   sourceWorkingDir?: string;
 }
 
-/** How many fresh presence rows one eligibility read inspects. */
-const PRESENCE_SCAN_LIMIT = 50;
+// The bounded scan lives beside the presence rule; eligibility reuses it.
 
 function reasonFor(
   parentChatroomId: Id<'chatroom_rooms'>,
@@ -74,18 +73,14 @@ export async function getEphemeralEligibility(
     return reasonFor(input.parentChatroomId, 'workspace-missing');
   }
 
-  const freshHosts = await ctx.db
-    .query('chatroom_fleetHosts')
-    .withIndex('by_lastSeenAt', (q) =>
-      q.gt('lastSeenAt', input.now - FLEET_HOST_PRESENCE_WINDOW_MS)
-    )
-    .order('desc')
-    .take(PRESENCE_SCAN_LIMIT);
-  const ownedHosts = freshHosts.filter((host) => host.userId === input.userId);
-  if (ownedHosts.length === 0) {
+  const freshHosts = await listFreshOwnedHosts(ctx, {
+    userId: input.userId,
+    now: input.now,
+  });
+  if (freshHosts.length === 0) {
     return reasonFor(input.parentChatroomId, 'host-offline');
   }
-  const target = ownedHosts.find((host) => host.servedMachineId === workspace.machineId);
+  const target = freshHosts.find((host) => host.servedMachineId === workspace.machineId);
   if (target === undefined) {
     return reasonFor(input.parentChatroomId, 'host-unbound');
   }
