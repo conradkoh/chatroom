@@ -2,6 +2,7 @@ import {
   WorkspaceTaskInboxEventStatus,
   WorkspaceTaskInboxEventType,
 } from '@workspace/backend/src/domain/entities/chatroom-workspace-task-inbox.js';
+import { getFunctionName } from 'convex/server';
 import { describe, expect, test, vi } from 'vitest';
 
 import { createTaskService } from './task-service.js';
@@ -1590,23 +1591,17 @@ describe('TaskService turn-progress confirmation', () => {
       taskId: 'task-1',
     });
 
-    const cleared = mutation.mock.calls
-      .map(([, callArgs]) => callArgs as Record<string, unknown>)
-      .filter(
-        (callArgs) =>
-          callArgs['taskId'] === 'task-1' &&
-          callArgs['machineId'] === 'machine-1' &&
-          !('chatroomId' in callArgs) &&
-          !('reason' in callArgs) &&
-          !('expectedReason' in callArgs)
-      );
-    expect(cleared).toEqual([
-      {
-        sessionId: 'session-1',
-        machineId: 'machine-1',
-        taskId: 'task-1',
-      },
-    ]);
+    const cleared = mutation.mock.calls.filter(
+      ([fn]) =>
+        getFunctionName(fn as never) ===
+        getFunctionName(api.daemon.taskStatus.clearDeliveryFailure as never)
+    );
+    expect(cleared).toHaveLength(1);
+    expect(cleared[0]?.[1]).toEqual({
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      taskId: 'task-1',
+    });
     service.stopTaskInbox();
   });
 });
