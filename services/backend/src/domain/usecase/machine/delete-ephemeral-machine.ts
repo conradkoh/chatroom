@@ -14,7 +14,7 @@
 import { ConvexError } from 'convex/values';
 
 import { startMachineDeletion } from './delete-machine';
-import { revokeMachineCredentials } from './machine-credential';
+import { revokeMachineCredentialsForUser } from './machine-credential';
 import { MACHINE_PURGE_BUDGET } from './machine-scoped-tables';
 import { BACKEND_ERROR_CODES } from '../../../../config/errorCodes';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
@@ -82,7 +82,7 @@ export async function deleteEphemeralMachine(
 
   const existing = await findMachineByMachineId(ctx, input.machineId);
   if (!existing) {
-    await revokeMachineCredentials(ctx, input.machineId, 'machine-deleted');
+    await revokeMachineCredentialsForUser(ctx, input.machineId, input.userId, 'machine-deleted');
     return { status: 'already_deleted' };
   }
   assertDeleteTarget(existing, input.userId);

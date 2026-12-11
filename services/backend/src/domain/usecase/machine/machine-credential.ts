@@ -147,6 +147,28 @@ export async function revokeMachineCredentials(
 }
 
 /**
+ * Revoke every active credential for one machine id owned by `userId`. The
+ * missing-row delete path uses this so a caller cannot revoke a foreign token.
+ */
+export async function revokeMachineCredentialsForUser(
+  ctx: MutationCtx,
+  machineId: string,
+  userId: Id<'users'>,
+  reason: MachineCredentialRevocationReason
+): Promise<number> {
+  const rows = await ctx.db
+    .query('chatroom_machineCredentials')
+    .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
+    .collect();
+
+  return revokeRows(
+    ctx,
+    rows.filter((row) => row.userId === userId),
+    reason
+  );
+}
+
+/**
  * Revoke every active credential minted by one host CLI session. Bounded by the
  * number of machines that session created; the caller documents the bound.
  */
@@ -185,6 +207,10 @@ async function revokeRows(
  * Refuse a machine id that already belongs to another user. Without this guard a
  * caller could mint for a guessed id and the mint's supersede step would revoke
  * the owner's live credential, which is a cross-tenant denial of service.
+ *
+ * The create→register window can hold a live credential with no machine row, so
+ * the credential table is checked too. A same-user row stays allowed: it is the
+ * token this mint supersedes.
  */
 async function assertMachineIdUnclaimed(
   ctx: MutationCtx,
@@ -196,6 +222,15 @@ async function assertMachineIdUnclaimed(
     .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
     .first();
   if (machine && machine.userId !== userId) throw notAuthorizedForMachine();
+
+  const credentials = await ctx.db
+    .query('chatroom_machineCredentials')
+    .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
+    .collect();
+  const foreignLive = credentials.some(
+    (row) => row.revokedAt === undefined && row.userId !== userId
+  );
+  if (foreignLive) throw notAuthorizedForMachine();
 }
 
 /**

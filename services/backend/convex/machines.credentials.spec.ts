@@ -7,6 +7,7 @@ import {
   createCliSessionFor,
   createTestSession,
   credentialRowsFor,
+  machineRow,
   mintedMachine,
   mintCredential,
   registerWithCredential,
@@ -147,6 +148,30 @@ describe('machines.createMachineCredential', () => {
         machineId,
       })
     ).resolves.toEqual({ success: true });
+  });
+  test('refuses a mint while another user holds a live credential and no machine row', async () => {
+    const { userId: ownerId } = await createTestSession('cred-live-owner');
+    const { userId: otherId } = await createTestSession('cred-live-other');
+    const machineId = 'cred-live-machine';
+    const owner = await createCliSessionFor(ownerId, 'cred-live-owner');
+    const other = await createCliSessionFor(otherId, 'cred-live-other');
+
+    // The create→register window: a live credential exists before any machine row.
+    const { credential } = await mintCredential(owner.cliSessionId, machineId);
+    expect(await machineRow(machineId)).toBeNull();
+
+    await expect(mintCredential(other.cliSessionId, machineId)).rejects.toMatchObject({
+      data: { code: 'NOT_AUTHORIZED_MACHINE' },
+    });
+
+    const rows = await credentialRowsFor(machineId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.userId).toBe(ownerId);
+    expect(rows[0]!.revokedAt).toBeUndefined();
+    await expect(registerWithCredential(credential, machineId)).resolves.toMatchObject({
+      machineId,
+      isNew: true,
+    });
   });
 });
 
@@ -343,6 +368,29 @@ describe('machine credential scope', () => {
     expect(rows[0]!.revokedReason).toBe('machine-deleted');
     await expect(registerWithCredential(credential, machineId)).rejects.toMatchObject({
       data: { code: 'NOT_AUTHENTICATED' },
+    });
+  });
+
+  test('a delete with no machine row revokes only the caller credentials', async () => {
+    const { userId: ownerId } = await createTestSession('cred-delete-scope-owner');
+    const { sessionId: otherSession } = await createTestSession('cred-delete-scope-other');
+    const machineId = 'cred-delete-scope-machine';
+    const owner = await createCliSessionFor(ownerId, 'cred-delete-scope-owner');
+
+    // Another user holds the only live credential; no machine row exists.
+    const { credential } = await mintCredential(owner.cliSessionId, machineId);
+    expect(await machineRow(machineId)).toBeNull();
+
+    await expect(
+      t.mutation(api.machines.deleteEphemeralMachine, { sessionId: otherSession, machineId })
+    ).resolves.toEqual({ status: 'already_deleted' });
+
+    const rows = await credentialRowsFor(machineId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.revokedAt).toBeUndefined();
+    await expect(registerWithCredential(credential, machineId)).resolves.toMatchObject({
+      machineId,
+      isNew: true,
     });
   });
 });
