@@ -1,7 +1,7 @@
 ---
 type: best-practice
 title: Machine management invariants
-description: Tombstone-first machine deletion, the MACHINE_SCOPED_TABLES registry rule, lazy project roots/ledger, command nudges and the per-row Machines action area.
+description: Tombstone-first machine deletion, cross-user identity recovery, the MACHINE_SCOPED_TABLES registry rule, lazy project roots/ledger, command nudges and the per-row Machines action area.
 tags: [machines, convex, deletion, registry, daemon]
 status: stable
 ---
@@ -110,6 +110,14 @@ status: stable
   (`apps/webapp/src/modules/chatroom/features/machines/`) only while expanded; the first request
   happens on "Check backups", never on mount. The local dashboard's Backups panel is a separate,
   existing surface and is unchanged (D12 explains why the counts can differ).
+
+## Identity conflict recovery
+
+- `machines.register` throws `MACHINE_OWNED_BY_ANOTHER_USER` when a session reuses another user's machineId. The guard is unchanged and the foreign row is never modified.
+- The host daemon rotates the local identity once per startup on that code. It writes a new UUID for the current URL through the atomic writer, logs the old and new ids, retries `register` once, and continues with the new id. The rotation budget is per process.
+- A non-network register failure is fatal. The daemon prints the real message, releases the lock, and exits 1 before `markDaemonOnline`. A network failure keeps the existing retry loop.
+- `chatroom machine reset` performs the same local change on request. It needs confirmation or `--yes`, makes no backend call, and deletes nothing.
+- Old machine-scoped local state stays on disk and is no longer used. Chatrooms bound to the old id must be rebound. `chatroom auth status` reports backend ownership without revealing the owner.
 
 ## Registry rule
 
