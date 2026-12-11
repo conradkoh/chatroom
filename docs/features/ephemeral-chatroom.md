@@ -1,8 +1,8 @@
 # Ephemeral chatrooms
 
-An ephemeral chatroom is a disposable child of a main chatroom. It runs on its
-own ephemeral machine with a copy of the parent workspace, and it uses the
-parent's backlog. The user deletes it when the work is done.
+An ephemeral chatroom is a disposable child of a main chatroom. It has its own
+ephemeral machine and a copy of the parent workspace, and it uses the parent's
+backlog. The user deletes it when the work is done.
 
 This page records the backend contract and the host behaviour. The palette row
 and the nested sidebar row are a later slice. The machine fleet itself is
@@ -103,11 +103,22 @@ workspace on the source machine, so the chatroom is usable without a manual
 setup step. A retried report keeps one workspace and one selection. The phase
 moves from `preparing` to `starting` only after that write.
 
+A report that cannot register the workspace still records the copy. This happens
+when the source machine row is gone or the path is unusable. The mutation writes
+one warning to the backend log, and the chatroom then needs a manual workspace
+step.
+
 ## The machine mount
 
 The copied directory is the machine's only host directory mount. It is mounted
 read-write at `/workspace`. The probe credential, the machine credential and the
 host GitHub token remain read-only file mounts.
+
+In this slice the container runs a reduced daemon. It starts no agent, workspace,
+file or git stack. The child's agents run on the source machine, in the host copy
+at `~/.chatroom/fleet/workspaces/<chatroomId>`. The copy report registers that
+machine and path as the child's primary workspace. A later slice decides whether
+the agents run inside the container.
 
 The copy work and the machine use one folder per chatroom. Nothing mounts the
 parent directory, so work in the child cannot change the parent's files.
@@ -183,3 +194,10 @@ pnpm --filter chatroom-cli proof:ephemeral-chatroom
 The proof needs the local Convex deployment (pushed by the dev watcher), Docker,
 the fleet image and the fleet daemon. It uses a temporary HOME and an anonymous
 session.
+
+The fleet daemon defaults to the cloud backend. When the app uses a local
+deployment, give the daemon the same URL:
+
+```bash
+CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom ephemeral daemon start
+```
