@@ -568,10 +568,13 @@ export function WorkQueue({ chatroomId, onRegisterActions }: WorkQueueProps) {
         />
       )}
 
-      {/* Backlog item detail portals after queue so it stacks above the queue modal */}
-      {selectedBacklogItem && (
+      {/* Backlog item detail portals after queue so it stacks above the queue modal.
+          It stays mounted by id while the live item is reloaded, so a closed or
+          deleted item reports instead of vanishing mid-flow. */}
+      {selectedBacklogItemId && (
         <BacklogItemDetailModal
-          isOpen={true}
+          isOpen
+          itemId={selectedBacklogItemId as Id<'chatroom_backlog'>}
           item={selectedBacklogItem}
           onClose={() => setSelectedBacklogItemId(null)}
         />

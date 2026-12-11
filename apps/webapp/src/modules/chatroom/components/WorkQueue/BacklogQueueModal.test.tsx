@@ -15,6 +15,10 @@ import { BacklogQueueModal } from './BacklogQueueModal';
 
 import { resetOverlayDismissStackForTests } from '@/modules/chatroom/components/shared/overlayDismissStack';
 
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn() }),
+}));
+
 vi.mock('next/dynamic', () => ({
   default: () => {
     const MockComponent = (props: Record<string, unknown>) => {
@@ -55,6 +59,16 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
       reopenBacklogItem: 'backlog:reopenBacklogItem',
       closeBacklogItem: 'backlog:closeBacklogItem',
       updateBacklogItem: 'backlog:updateBacklogItem',
+      getBacklogItemsByIds: 'backlog:getBacklogItemsByIds',
+    },
+    chatrooms: {
+      createEphemeralChatroom: 'chatrooms:createEphemeralChatroom',
+      retryEphemeralChatroom: 'chatrooms:retryEphemeralChatroom',
+      listByUser: 'chatrooms:listByUser',
+    },
+    ephemeralStarts: {
+      get: 'ephemeralStarts:get',
+      hasConnectedHost: 'ephemeralStarts:hasConnectedHost',
     },
   },
 }));

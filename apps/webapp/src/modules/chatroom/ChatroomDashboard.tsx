@@ -19,6 +19,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -53,6 +54,7 @@ import { MessageInput } from './components/MessageInput';
 import { NotificationSoundToggleButton } from './components/NotificationSoundToggleButton';
 import { PanelLoadingSpinner } from './components/PanelLoadingSpinner';
 import { PromptModal } from './components/PromptModal';
+import { peekPendingComposerRun } from './components/run-in-chatroom/pendingComposerRun';
 import { SavedCommandModal } from './components/SavedCommandModal';
 import { Z_LAYOUT_CHROME, Z_PANEL } from './components/shared/overlayLayers';
 import { TeamSwitchConfirmDialog } from './components/team/TeamSwitchConfirmDialog';
@@ -727,7 +729,7 @@ function ChatroomDashboardContent({
   const chatroomLifecycle = useChatroomLifecycle(chatroomId as Id<'chatroom_rooms'>);
   const {
     fileTabs,
-    activityView: activeView,
+    activityView: persistedActivityView,
     setActivityView,
     activeWorkspace,
     workspaces: chatroomWorkspaces,
@@ -737,6 +739,18 @@ function ChatroomDashboardContent({
     explorerSyncEnabled,
     setExplorerSyncEnabled,
   } = chatroomLifecycle;
+
+  // A run lands in the messages view, where the composer is mounted. Read the
+  // one-shot intent before the first render, then persist it once.
+  const [landingMessagesView, setLandingMessagesView] = useState(
+    () => typeof window !== 'undefined' && peekPendingComposerRun()?.view === 'messages'
+  );
+  const activeView = landingMessagesView ? 'messages' : persistedActivityView;
+  useLayoutEffect(() => {
+    if (!landingMessagesView) return;
+    setActivityView('messages');
+    setLandingMessagesView(false);
+  }, [landingMessagesView, setActivityView]);
 
   const [explorerSplitSizes, setExplorerSplitSizes] = useExplorerSplitPanelSizes(
     chatroomId as Id<'chatroom_rooms'>
