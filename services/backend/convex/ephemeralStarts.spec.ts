@@ -1000,6 +1000,42 @@ describe('hasConnectedHost', () => {
     ).toEqual({ connected: false, hostCount: 0 });
   });
 
+  test('finds the caller host behind more than 50 fresher hosts of other owners', async () => {
+    const caller = await owner('presence-gate-crowded-caller');
+    const other = await owner('presence-gate-crowded-other');
+    await t.run(async (ctx) => {
+      for (let index = 0; index < 60; index += 1) {
+        await ctx.db.insert('chatroom_fleetHosts', {
+          userId: other.userId,
+          fleetHostId: `host-crowd-${index}`,
+          hostName: `Host Crowd ${index}`,
+          lastSeenAt: T0,
+          createdAt: T0,
+        });
+      }
+      await ctx.db.insert('chatroom_fleetHosts', {
+        userId: caller.userId,
+        fleetHostId: 'host-caller',
+        hostName: 'Host Caller',
+        lastSeenAt: T0 - 1,
+        createdAt: T0 - 1,
+      });
+    });
+
+    expect(
+      await t.query(api.ephemeralStarts.hasConnectedHost, { sessionId: caller.sessionId })
+    ).toEqual({ connected: true, hostCount: 1 });
+  });
+
+  test('returns no presence for an owner with no hosts', async () => {
+    const { sessionId } = await owner('presence-gate-none');
+
+    expect(await t.query(api.ephemeralStarts.hasConnectedHost, { sessionId })).toEqual({
+      connected: false,
+      hostCount: 0,
+    });
+  });
+
   test('counts every fresh host of the caller', async () => {
     const { sessionId, userId } = await owner('presence-gate-many');
     await t.run(async (ctx) => {

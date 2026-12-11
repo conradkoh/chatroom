@@ -421,6 +421,61 @@ describe('getEphemeralEligibility', () => {
       sourceWorkingDir: '/Users/proof/repo',
     });
   });
+
+  test('finds the caller host behind more than 50 fresher hosts of other owners', async () => {
+    const session = await owner('eligibility-crowded');
+    const other = await owner('eligibility-crowded-other');
+    const { parentId, machineId, hostId } = await seedEligibleParent(session, 'crowded');
+
+    await t.run(async (ctx) => {
+      const callerHost = await ctx.db
+        .query('chatroom_fleetHosts')
+        .withIndex('by_userId_fleetHostId', (q) =>
+          q.eq('userId', session.userId).eq('fleetHostId', hostId)
+        )
+        .first();
+      await ctx.db.patch('chatroom_fleetHosts', callerHost!._id, { lastSeenAt: T0 - 1 });
+      for (let index = 0; index < 60; index += 1) {
+        await ctx.db.insert('chatroom_fleetHosts', {
+          userId: other.userId,
+          fleetHostId: `host-crowd-${index}`,
+          hostName: `Host Crowd ${index}`,
+          servedMachineId: 'machine-other',
+          lastSeenAt: T0,
+          createdAt: T0,
+        });
+      }
+    });
+
+    expect(
+      await t.query(api.chatrooms.getEphemeralEligibility, {
+        sessionId: session.sessionId,
+        parentChatroomId: parentId,
+      })
+    ).toEqual({
+      eligible: true,
+      parentChatroomId: parentId,
+      targetHostId: hostId,
+      sourceMachineId: machineId,
+      sourceWorkingDir: '/Users/proof/repo',
+    });
+  });
+
+  test('reports host-offline for an owner with no hosts', async () => {
+    const session = await owner('eligibility-no-hosts');
+    const parentId = await seedRoom(session.userId, 'no-hosts', 'main');
+    const machineId = 'machine-no-hosts';
+    await seedMachine(machineId, session.userId);
+    await seedWorkspace(parentId, machineId);
+    await seedDocker(machineId, true);
+
+    expect(
+      await t.query(api.chatrooms.getEphemeralEligibility, {
+        sessionId: session.sessionId,
+        parentChatroomId: parentId,
+      })
+    ).toMatchObject({ eligible: false, reason: 'host-offline' });
+  });
 });
 
 // ─── Create, idempotency and retry ──────────────────────────────────────────
