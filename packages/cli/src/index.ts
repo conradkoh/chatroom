@@ -11,6 +11,7 @@ import { Command } from 'commander';
 
 import { registerAgentCommands } from './commands/agent-command-surface/register-agent-commands.js';
 import { registerChatroomTransferCommands } from './commands/chatroom-transfer/register.js';
+import { registerMachineCommands } from './commands/machine/register.js';
 import { registerRemoveImageBackgroundFalCommand } from './commands/remove-image-background/remove-image-background-fal-command.js';
 import { getVersion } from './version.js';
 
@@ -501,47 +502,7 @@ telegramCommand
 const machineCommand = program
   .command('machine')
   .description('Machine daemon management for remote agent control');
-
-const daemonCommand = machineCommand.command('daemon').description('Manage the machine daemon');
-
-daemonCommand
-  .command('start')
-  .description('Start the machine daemon to listen for remote commands')
-  .action(async () => {
-    // NOTE: do NOT call maybeRequireAuth() here.
-    // initDaemon() inside daemonStart() already handles local auth validation
-    // (validateAuthentication) and the init retry loop handles backend connectivity.
-    // Pre-flight requireAuth() makes a network call and exits on failure, which
-    // causes pm2 to restart the daemon in a tight loop when the backend is down.
-    const { daemonStart } = await import('./commands/machine/index.js');
-    await daemonStart();
-  });
-
-daemonCommand
-  .command('stop')
-  .description('Stop the running machine daemon')
-  .action(async () => {
-    const { daemonStop } = await import('./commands/machine/index.js');
-    await daemonStop();
-  });
-
-daemonCommand
-  .command('status')
-  .description('Check if the machine daemon is running')
-  .action(async () => {
-    const { daemonStatus } = await import('./commands/machine/index.js');
-    await daemonStatus();
-  });
-
-const harnessCommand = machineCommand.command('harness').description('Manage agent harnesses');
-
-harnessCommand
-  .command('status')
-  .description('List all registered harnesses and their detection status on this machine')
-  .action(async () => {
-    const { harnessStatus } = await import('./commands/machine/index.js');
-    await harnessStatus();
-  });
+registerMachineCommands(machineCommand);
 
 // ============================================================================
 // EPHEMERAL MACHINE FLEET (no auth; local process and local Docker containers)
