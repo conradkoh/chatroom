@@ -286,12 +286,25 @@ describe('beginUpload validation', () => {
     expect(rows).toHaveLength(0);
   });
 
+  test('returns the deployment site origin for a custom domain', async () => {
+    vi.stubEnv('CONVEX_SITE_URL', 'https://chatroom-cloud.convex.site');
+    const user = await setupUser('begin-custom-domain');
+
+    const ticket = await beginUpload(user);
+
+    expect(ticket.siteOrigin).toBe('https://chatroom-cloud.convex.site');
+    expect(ticket.uploadUrl).toBe(
+      `https://chatroom-cloud.convex.site${FILE_ATTACHMENT_UPLOAD_PATH}`
+    );
+  });
+
   test('returns the site upload URL and a pending ticket', async () => {
     const user = await setupUser('begin-happy');
     const before = Date.now();
     const ticket = await beginUpload(user);
 
     expect(ticket.uploadUrl).toBe(`${SITE_URL}${FILE_ATTACHMENT_UPLOAD_PATH}`);
+    expect(ticket.siteOrigin).toBe(SITE_URL);
     expect(ticket.expiresAt).toBeGreaterThanOrEqual(before + PENDING_UPLOAD_TTL_MS);
 
     const row = await getRow(ticket.attachmentId);

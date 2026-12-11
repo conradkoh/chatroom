@@ -65,6 +65,9 @@ export const beginUpload = mutation({
     );
     const chatroom = await withActiveTeamStructure(ctx, authorizedChatroom);
     const siteUrl = requireSiteUrl();
+    // The site origin is the only other origin that may receive the upload
+    // bearer. Derive it from the same value that builds `uploadUrl`.
+    const siteOrigin = new URL(siteUrl).origin;
 
     const { attachmentId, expiresAt } = await beginFileUpload(ctx, {
       chatroom,
@@ -77,6 +80,7 @@ export const beginUpload = mutation({
     return {
       attachmentId,
       uploadUrl: `${siteUrl}${FILE_ATTACHMENT_UPLOAD_PATH}`,
+      siteOrigin,
       expiresAt,
     };
   },
