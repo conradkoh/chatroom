@@ -5,6 +5,7 @@ import { initialSteps } from '@workspace/backend/src/domain/entities/ephemeral-s
 import type { EphemeralStartRecord } from '@workspace/backend/src/domain/usecase/ephemeral-start/request';
 import { Check, Loader2, Minus, Square, X } from 'lucide-react';
 
+import { RUN_PRIMARY_BUTTON, RUN_SECONDARY_BUTTON } from './runInChatroomButtonStyles';
 import {
   ERROR_CATEGORY_LABELS,
   STEP_LABELS,
@@ -13,11 +14,6 @@ import {
 } from './runInChatroomCopy';
 
 import { InlineFeedback } from '@/components/inline-feedback';
-
-const PRIMARY_BUTTON =
-  'flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide border-2 border-transparent bg-chatroom-accent text-chatroom-bg-primary transition-all duration-100 disabled:opacity-50 disabled:cursor-not-allowed';
-const SECONDARY_BUTTON =
-  'flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide border-2 border-chatroom-border text-chatroom-text-secondary hover:bg-chatroom-bg-hover hover:border-chatroom-border-strong hover:text-chatroom-text-primary transition-all duration-100 disabled:opacity-50 disabled:cursor-not-allowed';
 
 const STEP_ICON = {
   pending: { Icon: Square, className: 'text-chatroom-text-muted' },
@@ -141,7 +137,7 @@ export function EphemeralSetupProgress({
         <button
           type="button"
           onClick={onClose}
-          className={failed ? SECONDARY_BUTTON : `ml-auto ${SECONDARY_BUTTON}`}
+          className={failed ? RUN_SECONDARY_BUTTON : `ml-auto ${RUN_SECONDARY_BUTTON}`}
         >
           {WAITING_COPY.close}
         </button>
@@ -151,7 +147,7 @@ export function EphemeralSetupProgress({
             data-testid="run-retry"
             onClick={onRetry}
             disabled={retrying}
-            className={`ml-auto ${PRIMARY_BUTTON}`}
+            className={`ml-auto ${RUN_PRIMARY_BUTTON}`}
           >
             {WAITING_COPY.tryAgain}
           </button>
@@ -178,12 +174,12 @@ export function ProgressFallback({
         <p className="mt-1 text-xs text-chatroom-text-muted">
           Check your connection and try again.
         </p>
-        <button type="button" onClick={onRetry} className={`mt-3 ${SECONDARY_BUTTON}`}>
+        <button type="button" onClick={onRetry} className={`mt-3 ${RUN_SECONDARY_BUTTON}`}>
           Try again
         </button>
       </div>
       <div className="flex flex-wrap items-center gap-2 border-t-2 border-chatroom-border-strong p-4">
-        <button type="button" onClick={onClose} className={`ml-auto ${SECONDARY_BUTTON}`}>
+        <button type="button" onClick={onClose} className={`ml-auto ${RUN_SECONDARY_BUTTON}`}>
           {WAITING_COPY.close}
         </button>
       </div>

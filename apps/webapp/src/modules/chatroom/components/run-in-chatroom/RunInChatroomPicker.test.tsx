@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PickerFallback, RunInChatroomPicker } from './RunInChatroomPicker';
 
 interface ListingRow {
-  _id: string;
+  _id: Id<'chatroom_rooms'>;
   name?: string;
   teamName?: string;
   lastActivityAt?: number;
@@ -40,7 +40,14 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
 const HOME = 'room-home' as Id<'chatroom_rooms'>;
 
 function row(id: string, name: string, overrides: Partial<ListingRow> = {}): ListingRow {
-  return { _id: id, name, teamName: 'Engineering', status: 'active', type: 'main', ...overrides };
+  return {
+    _id: id as Id<'chatroom_rooms'>,
+    name,
+    teamName: 'Engineering',
+    status: 'active',
+    type: 'main',
+    ...overrides,
+  };
 }
 
 function Harness({
@@ -49,12 +56,12 @@ function Harness({
   creating = false,
   runError = null,
 }: {
-  onSelect?: (id: string) => void;
+  onSelect?: (id: Id<'chatroom_rooms'>) => void;
   onCreate?: () => void;
   creating?: boolean;
   runError?: string | null;
 }) {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<Id<'chatroom_rooms'> | null>(null);
   return (
     <RunInChatroomPicker
       chatroomId={HOME}

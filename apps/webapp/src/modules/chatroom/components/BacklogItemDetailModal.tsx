@@ -32,6 +32,7 @@ import { modalMarkdownComponents } from './markdown-utils';
 import { useAttachments } from '../attachments';
 import { EphemeralSetupProgress, ProgressFallback } from './run-in-chatroom/EphemeralSetupProgress';
 import { requestComposerRunAfterNavigation } from './run-in-chatroom/pendingComposerRun';
+import { RUN_SECONDARY_BUTTON } from './run-in-chatroom/runInChatroomButtonStyles';
 import { PICKER_COPY, RUN_ACTION_LABEL, WAITING_COPY } from './run-in-chatroom/runInChatroomCopy';
 import { PickerFallback, RunInChatroomPicker } from './run-in-chatroom/RunInChatroomPicker';
 import { requestComposerFocusAfterNavigation } from '../utils/pendingComposerFocus';
@@ -61,9 +62,6 @@ import {
   FixedModalTitle,
   FixedModalBody,
 } from '@/components/ui/fixed-modal';
-
-const SECONDARY_BUTTON =
-  'flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide border-2 border-chatroom-border text-chatroom-text-secondary hover:bg-chatroom-bg-hover hover:border-chatroom-border-strong hover:text-chatroom-text-primary transition-all duration-100 disabled:opacity-50 disabled:cursor-not-allowed';
 
 type RunPhase = 'view' | 'picker' | 'waiting';
 
@@ -130,7 +128,7 @@ function BacklogItemDetailForm({
 
   // Run in Chatroom state
   const [phase, setPhase] = useState<RunPhase>('view');
-  const [selectedChatroomId, setSelectedChatroomId] = useState<string | null>(null);
+  const [selectedChatroomId, setSelectedChatroomId] = useState<Id<'chatroom_rooms'> | null>(null);
   const [requestId, setRequestId] = useState<Id<'chatroom_ephemeralStartRequests'> | null>(null);
   const [runChatroomId, setRunChatroomId] = useState<Id<'chatroom_rooms'> | null>(null);
   const [creating, setCreating] = useState(false);
@@ -285,7 +283,7 @@ function BacklogItemDetailForm({
 
   const runExisting = useCallback(() => {
     if (!selectedChatroomId) return;
-    land(selectedChatroomId as Id<'chatroom_rooms'>);
+    land(selectedChatroomId);
   }, [selectedChatroomId, land]);
 
   // fallow-ignore-next-line complexity
@@ -350,7 +348,7 @@ function BacklogItemDetailForm({
             </p>
           </FixedModalBody>
           <div className="flex flex-wrap items-center gap-2 border-t-2 border-chatroom-border-strong bg-chatroom-bg-surface p-4 flex-shrink-0">
-            <button type="button" onClick={onClose} className={SECONDARY_BUTTON}>
+            <button type="button" onClick={onClose} className={RUN_SECONDARY_BUTTON}>
               {WAITING_COPY.close}
             </button>
           </div>
@@ -478,7 +476,7 @@ function BacklogItemDetailForm({
                     type="button"
                     onClick={cancelEdit}
                     disabled={isLoading}
-                    className={SECONDARY_BUTTON}
+                    className={RUN_SECONDARY_BUTTON}
                   >
                     <X size={12} />
                     Cancel
@@ -493,7 +491,7 @@ function BacklogItemDetailForm({
                       type="button"
                       onClick={handleAttach}
                       disabled={isAttachedToContext || isLoading}
-                      className={SECONDARY_BUTTON}
+                      className={RUN_SECONDARY_BUTTON}
                     >
                       {isAttachedToContext ? <Check size={12} /> : <Paperclip size={12} />}
                       {isAttachedToContext ? 'Attached ✓' : 'Attach to Context'}
@@ -538,7 +536,7 @@ function BacklogItemDetailForm({
                     <DropdownMenu modal={false}>
                       <DropdownMenuTrigger
                         disabled={isLoading}
-                        className={SECONDARY_BUTTON}
+                        className={RUN_SECONDARY_BUTTON}
                         title="More actions"
                       >
                         <MoreHorizontal size={14} />

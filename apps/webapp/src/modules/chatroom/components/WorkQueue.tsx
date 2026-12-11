@@ -55,7 +55,9 @@ export function WorkQueue({ chatroomId, onRegisterActions }: WorkQueueProps) {
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [isPendingReviewModalOpen, setIsPendingReviewModalOpen] = useState(false);
   const [isCurrentTasksModalOpen, setIsCurrentTasksModalOpen] = useState(false);
-  const [selectedBacklogItemId, setSelectedBacklogItemId] = useState<string | null>(null);
+  const [selectedBacklogItemId, setSelectedBacklogItemId] = useState<Id<'chatroom_backlog'> | null>(
+    null
+  );
   const [isBacklogQueueModalOpen, setIsBacklogQueueModalOpen] = useState(false);
   const [isQueuedMessagesModalOpen, setIsQueuedMessagesModalOpen] = useState(false);
 
@@ -574,9 +576,9 @@ export function WorkQueue({ chatroomId, onRegisterActions }: WorkQueueProps) {
       {selectedBacklogItemId && (
         <BacklogItemDetailModal
           isOpen
-          itemId={selectedBacklogItemId as Id<'chatroom_backlog'>}
+          itemId={selectedBacklogItemId}
           item={selectedBacklogItem}
-          currentChatroomId={chatroomId as Id<'chatroom_rooms'>}
+          currentChatroomId={chatroomId}
           onClose={() => setSelectedBacklogItemId(null)}
         />
       )}

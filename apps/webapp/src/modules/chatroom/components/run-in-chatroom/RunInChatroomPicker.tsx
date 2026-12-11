@@ -2,33 +2,24 @@
 
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
+import type { FunctionReturnType } from 'convex/server';
 import { useSessionQuery } from 'convex-helpers/react/sessions';
 import { ArrowRight, Check, MessageSquarePlus } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
 
+import { RUN_PRIMARY_BUTTON, RUN_SECONDARY_BUTTON } from './runInChatroomButtonStyles';
 import { PICKER_COPY } from './runInChatroomCopy';
 import { getChatroomDisplayName } from '../../viewModels/chatroomViewModel';
 import { formatLastSeen } from '../AgentPanel/AgentStatusRow';
 
-const PRIMARY_BUTTON =
-  'flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide border-2 border-transparent bg-chatroom-accent text-chatroom-bg-primary transition-all duration-100 disabled:opacity-50 disabled:cursor-not-allowed';
-const SECONDARY_BUTTON =
-  'flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide border-2 border-chatroom-border text-chatroom-text-secondary hover:bg-chatroom-bg-hover hover:border-chatroom-border-strong hover:text-chatroom-text-primary transition-all duration-100 disabled:opacity-50 disabled:cursor-not-allowed';
-
-interface PickerChatroom {
-  _id: string;
-  name?: string;
-  teamName?: string;
-  lastActivityAt?: number;
-  status: string;
-  type?: 'main' | 'ephemeral';
-}
+/** One row of the listing contract, so a backend field change cannot drift. */
+type PickerChatroom = FunctionReturnType<typeof api.chatrooms.listByUser>[number];
 
 interface RunInChatroomPickerProps {
   /** The item's home chatroom: marked Current and preselected when listed. */
   chatroomId: Id<'chatroom_rooms'>;
-  selectedId: string | null;
-  onSelect: (chatroomId: string) => void;
+  selectedId: Id<'chatroom_rooms'> | null;
+  onSelect: (chatroomId: Id<'chatroom_rooms'>) => void;
   onCancel: () => void;
   onRun: () => void;
   onCreate: () => void;
@@ -143,7 +134,7 @@ export function RunInChatroomPicker({
             {PICKER_COPY.chatroomUnavailable}
           </p>
         )}
-        <button type="button" onClick={onCancel} className={SECONDARY_BUTTON}>
+        <button type="button" onClick={onCancel} className={RUN_SECONDARY_BUTTON}>
           {PICKER_COPY.cancel}
         </button>
         <button
@@ -151,7 +142,7 @@ export function RunInChatroomPicker({
           data-testid="run-confirm"
           onClick={onRun}
           disabled={isLoading || !selectedId || selectedUnavailable}
-          className={`ml-auto ${PRIMARY_BUTTON}`}
+          className={`ml-auto ${RUN_PRIMARY_BUTTON}`}
         >
           {PICKER_COPY.confirm}
         </button>
@@ -171,7 +162,7 @@ function ChatroomTargetRow({
   chatroom: PickerChatroom;
   checked: boolean;
   isCurrent: boolean;
-  onSelect: (chatroomId: string) => void;
+  onSelect: (chatroomId: Id<'chatroom_rooms'>) => void;
 }) {
   const meta = [
     chatroom.teamName,
@@ -269,7 +260,7 @@ export function PickerFallback({
         <div data-testid="run-picker-error" role="alert" className="px-4 py-3">
           <p className="text-sm font-bold text-chatroom-text-primary">{PICKER_COPY.errorTitle}</p>
           <p className="mt-1 text-xs text-chatroom-text-muted">{PICKER_COPY.errorBody}</p>
-          <button type="button" onClick={onRetry} className={`mt-3 ${SECONDARY_BUTTON}`}>
+          <button type="button" onClick={onRetry} className={`mt-3 ${RUN_SECONDARY_BUTTON}`}>
             {PICKER_COPY.retry}
           </button>
         </div>
@@ -287,14 +278,14 @@ export function PickerFallback({
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2 border-t-2 border-chatroom-border-strong p-4">
-        <button type="button" onClick={onCancel} className={SECONDARY_BUTTON}>
+        <button type="button" onClick={onCancel} className={RUN_SECONDARY_BUTTON}>
           {PICKER_COPY.cancel}
         </button>
         <button
           type="button"
           data-testid="run-confirm"
           disabled
-          className={`ml-auto ${PRIMARY_BUTTON}`}
+          className={`ml-auto ${RUN_PRIMARY_BUTTON}`}
         >
           {PICKER_COPY.confirm}
         </button>
