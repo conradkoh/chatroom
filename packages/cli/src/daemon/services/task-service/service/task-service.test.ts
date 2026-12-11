@@ -1562,3 +1562,51 @@ describe('TaskService retry warning (delivery_retrying)', () => {
     expect(writes).toHaveLength(3);
   });
 });
+
+describe('TaskService turn-progress confirmation', () => {
+  test('clears a stored delivery failure once the agent confirms the task is running', async () => {
+    const inProgress = activeTask({ status: 'in_progress', updatedAt: 2_000 });
+    const mutation: ReturnType<typeof vi.fn> = vi.fn(async () => ({
+      released: false,
+      status: 'in_progress',
+      updatedAt: 2_000,
+    }));
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce([inProgress]) // bootstrap status feed
+      .mockResolvedValueOnce([inProgress]) // automatic recovery status feed
+      .mockResolvedValueOnce([]); // bootstrap pending events
+    const service = trackerService(mutation, query);
+
+    await service.startTaskInbox();
+
+    expect(service.listTasksForRole('room-1', 'builder')).toMatchObject([
+      { status: 'in_progress' },
+    ]);
+
+    await service.handleAgentTurnProgress({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-1',
+    });
+
+    const cleared = mutation.mock.calls
+      .map(([, callArgs]) => callArgs as Record<string, unknown>)
+      .filter(
+        (callArgs) =>
+          callArgs['taskId'] === 'task-1' &&
+          callArgs['machineId'] === 'machine-1' &&
+          !('chatroomId' in callArgs) &&
+          !('reason' in callArgs) &&
+          !('expectedReason' in callArgs)
+      );
+    expect(cleared).toEqual([
+      {
+        sessionId: 'session-1',
+        machineId: 'machine-1',
+        taskId: 'task-1',
+      },
+    ]);
+    service.stopTaskInbox();
+  });
+});
