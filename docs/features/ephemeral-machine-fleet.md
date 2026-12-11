@@ -51,6 +51,9 @@ chatroom ephemeral machine ping --machine-id=<id>
 chatroom ephemeral machine delete --machine-id=<id>
 ```
 
+On a host, `chatroom machine daemon start` also starts the fleet daemon. Inside
+an ephemeral machine, it starts only the reduced container daemon.
+
 `machine create` requires a stored CLI session for the selected backend and a
 reachable backend. It mints the machine credential before it starts the
 container. Other commands need no `--chatroom-id` or `--role`, and no command
@@ -89,6 +92,17 @@ There is no alias and no deprecation shim.
 - `daemon start` starts one detached process. It returns after a real `status`
   round trip over the channel.
 - A second `daemon start` reports the running PID and starts nothing.
+- On a host, `chatroom machine daemon start` starts the fleet daemon and the
+  machine daemon. It starts the fleet after the machine identity is registered
+  and before the machine daemon blocks.
+- When the fleet daemon does not start, the machine daemon prints a warning and
+  continues. It does not exit.
+- The fleet daemon inherits the `CHATROOM_CONVEX_URL` of the process that starts
+  it. One fleet daemon serves one backend per host. A later
+  `machine daemon start` on another URL reports the running fleet daemon.
+- `chatroom machine daemon stop` stops the machine daemon only. It leaves the
+  fleet daemon and its ephemeral machines running. Use
+  `chatroom ephemeral daemon stop` to stop the fleet.
 - `daemon stop` stops every ephemeral machine, rewrites every record as
   `stopped`, removes the socket and removes the PID file. It prints the number
   of machines it stopped.

@@ -202,3 +202,6 @@ deployment, give the daemon the same URL:
 ```bash
 CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom ephemeral daemon start
 ```
+
+If a machine daemon already started the fleet with another URL, stop it first:
+`chatroom ephemeral daemon stop`. Then start it with the local URL.

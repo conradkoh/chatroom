@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startDaemon } from './start-daemon.js';
 
 const {
+  fleetDaemonStart,
   getConvexWsClient,
   getConvexUrl,
   initDaemon,
@@ -13,7 +14,10 @@ const {
   createDaemonDeps,
   runFork,
   runPromise,
+  runtimeRun,
+  runtimeShutdown,
 } = vi.hoisted(() => ({
+  fleetDaemonStart: vi.fn(async () => undefined),
   getConvexWsClient: vi.fn(),
   getConvexUrl: vi.fn(),
   initDaemon: vi.fn(),
@@ -24,6 +28,8 @@ const {
   createDaemonDeps: vi.fn(),
   runFork: vi.fn(),
   runPromise: vi.fn().mockResolvedValue(undefined),
+  runtimeRun: vi.fn(async () => undefined),
+  runtimeShutdown: vi.fn(async () => undefined),
 }));
 
 vi.mock('effect', async (importOriginal) => {
@@ -43,14 +49,18 @@ vi.mock('../../infrastructure/convex/client.js', () => ({
   getConvexUrl,
 }));
 
+vi.mock('../../commands/ephemeral/daemon-start.js', () => ({
+  fleetDaemonStart,
+}));
+
 vi.mock('./init-daemon.js', () => ({
   initDaemon,
 }));
 
 vi.mock('./daemon-runtime.js', () => ({
   createDaemonRuntime: vi.fn(() => ({
-    run: vi.fn().mockResolvedValue(undefined),
-    shutdown: vi.fn().mockResolvedValue(undefined),
+    run: runtimeRun,
+    shutdown: runtimeShutdown,
   })),
 }));
 
@@ -87,10 +97,21 @@ describe('startDaemon', () => {
   const stopAll = vi.fn().mockResolvedValue(undefined);
   const localWebStop = vi.fn().mockResolvedValue(undefined);
   const persistenceClose = vi.fn();
+  const baseInit = {
+    client: {},
+    sessionId: 'session-1',
+    machineId: 'machine-1',
+    agentProcessManagerService: {
+      startProcessing: vi.fn(),
+      stopProcessing: vi.fn().mockResolvedValue(undefined),
+    },
+  };
 
   beforeEach(() => {
     vi.clearAllMocks();
     runPromise.mockResolvedValue(undefined);
+    runtimeRun.mockResolvedValue(undefined);
+    fleetDaemonStart.mockResolvedValue(undefined);
     getConvexUrl.mockReturnValue('https://chatroom-cloud.duskfare.com');
     delete process.env.CHATROOM_CONVEX_URL;
     delete process.env.CHATROOM_LOCAL_WEB_PORT;
@@ -98,15 +119,7 @@ describe('startDaemon', () => {
     const mockWsClient = { onUpdate: vi.fn() };
     getConvexWsClient.mockResolvedValue(mockWsClient);
 
-    initDaemon.mockResolvedValue({
-      client: {},
-      sessionId: 'session-1',
-      machineId: 'machine-1',
-      agentProcessManagerService: {
-        startProcessing: vi.fn(),
-        stopProcessing: vi.fn().mockResolvedValue(undefined),
-      },
-    });
+    initDaemon.mockResolvedValue(baseInit);
 
     createPersistenceStore.mockReturnValue({ close: persistenceClose });
     createDaemonDeps.mockReturnValue({ streamHub: { publish: vi.fn(), subscribe: vi.fn() } });
@@ -216,5 +229,38 @@ describe('startDaemon', () => {
       expect.anything(),
       expect.objectContaining({ token: 'test-token' })
     );
+  });
+
+  it('starts the fleet after init and before the runtime blocks', async () => {
+    const order: string[] = [];
+    initDaemon.mockImplementation(async () => {
+      order.push('init');
+      return baseInit;
+    });
+    fleetDaemonStart.mockImplementation(async () => {
+      order.push('fleet');
+    });
+    runtimeRun.mockImplementation(async () => {
+      order.push('run');
+    });
+
+    await startDaemon();
+
+    expect(order).toEqual(['init', 'fleet', 'run']);
+    expect(fleetDaemonStart).toHaveBeenCalledWith({ fatal: false });
+  });
+
+  it('starts the host daemon when the fleet start throws', async () => {
+    fleetDaemonStart.mockRejectedValueOnce(new Error('fleet bind failed'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await startDaemon();
+
+      expect(runtimeRun).toHaveBeenCalledOnce();
+      expect(stopAll).toHaveBeenCalledOnce();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('fleet bind failed'));
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
