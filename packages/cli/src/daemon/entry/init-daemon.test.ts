@@ -28,11 +28,26 @@ import {
   loadMachineConfig,
   rotateMachineIdentity,
 } from '../../infrastructure/machine/index.js';
+import type { MachineConfig } from '../../infrastructure/machine/types.js';
 import { TEST_MODEL_OPENCODE } from '../../testing/test-models.js';
 import { isNetworkError, formatConnectivityError } from '../../utils/error-formatting.js';
 
 function endpointIs(endpoint: unknown, reference: unknown): boolean {
   return getFunctionName(endpoint as never) === getFunctionName(reference as never);
+}
+
+/** A complete local machine config, so a test states only the fields it changes. */
+function machineConfig(machineId: string, overrides: Partial<MachineConfig> = {}): MachineConfig {
+  return {
+    machineId,
+    hostname: 'test-host',
+    os: 'darwin',
+    registeredAt: '2026-01-01T00:00:00Z',
+    lastSyncedAt: '2026-01-01T00:00:00Z',
+    availableHarnesses: ['opencode-sdk'],
+    harnessVersions: {},
+    ...overrides,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -181,22 +196,9 @@ beforeEach(() => {
     mutation: vi.fn().mockImplementation(defaultMutationMock),
     query: vi.fn().mockResolvedValue({ valid: true, userId: 'user-1', userName: 'Test User' }),
   } as never);
-  vi.mocked(ensureMachineRegistered).mockResolvedValue({
-    machineId: 'machine-abc',
-    hostname: 'test-host',
-    os: 'darwin',
-    availableHarnesses: ['opencode-sdk'],
-    harnessVersions: {},
-  } as never);
-  vi.mocked(loadMachineConfig).mockResolvedValue({
-    machineId: 'machine-abc',
-    hostname: 'test-host',
-    os: 'darwin',
-    registeredAt: '2026-01-01T00:00:00Z',
-    lastSyncedAt: '2026-01-01T00:00:00Z',
-    availableHarnesses: ['opencode-sdk'],
-    harnessVersions: {},
-  } as never);
+  vi.mocked(ensureMachineRegistered).mockResolvedValue(machineConfig('machine-abc'));
+  vi.mocked(loadMachineConfig).mockResolvedValue(machineConfig('machine-abc'));
+  vi.mocked(rotateMachineIdentity).mockReset();
   vi.mocked(isNetworkError).mockReturnValue(false);
 
   exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => {}) as any);
@@ -611,24 +613,11 @@ describe('initDaemon', () => {
       .mockRejectedValueOnce(new Error('registration exploded'));
 
     vi.mocked(rotateMachineIdentity).mockResolvedValue({
-      previous: {
-        machineId: 'machine-abc',
-        hostname: 'test-host',
-        os: 'darwin',
-        registeredAt: '2026-01-01T00:00:00Z',
-        lastSyncedAt: '2026-01-01T00:00:00Z',
-        availableHarnesses: ['opencode-sdk'],
-        harnessVersions: {},
-      },
-      next: {
-        machineId: 'machine-new',
-        hostname: 'test-host',
-        os: 'darwin',
+      previous: machineConfig('machine-abc'),
+      next: machineConfig('machine-new', {
         registeredAt: '2026-01-02T00:00:00Z',
         lastSyncedAt: '2026-01-02T00:00:00Z',
-        availableHarnesses: ['opencode-sdk'],
-        harnessVersions: {},
-      },
+      }),
     });
 
     await expect(initDaemon()).rejects.toBeDefined();
@@ -658,24 +647,12 @@ describe('initDaemon', () => {
     });
     mockClient.mutation.mockRejectedValueOnce(conflict).mockResolvedValue(undefined);
 
-    const previous = {
-      machineId: 'machine-abc',
-      hostname: 'test-host',
-      os: 'darwin',
-      registeredAt: '2026-01-01T00:00:00Z',
-      lastSyncedAt: '2026-01-01T00:00:00Z',
-      availableHarnesses: ['opencode-sdk'] as const,
-      harnessVersions: {},
-    };
-    const next = {
-      ...previous,
-      machineId: 'machine-new',
-      registeredAt: '2026-01-02T00:00:00Z',
-      lastSyncedAt: '2026-01-02T00:00:00Z',
-    };
     vi.mocked(rotateMachineIdentity).mockResolvedValue({
-      previous: previous as never,
-      next: next as never,
+      previous: machineConfig('machine-abc'),
+      next: machineConfig('machine-new', {
+        registeredAt: '2026-01-02T00:00:00Z',
+        lastSyncedAt: '2026-01-02T00:00:00Z',
+      }),
     });
 
     const ctx = await initDaemon();
@@ -766,30 +743,42 @@ describe('initDaemon', () => {
     mockClient.mutation.mockRejectedValue(conflict);
 
     vi.mocked(rotateMachineIdentity).mockResolvedValue({
-      previous: {
-        machineId: 'machine-abc',
-        hostname: 'test-host',
-        os: 'darwin',
-        registeredAt: '2026-01-01T00:00:00Z',
-        lastSyncedAt: '2026-01-01T00:00:00Z',
-        availableHarnesses: ['opencode-sdk'],
-        harnessVersions: {},
-      },
-      next: {
-        machineId: 'machine-new',
-        hostname: 'test-host',
-        os: 'darwin',
+      previous: machineConfig('machine-abc'),
+      next: machineConfig('machine-new', {
         registeredAt: '2026-01-02T00:00:00Z',
         lastSyncedAt: '2026-01-02T00:00:00Z',
-        availableHarnesses: ['opencode-sdk'],
-        harnessVersions: {},
-      },
+      }),
     });
 
     await expect(initDaemon()).rejects.toBeDefined();
 
     expect(rotateMachineIdentity).toHaveBeenCalledTimes(1);
     expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(
+      mockClient.mutation.mock.calls.some(([endpoint]) =>
+        endpointIs(endpoint, api.machines.markDaemonOnline)
+      )
+    ).toBe(false);
+  });
+
+  it('stops before a second register when the identity rotation fails', async () => {
+    const mockClient = await getMockClient();
+    mockClient.mutation.mockRejectedValueOnce(
+      new ConvexError({
+        code: 'MACHINE_OWNED_BY_ANOTHER_USER',
+        message: 'machineId is already registered to another user',
+      })
+    );
+    vi.mocked(rotateMachineIdentity).mockRejectedValue(new Error('disk full'));
+
+    await expect(initDaemon()).rejects.toBeDefined();
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining('Machine identity reset failed: disk full')
+    );
+    expect(releaseLock).toHaveBeenCalled();
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(mockClient.mutation).toHaveBeenCalledTimes(1);
     expect(
       mockClient.mutation.mock.calls.some(([endpoint]) =>
         endpointIs(endpoint, api.machines.markDaemonOnline)
