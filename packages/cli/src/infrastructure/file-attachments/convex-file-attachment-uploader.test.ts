@@ -473,6 +473,29 @@ describe('createConvexFileAttachmentUploader', () => {
     expect(fetchFn).not.toHaveBeenCalled();
   });
 
+  test('refuses a malformed site origin from the backend before sending', async () => {
+    vi.stubEnv('CHATROOM_CONVEX_URL', 'https://chatroom-cloud.duskfare.com');
+    const { backend } = createBackend({
+      attachmentId: ATTACHMENT_ID,
+      uploadUrl: 'https://chatroom-cloud.convex.site/chatroom/file-attachments/upload',
+      siteOrigin: 'not a url',
+    });
+    const fetchFn = vi.fn(async () => new Response(null, { status: 200 }));
+    const uploader = createUploader(backend, fetchFn);
+
+    await expect(
+      uploader.uploadBytes({
+        sessionId: 'session-1',
+        attachmentId: ATTACHMENT_ID,
+        uploadUrl: 'https://chatroom-cloud.convex.site/chatroom/file-attachments/upload',
+        siteOrigin: 'not a url',
+        bytes: new Uint8Array([1]),
+      })
+    ).rejects.toMatchObject({ code: 'FILE_ATTACHMENT_UPLOAD_URL_REJECTED' });
+
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
   test('keeps the current rules when an older backend omits siteOrigin', async () => {
     vi.stubEnv('CHATROOM_CONVEX_URL', 'https://chatroom-cloud.duskfare.com');
     const { backend } = createBackend({

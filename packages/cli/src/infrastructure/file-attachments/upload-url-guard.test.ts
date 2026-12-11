@@ -72,6 +72,17 @@ describe('assertUploadUrlAllowed', () => {
     ).toThrow(/does not match the configured backend/);
   });
 
+  test('refuses an origin that only ends with the declared origin', () => {
+    expect(() =>
+      assertUploadUrlAllowed(
+        'https://chatroom-cloud.convex.site.evil.example/chatroom/file-attachments/upload',
+        'https://chatroom-cloud.duskfare.com',
+        mk,
+        { allowedOrigin: 'https://chatroom-cloud.convex.site' }
+      )
+    ).toThrow(/does not match the configured backend/);
+  });
+
   test('refuses a malformed explicit origin', () => {
     expect(() =>
       assertUploadUrlAllowed(
