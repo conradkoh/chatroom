@@ -50,11 +50,13 @@ export interface FileAttachmentUploaderOps {
     senderRole: string;
     filename: string;
     sizeBytes: number;
-  }): Promise<{ attachmentId: string; uploadUrl: string }>;
+  }): Promise<{ attachmentId: string; uploadUrl: string; siteOrigin?: string }>;
   uploadBytes(args: {
     sessionId: string;
     attachmentId: string;
     uploadUrl: string;
+    /** Deployment site origin returned by `beginUpload`, when the backend sends it. */
+    siteOrigin?: string;
     bytes: Uint8Array;
   }): Promise<void>;
   discardUploads(args: { sessionId: string; attachmentIds: string[] }): Promise<void>;
