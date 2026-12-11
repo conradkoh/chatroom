@@ -9,17 +9,17 @@
 import { formatLoginCode } from '@workspace/backend/modules/auth/codeUtils';
 
 import { getConvexUrl } from '../../infrastructure/convex/client.js';
-import type { ProcessOps } from '../auth-login/deps.js';
 
 /** The hosted production Convex deployment. */
 export const PRODUCTION_CONVEX_URL = 'https://chatroom-cloud.duskfare.com';
 
 /** The hosted production webapp. */
-export const PRODUCTION_WEBAPP_URL = 'https://chatroom.duskfare.com';
+const PRODUCTION_WEBAPP_URL = 'https://chatroom.duskfare.com';
 
-/** Minimal process surface needed to resolve the webapp URL. */
+/** Minimal environment and exit surface needed to resolve the webapp URL. */
 export interface WebAppUrlDeps {
-  process: Pick<ProcessOps, 'env' | 'exit'>;
+  env: Record<string, string | undefined>;
+  exit: (code: number) => void;
 }
 
 /**
@@ -37,7 +37,7 @@ export function getWebAppUrl(d: WebAppUrlDeps): string {
   }
 
   // Non-production: require explicit CHATROOM_WEB_URL
-  const webAppUrlOverride = d.process.env.CHATROOM_WEB_URL;
+  const webAppUrlOverride = d.env.CHATROOM_WEB_URL;
   if (webAppUrlOverride) {
     return webAppUrlOverride;
   }
@@ -54,7 +54,7 @@ export function getWebAppUrl(d: WebAppUrlDeps): string {
   console.error(`   CHATROOM_CONVEX_URL=${convexUrl} \\`);
   console.error(`   chatroom auth login`);
   console.error(`\n${'═'.repeat(50)}\n`);
-  d.process.exit(1);
+  d.exit(1);
   return ''; // unreachable in production, needed for type safety in tests
 }
 

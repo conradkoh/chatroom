@@ -14,7 +14,7 @@ vi.mock('../../infrastructure/convex/client.js', () => ({
 }));
 
 function createDeps(env: Record<string, string | undefined>, exit = vi.fn()) {
-  return { process: { env, exit } };
+  return { env, exit };
 }
 
 let errorSpy: ReturnType<typeof vi.spyOn>;
@@ -48,7 +48,7 @@ describe('getWebAppUrl', () => {
 
     expect(getWebAppUrl(deps)).toBe('');
 
-    expect(deps.process.exit).toHaveBeenCalledWith(1);
+    expect(deps.exit).toHaveBeenCalledWith(1);
     expect(errorSpy).toHaveBeenCalled();
     expect(errorSpy.mock.calls.flat().join('\n')).toContain('CHATROOM_WEB_URL Required');
   });

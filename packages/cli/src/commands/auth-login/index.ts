@@ -23,7 +23,7 @@ import {
 } from '../../infrastructure/auth/storage.js';
 import { getConvexClient, getConvexUrl } from '../../infrastructure/convex/client.js';
 import { BackendService, BackendServiceLive } from '../../infrastructure/services/index.js';
-import { PRODUCTION_CONVEX_URL, PRODUCTION_WEBAPP_URL } from '../auth-shared/web-app-url.js';
+import { getWebAppUrl, PRODUCTION_CONVEX_URL } from '../auth-shared/web-app-url.js';
 
 // ─── Re-exports for testing ────────────────────────────────────────────────
 
@@ -236,15 +236,9 @@ export const authLoginEffect = (
 
     // 4. Compute web app URL from env
     const envData = yield* envService.env();
-    const webAppUrl = (() => {
-      if (convexUrl === PRODUCTION_CONVEX_URL) {
-        return PRODUCTION_WEBAPP_URL;
-      }
-      const override = envData.CHATROOM_WEB_URL;
-      if (override) return override;
-      // Configuration defect — non-production backend without CHATROOM_WEB_URL
-      throw new Error('CHATROOM_WEB_URL is required for non-production backends');
-    })();
+    const webAppUrl = yield* Effect.sync(() =>
+      getWebAppUrl({ env: envData, exit: (code) => process.exit(code) })
+    );
 
     const nowMs = yield* envService.now();
     yield* Effect.sync(() => {

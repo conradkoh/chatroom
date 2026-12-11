@@ -72,7 +72,7 @@ function fail(d: AuthLoginUrlDeps, ...lines: string[]): void {
 
 /** Resolve the webapp origin before any code exists. */
 function resolveWebAppUrl(d: AuthLoginUrlDeps): string | null {
-  const webAppUrl = getWebAppUrl(d);
+  const webAppUrl = getWebAppUrl({ env: d.process.env, exit: d.process.exit });
   // getWebAppUrl already printed the guidance and exited when the value is missing.
   if (webAppUrl === '') return null;
   if (!isAbsoluteHttpUrl(webAppUrl)) {
