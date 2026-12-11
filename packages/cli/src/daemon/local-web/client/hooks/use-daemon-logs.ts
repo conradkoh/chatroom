@@ -23,19 +23,27 @@ function matches(line: LogLine, f: LogFilters) {
     (!f.harness || getLogHarness(line) === f.harness)
   );
 }
+function filterKey(f: LogFilters): string {
+  return JSON.stringify([f.chatroomId, f.role, f.harness, f.timeRange, f.fromMs, f.toMs]);
+}
 function useDaemonLogsImpl(filters: LogFilters) {
-  const chatroomId = filters.chatroomId;
+  const { chatroomId, role, harness, timeRange, fromMs, toMs } = filters;
+  const requestKey = filterKey(filters);
   const [lines, setLines] = useState<LogLine[]>([]);
   const [dimensions, setDimensions] = useState({
     roles: [] as string[],
     harnesses: [] as string[],
   });
-  const [isLoading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [settledKey, setSettledKey] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ key: string; message: string } | null>(null);
+  const isLoading = Boolean(chatroomId) && settledKey !== requestKey;
+  const error = failure?.key === requestKey ? failure.message : null;
   useEffect(() => {
     if (!chatroomId) {
       return;
     }
+    const activeFilters: LogFilters = { chatroomId, role, harness, timeRange, fromMs, toMs };
+    const activeKey = filterKey(activeFilters);
     let active = true;
     let unsub: (() => void) | undefined;
     void (async () => {
@@ -43,36 +51,40 @@ function useDaemonLogsImpl(filters: LogFilters) {
         const d = await fetchLogDimensions(chatroomId);
         if (!active) return;
         if (d.ok) setDimensions(d.data);
-        const range = resolveTimeRange(filters);
+        const range = resolveTimeRange(activeFilters);
         const h = await fetchLogHistory({
           chatroomId,
-          role: filters.role,
-          harness: filters.harness,
+          role,
+          harness,
           fromTimestamp: range.fromMs,
           toTimestamp: range.toMs,
           limit: 500,
         });
         if (!h.ok) throw new Error(h.error.message);
         if (!active) return;
-        setLines(h.data.entries.filter((line) => matches(line, filters)));
+        setLines(h.data.entries.filter((line) => matches(line, activeFilters)));
         unsub = subscribeLogStream((l) => {
-          if (matches(l, filters)) setLines((p) => [...p, l]);
+          if (matches(l, activeFilters)) setLines((p) => [...p, l]);
         });
       } catch (e) {
-        if (active) setError(e instanceof Error ? e.message : 'Failed to load logs');
+        if (active)
+          setFailure({
+            key: activeKey,
+            message: e instanceof Error ? e.message : 'Failed to load logs',
+          });
       } finally {
-        if (active) setLoading(false);
+        if (active) setSettledKey(activeKey);
       }
     })();
     return () => {
       active = false;
       unsub?.();
     };
-  }, [chatroomId, filters]);
+  }, [chatroomId, role, harness, timeRange, fromMs, toMs]);
   return {
     lines: chatroomId ? lines : [],
     dimensions: chatroomId ? dimensions : { roles: [], harnesses: [] },
-    isLoading: chatroomId ? isLoading : false,
+    isLoading,
     error: chatroomId ? error : null,
   };
 }
