@@ -16,6 +16,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import type { initDaemon as initDaemonFunction } from './init-daemon.js';
 import type { api as apiType } from '../../api.js';
+import type * as MachineModule from '../../infrastructure/machine/index.js';
 import { isNetworkError } from '../../utils/error-formatting.js';
 
 const USER_DIR_ENV = ['HO', 'ME'].join('');
@@ -24,10 +25,23 @@ const OLD_ID = '4d4c9146-662f-482d-b5cf-3a326d7c4eb7';
 const OTHER_URL = 'https://other.convex.cloud';
 const OTHER_ID = '11111111-2222-3333-4444-555555555555';
 
-const { mutationMock, queryMock } = vi.hoisted(() => ({
+const { mutationMock, queryMock, rotateMachineIdentitySpy } = vi.hoisted(() => ({
   mutationMock: vi.fn(),
   queryMock: vi.fn(),
+  rotateMachineIdentitySpy: vi.fn(),
 }));
+
+// Keep the real storage adapter and count the rotations it performs.
+vi.mock('../../infrastructure/machine/index.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof MachineModule>();
+  return {
+    ...actual,
+    rotateMachineIdentity: async () => {
+      rotateMachineIdentitySpy();
+      return actual.rotateMachineIdentity();
+    },
+  };
+});
 
 vi.mock('../../commands/machine/pid.js', () => ({
   acquireLockWithRetry: vi.fn().mockResolvedValue(true),
@@ -281,6 +295,23 @@ describe('initDaemon machine identity rotation', () => {
     expect(text.indexOf(reason)).toBeLessThan(text.indexOf('is no longer used'));
 
     logSpy.mockRestore();
+  });
+
+  it('leaves machine.json unchanged on a second start after a rotation', async () => {
+    await initDaemon();
+    const firstId = readMachineConfig().machines[CONVEX_URL]?.machineId;
+    expect(firstId).toBeDefined();
+    expect(firstId).not.toBe(OLD_ID);
+    expect(rotateMachineIdentitySpy).toHaveBeenCalledTimes(1);
+    const firstStartRegisters = registerCalls().length;
+
+    const ctx = await initDaemon();
+
+    expect(readMachineConfig().machines[CONVEX_URL]?.machineId).toBe(firstId);
+    expect(registerCalls()).toHaveLength(firstStartRegisters + 1);
+    expect(registerCalls()[firstStartRegisters]?.[1]).toMatchObject({ machineId: firstId });
+    expect(ctx.machineId).toBe(firstId);
+    expect(rotateMachineIdentitySpy).toHaveBeenCalledTimes(1);
   });
 
   it('registers the rotated id on the next attempt after a network failure', async () => {
