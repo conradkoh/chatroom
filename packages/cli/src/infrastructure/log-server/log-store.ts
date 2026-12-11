@@ -1,5 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite';
 
+import {
+  buildAfterIdQuery,
+  buildDimensionQueries,
+  buildHistoryQuery,
+  clampLogLimit,
+  type SqlQuery,
+} from './log-queries.js';
 import type { EventStreamQuery } from '../../daemon/domain/entities/event-stream-query.js';
 
 type LogEntryRow = {
@@ -51,7 +58,6 @@ export type EventStreamEntry = {
   type: string;
   payload: ChatroomEventRecord;
 };
-const clamp = (n = 100) => Math.max(1, Math.min(1000, Math.floor(n)));
 const map = (row: LogEntryRow): StoredLogEntry => ({
   id: Number(row.id),
   timestamp: Number(row.timestamp),
@@ -114,7 +120,7 @@ export function queryEventStream(db: DatabaseSync, input: EventStreamQuery): Eve
     ...(input.type ? [input.type] : []),
     ...(input.fromTimestamp !== undefined ? [input.fromTimestamp] : []),
     ...(input.toTimestamp !== undefined ? [input.toTimestamp] : []),
-    clamp(input.limit),
+    clampLogLimit(input.limit),
   ];
   const rows = db
     .prepare(`SELECT * FROM event_stream_entries WHERE 1=1 ${filters} ORDER BY id DESC LIMIT ?`)
@@ -125,6 +131,9 @@ export function queryEventStream(db: DatabaseSync, input: EventStreamQuery): Eve
     type: row.type,
     payload: JSON.parse(row.payload_json) as ChatroomEventRecord,
   }));
+}
+function selectEntries(db: DatabaseSync, query: SqlQuery): StoredLogEntry[] {
+  return (db.prepare(query.sql).all(...query.params) as LogEntryRow[]).map(map);
 }
 export function queryAfterId(
   db: DatabaseSync,
@@ -137,28 +146,17 @@ export function queryAfterId(
   fromTimestamp?: number,
   toTimestamp?: number
 ): StoredLogEntry[] {
-  const filters = [
-    source ? 'AND source = ?' : '',
-    chatroomId ? "AND json_extract(metadata_json, '$.chatroomId') = ?" : '',
-    role ? "AND json_extract(metadata_json, '$.role') = ?" : '',
-    harness ? "AND (json_extract(metadata_json, '$.harness') = ? OR source = ?)" : '',
-    fromTimestamp !== undefined ? 'AND timestamp >= ?' : '',
-    toTimestamp !== undefined ? 'AND timestamp <= ?' : '',
-  ].join(' ');
-  const values = [
+  const query = buildAfterIdQuery({
     afterId,
-    ...(source ? [source] : []),
-    ...(chatroomId ? [chatroomId] : []),
-    ...(role ? [role] : []),
-    ...(harness ? [harness, `harness:${harness}`] : []),
-    ...(fromTimestamp !== undefined ? [fromTimestamp] : []),
-    ...(toTimestamp !== undefined ? [toTimestamp] : []),
-    clamp(limit),
-  ];
-  const rows = db
-    .prepare(`SELECT * FROM log_entries WHERE id > ? ${filters} ORDER BY id ASC LIMIT ?`)
-    .all(...values);
-  return (rows as LogEntryRow[]).map(map);
+    limit,
+    source,
+    chatroomId,
+    role,
+    harness,
+    fromTimestamp,
+    toTimestamp,
+  });
+  return selectEntries(db, query);
 }
 export function queryHistory(
   db: DatabaseSync,
@@ -171,53 +169,35 @@ export function queryHistory(
   fromTimestamp?: number,
   toTimestamp?: number
 ): StoredLogEntry[] {
-  const filters = [
-    beforeId ? 'AND id < ?' : '',
-    source ? 'AND source = ?' : '',
-    chatroomId ? "AND json_extract(metadata_json, '$.chatroomId') = ?" : '',
-    role ? "AND json_extract(metadata_json, '$.role') = ?" : '',
-    harness ? "AND (json_extract(metadata_json, '$.harness') = ? OR source = ?)" : '',
-    fromTimestamp !== undefined ? 'AND timestamp >= ?' : '',
-    toTimestamp !== undefined ? 'AND timestamp <= ?' : '',
-  ].join(' ');
-  const values = [
-    ...(beforeId ? [beforeId] : []),
-    ...(source ? [source] : []),
-    ...(chatroomId ? [chatroomId] : []),
-    ...(role ? [role] : []),
-    ...(harness ? [harness, `harness:${harness}`] : []),
-    ...(fromTimestamp !== undefined ? [fromTimestamp] : []),
-    ...(toTimestamp !== undefined ? [toTimestamp] : []),
-    clamp(limit),
-  ];
-  const rows = db
-    .prepare(`SELECT * FROM log_entries WHERE 1=1 ${filters} ORDER BY id DESC LIMIT ?`)
-    .all(...values);
-  return (rows as LogEntryRow[]).map(map).reverse();
+  const query = buildHistoryQuery({
+    beforeId,
+    limit,
+    source,
+    chatroomId,
+    role,
+    harness,
+    fromTimestamp,
+    toTimestamp,
+  });
+  return selectEntries(db, query).reverse();
 }
 export function listLogDimensions(
   db: DatabaseSync,
   chatroomId: string,
   limit = 100
 ): LogDimensions {
-  const clamped = clamp(limit);
-  const values = (sql: string) =>
-    (db.prepare(sql).all(chatroomId, clamped) as StringValueRow[]).map((r) => r.v as string);
-  const roles = values(
-    "SELECT DISTINCT json_extract(metadata_json, '$.role') AS v FROM log_entries WHERE json_extract(metadata_json, '$.chatroomId') = ? AND json_extract(metadata_json, '$.role') IS NOT NULL ORDER BY v LIMIT ?"
-  );
-  const meta = values(
-    "SELECT DISTINCT json_extract(metadata_json, '$.harness') AS v FROM log_entries WHERE json_extract(metadata_json, '$.chatroomId') = ? AND json_extract(metadata_json, '$.harness') IS NOT NULL ORDER BY v LIMIT ?"
-  );
-  const source = values(
-    "SELECT DISTINCT substr(source, 9) AS v FROM log_entries WHERE json_extract(metadata_json, '$.chatroomId') = ? AND source LIKE 'harness:%' ORDER BY v LIMIT ?"
-  );
+  const queries = buildDimensionQueries(chatroomId, limit);
+  const values = (query: SqlQuery) =>
+    (db.prepare(query.sql).all(...query.params) as StringValueRow[]).map((r) => r.v as string);
+  const roles = values(queries.roles);
+  const meta = values(queries.harnesses);
+  const source = values(queries.sources);
   return { roles, harnesses: [...new Set([...meta, ...source])].sort() };
 }
 export function listDistinctSources(db: DatabaseSync, limit = 100): string[] {
   return (
     db
       .prepare('SELECT DISTINCT source FROM log_entries ORDER BY source LIMIT ?')
-      .all(clamp(limit)) as SourceRow[]
+      .all(clampLogLimit(limit)) as SourceRow[]
   ).map((r) => r.source);
 }
