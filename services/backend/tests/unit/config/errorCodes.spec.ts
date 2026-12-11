@@ -58,6 +58,7 @@ describe('errorCodes', () => {
     expect(FATAL_ERROR_CODES).toContain('PARTICIPANT_NOT_FOUND');
     expect(FATAL_ERROR_CODES).toContain('CHATROOM_NOT_FOUND');
     expect(FATAL_ERROR_CODES).toContain('SESSION_INVALID');
+    expect(FATAL_ERROR_CODES).toContain('MACHINE_OWNED_BY_ANOTHER_USER');
   });
 
   // ─── Non-fatal codes ──────────────────────────────────────────────────────

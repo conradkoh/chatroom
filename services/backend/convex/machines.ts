@@ -345,9 +345,12 @@ export const register = mutation({
             message: 'Not authorized for this machine',
           });
         }
-        throw new Error(
-          `machineId "${args.machineId}" is already registered to another user. Generate a new machineId (delete local config and re-run "chatroom machine register").`
-        );
+        throw new ConvexError({
+          code: BACKEND_ERROR_CODES.MACHINE_OWNED_BY_ANOTHER_USER,
+          message:
+            `machineId "${args.machineId}" is already registered to another user on this deployment. ` +
+            'Run "chatroom machine reset" to create a new local machine identity, then run "chatroom machine daemon start".',
+        });
       }
 
       const existingType = normalizeMachineType(existing.type);
@@ -550,7 +553,7 @@ export const refreshCapabilities = mutation({
       .first();
 
     if (!existing) {
-      throw new Error('Machine not registered. Run `chatroom machine start` first.');
+      throw new Error('Machine not registered. Run `chatroom machine daemon start` first.');
     }
     if (existing.userId !== userId) {
       throw new Error('Machine is registered to a different user');
@@ -950,6 +953,27 @@ export const getUserMachines = query({
     });
 
     return { machines: projections };
+  },
+});
+
+/**
+ * Ownership state of one machine id for the calling session.
+ * Returns a state, never the owner: the caller needs the next action, not the owner identity.
+ * A missing or invalid session throws NOT_AUTHENTICATED (requireSession).
+ */
+export const getMachineOwnership = query({
+  args: { ...SessionIdArg, machineId: v.string() },
+  handler: async (ctx, args) => {
+    const auth = await requireSession(ctx, args.sessionId);
+    const machine = await ctx.db
+      .query('chatroom_machines')
+      .withIndex('by_machineId', (q) => q.eq('machineId', args.machineId))
+      .first();
+    if (!machine) return { state: 'not_registered' as const };
+    return {
+      state:
+        machine.userId === auth.userId ? ('owned' as const) : ('owned_by_another_user' as const),
+    };
   },
 });
 

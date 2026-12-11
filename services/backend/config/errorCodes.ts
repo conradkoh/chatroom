@@ -157,6 +157,7 @@ export type BackendErrorCode =
   | 'MACHINE_OFFLINE'
   | 'MACHINE_DELETION_IN_PROGRESS'
   | 'MACHINE_TYPE_CONFLICT'
+  | 'MACHINE_OWNED_BY_ANOTHER_USER'
   | 'GIT_CLONE_REQUEST_NOT_FOUND'
   | 'GIT_CLONE_PATH_MISMATCH'
 
@@ -521,6 +522,8 @@ export const BACKEND_ERROR_CODES = {
   MACHINE_DELETION_IN_PROGRESS: 'MACHINE_DELETION_IN_PROGRESS',
   /** The machineId belongs to a machine of the other type; nothing was written */
   MACHINE_TYPE_CONFLICT: 'MACHINE_TYPE_CONFLICT',
+  /** A session tried to register a machineId that another user owns; the row is unchanged */
+  MACHINE_OWNED_BY_ANOTHER_USER: 'MACHINE_OWNED_BY_ANOTHER_USER',
   /** Git clone request not found */
   GIT_CLONE_REQUEST_NOT_FOUND: 'GIT_CLONE_REQUEST_NOT_FOUND',
   /** Reported clone path does not match the requested target path */
@@ -811,6 +814,8 @@ export const FATAL_ERROR_CODES: readonly BackendErrorCode[] = [
   BACKEND_ERROR_CODES.SIGNUP_DISABLED,
   // A machineId cannot change type. Retrying the same write cannot fix it.
   BACKEND_ERROR_CODES.MACHINE_TYPE_CONFLICT,
+  // A fresh machineId is required. A retry with the same id cannot succeed.
+  BACKEND_ERROR_CODES.MACHINE_OWNED_BY_ANOTHER_USER,
 ] as const;
 
 /**
