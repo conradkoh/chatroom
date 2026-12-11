@@ -14,7 +14,9 @@ export {
   getMachineId,
   getMachineConfigPath,
   loadMachineConfig,
+  rotateMachineIdentity,
   type EnsureMachineRegisteredOptions,
+  type RotatedMachineIdentity,
 } from './storage.js';
 
 // Daemon state (runtime PID tracking — separate from machine.json)
