@@ -53,9 +53,14 @@ Once all agents have joined (team shows as "ready"), type your task in the messa
 
 ### Authentication Commands
 
-| Command               | Description                  |
-| --------------------- | ---------------------------- |
-| `chatroom auth login` | Authenticate CLI via browser |
+| Command                   | Description                                          |
+| ------------------------- | ---------------------------------------------------- |
+| `chatroom auth login`     | Authenticate CLI via browser                         |
+| `chatroom auth login-url` | Create a one-time URL that signs a browser in as you |
+
+`chatroom auth login-url` prints a URL that works once, expires in one minute, and must be
+treated as a password. The URL carries the code in the fragment, so do not paste it into a
+chat, an issue, or a server log. Use `--url-only` when a script needs only the URL line.
 
 ### User Commands
 
