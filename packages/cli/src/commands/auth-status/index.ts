@@ -3,8 +3,8 @@
  * Shows current authentication status and local machine info
  * Phase 3: Migrated to Effect-TS services with typed error handling.
  */
-// fallow-ignore-file complexity
 
+import type { FunctionReturnType } from 'convex/server';
 import { Effect, Layer } from 'effect';
 
 import { AuthSessionService } from './auth-status-service.js';
@@ -18,6 +18,7 @@ import {
 import { getConvexClient } from '../../infrastructure/convex/client.js';
 import { loadMachineConfig } from '../../infrastructure/machine/index.js';
 import { BackendService, BackendServiceLive } from '../../infrastructure/services/index.js';
+import type { BackendServiceShape } from '../../infrastructure/services/index.js';
 import {
   MACHINE_DAEMON_START_COMMAND,
   MACHINE_RESET_COMMAND,
@@ -36,14 +37,61 @@ export type AuthStatusError =
   | { readonly _tag: 'SessionLoadError'; readonly cause: Error }
   | { readonly _tag: 'BackendError'; readonly cause: Error };
 
-/** Backend ownership state of the local machine id. Never includes the owner. */
-type MachineOwnership = {
-  state: 'owned' | 'owned_by_another_user' | 'not_registered';
-};
+/**
+ * Backend ownership state of the local machine id, derived from the query
+ * contract. It never includes the owner.
+ */
+type MachineOwnership = FunctionReturnType<typeof api.machines.getMachineOwnership>;
 
 type MachineOwnershipResult =
   | { readonly ok: true; readonly value: MachineOwnership }
   | { readonly ok: false; readonly cause: Error };
+
+/**
+ * Render the ownership state as user-facing lines.
+ *
+ * The switch is exhaustive over the backend contract. The trailing return keeps
+ * an unexpected state visible instead of reporting it as "not registered".
+ */
+function formatMachineOwnershipLines(ownership: MachineOwnership): string[] {
+  switch (ownership.state) {
+    case 'owned':
+      return ['   Backend: registered to you'];
+    case 'owned_by_another_user':
+      return [
+        '   Backend: registered to another user',
+        `   Run "${MACHINE_RESET_COMMAND}", then "${MACHINE_DAEMON_START_COMMAND}".`,
+      ];
+    case 'not_registered':
+      return [
+        '   Backend: not registered on this deployment',
+        `   Run "${MACHINE_DAEMON_START_COMMAND}".`,
+      ];
+    default:
+      return ['   ⚠️  Backend: ownership state is not recognised'];
+  }
+}
+
+/** Ask the backend who owns the local machine id. Never fails. */
+function loadMachineOwnership(
+  backend: BackendServiceShape,
+  request: { sessionId: string; machineId: string; sessionValid: boolean }
+): Effect.Effect<MachineOwnershipResult> {
+  if (!request.sessionValid) {
+    return Effect.succeed({ ok: false, cause: new Error('session is not valid') });
+  }
+  return backend
+    .query<MachineOwnership>(api.machines.getMachineOwnership, {
+      sessionId: request.sessionId,
+      machineId: request.machineId,
+    })
+    .pipe(
+      Effect.match({
+        onSuccess: (value) => ({ ok: true as const, value }),
+        onFailure: (cause) => ({ ok: false as const, cause }),
+      })
+    );
+}
 
 // ─── Default Deps Factory ──────────────────────────────────────────────────
 
@@ -173,21 +221,12 @@ export const authStatusEffect = (): Effect.Effect<
       return;
     }
 
-    const ownership: MachineOwnershipResult = validation.valid
-      ? yield* backend
-          .query<MachineOwnership>(api.machines.getMachineOwnership, {
-            sessionId: authData.sessionId,
-            machineId: machineConfig.machineId,
-          })
-          .pipe(
-            Effect.match({
-              onSuccess: (value) => ({ ok: true as const, value }),
-              onFailure: (cause) => ({ ok: false as const, cause }),
-            })
-          )
-      : { ok: false, cause: new Error('session is not valid') };
+    const ownership = yield* loadMachineOwnership(backend, {
+      sessionId: authData.sessionId,
+      machineId: machineConfig.machineId,
+      sessionValid: validation.valid,
+    });
 
-    // fallow-ignore-next-line complexity
     yield* Effect.sync(() => {
       console.log(`\n🖥️  Machine: ${machineConfig.hostname}`);
       console.log(`   ID: ${machineConfig.machineId}`);
@@ -198,15 +237,7 @@ export const authStatusEffect = (): Effect.Effect<
         console.log(`   ⚠️  Backend: ownership not checked: ${getErrorMessage(ownership.cause)}`);
         return;
       }
-      if (ownership.value.state === 'owned') {
-        console.log('   Backend: registered to you');
-      } else if (ownership.value.state === 'owned_by_another_user') {
-        console.log('   Backend: registered to another user');
-        console.log(`   Run "${MACHINE_RESET_COMMAND}", then "${MACHINE_DAEMON_START_COMMAND}".`);
-      } else {
-        console.log('   Backend: not registered on this deployment');
-        console.log(`   Run "${MACHINE_DAEMON_START_COMMAND}".`);
-      }
+      for (const line of formatMachineOwnershipLines(ownership.value)) console.log(line);
     });
   });
 
