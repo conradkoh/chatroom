@@ -1551,6 +1551,7 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index('by_userId_fleetHostId', ['userId', 'fleetHostId'])
+    .index('by_userId_lastSeenAt', ['userId', 'lastSeenAt'])
     .index('by_lastSeenAt', ['lastSeenAt']),
 
   /**

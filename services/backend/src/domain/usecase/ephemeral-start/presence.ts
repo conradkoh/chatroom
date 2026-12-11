@@ -13,7 +13,7 @@ import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
 import { FLEET_HOST_PRESENCE_WINDOW_MS } from '../../entities/ephemeral-start';
 
-/** How many fresh presence rows one read inspects. */
+/** How many of the owner's fresh presence rows one read inspects. */
 const PRESENCE_SCAN_LIMIT = 50;
 
 type DbCtx = QueryCtx | MutationCtx;
@@ -28,19 +28,21 @@ export interface FleetHostPresence {
 /**
  * The owner's hosts inside the presence window, newest first. Both the create
  * gate and the ephemeral eligibility rule ask this one question.
+ *
+ * The index scopes the read to one owner, so a burst of fresher rows from other
+ * owners never displaces the caller's hosts.
  */
 export async function listFreshOwnedHosts(
   ctx: DbCtx,
   input: { userId: Id<'users'>; now: number }
 ): Promise<Doc<'chatroom_fleetHosts'>[]> {
-  const freshHosts = await ctx.db
+  return await ctx.db
     .query('chatroom_fleetHosts')
-    .withIndex('by_lastSeenAt', (q) =>
-      q.gt('lastSeenAt', input.now - FLEET_HOST_PRESENCE_WINDOW_MS)
+    .withIndex('by_userId_lastSeenAt', (q) =>
+      q.eq('userId', input.userId).gt('lastSeenAt', input.now - FLEET_HOST_PRESENCE_WINDOW_MS)
     )
     .order('desc')
     .take(PRESENCE_SCAN_LIMIT);
-  return freshHosts.filter((host) => host.userId === input.userId);
 }
 
 /** The one presence rule. Callers must have authenticated the user first. */
