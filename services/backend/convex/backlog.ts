@@ -229,6 +229,19 @@ export const updateBacklogItem = mutation({
   },
 });
 
+/** Refuse any item that does not belong to the resolved room. */
+function assertItemsBelongToRoom(
+  items: readonly Doc<'chatroom_backlog'>[],
+  chatroomId: Id<'chatroom_rooms'>
+): void {
+  if (items.some((item) => item.chatroomId !== chatroomId)) {
+    throw new ConvexError({
+      code: 'BACKLOG_ITEM_WRONG_CHATROOM',
+      message: 'Backlog item does not belong to this chatroom',
+    });
+  }
+}
+
 /** Fetches items from the addressed room's backlog; every item must belong to that backlog. */
 async function getBacklogItemsForChatroom(
   ctx: QueryCtx,
@@ -238,16 +251,11 @@ async function getBacklogItemsForChatroom(
 ): Promise<Doc<'chatroom_backlog'>[]> {
   const resolved = await requireBacklogChatroom(ctx, sessionId, chatroomId);
   const items = await getBacklogItemsByIdsUseCase(ctx, itemIds);
-  if (items.some((item) => item.chatroomId !== resolved.chatroomId)) {
-    throw new ConvexError({
-      code: 'BACKLOG_ITEM_WRONG_CHATROOM',
-      message: 'Backlog item does not belong to this chatroom',
-    });
-  }
+  assertItemsBelongToRoom(items, resolved.chatroomId);
   return items;
 }
 
-/** Fetches multiple backlog items by their IDs. Returns only items the session has access to. */
+/** Fetches multiple backlog items by their IDs. Every item must belong to one authorized room. */
 export const getBacklogItemsByIds = query({
   args: {
     ...SessionIdArg,
@@ -262,7 +270,8 @@ export const getBacklogItemsByIds = query({
     const items = await getBacklogItemsByIdsUseCase(ctx, args.itemIds);
     const firstItem = items[0];
     if (firstItem) {
-      await requireBacklogChatroom(ctx, args.sessionId, firstItem.chatroomId);
+      const resolved = await requireBacklogChatroom(ctx, args.sessionId, firstItem.chatroomId);
+      assertItemsBelongToRoom(items, resolved.chatroomId);
     }
     return items;
   },
