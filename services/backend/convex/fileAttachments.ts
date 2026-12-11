@@ -64,10 +64,9 @@ export const beginUpload = mutation({
       args.chatroomId
     );
     const chatroom = await withActiveTeamStructure(ctx, authorizedChatroom);
-    const siteUrl = requireSiteUrl();
     // The site origin is the only other origin that may receive the upload
     // bearer. Derive it from the same value that builds `uploadUrl`.
-    const siteOrigin = new URL(siteUrl).origin;
+    const { siteUrl, siteOrigin } = requireSiteUrl();
 
     const { attachmentId, expiresAt } = await beginFileUpload(ctx, {
       chatroom,
@@ -394,8 +393,8 @@ async function bindStoredBlob(
   });
 }
 
-/** Returns the deployment's HTTP site URL or fails the mutation. */
-function requireSiteUrl(): string {
+/** Returns the deployment's HTTP site URL and origin, or fails the mutation. */
+function requireSiteUrl(): { siteUrl: string; siteOrigin: string } {
   const siteUrl = process.env.CONVEX_SITE_URL;
   if (!siteUrl) {
     throw new ConvexError({
@@ -403,7 +402,14 @@ function requireSiteUrl(): string {
       message: 'File uploads are not available in this deployment',
     });
   }
-  return siteUrl;
+  try {
+    return { siteUrl, siteOrigin: new URL(siteUrl).origin };
+  } catch {
+    throw new ConvexError({
+      code: 'FILE_UPLOADS_UNAVAILABLE',
+      message: 'File uploads are not available: the deployment site URL is invalid',
+    });
+  }
 }
 
 /** `Bearer <token>` → token, or null when absent/malformed. */

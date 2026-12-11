@@ -286,6 +286,21 @@ describe('beginUpload validation', () => {
     expect(rows).toHaveLength(0);
   });
 
+  test('fails closed when the site URL is not a valid URL', async () => {
+    const user = await setupUser('begin-invalid-site');
+    vi.stubEnv('CONVEX_SITE_URL', 'not a url');
+
+    await expectConvexErrorCode(beginUpload(user), 'FILE_UPLOADS_UNAVAILABLE');
+
+    const rows = await t.run(async (ctx) =>
+      ctx.db
+        .query('chatroom_fileAttachments')
+        .withIndex('by_owner_status_attachedAt', (q) => q.eq('ownerUserId', user.userId))
+        .collect()
+    );
+    expect(rows).toHaveLength(0);
+  });
+
   test('returns the deployment site origin for a custom domain', async () => {
     vi.stubEnv('CONVEX_SITE_URL', 'https://chatroom-cloud.convex.site');
     const user = await setupUser('begin-custom-domain');
