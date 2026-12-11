@@ -1,22 +1,27 @@
 /**
  * Utility functions for generating and validating login codes
+ *
+ * The code is a bearer credential: `auth.verifyLoginCode` consumes it and
+ * creates a browser session. It must therefore come from a cryptographic RNG,
+ * never `Math.random`.
  */
+
+/** 32 characters. An 8-character code carries 40 bits of entropy. */
+const LOGIN_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const LOGIN_CODE_LENGTH = 8;
 
 /**
- * Generates a random 8-character alphanumeric code (uppercase only)
- * Excludes ambiguous characters like 0, O, 1, I to avoid confusion
+ * Generates a cryptographically random 8-character alphanumeric code (uppercase
+ * only). Excludes ambiguous characters like 0, O, 1, I to avoid confusion.
  */
 export const generateLoginCode = (): string => {
-  // Characters used for code generation (excluding ambiguous ones)
-  const characters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  // 256 is a multiple of the 32-character alphabet, so the modulo is unbiased.
+  const bytes = new Uint8Array(LOGIN_CODE_LENGTH);
+  crypto.getRandomValues(bytes);
   let code = '';
-
-  // Generate 8 random characters
-  for (let i = 0; i < 8; i++) {
-    const randomIndex = Math.floor(Math.random() * characters.length);
-    code += characters.charAt(randomIndex);
+  for (let i = 0; i < LOGIN_CODE_LENGTH; i++) {
+    code += LOGIN_CODE_ALPHABET.charAt((bytes[i] ?? 0) % LOGIN_CODE_ALPHABET.length);
   }
-
   return code;
 };
 
