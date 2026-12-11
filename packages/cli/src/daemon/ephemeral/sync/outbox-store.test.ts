@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fleetDir, outboxDir, outboxPath } from '../paths.js';
-import { outboxEntrySchema } from './outbox-entry-schema.js';
+import { OUTBOX_VERSION, outboxEntrySchema } from './outbox-entry-schema.js';
 import {
   enqueueDelete,
   listOutboxEntries,
@@ -161,6 +161,31 @@ describe('backend delete outbox', () => {
       const failed = await readOutboxEntry('abc', home);
 
       expect(failed?.updatedAt).toBeGreaterThan(sent.updatedAt);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('keeps the version ahead when the clock moves backwards', async () => {
+    await mkdir(outboxDir(home), { recursive: true });
+    await writeFile(
+      outboxPath('abc', home),
+      JSON.stringify({
+        version: OUTBOX_VERSION,
+        machineId: 'abc',
+        convexUrl: URL,
+        kind: 'delete',
+        attempts: 0,
+        nextAttemptAt: 0,
+        updatedAt: 5_000,
+      })
+    );
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    try {
+      await enqueueDelete('abc', URL, home);
+      const reQueued = await readOutboxEntry('abc', home);
+
+      expect(reQueued?.updatedAt).toBe(5_001);
     } finally {
       clock.mockRestore();
     }
