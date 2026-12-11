@@ -161,6 +161,8 @@ for (const viewport of VIEWPORTS) {
       await page.getByTestId('run-confirm').click();
 
       await expect(page).toHaveURL(new RegExp(`id=${rooms.targetChatroomId}`));
+      // The destination is a first visit too: the checklist opens over the composer.
+      await dismissSetupChecklist(page);
       await expect(composerTextarea(page)).toBeFocused();
       await expect(composerTextarea(page)).toHaveValue('Keep this draft');
       await expect(page.getByLabel('View attached backlog item')).toHaveCount(1);
