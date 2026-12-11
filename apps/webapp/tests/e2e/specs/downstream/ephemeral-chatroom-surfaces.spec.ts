@@ -72,23 +72,16 @@ async function seedAllPhases(room: SeededRoom): Promise<void> {
   });
 }
 
-/** A seeded room can be past setup; dismiss the dialog only when it appears. */
-async function dismissSetupDialogIfShown(page: Page): Promise<void> {
-  const dialog = page
-    .getByRole('dialog')
-    .filter({ has: page.getByRole('heading', { name: 'Setup Workspace' }) });
-  const shown = await dialog
-    .waitFor({ state: 'visible', timeout: 3_000 })
-    .then(() => true)
-    .catch(() => false);
-  if (!shown) return;
-  await dialog.getByRole('button', { name: 'Close' }).click();
-  await expect(dialog).toHaveCount(0);
+/** The first visit auto-opens the setup checklist; close it so the page is interactive. */
+async function dismissSetupChecklist(page: Page): Promise<void> {
+  const close = page.getByRole('dialog').getByLabel('Close').first();
+  await close.waitFor({ state: 'visible', timeout: 15_000 }).catch(() => undefined);
+  if (await close.isVisible()) await close.click();
 }
 
 async function openParent(page: Page, parentChatroomId: string): Promise<void> {
   await page.goto(`/app/chatroom?id=${parentChatroomId}`);
-  await dismissSetupDialogIfShown(page);
+  await dismissSetupChecklist(page);
 }
 
 function paletteModifier(): string {
@@ -227,6 +220,7 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     expect(readyChatroomId).toBeTruthy();
     await childRow(page, 'ready').getByRole('button', { name: CHILD_NAMES.ready }).click();
     await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${readyChatroomId}`));
+    await dismissSetupChecklist(page);
 
     // From an ephemeral chatroom the palette offers no ephemeral row.
     await openPalette(page);
@@ -282,7 +276,10 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     }
 
     await page.keyboard.press(`${paletteModifier()}+K`);
-    await expect(page.getByPlaceholder('Search chatrooms...')).toBeVisible({ timeout: 15_000 });
+    // Scope to the switcher dialog; the sidebar has the same placeholder.
+    await expect(page.getByRole('dialog').getByPlaceholder('Search chatrooms...')).toBeVisible({
+      timeout: 15_000,
+    });
     for (const name of Object.values(CHILD_NAMES)) {
       await expect(page.getByText(name, { exact: true })).toHaveCount(0);
     }
