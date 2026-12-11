@@ -65,6 +65,54 @@ describe('useDaemonLogs', () => {
     expect(result.current.error).toBeNull();
   });
 
+  it('reports loading again while a changed filter loads and hides the old lines', async () => {
+    socket.fetchLogHistory.mockResolvedValueOnce(historyOk(['one']));
+    const second = deferred<LogsHistoryAck>();
+    socket.fetchLogHistory.mockReturnValueOnce(second.promise);
+    const { result, rerender } = renderHook(
+      ({ filters }: { filters: LogFilters }) => useDaemonLogs(filters),
+      { initialProps: { filters: { chatroomId: 'room-a', timeRange: '1h' } } }
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    rerender({ filters: { chatroomId: 'room-a', timeRange: '1h', role: 'prime' } });
+
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.lines).toEqual([]);
+
+    await act(async () => {
+      second.resolve(historyOk(['two']));
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.lines.map((entry) => entry.message)).toEqual(['two']);
+  });
+
+  it('reports the error for the failed filters and clears it for a new filter', async () => {
+    socket.fetchLogHistory.mockResolvedValue({
+      ok: false,
+      error: { code: 'internal_error', message: 'boom' },
+    });
+    const { result, rerender } = renderHook(
+      ({ filters }: { filters: LogFilters }) => useDaemonLogs(filters),
+      { initialProps: { filters: { chatroomId: 'room-a', timeRange: '1h' } } }
+    );
+    await waitFor(() => expect(result.current.error).toBe('boom'));
+    expect(result.current.isLoading).toBe(false);
+
+    const second = deferred<LogsHistoryAck>();
+    socket.fetchLogHistory.mockReset().mockReturnValue(second.promise);
+    rerender({ filters: { chatroomId: 'room-a', timeRange: '1h', role: 'prime' } });
+
+    expect(result.current.error).toBeNull();
+    expect(result.current.isLoading).toBe(true);
+
+    await act(async () => {
+      second.resolve(historyOk(['two']));
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.error).toBeNull();
+  });
+
   it('loads once per real filter change', async () => {
     socket.fetchLogHistory.mockResolvedValue(historyOk(['one']));
     const { result, rerender } = renderHook(
@@ -84,5 +132,13 @@ describe('useDaemonLogs', () => {
       expect.objectContaining({ chatroomId: 'room-a', role: 'prime' })
     );
     expect(result.current.isLoading).toBe(false);
+  });
+
+  it('does not load when no chatroom is selected', () => {
+    const { result } = renderHook(() => useDaemonLogs({ timeRange: '1h' }));
+
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.lines).toEqual([]);
+    expect(socket.fetchLogHistory).not.toHaveBeenCalled();
   });
 });
