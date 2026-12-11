@@ -61,10 +61,13 @@ allowBuilds:
   '@sentry/cli': true
   bun: true
   core-js: false
+  # dockerode optional SSH transport; the fleet uses a local unix socket only.
+  cpu-features: false
   esbuild: true
   koffi: false
   protobufjs: false
   sharp: true
   sqlite3: true
+  ssh2: false
   tesseract.js: true
   unrs-resolver: true

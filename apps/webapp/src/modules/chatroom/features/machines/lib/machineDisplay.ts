@@ -1,4 +1,8 @@
-import { getMachineDisplayName, type UserMachine } from '../../../types/machine';
+import {
+  getMachineDisplayName,
+  type MachineFleetState,
+  type UserMachine,
+} from '../../../types/machine';
 
 /** 'darwin' → 'macOS', 'linux' → 'Linux', 'win32' → 'Windows'; anything else is shown raw. */
 export function formatOs(os: string): string {
@@ -55,6 +59,16 @@ export function formatRegisteredDate(registeredAt: number): string {
     day: 'numeric',
     year: 'numeric',
   });
+}
+
+/** 'running' → 'Running', 'stopped' → 'Stopped'. */
+export function formatFleetState(state: MachineFleetState): string {
+  return state === 'running' ? 'Running' : 'Stopped';
+}
+
+/** 'Synced just now' / 'Synced 5 minutes ago' / 'Synced 3 days ago'. */
+export function formatSyncLine(syncedAt: number, now: number): string {
+  return `Synced ${formatLastSeen(syncedAt, now)}`;
 }
 
 function countLabel(count: number, unit: string, capped: boolean): string {

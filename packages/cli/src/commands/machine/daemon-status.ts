@@ -5,6 +5,7 @@
  */
 
 import { isDaemonRunning, getPidFilePath } from './pid.js';
+import { MACHINE_DAEMON_START_COMMAND } from '../../utils/cli-command-formatting.js';
 
 /**
  * Check and display daemon status
@@ -19,6 +20,6 @@ export async function daemonStatus(): Promise<void> {
   } else {
     console.log(`⚪ Daemon is not running`);
     console.log(`\nTo start the daemon:`);
-    console.log(`   chatroom machine daemon start`);
+    console.log(`   ${MACHINE_DAEMON_START_COMMAND}`);
   }
 }

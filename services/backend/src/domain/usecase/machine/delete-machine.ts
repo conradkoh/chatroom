@@ -19,13 +19,17 @@
 
 import { ConvexError } from 'convex/values';
 
+import { latestMachineDeletion } from './latest-deletion';
 import { deleteMachineAvailableModels } from './machine-available-models';
+import { revokeMachineCredentials } from './machine-credential';
+import { deleteMachineProjectionRows } from './machine-projections';
 import { purgeMachineBatch } from './machine-scoped-tables';
 import { getMachineUsage, type MachineUsage } from './machine-usage';
 import { BACKEND_ERROR_CODES } from '../../../../config/errorCodes';
 import { internal } from '../../../../convex/_generated/api';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
+import { deleteStartRequestsForMachine } from '../ephemeral-start/sweep';
 
 export interface StartMachineDeletionInput {
   machineId: string;
@@ -34,7 +38,11 @@ export interface StartMachineDeletionInput {
   userId: Id<'users'>;
   /** Work done in the calling transaction: MACHINE_PURGE_BUDGET for users, 0 for system. */
   inlineBudget: number;
-  /** Users may only delete offline machines; the 90-day cleanup runs with false. */
+  /**
+   * `true` refuses a machine whose status reads online. The user-facing delete
+   * uses `true`; the 90-day cleanup and the host ephemeral delete (the host has
+   * already stopped the container) use `false`.
+   */
   requireOffline: boolean;
 }
 
@@ -46,15 +54,6 @@ export type StartMachineDeletionResult =
       affectedChatroomCount: number;
     }
   | { status: 'already_deleted' };
-
-/** Latest tombstone for a machine, if any. */
-async function latestDeletion(ctx: MutationCtx, machineId: string) {
-  return ctx.db
-    .query('chatroom_machineDeletions')
-    .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
-    .order('desc')
-    .first();
-}
 
 /** Result of the guard phase: either a deletable target or the idempotent repeat. */
 type DeletionTarget =
@@ -112,7 +111,7 @@ async function resolveDeletionTarget(
     .first();
 
   if (!machine) {
-    const deletion = await latestDeletion(ctx, input.machineId);
+    const deletion = await latestMachineDeletion(ctx, input.machineId);
     if (deletion && deletion.userId === input.userId) {
       return { status: 'already_deleted' };
     }
@@ -135,7 +134,8 @@ async function resolveDeletionTarget(
 /**
  * Tombstone-first: deleting the machine row revokes every daemon mutation. The
  * status/liveness/capability projections are removed alongside it so a stale
- * "online" row cannot resurrect the machine in the UI.
+ * "online" row cannot resurrect the machine in the UI. Every machine credential is
+ * revoked in the same transaction, so a delete never leaves a working token.
  */
 async function revokeMachineAuthority(
   ctx: MutationCtx,
@@ -143,18 +143,11 @@ async function revokeMachineAuthority(
   machineId: string
 ): Promise<void> {
   await ctx.db.delete('chatroom_machines', machineRowId);
-  for (const table of [
-    'chatroom_machineStatus',
-    'chatroom_machineLiveness',
-    'chatroom_machineCapabilities',
-  ] as const) {
-    const row = await ctx.db
-      .query(table)
-      .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
-      .first();
-    if (row) await ctx.db.delete(table, row._id);
-  }
+  await deleteMachineProjectionRows(ctx, machineId);
   await deleteMachineAvailableModels(ctx, machineId);
+  await revokeMachineCredentials(ctx, machineId, 'machine-deleted');
+  // A deleted machine leaves no start history that points at a missing machine.
+  await deleteStartRequestsForMachine(ctx, machineId);
 }
 
 /** Persist batch counters and optionally close the tombstone. */
@@ -247,7 +240,7 @@ export async function runMachinePurgeBatch(
   ctx: MutationCtx,
   machineId: string
 ): Promise<{ done: boolean }> {
-  const deletion = await latestDeletion(ctx, machineId);
+  const deletion = await latestMachineDeletion(ctx, machineId);
   if (!deletion || deletion.status !== 'purging') return { done: true };
 
   const batch = await purgeMachineBatch(ctx, { machineId, userId: deletion.userId });

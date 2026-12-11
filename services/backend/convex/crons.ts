@@ -39,6 +39,9 @@ crons.interval(
   internal.machineCommandCleanup.cleanupExpiredMachineCommands
 );
 
+// Ephemeral start requests — deadlines, lease requeue, retention and presence (every minute)
+crons.interval('sweep ephemeral start requests', { minutes: 1 }, internal.ephemeralStarts.sweep);
+
 // Machine status — transition online→offline when heartbeat expires (every 60s)
 crons.interval(
   'transition offline machines',

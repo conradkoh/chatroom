@@ -135,3 +135,201 @@ test('seedPromptRecord rejects a message from another room', async () => {
     })
   ).rejects.toMatchObject({ data: { code: 'ACCESS_DENIED' } });
 });
+
+test('seedEphemeralMachine throws FORBIDDEN when env disabled', async () => {
+  const { sessionId } = await createTestSession(
+    `e2e-ephemeral-forbidden-${Math.random().toString(36).slice(2)}`
+  );
+
+  await expect(
+    t.mutation(api.e2e.seedEphemeralMachine, {
+      sessionId,
+      machineId: 'e2e-ephemeral-forbidden',
+      fleetImage: 'chatroom-ephemeral:1.166.0',
+      fleetCreatedAt: Date.now(),
+    })
+  ).rejects.toMatchObject({ data: { code: 'FORBIDDEN' } });
+
+  const row = await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_machines')
+      .withIndex('by_machineId', (q) => q.eq('machineId', 'e2e-ephemeral-forbidden'))
+      .first()
+  );
+  expect(row).toBeNull();
+});
+
+test('seedEphemeralMachine writes the online and offline legs', async () => {
+  vi.stubEnv('E2E_SEEDING_ENABLED', 'true');
+  const { sessionId } = await createTestSession(
+    `e2e-ephemeral-${Math.random().toString(36).slice(2)}`
+  );
+  const userId = await t.run(async (ctx) => {
+    const session = await ctx.db
+      .query('sessions')
+      .withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId))
+      .first();
+    if (!session?.userId) throw new Error('session has no user');
+    return session.userId;
+  });
+  const fleetCreatedAt = Date.now() - 60_000;
+
+  await t.mutation(api.e2e.seedEphemeralMachine, {
+    sessionId,
+    machineId: 'e2e-ephemeral-online',
+    fleetImage: 'chatroom-ephemeral:1.166.0',
+    fleetCreatedAt,
+    online: true,
+  });
+
+  const online = await t.run(async (ctx) => {
+    const row = await ctx.db
+      .query('chatroom_machines')
+      .withIndex('by_machineId', (q) => q.eq('machineId', 'e2e-ephemeral-online'))
+      .first();
+    const status = await ctx.db
+      .query('chatroom_machineStatus')
+      .withIndex('by_machineId', (q) => q.eq('machineId', 'e2e-ephemeral-online'))
+      .first();
+    return { row, status };
+  });
+  expect(online.row).toMatchObject({
+    userId,
+    type: 'ephemeral',
+    fleetImage: 'chatroom-ephemeral:1.166.0',
+    fleetCreatedAt,
+  });
+  expect(online.status?.status).toBe('online');
+
+  const lastSeenAt = Date.now() - 5 * 60_000;
+  await t.mutation(api.e2e.seedEphemeralMachine, {
+    sessionId,
+    machineId: 'e2e-ephemeral-offline',
+    fleetImage: 'chatroom-ephemeral:1.166.0',
+    fleetCreatedAt,
+    online: false,
+    lastSeenAt,
+  });
+
+  const offline = await t.run(async (ctx) => {
+    const status = await ctx.db
+      .query('chatroom_machineStatus')
+      .withIndex('by_machineId', (q) => q.eq('machineId', 'e2e-ephemeral-offline'))
+      .first();
+    const liveness = await ctx.db
+      .query('chatroom_machineLiveness')
+      .withIndex('by_machineId', (q) => q.eq('machineId', 'e2e-ephemeral-offline'))
+      .first();
+    return { status, liveness };
+  });
+  expect(offline.status).toBeNull();
+  expect(offline.liveness?.lastSeenAt).toBe(lastSeenAt);
+});
+
+test('seedEphemeralChatroomSurfaces throws FORBIDDEN when env disabled', async () => {
+  const { sessionId } = await createTestSession(
+    `e2e-seed-ephemeral-forbidden-${Math.random().toString(36).slice(2)}`
+  );
+  const parentChatroomId = await createDuoTeamChatroom(sessionId);
+
+  await expect(
+    t.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+      sessionId,
+      parentChatroomId,
+      eligibility: 'eligible',
+    })
+  ).rejects.toMatchObject({ data: { code: 'FORBIDDEN' } });
+});
+
+test('seedEphemeralChatroomSurfaces seeds one eligibility answer per scenario', async () => {
+  vi.stubEnv('E2E_SEEDING_ENABLED', 'true');
+  const { sessionId } = await createTestSession(
+    `e2e-seed-ephemeral-eligibility-${Math.random().toString(36).slice(2)}`
+  );
+  const parentChatroomId = await createDuoTeamChatroom(sessionId);
+
+  const scenarios = [
+    { scenario: 'workspace-missing', reason: 'workspace-missing' },
+    { scenario: 'host-offline', reason: 'host-offline' },
+    { scenario: 'host-unbound', reason: 'host-unbound' },
+    { scenario: 'docker-unknown', reason: 'docker-unknown' },
+    { scenario: 'docker-unavailable', reason: 'docker-unavailable' },
+    { scenario: 'eligible', reason: undefined },
+  ] as const;
+
+  for (const entry of scenarios) {
+    await t.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+      sessionId,
+      parentChatroomId,
+      eligibility: entry.scenario,
+    });
+    const eligibility = await t.query(api.chatrooms.getEphemeralEligibility, {
+      sessionId,
+      parentChatroomId,
+    });
+    if (entry.reason === undefined) {
+      expect(eligibility).toMatchObject({ eligible: true });
+    } else {
+      expect(eligibility).toMatchObject({ eligible: false, reason: entry.reason });
+    }
+  }
+});
+
+test('seedEphemeralChatroomSurfaces seeds all six child phases', async () => {
+  vi.stubEnv('E2E_SEEDING_ENABLED', 'true');
+  const { sessionId } = await createTestSession(
+    `e2e-seed-ephemeral-children-${Math.random().toString(36).slice(2)}`
+  );
+  const parentChatroomId = await createDuoTeamChatroom(sessionId);
+
+  const phases = ['preparing', 'starting', 'ready', 'failed', 'deleting', 'delete-failed'] as const;
+  const result = await t.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+    sessionId,
+    parentChatroomId,
+    children: phases.map((phase) => ({
+      phase,
+      name: `Child ${phase}`,
+      ...(phase === 'failed'
+        ? { errorCategory: 'docker-unavailable' as const, failedStep: 'prepare-image' as const }
+        : {}),
+      ...(phase === 'delete-failed' ? { deleteError: 'host-offline' } : {}),
+    })),
+  });
+  expect(result.childChatroomIds).toHaveLength(phases.length);
+
+  const children = await t.query(api.chatrooms.listEphemeralChildren, {
+    sessionId,
+    parentChatroomId,
+  });
+  expect(children.map((child) => child.phase).sort()).toEqual([...phases].sort());
+  const failed = children.find((child) => child.phase === 'failed');
+  expect(failed).toMatchObject({
+    errorCategory: 'docker-unavailable',
+    failedStep: 'prepare-image',
+  });
+  const deleteFailed = children.find((child) => child.phase === 'delete-failed');
+  expect(deleteFailed?.deleteError).toBe('host-offline');
+});
+
+test('seedEphemeralChatroomSurfaces rejects an ephemeral parent', async () => {
+  vi.stubEnv('E2E_SEEDING_ENABLED', 'true');
+  const { sessionId } = await createTestSession(
+    `e2e-seed-ephemeral-parent-${Math.random().toString(36).slice(2)}`
+  );
+  const parentChatroomId = await createDuoTeamChatroom(sessionId);
+  const seeded = await t.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+    sessionId,
+    parentChatroomId,
+    children: [{ phase: 'preparing' }],
+  });
+  const ephemeralParentId = seeded.childChatroomIds[0];
+  if (ephemeralParentId === undefined) throw new Error('missing seeded child');
+
+  await expect(
+    t.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+      sessionId,
+      parentChatroomId: ephemeralParentId,
+      children: [{ phase: 'preparing' }],
+    })
+  ).rejects.toMatchObject({ data: { code: 'INVALID_STATE' } });
+});

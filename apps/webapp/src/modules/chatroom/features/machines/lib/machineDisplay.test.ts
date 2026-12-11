@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  formatFleetState,
   formatLastSeen,
   formatOs,
   formatRegisteredDate,
+  formatSyncLine,
   formatUsageSummary,
   sortMachinesByDisplayName,
 } from './machineDisplay';
@@ -78,6 +80,23 @@ describe('formatUsageSummary', () => {
     expect(
       formatUsageSummary({ activeWorkspaceCount: 500, activeChatroomCount: 120, capped: true })
     ).toBe('500+ workspaces · 120+ chatrooms');
+  });
+});
+
+describe('formatFleetState', () => {
+  it('maps the two fleet states to their card labels', () => {
+    expect(formatFleetState('running')).toBe('Running');
+    expect(formatFleetState('stopped')).toBe('Stopped');
+  });
+});
+
+describe('formatSyncLine', () => {
+  const NOW = Date.UTC(2026, 10, 3, 12);
+
+  it('prefixes the relative time with "Synced"', () => {
+    expect(formatSyncLine(NOW - 30_000, NOW)).toBe('Synced just now');
+    expect(formatSyncLine(NOW - 5 * 60_000, NOW)).toBe('Synced 5 minutes ago');
+    expect(formatSyncLine(NOW - 3 * 3600_000, NOW)).toBe('Synced 3 hours ago');
   });
 });
 

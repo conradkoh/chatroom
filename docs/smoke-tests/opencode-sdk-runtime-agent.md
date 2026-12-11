@@ -23,7 +23,7 @@ Verify a fresh planner spawn against a real `opencode serve` reaches `session.id
 
    ```bash
    pnpm --filter chatroom-cli build
-   chatroom machine start --harness opencode-sdk
+   chatroom machine daemon start
    ```
 
 2. Trigger a planner spawn (send a planner-targeted message in a fresh chatroom):

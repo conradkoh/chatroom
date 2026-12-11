@@ -82,6 +82,8 @@
  *   rows have not been writing seq since commit 0174d57d.
  */
 
+import { v } from 'convex/values';
+
 import { internalMutation } from './_generated/server';
 
 // ─── cleanup ──────────────────────────────────────────────────────────────────
@@ -90,5 +92,23 @@ import { internalMutation } from './_generated/server';
 export const cleanup: any = internalMutation({
   handler: async () => {
     // no-op — see step-by-step workflow above when you need to run a migration.
+  },
+});
+
+// ─── proof helpers ────────────────────────────────────────────────────────────
+
+/**
+ * Delete one chatroom row without touching its children.
+ *
+ * Development only. The product has no chatroom delete yet, so this helper
+ * simulates a lost parent for the ephemeral-chatroom proof: the children keep
+ * their rows and must report `missingParent`. It is never callable from the web
+ * or a daemon.
+ */
+export const deleteChatroomRowForProof = internalMutation({
+  args: { chatroomId: v.id('chatroom_rooms') },
+  handler: async (ctx, args) => {
+    await ctx.db.delete('chatroom_rooms', args.chatroomId);
+    return { deleted: true };
   },
 });

@@ -1,0 +1,264 @@
+/**
+ * Create and retry an ephemeral chatroom.
+ *
+ * Create is one transaction: the chatroom row, its setup facts and the slice 4
+ * start request either all commit or none. The call returns the chatroom id and
+ * the request id at once; readiness takes minutes and is watched through the
+ * request.
+ *
+ * A repeat call with the same `(user, idempotencyKey)` returns the stored ids.
+ * A retry reuses the same chatroom and setup row and replaces the request.
+ */
+
+import { ConvexError } from 'convex/values';
+
+import { getEphemeralEligibility, getEphemeralSetup } from './ephemeral-eligibility';
+import { BACKEND_ERROR_CODES } from '../../../../config/errorCodes';
+import type { Doc, Id } from '../../../../convex/_generated/dataModel';
+import type { MutationCtx } from '../../../../convex/_generated/server';
+import {
+  defaultEphemeralName,
+  deriveEphemeralPhase,
+  isMainChatroom,
+} from '../../entities/chatroom';
+import {
+  EPHEMERAL_START_MAX_IDEMPOTENCY_KEY_LENGTH,
+  isValidIdempotencyKey,
+} from '../../entities/ephemeral-start';
+import { requestEphemeralStart } from '../ephemeral-start/request';
+
+type SetupRow = Doc<'chatroom_ephemeralSetups'>;
+
+export interface CreateEphemeralChatroomInput {
+  userId: Id<'users'>;
+  parentChatroomId: Id<'chatroom_rooms'>;
+  idempotencyKey: string;
+  now: number;
+}
+
+export interface CreateEphemeralChatroomResult {
+  chatroomId: Id<'chatroom_rooms'>;
+  startRequestId: Id<'chatroom_ephemeralStartRequests'>;
+}
+
+function validationError(
+  message: string,
+  fields: string[]
+): ConvexError<{
+  code: string;
+  message: string;
+  fields: string[];
+}> {
+  return new ConvexError({ code: BACKEND_ERROR_CODES.VALIDATION_ERROR, message, fields });
+}
+
+function conflict(message: string): ConvexError<{ code: string; message: string }> {
+  return new ConvexError({ code: BACKEND_ERROR_CODES.CONFLICT, message });
+}
+
+function accessDenied(): ConvexError<{ code: string; message: string }> {
+  return new ConvexError({
+    code: BACKEND_ERROR_CODES.ACCESS_DENIED,
+    message: 'Access denied: You do not own this chatroom',
+  });
+}
+
+/** Load a chatroom the caller owns and reject another owner's row. */
+async function requireOwnedChatroom(
+  ctx: MutationCtx,
+  userId: Id<'users'>,
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<Doc<'chatroom_rooms'>> {
+  const chatroom = await ctx.db.get('chatroom_rooms', chatroomId);
+  if (chatroom !== null && chatroom.ownerId !== userId) throw accessDenied();
+  if (chatroom === null) {
+    throw new ConvexError({
+      code: BACKEND_ERROR_CODES.CHATROOM_NOT_FOUND,
+      message: 'Chatroom not found',
+    });
+  }
+  return chatroom;
+}
+
+/** A deterministic, unique request key for one create or retry attempt. */
+function requestKeyFor(chatroomId: Id<'chatroom_rooms'>, now: number): string {
+  return `ephemeral-chatroom:${chatroomId}:${now}`;
+}
+
+/**
+ * Accept one ephemeral chatroom create. The same `(userId, idempotencyKey)`
+ * returns the existing row and request and inserts nothing.
+ */
+// fallow-ignore-next-line complexity
+export async function createEphemeralChatroom(
+  ctx: MutationCtx,
+  input: CreateEphemeralChatroomInput
+): Promise<CreateEphemeralChatroomResult> {
+  const idempotencyKey = input.idempotencyKey.trim();
+  if (!isValidIdempotencyKey(idempotencyKey)) {
+    throw validationError(
+      `idempotencyKey must be between 1 and ${EPHEMERAL_START_MAX_IDEMPOTENCY_KEY_LENGTH} characters`,
+      ['idempotencyKey']
+    );
+  }
+
+  const existing = await ctx.db
+    .query('chatroom_ephemeralSetups')
+    .withIndex('by_userId_idempotencyKey', (q) =>
+      q.eq('userId', input.userId).eq('idempotencyKey', idempotencyKey)
+    )
+    .first();
+  if (existing !== null) {
+    const chatroom = await ctx.db.get('chatroom_rooms', existing.chatroomId);
+    if (existing.startRequestId !== undefined && chatroom !== null) {
+      return { chatroomId: existing.chatroomId, startRequestId: existing.startRequestId };
+    }
+    // A half-written row cannot exist inside one transaction. Treat a row whose
+    // chatroom vanished as removable, and never create a second child silently.
+    if (chatroom === null) {
+      await ctx.db.delete('chatroom_ephemeralSetups', existing._id);
+    } else {
+      throw conflict('The ephemeral chatroom setup is incomplete. Delete it, then try again.');
+    }
+  }
+
+  const parent = await requireOwnedChatroom(ctx, input.userId, input.parentChatroomId);
+  if (!isMainChatroom(parent)) {
+    throw validationError('An ephemeral chatroom cannot be a parent', ['parentChatroomId']);
+  }
+
+  const eligibility = await getEphemeralEligibility(ctx, {
+    userId: input.userId,
+    parentChatroomId: parent._id,
+    now: input.now,
+  });
+  if (!eligibility.eligible) {
+    throw conflict(`The ephemeral chatroom cannot start: ${eligibility.reason ?? 'unavailable'}`);
+  }
+  if (
+    eligibility.targetHostId === undefined ||
+    eligibility.sourceMachineId === undefined ||
+    eligibility.sourceWorkingDir === undefined
+  ) {
+    throw conflict('The ephemeral chatroom cannot start: the workspace host is not bound');
+  }
+
+  const chatroomId = await ctx.db.insert('chatroom_rooms', {
+    status: 'active',
+    ownerId: input.userId,
+    type: 'ephemeral',
+    parentChatroomId: parent._id,
+    name: defaultEphemeralName(parent.name, input.now),
+  });
+
+  const setupId = await ctx.db.insert('chatroom_ephemeralSetups', {
+    chatroomId,
+    parentChatroomId: parent._id,
+    userId: input.userId,
+    idempotencyKey,
+    sourceMachineId: eligibility.sourceMachineId,
+    sourceWorkingDir: eligibility.sourceWorkingDir,
+    createdAt: input.now,
+    updatedAt: input.now,
+  });
+
+  const request = await requestEphemeralStart(ctx, {
+    userId: input.userId,
+    idempotencyKey: requestKeyFor(chatroomId, input.now),
+    targetHostId: eligibility.targetHostId,
+    now: input.now,
+  });
+
+  await ctx.db.patch('chatroom_ephemeralSetups', setupId, {
+    startRequestId: request.requestId,
+    updatedAt: input.now,
+  });
+
+  return { chatroomId, startRequestId: request.requestId };
+}
+
+/** Resolve a setup row and require the caller owns its ephemeral chatroom. */
+export async function requireOwnedEphemeralSetup(
+  ctx: MutationCtx,
+  userId: Id<'users'>,
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<{ chatroom: Doc<'chatroom_rooms'>; setup: SetupRow }> {
+  const chatroom = await requireOwnedChatroom(ctx, userId, chatroomId);
+  if (chatroom.type !== 'ephemeral') {
+    throw validationError('The chatroom is not ephemeral', ['chatroomId']);
+  }
+  const setup = await getEphemeralSetup(ctx, chatroomId);
+  if (setup === null) {
+    throw new ConvexError({
+      code: BACKEND_ERROR_CODES.CONFLICT,
+      message: 'The ephemeral chatroom has no setup record',
+    });
+  }
+  return { chatroom, setup };
+}
+
+/**
+ * Start one new setup for the same chatroom. Only a failed phase retries; any
+ * other phase returns the current request id and creates nothing.
+ */
+// fallow-ignore-next-line complexity
+export async function retryEphemeralChatroom(
+  ctx: MutationCtx,
+  input: { userId: Id<'users'>; chatroomId: Id<'chatroom_rooms'>; now: number }
+): Promise<{ startRequestId: Id<'chatroom_ephemeralStartRequests'> }> {
+  const { setup } = await requireOwnedEphemeralSetup(ctx, input.userId, input.chatroomId);
+  if (setup.deleteState !== undefined) {
+    throw conflict('The ephemeral chatroom is being deleted');
+  }
+
+  const current =
+    setup.startRequestId === undefined
+      ? null
+      : await ctx.db.get('chatroom_ephemeralStartRequests', setup.startRequestId);
+  const phase = deriveEphemeralPhase({
+    requestStatus: current?.status,
+    copyCompletedAt: setup.copyCompletedAt,
+    machineId: setup.machineId,
+    deleteState: setup.deleteState,
+  });
+  if (current !== null && phase !== 'failed') {
+    return { startRequestId: current._id };
+  }
+  // A legacy setup can lose its request to the old retention rule. When a machine
+  // was recorded, refuse the retry instead of starting a second one.
+  if (setup.machineId !== undefined && phase !== 'failed') {
+    throw conflict('The ephemeral chatroom already has a machine; delete it before retrying');
+  }
+
+  const eligibility = await getEphemeralEligibility(ctx, {
+    userId: input.userId,
+    parentChatroomId: setup.parentChatroomId,
+    now: input.now,
+  });
+  if (
+    !eligibility.eligible ||
+    eligibility.targetHostId === undefined ||
+    eligibility.sourceMachineId === undefined ||
+    eligibility.sourceWorkingDir === undefined
+  ) {
+    throw conflict(`The ephemeral chatroom cannot restart: ${eligibility.reason ?? 'unavailable'}`);
+  }
+
+  const request = await requestEphemeralStart(ctx, {
+    userId: input.userId,
+    idempotencyKey: requestKeyFor(input.chatroomId, input.now),
+    targetHostId: eligibility.targetHostId,
+    now: input.now,
+  });
+
+  await ctx.db.patch('chatroom_ephemeralSetups', setup._id, {
+    startRequestId: request.requestId,
+    sourceMachineId: eligibility.sourceMachineId,
+    sourceWorkingDir: eligibility.sourceWorkingDir,
+    copyCompletedAt: undefined,
+    machineId: undefined,
+    updatedAt: input.now,
+  });
+
+  return { startRequestId: request.requestId };
+}

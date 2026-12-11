@@ -69,6 +69,8 @@ export const MACHINE_SCOPED_EXEMPTIONS: Record<string, string> = {
   chatroom_workspaces:
     'Soft-detached by detachActiveWorkspaces; rows kept with removedAt (same as workspaces.removeWorkspace).',
   chatroom_participants: 'Chatroom-owned optional reference; chatrooms are preserved.',
+  chatroom_ephemeralSetups:
+    'Chatroom-owned setup facts; deleted with the chatroom by the host-pulled delete, not by a machine purge.',
   chatroom_commandRunTailsV2:
     'No machine index; deleted through the chatroom_commandRunsV2 deleteRow (per run).',
 };
@@ -200,6 +202,7 @@ export const MACHINE_SCOPED_TABLES: readonly MachineScopedTable[] = [
   byMachine('chatroom_machineStatus', 'by_machineId'),
   byMachine('chatroom_machineLiveness', 'by_machineId'),
   byMachine('chatroom_machineCapabilities', 'by_machineId'),
+  byMachine('chatroom_machineCredentials', 'by_machineId'),
   byMachine('chatroom_machineAvailableModels', 'by_machineId'),
   byMachine('chatroom_machineHarnessModels', 'by_machine_harness'),
   byMachine('chatroom_machineModelFilters', 'by_machine_harness'),
@@ -225,6 +228,7 @@ export const MACHINE_SCOPED_TABLES: readonly MachineScopedTable[] = [
   // Request tables (their by_machineId indexes exist only for this purge).
   byMachine('chatroom_folderPickerRequests', 'by_machineId'),
   byMachine('chatroom_gitCloneRequests', 'by_machineId'),
+  byMachine('chatroom_ephemeralStartRequests', 'by_machineId'),
   byMachine('chatroom_folderBrowseSessions', 'by_machine_state'),
   // Listings can approach 1 MiB (500 names + overhead), so they cost 30 like other large rows.
   byMachine('chatroom_folderBrowseListings', 'by_machineId', 30),

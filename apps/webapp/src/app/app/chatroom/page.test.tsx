@@ -1,4 +1,7 @@
-import { render, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { api } from '@workspace/backend/convex/_generated/api';
+import type { Id } from '@workspace/backend/convex/_generated/dataModel';
+import type { FunctionReturnType } from 'convex/server';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -8,15 +11,28 @@ import type * as ChatroomModule from '@/modules/chatroom';
 import { ChatroomWorkspaceProvider } from '@/modules/chatroom/context/ChatroomWorkspaceContext';
 
 const mockUseSessionQuery = vi.fn();
-const CHATROOM_ID = 'n576raxak4gfqyr503d22dmf718a9p4w';
+const mockObserveChatroom = vi.fn();
+const mockPush = vi.fn();
+const CHATROOM_ID = 'n576raxak4gfqyr503d22dmf718a9p4w' as Id<'chatroom_rooms'>;
+const MESSAGE_ID = 'k17chatroommessageidfromanothertable';
+
+type ResolveResult = FunctionReturnType<typeof api.chatrooms.resolveId>;
+
+let mockSearchParams = new URLSearchParams(`id=${CHATROOM_ID}`);
+let mockResolveResult: ResolveResult | undefined = {
+  status: 'valid',
+  chatroomId: CHATROOM_ID,
+};
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(`id=${CHATROOM_ID}`),
+  useRouter: () => ({ push: mockPush }),
+  useSearchParams: () => mockSearchParams,
 }));
 
 vi.mock('@/modules/chatroom/hooks/useObserveChatroom', () => ({
-  useObserveChatroom: () => undefined,
+  useObserveChatroom: (chatroomId: string | null | undefined) => {
+    mockObserveChatroom(chatroomId);
+  },
 }));
 
 vi.mock('@/modules/chatroom/context/CommandDialogContext', () => ({
@@ -35,6 +51,9 @@ vi.mock('convex-helpers/react/sessions', () => ({
   useSessionMutation: () => vi.fn().mockResolvedValue(undefined),
   useSessionQuery: (query: unknown, args: unknown) => {
     mockUseSessionQuery(query, args);
+    if (query === 'chatrooms:resolveId') {
+      return mockResolveResult;
+    }
     if (query === 'workspaces:getPrimaryWorkspaceForChatroom') {
       return {
         _id: 'r1',
@@ -149,6 +168,7 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
   api: {
     chatrooms: {
       getTeamStructureForChatroom: 'chatrooms:getTeamStructureForChatroom',
+      resolveId: 'chatrooms:resolveId',
     },
     agents: {
       requestStop: 'agents:requestStop',
@@ -295,16 +315,18 @@ vi.mock('@/modules/chatroom', async (importOriginal) => {
   return {
     ...actual,
     ChatroomDashboard: ({ chatroomId }: { chatroomId: string }) => (
-      <ChatroomWorkspaceProvider chatroomId={chatroomId as never}>
-        <AgentSettingsModal
-          isOpen
-          onClose={() => undefined}
-          chatroomId={chatroomId}
-          currentTeamId="duo"
-          currentTeamRoles={['planner']}
-          initialTab="agents"
-        />
-      </ChatroomWorkspaceProvider>
+      <div data-testid="chatroom-dashboard">
+        <ChatroomWorkspaceProvider chatroomId={chatroomId as never}>
+          <AgentSettingsModal
+            isOpen
+            onClose={() => undefined}
+            chatroomId={chatroomId}
+            currentTeamId="duo"
+            currentTeamRoles={['planner']}
+            initialTab="agents"
+          />
+        </ChatroomWorkspaceProvider>
+      </div>
     ),
   };
 });
@@ -326,6 +348,8 @@ Object.defineProperty(window, 'matchMedia', {
 describe('Chatroom page agents settings', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockSearchParams = new URLSearchParams(`id=${CHATROOM_ID}`);
+    mockResolveResult = { status: 'valid', chatroomId: CHATROOM_ID };
   });
 
   it('loads workspace, agent directory, status, and config as separate queries', async () => {
@@ -355,5 +379,95 @@ describe('Chatroom page agents settings', () => {
         { workspaceId: 'r1', role: 'builder' }
       );
     });
+  });
+});
+
+describe('Chatroom page route gate', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockSearchParams = new URLSearchParams(`id=${CHATROOM_ID}`);
+    mockResolveResult = { status: 'valid', chatroomId: CHATROOM_ID };
+  });
+
+  it('shows the loading state until the gate resolves', () => {
+    mockResolveResult = undefined;
+
+    render(<ChatroomPageClient />);
+
+    expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument();
+    expect(screen.queryByTestId('chatroom-dashboard')).not.toBeInTheDocument();
+    expect(mockObserveChatroom).not.toHaveBeenCalled();
+    expect(mockUseSessionQuery).toHaveBeenCalledTimes(1);
+    expect(mockUseSessionQuery).toHaveBeenCalledWith('chatrooms:resolveId', { rawId: CHATROOM_ID });
+  });
+
+  it.each([
+    ['an id from another table', MESSAGE_ID],
+    ['a malformed raw id', 'not-a-convex-id'],
+  ])('shows the not-found state for %s and mounts no dashboard', (_label, rawId) => {
+    mockSearchParams = new URLSearchParams(`id=${rawId}`);
+    mockResolveResult = { status: 'not-found' };
+
+    render(<ChatroomPageClient />);
+
+    expect(screen.getByRole('heading', { name: 'Chatroom not found' })).toBeInTheDocument();
+    expect(
+      screen.getByText('This link points to a chatroom that is not available on this deployment.')
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Go to chatrooms' })).toBeInTheDocument();
+    expect(screen.queryByTestId('chatroom-dashboard')).not.toBeInTheDocument();
+    expect(mockObserveChatroom).not.toHaveBeenCalled();
+    expect(mockUseSessionQuery).toHaveBeenCalledTimes(1);
+    expect(mockUseSessionQuery).toHaveBeenCalledWith('chatrooms:resolveId', { rawId });
+    expect(mockUseSessionQuery).not.toHaveBeenCalledWith(
+      'workspaces:getPrimaryWorkspaceForChatroom',
+      expect.anything()
+    );
+    expect(mockUseSessionQuery).not.toHaveBeenCalledWith(
+      'chatrooms:getTeamStructureForChatroom',
+      expect.anything()
+    );
+  });
+
+  it('shows the not-found state when the URL has no id and runs no chatroom query', () => {
+    mockSearchParams = new URLSearchParams();
+
+    render(<ChatroomPageClient />);
+
+    expect(screen.getByRole('heading', { name: 'Chatroom not found' })).toBeInTheDocument();
+    expect(screen.queryByTestId('chatroom-dashboard')).not.toBeInTheDocument();
+    expect(mockUseSessionQuery).not.toHaveBeenCalled();
+    expect(mockObserveChatroom).not.toHaveBeenCalled();
+  });
+
+  it('passes the raw string to the gate before any typed chatroom query', () => {
+    mockSearchParams = new URLSearchParams(`id=${MESSAGE_ID}`);
+
+    render(<ChatroomPageClient />);
+
+    expect(mockUseSessionQuery).toHaveBeenCalledWith('chatrooms:resolveId', { rawId: MESSAGE_ID });
+  });
+
+  it('renders the dashboard for a valid owned chatroom', async () => {
+    render(<ChatroomPageClient />);
+
+    expect(await screen.findByTestId('chatroom-dashboard')).toBeInTheDocument();
+    expect(mockObserveChatroom).toHaveBeenCalledWith(CHATROOM_ID);
+    await waitFor(() => {
+      expect(mockUseSessionQuery).toHaveBeenCalledWith(
+        'workspaces:getPrimaryWorkspaceForChatroom',
+        { chatroomId: CHATROOM_ID }
+      );
+    });
+  });
+
+  it('returns to the chatroom list from the not-found state', async () => {
+    mockResolveResult = { status: 'not-found' };
+
+    render(<ChatroomPageClient />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Go to chatrooms' }));
+
+    expect(mockPush).toHaveBeenCalledWith('/app');
   });
 });

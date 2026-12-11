@@ -26,6 +26,8 @@ const mocks = vi.hoisted(() => ({
   capabilities: undefined as
     | Record<string, { availableHarnesses: string[]; harnessVersions: Record<string, never> }>
     | undefined,
+  /** machine ids the harness chips subscribed for. */
+  capabilityMachineIds: [] as string[],
   /** machine ids the roots section subscribed for; empty while every card is collapsed. */
   rootsMachineIds: [] as string[],
   shouldThrow: false,
@@ -47,8 +49,13 @@ vi.mock('convex-helpers/react/sessions', () => ({
         return mocks.usage;
       case 'machines:listMachineLastSeen':
         return mocks.lastSeen;
-      case 'machines:getMachineCapabilities':
-        return mocks.capabilities?.[(args as { machineId?: string })?.machineId ?? ''];
+      case 'machines:getMachineCapabilities': {
+        const machineId = (args as { machineId?: string })?.machineId ?? '';
+        if (!mocks.capabilityMachineIds.includes(machineId)) {
+          mocks.capabilityMachineIds.push(machineId);
+        }
+        return mocks.capabilities?.[machineId];
+      }
       case 'machineProjectRoots:list': {
         // Two hook calls share one Convex subscription, so record each machine once.
         const machineId = (args as { machineId: string }).machineId;
@@ -110,6 +117,18 @@ function machine(overrides: Partial<UserMachine> & { machineId: string }): UserM
 const ALPHA = machine({ machineId: 'm-alpha', alias: 'Alpha', registeredAt: 1 });
 const BRAVO = machine({ machineId: 'm-bravo', hostname: 'Bravo', registeredAt: 2 });
 const CHARLIE = machine({ machineId: 'm-charlie', alias: 'charlie', registeredAt: 3 });
+const FLEET = machine({
+  machineId: 'm-fleet',
+  hostname: 'fleet-host',
+  registeredAt: 4,
+  type: 'ephemeral',
+  fleet: {
+    state: 'running',
+    image: 'chatroom-ephemeral:1.166.0',
+    createdAt: Date.UTC(2026, 10, 3, 12),
+    syncedAt: Date.UTC(2026, 10, 3, 12, 5),
+  },
+});
 
 function cardIds(): (string | null)[] {
   return screen.getAllByTestId('machine-card').map((card) => card.getAttribute('data-machine-id'));
@@ -125,6 +144,7 @@ describe('MachinesPage', () => {
     mocks.lastSeen = undefined;
     mocks.capabilities = undefined;
     mocks.shouldThrow = false;
+    mocks.capabilityMachineIds = [];
     mocks.rootsMachineIds = [];
     mocks.setMachineAlias.mockReset();
     mocks.setMachineAlias.mockResolvedValue({ success: true });
@@ -142,13 +162,32 @@ describe('MachinesPage', () => {
     expect(within(loading).getAllByRole('listitem')).toHaveLength(3);
   });
 
-  it('renders the empty state with the daemon start command', () => {
+  it('states the page subtitle for both machine kinds', () => {
     mocks.registry = { machines: [] };
     render(<MachinesPage />);
 
-    expect(screen.getByTestId('machines-empty')).toBeDefined();
-    expect(screen.getByText('No machines registered')).toBeDefined();
+    expect(screen.getByText('Hosts and ephemeral machines for your account.')).toBeDefined();
+    expect(screen.queryByText('Computers running the daemon for your account')).toBeNull();
+  });
+
+  it('renders the empty state with both ways to get a machine', () => {
+    mocks.registry = { machines: [] };
+    render(<MachinesPage />);
+
+    const empty = screen.getByTestId('machines-empty');
+    expect(screen.getByText('No machines yet')).toBeDefined();
+    expect(screen.queryByText('No machines registered')).toBeNull();
+    expect(screen.getByTestId('machines-empty-body').textContent).toBe(
+      'Start the chatroom daemon on a host, or create an ephemeral machine with chatroom ephemeral machine create.'
+    );
+    expect(
+      within(screen.getByTestId('machines-empty-body')).getByText(
+        'chatroom ephemeral machine create'
+      ).className
+    ).toContain('font-mono');
     expect(screen.getByTestId('machines-empty-command').textContent).toBe(getDaemonStartCommand());
+    expect(within(empty).getByTitle('Copy Copy')).toBeDefined();
+    expect(screen.getByTestId('machines-empty-import-hint')).toBeDefined();
   });
 
   it('renders the load error with a retry button when the query throws', () => {
@@ -183,6 +222,34 @@ describe('MachinesPage', () => {
     render(<MachinesPage />);
 
     expect(cardIds()).toEqual(['m-alpha', 'm-bravo', 'm-charlie']);
+  });
+
+  it('renders one card per type in one mixed list, in display-name order', () => {
+    mocks.registry = { machines: [FLEET, ALPHA] };
+    render(<MachinesPage />);
+
+    expect(cardIds()).toEqual(['m-alpha', 'm-fleet']);
+    expect(
+      screen.getAllByTestId('machine-card').map((card) => card.getAttribute('data-machine-type'))
+    ).toEqual(['registered', 'ephemeral']);
+    expect(screen.getAllByTestId('machine-type-label')).toHaveLength(1);
+    expect(screen.getAllByTestId('machine-expander')).toHaveLength(1);
+  });
+
+  it('renders only ephemeral machines without an empty state or a daemon surface', () => {
+    mocks.registry = { machines: [FLEET] };
+    render(<MachinesPage />);
+
+    expect(screen.queryByTestId('machines-empty')).toBeNull();
+    expect(screen.getAllByTestId('machine-card')).toHaveLength(1);
+    expect(screen.getByTestId('machine-card').getAttribute('data-machine-type')).toBe('ephemeral');
+    expect(screen.queryByTestId('machine-expander')).toBeNull();
+    expect(screen.queryByTestId('machine-status-dot')).toBeNull();
+    expect(screen.queryByTestId('machine-harness-chip')).toBeNull();
+    expect(screen.getByTestId('machine-status').textContent).toBe('Running');
+    expect(screen.getByTestId('machine-sync-line').textContent).toMatch(/^Synced /);
+    expect(mocks.capabilityMachineIds).toEqual([]);
+    expect(mocks.rootsMachineIds).toEqual([]);
   });
 
   it('keeps card order when connectivity flips', () => {
@@ -332,6 +399,7 @@ describe('MachinesPage import entry point', () => {
     mocks.lastSeen = undefined;
     mocks.capabilities = undefined;
     mocks.shouldThrow = false;
+    mocks.capabilityMachineIds = [];
     mocks.rootsMachineIds = [];
     mocks.setMachineAlias.mockReset();
     mocks.setMachineAlias.mockResolvedValue({ success: true });

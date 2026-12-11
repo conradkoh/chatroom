@@ -312,6 +312,7 @@ export function MachineCard({
     <li
       data-testid="machine-card"
       data-machine-id={machine.machineId}
+      data-machine-type="registered"
       data-expanded={expanded}
       className="border-2 border-chatroom-border bg-chatroom-bg-surface"
     >

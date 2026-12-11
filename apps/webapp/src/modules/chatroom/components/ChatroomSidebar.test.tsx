@@ -34,6 +34,8 @@ const mockPush = vi.fn();
 const mockApplyFavorites = vi.fn();
 // Convex boundary for the favourites check. The one-shot plan is answered by query name.
 const mockQueryData: Record<string, unknown> = {};
+/** Children returned by the mocked `listEphemeralChildren`, keyed by parent id. */
+const mockEphemeralChildren = new Map<string, unknown[]>();
 let mockPlanPending = false;
 let mockPlanError = false;
 let resolvePendingPlan: ((value: unknown) => void) | null = null;
@@ -89,6 +91,14 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('convex-helpers/react/sessions', () => ({
   useSessionId: () => ['session-1', () => {}],
+  useSessionQuery: (queryRef: unknown, args: unknown) => {
+    const name = (queryRef as { name?: string }).name;
+    if (name === 'listEphemeralChildren') {
+      const parentChatroomId = (args as { parentChatroomId: string }).parentChatroomId;
+      return mockEphemeralChildren.get(parentChatroomId);
+    }
+    return undefined;
+  },
   useSessionMutation: (mutationRef: unknown) => {
     const ref = mutationRef as { name?: string };
     if (ref && typeof ref === 'object' && 'name' in ref) {
@@ -120,6 +130,7 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
       getLifecycleImpacts: { name: 'getLifecycleImpacts' },
       markAsUnread: { name: 'markAsUnread' },
       markAsRead: { name: 'markAsRead' },
+      listEphemeralChildren: { name: 'listEphemeralChildren' },
       getTeamStructureForChatroom: { name: 'getTeamStructureForChatroom' },
     },
     workspaces: {
@@ -287,6 +298,7 @@ describe('ChatroomSidebar', () => {
     resolvePendingPlan = null;
     setStartPlan([]);
     mockStatuses.clear();
+    mockEphemeralChildren.clear();
     (useChatroomListing as ReturnType<typeof vi.fn>).mockClear();
     vi.stubGlobal('crypto', webcrypto);
   });
@@ -299,6 +311,31 @@ describe('ChatroomSidebar', () => {
     const chatroom = makeChatroom();
     renderSidebar([chatroom]);
     expect(screen.getByText('Test Chat')).toBeInTheDocument();
+  });
+
+  it('renders each parent only its own ephemeral children', () => {
+    mockEphemeralChildren.set('chr-1', [
+      {
+        chatroomId: 'child-1',
+        type: 'ephemeral',
+        phase: 'preparing',
+        missingParent: false,
+        createdAt: 2,
+        name: 'Child of one',
+      },
+    ]);
+    renderSidebar([
+      makeChatroom({ _id: 'chr-1', name: 'First Chat' }),
+      makeChatroom({ _id: 'chr-2', name: 'Second Chat' }),
+    ]);
+
+    expect(screen.getByRole('group', { name: 'Ephemeral chatrooms' })).toBeInTheDocument();
+    expect(screen.getAllByTestId('ephemeral-child-row')).toHaveLength(1);
+    expect(screen.getByTestId('ephemeral-child-row')).toHaveAttribute(
+      'data-chatroom-id',
+      'child-1'
+    );
+    expect(screen.getByText('Child of one')).toBeInTheDocument();
   });
 
   it('renders working status with the shared blue indicator', () => {

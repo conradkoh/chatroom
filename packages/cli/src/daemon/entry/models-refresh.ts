@@ -12,6 +12,7 @@ import { Effect, Ref } from 'effect';
 import { harnessCapabilitiesFingerprint } from './capabilities-snapshot.js';
 import { DaemonMutableStateService, DaemonSessionService } from './daemon-services.js';
 import { formatTimestamp } from './daemon-utils.js';
+import { createDockerAvailabilityProbe } from './docker-availability.js';
 import { discoverModels, discoverModelsForHarness } from './init-daemon.js';
 import { api } from '../../api.js';
 import { ensureMachineRegistered } from '../../infrastructure/machine/index.js';
@@ -269,14 +270,17 @@ const pushModelsSnapshotMutationEffect = (
     const session = yield* DaemonSessionService;
 
     const result = yield* Effect.tryPromise({
-      try: async () =>
-        (await session.backend.mutation(api.machines.refreshCapabilities, {
+      try: async () => {
+        const dockerAvailable = await createDockerAvailabilityProbe().check();
+        return (await session.backend.mutation(api.machines.refreshCapabilities, {
           sessionId: session.sessionId,
           machineId: session.machineId,
           availableHarnesses: ctxConfig.availableHarnesses,
           harnessVersions: ctxConfig.harnessVersions,
           availableModels: models,
-        })) as { modelCounts?: Record<string, number> | undefined } | null | undefined,
+          ...(dockerAvailable === undefined ? {} : { dockerAvailable }),
+        })) as { modelCounts?: Record<string, number> | undefined } | null | undefined;
+      },
       catch: (e) => e,
     });
 

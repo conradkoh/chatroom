@@ -31,6 +31,7 @@ describe('getUserMachines', () => {
       alias: 'Primary',
       os: 'darwin',
       registeredAt: expect.any(Number),
+      type: 'registered',
     });
   });
 

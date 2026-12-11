@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   canonicalJson,
   contentOf,
-  sha256Hex,
   TRANSFER_ERROR_CODES,
   type ChatroomExportFileV1,
 } from './chatroom-transfer-file';
@@ -30,17 +29,6 @@ describe('canonicalJson', () => {
       x = 1;
     }
     expect(() => canonicalJson(new Row())).toThrow('non-plain');
-  });
-});
-
-describe('sha256Hex', () => {
-  it('matches the known SHA-256 of "abc"', async () => {
-    expect(await sha256Hex('abc')).toBe(
-      'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
-    );
-  });
-  it('returns 64 lowercase hex characters', async () => {
-    expect(await sha256Hex('')).toMatch(/^[0-9a-f]{64}$/);
   });
 });
 

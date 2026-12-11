@@ -1,0 +1,192 @@
+'use client';
+
+import { api } from '@workspace/backend/convex/_generated/api';
+import { useSessionMutation } from 'convex-helpers/react/sessions';
+import { RotateCcw, Trash2 } from 'lucide-react';
+import { useCallback, useState } from 'react';
+
+import { createChatroomSelectKeyDown } from '../chatroom-select-keydown';
+import {
+  CHILD_ACTIONS,
+  DELETE_CONFIRM,
+  EPHEMERAL_ERROR_LABELS,
+  EPHEMERAL_STATE_LABELS,
+  EPHEMERAL_STEP_LABELS,
+  lookupDeleteFailure,
+} from './ephemeralCopy';
+import type { EphemeralChild } from './types';
+
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+
+const ROW = 'group/child pl-3 pr-3 py-1.5 flex items-center gap-2 border-b border-chatroom-border';
+const ICON_BUTTON =
+  'flex h-5 w-5 shrink-0 items-center justify-center text-chatroom-text-muted transition-colors hover:bg-chatroom-bg-hover hover:text-chatroom-text-primary';
+
+const INDICATOR = {
+  preparing: 'bg-chatroom-status-info animate-chatroom-status-pulse',
+  starting: 'bg-chatroom-status-info animate-chatroom-status-pulse',
+  ready: 'bg-chatroom-status-success',
+  failed: 'bg-chatroom-status-error',
+  deleting: 'bg-chatroom-status-warning animate-chatroom-status-pulse',
+  'delete-failed': 'bg-chatroom-status-error',
+} as const;
+
+const STATE_WORD = {
+  preparing: 'text-chatroom-text-muted',
+  starting: 'text-chatroom-text-muted',
+  ready: 'text-chatroom-text-muted',
+  failed: 'text-chatroom-status-error',
+  deleting: 'text-chatroom-status-warning',
+  'delete-failed': 'text-chatroom-status-error',
+} as const;
+
+/**
+ * One nested child under its parent row.
+ *
+ * A ready child is the only navigable phase. The delete action sits outside the
+ * navigable region, so it can never open the chatroom. Delete always confirms
+ * first; a delete that already failed retries through the same delete mutation,
+ * because the backend treats a call on a failed delete as the explicit retry.
+ */
+// fallow-ignore-next-line complexity
+export function EphemeralChildRow({
+  child,
+  onOpen,
+  onDeleteSettled,
+}: {
+  child: EphemeralChild;
+  onOpen: () => void;
+  /** Called after a confirmed delete settles, so focus can return to the parent row. */
+  onDeleteSettled?: () => void;
+}) {
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const retrySetup = useSessionMutation(api.chatrooms.retryEphemeralChatroom);
+  const deleteChild = useSessionMutation(api.chatrooms.deleteEphemeralChatroom);
+
+  const name = child.name || 'Ephemeral chatroom';
+  const navigable = child.phase === 'ready';
+  const failed = child.phase === 'failed';
+  const deleteFailed = child.phase === 'delete-failed';
+  const showRetry = failed || deleteFailed;
+  const showDelete = failed || deleteFailed || navigable;
+
+  const failureLine = failed
+    ? [
+        child.errorCategory && EPHEMERAL_ERROR_LABELS[child.errorCategory],
+        child.failedStep && EPHEMERAL_STEP_LABELS[child.failedStep],
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : deleteFailed
+      ? lookupDeleteFailure(child.deleteError)
+      : null;
+
+  const handleRetry = useCallback(() => {
+    // A failed setup starts one new request for the same child. A failed delete
+    // is retried through the delete mutation, which resets the host request.
+    if (failed) void retrySetup({ chatroomId: child.chatroomId });
+    else void deleteChild({ chatroomId: child.chatroomId });
+  }, [child.chatroomId, deleteChild, failed, retrySetup]);
+
+  const handleDeleteConfirm = useCallback(() => {
+    setConfirmOpen(false);
+    void (async () => {
+      try {
+        await deleteChild({ chatroomId: child.chatroomId });
+      } catch {
+        // The child's own phase reports a host-side delete failure.
+      } finally {
+        onDeleteSettled?.();
+      }
+    })();
+  }, [child.chatroomId, deleteChild, onDeleteSettled]);
+
+  return (
+    <>
+      <div
+        data-testid="ephemeral-child-row"
+        data-chatroom-id={child.chatroomId}
+        data-phase={child.phase}
+      >
+        <div className={`${ROW} ${navigable ? 'hover:bg-chatroom-bg-hover' : ''}`}>
+          <span aria-hidden className={`w-1.5 h-1.5 flex-shrink-0 ${INDICATOR[child.phase]}`} />
+          {/* The activatable region ends before the actions, so delete can never navigate. */}
+          <div
+            role={navigable ? 'button' : undefined}
+            tabIndex={navigable ? 0 : undefined}
+            aria-label={navigable ? name : undefined}
+            onClick={navigable ? onOpen : undefined}
+            onKeyDown={navigable ? createChatroomSelectKeyDown(onOpen) : undefined}
+            className={`flex min-w-0 flex-1 items-center gap-2 ${navigable ? 'cursor-pointer' : ''}`}
+          >
+            <span className="min-w-0 flex-1 truncate text-[11px] font-bold uppercase tracking-wide text-chatroom-text-primary">
+              {name}
+            </span>
+            <span
+              data-testid="ephemeral-child-state"
+              className={`flex-shrink-0 text-[9px] font-bold uppercase tracking-wide ${STATE_WORD[child.phase]}`}
+            >
+              {EPHEMERAL_STATE_LABELS[child.phase]}
+            </span>
+          </div>
+          {showDelete && (
+            <span className="flex flex-shrink-0 items-center gap-0.5">
+              {showRetry && (
+                <button
+                  type="button"
+                  title={failed ? CHILD_ACTIONS.retrySetup : CHILD_ACTIONS.retryDelete}
+                  aria-label={failed ? CHILD_ACTIONS.retrySetup : CHILD_ACTIONS.retryDelete}
+                  onClick={handleRetry}
+                  className={ICON_BUTTON}
+                >
+                  <RotateCcw size={12} />
+                </button>
+              )}
+              <button
+                type="button"
+                title={CHILD_ACTIONS.delete}
+                aria-label={CHILD_ACTIONS.delete}
+                onClick={() => setConfirmOpen(true)}
+                className={`${ICON_BUTTON} hover:text-chatroom-status-error`}
+              >
+                <Trash2 size={12} />
+              </button>
+            </span>
+          )}
+        </div>
+        {failureLine && (
+          <p
+            data-testid="ephemeral-child-failure"
+            className="pl-3 pr-3 pb-1.5 text-[9px] uppercase tracking-wide text-chatroom-text-muted truncate"
+          >
+            {failureLine}
+          </p>
+        )}
+      </div>
+
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{DELETE_CONFIRM.title}</AlertDialogTitle>
+            <AlertDialogDescription>{DELETE_CONFIRM.body}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{DELETE_CONFIRM.cancel}</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDeleteConfirm}>
+              {DELETE_CONFIRM.confirm}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}

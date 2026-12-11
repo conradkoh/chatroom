@@ -19,6 +19,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -45,6 +46,7 @@ import {
   type SettingsTab,
   type CommandItem,
 } from './components/CommandPalette';
+import { useCreateEphemeralChatroom } from './components/ephemeral/useCreateEphemeralChatroom';
 import { FileSelectorModal, FilePreviewDialog, useFileSelector } from './components/FileSelector';
 import { isBinaryFile } from './components/FileSelector/binaryDetection';
 import type { FileEntry } from './components/FileSelector/useFileSelector';
@@ -52,6 +54,10 @@ import { MessageInput } from './components/MessageInput';
 import { NotificationSoundToggleButton } from './components/NotificationSoundToggleButton';
 import { PanelLoadingSpinner } from './components/PanelLoadingSpinner';
 import { PromptModal } from './components/PromptModal';
+import {
+  peekPendingComposerRun,
+  subscribePendingComposerRun,
+} from './components/run-in-chatroom/pendingComposerRun';
 import { SavedCommandModal } from './components/SavedCommandModal';
 import { Z_LAYOUT_CHROME, Z_PANEL } from './components/shared/overlayLayers';
 import { TeamSwitchConfirmDialog } from './components/team/TeamSwitchConfirmDialog';
@@ -726,7 +732,7 @@ function ChatroomDashboardContent({
   const chatroomLifecycle = useChatroomLifecycle(chatroomId as Id<'chatroom_rooms'>);
   const {
     fileTabs,
-    activityView: activeView,
+    activityView: persistedActivityView,
     setActivityView,
     activeWorkspace,
     workspaces: chatroomWorkspaces,
@@ -736,6 +742,32 @@ function ChatroomDashboardContent({
     explorerSyncEnabled,
     setExplorerSyncEnabled,
   } = chatroomLifecycle;
+
+  // A run lands in the messages view, where the composer is mounted. Read the
+  // one-shot intent before the first render, then persist it once.
+  const [landingMessagesView, setLandingMessagesView] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      peekPendingComposerRun()?.view === 'messages' &&
+      peekPendingComposerRun()?.chatroomId === chatroomId
+  );
+  const activeView = landingMessagesView ? 'messages' : persistedActivityView;
+  useLayoutEffect(() => {
+    if (!landingMessagesView) return;
+    setActivityView('messages');
+    setLandingMessagesView(false);
+  }, [landingMessagesView, setActivityView]);
+
+  // A run into the room that is already open needs no remount. Switch the view
+  // so the primary composer mounts and takes the run.
+  useLayoutEffect(() => {
+    return subscribePendingComposerRun(() => {
+      const pending = peekPendingComposerRun();
+      if (pending?.view !== 'messages' || pending.chatroomId !== chatroomId) return;
+      setActivityView('messages');
+      setLandingMessagesView(false);
+    });
+  }, [chatroomId, setActivityView]);
 
   const [explorerSplitSizes, setExplorerSplitSizes] = useExplorerSplitPanelSizes(
     chatroomId as Id<'chatroom_rooms'>
@@ -1120,6 +1152,7 @@ function ChatroomDashboardContent({
 
   // Mark chatroom as read mutation (for unread indicators)
   const markAsRead = useSessionMutation(api.chatrooms.markAsRead);
+  const createEphemeralChatroom = useSessionMutation(api.chatrooms.createEphemeralChatroom);
 
   // Mark chatroom as read when it loads (and periodically while viewing)
   useEffect(() => {
@@ -1571,6 +1604,17 @@ function ChatroomDashboardContent({
     router.push('/app?create=true');
   }, [router]);
 
+  // One palette click creates one ephemeral child; a failure reports in place.
+  const reportEphemeralCreateFailure = useCallback(
+    (message: string) => reportDashboardFeedback({ tone: 'error', message }),
+    [reportDashboardFeedback]
+  );
+  const handleCreateEphemeralChatroom = useCreateEphemeralChatroom({
+    parentChatroomId: chatroomId as Id<'chatroom_rooms'>,
+    create: createEphemeralChatroom,
+    reportFailure: reportEphemeralCreateFailure,
+  });
+
   const handleGoToMachines = useCallback(() => {
     router.push('/app/machines');
   }, [router]);
@@ -1633,6 +1677,8 @@ function ChatroomDashboardContent({
     onOpenPendingReview: handleCmdOpenPendingReview,
     onOpenChatroomSwitcher: handleOpenChatroomSwitcher,
     onCreateNewChatroom: handleCreateNewChatroom,
+    currentChatroomId: chatroomId,
+    onCreateEphemeralChatroom: handleCreateEphemeralChatroom,
     onGoToMachines: handleGoToMachines,
     onOpenFileSelector: handleOpenFileSelector,
     onOpenInVSCode: handleOpenInVSCode,

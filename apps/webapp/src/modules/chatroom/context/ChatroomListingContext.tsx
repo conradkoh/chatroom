@@ -1,6 +1,7 @@
 'use client';
 
 import { api } from '@workspace/backend/convex/_generated/api';
+import type { ChatroomType } from '@workspace/backend/src/domain/entities/chatroom';
 import type { ChatroomStatus } from '@workspace/shared/domain/chatroom-status';
 import { useSessionQuery } from 'convex-helpers/react/sessions';
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
@@ -12,6 +13,11 @@ export interface ChatroomListingItem {
   _id: string;
   _creationTime: number;
   status: ChatroomStatus;
+  /**
+   * `main` or `ephemeral`. The listing queries return main chatrooms only, so
+   * every item today is `main`; an absent value also means `main`.
+   */
+  type?: ChatroomType;
   name?: string;
   teamId?: string;
   teamName?: string;

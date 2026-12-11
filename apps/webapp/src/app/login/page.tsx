@@ -1,7 +1,7 @@
 'use client';
 
 import { featureFlags } from '@workspace/backend/config/featureFlags';
-import { AlertCircle, ChevronRight, KeyRound, KeySquare, Loader2, Ticket } from 'lucide-react';
+import { ChevronRight, KeyRound, KeySquare, Loader2, Ticket } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useState } from 'react';
@@ -11,12 +11,12 @@ import {
   type SearchParamsErrorState,
   useSearchParamsError,
 } from '@/components/SearchParamsErrorHandler';
-import { Button } from '@/components/ui/button';
 import type { SignupConfig } from '@/modules/app/signupConfig';
 import { useSignupConfig } from '@/modules/app/useAppInfo';
 import { AnonymousLoginButton } from '@/modules/auth/AnonymousLoginButton';
 import { useAuthState } from '@/modules/auth/AuthProvider';
 import { GoogleLoginButton } from '@/modules/auth/GoogleLoginButton';
+import { LoginDisabledCard } from '@/modules/auth/LoginDisabledCard';
 
 /**
  * Validates a redirect URL is safe (relative path only, prevents open redirect).
@@ -163,30 +163,9 @@ function _renderUrlError(urlError: SearchParamsErrorState) {
  */
 function _renderDisabledState(urlError: SearchParamsErrorState) {
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center p-4 md:p-24">
-      <div className="w-full max-w-md space-y-6">
-        {_renderUrlError(urlError)}
-        <div className="bg-card border border-border rounded-lg p-8 shadow-sm">
-          <div className="space-y-6 text-center">
-            <div className="space-y-2">
-              <AlertCircle className="mx-auto h-16 w-16 text-muted-foreground/60" />
-              <h1 className="text-2xl font-semibold">Login Disabled</h1>
-              <p className="text-muted-foreground">
-                Login functionality has been disabled for this application.
-              </p>
-            </div>
-
-            <div className="pt-4">
-              <Link href="/">
-                <Button variant="outline" className="w-full cursor-pointer">
-                  Return to Home
-                </Button>
-              </Link>
-            </div>
-          </div>
-        </div>
-      </div>
-    </main>
+    <LoginDisabledCard message="Login functionality has been disabled for this application.">
+      {_renderUrlError(urlError)}
+    </LoginDisabledCard>
   );
 }
 

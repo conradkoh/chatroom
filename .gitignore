@@ -30,3 +30,6 @@ packages/cli/.npm-publish/
 
 .vercel
 .env*
+
+# CLI ephemeral image build context (built by packages/cli ephemeral:image)
+packages/cli/.ephemeral-image/

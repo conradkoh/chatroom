@@ -36,6 +36,21 @@ export interface MachineInfo {
   // availableModels removed in v1.38.4 — now served via getMachineModels query / useMachineModels hook
 }
 
+export type MachineType = 'registered' | 'ephemeral';
+
+/** The two fleet states an ephemeral machine reports. */
+export type MachineFleetState = 'running' | 'stopped';
+
+/** Fleet projection returned by getUserMachines for an ephemeral machine only. */
+export interface MachineFleetProjection {
+  state: MachineFleetState;
+  image: string;
+  /** Host creation time, epoch ms. */
+  createdAt: number;
+  /** Backend receipt time of the last sync, epoch ms. */
+  syncedAt: number;
+}
+
 /** Cold registration metadata for a machine owned by the current user (getUserMachines). */
 export interface UserMachine {
   machineId: string;
@@ -43,6 +58,10 @@ export interface UserMachine {
   alias?: string;
   os: string;
   registeredAt: number;
+  /** Absent means 'registered'. */
+  type?: MachineType;
+  /** Present only when type === 'ephemeral'. */
+  fleet?: MachineFleetProjection;
 }
 
 export interface AgentConfig {

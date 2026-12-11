@@ -1,0 +1,254 @@
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import type { Id } from '../../../api.js';
+import type { MachineCredentialClient } from '../auth/machine-credential-client.js';
+import type { CreateDeps } from '../deps.js';
+import { executeStartRequest } from './execute-start-request.js';
+import type {
+  ClaimedStartRequest,
+  EphemeralStartRequestId,
+  StartRequestClient,
+} from './start-request-client.js';
+import { workspaceDirForChatroom } from '../paths.js';
+import { FleetCauseError } from '../runtime/errors.js';
+import { FakeContainerRuntime } from '../runtime/fake-container-runtime.js';
+
+const IMAGE = 'chatroom-ephemeral:1.0.0';
+const REQUEST_ID = 'request-1' as unknown as EphemeralStartRequestId;
+const CHATROOM_ID = 'chatroom-1' as Id<'chatroom_rooms'>;
+const PARENT_ID = 'parent-1' as Id<'chatroom_rooms'>;
+
+class RecordingClient implements StartRequestClient {
+  readonly reports: Parameters<StartRequestClient['reportStep']>[0][] = [];
+  readonly completes: Parameters<StartRequestClient['complete']>[0][] = [];
+  readonly copies: Parameters<StartRequestClient['markWorkspaceCopied']>[0][] = [];
+  reportFailure: Error | null = null;
+
+  async claimNext(): Promise<ClaimedStartRequest | null> {
+    return null;
+  }
+
+  async renew(): Promise<void> {}
+
+  async reportStep(input: Parameters<StartRequestClient['reportStep']>[0]): Promise<void> {
+    if (this.reportFailure !== null) throw this.reportFailure;
+    this.reports.push(input);
+  }
+
+  async complete(input: Parameters<StartRequestClient['complete']>[0]): Promise<void> {
+    this.completes.push(input);
+  }
+
+  async markWorkspaceCopied(
+    input: Parameters<StartRequestClient['markWorkspaceCopied']>[0]
+  ): Promise<void> {
+    this.copies.push(input);
+  }
+}
+
+class FakeCredentials implements MachineCredentialClient {
+  session: 'active' | 'revoked' | 'unknown' = 'active';
+  mintFailure: unknown = null;
+
+  async mint(): Promise<{ credential: string }> {
+    if (this.mintFailure !== null) throw this.mintFailure;
+    return { credential: 'crm_proof-token' };
+  }
+
+  async revoke(): Promise<void> {}
+
+  async validateHostSession(): Promise<'active' | 'revoked' | 'unknown'> {
+    return this.session;
+  }
+}
+
+describe('executeStartRequest', () => {
+  let home: string;
+  let credentials: FakeCredentials;
+
+  beforeEach(async () => {
+    home = await mkdtemp(join(tmpdir(), 'start-executor-'));
+    credentials = new FakeCredentials();
+  });
+
+  afterEach(async () => {
+    await rm(home, { recursive: true, force: true });
+  });
+
+  function deps(runtime: FakeContainerRuntime): CreateDeps {
+    return {
+      runtime,
+      homeDir: home,
+      convexUrl: 'http://127.0.0.1:3210',
+      credentialClient: credentials,
+      registrationProbe: {
+        isConnected: async () => true,
+        machineExists: async () => true,
+      },
+      githubTokenReader: async () => ({ token: null, reason: 'gh is not installed' }),
+    };
+  }
+
+  it('reports every step and completes ready with the machine id', async () => {
+    const runtime = new FakeContainerRuntime();
+    const client = new RecordingClient();
+
+    await executeStartRequest({ requestId: REQUEST_ID, deps: deps(runtime), client, image: IMAGE });
+
+    expect(client.reports.map((report) => `${report.step}:${report.state}`)).toEqual([
+      'prepare-image:succeeded',
+      'deliver-credentials:running',
+      'deliver-credentials:running',
+      'deliver-credentials:succeeded',
+      'create-machine:running',
+      'create-machine:succeeded',
+      'open-channel:running',
+      'open-channel:succeeded',
+      'register-daemon:running',
+      'register-daemon:succeeded',
+    ]);
+    expect(client.reports[2]).toMatchObject({
+      step: 'deliver-credentials',
+      state: 'running',
+      machineId: 'machine-0000',
+    });
+    expect(client.completes).toEqual([
+      { requestId: REQUEST_ID, status: 'ready', machineId: 'machine-0000' },
+    ]);
+  });
+
+  it('reports image-unavailable at the image step', async () => {
+    const runtime = new FakeContainerRuntime({ imageAvailable: false });
+    const client = new RecordingClient();
+
+    await executeStartRequest({ requestId: REQUEST_ID, deps: deps(runtime), client, image: IMAGE });
+
+    expect(client.reports).toEqual([]);
+    expect(client.completes).toEqual([
+      {
+        requestId: REQUEST_ID,
+        status: 'failed',
+        errorCategory: 'image-unavailable',
+        failedStep: 'prepare-image',
+      },
+    ]);
+  });
+
+  it('maps a backend mint failure to credential-failed at step three', async () => {
+    const runtime = new FakeContainerRuntime();
+    const client = new RecordingClient();
+    credentials.mintFailure = new FleetCauseError('backend-unavailable', 'No session');
+
+    await executeStartRequest({ requestId: REQUEST_ID, deps: deps(runtime), client, image: IMAGE });
+
+    expect(client.completes).toEqual([
+      {
+        requestId: REQUEST_ID,
+        status: 'failed',
+        errorCategory: 'credential-failed',
+        failedStep: 'deliver-credentials',
+      },
+    ]);
+  });
+
+  it('maps an unknown mint failure to the step default', async () => {
+    const runtime = new FakeContainerRuntime();
+    const client = new RecordingClient();
+    credentials.mintFailure = new Error('unexpected mint failure');
+
+    await executeStartRequest({ requestId: REQUEST_ID, deps: deps(runtime), client, image: IMAGE });
+
+    expect(client.completes).toEqual([
+      {
+        requestId: REQUEST_ID,
+        status: 'failed',
+        errorCategory: 'credential-failed',
+        failedStep: 'deliver-credentials',
+      },
+    ]);
+  });
+
+  it('copies the setup workspace, reports it before the steps and mounts it', async () => {
+    const source = join(home, 'parent-workspace');
+    await mkdir(source, { recursive: true });
+    await writeFile(join(source, 'file.txt'), 'hello\n');
+    const target = workspaceDirForChatroom(CHATROOM_ID, home);
+    const runtime = new FakeContainerRuntime();
+    const client = new RecordingClient();
+
+    await executeStartRequest({
+      requestId: REQUEST_ID,
+      deps: deps(runtime),
+      client,
+      image: IMAGE,
+      setup: {
+        chatroomId: CHATROOM_ID,
+        parentChatroomId: PARENT_ID,
+        sourceMachineId: 'machine-parent',
+        sourceWorkingDir: source,
+      },
+    });
+
+    expect(client.copies).toEqual([{ chatroomId: CHATROOM_ID, workingDir: target }]);
+    expect(await readFile(join(target, 'file.txt'), 'utf8')).toBe('hello\n');
+    expect(runtime.createInputs[0]?.workspace).toEqual({
+      hostPath: target,
+      target: '/workspace',
+    });
+    expect(client.completes).toEqual([
+      { requestId: REQUEST_ID, status: 'ready', machineId: 'machine-0000' },
+    ]);
+  });
+
+  it('fails a missing workspace copy with no failed step and removes the temp folder', async () => {
+    const runtime = new FakeContainerRuntime();
+    const client = new RecordingClient();
+    const chatroomId = 'chatroom-missing' as Id<'chatroom_rooms'>;
+    const target = workspaceDirForChatroom(chatroomId, home);
+
+    await executeStartRequest({
+      requestId: REQUEST_ID,
+      deps: deps(runtime),
+      client,
+      image: IMAGE,
+      setup: {
+        chatroomId,
+        parentChatroomId: PARENT_ID,
+        sourceMachineId: 'machine-parent',
+        sourceWorkingDir: join(home, 'missing-source'),
+      },
+    });
+
+    expect(client.copies).toEqual([]);
+    expect(runtime.events).toEqual([]);
+    expect(client.completes).toEqual([
+      { requestId: REQUEST_ID, status: 'failed', errorCategory: 'workspace-missing' },
+    ]);
+    await expect(stat(target)).rejects.toBeTruthy();
+  });
+
+  it('warns on a progress write failure and still completes the create', async () => {
+    const runtime = new FakeContainerRuntime();
+    const client = new RecordingClient();
+    const warnings: string[] = [];
+    client.reportFailure = new Error('backend offline');
+
+    await executeStartRequest({
+      requestId: REQUEST_ID,
+      deps: deps(runtime),
+      client,
+      image: IMAGE,
+      warn: (message) => warnings.push(message),
+    });
+
+    expect(runtime.events).toContain('start');
+    expect(client.completes).toEqual([
+      { requestId: REQUEST_ID, status: 'ready', machineId: 'machine-0000' },
+    ]);
+    expect(warnings.some((warning) => warning.includes('Could not report step'))).toBe(true);
+  });
+});

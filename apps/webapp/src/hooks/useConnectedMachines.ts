@@ -18,11 +18,17 @@ export interface UseConnectedMachinesResult {
 
 /**
  * The user's machines split by daemon connectivity. Every setup surface uses this one rule, so a
- * machine is "connected" in the same way everywhere.
+ * machine is "connected" in the same way everywhere. Ephemeral machines are filtered out of every
+ * daemon-oriented surface: they run no chatroom daemon and cannot be picked for work.
  */
 export function useConnectedMachines(): UseConnectedMachinesResult {
-  const { machines, isLoading } = useUserMachines();
+  const { machines: registry, isLoading } = useUserMachines();
   const connectivity = useDaemonConnectivity();
+
+  const machines = useMemo(
+    () => registry.filter((machine) => machine.type !== 'ephemeral'),
+    [registry]
+  );
 
   const connectedMachineIds = useMemo(
     () =>

@@ -4,9 +4,19 @@ import { v } from 'convex/values';
 import { storedFileTreeDeltaOperationValidator } from './lib/fileTreeDeltaOps';
 import { taskEnvelopeV1Validator } from './lib/taskEnvelope';
 import { agentHarnessValidator, agentTypeValidator } from '../src/domain/entities/agent';
+import {
+  chatroomTypeValidator,
+  ephemeralDeleteStateValidator,
+} from '../src/domain/entities/chatroom';
 import { workspaceAgentConfigInboxEventValidator } from '../src/domain/entities/chatroom-workspace-agent-config-inbox';
 import { workspaceTaskInboxEventValidator } from '../src/domain/entities/chatroom-workspace-task-inbox';
 import { documentKindValidator } from '../src/domain/entities/document';
+import {
+  ephemeralStartErrorValidator,
+  ephemeralStartStatusValidator,
+  ephemeralStartStepIdValidator,
+  ephemeralStartStepValidator,
+} from '../src/domain/entities/ephemeral-start';
 import { fileAttachmentStatusValidator } from '../src/domain/entities/file-attachment';
 import {
   folderBrowseEntryValidator,
@@ -17,12 +27,14 @@ import {
   gitCloneErrorCodeValidator,
   gitCloneStatusValidator,
 } from '../src/domain/entities/git-clone-request';
+import { ephemeralFleetStateValidator, machineTypeValidator } from '../src/domain/entities/machine';
 import {
   backupErrorCodeValidator,
   inventoryEntryValidator,
   machineBackupStatusValidator,
 } from '../src/domain/entities/machine-backup';
 import { machineCommandPayloadValidator } from '../src/domain/entities/machine-command';
+import { machineCredentialRevocationReasonValidator } from '../src/domain/entities/machine-credential';
 import { messageTypeValidator } from '../src/domain/entities/message';
 import {
   promptDeliveryKindValidator,
@@ -380,6 +392,18 @@ export default defineSchema({
     status: v.union(v.literal('active'), v.literal('completed')),
     // Owner of this chatroom (user ID from session) - required for access control
     ownerId: v.id('users'),
+    /**
+     * `main` or `ephemeral`. Optional during rollout: an absent value reads as
+     * `main`. Every new row writes a value, and one backfill sets it on old
+     * rows. A later slice makes the field mandatory; that change is out of
+     * scope here. Never changes after creation.
+     */
+    type: v.optional(chatroomTypeValidator),
+    /**
+     * The main chatroom an ephemeral chatroom nests under. Present only on
+     * `ephemeral` rows; a main chatroom never carries it. Nesting is one level.
+     */
+    parentChatroomId: v.optional(v.id('chatroom_rooms')),
     // Custom chatroom name (user-defined for easier identification)
     name: v.optional(v.string()),
     /**
@@ -412,7 +436,57 @@ export default defineSchema({
   })
     .index('by_status', ['status'])
     .index('by_ownerId', ['ownerId'])
-    .index('by_ownerId_lastActivity', ['ownerId', 'lastActivityAt']),
+    .index('by_ownerId_lastActivity', ['ownerId', 'lastActivityAt'])
+    // Sparse: main rows carry no parent.
+    .index('by_parentChatroomId', ['parentChatroomId']),
+
+  /**
+   * One ephemeral chatroom's setup facts (slice 5).
+   *
+   * The nested row's phase is derived from these facts at read time — the
+   * current start request status and `copyCompletedAt` — so setup churn never
+   * invalidates the app-wide chatroom listing. One row per ephemeral chatroom,
+   * removed with its chatroom.
+   */
+  chatroom_ephemeralSetups: defineTable({
+    chatroomId: v.id('chatroom_rooms'),
+    parentChatroomId: v.id('chatroom_rooms'),
+    userId: v.id('users'),
+    /** The create call's idempotency key; the same key returns the same child. */
+    idempotencyKey: v.string(),
+    /** The current start attempt, replaced on retry. */
+    startRequestId: v.optional(v.id('chatroom_ephemeralStartRequests')),
+    /** The parent workspace machine the copy reads from. */
+    sourceMachineId: v.string(),
+    /** The parent workspace directory the copy reads from. */
+    sourceWorkingDir: v.string(),
+    /** The machine this setup produced, once the host reports it. */
+    machineId: v.optional(v.string()),
+    /** Set by the host when the workspace copy finishes. */
+    copyCompletedAt: v.optional(v.number()),
+    // Host-pulled delete state. `requested` waits for a host; `claimed` is
+    // being worked; `failed` waits for an explicit user retry.
+    deleteState: v.optional(ephemeralDeleteStateValidator),
+    deleteRequestedAt: v.optional(v.number()),
+    deleteHostId: v.optional(v.string()),
+    deleteLeaseExpiresAt: v.optional(v.number()),
+    deleteAttemptCount: v.optional(v.number()),
+    deleteError: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index('by_chatroomId', ['chatroomId'])
+    .index('by_userId_idempotencyKey', ['userId', 'idempotencyKey'])
+    .index('by_startRequestId', ['startRequestId'])
+    .index('by_machineId', ['machineId'])
+    .index('by_userId_deleteState_deleteRequestedAt', [
+      'userId',
+      'deleteState',
+      'deleteRequestedAt',
+    ])
+    // The backend sweep reads deletes across users; each scan is bounded.
+    .index('by_deleteState_deleteLeaseExpiresAt', ['deleteState', 'deleteLeaseExpiresAt'])
+    .index('by_deleteState_deleteRequestedAt', ['deleteState', 'deleteRequestedAt']),
 
   /**
    * The active immutable team structure assigned to a chatroom.
@@ -1305,6 +1379,28 @@ export default defineSchema({
     daemonConnected: v.optional(v.boolean()),
     // Last time the user requested a capabilities refresh for this machine (cooldown)
     lastCapabilitiesRefreshRequestedAt: v.optional(v.number()),
+    /**
+     * Machine kind. Absent means 'registered' (see `normalizeMachineType`). The
+     * fleet mirror writes 'ephemeral', and a machine credential adds it on
+     * registration. A row never changes kind.
+     */
+    type: v.optional(machineTypeValidator),
+    /**
+     * Fleet mirror. Ephemeral rows only.
+     * @deprecated Transitional slice 2 field. The in-machine daemon status replaces
+     * it; no writer after the daemon package lands.
+     */
+    fleetState: v.optional(ephemeralFleetStateValidator),
+    /** Fleet image reference shown on the card. */
+    fleetImage: v.optional(v.string()),
+    /** When the host created the machine (epoch ms). Not registeredAt. */
+    fleetCreatedAt: v.optional(v.number()),
+    /**
+     * When the backend last accepted a mirror write (epoch ms, backend clock).
+     * @deprecated Transitional slice 2 field. Cleaning up by capability
+     * `lastSeenAt` replaces it.
+     */
+    fleetSyncedAt: v.optional(v.number()),
   })
     // machineId is client-generated (UUID). Convex doesn't support unique indexes,
     // so uniqueness is enforced at the application layer in register() mutation.
@@ -1361,6 +1457,102 @@ export default defineSchema({
   })
     .index('by_machineId', ['machineId'])
     .index('by_status_updatedAt', ['status', 'updatedAt']),
+
+  /**
+   * Machine-scoped credential delegated by a host CLI session.
+   *
+   * The raw bearer value is never stored: `tokenHash` is its SHA-256 hex digest.
+   * A credential acts only for its own `machineId` and only on six machine
+   * endpoints; it never resolves on the shared session bundle, so it cannot reach
+   * chatrooms, documents, messages, workspace files or machine deletion.
+   *
+   * At most one credential is active per machine: a mint revokes the earlier one.
+   * Revoked rows are retained for idempotency and audit, and the purge removes
+   * them with the machine. See `machine-credential.ts`.
+   */
+  chatroom_machineCredentials: defineTable({
+    /** The ephemeral machine this credential acts for. */
+    machineId: v.string(),
+    /** Owner, bound at mint from the delegating host CLI session. */
+    userId: v.id('users'),
+    /** SHA-256 hex of the bearer value. The raw value is never stored. */
+    tokenHash: v.string(),
+    /** The host CLI session that minted it. One level of delegation. */
+    delegatingCliSessionId: v.id('cliSessions'),
+    createdAt: v.number(),
+    revokedAt: v.optional(v.number()),
+    revokedReason: v.optional(machineCredentialRevocationReasonValidator),
+  })
+    .index('by_tokenHash', ['tokenHash'])
+    .index('by_machineId', ['machineId'])
+    .index('by_delegatingCliSessionId', ['delegatingCliSessionId']),
+
+  /**
+   * One attempt to start one ephemeral machine from the backend (slice 4).
+   *
+   * Owner-scoped and host-claimed. The host writes progress and the terminal
+   * outcome; the backend sweep writes every time-based transition (queue
+   * deadline, lease expiry, run deadline and retention). The row never contains
+   * a credential, a token or a Docker command line.
+   */
+  chatroom_ephemeralStartRequests: defineTable({
+    userId: v.id('users'),
+    idempotencyKey: v.string(),
+    status: ephemeralStartStatusValidator,
+    steps: v.array(ephemeralStartStepValidator),
+    currentStep: v.optional(ephemeralStartStepIdValidator),
+    attemptCount: v.number(),
+    hostId: v.optional(v.string()),
+    hostName: v.optional(v.string()),
+    claimedBySessionId: v.optional(v.string()),
+    leaseExpiresAt: v.optional(v.number()),
+    machineId: v.optional(v.string()),
+    /**
+     * The fleet host that must claim this request. Absent keeps slice 4's
+     * any-host claim. Set when a workspace copy pins the source to one host.
+     */
+    targetHostId: v.optional(v.string()),
+    queueDeadline: v.number(),
+    runDeadline: v.optional(v.number()),
+    errorCategory: v.optional(ephemeralStartErrorValidator),
+    failedStep: v.optional(ephemeralStartStepIdValidator),
+    errorMessage: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    completedAt: v.optional(v.number()),
+    expiresAt: v.optional(v.number()),
+  })
+    .index('by_userId_idempotencyKey', ['userId', 'idempotencyKey'])
+    .index('by_userId_status_queueDeadline', ['userId', 'status', 'queueDeadline'])
+    .index('by_status_queueDeadline', ['status', 'queueDeadline'])
+    .index('by_status_leaseExpiresAt', ['status', 'leaseExpiresAt'])
+    .index('by_status_runDeadline', ['status', 'runDeadline'])
+    .index('by_expiresAt', ['expiresAt'])
+    .index('by_machineId', ['machineId']),
+
+  /**
+   * Fleet host presence (slice 4). One row per owner and stable fleet id.
+   *
+   * A host writes its row when it claims and renews a start request. The row is
+   * host state, never machine state: it is not written into `chatroom_machines`,
+   * `chatroom_machineStatus` or `chatroom_machineLiveness`.
+   */
+  chatroom_fleetHosts: defineTable({
+    userId: v.id('users'),
+    fleetHostId: v.string(),
+    hostName: v.string(),
+    /**
+     * The registered machine the host runs beside, when it has one. The
+     * ephemeral-chatroom flow targets the host that serves the parent
+     * workspace's machine; a host with no machine advertises nothing.
+     */
+    servedMachineId: v.optional(v.string()),
+    lastSeenAt: v.number(),
+    createdAt: v.number(),
+  })
+    .index('by_userId_fleetHostId', ['userId', 'fleetHostId'])
+    .index('by_userId_lastSeenAt', ['userId', 'lastSeenAt'])
+    .index('by_lastSeenAt', ['lastSeenAt']),
 
   /**
    * User-intent project roots for a machine. One row per root so two browser tabs never
@@ -3400,6 +3592,12 @@ export default defineSchema({
     harnessVersions: v.optional(
       v.record(v.string(), v.object({ version: v.string(), major: v.number() }))
     ),
+    /**
+     * Whether the machine's host can reach Docker. Absent means unknown, which
+     * is not the same as unavailable. Reported with the other capabilities.
+     */
+    dockerAvailable: v.optional(v.boolean()),
+    dockerCheckedAt: v.optional(v.number()),
     /** @deprecated Models live in chatroom_machineHarnessModels. Kept as a transition fallback until the follow-up removal. */
     availableModels: v.optional(v.record(v.string(), v.array(v.string()))),
     workspaces: v.optional(

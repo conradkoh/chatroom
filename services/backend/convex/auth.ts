@@ -6,6 +6,7 @@ import { isSelfSignupAllowed } from '../config/signupMethods';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { action, internalMutation, internalQuery, mutation, query } from './_generated/server';
+import { getSession } from './auth/session';
 import { deleteSessionLastActivityAt } from './lib/lastAtProjections';
 import { getResolvedPermissionsForUser } from '../application/auth/resolve';
 import { getAccessLevel } from '../modules/auth/accessControl';
@@ -256,6 +257,7 @@ export const getActiveLoginCode = query({
 
 /**
  * Generates a temporary login code for cross-device authentication.
+ * Accepts a CLI session or a web session; the code is scoped to the resolved user.
  */
 export const createLoginCode = mutation({
   args: {
@@ -270,13 +272,9 @@ export const createLoginCode = mutation({
       });
     }
 
-    // Find the session by sessionId
-    const existingSession = await ctx.db
-      .query('sessions')
-      .withIndex('by_sessionId', (q) => q.eq('sessionId', args.sessionId))
-      .first();
-
-    if (!existingSession || !existingSession.userId) {
+    // CLI sessions first, then web sessions. The resolver checks CLI revocation.
+    const session = await getSession(ctx, args.sessionId);
+    if (!session) {
       throw new ConvexError({
         code: 'UNAUTHORIZED',
         message: 'You must be logged in to generate a login code',
@@ -284,7 +282,7 @@ export const createLoginCode = mutation({
     }
 
     // Get the user
-    const user = await ctx.db.get('users', existingSession.userId);
+    const user = await ctx.db.get('users', session.userId);
     if (!user) {
       throw new ConvexError({
         code: 'NOT_FOUND',
@@ -297,7 +295,7 @@ export const createLoginCode = mutation({
     // Delete any existing active codes for this user
     const existingCodes = await ctx.db
       .query('loginCodes')
-      .filter((q) => q.eq(q.field('userId'), existingSession.userId))
+      .filter((q) => q.eq(q.field('userId'), session.userId))
       .collect();
 
     // Delete all existing codes for this user
@@ -312,7 +310,7 @@ export const createLoginCode = mutation({
     // Store the code in the database
     await ctx.db.insert('loginCodes', {
       code: codeString,
-      userId: existingSession.userId,
+      userId: session.userId,
       createdAt: now,
       expiresAt,
     });

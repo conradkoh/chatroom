@@ -1,10 +1,13 @@
 import { ConvexError, v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
-import { mutation, query } from './_generated/server';
+import type { Id } from './_generated/dataModel';
+import { mutation, query, type QueryCtx } from './_generated/server';
 import { requireChatroomAccess } from './auth/chatroomAccess';
 import { requireMachineOwner } from './auth/cli/machineAccess';
 import { getSession, requireSession } from './auth/session';
+import { normalizeChatroomType } from '../src/domain/entities/chatroom';
+import { isValidMachineId } from '../src/domain/entities/machine';
 import { toParticipantPresence } from '../src/domain/entities/participant';
 import {
   DEFAULT_TEAM_PRESET_ID,
@@ -15,15 +18,37 @@ import { insertChatroomWithTeam } from '../src/domain/usecase/chatroom/create-ch
 import { createChatroomWithWorkspace } from '../src/domain/usecase/chatroom/create-chatroom-with-workspace';
 import { createChatroomsForWorkingDirs } from '../src/domain/usecase/chatroom/create-chatrooms-for-working-dirs';
 import {
+  createEphemeralChatroom as createEphemeralChatroomUseCase,
+  retryEphemeralChatroom as retryEphemeralChatroomUseCase,
+} from '../src/domain/usecase/chatroom/create-ephemeral-chatroom';
+import {
+  deleteEphemeralChatroom as deleteEphemeralChatroomUseCase,
+  isMissingParent,
+} from '../src/domain/usecase/chatroom/delete-ephemeral-chatroom';
+import {
+  buildEphemeralChild,
+  ephemeralChildValidator,
+} from '../src/domain/usecase/chatroom/ephemeral-child';
+import {
+  acknowledgeEphemeralDelete,
+  failEphemeralDelete,
+} from '../src/domain/usecase/chatroom/ephemeral-delete';
+import {
+  getEphemeralEligibility as getEphemeralEligibilityUseCase,
+  getEphemeralSetup,
+} from '../src/domain/usecase/chatroom/ephemeral-eligibility';
+import {
   getChatroomLifecycleImpacts,
   disableScheduledPromptsForArchive,
 } from '../src/domain/usecase/chatroom/lifecycle-impacts';
 import {
+  filterMainChatrooms,
   listOwnedChatrooms,
   sortByLastActivity,
 } from '../src/domain/usecase/chatroom/list-owned-chatrooms';
 import { planObservationWrite } from '../src/domain/usecase/chatroom/plan-observation-write';
 import { upsertReadCursor } from '../src/domain/usecase/chatroom/read-cursor';
+import { registerEphemeralWorkspace } from '../src/domain/usecase/chatroom/register-ephemeral-workspace';
 import {
   clearChatroomUnread,
   markChatroomUnread,
@@ -107,6 +132,37 @@ export const createManyWithWorkspace = mutation({
   },
 });
 
+/**
+ * Route gate: resolves a raw `?id=` string to an owned chatroom.
+ *
+ * The argument is a string, not `v.id('chatroom_rooms')`, because a link minted
+ * by another deployment can decode to a different local table. A typed
+ * validator rejects such a value before this handler runs. Always answer
+ * `not-found` for a missing, foreign, or non-chatroom row so the route can
+ * explain the stale link and stop before any typed chatroom query runs.
+ */
+export const resolveId = query({
+  args: {
+    ...SessionIdArg,
+    rawId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const auth = await requireSession(ctx, args.sessionId);
+
+    const chatroomId = ctx.db.normalizeId('chatroom_rooms', args.rawId);
+    if (chatroomId === null) {
+      return { status: 'not-found' as const };
+    }
+
+    const chatroom = await ctx.db.get('chatroom_rooms', chatroomId);
+    if (!chatroom || chatroom.ownerId !== auth.userId) {
+      return { status: 'not-found' as const };
+    }
+
+    return { status: 'valid' as const, chatroomId };
+  },
+});
+
 /** Returns a chatroom by ID. */
 export const get = query({
   args: {
@@ -134,7 +190,19 @@ export const getTeamStructureForChatroom = query({
   },
 });
 
-/** Returns chatrooms owned by the user, sorted by last activity. */
+/**
+ * The main rooms a user owns, most recent activity first, each carrying the
+ * normalized type a stored row without one already means.
+ */
+async function mainChatroomsFor(ctx: QueryCtx, userId: Id<'users'>) {
+  const chatrooms = sortByLastActivity(filterMainChatrooms(await listOwnedChatrooms(ctx, userId)));
+  return chatrooms.map((chatroom) => ({
+    ...chatroom,
+    type: normalizeChatroomType(chatroom.type),
+  }));
+}
+
+/** Returns main chatrooms owned by the user, sorted by last activity. */
 export const listByUser = query({
   args: {
     ...SessionIdArg,
@@ -144,11 +212,11 @@ export const listByUser = query({
     const auth = await getSession(ctx, args.sessionId);
     if (!auth) return [];
 
-    return sortByLastActivity(await listOwnedChatrooms(ctx, auth.userId));
+    return await mainChatroomsFor(ctx, auth.userId);
   },
 });
 
-/** Returns chatrooms owned by the user, enriched with agent presence, chat status, and unread indicators. */
+/** Returns main chatrooms owned by the user, enriched with agent presence, chat status, and unread indicators. */
 export const listByUserWithStatus = query({
   args: {
     ...SessionIdArg,
@@ -158,8 +226,8 @@ export const listByUserWithStatus = query({
     const auth = await getSession(ctx, args.sessionId);
     if (!auth) return [];
 
-    // Fetch chatrooms, most recent activity first
-    const chatrooms = sortByLastActivity(await listOwnedChatrooms(ctx, auth.userId));
+    // Fetch main chatrooms, most recent activity first
+    const chatrooms = await mainChatroomsFor(ctx, auth.userId);
 
     // Fetch all favorites and read cursors for this user in parallel
     const [favorites, readCursors] = await Promise.all([
@@ -250,6 +318,208 @@ export const listByUserWithStatus = query({
     );
 
     return chatroomsWithStatus;
+  },
+});
+
+// ============================================================================
+// EPHEMERAL CHATROOMS
+// ============================================================================
+
+/**
+ * Returns one parent's ephemeral children, newest first, with the derived
+ * setup phase. A deleted parent still returns its owned children with
+ * `missingParent: true`, so each child can be deleted.
+ */
+export const listEphemeralChildren = query({
+  args: {
+    ...SessionIdArg,
+    parentChatroomId: v.id('chatroom_rooms'),
+  },
+  returns: v.array(ephemeralChildValidator),
+  handler: async (ctx, args) => {
+    const auth = await getSession(ctx, args.sessionId);
+    if (!auth) return [];
+
+    const parent = await ctx.db.get('chatroom_rooms', args.parentChatroomId);
+    if (parent !== null && parent.ownerId !== auth.userId) {
+      throw new ConvexError({
+        code: 'ACCESS_DENIED',
+        message: 'Access denied: You do not own this chatroom',
+      });
+    }
+
+    const children = await ctx.db
+      .query('chatroom_rooms')
+      .withIndex('by_parentChatroomId', (q) => q.eq('parentChatroomId', args.parentChatroomId))
+      .order('desc')
+      .collect();
+    const owned = children.filter((child) => child.ownerId === auth.userId);
+    const missingParent = await isMissingParent(ctx, args.parentChatroomId);
+
+    return await Promise.all(
+      owned.map(async (child) => {
+        const setup = await getEphemeralSetup(ctx, child._id);
+        const request =
+          setup?.startRequestId === undefined
+            ? null
+            : await ctx.db.get('chatroom_ephemeralStartRequests', setup.startRequestId);
+        return buildEphemeralChild({ chatroom: child, setup, request, missingParent });
+      })
+    );
+  },
+});
+
+/** Returns whether the palette command can start an ephemeral chatroom here. */
+export const getEphemeralEligibility = query({
+  args: {
+    ...SessionIdArg,
+    parentChatroomId: v.id('chatroom_rooms'),
+  },
+  handler: async (ctx, args) => {
+    const auth = await requireSession(ctx, args.sessionId);
+    return await getEphemeralEligibilityUseCase(ctx, {
+      userId: auth.userId,
+      parentChatroomId: args.parentChatroomId,
+      now: Date.now(),
+    });
+  },
+});
+
+/**
+ * Creates one ephemeral chatroom and its start request in one transaction.
+ * Returns both ids as soon as the rows exist; readiness is watched separately.
+ */
+export const createEphemeralChatroom = mutation({
+  args: {
+    ...SessionIdArg,
+    parentChatroomId: v.id('chatroom_rooms'),
+    idempotencyKey: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const auth = await requireSession(ctx, args.sessionId);
+    return await createEphemeralChatroomUseCase(ctx, {
+      userId: auth.userId,
+      parentChatroomId: args.parentChatroomId,
+      idempotencyKey: args.idempotencyKey,
+      now: Date.now(),
+    });
+  },
+});
+
+/** Starts a new setup for the same child. Any non-failed phase returns the current request. */
+export const retryEphemeralChatroom = mutation({
+  args: {
+    ...SessionIdArg,
+    chatroomId: v.id('chatroom_rooms'),
+  },
+  handler: async (ctx, args) => {
+    const auth = await requireSession(ctx, args.sessionId);
+    return await retryEphemeralChatroomUseCase(ctx, {
+      userId: auth.userId,
+      chatroomId: args.chatroomId,
+      now: Date.now(),
+    });
+  },
+});
+
+/**
+ * Deletes one ephemeral chatroom. The chatroom shows `deleting` until the host
+ * finishes; the acknowledgement removes the rows.
+ */
+export const deleteEphemeralChatroom = mutation({
+  args: {
+    ...SessionIdArg,
+    chatroomId: v.id('chatroom_rooms'),
+  },
+  handler: async (ctx, args) => {
+    const auth = await requireSession(ctx, args.sessionId);
+    return await deleteEphemeralChatroomUseCase(ctx, {
+      userId: auth.userId,
+      chatroomId: args.chatroomId,
+      now: Date.now(),
+    });
+  },
+});
+
+/**
+ * Host-only: the workspace copy finished for one setup. A setup that was
+ * deleted first makes this a no-op.
+ */
+export const writeEphemeralWorkspaceCopied = mutation({
+  args: {
+    ...SessionIdArg,
+    chatroomId: v.id('chatroom_rooms'),
+    machineId: v.optional(v.string()),
+    /**
+     * The absolute host path of the copied directory. The host reports it so
+     * the source machine's daemon can run the child's agents in the copy.
+     */
+    workingDir: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    if (args.machineId !== undefined && !isValidMachineId(args.machineId)) {
+      throw new ConvexError({
+        code: 'VALIDATION_ERROR',
+        message: 'machineId is not valid',
+      });
+    }
+    const setup = await getEphemeralSetup(ctx, args.chatroomId);
+    if (setup === null) return { ok: true as const, ignored: true as const };
+
+    const now = Date.now();
+    await ctx.db.patch('chatroom_ephemeralSetups', setup._id, {
+      copyCompletedAt: setup.copyCompletedAt ?? now,
+      ...(args.machineId === undefined ? {} : { machineId: args.machineId }),
+      updatedAt: now,
+    });
+    if (args.workingDir !== undefined) {
+      await registerEphemeralWorkspace(ctx, {
+        chatroomId: args.chatroomId,
+        sourceMachineId: setup.sourceMachineId,
+        workingDir: args.workingDir,
+      });
+    }
+    return { ok: true as const };
+  },
+});
+
+/** Host-only: the machine, temp folder and credential are gone. Delete the rows. */
+export const writeEphemeralDeleteAcknowledged = mutation({
+  args: {
+    ...SessionIdArg,
+    chatroomId: v.id('chatroom_rooms'),
+    hostId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const auth = await requireSession(ctx, args.sessionId);
+    return await acknowledgeEphemeralDelete(ctx, {
+      userId: auth.userId,
+      chatroomId: args.chatroomId,
+      hostId: args.hostId,
+      now: Date.now(),
+    });
+  },
+});
+
+/** Host-only: the delete failed; record a reason the nested row can show. */
+export const writeEphemeralDeleteFailed = mutation({
+  args: {
+    ...SessionIdArg,
+    chatroomId: v.id('chatroom_rooms'),
+    hostId: v.string(),
+    reason: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const auth = await requireSession(ctx, args.sessionId);
+    await failEphemeralDelete(ctx, {
+      userId: auth.userId,
+      chatroomId: args.chatroomId,
+      hostId: args.hostId,
+      reason: args.reason,
+      now: Date.now(),
+    });
+    return { ok: true as const };
   },
 });
 

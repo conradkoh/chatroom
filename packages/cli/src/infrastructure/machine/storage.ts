@@ -25,6 +25,7 @@ import type {
   MachineRegistrationInfo,
 } from './types.js';
 import { MACHINE_CONFIG_VERSION } from './types.js';
+import { MACHINE_DAEMON_START_COMMAND } from '../../utils/cli-command-formatting.js';
 import { getConvexUrl } from '../convex/client.js';
 
 const MACHINE_FILE = 'machine.json';
@@ -145,9 +146,15 @@ export async function _resetMachineConfigSaveChainForTests(): Promise<void> {
 }
 
 /**
- * Create a new machine endpoint configuration with generated UUID
+ * Create a machine endpoint configuration with a fresh identity.
+ *
+ * `facts` names the physical machine, so identity rotation can keep the
+ * hostname and OS while it replaces the id.
  */
-async function createNewEndpointConfig(): Promise<MachineEndpointConfig> {
+async function createEndpointConfig(facts: {
+  hostname: string;
+  os: string;
+}): Promise<MachineEndpointConfig> {
   // Detection is loaded lazily: it pulls in the harness registry, and callers that
   // only read the machine id must not load it.
   const { detectAvailableHarnesses, detectHarnessVersions } = await import('./detection.js');
@@ -156,8 +163,8 @@ async function createNewEndpointConfig(): Promise<MachineEndpointConfig> {
 
   return {
     machineId: randomUUID(),
-    hostname: hostname(),
-    os: process.platform,
+    hostname: facts.hostname,
+    os: facts.os,
     registeredAt: now,
     lastSyncedAt: now,
     availableHarnesses,
@@ -165,11 +172,47 @@ async function createNewEndpointConfig(): Promise<MachineEndpointConfig> {
   };
 }
 
+/** Create a new endpoint configuration for the physical machine that runs the CLI. */
+async function createNewEndpointConfig(): Promise<MachineEndpointConfig> {
+  return createEndpointConfig({ hostname: hostname(), os: process.platform });
+}
+
+/**
+ * The identity change that rotation produced for the current deployment.
+ */
+export type RotatedMachineIdentity = {
+  /** The identity that the current deployment entry held before the rotation. */
+  previous: MachineConfig;
+  /** The identity that is now persisted for the current deployment. */
+  next: MachineConfig;
+};
+
+/**
+ * Replace the identity for the current Convex URL with a new UUID.
+ *
+ * Keeps hostname and OS, refreshes harness detection, and rewrites both
+ * timestamps. Writes through the serialized atomic writer, so other deployment
+ * entries are preserved.
+ */
+export async function rotateMachineIdentity(): Promise<RotatedMachineIdentity> {
+  const previous = await loadMachineConfig();
+  if (!previous) {
+    throw new Error(
+      `Machine not registered for endpoint "${getConvexUrl()}". Run "${MACHINE_DAEMON_START_COMMAND}" to create a new machine identity for this deployment.`
+    );
+  }
+
+  const next = await createEndpointConfig(previous);
+  await saveMachineConfig(next);
+  return { previous, next };
+}
+
 export type EnsureMachineRegisteredOptions = {
   /**
    * When true, creates local machine identity if missing for this Convex URL.
-   * Only `machine start` (daemon bootstrap) should pass this — other callers must
-   * require an existing registration so we never silently mint a new UUID mid-session.
+   * Only `chatroom machine daemon start` (daemon bootstrap) should pass this —
+   * other callers must require an existing registration so we never silently
+   * mint a new UUID mid-session.
    */
   allowCreate?: boolean | undefined;
 };
@@ -192,7 +235,7 @@ export async function ensureMachineRegistered(
     if (!allowCreate) {
       const convexUrl = getConvexUrl();
       throw new Error(
-        `Machine not registered for endpoint "${convexUrl}". Run "chatroom machine start" to create a new machine identity for this deployment.`
+        `Machine not registered for endpoint "${convexUrl}". Run "${MACHINE_DAEMON_START_COMMAND}" to create a new machine identity for this deployment.`
       );
     }
     config = await createNewEndpointConfig();

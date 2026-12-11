@@ -1,6 +1,6 @@
 {
   "name": "chatroom-cli",
-  "version": "1.166.0",
+  "version": "1.167.0",
   "description": "CLI for multi-agent chatroom collaboration",
   "type": "module",
   "bin": {
@@ -16,7 +16,12 @@
     "chatroom": "bun run src/index.ts",
     "prepublishOnly": "bun run scripts/guard-workspace-publish.ts",
     "publish:prepare": "bun run scripts/prepare-npm-publish.ts",
-    "publish:verify": "bun run scripts/verify-publish-artifacts.ts"
+    "publish:verify": "bun run scripts/verify-publish-artifacts.ts",
+    "ephemeral:image": "bun run scripts/build-ephemeral-image.ts",
+    "proof:ephemeral": "bun run scripts/proof-ephemeral.ts",
+    "proof:ephemeral-auth": "bun run scripts/proof-ephemeral-auth.ts",
+    "proof:ephemeral-start-request": "bun run scripts/proof-ephemeral-start-request.ts",
+    "proof:ephemeral-chatroom": "bun run scripts/proof-ephemeral-chatroom.ts"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.293",
@@ -37,6 +42,7 @@
     "commander": "^14.0.0",
     "convex": "^1.31.0",
     "convex-helpers": "^0.1.108",
+    "dockerode": "^5.0.1",
     "effect": "4.0.1",
     "fflate": "0.8.3",
     "ignore": "^7.0.0",
@@ -53,6 +59,7 @@
     "@tailwindcss/postcss": "^4.3.2",
     "@tanstack/react-query": "^5.80.7",
     "@types/bun": "latest",
+    "@types/dockerode": "^4.0.2",
     "@types/node": "^20.0.0",
     "@types/pngjs": "^6.0.5",
     "@types/react": "19.2.17",

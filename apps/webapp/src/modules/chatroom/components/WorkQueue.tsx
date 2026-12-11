@@ -55,7 +55,9 @@ export function WorkQueue({ chatroomId, onRegisterActions }: WorkQueueProps) {
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [isPendingReviewModalOpen, setIsPendingReviewModalOpen] = useState(false);
   const [isCurrentTasksModalOpen, setIsCurrentTasksModalOpen] = useState(false);
-  const [selectedBacklogItemId, setSelectedBacklogItemId] = useState<string | null>(null);
+  const [selectedBacklogItemId, setSelectedBacklogItemId] = useState<Id<'chatroom_backlog'> | null>(
+    null
+  );
   const [isBacklogQueueModalOpen, setIsBacklogQueueModalOpen] = useState(false);
   const [isQueuedMessagesModalOpen, setIsQueuedMessagesModalOpen] = useState(false);
 
@@ -568,11 +570,15 @@ export function WorkQueue({ chatroomId, onRegisterActions }: WorkQueueProps) {
         />
       )}
 
-      {/* Backlog item detail portals after queue so it stacks above the queue modal */}
-      {selectedBacklogItem && (
+      {/* Backlog item detail portals after queue so it stacks above the queue modal.
+          It stays mounted by id while the live item is reloaded, so a closed or
+          deleted item reports instead of vanishing mid-flow. */}
+      {selectedBacklogItemId && (
         <BacklogItemDetailModal
-          isOpen={true}
+          isOpen
+          itemId={selectedBacklogItemId}
           item={selectedBacklogItem}
+          currentChatroomId={chatroomId}
           onClose={() => setSelectedBacklogItemId(null)}
         />
       )}

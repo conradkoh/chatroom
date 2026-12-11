@@ -1,0 +1,184 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { EphemeralChildRow } from './EphemeralChildRow';
+import type { EphemeralChild } from './types';
+
+const { mockRetrySetup, mockDeleteChild } = vi.hoisted(() => ({
+  mockRetrySetup: vi.fn(),
+  mockDeleteChild: vi.fn(),
+}));
+
+vi.mock('@workspace/backend/convex/_generated/api', () => ({
+  api: {
+    chatrooms: {
+      retryEphemeralChatroom: { name: 'retryEphemeralChatroom' },
+      deleteEphemeralChatroom: { name: 'deleteEphemeralChatroom' },
+    },
+  },
+}));
+
+vi.mock('convex-helpers/react/sessions', () => ({
+  useSessionMutation: (ref: { name: string }) =>
+    ref.name === 'retryEphemeralChatroom' ? mockRetrySetup : mockDeleteChild,
+}));
+
+function child(overrides: Partial<EphemeralChild> = {}): EphemeralChild {
+  return {
+    chatroomId: 'child-1' as EphemeralChild['chatroomId'],
+    name: 'Alpha copy',
+    type: 'ephemeral',
+    phase: 'preparing',
+    missingParent: false,
+    createdAt: 1,
+    ...overrides,
+  };
+}
+
+function renderRow(overrides: Partial<EphemeralChild> = {}, onOpen = vi.fn()) {
+  render(<EphemeralChildRow child={child(overrides)} onOpen={onOpen} />);
+  return { onOpen };
+}
+
+describe('EphemeralChildRow', () => {
+  beforeEach(() => {
+    mockRetrySetup.mockClear();
+    mockDeleteChild.mockClear();
+  });
+
+  it.each([
+    ['preparing', 'Preparing'],
+    ['starting', 'Starting'],
+    ['deleting', 'Deleting'],
+  ] as const)('renders %s as one word with no actions and no link', (phase, word) => {
+    renderRow({ phase });
+
+    expect(screen.getByTestId('ephemeral-child-state')).toHaveTextContent(word);
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('renders a ready row as a link with only the delete action', () => {
+    const { onOpen } = renderRow({ phase: 'ready' });
+
+    const link = screen.getByRole('button', { name: 'Alpha copy' });
+    fireEvent.keyDown(link, { key: 'Enter' });
+    fireEvent.keyDown(link, { key: ' ' });
+    expect(onOpen).toHaveBeenCalledTimes(2);
+
+    expect(screen.getByRole('button', { name: 'Delete ephemeral chatroom' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry setup' })).toBeNull();
+  });
+
+  it('renders a failed row with the category and step labels plus both actions', () => {
+    renderRow({
+      phase: 'failed',
+      errorCategory: 'docker-unavailable',
+      failedStep: 'prepare-image',
+    });
+
+    expect(screen.getByTestId('ephemeral-child-state')).toHaveTextContent('Failed');
+    expect(screen.getByTestId('ephemeral-child-failure')).toHaveTextContent(
+      'Docker unavailable · Prepare the image'
+    );
+    expect(screen.getByRole('button', { name: 'Retry setup' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete ephemeral chatroom' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Alpha copy' })).toBeNull();
+  });
+
+  it('renders a failed row without a step as the category label only', () => {
+    renderRow({ phase: 'failed', errorCategory: 'workspace-copy-failed' });
+
+    expect(screen.getByTestId('ephemeral-child-failure')).toHaveTextContent(
+      'Workspace copy failed'
+    );
+  });
+
+  it('retries a failed setup through the setup mutation', () => {
+    renderRow({ phase: 'failed', errorCategory: 'docker-unavailable' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry setup' }));
+
+    expect(mockRetrySetup).toHaveBeenCalledWith({ chatroomId: 'child-1' });
+    expect(mockDeleteChild).not.toHaveBeenCalled();
+  });
+
+  it('renders a delete-failed row with the mapped reason and both actions', () => {
+    renderRow({ phase: 'delete-failed', deleteError: 'host-offline' });
+
+    expect(screen.getByTestId('ephemeral-child-state')).toHaveTextContent('Delete failed');
+    expect(screen.getByTestId('ephemeral-child-failure')).toHaveTextContent(
+      'Host is not connected. Start it, then retry.'
+    );
+    expect(screen.getByRole('button', { name: 'Retry delete' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete ephemeral chatroom' })).toBeInTheDocument();
+  });
+
+  it('retries a failed delete through the delete mutation', () => {
+    renderRow({ phase: 'delete-failed', deleteError: 'host-offline' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry delete' }));
+
+    expect(mockDeleteChild).toHaveBeenCalledWith({ chatroomId: 'child-1' });
+    expect(mockRetrySetup).not.toHaveBeenCalled();
+  });
+
+  it('falls back for an unknown delete reason and never renders it', () => {
+    renderRow({ phase: 'delete-failed', deleteError: 'raw-host-text' });
+
+    const line = screen.getByTestId('ephemeral-child-failure');
+    expect(line).toHaveTextContent('Delete failed. Try again.');
+    expect(line).not.toHaveTextContent('raw-host-text');
+  });
+
+  it('asks before deleting and a cancel changes nothing', () => {
+    renderRow({ phase: 'failed', errorCategory: 'workspace-copy-failed' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete ephemeral chatroom' }));
+    expect(screen.getByText('Delete ephemeral chatroom?')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Its machine and copied workspace are removed from the host. This cannot be undone.'
+      )
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(mockDeleteChild).not.toHaveBeenCalled();
+  });
+
+  it('confirms one delete call for a ready child', () => {
+    renderRow({ phase: 'ready' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete ephemeral chatroom' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete chatroom' }));
+
+    expect(mockDeleteChild).toHaveBeenCalledTimes(1);
+    expect(mockDeleteChild).toHaveBeenCalledWith({ chatroomId: 'child-1' });
+  });
+
+  it('settles a confirmed delete so focus can return to the parent row', async () => {
+    const onDeleteSettled = vi.fn();
+    render(
+      <EphemeralChildRow
+        child={child({ phase: 'ready' })}
+        onOpen={vi.fn()}
+        onDeleteSettled={onDeleteSettled}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete ephemeral chatroom' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete chatroom' }));
+
+    await waitFor(() => expect(onDeleteSettled).toHaveBeenCalledTimes(1));
+  });
+
+  it('confirms one retry call for a delete-failed child', () => {
+    renderRow({ phase: 'delete-failed', deleteError: 'host-lost' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete ephemeral chatroom' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete chatroom' }));
+
+    expect(mockDeleteChild).toHaveBeenCalledTimes(1);
+    expect(mockDeleteChild).toHaveBeenCalledWith({ chatroomId: 'child-1' });
+  });
+});

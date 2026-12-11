@@ -34,15 +34,11 @@ import type { ImportTarget } from '@workspace/backend/src/domain/usecase/chatroo
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, it } from 'vitest';
 
-import type {
-  ChatroomTransferDeps,
-  ChatroomTransferFs,
-  TransferPrompt,
-  TransferSignals,
-} from './deps.js';
+import type { ChatroomTransferDeps, ChatroomTransferFs, TransferSignals } from './deps.js';
 import { formatTransferError } from './export.js';
 import { importChatroom, type ImportOptions, type ImportRuntime } from './import.js';
 import type { BackendOps, SessionOps } from '../../infrastructure/deps/index.js';
+import type { TerminalPrompt } from '../../utils/terminal-prompt.js';
 
 const NOW = '2026-11-25T13:04:05Z';
 const CWD = '/work';
@@ -405,7 +401,7 @@ async function createHarness(options: HarnessOptions = {}): Promise<Harness> {
       throw new Error('the scripted port must be the only transport');
     },
   };
-  const prompt: TransferPrompt = {
+  const prompt: TerminalPrompt = {
     isInteractive: () => options.interactive === true,
     ask: async (question) => {
       questions.push(question);

@@ -5,6 +5,7 @@
 
 import { stat } from 'node:fs/promises';
 
+import { BACKEND_ERROR_CODES } from '@workspace/backend/config/errorCodes.js';
 import type { ConvexHttpClient } from 'convex/browser';
 import { Cause, Effect, Ref, Schedule, Duration } from 'effect';
 
@@ -18,6 +19,7 @@ import { daemonSessionToLayers } from './daemon-layers.js';
 import { asConvexSessionId } from './daemon-types.js';
 import type { DaemonSessionInit, SessionId } from './daemon-types.js';
 import { formatTimestamp } from './daemon-utils.js';
+import { createDockerAvailabilityProbe } from './docker-availability.js';
 import { api } from '../../api.js';
 import { DaemonEventBus } from './events/event-bus.js';
 import { registerEventListenersEffect } from './events/register-listeners.js';
@@ -29,6 +31,7 @@ import { logStartupEffect } from './handlers/daemon-startup-log.js';
 import { reapOrphanedProcessGroupsEffect } from './handlers/orphan-tracker.js';
 import { cleanOrphanTempFiles } from './handlers/process/output-store.js';
 import { resolveTaskHandoffRepositoryPath } from './task-handoff-repository-path.js';
+import { formatIdentityRotationNotice } from '../../commands/machine/identity-change-notice.js';
 import { acquireLockWithRetry, releaseLock } from '../../commands/machine/pid.js';
 import { getSessionId, getOtherSessionUrls } from '../../infrastructure/auth/storage.js';
 import {
@@ -46,6 +49,7 @@ import {
   persistAgentPid,
   persistEventCursor,
   loadEventCursor,
+  rotateMachineIdentity,
 } from '../../infrastructure/machine/index.js';
 import type { MachineConfig } from '../../infrastructure/machine/types.js';
 import {
@@ -53,7 +57,7 @@ import {
   HarnessSpawningService,
 } from '../../infrastructure/services/harness-spawning/index.js';
 import { formatAuthLoginCommand } from '../../utils/cli-command-formatting.js';
-import { getErrorMessage } from '../../utils/convex-error.js';
+import { getConvexErrorCode, getErrorMessage } from '../../utils/convex-error.js';
 import { isNetworkError, formatConnectivityError } from '../../utils/error-formatting.js';
 import { initHarnessRegistry } from '../infrastructure/local/harness/registry.js';
 import { getAllHarnesses } from '../infrastructure/local/harness/services/index.js';
@@ -310,28 +314,109 @@ const setupMachineEffect = (): Effect.Effect<MachineConfig, unknown, never> =>
     return config;
   });
 
-/** Register machine metadata with the backend — models are refreshed in the background. */
+/** One error-preserving `machines.register` attempt. */
+type RegisterAttempt = { readonly ok: true } | { readonly ok: false; readonly error: unknown };
+
+const attemptMachineRegister = (
+  client: ConvexHttpClient,
+  sessionId: SessionId,
+  target: MachineConfig
+): Effect.Effect<RegisterAttempt, never, never> =>
+  Effect.tryPromise({
+    try: async () => {
+      const dockerAvailable = await createDockerAvailabilityProbe().check();
+      await client.mutation(api.machines.register, {
+        sessionId: asConvexSessionId(sessionId),
+        machineId: target.machineId,
+        hostname: target.hostname,
+        os: target.os,
+        availableHarnesses: target.availableHarnesses,
+        harnessVersions: target.harnessVersions,
+        ...(dockerAvailable === undefined ? {} : { dockerAvailable }),
+      });
+    },
+    // Keep the backend error intact: function-form tryPromise would replace it
+    // with the fixed message "An error occurred in Effect.tryPromise".
+    catch: (error) => error,
+  }).pipe(
+    Effect.match({
+      onSuccess: () => ({ ok: true as const }),
+      onFailure: (error) => ({ ok: false as const, error }),
+    })
+  );
+
+/** Print one real error, release the lock and exit 1. Never returns in production. */
+const failDaemonStartup = (label: string, error: unknown): Effect.Effect<never> =>
+  Effect.gen(function* () {
+    console.error(`❌ ${label}: ${getErrorMessage(error)}`);
+    yield* Effect.sync(() => {
+      releaseLock();
+      process.exit(1);
+    });
+    return yield* Effect.die(error);
+  });
+
+/** A network failure stays in the typed channel so the retry loop owns it. */
+const failOrRetry = (error: unknown): Effect.Effect<never, unknown> =>
+  isNetworkError(error)
+    ? Effect.fail(error)
+    : failDaemonStartup('Machine registration failed', error);
+
+/**
+ * Register machine metadata with the backend — models are refreshed in the background.
+ *
+ * A foreign-owned local identity is rotated once per startup and retried once.
+ * Any other non-network failure is fatal, so `markDaemonOnline` cannot produce
+ * a second, misleading error.
+ */
 const registerMachineEffect = (
   client: ConvexHttpClient,
   sessionId: SessionId,
-  config: MachineConfig
-): Effect.Effect<void, never, never> =>
-  Effect.catch(
-    Effect.tryPromise(() =>
-      client.mutation(api.machines.register, {
-        sessionId: asConvexSessionId(sessionId),
-        machineId: config.machineId,
-        hostname: config.hostname,
-        os: config.os,
-        availableHarnesses: config.availableHarnesses,
-        harnessVersions: config.harnessVersions,
+  config: MachineConfig,
+  rotationUsed: Ref.Ref<boolean>
+): Effect.Effect<MachineConfig, unknown, never> =>
+  Effect.gen(function* () {
+    const first = yield* attemptMachineRegister(client, sessionId, config);
+    if (first.ok) return config;
+
+    const alreadyRotated = yield* Ref.get(rotationUsed);
+    const isOwnershipConflict =
+      getConvexErrorCode(first.error) === BACKEND_ERROR_CODES.MACHINE_OWNED_BY_ANOTHER_USER;
+    if (!isOwnershipConflict || alreadyRotated) {
+      return yield* failOrRetry(first.error);
+    }
+
+    yield* Ref.set(rotationUsed, true);
+    const rotation = yield* Effect.tryPromise({
+      try: () => rotateMachineIdentity(),
+      catch: (error) => error,
+    }).pipe(
+      Effect.match({
+        onSuccess: (value) => ({ ok: true as const, value }),
+        onFailure: (error) => ({ ok: false as const, error }),
       })
-    ),
-    (error) =>
-      Effect.sync(() => {
-        console.warn(`⚠️  Machine registration update failed: ${getErrorMessage(error)}`);
-      })
-  );
+    );
+    if (!rotation.ok) {
+      return yield* failDaemonStartup('Machine identity reset failed', rotation.error);
+    }
+
+    yield* Effect.sync(() => {
+      for (const line of formatIdentityRotationNotice({
+        convexUrl: getConvexUrl(),
+        previousMachineId: rotation.value.previous.machineId,
+        nextMachineId: rotation.value.next.machineId,
+        reason: getErrorMessage(first.error),
+      })) {
+        console.log(`[${formatTimestamp()}] ${line}`);
+      }
+    });
+
+    const second = yield* attemptMachineRegister(client, sessionId, rotation.value.next);
+    if (!second.ok) {
+      return yield* failOrRetry(second.error);
+    }
+    return rotation.value.next;
+  });
 
 const fetchCachedMachineModelsEffect = (
   client: ConvexHttpClient,
@@ -361,19 +446,25 @@ type ConnectOnceResult = {
 const connectOnceEffect = (
   client: ConvexHttpClient,
   sessionId: string,
-  convexUrl: string
+  convexUrl: string,
+  rotationUsed: Ref.Ref<boolean>
 ): Effect.Effect<ConnectOnceResult, unknown, never> =>
   Effect.gen(function* () {
     const typedSessionId = yield* validateSessionEffect(client, sessionId as SessionId, convexUrl);
-    const config = yield* setupMachineEffect();
-    const { machineId } = config;
+    const initialConfig = yield* setupMachineEffect();
 
     initHarnessRegistry();
     const agentServices = new Map<string, RemoteAgentService>(
       getAllHarnesses().map((s) => [s.id, s])
     );
 
-    yield* registerMachineEffect(client, typedSessionId, config);
+    const config = yield* registerMachineEffect(
+      client,
+      typedSessionId,
+      initialConfig,
+      rotationUsed
+    );
+    const { machineId } = config;
     const cachedModels = yield* fetchCachedMachineModelsEffect(client, typedSessionId, machineId);
     yield* connectDaemonEffect(client, typedSessionId, machineId);
 
@@ -643,10 +734,12 @@ const connectWithRetryEffect = (
   Effect.gen(function* () {
     const retrySec = CONNECTION_RETRY_INTERVAL_MS / 1000;
     const attemptRef = yield* Ref.make(0);
+    // One rotation per startup process, shared by every network retry attempt.
+    const rotationUsed = yield* Ref.make(false);
 
     const connectOnce = Effect.gen(function* () {
       yield* Ref.update(attemptRef, (n) => n + 1);
-      return yield* connectOnceEffect(client, sessionId, convexUrl);
+      return yield* connectOnceEffect(client, sessionId, convexUrl, rotationUsed);
     }).pipe(
       Effect.catch((error) =>
         Effect.flatMap(Ref.get(attemptRef), (currentAttempt) =>

@@ -5,6 +5,7 @@
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { expect, test } from 'vitest';
 
+import { BACKEND_ERROR_CODES } from '../config/errorCodes';
 import { t } from '../test.setup';
 import { api } from './_generated/api';
 
@@ -28,15 +29,39 @@ test('register rejects when machineId is already owned by another user', async (
     availableHarnesses: ['opencode-sdk'],
   });
 
-  await expect(
-    t.mutation(api.machines.register, {
-      sessionId: sessionB,
-      machineId,
-      hostname: 'host-b',
-      os: 'linux',
-      availableHarnesses: ['opencode-sdk'],
-    })
-  ).rejects.toThrow(/already registered to another user/);
+  const rejection = t.mutation(api.machines.register, {
+    sessionId: sessionB,
+    machineId,
+    hostname: 'host-b',
+    os: 'linux',
+    availableHarnesses: ['opencode-sdk'],
+  });
+
+  await expect(rejection).rejects.toMatchObject({
+    data: {
+      code: BACKEND_ERROR_CODES.MACHINE_OWNED_BY_ANOTHER_USER,
+      message: expect.stringContaining('chatroom machine reset'),
+    },
+  });
+  await expect(rejection).rejects.toMatchObject({
+    data: {
+      message: expect.stringContaining('chatroom machine daemon start'),
+    },
+  });
+  await expect(rejection).rejects.not.toMatchObject({
+    data: {
+      message: expect.stringContaining('chatroom machine register'),
+    },
+  });
+
+  const rows = await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_machines')
+      .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
+      .collect()
+  );
+  expect(rows).toHaveLength(1);
+  expect(rows[0]?.hostname).toBe('host-a');
 });
 
 test('register allows same user to re-register with updated hostname', async () => {

@@ -5,6 +5,8 @@
  * All external dependencies are mocked to isolate the initialization logic.
  */
 
+import { getFunctionName } from 'convex/server';
+import { ConvexError } from 'convex/values';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // ---------------------------------------------------------------------------
@@ -17,12 +19,36 @@ import {
   discoverModels,
   discoverModelsForHarness,
 } from './init-daemon.js';
+import { api } from '../../api.js';
 import { acquireLockWithRetry, releaseLock } from '../../commands/machine/pid.js';
 import { getSessionId, getOtherSessionUrls } from '../../infrastructure/auth/storage.js';
 import { getConvexUrl, getConvexClient } from '../../infrastructure/convex/client.js';
-import { ensureMachineRegistered, loadMachineConfig } from '../../infrastructure/machine/index.js';
+import {
+  ensureMachineRegistered,
+  loadMachineConfig,
+  rotateMachineIdentity,
+} from '../../infrastructure/machine/index.js';
+import type { MachineConfig } from '../../infrastructure/machine/types.js';
 import { TEST_MODEL_OPENCODE } from '../../testing/test-models.js';
 import { isNetworkError, formatConnectivityError } from '../../utils/error-formatting.js';
+
+function endpointIs(endpoint: unknown, reference: unknown): boolean {
+  return getFunctionName(endpoint as never) === getFunctionName(reference as never);
+}
+
+/** A complete local machine config, so a test states only the fields it changes. */
+function machineConfig(machineId: string, overrides: Partial<MachineConfig> = {}): MachineConfig {
+  return {
+    machineId,
+    hostname: 'test-host',
+    os: 'darwin',
+    registeredAt: '2026-01-01T00:00:00Z',
+    lastSyncedAt: '2026-01-01T00:00:00Z',
+    availableHarnesses: ['opencode-sdk'],
+    harnessVersions: {},
+    ...overrides,
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Module Mocks — must be declared before imports
@@ -84,6 +110,7 @@ vi.mock('../../infrastructure/machine/index.js', () => ({
   listAgentEntries: vi.fn().mockResolvedValue([]),
   persistEventCursor: vi.fn(),
   loadEventCursor: vi.fn().mockResolvedValue(null),
+  rotateMachineIdentity: vi.fn(),
 }));
 
 vi.mock('../../utils/error-formatting.js', () => ({
@@ -169,22 +196,9 @@ beforeEach(() => {
     mutation: vi.fn().mockImplementation(defaultMutationMock),
     query: vi.fn().mockResolvedValue({ valid: true, userId: 'user-1', userName: 'Test User' }),
   } as never);
-  vi.mocked(ensureMachineRegistered).mockResolvedValue({
-    machineId: 'machine-abc',
-    hostname: 'test-host',
-    os: 'darwin',
-    availableHarnesses: ['opencode-sdk'],
-    harnessVersions: {},
-  } as never);
-  vi.mocked(loadMachineConfig).mockResolvedValue({
-    machineId: 'machine-abc',
-    hostname: 'test-host',
-    os: 'darwin',
-    registeredAt: '2026-01-01T00:00:00Z',
-    lastSyncedAt: '2026-01-01T00:00:00Z',
-    availableHarnesses: ['opencode-sdk'],
-    harnessVersions: {},
-  } as never);
+  vi.mocked(ensureMachineRegistered).mockResolvedValue(machineConfig('machine-abc'));
+  vi.mocked(loadMachineConfig).mockResolvedValue(machineConfig('machine-abc'));
+  vi.mocked(rotateMachineIdentity).mockReset();
   vi.mocked(isNetworkError).mockReturnValue(false);
 
   exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => {}) as any);
@@ -588,21 +602,188 @@ describe('initDaemon', () => {
     expect(ctx.machineId).toBe('machine-abc');
   }, 20_000);
 
-  it('warns but continues when machine registration fails', async () => {
+  it('stops with the real message when registration fails after the rotation retry', async () => {
     const mockClient = await getMockClient();
-    // First call (register) fails, second call (markDaemonOnline) succeeds
+    const conflict = new ConvexError({
+      code: 'MACHINE_OWNED_BY_ANOTHER_USER',
+      message: 'machineId "machine-abc" is already registered to another user',
+    });
     mockClient.mutation
-      .mockRejectedValueOnce(new Error('Registration failed'))
-      .mockResolvedValueOnce(undefined);
+      .mockRejectedValueOnce(conflict)
+      .mockRejectedValueOnce(new Error('registration exploded'));
+
+    vi.mocked(rotateMachineIdentity).mockResolvedValue({
+      previous: machineConfig('machine-abc'),
+      next: machineConfig('machine-new', {
+        registeredAt: '2026-01-02T00:00:00Z',
+        lastSyncedAt: '2026-01-02T00:00:00Z',
+      }),
+    });
+
+    await expect(initDaemon()).rejects.toBeDefined();
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining('Machine registration failed: registration exploded')
+    );
+    const logText = errorSpy.mock.calls
+      .map((call: unknown[]) => call.map(String).join(' '))
+      .join('\n');
+    expect(logText).not.toContain('An error occurred in Effect.tryPromise');
+    expect(releaseLock).toHaveBeenCalled();
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(mockClient.mutation).toHaveBeenCalledTimes(2);
+    expect(
+      mockClient.mutation.mock.calls.some(([endpoint]) =>
+        endpointIs(endpoint, api.machines.markDaemonOnline)
+      )
+    ).toBe(false);
+  });
+
+  it('rotates once, retries with the new id, and carries it to every later call', async () => {
+    const mockClient = await getMockClient();
+    const conflict = new ConvexError({
+      code: 'MACHINE_OWNED_BY_ANOTHER_USER',
+      message: 'machineId "machine-abc" is already registered to another user',
+    });
+    mockClient.mutation.mockRejectedValueOnce(conflict).mockResolvedValue(undefined);
+
+    vi.mocked(rotateMachineIdentity).mockResolvedValue({
+      previous: machineConfig('machine-abc'),
+      next: machineConfig('machine-new', {
+        registeredAt: '2026-01-02T00:00:00Z',
+        lastSyncedAt: '2026-01-02T00:00:00Z',
+      }),
+    });
 
     const ctx = await initDaemon();
 
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining('Machine registration update failed')
+    expect(rotateMachineIdentity).toHaveBeenCalledTimes(1);
+
+    const registerCalls = mockClient.mutation.mock.calls.filter(([endpoint]) =>
+      endpointIs(endpoint, api.machines.register)
     );
-    // Should continue and return context (not exit)
-    expect(ctx).toBeDefined();
+    expect(registerCalls).toHaveLength(2);
+    expect(registerCalls[0]?.[1]).toMatchObject({ machineId: 'machine-abc' });
+    expect(registerCalls[1]?.[1]).toMatchObject({ machineId: 'machine-new' });
+
+    const markCall = mockClient.mutation.mock.calls.find(([endpoint]) =>
+      endpointIs(endpoint, api.machines.markDaemonOnline)
+    );
+    expect(markCall?.[1]).toMatchObject({ machineId: 'machine-new' });
+
+    const modelsCall = mockClient.query.mock.calls.find(([endpoint]) =>
+      endpointIs(endpoint, api.machines.getMachineModels)
+    );
+    expect(modelsCall?.[1]).toMatchObject({ machineId: 'machine-new' });
+
+    expect(ctx.machineId).toBe('machine-new');
+    expect(ctx.config?.machineId).toBe('machine-new');
+  });
+
+  it('retries a network failure at register without rotating', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const mockClient = await getMockClient();
+    let registerAttempts = 0;
+    mockClient.mutation.mockImplementation((endpoint: unknown, args?: Record<string, unknown>) => {
+      if (endpointIs(endpoint, api.machines.register)) {
+        registerAttempts += 1;
+        if (registerAttempts === 1) return Promise.reject(new Error('fetch failed'));
+        return Promise.resolve(undefined);
+      }
+      if (args && 'fact' in args) {
+        return Promise.resolve({ success: true, clearedCount: 0 });
+      }
+      return Promise.resolve(undefined);
+    });
+    vi.mocked(isNetworkError).mockImplementation(
+      (error) => error instanceof Error && error.message === 'fetch failed'
+    );
+
+    const initPromise = initDaemon();
+    await advanceConnectionRetries(1);
+    const ctx = await initPromise;
+
+    const registers = mockClient.mutation.mock.calls.filter(([endpoint]) =>
+      endpointIs(endpoint, api.machines.register)
+    );
+    expect(registers).toHaveLength(2);
+    expect(registers[0]?.[1]).toMatchObject({ machineId: 'machine-abc' });
+    expect(registers[1]?.[1]).toMatchObject({ machineId: 'machine-abc' });
+    expect(rotateMachineIdentity).not.toHaveBeenCalled();
+    expect(exitSpy).not.toHaveBeenCalled();
     expect(ctx.machineId).toBe('machine-abc');
+  }, 20_000);
+
+  it('does not rotate on any other backend code', async () => {
+    const mockClient = await getMockClient();
+    mockClient.mutation.mockRejectedValueOnce(
+      new ConvexError({ code: 'NOT_AUTHORIZED_MACHINE', message: 'Not authorized' })
+    );
+
+    await expect(initDaemon()).rejects.toBeDefined();
+
+    expect(rotateMachineIdentity).not.toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining('Machine registration failed: Not authorized')
+    );
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(
+      mockClient.mutation.mock.calls.some(([endpoint]) =>
+        endpointIs(endpoint, api.machines.markDaemonOnline)
+      )
+    ).toBe(false);
+  });
+
+  it('does not rotate twice when the retry conflicts again', async () => {
+    const mockClient = await getMockClient();
+    const conflict = new ConvexError({
+      code: 'MACHINE_OWNED_BY_ANOTHER_USER',
+      message: 'machineId is already registered to another user',
+    });
+    mockClient.mutation.mockRejectedValue(conflict);
+
+    vi.mocked(rotateMachineIdentity).mockResolvedValue({
+      previous: machineConfig('machine-abc'),
+      next: machineConfig('machine-new', {
+        registeredAt: '2026-01-02T00:00:00Z',
+        lastSyncedAt: '2026-01-02T00:00:00Z',
+      }),
+    });
+
+    await expect(initDaemon()).rejects.toBeDefined();
+
+    expect(rotateMachineIdentity).toHaveBeenCalledTimes(1);
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(
+      mockClient.mutation.mock.calls.some(([endpoint]) =>
+        endpointIs(endpoint, api.machines.markDaemonOnline)
+      )
+    ).toBe(false);
+  });
+
+  it('stops before a second register when the identity rotation fails', async () => {
+    const mockClient = await getMockClient();
+    mockClient.mutation.mockRejectedValueOnce(
+      new ConvexError({
+        code: 'MACHINE_OWNED_BY_ANOTHER_USER',
+        message: 'machineId is already registered to another user',
+      })
+    );
+    vi.mocked(rotateMachineIdentity).mockRejectedValue(new Error('disk full'));
+
+    await expect(initDaemon()).rejects.toBeDefined();
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining('Machine identity reset failed: disk full')
+    );
+    expect(releaseLock).toHaveBeenCalled();
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(mockClient.mutation).toHaveBeenCalledTimes(1);
+    expect(
+      mockClient.mutation.mock.calls.some(([endpoint]) =>
+        endpointIs(endpoint, api.machines.markDaemonOnline)
+      )
+    ).toBe(false);
   });
 
   it('loads cached models from the backend for lastPushedModels', async () => {

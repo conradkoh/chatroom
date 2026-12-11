@@ -20,7 +20,7 @@ All cleanup functions run as Convex `internalMutation` cron jobs. They process r
 | `chatroom_workspaceFileContentRequests` | Age-based                     | 24 hours                                                                                                                                                                                                                                                                                             | 200                              | Hourly           | `storageCleanup.ts`        | Part of cached content cleanup                                                                                                                         |
 | `chatroom_workspaceFileTree`            | Stale scannedAt               | 30 days                                                                                                                                                                                                                                                                                              | 500                              | Daily            | `chatroomCleanup.ts`       | Self-reschedules if batch full                                                                                                                         |
 | `chatroom_read_cursors`                 | Orphaned (chatroom deleted)   | —                                                                                                                                                                                                                                                                                                    | 500 scan / 300 delete cap        | Daily            | `chatroomCleanup.ts`       | Delete-capped to prevent infinite loops                                                                                                                |
-| `chatroom_machines`                     | Inactive (lastSeenAt)         | 90 days                                                                                                                                                                                                                                                                                              | 50                               | Daily            | `chatroomCleanup.ts`       | Starts a shared machine deletion (tombstone + scheduled purge of every `MACHINE_SCOPED_TABLES` table); workspaces soft-detached                        |
+| `chatroom_machines`                     | Inactive or stale host sync   | 90 days                                                                                                                                                                                                                                                                                              | 50 per scan                      | Daily            | `chatroomCleanup.ts`       | Starts a shared machine deletion (tombstone + scheduled purge of every `MACHINE_SCOPED_TABLES` table); workspaces soft-detached                        |
 | `chatroom_machineDeletions`             | Completed tombstone retention | 7 days after `updatedAt` (`MACHINE_DELETION_RETENTION_MS`); failed tombstones kept                                                                                                                                                                                                                   | 100                              | Every 5 min      | `machineDeletion.ts`       | Sweep also restarts dead purge chains                                                                                                                  |
 | `chatroom_repositoryLedgerRequests`     | Expiry (`expiresAt`)          | Pending: 5 min (`MACHINE_COMMAND_DAEMON_ROUTINE_TTL_MS`); terminal: 10 min after completion (`REPOSITORY_LEDGER_SNAPSHOT_TTL_MS`)                                                                                                                                                                    | 100 rows, 20 chunk reads per run | Every 5 min      | `repositoryLedger.ts`      | Deletes each row's chunks first; reschedules when the batch is full or the chunk budget stops it early                                                 |
 | `chatroom_repositoryLedgerChunks`       | Deleted with its request      | —                                                                                                                                                                                                                                                                                                    | 10 per request read              | With its request | `repositoryLedger.ts`      | Transient snapshot entries; never a durable table                                                                                                      |
@@ -140,9 +140,19 @@ hard-delete workspaces and cover roughly 30 of the ~60 machine-keyed tables. Tho
 tables were listed by hand and already stale. It now soft-detaches workspaces and
 covers every table in `MACHINE_SCOPED_TABLES`.
 
-Machines are still processed 50 per run by `cleanupMachines`, and the job
-reschedules itself when a full batch was returned. The purge itself is not inline:
-each machine schedules its own `machineDeletion.purgeBatch` chain.
+Machines are processed 50 per run by `cleanupMachines` from the capability
+projection scan, and the job reschedules itself while a batch is full. The purge
+itself is not inline: each machine schedules its own
+`machineDeletion.purgeBatch` chain.
+
+Every machine that registers writes a capability row with `lastSeenAt`, including
+an ephemeral machine registered by its in-machine daemon. The capability scan is
+therefore the only 90-day machine scan; the slice 2 `by_type_fleetSyncedAt`
+ephemeral scan and its index are gone.
+
+One transitional exception: a slice 2 row that never registered has no
+capability row, so this scan cannot see it. Such a row stays until the host
+deletes it.
 
 ## Source Files
 

@@ -1,8 +1,11 @@
 'use client';
 
+import { api } from '@workspace/backend/convex/_generated/api';
+import { useSessionQuery } from 'convex-helpers/react/sessions';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 
+import { PageSpinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
 import { ChatroomDashboard } from '@/modules/chatroom';
 import { ChatroomSidebar } from '@/modules/chatroom/components/ChatroomSidebar';
@@ -18,7 +21,7 @@ import { isListingSidebarVisible } from '@/modules/chatroom/utils/focusMode';
 export function ChatroomPageClient() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const chatroomId = searchParams.get('id');
+  const rawId = searchParams.get('id');
   const { closeDialog } = useCommandDialogActions();
 
   const handleBack = () => {
@@ -26,60 +29,38 @@ export function ChatroomPageClient() {
     router.push('/app');
   };
 
+  if (!rawId) {
+    return <ChatroomNotFound onGoToChatrooms={handleBack} />;
+  }
+
+  return <ChatroomRouteGate rawId={rawId} onBack={handleBack} />;
+}
+
+/**
+ * Resolves the raw URL id before any typed chatroom query mounts.
+ *
+ * The raw string can come from another deployment. Only the string-typed gate
+ * may receive it; every component below receives the resolved chatroom id.
+ */
+function ChatroomRouteGate({ rawId, onBack }: { rawId: string; onBack: () => void }) {
+  const resolved = useSessionQuery(api.chatrooms.resolveId, { rawId });
+
+  if (resolved === undefined) {
+    return <PageSpinner />;
+  }
+
+  if (resolved.status === 'not-found') {
+    return <ChatroomNotFound onGoToChatrooms={onBack} />;
+  }
+
+  return <ChatroomRouteBody chatroomId={resolved.chatroomId} onBack={onBack} />;
+}
+
+/** The dashboard body. Mounts only after the route gate accepts the id. */
+function ChatroomRouteBody({ chatroomId, onBack }: { chatroomId: string; onBack: () => void }) {
   useObserveChatroom(chatroomId);
   const [focusModeEnabled, setFocusModeEnabled] = useState(false);
   const listingSidebarVisible = isListingSidebarVisible(focusModeEnabled);
-
-  if (!chatroomId) {
-    return (
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          height: '100vh',
-          backgroundColor: '#09090b',
-          color: '#fafafa',
-          fontFamily:
-            '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
-        }}
-      >
-        <div style={{ textAlign: 'center' }}>
-          <h1
-            style={{
-              fontSize: '0.875rem',
-              fontWeight: 700,
-              textTransform: 'uppercase',
-              letterSpacing: '0.1em',
-              marginBottom: '1rem',
-            }}
-          >
-            No Chatroom ID
-          </h1>
-          <p style={{ color: '#71717a', marginBottom: '1rem' }}>
-            Please provide a chatroom ID via the <code style={{ color: '#34d399' }}>?id=</code>{' '}
-            query parameter.
-          </p>
-          <button
-            onClick={handleBack}
-            style={{
-              padding: '10px 20px',
-              background: '#fafafa',
-              color: '#09090b',
-              border: 'none',
-              cursor: 'pointer',
-              fontWeight: 700,
-              fontSize: '0.75rem',
-              textTransform: 'uppercase',
-              letterSpacing: '0.05em',
-            }}
-          >
-            Go Back
-          </button>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="flex h-full overflow-hidden">
@@ -97,12 +78,33 @@ export function ChatroomPageClient() {
           <ChatroomDashboard
             key={chatroomId}
             chatroomId={chatroomId}
-            onBack={handleBack}
+            onBack={onBack}
             focusModeEnabled={focusModeEnabled}
             onSetFocusModeEnabled={setFocusModeEnabled}
           />
         </AgentPanelDataProvider>
       </div>
+    </div>
+  );
+}
+
+/** Shown when the URL has no chatroom id or points at no chatroom this deployment can open. */
+function ChatroomNotFound({ onGoToChatrooms }: { onGoToChatrooms: () => void }) {
+  return (
+    <div className="chatroom-root flex h-full flex-col items-center justify-center bg-chatroom-bg-primary px-6 text-center">
+      <h1 className="text-lg font-bold uppercase tracking-widest text-chatroom-text-primary">
+        Chatroom not found
+      </h1>
+      <p className="mt-3 max-w-md text-sm text-chatroom-text-muted">
+        This link points to a chatroom that is not available on this deployment.
+      </p>
+      <button
+        type="button"
+        onClick={onGoToChatrooms}
+        className="mt-6 bg-chatroom-accent px-6 py-3 text-sm font-bold uppercase tracking-widest text-chatroom-bg-primary transition-colors hover:bg-chatroom-text-secondary"
+      >
+        Go to chatrooms
+      </button>
     </div>
   );
 }

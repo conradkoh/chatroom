@@ -37,6 +37,10 @@ const ACCESS_CHECK_PATTERNS = [
   'requireMachineOwner',
   'requireMachineWriteAccess',
   'getMachineOwner',
+  // machine-credential.ts helpers (machine credential or session actor)
+  'requireMachineActor',
+  'resolveMachineActor',
+  'requireHostCliSession',
   // workspaceAccess.ts helpers
   'requireWorkspaceOwner',
   'requireWorkspaceWriteAccess',
@@ -50,6 +54,9 @@ const ACCESS_CHECK_PATTERNS = [
   // convex/backlog.ts — requireBacklogItem wraps requireChatroomAccess and adds the
   // item-ownership check on top of it
   'requireBacklogItem',
+  // convex/backlog.ts — requireBacklogChatroom resolves an ephemeral room to its
+  // parent, then calls requireChatroomAccess on both
+  'requireBacklogChatroom',
   // savedCommandsAuth.ts — scope-aware access for saved commands
   'requireSavedCommandAccess',
   // scheduledPrompts.ts — delegates to requireChatroomAccess
@@ -98,6 +105,7 @@ const ALLOWED_WITHOUT_ACCESS_CHECK: Record<string, string[]> = {
     'validateSession', // This IS the session validation endpoint
     'touchSession', // PRE-EXISTING: validates session internally
     'revokeSession', // PRE-EXISTING: validates session internally
+    'revokeOwnSession', // Revokes only the calling CLI token; idempotent logout
     'listUserSessions', // PRE-EXISTING: validates session internally
   ],
   // crypto.ts: action that generates a recovery code (internal use)
@@ -108,7 +116,6 @@ const ALLOWED_WITHOUT_ACCESS_CHECK: Record<string, string[]> = {
     'loginAnon', // Login endpoint — pre-authentication
     'logout', // Logout endpoint — destroys own session
     'updateUserName', // PRE-EXISTING: session-based but no explicit check function
-    'createLoginCode', // PRE-EXISTING: login code creation flow
     'getActiveLoginCode', // PRE-EXISTING: login code polling
     'verifyLoginCode', // PRE-EXISTING: login code verification flow
     'checkCodeValidity', // PRE-EXISTING: code validity check

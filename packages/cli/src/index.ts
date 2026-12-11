@@ -11,6 +11,7 @@ import { Command } from 'commander';
 
 import { registerAgentCommands } from './commands/agent-command-surface/register-agent-commands.js';
 import { registerChatroomTransferCommands } from './commands/chatroom-transfer/register.js';
+import { registerMachineCommands } from './commands/machine/register.js';
 import { registerRemoveImageBackgroundFalCommand } from './commands/remove-image-background/remove-image-background-fal-command.js';
 import { getVersion } from './version.js';
 
@@ -68,6 +69,15 @@ authCommand
   .action(async () => {
     const { authStatus } = await import('./commands/auth-status/index.js');
     await authStatus();
+  });
+
+authCommand
+  .command('login-url')
+  .description('Create a one-time URL that signs a browser in as you')
+  .option('--url-only', 'Print only the URL')
+  .action(async (options: { urlOnly?: boolean | undefined }) => {
+    const { authLoginUrl } = await import('./commands/auth-login-url/index.js');
+    await authLoginUrl({ urlOnly: options.urlOnly });
   });
 
 // ============================================================================
@@ -501,46 +511,102 @@ telegramCommand
 const machineCommand = program
   .command('machine')
   .description('Machine daemon management for remote agent control');
+registerMachineCommands(machineCommand);
 
-const daemonCommand = machineCommand.command('daemon').description('Manage the machine daemon');
+// ============================================================================
+// EPHEMERAL MACHINE FLEET (no auth; local process and local Docker containers)
+// ============================================================================
 
-daemonCommand
+const ephemeralCommand = program
+  .command('ephemeral')
+  .description('Ephemeral machine fleet (machines run the chatroom CLI; no chatroom or login)');
+
+const ephemeralDaemon = ephemeralCommand.command('daemon').description('Manage the fleet daemon');
+
+ephemeralDaemon
   .command('start')
-  .description('Start the machine daemon to listen for remote commands')
+  .description('Start the fleet daemon in the background')
   .action(async () => {
-    // NOTE: do NOT call maybeRequireAuth() here.
-    // initDaemon() inside daemonStart() already handles local auth validation
-    // (validateAuthentication) and the init retry loop handles backend connectivity.
-    // Pre-flight requireAuth() makes a network call and exits on failure, which
-    // causes pm2 to restart the daemon in a tight loop when the backend is down.
-    const { daemonStart } = await import('./commands/machine/index.js');
-    await daemonStart();
+    const { fleetDaemonStart } = await import('./commands/ephemeral/index.js');
+    await fleetDaemonStart();
   });
 
-daemonCommand
+ephemeralDaemon
   .command('stop')
-  .description('Stop the running machine daemon')
+  .description('Stop the fleet daemon and stop every ephemeral machine')
   .action(async () => {
-    const { daemonStop } = await import('./commands/machine/index.js');
-    await daemonStop();
+    const { fleetDaemonStop } = await import('./commands/ephemeral/index.js');
+    await fleetDaemonStop();
   });
 
-daemonCommand
+ephemeralDaemon
   .command('status')
-  .description('Check if the machine daemon is running')
-  .action(async () => {
-    const { daemonStatus } = await import('./commands/machine/index.js');
-    await daemonStatus();
+  .description('Show fleet daemon status')
+  .option('--require-running', 'Exit 1 when the fleet daemon is not running')
+  .action(async (options: { requireRunning?: boolean }) => {
+    const { fleetDaemonStatus } = await import('./commands/ephemeral/index.js');
+    await fleetDaemonStatus(options);
   });
 
-const harnessCommand = machineCommand.command('harness').description('Manage agent harnesses');
-
-harnessCommand
-  .command('status')
-  .description('List all registered harnesses and their detection status on this machine')
+ephemeralDaemon
+  .command('run', { hidden: true })
+  .description('Run the fleet daemon in the foreground (internal)')
   .action(async () => {
-    const { harnessStatus } = await import('./commands/machine/index.js');
-    await harnessStatus();
+    const { fleetDaemonRun } = await import('./commands/ephemeral/index.js');
+    await fleetDaemonRun();
+  });
+
+const ephemeralMachine = ephemeralCommand
+  .command('machine')
+  .description('Manage ephemeral machines');
+
+ephemeralMachine
+  .command('create')
+  .description('Create an ephemeral machine and wait for its CLI handshake')
+  .option('--type <type>', 'Ephemeral machine runtime type', 'docker')
+  .option(
+    '--from-dir <dir>',
+    'Copy this host directory into the machine workspace before the create'
+  )
+  .option('--format <format>', 'Output format: text or json', 'text')
+  .action(async (options: { type: string; format: string; fromDir?: string }) => {
+    const { machineCreate } = await import('./commands/ephemeral/index.js');
+    await machineCreate(options);
+  });
+
+ephemeralMachine
+  .command('list')
+  .description('List ephemeral machines')
+  .option('--format <format>', 'Output format: text or json', 'text')
+  .action(async (options: { format: string }) => {
+    const { machineList } = await import('./commands/ephemeral/index.js');
+    await machineList(options);
+  });
+
+ephemeralMachine
+  .command('ping')
+  .description('Send one authenticated probe to the chatroom CLI in an ephemeral machine')
+  .requiredOption('--machine-id <id>', 'Ephemeral machine id')
+  .action(async (options: { machineId: string }) => {
+    const { machinePing } = await import('./commands/ephemeral/index.js');
+    await machinePing(options);
+  });
+
+ephemeralMachine
+  .command('delete')
+  .description('Stop, remove and forget an ephemeral machine')
+  .requiredOption('--machine-id <id>', 'Ephemeral machine id')
+  .action(async (options: { machineId: string }) => {
+    const { machineDelete } = await import('./commands/ephemeral/index.js');
+    await machineDelete(options);
+  });
+
+ephemeralCommand
+  .command('probe', { hidden: true })
+  .description('Answer a fleet daemon probe (inside an ephemeral machine, internal)')
+  .action(async () => {
+    const { ephemeralProbe } = await import('./commands/ephemeral/index.js');
+    await ephemeralProbe();
   });
 
 // Centralized lifecycle heartbeat — fires before every chatroom-aware command.

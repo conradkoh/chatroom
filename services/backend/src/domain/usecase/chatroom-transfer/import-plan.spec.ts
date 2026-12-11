@@ -22,11 +22,11 @@ import {
 import {
   canonicalJson,
   contentOf,
-  sha256Hex,
   type ChatroomExportContent,
   type ChatroomExportFileV1,
   type ExportRow,
 } from '../../entities/chatroom-transfer-file';
+import { sha256Hex } from '../../entities/sha256';
 
 // ---------------------------------------------------------------------------
 // Fixtures
