@@ -10,6 +10,9 @@ import { requireSession } from './auth/session';
 import { isMainChatroom } from '../src/domain/entities/chatroom';
 import {
   initialSteps,
+  EPHEMERAL_START_LEASE_MS,
+  EPHEMERAL_START_QUEUE_DEADLINE_MS,
+  EPHEMERAL_START_RUN_DEADLINE_MS,
   ephemeralStartErrorValidator,
   ephemeralStartStepIdValidator,
   type EphemeralStartError,
@@ -554,7 +557,15 @@ async function seedOneEphemeralChild(
       attemptCount: 1,
       hostId: 'e2e-seed-host',
       hostName: 'e2e-seed-host',
-      queueDeadline: now + 5 * 60_000,
+      queueDeadline: now + EPHEMERAL_START_QUEUE_DEADLINE_MS,
+      // A claimed run carries a lease and a run deadline. The sweep treats an
+      // absent value as expired, so a seeded run would requeue or time out.
+      ...(status === 'queued'
+        ? {}
+        : {
+            leaseExpiresAt: now + EPHEMERAL_START_LEASE_MS,
+            runDeadline: now + EPHEMERAL_START_RUN_DEADLINE_MS,
+          }),
       createdAt: now,
       updatedAt: now,
       ...(spec.phase === 'ready'

@@ -2,7 +2,7 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { t } from '../test.setup';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
 import { createDuoTeamChatroom, createTestSession } from '../tests/helpers/integration';
 
 afterEach(() => {
@@ -313,6 +313,28 @@ test('seedEphemeralChatroomSurfaces registers the seeded machine and reset remov
       .first()
   );
   expect(machineAfterReset).toBeNull();
+});
+
+test('seedEphemeralChatroomSurfaces keeps a starting child through a sweep', async () => {
+  vi.stubEnv('E2E_SEEDING_ENABLED', 'true');
+  const { sessionId } = await createTestSession(
+    `e2e-seed-ephemeral-sweep-${Math.random().toString(36).slice(2)}`
+  );
+  const parentChatroomId = await createDuoTeamChatroom(sessionId);
+  await t.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+    sessionId,
+    parentChatroomId,
+    children: [{ phase: 'starting', name: 'Starting child' }],
+  });
+
+  // A live sweep runs while a spec is open; a seeded run must keep its phase.
+  await t.mutation(internal.ephemeralStarts.sweep, {});
+
+  const children = await t.query(api.chatrooms.listEphemeralChildren, {
+    sessionId,
+    parentChatroomId,
+  });
+  expect(children.map((child) => child.phase)).toEqual(['starting']);
 });
 
 test('seedEphemeralChatroomSurfaces seeds all six child phases', async () => {
