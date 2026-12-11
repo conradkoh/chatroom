@@ -175,7 +175,7 @@ describe('registerAgent', () => {
 
       expect(exitSpy).toHaveBeenCalledWith(1);
       expect(getAllErrorOutput()).toContain('Machine not registered');
-      expect(getAllErrorOutput()).toContain('chatroom machine start');
+      expect(getAllErrorOutput()).toContain('chatroom machine daemon start');
     });
   });
 

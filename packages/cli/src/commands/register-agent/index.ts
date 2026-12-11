@@ -23,6 +23,7 @@ import {
   requireSessionIdEffect,
   validateChatroomIdEffect,
 } from '../../infrastructure/services/index.js';
+import { MACHINE_DAEMON_START_COMMAND } from '../../utils/cli-command-formatting.js';
 import { getErrorMessage } from '../../utils/convex-error.js';
 
 // ─── Re-exports for testing ────────────────────────────────────────────────
@@ -200,7 +201,7 @@ function handleRegisterAgentError(err: RegisterAgentError): Effect.Effect<void> 
       console.error(`❌ Chatroom ${err.chatroomId} not found or access denied`);
       process.exit(1);
     } else if (err._tag === 'MachineNotRegistered') {
-      console.error(`❌ Machine not registered. Run \`chatroom machine start\` first.`);
+      console.error(`❌ Machine not registered. Run \`${MACHINE_DAEMON_START_COMMAND}\` first.`);
       process.exit(1);
     } else if (err._tag === 'RegisterFailed') {
       console.error(`❌ Registration failed: ${getErrorMessage(err.cause)}`);
