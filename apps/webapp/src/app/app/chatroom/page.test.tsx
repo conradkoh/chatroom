@@ -412,6 +412,8 @@ describe('Chatroom page route gate', () => {
     expect(screen.getByRole('button', { name: 'Go to chatrooms' })).toBeInTheDocument();
     expect(screen.queryByTestId('chatroom-dashboard')).not.toBeInTheDocument();
     expect(mockObserveChatroom).not.toHaveBeenCalled();
+    expect(mockUseSessionQuery).toHaveBeenCalledTimes(1);
+    expect(mockUseSessionQuery).toHaveBeenCalledWith('chatrooms:resolveId', { rawId });
     expect(mockUseSessionQuery).not.toHaveBeenCalledWith(
       'workspaces:getPrimaryWorkspaceForChatroom',
       expect.anything()
