@@ -275,6 +275,46 @@ test('seedEphemeralChatroomSurfaces seeds one eligibility answer per scenario', 
   }
 });
 
+test('seedEphemeralChatroomSurfaces registers the seeded machine and reset removes it', async () => {
+  vi.stubEnv('E2E_SEEDING_ENABLED', 'true');
+  const { sessionId } = await createTestSession(
+    `e2e-seed-ephemeral-machine-${Math.random().toString(36).slice(2)}`
+  );
+  const parentChatroomId = await createDuoTeamChatroom(sessionId);
+  await t.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+    sessionId,
+    parentChatroomId,
+    eligibility: 'eligible',
+  });
+
+  const workspaces = await t.query(api.workspaces.listWorkspacesForChatroom, {
+    sessionId,
+    chatroomId: parentChatroomId,
+  });
+  expect(workspaces).toHaveLength(1);
+  const machineId = workspaces[0]?.machineId;
+  if (machineId === undefined) throw new Error('missing seeded workspace machine');
+
+  // The owner-only command queue query is the page's first machine query.
+  await expect(
+    t.query(api.daemon.machineCommandInbox.list, { sessionId, machineId })
+  ).resolves.toEqual([]);
+
+  // The reset runs before the next scenario; it must remove the seeded machine.
+  await t.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+    sessionId,
+    parentChatroomId,
+    eligibility: 'workspace-missing',
+  });
+  const machineAfterReset = await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_machines')
+      .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
+      .first()
+  );
+  expect(machineAfterReset).toBeNull();
+});
+
 test('seedEphemeralChatroomSurfaces seeds all six child phases', async () => {
   vi.stubEnv('E2E_SEEDING_ENABLED', 'true');
   const { sessionId } = await createTestSession(

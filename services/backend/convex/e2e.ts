@@ -399,6 +399,9 @@ async function deleteSeededChildren(
   }
 }
 
+/** Prefix of every machine row this seeder owns. Reset matches on it. */
+const E2E_SEEDED_MACHINE_PREFIX = 'e2e-ephemeral-source-';
+
 /** Clear the parent's workspace and host rows so each scenario owns its own answer. */
 // fallow-ignore-next-line complexity
 async function resetSeededEligibility(
@@ -416,6 +419,14 @@ async function resetSeededEligibility(
       .collect();
     for (const capability of capabilities) {
       await ctx.db.delete('chatroom_machineCapabilities', capability._id);
+    }
+    // The owner-only page queries reject a machine id that has no machine row.
+    if (workspace.machineId.startsWith(E2E_SEEDED_MACHINE_PREFIX)) {
+      const machine = await ctx.db
+        .query('chatroom_machines')
+        .withIndex('by_machineId', (q) => q.eq('machineId', workspace.machineId))
+        .first();
+      if (machine) await ctx.db.delete('chatroom_machines', machine._id);
     }
     await ctx.db.delete('chatroom_workspaces', workspace._id);
   }
@@ -448,8 +459,17 @@ async function seedEligibilityScenario(
     now: number;
   }
 ): Promise<void> {
-  const machineId = `e2e-ephemeral-source-${crypto.randomUUID()}`;
+  const machineId = `${E2E_SEEDED_MACHINE_PREFIX}${crypto.randomUUID()}`;
   if (input.scenario !== 'workspace-missing') {
+    // A workspace the page can query needs an owned machine row; otherwise the
+    // owner-only machine queries throw and the chatroom page unmounts.
+    await ctx.db.insert('chatroom_machines', {
+      machineId,
+      userId: input.userId,
+      hostname: 'e2e-ephemeral-host',
+      os: 'linux',
+      registeredAt: input.now,
+    });
     const workspaceId = await ctx.db.insert('chatroom_workspaces', {
       chatroomId: input.parentChatroomId,
       machineId,
