@@ -28,7 +28,6 @@ import { PRODUCTION_CONVEX_URL, PRODUCTION_WEBAPP_URL } from '../auth-shared/web
 // ─── Re-exports for testing ────────────────────────────────────────────────
 
 export type { AuthLoginDeps } from './deps.js';
-export { getWebAppUrl } from '../auth-shared/web-app-url.js';
 
 // ─── Domain errors ─────────────────────────────────────────────────────────
 

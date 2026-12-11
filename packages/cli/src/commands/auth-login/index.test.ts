@@ -13,11 +13,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // ---------------------------------------------------------------------------
 
 import type { AuthLoginDeps } from './deps.js';
-import { authLogin, getWebAppUrl } from './index.js';
+import { authLogin } from './index.js';
 import { getConvexUrl } from '../../infrastructure/convex/client.js';
 
 // ---------------------------------------------------------------------------
-// Module Mocks — getConvexUrl is a module-level import used by getWebAppUrl
+// Module Mocks — getConvexUrl is a module-level import used by authLogin
 // ---------------------------------------------------------------------------
 
 vi.mock('../../infrastructure/convex/client.js', () => ({
@@ -91,48 +91,6 @@ function getAllLogOutput(): string {
 function getAllErrorOutput(): string {
   return errorSpy.mock.calls.map((c: string[]) => c.join(' ')).join('\n');
 }
-
-// ---------------------------------------------------------------------------
-// getWebAppUrl
-// ---------------------------------------------------------------------------
-
-describe('getWebAppUrl', () => {
-  it('returns production webapp URL for production Convex URL', () => {
-    vi.mocked(getConvexUrl).mockReturnValue('https://chatroom-cloud.duskfare.com');
-    const deps = createMockDeps();
-
-    const url = getWebAppUrl(deps);
-
-    expect(url).toBe('https://chatroom.duskfare.com');
-  });
-
-  it('returns CHATROOM_WEB_URL for non-production Convex URL', () => {
-    const deps = createMockDeps({
-      process: {
-        ...createMockDeps().process,
-        env: { CHATROOM_WEB_URL: 'http://my-dev:4000' },
-      },
-    });
-
-    const url = getWebAppUrl(deps);
-
-    expect(url).toBe('http://my-dev:4000');
-  });
-
-  it('exits with error when non-production and CHATROOM_WEB_URL not set', () => {
-    const deps = createMockDeps({
-      process: {
-        ...createMockDeps().process,
-        env: {},
-      },
-    });
-
-    getWebAppUrl(deps);
-
-    expect(deps.process.exit).toHaveBeenCalledWith(1);
-    expect(getAllErrorOutput()).toContain('CHATROOM_WEB_URL Required');
-  });
-});
 
 // ---------------------------------------------------------------------------
 // authLogin — early exit paths
