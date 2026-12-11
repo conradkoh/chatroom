@@ -221,7 +221,9 @@ export async function startDaemon(): Promise<void> {
   try {
     await fleetDaemonStart({ fatal: false });
   } catch (error) {
-    console.warn(`⚠️  The fleet daemon did not start: ${(error as Error).message}`);
+    console.warn(
+      `⚠️  The fleet daemon did not start: ${error instanceof Error ? error.message : String(error)}`
+    );
   }
 
   try {
