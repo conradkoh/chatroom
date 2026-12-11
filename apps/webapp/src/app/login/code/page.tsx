@@ -17,13 +17,6 @@ import { LoginWithCode } from '@/modules/auth/LoginWithCode';
 
 type EntryAuth = 'pending' | 'anonymous' | 'authenticated';
 
-/** Reads the fragment once and removes it so no branch leaves a token in the address bar. */
-function readInitialLinkIntent(): LoginLinkIntent | null {
-  const intent = readLoginLinkIntent();
-  if (intent) clearLoginLinkFragment();
-  return intent;
-}
-
 /** Decides the entry auth once, so a later successful verification cannot race the redirect. */
 function decideEntryAuth(
   ref: MutableRefObject<EntryAuth>,
@@ -54,9 +47,15 @@ function LoadingShell() {
 export default function LoginCodePage() {
   const router = useRouter();
   const authState = useAuthState();
-  const [linkIntent] = useState<LoginLinkIntent | null>(readInitialLinkIntent);
+  const [linkIntent] = useState<LoginLinkIntent | null>(readLoginLinkIntent);
   const entryAuthRef = useRef<EntryAuth>('pending');
   const entryAuth = decideEntryAuth(entryAuthRef, authState);
+
+  // Remove the fragment after render. The initializer only reads, so Strict Mode's
+  // double invocation returns the same intent and the removal stays idempotent.
+  useEffect(() => {
+    if (linkIntent) clearLoginLinkFragment();
+  }, [linkIntent]);
 
   useEffect(() => {
     if (entryAuth === 'authenticated') router.push('/app');

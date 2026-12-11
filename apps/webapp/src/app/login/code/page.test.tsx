@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -33,6 +33,14 @@ function setUrl(path: string) {
   window.history.replaceState({}, '', path);
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
 describe('LoginCodePage', () => {
   beforeEach(() => {
     harness.featureFlags.disableLogin = false;
@@ -65,6 +73,26 @@ describe('LoginCodePage', () => {
       timeout: 2000,
     });
     expect(harness.push).not.toHaveBeenCalled();
+  });
+
+  it('clears the hash before the verification resolves', async () => {
+    const pending = deferred<unknown>();
+    harness.verifyLoginCode.mockReturnValueOnce(pending.promise);
+    setUrl('/login/code#code=ABCD-1234');
+
+    render(<LoginCodePage />);
+
+    expect(await screen.findByText('Signing you in...')).toBeInTheDocument();
+    expect(window.location.hash).toBe('');
+    expect(window.location.pathname).toBe('/login/code');
+
+    await act(async () => {
+      pending.resolve({ success: true, message: 'ok', user: { name: 'Ada' } });
+      await pending.promise;
+    });
+    expect(
+      await screen.findByText('Signed in as Ada. Redirecting to the app...')
+    ).toBeInTheDocument();
   });
 
   it('renders the malformed copy, makes zero calls, and clears the hash', () => {
