@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { DatabaseSync } from 'node:sqlite';
 
 import { describe, expect, it } from 'vitest';
 
@@ -13,6 +14,12 @@ import {
   queryHistory,
 } from './log-store.js';
 import { openLogDatabase } from './open-log-database.js';
+
+function queryPlan(db: DatabaseSync, sql: string): string {
+  return (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as { detail: string }[])
+    .map((row) => row.detail)
+    .join('\n');
+}
 
 describe('log store', () => {
   it('uses row ids for same-millisecond entries and clamps limits', () => {
@@ -78,6 +85,43 @@ describe('log store', () => {
       roles: ['planner'],
       harnesses: ['codex'],
     });
+    db.close();
+  });
+
+  it('plans metadata-filtered history and dimension reads with chatroom indexes', () => {
+    const db = openLogDatabase(join(tmpdir(), `logs-${randomUUID()}.sqlite`));
+    const historyPlan = queryPlan(
+      db,
+      `SELECT * FROM log_entries WHERE 1=1
+       AND json_extract(metadata_json, '$.chatroomId') = 'room-a'
+       AND timestamp >= 1 AND timestamp <= 2
+       ORDER BY id DESC LIMIT 500`
+    );
+    expect(historyPlan).toContain('idx_log_entries_chatroom_timestamp_id');
+
+    const rolesPlan = queryPlan(
+      db,
+      `SELECT DISTINCT json_extract(metadata_json, '$.role') AS v FROM log_entries
+       WHERE json_extract(metadata_json, '$.chatroomId') = 'room-a'
+       AND json_extract(metadata_json, '$.role') IS NOT NULL ORDER BY v LIMIT 100`
+    );
+    expect(rolesPlan).toContain('idx_log_entries_chatroom_role_timestamp_id');
+
+    const harnessPlan = queryPlan(
+      db,
+      `SELECT DISTINCT json_extract(metadata_json, '$.harness') AS v FROM log_entries
+       WHERE json_extract(metadata_json, '$.chatroomId') = 'room-a'
+       AND json_extract(metadata_json, '$.harness') IS NOT NULL ORDER BY v LIMIT 100`
+    );
+    expect(harnessPlan).toContain('idx_log_entries_chatroom_harness_timestamp_id');
+
+    const sourcePlan = queryPlan(
+      db,
+      `SELECT DISTINCT substr(source, 9) AS v FROM log_entries
+       WHERE json_extract(metadata_json, '$.chatroomId') = 'room-a'
+       AND source LIKE 'harness:%' ORDER BY v LIMIT 100`
+    );
+    expect(sourcePlan).toContain('idx_log_entries_chatroom_source_timestamp_id');
     db.close();
   });
 
