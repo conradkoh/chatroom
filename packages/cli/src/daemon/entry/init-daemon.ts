@@ -405,6 +405,7 @@ const registerMachineEffect = (
         convexUrl: getConvexUrl(),
         previousMachineId: rotation.value.previous.machineId,
         nextMachineId: rotation.value.next.machineId,
+        reason: getErrorMessage(first.error),
       })) {
         console.log(`[${formatTimestamp()}] ${line}`);
       }

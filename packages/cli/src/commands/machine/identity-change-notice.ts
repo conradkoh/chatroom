@@ -17,14 +17,16 @@ export function formatAbandonedIdentityLines(machineId: string): string[] {
   ];
 }
 
-/** Describe an automatic identity rotation and its consequence. */
+/** Describe an automatic identity rotation, its reason, and its consequence. */
 export function formatIdentityRotationNotice(args: {
   convexUrl: string;
   previousMachineId: string;
   nextMachineId: string;
+  reason: string;
 }): string[] {
   return [
     `The machine identity for ${args.convexUrl} changed from ${args.previousMachineId} to ${args.nextMachineId}.`,
+    `Reason: ${args.reason}`,
     ...formatAbandonedIdentityLines(args.previousMachineId),
   ];
 }

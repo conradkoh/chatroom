@@ -99,7 +99,7 @@ vi.mock('../infrastructure/local/harness/services/opencode-sdk/index.js', () => 
   },
 }));
 
-vi.mock('./utils.js', () => ({
+vi.mock('./daemon-utils.js', () => ({
   formatTimestamp: vi.fn().mockReturnValue('2026-01-01 00:00:00'),
 }));
 
@@ -262,7 +262,7 @@ describe('initDaemon machine identity rotation', () => {
     );
   });
 
-  it('logs the old id, the new id, and the abandoned-state consequence', async () => {
+  it('logs the old id, the new id, the reason, and the abandoned-state consequence', async () => {
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
 
     await initDaemon();
@@ -273,6 +273,12 @@ describe('initDaemon machine identity rotation', () => {
     expect(text).toContain(newId);
     expect(text).toContain('is no longer used');
     expect(text).toContain('Chatrooms bound to this machine identity must be rebound');
+
+    // The reason precedes the abandoned-state consequence, so the log states
+    // why the identity changed before the daemon retries.
+    const reason = 'is already registered to another user on this deployment';
+    expect(text).toContain(reason);
+    expect(text.indexOf(reason)).toBeLessThan(text.indexOf('is no longer used'));
 
     logSpy.mockRestore();
   });
