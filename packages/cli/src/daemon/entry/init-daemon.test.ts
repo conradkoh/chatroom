@@ -703,6 +703,40 @@ describe('initDaemon', () => {
     expect(ctx.config?.machineId).toBe('machine-new');
   });
 
+  it('retries a network failure at register without rotating', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const mockClient = await getMockClient();
+    let registerAttempts = 0;
+    mockClient.mutation.mockImplementation((endpoint: unknown, args?: Record<string, unknown>) => {
+      if (endpointIs(endpoint, api.machines.register)) {
+        registerAttempts += 1;
+        if (registerAttempts === 1) return Promise.reject(new Error('fetch failed'));
+        return Promise.resolve(undefined);
+      }
+      if (args && 'fact' in args) {
+        return Promise.resolve({ success: true, clearedCount: 0 });
+      }
+      return Promise.resolve(undefined);
+    });
+    vi.mocked(isNetworkError).mockImplementation(
+      (error) => error instanceof Error && error.message === 'fetch failed'
+    );
+
+    const initPromise = initDaemon();
+    await advanceConnectionRetries(1);
+    const ctx = await initPromise;
+
+    const registers = mockClient.mutation.mock.calls.filter(([endpoint]) =>
+      endpointIs(endpoint, api.machines.register)
+    );
+    expect(registers).toHaveLength(2);
+    expect(registers[0]?.[1]).toMatchObject({ machineId: 'machine-abc' });
+    expect(registers[1]?.[1]).toMatchObject({ machineId: 'machine-abc' });
+    expect(rotateMachineIdentity).not.toHaveBeenCalled();
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(ctx.machineId).toBe('machine-abc');
+  }, 20_000);
+
   it('does not rotate on any other backend code', async () => {
     const mockClient = await getMockClient();
     mockClient.mutation.mockRejectedValueOnce(
