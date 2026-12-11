@@ -245,6 +245,26 @@ describe('authLoginUrl backend errors', () => {
     expect(deps.process.exit).toHaveBeenCalledWith(1);
   });
 
+  it('prints the login guidance and exits 1 when the mutation reports UNAUTHORIZED', async () => {
+    const deps = createDeps({
+      backend: {
+        createLoginCode: vi.fn().mockRejectedValue(
+          new ConvexError({
+            code: 'UNAUTHORIZED',
+            message: 'You must be logged in to generate a login code',
+          })
+        ),
+      },
+    });
+
+    await authLoginUrl({}, deps);
+
+    expect(getAllErrorOutput()).toContain('Session invalid');
+    expect(getAllErrorOutput()).toContain('chatroom auth login');
+    expect(deps.process.exit).toHaveBeenCalledWith(1);
+    expect(logSpy).not.toHaveBeenCalled();
+  });
+
   it('prints the backend message and exits 1 on an unexpected error', async () => {
     const deps = createDeps({
       backend: {

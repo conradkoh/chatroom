@@ -86,7 +86,7 @@ function resolveWebAppUrl(d: AuthLoginUrlDeps): string | null {
   return webAppUrl;
 }
 
-/** Create the code and map the two contract errors to their exact copy. */
+/** Create the code and map each contract error to its exact copy. */
 async function requestLoginCode(
   d: AuthLoginUrlDeps,
   sessionId: string
@@ -94,7 +94,15 @@ async function requestLoginCode(
   try {
     return await d.backend.createLoginCode({ sessionId });
   } catch (error) {
-    if (getConvexErrorCode(error) === 'FEATURE_DISABLED') {
+    const code = getConvexErrorCode(error);
+    if (code === 'UNAUTHORIZED') {
+      // The session was revoked after requireAuth validated it.
+      fail(
+        d,
+        `\n❌ Error: Session invalid - ${getErrorMessage(error)}`,
+        `\n   Please re-authenticate:\n   $ chatroom auth login\n`
+      );
+    } else if (code === 'FEATURE_DISABLED') {
       fail(d, 'Login is disabled on this deployment.');
     } else {
       fail(d, `❌ Failed to create a login URL: ${getErrorMessage(error)}`);
