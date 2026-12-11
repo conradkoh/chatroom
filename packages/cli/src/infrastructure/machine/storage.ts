@@ -146,9 +146,15 @@ export async function _resetMachineConfigSaveChainForTests(): Promise<void> {
 }
 
 /**
- * Create a new machine endpoint configuration with generated UUID
+ * Create a machine endpoint configuration with a fresh identity.
+ *
+ * `facts` names the physical machine, so identity rotation can keep the
+ * hostname and OS while it replaces the id.
  */
-async function createNewEndpointConfig(): Promise<MachineEndpointConfig> {
+async function createEndpointConfig(facts: {
+  hostname: string;
+  os: string;
+}): Promise<MachineEndpointConfig> {
   // Detection is loaded lazily: it pulls in the harness registry, and callers that
   // only read the machine id must not load it.
   const { detectAvailableHarnesses, detectHarnessVersions } = await import('./detection.js');
@@ -157,13 +163,18 @@ async function createNewEndpointConfig(): Promise<MachineEndpointConfig> {
 
   return {
     machineId: randomUUID(),
-    hostname: hostname(),
-    os: process.platform,
+    hostname: facts.hostname,
+    os: facts.os,
     registeredAt: now,
     lastSyncedAt: now,
     availableHarnesses,
     harnessVersions: await detectHarnessVersions(availableHarnesses),
   };
+}
+
+/** Create a new endpoint configuration for the physical machine that runs the CLI. */
+async function createNewEndpointConfig(): Promise<MachineEndpointConfig> {
+  return createEndpointConfig({ hostname: hostname(), os: process.platform });
 }
 
 /**
@@ -191,19 +202,7 @@ export async function rotateMachineIdentity(): Promise<RotatedMachineIdentity> {
     );
   }
 
-  const { detectAvailableHarnesses, detectHarnessVersions } = await import('./detection.js');
-  const now = new Date().toISOString();
-  const availableHarnesses = await detectAvailableHarnesses();
-  const next: MachineConfig = {
-    machineId: randomUUID(),
-    hostname: previous.hostname,
-    os: previous.os,
-    registeredAt: now,
-    lastSyncedAt: now,
-    availableHarnesses,
-    harnessVersions: await detectHarnessVersions(availableHarnesses),
-  };
-
+  const next = await createEndpointConfig(previous);
   await saveMachineConfig(next);
   return { previous, next };
 }
