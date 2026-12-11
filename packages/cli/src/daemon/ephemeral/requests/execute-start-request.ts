@@ -46,6 +46,30 @@ export interface ExecuteStartRequestInput {
   warn?: (message: string) => void;
 }
 
+/** Where the host copy comes from, where it goes, and the chatroom that owns it. */
+interface WorkspaceCopyPlan {
+  chatroomId: Id<'chatroom_rooms'>;
+  sourceDir: string;
+  targetDir: string;
+}
+
+/** Run one write up to `PROGRESS_WRITE_ATTEMPTS` times. Reports the last error; never throws. */
+async function writeWithRetries(
+  write: () => Promise<void>,
+  onExhausted: (lastError: unknown) => void
+): Promise<void> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < PROGRESS_WRITE_ATTEMPTS; attempt += 1) {
+    try {
+      await write();
+      return;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  onExhausted(lastError);
+}
+
 /** Report one step, retrying a transient backend failure. Never throws. */
 async function reportWithRetry(
   client: StartRequestClient,
@@ -57,17 +81,12 @@ async function reportWithRetry(
   },
   warn: ((message: string) => void) | undefined
 ): Promise<void> {
-  let lastError: unknown;
-  for (let attempt = 0; attempt < PROGRESS_WRITE_ATTEMPTS; attempt += 1) {
-    try {
-      await client.reportStep(input);
-      return;
-    } catch (error) {
-      lastError = error;
-    }
-  }
-  warn?.(
-    `Could not report step ${input.step} for start request ${input.requestId}: ${(lastError as Error).message}`
+  await writeWithRetries(
+    () => client.reportStep(input),
+    (lastError) =>
+      warn?.(
+        `Could not report step ${input.step} for start request ${input.requestId}: ${(lastError as Error).message}`
+      )
   );
 }
 
@@ -93,20 +112,16 @@ async function reportTransition(
 /** Report the workspace copy, retrying a transient backend failure. */
 async function reportCopy(
   client: StartRequestClient,
-  chatroomId: Id<'chatroom_rooms'>,
-  workingDir: string,
+  plan: WorkspaceCopyPlan,
   warn: ((message: string) => void) | undefined
 ): Promise<void> {
-  let lastError: unknown;
-  for (let attempt = 0; attempt < PROGRESS_WRITE_ATTEMPTS; attempt += 1) {
-    try {
-      await client.markWorkspaceCopied({ chatroomId, workingDir });
-      return;
-    } catch (error) {
-      lastError = error;
-    }
-  }
-  warn?.(`Could not report the workspace copy for ${chatroomId}: ${(lastError as Error).message}`);
+  await writeWithRetries(
+    () => client.markWorkspaceCopied({ chatroomId: plan.chatroomId, workingDir: plan.targetDir }),
+    (lastError) =>
+      warn?.(
+        `Could not report the workspace copy for ${plan.chatroomId}: ${(lastError as Error).message}`
+      )
+  );
 }
 
 /** Remove the copied workspace after a failed attempt. */
@@ -129,12 +144,13 @@ async function discardCopy(
 export async function executeStartRequest(input: ExecuteStartRequestInput): Promise<void> {
   const warn = input.warn ?? input.deps.warn;
   const setup = input.setup;
-  const setupCopy =
+  const copyPlan: WorkspaceCopyPlan | null =
     setup === undefined
       ? null
       : {
-          setup,
-          copyDir: workspaceDirForChatroom(setup.chatroomId, input.deps.homeDir),
+          chatroomId: setup.chatroomId,
+          sourceDir: setup.sourceWorkingDir,
+          targetDir: workspaceDirForChatroom(setup.chatroomId, input.deps.homeDir),
         };
   let activeStep: EphemeralStartStepId = 'prepare-image';
 
@@ -144,20 +160,20 @@ export async function executeStartRequest(input: ExecuteStartRequestInput): Prom
       input.deps,
       { image: input.image, type: 'docker' },
       {
-        ...(setupCopy === null
+        ...(copyPlan === null
           ? {}
           : {
               fromDir: {
-                sourceDir: setupCopy.setup.sourceWorkingDir,
-                targetDir: setupCopy.copyDir,
+                sourceDir: copyPlan.sourceDir,
+                targetDir: copyPlan.targetDir,
               },
               workspaceTarget: WORKSPACE_MOUNT_PATH,
-              ephemeralChatroomId: setupCopy.setup.chatroomId,
+              ephemeralChatroomId: copyPlan.chatroomId,
             }),
         // fallow-ignore-next-line complexity
         onProgress: async (milestone, detail) => {
-          if (milestone === 'workspace-copied' && setupCopy !== null) {
-            await reportCopy(input.client, setupCopy.setup.chatroomId, setupCopy.copyDir, warn);
+          if (milestone === 'workspace-copied' && copyPlan !== null) {
+            await reportCopy(input.client, copyPlan, warn);
             return;
           }
           const machineId =
