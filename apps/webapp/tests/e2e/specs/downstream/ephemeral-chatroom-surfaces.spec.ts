@@ -95,7 +95,8 @@ async function openPalette(page: Page): Promise<void> {
 
 async function closePalette(page: Page): Promise<void> {
   await page.keyboard.press('Escape');
-  await expect(page.getByPlaceholder('Type a command...')).toHaveCount(0);
+  // The dialog stays mounted but hidden, so a count assertion would fail.
+  await expect(page.getByPlaceholder('Type a command...')).toBeHidden();
 }
 
 function childRow(page: Page, phase: keyof typeof CHILD_NAMES) {
@@ -149,7 +150,7 @@ for (const viewport of VIEWPORTS) {
       await expect(enabledRow).not.toContainText('The workspace host is offline.');
 
       await enabledRow.click();
-      await expect(page.getByPlaceholder('Type a command...')).toHaveCount(0);
+      await expect(page.getByPlaceholder('Type a command...')).toBeHidden();
       // The sidebar is mounted but CSS-hidden below the lg breakpoint.
       await expect(page.getByTestId('ephemeral-child-row')).toHaveCount(1, { timeout: 15_000 });
       if (viewport.name === 'desktop') {
