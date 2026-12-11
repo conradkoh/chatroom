@@ -158,6 +158,9 @@ export interface TaskService extends TaskDeliveryOperations {
    * service decides what that means: apply the read intent (pending/
    * acknowledged → in_progress, idempotent) and mark the open delivery
    * receipt started, so the backend never infers state from raw signals.
+   * Turn progress also proves the agent accepted the task, so the handler
+   * clears a stale transport delivery failure (best-effort, after the receipt
+   * mark). An unconditional clear leaves a `delivery_retrying` warning in place.
    */
   handleAgentTurnProgress(args: {
     chatroomId: string;

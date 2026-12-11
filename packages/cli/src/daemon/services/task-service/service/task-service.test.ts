@@ -1566,7 +1566,7 @@ describe('TaskService retry warning (delivery_retrying)', () => {
 
 describe('TaskService turn-progress confirmation', () => {
   test('clears a stored delivery failure once the agent confirms the task is running', async () => {
-    const inProgress = activeTask({ status: 'in_progress', updatedAt: 2_000 });
+    const inProgress = activeTask();
     const mutation: ReturnType<typeof vi.fn> = vi.fn(async () => ({
       released: false,
       status: 'in_progress',
@@ -1585,6 +1585,9 @@ describe('TaskService turn-progress confirmation', () => {
       { status: 'in_progress' },
     ]);
 
+    // Drop the bootstrap writes so the assertion covers turn progress only.
+    mutation.mockClear();
+
     await service.handleAgentTurnProgress({
       chatroomId: 'room-1',
       role: 'builder',
@@ -1602,6 +1605,47 @@ describe('TaskService turn-progress confirmation', () => {
       machineId: 'machine-1',
       taskId: 'task-1',
     });
+    // The clear runs after the receipt mark, so a failed or slow clear never
+    // leaves the receipt open.
+    expect(mutation.mock.calls.map(([fn]) => getFunctionName(fn as never))).toEqual([
+      getFunctionName(api.taskDeliveryReceipts.markStarted as never),
+      getFunctionName(api.daemon.taskStatus.clearDeliveryFailure as never),
+    ]);
     service.stopTaskInbox();
+  });
+
+  test('keeps turn progress successful when the clear mutation fails', async () => {
+    const inProgress = activeTask();
+    const clearName = getFunctionName(api.daemon.taskStatus.clearDeliveryFailure as never);
+    const mutation: ReturnType<typeof vi.fn> = vi.fn(async (fn: unknown) => {
+      if (getFunctionName(fn as never) === clearName) throw new Error('clear failed');
+      return { released: false, status: 'in_progress', updatedAt: 2_000 };
+    });
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce([inProgress]) // bootstrap status feed
+      .mockResolvedValueOnce([inProgress]) // automatic recovery status feed
+      .mockResolvedValueOnce([]); // bootstrap pending events
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const service = trackerService(mutation, query);
+
+    try {
+      await service.startTaskInbox();
+
+      await expect(
+        service.handleAgentTurnProgress({
+          chatroomId: 'room-1',
+          role: 'builder',
+          taskId: 'task-1',
+        })
+      ).resolves.toBeUndefined();
+
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('turn-progress delivery-failure clear failed')
+      );
+    } finally {
+      warn.mockRestore();
+      service.stopTaskInbox();
+    }
   });
 });
