@@ -51,10 +51,8 @@ chatroom ephemeral machine ping --machine-id=<id>
 chatroom ephemeral machine delete --machine-id=<id>
 ```
 
-On a host, `chatroom machine daemon start` also starts the fleet daemon. It
-starts the fleet after the machine identity is registered. Inside an ephemeral
-machine, `chatroom machine daemon start` starts only the reduced container
-daemon.
+On a host, `chatroom machine daemon start` also starts the fleet daemon. Inside
+an ephemeral machine, it starts only the reduced container daemon.
 
 `machine create` requires a stored CLI session for the selected backend and a
 reachable backend. It mints the machine credential before it starts the
