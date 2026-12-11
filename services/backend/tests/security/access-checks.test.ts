@@ -105,6 +105,7 @@ const ALLOWED_WITHOUT_ACCESS_CHECK: Record<string, string[]> = {
     'validateSession', // This IS the session validation endpoint
     'touchSession', // PRE-EXISTING: validates session internally
     'revokeSession', // PRE-EXISTING: validates session internally
+    'revokeOwnSession', // Revokes only the calling CLI token; idempotent logout
     'listUserSessions', // PRE-EXISTING: validates session internally
   ],
   // crypto.ts: action that generates a recovery code (internal use)
