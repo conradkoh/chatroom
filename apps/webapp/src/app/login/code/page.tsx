@@ -1,6 +1,7 @@
 'use client';
 
 import { featureFlags } from '@workspace/backend/config/featureFlags';
+import type { AuthState } from '@workspace/backend/modules/auth/types/AuthState';
 import { ChevronLeft, Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -20,7 +21,7 @@ type EntryAuth = 'pending' | 'anonymous' | 'authenticated';
 /** Decides the entry auth once, so a later successful verification cannot race the redirect. */
 function decideEntryAuth(
   ref: MutableRefObject<EntryAuth>,
-  authState: { state: string } | undefined
+  authState: AuthState | undefined
 ): EntryAuth {
   if (ref.current === 'pending' && authState !== undefined) {
     ref.current = authState.state === 'authenticated' ? 'authenticated' : 'anonymous';
