@@ -4,9 +4,10 @@ An ephemeral chatroom is a disposable child of a main chatroom. It has its own
 ephemeral machine and a copy of the parent workspace, and it uses the parent's
 backlog. The user deletes it when the work is done.
 
-This page records the backend contract and the host behaviour. The palette row
-and the nested sidebar row are a later slice. The machine fleet itself is
-described in [ephemeral-machine-fleet.md](ephemeral-machine-fleet.md).
+This page records the backend contract, the host behaviour, and the webapp
+surfaces. The "New Ephemeral Chatroom" palette row creates the child, and the
+nested sidebar row shows each child's phase and actions. The machine fleet
+itself is described in [ephemeral-machine-fleet.md](ephemeral-machine-fleet.md).
 
 ## The chatroom row
 
