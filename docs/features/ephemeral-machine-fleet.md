@@ -307,8 +307,11 @@ and no backend call can revoke it.
   keeps working until the user revokes the delegating host session or the
   90-day cleanup deletes the row. There is no credential management page in
   this slice.
-- `chatroom auth logout` does not revoke. Use the webapp session revoke when a
-  cascade is needed.
+- `chatroom auth logout` revokes the calling `cliSessions` row and every machine
+  credential it minted. Logout needs a reachable backend: when the call fails it
+  keeps the local session and exits 1 so the user can retry.
+- `cliAuth.listUserSessions` and `cliAuth.revokeSession` are the backend API for a
+  future webapp session list. No session list or revoke UI exists in this slice.
 
 ### Outbox
 
@@ -422,8 +425,10 @@ because the claim itself records that step as succeeded.
 
 - A claim and a renew upsert the host presence row. An idle host writes at most
   once per ten seconds.
-- A terminal request is kept for seven days, then the sweep deletes it. A live
-  request has no retention time and is never deleted.
+- A terminal request is kept for seven days, then the sweep deletes it. A request
+  that a live setup still references is renewed instead, because the child derives
+  its phase and its retry guard from it; it is deleted one window after the setup
+  is deleted. A live request has no retention time and is never deleted.
 - A presence row is removed one day after its host stops reporting.
 - The sweep runs every minute. It takes a bounded batch per category and
   reschedules itself when a batch fills.
