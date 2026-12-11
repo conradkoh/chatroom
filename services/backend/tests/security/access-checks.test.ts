@@ -115,7 +115,6 @@ const ALLOWED_WITHOUT_ACCESS_CHECK: Record<string, string[]> = {
     'loginAnon', // Login endpoint — pre-authentication
     'logout', // Logout endpoint — destroys own session
     'updateUserName', // PRE-EXISTING: session-based but no explicit check function
-    'createLoginCode', // PRE-EXISTING: login code creation flow
     'getActiveLoginCode', // PRE-EXISTING: login code polling
     'verifyLoginCode', // PRE-EXISTING: login code verification flow
     'checkCodeValidity', // PRE-EXISTING: code validity check
