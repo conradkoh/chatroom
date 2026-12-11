@@ -34,6 +34,15 @@ function serialize<T>(key: string, operation: () => Promise<T>): Promise<T> {
 
 let tempCounter = 0;
 
+/**
+ * A version that always advances. Two writes in the same millisecond must not
+ * share an `updatedAt`, or a remove for the older entry deletes the newer one.
+ */
+function nextUpdatedAt(current: OutboxEntry | null): number {
+  const now = Date.now();
+  return current === null ? now : Math.max(now, current.updatedAt + 1);
+}
+
 /** Write one entry atomically with owner-only modes. A failed write leaves no temp file. */
 async function writeEntry(entry: OutboxEntry, homeDir?: string): Promise<void> {
   await ensureFleetDir(homeDir);
@@ -103,6 +112,7 @@ export async function enqueueDelete(
   homeDir?: string
 ): Promise<void> {
   await serialize(outboxPath(machineId, homeDir), async () => {
+    const current = await readOutboxEntry(machineId, homeDir);
     const entry: OutboxEntry = {
       version: OUTBOX_VERSION,
       machineId,
@@ -110,7 +120,7 @@ export async function enqueueDelete(
       kind: 'delete',
       attempts: 0,
       nextAttemptAt: 0,
-      updatedAt: Date.now(),
+      updatedAt: nextUpdatedAt(current),
     };
     await writeEntry(entry, homeDir);
   });
@@ -130,7 +140,7 @@ export async function recordFailure(
       ...current,
       attempts: entry.attempts,
       nextAttemptAt,
-      updatedAt: Date.now(),
+      updatedAt: nextUpdatedAt(current),
       lastError: error,
     };
     await writeEntry(next, homeDir);

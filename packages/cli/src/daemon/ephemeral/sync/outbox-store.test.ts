@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fleetDir, outboxDir, outboxPath } from '../paths.js';
 import { outboxEntrySchema } from './outbox-entry-schema.js';
@@ -132,6 +132,38 @@ describe('backend delete outbox', () => {
     await removeOutboxEntryIfKind('abc', sent.kind, sent.updatedAt, home);
 
     expect(await readOutboxEntry('abc', home)).not.toBeNull();
+  });
+
+  it('gives a re-queued delete a newer version when the clock stands still', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    try {
+      await enqueueDelete('abc', URL, home);
+      const sent = await readOutboxEntry('abc', home);
+      if (sent === null) throw new Error('expected an outbox entry');
+
+      await enqueueDelete('abc', URL, home);
+      const reQueued = await readOutboxEntry('abc', home);
+
+      expect(reQueued?.updatedAt).toBeGreaterThan(sent.updatedAt);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('gives a recorded failure a newer version when the clock stands still', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    try {
+      await enqueueDelete('abc', URL, home);
+      const sent = await readOutboxEntry('abc', home);
+      if (sent === null) throw new Error('expected an outbox entry');
+
+      await recordFailure(sent, 'fetch failed', 2_000, home);
+      const failed = await readOutboxEntry('abc', home);
+
+      expect(failed?.updatedAt).toBeGreaterThan(sent.updatedAt);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('leaves no temp file when the write fails', async () => {
