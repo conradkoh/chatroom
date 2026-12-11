@@ -373,20 +373,20 @@ const registerMachineEffect = (
   client: ConvexHttpClient,
   sessionId: SessionId,
   config: MachineConfig,
-  rotationBudget: Ref.Ref<number>
+  rotationUsed: Ref.Ref<boolean>
 ): Effect.Effect<MachineConfig, unknown, never> =>
   Effect.gen(function* () {
     const first = yield* attemptMachineRegister(client, sessionId, config);
     if (first.ok) return config;
 
-    const rotationsLeft = yield* Ref.get(rotationBudget);
+    const alreadyRotated = yield* Ref.get(rotationUsed);
     const isOwnershipConflict =
       getConvexErrorCode(first.error) === BACKEND_ERROR_CODES.MACHINE_OWNED_BY_ANOTHER_USER;
-    if (!isOwnershipConflict || rotationsLeft <= 0) {
+    if (!isOwnershipConflict || alreadyRotated) {
       return yield* failOrRetry(first.error);
     }
 
-    yield* Ref.set(rotationBudget, rotationsLeft - 1);
+    yield* Ref.set(rotationUsed, true);
     const rotation = yield* Effect.tryPromise({
       try: () => rotateMachineIdentity(),
       catch: (error) => error,
@@ -446,7 +446,7 @@ const connectOnceEffect = (
   client: ConvexHttpClient,
   sessionId: string,
   convexUrl: string,
-  rotationBudget: Ref.Ref<number>
+  rotationUsed: Ref.Ref<boolean>
 ): Effect.Effect<ConnectOnceResult, unknown, never> =>
   Effect.gen(function* () {
     const typedSessionId = yield* validateSessionEffect(client, sessionId as SessionId, convexUrl);
@@ -461,7 +461,7 @@ const connectOnceEffect = (
       client,
       typedSessionId,
       initialConfig,
-      rotationBudget
+      rotationUsed
     );
     const { machineId } = config;
     const cachedModels = yield* fetchCachedMachineModelsEffect(client, typedSessionId, machineId);
@@ -734,11 +734,11 @@ const connectWithRetryEffect = (
     const retrySec = CONNECTION_RETRY_INTERVAL_MS / 1000;
     const attemptRef = yield* Ref.make(0);
     // One rotation per startup process, shared by every network retry attempt.
-    const rotationBudget = yield* Ref.make(1);
+    const rotationUsed = yield* Ref.make(false);
 
     const connectOnce = Effect.gen(function* () {
       yield* Ref.update(attemptRef, (n) => n + 1);
-      return yield* connectOnceEffect(client, sessionId, convexUrl, rotationBudget);
+      return yield* connectOnceEffect(client, sessionId, convexUrl, rotationUsed);
     }).pipe(
       Effect.catch((error) =>
         Effect.flatMap(Ref.get(attemptRef), (currentAttempt) =>
