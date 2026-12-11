@@ -32,7 +32,11 @@ import {
   MAX_TEXTAREA_HEIGHT_PX,
   measureTextareaContentHeightPx,
 } from './messageInputAutosize';
-import { takePendingComposerRun } from './run-in-chatroom/pendingComposerRun';
+import {
+  peekPendingComposerRun,
+  subscribePendingComposerRun,
+  takePendingComposerRun,
+} from './run-in-chatroom/pendingComposerRun';
 import { COMPOSER_LIMIT_NOTICE } from './run-in-chatroom/runInChatroomCopy';
 import { SendScheduleMenu } from './SendScheduleMenu';
 import { ComposerAccessoryButton } from './shared/ComposerAccessoryButton';
@@ -69,6 +73,11 @@ export interface MessageInputProps {
   machineId?: string | null;
   workingDir?: string | null;
   onUploadComplete?: () => void;
+  /**
+   * Whether this composer takes a pending run for its chatroom. The primary
+   * messages composer does; the explorer-split composer does not.
+   */
+  consumePendingRun?: boolean;
 }
 
 // ── Touch detection ──────────────────────────────────────────────────────────
@@ -305,6 +314,7 @@ export function MessageInput({
   machineId = null,
   workingDir = null,
   onUploadComplete,
+  consumePendingRun = true,
 }: MessageInputProps) {
   const { startInNewSession, setStartInNewSession } = useStartInNewSessionPreference();
   const draftKey = `chatroom-draft:${chatroomId}`;
@@ -331,13 +341,25 @@ export function MessageInput({
 
   // A run lands with one draft backlog attachment. Take it once, keep existing
   // text, dedupe, and explain a full composer inline. Never send.
-  useLayoutEffect(() => {
-    const pending = takePendingComposerRun();
-    if (!pending) return;
+  const consumeRun = useCallback(() => {
+    const pending = peekPendingComposerRun();
+    if (!pending || pending.chatroomId !== chatroomId) return;
+    if (takePendingComposerRun() === null) return;
     const { type, id } = pending.attachment;
-    if (isAttached(type, id)) return;
-    if (!add(pending.attachment)) setRunLimitNotice(COMPOSER_LIMIT_NOTICE);
-  }, [add, isAttached]);
+    if (!isAttached(type, id)) {
+      if (!add(pending.attachment)) setRunLimitNotice(COMPOSER_LIMIT_NOTICE);
+    }
+    textareaRef.current?.focus();
+  }, [add, chatroomId, isAttached]);
+
+  useLayoutEffect(() => {
+    if (consumePendingRun) consumeRun();
+  }, [consumePendingRun, consumeRun]);
+
+  useLayoutEffect(() => {
+    if (!consumePendingRun) return;
+    return subscribePendingComposerRun(consumeRun);
+  }, [consumePendingRun, consumeRun]);
 
   useLayoutEffect(() => {
     if (takePendingComposerFocus()) {

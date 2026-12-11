@@ -254,12 +254,34 @@ describe('Run in Chatroom action', () => {
     fireEvent.click(screen.getByTestId('run-confirm'));
 
     expect(takePendingComposerRun()).toEqual({
+      chatroomId: 'room-home',
       attachment: { type: 'backlog', id: 'bl-1', content: 'Test backlog item' },
       view: 'messages',
     });
     expect(takePendingComposerFocus()).toBe(true);
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(mockPush).toHaveBeenCalledWith('/app/chatroom?id=room-home');
+  });
+
+  it('does not set the focus seam for the room that is already open', async () => {
+    const item = makeItem('backlog');
+    liveItems = [item];
+    const onClose = vi.fn();
+    render(
+      <BacklogItemDetailModal
+        isOpen
+        item={item}
+        itemId={item._id}
+        currentChatroomId={'room-home' as Id<'chatroom_rooms'>}
+        onClose={onClose}
+      />
+    );
+
+    await openPicker();
+    fireEvent.click(screen.getByTestId('run-confirm'));
+
+    expect(takePendingComposerRun()?.chatroomId).toBe('room-home');
+    expect(takePendingComposerFocus()).toBe(false);
   });
 
   it('reports a closed item before confirm and never navigates', async () => {

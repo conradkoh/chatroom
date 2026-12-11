@@ -7,10 +7,11 @@ import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useLayoutEffect } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Attachment } from '../attachments';
+import type { Attachment, BacklogAttachment } from '../attachments';
 import { AttachmentsProvider, useAttachments } from '../attachments';
 import { MessageInput } from './MessageInput';
 import {
+  peekPendingComposerRun,
   requestComposerRunAfterNavigation,
   resetPendingComposerRunForTests,
 } from './run-in-chatroom/pendingComposerRun';
@@ -104,7 +105,7 @@ function Seed({ items }: { items: Attachment[] }) {
   return null;
 }
 
-function backlogAttachment(id = 'bl-1'): Attachment {
+function backlogAttachment(id = 'bl-1'): BacklogAttachment {
   return { type: 'backlog', id: id as Id<'chatroom_backlog'>, content: `Item ${id}` };
 }
 
@@ -126,7 +127,11 @@ beforeEach(() => {
 
 describe('MessageInput pending run', () => {
   it('adds one pending backlog attachment on mount', async () => {
-    requestComposerRunAfterNavigation({ attachment: backlogAttachment(), view: 'messages' });
+    requestComposerRunAfterNavigation({
+      chatroomId: 'room-b' as Id<'chatroom_rooms'>,
+      attachment: backlogAttachment(),
+      view: 'messages',
+    });
 
     renderComposer();
 
@@ -141,7 +146,11 @@ describe('MessageInput pending run', () => {
       'chatroom-draft:room-b',
       JSON.stringify({ content: 'Draft text', updatedAt: Date.now() })
     );
-    requestComposerRunAfterNavigation({ attachment: backlogAttachment(), view: 'messages' });
+    requestComposerRunAfterNavigation({
+      chatroomId: 'room-b' as Id<'chatroom_rooms'>,
+      attachment: backlogAttachment(),
+      view: 'messages',
+    });
     requestComposerFocusAfterNavigation();
 
     renderComposer();
@@ -165,7 +174,11 @@ describe('MessageInput pending run', () => {
       expect(screen.getByTestId('attachment-probe')).toHaveTextContent('backlog:bl-1')
     );
 
-    requestComposerRunAfterNavigation({ attachment: backlogAttachment(), view: 'messages' });
+    requestComposerRunAfterNavigation({
+      chatroomId: 'room-b' as Id<'chatroom_rooms'>,
+      attachment: backlogAttachment(),
+      view: 'messages',
+    });
     rerender(
       <AttachmentsProvider>
         <Probe />
@@ -181,10 +194,7 @@ describe('MessageInput pending run', () => {
   });
 
   it('keeps a full composer and shows a dismissible inline notice', async () => {
-    const full = Array.from(
-      { length: 10 },
-      (_, index) => backlogAttachment(`full-${index}`) as Attachment
-    );
+    const full = Array.from({ length: 10 }, (_, index) => backlogAttachment(`full-${index}`));
     const { rerender } = render(
       <AttachmentsProvider>
         <Seed items={full} />
@@ -195,7 +205,11 @@ describe('MessageInput pending run', () => {
       expect(screen.getByTestId('attachment-probe').querySelectorAll('li')).toHaveLength(10)
     );
 
-    requestComposerRunAfterNavigation({ attachment: backlogAttachment(), view: 'messages' });
+    requestComposerRunAfterNavigation({
+      chatroomId: 'room-b' as Id<'chatroom_rooms'>,
+      attachment: backlogAttachment(),
+      view: 'messages',
+    });
     requestComposerFocusAfterNavigation();
     rerender(
       <AttachmentsProvider>
@@ -217,7 +231,11 @@ describe('MessageInput pending run', () => {
   });
 
   it('never sends a message on landing', async () => {
-    requestComposerRunAfterNavigation({ attachment: backlogAttachment(), view: 'messages' });
+    requestComposerRunAfterNavigation({
+      chatroomId: 'room-b' as Id<'chatroom_rooms'>,
+      attachment: backlogAttachment(),
+      view: 'messages',
+    });
 
     renderComposer();
 
@@ -227,8 +245,26 @@ describe('MessageInput pending run', () => {
     expect(mockSendMessage).not.toHaveBeenCalled();
   });
 
+  it('leaves a run for another chatroom for the destination composer', async () => {
+    requestComposerRunAfterNavigation({
+      chatroomId: 'room-other' as Id<'chatroom_rooms'>,
+      attachment: backlogAttachment(),
+      view: 'messages',
+    });
+
+    renderComposer();
+
+    await waitFor(() => expect(screen.getByTestId('attachment-probe')).toBeInTheDocument());
+    expect(screen.getByTestId('attachment-probe').querySelectorAll('li')).toHaveLength(0);
+    expect(peekPendingComposerRun()?.chatroomId).toBe('room-other');
+  });
+
   it('takes the pending payload once across remounts', async () => {
-    requestComposerRunAfterNavigation({ attachment: backlogAttachment(), view: 'messages' });
+    requestComposerRunAfterNavigation({
+      chatroomId: 'room-b' as Id<'chatroom_rooms'>,
+      attachment: backlogAttachment(),
+      view: 'messages',
+    });
     const { rerender } = renderComposer();
 
     await waitFor(() =>

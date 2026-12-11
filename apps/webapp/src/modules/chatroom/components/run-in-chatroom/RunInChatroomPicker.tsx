@@ -60,6 +60,8 @@ export function RunInChatroomPicker({
   );
   const isLoading = listing === undefined;
   const hostConnected = host?.connected;
+  const selectedUnavailable =
+    selectedId !== null && !isLoading && !chatrooms.some((chatroom) => chatroom._id === selectedId);
 
   // Preselect once: the home chatroom when it is listed, else the most recent row.
   const preselected = useRef(false);
@@ -136,6 +138,11 @@ export function RunInChatroomPicker({
             {runError}
           </p>
         )}
+        {selectedUnavailable && (
+          <p data-testid="run-unavailable" className="w-full text-xs text-chatroom-status-error">
+            {PICKER_COPY.chatroomUnavailable}
+          </p>
+        )}
         <button type="button" onClick={onCancel} className={SECONDARY_BUTTON}>
           {PICKER_COPY.cancel}
         </button>
@@ -143,7 +150,7 @@ export function RunInChatroomPicker({
           type="button"
           data-testid="run-confirm"
           onClick={onRun}
-          disabled={isLoading || !selectedId}
+          disabled={isLoading || !selectedId || selectedUnavailable}
           className={`ml-auto ${PRIMARY_BUTTON}`}
         >
           {PICKER_COPY.confirm}

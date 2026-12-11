@@ -576,6 +576,7 @@ export function WorkQueue({ chatroomId, onRegisterActions }: WorkQueueProps) {
           isOpen
           itemId={selectedBacklogItemId as Id<'chatroom_backlog'>}
           item={selectedBacklogItem}
+          currentChatroomId={chatroomId as Id<'chatroom_rooms'>}
           onClose={() => setSelectedBacklogItemId(null)}
         />
       )}

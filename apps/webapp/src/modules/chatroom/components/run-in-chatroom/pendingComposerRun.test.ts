@@ -3,12 +3,13 @@
  */
 
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   peekPendingComposerRun,
   requestComposerRunAfterNavigation,
   resetPendingComposerRunForTests,
+  subscribePendingComposerRun,
   takePendingComposerRun,
 } from './pendingComposerRun';
 import type { BacklogAttachment } from '../../attachments';
@@ -23,7 +24,11 @@ describe('pendingComposerRun', () => {
   });
 
   it('returns the payload once and then clears it', () => {
-    const run = { attachment: attachment('bl-1'), view: 'messages' as const };
+    const run = {
+      chatroomId: 'room-b' as Id<'chatroom_rooms'>,
+      attachment: attachment('bl-1'),
+      view: 'messages' as const,
+    };
     requestComposerRunAfterNavigation(run);
 
     expect(peekPendingComposerRun()).toEqual(run);
@@ -33,14 +38,46 @@ describe('pendingComposerRun', () => {
   });
 
   it('lets a later request replace the previous payload', () => {
-    requestComposerRunAfterNavigation({ attachment: attachment('bl-1'), view: 'messages' });
-    requestComposerRunAfterNavigation({ attachment: attachment('bl-2'), view: 'messages' });
+    requestComposerRunAfterNavigation({
+      chatroomId: 'room-b' as Id<'chatroom_rooms'>,
+      attachment: attachment('bl-1'),
+      view: 'messages',
+    });
+    requestComposerRunAfterNavigation({
+      chatroomId: 'room-b' as Id<'chatroom_rooms'>,
+      attachment: attachment('bl-2'),
+      view: 'messages',
+    });
 
     expect(takePendingComposerRun()?.attachment.id).toBe('bl-2');
   });
 
+  it('notifies a mounted subscriber and stops after unsubscribe', () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribePendingComposerRun(listener);
+
+    requestComposerRunAfterNavigation({
+      chatroomId: 'room-b' as Id<'chatroom_rooms'>,
+      attachment: attachment('bl-1'),
+      view: 'messages',
+    });
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    unsubscribe();
+    requestComposerRunAfterNavigation({
+      chatroomId: 'room-b' as Id<'chatroom_rooms'>,
+      attachment: attachment('bl-2'),
+      view: 'messages',
+    });
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
   it('clears the payload for tests', () => {
-    requestComposerRunAfterNavigation({ attachment: attachment('bl-1'), view: 'messages' });
+    requestComposerRunAfterNavigation({
+      chatroomId: 'room-b' as Id<'chatroom_rooms'>,
+      attachment: attachment('bl-1'),
+      view: 'messages',
+    });
     resetPendingComposerRunForTests();
 
     expect(takePendingComposerRun()).toBeNull();

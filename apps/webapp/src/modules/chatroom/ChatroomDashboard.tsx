@@ -54,7 +54,10 @@ import { MessageInput } from './components/MessageInput';
 import { NotificationSoundToggleButton } from './components/NotificationSoundToggleButton';
 import { PanelLoadingSpinner } from './components/PanelLoadingSpinner';
 import { PromptModal } from './components/PromptModal';
-import { peekPendingComposerRun } from './components/run-in-chatroom/pendingComposerRun';
+import {
+  peekPendingComposerRun,
+  subscribePendingComposerRun,
+} from './components/run-in-chatroom/pendingComposerRun';
 import { SavedCommandModal } from './components/SavedCommandModal';
 import { Z_LAYOUT_CHROME, Z_PANEL } from './components/shared/overlayLayers';
 import { TeamSwitchConfirmDialog } from './components/team/TeamSwitchConfirmDialog';
@@ -743,7 +746,10 @@ function ChatroomDashboardContent({
   // A run lands in the messages view, where the composer is mounted. Read the
   // one-shot intent before the first render, then persist it once.
   const [landingMessagesView, setLandingMessagesView] = useState(
-    () => typeof window !== 'undefined' && peekPendingComposerRun()?.view === 'messages'
+    () =>
+      typeof window !== 'undefined' &&
+      peekPendingComposerRun()?.view === 'messages' &&
+      peekPendingComposerRun()?.chatroomId === chatroomId
   );
   const activeView = landingMessagesView ? 'messages' : persistedActivityView;
   useLayoutEffect(() => {
@@ -751,6 +757,17 @@ function ChatroomDashboardContent({
     setActivityView('messages');
     setLandingMessagesView(false);
   }, [landingMessagesView, setActivityView]);
+
+  // A run into the room that is already open needs no remount. Switch the view
+  // so the primary composer mounts and takes the run.
+  useLayoutEffect(() => {
+    return subscribePendingComposerRun(() => {
+      const pending = peekPendingComposerRun();
+      if (pending?.view !== 'messages' || pending.chatroomId !== chatroomId) return;
+      setActivityView('messages');
+      setLandingMessagesView(false);
+    });
+  }, [chatroomId, setActivityView]);
 
   const [explorerSplitSizes, setExplorerSplitSizes] = useExplorerSplitPanelSizes(
     chatroomId as Id<'chatroom_rooms'>

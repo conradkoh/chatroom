@@ -72,6 +72,8 @@ interface BacklogItemDetailModalProps {
   item: BacklogItem | null;
   /** The item to keep watching when the list no longer contains it. */
   itemId?: Id<'chatroom_backlog'>;
+  /** The chatroom the modal is open in, so a same-room run needs no focus seam. */
+  currentChatroomId?: Id<'chatroom_rooms'>;
   onClose: () => void;
 }
 
@@ -84,6 +86,7 @@ export function BacklogItemDetailModal({
   isOpen,
   item,
   itemId,
+  currentChatroomId,
   onClose,
 }: BacklogItemDetailModalProps) {
   const resolvedId = itemId ?? item?._id;
@@ -94,6 +97,7 @@ export function BacklogItemDetailModal({
       isOpen
       itemId={resolvedId}
       initialItem={item}
+      currentChatroomId={currentChatroomId}
       onClose={onClose}
     />
   );
@@ -104,11 +108,13 @@ function BacklogItemDetailForm({
   isOpen,
   itemId,
   initialItem,
+  currentChatroomId,
   onClose,
 }: {
   isOpen: boolean;
   itemId: Id<'chatroom_backlog'>;
   initialItem: BacklogItem | null;
+  currentChatroomId?: Id<'chatroom_rooms'>;
   onClose: () => void;
 }) {
   const [isLoading, setIsLoading] = useState(false);
@@ -250,14 +256,18 @@ function BacklogItemDetailForm({
       }
       navigatedRef.current = true;
       requestComposerRunAfterNavigation({
+        chatroomId,
         attachment: { type: 'backlog', id: item._id, content: item.content },
         view: 'messages',
       });
-      requestComposerFocusAfterNavigation();
+      // A mounted composer in the same room takes the run and focuses itself.
+      if (currentChatroomId !== chatroomId) {
+        requestComposerFocusAfterNavigation();
+      }
       onClose();
       router.push(`/app/chatroom?id=${chatroomId}`);
     },
-    [item, onClose, router]
+    [currentChatroomId, item, onClose, router]
   );
 
   // Ready -> land once. A second render must not navigate again.

@@ -195,6 +195,20 @@ describe('RunInChatroomPicker', () => {
     expect(screen.getByTestId('run-create-ephemeral')).toBeDisabled();
   });
 
+  it('reports a selected chatroom that disappears from the listing', async () => {
+    const { rerender } = render(<Harness />);
+    await waitFor(() => expect(screen.getByRole('radio', { name: /Alpha/ })).toBeChecked());
+    fireEvent.click(screen.getByRole('radio', { name: /Bravo/ }));
+
+    listing = [row('room-home', 'Alpha')];
+    rerender(<Harness />);
+
+    expect(screen.getByTestId('run-unavailable')).toHaveTextContent(
+      'That chatroom is no longer available. Choose another.'
+    );
+    expect(screen.getByTestId('run-confirm')).toBeDisabled();
+  });
+
   it('renders a run error above the footer', () => {
     render(<Harness runError="Could not start setup. Try again." />);
 

@@ -42,6 +42,7 @@ export const PICKER_COPY = {
   createCheckingHost: 'Checking for a fleet host…',
   createFailed: 'Could not start setup. Try again.',
   itemGone: 'This item is no longer available to run.',
+  chatroomUnavailable: 'That chatroom is no longer available. Choose another.',
 } as const;
 
 export const WAITING_COPY = {
