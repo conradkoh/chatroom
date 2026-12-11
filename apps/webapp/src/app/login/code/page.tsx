@@ -55,6 +55,7 @@ export default function LoginCodePage() {
   // Remove the fragment after render. The initializer only reads, so Strict Mode's
   // double invocation returns the same intent and the removal stays idempotent.
   useEffect(() => {
+    // eslint-disable-next-line react-you-might-not-need-an-effect/no-event-handler -- fragment cleanup is a DOM side effect; doing it during render would break Strict Mode purity
     if (linkIntent) clearLoginLinkFragment();
   }, [linkIntent]);
 
