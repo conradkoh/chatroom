@@ -457,4 +457,28 @@ describe('Run in Chatroom ephemeral setup', () => {
     expect(mockPush).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('does not land when the item stops being runnable during setup', async () => {
+    mockCreateEphemeral.mockResolvedValue({
+      chatroomId: 'room-child',
+      startRequestId: 'request-1',
+    });
+    const { rerender, onClose } = renderModal();
+
+    await openPicker();
+    fireEvent.click(screen.getByTestId('run-create-ephemeral'));
+    await screen.findByRole('heading', { name: 'Setting up a new chatroom' });
+
+    const closed = makeItem('closed');
+    liveItems = [closed];
+    record = { status: 'ready', steps: [] };
+    rerender(<BacklogItemDetailModal isOpen item={closed} itemId={closed._id} onClose={onClose} />);
+
+    expect(await screen.findByTestId('run-error')).toHaveTextContent(
+      'This item is no longer available to run.'
+    );
+    expect(takePendingComposerRun()).toBeNull();
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });
