@@ -6,6 +6,7 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { expect, test } from '../../fixtures/auth.fixture';
 import { getConvexUrl } from '../../support/env';
+import { dismissSetupChecklist } from '../../support/setup-checklist';
 import { TAG_DOWNSTREAM } from '../../support/tags';
 import { readSessionId, seedConnectedMachine } from '../../support/wizard-seed';
 
@@ -70,13 +71,6 @@ async function seedRooms(page: Page, suffix: string): Promise<SeededRooms> {
     createdBy: 'user',
   });
   return { client, sessionId, sourceChatroomId, targetChatroomId, sourceName, targetName };
-}
-
-/** The first visit auto-opens the setup checklist; close it so the page is interactive. */
-async function dismissSetupChecklist(page: Page): Promise<void> {
-  const close = page.getByRole('dialog').getByLabel('Close').first();
-  await close.waitFor({ state: 'visible', timeout: 15_000 }).catch(() => undefined);
-  if (await close.isVisible()) await close.click();
 }
 
 /** The mobile sidebar starts closed; the title menu opens it. */

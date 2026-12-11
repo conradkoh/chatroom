@@ -3,6 +3,7 @@ import { ConvexHttpClient } from 'convex/browser';
 
 import { expect, test } from '../../fixtures/auth.fixture';
 import { getConvexUrl } from '../../support/env';
+import { dismissSetupChecklist } from '../../support/setup-checklist';
 import { TAG_DOWNSTREAM, TAG_MAIN } from '../../support/tags';
 import { openWorkspaceStep, readSessionId, seedConnectedMachine } from '../../support/wizard-seed';
 
@@ -41,13 +42,6 @@ async function createChatroom(page: Page): Promise<SeededChatroom> {
   await dismissSetupChecklist(page);
 
   return { chatroomName: folder.slice(folder.lastIndexOf('/') + 1), machineId, hostname };
-}
-
-/** The first visit auto-opens the setup checklist; close it so the sidebar is interactive. */
-async function dismissSetupChecklist(page: Page): Promise<void> {
-  const close = page.getByRole('dialog').getByLabel('Close').first();
-  await close.waitFor({ state: 'visible', timeout: 15_000 }).catch(() => undefined);
-  if (await close.isVisible()) await close.click();
 }
 
 test.describe('Chatroom import', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
