@@ -1,4 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { api } from '@workspace/backend/convex/_generated/api';
+import type { Id } from '@workspace/backend/convex/_generated/dataModel';
+import type { FunctionReturnType } from 'convex/server';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -10,10 +13,10 @@ import { ChatroomWorkspaceProvider } from '@/modules/chatroom/context/ChatroomWo
 const mockUseSessionQuery = vi.fn();
 const mockObserveChatroom = vi.fn();
 const mockPush = vi.fn();
-const CHATROOM_ID = 'n576raxak4gfqyr503d22dmf718a9p4w';
+const CHATROOM_ID = 'n576raxak4gfqyr503d22dmf718a9p4w' as Id<'chatroom_rooms'>;
 const MESSAGE_ID = 'k17chatroommessageidfromanothertable';
 
-type ResolveResult = { status: 'valid'; chatroomId: string } | { status: 'not-found' };
+type ResolveResult = FunctionReturnType<typeof api.chatrooms.resolveId>;
 
 let mockSearchParams = new URLSearchParams(`id=${CHATROOM_ID}`);
 let mockResolveResult: ResolveResult | undefined = {
@@ -394,11 +397,13 @@ describe('Chatroom page route gate', () => {
     expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument();
     expect(screen.queryByTestId('chatroom-dashboard')).not.toBeInTheDocument();
     expect(mockObserveChatroom).not.toHaveBeenCalled();
+    expect(mockUseSessionQuery).toHaveBeenCalledTimes(1);
+    expect(mockUseSessionQuery).toHaveBeenCalledWith('chatrooms:resolveId', { rawId: CHATROOM_ID });
   });
 
   it.each([
     ['an id from another table', MESSAGE_ID],
-    ['a raw id with no chatroom row', 'n576raxak4gfqyr503d22dmf718a9p4w'],
+    ['a malformed raw id', 'not-a-convex-id'],
   ])('shows the not-found state for %s and mounts no dashboard', (_label, rawId) => {
     mockSearchParams = new URLSearchParams(`id=${rawId}`);
     mockResolveResult = { status: 'not-found' };
