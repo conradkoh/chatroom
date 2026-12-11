@@ -1,43 +1,71 @@
 'use client';
 
+import { featureFlags } from '@workspace/backend/config/featureFlags';
 import { ChevronLeft, Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo } from 'react';
+import { type MutableRefObject, useEffect, useRef, useState } from 'react';
 
 import { useAuthState } from '@/modules/auth/AuthProvider';
+import { LoginDisabledCard } from '@/modules/auth/LoginDisabledCard';
+import {
+  clearLoginLinkFragment,
+  readLoginLinkIntent,
+  type LoginLinkIntent,
+} from '@/modules/auth/loginLink';
 import { LoginWithCode } from '@/modules/auth/LoginWithCode';
 
+type EntryAuth = 'pending' | 'anonymous' | 'authenticated';
+
+/** Reads the fragment once and removes it so no branch leaves a token in the address bar. */
+function readInitialLinkIntent(): LoginLinkIntent | null {
+  const intent = readLoginLinkIntent();
+  if (intent) clearLoginLinkFragment();
+  return intent;
+}
+
+/** Decides the entry auth once, so a later successful verification cannot race the redirect. */
+function decideEntryAuth(
+  ref: MutableRefObject<EntryAuth>,
+  authState: { state: string } | undefined
+): EntryAuth {
+  if (ref.current === 'pending' && authState !== undefined) {
+    ref.current = authState.state === 'authenticated' ? 'authenticated' : 'anonymous';
+  }
+  return ref.current;
+}
+
+/** The existing loading shell, shown until the entry auth decision resolves. */
+function LoadingShell() {
+  return (
+    <main className="flex min-h-screen flex-col items-center justify-center p-4 md:p-24">
+      <div className="flex flex-col items-center gap-2">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        <p className="text-sm text-muted-foreground">Loading...</p>
+      </div>
+    </main>
+  );
+}
+
 /**
- * Login code page that allows users to enter a code from another device for authentication.
- * Design: Matches the main login page aesthetic with clean card-based layout.
+ * Login code page. Accepts a manual 8-character code, or a one-time link code
+ * from /login/code#code=... that is verified once and removed from the URL.
  */
 export default function LoginCodePage() {
   const router = useRouter();
   const authState = useAuthState();
-  const isLoading = authState === undefined;
+  const [linkIntent] = useState<LoginLinkIntent | null>(readInitialLinkIntent);
+  const entryAuthRef = useRef<EntryAuth>('pending');
+  const entryAuth = decideEntryAuth(entryAuthRef, authState);
 
-  // Check if user is authenticated
-  const isAuthenticated = useMemo(() => {
-    return authState?.state === 'authenticated';
-  }, [authState]);
-
-  // Redirect to app if already authenticated
   useEffect(() => {
-    if (isAuthenticated) {
-      router.push('/app');
-    }
-  }, [isAuthenticated, router]);
+    if (entryAuth === 'authenticated') router.push('/app');
+  }, [entryAuth, router]);
 
-  if (isLoading) {
-    return (
-      <main className="flex min-h-screen flex-col items-center justify-center p-4 md:p-24">
-        <div className="flex flex-col items-center gap-2">
-          <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          <p className="text-sm text-muted-foreground">Loading...</p>
-        </div>
-      </main>
-    );
+  if (entryAuth !== 'anonymous') return <LoadingShell />;
+
+  if (featureFlags.disableLogin) {
+    return <LoginDisabledCard message="Login is disabled on this deployment." />;
   }
 
   return (
@@ -53,7 +81,7 @@ export default function LoginCodePage() {
 
         {/* Form Card */}
         <div className="bg-card border border-border rounded-lg shadow-sm p-6">
-          <LoginWithCode />
+          <LoginWithCode linkIntent={linkIntent} />
         </div>
 
         {/* Back Link */}
