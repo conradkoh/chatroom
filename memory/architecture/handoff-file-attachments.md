@@ -80,11 +80,17 @@ that shape the feature; the implementation lives in the S1–S8 slices.
     the Convex local site port (backend port + 1). There, any two loopback hosts
     pair (`localhost`, `127.0.0.1`, `[::1]`). It also attaches it to
     `https://<name>.convex.site` when the backend is
-    `https://<name>.convex.cloud` with no port. HTTPS is required except for
-    loopback. Any other origin is refused before a request is sent. Known
-    limitation: there is no environment-variable override or configurable
-    origin list, so self-hosted or custom-domain Convex deployments cannot
-    upload until a decision adds one.
+    `https://<name>.convex.cloud` with no port. Finally, it attaches it to one
+    explicit origin that the authenticated backend declares as `siteOrigin`.
+    `beginUpload` derives `siteOrigin` from `new URL(CONVEX_SITE_URL).origin`.
+    This adds no trust: the same authenticated response already returns
+    `uploadUrl`, so a compromised backend already holds the session token. The
+    guard requires exact origin equality. It does not accept a suffix, prefix,
+    regex, or wildcard, so a different site origin is refused. A malformed or
+    HTTP entry outside loopback is refused. HTTPS is required except for
+    loopback. Any other origin is refused before a request is sent. Machine
+    backups keep the first three rules until their upload URL declares its own
+    origin.
 12. **Web-session helpers.** The file and storage-settings guards live in
     `convex/auth/webSession.ts` (`requireWebSession`, `requireWebCaller`), not
     inline in each endpoint. `discardUploads` accepts any session type because
@@ -109,5 +115,10 @@ that shape the feature; the implementation lives in the S1–S8 slices.
   `deleted: false` for a missing row and throw `ACCESS_DENIED` for a foreign
   row. Accepted: ids are unguessable and existence is revealed only to an
   authenticated caller.
-- **Self-hosted upload origins.** See decision 11; self-hosted or custom-domain
-  Convex deployments have no allowed upload origin.
+- **Machine backup upload origins.** See decision 11. Handoff attachments
+  accept the site origin that `beginUpload` declares. Machine backups still use
+  the first three guard rules and do not pass an explicit origin. If
+  `machineBackups.createUploadUrl` returns an origin the guard refuses on a
+  custom domain, backups fail. Follow-up: `machine-backup-upload-origin`. That
+  follow-up must return an explicit origin from `createUploadUrl` and pass it
+  through the bridge. Do not widen the guard for backups.
