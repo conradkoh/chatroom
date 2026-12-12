@@ -93,6 +93,7 @@ describe('EphemeralChatroomsSheet', () => {
 
     expect(screen.getByText('Ephemeral chatrooms')).toBeInTheDocument();
     expect(screen.getByTestId('ephemeral-sheet-parent')).toHaveTextContent('Demo Room');
+    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
 
     const loading = screen.getByTestId('ephemeral-sheet-loading');
     expect(loading).toHaveAttribute('aria-busy', 'true');
@@ -104,6 +105,7 @@ describe('EphemeralChatroomsSheet', () => {
     mockQueryState.value = [];
     renderSheet();
 
+    expect(screen.getByText('Ephemeral chatrooms')).toBeInTheDocument();
     expect(screen.getByTestId('ephemeral-sheet-empty')).toBeInTheDocument();
     expect(screen.getByText('No ephemeral chatrooms yet.')).toBeInTheDocument();
     expect(
@@ -116,6 +118,9 @@ describe('EphemeralChatroomsSheet', () => {
   it('renders the six phase words and the panel density on one row per child', () => {
     mockQueryState.value = PHASES.map(([phase]) => child(`${phase}-id`, phase));
     renderSheet();
+
+    expect(screen.getByText('Ephemeral chatrooms')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
 
     const rows = screen.getAllByTestId('ephemeral-child-row');
     expect(rows).toHaveLength(6);
@@ -236,6 +241,8 @@ describe('EphemeralChatroomsSheet', () => {
     mockQueryState.error = new Error('children read failed');
     renderSheet();
 
+    expect(screen.getByText('Ephemeral chatrooms')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
     expect(screen.getByTestId('ephemeral-sheet-error')).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load ephemeral chatrooms.');
     expect(screen.getByText('Check your connection and try again.')).toBeInTheDocument();
