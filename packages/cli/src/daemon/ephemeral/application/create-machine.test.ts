@@ -643,7 +643,7 @@ describe('createMachine', () => {
     expect(started).toBe(false);
     expect(runtime.machines.size).toBe(0);
     expect(credentialPath('unused', home, BACKEND)).toContain('.token');
-    expect(authCredentialPath('unused', home)).toContain('.auth-token');
+    expect(authCredentialPath('unused', home, BACKEND)).toContain('.auth-token');
   });
 
   it('retries a probe that reports an unreadable credential until the credential is visible', async () => {

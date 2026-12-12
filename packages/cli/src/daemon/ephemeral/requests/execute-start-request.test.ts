@@ -232,6 +232,35 @@ describe('executeStartRequest', () => {
     await expect(stat(target)).rejects.toBeTruthy();
   });
 
+  it('discards the copied workspace in the passed scope when the create fails', async () => {
+    const source = join(home, 'parent-workspace');
+    await mkdir(source, { recursive: true });
+    await writeFile(join(source, 'file.txt'), 'hello\n');
+    const target = workspaceDirForChatroom(CHATROOM_ID, home, BACKEND);
+    const runtime = new FakeContainerRuntime({
+      beforeCreate: async () => {
+        throw new Error('docker refused the create');
+      },
+    });
+    const client = new RecordingClient();
+
+    await executeStartRequest({
+      requestId: REQUEST_ID,
+      deps: deps(runtime),
+      client,
+      image: IMAGE,
+      setup: {
+        chatroomId: CHATROOM_ID,
+        parentChatroomId: PARENT_ID,
+        sourceMachineId: 'machine-parent',
+        sourceWorkingDir: source,
+      },
+    });
+
+    expect(client.completes[0]?.status).toBe('failed');
+    await expect(stat(target)).rejects.toBeTruthy();
+  });
+
   it('warns on a progress write failure and still completes the create', async () => {
     const runtime = new FakeContainerRuntime();
     const client = new RecordingClient();

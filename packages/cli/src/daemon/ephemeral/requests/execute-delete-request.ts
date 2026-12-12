@@ -55,7 +55,7 @@ export async function executeDeleteRequest(input: ExecuteDeleteRequestInput): Pr
         if (!(error instanceof FleetCauseError && error.cause === 'unknown-machine')) throw error;
       }
     }
-    await removeWorkspaceDir(claimed.chatroomId, deps.homeDir);
+    await removeWorkspaceDir(claimed.chatroomId, deps.homeDir, deps.convexUrl);
   } catch (error) {
     warn?.(`Delete for ${claimed.chatroomId} failed: ${(error as Error).message}`);
     try {
