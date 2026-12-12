@@ -33,7 +33,9 @@ import { ConvexHttpClient } from 'convex/browser';
 import { fleetImageRef } from '../src/daemon/ephemeral/image.js';
 import {
   authCredentialPath,
+  logPath,
   socketPath,
+  statePath,
   workspaceDirForChatroom,
 } from '../src/daemon/ephemeral/paths.js';
 import { getVersion } from '../src/version.js';
@@ -76,6 +78,7 @@ interface FleetRecord {
 
 let cliEnv: NodeJS.ProcessEnv = process.env;
 let home = '';
+let fleetConvexUrl = '';
 const allOutput: string[] = [];
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -296,7 +299,7 @@ async function childPhase(
 }
 
 function fleetRecords(): Record<string, FleetRecord> {
-  const path = join(home, '.chatroom', 'fleet', 'state.json');
+  const path = statePath(home, fleetConvexUrl);
   if (!existsSync(path)) return {};
   const state = parseJson(readFileSync(path, 'utf8'), 'fleet state') as {
     machines?: Record<string, FleetRecord>;
@@ -313,7 +316,7 @@ function daemonStop(): void {
 }
 
 function logTail(): string {
-  const path = join(home, '.chatroom', 'fleet', 'fleet.log');
+  const path = logPath(home, fleetConvexUrl);
   if (!existsSync(path)) return '(no fleet log)';
   return truncate(readFileSync(path, 'utf8'));
 }
@@ -338,6 +341,7 @@ async function seedFixtureRepo(dir: string): Promise<void> {
 // fallow-ignore-next-line complexity
 async function main(): Promise<void> {
   const convexUrl = resolveLocalConvexUrl();
+  fleetConvexUrl = convexUrl;
   console.log(`Local Convex: ${convexUrl}`);
   ensureBuildAndImage();
 
@@ -371,7 +375,7 @@ async function main(): Promise<void> {
 
   daemonStop();
   must(run(['ephemeral', 'daemon', 'start']), 'daemon start');
-  assert(existsSync(socketPath(home)), 'the fleet daemon opened its socket');
+  assert(existsSync(socketPath(home, fleetConvexUrl)), 'the fleet daemon opened its socket');
   console.log('✅ the fleet daemon started and advertises the workspace machine');
 
   // ── A main parent with a primary workspace on that machine ───────────────
@@ -428,7 +432,7 @@ async function main(): Promise<void> {
   });
   assert((ready.machineId ?? '').length > 0, 'the ready child names its machine');
 
-  const copyDir = workspaceDirForChatroom(first.chatroomId, home);
+  const copyDir = workspaceDirForChatroom(first.chatroomId, home, fleetConvexUrl);
   assert(existsSync(copyDir), 'the host copied the parent workspace');
   const primary = (await client.query(api.workspaces.getPrimaryWorkspaceForChatroom, {
     sessionId: sessionId as never,
@@ -457,7 +461,9 @@ async function main(): Promise<void> {
   assert(exec.status === 0, 'the machine mounts the copied workspace at /workspace');
   assert(exec.stdout.includes('untracked'), 'the mount shows the copied file');
   const credentialPath =
-    record.authCredentialId === undefined ? '' : authCredentialPath(record.authCredentialId, home);
+    record.authCredentialId === undefined
+      ? ''
+      : authCredentialPath(record.authCredentialId, home, fleetConvexUrl);
   const credential = credentialPath.length > 0 ? readFileSync(credentialPath, 'utf8').trim() : '';
   assert(credential.startsWith('crm_'), 'the host holds the machine credential');
   console.log('✅ the copied workspace is mounted, includes the edits and is isolated');
@@ -514,7 +520,7 @@ async function main(): Promise<void> {
   );
   assert(failed.failedStep === undefined, 'a workspace failure names no failed step');
   assert(
-    !existsSync(workspaceDirForChatroom(second.chatroomId, home)),
+    !existsSync(workspaceDirForChatroom(second.chatroomId, home, fleetConvexUrl)),
     'the failed copy left no temp folder'
   );
   const machinesAfterFailure = (await client.query(api.machines.getUserMachines, {
@@ -580,7 +586,10 @@ async function main(): Promise<void> {
 
   assert(docker(['inspect', firstRecord.id]).status !== 0, 'the container is gone');
   assert(fleetRecordForChatroom(first.chatroomId) === undefined, 'the fleet record is gone');
-  assert(!existsSync(workspaceDirForChatroom(first.chatroomId, home)), 'the temp folder is gone');
+  assert(
+    !existsSync(workspaceDirForChatroom(first.chatroomId, home, fleetConvexUrl)),
+    'the temp folder is gone'
+  );
   assert(
     !convexData('chatroom_ephemeralSetups').some((row) => row['chatroomId'] === first.chatroomId),
     'the setup row is gone'
@@ -619,7 +628,7 @@ async function main(): Promise<void> {
     90_000
   );
   assert(
-    !existsSync(workspaceDirForChatroom(second.chatroomId, home)),
+    !existsSync(workspaceDirForChatroom(second.chatroomId, home, fleetConvexUrl)),
     'the second temp folder is gone'
   );
   console.log('✅ deleting the parent leaves a deletable missing-parent child');

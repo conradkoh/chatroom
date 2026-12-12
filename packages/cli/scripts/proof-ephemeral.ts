@@ -31,6 +31,12 @@ import { join } from 'node:path';
 import { api } from '@workspace/backend/convex/_generated/api.js';
 import { ConvexHttpClient } from 'convex/browser';
 
+import {
+  credentialsDir as fleetCredentialsDir,
+  pidPath,
+  statePath,
+} from '../src/daemon/ephemeral/paths.js';
+
 const cliRoot = join(import.meta.dir, '..');
 const repoRoot = join(cliRoot, '..', '..');
 const backendDir = join(repoRoot, 'services', 'backend');
@@ -48,10 +54,11 @@ function resolveNodeBinary(): string {
 const nodeBinary = resolveNodeBinary();
 
 let home = '';
+let fleetConvexUrl = '';
 let cliEnv: NodeJS.ProcessEnv = process.env;
-const fleetStatePath = () => join(home, '.chatroom', 'fleet', 'state.json');
-const fleetPidPath = () => join(home, '.chatroom', 'fleet', 'fleet.pid');
-const credentialsDir = () => join(home, '.chatroom', 'fleet', 'credentials');
+const fleetStatePath = () => statePath(home, fleetConvexUrl);
+const fleetPidPath = () => pidPath(home, fleetConvexUrl);
+const credentialsDir = () => fleetCredentialsDir(home, fleetConvexUrl);
 
 const NETWORK_PORT = /(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):\d+/;
 const LEGACY_LABEL = 'dev.chatroom.managed=true';
@@ -301,6 +308,7 @@ async function main(): Promise<void> {
   ensureImageAndBuild();
 
   const convexUrl = resolveLocalConvexUrl();
+  fleetConvexUrl = convexUrl;
   const sessionId = await createCliSession(convexUrl);
   home = await mkdtemp(join(tmpdir(), 'chatroom-pe-'));
   cliEnv = { ...process.env, HOME: home, CHATROOM_CONVEX_URL: convexUrl };
