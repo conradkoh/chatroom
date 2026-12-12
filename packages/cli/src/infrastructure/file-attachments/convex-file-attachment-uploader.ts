@@ -27,14 +27,21 @@ export function createConvexFileAttachmentUploader(
   return {
     beginUpload: async (args) => {
       const result = await backend.mutation(api.fileAttachments.beginUpload, args);
+      const siteOrigin = typeof result.siteOrigin === 'string' ? result.siteOrigin : undefined;
       return {
         attachmentId: result.attachmentId as string,
         uploadUrl: result.uploadUrl as string,
+        ...(siteOrigin === undefined ? {} : { siteOrigin }),
       };
     },
 
-    uploadBytes: async ({ sessionId, attachmentId, uploadUrl, bytes }) => {
-      assertUploadUrlAllowed(uploadUrl, backendUrl, rejectedUploadUrl);
+    uploadBytes: async ({ sessionId, attachmentId, uploadUrl, siteOrigin, bytes }) => {
+      assertUploadUrlAllowed(
+        uploadUrl,
+        backendUrl,
+        rejectedUploadUrl,
+        siteOrigin === undefined ? {} : { allowedOrigin: siteOrigin }
+      );
 
       const response = await fetchFn(uploadUrl, {
         method: 'POST',

@@ -422,6 +422,110 @@ describe('createConvexFileAttachmentUploader', () => {
     expect(fetchFn).not.toHaveBeenCalled();
   });
 
+  test('accepts the site origin returned by beginUpload for the production custom domain', async () => {
+    vi.stubEnv('CHATROOM_CONVEX_URL', 'https://chatroom-cloud.duskfare.com');
+    const siteOrigin = 'https://chatroom-cloud.convex.site';
+    const uploadUrl = `${siteOrigin}/chatroom/file-attachments/upload`;
+    const { backend } = createBackend({ attachmentId: ATTACHMENT_ID, uploadUrl, siteOrigin });
+    const fetchFn = vi.fn(async () => new Response(null, { status: 200 }));
+    const uploader = createUploader(backend, fetchFn);
+
+    const begun = await uploader.beginUpload({
+      sessionId: 'session-1',
+      chatroomId: 'room-1',
+      senderRole: 'planner',
+      filename: 'notes.txt',
+      sizeBytes: 5,
+    });
+    await uploader.uploadBytes({
+      sessionId: 'session-1',
+      attachmentId: begun.attachmentId,
+      uploadUrl: begun.uploadUrl,
+      ...(begun.siteOrigin === undefined ? {} : { siteOrigin: begun.siteOrigin }),
+      bytes: new Uint8Array([1]),
+    });
+
+    expect(fetchFn).toHaveBeenCalledOnce();
+    const [url] = fetchFn.mock.calls[0] as unknown as [string];
+    expect(url).toBe(uploadUrl);
+  });
+
+  test('refuses a different convex.site origin than the one beginUpload declared', async () => {
+    vi.stubEnv('CHATROOM_CONVEX_URL', 'https://chatroom-cloud.duskfare.com');
+    const { backend } = createBackend({
+      attachmentId: ATTACHMENT_ID,
+      uploadUrl: 'https://other-deployment.convex.site/chatroom/file-attachments/upload',
+      siteOrigin: 'https://chatroom-cloud.convex.site',
+    });
+    const fetchFn = vi.fn(async () => new Response(null, { status: 200 }));
+    const uploader = createUploader(backend, fetchFn);
+
+    await expect(
+      uploader.uploadBytes({
+        sessionId: 'session-1',
+        attachmentId: ATTACHMENT_ID,
+        uploadUrl: 'https://other-deployment.convex.site/chatroom/file-attachments/upload',
+        siteOrigin: 'https://chatroom-cloud.convex.site',
+        bytes: new Uint8Array([1]),
+      })
+    ).rejects.toMatchObject({ code: 'FILE_ATTACHMENT_UPLOAD_URL_REJECTED' });
+
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  test('refuses a malformed site origin from the backend before sending', async () => {
+    vi.stubEnv('CHATROOM_CONVEX_URL', 'https://chatroom-cloud.duskfare.com');
+    const { backend } = createBackend({
+      attachmentId: ATTACHMENT_ID,
+      uploadUrl: 'https://chatroom-cloud.convex.site/chatroom/file-attachments/upload',
+      siteOrigin: 'not a url',
+    });
+    const fetchFn = vi.fn(async () => new Response(null, { status: 200 }));
+    const uploader = createUploader(backend, fetchFn);
+
+    await expect(
+      uploader.uploadBytes({
+        sessionId: 'session-1',
+        attachmentId: ATTACHMENT_ID,
+        uploadUrl: 'https://chatroom-cloud.convex.site/chatroom/file-attachments/upload',
+        siteOrigin: 'not a url',
+        bytes: new Uint8Array([1]),
+      })
+    ).rejects.toMatchObject({ code: 'FILE_ATTACHMENT_UPLOAD_URL_REJECTED' });
+
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  test('keeps the current rules when an older backend omits siteOrigin', async () => {
+    vi.stubEnv('CHATROOM_CONVEX_URL', 'https://chatroom-cloud.duskfare.com');
+    const { backend } = createBackend({
+      attachmentId: ATTACHMENT_ID,
+      uploadUrl: 'https://chatroom-cloud.convex.site/chatroom/file-attachments/upload',
+    });
+    const fetchFn = vi.fn(async () => new Response(null, { status: 200 }));
+    const uploader = createUploader(backend, fetchFn);
+
+    const begun = await uploader.beginUpload({
+      sessionId: 'session-1',
+      chatroomId: 'room-1',
+      senderRole: 'planner',
+      filename: 'notes.txt',
+      sizeBytes: 5,
+    });
+    expect(begun).not.toHaveProperty('siteOrigin');
+
+    await expect(
+      uploader.uploadBytes({
+        sessionId: 'session-1',
+        attachmentId: ATTACHMENT_ID,
+        uploadUrl: 'https://chatroom-cloud.convex.site/chatroom/file-attachments/upload',
+        bytes: new Uint8Array([1]),
+      })
+    ).rejects.toMatchObject({ code: 'FILE_ATTACHMENT_UPLOAD_URL_REJECTED' });
+
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
   test('maps a JSON error response to FileAttachmentUploadError with its status', async () => {
     const { backend } = createBackend();
     const fetchFn = vi.fn(
