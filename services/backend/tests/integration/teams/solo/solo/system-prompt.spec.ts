@@ -164,6 +164,7 @@ describe('Solo Team > Solo > System Prompt', () => {
       - **game-asset-3d-ai**: Use when a task needs a 3D model asset generated with \`chatroom generate-3d --platform=fal\`, including its PBR materials, rigging options, and package outputs. (game-asset-designer only)
       - **game-asset-2d-ai**: Use when a task needs 2D sprite or UI art generated with \`chatroom generate-image --platform=fal\`, including sheets, slicing, background removal, and per-asset fallbacks. (game-asset-designer only)
       - **game-asset-3d-procedural**: Use when a task needs a 3D asset produced by a parametric generator script committed to the repository, with versioned parameters, a fixed seed, and a measured glTF 2.0/GLB export. (game-asset-designer only)
+      - **language**: Use when you write a user reply, handoff message, delivery report, or document: keep the text concise, plain, and reader-first.
 
       Don't wait for the user to ask — proactively activate the skill that matches the task.
 
@@ -297,7 +298,7 @@ describe('Solo Team > Solo > System Prompt', () => {
 
       Use ASD-STE100 Simplified Technical English for prompts, engineer-facing and agent-facing documents, and technical text in all handoffs and documents. Write in the active voice. Give one instruction per sentence. Start each instruction with an action verb. Write words in full. Limit instructions to 20 words and descriptions to 25 words. Use approved words in their approved meanings. Use project terms such as \`session\`, \`chatroom-task\`, and \`handoff\` consistently. Use glossary definitions where they exist. Define new terms and expand abbreviations at first use.
 
-      Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. Apply both sets of rules where their scope overlaps.
+      Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. In user-facing handoffs, favor conciseness over grammatical correctness. Apply both sets of rules where their scope overlaps.
 
       ## Solo Operating Model
 

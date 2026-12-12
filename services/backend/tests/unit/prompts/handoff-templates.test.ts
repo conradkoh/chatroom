@@ -221,12 +221,21 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
 
       Handoff template \`planner\` → \`user\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
 
-      Instructions (not part of the message): concise reply. Keep the structured detail in the delivery reports and cite them. Do not paste report sections, handoff XML, proofs, or placeholder text. Fill **Decisions and risks** from these sources. Use the specifier report sections: Key Technical Decisions, Key Tradeoffs, Deviations, Tech Debt Observed, Unresolved Decisions, and Manual steps. Take only \`[high]\` and \`[medium]\` tech debt. Use the builder report sections: Anomalies, Blockers / questions, and Notes for review. Use the verifier's Missing or unmet items and each specialist Escalation item. Use your own decisions when no report records one. Skip a section that does not exist. Write only the concise response the user should see in the opening paragraph.
+      Instructions (not part of the message): write a concise reply. Keep the structured detail in the delivery reports and cite them. Do not paste report sections, handoff XML, proofs, or placeholder text. Apply the \`language\` skill to the reply.
+
+      Fill ## Decisions with the choices and tradeoffs that change what the user receives. Use the specifier report sections Key Technical Decisions, Key Tradeoffs, and Deviations.
+
+      Fill ## Risks with the items that need the user to act or decide. Use the specifier report sections Tech Debt Observed, Unresolved Decisions, and Manual steps. Use the builder report sections Anomalies, Blockers / questions, and Notes for review. Use the verifier's Missing or unmet items and each specialist Escalation item.
+
+      Use your own decisions and risks when no report records one. Skip a source that does not exist. Take only \`[high]\` and \`[medium]\` tech debt. Start each bullet with \`[high]\`, \`[medium]\`, or \`[low]\`. Use \`[high]\` when the item blocks the outcome or needs the user to decide now. Use \`[medium]\` when the item needs attention soon. Use \`[low]\` for a minor note. Order each list from highest to lowest severity. Omit a section and its heading when it has no entry. Do not write \`None.\` or an empty heading. Write the outcome in the opening paragraph.
       \`\`\`markdown
       <the concise response the user should see: the outcome in plain conversational sentences>
 
-      **Decisions and risks**
-      - <one line per important decision or risk the user must know; write exactly \`None.\` when there are none>
+      ## Decisions
+      - [high] <the decision and its effect on what the user receives>
+
+      ## Risks
+      - [medium] <the risk and the action the user must take>
 
       <optional: \`Full report: <documentId>@<version>\` for each delivery report, one per line>
       \`\`\`"
@@ -618,12 +627,21 @@ describe('handoff-templates > full template snapshots (delivery params)', () => 
 
       Handoff template \`solo\` → \`user\` (copy only the body sections below; do not copy this line, the notice, or the instructions after the body):
 
-      Instructions (not part of the message): concise reply. Keep the structured detail in the delivery reports and cite them. Do not paste report sections, handoff XML, proofs, or placeholder text. Fill **Decisions and risks** from these sources. Use the specifier report sections: Key Technical Decisions, Key Tradeoffs, Deviations, Tech Debt Observed, Unresolved Decisions, and Manual steps. Take only \`[high]\` and \`[medium]\` tech debt. Use the builder report sections: Anomalies, Blockers / questions, and Notes for review. Use the verifier's Missing or unmet items and each specialist Escalation item. Use your own decisions when no report records one. Skip a section that does not exist. Write only the concise response the user should see in the opening paragraph.
+      Instructions (not part of the message): write a concise reply. Keep the structured detail in the delivery reports and cite them. Do not paste report sections, handoff XML, proofs, or placeholder text. Apply the \`language\` skill to the reply.
+
+      Fill ## Decisions with the choices and tradeoffs that change what the user receives. Use the specifier report sections Key Technical Decisions, Key Tradeoffs, and Deviations.
+
+      Fill ## Risks with the items that need the user to act or decide. Use the specifier report sections Tech Debt Observed, Unresolved Decisions, and Manual steps. Use the builder report sections Anomalies, Blockers / questions, and Notes for review. Use the verifier's Missing or unmet items and each specialist Escalation item.
+
+      Use your own decisions and risks when no report records one. Skip a source that does not exist. Take only \`[high]\` and \`[medium]\` tech debt. Start each bullet with \`[high]\`, \`[medium]\`, or \`[low]\`. Use \`[high]\` when the item blocks the outcome or needs the user to decide now. Use \`[medium]\` when the item needs attention soon. Use \`[low]\` for a minor note. Order each list from highest to lowest severity. Omit a section and its heading when it has no entry. Do not write \`None.\` or an empty heading. Write the outcome in the opening paragraph.
       \`\`\`markdown
       <the concise response the user should see: the outcome in plain conversational sentences>
 
-      **Decisions and risks**
-      - <one line per important decision or risk the user must know; write exactly \`None.\` when there are none>
+      ## Decisions
+      - [high] <the decision and its effect on what the user receives>
+
+      ## Risks
+      - [medium] <the risk and the action the user must take>
 
       <optional: \`Full report: <documentId>@<version>\` for each delivery report, one per line>
       \`\`\`"
@@ -637,8 +655,8 @@ describe('handoff-templates > concise user replies', () => {
     ['solo', 'solo'],
   ] as const)('%s %s → user uses the concise reply', (teamId, fromRole) => {
     const template = getHandoffTemplate({ teamId, fromRole, toRole: 'user' });
-    expect(template).toContain('Instructions (not part of the message): concise reply');
-    expect(template).toContain('Write only the concise response the user should see');
+    expect(template).toContain('Instructions (not part of the message): write a concise reply');
+    expect(template).toContain('Write the outcome in the opening paragraph.');
     expect(template).not.toContain('<handoff-proofs>');
     expect(template).not.toContain('## Proof of Completion');
   });
@@ -775,7 +793,7 @@ describe('handoff-templates > invariants', () => {
       toRole: 'user',
       role: 'planner',
     });
-    expect(template).toContain('Instructions (not part of the message): concise reply');
+    expect(template).toContain('Instructions (not part of the message): write a concise reply');
     expect(template).not.toContain('## Proof of Completion');
   });
 
@@ -786,7 +804,7 @@ describe('handoff-templates > invariants', () => {
       toRole: 'user',
       role: 'solo',
     });
-    expect(template).toContain('Instructions (not part of the message): concise reply');
+    expect(template).toContain('Instructions (not part of the message): write a concise reply');
     expect(template).not.toContain('## Proof of Completion');
   });
 

@@ -67,7 +67,7 @@ ${getDuoDelegationGuidelines({
 
 ${getGroundingPublishGuidance({ cli, chatroomId, role })}
 
-**Delivery reports:** When the builder hands back, collect its delivery report citation. Relay it under \`## Delivery reports\` in the verifier request. When you reply to \`user\`, read the builder delivery report. Fill \`**Decisions and risks**\` from it.
+**Delivery reports:** When the builder hands back, collect its delivery report citation. Relay it under \`## Delivery reports\` in the verifier request. When you reply to \`user\`, read the builder delivery report. Fill \`## Decisions\` and \`## Risks\` from it.
 
 ${getHandoffRulesSection(DUO_TEAM_CONFIG, exampleCli, nativeIntegration)}
 

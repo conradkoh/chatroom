@@ -63,7 +63,9 @@ describe('verifier guidance snapshots', () => {
     });
 
     expect(guidance).toContain('## The Coding Standards Audit Template');
-    expect(guidance).toContain('Instructions (not part of the message): concise reply');
+    expect(guidance).toContain('Instructions (not part of the message): write a concise reply');
+    expect(guidance).toContain('## Decisions');
+    expect(guidance).toContain('## Risks');
     expect(guidance).toContain('concise response the user should see');
     expect(guidance).toContain('4a. User expectations');
     expect(guidance).toContain('Code Change Verification');
