@@ -17,12 +17,15 @@ import { hasHandoffReport } from '../../utils/parseHandoffReport';
 
 type TeamMessageBodyView = 'envelope' | 'report' | 'userReply' | 'markdown' | 'plan';
 
+/** Every view except the plan body, which mounts outside the handoff body. */
+type HandoffBodyView = Exclude<TeamMessageBodyView, 'plan'>;
+
 function isUserTarget(targetRole?: string): boolean {
   return targetRole?.toLowerCase() === 'user';
 }
 
 /** Handoff content shape: envelope first, then report, then a user reply, else plain markdown. */
-function selectHandoffView(renderContent: string, targetRole?: string): TeamMessageBodyView {
+function selectHandoffView(renderContent: string, targetRole?: string): HandoffBodyView {
   if (hasHandoffEnvelope(renderContent)) return 'envelope';
   if (hasHandoffReport(renderContent)) return 'report';
   if (isUserTarget(targetRole)) return 'userReply';
@@ -51,7 +54,7 @@ function HandoffBody({
   message,
   content,
 }: {
-  view: TeamMessageBodyView;
+  view: HandoffBodyView;
   message: Message;
   content: string;
 }) {
