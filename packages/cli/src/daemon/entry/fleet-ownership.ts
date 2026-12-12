@@ -7,6 +7,11 @@
  * is restarted with backoff. The timer is `unref()`ed, so supervision never
  * keeps the main daemon alive. `stop()` clears the timer first, then stops the
  * scoped fleet daemon within a bounded budget.
+ *
+ * The main daemon releases its PID lock inside its shutdown, before this
+ * module stops the child. A same-URL main daemon can therefore acquire the lock
+ * and adopt the child in that window. `stop()` asks `hasNewOwner` first and
+ * leaves the child alone when a successor owns it.
  */
 
 import type {
@@ -41,6 +46,11 @@ export interface FleetOwnershipOptions {
   stop?: (options: FleetDaemonStopOptions) => Promise<StopFleetResult>;
   /** First supervision interval. Defaults to 30 seconds. */
   intervalMs?: number;
+  /**
+   * True when another main daemon now owns this URL's PID lock. `stop()` then
+   * leaves the fleet child for that daemon. Defaults to "no successor".
+   */
+  hasNewOwner?: () => boolean;
 }
 
 export interface FleetOwnership {
@@ -50,90 +60,136 @@ export interface FleetOwnership {
   stop(): Promise<StopFleetResult | null>;
 }
 
+/** Mutable supervision state. One object keeps the helpers small and pure enough. */
+interface SupervisorState {
+  timer: ReturnType<typeof setTimeout> | null;
+  inFlight: Promise<void> | null;
+  /** Delay before the next attempt. Doubles on failure, resets on success. */
+  interval: number;
+  /** Delay after a successful attempt. */
+  baseInterval: number;
+  stopped: boolean;
+}
+
+interface SupervisorPorts {
+  start(options: StartFleetDaemonOptions): Promise<FleetStartResult>;
+  stop(options: FleetDaemonStopOptions): Promise<StopFleetResult>;
+}
+
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** The scope every port call must carry. */
+function scopeOf(options: FleetOwnershipOptions): {
+  convexUrl: string;
+  homeDir?: string;
+} {
+  return {
+    convexUrl: options.convexUrl,
+    ...(options.homeDir === undefined ? {} : { homeDir: options.homeDir }),
+  };
+}
+
+function backOff(state: SupervisorState): void {
+  state.interval = Math.min(state.interval * 2, FLEET_SUPERVISION_MAX_INTERVAL_MS);
+}
+
+function clearTimer(state: SupervisorState): void {
+  if (state.timer === null) return;
+  clearTimeout(state.timer);
+  state.timer = null;
+}
+
+/** Run one attempt now or after the current delay. */
+function schedule(state: SupervisorState, runAttempt: () => void, delayMs: number): void {
+  if (state.stopped) return;
+  state.timer = setTimeout(() => {
+    state.timer = null;
+    runAttempt();
+  }, delayMs);
+  state.timer.unref?.();
+}
+
+/** One start or adopt attempt. Never throws; one warning per failure. */
+async function runStartAttempt(
+  state: SupervisorState,
+  options: FleetOwnershipOptions,
+  ports: SupervisorPorts,
+  runAttempt: () => void
+): Promise<void> {
+  try {
+    const result = await ports.start(scopeOf(options));
+    if (result.status === 'not-ready') {
+      options.warn(`The fleet daemon did not become ready. See ${result.log}.`);
+      backOff(state);
+    } else {
+      state.interval = state.baseInterval;
+    }
+  } catch (error) {
+    options.warn(`The fleet daemon did not start: ${messageOf(error)}`);
+    backOff(state);
+  }
+  schedule(state, runAttempt, state.interval);
+}
+
+/** Stop once, after any in-flight attempt settles. Never throws. */
+// fallow-ignore-next-line complexity
+async function stopOwnedFleet(
+  state: SupervisorState,
+  options: FleetOwnershipOptions,
+  ports: SupervisorPorts
+): Promise<StopFleetResult | null> {
+  if (state.stopped) return null;
+  state.stopped = true;
+  clearTimer(state);
+  // One attempt may be in flight. Let it settle so two starts cannot race.
+  if (state.inFlight !== null) await state.inFlight.catch(() => undefined);
+  // The successor adopted the child and now supervises it. Stopping it here
+  // would stop a fleet this process no longer owns.
+  if ((options.hasNewOwner ?? ((): boolean => false))()) {
+    options.warn('A new main daemon owns this backend; leaving its fleet daemon running.');
+    return null;
+  }
+  try {
+    return await ports.stop({
+      ...scopeOf(options),
+      exitTimeoutMs: FLEET_STOP_EXIT_TIMEOUT_MS,
+      killTimeoutMs: FLEET_STOP_KILL_TIMEOUT_MS,
+    });
+  } catch (error) {
+    options.warn(`The fleet daemon did not stop: ${messageOf(error)}`);
+    return null;
+  }
+}
+
 export function createFleetOwnership(options: FleetOwnershipOptions): FleetOwnership {
   const baseInterval = options.intervalMs ?? FLEET_SUPERVISION_INTERVAL_MS;
-  const startDaemon = options.start ?? startFleetDaemon;
-  const stopDaemon = options.stop ?? stopFleetDaemon;
-
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let inFlight: Promise<void> | null = null;
-  let interval = baseInterval;
-  let stopped = false;
-
-  const clearTimer = (): void => {
-    if (timer === null) return;
-    clearTimeout(timer);
-    timer = null;
+  const ports: SupervisorPorts = {
+    start: options.start ?? startFleetDaemon,
+    stop: options.stop ?? stopFleetDaemon,
   };
-
-  const schedule = (delayMs: number): void => {
-    if (stopped) return;
-    timer = setTimeout(() => {
-      timer = null;
-      void runAttempt();
-    }, delayMs);
-    timer.unref?.();
-  };
-
-  const backOff = (): void => {
-    interval = Math.min(interval * 2, FLEET_SUPERVISION_MAX_INTERVAL_MS);
-  };
-
-  const attempt = async (): Promise<void> => {
-    try {
-      const result = await startDaemon({
-        ...(options.homeDir === undefined ? {} : { homeDir: options.homeDir }),
-        convexUrl: options.convexUrl,
-        stop: stopDaemon,
-      });
-      if (result.status === 'not-ready') {
-        options.warn(`The fleet daemon did not become ready. See ${result.log}.`);
-        backOff();
-      } else {
-        interval = baseInterval;
-      }
-    } catch (error) {
-      options.warn(`The fleet daemon did not start: ${messageOf(error)}`);
-      backOff();
-    }
-    schedule(interval);
+  const state: SupervisorState = {
+    timer: null,
+    inFlight: null,
+    interval: baseInterval,
+    baseInterval,
+    stopped: false,
   };
 
   const runAttempt = (): Promise<void> => {
-    if (inFlight !== null) return inFlight;
-    inFlight = attempt().finally(() => {
-      inFlight = null;
+    if (state.inFlight !== null) return state.inFlight;
+    state.inFlight = runStartAttempt(state, options, ports, () => runAttempt()).finally(() => {
+      state.inFlight = null;
     });
-    return inFlight;
+    return state.inFlight;
   };
 
   return {
     async start(): Promise<void> {
-      stopped = false;
+      state.stopped = false;
       await runAttempt();
     },
-    // fallow-ignore-next-line complexity
-    async stop(): Promise<StopFleetResult | null> {
-      if (stopped) return null;
-      stopped = true;
-      clearTimer();
-      // One attempt may be in flight. Let it settle so two starts cannot race.
-      if (inFlight !== null) await inFlight.catch(() => undefined);
-      try {
-        return await stopDaemon({
-          ...(options.homeDir === undefined ? {} : { homeDir: options.homeDir }),
-          convexUrl: options.convexUrl,
-          exitTimeoutMs: FLEET_STOP_EXIT_TIMEOUT_MS,
-          killTimeoutMs: FLEET_STOP_KILL_TIMEOUT_MS,
-        });
-      } catch (error) {
-        options.warn(`The fleet daemon did not stop: ${messageOf(error)}`);
-        return null;
-      }
-    },
+    stop: () => stopOwnedFleet(state, options, ports),
   };
 }

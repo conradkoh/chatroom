@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { legacyFleetDir } from '../paths.js';
 import { retireLegacyFleet } from './retire-legacy-fleet.js';
@@ -38,6 +38,24 @@ async function writeLegacyState(
       machines,
     })
   );
+}
+
+/** Write a legacy PID file with the three lines the current format uses. */
+async function writeLegacyPid(home: string, pid = 4242): Promise<void> {
+  const dir = legacyFleetDir(home);
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, 'fleet.pid'), `${pid}\nMon Jan  1 00:00:00 2026\n1.0.0\n`);
+}
+
+/** A clock that advances by one poll on every sleep, so a wait is deterministic. */
+function fakeClock(): { now: () => number; sleep: (ms: number) => Promise<void> } {
+  let at = Date.UTC(2026, 0, 2, 3, 4, 5);
+  return {
+    now: () => at,
+    sleep: async (ms: number): Promise<void> => {
+      at += ms;
+    },
+  };
 }
 
 async function retiredDirs(home: string): Promise<string[]> {
@@ -94,6 +112,70 @@ describe('retireLegacyFleet', () => {
       'utf8'
     );
     expect(preserved).toContain(LEGACY_FLEET_ID);
+  });
+
+  it('sends SIGTERM once and returns when the legacy daemon exits', async () => {
+    await writeLegacyPid(home);
+    const clock = fakeClock();
+    const signals: string[] = [];
+    let alive = true;
+
+    const result = await retireLegacyFleet({
+      runtime: new FakeContainerRuntime(),
+      homeDir: home,
+      now: clock.now,
+      sleep: clock.sleep,
+      daemon: {
+        isAlive: () => alive,
+        signal: (_record, signal) => {
+          signals.push(signal);
+          // The daemon exits on SIGTERM, so no escalation may happen.
+          if (signal === 'SIGTERM') alive = false;
+          return true;
+        },
+      },
+    });
+
+    expect(result).toBe('retired');
+    expect(signals).toEqual(['SIGTERM']);
+  });
+
+  it('escalates to SIGKILL when the legacy daemon ignores SIGTERM', async () => {
+    await writeLegacyPid(home);
+    const clock = fakeClock();
+    const signals: string[] = [];
+
+    const result = await retireLegacyFleet({
+      runtime: new FakeContainerRuntime(),
+      homeDir: home,
+      now: clock.now,
+      sleep: clock.sleep,
+      exitTimeoutMs: 300,
+      daemon: {
+        isAlive: () => true,
+        signal: (_record, signal) => {
+          signals.push(signal);
+          return true;
+        },
+      },
+    });
+
+    expect(result).toBe('retired');
+    expect(signals).toEqual(['SIGTERM', 'SIGKILL']);
+  });
+
+  it('never signals a PID record that does not name the legacy daemon', async () => {
+    await writeLegacyPid(home);
+    const signal = vi.fn();
+
+    const result = await retireLegacyFleet({
+      runtime: new FakeContainerRuntime(),
+      homeDir: home,
+      daemon: { isAlive: () => false, signal },
+    });
+
+    expect(result).toBe('retired');
+    expect(signal).not.toHaveBeenCalled();
   });
 
   it('returns absent on the next call', async () => {

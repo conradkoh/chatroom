@@ -332,7 +332,13 @@ export async function createMachine(
       githubHostPath = await prepareGitHubTokenPath(githubTokenId, deps.homeDir, deps.convexUrl);
     }
   } catch (error) {
-    await removeHostCredentials(probeCredentialId, authCredentialId, githubTokenId, deps.homeDir);
+    await removeHostCredentials(
+      probeCredentialId,
+      authCredentialId,
+      githubTokenId,
+      deps.homeDir,
+      deps.convexUrl
+    );
     throw new FleetCauseError(
       'state-unreadable',
       `Cannot prepare the credential files: ${(error as Error).message}`,
@@ -371,7 +377,13 @@ export async function createMachine(
       },
     }));
   } catch (error) {
-    await removeHostCredentials(probeCredentialId, authCredentialId, githubTokenId, deps.homeDir);
+    await removeHostCredentials(
+      probeCredentialId,
+      authCredentialId,
+      githubTokenId,
+      deps.homeDir,
+      deps.convexUrl
+    );
     throw error;
   }
 

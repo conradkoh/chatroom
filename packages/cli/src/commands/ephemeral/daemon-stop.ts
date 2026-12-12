@@ -37,7 +37,7 @@ export interface FleetDaemonStopOptions {
   /** Docker adapter for the local stop after a hard kill. */
   runtime?: ContainerRuntime;
   /** PID identity check. Defaults to `isFleetDaemonAlive` for this scope. */
-  isAlive?: (homeDir?: string) => boolean;
+  isAlive?: () => boolean;
   /** Verified signal sender. Defaults to `signalFleetDaemon` for this scope. */
   signal?: (signal: NodeJS.Signals) => void;
   /** Resolves true when the daemon has exited within the timeout. */
@@ -140,7 +140,7 @@ function cleanupFiles(homeDir?: string, convexUrl?: string): void {
 }
 
 interface StopPorts {
-  isAlive: (homeDir?: string) => boolean;
+  isAlive: () => boolean;
   signal: (signal: NodeJS.Signals) => void;
   waitForExit: (ms: number) => Promise<boolean>;
   shutdown: () => Promise<number | null>;
@@ -150,7 +150,7 @@ interface StopPorts {
 function resolvePorts(options: FleetDaemonStopOptions): StopPorts {
   const { homeDir, convexUrl } = options;
   return {
-    isAlive: options.isAlive ?? ((home?: string) => isFleetDaemonAlive(home ?? homeDir, convexUrl)),
+    isAlive: options.isAlive ?? (() => isFleetDaemonAlive(homeDir, convexUrl)),
     signal:
       options.signal ??
       ((signal: NodeJS.Signals) => {
@@ -206,7 +206,7 @@ export async function stopFleetDaemon(
   } = options;
   const { isAlive, signal, waitForExit, shutdown } = resolvePorts(options);
 
-  if (!isAlive(homeDir)) {
+  if (!isAlive()) {
     cleanupFiles(homeDir, convexUrl);
     return { wasRunning: false, stopped: 0 };
   }

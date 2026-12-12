@@ -11,6 +11,7 @@ import { resolvePersistenceDbPath } from './persistence-path.js';
 import { resolveLocalWebPort } from './resolve-local-web-port.js';
 import { startAllSubscribers } from './subscriber-registry.js';
 import { api, type Id } from '../../api.js';
+import { isDaemonRunning } from '../../commands/machine/pid.js';
 import { getConvexWsClient } from '../../infrastructure/convex/client.js';
 import { createLogServer, resolveLogsDbPath } from '../../infrastructure/log-server/index.js';
 import { loadDaemonState } from '../../infrastructure/machine/daemon-state.js';
@@ -31,6 +32,10 @@ import {
   snapshotSenderAgent,
 } from '../services/cli-gateway-service/index.js';
 import type { AgentWorkManager } from '../services/service-interfaces.js';
+
+function errorMessageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 
 export async function startDaemon(): Promise<void> {
   let resolveBoundPort!: (port: number) => void;
@@ -219,10 +224,22 @@ export async function startDaemon(): Promise<void> {
   const fleet = createFleetOwnership({
     convexUrl: init.convexUrl,
     warn: (message) => console.warn(`[daemon] ${message}`),
+    // Shutdown releases this PID lock before the finally block runs, so another
+    // main daemon for the same URL can own the fleet by then.
+    hasNewOwner: () => {
+      const owner = isDaemonRunning();
+      return owner.running && owner.pid !== process.pid;
+    },
   });
 
   try {
-    await fleet.start();
+    // The fleet is an auxiliary process. A defect in its supervisor must never
+    // stop the main daemon from serving this backend.
+    try {
+      await fleet.start();
+    } catch (error) {
+      console.warn(`[daemon] The fleet supervisor did not start: ${errorMessageOf(error)}`);
+    }
     await runtime.run();
   } finally {
     await runtime.shutdown();

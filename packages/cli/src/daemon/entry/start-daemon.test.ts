@@ -207,15 +207,25 @@ describe('startDaemon', () => {
     expect(order).toEqual(['fleet-start', 'run', 'shutdown', 'fleet-stop']);
   });
 
-  it('keeps the daemon running when the fleet start fails', async () => {
+  it('keeps the daemon running when the fleet supervisor throws', async () => {
     fleetStart.mockImplementation(async () => {
       order.push('fleet-start');
+      throw new Error('supervisor exploded');
     });
 
     await startDaemon();
 
-    expect(order).toContain('run');
-    expect(order).toContain('fleet-stop');
+    // The fleet is auxiliary: a supervisor defect must not block the runtime or
+    // skip the shutdown that stops it.
+    expect(order).toEqual(['fleet-start', 'run', 'shutdown', 'fleet-stop']);
+  });
+
+  it('tells the supervisor how to detect a successor main daemon', async () => {
+    await startDaemon();
+
+    const options = createFleetOwnership.mock.calls[0]?.[0] as
+      { hasNewOwner?: () => boolean } | undefined;
+    expect(options?.hasNewOwner).toBeTypeOf('function');
   });
 
   it('resolves persistence path from machine id', async () => {

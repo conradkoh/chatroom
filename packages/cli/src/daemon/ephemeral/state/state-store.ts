@@ -9,9 +9,10 @@
  * concurrent creates cannot interleave a read-modify-write.
  *
  * A missing or corrupt file is not fatal. The reader starts from an empty
- * record set with a freshly minted fleet id and returns a warning. The Docker
- * label query requires the fleet label key, not a fixed value, so earlier
- * machines still appear as orphans and stay deletable.
+ * record set with a freshly minted fleet id and returns a warning. Each
+ * container carries the fleet id of the state file that created it, so a new
+ * id no longer matches the old containers. Restore the file, or remove those
+ * containers through Docker.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -39,7 +40,7 @@ export interface MachineRecord {
   githubTokenId?: string;
   /**
    * The ephemeral chatroom whose copied workspace this machine mounts. Delete
-   * removes `~/.chatroom/fleet/workspaces/<id>` with the machine.
+   * removes `~/.chatroom/fleets/<urlHash>/workspaces/<id>` with the machine.
    */
   ephemeralChatroomId?: string;
 }

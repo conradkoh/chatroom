@@ -98,6 +98,8 @@ There is no alias and no deprecation shim.
 - A 30-second supervisor restarts a child that exits. It doubles the interval
   after a failure and returns to 30 seconds after a success.
 - A failed readiness check logs one warning and does not stop the main daemon.
+- A stopping main daemon leaves the fleet child alone when another main daemon
+  already owns this URL's PID lock. The successor adopts the child.
 - `daemon stop` stops every scoped ephemeral machine, rewrites every record as
   `stopped`, removes the socket and removes the PID file. It prints the number
   of machines it stopped. `chatroom machine daemon stop` also stops the fleet

@@ -112,6 +112,6 @@ export class FakeContainerRuntime implements ContainerRuntime {
     const all = [...this.machines.values()];
     return fleetId === undefined
       ? all
-      : all.filter((machine) => machine.labels['dev.chatroom.fleet.id'] === fleetId);
+      : all.filter((machine) => machine.labels[FLEET_ID_LABEL] === fleetId);
   }
 }

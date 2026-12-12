@@ -22,12 +22,22 @@ import { readFleetStateFile } from '../state/state-store.js';
 
 const EXIT_POLL_MS = 100;
 
+/** Liveness and signal ports for the legacy daemon. */
+export interface LegacyDaemonPort {
+  /** True only when the record still names the live legacy daemon. */
+  isAlive(record: FleetPidRecord): boolean;
+  signal(record: FleetPidRecord, signal: NodeJS.Signals): boolean;
+}
+
 export interface RetireLegacyFleetOptions {
   runtime: ContainerRuntime;
   homeDir?: string;
   warn?: (message: string) => void;
+  /** One clock for the timestamp and the exit deadline. Defaults to the wall clock. */
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
+  /** Legacy daemon checks. Defaults to the verified PID record. */
+  daemon?: LegacyDaemonPort;
   /** Graceful exit budget for a live legacy daemon. */
   exitTimeoutMs?: number;
 }
@@ -52,17 +62,19 @@ function timestamp(now: number): string {
 
 async function stopLegacyDaemon(
   record: FleetPidRecord,
+  daemon: LegacyDaemonPort,
   sleep: (ms: number) => Promise<void>,
+  now: () => number,
   exitTimeoutMs: number
 ): Promise<void> {
-  if (!isFleetDaemonRecord(record)) return;
-  signalPidRecord(record, 'SIGTERM');
-  const deadline = Date.now() + exitTimeoutMs;
-  while (Date.now() < deadline) {
-    if (!isFleetDaemonRecord(record)) return;
+  if (!daemon.isAlive(record)) return;
+  daemon.signal(record, 'SIGTERM');
+  const deadline = now() + exitTimeoutMs;
+  while (now() < deadline) {
+    if (!daemon.isAlive(record)) return;
     await sleep(EXIT_POLL_MS);
   }
-  signalPidRecord(record, 'SIGKILL');
+  daemon.signal(record, 'SIGKILL');
 }
 
 async function stopLegacyMachines(
@@ -92,13 +104,14 @@ export async function retireLegacyFleet(
     sleep = defaultSleep,
     exitTimeoutMs = 10_000,
   } = options;
+  const daemon = options.daemon ?? { isAlive: isFleetDaemonRecord, signal: signalPidRecord };
   const warn = options.warn ?? ((): void => undefined);
   const legacy = legacyFleetDir(homeDir);
   if (!(await pathExists(legacy))) return 'absent';
 
   const record = readPidRecordAt(join(legacy, 'fleet.pid'));
   if (record !== null) {
-    await stopLegacyDaemon(record, sleep, exitTimeoutMs);
+    await stopLegacyDaemon(record, daemon, sleep, now, exitTimeoutMs);
   }
 
   const legacyState = await readFleetStateFile(join(legacy, 'state.json'));

@@ -117,6 +117,24 @@ describe('createFleetOwnership', () => {
     expect(stop).toHaveBeenCalledOnce();
   });
 
+  it('leaves the child running when another main daemon owns it', async () => {
+    const stop = vi.fn().mockResolvedValue({ wasRunning: true, stopped: 2 });
+    const warn = vi.fn();
+    const ownership = createFleetOwnership({
+      convexUrl: STARTED.convexUrl,
+      warn,
+      start: vi.fn().mockResolvedValue(STARTED),
+      stop,
+      hasNewOwner: () => true,
+    });
+
+    await ownership.start();
+
+    expect(await ownership.stop()).toBeNull();
+    expect(stop).not.toHaveBeenCalled();
+    expect(String(warn.mock.calls.at(-1)?.[0])).toContain('new main daemon');
+  });
+
   it('warns instead of throwing when the stop fails', async () => {
     const warn = vi.fn();
     const ownership = createFleetOwnership({
