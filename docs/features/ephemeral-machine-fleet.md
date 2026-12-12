@@ -111,8 +111,9 @@ There is no alias and no deprecation shim.
 - Docker operations carry the scoped fleet id. A stop for URL A never touches a
   container that belongs to URL B.
 - The first scoped start retires the legacy `~/.chatroom/fleet` root once. It
-  stops the legacy daemon, stops its running containers and renames the root to
-  `~/.chatroom/fleet-retired-<timestamp>`.
+  stops the legacy daemon, stops the containers recorded in the legacy state
+  and renames the root to `~/.chatroom/fleet-retired-<timestamp>`. A legacy
+  directory with no machines is renamed without a Docker call.
 - The daemon also queues backend deletes. It never writes ephemeral identity or
   state; the in-container daemon owns that row.
 
