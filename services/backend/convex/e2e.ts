@@ -9,6 +9,7 @@ import { requireChatroomAccess } from './auth/chatroomAccess';
 import { requireSession } from './auth/session';
 import { isMainChatroom } from '../src/domain/entities/chatroom';
 import {
+  EPHEMERAL_START_RUN_DEADLINE_MS,
   initialSteps,
   ephemeralStartErrorValidator,
   ephemeralStartStepIdValidator,
@@ -622,6 +623,13 @@ async function seedOneEphemeralChild(
               ...(spec.failedStep === undefined ? {} : { failedStep: spec.failedStep }),
             }
           : {}),
+      ...(spec.phase === 'starting'
+        ? {
+            // A live claim holds both deadlines, so the sweep leaves it running.
+            runDeadline: now + EPHEMERAL_START_RUN_DEADLINE_MS,
+            leaseExpiresAt: now + EPHEMERAL_START_RUN_DEADLINE_MS,
+          }
+        : {}),
     });
   }
 
