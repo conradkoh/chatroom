@@ -45,7 +45,9 @@ describe('channel server', () => {
   let server: ChannelServer | null = null;
 
   beforeEach(async () => {
-    home = await mkdtemp(join(tmpdir(), 'fleet-channel-'));
+    // The macOS unix socket limit is 104 bytes. Keep the temporary home short
+    // so the scoped `.chatroom/fleets/<hash>/fleet.sock` path fits.
+    home = await mkdtemp(join(tmpdir(), 'fleet-sock-'));
   });
 
   afterEach(async () => {
