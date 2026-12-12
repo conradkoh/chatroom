@@ -1,4 +1,5 @@
 import type { ChildProcess } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -82,6 +83,26 @@ describe('startFleetDaemon', () => {
     expect(stop).toHaveBeenCalledWith({ homeDir: home, convexUrl: SCOPE });
     expect(result.status).toBe('started');
     expect(result.pid).toBe(4242);
+  });
+
+  it('reports the winning daemon when a concurrent start takes the lock', async () => {
+    // The loser parent must not claim the daemon it spawned, because that child
+    // loses the PID-lock race and exits.
+    const spawn = vi.fn<ProcessSpawner>().mockImplementation(() => {
+      writeFileSync(pidPath(home, SCOPE), `${process.pid}\n${ownMarker()}\n${VERSION}\n`);
+      return fakeChild(4242);
+    });
+
+    const result = await startFleetDaemon({
+      homeDir: home,
+      convexUrl: SCOPE,
+      version: VERSION,
+      spawn,
+      waitForReady: async () => true,
+    });
+
+    expect(result.status).toBe('already-running');
+    expect(result.pid).toBe(process.pid);
   });
 
   it('passes the owner URL to the child environment', async () => {
