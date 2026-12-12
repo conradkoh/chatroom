@@ -477,11 +477,11 @@ The six steps are a projection of that one order.
 
 - The daemon touches only Docker containers that carry both fleet labels:
   `dev.chatroom.fleet.managed=true` and `dev.chatroom.fleet.id=<fleet-id>`.
-- A Docker container with the fleet labels but no record is `orphaned`. It
-  stays addressable by its runtime id and it can be deleted.
-- A lost or corrupt state file mints a new fleet id. The label query requires
-  the fleet label key, not a fixed value, so earlier machines still appear as
-  orphans.
+- A Docker container with this scope's fleet id but no record is `orphaned`.
+  It stays addressable by its runtime id and it can be deleted.
+- A lost or corrupt state file mints a new fleet id. The old containers keep
+  the old id, so `machine list` cannot see them. Restore the state file, or
+  remove those containers through Docker.
 - The fleet never queries `dev.chatroom.managed=true`. The four retired
   breakout Docker containers on the development host use that key. They never
   appear in `list` and `delete` never removes them.
