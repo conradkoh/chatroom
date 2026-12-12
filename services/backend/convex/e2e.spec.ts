@@ -10,18 +10,6 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-/** The user a session authenticates, read straight from the sessions table. */
-async function readSessionUserId(sessionId: SessionId): Promise<Id<'users'>> {
-  const session = await t.run((ctx) =>
-    ctx.db
-      .query('sessions')
-      .withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId))
-      .first()
-  );
-  if (!session?.userId) throw new Error('session has no user');
-  return session.userId;
-}
-
 /** The machine id the seeded parent workspace names. */
 async function readSeededWorkspaceMachineId(
   parentChatroomId: Id<'chatroom_rooms'>
@@ -384,10 +372,9 @@ test('the seeded ephemeral workspace answers the machine command queue', async (
 
 test('re-seeding replaces the seeded machine rows and keeps them owned', async () => {
   vi.stubEnv('E2E_SEEDING_ENABLED', 'true');
-  const { sessionId } = await createTestSession(
+  const { sessionId, userId } = await createTestSession(
     `e2e-seed-ephemeral-reset-${Math.random().toString(36).slice(2)}`
   );
-  const userId = await readSessionUserId(sessionId);
   const parentChatroomId = await createDuoTeamChatroom(sessionId);
 
   const seed = () =>

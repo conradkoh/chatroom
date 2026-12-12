@@ -24,12 +24,14 @@ import { t } from '../../test.setup';
 /**
  * Create and authenticate a test session via anonymous login.
  */
-export async function createTestSession(sessionId: string): Promise<{ sessionId: SessionId }> {
+export async function createTestSession(
+  sessionId: string
+): Promise<{ sessionId: SessionId; userId: Id<'users'> }> {
   const login = await t.mutation(api.auth.loginAnon, {
     sessionId: sessionId as SessionId,
   });
   expect(login.success).toBe(true);
-  return { sessionId: sessionId as SessionId };
+  return { sessionId: sessionId as SessionId, userId: login.userId };
 }
 
 /**
