@@ -91,3 +91,16 @@ export const DELETE_CONFIRM = {
 } as const;
 
 export const CREATE_FAILED_COPY = 'Could not create the ephemeral chatroom. Try again.';
+
+/** The mobile sheet copy. `title` reuses the group label so both surfaces read the same name. */
+export const EPHEMERAL_LISTING = {
+  entry: 'View Ephemeral Chatrooms',
+  title: EPHEMERAL_GROUP_LABEL,
+  close: 'Close',
+  loading: 'Loading ephemeral chatrooms',
+  empty: 'No ephemeral chatrooms yet.',
+  emptyHint: 'Run New Ephemeral Chatroom from the Command Palette.',
+  error: 'Could not load ephemeral chatrooms.',
+  errorHint: 'Check your connection and try again.',
+  retry: 'Try again',
+} as const;

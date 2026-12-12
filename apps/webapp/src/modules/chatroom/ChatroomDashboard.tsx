@@ -46,6 +46,7 @@ import {
   type SettingsTab,
   type CommandItem,
 } from './components/CommandPalette';
+import { EphemeralChatroomsSheet } from './components/ephemeral/EphemeralChatroomsSheet';
 import { useCreateEphemeralChatroom } from './components/ephemeral/useCreateEphemeralChatroom';
 import { FileSelectorModal, FilePreviewDialog, useFileSelector } from './components/FileSelector';
 import { isBinaryFile } from './components/FileSelector/binaryDetection';
@@ -829,6 +830,9 @@ function ChatroomDashboardContent({
 
   // Sidebar visibility state - persisted per chatroom; forced hidden on small screens
   const isSmallScreen = useIsSmallScreen();
+  // The listing sidebar breakpoint (lg, 1024px). The title menu entry and the sheet use it.
+  const isDesktopViewport = useIsDesktop();
+  const [ephemeralSheetOpen, setEphemeralSheetOpen] = useState(false);
   // The keyboard lift belongs to the layout, not the bar: reserving the inset here keeps the
   // composer and the bottom bar in flow, so the bar can never be painted over the composer.
   const isMobileBottomBar = !useIsDesktop(WORKSPACE_BOTTOM_BAR_MOBILE_BREAKPOINT_PX);
@@ -2260,6 +2264,16 @@ function ChatroomDashboardContent({
                   existingNamesByScope={existingNamesByScope}
                   defaultScope={savedCommandEditTarget ? undefined : savedCommandCreateScope}
                 />
+
+                {/* Mobile ephemeral listing, below the listing sidebar breakpoint. */}
+                {!isDesktopViewport && (
+                  <EphemeralChatroomsSheet
+                    open={ephemeralSheetOpen}
+                    onOpenChange={setEphemeralSheetOpen}
+                    parentChatroomId={chatroomId as Id<'chatroom_rooms'>}
+                    parentName={displayName}
+                  />
+                )}
 
                 {/* Command Palette (Cmd+Shift+P) */}
                 <CommandPalette

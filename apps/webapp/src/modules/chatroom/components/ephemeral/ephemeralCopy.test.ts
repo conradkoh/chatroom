@@ -7,6 +7,7 @@ import {
   ELIGIBILITY_REASON_LABELS,
   EPHEMERAL_ERROR_LABELS,
   EPHEMERAL_GROUP_LABEL,
+  EPHEMERAL_LISTING,
   EPHEMERAL_STATE_LABELS,
   EPHEMERAL_STEP_LABELS,
   lookupDeleteFailure,
@@ -83,5 +84,19 @@ describe('ephemeralCopy', () => {
       confirm: 'Delete chatroom',
     });
     expect(CREATE_FAILED_COPY).toBe('Could not create the ephemeral chatroom. Try again.');
+  });
+
+  it('pins the mobile listing copy', () => {
+    expect(EPHEMERAL_LISTING).toEqual({
+      entry: 'View Ephemeral Chatrooms',
+      title: 'Ephemeral chatrooms',
+      close: 'Close',
+      loading: 'Loading ephemeral chatrooms',
+      empty: 'No ephemeral chatrooms yet.',
+      emptyHint: 'Run New Ephemeral Chatroom from the Command Palette.',
+      error: 'Could not load ephemeral chatrooms.',
+      errorHint: 'Check your connection and try again.',
+      retry: 'Try again',
+    });
   });
 });
