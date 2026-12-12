@@ -16,6 +16,7 @@ import {
   markPreviousRunOrphans,
   stopAllAndMarkStopped,
 } from '../../daemon/ephemeral/application/daemon-lifecycle.js';
+import { retireLegacyFleet } from '../../daemon/ephemeral/application/retire-legacy-fleet.js';
 import { createConvexRegistrationProbe } from '../../daemon/ephemeral/application/wait-for-registration.js';
 import { createConvexMachineCredentialClient } from '../../daemon/ephemeral/auth/machine-credential-client.js';
 import type { CreateDeps, DaemonDeps } from '../../daemon/ephemeral/deps.js';
@@ -37,6 +38,7 @@ import { getConvexClient, getConvexUrl } from '../../infrastructure/convex/clien
 import { loadMachineConfig } from '../../infrastructure/machine/index.js';
 import { getVersion } from '../../version.js';
 
+// fallow-ignore-next-line complexity
 export async function fleetDaemonRun(): Promise<void> {
   const singleton = await acquireFleetSingleton();
   if (!singleton.acquired) {
@@ -74,6 +76,14 @@ export async function fleetDaemonRun(): Promise<void> {
     warn,
   });
   deps.sync = daemonSyncPort(sync, convexUrl);
+
+  // The first scoped start retires the old global root. The legacy daemon
+  // could still claim requests on another backend, so it must not survive.
+  await retireLegacyFleet({
+    runtime: deps.runtime,
+    ...(deps.homeDir === undefined ? {} : { homeDir: deps.homeDir }),
+    warn,
+  });
 
   // Reconcile before the channel accepts connections, so a create that
   // follows `daemon start` cannot race the orphan marking.
