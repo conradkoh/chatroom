@@ -6,6 +6,7 @@ export {
   getTeamPreset,
   getTeamStructure,
   listTeamPresetIds,
+  orderTeamRolesForStartAll,
 } from '@workspace/shared/domain/team-presets';
 
 export type { TeamPresetId } from '@workspace/shared/domain/team-presets';
