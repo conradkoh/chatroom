@@ -217,6 +217,47 @@ describe('deleteMachine', () => {
     expect(runtime.machines.has('legacy')).toBe(true);
   });
 
+  it('rejects a full id from another fleet scope and leaves its container alone', async () => {
+    const otherScopeId = 'aaaabbbbccccddddeeeeffff00001111';
+    const runtime = new FakeContainerRuntime();
+    runtime.seed(dockerContainer(otherScopeId, fakeFleetLabels('another-scope')));
+    const deletes: string[] = [];
+
+    const failure = await deleteMachine(
+      {
+        runtime,
+        homeDir: home,
+        sync: {
+          enqueueDelete: async (machineId) => {
+            deletes.push(machineId);
+            return { status: 'pending' };
+          },
+        },
+      },
+      { machineId: otherScopeId }
+    ).catch((error: unknown) => error);
+
+    expect((failure as { cause: string }).cause).toBe('unknown-machine');
+    expect(runtime.events).not.toContain('remove');
+    expect(runtime.machines.has(otherScopeId)).toBe(true);
+    expect(deletes).toEqual([]);
+  });
+
+  it('rejects the short id of another fleet scope and leaves its container alone', async () => {
+    const otherScopeId = 'aaaabbbbccccddddeeeeffff00001111';
+    const shortId = 'aaaabbbbcccc';
+    const runtime = new FakeContainerRuntime();
+    runtime.seed(dockerContainer(otherScopeId, fakeFleetLabels('another-scope')));
+
+    const failure = await deleteMachine({ runtime, homeDir: home }, { machineId: shortId }).catch(
+      (error: unknown) => error
+    );
+
+    expect((failure as { cause: string }).cause).toBe('unknown-machine');
+    expect(runtime.events).not.toContain('remove');
+    expect(runtime.machines.has(otherScopeId)).toBe(true);
+  });
+
   it('removes an orphan machine and the credential at its mount source', async () => {
     const hostPath = credentialPath('orphan-cred', home);
     await prepareCredentialPath('orphan-cred', home);

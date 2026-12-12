@@ -186,6 +186,40 @@ describe('pingMachine', () => {
     expect(runtime.events).not.toContain('execProbe');
   });
 
+  it('rejects a full id from another fleet scope without probing it', async () => {
+    const otherScopeId = 'aaaabbbbccccddddeeeeffff00001111';
+    const runtime = new FakeContainerRuntime();
+    runtime.seed({
+      ...runtimeMachine(otherScopeId, 'running'),
+      labels: fakeFleetLabels('another-scope'),
+    });
+
+    const failure = await pingMachine(
+      { runtime, homeDir: home },
+      { machineId: otherScopeId }
+    ).catch((error: unknown) => error);
+
+    expect((failure as { cause: string }).cause).toBe('unknown-machine');
+    expect(runtime.events).not.toContain('execProbe');
+  });
+
+  it('rejects the short id of another fleet scope without probing it', async () => {
+    const otherScopeId = 'aaaabbbbccccddddeeeeffff00001111';
+    const runtime = new FakeContainerRuntime();
+    runtime.seed({
+      ...runtimeMachine(otherScopeId, 'running'),
+      labels: fakeFleetLabels('another-scope'),
+    });
+
+    const failure = await pingMachine(
+      { runtime, homeDir: home },
+      { machineId: 'aaaabbbbcccc' }
+    ).catch((error: unknown) => error);
+
+    expect((failure as { cause: string }).cause).toBe('unknown-machine');
+    expect(runtime.events).not.toContain('execProbe');
+  });
+
   it('fails with machine-stopped without attempting an exec', async () => {
     const runtime = new FakeContainerRuntime();
     runtime.seed(runtimeMachine('a', 'exited'));

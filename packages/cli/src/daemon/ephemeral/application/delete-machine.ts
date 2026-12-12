@@ -2,8 +2,9 @@
  * Delete one ephemeral machine.
  *
  * Revoke, remove, forget. A machine is a fleet machine only when its Docker
- * container carries both fleet labels; an id without them is unknown and
- * nothing changes, so a pasted legacy breakout id cannot destroy that Docker
+ * container carries both fleet labels for this scope's fleet id; an id without
+ * them, or a container from another scope, is unknown and nothing changes, so a
+ * pasted legacy breakout id or another URL's id cannot destroy that Docker
  * container.
  *
  * A record whose Docker container already vanished still clears and exits 0.
@@ -23,7 +24,7 @@ import { shortIdOf } from '../protocol.js';
 import type { DeleteView } from '../protocol.js';
 import { resolveRuntimeId } from './resolve-runtime-id.js';
 import { FleetCauseError } from '../runtime/errors.js';
-import { isFleetMachine } from '../runtime/runtime-port.js';
+import { isFleetMachineInScope } from '../runtime/runtime-port.js';
 import { readFleetState, updateFleetState } from '../state/state-store.js';
 import { enqueueRecordDelete } from '../sync/enqueue-delete.js';
 import { removeWorkspaceDir } from '../workspace/workspace-copy.js';
@@ -55,10 +56,10 @@ export async function deleteMachine(
   const record = state.machines[runtimeId];
   const container = await deps.runtime.inspect(runtimeId);
 
-  if (container !== null && !isFleetMachine(container)) {
+  if (container !== null && !isFleetMachineInScope(container, state.fleetId)) {
     throw new FleetCauseError(
       'unknown-machine',
-      `Ephemeral machine ${shortIdOf(runtimeId)} is not a fleet machine.`,
+      `Ephemeral machine ${shortIdOf(runtimeId)} is not a fleet machine in this scope.`,
       ['Run: chatroom ephemeral machine list']
     );
   }
