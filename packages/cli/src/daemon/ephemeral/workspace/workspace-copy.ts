@@ -207,6 +207,13 @@ export async function copyWorkspace(input: CopyWorkspaceInput): Promise<CopyResu
 }
 
 /** Remove one chatroom's copied workspace. A missing directory is not an error. */
-export async function removeWorkspaceDir(chatroomId: string, homeDir?: string): Promise<void> {
-  await fs.rm(workspaceDirForChatroom(chatroomId, homeDir), { recursive: true, force: true });
+export async function removeWorkspaceDir(
+  chatroomId: string,
+  homeDir?: string,
+  convexUrl?: string
+): Promise<void> {
+  await fs.rm(workspaceDirForChatroom(chatroomId, homeDir, convexUrl), {
+    recursive: true,
+    force: true,
+  });
 }

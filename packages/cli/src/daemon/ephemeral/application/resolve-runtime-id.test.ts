@@ -6,14 +6,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { resolveRuntimeId } from './resolve-runtime-id.js';
 import { FleetCauseError } from '../runtime/errors.js';
-import { FakeContainerRuntime } from '../runtime/fake-container-runtime.js';
+import { FakeContainerRuntime, fakeFleetLabels } from '../runtime/fake-container-runtime.js';
 import { updateFleetState } from '../state/state-store.js';
 
 const FULL_ID = '0123456789abcdef0123456789abcdef';
 const SHORT_ID = '0123456789ab';
 const SIBLING_ID = '0123456789abfedcba9876543210fe';
 const IMAGE = 'chatroom-ephemeral:1.0.0';
-const FLEET_LABELS = { 'dev.chatroom.fleet.managed': 'true', 'dev.chatroom.fleet.id': 'fleet-1' };
+const FLEET_ID = 'fleet-1';
 
 async function seedRecord(home: string, id: string): Promise<void> {
   await updateFleetState((state) => {
@@ -30,13 +30,13 @@ async function seedRecord(home: string, id: string): Promise<void> {
   }, home);
 }
 
-function seedRuntime(runtime: FakeContainerRuntime, id: string): void {
+function seedRuntime(runtime: FakeContainerRuntime, id: string, fleetId = FLEET_ID): void {
   runtime.seed({
     id,
     image: IMAGE,
     createdAt: '2026-01-01T00:00:00.000Z',
     status: 'running',
-    labels: FLEET_LABELS,
+    labels: fakeFleetLabels(fleetId),
   });
 }
 
@@ -45,6 +45,10 @@ describe('resolveRuntimeId', () => {
 
   beforeEach(async () => {
     home = await mkdtemp(join(tmpdir(), 'fleet-resolve-'));
+    await updateFleetState((state) => {
+      state.fleetId = FLEET_ID;
+      return state;
+    }, home);
   });
 
   afterEach(async () => {
@@ -117,5 +121,12 @@ describe('resolveRuntimeId', () => {
     expect(
       await resolveRuntimeId({ runtime: new FakeContainerRuntime(), homeDir: home }, 'missing')
     ).toBeNull();
+  });
+
+  it('does not resolve a same-prefix id from another fleet id', async () => {
+    const runtime = new FakeContainerRuntime();
+    seedRuntime(runtime, SIBLING_ID, 'another-fleet');
+
+    expect(await resolveRuntimeId({ runtime, homeDir: home }, SIBLING_ID)).toBeNull();
   });
 });

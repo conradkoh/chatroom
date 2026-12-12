@@ -26,7 +26,7 @@ import { EPHEMERAL_START_ERROR_MESSAGES } from '@workspace/backend/src/domain/en
 import { ConvexHttpClient } from 'convex/browser';
 
 import { fleetImageRef } from '../src/daemon/ephemeral/image.js';
-import { socketPath } from '../src/daemon/ephemeral/paths.js';
+import { logPath, socketPath } from '../src/daemon/ephemeral/paths.js';
 import { getVersion } from '../src/version.js';
 
 const cliRoot = join(import.meta.dir, '..');
@@ -68,6 +68,7 @@ interface MachineRow {
 
 let cliEnv: NodeJS.ProcessEnv = process.env;
 let home = '';
+let fleetConvexUrl = '';
 const allOutput: string[] = [];
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -285,7 +286,7 @@ function daemonStop(): void {
 }
 
 function logTail(): string {
-  const path = join(home, '.chatroom', 'fleet', 'fleet.log');
+  const path = logPath(home, fleetConvexUrl);
   if (!existsSync(path)) return '(no fleet log)';
   return truncate(readFileSync(path, 'utf8'));
 }
@@ -297,6 +298,7 @@ function assertNoCredential(value: string, label: string): void {
 // fallow-ignore-next-line complexity
 async function main(): Promise<void> {
   const convexUrl = resolveLocalConvexUrl();
+  fleetConvexUrl = convexUrl;
   console.log(`Local Convex: ${convexUrl}`);
   const image = ensureBuildAndImage();
 
@@ -309,7 +311,7 @@ async function main(): Promise<void> {
 
   daemonStop();
   must(run(['ephemeral', 'daemon', 'start']), 'daemon start');
-  assert(existsSync(socketPath(home)), 'the fleet daemon opened its socket');
+  assert(existsSync(socketPath(home, fleetConvexUrl)), 'the fleet daemon opened its socket');
   console.log('✅ the fleet daemon started with a stored session');
 
   // ── One request through all six steps ───────────────────────────────────

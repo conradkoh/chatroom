@@ -107,7 +107,7 @@ describe('createMachine', () => {
     expect(failure.cause).toBe('backend-unavailable');
     expect(runtime.events).toEqual([]);
     expect(tokenReads).toBe(0);
-    expect(await readdir(credentialsDir(home)).catch(() => [])).toEqual([]);
+    expect(await readdir(credentialsDir(home, BACKEND)).catch(() => [])).toEqual([]);
   });
 
   it('copies a source directory, mounts it read-write and reports the copy before the image', async () => {
@@ -138,7 +138,7 @@ describe('createMachine', () => {
     });
     expect(milestones.indexOf('workspace-copied')).toBeGreaterThanOrEqual(0);
     expect(milestones.indexOf('workspace-copied')).toBeLessThan(milestones.indexOf('image-ready'));
-    const state = await readFleetState(home);
+    const state = await readFleetState(home, BACKEND);
     expect(state.state.machines[view.runtimeId]?.ephemeralChatroomId).toBe('chatroom-1');
   });
 
@@ -232,12 +232,13 @@ describe('createMachine', () => {
     const probePath = input?.credential.hostPath ?? '';
     const authPath = input?.authCredential.hostPath ?? '';
     const githubPath = input?.githubToken?.hostPath ?? '';
-    expect(probePath).toContain(join('.chatroom', 'fleet', 'credentials'));
+    expect(probePath).toContain(join('.chatroom', 'fleets'));
+    expect(probePath).toContain(join('credentials'));
     expect((await stat(probePath)).mode & 0o777).toBe(0o600);
     expect((await stat(authPath)).mode & 0o777).toBe(0o600);
     expect((await stat(githubPath)).mode & 0o777).toBe(0o600);
 
-    const { state } = await readFleetState(home);
+    const { state } = await readFleetState(home, BACKEND);
     expect(state.machines[view.runtimeId]?.recordedState).toBe('running');
     expect(state.machines[view.runtimeId]?.image).toBe(IMAGE);
     expect(state.machines[view.runtimeId]?.authCredentialId).toBeTruthy();
@@ -284,9 +285,9 @@ describe('createMachine', () => {
     expect(input?.githubToken).toBeUndefined();
     expect(input?.env).not.toHaveProperty('CHATROOM_GITHUB_TOKEN_FILE');
     expect(
-      (await readFleetState(home)).state.machines[view.runtimeId]?.githubTokenId
+      (await readFleetState(home, BACKEND)).state.machines[view.runtimeId]?.githubTokenId
     ).toBeUndefined();
-    const files = await readdir(credentialsDir(home));
+    const files = await readdir(credentialsDir(home, BACKEND));
     expect(files.some((name) => name.endsWith('.github-token'))).toBe(false);
   });
 
@@ -331,7 +332,7 @@ describe('createMachine', () => {
     const githubPath = runtime.createInputs[0]?.githubToken?.hostPath ?? '';
     expect(githubPath).toContain('.github-token');
     await expect(stat(githubPath)).rejects.toThrow();
-    const files = (await readdir(credentialsDir(home))).filter((name) =>
+    const files = (await readdir(credentialsDir(home, BACKEND))).filter((name) =>
       name.endsWith('.github-token')
     );
     expect(files).toEqual([]);
@@ -380,7 +381,7 @@ describe('createMachine', () => {
     expect(failure.cause).toBe('backend-unavailable');
     expect(runtime.events).not.toContain('start');
     expect(runtime.machines.size).toBe(0);
-    expect((await readFleetState(home)).state.machines).toEqual({});
+    expect((await readFleetState(home, BACKEND)).state.machines).toEqual({});
   });
 
   it('removes the container and never starts it when the mint fails', async () => {
@@ -428,7 +429,7 @@ describe('createMachine', () => {
     expect(runtime.events).toContain('remove');
     expect(credentialClient.revoked).toEqual(['machine-0000']);
     expect(failures).toEqual([]);
-    expect((await readFleetState(home)).state.machines).toEqual({});
+    expect((await readFleetState(home, BACKEND)).state.machines).toEqual({});
 
     const input = runtime.createInputs[0];
     await expect(stat(input?.authCredential.hostPath ?? '')).rejects.toThrow();
@@ -565,7 +566,7 @@ describe('createMachine', () => {
     expect(failure.cause).toBe('handshake-timeout');
     expect(runtime.events).toContain('remove');
     expect(runtime.machines.size).toBe(0);
-    expect((await readFleetState(home)).state.machines).toEqual({});
+    expect((await readFleetState(home, BACKEND)).state.machines).toEqual({});
 
     const input = runtime.createInputs[0];
     await expect(stat(input?.credential.hostPath ?? '')).rejects.toThrow();
@@ -597,8 +598,8 @@ describe('createMachine', () => {
     const runtime = new FakeContainerRuntime({
       beforeStart: async () => {
         // Make the atomic rename fail after the handshake succeeds.
-        await rm(statePath(home), { force: true });
-        await mkdir(statePath(home), { recursive: true });
+        await rm(statePath(home, BACKEND), { force: true });
+        await mkdir(statePath(home, BACKEND), { recursive: true });
       },
     });
 
@@ -641,8 +642,8 @@ describe('createMachine', () => {
     expect(failure.cause).toBe('state-unreadable');
     expect(started).toBe(false);
     expect(runtime.machines.size).toBe(0);
-    expect(credentialPath('unused', home)).toContain('.token');
-    expect(authCredentialPath('unused', home)).toContain('.auth-token');
+    expect(credentialPath('unused', home, BACKEND)).toContain('.token');
+    expect(authCredentialPath('unused', home, BACKEND)).toContain('.auth-token');
   });
 
   it('retries a probe that reports an unreadable credential until the credential is visible', async () => {
@@ -669,9 +670,9 @@ describe('createMachine', () => {
 
     expect(probes).toBe(2);
     expect(view.state).toBe('running');
-    expect((await readFleetState(home)).state.machines[view.runtimeId]?.recordedState).toBe(
-      'running'
-    );
+    expect(
+      (await readFleetState(home, BACKEND)).state.machines[view.runtimeId]?.recordedState
+    ).toBe('running');
     expect(runtime.machines.size).toBe(1);
   });
 
@@ -695,7 +696,7 @@ describe('createMachine', () => {
     ]);
     expect(runtime.events).toContain('remove');
     expect(runtime.machines.size).toBe(0);
-    expect((await readFleetState(home)).state.machines).toEqual({});
+    expect((await readFleetState(home, BACKEND)).state.machines).toEqual({});
   });
 
   it('queues no backend write on a successful create', async () => {

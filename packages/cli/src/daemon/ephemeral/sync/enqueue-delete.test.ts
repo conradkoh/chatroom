@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { enqueueRecordDelete } from './enqueue-delete.js';
 import { enqueueDelete, readOutboxEntry } from './outbox-store.js';
 
+const BACKEND = 'http://127.0.0.1:3210';
+
 describe('enqueueRecordDelete', () => {
   let home: string;
 
@@ -57,13 +59,13 @@ describe('enqueueRecordDelete', () => {
     await enqueueRecordDelete(
       {
         enqueueDelete: async (machineId) => {
-          await enqueueDelete(machineId, 'http://127.0.0.1:3210', home);
+          await enqueueDelete(machineId, BACKEND, home);
           return { status: 'pending' };
         },
       },
       'abc'
     );
 
-    expect(await readOutboxEntry('abc', home)).toMatchObject({ kind: 'delete' });
+    expect(await readOutboxEntry('abc', home, BACKEND)).toMatchObject({ kind: 'delete' });
   });
 });

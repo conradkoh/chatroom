@@ -2,8 +2,9 @@
  * Delete one ephemeral machine.
  *
  * Revoke, remove, forget. A machine is a fleet machine only when its Docker
- * container carries both fleet labels; an id without them is unknown and
- * nothing changes, so a pasted legacy breakout id cannot destroy that Docker
+ * container carries both fleet labels for this scope's fleet id; an id without
+ * them, or a container from another scope, is unknown and nothing changes, so a
+ * pasted legacy breakout id or another URL's id cannot destroy that Docker
  * container.
  *
  * A record whose Docker container already vanished still clears and exits 0.
@@ -23,7 +24,7 @@ import { shortIdOf } from '../protocol.js';
 import type { DeleteView } from '../protocol.js';
 import { resolveRuntimeId } from './resolve-runtime-id.js';
 import { FleetCauseError } from '../runtime/errors.js';
-import { isFleetMachine } from '../runtime/runtime-port.js';
+import { isFleetMachineInScope } from '../runtime/runtime-port.js';
 import { readFleetState, updateFleetState } from '../state/state-store.js';
 import { enqueueRecordDelete } from '../sync/enqueue-delete.js';
 import { removeWorkspaceDir } from '../workspace/workspace-copy.js';
@@ -31,10 +32,11 @@ import { removeWorkspaceDir } from '../workspace/workspace-copy.js';
 /** Remove one host credential file only when it lives under the fleet credentials directory. */
 async function revokeMountedCredential(
   hostPath: string | undefined,
-  homeDir: string | undefined
+  homeDir: string | undefined,
+  convexUrl: string | undefined
 ): Promise<void> {
   if (hostPath === undefined) return;
-  const root = `${credentialsDir(homeDir)}${sep}`;
+  const root = `${credentialsDir(homeDir, convexUrl)}${sep}`;
   if (!hostPath.startsWith(root)) return;
   try {
     await fs.unlink(hostPath);
@@ -49,15 +51,15 @@ export async function deleteMachine(
   deps: BaseDeps,
   input: { machineId: string }
 ): Promise<DeleteView> {
-  const { state } = await readFleetState(deps.homeDir);
+  const { state } = await readFleetState(deps.homeDir, deps.convexUrl);
   const runtimeId = (await resolveRuntimeId(deps, input.machineId)) ?? input.machineId;
   const record = state.machines[runtimeId];
   const container = await deps.runtime.inspect(runtimeId);
 
-  if (container !== null && !isFleetMachine(container)) {
+  if (container !== null && !isFleetMachineInScope(container, state.fleetId)) {
     throw new FleetCauseError(
       'unknown-machine',
-      `Ephemeral machine ${shortIdOf(runtimeId)} is not a fleet machine.`,
+      `Ephemeral machine ${shortIdOf(runtimeId)} is not a fleet machine in this scope.`,
       ['Run: chatroom ephemeral machine list']
     );
   }
@@ -70,31 +72,35 @@ export async function deleteMachine(
   }
 
   if (record !== undefined) {
-    await revokeCredential(record.credentialId, deps.homeDir);
+    await revokeCredential(record.credentialId, deps.homeDir, deps.convexUrl);
     if (record.authCredentialId !== undefined) {
-      await revokeAuthCredential(record.authCredentialId, deps.homeDir);
+      await revokeAuthCredential(record.authCredentialId, deps.homeDir, deps.convexUrl);
     }
     if (record.githubTokenId !== undefined) {
-      await revokeGitHubToken(record.githubTokenId, deps.homeDir);
+      await revokeGitHubToken(record.githubTokenId, deps.homeDir, deps.convexUrl);
     }
   }
-  await revokeMountedCredential(container?.credentialHostPath, deps.homeDir);
-  await revokeMountedCredential(container?.authCredentialHostPath, deps.homeDir);
-  await revokeMountedCredential(container?.githubTokenHostPath, deps.homeDir);
+  await revokeMountedCredential(container?.credentialHostPath, deps.homeDir, deps.convexUrl);
+  await revokeMountedCredential(container?.authCredentialHostPath, deps.homeDir, deps.convexUrl);
+  await revokeMountedCredential(container?.githubTokenHostPath, deps.homeDir, deps.convexUrl);
 
   if (container !== null) await deps.runtime.remove(runtimeId);
 
   if (record !== undefined) {
-    await updateFleetState((next) => {
-      delete next.machines[runtimeId];
-      return next;
-    }, deps.homeDir);
+    await updateFleetState(
+      (next) => {
+        delete next.machines[runtimeId];
+        return next;
+      },
+      deps.homeDir,
+      deps.convexUrl
+    );
   }
 
   // A chatroom-owned machine also owns its copied workspace. Remove it with
   // the machine, including when the container was already gone.
   if (record?.ephemeralChatroomId !== undefined) {
-    await removeWorkspaceDir(record.ephemeralChatroomId, deps.homeDir);
+    await removeWorkspaceDir(record.ephemeralChatroomId, deps.homeDir, deps.convexUrl);
   }
 
   // A host delete is terminal. Queue it after the local record is gone, on the

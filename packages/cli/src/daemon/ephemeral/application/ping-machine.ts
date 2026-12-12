@@ -17,16 +17,17 @@ import type { PingView } from '../protocol.js';
 import { shortIdOf } from '../protocol.js';
 import { resolveRuntimeId } from './resolve-runtime-id.js';
 import { FleetCauseError } from '../runtime/errors.js';
-import { isFleetMachine } from '../runtime/runtime-port.js';
+import { isFleetMachineInScope } from '../runtime/runtime-port.js';
 import { readFleetState } from '../state/state-store.js';
 
 async function expectedCredential(
   runtimeId: string,
-  homeDir: string | undefined
+  homeDir: string | undefined,
+  convexUrl: string | undefined
 ): Promise<string | null> {
-  const { state } = await readFleetState(homeDir);
+  const { state } = await readFleetState(homeDir, convexUrl);
   const record = state.machines[runtimeId];
-  if (record) return readCredential(record.credentialId, homeDir);
+  if (record) return readCredential(record.credentialId, homeDir, convexUrl);
   return null;
 }
 
@@ -47,6 +48,7 @@ export async function pingMachine(
   input: { machineId: string },
   now: () => number = () => performance.now()
 ): Promise<PingView> {
+  const { state } = await readFleetState(deps.homeDir, deps.convexUrl);
   const runtimeId = (await resolveRuntimeId(deps, input.machineId)) ?? input.machineId;
   const runtime = await deps.runtime.inspect(runtimeId);
   if (runtime === null) {
@@ -56,10 +58,10 @@ export async function pingMachine(
       ['Run: chatroom ephemeral machine list']
     );
   }
-  if (!isFleetMachine(runtime)) {
+  if (!isFleetMachineInScope(runtime, state.fleetId)) {
     throw new FleetCauseError(
       'unknown-machine',
-      `Ephemeral machine ${shortIdOf(runtimeId)} is not a fleet machine.`,
+      `Ephemeral machine ${shortIdOf(runtimeId)} is not a fleet machine in this scope.`,
       ['Run: chatroom ephemeral machine list']
     );
   }
@@ -75,7 +77,7 @@ export async function pingMachine(
   }
 
   const expected =
-    (await expectedCredential(runtimeId, deps.homeDir)) ??
+    (await expectedCredential(runtimeId, deps.homeDir, deps.convexUrl)) ??
     (await expectedCredentialFromMount(runtime.credentialHostPath));
   if (expected === null) {
     throw new FleetCauseError(

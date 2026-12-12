@@ -32,7 +32,11 @@ import { api } from '@workspace/backend/convex/_generated/api.js';
 import { ConvexHttpClient } from 'convex/browser';
 
 import { fleetImageRef } from '../src/daemon/ephemeral/image.js';
-import { GITHUB_TOKEN_MOUNT_PATH } from '../src/daemon/ephemeral/paths.js';
+import {
+  GITHUB_TOKEN_MOUNT_PATH,
+  credentialsDir as fleetCredentialsDir,
+  logPath,
+} from '../src/daemon/ephemeral/paths.js';
 import { getVersion } from '../src/version.js';
 
 const cliRoot = join(import.meta.dir, '..');
@@ -63,6 +67,7 @@ interface MachineRow {
 
 let cliEnv: NodeJS.ProcessEnv = process.env;
 let home = '';
+let fleetConvexUrl = '';
 const allOutput: string[] = [];
 const secrets: string[] = [];
 /** A known token printed by a proof-only `gh` shim. Never the developer's token. */
@@ -325,14 +330,14 @@ function daemonStop(): void {
 }
 
 function logTail(): string {
-  const path = join(home, '.chatroom', 'fleet', 'fleet.log');
+  const path = logPath(home, fleetConvexUrl);
   if (!existsSync(path)) return '(no fleet log)';
   return truncate(readFileSync(path, 'utf8'));
 }
 
 /** Read the minted token from the host credential files, not from output. */
 function readMintedCredential(): string {
-  const dir = join(home, '.chatroom', 'fleet', 'credentials');
+  const dir = fleetCredentialsDir(home, fleetConvexUrl);
   assert(existsSync(dir), 'the fleet credentials directory exists');
   for (const name of readdirSync(dir)) {
     const value = readFileSync(join(dir, name), 'utf8').trim();
@@ -348,6 +353,7 @@ function assertCredentialAbsent(value: string, label: string): void {
 // fallow-ignore-next-line complexity
 async function main(): Promise<void> {
   const convexUrl = resolveLocalConvexUrl();
+  fleetConvexUrl = convexUrl;
   console.log(`Local Convex: ${convexUrl}`);
   const image = ensureBuildAndImage();
 
@@ -460,7 +466,7 @@ async function main(): Promise<void> {
     run(['ephemeral', 'machine', 'delete', '--machine-id', created.machineId]),
     'machine delete'
   );
-  const credentialsDir = join(home, '.chatroom', 'fleet', 'credentials');
+  const credentialsDir = fleetCredentialsDir(home, fleetConvexUrl);
   const remainingFiles = existsSync(credentialsDir) ? readdirSync(credentialsDir) : [];
   assert(
     !remainingFiles.some((name) => name.endsWith('.github-token')),

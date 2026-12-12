@@ -1,10 +1,11 @@
 /**
  * Persistent backend-delete outbox.
  *
- * One JSON file per ephemeral machine id under `~/.chatroom/fleet/outbox/`. The
- * file holds one pending delete and its retry state. Writes are atomic (temp
- * file then rename) with owner-only modes, so a crash never leaves a
- * half-written entry. A corrupt or unreadable entry reads as absent.
+ * One JSON file per ephemeral machine id under
+ * `~/.chatroom/fleets/<urlHash>/outbox/`. The file holds one pending delete and
+ * its retry state. Writes are atomic (temp file then rename) with owner-only
+ * modes, so a crash never leaves a half-written entry. A corrupt or unreadable
+ * entry reads as absent.
  *
  * Slice 2 also stored upserts here. Slice 3 retired that path: the in-machine
  * daemon owns its machine row, so the host has no identity or state write left.
@@ -44,13 +45,13 @@ function nextUpdatedAt(current: OutboxEntry | null): number {
 }
 
 /** Write one entry atomically with owner-only modes. A failed write leaves no temp file. */
-async function writeEntry(entry: OutboxEntry, homeDir?: string): Promise<void> {
-  await ensureFleetDir(homeDir);
-  const dir = outboxDir(homeDir);
+async function writeEntry(entry: OutboxEntry, homeDir?: string, convexUrl?: string): Promise<void> {
+  await ensureFleetDir(homeDir, convexUrl);
+  const dir = outboxDir(homeDir, convexUrl);
   await fs.mkdir(dir, { recursive: true, mode: 0o700 });
   await fs.chmod(dir, 0o700);
 
-  const path = outboxPath(entry.machineId, homeDir);
+  const path = outboxPath(entry.machineId, homeDir, convexUrl);
   const temp = `${path}.tmp.${process.pid}.${tempCounter++}`;
   try {
     await fs.writeFile(temp, `${JSON.stringify(entry, null, 2)}\n`, { mode: FILE_MODE });
@@ -66,11 +67,12 @@ async function writeEntry(entry: OutboxEntry, homeDir?: string): Promise<void> {
 // fallow-ignore-next-line complexity
 export async function readOutboxEntry(
   machineId: string,
-  homeDir?: string
+  homeDir?: string,
+  convexUrl?: string
 ): Promise<OutboxEntry | null> {
   let content: string;
   try {
-    content = await fs.readFile(outboxPath(machineId, homeDir), 'utf8');
+    content = await fs.readFile(outboxPath(machineId, homeDir, convexUrl), 'utf8');
   } catch {
     return null;
   }
@@ -87,10 +89,13 @@ export async function readOutboxEntry(
 
 /** List every readable entry, sorted by machine id. Corrupt files are skipped. */
 // fallow-ignore-next-line complexity
-export async function listOutboxEntries(homeDir?: string): Promise<OutboxEntry[]> {
+export async function listOutboxEntries(
+  homeDir?: string,
+  convexUrl?: string
+): Promise<OutboxEntry[]> {
   let names: string[];
   try {
-    names = await fs.readdir(outboxDir(homeDir));
+    names = await fs.readdir(outboxDir(homeDir, convexUrl));
   } catch {
     return [];
   }
@@ -98,7 +103,7 @@ export async function listOutboxEntries(homeDir?: string): Promise<OutboxEntry[]
   const entries: OutboxEntry[] = [];
   for (const name of names) {
     if (!name.endsWith('.json')) continue;
-    const entry = await readOutboxEntry(name.slice(0, -'.json'.length), homeDir);
+    const entry = await readOutboxEntry(name.slice(0, -'.json'.length), homeDir, convexUrl);
     if (entry !== null) entries.push(entry);
   }
   entries.sort((left, right) => left.machineId.localeCompare(right.machineId));
@@ -111,8 +116,8 @@ export async function enqueueDelete(
   convexUrl: string,
   homeDir?: string
 ): Promise<void> {
-  await serialize(outboxPath(machineId, homeDir), async () => {
-    const current = await readOutboxEntry(machineId, homeDir);
+  await serialize(outboxPath(machineId, homeDir, convexUrl), async () => {
+    const current = await readOutboxEntry(machineId, homeDir, convexUrl);
     const entry: OutboxEntry = {
       version: OUTBOX_VERSION,
       machineId,
@@ -122,7 +127,7 @@ export async function enqueueDelete(
       nextAttemptAt: 0,
       updatedAt: nextUpdatedAt(current),
     };
-    await writeEntry(entry, homeDir);
+    await writeEntry(entry, homeDir, convexUrl);
   });
 }
 
@@ -131,10 +136,11 @@ export async function recordFailure(
   entry: OutboxEntry,
   error: string,
   nextAttemptAt: number,
-  homeDir?: string
+  homeDir?: string,
+  convexUrl?: string
 ): Promise<void> {
-  await serialize(outboxPath(entry.machineId, homeDir), async () => {
-    const current = await readOutboxEntry(entry.machineId, homeDir);
+  await serialize(outboxPath(entry.machineId, homeDir, convexUrl), async () => {
+    const current = await readOutboxEntry(entry.machineId, homeDir, convexUrl);
     if (current === null || current.kind !== entry.kind) return;
     const next: OutboxEntry = {
       ...current,
@@ -143,7 +149,7 @@ export async function recordFailure(
       updatedAt: nextUpdatedAt(current),
       lastError: error,
     };
-    await writeEntry(next, homeDir);
+    await writeEntry(next, homeDir, convexUrl);
   });
 }
 
@@ -155,11 +161,12 @@ export async function removeOutboxEntryIfKind(
   machineId: string,
   kind: OutboxEntry['kind'],
   updatedAt: number,
-  homeDir?: string
+  homeDir?: string,
+  convexUrl?: string
 ): Promise<void> {
-  await serialize(outboxPath(machineId, homeDir), async () => {
-    const current = await readOutboxEntry(machineId, homeDir);
+  await serialize(outboxPath(machineId, homeDir, convexUrl), async () => {
+    const current = await readOutboxEntry(machineId, homeDir, convexUrl);
     if (current === null || current.kind !== kind || current.updatedAt !== updatedAt) return;
-    await fs.rm(outboxPath(machineId, homeDir), { force: true });
+    await fs.rm(outboxPath(machineId, homeDir, convexUrl), { force: true });
   });
 }

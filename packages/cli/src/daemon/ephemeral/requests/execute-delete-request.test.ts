@@ -9,11 +9,12 @@ import { workspaceDirForChatroom } from '../paths.js';
 import type { ClaimedDelete, DeleteRequestClient } from './delete-request-client.js';
 import { executeDeleteRequest } from './execute-delete-request.js';
 import { FleetCauseError } from '../runtime/errors.js';
-import { FakeContainerRuntime } from '../runtime/fake-container-runtime.js';
+import { FakeContainerRuntime, fakeFleetLabels } from '../runtime/fake-container-runtime.js';
 import { updateFleetState } from '../state/state-store.js';
 
 const IMAGE = 'chatroom-ephemeral:1.0.0';
-const FLEET_LABELS = { 'dev.chatroom.fleet.managed': 'true', 'dev.chatroom.fleet.id': 'fleet-1' };
+const FLEET_ID = 'fleet-1';
+const BACKEND = 'http://127.0.0.1:3210';
 const CHATROOM_ID = 'chatroom-1' as ClaimedDelete['chatroomId'];
 
 class RecordingClient implements DeleteRequestClient {
@@ -46,24 +47,28 @@ function container(id: string) {
     image: IMAGE,
     createdAt: '2026-01-01T00:00:00.000Z',
     status: 'running' as const,
-    labels: FLEET_LABELS,
+    labels: fakeFleetLabels(FLEET_ID),
   };
 }
 
 async function seedRecord(home: string, id: string): Promise<void> {
-  await updateFleetState((state) => {
-    state.machines[id] = {
-      id,
-      type: 'docker',
-      image: IMAGE,
-      createdAt: '2026-01-01T00:00:00.000Z',
-      recordedState: 'running',
-      recordedAt: '2026-01-01T00:00:00.000Z',
-      credentialId: 'cred-a',
-      ephemeralChatroomId: 'chatroom-1',
-    };
-    return state;
-  }, home);
+  await updateFleetState(
+    (state) => {
+      state.machines[id] = {
+        id,
+        type: 'docker',
+        image: IMAGE,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        recordedState: 'running',
+        recordedAt: '2026-01-01T00:00:00.000Z',
+        credentialId: 'cred-a',
+        ephemeralChatroomId: 'chatroom-1',
+      };
+      return state;
+    },
+    home,
+    BACKEND
+  );
 }
 
 describe('executeDeleteRequest', () => {
@@ -73,9 +78,17 @@ describe('executeDeleteRequest', () => {
 
   beforeEach(async () => {
     home = await mkdtemp(join(tmpdir(), 'delete-request-'));
+    await updateFleetState(
+      (state) => {
+        state.fleetId = FLEET_ID;
+        return state;
+      },
+      home,
+      BACKEND
+    );
     client = new RecordingClient();
-    deps = { runtime: new FakeContainerRuntime(), homeDir: home };
-    const dir = workspaceDirForChatroom('chatroom-1', home);
+    deps = { runtime: new FakeContainerRuntime(), homeDir: home, convexUrl: BACKEND };
+    const dir = workspaceDirForChatroom('chatroom-1', home, BACKEND);
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, 'file.txt'), 'copied\n');
   });
@@ -88,7 +101,7 @@ describe('executeDeleteRequest', () => {
     const runtime = new FakeContainerRuntime();
     runtime.seed(container('machine-1'));
     await seedRecord(home, 'machine-1');
-    deps = { runtime, homeDir: home };
+    deps = { runtime, homeDir: home, convexUrl: BACKEND };
 
     await executeDeleteRequest({
       claimed: { chatroomId: CHATROOM_ID, machineId: 'machine-1', attemptCount: 1 },
@@ -97,7 +110,7 @@ describe('executeDeleteRequest', () => {
     });
 
     expect(runtime.machines.size).toBe(0);
-    await expect(stat(workspaceDirForChatroom('chatroom-1', home))).rejects.toBeTruthy();
+    await expect(stat(workspaceDirForChatroom('chatroom-1', home, BACKEND))).rejects.toBeTruthy();
     expect(client.acknowledged).toEqual([CHATROOM_ID]);
     expect(client.failures).toEqual([]);
   });
@@ -120,7 +133,7 @@ describe('executeDeleteRequest', () => {
       client,
     });
 
-    await expect(stat(workspaceDirForChatroom('chatroom-1', home))).rejects.toBeTruthy();
+    await expect(stat(workspaceDirForChatroom('chatroom-1', home, BACKEND))).rejects.toBeTruthy();
     expect(client.acknowledged).toEqual([CHATROOM_ID]);
   });
 
@@ -128,7 +141,7 @@ describe('executeDeleteRequest', () => {
     const runtime = new FailingRemoveRuntime();
     runtime.seed(container('machine-1'));
     await seedRecord(home, 'machine-1');
-    deps = { runtime, homeDir: home };
+    deps = { runtime, homeDir: home, convexUrl: BACKEND };
 
     await executeDeleteRequest({
       claimed: { chatroomId: CHATROOM_ID, machineId: 'machine-1', attemptCount: 1 },

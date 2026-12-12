@@ -5,11 +5,13 @@ import { asConvexSessionId } from './daemon-types.js';
 import { createDefaultEventRouterDeps } from './default-router-deps.js';
 import { createDaemonDeps } from './deps.js';
 import { executeClaimedChatroomStopCommand } from './execute-chatroom-stop-command.js';
+import { createFleetOwnership } from './fleet-ownership.js';
 import { initDaemon } from './init-daemon.js';
 import { resolvePersistenceDbPath } from './persistence-path.js';
 import { resolveLocalWebPort } from './resolve-local-web-port.js';
 import { startAllSubscribers } from './subscriber-registry.js';
 import { api, type Id } from '../../api.js';
+import { isDaemonRunning } from '../../commands/machine/pid.js';
 import { getConvexWsClient } from '../../infrastructure/convex/client.js';
 import { createLogServer, resolveLogsDbPath } from '../../infrastructure/log-server/index.js';
 import { loadDaemonState } from '../../infrastructure/machine/daemon-state.js';
@@ -30,6 +32,10 @@ import {
   snapshotSenderAgent,
 } from '../services/cli-gateway-service/index.js';
 import type { AgentWorkManager } from '../services/service-interfaces.js';
+
+function errorMessageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 
 export async function startDaemon(): Promise<void> {
   let resolveBoundPort!: (port: number) => void;
@@ -215,10 +221,48 @@ export async function startDaemon(): Promise<void> {
     },
   });
 
+  const fleet = createFleetOwnership({
+    convexUrl: init.convexUrl,
+    warn: (message) => console.warn(`[daemon] ${message}`),
+    // Shutdown releases this PID lock before the finally block runs, so another
+    // main daemon for the same URL can own the fleet by then.
+    hasNewOwner: () => {
+      const owner = isDaemonRunning();
+      return owner.running && owner.pid !== process.pid;
+    },
+  });
+
+  // The fleet child takes up to 10 seconds to become ready, before the runtime
+  // installs its signal handlers. A stop in that window must still stop the
+  // child, so install one minimal handler first and remove it once the runtime
+  // takes over.
+  const earlyStop = (signal: NodeJS.Signals): void => {
+    process.exitCode = signal === 'SIGINT' ? 130 : 143;
+    void fleet.stop().finally(() => process.exit(process.exitCode ?? 0));
+  };
+  process.on('SIGINT', earlyStop);
+  process.on('SIGTERM', earlyStop);
+
   try {
+    // The fleet is an auxiliary process. A defect in its supervisor must never
+    // stop the main daemon from serving this backend.
+    try {
+      await fleet.start();
+    } catch (error) {
+      console.warn(`[daemon] The fleet supervisor did not start: ${errorMessageOf(error)}`);
+    }
+    process.removeListener('SIGINT', earlyStop);
+    process.removeListener('SIGTERM', earlyStop);
     await runtime.run();
   } finally {
+    process.removeListener('SIGINT', earlyStop);
+    process.removeListener('SIGTERM', earlyStop);
     await runtime.shutdown();
+    try {
+      await fleet.stop();
+    } catch (error) {
+      console.warn(`[daemon] The fleet supervisor did not stop: ${errorMessageOf(error)}`);
+    }
     await subscribers.stopAll();
     await localWeb.stop();
     persistence.close();

@@ -31,6 +31,12 @@ import { join } from 'node:path';
 import { api } from '@workspace/backend/convex/_generated/api.js';
 import { ConvexHttpClient } from 'convex/browser';
 
+import {
+  credentialsDir as fleetCredentialsDir,
+  pidPath,
+  statePath,
+} from '../src/daemon/ephemeral/paths.js';
+
 const cliRoot = join(import.meta.dir, '..');
 const repoRoot = join(cliRoot, '..', '..');
 const backendDir = join(repoRoot, 'services', 'backend');
@@ -48,10 +54,11 @@ function resolveNodeBinary(): string {
 const nodeBinary = resolveNodeBinary();
 
 let home = '';
+let fleetConvexUrl = '';
 let cliEnv: NodeJS.ProcessEnv = process.env;
-const fleetStatePath = () => join(home, '.chatroom', 'fleet', 'state.json');
-const fleetPidPath = () => join(home, '.chatroom', 'fleet', 'fleet.pid');
-const credentialsDir = () => join(home, '.chatroom', 'fleet', 'credentials');
+const fleetStatePath = () => statePath(home, fleetConvexUrl);
+const fleetPidPath = () => pidPath(home, fleetConvexUrl);
+const credentialsDir = () => fleetCredentialsDir(home, fleetConvexUrl);
 
 const NETWORK_PORT = /(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):\d+/;
 const LEGACY_LABEL = 'dev.chatroom.managed=true';
@@ -154,13 +161,35 @@ function legacyCount(): number {
 }
 
 function fleetContainerIds(): string[] {
-  const ids = docker(['ps', '-a', '--filter', `label=${FLEET_LABEL}`, '-q']).stdout.trim();
+  // Scope the query to this proof's temporary fleet. An unscoped query would
+  // list, and the cleanup would delete, another backend's containers.
+  let fleetId: string;
+  try {
+    fleetId = readState().fleetId;
+  } catch {
+    return [];
+  }
+  const ids = docker([
+    'ps',
+    '-a',
+    '--filter',
+    `label=${FLEET_LABEL}`,
+    '--filter',
+    `label=dev.chatroom.fleet.id=${fleetId}`,
+    '-q',
+  ]).stdout.trim();
   return ids.length === 0 ? [] : ids.split('\n');
 }
 
-function readState(): { machines: Record<string, { id: string; credentialId: string }> } {
+function readState(): {
+  fleetId: string;
+  machines: Record<string, { id: string; credentialId: string }>;
+} {
   const raw = readFileSync(fleetStatePath(), 'utf8');
-  return JSON.parse(raw) as { machines: Record<string, { id: string; credentialId: string }> };
+  return JSON.parse(raw) as {
+    fleetId: string;
+    machines: Record<string, { id: string; credentialId: string }>;
+  };
 }
 
 function credentialFiles(): { id: string; path: string; value: string }[] {
@@ -227,7 +256,11 @@ function checkOutputs(): void {
     assert(secret.length > 0, 'a credential value is empty');
     assert(!output.includes(secret), 'a command output contains a credential value');
   }
-  assert(!NETWORK_PORT.test(output), 'a command output contains a network port');
+  // `daemon status` names the configured backend. That URL can carry a port
+  // for a local deployment, but it is not a fleet listener. Mask the known
+  // backend URL before the network-port rule.
+  const withoutBackend = output.split(fleetConvexUrl).join('<backend>');
+  assert(!NETWORK_PORT.test(withoutBackend), 'a command output contains a network port');
 }
 
 /** Resolve the local development deployment from the repo config or `CONVEX_URL`. */
@@ -301,6 +334,7 @@ async function main(): Promise<void> {
   ensureImageAndBuild();
 
   const convexUrl = resolveLocalConvexUrl();
+  fleetConvexUrl = convexUrl;
   const sessionId = await createCliSession(convexUrl);
   home = await mkdtemp(join(tmpdir(), 'chatroom-pe-'));
   cliEnv = { ...process.env, HOME: home, CHATROOM_CONVEX_URL: convexUrl };

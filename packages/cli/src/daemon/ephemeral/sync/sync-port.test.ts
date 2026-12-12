@@ -45,7 +45,7 @@ describe('backend delete port', () => {
 
     const outcome = await daemonSyncPort(sync, URL, home).enqueueDelete('abc');
 
-    expect(await readOutboxEntry('abc', home)).toMatchObject({ kind: 'delete' });
+    expect(await readOutboxEntry('abc', home, URL)).toMatchObject({ kind: 'delete' });
     expect(flushDelete).toHaveBeenCalledOnce();
     expect(flushNow).not.toHaveBeenCalled();
     expect(outcome).toEqual({ status: 'deleted' });
@@ -57,7 +57,7 @@ describe('backend delete port', () => {
 
     const outcome = await port.enqueueDelete('def');
 
-    expect(await readOutboxEntry('def', home)).toMatchObject({ kind: 'delete' });
+    expect(await readOutboxEntry('def', home, URL)).toMatchObject({ kind: 'delete' });
     expect(flushNow).not.toHaveBeenCalled();
     expect(flushDelete).not.toHaveBeenCalled();
     expect(outcome).toEqual({ status: 'pending' });

@@ -13,18 +13,18 @@ import type { FleetRuntimeMachine } from '../runtime/runtime-port.js';
 import { mergeFleet } from '../state/merge.js';
 import { readFleetState } from '../state/state-store.js';
 
-/** Merge fleet records with the runtime view. */
+/** Merge fleet records with the runtime view for one scope. */
 // fallow-ignore-next-line complexity
 export async function listFleetMachines(deps: BaseDeps): Promise<FleetMachineView[]> {
-  const { state, warning } = await readFleetState(deps.homeDir);
+  const { state, warning } = await readFleetState(deps.homeDir, deps.convexUrl);
   if (warning !== undefined) deps.warn?.(warning);
 
   let runtimes: FleetRuntimeMachine[] = [];
   try {
-    runtimes = await deps.runtime.listFleetMachines();
+    runtimes = await deps.runtime.listFleetMachines(state.fleetId);
   } catch {
     deps.warn?.('Cannot reach the Docker runtime; showing recorded machines only.');
   }
 
-  return mergeFleet(state.machines, runtimes, socketPath(deps.homeDir));
+  return mergeFleet(state.machines, runtimes, socketPath(deps.homeDir, deps.convexUrl));
 }

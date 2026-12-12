@@ -84,7 +84,7 @@ creates nothing. A retry clears the copy facts, so the phase returns to
 
 The target host copies the parent's primary workspace directory. The source is
 the parent directory; the destination is
-`~/.chatroom/fleet/workspaces/<chatroomId>`.
+`~/.chatroom/fleets/<urlHash>/workspaces/<chatroomId>`.
 
 When `git` is available and the source is a work tree, the copy lists the
 working tree with `git ls-files --cached --others --exclude-standard`. It copies
@@ -117,7 +117,7 @@ host GitHub token remain read-only file mounts.
 
 In this slice the container runs a reduced daemon. It starts no agent, workspace,
 file or git stack. The child's agents run on the source machine, in the host copy
-at `~/.chatroom/fleet/workspaces/<chatroomId>`. The copy report registers that
+at `~/.chatroom/fleets/<urlHash>/workspaces/<chatroomId>`. The copy report registers that
 machine and path as the child's primary workspace. A later slice decides whether
 the agents run inside the container.
 
@@ -196,8 +196,8 @@ The proof needs the local Convex deployment (pushed by the dev watcher), Docker,
 the fleet image and the fleet daemon. It uses a temporary HOME and an anonymous
 session.
 
-The fleet daemon defaults to the cloud backend. When the app uses a local
-deployment, give the daemon the same URL:
+When a main daemon runs, it starts the fleet daemon with its own backend URL.
+Use the manual command only for a standalone fleet with no main daemon:
 
 ```bash
 CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom ephemeral daemon start
