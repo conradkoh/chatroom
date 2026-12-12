@@ -1,9 +1,9 @@
 # Ephemeral machine fleet
 
 The ephemeral machine fleet runs disposable Docker containers that each carry
-the `chatroom` CLI. One host-side CLI controls the fleet. Each container runs a
-reduced chatroom daemon that owns its machine row. The host never opens a
-network listener.
+the `chatroom` CLI. One main daemon controls the fleet for its Convex backend.
+Each container runs a reduced chatroom daemon that owns its machine row. The
+host never opens a network listener.
 
 An **ephemeral machine** is a disposable Docker container that the fleet daemon
 manages, that carries the chatroom CLI, and that has no chatroom and no
@@ -86,19 +86,31 @@ There is no alias and no deprecation shim.
 
 ### Daemon
 
-- `daemon start` starts one detached process. It returns after a real `status`
-  round trip over the channel.
-- A second `daemon start` reports the running PID and starts nothing.
-- `daemon stop` stops every ephemeral machine, rewrites every record as
+- A main daemon starts one fleet daemon for its Convex URL. `daemon start` on
+  its own stays valid for a standalone fleet and targets the current URL.
+- The fleet root is `~/.chatroom/fleets/<urlHash>`, where `<urlHash>` is the
+  first 8 hex characters of SHA-256 of the Convex URL. Two URLs produce two
+  roots, two fleet ids and two sockets on one host.
+- The main daemon passes its resolved URL to the fleet child. The child never
+  reads a shell URL that differs from its owner.
+- A live fleet child with the same CLI version is adopted. A child with a
+  different recorded version is stopped and replaced.
+- A 30-second supervisor restarts a child that exits. It doubles the interval
+  after a failure and returns to 30 seconds after a success.
+- A failed readiness check logs one warning and does not stop the main daemon.
+- `daemon stop` stops every scoped ephemeral machine, rewrites every record as
   `stopped`, removes the socket and removes the PID file. It prints the number
-  of machines it stopped.
-- `daemon status` prints the state, the PID, the channel path, the state
-  directory and the machine count.
+  of machines it stopped. `chatroom machine daemon stop` also stops the fleet
+  daemon for its URL.
+- `daemon status` prints the backend URL, the PID, the channel path, the scoped
+  state directory and the machine count.
 - `daemon status` exits 1 only when the daemon is absent and
   `--require-running` is set.
-- The fleet keeps one daemon per host. The state lives in
-  `~/.chatroom/fleet`. It does not share the machine daemon's PID file or state
-  directory.
+- Docker operations carry the scoped fleet id. A stop for URL A never touches a
+  container that belongs to URL B.
+- The first scoped start retires the legacy `~/.chatroom/fleet` root once. It
+  stops the legacy daemon, stops its running containers and renames the root to
+  `~/.chatroom/fleet-retired-<timestamp>`.
 - The daemon also queues backend deletes. It never writes ephemeral identity or
   state; the in-container daemon owns that row.
 
@@ -185,7 +197,7 @@ token` in a shell-free child process. The read has a five-second deadline.
 ## Lifecycle and state
 
 The daemon writes one record per ephemeral machine to
-`~/.chatroom/fleet/state.json`, under the `machines` field of a version 2 file.
+`~/.chatroom/fleets/<urlHash>/state.json`, under the `machines` field of a version 2 file.
 The record carries the runtime id, the image, the creation time, a recorded
 state, the probe credential file name and, when present, the machine credential
 and GitHub token file names.
@@ -265,7 +277,7 @@ and no backend call can revoke it.
   `gh` printed no token, `gh` printed an unexpected value, or the read failed.
   The reason never contains a token value.
 - On success the token file is
-  `~/.chatroom/fleet/credentials/<token-id>.github-token` with mode `0600`, in a
+  `~/.chatroom/fleets/<urlHash>/credentials/<token-id>.github-token` with mode `0600`, in a
   directory with mode `0700`. The fleet mounts it read-only at
   `/run/chatroom/fleet/github-token`.
 - `CHATROOM_GITHUB_TOKEN_FILE` carries the mount path. The environment never
@@ -315,7 +327,7 @@ and no backend call can revoke it.
 
 ### Outbox
 
-- The outbox is `~/.chatroom/fleet/outbox/`, with one JSON file per machine id,
+- The outbox is `~/.chatroom/fleets/<urlHash>/outbox/`, with one JSON file per machine id,
   mode `0600` in a directory with mode `0700`.
 - A file holds one pending delete and its retry state. Slice 2 upsert files are
   not read; the current on-disk version is 2.
@@ -482,7 +494,7 @@ The six steps are a projection of that one order.
 The channel has two legs:
 
 1. The host CLI reaches the fleet daemon over an `AF_UNIX` socket at
-   `~/.chatroom/fleet/fleet.sock`. The socket file mode is `0600`.
+   `~/.chatroom/fleets/<urlHash>/fleet.sock`. The socket file mode is `0600`.
 2. The daemon reaches the machine over the Docker exec stream. The daemon
    starts every interaction.
 
@@ -498,13 +510,13 @@ backend; no process listens for an inbound connection.
 - No command, error or JSON output contains a credential value.
 - The host mints one probe credential per machine. The value is 32 random bytes
   as base64url. The host file is
-  `~/.chatroom/fleet/credentials/<credential-id>.token` with mode `0600`, in a
+  `~/.chatroom/fleets/<urlHash>/credentials/<credential-id>.token` with mode `0600`, in a
   directory with mode `0700`.
 - The host also writes the minted backend token to
-  `~/.chatroom/fleet/credentials/<credential-id>.auth-token` with mode `0600`,
+  `~/.chatroom/fleets/<urlHash>/credentials/<credential-id>.auth-token` with mode `0600`,
   in the same directory.
 - When the host read succeeds, the host also writes the GitHub token to
-  `~/.chatroom/fleet/credentials/<token-id>.github-token` with mode `0600`, in
+  `~/.chatroom/fleets/<urlHash>/credentials/<token-id>.github-token` with mode `0600`, in
   the same directory.
 - Measured: Docker accepts a bind mount whose host source is missing at
   `create` time, then creates a directory at that source on `start`. The
@@ -589,18 +601,21 @@ touches the developer's login or fleet state.
 
 The macOS run passes when all of these hold:
 
-1. One `daemon start` starts one fleet daemon. No command prints a port.
-2. Two parallel `machine create` calls produce two machines. Each create is
+1. One `machine daemon start` starts one main daemon and one fleet daemon for
+   its Convex URL.
+2. Two URLs run two fleets with separate state roots, fleet ids, sockets and
+   presence rows.
+3. Two parallel `machine create` calls produce two machines. Each create is
    confirmed by its own handshake.
-3. `machine list --format=json` parses and contains exactly those two machine
+4. `machine list --format=json` parses and contains exactly those two machine
    ids.
-4. `machine ping` on each id returns a version and a round trip.
-5. `machine delete` on each id leaves an empty fleet. `docker ps -a` filtered by
+5. `machine ping` on each id returns a version and a round trip.
+6. `machine delete` on each id leaves an empty fleet. `docker ps -a` filtered by
    `dev.chatroom.fleet.managed=true` is empty.
-6. After `daemon stop` and `daemon start`, leftover machines appear as
+7. After `daemon stop` and `daemon start`, leftover machines appear as
    `stopped` or `orphaned`, and every one still deletes.
-7. No command output contains a credential value or a port number.
-8. The four legacy breakout Docker containers are unchanged.
+8. No command output contains a credential value or a port number.
+9. The four legacy breakout Docker containers are unchanged.
 
 The Linux run uses the same sequence on rootful Docker Engine. It is a release
 gate. It is unverified in this slice.
@@ -675,13 +690,16 @@ Use these steps when a proof or an experiment leaves machines behind.
    chatroom ephemeral daemon stop
    ```
 
-6. Remove the fleet directory only after every Docker container is gone. This
-   removes the state file, the socket, the log, the outbox and any leftover
-   credentials:
+6. Remove the scoped fleet directory only after every Docker container is gone.
+   This removes the state file, the socket, the log, the outbox and any
+   leftover credentials:
 
    ```bash
-   rm -rf ~/.chatroom/fleet
+   rm -rf ~/.chatroom/fleets/<urlHash>
    ```
+
+   A retired legacy root keeps its files for manual recovery. Delete it by hand
+   when it is no longer needed.
 
 A row whose delete never drained stays visible until the next drain or the
 90-day cleanup. Never remove the fleet directory while an outbox file remains,
@@ -712,7 +730,8 @@ pnpm --filter chatroom-cli proof:ephemeral-start-request
 
 ## Limits of slices 1 to 4
 
-- One fleet per host.
+- One fleet per main daemon, scoped to its Convex URL. Two URLs on one host run
+  two fleets.
 - The in-container daemon is reduced. It runs no agent, workspace, file, git,
   folder, task-inbox, local-web or outbox subsystem.
 - No credential rotation, expiry, manual reissue or management page. A
