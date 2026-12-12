@@ -229,22 +229,32 @@ interface SeedEphemeralMachineArgs {
   lastSeenAt?: number | undefined;
 }
 
+/** Read the seeded machine row and deny a foreign owner, never adopt it. */
+async function requireSeededMachineOwner(
+  ctx: MutationCtx,
+  machineId: string,
+  userId: Id<'users'>
+): Promise<Doc<'chatroom_machines'> | null> {
+  const existing = await ctx.db
+    .query('chatroom_machines')
+    .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
+    .first();
+  if (existing !== null && existing.userId !== userId) {
+    throw new ConvexError({
+      code: 'ACCESS_DENIED',
+      message: 'This machineId belongs to another user',
+    });
+  }
+  return existing;
+}
+
 /** Insert or patch the seeded row. A foreign owner is denied, never adopted. */
 async function upsertSeededEphemeralMachine(
   ctx: MutationCtx,
   input: SeedEphemeralMachineArgs,
   userId: Id<'users'>
 ): Promise<void> {
-  const existing = await ctx.db
-    .query('chatroom_machines')
-    .withIndex('by_machineId', (q) => q.eq('machineId', input.machineId))
-    .first();
-  if (existing && existing.userId !== userId) {
-    throw new ConvexError({
-      code: 'ACCESS_DENIED',
-      message: 'This machineId belongs to another user',
-    });
-  }
+  const existing = await requireSeededMachineOwner(ctx, input.machineId, userId);
 
   const fleet = {
     type: 'ephemeral' as const,
@@ -379,34 +389,23 @@ interface SeedEphemeralChildSpec {
 /** Every machine id this seed invents starts with this prefix. */
 const SEEDED_MACHINE_PREFIX = 'e2e-ephemeral-';
 
+/** The facts one synthetic machine row carries. */
+interface SeededMachineInput {
+  userId: Id<'users'>;
+  machineId: string;
+  hostname: string;
+  registeredAt: number;
+}
+
 /**
  * The ownership row for one synthetic machine. The seed writes the workspace
  * itself, so it must also satisfy the machine-ownership contract that every
  * machine-scoped query enforces. A repeated id reuses the row; a foreign owner
  * is denied, never adopted.
  */
-async function registerSeededMachine(
-  ctx: MutationCtx,
-  input: {
-    userId: Id<'users'>;
-    machineId: string;
-    hostname: string;
-    registeredAt: number;
-  }
-): Promise<void> {
-  const existing = await ctx.db
-    .query('chatroom_machines')
-    .withIndex('by_machineId', (q) => q.eq('machineId', input.machineId))
-    .first();
-  if (existing) {
-    if (existing.userId !== input.userId) {
-      throw new ConvexError({
-        code: 'ACCESS_DENIED',
-        message: 'This machineId belongs to another user',
-      });
-    }
-    return;
-  }
+async function registerSeededMachine(ctx: MutationCtx, input: SeededMachineInput): Promise<void> {
+  const existing = await requireSeededMachineOwner(ctx, input.machineId, input.userId);
+  if (existing !== null) return;
   await ctx.db.insert('chatroom_machines', {
     machineId: input.machineId,
     userId: input.userId,
