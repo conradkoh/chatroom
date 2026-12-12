@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { TAG_DOWNSTREAM } from '../../support/tags';
+import { TAG_DOWNSTREAM, mainFlowTag } from '../../support/tags';
 
 const WIDTHS = [360, 1280] as const;
 
@@ -29,89 +29,98 @@ test.describe('User reply sections', { tag: [TAG_DOWNSTREAM] }, () => {
   });
 
   for (const width of WIDTHS) {
-    test(`renders the outcome first, then Decisions and Risks at ${width}px`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      const fixture = page.getByTestId('user-reply');
-      const view = fixture.getByTestId('user-reply-view');
+    // The 1280px case runs in the pull-request `@main` gate; the 360px case runs nightly.
+    const widthTags = mainFlowTag(width === 1280);
 
-      await expect(view).toHaveCount(1);
-      await expect(fixture.getByTestId('user-reply-decisions')).toBeVisible();
-      await expect(fixture.getByTestId('user-reply-risks')).toBeVisible();
+    test(
+      `renders the outcome first, then Decisions and Risks at ${width}px`,
+      { tag: widthTags },
+      async ({ page }) => {
+        await page.setViewportSize({ width, height: 800 });
+        const fixture = page.getByTestId('user-reply');
+        const view = fixture.getByTestId('user-reply-view');
 
-      const order = await view.evaluate((root) => {
-        const outcome = root.querySelector('[data-testid="user-reply-outcome"]');
-        const decisions = root.querySelector('[data-testid="user-reply-decisions"]');
-        const risks = root.querySelector('[data-testid="user-reply-risks"]');
-        if (!outcome || !decisions || !risks) return 'missing';
-        return [outcome, decisions, risks]
-          .sort((left, right) =>
-            left.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
-          )
-          .map((node) => node.getAttribute('data-testid'))
-          .join(',');
-      });
-      expect(order).toBe('user-reply-outcome,user-reply-decisions,user-reply-risks');
+        await expect(view).toHaveCount(1);
+        await expect(fixture.getByTestId('user-reply-decisions')).toBeVisible();
+        await expect(fixture.getByTestId('user-reply-risks')).toBeVisible();
 
-      const firstChild = await view.evaluate((root) =>
-        root.firstElementChild?.getAttribute('data-testid')
-      );
-      expect(firstChild).toBe('user-reply-outcome');
+        const order = await view.evaluate((root) => {
+          const outcome = root.querySelector('[data-testid="user-reply-outcome"]');
+          const decisions = root.querySelector('[data-testid="user-reply-decisions"]');
+          const risks = root.querySelector('[data-testid="user-reply-risks"]');
+          if (!outcome || !decisions || !risks) return 'missing';
+          return [outcome, decisions, risks]
+            .sort((left, right) =>
+              left.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
+            )
+            .map((node) => node.getAttribute('data-testid'))
+            .join(',');
+        });
+        expect(order).toBe('user-reply-outcome,user-reply-decisions,user-reply-risks');
 
-      const severities = await fixture
-        .getByTestId('user-reply-risks')
-        .locator('[data-severity]')
-        .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-severity')));
-      expect(severities[0]).toBe('high');
-      expect(severities.at(-1)).toBe('medium');
+        const firstChild = await view.evaluate((root) =>
+          root.firstElementChild?.getAttribute('data-testid')
+        );
+        expect(firstChild).toBe('user-reply-outcome');
 
-      const decisionsColor = await readHeadingColor(page, 'user-reply', 'Decisions');
-      const risksColor = await readHeadingColor(page, 'user-reply', 'Risks');
-      expect(decisionsColor).not.toBe(risksColor);
+        const severities = await fixture
+          .getByTestId('user-reply-risks')
+          .locator('[data-severity]')
+          .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-severity')));
+        expect(severities[0]).toBe('high');
+        expect(severities.at(-1)).toBe('medium');
 
-      await page.getByTestId('theme-dark-toggle').click();
-      await expect(page.locator('html')).toHaveClass(/dark/);
+        const decisionsColor = await readHeadingColor(page, 'user-reply', 'Decisions');
+        const risksColor = await readHeadingColor(page, 'user-reply', 'Risks');
+        expect(decisionsColor).not.toBe(risksColor);
 
-      const darkDecisionsColor = await readHeadingColor(page, 'user-reply', 'Decisions');
-      const darkRisksColor = await readHeadingColor(page, 'user-reply', 'Risks');
-      expect(darkDecisionsColor).not.toBe(decisionsColor);
-      expect(darkRisksColor).not.toBe(risksColor);
-      expect(darkDecisionsColor).not.toBe(darkRisksColor);
-    });
+        await page.getByTestId('theme-dark-toggle').click();
+        await expect(page.locator('html')).toHaveClass(/dark/);
 
-    test(`omits empty sections and keeps everything inside the row at ${width}px`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 800 });
-
-      const risksOnly = page.getByTestId('user-reply-risks-only');
-      await expect(risksOnly.getByTestId('user-reply-risks')).toBeVisible();
-      await expect(risksOnly.getByTestId('user-reply-decisions')).toHaveCount(0);
-
-      const outcomeOnly = page.getByTestId('user-reply-outcome-only');
-      await expect(outcomeOnly.getByTestId('user-reply-outcome')).toContainText(
-        'Decisions and risks'
-      );
-      await expect(outcomeOnly.getByTestId('user-reply-decisions')).toHaveCount(0);
-      await expect(outcomeOnly.getByTestId('user-reply-risks')).toHaveCount(0);
-
-      const widths = await Promise.all(
-        ['user-reply', 'user-reply-risks-only', 'user-reply-outcome-only'].map((fixtureId) =>
-          page
-            .getByTestId(fixtureId)
-            .getByTestId('user-reply-view')
-            .evaluate((view) => ({
-              scrollWidth: view.scrollWidth,
-              clientWidth: view.clientWidth,
-            }))
-        )
-      );
-      for (const box of widths) {
-        expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth);
+        const darkDecisionsColor = await readHeadingColor(page, 'user-reply', 'Decisions');
+        const darkRisksColor = await readHeadingColor(page, 'user-reply', 'Risks');
+        expect(darkDecisionsColor).not.toBe(decisionsColor);
+        expect(darkRisksColor).not.toBe(risksColor);
+        expect(darkDecisionsColor).not.toBe(darkRisksColor);
       }
+    );
 
-      const citations = page.getByTestId('user-reply').getByTestId('user-reply-citations');
-      await expect(citations).toContainText(/^Full report: /);
-    });
+    test(
+      `omits empty sections and keeps everything inside the row at ${width}px`,
+      { tag: widthTags },
+      async ({ page }) => {
+        await page.setViewportSize({ width, height: 800 });
+
+        const risksOnly = page.getByTestId('user-reply-risks-only');
+        await expect(risksOnly.getByTestId('user-reply-risks')).toBeVisible();
+        await expect(risksOnly.getByTestId('user-reply-decisions')).toHaveCount(0);
+
+        const outcomeOnly = page.getByTestId('user-reply-outcome-only');
+        await expect(outcomeOnly.getByTestId('user-reply-outcome')).toContainText(
+          'Decisions and risks'
+        );
+        await expect(outcomeOnly.getByTestId('user-reply-decisions')).toHaveCount(0);
+        await expect(outcomeOnly.getByTestId('user-reply-risks')).toHaveCount(0);
+
+        const widths = await Promise.all(
+          ['user-reply', 'user-reply-risks-only', 'user-reply-outcome-only'].map((fixtureId) =>
+            page
+              .getByTestId(fixtureId)
+              .getByTestId('user-reply-view')
+              .evaluate((view) => ({
+                scrollWidth: view.scrollWidth,
+                clientWidth: view.clientWidth,
+              }))
+          )
+        );
+        for (const box of widths) {
+          expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth);
+        }
+
+        const citations = page.getByTestId('user-reply').getByTestId('user-reply-citations');
+        await expect(citations).toContainText(/^Full report: /);
+      }
+    );
   }
 
   test('keeps the first outcome line and the citation footer inside the row at 360px', async ({
