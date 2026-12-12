@@ -181,4 +181,38 @@ describe('EphemeralChildRow', () => {
     expect(mockDeleteChild).toHaveBeenCalledTimes(1);
     expect(mockDeleteChild).toHaveBeenCalledWith({ chatroomId: 'child-1' });
   });
+
+  it('defaults to the nested density', () => {
+    renderRow({ phase: 'ready' });
+
+    expect(screen.getByTestId('ephemeral-child-row')).toHaveAttribute('data-density', 'nested');
+  });
+
+  it('renders the panel density with a 56px row and 44px actions', () => {
+    render(
+      <EphemeralChildRow child={child({ phase: 'ready' })} onOpen={vi.fn()} density="panel" />
+    );
+
+    const row = screen.getByTestId('ephemeral-child-row');
+    expect(row).toHaveAttribute('data-density', 'panel');
+    expect(row.firstElementChild).toHaveClass('min-h-14');
+    expect(screen.getByRole('button', { name: 'Delete ephemeral chatroom' })).toHaveClass(
+      'h-11',
+      'w-11'
+    );
+  });
+
+  it('keeps the same confirm and mutation behaviour in the panel density', () => {
+    render(
+      <EphemeralChildRow child={child({ phase: 'ready' })} onOpen={vi.fn()} density="panel" />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete ephemeral chatroom' }));
+    expect(screen.getByText('Delete ephemeral chatroom?')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete chatroom' }));
+
+    expect(mockDeleteChild).toHaveBeenCalledTimes(1);
+    expect(mockDeleteChild).toHaveBeenCalledWith({ chatroomId: 'child-1' });
+  });
 });

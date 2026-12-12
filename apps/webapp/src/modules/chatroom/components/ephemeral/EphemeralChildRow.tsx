@@ -27,9 +27,33 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 
-const ROW = 'group/child pl-3 pr-3 py-1.5 flex items-center gap-2 border-b border-chatroom-border';
-const ICON_BUTTON =
-  'flex h-5 w-5 shrink-0 items-center justify-center text-chatroom-text-muted transition-colors hover:bg-chatroom-bg-hover hover:text-chatroom-text-primary';
+/**
+ * Class-only density map. Behaviour is identical in both densities, so no phase
+ * rule can drift between the sidebar row and the mobile sheet row.
+ */
+const DENSITY = {
+  nested: {
+    row: 'group/child pl-3 pr-3 py-1.5 flex items-center gap-2 border-b border-chatroom-border',
+    name: 'min-w-0 flex-1 truncate text-[11px] font-bold uppercase tracking-wide text-chatroom-text-primary',
+    state: 'flex-shrink-0 text-[9px] font-bold uppercase tracking-wide',
+    action:
+      'flex h-5 w-5 shrink-0 items-center justify-center text-chatroom-text-muted transition-colors hover:bg-chatroom-bg-hover hover:text-chatroom-text-primary',
+    failure:
+      'pl-3 pr-3 pb-1.5 text-[9px] uppercase tracking-wide text-chatroom-text-muted truncate',
+    icon: 12,
+  },
+  panel: {
+    row: 'group/child flex min-h-14 items-center gap-3 border-b border-chatroom-border px-4 py-2',
+    name: 'min-w-0 flex-1 truncate text-[13px] font-bold text-chatroom-text-primary',
+    state: 'shrink-0 text-[10px] font-bold uppercase tracking-wide',
+    action:
+      'flex h-11 w-11 shrink-0 items-center justify-center text-chatroom-text-muted transition-colors hover:bg-chatroom-bg-hover hover:text-chatroom-text-primary',
+    failure: 'px-4 pb-2 text-[11px] leading-snug text-chatroom-text-muted line-clamp-2',
+    icon: 16,
+  },
+} as const;
+
+export type EphemeralChildRowDensity = 'nested' | 'panel';
 
 const INDICATOR = {
   preparing: 'bg-chatroom-status-info animate-chatroom-status-pulse',
@@ -62,12 +86,16 @@ export function EphemeralChildRow({
   child,
   onOpen,
   onDeleteSettled,
+  density = 'nested',
 }: {
   child: EphemeralChild;
   onOpen: () => void;
   /** Called after a confirmed delete settles, so focus can return to the parent row. */
   onDeleteSettled?: () => void;
+  /** `nested` is the sidebar row. `panel` is the mobile sheet row: 56px tall, 44px actions. */
+  density?: EphemeralChildRowDensity;
 }) {
+  const styles = DENSITY[density];
   const [confirmOpen, setConfirmOpen] = useState(false);
   const retrySetup = useSessionMutation(api.chatrooms.retryEphemeralChatroom);
   const deleteChild = useSessionMutation(api.chatrooms.deleteEphemeralChatroom);
@@ -116,8 +144,9 @@ export function EphemeralChildRow({
         data-testid="ephemeral-child-row"
         data-chatroom-id={child.chatroomId}
         data-phase={child.phase}
+        data-density={density}
       >
-        <div className={`${ROW} ${navigable ? 'hover:bg-chatroom-bg-hover' : ''}`}>
+        <div className={`${styles.row} ${navigable ? 'hover:bg-chatroom-bg-hover' : ''}`}>
           <span aria-hidden className={`w-1.5 h-1.5 flex-shrink-0 ${INDICATOR[child.phase]}`} />
           {/* The activatable region ends before the actions, so delete can never navigate. */}
           <div
@@ -128,12 +157,10 @@ export function EphemeralChildRow({
             onKeyDown={navigable ? createChatroomSelectKeyDown(onOpen) : undefined}
             className={`flex min-w-0 flex-1 items-center gap-2 ${navigable ? 'cursor-pointer' : ''}`}
           >
-            <span className="min-w-0 flex-1 truncate text-[11px] font-bold uppercase tracking-wide text-chatroom-text-primary">
-              {name}
-            </span>
+            <span className={styles.name}>{name}</span>
             <span
               data-testid="ephemeral-child-state"
-              className={`flex-shrink-0 text-[9px] font-bold uppercase tracking-wide ${STATE_WORD[child.phase]}`}
+              className={`${styles.state} ${STATE_WORD[child.phase]}`}
             >
               {EPHEMERAL_STATE_LABELS[child.phase]}
             </span>
@@ -146,9 +173,9 @@ export function EphemeralChildRow({
                   title={failed ? CHILD_ACTIONS.retrySetup : CHILD_ACTIONS.retryDelete}
                   aria-label={failed ? CHILD_ACTIONS.retrySetup : CHILD_ACTIONS.retryDelete}
                   onClick={handleRetry}
-                  className={ICON_BUTTON}
+                  className={styles.action}
                 >
-                  <RotateCcw size={12} />
+                  <RotateCcw size={styles.icon} />
                 </button>
               )}
               <button
@@ -156,18 +183,15 @@ export function EphemeralChildRow({
                 title={CHILD_ACTIONS.delete}
                 aria-label={CHILD_ACTIONS.delete}
                 onClick={() => setConfirmOpen(true)}
-                className={`${ICON_BUTTON} hover:text-chatroom-status-error`}
+                className={`${styles.action} hover:text-chatroom-status-error`}
               >
-                <Trash2 size={12} />
+                <Trash2 size={styles.icon} />
               </button>
             </span>
           )}
         </div>
         {failureLine && (
-          <p
-            data-testid="ephemeral-child-failure"
-            className="pl-3 pr-3 pb-1.5 text-[9px] uppercase tracking-wide text-chatroom-text-muted truncate"
-          >
+          <p data-testid="ephemeral-child-failure" className={styles.failure}>
             {failureLine}
           </p>
         )}
