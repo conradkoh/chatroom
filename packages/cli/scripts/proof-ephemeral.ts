@@ -256,7 +256,11 @@ function checkOutputs(): void {
     assert(secret.length > 0, 'a credential value is empty');
     assert(!output.includes(secret), 'a command output contains a credential value');
   }
-  assert(!NETWORK_PORT.test(output), 'a command output contains a network port');
+  // `daemon status` names the configured backend. That URL can carry a port
+  // for a local deployment, but it is not a fleet listener. Mask the known
+  // backend URL before the network-port rule.
+  const withoutBackend = output.split(fleetConvexUrl).join('<backend>');
+  assert(!NETWORK_PORT.test(withoutBackend), 'a command output contains a network port');
 }
 
 /** Resolve the local development deployment from the repo config or `CONVEX_URL`. */

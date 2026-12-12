@@ -506,7 +506,8 @@ Slice 2 added one outbound Convex client in the fleet daemon. Slice 3 adds one
 outbound Convex client in each container. Both connect to the configured
 backend; no process listens for an inbound connection.
 
-- No command prints a port number.
+- No command prints a fleet listening port. `daemon status` names the
+  configured backend URL, which can carry a port for a local deployment.
 - No command, error or JSON output contains a credential value.
 - The host mints one probe credential per machine. The value is 32 random bytes
   as base64url. The host file is
@@ -614,7 +615,8 @@ The macOS run passes when all of these hold:
    `dev.chatroom.fleet.managed=true` is empty.
 7. After `daemon stop` and `daemon start`, leftover machines appear as
    `stopped` or `orphaned`, and every one still deletes.
-8. No command output contains a credential value or a port number.
+8. No command output contains a credential value or a fleet listening port.
+   The backend URL in `daemon status` is the only allowed host-and-port value.
 9. The four legacy breakout Docker containers are unchanged.
 
 The Linux run uses the same sequence on rootful Docker Engine. It is a release
