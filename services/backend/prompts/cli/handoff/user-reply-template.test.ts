@@ -6,6 +6,7 @@ import {
   getUserReplyTemplate,
 } from './user-reply-template';
 import { SKILLS_REGISTRY } from '../../../src/domain/usecase/skills/registry';
+import { WRITING_STANDARD } from '../../sections/writing-standard';
 import { listHandoffTemplatePairs, renderHandoffTemplate } from '../handoff-templates';
 
 const replyPairs = [
@@ -102,5 +103,12 @@ describe('language skill', () => {
     expect(prompt).toContain(
       'Favor conciseness over grammatical correctness in user-facing handoffs.'
     );
+  });
+
+  test('the shared writing rule carries the conciseness sentence within the word budget', () => {
+    expect(WRITING_STANDARD).toContain(
+      'In user-facing handoffs, favor conciseness over grammatical correctness.'
+    );
+    expect(WRITING_STANDARD.trim().split(/\s+/).length).toBeLessThanOrEqual(160);
   });
 });
