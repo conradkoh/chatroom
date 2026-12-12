@@ -86,7 +86,10 @@ export async function fleetDaemonRun(): Promise<void> {
     getClient: getConvexClient,
   });
   const createDeps: CreateDeps = { ...deps, credentialClient, registrationProbe };
-  const fleetId = await ensureFleetId(deps.homeDir);
+  const fleetId = await ensureFleetId(deps.homeDir, deps.convexUrl);
+  // Docker operations are filtered by this value, so this daemon can never
+  // stop a container that belongs to another backend's fleet.
+  deps.fleetId = fleetId;
   const machineConfig = await loadMachineConfig().catch(() => null);
   const deleteRequestClient = createConvexDeleteRequestClient({
     getSessionId,
@@ -138,7 +141,7 @@ export async function fleetDaemonRun(): Promise<void> {
     }
     await sync.stop();
     await server.close();
-    await rm(pidPath(), { force: true });
+    await rm(pidPath(deps.homeDir, deps.convexUrl), { force: true });
   };
 
   process.on('SIGINT', () => {
@@ -152,5 +155,5 @@ export async function fleetDaemonRun(): Promise<void> {
   await poller.stop();
   // A `daemon stop` request reaches here: flush the stopped state before exit.
   await sync.stop();
-  await rm(pidPath(), { force: true });
+  await rm(pidPath(deps.homeDir, deps.convexUrl), { force: true });
 }

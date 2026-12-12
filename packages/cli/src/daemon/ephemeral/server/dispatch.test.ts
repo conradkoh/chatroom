@@ -10,14 +10,17 @@ import { fleetDir, socketPath } from '../paths.js';
 import { parseFleetResult } from '../protocol.js';
 import { dispatch } from './dispatch.js';
 import type { DaemonDeps } from '../deps.js';
-import { FakeContainerRuntime } from '../runtime/fake-container-runtime.js';
-import { readFleetState } from '../state/state-store.js';
+import { FakeContainerRuntime, fakeFleetLabels } from '../runtime/fake-container-runtime.js';
+import { updateFleetState, readFleetState } from '../state/state-store.js';
+
+const LOCAL = 'http://127.0.0.1:3210';
+const FLEET_ID = 'fleet-1';
 
 function deps(runtime: FakeContainerRuntime, home: string, overrides: Partial<DaemonDeps> = {}) {
   return {
     runtime,
     homeDir: home,
-    convexUrl: 'http://127.0.0.1:3210',
+    convexUrl: LOCAL,
     credentialClient: {
       mint: async () => ({ credential: 'crm_dispatch-token' }),
       revoke: async () => undefined,
@@ -31,12 +34,27 @@ function deps(runtime: FakeContainerRuntime, home: string, overrides: Partial<Da
 
 describe('fleet dispatch', () => {
   let home: string;
+  const originalConvexUrl = process.env.CHATROOM_CONVEX_URL;
 
   beforeEach(async () => {
     home = await mkdtemp(join(tmpdir(), 'fleet-dispatch-'));
+    process.env.CHATROOM_CONVEX_URL = LOCAL;
+    await updateFleetState(
+      (state) => {
+        state.fleetId = FLEET_ID;
+        return state;
+      },
+      home,
+      LOCAL
+    );
   });
 
   afterEach(async () => {
+    if (originalConvexUrl === undefined) {
+      delete process.env.CHATROOM_CONVEX_URL;
+    } else {
+      process.env.CHATROOM_CONVEX_URL = originalConvexUrl;
+    }
     await rm(home, { recursive: true, force: true });
   });
 
@@ -103,7 +121,7 @@ describe('fleet dispatch', () => {
       image: fleetImageRef(getVersion()),
       createdAt: '2026-01-01T00:00:00.000Z',
       status: 'running',
-      labels: { 'dev.chatroom.fleet.managed': 'true', 'dev.chatroom.fleet.id': 'fleet-1' },
+      labels: fakeFleetLabels(FLEET_ID),
     });
     const requestShutdown = vi.fn();
 

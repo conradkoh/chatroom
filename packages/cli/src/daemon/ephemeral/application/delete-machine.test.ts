@@ -7,11 +7,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { prepareCredentialPath, prepareGitHubTokenPath } from '../credentials/credential-store.js';
 import { credentialPath, githubTokenPath, workspaceDirForChatroom } from '../paths.js';
 import { deleteMachine } from './delete-machine.js';
-import { FakeContainerRuntime } from '../runtime/fake-container-runtime.js';
+import { FakeContainerRuntime, fakeFleetLabels } from '../runtime/fake-container-runtime.js';
 import { readFleetState, updateFleetState } from '../state/state-store.js';
 
 const IMAGE = 'chatroom-ephemeral:1.0.0';
-const FLEET_LABELS = { 'dev.chatroom.fleet.managed': 'true', 'dev.chatroom.fleet.id': 'fleet-1' };
+const FLEET_ID = 'fleet-1';
 
 function dockerContainer(id: string, labels: Record<string, string>, credentialHostPath?: string) {
   return {
@@ -44,6 +44,10 @@ describe('deleteMachine', () => {
 
   beforeEach(async () => {
     home = await mkdtemp(join(tmpdir(), 'fleet-delete-'));
+    await updateFleetState((state) => {
+      state.fleetId = FLEET_ID;
+      return state;
+    }, home);
   });
 
   afterEach(async () => {
@@ -54,7 +58,7 @@ describe('deleteMachine', () => {
     await prepareCredentialPath('cred-a', home);
     await seedRecord(home, 'a', 'cred-a');
     const runtime = new FakeContainerRuntime();
-    runtime.seed(dockerContainer('a', FLEET_LABELS));
+    runtime.seed(dockerContainer('a', fakeFleetLabels(FLEET_ID)));
 
     const view = await deleteMachine({ runtime, homeDir: home }, { machineId: 'a' });
 
@@ -84,7 +88,7 @@ describe('deleteMachine', () => {
     await mkdir(workspaceDir, { recursive: true });
     await writeFile(`${workspaceDir}/file.txt`, 'copied\n');
     const runtime = new FakeContainerRuntime();
-    runtime.seed(dockerContainer('a', FLEET_LABELS));
+    runtime.seed(dockerContainer('a', fakeFleetLabels(FLEET_ID)));
 
     await deleteMachine({ runtime, homeDir: home }, { machineId: 'a' });
 
@@ -108,7 +112,7 @@ describe('deleteMachine', () => {
       return state;
     }, home);
     const runtime = new FakeContainerRuntime();
-    runtime.seed(dockerContainer('a', FLEET_LABELS));
+    runtime.seed(dockerContainer('a', fakeFleetLabels(FLEET_ID)));
 
     await deleteMachine({ runtime, homeDir: home }, { machineId: 'a' });
 
@@ -120,7 +124,7 @@ describe('deleteMachine', () => {
     await prepareGitHubTokenPath('orphan-gh', home);
     const runtime = new FakeContainerRuntime();
     runtime.seed({
-      ...dockerContainer('orphan-1', FLEET_LABELS),
+      ...dockerContainer('orphan-1', fakeFleetLabels(FLEET_ID)),
       githubTokenHostPath: hostPath,
     });
 
@@ -149,7 +153,7 @@ describe('deleteMachine', () => {
     await prepareCredentialPath('cred-a', home);
     await seedRecord(home, fullId, 'cred-a');
     const runtime = new FakeContainerRuntime();
-    runtime.seed(dockerContainer(fullId, FLEET_LABELS));
+    runtime.seed(dockerContainer(fullId, fakeFleetLabels(FLEET_ID)));
 
     const view = await deleteMachine({ runtime, homeDir: home }, { machineId: shortId });
 
@@ -164,7 +168,7 @@ describe('deleteMachine', () => {
     await prepareCredentialPath('cred-a', home);
     await seedRecord(home, fullId, 'cred-a');
     const runtime = new FakeContainerRuntime();
-    runtime.seed(dockerContainer(fullId, FLEET_LABELS));
+    runtime.seed(dockerContainer(fullId, fakeFleetLabels(FLEET_ID)));
 
     const view = await deleteMachine({ runtime, homeDir: home }, { machineId: '012345' });
 
@@ -217,7 +221,7 @@ describe('deleteMachine', () => {
     const hostPath = credentialPath('orphan-cred', home);
     await prepareCredentialPath('orphan-cred', home);
     const runtime = new FakeContainerRuntime();
-    runtime.seed(dockerContainer('orphan-1', FLEET_LABELS, hostPath));
+    runtime.seed(dockerContainer('orphan-1', fakeFleetLabels(FLEET_ID), hostPath));
 
     const view = await deleteMachine({ runtime, homeDir: home }, { machineId: 'orphan-1' });
 
@@ -230,7 +234,7 @@ describe('deleteMachine', () => {
     const outside = join(home, 'outside.token');
     await writeFile(outside, 'do-not-delete');
     const runtime = new FakeContainerRuntime();
-    runtime.seed(dockerContainer('orphan-1', FLEET_LABELS, outside));
+    runtime.seed(dockerContainer('orphan-1', fakeFleetLabels(FLEET_ID), outside));
 
     await deleteMachine({ runtime, homeDir: home }, { machineId: 'orphan-1' });
 
@@ -241,7 +245,7 @@ describe('deleteMachine', () => {
     await prepareCredentialPath('cred-a', home);
     await seedRecord(home, '0123456789abcdef', 'cred-a');
     const runtime = new FakeContainerRuntime();
-    runtime.seed(dockerContainer('0123456789abcdef', FLEET_LABELS));
+    runtime.seed(dockerContainer('0123456789abcdef', fakeFleetLabels(FLEET_ID)));
 
     const deletes: string[] = [];
     const view = await deleteMachine(

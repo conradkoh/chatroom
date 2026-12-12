@@ -9,11 +9,11 @@ import { workspaceDirForChatroom } from '../paths.js';
 import type { ClaimedDelete, DeleteRequestClient } from './delete-request-client.js';
 import { executeDeleteRequest } from './execute-delete-request.js';
 import { FleetCauseError } from '../runtime/errors.js';
-import { FakeContainerRuntime } from '../runtime/fake-container-runtime.js';
+import { FakeContainerRuntime, fakeFleetLabels } from '../runtime/fake-container-runtime.js';
 import { updateFleetState } from '../state/state-store.js';
 
 const IMAGE = 'chatroom-ephemeral:1.0.0';
-const FLEET_LABELS = { 'dev.chatroom.fleet.managed': 'true', 'dev.chatroom.fleet.id': 'fleet-1' };
+const FLEET_ID = 'fleet-1';
 const CHATROOM_ID = 'chatroom-1' as ClaimedDelete['chatroomId'];
 
 class RecordingClient implements DeleteRequestClient {
@@ -46,7 +46,7 @@ function container(id: string) {
     image: IMAGE,
     createdAt: '2026-01-01T00:00:00.000Z',
     status: 'running' as const,
-    labels: FLEET_LABELS,
+    labels: fakeFleetLabels(FLEET_ID),
   };
 }
 
@@ -73,6 +73,10 @@ describe('executeDeleteRequest', () => {
 
   beforeEach(async () => {
     home = await mkdtemp(join(tmpdir(), 'delete-request-'));
+    await updateFleetState((state) => {
+      state.fleetId = FLEET_ID;
+      return state;
+    }, home);
     client = new RecordingClient();
     deps = { runtime: new FakeContainerRuntime(), homeDir: home };
     const dir = workspaceDirForChatroom('chatroom-1', home);

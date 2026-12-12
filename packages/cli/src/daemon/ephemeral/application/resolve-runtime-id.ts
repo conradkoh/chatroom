@@ -37,10 +37,10 @@ function ambiguousId(machineId: string): FleetCauseError {
   );
 }
 
-/** Every runtime id, or undefined when Docker cannot answer. */
-async function runtimeIds(deps: BaseDeps): Promise<string[] | undefined> {
+/** Every runtime id in this scope, or undefined when Docker cannot answer. */
+async function runtimeIds(deps: BaseDeps, fleetId: string): Promise<string[] | undefined> {
   try {
-    return (await deps.runtime.listFleetMachines()).map((machine) => machine.id);
+    return (await deps.runtime.listFleetMachines(fleetId)).map((machine) => machine.id);
   } catch {
     return undefined;
   }
@@ -54,7 +54,7 @@ function single(ids: string[], machineId: string): string | null {
 
 /** Return the full runtime id, or null when no fleet machine matches. */
 export async function resolveRuntimeId(deps: BaseDeps, machineId: string): Promise<string | null> {
-  const { state } = await readFleetState(deps.homeDir);
+  const { state } = await readFleetState(deps.homeDir, deps.convexUrl);
   const records = matchingIds(
     Object.values(state.machines).map((record) => record.id),
     machineId
@@ -62,7 +62,7 @@ export async function resolveRuntimeId(deps: BaseDeps, machineId: string): Promi
   // Two records already prove ambiguity. Stop before any Docker call.
   if (records.length > 1) throw ambiguousId(machineId);
 
-  const runtimes = await runtimeIds(deps);
+  const runtimes = await runtimeIds(deps, state.fleetId);
   // Docker may be down. The records still resolve the id.
   if (runtimes === undefined) return records[0] ?? null;
 

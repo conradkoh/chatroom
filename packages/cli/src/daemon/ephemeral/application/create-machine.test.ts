@@ -232,7 +232,8 @@ describe('createMachine', () => {
     const probePath = input?.credential.hostPath ?? '';
     const authPath = input?.authCredential.hostPath ?? '';
     const githubPath = input?.githubToken?.hostPath ?? '';
-    expect(probePath).toContain(join('.chatroom', 'fleet', 'credentials'));
+    expect(probePath).toContain(join('.chatroom', 'fleets'));
+    expect(probePath).toContain(join('credentials'));
     expect((await stat(probePath)).mode & 0o777).toBe(0o600);
     expect((await stat(authPath)).mode & 0o777).toBe(0o600);
     expect((await stat(githubPath)).mode & 0o777).toBe(0o600);

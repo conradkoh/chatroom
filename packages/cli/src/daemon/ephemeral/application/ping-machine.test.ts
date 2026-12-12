@@ -7,10 +7,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { prepareCredentialPath, writePreparedCredential } from '../credentials/credential-store.js';
 import { credentialPath } from '../paths.js';
 import { pingMachine } from './ping-machine.js';
-import { FakeContainerRuntime } from '../runtime/fake-container-runtime.js';
+import { FakeContainerRuntime, fakeFleetLabels } from '../runtime/fake-container-runtime.js';
 import { updateFleetState } from '../state/state-store.js';
 
 const IMAGE = 'chatroom-ephemeral:1.0.0';
+const FLEET_ID = 'fleet-1';
 
 function runtimeMachine(id: string, status: 'running' | 'exited', credentialHostPath?: string) {
   return {
@@ -18,7 +19,7 @@ function runtimeMachine(id: string, status: 'running' | 'exited', credentialHost
     image: IMAGE,
     createdAt: '2026-01-01T00:00:00.000Z',
     status,
-    labels: { 'dev.chatroom.fleet.managed': 'true', 'dev.chatroom.fleet.id': 'fleet-1' },
+    labels: fakeFleetLabels(FLEET_ID),
     ...(credentialHostPath === undefined ? {} : { credentialHostPath }),
   };
 }
@@ -28,6 +29,10 @@ describe('pingMachine', () => {
 
   beforeEach(async () => {
     home = await mkdtemp(join(tmpdir(), 'fleet-ping-'));
+    await updateFleetState((state) => {
+      state.fleetId = FLEET_ID;
+      return state;
+    }, home);
   });
 
   afterEach(async () => {
