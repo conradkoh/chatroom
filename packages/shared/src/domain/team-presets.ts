@@ -173,6 +173,21 @@ export function listTeamPresetIds(): TeamPresetId[] {
   return [...TEAM_PRESET_IDS];
 }
 
+/**
+ * The start-all sequence: the entry point first, then the rest of the permanent
+ * team, then the ephemeral roles. Each group keeps its team order.
+ */
+export function orderTeamRolesForStartAll(
+  structure: Pick<TeamStructure, 'roles' | 'entryPoint'>
+): TeamStructure['roles'] {
+  const entryPoint = normalizeAgentRole(structure.entryPoint);
+  const rank = (role: TeamStructureRole): number => {
+    if (normalizeAgentRole(role.role) === entryPoint) return 0;
+    return role.lifecycle === 'ephemeral' ? 2 : 1;
+  };
+  return [...structure.roles].sort((left, right) => rank(left) - rank(right));
+}
+
 export function getPermanentRolesForPreset(teamId: TeamPresetId): readonly string[] {
   return getPermanentRoleNames(TEAM_PRESETS[teamId].roles);
 }
