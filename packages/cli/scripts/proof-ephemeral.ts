@@ -31,6 +31,7 @@ import { join } from 'node:path';
 import { api } from '@workspace/backend/convex/_generated/api.js';
 import { ConvexHttpClient } from 'convex/browser';
 
+import { fleetImageRef } from '../src/daemon/ephemeral/image.js';
 import {
   credentialsDir as fleetCredentialsDir,
   pidPath,
@@ -82,7 +83,7 @@ function readVersion(): string {
 }
 
 const version = readVersion();
-const image = `chatroom-ephemeral:${version}`;
+const image = fleetImageRef(version);
 
 function record(result: Result): Result {
   allOutput.push(result.stdout, result.stderr);

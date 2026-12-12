@@ -13,6 +13,7 @@ describe('categoryFor', () => {
   it('maps each fixed fleet cause to its category', () => {
     const cases: [FleetCause, EphemeralStartError, EphemeralStartStepId][] = [
       ['image-missing', 'image-unavailable', 'prepare-image'],
+      ['image-pull-failed', 'image-unavailable', 'prepare-image'],
       ['docker-unavailable', 'docker-unavailable', 'create-machine'],
       ['docker-socket-denied', 'docker-unavailable', 'create-machine'],
       ['docker-api-error', 'docker-unavailable', 'create-machine'],

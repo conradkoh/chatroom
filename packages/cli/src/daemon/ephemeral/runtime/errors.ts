@@ -107,3 +107,19 @@ export function mapDockerError(error: unknown, endpoint: DockerEndpoint): FleetC
     'Check that Docker is running and retry.',
   ]);
 }
+
+/**
+ * One image download failure. `detail` names the stage that failed. The message
+ * never carries raw registry text, which can include an auth challenge.
+ */
+export function imagePullFailure(ref: string, detail: string): FleetCauseError {
+  return new FleetCauseError(
+    'image-pull-failed',
+    `The machine image could not be downloaded: ${ref}`,
+    [
+      detail,
+      'Check the host network and access to the image registry, then retry.',
+      'For an offline build, run: pnpm --filter chatroom-cli ephemeral:image',
+    ]
+  );
+}

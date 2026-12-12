@@ -74,14 +74,61 @@ describe('createMachine', () => {
     await rm(home, { recursive: true, force: true });
   });
 
-  it('fails before create when the image is missing', async () => {
+  it('fails with image-pull-failed when the image is absent and the pull fails', async () => {
+    const runtime = new FakeContainerRuntime({
+      imageAvailable: false,
+      pullError: new Error('offline'),
+    });
+    const failure = await captureFailure(
+      createMachine(deps(runtime, { homeDir: home }), { image: IMAGE, type: 'docker' })
+    );
+    expect(failure.cause).toBe('image-pull-failed');
+    expect(failure.hints.join(' ')).toContain('ephemeral:image');
+    expect(runtime.events).toEqual(['pull']);
+  });
+
+  it('pulls the image when it is absent and then creates the machine', async () => {
     const runtime = new FakeContainerRuntime({ imageAvailable: false });
+
+    const view = await createMachine(deps(runtime, { homeDir: home }), {
+      image: IMAGE,
+      type: 'docker',
+    });
+
+    expect(runtime.pulled).toEqual([IMAGE]);
+    expect(runtime.events[0]).toBe('pull');
+    expect(runtime.events).toContain('create');
+    expect(view.state).toBe('running');
+  });
+
+  it('fails with image-missing when the image is still absent after the pull', async () => {
+    const runtime = new FakeContainerRuntime({ imageAvailable: false, pullStoresImage: false });
     const failure = await captureFailure(
       createMachine(deps(runtime, { homeDir: home }), { image: IMAGE, type: 'docker' })
     );
     expect(failure.cause).toBe('image-missing');
-    expect(failure.hints[0]).toContain('ephemeral:image');
-    expect(runtime.events).toEqual([]);
+    expect(failure.hints.join(' ')).toContain('ephemeral:image');
+    expect(runtime.events).toEqual(['pull']);
+  });
+
+  it('keeps the cause that the runtime adapter reports for a failed pull', async () => {
+    const runtime = new FakeContainerRuntime({
+      imageAvailable: false,
+      pullError: new FleetCauseError('docker-socket-denied', 'The Docker socket is not permitted.'),
+    });
+    const failure = await captureFailure(
+      createMachine(deps(runtime, { homeDir: home }), { image: IMAGE, type: 'docker' })
+    );
+    expect(failure.cause).toBe('docker-socket-denied');
+  });
+
+  it('does not pull when the image is local', async () => {
+    const runtime = new FakeContainerRuntime();
+
+    await createMachine(deps(runtime, { homeDir: home }), { image: IMAGE, type: 'docker' });
+
+    expect(runtime.pulled).toEqual([]);
+    expect(runtime.events).not.toContain('pull');
   });
 
   it('fails on an invalid backend URL before it reads the token or writes any file', async () => {

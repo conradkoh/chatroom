@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { DockerEndpoint } from './endpoint.js';
-import { FleetCauseError, mapDockerError } from './errors.js';
+import { FleetCauseError, imagePullFailure, mapDockerError } from './errors.js';
 
 const unixEndpoint: DockerEndpoint = { kind: 'unix', path: '/tmp/docker.sock', source: 'env' };
 const tcpEndpoint: DockerEndpoint = {
@@ -73,5 +73,21 @@ describe('mapDockerError', () => {
   it('keeps a fleet cause unchanged', () => {
     const original = new FleetCauseError('handshake-timeout', 'slow');
     expect(original.hints).toEqual([]);
+  });
+});
+
+describe('imagePullFailure', () => {
+  it('names the reference, the network check and the offline build', () => {
+    const error = imagePullFailure(
+      'ghcr.io/conradkoh/chatroom-ephemeral:1.2.3',
+      'The download took longer than six minutes.'
+    );
+    expect(error.cause).toBe('image-pull-failed');
+    expect(error.message).toContain('ghcr.io/conradkoh/chatroom-ephemeral:1.2.3');
+    expect(error.hints).toEqual([
+      'The download took longer than six minutes.',
+      'Check the host network and access to the image registry, then retry.',
+      'For an offline build, run: pnpm --filter chatroom-cli ephemeral:image',
+    ]);
   });
 });

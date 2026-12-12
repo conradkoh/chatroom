@@ -1,18 +1,22 @@
 // fallow-ignore-file code-duplication
 /**
- * Build the local fleet image.
+ * Build the fleet image locally.
+ *
+ * This is the offline fallback for a host that cannot reach the registry. CI
+ * publishes the same canonical reference from
+ * `.github/workflows/publish-fleet-image.yml`.
  *
  * 1. Pack the CLI tarball with `bun run publish:prepare` (also builds `dist`
  *    when it is missing).
  * 2. Copy the tarball into a minimal build context.
- * 3. Build `chatroom-ephemeral:<version>` for the host architecture.
- *
- * The image is local only. Slice 1 does not publish it to a registry.
+ * 3. Build the canonical reference for the host architecture.
  */
 
 import { execFileSync, execSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+
+import { fleetImageRef } from '../src/daemon/ephemeral/image.js';
 
 const cliRoot = join(import.meta.dir, '..');
 const contextDir = join(cliRoot, '.ephemeral-image');
@@ -45,7 +49,7 @@ function main(): void {
   mkdirSync(contextDir, { recursive: true });
   copyFileSync(tarball, join(contextDir, `chatroom-cli-${version}.tgz`));
 
-  const image = `chatroom-ephemeral:${version}`;
+  const image = fleetImageRef(version);
   console.log(`\nBuilding ${image} for the host architecture...\n`);
   run('docker', ['build', '-f', dockerfile, '-t', image, contextDir], cliRoot);
 
