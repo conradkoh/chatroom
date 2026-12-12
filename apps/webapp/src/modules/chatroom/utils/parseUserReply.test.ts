@@ -101,6 +101,16 @@ describe('parseUserReply', () => {
     expect(parsed.risks.prose).toContain('Full report: x@1');
   });
 
+  it('does not treat a heading inside a fenced block as a section', () => {
+    const parsed = parseUserReply(
+      ['Outcome.', '', '```markdown', '## Decisions', '- [high] example only', '```'].join('\n')
+    );
+
+    expect(parsed.decisions).toEqual({ prose: null, items: [] });
+    expect(parsed.risks).toEqual({ prose: null, items: [] });
+    expect(parsed.outcome).toContain('## Decisions');
+  });
+
   it('keeps a legacy bold heading in the outcome and finds no sections', () => {
     const parsed = parseUserReply(
       ['Shipped the fix.', '', '**Decisions and risks**', '- one line'].join('\n')
