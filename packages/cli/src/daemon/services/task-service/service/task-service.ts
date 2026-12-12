@@ -158,6 +158,9 @@ export interface TaskService extends TaskDeliveryOperations {
    * service decides what that means: apply the read intent (pending/
    * acknowledged → in_progress, idempotent) and mark the open delivery
    * receipt started, so the backend never infers state from raw signals.
+   * Turn progress also proves the agent accepted the task, so the handler
+   * clears a stale transport delivery failure (best-effort, after the receipt
+   * mark). An unconditional clear leaves a `delivery_retrying` warning in place.
    */
   handleAgentTurnProgress(args: {
     chatroomId: string;
@@ -943,6 +946,22 @@ export function createTaskService(deps: TaskServiceCompositionDependencies): Tas
       } catch (error) {
         console.warn(
           `[TaskService] turn-progress receipt mark failed chatroom=${chatroomId} role=${role} task=${taskId}: ${error instanceof Error ? error.message : String(error)}`
+        );
+      }
+
+      // Turn progress proves the agent accepted the task even when an earlier
+      // injection was not confirmed. Clear that stale transport failure,
+      // best-effort. An unconditional clear leaves a delivery_retrying warning
+      // in place, so a real retry warning is not lost.
+      try {
+        await gateway.clearDeliveryFailure({
+          sessionId: deps.sessionId,
+          machineId: deps.machineId,
+          taskId,
+        });
+      } catch (error) {
+        console.warn(
+          `[TaskService] turn-progress delivery-failure clear failed chatroom=${chatroomId} role=${role} task=${taskId}: ${error instanceof Error ? error.message : String(error)}`
         );
       }
     },
