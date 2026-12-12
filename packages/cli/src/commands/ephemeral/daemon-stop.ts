@@ -1,11 +1,12 @@
 /**
- * `chatroom ephemeral daemon stop`.
+ * `chatroom ephemeral daemon stop` and the shared fleet stop core.
  *
- * Ask the daemon to stop every ephemeral machine, rewrite each record as
- * `stopped`, unlink the socket and exit. A daemon that does not answer is
+ * Ask the daemon to stop every scoped ephemeral machine, rewrite each record
+ * as `stopped`, unlink the socket and exit. A daemon that does not answer is
  * signalled, but only after its identity is verified: a stale PID file must
  * never signal an unrelated process. A wedged daemon is escalated to SIGKILL,
- * and the stopped count is reported on every path.
+ * and the stopped count is reported on every path. The core never exits the
+ * process, so the main daemon and the machine daemon stop can call it.
  */
 
 import { rmSync } from 'node:fs';
@@ -19,6 +20,7 @@ import {
 } from '../../daemon/ephemeral/liveness.js';
 import { pidPath, socketPath } from '../../daemon/ephemeral/paths.js';
 import { createDockerodeRuntime } from '../../daemon/ephemeral/runtime/dockerode-runtime.js';
+import { FleetCauseError } from '../../daemon/ephemeral/runtime/errors.js';
 import type { ContainerRuntime } from '../../daemon/ephemeral/runtime/runtime-port.js';
 import { readFleetState } from '../../daemon/ephemeral/state/state-store.js';
 import { formatError } from '../../utils/error-formatting.js';
@@ -27,19 +29,30 @@ const EXIT_TIMEOUT_MS = 15_000;
 const KILL_TIMEOUT_MS = 5_000;
 const EXIT_POLL_MS = 100;
 
-/** Injected ports for the stop command. Each default reaches the real host. */
+/** Injected ports for the stop core. Each default reaches the real host. */
 export interface FleetDaemonStopOptions {
   homeDir?: string;
+  /** Backend URL for this fleet. Defaults to the CLI Convex URL. */
+  convexUrl?: string;
   /** Docker adapter for the local stop after a hard kill. */
   runtime?: ContainerRuntime;
-  /** PID identity check. Defaults to `isFleetDaemonAlive`. */
+  /** PID identity check. Defaults to `isFleetDaemonAlive` for this scope. */
   isAlive?: (homeDir?: string) => boolean;
-  /** Verified signal sender. Defaults to `signalFleetDaemon`. */
+  /** Verified signal sender. Defaults to `signalFleetDaemon` for this scope. */
   signal?: (signal: NodeJS.Signals) => void;
   /** Resolves true when the daemon has exited within the timeout. */
   waitForExit?: (ms: number) => Promise<boolean>;
   /** Ask the channel to shut down. Resolves null when the channel is silent. */
   shutdown?: () => Promise<number | null>;
+  /** Graceful exit budget before SIGKILL. */
+  exitTimeoutMs?: number;
+  /** SIGKILL budget before the stop reports a failure. */
+  killTimeoutMs?: number;
+}
+
+export interface StopFleetResult {
+  wasRunning: boolean;
+  stopped: number;
 }
 
 /**
@@ -61,46 +74,69 @@ export function deriveStoppedCount(
   return Math.max(0, stoppedAfter - stoppedBefore);
 }
 
-async function waitForDaemonExit(ms: number): Promise<boolean> {
+async function waitForDaemonExit(
+  ms: number,
+  homeDir?: string,
+  convexUrl?: string
+): Promise<boolean> {
   const deadline = Date.now() + ms;
   while (Date.now() < deadline) {
-    if (!isFleetDaemonAlive()) return true;
+    if (!isFleetDaemonAlive(homeDir, convexUrl)) return true;
     await new Promise((resolve) => setTimeout(resolve, EXIT_POLL_MS));
   }
-  return !isFleetDaemonAlive();
+  return !isFleetDaemonAlive(homeDir, convexUrl);
 }
 
-async function recordedStoppedCount(homeDir?: string): Promise<number> {
-  const { state } = await readFleetState(homeDir);
+async function recordedStoppedCount(homeDir?: string, convexUrl?: string): Promise<number> {
+  const { state } = await readFleetState(homeDir, convexUrl);
   return Object.values(state.machines).filter((record) => record.recordedState === 'stopped')
     .length;
 }
 
-async function shutdownThroughChannel(homeDir?: string): Promise<number | null> {
+async function shutdownThroughChannel(
+  homeDir?: string,
+  convexUrl?: string
+): Promise<number | null> {
   try {
-    const client = await connectFleet({ requireRunning: true, timeoutMs: 2000, homeDir });
+    const client = await connectFleet({
+      requireRunning: true,
+      timeoutMs: 2000,
+      homeDir,
+      convexUrl,
+    });
     return (await client.shutdown()).stopped;
   } catch {
     return null;
   }
 }
 
-/** Stop machines from the host after a hard kill, so R1 still holds. */
-async function stopContainersLocally(runtime: ContainerRuntime): Promise<number> {
+/** Stop this scope's machines from the host after a hard kill. */
+async function stopContainersLocally(
+  runtime: ContainerRuntime,
+  homeDir?: string,
+  convexUrl?: string
+): Promise<number> {
   const warn = (message: string): void => {
     console.error(`⚠️  ${message}`);
   };
   try {
-    return await stopAllAndMarkStopped({ runtime, warn });
+    const { state } = await readFleetState(homeDir, convexUrl);
+    return await stopAllAndMarkStopped({
+      runtime,
+      ...(homeDir === undefined ? {} : { homeDir }),
+      ...(convexUrl === undefined ? {} : { convexUrl }),
+      fleetId: state.fleetId,
+      warn,
+    });
   } catch (error) {
     console.error(`⚠️  Could not stop every ephemeral machine: ${(error as Error).message}`);
     return 0;
   }
 }
 
-function cleanupFiles(homeDir?: string): void {
-  rmSync(pidPath(homeDir), { force: true });
-  rmSync(socketPath(homeDir), { force: true });
+function cleanupFiles(homeDir?: string, convexUrl?: string): void {
+  rmSync(pidPath(homeDir, convexUrl), { force: true });
+  rmSync(socketPath(homeDir, convexUrl), { force: true });
 }
 
 interface StopPorts {
@@ -110,18 +146,18 @@ interface StopPorts {
   shutdown: () => Promise<number | null>;
 }
 
+// fallow-ignore-next-line complexity
 function resolvePorts(options: FleetDaemonStopOptions): StopPorts {
-  const {
-    isAlive = isFleetDaemonAlive,
-    signal = signalFleetDaemon,
-    waitForExit = waitForDaemonExit,
-    shutdown,
-  } = options;
+  const { homeDir, convexUrl } = options;
   return {
-    isAlive,
-    signal,
-    waitForExit,
-    shutdown: shutdown ?? (() => shutdownThroughChannel(options.homeDir)),
+    isAlive: options.isAlive ?? ((home?: string) => isFleetDaemonAlive(home ?? homeDir, convexUrl)),
+    signal:
+      options.signal ??
+      ((signal: NodeJS.Signals) => {
+        signalFleetDaemon(signal, homeDir, convexUrl);
+      }),
+    waitForExit: options.waitForExit ?? ((ms: number) => waitForDaemonExit(ms, homeDir, convexUrl)),
+    shutdown: options.shutdown ?? (() => shutdownThroughChannel(homeDir, convexUrl)),
   };
 }
 
@@ -130,55 +166,92 @@ async function countAfterShutdown(
   channelStopped: number | null,
   escalatedToKill: boolean,
   runtime: ContainerRuntime | undefined,
-  homeDir: string | undefined
+  homeDir: string | undefined,
+  convexUrl: string | undefined
 ): Promise<number> {
   if (channelStopped !== null) return channelStopped;
-  if (escalatedToKill) return stopContainersLocally(runtime ?? createDockerodeRuntime());
-  return recordedStoppedCount(homeDir);
+  if (escalatedToKill) {
+    return stopContainersLocally(runtime ?? createDockerodeRuntime(), homeDir, convexUrl);
+  }
+  return recordedStoppedCount(homeDir, convexUrl);
 }
 
 /** Wait for the daemon, escalate once, and report whether SIGKILL was needed. */
 async function waitForShutdown(
   signal: (signal: NodeJS.Signals) => void,
   waitForExit: (ms: number) => Promise<boolean>,
-  pid: () => number | null
+  pid: () => number | null,
+  exitTimeoutMs: number,
+  killTimeoutMs: number
 ): Promise<boolean> {
-  if (await waitForExit(EXIT_TIMEOUT_MS)) return false;
+  if (await waitForExit(exitTimeoutMs)) return false;
   // A wedged daemon can keep an idle connection open. Escalate once.
   signal('SIGKILL');
-  if (await waitForExit(KILL_TIMEOUT_MS)) return true;
-  formatError('The fleet daemon did not stop.', [
+  if (await waitForExit(killTimeoutMs)) return true;
+  throw new FleetCauseError('daemon-not-running', 'The fleet daemon did not stop.', [
     `Send SIGKILL to PID ${pid()} and retry.`,
     'Run: chatroom ephemeral daemon status',
   ]);
-  process.exit(1);
 }
 
-/** Stop the fleet daemon and report how many ephemeral machines it stopped. */
-export async function fleetDaemonStop(options: FleetDaemonStopOptions = {}): Promise<void> {
-  const { homeDir } = options;
+/** Stop the fleet daemon for one scope and report how many machines it stopped. */
+export async function stopFleetDaemon(
+  options: FleetDaemonStopOptions = {}
+): Promise<StopFleetResult> {
+  const {
+    homeDir,
+    convexUrl,
+    exitTimeoutMs = EXIT_TIMEOUT_MS,
+    killTimeoutMs = KILL_TIMEOUT_MS,
+  } = options;
   const { isAlive, signal, waitForExit, shutdown } = resolvePorts(options);
 
   if (!isAlive(homeDir)) {
-    cleanupFiles(homeDir);
-    console.log('⚪ Fleet daemon is not running');
-    return;
+    cleanupFiles(homeDir, convexUrl);
+    return { wasRunning: false, stopped: 0 };
   }
 
-  const stoppedBefore = await recordedStoppedCount(homeDir);
+  const stoppedBefore = await recordedStoppedCount(homeDir, convexUrl);
   const channelStopped = await shutdown();
   if (channelStopped === null) signal('SIGTERM');
 
-  const escalatedToKill = await waitForShutdown(signal, waitForExit, () => readFleetPid(homeDir));
+  const escalatedToKill = await waitForShutdown(
+    signal,
+    waitForExit,
+    () => readFleetPid(homeDir, convexUrl),
+    exitTimeoutMs,
+    killTimeoutMs
+  );
   const stoppedAfter = await countAfterShutdown(
     channelStopped,
     escalatedToKill,
     options.runtime,
-    homeDir
+    homeDir,
+    convexUrl
   );
 
   const stopped = deriveStoppedCount(channelStopped, stoppedBefore, stoppedAfter, escalatedToKill);
 
-  cleanupFiles(homeDir);
-  console.log(`✅ Fleet daemon stopped (${stopped} machines stopped)`);
+  cleanupFiles(homeDir, convexUrl);
+  return { wasRunning: true, stopped };
+}
+
+/** CLI wrapper for the manual standalone stop. */
+export async function fleetDaemonStop(): Promise<void> {
+  let result: StopFleetResult;
+  try {
+    result = await stopFleetDaemon();
+  } catch (error) {
+    const hints =
+      error instanceof FleetCauseError ? error.hints : ['Run: chatroom ephemeral daemon status'];
+    formatError((error as Error).message, hints);
+    process.exit(1);
+  }
+
+  if (!result.wasRunning) {
+    console.log('⚪ Fleet daemon is not running');
+    return;
+  }
+
+  console.log(`✅ Fleet daemon stopped (${result.stopped} machines stopped)`);
 }

@@ -1,43 +1,118 @@
+import type { ChildProcess } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { fleetDaemonStart } from './daemon-start.js';
+import { startFleetDaemon } from './daemon-start.js';
 import type { ProcessSpawner } from './daemon-start.js';
 import { processStartMarker } from '../../daemon/ephemeral/liveness.js';
 import { ensureFleetDir, pidPath } from '../../daemon/ephemeral/paths.js';
 
-describe('fleetDaemonStart', () => {
+const SCOPE = 'http://127.0.0.1:4321';
+const VERSION = '1.2.3';
+
+function fakeChild(pid: number): ChildProcess {
+  return {
+    pid,
+    unref: vi.fn(),
+    kill: vi.fn(),
+  } as unknown as ChildProcess;
+}
+
+function ownMarker(): string {
+  const marker = processStartMarker(process.pid);
+  if (marker === null) throw new Error('The test host cannot read a process start time');
+  return marker;
+}
+
+describe('startFleetDaemon', () => {
   let home: string;
-  let lines: string[];
-  let logSpy: { mockRestore: () => void };
 
   beforeEach(async () => {
     home = await mkdtemp(join(tmpdir(), 'fleet-start-'));
-    lines = [];
-    logSpy = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
-      lines.push(args.map(String).join(' '));
-    });
   });
 
   afterEach(async () => {
-    logSpy.mockRestore();
     await rm(home, { recursive: true, force: true });
   });
 
-  it('spawns nothing when the identity file names a live daemon', async () => {
-    const marker = processStartMarker(process.pid);
-    if (marker === null) throw new Error('The test host cannot read a process start time');
-    await ensureFleetDir(home);
-    await writeFile(pidPath(home), `${process.pid}\n${marker}\n`);
-
+  it('adopts a live daemon that runs the current CLI version', async () => {
+    await ensureFleetDir(home, SCOPE);
+    await writeFile(pidPath(home, SCOPE), `${process.pid}\n${ownMarker()}\n${VERSION}\n`);
     const spawn = vi.fn<ProcessSpawner>();
-    await fleetDaemonStart({ homeDir: home, spawn });
+
+    const result = await startFleetDaemon({
+      homeDir: home,
+      convexUrl: SCOPE,
+      version: VERSION,
+      spawn,
+    });
 
     expect(spawn).not.toHaveBeenCalled();
-    expect(lines.join('\n')).toContain('already running');
-    expect(lines.join('\n')).toContain(String(process.pid));
+    expect(result.status).toBe('already-running');
+    expect(result.pid).toBe(process.pid);
+  });
+
+  it('stops a live daemon from another version before it spawns', async () => {
+    await ensureFleetDir(home, SCOPE);
+    await writeFile(pidPath(home, SCOPE), `${process.pid}\n${ownMarker()}\n0.0.1\n`);
+    const order: string[] = [];
+    const stop = vi.fn(async () => {
+      order.push('stop');
+      await rm(pidPath(home, SCOPE), { force: true });
+      return { wasRunning: true, stopped: 1 };
+    });
+    const spawn = vi.fn<ProcessSpawner>().mockImplementation(() => {
+      order.push('spawn');
+      return fakeChild(4242);
+    });
+
+    const result = await startFleetDaemon({
+      homeDir: home,
+      convexUrl: SCOPE,
+      version: VERSION,
+      spawn,
+      stop,
+      waitForReady: async () => true,
+    });
+
+    expect(order).toEqual(['stop', 'spawn']);
+    expect(stop).toHaveBeenCalledWith({ homeDir: home, convexUrl: SCOPE });
+    expect(result.status).toBe('started');
+    expect(result.pid).toBe(4242);
+  });
+
+  it('passes the owner URL to the child environment', async () => {
+    const spawn = vi.fn<ProcessSpawner>().mockReturnValue(fakeChild(4242));
+
+    await startFleetDaemon({
+      homeDir: home,
+      convexUrl: SCOPE,
+      version: VERSION,
+      spawn,
+      waitForReady: async () => true,
+    });
+
+    const options = spawn.mock.calls[0]?.[2];
+    expect(options?.env?.CHATROOM_CONVEX_URL).toBe(SCOPE);
+    expect(options?.detached).toBe(true);
+  });
+
+  it('kills the child and reports not-ready when readiness fails', async () => {
+    const child = fakeChild(4242);
+    const spawn = vi.fn<ProcessSpawner>().mockReturnValue(child);
+
+    const result = await startFleetDaemon({
+      homeDir: home,
+      convexUrl: SCOPE,
+      version: VERSION,
+      spawn,
+      waitForReady: async () => false,
+    });
+
+    expect(result.status).toBe('not-ready');
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM');
   });
 });

@@ -58,15 +58,19 @@ export async function acquireFleetSingleton(
 /** Flip every record that a previous process left running to `orphaned`. */
 export async function markPreviousRunOrphans(deps: BaseDeps): Promise<number> {
   let count = 0;
-  await updateFleetState((state) => {
-    for (const record of Object.values(state.machines)) {
-      if (record.recordedState !== 'running') continue;
-      record.recordedState = 'orphaned';
-      record.recordedAt = new Date().toISOString();
-      count++;
-    }
-    return state;
-  }, deps.homeDir);
+  await updateFleetState(
+    (state) => {
+      for (const record of Object.values(state.machines)) {
+        if (record.recordedState !== 'running') continue;
+        record.recordedState = 'orphaned';
+        record.recordedAt = new Date().toISOString();
+        count++;
+      }
+      return state;
+    },
+    deps.homeDir,
+    deps.convexUrl
+  );
 
   return count;
 }
@@ -90,7 +94,7 @@ async function stopRuntimeMachines(
 }
 
 async function stopRecordedMachines(deps: DaemonDeps): Promise<number> {
-  const { state } = await readFleetState(deps.homeDir);
+  const { state } = await readFleetState(deps.homeDir, deps.convexUrl);
   let count = 0;
   for (const record of Object.values(state.machines)) {
     try {
@@ -108,21 +112,29 @@ async function stopRecordedMachines(deps: DaemonDeps): Promise<number> {
 export async function stopAllAndMarkStopped(deps: DaemonDeps): Promise<number> {
   let stopped = 0;
   let machines: FleetRuntimeMachine[] = [];
+  // The scope's fleet id is the Docker filter. State is the fallback when the
+  // daemon did not pass the id (for example the stop command after a kill).
+  const fleetId =
+    deps.fleetId ?? (await readFleetState(deps.homeDir, deps.convexUrl)).state.fleetId;
   try {
-    machines = await deps.runtime.listFleetMachines();
+    machines = await deps.runtime.listFleetMachines(fleetId);
     stopped = await stopRuntimeMachines(deps, machines);
   } catch {
     deps.warn?.('Cannot reach the Docker runtime; stopping recorded machines only.');
     stopped = await stopRecordedMachines(deps);
   }
 
-  await updateFleetState((state) => {
-    for (const record of Object.values(state.machines)) {
-      record.recordedState = 'stopped';
-      record.recordedAt = new Date().toISOString();
-    }
-    return state;
-  }, deps.homeDir);
+  await updateFleetState(
+    (state) => {
+      for (const record of Object.values(state.machines)) {
+        record.recordedState = 'stopped';
+        record.recordedAt = new Date().toISOString();
+      }
+      return state;
+    },
+    deps.homeDir,
+    deps.convexUrl
+  );
 
   return stopped;
 }

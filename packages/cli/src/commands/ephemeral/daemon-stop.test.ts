@@ -4,13 +4,15 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { deriveStoppedCount, fleetDaemonStop } from './daemon-stop.js';
+import { deriveStoppedCount, stopFleetDaemon } from './daemon-stop.js';
 import { ensureFleetDir, pidPath, socketPath } from '../../daemon/ephemeral/paths.js';
-import { FakeContainerRuntime } from '../../daemon/ephemeral/runtime/fake-container-runtime.js';
-import { updateFleetState } from '../../daemon/ephemeral/state/state-store.js';
+import {
+  FakeContainerRuntime,
+  fakeFleetLabels,
+} from '../../daemon/ephemeral/runtime/fake-container-runtime.js';
+import { ensureFleetId, updateFleetState } from '../../daemon/ephemeral/state/state-store.js';
 
 const IMAGE = 'chatroom-ephemeral:1.0.0';
-const FLEET_LABELS = { 'dev.chatroom.fleet.managed': 'true', 'dev.chatroom.fleet.id': 'fleet-1' };
 
 function record(id: string, recordedState: 'running' | 'stopped') {
   return {
@@ -82,21 +84,19 @@ describe('deriveStoppedCount', () => {
   });
 });
 
-describe('fleetDaemonStop', () => {
+describe('stopFleetDaemon', () => {
   let home: string;
-  let lines: string[];
-  let logSpy: { mockRestore: () => void };
+  let exitSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(async () => {
     home = await mkdtemp(join(tmpdir(), 'fleet-stop-'));
-    lines = [];
-    logSpy = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
-      lines.push(args.map(String).join(' '));
-    });
+    exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => {
+      throw new Error('process.exit must not run inside the stop core');
+    }) as never);
   });
 
   afterEach(async () => {
-    logSpy.mockRestore();
+    exitSpy.mockRestore();
     await rm(home, { recursive: true, force: true });
   });
 
@@ -104,7 +104,7 @@ describe('fleetDaemonStop', () => {
     await seedRecords(home, ['a', 'b']);
     const signal = vi.fn();
 
-    await fleetDaemonStop({
+    const result = await stopFleetDaemon({
       homeDir: home,
       isAlive: () => true,
       signal,
@@ -113,14 +113,15 @@ describe('fleetDaemonStop', () => {
     });
 
     expect(signal).not.toHaveBeenCalled();
-    expect(lines.join('\n')).toContain('(2 machines stopped)');
+    expect(result).toEqual({ wasRunning: true, stopped: 2 });
+    expect(exitSpy).not.toHaveBeenCalled();
   });
 
   it('counts the records the daemon marked stopped after SIGTERM', async () => {
     await seedRecords(home, ['a', 'b']);
     const signal = vi.fn();
 
-    await fleetDaemonStop({
+    const result = await stopFleetDaemon({
       homeDir: home,
       isAlive: () => true,
       signal,
@@ -132,23 +133,25 @@ describe('fleetDaemonStop', () => {
     });
 
     expect(signal.mock.calls).toEqual([['SIGTERM']]);
-    expect(lines.join('\n')).toContain('(2 machines stopped)');
+    expect(result).toEqual({ wasRunning: true, stopped: 2 });
+    expect(exitSpy).not.toHaveBeenCalled();
   });
 
-  it('stops the machines locally and reports that count after a hard kill', async () => {
+  it('stops the scoped machines locally and reports that count after a hard kill', async () => {
     await seedRecords(home, ['a']);
+    const fleetId = await ensureFleetId(home);
     const runtime = new FakeContainerRuntime();
     runtime.seed({
       id: 'a',
       image: IMAGE,
       createdAt: '2026-01-01T00:00:00.000Z',
       status: 'running',
-      labels: FLEET_LABELS,
+      labels: fakeFleetLabels(fleetId),
     });
     const signal = vi.fn();
     let waits = 0;
 
-    await fleetDaemonStop({
+    const result = await stopFleetDaemon({
       homeDir: home,
       runtime,
       isAlive: () => true,
@@ -162,7 +165,42 @@ describe('fleetDaemonStop', () => {
 
     expect(signal.mock.calls).toEqual([['SIGTERM'], ['SIGKILL']]);
     expect(runtime.events).toContain('stop');
-    expect(lines.join('\n')).toContain('(1 machines stopped)');
+    expect(result).toEqual({ wasRunning: true, stopped: 1 });
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
+  it('leaves another fleet id untouched after a hard kill', async () => {
+    await seedRecords(home, ['a']);
+    const fleetId = await ensureFleetId(home);
+    const runtime = new FakeContainerRuntime();
+    for (const [id, owner] of [
+      ['a', fleetId],
+      ['b', 'another-fleet'],
+    ] as const) {
+      runtime.seed({
+        id,
+        image: IMAGE,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        status: 'running',
+        labels: fakeFleetLabels(owner),
+      });
+    }
+    let waits = 0;
+
+    await stopFleetDaemon({
+      homeDir: home,
+      runtime,
+      isAlive: () => true,
+      signal: vi.fn(),
+      waitForExit: async () => {
+        waits += 1;
+        return waits > 1;
+      },
+      shutdown: async () => null,
+    });
+
+    expect(runtime.machines.get('a')?.status).toBe('exited');
+    expect(runtime.machines.get('b')?.status).toBe('running');
   });
 
   it('removes the PID and socket files when no daemon is alive', async () => {
@@ -170,10 +208,11 @@ describe('fleetDaemonStop', () => {
     await writeFile(pidPath(home), '1\n');
     await writeFile(socketPath(home), '');
 
-    await fleetDaemonStop({ homeDir: home, isAlive: () => false });
+    const result = await stopFleetDaemon({ homeDir: home, isAlive: () => false });
 
     await expect(stat(pidPath(home))).rejects.toThrow();
     await expect(stat(socketPath(home))).rejects.toThrow();
-    expect(lines.join('\n')).toContain('not running');
+    expect(result).toEqual({ wasRunning: false, stopped: 0 });
+    expect(exitSpy).not.toHaveBeenCalled();
   });
 });

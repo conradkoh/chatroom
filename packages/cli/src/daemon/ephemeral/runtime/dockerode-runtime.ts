@@ -100,13 +100,13 @@ export function createDockerodeRuntime(
     throw mapDockerError(error, endpoint);
   }
 
-  async function listFleetMachines(): Promise<FleetRuntimeMachine[]> {
+  async function listFleetMachines(fleetId?: string): Promise<FleetRuntimeMachine[]> {
     try {
+      const label = [`${FLEET_MANAGED_LABEL}=${FLEET_MANAGED_VALUE}`];
+      if (fleetId !== undefined) label.push(`${FLEET_ID_LABEL}=${fleetId}`);
       const list = await docker.listContainers({
         all: true,
-        filters: {
-          label: [`${FLEET_MANAGED_LABEL}=${FLEET_MANAGED_VALUE}`, FLEET_ID_LABEL],
-        },
+        filters: { label },
       });
       return list.map((info) => ({
         id: info.Id,

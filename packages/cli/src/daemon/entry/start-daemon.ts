@@ -5,6 +5,7 @@ import { asConvexSessionId } from './daemon-types.js';
 import { createDefaultEventRouterDeps } from './default-router-deps.js';
 import { createDaemonDeps } from './deps.js';
 import { executeClaimedChatroomStopCommand } from './execute-chatroom-stop-command.js';
+import { createFleetOwnership } from './fleet-ownership.js';
 import { initDaemon } from './init-daemon.js';
 import { resolvePersistenceDbPath } from './persistence-path.js';
 import { resolveLocalWebPort } from './resolve-local-web-port.js';
@@ -215,10 +216,17 @@ export async function startDaemon(): Promise<void> {
     },
   });
 
+  const fleet = createFleetOwnership({
+    convexUrl: init.convexUrl,
+    warn: (message) => console.warn(`[daemon] ${message}`),
+  });
+
   try {
+    await fleet.start();
     await runtime.run();
   } finally {
     await runtime.shutdown();
+    await fleet.stop();
     await subscribers.stopAll();
     await localWeb.stop();
     persistence.close();

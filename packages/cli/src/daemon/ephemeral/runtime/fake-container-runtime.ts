@@ -13,6 +13,12 @@ import type {
   CreateContainerInput,
   FleetRuntimeMachine,
 } from './runtime-port.js';
+import { FLEET_ID_LABEL, FLEET_MANAGED_LABEL, FLEET_MANAGED_VALUE } from './runtime-port.js';
+
+/** The label pair a scoped fleet container carries. */
+export function fakeFleetLabels(fleetId: string): Record<string, string> {
+  return { [FLEET_MANAGED_LABEL]: FLEET_MANAGED_VALUE, [FLEET_ID_LABEL]: fleetId };
+}
 
 export interface FakeRuntimeOptions {
   imageAvailable?: boolean;
@@ -101,8 +107,11 @@ export class FakeContainerRuntime implements ContainerRuntime {
     };
   }
 
-  async listFleetMachines(): Promise<FleetRuntimeMachine[]> {
+  async listFleetMachines(fleetId?: string): Promise<FleetRuntimeMachine[]> {
     this.events.push('list');
-    return [...this.machines.values()];
+    const all = [...this.machines.values()];
+    return fleetId === undefined
+      ? all
+      : all.filter((machine) => machine.labels['dev.chatroom.fleet.id'] === fleetId);
   }
 }

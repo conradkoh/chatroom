@@ -50,8 +50,11 @@ export interface CreateContainerInput {
 }
 
 export interface ContainerRuntime {
-  /** List every container that carries both fleet labels. */
-  listFleetMachines(): Promise<FleetRuntimeMachine[]>;
+  /**
+   * List every container that carries both fleet labels, filtered to one fleet
+   * id when a value is given. An omitted id lists every fleet machine.
+   */
+  listFleetMachines(fleetId?: string): Promise<FleetRuntimeMachine[]>;
   /** Create one stopped container with the fleet labels and the read-only mount. */
   create(input: CreateContainerInput): Promise<{ id: string }>;
   /** Start one container. The credential file must be a regular file first. */
