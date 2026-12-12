@@ -364,6 +364,8 @@ describe('team presets', () => {
 
 describe('start-all role order', () => {
   test('starts the entry point first, then permanent roles, then ephemeral roles', () => {
+    // The preset lists prime and refine after the ephemeral roles, so this
+    // assertion fails unless the start-all sequence reorders the team.
     expect(
       orderTeamRolesForStartAll(getTeamStructure({ teamId: 'trio-v2' })).map(({ role }) => role)
     ).toEqual([
@@ -382,7 +384,7 @@ describe('start-all role order', () => {
     ]);
   });
 
-  test('keeps an ephemeral entry point first and leaves the input unchanged', () => {
+  test('keeps an ephemeral entry point first and preserves each group order', () => {
     const structure: Pick<TeamStructure, 'roles' | 'entryPoint'> = {
       entryPoint: 'architect',
       roles: [
