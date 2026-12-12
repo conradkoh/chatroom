@@ -49,11 +49,41 @@ describe('startFleetDaemon', () => {
       convexUrl: SCOPE,
       version: VERSION,
       spawn,
+      waitForReady: async () => true,
     });
 
     expect(spawn).not.toHaveBeenCalled();
     expect(result.status).toBe('already-running');
     expect(result.pid).toBe(process.pid);
+  });
+
+  it('replaces a live current-version child that fails the readiness probe', async () => {
+    await ensureFleetDir(home, SCOPE);
+    await writeFile(pidPath(home, SCOPE), `${process.pid}\n${ownMarker()}\n${VERSION}\n`);
+    const order: string[] = [];
+    const stop = vi.fn(async () => {
+      order.push('stop');
+      await rm(pidPath(home, SCOPE), { force: true });
+      return { wasRunning: true, stopped: 0 };
+    });
+    const spawn = vi.fn<ProcessSpawner>().mockImplementation(() => {
+      order.push('spawn');
+      return fakeChild(4242);
+    });
+    const waitForReady = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+
+    const result = await startFleetDaemon({
+      homeDir: home,
+      convexUrl: SCOPE,
+      version: VERSION,
+      spawn,
+      stop,
+      waitForReady,
+    });
+
+    expect(order).toEqual(['stop', 'spawn']);
+    expect(result.status).toBe('started');
+    expect(result.pid).toBe(4242);
   });
 
   it('stops a live daemon from another version before it spawns', async () => {

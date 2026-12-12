@@ -109,10 +109,15 @@ export async function startFleetDaemon(
   const record = readFleetPidRecord(homeDir, convexUrl);
   if (record !== null && isFleetDaemonRecord(record)) {
     if (record.version === version) {
-      return startResult('already-running', record.pid, convexUrl, homeDir);
+      // A live child may be wedged before it bound its channel. Adopt it only
+      // after one readiness answer; otherwise replace it once.
+      if (await waitForReady(READY_TIMEOUT_MS)) {
+        return startResult('already-running', record.pid, convexUrl, homeDir);
+      }
     }
-    // A child from another CLI version may carry fixed bugs. Replace it with
-    // the normal stop path, which stops its machines and marks them stopped.
+    // A child from another CLI version may carry fixed bugs, and a wedged child
+    // must not be adopted forever. Replace it with the normal stop path, which
+    // stops its machines and marks them stopped.
     await stop({ ...(homeDir === undefined ? {} : { homeDir }), convexUrl });
   }
 
