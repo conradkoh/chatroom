@@ -410,6 +410,52 @@ test('re-seeding replaces the seeded machine rows and keeps them owned', async (
   }
 });
 
+test('re-seeding keeps a machine row outside the seeded prefix', async () => {
+  vi.stubEnv('E2E_SEEDING_ENABLED', 'true');
+  const { sessionId, userId } = await createTestSession(
+    `e2e-seed-ephemeral-real-machine-${Math.random().toString(36).slice(2)}`
+  );
+  const parentChatroomId = await createDuoTeamChatroom(sessionId);
+  const realMachineId = 'real-machine-1';
+  const seed = () =>
+    t.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+      sessionId,
+      parentChatroomId,
+      eligibility: 'eligible',
+    });
+
+  await seed();
+  // A real machine is outside the seed's prefix. Its workspace makes the reseed
+  // visit the id, so an unguarded delete would remove the row.
+  await t.run(async (ctx) => {
+    await ctx.db.insert('chatroom_machines', {
+      machineId: realMachineId,
+      userId,
+      hostname: 'real-host',
+      os: 'linux',
+      registeredAt: Date.now(),
+    });
+    await ctx.db.insert('chatroom_workspaces', {
+      chatroomId: parentChatroomId,
+      machineId: realMachineId,
+      workingDir: '/tmp/real-workspace',
+      hostname: 'real-host',
+      registeredAt: Date.now(),
+      registeredBy: 'user',
+    });
+  });
+
+  await seed();
+
+  const realMachine = await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_machines')
+      .withIndex('by_machineId', (q) => q.eq('machineId', realMachineId))
+      .first()
+  );
+  expect(realMachine).toMatchObject({ machineId: realMachineId, userId });
+});
+
 test('the seeded starting child survives the start sweep', async () => {
   vi.stubEnv('E2E_SEEDING_ENABLED', 'true');
   const { sessionId } = await createTestSession(
