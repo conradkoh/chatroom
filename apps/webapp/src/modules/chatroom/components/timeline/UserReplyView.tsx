@@ -146,8 +146,8 @@ export const UserReplyView = memo(function UserReplyView({ content }: UserReplyV
       />
       {parsed.citations.length > 0 ? (
         <div data-testid="user-reply-citations" className={CITATIONS}>
-          {parsed.citations.map((citation) => (
-            <span key={citation}>{citation}</span>
+          {parsed.citations.map((citation, index) => (
+            <span key={`${index}-${citation}`}>{citation}</span>
           ))}
         </div>
       ) : null}
