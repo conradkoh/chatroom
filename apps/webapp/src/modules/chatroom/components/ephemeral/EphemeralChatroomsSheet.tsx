@@ -145,6 +145,7 @@ export function EphemeralChatroomsSheet({
           MOBILE_DRAWER_CONTENT_CLASSNAME,
           'pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]'
         )}
+        style={{ maxHeight: '80dvh' }}
       >
         <div className="flex min-h-14 shrink-0 items-start justify-between gap-3 border-b border-chatroom-border px-4 pb-2 pt-1">
           <div className="min-w-0">
