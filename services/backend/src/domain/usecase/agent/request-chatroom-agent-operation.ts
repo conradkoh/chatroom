@@ -28,7 +28,7 @@ import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { AgentStartReasonCode } from '../../entities/agent';
 import { USER_ROLE } from '../../entities/team';
-import type { getTeamStructure } from '../../entities/team-presets';
+import { orderTeamRolesForStartAll, type getTeamStructure } from '../../entities/team-presets';
 import { isActiveWorkspace } from '../../entities/workspace';
 import {
   resolveActiveTeam,
@@ -164,7 +164,7 @@ export async function requestChatroomAgentOperation(
       chatroomId: input.chatroomId,
       activeTeam,
       teamId: team.teamId,
-      roles,
+      roles: orderTeamRolesForStartAll(team),
       workspaces,
       machines,
       labels,
@@ -212,9 +212,9 @@ interface StartAllInput {
 }
 
 /**
- * Sequential workspace-then-team-role classification. Every permanent pair is
- * classified exactly once; optional roles still start when configured but are
- * never listed in the report.
+ * Sequential workspace-then-role classification, with `roles` already in
+ * start-all order. Every permanent pair is classified exactly once; optional
+ * roles still start when configured but are never listed in the report.
  */
 // fallow-ignore-next-line complexity
 async function startAllPermanentRoles(

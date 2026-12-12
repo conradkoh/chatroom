@@ -467,6 +467,60 @@ describe('agents.requestChatroomAgentOperation — startReport', () => {
     expect(result.requested.filter((entry) => entry.role === 'architect')).toHaveLength(2);
   });
 
+  test('starts the entry point first, then permanent roles, then ephemeral roles', async () => {
+    const { sessionId } = await createTestSession('start-report-order');
+    const chatroomId = await t.mutation(api.chatrooms.create, {
+      sessionId,
+      teamStructureId: 'trio-v2@1',
+    });
+    const machineId = 'machine-start-report-order';
+    await registerMachineWithDaemon(sessionId, machineId);
+    const workspaceId = await t.mutation(api.workspaces.registerWorkspace, {
+      sessionId,
+      chatroomId,
+      machineId,
+      workingDir: '/workspace/order',
+      hostname: 'test-host',
+      registeredBy: 'coordinator',
+    });
+    // Saved in no particular order; the start-all sequence decides the issue order.
+    for (const role of [
+      'refine',
+      'verifier',
+      'product-manager',
+      'coordinator',
+      'architect',
+      'prime',
+    ]) {
+      await t.mutation(api.agents.saveConfig, {
+        sessionId,
+        chatroomId,
+        workspaceId,
+        role,
+        machineId,
+        agentHarness: 'opencode-sdk',
+        model: TEST_MODEL_OPENCODE,
+        workingDir: '/workspace/order',
+      });
+    }
+
+    const result = await t.mutation(api.agents.requestChatroomAgentOperation, {
+      sessionId,
+      chatroomId,
+      operation: 'start',
+    });
+
+    expect(result.requested.map(({ role }) => role)).toEqual([
+      'coordinator',
+      'prime',
+      'refine',
+      'product-manager',
+      'architect',
+      'verifier',
+    ]);
+    expect(result.commandIds).toHaveLength(6);
+  });
+
   test('reports an already-online slot without queueing, and deduplicates repeats onto the same command ids', async () => {
     const online = await seedTrioWorkspaces('start-report-online', ['/workspace/online']);
     await saveConfig(online, 'coordinator', online.workspaces[0], '/workspace/online');
