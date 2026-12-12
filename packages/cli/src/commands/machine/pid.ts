@@ -9,30 +9,21 @@
  * File naming: daemon-<urlHash>.pid (e.g., daemon-a1b2c3d4.pid)
  */
 
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync, unlinkSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { listMatchingDaemonPids } from './daemon-process-scan.js';
 import { getConvexUrl } from '../../infrastructure/convex/client.js';
+import { convexUrlScopeHash } from '../../infrastructure/convex/url-scope.js';
 
 const CHATROOM_DIR = join(homedir(), '.chatroom');
-
-/**
- * Generate a short hash of the Convex URL for PID file scoping.
- * Uses first 8 chars of SHA-256 hex digest for uniqueness without excessive length.
- */
-function getUrlHash(): string {
-  const url = getConvexUrl();
-  return createHash('sha256').update(url).digest('hex').substring(0, 8);
-}
 
 /**
  * Get the PID filename scoped to the current Convex URL.
  */
 function getPidFileName(): string {
-  return `daemon-${getUrlHash()}.pid`;
+  return `daemon-${convexUrlScopeHash()}.pid`;
 }
 
 /**
@@ -149,11 +140,11 @@ const STOP_EXISTING_WAIT_MS = 8_000;
 const STOP_EXISTING_POLL_MS = 100;
 
 export type StopExistingDaemonsOptions = {
-  listMatchingDaemonPids?:( () => number[]) | undefined;
-  isRunning?:( (pid: number) => boolean) | undefined;
-  signal?:( (pid: number, signal: NodeJS.Signals | 0) => void) | undefined;
-  sleep?:( (ms: number) => Promise<void>) | undefined;
-  log?:( (message: string) => void) | undefined;
+  listMatchingDaemonPids?: (() => number[]) | undefined;
+  isRunning?: ((pid: number) => boolean) | undefined;
+  signal?: ((pid: number, signal: NodeJS.Signals | 0) => void) | undefined;
+  sleep?: ((ms: number) => Promise<void>) | undefined;
+  log?: ((message: string) => void) | undefined;
   waitMs?: number | undefined;
 };
 
@@ -281,10 +272,10 @@ async function waitForLockOrTimeout(
 export async function acquireLockWithRetry(options?: {
   intervalMs?: number | undefined;
   maxWaitMs?: number | undefined;
-  sleep?:( (ms: number) => Promise<void>) | undefined;
-  listMatchingDaemonPids?:( () => number[]) | undefined;
-  isRunning?:( (pid: number) => boolean) | undefined;
-  signal?:( (pid: number, signal: NodeJS.Signals | 0) => void) | undefined;
+  sleep?: ((ms: number) => Promise<void>) | undefined;
+  listMatchingDaemonPids?: (() => number[]) | undefined;
+  isRunning?: ((pid: number) => boolean) | undefined;
+  signal?: ((pid: number, signal: NodeJS.Signals | 0) => void) | undefined;
 }): Promise<boolean> {
   const intervalMs = options?.intervalMs ?? LOCK_RETRY_INTERVAL_MS;
   const maxWaitMs = options?.maxWaitMs ?? LOCK_RETRY_MAX_WAIT_MS;
