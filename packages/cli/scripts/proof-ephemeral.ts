@@ -161,13 +161,35 @@ function legacyCount(): number {
 }
 
 function fleetContainerIds(): string[] {
-  const ids = docker(['ps', '-a', '--filter', `label=${FLEET_LABEL}`, '-q']).stdout.trim();
+  // Scope the query to this proof's temporary fleet. An unscoped query would
+  // list, and the cleanup would delete, another backend's containers.
+  let fleetId: string;
+  try {
+    fleetId = readState().fleetId;
+  } catch {
+    return [];
+  }
+  const ids = docker([
+    'ps',
+    '-a',
+    '--filter',
+    `label=${FLEET_LABEL}`,
+    '--filter',
+    `label=dev.chatroom.fleet.id=${fleetId}`,
+    '-q',
+  ]).stdout.trim();
   return ids.length === 0 ? [] : ids.split('\n');
 }
 
-function readState(): { machines: Record<string, { id: string; credentialId: string }> } {
+function readState(): {
+  fleetId: string;
+  machines: Record<string, { id: string; credentialId: string }>;
+} {
   const raw = readFileSync(fleetStatePath(), 'utf8');
-  return JSON.parse(raw) as { machines: Record<string, { id: string; credentialId: string }> };
+  return JSON.parse(raw) as {
+    fleetId: string;
+    machines: Record<string, { id: string; credentialId: string }>;
+  };
 }
 
 function credentialFiles(): { id: string; path: string; value: string }[] {
