@@ -94,12 +94,17 @@ test.describe('User reply sections', { tag: [TAG_DOWNSTREAM] }, () => {
       await expect(outcomeOnly.getByTestId('user-reply-decisions')).toHaveCount(0);
       await expect(outcomeOnly.getByTestId('user-reply-risks')).toHaveCount(0);
 
-      const widths = await page
-        .locator('[data-testid="user-reply-view"]')
-        .evaluateAll((views) =>
-          views.map((view) => ({ scrollWidth: view.scrollWidth, clientWidth: view.clientWidth }))
-        );
-      expect(widths).toHaveLength(3);
+      const widths = await Promise.all(
+        ['user-reply', 'user-reply-risks-only', 'user-reply-outcome-only'].map((fixtureId) =>
+          page
+            .getByTestId(fixtureId)
+            .getByTestId('user-reply-view')
+            .evaluate((view) => ({
+              scrollWidth: view.scrollWidth,
+              clientWidth: view.clientWidth,
+            }))
+        )
+      );
       for (const box of widths) {
         expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth);
       }
@@ -130,7 +135,9 @@ test.describe('User reply sections', { tag: [TAG_DOWNSTREAM] }, () => {
     const risks = risksBox!;
     const citations = citationsBox!;
 
-    expect(outcome.y - row.y).toBeLessThanOrEqual(48);
+    // The shared row header is 32px tall; 8px header margin and 12px body padding
+    // place the first outcome line 52px below the row top.
+    expect(outcome.y - row.y).toBeLessThanOrEqual(52);
     expect(citations.y + citations.height).toBeGreaterThan(risks.y + risks.height);
     expect(citations.y + citations.height).toBeLessThanOrEqual(row.y + row.height);
   });
