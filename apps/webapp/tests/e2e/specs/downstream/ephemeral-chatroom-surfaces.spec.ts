@@ -378,6 +378,13 @@ for (const viewport of MOBILE_VIEWPORTS) {
         await expect(page.getByTestId('ephemeral-sheet')).toHaveCount(0);
         await dismissSetupChecklistIfShown(page);
 
+        // A child cannot be a parent, so its title menu offers no listing entry.
+        await page.getByRole('button', { name: /Chatroom:.*Open menu/i }).click();
+        await expect(page.getByRole('menuitem', { name: 'View Ephemeral Chatrooms' })).toHaveCount(
+          0
+        );
+        await page.keyboard.press('Escape');
+
         const reopened = await openSheet(page, room.parentChatroomId);
         const deleteTarget = reopened.sheet.locator(
           '[data-testid="ephemeral-child-row"][data-phase="failed"]'

@@ -3,6 +3,7 @@
 
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
+import type { ChatroomType } from '@workspace/backend/src/domain/entities/chatroom';
 import { useSessionMutation, useSessionQuery } from 'convex-helpers/react/sessions';
 import {
   ArrowLeft,
@@ -47,6 +48,7 @@ import {
   type CommandItem,
 } from './components/CommandPalette';
 import { EphemeralChatroomsSheet } from './components/ephemeral/EphemeralChatroomsSheet';
+import { showEphemeralListingEntry } from './components/ephemeral/ephemeralListingEntry';
 import { useCreateEphemeralChatroom } from './components/ephemeral/useCreateEphemeralChatroom';
 import { FileSelectorModal, FilePreviewDialog, useFileSelector } from './components/FileSelector';
 import { isBinaryFile } from './components/FileSelector/binaryDetection';
@@ -689,6 +691,7 @@ interface Chatroom {
   _id: string;
   status: string;
   name?: string;
+  type?: ChatroomType;
 }
 
 // Hook to check if screen is small (< 768px)
@@ -1011,12 +1014,6 @@ function ChatroomDashboardContent({
     }
   }, [isSmallScreen, setSidebarVisible, setExplorerSidebarVisible]);
 
-  // The mobile listing exists only below 1024px. Close it when the viewport widens,
-  // so a later return to the mobile width cannot reopen it without a tap.
-  useEffect(() => {
-    if (isDesktopViewport) setEphemeralSheetOpen(false);
-  }, [isDesktopViewport]);
-
   // Lock body scroll when sidebar overlay is visible on mobile
   useEffect(() => {
     if (sidebarVisible && isSmallScreen) {
@@ -1078,6 +1075,19 @@ function ChatroomDashboardContent({
   const chatroom = useSessionQuery(api.chatrooms.get, {
     chatroomId: chatroomId as Id<'chatroom_rooms'>,
   }) as Chatroom | null | undefined;
+
+  // A child cannot be a parent, so the title menu and the sheet exist only on a main
+  // chatroom below the 1024px listing breakpoint.
+  const showEphemeralListing = showEphemeralListingEntry({
+    isDesktopViewport,
+    chatroomType: chatroom?.type,
+  });
+
+  // Close the sheet when its entry stops being offered, so a viewport change or a
+  // move to a child cannot leave it open without a tap.
+  useEffect(() => {
+    if (!showEphemeralListing) setEphemeralSheetOpen(false);
+  }, [showEphemeralListing]);
 
   // Saved commands query
   const savedCommandsData = useSessionQuery(api.savedCommands.listSavedCommands, {
@@ -1850,7 +1860,9 @@ function ChatroomDashboardContent({
             onEnableFocusMode={handleEnableFocusMode}
             onDisableFocusMode={handleDisableFocusMode}
             onShowAgentsSidebar={handleShowAgentsSidebar}
-            onViewEphemeralChatrooms={isDesktopViewport ? undefined : handleViewEphemeralChatrooms}
+            onViewEphemeralChatrooms={
+              showEphemeralListing ? handleViewEphemeralChatrooms : undefined
+            }
           />
         ),
         right: (
@@ -1897,7 +1909,7 @@ function ChatroomDashboardContent({
     handleDisableFocusMode,
     handleShowAgentsSidebar,
     isSmallScreen,
-    isDesktopViewport,
+    showEphemeralListing,
     handleViewEphemeralChatrooms,
     activeWorkspace,
   ]);
@@ -2276,7 +2288,7 @@ function ChatroomDashboardContent({
                 />
 
                 {/* Mobile ephemeral listing, below the listing sidebar breakpoint. */}
-                {!isDesktopViewport && (
+                {showEphemeralListing && (
                   <EphemeralChatroomsSheet
                     open={ephemeralSheetOpen}
                     onOpenChange={setEphemeralSheetOpen}
