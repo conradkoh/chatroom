@@ -1,12 +1,12 @@
 /**
  * The fleet image reference rule.
  *
- * Slice 1 pins one local image built from the current branch. The tag carries
- * the CLI version so `list` shows when a machine runs a stale image.
+ * The tag carries the CLI version, so a machine always runs the CLI that the
+ * host runs and `list` shows a stale image.
  */
 
-const IMAGE_REPOSITORY = 'chatroom-ephemeral';
+export const FLEET_IMAGE_REPOSITORY = 'ghcr.io/conradkoh/chatroom-ephemeral';
 
 export function fleetImageRef(version: string): string {
-  return `${IMAGE_REPOSITORY}:${version}`;
+  return `${FLEET_IMAGE_REPOSITORY}:${version}`;
 }

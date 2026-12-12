@@ -33,6 +33,7 @@ const DEFAULT_CATEGORY: Record<EphemeralStartStepId, EphemeralStartError> = {
 /** Causes with one fixed category, whatever step is active. */
 const FIXED_CATEGORY: Partial<Record<FleetCause, EphemeralStartError>> = {
   'image-missing': 'image-unavailable',
+  'image-pull-failed': 'image-unavailable',
   'docker-unavailable': 'docker-unavailable',
   'docker-socket-denied': 'docker-unavailable',
   'docker-api-error': 'docker-unavailable',

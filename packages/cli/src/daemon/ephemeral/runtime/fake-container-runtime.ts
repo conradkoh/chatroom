@@ -22,6 +22,8 @@ export function fakeFleetLabels(fleetId: string): Record<string, string> {
 
 export interface FakeRuntimeOptions {
   imageAvailable?: boolean;
+  /** When set, `pull` rejects with this error and leaves the image absent. */
+  pullError?: Error;
   /** Override the probe answer. Defaults to reading the mounted credential file. */
   probe?: (
     machine: FleetRuntimeMachine
@@ -34,18 +36,29 @@ export interface FakeRuntimeOptions {
 
 export class FakeContainerRuntime implements ContainerRuntime {
   readonly events: string[] = [];
+  readonly pulled: string[] = [];
   readonly machines = new Map<string, FleetRuntimeMachine>();
   readonly createInputs: CreateContainerInput[] = [];
+  private available: boolean;
   private next = 0;
 
-  constructor(private readonly options: FakeRuntimeOptions = {}) {}
+  constructor(private readonly options: FakeRuntimeOptions = {}) {
+    this.available = options.imageAvailable ?? true;
+  }
 
   seed(machine: FleetRuntimeMachine): void {
     this.machines.set(machine.id, machine);
   }
 
   async imageExists(): Promise<boolean> {
-    return this.options.imageAvailable ?? true;
+    return this.available;
+  }
+
+  async pull(ref: string): Promise<void> {
+    this.events.push('pull');
+    this.pulled.push(ref);
+    if (this.options.pullError !== undefined) throw this.options.pullError;
+    this.available = true;
   }
 
   async create(input: CreateContainerInput): Promise<{ id: string }> {

@@ -69,6 +69,12 @@ export interface ContainerRuntime {
   execProbe(id: string): Promise<{ stdout: string; stderr: string }>;
   /** True when the image reference exists locally. */
   imageExists(ref: string): Promise<boolean>;
+  /**
+   * Download one image reference. The call is bounded by the adapter timeout.
+   * Reject with `image-pull-failed` on a registry, authentication, platform or
+   * timeout failure.
+   */
+  pull(ref: string): Promise<void>;
 }
 
 /** True only when the container carries both fleet labels. */

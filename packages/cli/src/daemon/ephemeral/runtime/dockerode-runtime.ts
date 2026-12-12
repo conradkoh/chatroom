@@ -27,7 +27,7 @@ import {
 } from '../paths.js';
 import { resolveDockerEndpoint } from './endpoint.js';
 import type { DockerEndpoint } from './endpoint.js';
-import { FleetCauseError, mapDockerError } from './errors.js';
+import { FleetCauseError, imagePullFailure, mapDockerError } from './errors.js';
 import { FLEET_ID_LABEL, FLEET_MANAGED_LABEL, FLEET_MANAGED_VALUE } from './runtime-port.js';
 import type {
   ContainerRuntime,
@@ -38,6 +38,7 @@ import type {
 
 const PROBE_TIMEOUT_MS = 15_000;
 const STOP_GRACE_SECONDS = 5;
+const IMAGE_PULL_TIMEOUT_MS = 6 * 60_000;
 
 function isStatus(error: unknown, status: number): boolean {
   return (
@@ -296,6 +297,34 @@ export function createDockerodeRuntime(
     }
   }
 
+  /**
+   * Download one image reference. Drain the progress stream so Docker finishes
+   * the download, and bound the whole call. No registry text reaches the user:
+   * an authentication challenge can carry a token.
+   */
+  async function pull(ref: string): Promise<void> {
+    let stream: NodeJS.ReadableStream;
+    try {
+      stream = await docker.pull(ref);
+    } catch {
+      throw imagePullFailure(ref, 'Docker did not start the download.');
+    }
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        (stream as NodeJS.ReadableStream & { destroy?: () => void }).destroy?.();
+        reject(imagePullFailure(ref, 'The download took longer than six minutes.'));
+      }, IMAGE_PULL_TIMEOUT_MS);
+      docker.modem.followProgress(stream, (error: Error | null) => {
+        clearTimeout(timer);
+        if (error !== null && error !== undefined) {
+          reject(imagePullFailure(ref, 'The registry rejected or interrupted the download.'));
+          return;
+        }
+        resolve();
+      });
+    });
+  }
+
   return {
     listFleetMachines,
     create,
@@ -305,5 +334,6 @@ export function createDockerodeRuntime(
     inspect,
     execProbe,
     imageExists,
+    pull,
   };
 }

@@ -29,6 +29,7 @@ export const FLEET_CAUSES = [
   'docker-socket-denied',
   'docker-api-error',
   'image-missing',
+  'image-pull-failed',
   'unknown-machine',
   'machine-stopped',
   'handshake-timeout',
