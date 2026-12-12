@@ -10,6 +10,7 @@
 
 import * as fs from 'node:fs/promises';
 
+import { getVersion } from '../../../version.js';
 import type { BaseDeps, DaemonDeps } from '../deps.js';
 import { isFleetDaemonRecord, processStartMarker, readFleetPidRecord } from '../liveness.js';
 import { FILE_MODE, ensureFleetDir, pidPath } from '../paths.js';
@@ -36,7 +37,7 @@ export async function acquireFleetSingleton(
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const handle = await fs.open(path, 'wx', FILE_MODE);
-      await handle.writeFile(`${process.pid}\n${marker}\n`);
+      await handle.writeFile(`${process.pid}\n${marker}\n${getVersion()}\n`);
       await handle.close();
       return { acquired: true, pid: process.pid };
     } catch (error) {

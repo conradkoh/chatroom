@@ -195,6 +195,21 @@ describe('fleet state store', () => {
     expect((await readFleetState(home)).state.fleetId).toBe(first);
   });
 
+  it('keeps state per Convex URL', async () => {
+    const cloud = 'https://chatroom-cloud.duskfare.com';
+    const local = 'http://127.0.0.1:3210';
+    await writeFleetState(
+      { version: '2', fleetId: 'cloud-fleet', updatedAt: '', machines: { a: record('a') } },
+      home,
+      cloud
+    );
+
+    const other = await readFleetState(home, local);
+    expect(other.state.machines).toEqual({});
+    expect(other.state.fleetId).not.toBe('cloud-fleet');
+    expect((await readFleetState(home, cloud)).state.machines['a']?.id).toBe('a');
+  });
+
   it('serializes concurrent read-modify-write operations', async () => {
     await Promise.all(
       Array.from({ length: 20 }, (_, index) =>

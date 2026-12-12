@@ -8,6 +8,7 @@ import {
   assertFleetDaemonAbsent,
   isFleetDaemonAlive,
   processStartMarker,
+  readFleetPidRecord,
   signalFleetDaemon,
 } from './liveness.js';
 import { ensureFleetDir, pidPath } from './paths.js';
@@ -67,5 +68,17 @@ describe('fleet liveness', () => {
     expect(signalFleetDaemon('SIGTERM', home)).toBe(false);
     // The test process is still alive, so the stale marker was not trusted.
     expect(process.kill(process.pid, 0)).toBe(true);
+  });
+
+  it('reads the CLI version from the third PID line', async () => {
+    await ensureFleetDir(home);
+    await writeFile(pidPath(home), `${process.pid}\n${ownMarker()}\n1.2.3\n`);
+    expect(readFleetPidRecord(home)?.version).toBe('1.2.3');
+  });
+
+  it('treats a two-line PID file as versionless', async () => {
+    await ensureFleetDir(home);
+    await writeFile(pidPath(home), `${process.pid}\n${ownMarker()}\n`);
+    expect(readFleetPidRecord(home)?.version).toBeUndefined();
   });
 });

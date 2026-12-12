@@ -1,10 +1,11 @@
 /**
  * Fleet state file.
  *
- * The state file is versioned JSON at `~/.chatroom/fleet/state.json`. It holds
+ * The state file is versioned JSON at
+ * `~/.chatroom/fleets/<urlHash>/state.json` — one file per Convex URL. It holds
  * one fleet id and one record per ephemeral machine. Version 2 stores records
  * under `machines`; a version 1 file under `containers` is read and mapped.
- * Writes are atomic (temp file then rename) and serialized in-process, so two
+ * Writes are atomic (temp file then rename) and serialized per file, so two
  * concurrent creates cannot interleave a read-modify-write.
  *
  * A missing or corrupt file is not fatal. The reader starts from an empty
@@ -136,12 +137,12 @@ function parseState(raw: unknown): FleetState | null {
   };
 }
 
-/** Read the fleet state. Never throws; a bad file becomes an empty state plus a warning. */
-// fallow-ignore-next-line complexity
-export async function readFleetState(homeDir?: string): Promise<FleetStateRead> {
+/** Read one state file path. Never throws; a bad file becomes an empty state plus a warning. */
+// fallow-ignore-next-line unused-export complexity
+export async function readFleetStateFile(path: string): Promise<FleetStateRead> {
   let content: string;
   try {
-    content = await fs.readFile(statePath(homeDir), 'utf8');
+    content = await fs.readFile(path, 'utf8');
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       return { state: emptyState() };
@@ -163,6 +164,14 @@ export async function readFleetState(homeDir?: string): Promise<FleetStateRead> 
   }
 }
 
+/** Read the fleet state for one scope. Never throws. */
+export async function readFleetState(
+  homeDir?: string,
+  convexUrl?: string
+): Promise<FleetStateRead> {
+  return readFleetStateFile(statePath(homeDir, convexUrl));
+}
+
 /** Serialize read-modify-write operations per state file. */
 const writeChains = new Map<string, Promise<unknown>>();
 
@@ -181,9 +190,13 @@ function serialize<T>(key: string, operation: () => Promise<T>): Promise<T> {
 
 /** Write the fleet state atomically with owner-only mode. */
 // fallow-ignore-next-line unused-export
-export async function writeFleetState(state: FleetState, homeDir?: string): Promise<void> {
-  await ensureFleetDir(homeDir);
-  const path = statePath(homeDir);
+export async function writeFleetState(
+  state: FleetState,
+  homeDir?: string,
+  convexUrl?: string
+): Promise<void> {
+  await ensureFleetDir(homeDir, convexUrl);
+  const path = statePath(homeDir, convexUrl);
   const temp = `${path}.tmp.${process.pid}`;
   const payload: FleetState = { ...state, updatedAt: new Date().toISOString() };
   await fs.writeFile(temp, `${JSON.stringify(payload, null, 2)}\n`, { mode: FILE_MODE });
@@ -194,12 +207,13 @@ export async function writeFleetState(state: FleetState, homeDir?: string): Prom
 /** Read, transform and write the fleet state under the per-file write lock. */
 export async function updateFleetState(
   fn: (state: FleetState) => FleetState,
-  homeDir?: string
+  homeDir?: string,
+  convexUrl?: string
 ): Promise<FleetState> {
-  return serialize(statePath(homeDir), async () => {
-    const { state } = await readFleetState(homeDir);
+  return serialize(statePath(homeDir, convexUrl), async () => {
+    const { state } = await readFleetState(homeDir, convexUrl);
     const next = fn(state);
-    await writeFleetState(next, homeDir);
+    await writeFleetState(next, homeDir, convexUrl);
     return next;
   });
 }
@@ -209,10 +223,10 @@ export async function updateFleetState(
  * Minting in memory and writing later would give two parallel creates
  * different ids, so the id is persisted first.
  */
-export async function ensureFleetId(homeDir?: string): Promise<string> {
-  return serialize(statePath(homeDir), async () => {
-    const { state } = await readFleetState(homeDir);
-    await writeFleetState(state, homeDir);
+export async function ensureFleetId(homeDir?: string, convexUrl?: string): Promise<string> {
+  return serialize(statePath(homeDir, convexUrl), async () => {
+    const { state } = await readFleetState(homeDir, convexUrl);
+    await writeFleetState(state, homeDir, convexUrl);
     return state.fleetId;
   });
 }
