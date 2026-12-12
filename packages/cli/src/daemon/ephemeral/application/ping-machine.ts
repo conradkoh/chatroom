@@ -22,11 +22,12 @@ import { readFleetState } from '../state/state-store.js';
 
 async function expectedCredential(
   runtimeId: string,
-  homeDir: string | undefined
+  homeDir: string | undefined,
+  convexUrl: string | undefined
 ): Promise<string | null> {
-  const { state } = await readFleetState(homeDir);
+  const { state } = await readFleetState(homeDir, convexUrl);
   const record = state.machines[runtimeId];
-  if (record) return readCredential(record.credentialId, homeDir);
+  if (record) return readCredential(record.credentialId, homeDir, convexUrl);
   return null;
 }
 
@@ -75,7 +76,7 @@ export async function pingMachine(
   }
 
   const expected =
-    (await expectedCredential(runtimeId, deps.homeDir)) ??
+    (await expectedCredential(runtimeId, deps.homeDir, deps.convexUrl)) ??
     (await expectedCredentialFromMount(runtime.credentialHostPath));
   if (expected === null) {
     throw new FleetCauseError(

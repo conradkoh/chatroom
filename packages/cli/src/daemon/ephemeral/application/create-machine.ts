@@ -148,11 +148,12 @@ async function removeHostCredentials(
   probeCredentialId: string,
   authCredentialId: string,
   githubTokenId: string,
-  homeDir: string | undefined
+  homeDir: string | undefined,
+  convexUrl: string | undefined
 ): Promise<void> {
-  await revokeCredential(probeCredentialId, homeDir).catch(() => undefined);
-  await revokeAuthCredential(authCredentialId, homeDir).catch(() => undefined);
-  await revokeGitHubToken(githubTokenId, homeDir).catch(() => undefined);
+  await revokeCredential(probeCredentialId, homeDir, convexUrl).catch(() => undefined);
+  await revokeAuthCredential(authCredentialId, homeDir, convexUrl).catch(() => undefined);
+  await revokeGitHubToken(githubTokenId, homeDir, convexUrl).catch(() => undefined);
 }
 
 export interface CreateRollbackInput {
@@ -162,6 +163,7 @@ export interface CreateRollbackInput {
   authCredentialId: string;
   githubTokenId: string;
   homeDir?: string;
+  convexUrl?: string;
   credentialClient: CreateDeps['credentialClient'];
   warn?: (message: string) => void;
 }
@@ -183,7 +185,8 @@ async function rollback(input: CreateRollbackInput): Promise<void> {
     input.probeCredentialId,
     input.authCredentialId,
     input.githubTokenId,
-    input.homeDir
+    input.homeDir,
+    input.convexUrl
   );
   try {
     await input.credentialClient.revoke(shortIdOf(input.machineId));
@@ -315,7 +318,7 @@ export async function createMachine(
     warnings.push(`No GitHub token was passed to the ephemeral machine: ${githubToken.reason}.`);
   }
 
-  const fleetId = await ensureFleetId(deps.homeDir);
+  const fleetId = await ensureFleetId(deps.homeDir, deps.convexUrl);
   const probeCredentialId = randomUUID();
   const authCredentialId = randomUUID();
   const githubTokenId = randomUUID();
@@ -323,10 +326,10 @@ export async function createMachine(
   let authHostPath: string;
   let githubHostPath: string | undefined;
   try {
-    probeHostPath = await prepareCredentialPath(probeCredentialId, deps.homeDir);
-    authHostPath = await prepareAuthCredentialPath(authCredentialId, deps.homeDir);
+    probeHostPath = await prepareCredentialPath(probeCredentialId, deps.homeDir, deps.convexUrl);
+    authHostPath = await prepareAuthCredentialPath(authCredentialId, deps.homeDir, deps.convexUrl);
     if (githubToken.token !== null) {
-      githubHostPath = await prepareGitHubTokenPath(githubTokenId, deps.homeDir);
+      githubHostPath = await prepareGitHubTokenPath(githubTokenId, deps.homeDir, deps.convexUrl);
     }
   } catch (error) {
     await removeHostCredentials(probeCredentialId, authCredentialId, githubTokenId, deps.homeDir);
@@ -382,6 +385,7 @@ export async function createMachine(
     githubTokenId,
     credentialClient: deps.credentialClient,
     ...(deps.homeDir === undefined ? {} : { homeDir: deps.homeDir }),
+    ...(deps.convexUrl === undefined ? {} : { convexUrl: deps.convexUrl }),
     ...(deps.warn === undefined ? {} : { warn: deps.warn }),
   };
   let probeCredential = '';
@@ -390,12 +394,16 @@ export async function createMachine(
     const minted = await deps.credentialClient.mint({ machineId });
 
     try {
-      probeCredential = await writePreparedCredential(probeCredentialId, deps.homeDir);
-      await writeAuthCredential(authCredentialId, minted.credential, deps.homeDir);
+      probeCredential = await writePreparedCredential(
+        probeCredentialId,
+        deps.homeDir,
+        deps.convexUrl
+      );
+      await writeAuthCredential(authCredentialId, minted.credential, deps.homeDir, deps.convexUrl);
       await assertRegularFile(probeHostPath, 'probe credential file');
       await assertRegularFile(authHostPath, 'machine credential file');
       if (githubToken.token !== null && githubHostPath !== undefined) {
-        await writeGitHubToken(githubTokenId, githubToken.token, deps.homeDir);
+        await writeGitHubToken(githubTokenId, githubToken.token, deps.homeDir, deps.convexUrl);
         await assertRegularFile(githubHostPath, 'GitHub token file');
       }
     } catch (error) {
@@ -469,10 +477,14 @@ export async function createMachine(
   };
 
   try {
-    await updateFleetState((state) => {
-      state.machines[id] = record;
-      return state;
-    }, deps.homeDir);
+    await updateFleetState(
+      (state) => {
+        state.machines[id] = record;
+        return state;
+      },
+      deps.homeDir,
+      deps.convexUrl
+    );
   } catch (error) {
     await rollback(rollbackInput);
     if (error instanceof FleetCauseError) throw error;

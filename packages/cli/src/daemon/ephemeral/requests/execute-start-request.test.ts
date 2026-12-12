@@ -18,6 +18,7 @@ import { FleetCauseError } from '../runtime/errors.js';
 import { FakeContainerRuntime } from '../runtime/fake-container-runtime.js';
 
 const IMAGE = 'chatroom-ephemeral:1.0.0';
+const BACKEND = 'http://127.0.0.1:3210';
 const REQUEST_ID = 'request-1' as unknown as EphemeralStartRequestId;
 const CHATROOM_ID = 'chatroom-1' as Id<'chatroom_rooms'>;
 const PARENT_ID = 'parent-1' as Id<'chatroom_rooms'>;
@@ -83,7 +84,7 @@ describe('executeStartRequest', () => {
     return {
       runtime,
       homeDir: home,
-      convexUrl: 'http://127.0.0.1:3210',
+      convexUrl: BACKEND,
       credentialClient: credentials,
       registrationProbe: {
         isConnected: async () => true,
@@ -176,7 +177,7 @@ describe('executeStartRequest', () => {
     const source = join(home, 'parent-workspace');
     await mkdir(source, { recursive: true });
     await writeFile(join(source, 'file.txt'), 'hello\n');
-    const target = workspaceDirForChatroom(CHATROOM_ID, home);
+    const target = workspaceDirForChatroom(CHATROOM_ID, home, BACKEND);
     const runtime = new FakeContainerRuntime();
     const client = new RecordingClient();
 
@@ -208,7 +209,7 @@ describe('executeStartRequest', () => {
     const runtime = new FakeContainerRuntime();
     const client = new RecordingClient();
     const chatroomId = 'chatroom-missing' as Id<'chatroom_rooms'>;
-    const target = workspaceDirForChatroom(chatroomId, home);
+    const target = workspaceDirForChatroom(chatroomId, home, BACKEND);
 
     await executeStartRequest({
       requestId: REQUEST_ID,

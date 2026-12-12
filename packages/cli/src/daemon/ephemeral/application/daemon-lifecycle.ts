@@ -21,10 +21,11 @@ import { readFleetState, updateFleetState } from '../state/state-store.js';
 /** Acquire the single fleet-daemon lock. A stale PID file is replaced. */
 // fallow-ignore-next-line complexity
 export async function acquireFleetSingleton(
-  homeDir?: string
+  homeDir?: string,
+  convexUrl?: string
 ): Promise<{ acquired: boolean; pid: number }> {
-  await ensureFleetDir(homeDir);
-  const path = pidPath(homeDir);
+  await ensureFleetDir(homeDir, convexUrl);
+  const path = pidPath(homeDir, convexUrl);
   const marker = processStartMarker(process.pid);
   if (marker === null) {
     throw new FleetCauseError(
@@ -42,7 +43,7 @@ export async function acquireFleetSingleton(
       return { acquired: true, pid: process.pid };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-      const existing = readFleetPidRecord(homeDir);
+      const existing = readFleetPidRecord(homeDir, convexUrl);
       // Only a live process with the recorded start marker holds the lock.
       if (existing !== null && isFleetDaemonRecord(existing)) {
         return { acquired: false, pid: existing.pid };
@@ -52,7 +53,7 @@ export async function acquireFleetSingleton(
     }
   }
 
-  return { acquired: false, pid: readFleetPidRecord(homeDir)?.pid ?? 0 };
+  return { acquired: false, pid: readFleetPidRecord(homeDir, convexUrl)?.pid ?? 0 };
 }
 
 /** Flip every record that a previous process left running to `orphaned`. */

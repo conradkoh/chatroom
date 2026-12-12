@@ -150,7 +150,11 @@ export async function executeStartRequest(input: ExecuteStartRequestInput): Prom
       : {
           chatroomId: setup.chatroomId,
           sourceDir: setup.sourceWorkingDir,
-          targetDir: workspaceDirForChatroom(setup.chatroomId, input.deps.homeDir),
+          targetDir: workspaceDirForChatroom(
+            setup.chatroomId,
+            input.deps.homeDir,
+            input.deps.convexUrl
+          ),
         };
   let activeStep: EphemeralStartStepId = 'prepare-image';
 

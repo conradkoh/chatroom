@@ -40,7 +40,10 @@ import { getVersion } from '../../version.js';
 
 // fallow-ignore-next-line complexity
 export async function fleetDaemonRun(): Promise<void> {
-  const singleton = await acquireFleetSingleton();
+  // Resolve the scope before the lock, so the lock and every later path agree.
+  const convexUrl = getConvexUrl();
+
+  const singleton = await acquireFleetSingleton(undefined, convexUrl);
   if (!singleton.acquired) {
     console.error(`Fleet daemon already running (PID: ${singleton.pid})`);
     return;
@@ -50,7 +53,6 @@ export async function fleetDaemonRun(): Promise<void> {
     console.error(`⚠️  ${message}`);
   };
 
-  const convexUrl = getConvexUrl();
   const credentialClient = createConvexMachineCredentialClient({
     getSessionId,
     getClient: getConvexClient,
@@ -85,6 +87,13 @@ export async function fleetDaemonRun(): Promise<void> {
     warn,
   });
 
+  // Resolve the fleet id before the channel accepts connections. Every request
+  // and every Docker filter reads it, so it must never be absent on a request.
+  const fleetId = await ensureFleetId(deps.homeDir, deps.convexUrl);
+  // Docker operations are filtered by this value, so this daemon can never
+  // stop a container that belongs to another backend's fleet.
+  deps.fleetId = fleetId;
+
   // Reconcile before the channel accepts connections, so a create that
   // follows `daemon start` cannot race the orphan marking.
   await markPreviousRunOrphans(deps);
@@ -96,10 +105,6 @@ export async function fleetDaemonRun(): Promise<void> {
     getClient: getConvexClient,
   });
   const createDeps: CreateDeps = { ...deps, credentialClient, registrationProbe };
-  const fleetId = await ensureFleetId(deps.homeDir, deps.convexUrl);
-  // Docker operations are filtered by this value, so this daemon can never
-  // stop a container that belongs to another backend's fleet.
-  deps.fleetId = fleetId;
   const machineConfig = await loadMachineConfig().catch(() => null);
   const deleteRequestClient = createConvexDeleteRequestClient({
     getSessionId,
