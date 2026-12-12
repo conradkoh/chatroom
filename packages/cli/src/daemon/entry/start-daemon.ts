@@ -232,6 +232,17 @@ export async function startDaemon(): Promise<void> {
     },
   });
 
+  // The fleet child takes up to 10 seconds to become ready, before the runtime
+  // installs its signal handlers. A stop in that window must still stop the
+  // child, so install one minimal handler first and remove it once the runtime
+  // takes over.
+  const earlyStop = (signal: NodeJS.Signals): void => {
+    process.exitCode = signal === 'SIGINT' ? 130 : 143;
+    void fleet.stop().finally(() => process.exit(process.exitCode ?? 0));
+  };
+  process.on('SIGINT', earlyStop);
+  process.on('SIGTERM', earlyStop);
+
   try {
     // The fleet is an auxiliary process. A defect in its supervisor must never
     // stop the main daemon from serving this backend.
@@ -240,10 +251,18 @@ export async function startDaemon(): Promise<void> {
     } catch (error) {
       console.warn(`[daemon] The fleet supervisor did not start: ${errorMessageOf(error)}`);
     }
+    process.removeListener('SIGINT', earlyStop);
+    process.removeListener('SIGTERM', earlyStop);
     await runtime.run();
   } finally {
+    process.removeListener('SIGINT', earlyStop);
+    process.removeListener('SIGTERM', earlyStop);
     await runtime.shutdown();
-    await fleet.stop();
+    try {
+      await fleet.stop();
+    } catch (error) {
+      console.warn(`[daemon] The fleet supervisor did not stop: ${errorMessageOf(error)}`);
+    }
     await subscribers.stopAll();
     await localWeb.stop();
     persistence.close();
