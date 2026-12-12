@@ -117,6 +117,54 @@ describe('stopFleetDaemon', () => {
     expect(exitSpy).not.toHaveBeenCalled();
   });
 
+  it('skips the signal and file cleanup when a successor appears during shutdown', async () => {
+    await ensureFleetDir(home);
+    await writeFile(pidPath(home), '1\n');
+    await writeFile(socketPath(home), '');
+    let successor = false;
+    const signal = vi.fn();
+    const waitForExit = vi.fn(async () => true);
+
+    const result = await stopFleetDaemon({
+      homeDir: home,
+      isAlive: () => true,
+      signal,
+      waitForExit,
+      shutdown: async () => {
+        successor = true;
+        return null;
+      },
+      hasSuccessor: () => successor,
+    });
+
+    expect(signal).not.toHaveBeenCalled();
+    expect(waitForExit).not.toHaveBeenCalled();
+    expect(result).toEqual({ wasRunning: true, stopped: 0 });
+    expect((await stat(pidPath(home))).isFile()).toBe(true);
+    expect((await stat(socketPath(home))).isFile()).toBe(true);
+  });
+
+  it('does not signal SIGKILL after a successor appears while waiting for exit', async () => {
+    await seedRecords(home, ['a']);
+    let successor = false;
+    const signal = vi.fn();
+
+    const result = await stopFleetDaemon({
+      homeDir: home,
+      isAlive: () => true,
+      signal,
+      waitForExit: async () => {
+        successor = true;
+        return false;
+      },
+      shutdown: async () => null,
+      hasSuccessor: () => successor,
+    });
+
+    expect(signal.mock.calls).toEqual([['SIGTERM']]);
+    expect(result).toEqual({ wasRunning: true, stopped: 0 });
+  });
+
   it('counts the records the daemon marked stopped after SIGTERM', async () => {
     await seedRecords(home, ['a', 'b']);
     const signal = vi.fn();

@@ -14,6 +14,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { listMatchingDaemonPids } from './daemon-process-scan.js';
+import { processStartMarker } from '../../daemon/ephemeral/liveness.js';
 import { getConvexUrl } from '../../infrastructure/convex/client.js';
 import { convexUrlScopeHash } from '../../infrastructure/convex/url-scope.js';
 
@@ -57,11 +58,13 @@ function isProcessRunning(pid: number): boolean {
 }
 
 /**
- * Read the PID from the file
+ * Read the PID and its process start marker from the file.
  *
- * @returns PID if file exists and is valid, null otherwise
+ * The marker proves identity after a PID reuse. A file from an older CLI has no
+ * marker, so identity falls back to a live PID.
  */
-export function readPid(): number | null {
+// fallow-ignore-next-line complexity
+function readPidRecord(): { pid: number; marker: string } | null {
   const pidPath = getPidFilePath();
 
   if (!existsSync(pidPath)) {
@@ -69,26 +72,39 @@ export function readPid(): number | null {
   }
 
   try {
-    const content = readFileSync(pidPath, 'utf-8').trim();
-    const pid = parseInt(content, 10);
+    const [pidLine = '', markerLine = ''] = readFileSync(pidPath, 'utf-8').split('\n');
+    const pid = Number.parseInt(pidLine.trim(), 10);
 
-    if (isNaN(pid) || pid <= 0) {
+    if (Number.isNaN(pid) || pid <= 0) {
       return null;
     }
 
-    return pid;
+    return { pid, marker: markerLine.trim() };
   } catch {
     return null;
   }
 }
 
 /**
- * Write the current process PID to the file
+ * Read the PID from the file
+ *
+ * @returns PID if file exists and is valid, null otherwise
+ */
+export function readPid(): number | null {
+  return readPidRecord()?.pid ?? null;
+}
+
+/**
+ * Write the current process PID and start marker to the file.
+ *
+ * The marker is a second line. `readPid` parses the first line only, so the
+ * format stays compatible with an older CLI.
  */
 export function writePid(): void {
   ensureChatroomDir();
   const pidPath = getPidFilePath();
-  writeFileSync(pidPath, process.pid.toString(), 'utf-8');
+  const marker = processStartMarker(process.pid) ?? '';
+  writeFileSync(pidPath, `${process.pid}\n${marker}\n`, 'utf-8');
 }
 
 /**
@@ -111,21 +127,28 @@ export function removePid(): void {
  *
  * @returns Object with running status and PID if running
  */
+// fallow-ignore-next-line complexity
 export function isDaemonRunning(): { running: boolean; pid: number | null } {
-  const pid = readPid();
+  const record = readPidRecord();
 
-  if (pid === null) {
+  if (record === null) {
     return { running: false, pid: null };
   }
 
-  if (isProcessRunning(pid)) {
-    return { running: true, pid };
+  if (!isProcessRunning(record.pid)) {
+    // Stale PID file - process is not running
+    removePid();
+    return { running: false, pid: null };
   }
 
-  // Stale PID file - process is not running
-  // Clean it up
-  removePid();
-  return { running: false, pid: null };
+  // A reused PID has a different start marker. A markerless file from an older
+  // CLI falls back to the live PID.
+  if (record.marker.length > 0 && processStartMarker(record.pid) !== record.marker) {
+    removePid();
+    return { running: false, pid: null };
+  }
+
+  return { running: true, pid: record.pid };
 }
 
 /** Default interval between lock acquisition retries during daemon restart. */

@@ -145,17 +145,22 @@ async function stopOwnedFleet(
   clearTimer(state);
   // One attempt may be in flight. Let it settle so two starts cannot race.
   if (state.inFlight !== null) await state.inFlight.catch(() => undefined);
+  const hasNewOwner = options.hasNewOwner ?? ((): boolean => false);
   // The successor adopted the child and now supervises it. Stopping it here
   // would stop a fleet this process no longer owns.
-  if ((options.hasNewOwner ?? ((): boolean => false))()) {
+  if (hasNewOwner()) {
     options.warn('A new main daemon owns this backend; leaving its fleet daemon running.');
     return null;
   }
   try {
+    // The stop core re-checks this predicate before the shutdown request, before
+    // each signal and before file cleanup, because a successor can appear in any
+    // of those windows.
     return await ports.stop({
       ...scopeOf(options),
       exitTimeoutMs: FLEET_STOP_EXIT_TIMEOUT_MS,
       killTimeoutMs: FLEET_STOP_KILL_TIMEOUT_MS,
+      hasSuccessor: hasNewOwner,
     });
   } catch (error) {
     options.warn(`The fleet daemon did not stop: ${messageOf(error)}`);

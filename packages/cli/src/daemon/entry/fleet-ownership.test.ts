@@ -109,7 +109,12 @@ describe('createFleetOwnership', () => {
 
     const first = await ownership.stop();
     expect(first).toEqual({ wasRunning: true, stopped: 2 });
-    expect(stop).toHaveBeenCalledOnce();
+    expect(stop).toHaveBeenCalledWith(
+      expect.objectContaining({
+        convexUrl: STARTED.convexUrl,
+        hasSuccessor: expect.any(Function),
+      })
+    );
     expect(vi.getTimerCount()).toBe(0);
 
     const second = await ownership.stop();

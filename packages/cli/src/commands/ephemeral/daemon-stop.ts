@@ -48,6 +48,12 @@ export interface FleetDaemonStopOptions {
   exitTimeoutMs?: number;
   /** SIGKILL budget before the stop reports a failure. */
   killTimeoutMs?: number;
+  /**
+   * True when another main daemon now owns this URL. Every stop step re-checks
+   * it, so a successor that adopts the child mid-stop keeps its PID, socket and
+   * machines.
+   */
+  hasSuccessor?: () => boolean;
 }
 
 export interface StopFleetResult {
@@ -177,17 +183,23 @@ async function countAfterShutdown(
 }
 
 /** Wait for the daemon, escalate once, and report whether SIGKILL was needed. */
+// fallow-ignore-next-line complexity
 async function waitForShutdown(
   signal: (signal: NodeJS.Signals) => void,
   waitForExit: (ms: number) => Promise<boolean>,
   pid: () => number | null,
   exitTimeoutMs: number,
-  killTimeoutMs: number
-): Promise<boolean> {
-  if (await waitForExit(exitTimeoutMs)) return false;
+  killTimeoutMs: number,
+  hasSuccessor: () => boolean
+): Promise<'exited' | 'killed' | 'skipped'> {
+  if (hasSuccessor()) return 'skipped';
+  if (await waitForExit(exitTimeoutMs)) return 'exited';
+  // A successor may have adopted the child while this stop waited. Do not
+  // escalate a child that this process no longer owns.
+  if (hasSuccessor()) return 'skipped';
   // A wedged daemon can keep an idle connection open. Escalate once.
   signal('SIGKILL');
-  if (await waitForExit(killTimeoutMs)) return true;
+  if (await waitForExit(killTimeoutMs)) return 'killed';
   throw new FleetCauseError('daemon-not-running', 'The fleet daemon did not stop.', [
     `Send SIGKILL to PID ${pid()} and retry.`,
     'Run: chatroom ephemeral daemon status',
@@ -195,6 +207,7 @@ async function waitForShutdown(
 }
 
 /** Stop the fleet daemon for one scope and report how many machines it stopped. */
+// fallow-ignore-next-line complexity
 export async function stopFleetDaemon(
   options: FleetDaemonStopOptions = {}
 ): Promise<StopFleetResult> {
@@ -205,14 +218,21 @@ export async function stopFleetDaemon(
     killTimeoutMs = KILL_TIMEOUT_MS,
   } = options;
   const { isAlive, signal, waitForExit, shutdown } = resolvePorts(options);
+  const hasSuccessor = (): boolean => options.hasSuccessor?.() ?? false;
 
   if (!isAlive()) {
-    cleanupFiles(homeDir, convexUrl);
+    // A successor may own the files even when this scope's daemon is gone.
+    if (!hasSuccessor()) cleanupFiles(homeDir, convexUrl);
     return { wasRunning: false, stopped: 0 };
   }
 
   const stoppedBefore = await recordedStoppedCount(homeDir, convexUrl);
+  // Check immediately before the shutdown request. The fleet child may already
+  // belong to a successor.
+  if (hasSuccessor()) return { wasRunning: true, stopped: 0 };
   const channelStopped = await shutdown();
+  // A successor may have appeared while the channel request was in flight.
+  if (hasSuccessor()) return { wasRunning: true, stopped: 0 };
   if (channelStopped === null) signal('SIGTERM');
 
   const escalatedToKill = await waitForShutdown(
@@ -220,17 +240,28 @@ export async function stopFleetDaemon(
     waitForExit,
     () => readFleetPid(homeDir, convexUrl),
     exitTimeoutMs,
-    killTimeoutMs
+    killTimeoutMs,
+    hasSuccessor
   );
+  if (escalatedToKill === 'skipped') return { wasRunning: true, stopped: 0 };
+
   const stoppedAfter = await countAfterShutdown(
     channelStopped,
-    escalatedToKill,
+    escalatedToKill === 'killed',
     options.runtime,
     homeDir,
     convexUrl
   );
 
-  const stopped = deriveStoppedCount(channelStopped, stoppedBefore, stoppedAfter, escalatedToKill);
+  const stopped = deriveStoppedCount(
+    channelStopped,
+    stoppedBefore,
+    stoppedAfter,
+    escalatedToKill === 'killed'
+  );
+
+  // The child is gone. Leave the successor's PID and socket files in place.
+  if (hasSuccessor()) return { wasRunning: true, stopped };
 
   cleanupFiles(homeDir, convexUrl);
   return { wasRunning: true, stopped };
