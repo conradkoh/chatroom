@@ -1011,6 +1011,12 @@ function ChatroomDashboardContent({
     }
   }, [isSmallScreen, setSidebarVisible, setExplorerSidebarVisible]);
 
+  // The mobile listing exists only below 1024px. Close it when the viewport widens,
+  // so a later return to the mobile width cannot reopen it without a tap.
+  useEffect(() => {
+    if (isDesktopViewport) setEphemeralSheetOpen(false);
+  }, [isDesktopViewport]);
+
   // Lock body scroll when sidebar overlay is visible on mobile
   useEffect(() => {
     if (sidebarVisible && isSmallScreen) {

@@ -10,8 +10,9 @@ and wider, the nested sidebar row shows each child phase and its actions. Below
 1024px the listing sidebar is hidden, so the chatroom name menu offers **View
 Ephemeral Chatrooms**. That entry opens a bottom sheet with the same rows,
 phases and actions. The sheet shows loading, empty and error states. Its
-`Try again` button retries the read without a reload. The machine fleet itself
-is described in [ephemeral-machine-fleet.md](ephemeral-machine-fleet.md).
+`Try again` button retries the read without a reload. A viewport that grows past
+1024px closes the sheet. The machine fleet itself is described in
+[ephemeral-machine-fleet.md](ephemeral-machine-fleet.md).
 
 ## The chatroom row
 

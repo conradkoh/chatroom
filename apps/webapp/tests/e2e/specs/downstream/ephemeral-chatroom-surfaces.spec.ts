@@ -79,6 +79,23 @@ async function openParent(page: Page, parentChatroomId: string): Promise<void> {
   await dismissSetupChecklistIfShown(page);
 }
 
+/**
+ * The listing sidebar is CSS-hidden below 1024px but still mounted, so every
+ * row selector is scoped through the sheet. An unscoped row query would also
+ * match the hidden sidebar rows.
+ */
+async function openSheet(page: Page, parentChatroomId: string) {
+  await openParent(page, parentChatroomId);
+  const trigger = page.getByRole('button', { name: /Chatroom:.*Open menu/i });
+  // The modal marks the app root aria-hidden, so read the title before opening.
+  const parentName = (await trigger.getAttribute('title')) ?? '';
+  await trigger.click();
+  await page.getByRole('menuitem', { name: 'View Ephemeral Chatrooms' }).click();
+  const sheet = page.getByTestId('ephemeral-sheet');
+  await expect(sheet).toBeVisible({ timeout: 15_000 });
+  return { sheet, parentName };
+}
+
 function paletteModifier(): string {
   return process.platform === 'darwin' ? 'Meta' : 'Control';
 }
@@ -316,9 +333,8 @@ const MOBILE_VIEWPORTS = [
 
 for (const viewport of MOBILE_VIEWPORTS) {
   /**
-   * The listing sidebar is CSS-hidden below 1024px but still mounted, so every
-   * row selector is scoped through the sheet. An unscoped row query would also
-   * match the hidden sidebar rows.
+   * Each mobile viewport checks the entry, the sheet body and the delete path.
+   * The row selectors stay scoped through the sheet; see `openSheet`.
    */
   test.describe(
     `ephemeral chatroom mobile listing (${viewport.name})`,
@@ -326,18 +342,6 @@ for (const viewport of MOBILE_VIEWPORTS) {
     () => {
       test.use({ viewport: { width: viewport.width, height: viewport.height } });
       test.describe.configure({ timeout: 120_000 });
-
-      async function openSheet(page: Page, parentChatroomId: string) {
-        await openParent(page, parentChatroomId);
-        const trigger = page.getByRole('button', { name: /Chatroom:.*Open menu/i });
-        // The modal marks the app root aria-hidden, so read the title before opening.
-        const parentName = (await trigger.getAttribute('title')) ?? '';
-        await trigger.click();
-        await page.getByRole('menuitem', { name: 'View Ephemeral Chatrooms' }).click();
-        const sheet = page.getByTestId('ephemeral-sheet');
-        await expect(sheet).toBeVisible({ timeout: 15_000 });
-        return { sheet, parentName };
-      }
 
       test('reaches a ready child and removes a child through the confirm', async ({
         authenticatedPage: page,
@@ -411,3 +415,34 @@ for (const viewport of MOBILE_VIEWPORTS) {
     }
   );
 }
+
+/**
+ * A resize across the 1024px breakpoint unmounts the sheet. The sequence runs
+ * once, because it measures the gate rather than a device size.
+ */
+test.describe('ephemeral chatroom listing breakpoint', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  test.describe.configure({ timeout: 120_000 });
+
+  test('closes an open sheet on widening and does not reopen it on return', async ({
+    authenticatedPage: page,
+  }) => {
+    const room = await createParent(page);
+    await seedAllPhases(room);
+
+    const { sheet } = await openSheet(page, room.parentChatroomId);
+    await expect(sheet.getByTestId('ephemeral-child-row')).toHaveCount(6);
+
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await expect(page.getByTestId('ephemeral-sheet')).toHaveCount(0);
+
+    // The sheet was open when it unmounted; a return to the phone width must stay closed.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByTestId('ephemeral-sheet')).toHaveCount(0);
+
+    // The entry still opens the sheet again, so nothing was left locked.
+    await page.getByRole('button', { name: /Chatroom:.*Open menu/i }).click();
+    await page.getByRole('menuitem', { name: 'View Ephemeral Chatrooms' }).click();
+    await expect(page.getByTestId('ephemeral-sheet')).toBeVisible();
+  });
+});
