@@ -5,9 +5,13 @@ ephemeral machine and a copy of the parent workspace, and it uses the parent's
 backlog. The user deletes it when the work is done.
 
 This page records the backend contract, the host behaviour, and the webapp
-surfaces. The "New Ephemeral Chatroom" palette row creates the child, and the
-nested sidebar row shows each child's phase and actions. The machine fleet
-itself is described in [ephemeral-machine-fleet.md](ephemeral-machine-fleet.md).
+surfaces. The "New Ephemeral Chatroom" palette row creates the child. At 1024px
+and wider, the nested sidebar row shows each child phase and its actions. Below
+1024px the listing sidebar is hidden, so the chatroom name menu offers **View
+Ephemeral Chatrooms**. That entry opens a bottom sheet with the same rows,
+phases and actions. The sheet shows loading, empty and error states. Its
+`Try again` button retries the read without a reload. The machine fleet itself
+is described in [ephemeral-machine-fleet.md](ephemeral-machine-fleet.md).
 
 ## The chatroom row
 
