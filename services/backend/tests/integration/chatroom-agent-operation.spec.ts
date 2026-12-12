@@ -22,18 +22,22 @@ type WorkspaceId = Id<'chatroom_workspaces'>;
 
 const TRIO_PERMANENT_ROLES = ['coordinator', 'specifier', 'builder'] as const;
 
-interface TrioSeed {
+interface TeamSeed {
   sessionId: string;
   chatroomId: ChatroomId;
   machineId: string;
   workspaces: WorkspaceId[];
 }
 
-async function seedTrioWorkspaces(id: string, workingDirs: string[]): Promise<TrioSeed> {
+async function seedTeamWorkspaces(
+  id: string,
+  workingDirs: string[],
+  teamStructureId = 'trio@1'
+): Promise<TeamSeed> {
   const { sessionId } = await createTestSession(id);
   const chatroomId = await t.mutation(api.chatrooms.create, {
     sessionId,
-    teamStructureId: 'trio@1',
+    teamStructureId,
   });
   const machineId = `machine-${id}`;
   await registerMachineWithDaemon(sessionId, machineId);
@@ -55,7 +59,7 @@ async function seedTrioWorkspaces(id: string, workingDirs: string[]): Promise<Tr
 }
 
 async function saveConfig(
-  seed: TrioSeed,
+  seed: TeamSeed,
   role: string,
   workspaceId: WorkspaceId,
   workingDir: string,
@@ -74,7 +78,7 @@ async function saveConfig(
 }
 
 async function requestStart(
-  seed: TrioSeed,
+  seed: TeamSeed,
   expectedTeam?: { teamStructureId: string; updatedAt: number }
 ) {
   return t.mutation(api.agents.requestChatroomAgentOperation, {
@@ -85,7 +89,7 @@ async function requestStart(
   });
 }
 
-async function snapshots(seed: TrioSeed) {
+async function snapshots(seed: TeamSeed) {
   return t.run((ctx) =>
     ctx.db
       .query('chatroom_agentLastSentLaunchRequests')
@@ -94,14 +98,14 @@ async function snapshots(seed: TrioSeed) {
   );
 }
 
-async function startCommandCount(seed: TrioSeed): Promise<number> {
+async function startCommandCount(seed: TeamSeed): Promise<number> {
   const rows = await getInboxCommandsForMachine(seed.machineId, 'agent.requestStart');
   return rows.length;
 }
 
 describe('agents.requestChatroomAgentOperation', () => {
   test('a pending restart counts as already starting for palette and empty preview', async () => {
-    const seed = await seedTrioWorkspaces('bulk-pending-restart', ['/workspace/pending']);
+    const seed = await seedTeamWorkspaces('bulk-pending-restart', ['/workspace/pending']);
     const workspaceId = seed.workspaces[0]!;
     await saveConfig(seed, 'builder', workspaceId, '/workspace/pending');
 
@@ -150,7 +154,7 @@ describe('agents.requestChatroomAgentOperation', () => {
   });
 
   test('an oversized live inbox returns the typed limit with zero writes', async () => {
-    const seed = await seedTrioWorkspaces('bulk-oversize', ['/workspace/oversize']);
+    const seed = await seedTeamWorkspaces('bulk-oversize', ['/workspace/oversize']);
     const workspaceId = seed.workspaces[0]!;
     await saveConfig(seed, 'builder', workspaceId, '/workspace/oversize');
 
@@ -421,7 +425,7 @@ describe('agents.requestChatroomAgentOperation', () => {
 
 describe('agents.requestChatroomAgentOperation — startReport', () => {
   test('classifies every permanent workspace/role pair once, never lists optional roles', async () => {
-    const seed = await seedTrioWorkspaces('start-report-every-pair', [
+    const seed = await seedTeamWorkspaces('start-report-every-pair', [
       '/workspace/one',
       '/workspace/two',
     ]);
@@ -468,21 +472,7 @@ describe('agents.requestChatroomAgentOperation — startReport', () => {
   });
 
   test('starts the entry point first, then permanent roles, then ephemeral roles', async () => {
-    const { sessionId } = await createTestSession('start-report-order');
-    const chatroomId = await t.mutation(api.chatrooms.create, {
-      sessionId,
-      teamStructureId: 'trio-v2@1',
-    });
-    const machineId = 'machine-start-report-order';
-    await registerMachineWithDaemon(sessionId, machineId);
-    const workspaceId = await t.mutation(api.workspaces.registerWorkspace, {
-      sessionId,
-      chatroomId,
-      machineId,
-      workingDir: '/workspace/order',
-      hostname: 'test-host',
-      registeredBy: 'coordinator',
-    });
+    const seed = await seedTeamWorkspaces('start-report-order', ['/workspace/order'], 'trio-v2@1');
     // Saved in no particular order; the start-all sequence decides the issue order.
     for (const role of [
       'refine',
@@ -492,23 +482,10 @@ describe('agents.requestChatroomAgentOperation — startReport', () => {
       'architect',
       'prime',
     ]) {
-      await t.mutation(api.agents.saveConfig, {
-        sessionId,
-        chatroomId,
-        workspaceId,
-        role,
-        machineId,
-        agentHarness: 'opencode-sdk',
-        model: TEST_MODEL_OPENCODE,
-        workingDir: '/workspace/order',
-      });
+      await saveConfig(seed, role, seed.workspaces[0]!, '/workspace/order');
     }
 
-    const result = await t.mutation(api.agents.requestChatroomAgentOperation, {
-      sessionId,
-      chatroomId,
-      operation: 'start',
-    });
+    const result = await requestStart(seed);
 
     expect(result.requested.map(({ role }) => role)).toEqual([
       'coordinator',
@@ -522,7 +499,7 @@ describe('agents.requestChatroomAgentOperation — startReport', () => {
   });
 
   test('reports an already-online slot without queueing, and deduplicates repeats onto the same command ids', async () => {
-    const online = await seedTrioWorkspaces('start-report-online', ['/workspace/online']);
+    const online = await seedTeamWorkspaces('start-report-online', ['/workspace/online']);
     await saveConfig(online, 'coordinator', online.workspaces[0], '/workspace/online');
     await saveConfig(online, 'builder', online.workspaces[0], '/workspace/online');
     await t.run((ctx) =>
@@ -553,7 +530,7 @@ describe('agents.requestChatroomAgentOperation — startReport', () => {
     // Only coordinator queues; builder is online and specifier has no config.
     expect(onlineResult.commandIds).toHaveLength(1);
 
-    const repeated = await seedTrioWorkspaces('start-report-dedup', ['/workspace/dedup']);
+    const repeated = await seedTeamWorkspaces('start-report-dedup', ['/workspace/dedup']);
     for (const role of TRIO_PERMANENT_ROLES) {
       await saveConfig(repeated, role, repeated.workspaces[0], '/workspace/dedup');
     }
@@ -571,7 +548,7 @@ describe('agents.requestChatroomAgentOperation — startReport', () => {
   });
 
   test('starts from the saved configuration only and never rewrites snapshots or repeats the config event', async () => {
-    const seed = await seedTrioWorkspaces('start-report-current-config', ['/workspace/current']);
+    const seed = await seedTeamWorkspaces('start-report-current-config', ['/workspace/current']);
     for (const role of TRIO_PERMANENT_ROLES) {
       await saveConfig(seed, role, seed.workspaces[0], '/workspace/current');
     }
@@ -605,7 +582,7 @@ describe('agents.requestChatroomAgentOperation — startReport', () => {
   });
 
   test('returns stale_team with empty legacy arrays and no command when the assignment changed', async () => {
-    const seed = await seedTrioWorkspaces('start-report-stale', ['/workspace/stale']);
+    const seed = await seedTeamWorkspaces('start-report-stale', ['/workspace/stale']);
     await saveConfig(seed, 'builder', seed.workspaces[0], '/workspace/stale');
     const token = await t.run(async (ctx) => {
       const active = await getActiveTeamStructure(ctx, seed.chatroomId);
@@ -633,7 +610,7 @@ describe('agents.requestChatroomAgentOperation — startReport', () => {
   });
 
   test('keeps the legacy startAllPermanent wrapper shape unchanged', async () => {
-    const seed = await seedTrioWorkspaces('start-report-legacy-wrapper', ['/workspace/legacy']);
+    const seed = await seedTeamWorkspaces('start-report-legacy-wrapper', ['/workspace/legacy']);
     await saveConfig(seed, 'builder', seed.workspaces[0], '/workspace/legacy');
 
     const result = await t.mutation(api.agents.startAllPermanent, {
@@ -649,7 +626,7 @@ describe('agents.requestChatroomAgentOperation — startReport', () => {
 
   test('rejects an oversize workspace x role fan-out before any start write', async () => {
     const workingDirs = Array.from({ length: 11 }, (_, index) => `/workspace/pair-${index}`);
-    const seed = await seedTrioWorkspaces('start-report-pair-budget', workingDirs);
+    const seed = await seedTeamWorkspaces('start-report-pair-budget', workingDirs);
 
     await expect(requestStart(seed)).rejects.toMatchObject({
       data: { code: 'AGENT_OPERATION_LIMIT' },
@@ -659,7 +636,7 @@ describe('agents.requestChatroomAgentOperation — startReport', () => {
   });
 
   test('bounds the room status read before writing', async () => {
-    const seed = await seedTrioWorkspaces('start-report-status-budget', ['/workspace/status']);
+    const seed = await seedTeamWorkspaces('start-report-status-budget', ['/workspace/status']);
     await t.run(async (ctx) => {
       for (let i = 0; i < 513; i++) {
         await ctx.db.insert('chatroom_agentRoleStatusReadModel', {
@@ -680,7 +657,7 @@ describe('agents.requestChatroomAgentOperation — startReport', () => {
   });
 
   test('a deduplicated start never cites an expired command', async () => {
-    const seed = await seedTrioWorkspaces('start-report-expired-dedup', ['/workspace/expired']);
+    const seed = await seedTeamWorkspaces('start-report-expired-dedup', ['/workspace/expired']);
     await saveConfig(seed, 'builder', seed.workspaces[0], '/workspace/expired');
 
     const first = await requestStart(seed);
@@ -705,7 +682,7 @@ describe('agents.requestChatroomAgentOperation — startReport', () => {
   });
 
   test('keeps an incomplete sibling visible with its saved-configuration reason while others start', async () => {
-    const seed = await seedTrioWorkspaces('start-report-partial', ['/workspace/partial']);
+    const seed = await seedTeamWorkspaces('start-report-partial', ['/workspace/partial']);
     await saveConfig(seed, 'coordinator', seed.workspaces[0], '/workspace/partial');
     await saveConfig(seed, 'builder', seed.workspaces[0], '/workspace/partial');
     await saveConfig(seed, 'specifier', seed.workspaces[0], '/workspace/partial');
