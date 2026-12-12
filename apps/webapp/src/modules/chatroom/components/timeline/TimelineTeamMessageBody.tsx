@@ -6,6 +6,7 @@ import { HandoffEnvelopeView } from './HandoffEnvelopeView';
 import { HandoffReportView } from './HandoffReportView';
 import { TimelineMarkdownBody } from './TimelineMarkdownBody';
 import { TimelinePlanBody } from './TimelinePlanBody';
+import { UserReplyView } from './UserReplyView';
 import type { Message } from '../../types/message';
 import {
   normalizeChatroomMarkdownContent,
@@ -14,25 +15,58 @@ import {
 import { hasHandoffEnvelope } from '../../utils/parseHandoffEnvelope';
 import { hasHandoffReport } from '../../utils/parseHandoffReport';
 
-type TeamMessageBodyView = 'envelope' | 'report' | 'markdown' | 'plan';
+type TeamMessageBodyView = 'envelope' | 'report' | 'userReply' | 'markdown' | 'plan';
 
-/** Handoff content shape: envelope first, then report, else plain markdown. */
-function selectHandoffView(renderContent: string): TeamMessageBodyView {
-  if (hasHandoffEnvelope(renderContent)) return 'envelope';
-  return hasHandoffReport(renderContent) ? 'report' : 'markdown';
+function isUserTarget(targetRole?: string): boolean {
+  return targetRole?.toLowerCase() === 'user';
 }
 
-/** Selects the view. Plans render the structured plan body; handoffs select envelope/report; everything else is markdown. */
+/** Handoff content shape: envelope first, then report, then a user reply, else plain markdown. */
+function selectHandoffView(renderContent: string, targetRole?: string): TeamMessageBodyView {
+  if (hasHandoffEnvelope(renderContent)) return 'envelope';
+  if (hasHandoffReport(renderContent)) return 'report';
+  if (isUserTarget(targetRole)) return 'userReply';
+  return 'markdown';
+}
+
+/** Selects the view. Plans render the structured plan body; handoffs select envelope/report, a user reply, or markdown. */
 function selectBodyView(message: Message, renderContent: string): TeamMessageBodyView {
   if (message.type === 'plan') return 'plan';
   if (message.type !== 'handoff') return 'markdown';
-  return selectHandoffView(renderContent);
+  return selectHandoffView(renderContent, message.targetRole);
 }
 
 /** Handoffs are normalized and unwrapped; every other type renders its stored content. */
 function resolveRenderContent(message: Message): string {
   if (message.type !== 'handoff') return message.content;
   return normalizeChatroomMarkdownContent(unwrapMarkdownPresentationFence(message.content));
+}
+
+/**
+ * Renders one selected handoff body view. Split from the router so each
+ * function stays simple.
+ */
+function HandoffBody({
+  view,
+  message,
+  content,
+}: {
+  view: TeamMessageBodyView;
+  message: Message;
+  content: string;
+}) {
+  if (view === 'envelope') {
+    return <HandoffEnvelopeView content={content} variant="timeline" />;
+  }
+  if (view === 'report') {
+    return (
+      <HandoffReportView content={content} variant="timeline" targetRole={message.targetRole} />
+    );
+  }
+  if (view === 'userReply') {
+    return <UserReplyView content={content} />;
+  }
+  return <TimelineMarkdownBody content={content} />;
 }
 
 /**
@@ -53,17 +87,5 @@ export const TimelineTeamMessageBody = memo(function TimelineTeamMessageBody({
   if (view === 'plan') {
     return <TimelinePlanBody message={message} />;
   }
-  if (view === 'envelope') {
-    return <HandoffEnvelopeView content={renderContent} variant="timeline" />;
-  }
-  if (view === 'report') {
-    return (
-      <HandoffReportView
-        content={renderContent}
-        variant="timeline"
-        targetRole={message.targetRole}
-      />
-    );
-  }
-  return <TimelineMarkdownBody content={renderContent} />;
+  return <HandoffBody view={view} message={message} content={renderContent} />;
 });

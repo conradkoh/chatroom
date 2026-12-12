@@ -271,6 +271,72 @@ Edge case X
     expect(screen.getByTestId('handoff-section-action')).toBeInTheDocument();
   });
 
+  describe('user reply routing', () => {
+    const USER_REPLY_CONTENT = [
+      'Shipped the export fix.',
+      '',
+      '## Decisions',
+      '- [high] Keep retry state in the client.',
+      '',
+      '## Risks',
+      '- [medium] Large rooms still export slowly.',
+    ].join('\n');
+
+    const userHandoff: Message = {
+      ...BASE_MESSAGE,
+      senderRole: 'builder',
+      targetRole: 'user',
+      content: USER_REPLY_CONTENT,
+    };
+
+    it('routes a user-target handoff to the user reply view and keeps the footer', () => {
+      render(<TimelineTeamMessage message={userHandoff} chatroomId="room-1" />);
+
+      expect(screen.getByTestId('user-reply-view')).toBeInTheDocument();
+      expect(screen.queryByTestId('handoff-report-view')).not.toBeInTheDocument();
+      expect(screen.getByTestId('timeline-message-footer')).toBeInTheDocument();
+    });
+
+    it('does not render the user reply view for an agent-to-agent handoff', () => {
+      render(
+        <TimelineTeamMessage
+          message={{ ...userHandoff, targetRole: 'planner' }}
+          chatroomId="room-1"
+        />
+      );
+
+      expect(screen.queryByTestId('user-reply-view')).not.toBeInTheDocument();
+      expect(screen.getByTestId('timeline-markdown-body')).toBeInTheDocument();
+    });
+
+    it('does not render the user reply view for a notice targeted at the user', () => {
+      render(
+        <TimelineTeamMessage message={{ ...userHandoff, type: 'notice' }} chatroomId="room-1" />
+      );
+
+      expect(screen.queryByTestId('user-reply-view')).not.toBeInTheDocument();
+      expect(screen.getByTestId('timeline-markdown-body')).toBeInTheDocument();
+    });
+
+    it('keeps report XML on the report view for a user-target handoff', () => {
+      render(
+        <TimelineTeamMessage
+          message={{
+            ...userHandoff,
+            content: `<handoff-overview>
+## Summary
+Looks good overall
+</handoff-overview>`,
+          }}
+          chatroomId="room-1"
+        />
+      );
+
+      expect(screen.getByTestId('handoff-report-view')).toBeInTheDocument();
+      expect(screen.queryByTestId('user-reply-view')).not.toBeInTheDocument();
+    });
+  });
+
   describe('presentation-fence unwrapping', () => {
     it('unwraps the outer markdown fence for handoffs while preserving inner code fences', () => {
       const wrappedHandoff: Message = {
