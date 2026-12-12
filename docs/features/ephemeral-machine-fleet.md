@@ -585,9 +585,9 @@ The fleet image reference is:
 ghcr.io/conradkoh/chatroom-ephemeral:<version>
 ```
 
-The tag is the CLI version from `packages/cli/package.json`. A machine always
-runs the CLI that the host runs. The host computes the reference, so `list`
-shows a stale image.
+The tag is the CLI version from `packages/cli/package.json`. A machine runs
+the CLI that its host runs. `list` shows each machine's tag, so a stale image
+is visible.
 
 ### Publish workflow
 
@@ -600,12 +600,15 @@ every push to `master`.
 4. It builds one `linux/amd64` and `linux/arm64` manifest.
 
 The job fails closed when the registry answer is unknown, so it never
-overwrites a version tag. A new CLI version publishes a new image. A master
-push without a version bump publishes nothing. A concurrency group serializes
-master runs, so two runs never race on one tag.
+overwrites a version tag. A registry answer of `denied` means the package does
+not exist yet, so the gate reads it as absent and the first publish can create
+the package. A new CLI version publishes a new image. A master push without a
+version bump publishes nothing. A concurrency group serializes master runs, so
+two runs never race on one tag.
 
-The package is public, so a host pulls it without a login. If the package is
-private, run `docker login ghcr.io` on every host first.
+GitHub creates the first package as private. A repository admin changes the
+visibility to public once, after the first publish, so a host pulls without a
+login. Until then, run `docker login ghcr.io` on every host.
 
 ### Pull and offline build
 
