@@ -3,11 +3,39 @@ import { afterEach, expect, test, vi } from 'vitest';
 
 import { t } from '../test.setup';
 import { api } from './_generated/api';
+import type { Id } from './_generated/dataModel';
 import { createDuoTeamChatroom, createTestSession } from '../tests/helpers/integration';
 
 afterEach(() => {
   vi.unstubAllEnvs();
 });
+
+/** The user a session authenticates, read straight from the sessions table. */
+async function readSessionUserId(sessionId: SessionId): Promise<Id<'users'>> {
+  const session = await t.run((ctx) =>
+    ctx.db
+      .query('sessions')
+      .withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId))
+      .first()
+  );
+  if (!session?.userId) throw new Error('session has no user');
+  return session.userId;
+}
+
+/** The machine id the seeded parent workspace names. */
+async function readSeededWorkspaceMachineId(
+  parentChatroomId: Id<'chatroom_rooms'>
+): Promise<string> {
+  const workspaces = await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_workspaces')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', parentChatroomId))
+      .collect()
+  );
+  const machineId = workspaces[0]?.machineId;
+  if (!machineId) throw new Error('missing seeded workspace machine');
+  return machineId;
+}
 
 test('promoteSessionToSystemAdmin throws FORBIDDEN when env disabled', async () => {
   const sessionId = `e2e-forbidden-${Math.random().toString(36).slice(2)}` as SessionId;
@@ -332,4 +360,65 @@ test('seedEphemeralChatroomSurfaces rejects an ephemeral parent', async () => {
       children: [{ phase: 'preparing' }],
     })
   ).rejects.toMatchObject({ data: { code: 'INVALID_STATE' } });
+});
+
+test('the seeded ephemeral workspace answers the machine command queue', async () => {
+  vi.stubEnv('E2E_SEEDING_ENABLED', 'true');
+  const { sessionId } = await createTestSession(
+    `e2e-seed-ephemeral-owner-${Math.random().toString(36).slice(2)}`
+  );
+  const parentChatroomId = await createDuoTeamChatroom(sessionId);
+  await t.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+    sessionId,
+    parentChatroomId,
+    eligibility: 'eligible',
+  });
+
+  // The chatroom page reads this query on every render. An unowned machine row
+  // makes it throw NOT_AUTHORIZED_MACHINE and blanks the whole page.
+  const machineId = await readSeededWorkspaceMachineId(parentChatroomId);
+  await expect(
+    t.query(api.daemon.machineCommandInbox.list, { sessionId, machineId })
+  ).resolves.toEqual([]);
+});
+
+test('re-seeding replaces the seeded machine rows and keeps them owned', async () => {
+  vi.stubEnv('E2E_SEEDING_ENABLED', 'true');
+  const { sessionId } = await createTestSession(
+    `e2e-seed-ephemeral-reset-${Math.random().toString(36).slice(2)}`
+  );
+  const userId = await readSessionUserId(sessionId);
+  const parentChatroomId = await createDuoTeamChatroom(sessionId);
+
+  const seed = () =>
+    t.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+      sessionId,
+      parentChatroomId,
+      eligibility: 'eligible',
+      children: [{ phase: 'ready', name: 'Ready child' }],
+    });
+  const seededMachines = async () =>
+    (
+      await t.run((ctx) =>
+        ctx.db
+          .query('chatroom_machines')
+          .withIndex('by_userId', (q) => q.eq('userId', userId))
+          .collect()
+      )
+    ).filter((row) => row.machineId.startsWith('e2e-ephemeral-'));
+
+  await seed();
+  const first = await seededMachines();
+  // One ownership row for the parent workspace, one for the child setup.
+  expect(first).toHaveLength(2);
+  for (const row of first) expect(row.userId).toBe(userId);
+
+  await seed();
+  const second = await seededMachines();
+  expect(second).toHaveLength(2);
+  const firstIds = new Set(first.map((row) => row.machineId));
+  for (const row of second) {
+    expect(firstIds.has(row.machineId)).toBe(false);
+    expect(row.userId).toBe(userId);
+  }
 });

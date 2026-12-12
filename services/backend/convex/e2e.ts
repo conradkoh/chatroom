@@ -375,7 +375,67 @@ interface SeedEphemeralChildSpec {
   deleteError?: string | undefined;
 }
 
-/** Remove every seeded child of one parent, with its setup and current request. */
+/** Every machine id this seed invents starts with this prefix. */
+const SEEDED_MACHINE_PREFIX = 'e2e-ephemeral-';
+
+/**
+ * The ownership row for one synthetic machine. The seed writes the workspace
+ * itself, so it must also satisfy the machine-ownership contract that every
+ * machine-scoped query enforces. A repeated id reuses the row; a foreign owner
+ * is denied, never adopted.
+ */
+async function registerSeededMachine(
+  ctx: MutationCtx,
+  input: {
+    userId: Id<'users'>;
+    machineId: string;
+    hostname: string;
+    registeredAt: number;
+  }
+): Promise<void> {
+  const existing = await ctx.db
+    .query('chatroom_machines')
+    .withIndex('by_machineId', (q) => q.eq('machineId', input.machineId))
+    .first();
+  if (existing) {
+    if (existing.userId !== input.userId) {
+      throw new ConvexError({
+        code: 'ACCESS_DENIED',
+        message: 'This machineId belongs to another user',
+      });
+    }
+    return;
+  }
+  await ctx.db.insert('chatroom_machines', {
+    machineId: input.machineId,
+    userId: input.userId,
+    hostname: input.hostname,
+    os: 'linux',
+    registeredAt: input.registeredAt,
+  });
+}
+
+/** True for a machine id this seed could have invented. */
+function isSeededMachineId(machineId: string | undefined): machineId is string {
+  return machineId !== undefined && machineId.startsWith(SEEDED_MACHINE_PREFIX);
+}
+
+/** Delete the ownership row this seed added for one machine id. */
+async function deleteSeededMachine(
+  ctx: MutationCtx,
+  input: { userId: Id<'users'>; machineId: string | undefined }
+): Promise<void> {
+  const { machineId } = input;
+  if (!isSeededMachineId(machineId)) return;
+  const existing = await ctx.db
+    .query('chatroom_machines')
+    .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
+    .first();
+  if (existing === null || existing.userId !== input.userId) return;
+  await ctx.db.delete('chatroom_machines', existing._id);
+}
+
+/** Remove every seeded child of one parent, with its setup, request and machine. */
 async function deleteSeededChildren(
   ctx: MutationCtx,
   parentChatroomId: Id<'chatroom_rooms'>
@@ -393,6 +453,7 @@ async function deleteSeededChildren(
       if (setup.startRequestId !== undefined) {
         await ctx.db.delete('chatroom_ephemeralStartRequests', setup.startRequestId);
       }
+      await deleteSeededMachine(ctx, { userId: setup.userId, machineId: setup.machineId });
       await ctx.db.delete('chatroom_ephemeralSetups', setup._id);
     }
     await ctx.db.delete('chatroom_rooms', child._id);
@@ -417,6 +478,7 @@ async function resetSeededEligibility(
     for (const capability of capabilities) {
       await ctx.db.delete('chatroom_machineCapabilities', capability._id);
     }
+    await deleteSeededMachine(ctx, { userId: input.userId, machineId: workspace.machineId });
     await ctx.db.delete('chatroom_workspaces', workspace._id);
   }
 
@@ -450,6 +512,13 @@ async function seedEligibilityScenario(
 ): Promise<void> {
   const machineId = `e2e-ephemeral-source-${crypto.randomUUID()}`;
   if (input.scenario !== 'workspace-missing') {
+    // The workspace names this machine, so the machine must exist and be owned.
+    await registerSeededMachine(ctx, {
+      userId: input.userId,
+      machineId,
+      hostname: 'e2e-ephemeral-host',
+      registeredAt: input.now,
+    });
     const workspaceId = await ctx.db.insert('chatroom_workspaces', {
       chatroomId: input.parentChatroomId,
       machineId,
@@ -502,6 +571,13 @@ async function seedOneEphemeralChild(
 ): Promise<Id<'chatroom_rooms'>> {
   const { spec, now } = input;
   const machineId = `e2e-ephemeral-child-${crypto.randomUUID()}`;
+  // The setup records this machine, so the machine must exist and be owned too.
+  await registerSeededMachine(ctx, {
+    userId: input.userId,
+    machineId,
+    hostname: 'e2e-ephemeral-host',
+    registeredAt: now,
+  });
   const chatroomId = await ctx.db.insert('chatroom_rooms', {
     status: 'active',
     ownerId: input.userId,
