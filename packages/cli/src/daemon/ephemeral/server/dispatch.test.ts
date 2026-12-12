@@ -34,11 +34,9 @@ function deps(runtime: FakeContainerRuntime, home: string, overrides: Partial<Da
 
 describe('fleet dispatch', () => {
   let home: string;
-  const originalConvexUrl = process.env.CHATROOM_CONVEX_URL;
 
   beforeEach(async () => {
     home = await mkdtemp(join(tmpdir(), 'fleet-dispatch-'));
-    process.env.CHATROOM_CONVEX_URL = LOCAL;
     await updateFleetState(
       (state) => {
         state.fleetId = FLEET_ID;
@@ -50,11 +48,6 @@ describe('fleet dispatch', () => {
   });
 
   afterEach(async () => {
-    if (originalConvexUrl === undefined) {
-      delete process.env.CHATROOM_CONVEX_URL;
-    } else {
-      process.env.CHATROOM_CONVEX_URL = originalConvexUrl;
-    }
     await rm(home, { recursive: true, force: true });
   });
 
@@ -73,8 +66,8 @@ describe('fleet dispatch', () => {
       result: {
         running: true,
         pid: process.pid,
-        channel: socketPath(home),
-        stateDir: fleetDir(home),
+        channel: socketPath(home, LOCAL),
+        stateDir: fleetDir(home, LOCAL),
         machines: 0,
       },
     });
@@ -95,7 +88,7 @@ describe('fleet dispatch', () => {
     expect(view.image).toBe(fleetImageRef(getVersion()));
     expect(view.state).toBe('running');
     expect(runtime.createInputs[0]?.image).toBe(fleetImageRef(getVersion()));
-    expect((await readFleetState(home)).state.machines[view.runtimeId]?.recordedState).toBe(
+    expect((await readFleetState(home, LOCAL)).state.machines[view.runtimeId]?.recordedState).toBe(
       'running'
     );
   });
