@@ -9,6 +9,7 @@ import { createChatroomSelectKeyDown } from '../chatroom-select-keydown';
 import {
   CHILD_ACTIONS,
   DELETE_CONFIRM,
+  EPHEMERAL_CHILD_FALLBACK_NAME,
   EPHEMERAL_ERROR_LABELS,
   EPHEMERAL_STATE_LABELS,
   EPHEMERAL_STEP_LABELS,
@@ -107,7 +108,7 @@ export function EphemeralChildRow({
   const retrySetup = useSessionMutation(api.chatrooms.retryEphemeralChatroom);
   const deleteChild = useSessionMutation(api.chatrooms.deleteEphemeralChatroom);
 
-  const name = child.name || 'Ephemeral chatroom';
+  const name = child.name || EPHEMERAL_CHILD_FALLBACK_NAME;
   const navigable = child.phase === 'ready';
   const failed = child.phase === 'failed';
   const deleteFailed = child.phase === 'delete-failed';

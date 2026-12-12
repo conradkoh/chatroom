@@ -16,6 +16,9 @@ export const NEW_EPHEMERAL_CHATROOM_LABEL = 'New Ephemeral Chatroom';
 
 export const EPHEMERAL_GROUP_LABEL = 'Ephemeral chatrooms';
 
+/** Shown when a child has no name yet, so a row never renders an empty label. */
+export const EPHEMERAL_CHILD_FALLBACK_NAME = 'Ephemeral chatroom';
+
 /** The five non-`not-main` eligibility reasons and their one-line palette text. */
 export const ELIGIBILITY_REASON_LABELS: Record<
   Exclude<EphemeralEligibilityReason, 'not-main'>,

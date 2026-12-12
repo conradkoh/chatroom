@@ -70,6 +70,13 @@ describe('EphemeralChildRow', () => {
     expect(screen.queryByRole('button', { name: 'Retry setup' })).toBeNull();
   });
 
+  it('names a child that has no name yet with the fallback copy', () => {
+    renderRow({ phase: 'ready', name: '' });
+
+    expect(screen.getByRole('button', { name: 'Ephemeral chatroom' })).toBeInTheDocument();
+    expect(screen.getByText('Ephemeral chatroom')).toBeInTheDocument();
+  });
+
   it('renders a failed row with the category and step labels plus both actions', () => {
     renderRow({
       phase: 'failed',

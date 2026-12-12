@@ -5,6 +5,7 @@ import {
   CREATE_FAILED_COPY,
   DELETE_CONFIRM,
   ELIGIBILITY_REASON_LABELS,
+  EPHEMERAL_CHILD_FALLBACK_NAME,
   EPHEMERAL_ERROR_LABELS,
   EPHEMERAL_GROUP_LABEL,
   EPHEMERAL_LISTING,
@@ -18,6 +19,10 @@ describe('ephemeralCopy', () => {
   it('labels the palette command and the nested group', () => {
     expect(NEW_EPHEMERAL_CHATROOM_LABEL).toBe('New Ephemeral Chatroom');
     expect(EPHEMERAL_GROUP_LABEL).toBe('Ephemeral chatrooms');
+  });
+
+  it('names a child that has no name yet', () => {
+    expect(EPHEMERAL_CHILD_FALLBACK_NAME).toBe('Ephemeral chatroom');
   });
 
   it('covers the five non-not-main eligibility reasons', () => {
