@@ -24,6 +24,8 @@ export interface FakeRuntimeOptions {
   imageAvailable?: boolean;
   /** When set, `pull` rejects with this error and leaves the image absent. */
   pullError?: Error;
+  /** When false, a successful `pull` leaves the image absent. Defaults to true. */
+  pullStoresImage?: boolean;
   /** Override the probe answer. Defaults to reading the mounted credential file. */
   probe?: (
     machine: FleetRuntimeMachine
@@ -58,7 +60,7 @@ export class FakeContainerRuntime implements ContainerRuntime {
     this.events.push('pull');
     this.pulled.push(ref);
     if (this.options.pullError !== undefined) throw this.options.pullError;
-    this.available = true;
+    if (this.options.pullStoresImage ?? true) this.available = true;
   }
 
   async create(input: CreateContainerInput): Promise<{ id: string }> {
