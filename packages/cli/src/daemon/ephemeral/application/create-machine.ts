@@ -3,8 +3,9 @@
  *
  * Order is the security contract:
  *
- * 1. The image must exist and the backend URL must map. A bad URL fails before
- *    the token read and before any host file.
+ * 1. The image must be available and the backend URL must map. A host without
+ *    the exact image pulls it first. A bad URL fails before the token read and
+ *    before any host file.
  * 2. The host reads the GitHub token with a bounded `gh auth token` call. A
  *    missing token is one warning, not a failure.
  * 3. The stable fleet id is persisted, then Docker creates the container.
@@ -53,7 +54,7 @@ import { parseProbeResponse } from '../probe/probe-protocol.js';
 import { shortIdOf } from '../protocol.js';
 import type { CreateView } from '../protocol.js';
 import { waitForRegistration, REGISTRATION_TIMEOUT_MS } from './wait-for-registration.js';
-import { FleetCauseError } from '../runtime/errors.js';
+import { FleetCauseError, imagePullFailure } from '../runtime/errors.js';
 import type { ContainerRuntime } from '../runtime/runtime-port.js';
 import { ensureFleetId, updateFleetState } from '../state/state-store.js';
 import type { MachineRecord } from '../state/state-store.js';
@@ -267,6 +268,38 @@ async function readGitHubToken(deps: CreateDeps): Promise<GitHubTokenRead> {
   }
 }
 
+/**
+ * Pull one image reference. A cause from the adapter passes through; any other
+ * rejection becomes `image-pull-failed`.
+ */
+async function pullImage(runtime: ContainerRuntime, ref: string): Promise<void> {
+  try {
+    await runtime.pull(ref);
+  } catch (error) {
+    if (error instanceof FleetCauseError) throw error;
+    throw imagePullFailure(ref, 'Docker did not finish the download.');
+  }
+}
+
+/**
+ * Make the image available locally.
+ *
+ * A host without the exact reference pulls it once, then checks again. An image
+ * that is still absent fails as `image-missing`. The pull is step 2 work: it
+ * runs before the backend URL map, the token read and any credential file.
+ */
+async function ensureImage(runtime: ContainerRuntime, ref: string): Promise<void> {
+  if (await runtime.imageExists(ref)) return;
+  await pullImage(runtime, ref);
+  if (!(await runtime.imageExists(ref))) {
+    throw new FleetCauseError(
+      'image-missing',
+      `The fleet image is not present after the download: ${ref}`,
+      ['Retry the create.', 'For an offline build, run: pnpm --filter chatroom-cli ephemeral:image']
+    );
+  }
+}
+
 /** Create one ephemeral machine and return its view after registration. */
 // fallow-ignore-next-line complexity
 export async function createMachine(
@@ -301,11 +334,7 @@ export async function createMachine(
     await reportProgress(overrides.onProgress, deps.warn, 'workspace-copied');
   }
 
-  if (!(await deps.runtime.imageExists(input.image))) {
-    throw new FleetCauseError('image-missing', `The fleet image is not present: ${input.image}`, [
-      'Run: pnpm --filter chatroom-cli ephemeral:image',
-    ]);
-  }
+  await ensureImage(deps.runtime, input.image);
 
   // Map the backend URL before any other work. An invalid URL must fail create
   // before the token read, the state write or any credential file.

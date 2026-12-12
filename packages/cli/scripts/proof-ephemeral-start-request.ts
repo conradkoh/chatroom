@@ -10,7 +10,6 @@
  *
  * - one request through all six steps to `ready`, with one machine row;
  * - a second call with the same key returns the same request and one machine;
- * - an `image-unavailable` failure carries the exact copy and no machine row;
  * - no collected output or request row contains a `crm_` credential;
  * - machine delete removes the machine's request rows.
  */
@@ -22,7 +21,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { api } from '@workspace/backend/convex/_generated/api.js';
-import { EPHEMERAL_START_ERROR_MESSAGES } from '@workspace/backend/src/domain/entities/ephemeral-start.js';
 import { ConvexHttpClient } from 'convex/browser';
 
 import { fleetImageRef } from '../src/daemon/ephemeral/image.js';
@@ -103,10 +101,6 @@ function run(args: string[], env: NodeJS.ProcessEnv = cliEnv): Result {
   );
 }
 
-function docker(args: string[]): Result {
-  return record(spawnResult(spawnSync('docker', args, { encoding: 'utf8' })));
-}
-
 function must(result: Result, label: string): Result {
   assert(
     result.status === 0,
@@ -144,7 +138,7 @@ function resolveLocalConvexUrl(): string {
   return `http://127.0.0.1:${port}`;
 }
 
-function ensureBuildAndImage(): string {
+function ensureBuildAndImage(): void {
   console.log('Building the CLI bundle...');
   const built = spawnSync('bun', ['run', 'build'], { cwd: cliRoot, stdio: 'inherit' });
   assert(built.status === 0, 'CLI build failed');
@@ -156,7 +150,6 @@ function ensureBuildAndImage(): string {
     stdio: 'inherit',
   });
   assert(imageBuild.status === 0, 'image build failed');
-  return image;
 }
 
 async function writeAuthFile(convexUrl: string, sessionId: string): Promise<void> {
@@ -300,7 +293,7 @@ async function main(): Promise<void> {
   const convexUrl = resolveLocalConvexUrl();
   fleetConvexUrl = convexUrl;
   console.log(`Local Convex: ${convexUrl}`);
-  const image = ensureBuildAndImage();
+  ensureBuildAndImage();
 
   home = await mkdtemp(join(tmpdir(), 'chatroom-proof-start-'));
   cliEnv = { ...process.env, HOME: home, CHATROOM_CONVEX_URL: convexUrl };
@@ -394,45 +387,6 @@ async function main(): Promise<void> {
   );
   await waitForNoRow(client, sessionId, cliMachineId);
   console.log('✅ the CLI create path returns after registration and writes no request row');
-
-  // ── Failure path: image unavailable ──────────────────────────────────────
-  const backupTag = `chatroom-ephemeral:proof-backup-${process.pid}`;
-  must(docker(['tag', image, backupTag]), 'tag the fleet image backup');
-  let failure: StartRow | null = null;
-  try {
-    must(docker(['rmi', image]), 'untag the fleet image');
-    const second = await client.mutation(api.ephemeralStarts.request, {
-      sessionId: sessionId as never,
-      idempotencyKey: 'proof-2',
-    });
-    failure = await waitForTerminal(client, sessionId, second.requestId);
-  } finally {
-    docker(['tag', backupTag, image]);
-    docker(['rmi', backupTag]);
-  }
-
-  assert(failure !== null, 'the failure request finished');
-  assert(failure.status === 'failed', `the failure request failed (got ${failure.status})`);
-  assert(
-    failure.errorCategory === 'image-unavailable',
-    `the failure category is image-unavailable (got ${String(failure.errorCategory)})`
-  );
-  assert(
-    failure.failedStep === 'prepare-image',
-    `the failed step is prepare-image (got ${String(failure.failedStep)})`
-  );
-  assert(
-    failure.errorMessage === EPHEMERAL_START_ERROR_MESSAGES['image-unavailable'],
-    `the failure carries the exact copy (got ${String(failure.errorMessage)})`
-  );
-  assert(failure.machineId === undefined, 'the failed request records no machine id');
-  const afterFailure = await machines(client, sessionId);
-  assert(
-    afterFailure.filter((row) => row.machineId === machineId).length === 1,
-    'the failed request created no second machine'
-  );
-  must(docker(['inspect', image]), 'the fleet image is restored');
-  console.log('✅ an image-unavailable failure carries the exact copy and no new machine');
 
   // ── No credential reaches output or a request row ────────────────────────
   assertNoCredential(allOutput.join('\n'), 'the proof output');

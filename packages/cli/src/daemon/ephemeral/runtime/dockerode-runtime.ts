@@ -15,7 +15,7 @@
 
 import { stat } from 'node:fs/promises';
 import { Writable } from 'node:stream';
-import type { Duplex } from 'node:stream';
+import type { Duplex, Readable } from 'node:stream';
 
 import Docker from 'dockerode';
 import type { ContainerCreateOptions } from 'dockerode';
@@ -27,7 +27,7 @@ import {
 } from '../paths.js';
 import { resolveDockerEndpoint } from './endpoint.js';
 import type { DockerEndpoint } from './endpoint.js';
-import { FleetCauseError, mapDockerError } from './errors.js';
+import { FleetCauseError, imagePullFailure, mapDockerError } from './errors.js';
 import { FLEET_ID_LABEL, FLEET_MANAGED_LABEL, FLEET_MANAGED_VALUE } from './runtime-port.js';
 import type {
   ContainerRuntime,
@@ -38,6 +38,16 @@ import type {
 
 const PROBE_TIMEOUT_MS = 15_000;
 const STOP_GRACE_SECONDS = 5;
+const IMAGE_PULL_TIMEOUT_MS = 6 * 60_000;
+
+/**
+ * The part of one Docker pull progress line that this adapter reads. Docker
+ * reports a registry failure as a line with an `error` field and does not fail
+ * the request, so the drain must check for it.
+ */
+interface PullProgressLine {
+  error?: string;
+}
 
 function isStatus(error: unknown, status: number): boolean {
   return (
@@ -296,6 +306,37 @@ export function createDockerodeRuntime(
     }
   }
 
+  /**
+   * Download one image reference. Drain the progress stream so Docker finishes
+   * the download, and bound the whole call. No registry text reaches the user:
+   * an authentication challenge can carry a token.
+   */
+  async function pull(ref: string): Promise<void> {
+    // `docker.pull` resolves with a progress stream. Its public type hides the
+    // stream methods, so name the real type once at this boundary.
+    let stream: Readable;
+    try {
+      stream = (await docker.pull(ref)) as Readable;
+    } catch {
+      throw imagePullFailure(ref, 'Docker did not start the download.');
+    }
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        stream.destroy();
+        reject(imagePullFailure(ref, 'The download took longer than six minutes.'));
+      }, IMAGE_PULL_TIMEOUT_MS);
+      docker.modem.followProgress(stream, (error: Error | null, progress: PullProgressLine[]) => {
+        clearTimeout(timer);
+        const rejected = progress.some((line) => line.error !== undefined);
+        if ((error !== null && error !== undefined) || rejected) {
+          reject(imagePullFailure(ref, 'The registry rejected or interrupted the download.'));
+          return;
+        }
+        resolve();
+      });
+    });
+  }
+
   return {
     listFleetMachines,
     create,
@@ -305,5 +346,6 @@ export function createDockerodeRuntime(
     inspect,
     execProbe,
     imageExists,
+    pull,
   };
 }

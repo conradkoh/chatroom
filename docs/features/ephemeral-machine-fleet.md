@@ -18,7 +18,7 @@ the design for the full decision record.
 
 ## Status
 
-- Slice 1 is local only.
+- Slice 1 started local only. The fleet image is now published to GHCR.
 - Slice 2 added the backend identity and state writes and the Machines list
   projection. Slice 3 retires those host writes. The host keeps only the
   delete.
@@ -556,21 +556,22 @@ backend; no process listens for an inbound connection.
 
 Every failure uses the standard `❌` message and one `💡` suggestion.
 
-| Cause                  | Meaning                                                   |
-| ---------------------- | --------------------------------------------------------- |
-| `docker-unavailable`   | No Docker socket, or Docker is not running                |
-| `docker-socket-denied` | The Docker socket is not permitted for this user          |
-| `docker-api-error`     | Docker answered with an error status                      |
-| `image-missing`        | The fleet image is absent; run `ephemeral:image`          |
-| `unknown-machine`      | No fleet machine matches the id                           |
-| `machine-stopped`      | The ephemeral machine is not running                      |
-| `handshake-timeout`    | The in-machine CLI did not answer in time                 |
-| `rejected-handshake`   | The probe answered with a different or missing credential |
-| `daemon-not-running`   | The fleet channel is absent or not answering              |
-| `state-unreadable`     | A credential file or the state file cannot be used        |
-| `backend-unavailable`  | The backend is unreachable, or the URL or session is bad  |
-| `registration-timeout` | The in-machine daemon did not register in time            |
-| `protocol-error`       | A request or response line is malformed                   |
+| Cause                  | Meaning                                                                 |
+| ---------------------- | ----------------------------------------------------------------------- |
+| `docker-unavailable`   | No Docker socket, or Docker is not running                              |
+| `docker-socket-denied` | The Docker socket is not permitted for this user                        |
+| `docker-api-error`     | Docker answered with an error status                                    |
+| `image-missing`        | The image is still absent after a download attempt                      |
+| `image-pull-failed`    | The download failed, timed out, was denied, or had no matching platform |
+| `unknown-machine`      | No fleet machine matches the id                                         |
+| `machine-stopped`      | The ephemeral machine is not running                                    |
+| `handshake-timeout`    | The in-machine CLI did not answer in time                               |
+| `rejected-handshake`   | The probe answered with a different or missing credential               |
+| `daemon-not-running`   | The fleet channel is absent or not answering                            |
+| `state-unreadable`     | A credential file or the state file cannot be used                      |
+| `backend-unavailable`  | The backend is unreachable, or the URL or session is bad                |
+| `registration-timeout` | The in-machine daemon did not register in time                          |
+| `protocol-error`       | A request or response line is malformed                                 |
 
 A TCP Docker endpoint never prints its authority. The message names the
 endpoint source instead: "the Docker endpoint from `DOCKER_HOST`", "the Docker
@@ -578,18 +579,55 @@ endpoint from the active Docker context", or "the default Docker endpoint".
 
 ## Fleet image
 
-The image installs the CLI tarball from the current branch:
+The fleet image reference is:
+
+```text
+ghcr.io/conradkoh/chatroom-ephemeral:<version>
+```
+
+The tag is the CLI version from `packages/cli/package.json`. A machine runs
+the CLI that its host runs. `list` shows each machine's tag, so a stale image
+is visible.
+
+### Publish workflow
+
+`.github/workflows/publish-fleet-image.yml` publishes the image. It runs on
+every push to `master`.
+
+1. It reads the CLI version.
+2. It logs in to GHCR with `GITHUB_TOKEN`.
+3. It skips the build when the version tag already exists.
+4. It builds one `linux/amd64` and `linux/arm64` manifest.
+
+The job fails closed when the registry answer is unknown, so it never
+overwrites a version tag. A registry answer of `denied` means the package does
+not exist yet, so the gate reads it as absent and the first publish can create
+the package. A new CLI version publishes a new image. A master push without a
+version bump publishes nothing. A concurrency group serializes master runs, so
+two runs never race on one tag.
+
+GitHub creates the first package as private. A repository admin changes the
+visibility to public once, after the first publish, so a host pulls without a
+login. Until then, run `docker login ghcr.io` on every host.
+
+### Pull and offline build
+
+The host pulls the exact reference during step 2 (`prepare-image`) when the
+image is absent. The pull has a six-minute cap. Docker keeps completed layers,
+so a retry resumes from the cache.
+
+A failed pull reports `image-pull-failed`. The backend shows the fixed copy for
+category `image-unavailable`.
+
+A host without network access can build the same reference locally:
 
 ```bash
 pnpm --filter chatroom-cli ephemeral:image
 ```
 
-This runs `publish:prepare`, copies the tarball into
-`packages/cli/.ephemeral-image/`, and builds `chatroom-ephemeral:<version>` for
-the host architecture. The tag carries the CLI version. `list` shows the image,
-so a stale build is visible.
-
-The image is local. Slice 1 does not publish it to a registry.
+The build runs `publish:prepare`, copies the tarball into
+`packages/cli/.ephemeral-image/`, and builds the canonical reference for the
+host architecture. A later create sees the local image and skips the pull.
 
 ## Experiment success condition
 

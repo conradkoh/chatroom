@@ -4,7 +4,8 @@
 # and copies it into the build context. The image installs that tarball, so the
 # in-container `chatroom` binary matches the host branch.
 #
-# Slice 1 builds for the host architecture only. Do not add `--platform`.
+# The image is platform-neutral. CI builds linux/amd64 and linux/arm64 with
+# buildx. Do not pin --platform in this file.
 
 FROM node:24-bookworm-slim
 

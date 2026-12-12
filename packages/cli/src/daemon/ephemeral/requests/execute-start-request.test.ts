@@ -123,7 +123,10 @@ describe('executeStartRequest', () => {
   });
 
   it('reports image-unavailable at the image step', async () => {
-    const runtime = new FakeContainerRuntime({ imageAvailable: false });
+    const runtime = new FakeContainerRuntime({
+      imageAvailable: false,
+      pullError: new Error('offline'),
+    });
     const client = new RecordingClient();
 
     await executeStartRequest({ requestId: REQUEST_ID, deps: deps(runtime), client, image: IMAGE });

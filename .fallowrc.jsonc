@@ -192,6 +192,11 @@
       "file": "**/src/domain/entities/project-root.ts",
       "exports": ["isSameOrNestedPath"],
     },
+    // Exported for the fleet image contract test. Test files are not analysis entries.
+    {
+      "file": "packages/cli/src/daemon/ephemeral/image.ts",
+      "exports": ["FLEET_IMAGE_REPOSITORY"],
+    },
   ],
   "duplicates": {
     "ignore": [
