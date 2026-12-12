@@ -2,7 +2,7 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { t } from '../test.setup';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { createDuoTeamChatroom, createTestSession } from '../tests/helpers/integration';
 
@@ -408,4 +408,30 @@ test('re-seeding replaces the seeded machine rows and keeps them owned', async (
     expect(firstIds.has(row.machineId)).toBe(false);
     expect(row.userId).toBe(userId);
   }
+});
+
+test('the seeded starting child survives the start sweep', async () => {
+  vi.stubEnv('E2E_SEEDING_ENABLED', 'true');
+  const { sessionId } = await createTestSession(
+    `e2e-seed-ephemeral-starting-${Math.random().toString(36).slice(2)}`
+  );
+  const parentChatroomId = await createDuoTeamChatroom(sessionId);
+  await t.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+    sessionId,
+    parentChatroomId,
+    children: [{ phase: 'starting', name: 'Starting child' }],
+  });
+
+  // The sweep fails any running request whose deadlines are due. A seeded
+  // request without deadlines sits in the index as an undefined entry, which
+  // every `lte` bound matches, so it would fail at register-daemon at once.
+  await t.mutation(internal.ephemeralStarts.sweep, {});
+
+  const children = await t.query(api.chatrooms.listEphemeralChildren, {
+    sessionId,
+    parentChatroomId,
+  });
+  expect(children).toHaveLength(1);
+  expect(children[0]?.phase).toBe('starting');
+  expect(children[0]?.errorCategory).toBeUndefined();
 });
