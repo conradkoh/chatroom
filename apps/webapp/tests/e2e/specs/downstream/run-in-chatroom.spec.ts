@@ -6,6 +6,7 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { expect, test } from '../../fixtures/auth.fixture';
 import { getConvexUrl } from '../../support/env';
+import { dismissSetupChecklistIfShown } from '../../support/setup-checklist';
 import { TAG_DOWNSTREAM } from '../../support/tags';
 import { readSessionId, seedConnectedMachine } from '../../support/wizard-seed';
 
@@ -58,7 +59,8 @@ async function seedRooms(page: Page, suffix: string): Promise<SeededRooms> {
   const client = new ConvexHttpClient(getConvexUrl());
   const sourceName = `Run source ${suffix}`;
   const targetName = `Run target ${suffix}`;
-  // A workspace keeps the Setup Workspace dialog from stealing landing focus.
+  // A workspace moves the setup checklist to its second step, so both rooms open
+  // it on landing; the spec dismisses it before the first role query.
   const machineId = await seedConnectedMachine(client, sessionId, { idPrefix: 'e2e-run' });
   const sourceChatroomId = await createNamedChatroom(client, sessionId, sourceName, machineId);
   const targetChatroomId = await createNamedChatroom(client, sessionId, targetName, machineId);
@@ -116,6 +118,7 @@ for (const viewport of VIEWPORTS) {
 
       // Keep a draft in the destination: a run must not destroy it.
       await page.goto(`/app/chatroom?id=${rooms.targetChatroomId}`);
+      await dismissSetupChecklistIfShown(page);
       await page.evaluate(
         ({ chatroomId }) => {
           localStorage.setItem(
@@ -127,6 +130,7 @@ for (const viewport of VIEWPORTS) {
       );
 
       await page.goto(`/app/chatroom?id=${rooms.sourceChatroomId}`);
+      await dismissSetupChecklistIfShown(page);
       await openBacklogItem(page, isMobile);
       await openPicker(page);
 
@@ -151,6 +155,8 @@ for (const viewport of VIEWPORTS) {
       await page.getByTestId('run-confirm').click();
 
       await expect(page).toHaveURL(new RegExp(`id=${rooms.targetChatroomId}`));
+      // The destination is a fresh chatroom, so its setup checklist opens on landing.
+      await dismissSetupChecklistIfShown(page);
       await expect(composerTextarea(page)).toBeFocused();
       await expect(composerTextarea(page)).toHaveValue('Keep this draft');
       await expect(page.getByLabel('View attached backlog item')).toHaveCount(1);
@@ -163,6 +169,7 @@ for (const viewport of VIEWPORTS) {
 
       // A run is not persisted: a reload keeps the draft and drops the chip.
       await page.reload();
+      await dismissSetupChecklistIfShown(page);
       await expect(composerTextarea(page)).toHaveValue('Keep this draft');
       await expect(page.getByLabel('View attached backlog item')).toHaveCount(0);
     });
@@ -198,6 +205,7 @@ test.describe('run in chatroom ephemeral setup', { tag: [TAG_DOWNSTREAM] }, () =
     expect(eligibility.targetHostId).toBeTruthy();
 
     await page.goto(`/app/chatroom?id=${parentChatroomId}`);
+    await dismissSetupChecklistIfShown(page);
     await openBacklogItem(page, false);
     await openPicker(page);
 

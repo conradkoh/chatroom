@@ -6,6 +6,7 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { expect, test } from '../../fixtures/auth.fixture';
 import { getConvexUrl } from '../../support/env';
+import { dismissSetupChecklistIfShown } from '../../support/setup-checklist';
 import { TAG_DOWNSTREAM } from '../../support/tags';
 import { readSessionId } from '../../support/wizard-seed';
 
@@ -73,22 +74,9 @@ async function seedAllPhases(room: SeededRoom): Promise<void> {
 }
 
 /** A seeded room can be past setup; dismiss the dialog only when it appears. */
-async function dismissSetupDialogIfShown(page: Page): Promise<void> {
-  const dialog = page
-    .getByRole('dialog')
-    .filter({ has: page.getByRole('heading', { name: 'Setup Workspace' }) });
-  const shown = await dialog
-    .waitFor({ state: 'visible', timeout: 3_000 })
-    .then(() => true)
-    .catch(() => false);
-  if (!shown) return;
-  await dialog.getByRole('button', { name: 'Close' }).click();
-  await expect(dialog).toHaveCount(0);
-}
-
 async function openParent(page: Page, parentChatroomId: string): Promise<void> {
   await page.goto(`/app/chatroom?id=${parentChatroomId}`);
-  await dismissSetupDialogIfShown(page);
+  await dismissSetupChecklistIfShown(page);
 }
 
 function paletteModifier(): string {
@@ -102,7 +90,8 @@ async function openPalette(page: Page): Promise<void> {
 
 async function closePalette(page: Page): Promise<void> {
   await page.keyboard.press('Escape');
-  await expect(page.getByPlaceholder('Type a command...')).toHaveCount(0);
+  // The command dialog stays mounted and hidden, so count is not the closed signal.
+  await expect(page.getByPlaceholder('Type a command...')).toBeHidden();
 }
 
 function childRow(page: Page, phase: keyof typeof CHILD_NAMES) {
@@ -156,7 +145,7 @@ for (const viewport of VIEWPORTS) {
       await expect(enabledRow).not.toContainText('The workspace host is offline.');
 
       await enabledRow.click();
-      await expect(page.getByPlaceholder('Type a command...')).toHaveCount(0);
+      await expect(page.getByPlaceholder('Type a command...')).toBeHidden();
       // The sidebar is mounted but CSS-hidden below the lg breakpoint.
       await expect(page.getByTestId('ephemeral-child-row')).toHaveCount(1, { timeout: 15_000 });
       if (viewport.name === 'desktop') {
@@ -227,6 +216,7 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     expect(readyChatroomId).toBeTruthy();
     await childRow(page, 'ready').getByRole('button', { name: CHILD_NAMES.ready }).click();
     await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${readyChatroomId}`));
+    await dismissSetupChecklistIfShown(page);
 
     // From an ephemeral chatroom the palette offers no ephemeral row.
     await openPalette(page);
@@ -282,7 +272,11 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     }
 
     await page.keyboard.press(`${paletteModifier()}+K`);
-    await expect(page.getByPlaceholder('Search chatrooms...')).toBeVisible({ timeout: 15_000 });
+    // /app also renders a page-level search input with the same placeholder; the
+    // switcher one lives inside the command dialog.
+    await expect(page.getByRole('dialog').getByPlaceholder('Search chatrooms...')).toBeVisible({
+      timeout: 15_000,
+    });
     for (const name of Object.values(CHILD_NAMES)) {
       await expect(page.getByText(name, { exact: true })).toHaveCount(0);
     }
