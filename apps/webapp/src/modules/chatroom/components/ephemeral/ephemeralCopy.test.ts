@@ -98,5 +98,7 @@ describe('ephemeralCopy', () => {
       errorHint: 'Check your connection and try again.',
       retry: 'Try again',
     });
+    // The sheet title and the sidebar group label name the same thing.
+    expect(EPHEMERAL_LISTING.title).toBe(EPHEMERAL_GROUP_LABEL);
   });
 });

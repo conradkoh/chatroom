@@ -166,6 +166,7 @@ describe('EphemeralChatroomsSheet', () => {
       expect(screen.queryByRole('button', { name: new RegExp(`^${phase} copy$`) })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Delete ephemeral chatroom' })).toBeNull();
       expect(mockPush).not.toHaveBeenCalled();
+      expect(mockOpenChange).not.toHaveBeenCalled();
     }
   );
 
@@ -215,6 +216,18 @@ describe('EphemeralChatroomsSheet', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete chatroom' }));
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus());
+  });
+
+  it('moves focus to the Close button even when the delete rejects', async () => {
+    mockQueryState.value = [child('ready-id', 'ready')];
+    mockDeleteChild.mockRejectedValueOnce(new Error('host offline'));
+    renderSheet();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete ephemeral chatroom' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete chatroom' }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus());
+    expect(mockDeleteChild).toHaveBeenCalledTimes(1);
   });
 
   it('shows the error state for a rejected read and recovers through Try again', async () => {
