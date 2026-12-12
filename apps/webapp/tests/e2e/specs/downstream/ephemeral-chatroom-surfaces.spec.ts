@@ -390,6 +390,9 @@ for (const viewport of MOBILE_VIEWPORTS) {
         await page.getByRole('button', { name: 'Delete chatroom' }).click();
         await expect(page.getByText('Delete ephemeral chatroom?')).toHaveCount(0);
 
+        // The confirm dialog returns focus to the sheet's Close button on a confirmed delete.
+        await expect(reopened.sheet.getByRole('button', { name: 'Close' })).toBeFocused();
+
         const deletingRow = reopened.sheet.locator(
           `[data-testid="ephemeral-child-row"][data-chatroom-id="${deleteChatroomId}"]`
         );

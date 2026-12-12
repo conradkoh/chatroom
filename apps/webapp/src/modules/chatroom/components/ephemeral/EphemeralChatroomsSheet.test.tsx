@@ -11,8 +11,9 @@ const { mockQueryState, mockPush, mockDeleteChild, mockRetrySetup, mockOpenChang
       error: null as Error | null,
     },
     mockPush: vi.fn(),
-    mockDeleteChild: vi.fn(),
-    mockRetrySetup: vi.fn(),
+    // The real session mutations return promises, so the doubles must too.
+    mockDeleteChild: vi.fn(async () => undefined),
+    mockRetrySetup: vi.fn(async () => undefined),
     mockOpenChange: vi.fn(),
   })
 );

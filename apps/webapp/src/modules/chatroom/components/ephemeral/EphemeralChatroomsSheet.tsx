@@ -5,7 +5,7 @@ import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useSessionQuery } from 'convex-helpers/react/sessions';
 import { AlertTriangle, MessagesSquare, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef, useState, type RefObject } from 'react';
 
 import { ErrorBoundary } from '../ErrorBoundary';
 import { MOBILE_DRAWER_CONTENT_CLASSNAME, MOBILE_DRAWER_POPUP_CLASSNAME } from '../picker';
@@ -53,10 +53,11 @@ function SheetLoadError({ onRetry }: { onRetry: () => void }) {
 interface SheetBodyProps {
   parentChatroomId: Id<'chatroom_rooms'>;
   onOpenChild: (childChatroomId: Id<'chatroom_rooms'>) => void;
-  onDeleteSettled: () => void;
+  /** The sheet's Close button, so a confirmed delete returns focus to it. */
+  finalFocus: RefObject<HTMLElement | null>;
 }
 
-function SheetBody({ parentChatroomId, onOpenChild, onDeleteSettled }: SheetBodyProps) {
+function SheetBody({ parentChatroomId, onOpenChild, finalFocus }: SheetBodyProps) {
   const children = useSessionQuery(api.chatrooms.listEphemeralChildren, { parentChatroomId });
 
   if (children === undefined) {
@@ -99,7 +100,7 @@ function SheetBody({ parentChatroomId, onOpenChild, onDeleteSettled }: SheetBody
           child={child}
           density="panel"
           onOpen={() => onOpenChild(child.chatroomId)}
-          onDeleteSettled={onDeleteSettled}
+          finalFocus={finalFocus}
         />
       ))}
     </div>
@@ -124,7 +125,6 @@ export function EphemeralChatroomsSheet({
   const [retryToken, setRetryToken] = useState(0);
 
   const handleRetry = useCallback(() => setRetryToken((token) => token + 1), []);
-  const handleDeleteSettled = useCallback(() => closeButtonRef.current?.focus(), []);
   const handleOpenChild = useCallback(
     (childChatroomId: Id<'chatroom_rooms'>) => {
       onOpenChange(false);
@@ -177,7 +177,7 @@ export function EphemeralChatroomsSheet({
               key={retryToken}
               parentChatroomId={parentChatroomId}
               onOpenChild={handleOpenChild}
-              onDeleteSettled={handleDeleteSettled}
+              finalFocus={closeButtonRef}
             />
           </ErrorBoundary>
         </div>

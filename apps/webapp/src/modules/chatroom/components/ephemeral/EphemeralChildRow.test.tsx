@@ -5,8 +5,9 @@ import { EphemeralChildRow } from './EphemeralChildRow';
 import type { EphemeralChild } from './types';
 
 const { mockRetrySetup, mockDeleteChild } = vi.hoisted(() => ({
-  mockRetrySetup: vi.fn(),
-  mockDeleteChild: vi.fn(),
+  // The real session mutations return promises, so the doubles must too.
+  mockRetrySetup: vi.fn(async () => undefined),
+  mockDeleteChild: vi.fn(async () => undefined),
 }));
 
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
@@ -156,20 +157,43 @@ describe('EphemeralChildRow', () => {
     expect(mockDeleteChild).toHaveBeenCalledWith({ chatroomId: 'child-1' });
   });
 
-  it('settles a confirmed delete so focus can return to the parent row', async () => {
-    const onDeleteSettled = vi.fn();
+  it('returns focus to the given element after a confirmed delete', async () => {
+    const target = document.createElement('button');
+    document.body.append(target);
+
     render(
       <EphemeralChildRow
         child={child({ phase: 'ready' })}
         onOpen={vi.fn()}
-        onDeleteSettled={onDeleteSettled}
+        finalFocus={{ current: target }}
       />
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete ephemeral chatroom' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete chatroom' }));
 
-    await waitFor(() => expect(onDeleteSettled).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(target).toHaveFocus());
+    target.remove();
+  });
+
+  it('keeps the dialog restore when the user cancels', async () => {
+    const target = document.createElement('button');
+    document.body.append(target);
+
+    render(
+      <EphemeralChildRow
+        child={child({ phase: 'ready' })}
+        onOpen={vi.fn()}
+        finalFocus={{ current: target }}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete ephemeral chatroom' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() => expect(screen.queryByText('Delete ephemeral chatroom?')).toBeNull());
+    expect(target).not.toHaveFocus();
+    target.remove();
   });
 
   it('confirms one retry call for a delete-failed child', () => {

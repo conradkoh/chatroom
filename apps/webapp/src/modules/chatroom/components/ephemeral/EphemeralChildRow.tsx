@@ -3,7 +3,7 @@
 import { api } from '@workspace/backend/convex/_generated/api';
 import { useSessionMutation } from 'convex-helpers/react/sessions';
 import { RotateCcw, Trash2 } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState, type RefObject } from 'react';
 
 import { createChatroomSelectKeyDown } from '../chatroom-select-keydown';
 import {
@@ -85,18 +85,25 @@ const STATE_WORD = {
 export function EphemeralChildRow({
   child,
   onOpen,
-  onDeleteSettled,
+  finalFocus,
   density = 'nested',
 }: {
   child: EphemeralChild;
   onOpen: () => void;
-  /** Called after a confirmed delete settles, so focus can return to the parent row. */
-  onDeleteSettled?: () => void;
+  /**
+   * The element that receives focus when the confirm dialog closes after a
+   * confirmed delete. The dialog restores its own focus on close, so the target
+   * is handed to it instead of focused from the mutation.
+   */
+  finalFocus?: RefObject<HTMLElement | null> | undefined;
   /** `nested` is the sidebar row. `panel` is the mobile sheet row: 56px tall, 44px actions. */
   density?: EphemeralChildRowDensity;
 }) {
   const styles = DENSITY[density];
   const [confirmOpen, setConfirmOpen] = useState(false);
+  // The dialog restores focus on every close, including Cancel. Only a confirmed
+  // delete redirects that restore to `finalFocus`.
+  const deleteConfirmedRef = useRef(false);
   const retrySetup = useSessionMutation(api.chatrooms.retryEphemeralChatroom);
   const deleteChild = useSessionMutation(api.chatrooms.deleteEphemeralChatroom);
 
@@ -126,17 +133,22 @@ export function EphemeralChildRow({
   }, [child.chatroomId, deleteChild, failed, retrySetup]);
 
   const handleDeleteConfirm = useCallback(() => {
+    deleteConfirmedRef.current = true;
     setConfirmOpen(false);
-    void (async () => {
-      try {
-        await deleteChild({ chatroomId: child.chatroomId });
-      } catch {
-        // The child's own phase reports a host-side delete failure.
-      } finally {
-        onDeleteSettled?.();
-      }
-    })();
-  }, [child.chatroomId, deleteChild, onDeleteSettled]);
+    // The child's own phase reports a host-side delete failure.
+    void deleteChild({ chatroomId: child.chatroomId }).catch(() => {});
+  }, [child.chatroomId, deleteChild]);
+
+  const handleConfirmOpenChange = useCallback((open: boolean) => {
+    if (open) deleteConfirmedRef.current = false;
+    setConfirmOpen(open);
+  }, []);
+
+  // `null` keeps the dialog's own restore, so a cancel returns to the trash button.
+  const resolveFinalFocus = useCallback(
+    () => (deleteConfirmedRef.current ? (finalFocus?.current ?? null) : null),
+    [finalFocus]
+  );
 
   return (
     <>
@@ -197,8 +209,8 @@ export function EphemeralChildRow({
         )}
       </div>
 
-      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <AlertDialogContent>
+      <AlertDialog open={confirmOpen} onOpenChange={handleConfirmOpenChange}>
+        <AlertDialogContent finalFocus={finalFocus ? resolveFinalFocus : undefined}>
           <AlertDialogHeader>
             <AlertDialogTitle>{DELETE_CONFIRM.title}</AlertDialogTitle>
             <AlertDialogDescription>{DELETE_CONFIRM.body}</AlertDialogDescription>
