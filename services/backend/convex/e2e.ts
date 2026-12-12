@@ -229,8 +229,11 @@ interface SeedEphemeralMachineArgs {
   lastSeenAt?: number | undefined;
 }
 
-/** Read the seeded machine row and deny a foreign owner, never adopt it. */
-async function requireSeededMachineOwner(
+/**
+ * Read the seeded machine row for one owner and deny a foreign owner, never
+ * adopt it. A missing row returns `null`, so callers may insert it.
+ */
+async function readSeededMachineForOwner(
   ctx: MutationCtx,
   machineId: string,
   userId: Id<'users'>
@@ -254,7 +257,7 @@ async function upsertSeededEphemeralMachine(
   input: SeedEphemeralMachineArgs,
   userId: Id<'users'>
 ): Promise<void> {
-  const existing = await requireSeededMachineOwner(ctx, input.machineId, userId);
+  const existing = await readSeededMachineForOwner(ctx, input.machineId, userId);
 
   const fleet = {
     type: 'ephemeral' as const,
@@ -404,7 +407,7 @@ interface SeededMachineInput {
  * is denied, never adopted.
  */
 async function registerSeededMachine(ctx: MutationCtx, input: SeededMachineInput): Promise<void> {
-  const existing = await requireSeededMachineOwner(ctx, input.machineId, input.userId);
+  const existing = await readSeededMachineForOwner(ctx, input.machineId, input.userId);
   if (existing !== null) return;
   await ctx.db.insert('chatroom_machines', {
     machineId: input.machineId,
