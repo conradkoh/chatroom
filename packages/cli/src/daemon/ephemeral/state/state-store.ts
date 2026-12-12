@@ -138,7 +138,7 @@ function parseState(raw: unknown): FleetState | null {
 }
 
 /** Read one state file path. Never throws; a bad file becomes an empty state plus a warning. */
-// fallow-ignore-next-line unused-export complexity
+// fallow-ignore-next-line complexity
 export async function readFleetStateFile(path: string): Promise<FleetStateRead> {
   let content: string;
   try {

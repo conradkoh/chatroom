@@ -24,7 +24,7 @@ export interface FleetPidRecord {
 }
 
 /** Read the PID, start marker and version from one PID file path. */
-// fallow-ignore-next-line unused-export complexity
+// fallow-ignore-next-line complexity
 export function readPidRecordAt(path: string): FleetPidRecord | null {
   try {
     const [pidLine = '', markerLine = '', versionLine = ''] = readFileSync(path, 'utf8').split(
@@ -99,7 +99,6 @@ export function isFleetDaemonAlive(homeDir?: string, convexUrl?: string): boolea
  * Signal the daemon only after its identity is verified. Returns false when the
  * record names anything else, so a stale file is never signalled.
  */
-// fallow-ignore-next-line unused-export
 export function signalPidRecord(record: FleetPidRecord, signal: NodeJS.Signals): boolean {
   if (!isFleetDaemonRecord(record)) return false;
   try {

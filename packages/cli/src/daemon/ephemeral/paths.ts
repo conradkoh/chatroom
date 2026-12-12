@@ -55,7 +55,6 @@ export function fleetDir(homeDir: string = homedir(), convexUrl?: string): strin
 }
 
 /** `~/.chatroom/fleet` — the retired global root from one-daemon installs. */
-// fallow-ignore-next-line unused-export
 export function legacyFleetDir(homeDir: string = homedir()): string {
   return join(homeDir, '.chatroom', 'fleet');
 }
