@@ -1844,8 +1844,7 @@ function ChatroomDashboardContent({
             onEnableFocusMode={handleEnableFocusMode}
             onDisableFocusMode={handleDisableFocusMode}
             onShowAgentsSidebar={handleShowAgentsSidebar}
-            showEphemeralListingItem={!isDesktopViewport}
-            onViewEphemeralChatrooms={handleViewEphemeralChatrooms}
+            onViewEphemeralChatrooms={isDesktopViewport ? undefined : handleViewEphemeralChatrooms}
           />
         ),
         right: (

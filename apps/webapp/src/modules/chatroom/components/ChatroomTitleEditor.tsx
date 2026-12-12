@@ -56,8 +56,10 @@ export interface ChatroomTitleEditorProps {
   onEnableFocusMode?: () => void;
   onDisableFocusMode?: () => void;
   onShowAgentsSidebar?: () => void;
-  /** True below 1024px, where the listing sidebar is hidden and the sheet is the only listing. */
-  showEphemeralListingItem?: boolean;
+  /**
+   * Below 1024px the listing sidebar is hidden, so the dashboard supplies this
+   * action and the menu offers the sheet. Above 1024px the dashboard omits it.
+   */
   onViewEphemeralChatrooms?: () => void;
 }
 
@@ -74,7 +76,6 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
   onEnableFocusMode,
   onDisableFocusMode,
   onShowAgentsSidebar,
-  showEphemeralListingItem = false,
   onViewEphemeralChatrooms,
 }: ChatroomTitleEditorProps) {
   const {
@@ -114,7 +115,7 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
   const showFocusModeItem =
     isDesktop && (focusModeActive ? !!onDisableFocusMode : !!onEnableFocusMode);
   const showAgentsItem = !isDesktop && !!onShowAgentsSidebar;
-  const showEphemeralItem = showEphemeralListingItem && !!onViewEphemeralChatrooms;
+  const showEphemeralItem = !!onViewEphemeralChatrooms;
   const showNavSection = !!(
     onSwitchChatrooms ||
     onOpenProfile ||

@@ -196,7 +196,6 @@ describe('ChatroomTitleEditor menu', () => {
       <ChatroomTitleEditor
         {...base}
         isDesktop={false}
-        showEphemeralListingItem
         onViewEphemeralChatrooms={onViewEphemeralChatrooms}
       />
     );
@@ -213,15 +212,17 @@ describe('ChatroomTitleEditor menu', () => {
     expect(onViewEphemeralChatrooms).toHaveBeenCalledTimes(1);
   });
 
-  it('hides View Ephemeral Chatrooms at 1024px and wider', async () => {
-    render(
-      <ChatroomTitleEditor
-        {...base}
-        isDesktop
-        showEphemeralListingItem={false}
-        onViewEphemeralChatrooms={vi.fn()}
-      />
-    );
+  // At 900px the dashboard supplies the action while this 768px flag is true, so the
+  // row must not depend on it. The 1024px gate belongs to the dashboard.
+  it('shows View Ephemeral Chatrooms whenever the dashboard supplies the action', async () => {
+    render(<ChatroomTitleEditor {...base} isDesktop onViewEphemeralChatrooms={vi.fn()} />);
+
+    await openMenu();
+    expect(screen.getByText('View Ephemeral Chatrooms')).toBeInTheDocument();
+  });
+
+  it('hides View Ephemeral Chatrooms when the dashboard supplies no action', async () => {
+    render(<ChatroomTitleEditor {...base} isDesktop />);
 
     await openMenu();
     expect(screen.queryByText('View Ephemeral Chatrooms')).not.toBeInTheDocument();
