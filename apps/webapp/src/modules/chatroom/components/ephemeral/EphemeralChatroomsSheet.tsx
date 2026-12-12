@@ -8,12 +8,9 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useRef, useState } from 'react';
 
 import { ErrorBoundary } from '../ErrorBoundary';
+import { MOBILE_DRAWER_CONTENT_CLASSNAME, MOBILE_DRAWER_POPUP_CLASSNAME } from '../picker';
 import { EphemeralChildRow } from './EphemeralChildRow';
 import { EPHEMERAL_LISTING } from './ephemeralCopy';
-import {
-  MOBILE_DRAWER_CONTENT_CLASSNAME,
-  MOBILE_DRAWER_POPUP_CLASSNAME,
-} from '../picker/mobileDrawerLayout';
 
 import { Drawer, DrawerClose, DrawerContent, DrawerTitle } from '@/components/ui/drawer';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -145,6 +142,8 @@ export function EphemeralChatroomsSheet({
           MOBILE_DRAWER_CONTENT_CLASSNAME,
           'pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]'
         )}
+        // The popup owns the height. A `max-h-*` class loses to the drawer's
+        // `data-[swipe-axis=y]` max-height variant, so the cap must be inline.
         style={{ maxHeight: '80dvh' }}
       >
         <div className="flex min-h-14 shrink-0 items-start justify-between gap-3 border-b border-chatroom-border px-4 pb-2 pt-1">
@@ -173,6 +172,8 @@ export function EphemeralChatroomsSheet({
             fallback={<SheetLoadError onRetry={handleRetry} />}
           >
             <SheetBody
+              // The reset key alone would re-render the same query hook instance.
+              // The key remounts the subscription so the retry issues a new read.
               key={retryToken}
               parentChatroomId={parentChatroomId}
               onOpenChild={handleOpenChild}
