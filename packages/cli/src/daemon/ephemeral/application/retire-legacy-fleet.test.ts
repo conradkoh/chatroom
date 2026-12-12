@@ -186,6 +186,27 @@ describe('retireLegacyFleet', () => {
     expect(await retireLegacyFleet({ runtime, homeDir: home })).toBe('absent');
   });
 
+  it('lets two scopes start retirement at once and renames the root once', async () => {
+    await writeLegacyState(home, { a: legacyRecord('a') });
+    const runtime = new FakeContainerRuntime();
+    runtime.seed({
+      id: 'a',
+      image: IMAGE,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      status: 'running',
+      labels: fakeFleetLabels(LEGACY_FLEET_ID),
+    });
+
+    const results = await Promise.all([
+      retireLegacyFleet({ runtime, homeDir: home, sleep: async () => undefined }),
+      retireLegacyFleet({ runtime, homeDir: home, sleep: async () => undefined }),
+    ]);
+
+    expect(results.sort()).toEqual(['absent', 'retired']);
+    expect(await retiredDirs(home)).toHaveLength(1);
+    await expect(stat(legacyFleetDir(home))).rejects.toThrow();
+  });
+
   it('renames a legacy state with no machines without a Docker call', async () => {
     await writeLegacyState(home, {});
     const runtime = new FakeContainerRuntime();
