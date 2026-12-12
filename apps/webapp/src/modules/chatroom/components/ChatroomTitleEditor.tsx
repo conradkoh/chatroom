@@ -4,6 +4,7 @@ import type { ChatroomActivityStatus } from '@workspace/shared/domain/chatroom-a
 import {
   ArrowRightLeft,
   ChevronDown,
+  ListTree,
   Maximize2,
   Minimize2,
   Monitor,
@@ -15,6 +16,7 @@ import {
 import { memo } from 'react';
 
 import { ChatroomFocusModeToggle } from './ChatroomFocusModeToggle';
+import { EPHEMERAL_LISTING } from './ephemeral/ephemeralCopy';
 import { useChatroomTitleEditor } from './useChatroomTitleEditor';
 import { normalizePastedChatroomName } from '../utils/normalizeChatroomName';
 
@@ -54,6 +56,9 @@ export interface ChatroomTitleEditorProps {
   onEnableFocusMode?: () => void;
   onDisableFocusMode?: () => void;
   onShowAgentsSidebar?: () => void;
+  /** True below 1024px, where the listing sidebar is hidden and the sheet is the only listing. */
+  showEphemeralListingItem?: boolean;
+  onViewEphemeralChatrooms?: () => void;
 }
 
 // fallow-ignore-next-line complexity
@@ -69,6 +74,8 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
   onEnableFocusMode,
   onDisableFocusMode,
   onShowAgentsSidebar,
+  showEphemeralListingItem = false,
+  onViewEphemeralChatrooms,
 }: ChatroomTitleEditorProps) {
   const {
     isEditing,
@@ -107,11 +114,13 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
   const showFocusModeItem =
     isDesktop && (focusModeActive ? !!onDisableFocusMode : !!onEnableFocusMode);
   const showAgentsItem = !isDesktop && !!onShowAgentsSidebar;
+  const showEphemeralItem = showEphemeralListingItem && !!onViewEphemeralChatrooms;
   const showNavSection = !!(
     onSwitchChatrooms ||
     onOpenProfile ||
     showFocusModeItem ||
-    showAgentsItem
+    showAgentsItem ||
+    showEphemeralItem
   );
 
   const showFocusModeToggle = showFocusModeItem;
@@ -179,6 +188,16 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
             >
               <ArrowRightLeft size={14} />
               Switch Chatrooms
+            </DropdownMenuItem>
+          )}
+
+          {showEphemeralItem && (
+            <DropdownMenuItem
+              onClick={onViewEphemeralChatrooms}
+              className="flex items-center gap-2 cursor-pointer"
+            >
+              <ListTree size={14} />
+              {EPHEMERAL_LISTING.entry}
             </DropdownMenuItem>
           )}
 

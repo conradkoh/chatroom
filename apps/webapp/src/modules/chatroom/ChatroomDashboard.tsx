@@ -833,6 +833,7 @@ function ChatroomDashboardContent({
   // The listing sidebar breakpoint (lg, 1024px). The title menu entry and the sheet use it.
   const isDesktopViewport = useIsDesktop();
   const [ephemeralSheetOpen, setEphemeralSheetOpen] = useState(false);
+  const handleViewEphemeralChatrooms = useCallback(() => setEphemeralSheetOpen(true), []);
   // The keyboard lift belongs to the layout, not the bar: reserving the inset here keeps the
   // composer and the bottom bar in flow, so the bar can never be painted over the composer.
   const isMobileBottomBar = !useIsDesktop(WORKSPACE_BOTTOM_BAR_MOBILE_BREAKPOINT_PX);
@@ -1843,6 +1844,8 @@ function ChatroomDashboardContent({
             onEnableFocusMode={handleEnableFocusMode}
             onDisableFocusMode={handleDisableFocusMode}
             onShowAgentsSidebar={handleShowAgentsSidebar}
+            showEphemeralListingItem={!isDesktopViewport}
+            onViewEphemeralChatrooms={handleViewEphemeralChatrooms}
           />
         ),
         right: (
@@ -1889,6 +1892,8 @@ function ChatroomDashboardContent({
     handleDisableFocusMode,
     handleShowAgentsSidebar,
     isSmallScreen,
+    isDesktopViewport,
+    handleViewEphemeralChatrooms,
     activeWorkspace,
   ]);
 

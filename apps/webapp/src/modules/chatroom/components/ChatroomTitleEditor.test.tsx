@@ -189,4 +189,41 @@ describe('ChatroomTitleEditor menu', () => {
     await openMenu();
     expect(screen.getByText('Chatroom Local Manager')).toBeInTheDocument();
   });
+
+  it('shows View Ephemeral Chatrooms below 1024px and opens the sheet', async () => {
+    const onViewEphemeralChatrooms = vi.fn();
+    render(
+      <ChatroomTitleEditor
+        {...base}
+        isDesktop={false}
+        showEphemeralListingItem
+        onViewEphemeralChatrooms={onViewEphemeralChatrooms}
+      />
+    );
+
+    const user = await openMenu();
+    const rows = screen.getAllByRole('menuitem');
+    const switchIndex = rows.findIndex((row) => row.textContent?.includes('Switch Chatrooms'));
+    const ephemeralIndex = rows.findIndex((row) =>
+      row.textContent?.includes('View Ephemeral Chatrooms')
+    );
+    expect(ephemeralIndex).toBe(switchIndex + 1);
+
+    await user.click(screen.getByText('View Ephemeral Chatrooms'));
+    expect(onViewEphemeralChatrooms).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides View Ephemeral Chatrooms at 1024px and wider', async () => {
+    render(
+      <ChatroomTitleEditor
+        {...base}
+        isDesktop
+        showEphemeralListingItem={false}
+        onViewEphemeralChatrooms={vi.fn()}
+      />
+    );
+
+    await openMenu();
+    expect(screen.queryByText('View Ephemeral Chatrooms')).not.toBeInTheDocument();
+  });
 });
