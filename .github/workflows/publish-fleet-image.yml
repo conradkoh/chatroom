@@ -1,9 +1,11 @@
 # Publish one immutable fleet image for the current CLI version.
 #
 # The workflow runs on every master push. The tag gate skips an existing
-# version, so a version tag is never overwritten. An unknown registry answer
-# fails the job instead of overwriting a tag. A new CLI version builds one
-# linux/amd64 and linux/arm64 manifest under the version tag.
+# version, so a version tag is never overwritten. A missing package answers
+# `denied`, which the gate reads as absent so the first publish can create it.
+# Any other unknown registry answer fails the job instead of overwriting a tag.
+# A new CLI version builds one linux/amd64 and linux/arm64 manifest under the
+# version tag.
 #
 # The image name must match FLEET_IMAGE_REPOSITORY in
 # packages/cli/src/daemon/ephemeral/image.ts. image.test.ts pins the pair.
@@ -66,7 +68,12 @@ jobs:
             echo "exists=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if echo "$OUTPUT" | grep -qiE 'no such manifest|manifest unknown|not found'; then
+          # GHCR answers `denied` when the package does not exist yet: there is
+          # no package for the token to read before the first push. Treat that
+          # one answer as absent so the first publish can create the package.
+          # A read denial also means no write access, so the later push cannot
+          # overwrite an existing tag. Any other answer stays a hard failure.
+          if echo "$OUTPUT" | grep -qiE 'no such manifest|manifest unknown|not found|denied'; then
             echo "exists=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
