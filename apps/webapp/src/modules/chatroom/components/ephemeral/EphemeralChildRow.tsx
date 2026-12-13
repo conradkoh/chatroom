@@ -3,13 +3,14 @@
 import { api } from '@workspace/backend/convex/_generated/api';
 import { useSessionMutation } from 'convex-helpers/react/sessions';
 import { RotateCcw, Trash2 } from 'lucide-react';
-import { useCallback, useRef, useState, type RefObject } from 'react';
+import { useCallback, useId, useRef, useState, type RefObject } from 'react';
 
 import { createChatroomSelectKeyDown } from '../chatroom-select-keydown';
 import {
   CHILD_ACTIONS,
   DELETE_CONFIRM,
   EPHEMERAL_CHILD_FALLBACK_NAME,
+  EPHEMERAL_CREDENTIAL_WARNING_LABELS,
   EPHEMERAL_ERROR_LABELS,
   EPHEMERAL_STATE_LABELS,
   EPHEMERAL_STEP_LABELS,
@@ -126,6 +127,17 @@ export function EphemeralChildRow({
       ? lookupDeleteFailure(child.deleteError)
       : null;
 
+  const warningId = useId();
+
+  // One line owns the metadata slot. A failed or delete-failed row shows its own
+  // reason instead, so a row can never carry two lines.
+  const credentialLine =
+    !failureLine &&
+    (child.phase === 'starting' || child.phase === 'ready') &&
+    child.credentialWarning !== undefined
+      ? EPHEMERAL_CREDENTIAL_WARNING_LABELS[child.credentialWarning]
+      : null;
+
   const handleRetry = useCallback(() => {
     // A failed setup starts one new request for the same child. A failed delete
     // is retried through the delete mutation, which resets the host request.
@@ -166,6 +178,7 @@ export function EphemeralChildRow({
             role={navigable ? 'button' : undefined}
             tabIndex={navigable ? 0 : undefined}
             aria-label={navigable ? name : undefined}
+            aria-describedby={navigable && credentialLine ? warningId : undefined}
             onClick={navigable ? onOpen : undefined}
             onKeyDown={navigable ? createChatroomSelectKeyDown(onOpen) : undefined}
             className={`flex min-w-0 flex-1 items-center gap-2 ${navigable ? 'cursor-pointer' : ''}`}
@@ -206,6 +219,15 @@ export function EphemeralChildRow({
         {failureLine && (
           <p data-testid="ephemeral-child-failure" className={styles.failure}>
             {failureLine}
+          </p>
+        )}
+        {credentialLine && (
+          <p
+            id={warningId}
+            data-testid="ephemeral-child-credential-warning"
+            className={styles.failure}
+          >
+            {credentialLine}
           </p>
         )}
       </div>
