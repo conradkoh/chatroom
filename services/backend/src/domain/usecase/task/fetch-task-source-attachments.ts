@@ -128,18 +128,23 @@ async function fetchAttachedMessages(
   includeMessageSessions?: boolean
 ): Promise<NonNullable<TaskSourceAttachments['attachedMessages']>> {
   const sourceMessage = await getSourceMessage(ctx, task);
+  if (!sourceMessage?.attachedMessageIds?.length) return [];
+
   return fetchAttachedDocs(
     ctx,
     'chatroom_messages',
-    sourceMessage?.attachedMessageIds,
-    async (attached) => ({
-      _id: attached._id,
-      content: attached.content,
-      senderRole: attached.senderRole,
-      _creationTime: attached._creationTime,
-      ...(includeMessageSessions
-        ? { sessionId: await resolveMessageSessionId(ctx, attached) }
-        : {}),
-    })
-  );
+    sourceMessage.attachedMessageIds,
+    async (attached) => {
+      if (attached.chatroomId !== task.chatroomId) return null;
+      return {
+        _id: attached._id,
+        content: attached.content,
+        senderRole: attached.senderRole,
+        _creationTime: attached._creationTime,
+        ...(includeMessageSessions
+          ? { sessionId: await resolveMessageSessionId(ctx, attached) }
+          : {}),
+      };
+    }
+  ).then((messages) => messages.filter((message) => message !== null));
 }

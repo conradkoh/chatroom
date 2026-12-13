@@ -95,6 +95,29 @@ interface TaskDeliveryPromptResponse {
 // SHARED HANDLERS - Internal functions that contain the actual logic
 // =============================================================================
 
+/** Validates attached message ids against the room before a write. */
+async function validateAttachedMessages(
+  ctx: MutationCtx,
+  chatroomId: Id<'chatroom_rooms'>,
+  attachedMessageIds: Id<'chatroom_messages'>[] | undefined
+): Promise<void> {
+  for (const messageId of attachedMessageIds ?? []) {
+    const message = await ctx.db.get('chatroom_messages', messageId);
+    if (!message) {
+      throw new ConvexError({
+        code: 'MESSAGE_NOT_FOUND',
+        message: 'One or more attached messages no longer exist. Please refresh and try again.',
+      });
+    }
+    if (message.chatroomId !== chatroomId) {
+      throw new ConvexError({
+        code: 'INVALID_MESSAGE',
+        message: 'Invalid message reference: message belongs to different chatroom.',
+      });
+    }
+  }
+}
+
 /** Internal handler for sending a message. */
 async function _sendMessageHandler(
   ctx: MutationCtx,
@@ -175,24 +198,7 @@ async function _sendMessageHandler(
     }
   }
 
-  // Validate attached messages if provided
-  if (args.attachedMessageIds && args.attachedMessageIds.length > 0) {
-    for (const messageId of args.attachedMessageIds) {
-      const msg = await ctx.db.get('chatroom_messages', messageId);
-      if (!msg) {
-        throw new ConvexError({
-          code: 'MESSAGE_NOT_FOUND',
-          message: 'One or more attached messages no longer exist. Please refresh and try again.',
-        });
-      }
-      if (msg.chatroomId !== args.chatroomId) {
-        throw new ConvexError({
-          code: 'INVALID_MESSAGE',
-          message: 'Invalid message reference: message belongs to different chatroom.',
-        });
-      }
-    }
-  }
+  await validateAttachedMessages(ctx, args.chatroomId, args.attachedMessageIds);
 
   // Validate attached snippets if provided
   if (args.attachedSnippets?.length) {
@@ -395,6 +401,7 @@ export const enqueueMessageAtFront = mutation({
   },
   handler: async (ctx, args) => {
     const { session } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    await validateAttachedMessages(ctx, args.chatroomId, args.attachedMessageIds);
     const taskEnvelope = toWritableTaskEnvelope(args.taskEnvelope);
     const result = await enqueueUserMessageAtFront(ctx, {
       chatroomId: args.chatroomId,

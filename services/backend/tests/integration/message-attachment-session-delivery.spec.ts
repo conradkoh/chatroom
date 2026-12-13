@@ -312,6 +312,104 @@ test('rejects foreign task source messages and hides attachments from legacy cro
   expect(JSON.stringify({ listedTask, read })).not.toContain(foreignAttachment);
 });
 
+test('rejects foreign enqueue attachments and omits legacy foreign rows from task and delivery reads', async () => {
+  const owner = await setup('foreign-attachment-owner');
+  const reader = await setup('foreign-attachment-reader');
+  const foreignSessionMarker = await insertMessage(owner, 'Foreign session marker', {
+    senderRole: 'user',
+    startInNewSession: true,
+  });
+  const foreignAttachment = await insertMessage(owner, 'Private attached message', {
+    senderRole: 'builder',
+  });
+  const sameRoomAttachment = await insertMessage(reader, 'Same-room attached message', {
+    senderRole: 'builder',
+  });
+
+  await expect(
+    t.mutation(api.messages.enqueueMessageAtFront, {
+      sessionId: reader.sessionId,
+      chatroomId: reader.chatroomId,
+      content: 'Rejected foreign enqueue',
+      attachedMessageIds: [foreignAttachment],
+    })
+  ).rejects.toThrow('message belongs to different chatroom');
+
+  const queuedOrPersisted = await t.run(async (ctx) => {
+    const queued = await ctx.db
+      .query('chatroom_messageQueue')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', reader.chatroomId))
+      .collect();
+    const persisted = await ctx.db
+      .query('chatroom_messages')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', reader.chatroomId))
+      .collect();
+    return [...queued, ...persisted];
+  });
+  expect(queuedOrPersisted.some((message) => message.content === 'Rejected foreign enqueue')).toBe(
+    false
+  );
+
+  const sourceMessageId = await insertMessage(reader, 'Legacy mixed-room source', {
+    attachedMessageIds: [sameRoomAttachment, foreignAttachment],
+  });
+  const created = await t.mutation(api.tasks.createTask, {
+    sessionId: reader.sessionId,
+    chatroomId: reader.chatroomId,
+    content: 'Read the attached discussion',
+    createdBy: 'user',
+    sourceMessageId,
+  });
+  const taskId = created.taskId;
+
+  const queuedMessageId = await t.mutation(api.messages.enqueueMessageAtFront, {
+    sessionId: reader.sessionId,
+    chatroomId: reader.chatroomId,
+    content: 'Valid same-room enqueue',
+    attachedMessageIds: [sameRoomAttachment],
+  });
+  const queuedMessages = await t.query(api.messages.listQueued, {
+    sessionId: reader.sessionId,
+    chatroomId: reader.chatroomId,
+  });
+  expect(
+    queuedMessages.find((message) => message._id === queuedMessageId)?.attachedMessageIds
+  ).toEqual([sameRoomAttachment]);
+
+  const listedTasks = await t.query(api.tasks.listTasks, {
+    sessionId: reader.sessionId,
+    chatroomId: reader.chatroomId,
+  });
+  const listedTask = listedTasks.find((task) => task._id === taskId)!;
+  expect(listedTask.attachedMessages?.map((message) => message._id)).toEqual([sameRoomAttachment]);
+  expect(JSON.stringify(listedTask)).not.toContain('Private attached message');
+  expect(JSON.stringify(listedTask)).not.toContain(foreignAttachment);
+  expect(JSON.stringify(listedTask)).not.toContain(foreignSessionMarker);
+
+  const read = await t.mutation(api.tasks.readTask, {
+    sessionId: reader.sessionId,
+    chatroomId: reader.chatroomId,
+    role: 'builder',
+    taskId,
+  });
+  expect(read.attachedMessages?.map((message) => message._id)).toEqual([sameRoomAttachment]);
+  expect(JSON.stringify(read)).not.toContain('Private attached message');
+  expect(JSON.stringify(read)).not.toContain(foreignAttachment);
+  expect(JSON.stringify(read)).not.toContain(foreignSessionMarker);
+
+  const delivery = await t.query(api.messages.getTaskDeliveryPrompt, {
+    sessionId: reader.sessionId,
+    chatroomId: reader.chatroomId,
+    role: 'builder',
+    taskId,
+    convexUrl: 'http://test:3210',
+  });
+  expect(delivery.fullCliOutput).toContain(`message-id="${sameRoomAttachment}"`);
+  expect(delivery.fullCliOutput).not.toContain('Private attached message');
+  expect(delivery.fullCliOutput).not.toContain(String(foreignAttachment));
+  expect(delivery.fullCliOutput).not.toContain(String(foreignSessionMarker));
+});
+
 test('handles no markers and reflects pending marker policy changes on later reads', async () => {
   const fixture = await setup('toggle');
   const before = await insertMessage(fixture, 'No marker');

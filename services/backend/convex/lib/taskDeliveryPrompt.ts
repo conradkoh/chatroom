@@ -38,6 +38,7 @@ const config = getConfig();
 // =============================================================================
 
 interface SourceMessageAttachmentFields {
+  chatroomId: Id<'chatroom_rooms'>;
   attachedSnippets?:
     { reference: string; fileSource: string; selectedContent: string }[] | undefined;
   attachedTaskIds?: Id<'chatroom_tasks'>[] | undefined;
@@ -97,7 +98,10 @@ async function resolveSourceAttachmentsForDelivery(
     ),
     collectAttachmentEntries(
       message.attachedMessageIds,
-      (id) => ctx.db.get('chatroom_messages', id),
+      async (id) => {
+        const attached = await ctx.db.get('chatroom_messages', id);
+        return attached?.chatroomId === message.chatroomId ? attached : null;
+      },
       async (m) => ({
         id: m._id,
         content: m.content,
