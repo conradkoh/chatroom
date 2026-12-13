@@ -4,19 +4,29 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EphemeralChatroomsSheet } from './EphemeralChatroomsSheet';
 import type { EphemeralChild } from './types';
 
-const { mockQueryState, mockPush, mockDeleteChild, mockRetrySetup, mockOpenChange } = vi.hoisted(
-  () => ({
-    mockQueryState: {
-      value: undefined as EphemeralChild[] | undefined,
-      error: null as Error | null,
-    },
-    mockPush: vi.fn(),
-    // The real session mutations return promises, so the doubles must too.
-    mockDeleteChild: vi.fn(async () => undefined),
-    mockRetrySetup: vi.fn(async () => undefined),
-    mockOpenChange: vi.fn(),
-  })
-);
+import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
+
+const {
+  mockQueryState,
+  mockPush,
+  mockDeleteChild,
+  mockRetrySetup,
+  mockOpenChange,
+  mockArchive,
+  mockStatuses,
+} = vi.hoisted(() => ({
+  mockQueryState: {
+    value: undefined as EphemeralChild[] | undefined,
+    error: null as Error | null,
+  },
+  mockPush: vi.fn(),
+  // The real session mutations return promises, so the doubles must too.
+  mockDeleteChild: vi.fn(async () => undefined),
+  mockRetrySetup: vi.fn(async () => undefined),
+  mockOpenChange: vi.fn(),
+  mockArchive: vi.fn(async () => ({ success: true, disabledPromptCount: 0 })),
+  mockStatuses: new Map<string, ChatroomStatus>(),
+}));
 
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
   api: {
@@ -24,17 +34,51 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
       listEphemeralChildren: { name: 'listEphemeralChildren' },
       retryEphemeralChatroom: { name: 'retryEphemeralChatroom' },
       deleteEphemeralChatroom: { name: 'deleteEphemeralChatroom' },
+      markAsRead: { name: 'markAsRead' },
+      markAsUnread: { name: 'markAsUnread' },
+      archive: { name: 'archive' },
+      getLifecycleImpacts: { name: 'getLifecycleImpacts' },
+      retryEphemeralArchiveCleanup: { name: 'retryEphemeralArchiveCleanup' },
+    },
+    commands: { stopAllCommandRunsForChatroom: { name: 'stopAllCommandRunsForChatroom' } },
+    agents: {
+      applyTopAgentFavorites: { name: 'applyTopAgentFavorites' },
+      requestChatroomAgentOperation: { name: 'requestChatroomAgentOperation' },
+      getAgentFavoritePlan: { name: 'getAgentFavoritePlan' },
+      getChatroomStatus: { name: 'getChatroomStatus' },
     },
   },
 }));
 
+const SESSION_MUTATIONS = {
+  retryEphemeralChatroom: mockRetrySetup,
+  deleteEphemeralChatroom: mockDeleteChild,
+  markAsRead: vi.fn(async () => undefined),
+  markAsUnread: vi.fn(async () => undefined),
+  retryEphemeralArchiveCleanup: vi.fn(async () => undefined),
+  archive: mockArchive,
+  stopAllCommandRunsForChatroom: vi.fn(async () => undefined),
+  applyTopAgentFavorites: vi.fn(async () => undefined),
+  requestChatroomAgentOperation: vi.fn(async () => ({ requested: [{}], skipped: [], failed: [] })),
+};
+
+vi.mock('convex/react', () => ({
+  useConvex: () => ({
+    query: vi.fn(async () => ({ activeTeam: null, workspaceCount: 1, offers: [] })),
+  }),
+  useQueries: (queries: Record<string, unknown>) =>
+    Object.fromEntries(Object.keys(queries).map((id) => [id, mockStatuses.get(id)])),
+}));
+
 vi.mock('convex-helpers/react/sessions', () => ({
-  useSessionQuery: () => {
+  useSessionQuery: (ref: { name: string }, args: unknown) => {
+    if (ref.name !== 'listEphemeralChildren' || args === 'skip') return undefined;
     if (mockQueryState.error) throw mockQueryState.error;
     return mockQueryState.value;
   },
-  useSessionMutation: (ref: { name: string }) =>
-    ref.name === 'retryEphemeralChatroom' ? mockRetrySetup : mockDeleteChild,
+  useSessionMutation: (ref: { name: keyof typeof SESSION_MUTATIONS }) =>
+    SESSION_MUTATIONS[ref.name],
+  useSessionId: () => ['session-1', () => {}],
 }));
 
 vi.mock('next/navigation', () => ({
@@ -46,7 +90,6 @@ const PARENT_ID = 'parent-1' as EphemeralChild['chatroomId'];
 const PHASES = [
   ['preparing', 'Preparing'],
   ['starting', 'Starting'],
-  ['ready', 'Ready'],
   ['failed', 'Failed'],
   ['deleting', 'Deleting'],
   ['delete-failed', 'Delete failed'],
@@ -88,6 +131,13 @@ describe('EphemeralChatroomsSheet', () => {
     mockDeleteChild.mockClear();
     mockRetrySetup.mockClear();
     mockOpenChange.mockClear();
+    mockArchive.mockClear();
+    mockArchive.mockResolvedValue({ success: true, disabledPromptCount: 0 });
+    mockStatuses.clear();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('renders the header and three skeleton rows while the read resolves', () => {
@@ -117,18 +167,25 @@ describe('EphemeralChatroomsSheet', () => {
     expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
   });
 
-  it('renders the six phase words and the panel density on one row per child', () => {
-    mockQueryState.value = PHASES.map(([phase]) => child(`${phase}-id`, phase));
+  it('renders one panel row per child with no Ready word', () => {
+    mockQueryState.value = [
+      child('ready-id', 'ready'),
+      ...PHASES.map(([phase]) => child(`${phase}-id`, phase)),
+    ];
     renderSheet();
-
-    expect(screen.getByText('Ephemeral chatrooms')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
 
     const rows = screen.getAllByTestId('ephemeral-child-row');
     expect(rows).toHaveLength(6);
     for (const row of rows) {
       expect(row).toHaveAttribute('data-density', 'panel');
     }
+    expect(
+      screen
+        .getAllByTestId('ephemeral-child-row')
+        .find((candidate) => candidate.getAttribute('data-phase') === 'ready')
+        ?.querySelector('[data-testid="ephemeral-child-state"]')
+    ).toBeNull();
+
     for (const [phase, word] of PHASES) {
       const row = screen
         .getAllByTestId('ephemeral-child-row')
@@ -136,6 +193,25 @@ describe('EphemeralChatroomsSheet', () => {
       expect(row).toBeDefined();
       expect(row?.querySelector('[data-testid="ephemeral-child-state"]')).toHaveTextContent(word);
     }
+  });
+
+  it('renders the ready activity dot, Stop and Restart from the status', () => {
+    mockQueryState.value = [child('ready-id', 'ready', 'Ready copy')];
+    mockStatuses.set('ready-id', {
+      chatroomId: 'ready-id',
+      activityStatus: 'working',
+      state: 'active',
+      remoteAgentStatus: 'running',
+      canStop: true,
+    });
+    renderSheet();
+
+    expect(screen.getByTestId('ephemeral-child-dot')).toHaveClass('bg-chatroom-status-info');
+    expect(screen.getByRole('button', { name: 'Stop agents and command runs' })).toHaveClass(
+      'h-11',
+      'w-11'
+    );
+    expect(screen.getByRole('button', { name: 'Restart agents' })).toBeInTheDocument();
   });
 
   it('renders the failure line for failed and delete-failed children', () => {
@@ -152,6 +228,29 @@ describe('EphemeralChatroomsSheet', () => {
     ]);
   });
 
+  it('renders an archived child last with the Archived word and its cleanup note', () => {
+    mockQueryState.value = [
+      { ...child('archived-id', 'deleting'), archived: true, cleanupState: 'pending' },
+      child('ready-id', 'ready'),
+    ];
+    renderSheet();
+
+    const rows = screen.getAllByTestId('ephemeral-child-row');
+    expect(rows.map((row) => row.getAttribute('data-chatroom-id'))).toEqual([
+      'ready-id',
+      'archived-id',
+    ]);
+    expect(rows[1]).toHaveAttribute('data-archived', 'true');
+    expect(rows[1]?.querySelector('[data-testid="ephemeral-child-state"]')).toHaveTextContent(
+      'Archived'
+    );
+    expect(rows[1]?.querySelector('[data-testid="ephemeral-child-cleanup"]')).toHaveTextContent(
+      'Removing the ephemeral machine…'
+    );
+    expect(rows[1]?.querySelector('[aria-label="Chatroom actions"]')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Chatroom actions' })).toHaveLength(1);
+  });
+
   it('opens a ready child and closes the sheet before navigating', () => {
     mockQueryState.value = [child('ready-id', 'ready', 'Ready copy')];
     renderSheet();
@@ -166,40 +265,83 @@ describe('EphemeralChatroomsSheet', () => {
   });
 
   it.each(['preparing', 'starting', 'deleting'] as const)(
-    'does not navigate nor act for a %s child',
+    'does not navigate for a %s child',
     (phase) => {
       mockQueryState.value = [child(`${phase}-id`, phase)];
       renderSheet();
 
       expect(screen.queryByRole('button', { name: new RegExp(`^${phase} copy$`) })).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Delete ephemeral chatroom' })).toBeNull();
+      expect(screen.queryByRole('button', { name: /delete ephemeral chatroom/i })).toBeNull();
       expect(mockPush).not.toHaveBeenCalled();
       expect(mockOpenChange).not.toHaveBeenCalled();
     }
   );
 
-  it('asks before deleting and Cancel changes nothing', () => {
-    mockQueryState.value = [child('ready-id', 'ready')];
+  it('offers the menu through the three-dot trigger and hides it for deleting children', () => {
+    mockQueryState.value = [child('ready-id', 'ready', 'Ready copy')];
     renderSheet();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Delete ephemeral chatroom' }));
-    expect(screen.getByText('Delete ephemeral chatroom?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Chatroom actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Mark as Unread' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Archive Chat' })).toBeInTheDocument();
+
+    mockQueryState.value = [child('deleting-id', 'deleting')];
+    renderSheet();
+    expect(screen.queryByRole('button', { name: 'Chatroom actions' })).toBeNull();
+  });
+
+  it('asks before archiving and Cancel changes nothing', () => {
+    mockQueryState.value = [child('ready-id', 'ready', 'Ready copy')];
+    renderSheet();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Chatroom actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive Chat' }));
+    expect(screen.getByText('Archive this ephemeral chatroom?')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
-    expect(mockDeleteChild).not.toHaveBeenCalled();
-    expect(screen.queryByText('Delete ephemeral chatroom?')).toBeNull();
+    expect(mockArchive).not.toHaveBeenCalled();
+    expect(screen.queryByText('Archive this ephemeral chatroom?')).toBeNull();
   });
 
-  it('confirms exactly one delete call for a ready child', () => {
-    mockQueryState.value = [child('ready-id', 'ready')];
+  it('confirms exactly one archive call for a ready child', async () => {
+    mockQueryState.value = [child('ready-id', 'ready', 'Ready copy')];
     renderSheet();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Delete ephemeral chatroom' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Delete chatroom' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Chatroom actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive Chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
 
-    expect(mockDeleteChild).toHaveBeenCalledTimes(1);
-    expect(mockDeleteChild).toHaveBeenCalledWith({ chatroomId: 'ready-id' });
+    await waitFor(() => expect(mockArchive).toHaveBeenCalledTimes(1));
+    expect(mockArchive).toHaveBeenCalledWith({ chatroomId: 'ready-id' });
+  });
+
+  it('keeps the dialog open with an inline error when archive rejects', async () => {
+    mockArchive.mockRejectedValueOnce(new Error('host offline'));
+    mockQueryState.value = [child('ready-id', 'ready', 'Ready copy')];
+    renderSheet();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Chatroom actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive Chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Could not archive this chatroom. Try again.'
+      );
+    });
+    expect(screen.getByText('Archive this ephemeral chatroom?')).toBeInTheDocument();
+  });
+
+  it('moves focus to the Close button after a confirmed archive settles', async () => {
+    mockQueryState.value = [child('ready-id', 'ready', 'Ready copy')];
+    renderSheet();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Chatroom actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive Chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus());
   });
 
   it('retries a failed setup and a failed delete through their own actions', () => {
@@ -214,28 +356,6 @@ describe('EphemeralChatroomsSheet', () => {
 
     expect(mockRetrySetup).toHaveBeenCalledWith({ chatroomId: 'failed-id' });
     expect(mockDeleteChild).toHaveBeenCalledWith({ chatroomId: 'delete-failed-id' });
-  });
-
-  it('moves focus to the Close button after a confirmed delete settles', async () => {
-    mockQueryState.value = [child('ready-id', 'ready')];
-    renderSheet();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Delete ephemeral chatroom' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Delete chatroom' }));
-
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus());
-  });
-
-  it('moves focus to the Close button even when the delete rejects', async () => {
-    mockQueryState.value = [child('ready-id', 'ready')];
-    mockDeleteChild.mockRejectedValueOnce(new Error('host offline'));
-    renderSheet();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Delete ephemeral chatroom' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Delete chatroom' }));
-
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus());
-    expect(mockDeleteChild).toHaveBeenCalledTimes(1);
   });
 
   it('shows the error state for a rejected read and recovers through Try again', async () => {
@@ -256,9 +376,5 @@ describe('EphemeralChatroomsSheet', () => {
     await waitFor(() => expect(screen.getByText('Ready copy')).toBeInTheDocument());
     expect(screen.queryByTestId('ephemeral-sheet-error')).toBeNull();
     consoleError.mockRestore();
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
   });
 });
