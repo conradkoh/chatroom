@@ -161,11 +161,25 @@ describe('migration: backfillEphemeralChatroomTeams', () => {
     expect(structure?.roles.map(({ role }) => role)).toEqual(['alpha', 'beta']);
   });
 
+  test('treats a room that names a parent but has no type as ephemeral', async () => {
+    const { userId } = await createTestSession('mig-ephemeral-notype');
+    const parentId = await seedRoom(userId, { name: 'notype-parent', type: 'main' });
+    await assignTeam(parentId, userId, 'duo@1');
+    const childId = await seedRoom(userId, {
+      name: 'notype-child',
+      parentChatroomId: parentId,
+    });
+
+    await runMigration();
+
+    expect(await teamRow(childId)).toMatchObject({ teamStructureId: 'duo@1' });
+  });
+
   test('a second run changes no row count and no updatedAt', async () => {
     const { userId } = await createTestSession('mig-ephemeral-rerun');
     const parentId = await seedRoom(userId, { name: 'rerun-parent', type: 'main' });
     await assignTeam(parentId, userId, 'duo@1');
-    await seedRoom(userId, {
+    const childId = await seedRoom(userId, {
       name: 'rerun-child',
       type: 'ephemeral',
       parentChatroomId: parentId,
@@ -185,6 +199,7 @@ describe('migration: backfillEphemeralChatroomTeams', () => {
 
     await runMigration();
     const afterFirst = await snapshot();
+    expect(afterFirst.some((row) => row.chatroomId === childId)).toBe(true);
     await runMigration();
     expect(await snapshot()).toEqual(afterFirst);
   });
