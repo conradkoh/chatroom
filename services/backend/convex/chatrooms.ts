@@ -774,11 +774,19 @@ export const markAsRead = mutation({
     // Validate session and check chatroom access
     const { session } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
 
+    const unreadStatus = await ctx.db
+      .query('chatroom_unreadStatus')
+      .withIndex('by_userId_chatroomId', (q) =>
+        q.eq('userId', session.userId).eq('chatroomId', args.chatroomId)
+      )
+      .first();
+
+    // Advance the cursor for pending reads, even within the throttle interval.
     const wrote = await upsertReadCursor(ctx, {
       chatroomId: args.chatroomId,
       userId: session.userId,
       now: Date.now(),
-      minIntervalMs: MARK_AS_READ_MIN_INTERVAL_MS,
+      ...(unreadStatus?.hasUnread ? {} : { minIntervalMs: MARK_AS_READ_MIN_INTERVAL_MS }),
     });
     if (!wrote) return;
 
