@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation';
 import React, { memo, useCallback, useMemo, useRef, useState } from 'react';
 
 import { createChatroomSelectKeyDown } from './chatroom-select-keydown';
+import { CHATROOM_MENU } from './chatroomMenuCopy';
 import { ChatroomSidebarAgentActions } from './ChatroomSidebarAgentActions';
 import { ChatroomSidebarSkeleton } from './ChatroomSidebarSkeleton';
 import { EphemeralChildren } from './ephemeral/EphemeralChildren';
@@ -139,12 +140,12 @@ function ChatroomSidebarItemMenu({
           {hasUnread ? (
             <>
               <MailOpen size={14} />
-              Mark as Read
+              {CHATROOM_MENU.markAsRead}
             </>
           ) : (
             <>
               <Mail size={14} />
-              Mark as Unread
+              {CHATROOM_MENU.markAsUnread}
             </>
           )}
         </ContextMenuItem>
@@ -152,7 +153,7 @@ function ChatroomSidebarItemMenu({
       {!isCompleted && (
         <ContextMenuItem onSelect={onArchive} className="rounded-none">
           <Archive size={14} />
-          Archive Chat
+          {CHATROOM_MENU.archive}
         </ContextMenuItem>
       )}
     </ContextMenuContent>
