@@ -51,6 +51,11 @@ describe('buildAgentSpawnEnv', () => {
     expect(env.GIT_EDITOR).toBe('true');
     expect(env.GIT_SEQUENCE_EDITOR).toBe('true');
   });
+
+  it('fails a credentialed git remote fast instead of waiting on a prompt', () => {
+    const env = buildAgentSpawnEnv(LOCAL);
+    expect(env.GIT_TERMINAL_PROMPT).toBe('0');
+  });
 });
 
 describe('formatConvexUrlMismatchWarning', () => {

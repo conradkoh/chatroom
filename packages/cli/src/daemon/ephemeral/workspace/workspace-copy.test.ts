@@ -17,7 +17,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { workspaceDirForChatroom } from '../paths.js';
 import type { RunCommandResult, WorkspaceCommand } from './workspace-copy.js';
-import { copyWorkspace, detectGitAvailable, removeWorkspaceDir } from './workspace-copy.js';
+import {
+  copyWorkspace,
+  detectGitAvailable,
+  removeWorkspaceDir,
+  writeGitHubCredentialHelper,
+} from './workspace-copy.js';
 
 const HOST_HAS_GIT = await detectGitAvailable();
 
@@ -270,6 +275,26 @@ describe('copyWorkspace git metadata', () => {
     expect(copied).toMatchObject({ ok: true, gitMetadata: 'skipped-no-git' });
     expect(existsSync(join(target, '.git'))).toBe(false);
     expect(existsSync(join(target, 'README.md'))).toBe(true);
+  });
+
+  it.skipIf(!HOST_HAS_GIT)('writes the host gh credential helper into the copy', async () => {
+    seedRepo();
+    const copied = await copyWorkspace({
+      sourceDir: source,
+      targetDir: target,
+      gitAvailable: true,
+    });
+    expect(copied).toMatchObject({ ok: true, gitMetadata: 'copied' });
+
+    await expect(writeGitHubCredentialHelper({ targetDir: target })).resolves.toBe(true);
+    expect(gitIn(target, ['config', '--local', '--get', 'credential.helper'])).toBe(
+      '!gh auth git-credential'
+    );
+
+    // A failed write is a false result, never a throw.
+    await expect(
+      writeGitHubCredentialHelper({ targetDir: target, run: async () => result(1) })
+    ).resolves.toBe(false);
   });
 });
 

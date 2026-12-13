@@ -25,7 +25,11 @@ function deps(home: string) {
       validateHostSession: async () => 'active' as const,
     },
     registrationProbe: { isConnected: async () => true, machineExists: async () => true },
-    githubTokenReader: async () => ({ token: null, reason: 'the gh command is not installed' }),
+    githubTokenReader: async () => ({
+      token: null,
+      reason: 'the gh command is not installed',
+      code: 'gh-missing' as const,
+    }),
   };
 }
 

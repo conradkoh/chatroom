@@ -8,14 +8,19 @@
  * When the claim carries an ephemeral setup, the create copies the parent
  * workspace into a per-chatroom host folder and the machine mounts that folder
  * read-write. The copy is reported to the setup row before the six machine
- * steps run. Any failure removes the folder, so a retry starts clean.
+ * steps run. Any failure removes the folder, so a retry starts clean. The one
+ * setup warning a successful create reports is written before the terminal
+ * completion, so the row can show it in the same phase.
  *
  * A progress write that fails three times is a warning. Progress never fails a
  * create: the machine work already happened, and the lease sweep is the
  * backstop for a terminal write that cannot be delivered.
  */
 
-import type { EphemeralStartStepId } from '@workspace/backend/src/domain/entities/ephemeral-start.js';
+import type {
+  EphemeralStartStepId,
+  EphemeralCredentialWarning,
+} from '@workspace/backend/src/domain/entities/ephemeral-start.js';
 
 import type { Id } from '../../../api.js';
 import { createMachine } from '../application/create-machine.js';
@@ -124,6 +129,22 @@ async function reportCopy(
   );
 }
 
+/** Report the one setup warning, retrying a transient backend failure. Never throws. */
+async function reportCredentialWarning(
+  client: StartRequestClient,
+  chatroomId: Id<'chatroom_rooms'>,
+  warning: EphemeralCredentialWarning,
+  warn: ((message: string) => void) | undefined
+): Promise<void> {
+  await writeWithRetries(
+    () => client.reportCredentialWarning({ chatroomId, warning }),
+    (lastError) =>
+      warn?.(
+        `Could not report the credential warning for ${chatroomId}: ${(lastError as Error).message}`
+      )
+  );
+}
+
 /** Remove the copied workspace after a failed attempt. */
 async function discardCopy(
   setup: ClaimedStartSetup,
@@ -205,6 +226,12 @@ export async function executeStartRequest(input: ExecuteStartRequestInput): Prom
       ...(failure.failedStep === undefined ? {} : { failedStep: failure.failedStep }),
     });
     return;
+  }
+
+  // The warning is a fact about the host, so it is written before the terminal
+  // completion. A failed write is one warning; the request still completes.
+  if (setup !== undefined && view.credentialWarning !== undefined) {
+    await reportCredentialWarning(input.client, setup.chatroomId, view.credentialWarning, warn);
   }
 
   await input.client.complete({

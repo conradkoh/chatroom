@@ -4,14 +4,17 @@
  * `gh auth token` is spawned with an argument array and no shell, so no token
  * value can become an argument. The read is time-bounded and never throws: a
  * missing `gh`, an unauthenticated `gh`, or an expired deadline becomes a named
- * reason. Create reports a missing token as one warning and continues, because
- * a machine without a GitHub token is still usable.
+ * reason plus one warning code the backend can store. Create reports a missing
+ * token as one warning and continues, because a machine without a GitHub token
+ * is still usable.
  *
  * The token value is returned to the caller only. Nothing in this module logs
  * it, and no error message includes it.
  */
 
 import { spawn } from 'node:child_process';
+
+import type { EphemeralCredentialWarning } from '@workspace/backend/src/domain/entities/ephemeral-start.js';
 
 /** Default deadline for `gh auth token`. */
 const GITHUB_TOKEN_TIMEOUT_MS = 5_000;
@@ -37,7 +40,8 @@ export type HostCommandRunner = (
   timeoutMs: number
 ) => Promise<HostCommandResult>;
 
-export type GitHubTokenRead = { token: string } | { token: null; reason: string };
+export type GitHubTokenRead =
+  { token: string } | { token: null; reason: string; code: EphemeralCredentialWarning };
 
 /** The substitutable boundary over the host GitHub token. */
 export type GitHubTokenReader = (options?: { timeoutMs?: number }) => Promise<GitHubTokenRead>;
@@ -109,15 +113,29 @@ const runHostCommand: HostCommandRunner = (command, args, timeoutMs) =>
 /** Turn one command result into a token or a reason that names the failure. */
 // fallow-ignore-next-line complexity
 function interpretGitHubToken(result: HostCommandResult, timeoutMs: number): GitHubTokenRead {
-  if (result.missing) return { token: null, reason: 'the gh command is not installed' };
-  if (result.timedOut) {
-    return { token: null, reason: `gh auth token did not finish in ${timeoutMs} ms` };
+  if (result.missing) {
+    return { token: null, reason: 'the gh command is not installed', code: 'gh-missing' };
   }
-  if (result.exitCode !== 0) return { token: null, reason: 'gh is not authenticated' };
+  if (result.timedOut) {
+    return {
+      token: null,
+      reason: `gh auth token did not finish in ${timeoutMs} ms`,
+      code: 'gh-check-failed',
+    };
+  }
+  if (result.exitCode !== 0) {
+    return { token: null, reason: 'gh is not authenticated', code: 'gh-unauthenticated' };
+  }
   const value = result.stdout.trim();
-  if (value.length === 0) return { token: null, reason: 'gh auth token printed no token' };
+  if (value.length === 0) {
+    return { token: null, reason: 'gh auth token printed no token', code: 'gh-check-failed' };
+  }
   if (!/^\S+$/.test(value)) {
-    return { token: null, reason: 'gh auth token printed an unexpected value' };
+    return {
+      token: null,
+      reason: 'gh auth token printed an unexpected value',
+      code: 'gh-check-failed',
+    };
   }
   return { token: value };
 }
@@ -132,7 +150,7 @@ export async function readHostGitHubToken(
   try {
     result = await run('gh', ['auth', 'token'], timeoutMs);
   } catch {
-    return { token: null, reason: 'the GitHub token read failed' };
+    return { token: null, reason: 'the GitHub token read failed', code: 'gh-check-failed' };
   }
   return interpretGitHubToken(result, timeoutMs);
 }

@@ -241,6 +241,27 @@ async function copyGitMetadata(input: {
 }
 
 /**
+ * Name the host GitHub CLI as the copy's HTTPS credential helper. Git asks `gh`
+ * for a credential when a remote requires one, so no token value enters an
+ * agent environment. Returns false when the setting could not be written.
+ */
+export async function writeGitHubCredentialHelper(input: {
+  targetDir: string;
+  run?: WorkspaceCommand;
+}): Promise<boolean> {
+  const run = input.run ?? defaultCommand;
+  const written = await run('git', [
+    '-C',
+    input.targetDir,
+    'config',
+    '--local',
+    'credential.helper',
+    '!gh auth git-credential',
+  ]);
+  return written.code === 0;
+}
+
+/**
  * Copy `sourceDir` to `targetDir`. The target is replaced, never appended, so
  * a retry starts from a clean directory.
  */

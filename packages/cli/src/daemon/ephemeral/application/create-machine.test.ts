@@ -316,6 +316,7 @@ describe('createMachine', () => {
         githubTokenReader: async () => ({
           token: null,
           reason: 'gh is not authenticated',
+          code: 'gh-unauthenticated',
         }),
         warn: (message) => warnings.push(message),
       }),
@@ -581,7 +582,11 @@ describe('createMachine', () => {
         deps(runtime, {
           homeDir: home,
           registrationProbe: { isConnected: async () => false, machineExists: async () => true },
-          githubTokenReader: async () => ({ token: null, reason: 'gh is not authenticated' }),
+          githubTokenReader: async () => ({
+            token: null,
+            reason: 'gh is not authenticated',
+            code: 'gh-unauthenticated',
+          }),
           warn: (message) => warnings.push(message),
         }),
         { image: IMAGE, type: 'docker' },
@@ -744,6 +749,118 @@ describe('createMachine', () => {
     expect(runtime.events).toContain('remove');
     expect(runtime.machines.size).toBe(0);
     expect((await readFleetState(home, BACKEND)).state.machines).toEqual({});
+  });
+
+  it('writes the host gh credential helper into a copied repository', async () => {
+    const source = join(home, 'parent-repo');
+    await mkdir(join(source, '.git'), { recursive: true });
+    await writeFile(join(source, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+    await writeFile(join(source, 'app.ts'), 'export const value = 1;\n');
+    const target = join(home, 'workspace');
+    const calls: string[][] = [];
+    const runtime = new FakeContainerRuntime();
+
+    const view = await createMachine(
+      deps(runtime, { homeDir: home }),
+      { image: IMAGE, type: 'docker' },
+      {
+        fromDir: { sourceDir: source, targetDir: target },
+        gitAvailable: true,
+        workspaceRun: async (_command, args) => {
+          calls.push([...args]);
+          return { code: 0, stdout: '', stderr: '' };
+        },
+      }
+    );
+
+    expect(calls.some((args) => args.includes('credential.helper'))).toBe(true);
+    expect(calls.at(-1)).toContain('!gh auth git-credential');
+    expect(view.credentialWarning).toBeUndefined();
+  });
+
+  it('returns the token warning code when the host read fails', async () => {
+    const runtime = new FakeContainerRuntime();
+
+    const view = await createMachine(
+      deps(runtime, {
+        homeDir: home,
+        githubTokenReader: async () => ({
+          token: null,
+          reason: 'gh is not authenticated',
+          code: 'gh-unauthenticated',
+        }),
+      }),
+      { image: IMAGE, type: 'docker' }
+    );
+
+    expect(view.state).toBe('running');
+    expect(view.credentialWarning).toBe('gh-unauthenticated');
+  });
+
+  it('reports git-missing when the copy has a repository and the host has no git', async () => {
+    const source = join(home, 'parent-no-git');
+    await mkdir(join(source, '.git'), { recursive: true });
+    await writeFile(join(source, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+    await writeFile(join(source, 'app.ts'), 'export const value = 1;\n');
+    const runtime = new FakeContainerRuntime();
+    let helperWrites = 0;
+
+    const view = await createMachine(
+      deps(runtime, { homeDir: home }),
+      { image: IMAGE, type: 'docker' },
+      {
+        fromDir: { sourceDir: source, targetDir: join(home, 'workspace-no-git') },
+        gitAvailable: false,
+        workspaceRun: async () => {
+          helperWrites += 1;
+          return { code: 0, stdout: '', stderr: '' };
+        },
+      }
+    );
+
+    expect(view.credentialWarning).toBe('git-missing');
+    // The copy has no repository, so no credential helper applies.
+    expect(helperWrites).toBe(0);
+  });
+
+  it('reports no warning for a plain copy with a host token', async () => {
+    const source = join(home, 'plain-parent');
+    await mkdir(source, { recursive: true });
+    await writeFile(join(source, 'app.ts'), 'export const value = 1;\n');
+    const runtime = new FakeContainerRuntime();
+
+    const view = await createMachine(
+      deps(runtime, { homeDir: home }),
+      { image: IMAGE, type: 'docker' },
+      {
+        fromDir: { sourceDir: source, targetDir: join(home, 'plain-workspace') },
+        gitAvailable: false,
+      }
+    );
+
+    expect(view.credentialWarning).toBeUndefined();
+  });
+
+  it('warns once and keeps the create when the helper write fails', async () => {
+    const source = join(home, 'parent-helper-fails');
+    await mkdir(join(source, '.git'), { recursive: true });
+    await writeFile(join(source, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+    await writeFile(join(source, 'app.ts'), 'export const value = 1;\n');
+    const warnings: string[] = [];
+    const runtime = new FakeContainerRuntime();
+
+    const view = await createMachine(
+      deps(runtime, { homeDir: home, warn: (message) => warnings.push(message) }),
+      { image: IMAGE, type: 'docker' },
+      {
+        fromDir: { sourceDir: source, targetDir: join(home, 'workspace-helper-fails') },
+        gitAvailable: true,
+        workspaceRun: async () => ({ code: 1, stdout: '', stderr: 'config failed' }),
+      }
+    );
+
+    expect(view.state).toBe('running');
+    expect(warnings).toEqual(['The copied workspace has no GitHub credential helper.']);
   });
 
   it('queues no backend write on a successful create', async () => {
