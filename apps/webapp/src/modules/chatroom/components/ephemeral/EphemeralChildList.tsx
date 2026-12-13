@@ -1,7 +1,7 @@
 'use client';
 
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import type { RefObject } from 'react';
+import { useMemo, type RefObject } from 'react';
 
 import { EphemeralChildRow, type EphemeralChildRowDensity } from './EphemeralChildRow';
 import { orderEphemeralChildren } from './ephemeralRowState';
@@ -23,8 +23,9 @@ export function EphemeralChildList({
   onOpen: (chatroomId: Id<'chatroom_rooms'>) => void;
   finalFocus?: RefObject<HTMLElement | null> | undefined;
 }) {
-  const ordered = orderEphemeralChildren(children);
-  const { statuses } = useChatroomStatusMap(ordered.map((child) => child.chatroomId));
+  const ordered = useMemo(() => orderEphemeralChildren(children), [children]);
+  const chatroomIds = useMemo(() => ordered.map((child) => child.chatroomId), [ordered]);
+  const { statuses } = useChatroomStatusMap(chatroomIds);
 
   return (
     <>

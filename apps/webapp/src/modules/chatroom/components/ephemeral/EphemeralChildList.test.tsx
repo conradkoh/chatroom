@@ -6,9 +6,15 @@ import type { EphemeralChild } from './types';
 
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 
-const { mockStatuses } = vi.hoisted(() => ({
-  mockStatuses: new Map<string, ChatroomStatus | Error>(),
-}));
+const { mockStatuses, mockUseQueries } = vi.hoisted(() => {
+  const statuses = new Map<string, ChatroomStatus | Error>();
+  return {
+    mockStatuses: statuses,
+    mockUseQueries: vi.fn((queries: Record<string, unknown>) =>
+      Object.fromEntries(Object.keys(queries).map((id) => [id, statuses.get(id)]))
+    ),
+  };
+});
 
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
   api: {
@@ -35,8 +41,7 @@ vi.mock('convex/react', () => ({
   useConvex: () => ({
     query: vi.fn(async () => ({ activeTeam: null, workspaceCount: 1, offers: [] })),
   }),
-  useQueries: (queries: Record<string, unknown>) =>
-    Object.fromEntries(Object.keys(queries).map((id) => [id, mockStatuses.get(id)])),
+  useQueries: mockUseQueries,
 }));
 
 vi.mock('convex-helpers/react/sessions', () => ({
@@ -78,6 +83,7 @@ function rowIds(): (string | null)[] {
 describe('EphemeralChildList', () => {
   beforeEach(() => {
     mockStatuses.clear();
+    mockUseQueries.mockClear();
   });
 
   it('renders active children before archived children', () => {
@@ -125,16 +131,17 @@ describe('EphemeralChildList', () => {
 
   it('updates the activity dot when the status subscription changes', () => {
     mockStatuses.set('ready-id', status());
-    const element = (
-      <EphemeralChildList children={[child('ready-id')]} density="nested" onOpen={vi.fn()} />
-    );
+    const children = [child('ready-id')];
+    const element = <EphemeralChildList children={children} density="nested" onOpen={vi.fn()} />;
     const { rerender } = render(element);
     expect(screen.getByTestId('ephemeral-child-dot')).toHaveClass('bg-chatroom-status-info');
+    const initialQueries = mockUseQueries.mock.lastCall?.[0];
+
     mockStatuses.set('ready-id', { ...status(), activityStatus: 'active' });
-    rerender(
-      <EphemeralChildList children={[child('ready-id')]} density="nested" onOpen={vi.fn()} />
-    );
+    rerender(<EphemeralChildList children={children} density="panel" onOpen={vi.fn()} />);
+
     expect(screen.getByTestId('ephemeral-child-dot')).toHaveClass('bg-chatroom-status-success');
+    expect(mockUseQueries.mock.lastCall?.[0]).toBe(initialQueries);
   });
 
   it('keeps the loading dot and no agent controls when a status read fails', () => {
