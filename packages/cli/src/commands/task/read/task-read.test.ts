@@ -93,7 +93,7 @@ describe('taskReadEffect', () => {
       taskId: validTaskId,
       status: 'in_progress',
       content: 'Test task content',
-      attachedBacklogItems: [{ _id: 'item-1', content: 'Backlog', status: 'pending' }],
+      attachedBacklogItems: [{ id: 'item-1', content: 'Backlog', status: 'pending' }],
     };
 
     const testLayer = Layer.mergeAll(

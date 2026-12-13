@@ -7,7 +7,7 @@
  * Phase 7: Migrated to Effect-TS services with typed error handling.
  */
 
-import type { DeliveryAttachedMessage } from '@workspace/backend/src/domain/entities/message-attachments';
+import type { FunctionReturnType } from 'convex/server';
 import { Effect } from 'effect';
 
 import type { TaskReadDeps } from './deps.js';
@@ -71,15 +71,7 @@ function validateTaskId(taskId: string): Effect.Effect<void, TaskReadError> {
   return Effect.void;
 }
 
-type TaskReadMutationResult = {
-  taskId: string;
-  status: string;
-  content: string;
-  attachedBacklogItems?: unknown[] | null | undefined;
-  attachedSnippets?: unknown[] | null | undefined;
-  attachedTasks?: unknown[] | null | undefined;
-  attachedMessages?: unknown[] | null | undefined;
-};
+type TaskReadMutationResult = FunctionReturnType<typeof api.tasks.readTask>;
 
 // fallow-ignore-next-line complexity
 function buildTaskPromptFromReadResult(
@@ -96,21 +88,15 @@ function buildTaskPromptFromReadResult(
     role,
     cli,
     attachedBacklogItems: Array.isArray(result.attachedBacklogItems)
-      ? (result.attachedBacklogItems as { _id: string; content: string; status: string }[])
+      ? result.attachedBacklogItems.map((item) => ({
+          _id: item.id,
+          content: item.content,
+          status: item.status,
+        }))
       : undefined,
-    attachedSnippets: Array.isArray(result.attachedSnippets)
-      ? (result.attachedSnippets as {
-          reference: string;
-          fileSource: string;
-          selectedContent: string;
-        }[])
-      : undefined,
-    attachedTasks: Array.isArray(result.attachedTasks)
-      ? (result.attachedTasks as { _id: string; content: string; status: string }[])
-      : undefined,
-    attachedMessages: Array.isArray(result.attachedMessages)
-      ? (result.attachedMessages as DeliveryAttachedMessage[])
-      : undefined,
+    attachedSnippets: Array.isArray(result.attachedSnippets) ? result.attachedSnippets : undefined,
+    attachedTasks: Array.isArray(result.attachedTasks) ? result.attachedTasks : undefined,
+    attachedMessages: Array.isArray(result.attachedMessages) ? result.attachedMessages : undefined,
   });
 }
 
