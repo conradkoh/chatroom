@@ -24,9 +24,16 @@ export type LifecycleAction = 'archive';
 
 /**
  * `chatroom` is the main-room dialog. `ephemeral-child` names the machine and
- * copied-workspace removal and never mentions the Completed tab.
+ * copied-workspace removal and keeps the archived child under its parent.
  */
 export type LifecycleDialogVariant = 'chatroom' | 'ephemeral-child';
+
+const CHATROOM_ARCHIVE_CONFIRM = {
+  title: 'Archive this chat?',
+  cancelled: 'Cancel',
+  confirm: 'Archive',
+  busy: 'Archiving...',
+} as const;
 
 type LifecycleImpact = { kind: 'scheduled_prompt'; count: number };
 type LifecycleImpacts = { impacts: readonly LifecycleImpact[] } | undefined;
@@ -172,13 +179,13 @@ export const LifecycleConfirmDialog = memo(function LifecycleConfirmDialog({
     onConfirmed,
   });
   const disabled = archiveDisabled(isArchiving, isChild, impacts);
-  const title = isChild ? EPHEMERAL_ARCHIVE_CONFIRM.title : 'Archive this chat?';
+  const copy = isChild ? EPHEMERAL_ARCHIVE_CONFIRM : CHATROOM_ARCHIVE_CONFIRM;
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent finalFocus={finalFocus}>
         <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogTitle>{copy.title}</AlertDialogTitle>
           {isChild ? (
             <EphemeralArchiveDescription />
           ) : (
@@ -191,9 +198,7 @@ export const LifecycleConfirmDialog = memo(function LifecycleConfirmDialog({
           data-testid="ephemeral-archive-error"
         />
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={isArchiving}>
-            {EPHEMERAL_ARCHIVE_CONFIRM.cancelled}
-          </AlertDialogCancel>
+          <AlertDialogCancel disabled={isArchiving}>{copy.cancelled}</AlertDialogCancel>
           <AlertDialogAction
             onClick={(e) => {
               e.preventDefault();
@@ -204,7 +209,7 @@ export const LifecycleConfirmDialog = memo(function LifecycleConfirmDialog({
             }}
             disabled={disabled}
           >
-            {isArchiving ? EPHEMERAL_ARCHIVE_CONFIRM.busy : EPHEMERAL_ARCHIVE_CONFIRM.confirm}
+            {isArchiving ? copy.busy : copy.confirm}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
