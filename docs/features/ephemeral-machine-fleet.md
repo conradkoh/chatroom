@@ -1,9 +1,9 @@
 # Ephemeral machine fleet
 
 The ephemeral machine fleet runs disposable Docker containers that each carry
-the `chatroom` CLI. One host-side CLI controls the fleet. Each container runs a
-reduced chatroom daemon that owns its machine row. The host never opens a
-network listener.
+the `chatroom` CLI. One main daemon controls the fleet for its Convex backend.
+Each container runs a reduced chatroom daemon that owns its machine row. The
+host never opens a network listener.
 
 An **ephemeral machine** is a disposable Docker container that the fleet daemon
 manages, that carries the chatroom CLI, and that has no chatroom and no
@@ -18,7 +18,7 @@ the design for the full decision record.
 
 ## Status
 
-- Slice 1 is local only.
+- Slice 1 started local only. The fleet image is now published to GHCR.
 - Slice 2 added the backend identity and state writes and the Machines list
   projection. Slice 3 retires those host writes. The host keeps only the
   delete.
@@ -50,9 +50,6 @@ chatroom ephemeral machine list [--format=text|json]
 chatroom ephemeral machine ping --machine-id=<id>
 chatroom ephemeral machine delete --machine-id=<id>
 ```
-
-On a host, `chatroom machine daemon start` also starts the fleet daemon. Inside
-an ephemeral machine, it starts only the reduced container daemon.
 
 `machine create` requires a stored CLI session for the selected backend and a
 reachable backend. It mints the machine credential before it starts the
@@ -89,30 +86,34 @@ There is no alias and no deprecation shim.
 
 ### Daemon
 
-- `daemon start` starts one detached process. It returns after a real `status`
-  round trip over the channel.
-- A second `daemon start` reports the running PID and starts nothing.
-- On a host, `chatroom machine daemon start` starts the fleet daemon and the
-  machine daemon. It starts the fleet after the machine identity is registered
-  and before the machine daemon blocks.
-- When the fleet daemon does not start, the machine daemon prints a warning and
-  continues. It does not exit.
-- The fleet daemon inherits the `CHATROOM_CONVEX_URL` of the process that starts
-  it. One fleet daemon serves one backend per host. A later
-  `machine daemon start` on another URL reports the running fleet daemon.
-- `chatroom machine daemon stop` stops the machine daemon only. It leaves the
-  fleet daemon and its ephemeral machines running. Use
-  `chatroom ephemeral daemon stop` to stop the fleet.
-- `daemon stop` stops every ephemeral machine, rewrites every record as
+- A main daemon starts one fleet daemon for its Convex URL. `daemon start` on
+  its own stays valid for a standalone fleet and targets the current URL.
+- The fleet root is `~/.chatroom/fleets/<urlHash>`, where `<urlHash>` is the
+  first 8 hex characters of SHA-256 of the Convex URL. Two URLs produce two
+  roots, two fleet ids and two sockets on one host.
+- The main daemon passes its resolved URL to the fleet child. The child never
+  reads a shell URL that differs from its owner.
+- A live fleet child with the same CLI version is adopted. A child with a
+  different recorded version is stopped and replaced.
+- A 30-second supervisor restarts a child that exits. It doubles the interval
+  after a failure and returns to 30 seconds after a success.
+- A failed readiness check logs one warning and does not stop the main daemon.
+- A stopping main daemon leaves the fleet child alone when another main daemon
+  already owns this URL's PID lock. The successor adopts the child.
+- `daemon stop` stops every scoped ephemeral machine, rewrites every record as
   `stopped`, removes the socket and removes the PID file. It prints the number
-  of machines it stopped.
-- `daemon status` prints the state, the PID, the channel path, the state
-  directory and the machine count.
+  of machines it stopped. `chatroom machine daemon stop` also stops the fleet
+  daemon for its URL.
+- `daemon status` prints the backend URL, the PID, the channel path, the scoped
+  state directory and the machine count.
 - `daemon status` exits 1 only when the daemon is absent and
   `--require-running` is set.
-- The fleet keeps one daemon per host. The state lives in
-  `~/.chatroom/fleet`. It does not share the machine daemon's PID file or state
-  directory.
+- Docker operations carry the scoped fleet id. A stop for URL A never touches a
+  container that belongs to URL B.
+- The first scoped start retires the legacy `~/.chatroom/fleet` root once. It
+  stops the legacy daemon, stops the containers recorded in the legacy state
+  and renames the root to `~/.chatroom/fleet-retired-<timestamp>`. A legacy
+  directory with no machines is renamed without a Docker call.
 - The daemon also queues backend deletes. It never writes ephemeral identity or
   state; the in-container daemon owns that row.
 
@@ -199,7 +200,7 @@ token` in a shell-free child process. The read has a five-second deadline.
 ## Lifecycle and state
 
 The daemon writes one record per ephemeral machine to
-`~/.chatroom/fleet/state.json`, under the `machines` field of a version 2 file.
+`~/.chatroom/fleets/<urlHash>/state.json`, under the `machines` field of a version 2 file.
 The record carries the runtime id, the image, the creation time, a recorded
 state, the probe credential file name and, when present, the machine credential
 and GitHub token file names.
@@ -279,7 +280,7 @@ and no backend call can revoke it.
   `gh` printed no token, `gh` printed an unexpected value, or the read failed.
   The reason never contains a token value.
 - On success the token file is
-  `~/.chatroom/fleet/credentials/<token-id>.github-token` with mode `0600`, in a
+  `~/.chatroom/fleets/<urlHash>/credentials/<token-id>.github-token` with mode `0600`, in a
   directory with mode `0700`. The fleet mounts it read-only at
   `/run/chatroom/fleet/github-token`.
 - `CHATROOM_GITHUB_TOKEN_FILE` carries the mount path. The environment never
@@ -329,7 +330,7 @@ and no backend call can revoke it.
 
 ### Outbox
 
-- The outbox is `~/.chatroom/fleet/outbox/`, with one JSON file per machine id,
+- The outbox is `~/.chatroom/fleets/<urlHash>/outbox/`, with one JSON file per machine id,
   mode `0600` in a directory with mode `0700`.
 - A file holds one pending delete and its retry state. Slice 2 upsert files are
   not read; the current on-disk version is 2.
@@ -479,11 +480,11 @@ The six steps are a projection of that one order.
 
 - The daemon touches only Docker containers that carry both fleet labels:
   `dev.chatroom.fleet.managed=true` and `dev.chatroom.fleet.id=<fleet-id>`.
-- A Docker container with the fleet labels but no record is `orphaned`. It
-  stays addressable by its runtime id and it can be deleted.
-- A lost or corrupt state file mints a new fleet id. The label query requires
-  the fleet label key, not a fixed value, so earlier machines still appear as
-  orphans.
+- A Docker container with this scope's fleet id but no record is `orphaned`.
+  It stays addressable by its runtime id and it can be deleted.
+- A lost or corrupt state file mints a new fleet id. The old containers keep
+  the old id, so `machine list` cannot see them. Restore the state file, or
+  remove those containers through Docker.
 - The fleet never queries `dev.chatroom.managed=true`. The four retired
   breakout Docker containers on the development host use that key. They never
   appear in `list` and `delete` never removes them.
@@ -496,7 +497,7 @@ The six steps are a projection of that one order.
 The channel has two legs:
 
 1. The host CLI reaches the fleet daemon over an `AF_UNIX` socket at
-   `~/.chatroom/fleet/fleet.sock`. The socket file mode is `0600`.
+   `~/.chatroom/fleets/<urlHash>/fleet.sock`. The socket file mode is `0600`.
 2. The daemon reaches the machine over the Docker exec stream. The daemon
    starts every interaction.
 
@@ -508,17 +509,18 @@ Slice 2 added one outbound Convex client in the fleet daemon. Slice 3 adds one
 outbound Convex client in each container. Both connect to the configured
 backend; no process listens for an inbound connection.
 
-- No command prints a port number.
+- No command prints a fleet listening port. `daemon status` names the
+  configured backend URL, which can carry a port for a local deployment.
 - No command, error or JSON output contains a credential value.
 - The host mints one probe credential per machine. The value is 32 random bytes
   as base64url. The host file is
-  `~/.chatroom/fleet/credentials/<credential-id>.token` with mode `0600`, in a
+  `~/.chatroom/fleets/<urlHash>/credentials/<credential-id>.token` with mode `0600`, in a
   directory with mode `0700`.
 - The host also writes the minted backend token to
-  `~/.chatroom/fleet/credentials/<credential-id>.auth-token` with mode `0600`,
+  `~/.chatroom/fleets/<urlHash>/credentials/<credential-id>.auth-token` with mode `0600`,
   in the same directory.
 - When the host read succeeds, the host also writes the GitHub token to
-  `~/.chatroom/fleet/credentials/<token-id>.github-token` with mode `0600`, in
+  `~/.chatroom/fleets/<urlHash>/credentials/<token-id>.github-token` with mode `0600`, in
   the same directory.
 - Measured: Docker accepts a bind mount whose host source is missing at
   `create` time, then creates a directory at that source on `start`. The
@@ -554,21 +556,22 @@ backend; no process listens for an inbound connection.
 
 Every failure uses the standard `❌` message and one `💡` suggestion.
 
-| Cause                  | Meaning                                                   |
-| ---------------------- | --------------------------------------------------------- |
-| `docker-unavailable`   | No Docker socket, or Docker is not running                |
-| `docker-socket-denied` | The Docker socket is not permitted for this user          |
-| `docker-api-error`     | Docker answered with an error status                      |
-| `image-missing`        | The fleet image is absent; run `ephemeral:image`          |
-| `unknown-machine`      | No fleet machine matches the id                           |
-| `machine-stopped`      | The ephemeral machine is not running                      |
-| `handshake-timeout`    | The in-machine CLI did not answer in time                 |
-| `rejected-handshake`   | The probe answered with a different or missing credential |
-| `daemon-not-running`   | The fleet channel is absent or not answering              |
-| `state-unreadable`     | A credential file or the state file cannot be used        |
-| `backend-unavailable`  | The backend is unreachable, or the URL or session is bad  |
-| `registration-timeout` | The in-machine daemon did not register in time            |
-| `protocol-error`       | A request or response line is malformed                   |
+| Cause                  | Meaning                                                                 |
+| ---------------------- | ----------------------------------------------------------------------- |
+| `docker-unavailable`   | No Docker socket, or Docker is not running                              |
+| `docker-socket-denied` | The Docker socket is not permitted for this user                        |
+| `docker-api-error`     | Docker answered with an error status                                    |
+| `image-missing`        | The image is still absent after a download attempt                      |
+| `image-pull-failed`    | The download failed, timed out, was denied, or had no matching platform |
+| `unknown-machine`      | No fleet machine matches the id                                         |
+| `machine-stopped`      | The ephemeral machine is not running                                    |
+| `handshake-timeout`    | The in-machine CLI did not answer in time                               |
+| `rejected-handshake`   | The probe answered with a different or missing credential               |
+| `daemon-not-running`   | The fleet channel is absent or not answering                            |
+| `state-unreadable`     | A credential file or the state file cannot be used                      |
+| `backend-unavailable`  | The backend is unreachable, or the URL or session is bad                |
+| `registration-timeout` | The in-machine daemon did not register in time                          |
+| `protocol-error`       | A request or response line is malformed                                 |
 
 A TCP Docker endpoint never prints its authority. The message names the
 endpoint source instead: "the Docker endpoint from `DOCKER_HOST`", "the Docker
@@ -576,18 +579,55 @@ endpoint from the active Docker context", or "the default Docker endpoint".
 
 ## Fleet image
 
-The image installs the CLI tarball from the current branch:
+The fleet image reference is:
+
+```text
+ghcr.io/conradkoh/chatroom-ephemeral:<version>
+```
+
+The tag is the CLI version from `packages/cli/package.json`. A machine runs
+the CLI that its host runs. `list` shows each machine's tag, so a stale image
+is visible.
+
+### Publish workflow
+
+`.github/workflows/publish-fleet-image.yml` publishes the image. It runs on
+every push to `master`.
+
+1. It reads the CLI version.
+2. It logs in to GHCR with `GITHUB_TOKEN`.
+3. It skips the build when the version tag already exists.
+4. It builds one `linux/amd64` and `linux/arm64` manifest.
+
+The job fails closed when the registry answer is unknown, so it never
+overwrites a version tag. A registry answer of `denied` means the package does
+not exist yet, so the gate reads it as absent and the first publish can create
+the package. A new CLI version publishes a new image. A master push without a
+version bump publishes nothing. A concurrency group serializes master runs, so
+two runs never race on one tag.
+
+GitHub creates the first package as private. A repository admin changes the
+visibility to public once, after the first publish, so a host pulls without a
+login. Until then, run `docker login ghcr.io` on every host.
+
+### Pull and offline build
+
+The host pulls the exact reference during step 2 (`prepare-image`) when the
+image is absent. The pull has a six-minute cap. Docker keeps completed layers,
+so a retry resumes from the cache.
+
+A failed pull reports `image-pull-failed`. The backend shows the fixed copy for
+category `image-unavailable`.
+
+A host without network access can build the same reference locally:
 
 ```bash
 pnpm --filter chatroom-cli ephemeral:image
 ```
 
-This runs `publish:prepare`, copies the tarball into
-`packages/cli/.ephemeral-image/`, and builds `chatroom-ephemeral:<version>` for
-the host architecture. The tag carries the CLI version. `list` shows the image,
-so a stale build is visible.
-
-The image is local. Slice 1 does not publish it to a registry.
+The build runs `publish:prepare`, copies the tarball into
+`packages/cli/.ephemeral-image/`, and builds the canonical reference for the
+host architecture. A later create sees the local image and skips the pull.
 
 ## Experiment success condition
 
@@ -603,18 +643,22 @@ touches the developer's login or fleet state.
 
 The macOS run passes when all of these hold:
 
-1. One `daemon start` starts one fleet daemon. No command prints a port.
-2. Two parallel `machine create` calls produce two machines. Each create is
+1. One `machine daemon start` starts one main daemon and one fleet daemon for
+   its Convex URL.
+2. Two URLs run two fleets with separate state roots, fleet ids, sockets and
+   presence rows.
+3. Two parallel `machine create` calls produce two machines. Each create is
    confirmed by its own handshake.
-3. `machine list --format=json` parses and contains exactly those two machine
+4. `machine list --format=json` parses and contains exactly those two machine
    ids.
-4. `machine ping` on each id returns a version and a round trip.
-5. `machine delete` on each id leaves an empty fleet. `docker ps -a` filtered by
+5. `machine ping` on each id returns a version and a round trip.
+6. `machine delete` on each id leaves an empty fleet. `docker ps -a` filtered by
    `dev.chatroom.fleet.managed=true` is empty.
-6. After `daemon stop` and `daemon start`, leftover machines appear as
+7. After `daemon stop` and `daemon start`, leftover machines appear as
    `stopped` or `orphaned`, and every one still deletes.
-7. No command output contains a credential value or a port number.
-8. The four legacy breakout Docker containers are unchanged.
+8. No command output contains a credential value or a fleet listening port.
+   The backend URL in `daemon status` is the only allowed host-and-port value.
+9. The four legacy breakout Docker containers are unchanged.
 
 The Linux run uses the same sequence on rootful Docker Engine. It is a release
 gate. It is unverified in this slice.
@@ -689,13 +733,16 @@ Use these steps when a proof or an experiment leaves machines behind.
    chatroom ephemeral daemon stop
    ```
 
-6. Remove the fleet directory only after every Docker container is gone. This
-   removes the state file, the socket, the log, the outbox and any leftover
-   credentials:
+6. Remove the scoped fleet directory only after every Docker container is gone.
+   This removes the state file, the socket, the log, the outbox and any
+   leftover credentials:
 
    ```bash
-   rm -rf ~/.chatroom/fleet
+   rm -rf ~/.chatroom/fleets/<urlHash>
    ```
+
+   A retired legacy root keeps its files for manual recovery. Delete it by hand
+   when it is no longer needed.
 
 A row whose delete never drained stays visible until the next drain or the
 90-day cleanup. Never remove the fleet directory while an outbox file remains,
@@ -726,7 +773,8 @@ pnpm --filter chatroom-cli proof:ephemeral-start-request
 
 ## Limits of slices 1 to 4
 
-- One fleet per host.
+- One fleet per main daemon, scoped to its Convex URL. Two URLs on one host run
+  two fleets.
 - The in-container daemon is reduced. It runs no agent, workspace, file, git,
   folder, task-inbox, local-web or outbox subsystem.
 - No credential rotation, expiry, manual reissue or management page. A

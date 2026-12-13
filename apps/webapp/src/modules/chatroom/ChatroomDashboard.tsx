@@ -3,6 +3,7 @@
 
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
+import type { ChatroomType } from '@workspace/backend/src/domain/entities/chatroom';
 import { useSessionMutation, useSessionQuery } from 'convex-helpers/react/sessions';
 import {
   ArrowLeft,
@@ -46,6 +47,8 @@ import {
   type SettingsTab,
   type CommandItem,
 } from './components/CommandPalette';
+import { EphemeralChatroomsSheet } from './components/ephemeral/EphemeralChatroomsSheet';
+import { showEphemeralListingEntry } from './components/ephemeral/ephemeralListingEntry';
 import { useCreateEphemeralChatroom } from './components/ephemeral/useCreateEphemeralChatroom';
 import { FileSelectorModal, FilePreviewDialog, useFileSelector } from './components/FileSelector';
 import { isBinaryFile } from './components/FileSelector/binaryDetection';
@@ -688,6 +691,7 @@ interface Chatroom {
   _id: string;
   status: string;
   name?: string;
+  type?: ChatroomType;
 }
 
 // Hook to check if screen is small (< 768px)
@@ -829,6 +833,10 @@ function ChatroomDashboardContent({
 
   // Sidebar visibility state - persisted per chatroom; forced hidden on small screens
   const isSmallScreen = useIsSmallScreen();
+  // The listing sidebar breakpoint (lg, 1024px). The title menu entry and the sheet use it.
+  const isDesktopViewport = useIsDesktop();
+  const [ephemeralSheetOpen, setEphemeralSheetOpen] = useState(false);
+  const handleViewEphemeralChatrooms = useCallback(() => setEphemeralSheetOpen(true), []);
   // The keyboard lift belongs to the layout, not the bar: reserving the inset here keeps the
   // composer and the bottom bar in flow, so the bar can never be painted over the composer.
   const isMobileBottomBar = !useIsDesktop(WORKSPACE_BOTTOM_BAR_MOBILE_BREAKPOINT_PX);
@@ -1067,6 +1075,19 @@ function ChatroomDashboardContent({
   const chatroom = useSessionQuery(api.chatrooms.get, {
     chatroomId: chatroomId as Id<'chatroom_rooms'>,
   }) as Chatroom | null | undefined;
+
+  // A child cannot be a parent, so the title menu and the sheet exist only on a main
+  // chatroom below the 1024px listing breakpoint.
+  const showEphemeralListing = showEphemeralListingEntry({
+    isDesktopViewport,
+    chatroomType: chatroom?.type,
+  });
+
+  // Close the sheet when its entry stops being offered, so a viewport change or a
+  // move to a child cannot leave it open without a tap.
+  useEffect(() => {
+    if (!showEphemeralListing) setEphemeralSheetOpen(false);
+  }, [showEphemeralListing]);
 
   // Saved commands query
   const savedCommandsData = useSessionQuery(api.savedCommands.listSavedCommands, {
@@ -1839,6 +1860,9 @@ function ChatroomDashboardContent({
             onEnableFocusMode={handleEnableFocusMode}
             onDisableFocusMode={handleDisableFocusMode}
             onShowAgentsSidebar={handleShowAgentsSidebar}
+            onViewEphemeralChatrooms={
+              showEphemeralListing ? handleViewEphemeralChatrooms : undefined
+            }
           />
         ),
         right: (
@@ -1885,6 +1909,8 @@ function ChatroomDashboardContent({
     handleDisableFocusMode,
     handleShowAgentsSidebar,
     isSmallScreen,
+    showEphemeralListing,
+    handleViewEphemeralChatrooms,
     activeWorkspace,
   ]);
 
@@ -2260,6 +2286,16 @@ function ChatroomDashboardContent({
                   existingNamesByScope={existingNamesByScope}
                   defaultScope={savedCommandEditTarget ? undefined : savedCommandCreateScope}
                 />
+
+                {/* Mobile ephemeral listing, below the listing sidebar breakpoint. */}
+                {showEphemeralListing && (
+                  <EphemeralChatroomsSheet
+                    open={ephemeralSheetOpen}
+                    onOpenChange={setEphemeralSheetOpen}
+                    parentChatroomId={chatroomId as Id<'chatroom_rooms'>}
+                    parentName={displayName}
+                  />
+                )}
 
                 {/* Command Palette (Cmd+Shift+P) */}
                 <CommandPalette

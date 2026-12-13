@@ -13,9 +13,19 @@ import type {
   CreateContainerInput,
   FleetRuntimeMachine,
 } from './runtime-port.js';
+import { FLEET_ID_LABEL, FLEET_MANAGED_LABEL, FLEET_MANAGED_VALUE } from './runtime-port.js';
+
+/** The label pair a scoped fleet container carries. */
+export function fakeFleetLabels(fleetId: string): Record<string, string> {
+  return { [FLEET_MANAGED_LABEL]: FLEET_MANAGED_VALUE, [FLEET_ID_LABEL]: fleetId };
+}
 
 export interface FakeRuntimeOptions {
   imageAvailable?: boolean;
+  /** When set, `pull` rejects with this error and leaves the image absent. */
+  pullError?: Error;
+  /** When false, a successful `pull` leaves the image absent. Defaults to true. */
+  pullStoresImage?: boolean;
   /** Override the probe answer. Defaults to reading the mounted credential file. */
   probe?: (
     machine: FleetRuntimeMachine
@@ -28,18 +38,29 @@ export interface FakeRuntimeOptions {
 
 export class FakeContainerRuntime implements ContainerRuntime {
   readonly events: string[] = [];
+  readonly pulled: string[] = [];
   readonly machines = new Map<string, FleetRuntimeMachine>();
   readonly createInputs: CreateContainerInput[] = [];
+  private available: boolean;
   private next = 0;
 
-  constructor(private readonly options: FakeRuntimeOptions = {}) {}
+  constructor(private readonly options: FakeRuntimeOptions = {}) {
+    this.available = options.imageAvailable ?? true;
+  }
 
   seed(machine: FleetRuntimeMachine): void {
     this.machines.set(machine.id, machine);
   }
 
   async imageExists(): Promise<boolean> {
-    return this.options.imageAvailable ?? true;
+    return this.available;
+  }
+
+  async pull(ref: string): Promise<void> {
+    this.events.push('pull');
+    this.pulled.push(ref);
+    if (this.options.pullError !== undefined) throw this.options.pullError;
+    if (this.options.pullStoresImage ?? true) this.available = true;
   }
 
   async create(input: CreateContainerInput): Promise<{ id: string }> {
@@ -101,8 +122,11 @@ export class FakeContainerRuntime implements ContainerRuntime {
     };
   }
 
-  async listFleetMachines(): Promise<FleetRuntimeMachine[]> {
+  async listFleetMachines(fleetId?: string): Promise<FleetRuntimeMachine[]> {
     this.events.push('list');
-    return [...this.machines.values()];
+    const all = [...this.machines.values()];
+    return fleetId === undefined
+      ? all
+      : all.filter((machine) => machine.labels[FLEET_ID_LABEL] === fleetId);
   }
 }

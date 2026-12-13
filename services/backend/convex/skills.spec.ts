@@ -230,6 +230,7 @@ describe('skills.list', () => {
     expect(skills.some((s) => s.skillId === 'game-asset-3d-ai')).toBe(true);
     expect(skills.some((s) => s.skillId === 'game-asset-2d-ai')).toBe(true);
     expect(skills.some((s) => s.skillId === 'game-asset-3d-procedural')).toBe(true);
+    expect(skills.some((s) => s.skillId === 'language')).toBe(true);
     expect(skills.some((s) => s.skillId === 'software-engineering')).toBe(false);
     expect(skills.some((s) => s.skillId === 'development-workflow')).toBe(false);
   });

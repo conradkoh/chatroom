@@ -1,10 +1,10 @@
 /**
  * Create and retry an ephemeral chatroom.
  *
- * Create is one transaction: the chatroom row, its setup facts and the slice 4
- * start request either all commit or none. The call returns the chatroom id and
- * the request id at once; readiness takes minutes and is watched through the
- * request.
+ * Create is one transaction: the chatroom row, its inherited team assignment,
+ * its setup facts and the slice 4 start request either all commit or none. The
+ * call returns the chatroom id and the request id at once; readiness takes
+ * minutes and is watched through the request.
  *
  * A repeat call with the same `(user, idempotencyKey)` returns the stored ids.
  * A retry reuses the same chatroom and setup row and replaces the request.
@@ -26,6 +26,11 @@ import {
   isValidIdempotencyKey,
 } from '../../entities/ephemeral-start';
 import { requestEphemeralStart } from '../ephemeral-start/request';
+import {
+  inheritedTeamRoomFields,
+  resolveInheritedTeamAssignment,
+  upsertActiveTeamStructure,
+} from '../team/active-team-structure';
 
 type SetupRow = Doc<'chatroom_ephemeralSetups'>;
 
@@ -143,12 +148,24 @@ export async function createEphemeralChatroom(
     throw conflict('The ephemeral chatroom cannot start: the workspace host is not bound');
   }
 
+  const inherited = await resolveInheritedTeamAssignment(ctx, parent._id);
+
   const chatroomId = await ctx.db.insert('chatroom_rooms', {
     status: 'active',
     ownerId: input.userId,
     type: 'ephemeral',
     parentChatroomId: parent._id,
     name: defaultEphemeralName(parent.name, input.now),
+    ...inheritedTeamRoomFields(inherited),
+  });
+
+  // The child starts on its parent's team. This mutation is one transaction, so
+  // a later failure in this call rolls this write back too.
+  await upsertActiveTeamStructure(ctx, {
+    chatroomId,
+    teamStructureId: inherited.teamStructureId,
+    updatedBy: input.userId,
+    now: input.now,
   });
 
   const setupId = await ctx.db.insert('chatroom_ephemeralSetups', {

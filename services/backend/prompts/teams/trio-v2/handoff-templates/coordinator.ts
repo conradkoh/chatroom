@@ -8,7 +8,11 @@
 
 import { cliCommand, getCliInvocation } from '../../../cli/command-surface';
 import { getDocumentPrecedenceLine } from '../../../cli/document/guidance';
-import { USER_REPLY_DECISIONS_HEADING } from '../../../cli/handoff/user-reply-template';
+import {
+  USER_REPLY_DECISIONS_HEADING,
+  USER_REPLY_FORMAT_RULES,
+  USER_REPLY_RISKS_HEADING,
+} from '../../../cli/handoff/user-reply-template';
 import type {
   BuiltinTeamRoleHandoffContract,
   HandoffTemplateQuery,
@@ -144,12 +148,21 @@ ${getDocumentPrecedenceLine(exampleCli)}
 }
 
 function getTrioV2UserReplyTemplate(_query: HandoffTemplateQuery): string {
-  return `Instructions (not part of the message): concise reply. Keep the detail in the Prime and Refine messages and cite them. Do not paste report sections, handoff XML, proofs, or placeholder text. Fill ${USER_REPLY_DECISIONS_HEADING} from these sources. Use the Prime handoff: what changed and the verification it ran. Use the Refine return: the Pyramid layers it reworked and any open point. Use the verifier's Missing or unmet items and each specialist Escalation item. Use your own decisions when no message records one. Skip a source that does not exist. Write only the concise response the user should see in the opening paragraph.
+  return `Instructions (not part of the message): write a concise reply. Keep the detail in the Prime and Refine messages and cite them. Do not paste report sections, handoff XML, proofs, or placeholder text. Apply the \`language\` skill to the reply.
+
+Fill ${USER_REPLY_DECISIONS_HEADING} with the choices and tradeoffs that change what the user receives. Use the Prime handoff and the Refine return.
+
+Fill ${USER_REPLY_RISKS_HEADING} with the items that need the user to act or decide. Use the Prime handoff, the Refine return, the verifier's Missing or unmet items, and each specialist Escalation item.
+
+Use your own decisions and risks when no message records one. Skip a source that does not exist. ${USER_REPLY_FORMAT_RULES} Write the outcome in the opening paragraph.
 \`\`\`markdown
 <the concise response the user should see: the outcome in plain conversational sentences>
 
 ${USER_REPLY_DECISIONS_HEADING}
-- <one line per important decision or risk the user must know; write exactly \`None.\` when there are none>
+- [high] <the decision and its effect on what the user receives>
+
+${USER_REPLY_RISKS_HEADING}
+- [medium] <the risk and the action the user must take>
 
 <optional: cite each Prime or Refine message id for the full detail, one per line>
 \`\`\``;

@@ -5,8 +5,10 @@ import { ensureMessageReadModelState } from '../message/message-read-model';
 import { upsertActiveTeamStructure } from '../team/active-team-structure';
 
 /**
- * The only place that writes a new chatroom: the room row, its active team structure, and its
- * message read-model state. Both `chatrooms.create` and `createWithWorkspace` call this.
+ * Writes a new main chatroom: the room row, its active team structure, and its
+ * message read-model state. Both `chatrooms.create` and `createWithWorkspace`
+ * call this. `createEphemeralChatroom` is the other chatroom writer: it writes
+ * an ephemeral child and the team that child inherits from its parent.
  *
  * Callers must validate their input before calling, because this function writes immediately.
  */

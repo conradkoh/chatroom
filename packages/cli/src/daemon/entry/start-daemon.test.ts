@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startDaemon } from './start-daemon.js';
 
 const {
-  fleetDaemonStart,
   getConvexWsClient,
   getConvexUrl,
   initDaemon,
@@ -14,23 +13,29 @@ const {
   createDaemonDeps,
   runFork,
   runPromise,
-  runtimeRun,
-  runtimeShutdown,
-} = vi.hoisted(() => ({
-  fleetDaemonStart: vi.fn(async () => undefined),
-  getConvexWsClient: vi.fn(),
-  getConvexUrl: vi.fn(),
-  initDaemon: vi.fn(),
-  startAllSubscribers: vi.fn(),
-  startLocalWebServer: vi.fn(),
-  rotateLocalWebToken: vi.fn(async () => 'test-token'),
-  createPersistenceStore: vi.fn(),
-  createDaemonDeps: vi.fn(),
-  runFork: vi.fn(),
-  runPromise: vi.fn().mockResolvedValue(undefined),
-  runtimeRun: vi.fn(async () => undefined),
-  runtimeShutdown: vi.fn(async () => undefined),
-}));
+  createFleetOwnership,
+  fleetStart,
+  fleetStop,
+  order,
+} = vi.hoisted(() => {
+  const order: string[] = [];
+  return {
+    getConvexWsClient: vi.fn(),
+    getConvexUrl: vi.fn(),
+    initDaemon: vi.fn(),
+    startAllSubscribers: vi.fn(),
+    startLocalWebServer: vi.fn(),
+    rotateLocalWebToken: vi.fn(async () => 'test-token'),
+    createPersistenceStore: vi.fn(),
+    createDaemonDeps: vi.fn(),
+    runFork: vi.fn(),
+    runPromise: vi.fn().mockResolvedValue(undefined),
+    createFleetOwnership: vi.fn(),
+    fleetStart: vi.fn(),
+    fleetStop: vi.fn(),
+    order,
+  };
+});
 
 vi.mock('effect', async (importOriginal) => {
   const actual = (await importOriginal()) as { Effect: object };
@@ -49,19 +54,23 @@ vi.mock('../../infrastructure/convex/client.js', () => ({
   getConvexUrl,
 }));
 
-vi.mock('../../commands/ephemeral/daemon-start.js', () => ({
-  fleetDaemonStart,
-}));
-
 vi.mock('./init-daemon.js', () => ({
   initDaemon,
 }));
 
 vi.mock('./daemon-runtime.js', () => ({
   createDaemonRuntime: vi.fn(() => ({
-    run: runtimeRun,
-    shutdown: runtimeShutdown,
+    run: vi.fn(async () => {
+      order.push('run');
+    }),
+    shutdown: vi.fn(async () => {
+      order.push('shutdown');
+    }),
   })),
+}));
+
+vi.mock('./fleet-ownership.js', () => ({
+  createFleetOwnership,
 }));
 
 vi.mock('./daemon-layers.js', async () => {
@@ -97,29 +106,37 @@ describe('startDaemon', () => {
   const stopAll = vi.fn().mockResolvedValue(undefined);
   const localWebStop = vi.fn().mockResolvedValue(undefined);
   const persistenceClose = vi.fn();
-  const baseInit = {
-    client: {},
-    sessionId: 'session-1',
-    machineId: 'machine-1',
-    agentProcessManagerService: {
-      startProcessing: vi.fn(),
-      stopProcessing: vi.fn().mockResolvedValue(undefined),
-    },
-  };
 
   beforeEach(() => {
     vi.clearAllMocks();
+    order.length = 0;
     runPromise.mockResolvedValue(undefined);
-    runtimeRun.mockResolvedValue(undefined);
-    fleetDaemonStart.mockResolvedValue(undefined);
     getConvexUrl.mockReturnValue('https://chatroom-cloud.duskfare.com');
     delete process.env.CHATROOM_CONVEX_URL;
     delete process.env.CHATROOM_LOCAL_WEB_PORT;
 
+    fleetStart.mockImplementation(async () => {
+      order.push('fleet-start');
+    });
+    fleetStop.mockImplementation(async () => {
+      order.push('fleet-stop');
+      return { wasRunning: true, stopped: 0 };
+    });
+    createFleetOwnership.mockReturnValue({ start: fleetStart, stop: fleetStop });
+
     const mockWsClient = { onUpdate: vi.fn() };
     getConvexWsClient.mockResolvedValue(mockWsClient);
 
-    initDaemon.mockResolvedValue(baseInit);
+    initDaemon.mockResolvedValue({
+      client: {},
+      sessionId: 'session-1',
+      machineId: 'machine-1',
+      convexUrl: 'https://chatroom-cloud.duskfare.com',
+      agentProcessManagerService: {
+        startProcessing: vi.fn(),
+        stopProcessing: vi.fn().mockResolvedValue(undefined),
+      },
+    });
 
     createPersistenceStore.mockReturnValue({ close: persistenceClose });
     createDaemonDeps.mockReturnValue({ streamHub: { publish: vi.fn(), subscribe: vi.fn() } });
@@ -181,6 +198,36 @@ describe('startDaemon', () => {
     expect(persistenceClose).toHaveBeenCalledOnce();
   });
 
+  it('starts the scoped fleet before the runtime and stops it in the finally', async () => {
+    await startDaemon();
+
+    expect(createFleetOwnership).toHaveBeenCalledWith(
+      expect.objectContaining({ convexUrl: 'https://chatroom-cloud.duskfare.com' })
+    );
+    expect(order).toEqual(['fleet-start', 'run', 'shutdown', 'fleet-stop']);
+  });
+
+  it('keeps the daemon running when the fleet supervisor throws', async () => {
+    fleetStart.mockImplementation(async () => {
+      order.push('fleet-start');
+      throw new Error('supervisor exploded');
+    });
+
+    await startDaemon();
+
+    // The fleet is auxiliary: a supervisor defect must not block the runtime or
+    // skip the shutdown that stops it.
+    expect(order).toEqual(['fleet-start', 'run', 'shutdown', 'fleet-stop']);
+  });
+
+  it('tells the supervisor how to detect a successor main daemon', async () => {
+    await startDaemon();
+
+    const options = createFleetOwnership.mock.calls[0]?.[0] as
+      { hasNewOwner?: () => boolean } | undefined;
+    expect(options?.hasNewOwner).toBeTypeOf('function');
+  });
+
   it('resolves persistence path from machine id', async () => {
     await startDaemon();
 
@@ -229,38 +276,5 @@ describe('startDaemon', () => {
       expect.anything(),
       expect.objectContaining({ token: 'test-token' })
     );
-  });
-
-  it('starts the fleet after init and before the runtime blocks', async () => {
-    const order: string[] = [];
-    initDaemon.mockImplementation(async () => {
-      order.push('init');
-      return baseInit;
-    });
-    fleetDaemonStart.mockImplementation(async () => {
-      order.push('fleet');
-    });
-    runtimeRun.mockImplementation(async () => {
-      order.push('run');
-    });
-
-    await startDaemon();
-
-    expect(order).toEqual(['init', 'fleet', 'run']);
-    expect(fleetDaemonStart).toHaveBeenCalledWith({ fatal: false });
-  });
-
-  it('starts the host daemon when the fleet start throws', async () => {
-    fleetDaemonStart.mockRejectedValueOnce(new Error('fleet bind failed'));
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      await startDaemon();
-
-      expect(runtimeRun).toHaveBeenCalledOnce();
-      expect(stopAll).toHaveBeenCalledOnce();
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('fleet bind failed'));
-    } finally {
-      warn.mockRestore();
-    }
   });
 });

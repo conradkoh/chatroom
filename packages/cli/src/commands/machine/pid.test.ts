@@ -61,7 +61,7 @@ describe('pid lock', () => {
       listMatchingDaemonPids: () => [],
     });
     expect(acquired).toBe(true);
-    expect(readFileSync(pidPath, 'utf-8')).toBe(String(process.pid));
+    expect(readFileSync(pidPath, 'utf-8').split('\n')[0]).toBe(String(process.pid));
   });
 
   it('reports running when current process holds the lock', async () => {
@@ -109,7 +109,7 @@ describe('pid lock', () => {
     expect(signals).toContain('SIGTERM');
     expect(errorSpy).toHaveBeenCalledWith(`Stopping previous daemon (PID: ${leftoverPid})...`);
     expect(errorSpy).not.toHaveBeenCalledWith(expect.stringContaining('❌ Daemon already running'));
-    expect(readFileSync(pidPath, 'utf-8')).toBe(String(process.pid));
+    expect(readFileSync(pidPath, 'utf-8').split('\n')[0]).toBe(String(process.pid));
   });
 
   it('fails once after max wait when lock remains held', async () => {
@@ -164,7 +164,7 @@ describe('pid lock', () => {
         { pid: scannedPid, signal: 'SIGTERM' },
       ])
     );
-    expect(readFileSync(pidPath, 'utf-8')).toBe(String(process.pid));
+    expect(readFileSync(pidPath, 'utf-8').split('\n')[0]).toBe(String(process.pid));
     expect(errorSpy).toHaveBeenCalledWith(`Stopping previous daemon (PID: ${leftoverPid})...`);
     expect(errorSpy).toHaveBeenCalledWith(`Stopping previous daemon (PID: ${scannedPid})...`);
   });

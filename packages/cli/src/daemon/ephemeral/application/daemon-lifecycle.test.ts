@@ -10,10 +10,10 @@ import {
   markPreviousRunOrphans,
   stopAllAndMarkStopped,
 } from './daemon-lifecycle.js';
-import { FakeContainerRuntime } from '../runtime/fake-container-runtime.js';
-import { readFleetState, updateFleetState } from '../state/state-store.js';
+import { FakeContainerRuntime, fakeFleetLabels } from '../runtime/fake-container-runtime.js';
+import { ensureFleetId, readFleetState, updateFleetState } from '../state/state-store.js';
 
-const FLEET_LABELS = { 'dev.chatroom.fleet.managed': 'true', 'dev.chatroom.fleet.id': 'fleet-1' };
+const IMAGE = 'chatroom-ephemeral:1.0.0';
 
 function record(id: string, recordedState: 'running' | 'stopped' | 'orphaned') {
   return {
@@ -78,15 +78,16 @@ describe('daemon lifecycle', () => {
       state.machines['b'] = record('b', 'running');
       return state;
     }, home);
+    const fleetId = await ensureFleetId(home);
 
     const runtime = new FakeContainerRuntime();
     for (const id of ['a', 'b']) {
       runtime.seed({
         id,
-        image: 'chatroom-ephemeral:1.0.0',
+        image: IMAGE,
         createdAt: '2026-01-01T00:00:00.000Z',
         status: 'running',
-        labels: FLEET_LABELS,
+        labels: fakeFleetLabels(fleetId),
       });
     }
 
@@ -98,6 +99,36 @@ describe('daemon lifecycle', () => {
     expect(state.machines['b']?.recordedState).toBe('stopped');
   });
 
+  it('stops only containers that carry this scope fleet id', async () => {
+    await updateFleetState((state) => {
+      state.machines['a'] = record('a', 'running');
+      return state;
+    }, home);
+    const fleetId = await ensureFleetId(home);
+
+    const runtime = new FakeContainerRuntime();
+    runtime.seed({
+      id: 'a',
+      image: IMAGE,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      status: 'running',
+      labels: fakeFleetLabels(fleetId),
+    });
+    runtime.seed({
+      id: 'b',
+      image: IMAGE,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      status: 'running',
+      labels: fakeFleetLabels('another-fleet'),
+    });
+
+    const stopped = await stopAllAndMarkStopped({ runtime, homeDir: home });
+
+    expect(stopped).toBe(1);
+    expect(runtime.machines.get('a')?.status).toBe('exited');
+    expect(runtime.machines.get('b')?.status).toBe('running');
+  });
+
   it('stops recorded machines when the runtime listing fails', async () => {
     await updateFleetState((state) => {
       state.machines['a'] = record('a', 'running');
@@ -106,10 +137,10 @@ describe('daemon lifecycle', () => {
     const runtime = new FakeContainerRuntime();
     runtime.seed({
       id: 'a',
-      image: 'chatroom-ephemeral:1.0.0',
+      image: IMAGE,
       createdAt: '2026-01-01T00:00:00.000Z',
       status: 'running',
-      labels: FLEET_LABELS,
+      labels: fakeFleetLabels('fleet-1'),
     });
     runtime.listFleetMachines = async () => {
       throw new Error('docker down');

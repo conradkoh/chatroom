@@ -2,7 +2,7 @@ import { Migrations, type MigrationFunctionReference } from '@convex-dev/migrati
 
 import { components, internal } from './_generated/api';
 import type { DataModel, Doc } from './_generated/dataModel';
-import { query } from './_generated/server';
+import { query, type MutationCtx } from './_generated/server';
 import { retireEnhancedScalarMode, retireEnhancedTaskEnvelope } from './lib/enhancedModeRetirement';
 import {
   compactFileTreeDeltaOperation,
@@ -31,7 +31,12 @@ import {
 } from '../src/domain/usecase/message/message-read-model';
 import { syncActiveTaskHeader } from '../src/domain/usecase/task/active-task-header';
 import { syncTaskDeliveryFailure } from '../src/domain/usecase/task/task-delivery-failure-projection';
-import { upsertActiveTeamStructure } from '../src/domain/usecase/team/active-team-structure';
+import {
+  getActiveTeamStructure,
+  inheritedTeamRoomFields,
+  resolveInheritedTeamAssignment,
+  upsertActiveTeamStructure,
+} from '../src/domain/usecase/team/active-team-structure';
 import { rebuildObservedWorkspaceView } from '../src/domain/usecase/workspace/project-observed-workspace-view';
 
 type FavoriteEntry = Doc<'chatroom_machineConfigFavorites'>['favorites'][number];
@@ -844,6 +849,48 @@ export const stripManagerRoleNames = migrations.define({
   },
 });
 
+/**
+ * A row is an ephemeral child when it says so, or when it names a parent. The
+ * second test also covers a row written before `type` existed.
+ */
+function isEphemeralChildRoom(room: Doc<'chatroom_rooms'>): boolean {
+  return room.type === 'ephemeral' || room.parentChatroomId !== undefined;
+}
+
+/** Gives one unassigned child its inherited team and the parent's legacy fields. */
+async function assignInheritedTeamToExistingChild(
+  ctx: MutationCtx,
+  room: Doc<'chatroom_rooms'>
+): Promise<void> {
+  if ((await getActiveTeamStructure(ctx, room._id)) !== null) return;
+  const inherited = await resolveInheritedTeamAssignment(ctx, room.parentChatroomId ?? null);
+  await upsertActiveTeamStructure(ctx, {
+    chatroomId: room._id,
+    teamStructureId: inherited.teamStructureId,
+    updatedBy: room.ownerId,
+  });
+  const fields = inheritedTeamRoomFields(inherited);
+  if (Object.keys(fields).length === 0) return;
+  await ctx.db.patch('chatroom_rooms', room._id, fields);
+}
+
+/**
+ * Gives each existing ephemeral child the team a new child inherits: the
+ * parent's active assignment, else the default preset. A child that already has
+ * an assignment is skipped, so a rerun changes nothing. A non-preset parent's
+ * deprecated persisted roles are copied, because a preset resolves its own.
+ *
+ * Ordered before `backfillActiveTeamStructures`, which would otherwise assign
+ * `duo` to every still-unassigned child in a fresh plan replay.
+ */
+export const backfillEphemeralChatroomTeams = migrations.define({
+  table: 'chatroom_rooms',
+  migrateOne: async (ctx, room) => {
+    if (!isEphemeralChildRoom(room)) return;
+    await assignInheritedTeamToExistingChild(ctx, room);
+  },
+});
+
 /** Backfill the active static team assignment before legacy room fields are removed. */
 export const backfillActiveTeamStructures = migrations.define({
   table: 'chatroom_rooms',
@@ -1173,6 +1220,9 @@ const allMigrationReferences = [
   // RBAC
   internal.migrations.backfillUserRoleNames,
   internal.migrations.stripManagerRoleNames,
+  // Ephemeral children inherit their parent's team. Run before the legacy
+  // backfill, which assigns `duo` to every room that is still unassigned.
+  internal.migrations.backfillEphemeralChatroomTeams,
   internal.migrations.backfillActiveTeamStructures,
   internal.migrations.backfillMachineObservedWorkspaceViews,
   internal.migrations.backfillPrimaryWorkspaceForChatroom,

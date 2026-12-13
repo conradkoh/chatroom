@@ -5,8 +5,9 @@ import { EphemeralChildRow } from './EphemeralChildRow';
 import type { EphemeralChild } from './types';
 
 const { mockRetrySetup, mockDeleteChild } = vi.hoisted(() => ({
-  mockRetrySetup: vi.fn(),
-  mockDeleteChild: vi.fn(),
+  // The real session mutations return promises, so the doubles must too.
+  mockRetrySetup: vi.fn(async () => undefined),
+  mockDeleteChild: vi.fn(async () => undefined),
 }));
 
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
@@ -67,6 +68,13 @@ describe('EphemeralChildRow', () => {
 
     expect(screen.getByRole('button', { name: 'Delete ephemeral chatroom' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retry setup' })).toBeNull();
+  });
+
+  it('names a child that has no name yet with the fallback copy', () => {
+    renderRow({ phase: 'ready', name: '' });
+
+    expect(screen.getByRole('button', { name: 'Ephemeral chatroom' })).toBeInTheDocument();
+    expect(screen.getByText('Ephemeral chatroom')).toBeInTheDocument();
   });
 
   it('renders a failed row with the category and step labels plus both actions', () => {
@@ -156,26 +164,83 @@ describe('EphemeralChildRow', () => {
     expect(mockDeleteChild).toHaveBeenCalledWith({ chatroomId: 'child-1' });
   });
 
-  it('settles a confirmed delete so focus can return to the parent row', async () => {
-    const onDeleteSettled = vi.fn();
+  it('returns focus to the given element after a confirmed delete', async () => {
+    const target = document.createElement('button');
+    document.body.append(target);
+
     render(
       <EphemeralChildRow
         child={child({ phase: 'ready' })}
         onOpen={vi.fn()}
-        onDeleteSettled={onDeleteSettled}
+        finalFocus={{ current: target }}
       />
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete ephemeral chatroom' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete chatroom' }));
 
-    await waitFor(() => expect(onDeleteSettled).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(target).toHaveFocus());
+    target.remove();
+  });
+
+  it('keeps the dialog restore when the user cancels', async () => {
+    const target = document.createElement('button');
+    document.body.append(target);
+
+    render(
+      <EphemeralChildRow
+        child={child({ phase: 'ready' })}
+        onOpen={vi.fn()}
+        finalFocus={{ current: target }}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete ephemeral chatroom' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() => expect(screen.queryByText('Delete ephemeral chatroom?')).toBeNull());
+    expect(target).not.toHaveFocus();
+    target.remove();
   });
 
   it('confirms one retry call for a delete-failed child', () => {
     renderRow({ phase: 'delete-failed', deleteError: 'host-lost' });
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete ephemeral chatroom' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete chatroom' }));
+
+    expect(mockDeleteChild).toHaveBeenCalledTimes(1);
+    expect(mockDeleteChild).toHaveBeenCalledWith({ chatroomId: 'child-1' });
+  });
+
+  it('defaults to the nested density', () => {
+    renderRow({ phase: 'ready' });
+
+    expect(screen.getByTestId('ephemeral-child-row')).toHaveAttribute('data-density', 'nested');
+  });
+
+  it('renders the panel density with a 56px row and 44px actions', () => {
+    render(
+      <EphemeralChildRow child={child({ phase: 'ready' })} onOpen={vi.fn()} density="panel" />
+    );
+
+    const row = screen.getByTestId('ephemeral-child-row');
+    expect(row).toHaveAttribute('data-density', 'panel');
+    expect(row.firstElementChild).toHaveClass('min-h-14');
+    expect(screen.getByRole('button', { name: 'Delete ephemeral chatroom' })).toHaveClass(
+      'h-11',
+      'w-11'
+    );
+  });
+
+  it('keeps the same confirm and mutation behaviour in the panel density', () => {
+    render(
+      <EphemeralChildRow child={child({ phase: 'ready' })} onOpen={vi.fn()} density="panel" />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete ephemeral chatroom' }));
+    expect(screen.getByText('Delete ephemeral chatroom?')).toBeInTheDocument();
+
     fireEvent.click(screen.getByRole('button', { name: 'Delete chatroom' }));
 
     expect(mockDeleteChild).toHaveBeenCalledTimes(1);

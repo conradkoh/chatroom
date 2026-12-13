@@ -207,6 +207,7 @@ function uploadOneFile(
           sessionId: args.sessionId,
           attachmentId: begun.attachmentId,
           uploadUrl: begun.uploadUrl,
+          ...(begun.siteOrigin === undefined ? {} : { siteOrigin: begun.siteOrigin }),
           bytes,
         }),
       catch: (cause) => uploadFailed(file.filename, cause),

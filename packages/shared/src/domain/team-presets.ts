@@ -1,9 +1,9 @@
 import {
+  AgentRoleLifecycleTag,
   getAgentRoleTags,
   getBuiltinRolesForTeam,
   getPermanentRoleNames,
   normalizeAgentRole,
-  type AgentRoleLifecycleTag,
   type BuiltinTeamRole,
   type PermanentBuiltinTeamRole,
 } from './agent-role';
@@ -171,6 +171,30 @@ export function getHandoffSessionPolicy(
 
 export function listTeamPresetIds(): TeamPresetId[] {
   return [...TEAM_PRESET_IDS];
+}
+
+const START_ALL_ROLE_RANK = {
+  entryPoint: 0,
+  permanent: 1,
+  ephemeral: 2,
+} as const;
+
+/**
+ * The start-all sequence: the entry point first, then the rest of the permanent
+ * team, then the ephemeral roles. Each group keeps its team order, because the
+ * sort is stable. Role matching ignores case. The input array is not changed.
+ */
+export function orderTeamRolesForStartAll(
+  structure: Pick<TeamStructure, 'roles' | 'entryPoint'>
+): TeamStructure['roles'] {
+  const entryPoint = normalizeAgentRole(structure.entryPoint);
+  const rankFor = ({ role, lifecycle }: TeamStructureRole): number => {
+    if (normalizeAgentRole(role) === entryPoint) return START_ALL_ROLE_RANK.entryPoint;
+    return lifecycle === AgentRoleLifecycleTag.Ephemeral
+      ? START_ALL_ROLE_RANK.ephemeral
+      : START_ALL_ROLE_RANK.permanent;
+  };
+  return [...structure.roles].sort((left, right) => rankFor(left) - rankFor(right));
 }
 
 export function getPermanentRolesForPreset(teamId: TeamPresetId): readonly string[] {

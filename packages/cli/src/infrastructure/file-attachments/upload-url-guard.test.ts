@@ -49,4 +49,70 @@ describe('assertUploadUrlAllowed', () => {
       assertUploadUrlAllowed('https://evil.example/x', 'https://a.convex.cloud', mk)
     ).toThrow(TestRejectedUrlError);
   });
+
+  test('accepts the explicit deployment site origin for a custom-domain backend', () => {
+    expect(() =>
+      assertUploadUrlAllowed(
+        'https://chatroom-cloud.convex.site/chatroom/file-attachments/upload',
+        'https://chatroom-cloud.duskfare.com',
+        mk,
+        { allowedOrigin: 'https://chatroom-cloud.convex.site' }
+      )
+    ).not.toThrow();
+  });
+
+  test('refuses a different site origin when only one is declared', () => {
+    expect(() =>
+      assertUploadUrlAllowed(
+        'https://other-deployment.convex.site/chatroom/file-attachments/upload',
+        'https://chatroom-cloud.duskfare.com',
+        mk,
+        { allowedOrigin: 'https://chatroom-cloud.convex.site' }
+      )
+    ).toThrow(/does not match the configured backend/);
+  });
+
+  test('refuses an origin that only ends with the declared origin', () => {
+    expect(() =>
+      assertUploadUrlAllowed(
+        'https://chatroom-cloud.convex.site.evil.example/chatroom/file-attachments/upload',
+        'https://chatroom-cloud.duskfare.com',
+        mk,
+        { allowedOrigin: 'https://chatroom-cloud.convex.site' }
+      )
+    ).toThrow(/does not match the configured backend/);
+  });
+
+  test('refuses a malformed explicit origin', () => {
+    expect(() =>
+      assertUploadUrlAllowed(
+        'https://chatroom-cloud.convex.site/chatroom/file-attachments/upload',
+        'https://chatroom-cloud.duskfare.com',
+        mk,
+        { allowedOrigin: 'not a url' }
+      )
+    ).toThrow(/Allowed upload origin is not a valid URL/);
+  });
+
+  test('refuses plaintext even when it matches the explicit origin', () => {
+    expect(() =>
+      assertUploadUrlAllowed('http://evil.example/x', 'https://chatroom-cloud.duskfare.com', mk, {
+        allowedOrigin: 'http://evil.example',
+      })
+    ).toThrow(/must use HTTPS/);
+  });
+
+  test.each(['', undefined])(
+    'falls back to the current rules when the explicit origin is %j',
+    (allowedOrigin) => {
+      expect(() =>
+        assertUploadUrlAllowed(
+          'https://chatroom-cloud.convex.site/chatroom/file-attachments/upload',
+          'https://chatroom-cloud.duskfare.com',
+          mk,
+          { allowedOrigin }
+        )
+      ).toThrow(/does not match the configured backend/);
+    }
+  );
 });

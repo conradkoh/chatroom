@@ -12,11 +12,13 @@ import { startChannelServer } from './channel-server.js';
 import type { ChannelServer } from './channel-server.js';
 import { FakeContainerRuntime } from '../runtime/fake-container-runtime.js';
 
+const BACKEND = 'http://127.0.0.1:3210';
+
 function deps(home: string) {
   return {
     runtime: new FakeContainerRuntime(),
     homeDir: home,
-    convexUrl: 'http://127.0.0.1:3210',
+    convexUrl: BACKEND,
     credentialClient: {
       mint: async () => ({ credential: 'crm_channel-token' }),
       revoke: async () => undefined,
@@ -45,7 +47,9 @@ describe('channel server', () => {
   let server: ChannelServer | null = null;
 
   beforeEach(async () => {
-    home = await mkdtemp(join(tmpdir(), 'fleet-channel-'));
+    // The macOS unix socket limit is 104 bytes. Keep the temporary home short
+    // so the scoped `.chatroom/fleets/<hash>/fleet.sock` path fits.
+    home = await mkdtemp(join(tmpdir(), 'fleet-sock-'));
   });
 
   afterEach(async () => {
@@ -56,7 +60,7 @@ describe('channel server', () => {
 
   it('binds an owner-only unix socket and answers a status request', async () => {
     server = await startChannelServer(deps(home));
-    const path = socketPath(home);
+    const path = socketPath(home, BACKEND);
     expect((await stat(path)).mode & 0o777).toBe(0o600);
 
     const raw = await send(path, encodeLine({ v: 2, id: 'r-1', op: 'status', args: {} }));
@@ -68,7 +72,10 @@ describe('channel server', () => {
 
   it('answers a list request with one array', async () => {
     server = await startChannelServer(deps(home));
-    const raw = await send(socketPath(home), encodeLine({ v: 2, id: 'r-2', op: 'list', args: {} }));
+    const raw = await send(
+      socketPath(home, BACKEND),
+      encodeLine({ v: 2, id: 'r-2', op: 'list', args: {} })
+    );
     const response = decodeResponse(raw) as Extract<FleetResponse, { ok: true }>;
     expect(response.ok).toBe(true);
     expect(response.result).toEqual([]);
@@ -76,7 +83,7 @@ describe('channel server', () => {
 
   it('answers a malformed line with protocol-error and does not crash', async () => {
     server = await startChannelServer(deps(home));
-    const raw = await send(socketPath(home), 'not json\n');
+    const raw = await send(socketPath(home, BACKEND), 'not json\n');
     const response = decodeResponse(raw) as Extract<FleetResponse, { ok: false }>;
     expect(response.ok).toBe(false);
     expect(response.error.cause).toBe('protocol-error');
@@ -85,7 +92,7 @@ describe('channel server', () => {
   it('answers a failed operation with a named cause', async () => {
     server = await startChannelServer(deps(home));
     const raw = await send(
-      socketPath(home),
+      socketPath(home, BACKEND),
       encodeLine({ v: 2, id: 'r-3', op: 'ping', args: { machineId: 'missing' } })
     );
     const response = decodeResponse(raw) as Extract<FleetResponse, { ok: false }>;

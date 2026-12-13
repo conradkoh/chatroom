@@ -1,9 +1,9 @@
 /**
  * The host-local channel server.
  *
- * One `AF_UNIX` listener at `~/.chatroom/fleet/fleet.sock`. The socket file is
- * owner-only (0600), so a process of another user cannot connect. There is no
- * TCP or UDP listener anywhere in the fleet.
+ * One `AF_UNIX` listener at `~/.chatroom/fleets/<urlHash>/fleet.sock`. The
+ * socket file is owner-only (0600), so a process of another user cannot
+ * connect. There is no TCP or UDP listener anywhere in the fleet.
  *
  * Framing is one JSON object per line, capped at `MAX_LINE_BYTES`.
  */
@@ -70,8 +70,8 @@ function handleConnection(deps: DaemonDeps, socket: net.Socket): void {
 
 /** Bind the channel socket. A stale socket file from a dead daemon is replaced. */
 export async function startChannelServer(deps: DaemonDeps): Promise<ChannelServer> {
-  await ensureFleetDir(deps.homeDir);
-  const path = socketPath(deps.homeDir);
+  await ensureFleetDir(deps.homeDir, deps.convexUrl);
+  const path = socketPath(deps.homeDir, deps.convexUrl);
   await fs.rm(path, { force: true });
 
   const server = net.createServer((socket) => handleConnection(deps, socket));

@@ -2,9 +2,10 @@
  * Upload URL guard shared by every CLI uploader that POSTs bytes to a Convex HTTP action.
  *
  * The upload POST carries the session bearer token (attachments) or backup bytes, so only send
- * it to the configured backend origin. Two Convex conventions are also accepted: the production
- * site origin paired with a `<name>.convex.cloud` backend (`<name>.convex.site`), and the local
- * site port (cloud port + 1) next to a loopback backend, where local HTTP actions are served.
+ * it to an origin the caller can justify. Four cases are accepted: the configured backend
+ * origin, the production site origin paired with a `<name>.convex.cloud` backend
+ * (`<name>.convex.site`), the local site port (cloud port + 1) next to a loopback backend, and
+ * one explicit origin that the authenticated backend declared for this upload.
  *
  * Pure: the caller supplies the backend URL and the error factory, so each caller keeps its own
  * error type.
@@ -12,6 +13,11 @@
 
 const CONVEX_CLOUD_SUFFIX = '.convex.cloud';
 const CONVEX_SITE_SUFFIX = '.convex.site';
+
+/** One explicit origin that the authenticated backend declared for this upload. */
+export interface UploadUrlGuardOptions {
+  allowedOrigin?: string | undefined;
+}
 
 function isLoopbackHostname(hostname: string): boolean {
   return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
@@ -77,22 +83,51 @@ function isConvexCloudSiteUrl(upload: URL, backend: URL): boolean {
   return upload.origin === siteOrigin;
 }
 
+/** Parses and normalizes the optional explicit origin. Throws on a bad value. */
+function parseAllowedOrigin(
+  raw: string | undefined,
+  rejected: (message: string) => Error
+): string | null {
+  if (!raw) return null;
+
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw rejected('Allowed upload origin is not a valid URL');
+  }
+  if (!isSupportedUploadProtocol(url.protocol)) {
+    throw rejected(`Allowed upload origin uses an unsupported protocol: ${url.protocol}`);
+  }
+  return url.origin;
+}
+
+/** Origins declared by the caller: the configured backend plus one optional entry. */
+function declaredOrigins(backend: URL, allowedOrigin: string | null): Set<string> {
+  const origins = new Set([backend.origin]);
+  if (allowedOrigin !== null) origins.add(allowedOrigin);
+  return origins;
+}
+
+/** True when the upload origin is the backend, a Convex site convention, or the declared entry. */
+function isAllowedUploadOrigin(upload: URL, backend: URL, allowedOrigin: string | null): boolean {
+  if (isConvexLocalSiteUrl(upload, backend)) return true;
+  if (isConvexCloudSiteUrl(upload, backend)) return true;
+  return declaredOrigins(backend, allowedOrigin).has(upload.origin);
+}
+
 /** Throws unless the upload URL is safe to POST a bearer token or backup bytes to. */
 export function assertUploadUrlAllowed(
   uploadUrl: string,
   backendUrl: string,
-  rejected: (message: string) => Error
+  rejected: (message: string) => Error,
+  options: UploadUrlGuardOptions = {}
 ): void {
   const { upload, backend } = parseUploadUrl(uploadUrl, backendUrl, rejected);
+  const allowedOrigin = parseAllowedOrigin(options.allowedOrigin, rejected);
 
   assertUploadProtocol(upload, rejected);
-  if (
-    upload.origin === backend.origin ||
-    isConvexLocalSiteUrl(upload, backend) ||
-    isConvexCloudSiteUrl(upload, backend)
-  ) {
-    return;
-  }
+  if (isAllowedUploadOrigin(upload, backend, allowedOrigin)) return;
 
   throw rejected(
     `Upload URL origin ${upload.origin} does not match the configured backend ${backend.origin}`

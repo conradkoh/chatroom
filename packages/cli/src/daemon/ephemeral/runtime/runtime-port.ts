@@ -50,8 +50,11 @@ export interface CreateContainerInput {
 }
 
 export interface ContainerRuntime {
-  /** List every container that carries both fleet labels. */
-  listFleetMachines(): Promise<FleetRuntimeMachine[]>;
+  /**
+   * List every container that carries both fleet labels, filtered to one fleet
+   * id when a value is given. An omitted id lists every fleet machine.
+   */
+  listFleetMachines(fleetId?: string): Promise<FleetRuntimeMachine[]>;
   /** Create one stopped container with the fleet labels and the read-only mount. */
   create(input: CreateContainerInput): Promise<{ id: string }>;
   /** Start one container. The credential file must be a regular file first. */
@@ -66,13 +69,28 @@ export interface ContainerRuntime {
   execProbe(id: string): Promise<{ stdout: string; stderr: string }>;
   /** True when the image reference exists locally. */
   imageExists(ref: string): Promise<boolean>;
+  /**
+   * Download one image reference. The call is bounded by the adapter timeout.
+   * Reject with `image-pull-failed` on a registry, authentication, platform or
+   * timeout failure.
+   */
+  pull(ref: string): Promise<void>;
 }
 
 /** True only when the container carries both fleet labels. */
-export function isFleetMachine(machine: FleetRuntimeMachine): boolean {
+function isFleetMachine(machine: FleetRuntimeMachine): boolean {
   return (
     machine.labels[FLEET_MANAGED_LABEL] === FLEET_MANAGED_VALUE &&
     typeof machine.labels[FLEET_ID_LABEL] === 'string' &&
     machine.labels[FLEET_ID_LABEL].length > 0
   );
+}
+
+/**
+ * True only when the container carries both fleet labels and its fleet id
+ * equals this scope's id. A container from another scope must never be
+ * inspected further, removed, or queued for a backend delete.
+ */
+export function isFleetMachineInScope(machine: FleetRuntimeMachine, fleetId: string): boolean {
+  return isFleetMachine(machine) && machine.labels[FLEET_ID_LABEL] === fleetId;
 }

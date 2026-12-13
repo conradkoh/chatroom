@@ -18,6 +18,8 @@ import {
   getTeamPreset,
   getTeamStructureId,
   listTeamPresetIds,
+  orderTeamRolesForStartAll,
+  type TeamStructure,
 } from './team-presets';
 
 const expectedStructures = {
@@ -358,6 +360,57 @@ describe('team presets', () => {
       ).toBe(false);
     }
   );
+});
+
+describe('start-all role order', () => {
+  test('starts the entry point first, then permanent roles, then ephemeral roles', () => {
+    // The preset lists prime and refine after the ephemeral roles, so this
+    // assertion fails unless the start-all sequence reorders the team.
+    expect(
+      orderTeamRolesForStartAll(getTeamStructure({ teamId: 'trio-v2' })).map(({ role }) => role)
+    ).toEqual([
+      'coordinator',
+      'prime',
+      'refine',
+      'product-manager',
+      'architect',
+      'prompt-engineer',
+      'researcher',
+      'triage',
+      'reviewer',
+      'uiux-engineer',
+      'game-asset-designer',
+      'verifier',
+    ]);
+  });
+
+  test('keeps an ephemeral entry point first and preserves each group order', () => {
+    const structure: Pick<TeamStructure, 'roles' | 'entryPoint'> = {
+      entryPoint: 'architect',
+      roles: [
+        { role: 'planner', lifecycle: AgentRoleLifecycleTag.Permanent, optional: false },
+        { role: 'architect', lifecycle: AgentRoleLifecycleTag.Ephemeral, optional: true },
+        { role: 'designer', lifecycle: AgentRoleLifecycleTag.Permanent, optional: false },
+        { role: 'verifier', lifecycle: AgentRoleLifecycleTag.Ephemeral, optional: true },
+        { role: 'builder', lifecycle: AgentRoleLifecycleTag.Permanent, optional: false },
+      ],
+    };
+
+    expect(orderTeamRolesForStartAll(structure).map(({ role }) => role)).toEqual([
+      'architect',
+      'planner',
+      'designer',
+      'builder',
+      'verifier',
+    ]);
+    expect(structure.roles.map(({ role }) => role)).toEqual([
+      'planner',
+      'architect',
+      'designer',
+      'verifier',
+      'builder',
+    ]);
+  });
 });
 
 describe('handoff graph policy', () => {

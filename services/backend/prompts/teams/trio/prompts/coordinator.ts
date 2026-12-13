@@ -136,7 +136,7 @@ ${getCoordinatorDelegationGuidelines({ role, chatroomId, cli })}
 ${getGroundingPublishGuidance({ cli, chatroomId, role })}
 
 - **Delivery reports:** Collect each delivery report citation from the specifier short body. The specifier cites its own report under \`## Document ids\` and relays the builder report under \`## Delivery reports\`. Relay them under \`## Delivery reports\` in the verifier request.
-- **User reply:** When you reply to \`user\`, read the specifier delivery report and the relayed builder report. Fill \`**Decisions and risks**\` from them.
+- **User reply:** When you reply to \`user\`, read the specifier delivery report and the relayed builder report. Fill \`## Decisions\` and \`## Risks\` from them.
 
 ${getHandoffRulesSection({ hasBuilder: true, implementationRole: 'specifier' }, exampleCli, nativeIntegration)}
 

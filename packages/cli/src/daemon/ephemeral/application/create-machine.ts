@@ -3,8 +3,9 @@
  *
  * Order is the security contract:
  *
- * 1. The image must exist and the backend URL must map. A bad URL fails before
- *    the token read and before any host file.
+ * 1. The image must be available and the backend URL must map. A host without
+ *    the exact image pulls it first. A bad URL fails before the token read and
+ *    before any host file.
  * 2. The host reads the GitHub token with a bounded `gh auth token` call. A
  *    missing token is one warning, not a failure.
  * 3. The stable fleet id is persisted, then Docker creates the container.
@@ -53,7 +54,7 @@ import { parseProbeResponse } from '../probe/probe-protocol.js';
 import { shortIdOf } from '../protocol.js';
 import type { CreateView } from '../protocol.js';
 import { waitForRegistration, REGISTRATION_TIMEOUT_MS } from './wait-for-registration.js';
-import { FleetCauseError } from '../runtime/errors.js';
+import { FleetCauseError, imagePullFailure } from '../runtime/errors.js';
 import type { ContainerRuntime } from '../runtime/runtime-port.js';
 import { ensureFleetId, updateFleetState } from '../state/state-store.js';
 import type { MachineRecord } from '../state/state-store.js';
@@ -148,11 +149,12 @@ async function removeHostCredentials(
   probeCredentialId: string,
   authCredentialId: string,
   githubTokenId: string,
-  homeDir: string | undefined
+  homeDir: string | undefined,
+  convexUrl: string | undefined
 ): Promise<void> {
-  await revokeCredential(probeCredentialId, homeDir).catch(() => undefined);
-  await revokeAuthCredential(authCredentialId, homeDir).catch(() => undefined);
-  await revokeGitHubToken(githubTokenId, homeDir).catch(() => undefined);
+  await revokeCredential(probeCredentialId, homeDir, convexUrl).catch(() => undefined);
+  await revokeAuthCredential(authCredentialId, homeDir, convexUrl).catch(() => undefined);
+  await revokeGitHubToken(githubTokenId, homeDir, convexUrl).catch(() => undefined);
 }
 
 export interface CreateRollbackInput {
@@ -162,6 +164,7 @@ export interface CreateRollbackInput {
   authCredentialId: string;
   githubTokenId: string;
   homeDir?: string;
+  convexUrl?: string;
   credentialClient: CreateDeps['credentialClient'];
   warn?: (message: string) => void;
 }
@@ -183,7 +186,8 @@ async function rollback(input: CreateRollbackInput): Promise<void> {
     input.probeCredentialId,
     input.authCredentialId,
     input.githubTokenId,
-    input.homeDir
+    input.homeDir,
+    input.convexUrl
   );
   try {
     await input.credentialClient.revoke(shortIdOf(input.machineId));
@@ -264,6 +268,38 @@ async function readGitHubToken(deps: CreateDeps): Promise<GitHubTokenRead> {
   }
 }
 
+/**
+ * Pull one image reference. A cause from the adapter passes through; any other
+ * rejection becomes `image-pull-failed`.
+ */
+async function pullImage(runtime: ContainerRuntime, ref: string): Promise<void> {
+  try {
+    await runtime.pull(ref);
+  } catch (error) {
+    if (error instanceof FleetCauseError) throw error;
+    throw imagePullFailure(ref, 'Docker did not finish the download.');
+  }
+}
+
+/**
+ * Make the image available locally.
+ *
+ * A host without the exact reference pulls it once, then checks again. An image
+ * that is still absent fails as `image-missing`. The pull is step 2 work: it
+ * runs before the backend URL map, the token read and any credential file.
+ */
+async function ensureImage(runtime: ContainerRuntime, ref: string): Promise<void> {
+  if (await runtime.imageExists(ref)) return;
+  await pullImage(runtime, ref);
+  if (!(await runtime.imageExists(ref))) {
+    throw new FleetCauseError(
+      'image-missing',
+      `The fleet image is not present after the download: ${ref}`,
+      ['Retry the create.', 'For an offline build, run: pnpm --filter chatroom-cli ephemeral:image']
+    );
+  }
+}
+
 /** Create one ephemeral machine and return its view after registration. */
 // fallow-ignore-next-line complexity
 export async function createMachine(
@@ -298,11 +334,7 @@ export async function createMachine(
     await reportProgress(overrides.onProgress, deps.warn, 'workspace-copied');
   }
 
-  if (!(await deps.runtime.imageExists(input.image))) {
-    throw new FleetCauseError('image-missing', `The fleet image is not present: ${input.image}`, [
-      'Run: pnpm --filter chatroom-cli ephemeral:image',
-    ]);
-  }
+  await ensureImage(deps.runtime, input.image);
 
   // Map the backend URL before any other work. An invalid URL must fail create
   // before the token read, the state write or any credential file.
@@ -315,7 +347,7 @@ export async function createMachine(
     warnings.push(`No GitHub token was passed to the ephemeral machine: ${githubToken.reason}.`);
   }
 
-  const fleetId = await ensureFleetId(deps.homeDir);
+  const fleetId = await ensureFleetId(deps.homeDir, deps.convexUrl);
   const probeCredentialId = randomUUID();
   const authCredentialId = randomUUID();
   const githubTokenId = randomUUID();
@@ -323,13 +355,19 @@ export async function createMachine(
   let authHostPath: string;
   let githubHostPath: string | undefined;
   try {
-    probeHostPath = await prepareCredentialPath(probeCredentialId, deps.homeDir);
-    authHostPath = await prepareAuthCredentialPath(authCredentialId, deps.homeDir);
+    probeHostPath = await prepareCredentialPath(probeCredentialId, deps.homeDir, deps.convexUrl);
+    authHostPath = await prepareAuthCredentialPath(authCredentialId, deps.homeDir, deps.convexUrl);
     if (githubToken.token !== null) {
-      githubHostPath = await prepareGitHubTokenPath(githubTokenId, deps.homeDir);
+      githubHostPath = await prepareGitHubTokenPath(githubTokenId, deps.homeDir, deps.convexUrl);
     }
   } catch (error) {
-    await removeHostCredentials(probeCredentialId, authCredentialId, githubTokenId, deps.homeDir);
+    await removeHostCredentials(
+      probeCredentialId,
+      authCredentialId,
+      githubTokenId,
+      deps.homeDir,
+      deps.convexUrl
+    );
     throw new FleetCauseError(
       'state-unreadable',
       `Cannot prepare the credential files: ${(error as Error).message}`,
@@ -368,7 +406,13 @@ export async function createMachine(
       },
     }));
   } catch (error) {
-    await removeHostCredentials(probeCredentialId, authCredentialId, githubTokenId, deps.homeDir);
+    await removeHostCredentials(
+      probeCredentialId,
+      authCredentialId,
+      githubTokenId,
+      deps.homeDir,
+      deps.convexUrl
+    );
     throw error;
   }
 
@@ -382,6 +426,7 @@ export async function createMachine(
     githubTokenId,
     credentialClient: deps.credentialClient,
     ...(deps.homeDir === undefined ? {} : { homeDir: deps.homeDir }),
+    ...(deps.convexUrl === undefined ? {} : { convexUrl: deps.convexUrl }),
     ...(deps.warn === undefined ? {} : { warn: deps.warn }),
   };
   let probeCredential = '';
@@ -390,12 +435,16 @@ export async function createMachine(
     const minted = await deps.credentialClient.mint({ machineId });
 
     try {
-      probeCredential = await writePreparedCredential(probeCredentialId, deps.homeDir);
-      await writeAuthCredential(authCredentialId, minted.credential, deps.homeDir);
+      probeCredential = await writePreparedCredential(
+        probeCredentialId,
+        deps.homeDir,
+        deps.convexUrl
+      );
+      await writeAuthCredential(authCredentialId, minted.credential, deps.homeDir, deps.convexUrl);
       await assertRegularFile(probeHostPath, 'probe credential file');
       await assertRegularFile(authHostPath, 'machine credential file');
       if (githubToken.token !== null && githubHostPath !== undefined) {
-        await writeGitHubToken(githubTokenId, githubToken.token, deps.homeDir);
+        await writeGitHubToken(githubTokenId, githubToken.token, deps.homeDir, deps.convexUrl);
         await assertRegularFile(githubHostPath, 'GitHub token file');
       }
     } catch (error) {
@@ -469,10 +518,14 @@ export async function createMachine(
   };
 
   try {
-    await updateFleetState((state) => {
-      state.machines[id] = record;
-      return state;
-    }, deps.homeDir);
+    await updateFleetState(
+      (state) => {
+        state.machines[id] = record;
+        return state;
+      },
+      deps.homeDir,
+      deps.convexUrl
+    );
   } catch (error) {
     await rollback(rollbackInput);
     if (error instanceof FleetCauseError) throw error;

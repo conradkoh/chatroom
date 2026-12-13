@@ -23,12 +23,12 @@ import { FleetCauseError } from '../runtime/errors.js';
 import { readFleetState } from '../state/state-store.js';
 
 async function status(deps: DaemonDeps): Promise<DaemonStatusView> {
-  const { state } = await readFleetState(deps.homeDir);
+  const { state } = await readFleetState(deps.homeDir, deps.convexUrl);
   return {
     running: true,
     pid: process.pid,
-    channel: socketPath(deps.homeDir),
-    stateDir: fleetDir(deps.homeDir),
+    channel: socketPath(deps.homeDir, deps.convexUrl),
+    stateDir: fleetDir(deps.homeDir, deps.convexUrl),
     machines: Object.keys(state.machines).length,
   };
 }
@@ -60,7 +60,7 @@ function createFromArgs(
       : {
           fromDir: {
             sourceDir: args.fromDir,
-            targetDir: workspaceDirForChatroom(workspaceKey, deps.homeDir),
+            targetDir: workspaceDirForChatroom(workspaceKey, deps.homeDir, deps.convexUrl),
           },
           workspaceTarget: WORKSPACE_MOUNT_PATH,
           ephemeralChatroomId: workspaceKey,

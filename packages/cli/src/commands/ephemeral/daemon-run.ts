@@ -16,6 +16,7 @@ import {
   markPreviousRunOrphans,
   stopAllAndMarkStopped,
 } from '../../daemon/ephemeral/application/daemon-lifecycle.js';
+import { retireLegacyFleet } from '../../daemon/ephemeral/application/retire-legacy-fleet.js';
 import { createConvexRegistrationProbe } from '../../daemon/ephemeral/application/wait-for-registration.js';
 import { createConvexMachineCredentialClient } from '../../daemon/ephemeral/auth/machine-credential-client.js';
 import type { CreateDeps, DaemonDeps } from '../../daemon/ephemeral/deps.js';
@@ -37,8 +38,12 @@ import { getConvexClient, getConvexUrl } from '../../infrastructure/convex/clien
 import { loadMachineConfig } from '../../infrastructure/machine/index.js';
 import { getVersion } from '../../version.js';
 
+// fallow-ignore-next-line complexity
 export async function fleetDaemonRun(): Promise<void> {
-  const singleton = await acquireFleetSingleton();
+  // Resolve the scope before the lock, so the lock and every later path agree.
+  const convexUrl = getConvexUrl();
+
+  const singleton = await acquireFleetSingleton(undefined, convexUrl);
   if (!singleton.acquired) {
     console.error(`Fleet daemon already running (PID: ${singleton.pid})`);
     return;
@@ -48,7 +53,6 @@ export async function fleetDaemonRun(): Promise<void> {
     console.error(`⚠️  ${message}`);
   };
 
-  const convexUrl = getConvexUrl();
   const credentialClient = createConvexMachineCredentialClient({
     getSessionId,
     getClient: getConvexClient,
@@ -75,6 +79,21 @@ export async function fleetDaemonRun(): Promise<void> {
   });
   deps.sync = daemonSyncPort(sync, convexUrl);
 
+  // The first scoped start retires the old global root. The legacy daemon
+  // could still claim requests on another backend, so it must not survive.
+  await retireLegacyFleet({
+    runtime: deps.runtime,
+    ...(deps.homeDir === undefined ? {} : { homeDir: deps.homeDir }),
+    warn,
+  });
+
+  // Resolve the fleet id before the channel accepts connections. Every request
+  // and every Docker filter reads it, so it must never be absent on a request.
+  const fleetId = await ensureFleetId(deps.homeDir, deps.convexUrl);
+  // Docker operations are filtered by this value, so this daemon can never
+  // stop a container that belongs to another backend's fleet.
+  deps.fleetId = fleetId;
+
   // Reconcile before the channel accepts connections, so a create that
   // follows `daemon start` cannot race the orphan marking.
   await markPreviousRunOrphans(deps);
@@ -86,7 +105,6 @@ export async function fleetDaemonRun(): Promise<void> {
     getClient: getConvexClient,
   });
   const createDeps: CreateDeps = { ...deps, credentialClient, registrationProbe };
-  const fleetId = await ensureFleetId(deps.homeDir);
   const machineConfig = await loadMachineConfig().catch(() => null);
   const deleteRequestClient = createConvexDeleteRequestClient({
     getSessionId,
@@ -138,7 +156,7 @@ export async function fleetDaemonRun(): Promise<void> {
     }
     await sync.stop();
     await server.close();
-    await rm(pidPath(), { force: true });
+    await rm(pidPath(deps.homeDir, deps.convexUrl), { force: true });
   };
 
   process.on('SIGINT', () => {
@@ -152,5 +170,5 @@ export async function fleetDaemonRun(): Promise<void> {
   await poller.stop();
   // A `daemon stop` request reaches here: flush the stopped state before exit.
   await sync.stop();
-  await rm(pidPath(), { force: true });
+  await rm(pidPath(deps.homeDir, deps.convexUrl), { force: true });
 }

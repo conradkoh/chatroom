@@ -17,6 +17,8 @@ export interface BaseDeps {
   homeDir?: string;
   /** The host's backend URL. Defaults to the CLI Convex URL. */
   convexUrl?: string;
+  /** The fleet id of this scope. Set by the fleet daemon and the stop fallback. */
+  fleetId?: string;
   /** Diagnostic sink. Diagnostics never go to stdout. */
   warn?: (message: string) => void;
   /** Queue backend deletes. Absent means "do not queue" (unit tests). */

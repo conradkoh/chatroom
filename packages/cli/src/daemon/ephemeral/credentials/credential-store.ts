@@ -2,7 +2,8 @@
  * Per-machine credential store.
  *
  * A credential is 32 random bytes as base64url, written atomically to
- * `~/.chatroom/fleet/credentials/<credentialId>.token` with mode 0600. The
+ * `~/.chatroom/fleets/<urlHash>/credentials/<credentialId>.token` with mode
+ * 0600. The
  * fleet mounts that file read-only into exactly one machine. The value is a
  * statement of identity, not transport access: the daemon compares the value
  * that the probe in the machine returns with the file it minted.
@@ -35,8 +36,12 @@ const CREDENTIAL_BYTES = 32;
  * before `start`; the machine never starts with an empty file because the
  * create use case checks the value is a regular file before it starts.
  */
-async function prepareOwnerOnlyFile(path: string, homeDir: string | undefined): Promise<string> {
-  await ensureFleetDir(homeDir);
+async function prepareOwnerOnlyFile(
+  path: string,
+  homeDir: string | undefined,
+  convexUrl: string | undefined
+): Promise<string> {
+  await ensureFleetDir(homeDir, convexUrl);
   const handle = await fs.open(path, 'wx', FILE_MODE);
   await handle.close();
   await fs.chmod(path, FILE_MODE);
@@ -46,17 +51,23 @@ async function prepareOwnerOnlyFile(path: string, homeDir: string | undefined): 
 /** Prepare the probe credential path. */
 export async function prepareCredentialPath(
   credentialId: string,
-  homeDir?: string
+  homeDir?: string,
+  convexUrl?: string
 ): Promise<string> {
-  return prepareOwnerOnlyFile(credentialPath(credentialId, homeDir), homeDir);
+  return prepareOwnerOnlyFile(credentialPath(credentialId, homeDir, convexUrl), homeDir, convexUrl);
 }
 
 /** Prepare the machine-credential path. */
 export async function prepareAuthCredentialPath(
   credentialId: string,
-  homeDir?: string
+  homeDir?: string,
+  convexUrl?: string
 ): Promise<string> {
-  return prepareOwnerOnlyFile(authCredentialPath(credentialId, homeDir), homeDir);
+  return prepareOwnerOnlyFile(
+    authCredentialPath(credentialId, homeDir, convexUrl),
+    homeDir,
+    convexUrl
+  );
 }
 
 /**
@@ -82,18 +93,20 @@ async function writeInPlace(path: string, value: string): Promise<void> {
 export async function writeCredentialValue(
   credentialId: string,
   value: string,
-  homeDir?: string
+  homeDir?: string,
+  convexUrl?: string
 ): Promise<void> {
-  await writeInPlace(credentialPath(credentialId, homeDir), value);
+  await writeInPlace(credentialPath(credentialId, homeDir, convexUrl), value);
 }
 
 /** Mint and write the random probe value into its prepared file. */
 export async function writePreparedCredential(
   credentialId: string,
-  homeDir?: string
+  homeDir?: string,
+  convexUrl?: string
 ): Promise<string> {
   const value = randomBytes(CREDENTIAL_BYTES).toString('base64url');
-  await writeCredentialValue(credentialId, value, homeDir);
+  await writeCredentialValue(credentialId, value, homeDir, convexUrl);
   return value;
 }
 
@@ -101,35 +114,45 @@ export async function writePreparedCredential(
 export async function writeAuthCredential(
   credentialId: string,
   value: string,
-  homeDir?: string
+  homeDir?: string,
+  convexUrl?: string
 ): Promise<void> {
-  await writeInPlace(authCredentialPath(credentialId, homeDir), value);
+  await writeInPlace(authCredentialPath(credentialId, homeDir, convexUrl), value);
 }
 
 /** Prepare the GitHub token path. */
 export async function prepareGitHubTokenPath(
   githubTokenId: string,
-  homeDir?: string
+  homeDir?: string,
+  convexUrl?: string
 ): Promise<string> {
-  return prepareOwnerOnlyFile(githubTokenPath(githubTokenId, homeDir), homeDir);
+  return prepareOwnerOnlyFile(
+    githubTokenPath(githubTokenId, homeDir, convexUrl),
+    homeDir,
+    convexUrl
+  );
 }
 
 /** Write the host GitHub token into the prepared file, in place. */
 export async function writeGitHubToken(
   githubTokenId: string,
   value: string,
-  homeDir?: string
+  homeDir?: string,
+  convexUrl?: string
 ): Promise<void> {
-  await writeInPlace(githubTokenPath(githubTokenId, homeDir), value);
+  await writeInPlace(githubTokenPath(githubTokenId, homeDir, convexUrl), value);
 }
 
 /** Read one credential. Returns null when the file is missing or empty. */
 export async function readCredential(
   credentialId: string,
-  homeDir?: string
+  homeDir?: string,
+  convexUrl?: string
 ): Promise<string | null> {
   try {
-    const value = (await fs.readFile(credentialPath(credentialId, homeDir), 'utf8')).trim();
+    const value = (
+      await fs.readFile(credentialPath(credentialId, homeDir, convexUrl), 'utf8')
+    ).trim();
     return value.length > 0 ? value : null;
   } catch {
     return null;
@@ -147,18 +170,30 @@ async function revokeFile(path: string): Promise<void> {
 }
 
 /** Revoke the probe credential file. */
-export async function revokeCredential(credentialId: string, homeDir?: string): Promise<void> {
-  await revokeFile(credentialPath(credentialId, homeDir));
+export async function revokeCredential(
+  credentialId: string,
+  homeDir?: string,
+  convexUrl?: string
+): Promise<void> {
+  await revokeFile(credentialPath(credentialId, homeDir, convexUrl));
 }
 
 /** Revoke the machine credential file. */
-export async function revokeAuthCredential(credentialId: string, homeDir?: string): Promise<void> {
-  await revokeFile(authCredentialPath(credentialId, homeDir));
+export async function revokeAuthCredential(
+  credentialId: string,
+  homeDir?: string,
+  convexUrl?: string
+): Promise<void> {
+  await revokeFile(authCredentialPath(credentialId, homeDir, convexUrl));
 }
 
 /** Revoke the GitHub token file. */
-export async function revokeGitHubToken(githubTokenId: string, homeDir?: string): Promise<void> {
-  await revokeFile(githubTokenPath(githubTokenId, homeDir));
+export async function revokeGitHubToken(
+  githubTokenId: string,
+  homeDir?: string,
+  convexUrl?: string
+): Promise<void> {
+  await revokeFile(githubTokenPath(githubTokenId, homeDir, convexUrl));
 }
 
 /** Constant-time comparison. A missing presented or expected value never matches. */

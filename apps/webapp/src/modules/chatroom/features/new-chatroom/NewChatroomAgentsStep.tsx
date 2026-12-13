@@ -38,7 +38,7 @@ function AgentsStepContent({
 }: NewChatroomAgentsStepProps & { team: ChatroomTeamState }) {
   const { configs: agentConfigs } = useAgentConfigs(chatroomId, { enabled: true });
   const sendCommand = useAgentCommandSender();
-  const { teams, defaultTeamId } = useTeamConfigs();
+  const { teams } = useTeamConfigs();
   const teamSwitch = useChatroomTeamSwitch({ chatroomId });
   const teamTriggerRef = useRef<HTMLButtonElement>(null);
 
@@ -58,7 +58,6 @@ function AgentsStepContent({
             <TeamSelectorDropdown
               teamName={team.teamName ?? ''}
               teamId={team.teamId}
-              defaultTeamId={defaultTeamId}
               teams={teams}
               triggerRef={teamTriggerRef}
               disabled={teamSwitch.isBusy}

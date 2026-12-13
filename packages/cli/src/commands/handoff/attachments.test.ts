@@ -68,6 +68,7 @@ function createFakeUploader(overrides: Partial<FileAttachmentUploaderOps> = {}) 
       sessionId: string;
       attachmentId: string;
       uploadUrl: string;
+      siteOrigin?: string;
       bytes: Uint8Array;
     }) => {}
   );
@@ -214,6 +215,31 @@ describe('uploadHandoffAttachments', () => {
     expect(uploadBytes).toHaveBeenCalledTimes(2);
     expect(Array.from(uploadBytes.mock.calls[0]![0].bytes)).toEqual(
       Array.from(new TextEncoder().encode('first'))
+    );
+  });
+
+  test('forwards the site origin from beginUpload to uploadBytes', async () => {
+    const path = await writeTempFile('notes.png', 'png-bytes');
+    const files = await Effect.runPromise(prepareHandoffAttachments([path], 'user'));
+    const { uploader, uploadBytes } = createFakeUploader({
+      beginUpload: vi.fn(async () => ({
+        attachmentId: 'attachment-1',
+        uploadUrl: 'https://chatroom-cloud.convex.site/chatroom/file-attachments/upload',
+        siteOrigin: 'https://chatroom-cloud.convex.site',
+      })),
+    });
+
+    await Effect.runPromise(
+      uploadHandoffAttachments(uploader, {
+        sessionId: 'session-1',
+        chatroomId: 'room-1',
+        senderRole: 'builder',
+        files,
+      })
+    );
+
+    expect(uploadBytes).toHaveBeenCalledWith(
+      expect.objectContaining({ siteOrigin: 'https://chatroom-cloud.convex.site' })
     );
   });
 

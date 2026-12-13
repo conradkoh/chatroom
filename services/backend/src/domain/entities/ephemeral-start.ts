@@ -169,7 +169,7 @@ export const EPHEMERAL_START_ERROR_MESSAGES: Record<EphemeralStartError, string>
   'setup-timeout':
     'Machine setup took longer than allowed and stopped. The host is still connected, so try again.',
   'image-unavailable':
-    'The machine image is not available on the host. Build the fleet image, then try again.',
+    'The machine image could not be prepared on the host. Check the host network and access to the image registry, then try again.',
   'docker-unavailable': 'The host cannot reach Docker. Check Docker on the host, then try again.',
   'credential-failed':
     'The machine could not get its credential. Sign in on the host, then try again.',

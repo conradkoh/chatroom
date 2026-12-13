@@ -131,7 +131,7 @@ async function discardCopy(
   warn: ((message: string) => void) | undefined
 ): Promise<void> {
   try {
-    await removeWorkspaceDir(setup.chatroomId, deps.homeDir);
+    await removeWorkspaceDir(setup.chatroomId, deps.homeDir, deps.convexUrl);
   } catch (error) {
     warn?.(
       `Could not remove the copied workspace for ${setup.chatroomId}: ${(error as Error).message}`
@@ -150,7 +150,11 @@ export async function executeStartRequest(input: ExecuteStartRequestInput): Prom
       : {
           chatroomId: setup.chatroomId,
           sourceDir: setup.sourceWorkingDir,
-          targetDir: workspaceDirForChatroom(setup.chatroomId, input.deps.homeDir),
+          targetDir: workspaceDirForChatroom(
+            setup.chatroomId,
+            input.deps.homeDir,
+            input.deps.convexUrl
+          ),
         };
   let activeStep: EphemeralStartStepId = 'prepare-image';
 

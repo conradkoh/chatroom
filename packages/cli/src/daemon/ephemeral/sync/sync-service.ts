@@ -78,11 +78,23 @@ export function createFleetSync(args: FleetSyncArgs): FleetSync {
   async function handleDeliveryFailure(entry: OutboxEntry, error: unknown): Promise<void> {
     const failure = classifyFailure(error);
     if (failure === 'converged') {
-      await removeOutboxEntryIfKind(entry.machineId, entry.kind, entry.updatedAt, homeDir);
+      await removeOutboxEntryIfKind(
+        entry.machineId,
+        entry.kind,
+        entry.updatedAt,
+        homeDir,
+        convexUrl
+      );
       return;
     }
     if (failure === 'permanent') {
-      await removeOutboxEntryIfKind(entry.machineId, entry.kind, entry.updatedAt, homeDir);
+      await removeOutboxEntryIfKind(
+        entry.machineId,
+        entry.kind,
+        entry.updatedAt,
+        homeDir,
+        convexUrl
+      );
       warn(`Dropped the backend ${entry.kind} for ${entry.machineId}: ${errorDescription(error)}`);
       return;
     }
@@ -93,14 +105,21 @@ export function createFleetSync(args: FleetSyncArgs): FleetSync {
       { ...entry, attempts: entry.attempts + 1 },
       errorDescription(error),
       now() + delay,
-      homeDir
+      homeDir,
+      convexUrl
     );
   }
 
   async function deliverEntry(entry: OutboxEntry): Promise<void> {
     try {
       await client.deleteEphemeralMachine(entry.machineId);
-      await removeOutboxEntryIfKind(entry.machineId, entry.kind, entry.updatedAt, homeDir);
+      await removeOutboxEntryIfKind(
+        entry.machineId,
+        entry.kind,
+        entry.updatedAt,
+        homeDir,
+        convexUrl
+      );
     } catch (error) {
       await handleDeliveryFailure(entry, error);
     }
@@ -108,9 +127,13 @@ export function createFleetSync(args: FleetSyncArgs): FleetSync {
 
   async function drainEntry(entry: OutboxEntry): Promise<void> {
     if (entry.convexUrl !== convexUrl) {
-      await removeOutboxEntryIfKind(entry.machineId, entry.kind, entry.updatedAt, homeDir).catch(
-        () => undefined
-      );
+      await removeOutboxEntryIfKind(
+        entry.machineId,
+        entry.kind,
+        entry.updatedAt,
+        homeDir,
+        convexUrl
+      ).catch(() => undefined);
       warn(
         `Dropped the backend ${entry.kind} for ${entry.machineId}: it targets a different backend.`
       );
@@ -126,7 +149,7 @@ export function createFleetSync(args: FleetSyncArgs): FleetSync {
 
   async function readEntries(): Promise<OutboxEntry[] | null> {
     try {
-      return await listOutboxEntries(homeDir);
+      return await listOutboxEntries(homeDir, convexUrl);
     } catch (error) {
       warn(`Could not read the backend outbox: ${getErrorMessage(error)}`);
       return null;
@@ -174,7 +197,7 @@ export function createFleetSync(args: FleetSyncArgs): FleetSync {
       return { status: 'skipped', reason: 'no stored CLI session for the backend' };
     }
     await flushNow(deadlineMs);
-    return (await readOutboxEntry(machineId, homeDir)) === null
+    return (await readOutboxEntry(machineId, homeDir, convexUrl)) === null
       ? { status: 'deleted' }
       : { status: 'pending' };
   }

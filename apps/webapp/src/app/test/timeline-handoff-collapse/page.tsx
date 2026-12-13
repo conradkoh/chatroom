@@ -128,6 +128,50 @@ const EAGER_LONG_HARNESS: Message = {
   senderAgent: LONG_HARNESS_AGENT,
 };
 
+const USER_REPLY: Message = {
+  _id: 'e2e-user-reply',
+  type: 'handoff',
+  senderRole: 'builder',
+  targetRole: 'user',
+  content: [
+    'Shipped the export fix. The button now recovers on retry.',
+    '',
+    '## Decisions',
+    '- [high] Keep retry state in the client so a failed export never blocks the composer.',
+    '- [low] Reused the existing retry control.',
+    '',
+    '## Risks',
+    '- [medium] Large rooms still export slowly.',
+    '- [high] The retry clears after 24 hours; re-export before then.',
+    '',
+    'Full report: e2eUserReplyReport000001@1',
+  ].join('\n'),
+  _creationTime: CREATION_TIME,
+};
+
+const USER_REPLY_RISKS_ONLY: Message = {
+  ...USER_REPLY,
+  _id: 'e2e-user-reply-risks-only',
+  content: [
+    'Shipped the export fix. The button now recovers on retry.',
+    '',
+    '## Risks',
+    '- [medium] Large rooms still export slowly.',
+    '- [high] The retry clears after 24 hours; re-export before then.',
+  ].join('\n'),
+};
+
+const USER_REPLY_OUTCOME_ONLY: Message = {
+  ...USER_REPLY,
+  _id: 'e2e-user-reply-outcome-only',
+  content: [
+    'Shipped the export fix. The button now recovers on retry.',
+    '',
+    '**Decisions and risks**',
+    '- Keep retry state in the client.',
+  ].join('\n'),
+};
+
 /** Feed-stability fixture: a collapsible handoff and the row below it, inside a real inner scroller. */
 const FEED_ROW: Message = {
   ...NORMAL,
@@ -348,6 +392,30 @@ export default function TimelineHandoffCollapseTestPage() {
             chatroomId="e2e-chatroom"
             handoffDurationMs={62_000}
             collapsible={isCollapsible(EAGER_LONG_HARNESS)}
+          />
+        </section>
+
+        <section data-testid="user-reply">
+          <TimelineTeamMessage
+            message={USER_REPLY}
+            chatroomId="e2e-chatroom"
+            collapsible={isCollapsible(USER_REPLY)}
+          />
+        </section>
+
+        <section data-testid="user-reply-risks-only">
+          <TimelineTeamMessage
+            message={USER_REPLY_RISKS_ONLY}
+            chatroomId="e2e-chatroom"
+            collapsible={isCollapsible(USER_REPLY_RISKS_ONLY)}
+          />
+        </section>
+
+        <section data-testid="user-reply-outcome-only">
+          <TimelineTeamMessage
+            message={USER_REPLY_OUTCOME_ONLY}
+            chatroomId="e2e-chatroom"
+            collapsible={isCollapsible(USER_REPLY_OUTCOME_ONLY)}
           />
         </section>
 

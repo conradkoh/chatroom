@@ -94,7 +94,8 @@ describe('trio-v2 handoff template snapshots', () => {
 
   test('the coordinator user reply names no Trio work role', () => {
     const body = render('coordinator', 'user');
-    expect(body).toContain('**Decisions and risks**');
+    expect(body).toContain('## Decisions');
+    expect(body).toContain('## Risks');
     expect(body).not.toContain('specifier');
     expect(body).not.toContain('builder');
   });

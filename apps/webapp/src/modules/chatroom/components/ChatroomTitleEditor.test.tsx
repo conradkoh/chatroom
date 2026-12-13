@@ -189,4 +189,42 @@ describe('ChatroomTitleEditor menu', () => {
     await openMenu();
     expect(screen.getByText('Chatroom Local Manager')).toBeInTheDocument();
   });
+
+  it('shows View Ephemeral Chatrooms below 1024px and opens the sheet', async () => {
+    const onViewEphemeralChatrooms = vi.fn();
+    render(
+      <ChatroomTitleEditor
+        {...base}
+        isDesktop={false}
+        onViewEphemeralChatrooms={onViewEphemeralChatrooms}
+      />
+    );
+
+    const user = await openMenu();
+    const rows = screen.getAllByRole('menuitem');
+    const switchIndex = rows.findIndex((row) => row.textContent?.includes('Switch Chatrooms'));
+    const ephemeralIndex = rows.findIndex((row) =>
+      row.textContent?.includes('View Ephemeral Chatrooms')
+    );
+    expect(ephemeralIndex).toBe(switchIndex + 1);
+
+    await user.click(screen.getByText('View Ephemeral Chatrooms'));
+    expect(onViewEphemeralChatrooms).toHaveBeenCalledTimes(1);
+  });
+
+  // At 900px the dashboard supplies the action while this 768px flag is true, so the
+  // row must not depend on it. The 1024px gate belongs to the dashboard.
+  it('shows View Ephemeral Chatrooms whenever the dashboard supplies the action', async () => {
+    render(<ChatroomTitleEditor {...base} isDesktop onViewEphemeralChatrooms={vi.fn()} />);
+
+    await openMenu();
+    expect(screen.getByText('View Ephemeral Chatrooms')).toBeInTheDocument();
+  });
+
+  it('hides View Ephemeral Chatrooms when the dashboard supplies no action', async () => {
+    render(<ChatroomTitleEditor {...base} isDesktop />);
+
+    await openMenu();
+    expect(screen.queryByText('View Ephemeral Chatrooms')).not.toBeInTheDocument();
+  });
 });

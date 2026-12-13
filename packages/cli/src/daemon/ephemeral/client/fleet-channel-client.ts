@@ -43,6 +43,7 @@ export interface FleetChannelClient {
 export interface ConnectFleetOptions {
   requireRunning: boolean;
   homeDir?: string | undefined;
+  convexUrl?: string | undefined;
   timeoutMs?: number | undefined;
 }
 
@@ -104,6 +105,7 @@ function openSocket(path: string, timeoutMs: number): Promise<net.Socket> {
 
 interface CallOptions {
   homeDir?: string | undefined;
+  convexUrl?: string | undefined;
   timeoutMs: number;
 }
 
@@ -112,7 +114,7 @@ function call<Op extends FleetOp>(
   args: FleetOpArgs<Op>,
   options: CallOptions
 ): Promise<FleetOpResults[Op]> {
-  const path = socketPath(options.homeDir);
+  const path = socketPath(options.homeDir, options.convexUrl);
   // `op` and `args` come from one correlated pair, but TypeScript cannot tie
   // a generic key to a generic argument type. The request schema re-checks the
   // pair on the daemon side.
@@ -197,11 +199,11 @@ function call<Op extends FleetOp>(
   );
 }
 
-/** Connect to the fleet daemon and return the command client. */
+/** Connect to the fleet daemon for one scope and return the command client. */
 export async function connectFleet(options: ConnectFleetOptions): Promise<FleetChannelClient> {
-  const { homeDir, timeoutMs = DEFAULT_CONNECT_TIMEOUT_MS } = options;
+  const { homeDir, convexUrl, timeoutMs = DEFAULT_CONNECT_TIMEOUT_MS } = options;
 
-  if (options.requireRunning && !isFleetDaemonAlive(homeDir)) {
+  if (options.requireRunning && !isFleetDaemonAlive(homeDir, convexUrl)) {
     throw new FleetCauseError(
       'daemon-not-running',
       'The fleet daemon is not running.',
@@ -209,16 +211,20 @@ export async function connectFleet(options: ConnectFleetOptions): Promise<FleetC
     );
   }
 
-  const socket = await openSocket(socketPath(homeDir), timeoutMs);
+  const socket = await openSocket(socketPath(homeDir, convexUrl), timeoutMs);
   socket.destroy();
 
   return {
-    status: () => call('status', {}, { homeDir, timeoutMs: DEFAULT_CALL_TIMEOUT_MS }),
-    create: (input) => call('create', input, { homeDir, timeoutMs: CREATE_CALL_TIMEOUT_MS }),
-    list: () => call('list', {}, { homeDir, timeoutMs: DEFAULT_CALL_TIMEOUT_MS }),
-    ping: (input) => call('ping', input, { homeDir, timeoutMs: DEFAULT_CALL_TIMEOUT_MS }),
-    delete: (input) => call('delete', input, { homeDir, timeoutMs: DEFAULT_CALL_TIMEOUT_MS }),
-    shutdown: () => call('shutdown', {}, { homeDir, timeoutMs: SHUTDOWN_CALL_TIMEOUT_MS }),
+    status: () => call('status', {}, { homeDir, convexUrl, timeoutMs: DEFAULT_CALL_TIMEOUT_MS }),
+    create: (input) =>
+      call('create', input, { homeDir, convexUrl, timeoutMs: CREATE_CALL_TIMEOUT_MS }),
+    list: () => call('list', {}, { homeDir, convexUrl, timeoutMs: DEFAULT_CALL_TIMEOUT_MS }),
+    ping: (input) =>
+      call('ping', input, { homeDir, convexUrl, timeoutMs: DEFAULT_CALL_TIMEOUT_MS }),
+    delete: (input) =>
+      call('delete', input, { homeDir, convexUrl, timeoutMs: DEFAULT_CALL_TIMEOUT_MS }),
+    shutdown: () =>
+      call('shutdown', {}, { homeDir, convexUrl, timeoutMs: SHUTDOWN_CALL_TIMEOUT_MS }),
   };
 }
 
@@ -230,12 +236,18 @@ export async function connectFleet(options: ConnectFleetOptions): Promise<FleetC
 export async function waitForFleetReady(
   ms: number,
   intervalMs: number,
-  homeDir?: string
+  homeDir?: string,
+  convexUrl?: string
 ): Promise<boolean> {
   const deadline = Date.now() + ms;
   for (;;) {
     try {
-      const client = await connectFleet({ requireRunning: false, homeDir, timeoutMs: 1000 });
+      const client = await connectFleet({
+        requireRunning: false,
+        homeDir,
+        convexUrl,
+        timeoutMs: 1000,
+      });
       await client.status();
       return true;
     } catch {

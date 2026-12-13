@@ -5,9 +5,16 @@ ephemeral machine and a copy of the parent workspace, and it uses the parent's
 backlog. The user deletes it when the work is done.
 
 This page records the backend contract, the host behaviour, and the webapp
-surfaces. The "New Ephemeral Chatroom" palette row creates the child, and the
-nested sidebar row shows each child's phase and actions. The machine fleet
-itself is described in [ephemeral-machine-fleet.md](ephemeral-machine-fleet.md).
+surfaces. The "New Ephemeral Chatroom" palette row creates the child. At 1024px
+and wider, the nested sidebar row shows each child phase and its actions. Below
+1024px the listing sidebar is hidden, so a **main** chatroom's name menu offers
+**View Ephemeral Chatrooms**. A child cannot be a parent, so a child's menu
+omits that entry. The entry opens a bottom sheet with the same rows, phases and
+actions. The sheet shows loading, empty and error states, and its header and
+`Close` button stay in every state. Its `Try again` button retries the read
+without a reload. A viewport that grows past 1024px closes the sheet. The
+machine fleet itself is described in
+[ephemeral-machine-fleet.md](ephemeral-machine-fleet.md).
 
 ## The chatroom row
 
@@ -80,11 +87,30 @@ the same child. A child that is not `failed` returns its current request id and
 creates nothing. A retry clears the copy facts, so the phase returns to
 `preparing`.
 
+## Team inheritance
+
+A new child starts with its parent's active team. The create call writes the
+child's team assignment in the same transaction as the chatroom row, so a failed
+create writes no team. For a custom or imported parent, the child copies the
+parent's deprecated `teamRoles` and `teamEntryPoint` fields. A preset parent
+resolves its own roles, so a preset child keeps those fields absent.
+
+A parent with no active team yields the default preset, `trio-v2`. A parent row
+that is absent yields the same default. One additive migration,
+`migrations:backfillEphemeralChatroomTeams`, gives an existing child the same
+team. An assigned child is skipped, so a rerun changes nothing.
+
+The copy is a one-time snapshot. A later team switch in the parent does not
+change the child. The user can switch the child's team directly.
+
+The team picker marks only the team assigned to the room. An unassigned room
+shows `Select team` and marks no option, so one click selects a team.
+
 ## The workspace copy
 
 The target host copies the parent's primary workspace directory. The source is
 the parent directory; the destination is
-`~/.chatroom/fleet/workspaces/<chatroomId>`.
+`~/.chatroom/fleets/<urlHash>/workspaces/<chatroomId>`.
 
 When `git` is available and the source is a work tree, the copy lists the
 working tree with `git ls-files --cached --others --exclude-standard`. It copies
@@ -117,7 +143,7 @@ host GitHub token remain read-only file mounts.
 
 In this slice the container runs a reduced daemon. It starts no agent, workspace,
 file or git stack. The child's agents run on the source machine, in the host copy
-at `~/.chatroom/fleet/workspaces/<chatroomId>`. The copy report registers that
+at `~/.chatroom/fleets/<urlHash>/workspaces/<chatroomId>`. The copy report registers that
 machine and path as the child's primary workspace. A later slice decides whether
 the agents run inside the container.
 
@@ -174,6 +200,11 @@ host to claim the retried delete becomes the recorded holder. A lost lease
 requeues the delete; at three lost claims it fails with `host-lost`. A requested
 delete that no host claims within five minutes fails with `host-offline`.
 
+A confirmed delete moves focus after the confirm dialog closes: the sidebar moves
+it to the parent row, and the sheet moves it to `Close`. The row hands that
+target to the dialog as its final focus, and only a confirmed delete redirects
+the dialog's own restore.
+
 The host CLI `chatroom ephemeral machine delete` remains the offline escape
 hatch.
 
@@ -196,12 +227,9 @@ The proof needs the local Convex deployment (pushed by the dev watcher), Docker,
 the fleet image and the fleet daemon. It uses a temporary HOME and an anonymous
 session.
 
-The fleet daemon defaults to the cloud backend. When the app uses a local
-deployment, give the daemon the same URL:
+When a main daemon runs, it starts the fleet daemon with its own backend URL.
+Use the manual command only for a standalone fleet with no main daemon:
 
 ```bash
 CHATROOM_CONVEX_URL=http://127.0.0.1:3210 chatroom ephemeral daemon start
 ```
-
-If a machine daemon already started the fleet with another URL, stop it first:
-`chatroom ephemeral daemon stop`. Then start it with the local URL.

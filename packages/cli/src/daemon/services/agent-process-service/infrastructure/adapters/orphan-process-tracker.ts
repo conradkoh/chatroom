@@ -16,7 +16,6 @@
  * ignored on read to survive partial writes.
  */
 
-import { createHash } from 'node:crypto';
 import {
   appendFileSync,
   existsSync,
@@ -31,20 +30,15 @@ import { join } from 'node:path';
 
 import { Effect } from 'effect';
 
-import { getConvexUrl } from '../../../../../infrastructure/convex/client.js';
+import { convexUrlScopeHash } from '../../../../../infrastructure/convex/url-scope.js';
 
 // ─── File Paths ──────────────────────────────────────────────────────────────
-
-function getUrlHash(): string {
-  const url = getConvexUrl();
-  return createHash('sha256').update(url).digest('hex').substring(0, 8);
-}
 
 /** Exported for tests to override via HOME env manipulation. */
 // fallow-ignore-next-line unused-export
 export function getChildPidsFilePath(): string {
   const dir = join(homedir(), '.chatroom');
-  return join(dir, `daemon-children-${getUrlHash()}.pids`);
+  return join(dir, `daemon-children-${convexUrlScopeHash()}.pids`);
 }
 
 function ensureChatroomDir(): void {
