@@ -50,6 +50,20 @@ type AttachmentRefs = {
   startInNewSession?: boolean | undefined;
 };
 
+/** Keeps only references that point to rows in the message's room. */
+export async function filterOwnedAttachmentIds<
+  T extends 'chatroom_tasks' | 'chatroom_backlog' | 'chatroom_messages',
+>(
+  ctx: QueryCtx,
+  table: T,
+  chatroomId: Id<'chatroom_rooms'>,
+  ids: Id<T>[] | undefined
+): Promise<Id<T>[] | undefined> {
+  if (!ids) return undefined;
+  const rows = await Promise.all(ids.map((id) => ctx.db.get(table, id)));
+  return ids.filter((_, index) => rows[index]?.chatroomId === chatroomId);
+}
+
 /** The stored label of a document version; a pre-feature artifact falls back as decision 13 records. */
 function referenceLabel(row: Doc<'chatroom_artifacts'>): string {
   return row.description?.trim() || documentFilenameStem(row.filename) || (row.kind ?? 'note');
@@ -113,7 +127,7 @@ export async function enrichMessageAttachments(
       msg.attachedTaskIds.map((taskId) => ctx.db.get('chatroom_tasks', taskId))
     );
     attachedTasks = tasks
-      .filter((t): t is NonNullable<typeof t> => t !== null)
+      .filter((t): t is NonNullable<typeof t> => t !== null && t.chatroomId === msg.chatroomId)
       .map((t) => ({ _id: t._id, content: t.content, backlogStatus: t.status }));
   }
 
@@ -124,7 +138,10 @@ export async function enrichMessageAttachments(
       msg.attachedBacklogItemIds.map((itemId) => ctx.db.get('chatroom_backlog', itemId))
     );
     attachedBacklogItems = items
-      .filter((i): i is NonNullable<typeof i> => i !== null && i.status !== 'deleted')
+      .filter(
+        (i): i is NonNullable<typeof i> =>
+          i !== null && i.chatroomId === msg.chatroomId && i.status !== 'deleted'
+      )
       .map((i) => ({ id: i._id, content: i.content, status: i.status }));
   }
 
@@ -136,7 +153,7 @@ export async function enrichMessageAttachments(
       msg.attachedMessageIds.map((msgId) => ctx.db.get('chatroom_messages', msgId))
     );
     attachedMessages = msgs
-      .filter((m): m is NonNullable<typeof m> => m !== null)
+      .filter((m): m is NonNullable<typeof m> => m !== null && m.chatroomId === msg.chatroomId)
       .map((m) => ({
         _id: m._id,
         content: m.content,

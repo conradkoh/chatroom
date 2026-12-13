@@ -62,6 +62,7 @@ import {
 import {
   enrichMessageAttachments,
   enrichMessages,
+  filterOwnedAttachmentIds,
 } from '../src/domain/usecase/message/enrich-messages';
 import {
   insertChatroomMessage,
@@ -1285,8 +1286,30 @@ export const listQueued = query({
     // Enrich queued messages with attachment details (shared helper)
     const enrichedMessages = await Promise.all(
       transformedMessages.map(async (qMsg) => {
-        const attachments = await enrichMessageAttachments(ctx, qMsg);
-        return { ...qMsg, ...attachments };
+        const [attachments, attachedTaskIds, attachedBacklogItemIds, attachedMessageIds] =
+          await Promise.all([
+            enrichMessageAttachments(ctx, qMsg),
+            filterOwnedAttachmentIds(ctx, 'chatroom_tasks', args.chatroomId, qMsg.attachedTaskIds),
+            filterOwnedAttachmentIds(
+              ctx,
+              'chatroom_backlog',
+              args.chatroomId,
+              qMsg.attachedBacklogItemIds
+            ),
+            filterOwnedAttachmentIds(
+              ctx,
+              'chatroom_messages',
+              args.chatroomId,
+              qMsg.attachedMessageIds
+            ),
+          ]);
+        return {
+          ...qMsg,
+          attachedTaskIds,
+          attachedBacklogItemIds,
+          attachedMessageIds,
+          ...attachments,
+        };
       })
     );
 

@@ -410,6 +410,111 @@ test('rejects foreign enqueue attachments and omits legacy foreign rows from tas
   expect(delivery.fullCliOutput).not.toContain(String(foreignSessionMarker));
 });
 
+test('rejects foreign task and backlog enqueue attachments and preserves same-room references', async () => {
+  const owner = await setup('legacy-foreign-owner');
+  const reader = await setup('legacy-foreign-reader');
+  const { taskId: foreignTaskId } = await insertTask(owner, []);
+  const foreignBacklogItemId = await t.mutation(api.backlog.createBacklogItem, {
+    sessionId: owner.sessionId,
+    chatroomId: owner.chatroomId,
+    content: 'Private foreign backlog item',
+    createdBy: 'user',
+  });
+  const { taskId: sameRoomTaskId } = await insertTask(reader, []);
+  const sameRoomBacklogItemId = await t.mutation(api.backlog.createBacklogItem, {
+    sessionId: reader.sessionId,
+    chatroomId: reader.chatroomId,
+    content: 'Visible same-room backlog item',
+    createdBy: 'user',
+  });
+
+  await expect(
+    t.mutation(api.messages.enqueueMessageAtFront, {
+      sessionId: reader.sessionId,
+      chatroomId: reader.chatroomId,
+      content: 'Rejected foreign task enqueue',
+      attachedTaskIds: [foreignTaskId],
+    })
+  ).rejects.toThrow('task belongs to different chatroom');
+  await expect(
+    t.mutation(api.messages.enqueueMessageAtFront, {
+      sessionId: reader.sessionId,
+      chatroomId: reader.chatroomId,
+      content: 'Rejected foreign backlog enqueue',
+      attachedBacklogItemIds: [foreignBacklogItemId],
+    })
+  ).rejects.toThrow('item belongs to different chatroom');
+
+  const validQueueId = await t.mutation(api.messages.enqueueMessageAtFront, {
+    sessionId: reader.sessionId,
+    chatroomId: reader.chatroomId,
+    content: 'Valid same-room references',
+    attachedTaskIds: [sameRoomTaskId],
+    attachedBacklogItemIds: [sameRoomBacklogItemId],
+  });
+  const queued = await t.query(api.messages.listQueued, {
+    sessionId: reader.sessionId,
+    chatroomId: reader.chatroomId,
+  });
+  const validQueueRow = queued.find((message) => message._id === validQueueId);
+  expect(validQueueRow?.attachedTasks?.map((task) => task._id)).toEqual([sameRoomTaskId]);
+  expect(validQueueRow?.attachedBacklogItems?.map((item) => item.id)).toEqual([
+    sameRoomBacklogItemId,
+  ]);
+});
+
+test('filters legacy foreign message references from queue and timeline enrichment', async () => {
+  const owner = await setup('legacy-foreign-message-owner');
+  const reader = await setup('legacy-foreign-message-reader');
+  const foreignMarker = await insertMessage(owner, 'Foreign session marker', {
+    senderRole: 'user',
+    startInNewSession: true,
+  });
+  const foreignMessage = await insertMessage(owner, 'Private legacy attachment');
+  const sameRoomMessage = await insertMessage(reader, 'Visible same-room attachment');
+  const timelineMarker = await insertMessage(reader, 'Reader session marker', {
+    senderRole: 'user',
+    startInNewSession: true,
+  });
+  const timelineMessage = await insertMessage(reader, 'Legacy mixed-room timeline row', {
+    attachedMessageIds: [sameRoomMessage, foreignMessage, foreignMarker],
+  });
+  const timeline = await t.query(api.conversation.listSessionMessages, {
+    sessionId: reader.sessionId,
+    chatroomId: reader.chatroomId,
+    sessionMarkerId: timelineMarker,
+    endExclusive: null,
+    paginationOpts: { numItems: 10, cursor: null },
+  });
+  const timelineRow = timeline.page.find((message) => message._id === timelineMessage);
+  expect(timelineRow?.attachedMessages?.map((message) => message._id)).toEqual([sameRoomMessage]);
+  expect(JSON.stringify(timelineRow)).not.toContain('Private legacy attachment');
+  expect(JSON.stringify(timelineRow)).not.toContain(String(foreignMessage));
+  expect(JSON.stringify(timelineRow)).not.toContain(String(foreignMarker));
+
+  const legacyQueueId = await t.run((ctx) =>
+    ctx.db.insert('chatroom_messageQueue', {
+      chatroomId: reader.chatroomId,
+      senderRole: 'user',
+      content: 'Legacy mixed-room queue row',
+      type: 'message',
+      queuePosition: 1,
+      attachedMessageIds: [sameRoomMessage, foreignMessage, foreignMarker],
+    })
+  );
+  const queueWithLegacyRow = await t.query(api.messages.listQueued, {
+    sessionId: reader.sessionId,
+    chatroomId: reader.chatroomId,
+  });
+  const legacyQueueRow = queueWithLegacyRow.find((message) => message._id === legacyQueueId);
+  expect(legacyQueueRow?.attachedMessages?.map((message) => message._id)).toEqual([
+    sameRoomMessage,
+  ]);
+  expect(JSON.stringify(legacyQueueRow)).not.toContain('Private legacy attachment');
+  expect(JSON.stringify(legacyQueueRow)).not.toContain(String(foreignMessage));
+  expect(JSON.stringify(legacyQueueRow)).not.toContain(String(foreignMarker));
+});
+
 test('handles no markers and reflects pending marker policy changes on later reads', async () => {
   const fixture = await setup('toggle');
   const before = await insertMessage(fixture, 'No marker');
