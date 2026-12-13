@@ -162,6 +162,31 @@ export function requiresFailedStep(category: EphemeralStartError): boolean {
   return !WORKSPACE_ERRORS.some((value) => value === category);
 }
 
+// ─── Credential warnings ────────────────────────────────────────────────────
+
+/**
+ * One non-blocking setup warning about a credential prerequisite. The host
+ * sends only the code; the webapp owns the row text.
+ */
+const ephemeralCredentialWarningSchema = z.enum([
+  'git-missing',
+  'gh-missing',
+  'gh-unauthenticated',
+  'gh-check-failed',
+]);
+
+/** TS type of one credential warning code. */
+export type EphemeralCredentialWarning = z.infer<typeof ephemeralCredentialWarningSchema>;
+
+/** Readonly tuple of every credential warning code. */
+// fallow-ignore-next-line unused-export
+export const EPHEMERAL_CREDENTIAL_WARNINGS = ephemeralCredentialWarningSchema.options;
+
+/** Convex validator for `chatroom_ephemeralSetups.credentialWarning`. */
+export const ephemeralCredentialWarningValidator = v.union(
+  ...toLiteralValidators(EPHEMERAL_CREDENTIAL_WARNINGS)
+);
+
 /** Fixed user-facing copy. The host never sends text. */
 export const EPHEMERAL_START_ERROR_MESSAGES: Record<EphemeralStartError, string> = {
   'no-host': 'No machine host is connected. Start the fleet daemon on a host, then try again.',

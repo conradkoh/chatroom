@@ -11,6 +11,7 @@ import { v } from 'convex/values';
 import type { Doc } from '../../../../convex/_generated/dataModel';
 import { deriveEphemeralPhase, ephemeralSetupPhaseValidator } from '../../entities/chatroom';
 import {
+  ephemeralCredentialWarningValidator,
   ephemeralStartErrorValidator,
   ephemeralStartStepIdValidator,
 } from '../../entities/ephemeral-start';
@@ -25,6 +26,7 @@ export const ephemeralChildValidator = v.object({
   errorCategory: v.optional(ephemeralStartErrorValidator),
   failedStep: v.optional(ephemeralStartStepIdValidator),
   deleteError: v.optional(v.string()),
+  credentialWarning: v.optional(ephemeralCredentialWarningValidator),
   missingParent: v.boolean(),
   createdAt: v.number(),
 });
@@ -54,5 +56,8 @@ export function buildEphemeralChild(input: {
     ...(request?.errorCategory === undefined ? {} : { errorCategory: request.errorCategory }),
     ...(request?.failedStep === undefined ? {} : { failedStep: request.failedStep }),
     ...(setup?.deleteError === undefined ? {} : { deleteError: setup.deleteError }),
+    ...(setup?.credentialWarning === undefined
+      ? {}
+      : { credentialWarning: setup.credentialWarning }),
   };
 }

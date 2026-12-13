@@ -12,6 +12,7 @@ import { workspaceAgentConfigInboxEventValidator } from '../src/domain/entities/
 import { workspaceTaskInboxEventValidator } from '../src/domain/entities/chatroom-workspace-task-inbox';
 import { documentKindValidator } from '../src/domain/entities/document';
 import {
+  ephemeralCredentialWarningValidator,
   ephemeralStartErrorValidator,
   ephemeralStartStatusValidator,
   ephemeralStartStepIdValidator,
@@ -464,6 +465,11 @@ export default defineSchema({
     machineId: v.optional(v.string()),
     /** Set by the host when the workspace copy finishes. */
     copyCompletedAt: v.optional(v.number()),
+    /**
+     * The one non-blocking host warning about a credential prerequisite for
+     * this setup. An absent value means the host reported no warning.
+     */
+    credentialWarning: v.optional(ephemeralCredentialWarningValidator),
     // Host-pulled delete state. `requested` waits for a host; `claimed` is
     // being worked; `failed` waits for an explicit user retry.
     deleteState: v.optional(ephemeralDeleteStateValidator),
