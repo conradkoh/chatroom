@@ -175,7 +175,7 @@ export function getEphemeralChildRowModel(
   };
 }
 
-/** Active children keep query order; archived children follow, newest first. */
+/** Active children come first; both groups keep their order from the query. */
 export function orderEphemeralChildren(children: readonly EphemeralChild[]): EphemeralChild[] {
   return [
     ...children.filter((child) => !child.archived),
