@@ -118,6 +118,65 @@ async function validateAttachedMessages(
   }
 }
 
+/** Validates attached tasks before a message write. */
+async function validateAttachedTasks(
+  ctx: MutationCtx,
+  chatroomId: Id<'chatroom_rooms'>,
+  attachedTaskIds: Id<'chatroom_tasks'>[] | undefined
+): Promise<void> {
+  for (const taskId of attachedTaskIds ?? []) {
+    const task = await ctx.db.get('chatroom_tasks', taskId);
+    if (!task) {
+      throw new ConvexError({
+        code: 'TASK_NOT_FOUND',
+        message: 'One or more attached tasks no longer exist. Please refresh and try again.',
+      });
+    }
+    if (task.chatroomId !== chatroomId) {
+      throw new ConvexError({
+        code: 'INVALID_TASK',
+        message: 'Invalid task reference: task belongs to different chatroom.',
+      });
+    }
+    if (task.status === 'completed') {
+      throw new ConvexError({
+        code: 'INVALID_TASK_STATUS',
+        message: 'Cannot attach completed tasks. Please select active items.',
+      });
+    }
+  }
+}
+
+/** Validates attached backlog items before a message write. */
+async function validateAttachedBacklogItems(
+  ctx: MutationCtx,
+  chatroomId: Id<'chatroom_rooms'>,
+  attachedBacklogItemIds: Id<'chatroom_backlog'>[] | undefined
+): Promise<void> {
+  for (const itemId of attachedBacklogItemIds ?? []) {
+    const item = await ctx.db.get('chatroom_backlog', itemId);
+    if (!item) {
+      throw new ConvexError({
+        code: 'ITEM_NOT_FOUND',
+        message:
+          'One or more attached backlog items no longer exist. Please refresh and try again.',
+      });
+    }
+    if (item.chatroomId !== chatroomId) {
+      throw new ConvexError({
+        code: 'INVALID_ITEM',
+        message: 'Invalid backlog item reference: item belongs to different chatroom.',
+      });
+    }
+    if (item.status === 'closed' || item.status === 'deleted') {
+      throw new ConvexError({
+        code: 'INVALID_ITEM_STATUS',
+        message: 'Cannot attach closed or deleted backlog items.',
+      });
+    }
+  }
+}
+
 /** Internal handler for sending a message. */
 async function _sendMessageHandler(
   ctx: MutationCtx,
@@ -146,58 +205,8 @@ async function _sendMessageHandler(
 
   const chatroom = await withActiveTeamStructure(ctx, authorizedChatroom);
 
-  // Validate attached tasks if provided
-  if (args.attachedTaskIds && args.attachedTaskIds.length > 0) {
-    for (const taskId of args.attachedTaskIds) {
-      const task = await ctx.db.get('chatroom_tasks', taskId);
-      if (!task) {
-        throw new ConvexError({
-          code: 'TASK_NOT_FOUND',
-          message: 'One or more attached tasks no longer exist. Please refresh and try again.',
-        });
-      }
-      if (task.chatroomId !== args.chatroomId) {
-        throw new ConvexError({
-          code: 'INVALID_TASK',
-          message: 'Invalid task reference: task belongs to different chatroom.',
-        });
-      }
-      if (task.status === 'completed') {
-        throw new ConvexError({
-          code: 'INVALID_TASK_STATUS',
-          message: 'Cannot attach completed tasks. Please select active items.',
-        });
-      }
-    }
-  }
-
-  // Validate attached backlog items if provided
-  if (args.attachedBacklogItemIds && args.attachedBacklogItemIds.length > 0) {
-    for (const itemId of args.attachedBacklogItemIds) {
-      const item = await ctx.db.get('chatroom_backlog', itemId);
-      if (!item) {
-        throw new ConvexError({
-          code: 'ITEM_NOT_FOUND',
-          message:
-            'One or more attached backlog items no longer exist. Please refresh and try again.',
-        });
-      }
-      const backlogChatroomId = authorizedChatroom._id;
-      if (item.chatroomId !== backlogChatroomId) {
-        throw new ConvexError({
-          code: 'INVALID_ITEM',
-          message: 'Invalid backlog item reference: item belongs to different chatroom.',
-        });
-      }
-      if (item.status === 'closed' || item.status === 'deleted') {
-        throw new ConvexError({
-          code: 'INVALID_ITEM_STATUS',
-          message: 'Cannot attach closed or deleted backlog items.',
-        });
-      }
-    }
-  }
-
+  await validateAttachedTasks(ctx, args.chatroomId, args.attachedTaskIds);
+  await validateAttachedBacklogItems(ctx, args.chatroomId, args.attachedBacklogItemIds);
   await validateAttachedMessages(ctx, args.chatroomId, args.attachedMessageIds);
 
   // Validate attached snippets if provided
@@ -401,6 +410,8 @@ export const enqueueMessageAtFront = mutation({
   },
   handler: async (ctx, args) => {
     const { session } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    await validateAttachedTasks(ctx, args.chatroomId, args.attachedTaskIds);
+    await validateAttachedBacklogItems(ctx, args.chatroomId, args.attachedBacklogItemIds);
     await validateAttachedMessages(ctx, args.chatroomId, args.attachedMessageIds);
     const taskEnvelope = toWritableTaskEnvelope(args.taskEnvelope);
     const result = await enqueueUserMessageAtFront(ctx, {
