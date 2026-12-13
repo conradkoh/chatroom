@@ -23,6 +23,11 @@ import {
   type PromptSnapshotRow,
 } from '../src/domain/entities/prompt-record';
 import { deleteMachineProjectionRows } from '../src/domain/usecase/machine/machine-projections';
+import {
+  inheritedTeamRoomFields,
+  resolveInheritedTeamAssignment,
+  upsertActiveTeamStructure,
+} from '../src/domain/usecase/team/active-team-structure';
 
 /** Fail closed unless the deployment opted into e2e seeding. */
 function assertE2eSeedingEnabled(): void {
@@ -581,6 +586,7 @@ async function seedOneEphemeralChild(
     hostname: 'e2e-ephemeral-host',
     registeredAt: now,
   });
+  const inherited = await resolveInheritedTeamAssignment(ctx, input.parentChatroomId);
   const chatroomId = await ctx.db.insert('chatroom_rooms', {
     status: 'active',
     ownerId: input.userId,
@@ -588,6 +594,13 @@ async function seedOneEphemeralChild(
     parentChatroomId: input.parentChatroomId,
     name: spec.name ?? `Ephemeral ${spec.phase}`,
     lastActivityAt: now,
+    ...inheritedTeamRoomFields(inherited),
+  });
+  await upsertActiveTeamStructure(ctx, {
+    chatroomId,
+    teamStructureId: inherited.teamStructureId,
+    updatedBy: input.userId,
+    now,
   });
 
   const needsRequest =
