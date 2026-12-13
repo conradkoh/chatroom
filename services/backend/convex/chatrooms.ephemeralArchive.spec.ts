@@ -743,6 +743,79 @@ describe('archive during setup', () => {
     );
     expect(credentials.filter((row) => row.revokedAt === undefined)).toEqual([]);
   });
+
+  test('a late completion supplies the first machine id for cleanup and keeps history', async () => {
+    const session = await owner('archive-late-complete');
+    const seed = await seedParent(session, 'archive-late-complete');
+    const child = await createChild(session, seed.parentId, 'key-late-complete');
+    const requestId = await claimStart(session, seed.hostId, seed.machineId);
+    const messageId = await t.run((ctx) =>
+      ctx.db.insert('chatroom_messages', {
+        chatroomId: child.chatroomId,
+        senderRole: 'builder',
+        content: 'The child history stays.',
+        type: 'message',
+      })
+    );
+
+    await t.mutation(api.chatrooms.archive, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    await seedChildMachine(session, 'machine-child-late-complete');
+    await seedCredential(session, 'archive-late-complete', 'machine-child-late-complete');
+
+    await expect(
+      t.mutation(api.ephemeralStarts.complete, {
+        sessionId: session.sessionId,
+        requestId,
+        status: 'ready',
+        machineId: 'machine-child-late-complete',
+      })
+    ).resolves.toEqual({ ok: true, ignored: true });
+
+    expect(
+      await t.run((ctx) => ctx.db.get('chatroom_ephemeralStartRequests', requestId))
+    ).toMatchObject({ status: 'cancelled' });
+    expect(await setupFor(child.chatroomId)).toMatchObject({
+      cleanupKind: 'archive',
+      deleteState: 'requested',
+      machineId: 'machine-child-late-complete',
+    });
+    const credential = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_machineCredentials')
+        .withIndex('by_machineId', (q) => q.eq('machineId', 'machine-child-late-complete'))
+        .first()
+    );
+    expect(credential?.revokedReason).toBe('machine-deleted');
+
+    await expect(claimDelete(session, seed.hostId)).resolves.toMatchObject({
+      chatroomId: child.chatroomId,
+      machineId: 'machine-child-late-complete',
+    });
+    await acknowledge(session, child.chatroomId, seed.hostId);
+
+    expect(await setupFor(child.chatroomId)).toBeNull();
+    expect(
+      await t.run((ctx) =>
+        ctx.db
+          .query('chatroom_machines')
+          .withIndex('by_machineId', (q) => q.eq('machineId', 'machine-child-late-complete'))
+          .first()
+      )
+    ).toBeNull();
+    expect(await t.run((ctx) => ctx.db.get('chatroom_messages', messageId))).not.toBeNull();
+    expect((await roomFor(child.chatroomId))?.status).toBe('completed');
+    expect((await childView(session, seed.parentId))[0]).toMatchObject({ archived: true });
+    const credentials = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_machineCredentials')
+        .withIndex('by_machineId', (q) => q.eq('machineId', 'machine-child-late-complete'))
+        .collect()
+    );
+    expect(credentials.filter((row) => row.revokedAt === undefined)).toEqual([]);
+  });
 });
 
 // ─── No host work ───────────────────────────────────────────────────────────

@@ -154,23 +154,6 @@ async function loadOwnedRow(
   return row;
 }
 
-/** Load a live claim for one session. Absent or terminal rows return `null`. */
-async function loadLiveClaim(
-  ctx: MutationCtx,
-  input: {
-    userId: Id<'users'>;
-    requestId: Id<'chatroom_ephemeralStartRequests'>;
-    sessionId: string;
-  }
-): Promise<StartRequestRow | null> {
-  const row = await loadOwnedRow(ctx, input.userId, input.requestId);
-  if (row === null || isTerminalStartStatus(row.status)) return null;
-  if (row.claimedBySessionId !== input.sessionId) {
-    throw notAuthorized('Another session holds this start request');
-  }
-  return row;
-}
-
 /**
  * Upsert one fleet host presence row. An idle host writes at most once per ten
  * seconds, so a five-second poll cannot spam the table.
@@ -505,8 +488,21 @@ export async function completeStartRequest(
         };
   }
 ): Promise<{ ok: true; ignored?: boolean }> {
-  const row = await loadLiveClaim(ctx, input);
+  const row = await loadOwnedRow(ctx, input.userId, input.requestId);
   if (row === null) return { ok: true, ignored: true };
+
+  if (isTerminalStartStatus(row.status)) {
+    if (row.status === 'cancelled' && input.outcome.status === 'ready') {
+      if (row.claimedBySessionId !== input.sessionId) {
+        throw notAuthorized('Another session holds this start request');
+      }
+      await preserveCancelledArchiveMachine(ctx, row, input.userId, input.outcome.machineId);
+    }
+    return { ok: true, ignored: true };
+  }
+  if (row.claimedBySessionId !== input.sessionId) {
+    throw notAuthorized('Another session holds this start request');
+  }
 
   const now = Date.now();
 
