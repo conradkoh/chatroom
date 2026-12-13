@@ -372,21 +372,26 @@ export async function createMachine(
   // The copy authenticates HTTPS through the host `gh`, so the helper is written
   // only when the copy carries a repository and the host has a token. A failed
   // write never fails the create: a machine without private access is usable.
+  let helperApplied: boolean | undefined;
   if (githubToken.token !== null && overrides.fromDir !== undefined && gitMetadata === 'copied') {
-    const applied = await writeGitHubCredentialHelper({
+    helperApplied = await writeGitHubCredentialHelper({
       targetDir: overrides.fromDir.targetDir,
       ...(overrides.workspaceRun === undefined ? {} : { run: overrides.workspaceRun }),
     });
-    if (!applied) warnings.push('The copied workspace has no GitHub credential helper.');
+    if (!helperApplied) warnings.push('The copied workspace has no GitHub credential helper.');
   }
 
-  // One warning, one priority: a skipped repository first, then the token read.
+  // One warning, one priority: a skipped repository first, then a failed token
+  // read, then a helper write that did not apply. A failed write maps to the
+  // existing check code, so the row explains why the first private fetch fails.
   const credentialWarning: EphemeralCredentialWarning | undefined =
     gitMetadata === 'skipped-no-git'
       ? 'git-missing'
       : githubToken.token === null
         ? githubToken.code
-        : undefined;
+        : helperApplied === false
+          ? 'gh-check-failed'
+          : undefined;
 
   const fleetId = await ensureFleetId(deps.homeDir, deps.convexUrl);
   const probeCredentialId = randomUUID();

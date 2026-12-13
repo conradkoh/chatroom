@@ -55,7 +55,7 @@ export const EPHEMERAL_CREDENTIAL_WARNING_LABELS: Record<EphemeralCredentialWarn
   'git-missing': 'Git is not installed on the host',
   'gh-missing': 'GitHub CLI is not installed on the host',
   'gh-unauthenticated': 'GitHub CLI is not signed in on the host',
-  'gh-check-failed': 'Host GitHub sign-in could not be read',
+  'gh-check-failed': 'Host GitHub sign-in could not be used',
 };
 
 /** The six setup step labels, in the create-core order. */

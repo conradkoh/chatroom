@@ -49,7 +49,7 @@ describe('ephemeralCopy', () => {
       'git-missing': 'Git is not installed on the host',
       'gh-missing': 'GitHub CLI is not installed on the host',
       'gh-unauthenticated': 'GitHub CLI is not signed in on the host',
-      'gh-check-failed': 'Host GitHub sign-in could not be read',
+      'gh-check-failed': 'Host GitHub sign-in could not be used',
     });
   });
 

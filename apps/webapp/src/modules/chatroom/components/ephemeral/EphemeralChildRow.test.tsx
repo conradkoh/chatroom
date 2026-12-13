@@ -217,7 +217,7 @@ describe('EphemeralChildRow', () => {
     ['git-missing', 'Git is not installed on the host'],
     ['gh-missing', 'GitHub CLI is not installed on the host'],
     ['gh-unauthenticated', 'GitHub CLI is not signed in on the host'],
-    ['gh-check-failed', 'Host GitHub sign-in could not be read'],
+    ['gh-check-failed', 'Host GitHub sign-in could not be used'],
   ] as const)('renders the %s warning label on a ready row', (code, label) => {
     renderRow({ phase: 'ready', credentialWarning: code });
 

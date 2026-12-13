@@ -924,7 +924,42 @@ describe('createMachine', () => {
     );
 
     expect(view.state).toBe('running');
+    expect(view.credentialWarning).toBe('gh-check-failed');
     expect(warnings).toEqual(['The copied workspace has no GitHub credential helper.']);
+  });
+
+  it('writes no helper when the copy has a repository and the host read fails', async () => {
+    const source = join(home, 'parent-copied-no-token');
+    await mkdir(join(source, '.git'), { recursive: true });
+    await writeFile(join(source, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+    await writeFile(join(source, 'app.ts'), 'export const value = 1;\n');
+    const runtime = new FakeContainerRuntime();
+    const calls: string[][] = [];
+
+    const view = await createMachine(
+      deps(runtime, {
+        homeDir: home,
+        githubTokenReader: async () => ({
+          token: null,
+          reason: 'gh is not authenticated',
+          code: 'gh-unauthenticated',
+        }),
+      }),
+      { image: IMAGE, type: 'docker' },
+      {
+        fromDir: { sourceDir: source, targetDir: join(home, 'workspace-copied-no-token') },
+        gitAvailable: true,
+        workspaceRun: async (_command, args) => {
+          calls.push([...args]);
+          return { code: 0, stdout: '', stderr: '' };
+        },
+      }
+    );
+
+    expect(view.state).toBe('running');
+    expect(view.credentialWarning).toBe('gh-unauthenticated');
+    // Without a token there is nothing for the helper to ask, so no write runs.
+    expect(calls).toEqual([]);
   });
 
   it('queues no backend write on a successful create', async () => {
