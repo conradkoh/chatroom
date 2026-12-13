@@ -18,6 +18,7 @@ import {
   EPHEMERAL_START_STEPS,
   EPHEMERAL_START_RETENTION_MS,
 } from '../src/domain/entities/ephemeral-start';
+import { upsertActiveTeamStructure } from '../src/domain/usecase/team/active-team-structure';
 import { createTestSession } from '../tests/helpers/machine-credentials';
 
 const T0 = 1_800_000_000_000;
@@ -193,6 +194,17 @@ async function createChild(
     parentChatroomId: parentId,
     idempotencyKey: key,
   });
+}
+
+/** Gives a room an active team, as the main create path and the switch flow do. */
+async function assignTeam(
+  chatroomId: ChatroomId,
+  userId: Id<'users'>,
+  teamStructureId: string
+): Promise<void> {
+  await t.run((ctx) =>
+    upsertActiveTeamStructure(ctx, { chatroomId, teamStructureId, updatedBy: userId, now: T0 })
+  );
 }
 
 async function claim(
@@ -636,6 +648,93 @@ describe('createEphemeralChatroom', () => {
           .collect()
       )
     ).toHaveLength(2);
+  });
+});
+
+// ─── Team inheritance at create time ────────────────────────────────────────
+
+describe('createEphemeralChatroom team inheritance', () => {
+  test('the child resolves its parent team at the public query seam', async () => {
+    const session = await owner('inherit-duo');
+    const { parentId } = await seedEligibleParent(session, 'inherit-duo');
+    await assignTeam(parentId, session.userId, 'duo@1');
+
+    const child = await createChild(session, parentId, 'team-key');
+    const parentTeam = await t.query(api.chatrooms.getTeamStructureForChatroom, {
+      sessionId: session.sessionId,
+      chatroomId: parentId,
+    });
+    const childTeam = await t.query(api.chatrooms.getTeamStructureForChatroom, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    expect(childTeam).toMatchObject({ teamId: 'duo', teamStructureId: 'duo@1' });
+    expect(childTeam?.roles).toEqual(parentTeam?.roles);
+  });
+
+  test('a parent with no assignment yields the default preset with roles', async () => {
+    const session = await owner('inherit-default');
+    const { parentId } = await seedEligibleParent(session, 'inherit-default');
+
+    const child = await createChild(session, parentId, 'team-key');
+    const childTeam = await t.query(api.chatrooms.getTeamStructureForChatroom, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    expect(childTeam).toMatchObject({ teamId: 'trio-v2', teamStructureId: 'trio-v2@1' });
+    expect(childTeam?.roles.length).toBeGreaterThan(0);
+  });
+
+  test('a non-preset parent passes its persisted roles and entry point to the child', async () => {
+    const session = await owner('inherit-custom');
+    const { parentId } = await seedEligibleParent(session, 'inherit-custom');
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_rooms', parentId, {
+        teamRoles: ['alpha', 'beta'],
+        teamEntryPoint: 'beta',
+      })
+    );
+    await assignTeam(parentId, session.userId, 'acme-team');
+
+    const child = await createChild(session, parentId, 'team-key');
+    const childTeam = await t.query(api.chatrooms.getTeamStructureForChatroom, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    expect(childTeam).toMatchObject({ teamStructureId: 'acme-team', entryPoint: 'beta' });
+    expect(childTeam?.roles.map(({ role }) => role)).toEqual(['alpha', 'beta']);
+  });
+
+  test('a repeated create with one key leaves exactly one assignment row', async () => {
+    const session = await owner('inherit-repeat');
+    const { parentId } = await seedEligibleParent(session, 'inherit-repeat');
+    await assignTeam(parentId, session.userId, 'duo@1');
+
+    const first = await createChild(session, parentId, 'team-key');
+    const repeated = await createChild(session, parentId, 'team-key');
+    expect(repeated).toEqual(first);
+    const rows = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_activeTeamStructures')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', first.chatroomId))
+        .collect()
+    );
+    expect(rows).toHaveLength(1);
+  });
+
+  test('a later parent switch does not change the child', async () => {
+    const session = await owner('inherit-snapshot');
+    const { parentId } = await seedEligibleParent(session, 'inherit-snapshot');
+    await assignTeam(parentId, session.userId, 'duo@1');
+    const child = await createChild(session, parentId, 'team-key');
+
+    await assignTeam(parentId, session.userId, 'solo@1');
+
+    const childTeam = await t.query(api.chatrooms.getTeamStructureForChatroom, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    expect(childTeam).toMatchObject({ teamId: 'duo', teamStructureId: 'duo@1' });
   });
 });
 

@@ -1,6 +1,10 @@
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
-import { getTeamStructure, type TeamStructure } from '../../entities/team-presets';
+import {
+  DEFAULT_TEAM_PRESET_ID,
+  getTeamStructure,
+  type TeamStructure,
+} from '../../entities/team-presets';
 
 type DbCtx = MutationCtx | QueryCtx;
 export type ActiveTeamStructure = Doc<'chatroom_activeTeamStructures'>;
@@ -96,6 +100,72 @@ export async function isActiveTeamMemberRole(
   const members = await getActiveTeamMemberRoles(ctx, chatroomId);
   if (!members) return true;
   return members.has(role.trim().toLowerCase());
+}
+
+/**
+ * The team a derived room inherits from its parent. The persisted fields are the
+ * parent's deprecated role fields, copied only when the parent carries them.
+ */
+export interface InheritedTeamAssignment {
+  teamStructureId: string;
+  persistedRoles: readonly string[] | undefined;
+  persistedEntryPoint: string | undefined;
+}
+
+/** The default preset, as `chatrooms.create` applies it to an absent team. */
+function defaultInheritedTeam(): InheritedTeamAssignment {
+  return {
+    teamStructureId: getTeamStructure({ teamId: DEFAULT_TEAM_PRESET_ID }).teamStructureId,
+    persistedRoles: undefined,
+    persistedEntryPoint: undefined,
+  };
+}
+
+/** The normalized structure id of a parent's active team, else the default preset. */
+async function parentTeamStructureId(
+  ctx: DbCtx,
+  parentChatroomId: Id<'chatroom_rooms'>
+): Promise<string> {
+  const active = await getActiveTeamStructure(ctx, parentChatroomId);
+  const teamId = active === null ? DEFAULT_TEAM_PRESET_ID : active.teamStructureId;
+  return getTeamStructure({ teamId }).teamStructureId;
+}
+
+/**
+ * Resolves the team a child room starts with. The parent's active assignment
+ * wins; an absent parent or assignment yields the default preset, as
+ * `chatrooms.create` does. A non-preset structure carries its roles only in the
+ * deprecated room fields, so the parent's fields come along when present.
+ * Reads only: the caller writes the row with `upsertActiveTeamStructure`.
+ */
+export async function resolveInheritedTeamAssignment(
+  ctx: DbCtx,
+  parentChatroomId: Id<'chatroom_rooms'> | null
+): Promise<InheritedTeamAssignment> {
+  if (parentChatroomId === null) return defaultInheritedTeam();
+  const parent = await ctx.db.get('chatroom_rooms', parentChatroomId);
+  if (parent === null) return defaultInheritedTeam();
+  return {
+    teamStructureId: await parentTeamStructureId(ctx, parent._id),
+    persistedRoles: parent.teamRoles,
+    persistedEntryPoint: parent.teamEntryPoint,
+  };
+}
+
+/**
+ * The deprecated room fields a child copies from its parent. Absent fields stay
+ * absent, so a preset child row stays identical to today's rows.
+ */
+export function inheritedTeamRoomFields(inherited: InheritedTeamAssignment): {
+  teamRoles?: string[];
+  teamEntryPoint?: string;
+} {
+  return {
+    ...(inherited.persistedRoles === undefined ? {} : { teamRoles: [...inherited.persistedRoles] }),
+    ...(inherited.persistedEntryPoint === undefined
+      ? {}
+      : { teamEntryPoint: inherited.persistedEntryPoint }),
+  };
 }
 
 export async function upsertActiveTeamStructure(
