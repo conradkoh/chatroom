@@ -7,7 +7,7 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 import { expect, test } from '../../fixtures/auth.fixture';
 import { getConvexUrl } from '../../support/env';
 import { dismissSetupChecklistIfShown } from '../../support/setup-checklist';
-import { TAG_DOWNSTREAM } from '../../support/tags';
+import { TAG_DOWNSTREAM, TAG_MAIN } from '../../support/tags';
 import { readSessionId } from '../../support/wizard-seed';
 
 /**
@@ -77,6 +77,23 @@ async function seedAllPhases(room: SeededRoom): Promise<void> {
 async function openParent(page: Page, parentChatroomId: string): Promise<void> {
   await page.goto(`/app/chatroom?id=${parentChatroomId}`);
   await dismissSetupChecklistIfShown(page);
+}
+
+/**
+ * The listing sidebar is CSS-hidden below 1024px but still mounted, so every
+ * row selector is scoped through the sheet. An unscoped row query would also
+ * match the hidden sidebar rows.
+ */
+async function openSheet(page: Page, parentChatroomId: string) {
+  await openParent(page, parentChatroomId);
+  const trigger = page.getByRole('button', { name: /Chatroom:.*Open menu/i });
+  // The modal marks the app root aria-hidden, so read the title before opening.
+  const parentName = (await trigger.getAttribute('title')) ?? '';
+  await trigger.click();
+  await page.getByRole('menuitem', { name: 'View Ephemeral Chatrooms' }).click();
+  const sheet = page.getByTestId('ephemeral-sheet');
+  await expect(sheet).toBeVisible({ timeout: 15_000 });
+  return { sheet, parentName };
 }
 
 function paletteModifier(): string {
@@ -260,6 +277,18 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     await expectNoHorizontalScroll(page);
   });
 
+  test('hides the mobile listing entry and sheet at 1024px and wider', async ({
+    authenticatedPage: page,
+  }) => {
+    const room = await createParent(page);
+    await seedAllPhases(room);
+    await openParent(page, room.parentChatroomId);
+
+    await page.getByRole('button', { name: /Chatroom:.*Open menu/i }).click();
+    await expect(page.getByRole('menuitem', { name: 'View Ephemeral Chatrooms' })).toHaveCount(0);
+    await expect(page.getByTestId('ephemeral-sheet')).toHaveCount(0);
+  });
+
   test('keeps ephemeral children out of /app and the switcher', async ({
     authenticatedPage: page,
   }) => {
@@ -292,5 +321,138 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     await expect(page.getByText('Chatrooms', { exact: true })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('ephemeral-children')).toHaveCount(0);
     await expectNoHorizontalScroll(page);
+  });
+});
+
+const MOBILE_VIEWPORTS = [
+  { name: 'phone', width: 390, height: 844 },
+  { name: 'small', width: 320, height: 568 },
+  // The sidebar is hidden from 768px up to 1024px too, so the entry must not use the 768px gate.
+  { name: 'tablet', width: 900, height: 1000 },
+] as const;
+
+for (const viewport of MOBILE_VIEWPORTS) {
+  /**
+   * Each mobile viewport checks the entry, the sheet body and the delete path.
+   * The row selectors stay scoped through the sheet; see `openSheet`.
+   */
+  test.describe(
+    `ephemeral chatroom mobile listing (${viewport.name})`,
+    { tag: [TAG_DOWNSTREAM, TAG_MAIN] },
+    () => {
+      test.use({ viewport: { width: viewport.width, height: viewport.height } });
+      test.describe.configure({ timeout: 120_000 });
+
+      test('reaches a ready child and removes a child through the confirm', async ({
+        authenticatedPage: page,
+      }) => {
+        const room = await createParent(page);
+        await seedAllPhases(room);
+
+        const { sheet, parentName } = await openSheet(page, room.parentChatroomId);
+        expect(parentName).not.toBe('');
+        await expect(sheet.getByTestId('ephemeral-sheet-parent')).toHaveText(parentName);
+        await expect(sheet.getByTestId('ephemeral-child-row')).toHaveCount(6);
+        await expect(sheet.getByRole('button', { name: 'Close' })).toBeVisible();
+        await expectNoHorizontalScroll(page);
+
+        for (const [phase, word] of [
+          ['preparing', 'Preparing'],
+          ['starting', 'Starting'],
+          ['ready', 'Ready'],
+          ['failed', 'Failed'],
+          ['deleting', 'Deleting'],
+          ['delete-failed', 'Delete failed'],
+        ] as const) {
+          const row = sheet.locator(`[data-testid="ephemeral-child-row"][data-phase="${phase}"]`);
+          await expect(row).toHaveCount(1);
+          await expect(row.getByTestId('ephemeral-child-state')).toHaveText(word);
+          await expect(row).toHaveAttribute('data-density', 'panel');
+        }
+
+        const ready = sheet.locator('[data-testid="ephemeral-child-row"][data-phase="ready"]');
+        const readyChatroomId = await ready.getAttribute('data-chatroom-id');
+        expect(readyChatroomId).toBeTruthy();
+        await ready.getByRole('button', { name: CHILD_NAMES.ready }).click();
+        await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${readyChatroomId}`));
+        await expect(page.getByTestId('ephemeral-sheet')).toHaveCount(0);
+        await dismissSetupChecklistIfShown(page);
+
+        // A child cannot be a parent, so its title menu offers no listing entry.
+        await page.getByRole('button', { name: /Chatroom:.*Open menu/i }).click();
+        await expect(page.getByRole('menuitem', { name: 'View Ephemeral Chatrooms' })).toHaveCount(
+          0
+        );
+        await page.keyboard.press('Escape');
+
+        const reopened = await openSheet(page, room.parentChatroomId);
+        const deleteTarget = reopened.sheet.locator(
+          '[data-testid="ephemeral-child-row"][data-phase="failed"]'
+        );
+        const deleteChatroomId = await deleteTarget.getAttribute('data-chatroom-id');
+        expect(deleteChatroomId).toBeTruthy();
+
+        await deleteTarget.getByRole('button', { name: 'Delete ephemeral chatroom' }).click();
+        await expect(page.getByText('Delete ephemeral chatroom?')).toBeVisible();
+        await page.getByRole('button', { name: 'Delete chatroom' }).click();
+        await expect(page.getByText('Delete ephemeral chatroom?')).toHaveCount(0);
+
+        // The confirm dialog returns focus to the sheet's Close button on a confirmed delete.
+        await expect(reopened.sheet.getByRole('button', { name: 'Close' })).toBeFocused();
+
+        const deletingRow = reopened.sheet.locator(
+          `[data-testid="ephemeral-child-row"][data-chatroom-id="${deleteChatroomId}"]`
+        );
+        await expect(deletingRow.getByTestId('ephemeral-child-state')).toHaveText('Deleting', {
+          timeout: 15_000,
+        });
+        await expectNoHorizontalScroll(page);
+      });
+
+      test('shows the empty state for a parent with no children', async ({
+        authenticatedPage: page,
+      }) => {
+        const room = await createParent(page);
+
+        const { sheet } = await openSheet(page, room.parentChatroomId);
+        await expect(sheet.getByTestId('ephemeral-sheet-empty')).toBeVisible();
+        await expect(sheet.getByText('No ephemeral chatrooms yet.')).toBeVisible();
+        await expect(
+          sheet.getByText('Run New Ephemeral Chatroom from the Command Palette.')
+        ).toBeVisible();
+        await expectNoHorizontalScroll(page);
+      });
+    }
+  );
+}
+
+/**
+ * A resize across the 1024px breakpoint unmounts the sheet. The sequence runs
+ * once, because it measures the gate rather than a device size.
+ */
+test.describe('ephemeral chatroom listing breakpoint', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  test.describe.configure({ timeout: 120_000 });
+
+  test('closes an open sheet on widening and does not reopen it on return', async ({
+    authenticatedPage: page,
+  }) => {
+    const room = await createParent(page);
+    await seedAllPhases(room);
+
+    const { sheet } = await openSheet(page, room.parentChatroomId);
+    await expect(sheet.getByTestId('ephemeral-child-row')).toHaveCount(6);
+
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await expect(page.getByTestId('ephemeral-sheet')).toHaveCount(0);
+
+    // The sheet was open when it unmounted; a return to the phone width must stay closed.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByTestId('ephemeral-sheet')).toHaveCount(0);
+
+    // The entry still opens the sheet again, so nothing was left locked.
+    await page.getByRole('button', { name: /Chatroom:.*Open menu/i }).click();
+    await page.getByRole('menuitem', { name: 'View Ephemeral Chatrooms' }).click();
+    await expect(page.getByTestId('ephemeral-sheet')).toBeVisible();
   });
 });

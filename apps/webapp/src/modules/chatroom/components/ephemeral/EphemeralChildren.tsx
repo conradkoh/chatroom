@@ -4,6 +4,7 @@ import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useSessionQuery } from 'convex-helpers/react/sessions';
 import { useRouter } from 'next/navigation';
+import type { RefObject } from 'react';
 
 import { ErrorBoundary } from '../ErrorBoundary';
 import { EphemeralChildRow } from './EphemeralChildRow';
@@ -11,11 +12,11 @@ import { EPHEMERAL_GROUP_LABEL } from './ephemeralCopy';
 
 interface EphemeralChildrenProps {
   parentChatroomId: Id<'chatroom_rooms'>;
-  /** Called after a confirmed child delete settles, so focus can return to the parent row. */
-  onChildDeleteSettled?: (() => void) | undefined;
+  /** The element that receives focus after a confirmed child delete. */
+  finalFocus?: RefObject<HTMLElement | null> | undefined;
 }
 
-function ChildrenList({ parentChatroomId, onChildDeleteSettled }: EphemeralChildrenProps) {
+function ChildrenList({ parentChatroomId, finalFocus }: EphemeralChildrenProps) {
   const router = useRouter();
   const children = useSessionQuery(api.chatrooms.listEphemeralChildren, { parentChatroomId });
 
@@ -34,7 +35,7 @@ function ChildrenList({ parentChatroomId, onChildDeleteSettled }: EphemeralChild
           key={child.chatroomId}
           child={child}
           onOpen={() => router.push(`/app/chatroom?id=${child.chatroomId}`)}
-          onDeleteSettled={onChildDeleteSettled}
+          finalFocus={finalFocus}
         />
       ))}
     </div>
@@ -42,16 +43,10 @@ function ChildrenList({ parentChatroomId, onChildDeleteSettled }: EphemeralChild
 }
 
 /** A failed children read stays invisible in the sidebar; the subscription reconnects on its own. */
-export function EphemeralChildren({
-  parentChatroomId,
-  onChildDeleteSettled,
-}: EphemeralChildrenProps) {
+export function EphemeralChildren({ parentChatroomId, finalFocus }: EphemeralChildrenProps) {
   return (
     <ErrorBoundary fallback={null}>
-      <ChildrenList
-        parentChatroomId={parentChatroomId}
-        onChildDeleteSettled={onChildDeleteSettled}
-      />
+      <ChildrenList parentChatroomId={parentChatroomId} finalFocus={finalFocus} />
     </ErrorBoundary>
   );
 }

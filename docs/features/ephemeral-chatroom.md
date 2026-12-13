@@ -5,9 +5,16 @@ ephemeral machine and a copy of the parent workspace, and it uses the parent's
 backlog. The user deletes it when the work is done.
 
 This page records the backend contract, the host behaviour, and the webapp
-surfaces. The "New Ephemeral Chatroom" palette row creates the child, and the
-nested sidebar row shows each child's phase and actions. The machine fleet
-itself is described in [ephemeral-machine-fleet.md](ephemeral-machine-fleet.md).
+surfaces. The "New Ephemeral Chatroom" palette row creates the child. At 1024px
+and wider, the nested sidebar row shows each child phase and its actions. Below
+1024px the listing sidebar is hidden, so a **main** chatroom's name menu offers
+**View Ephemeral Chatrooms**. A child cannot be a parent, so a child's menu
+omits that entry. The entry opens a bottom sheet with the same rows, phases and
+actions. The sheet shows loading, empty and error states, and its header and
+`Close` button stay in every state. Its `Try again` button retries the read
+without a reload. A viewport that grows past 1024px closes the sheet. The
+machine fleet itself is described in
+[ephemeral-machine-fleet.md](ephemeral-machine-fleet.md).
 
 ## The chatroom row
 
@@ -173,6 +180,11 @@ explicit user retry that resets the state, including the target host. The next
 host to claim the retried delete becomes the recorded holder. A lost lease
 requeues the delete; at three lost claims it fails with `host-lost`. A requested
 delete that no host claims within five minutes fails with `host-offline`.
+
+A confirmed delete moves focus after the confirm dialog closes: the sidebar moves
+it to the parent row, and the sheet moves it to `Close`. The row hands that
+target to the dialog as its final focus, and only a confirmed delete redirects
+the dialog's own restore.
 
 The host CLI `chatroom ephemeral machine delete` remains the offline escape
 hatch.

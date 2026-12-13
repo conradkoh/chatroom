@@ -229,7 +229,7 @@ const ChatroomSidebarItem = memo(function ChatroomSidebarItem({
 
       <EphemeralChildren
         parentChatroomId={chatroom._id as Id<'chatroom_rooms'>}
-        onChildDeleteSettled={() => triggerRef.current?.focus()}
+        finalFocus={triggerRef}
       />
 
       <InlineFeedback
