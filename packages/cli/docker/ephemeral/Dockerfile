@@ -22,12 +22,15 @@ RUN mkdir -p /run/chatroom/fleet
 # `--no-install-recommends` keeps the image small; the apt lists are removed in
 # the same layer so they never reach the published manifest.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends git ca-certificates curl \
+ && apt-get install -y --no-install-recommends git ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
-# Key the download and the checksum to the Debian architecture, so one
-# Dockerfile serves both published platforms.
+# Install `curl` only for the download and purge it in the same layer, so the
+# published image carries no download-only tool. Key the download and the
+# checksum to the Debian architecture, so one Dockerfile serves both platforms.
 RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends curl; \
     arch="$(dpkg --print-architecture)"; \
     case "$arch" in \
       amd64) sha="$GH_SHA256_AMD64" ;; \
@@ -39,7 +42,9 @@ RUN set -eux; \
     echo "${sha}  /tmp/gh.tgz" | sha256sum -c -; \
     tar -xzf /tmp/gh.tgz -C /tmp; \
     install -m 0755 "/tmp/gh_${GH_VERSION}_linux_${arch}/bin/gh" /usr/local/bin/gh; \
-    rm -rf /tmp/gh.tgz "/tmp/gh_${GH_VERSION}_linux_${arch}"
+    rm -rf /tmp/gh.tgz "/tmp/gh_${GH_VERSION}_linux_${arch}"; \
+    apt-get purge -y --auto-remove curl; \
+    rm -rf /var/lib/apt/lists/*
 
 COPY chatroom-cli-*.tgz /tmp/chatroom-cli.tgz
 RUN npm install -g /tmp/chatroom-cli.tgz && rm -f /tmp/chatroom-cli.tgz
