@@ -9,7 +9,7 @@ import { useCallback, useRef, useState, type RefObject } from 'react';
 
 import { ErrorBoundary } from '../ErrorBoundary';
 import { MOBILE_DRAWER_CONTENT_CLASSNAME, MOBILE_DRAWER_POPUP_CLASSNAME } from '../picker';
-import { EphemeralChildRow } from './EphemeralChildRow';
+import { EphemeralChildList } from './EphemeralChildList';
 import { EPHEMERAL_LISTING } from './ephemeralCopy';
 
 import { Drawer, DrawerClose, DrawerContent, DrawerTitle } from '@/components/ui/drawer';
@@ -53,7 +53,7 @@ function SheetLoadError({ onRetry }: { onRetry: () => void }) {
 interface SheetBodyProps {
   parentChatroomId: Id<'chatroom_rooms'>;
   onOpenChild: (childChatroomId: Id<'chatroom_rooms'>) => void;
-  /** The sheet's Close button, so a confirmed delete returns focus to it. */
+  /** The sheet's Close button, so a confirmed archive returns focus to it. */
   finalFocus: RefObject<HTMLElement | null>;
 }
 
@@ -94,15 +94,12 @@ function SheetBody({ parentChatroomId, onOpenChild, finalFocus }: SheetBodyProps
 
   return (
     <div data-testid="ephemeral-sheet-rows" className="flex flex-col">
-      {children.map((child) => (
-        <EphemeralChildRow
-          key={child.chatroomId}
-          child={child}
-          density="panel"
-          onOpen={() => onOpenChild(child.chatroomId)}
-          finalFocus={finalFocus}
-        />
-      ))}
+      <EphemeralChildList
+        children={children}
+        density="panel"
+        onOpen={onOpenChild}
+        finalFocus={finalFocus}
+      />
     </div>
   );
 }
