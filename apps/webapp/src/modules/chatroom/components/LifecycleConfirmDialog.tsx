@@ -66,7 +66,7 @@ function ChatroomArchiveDescription({ impacts }: { impacts: LifecycleImpacts }) 
     <AlertDialogDescription render={<div className="space-y-2 text-left" />}>
       <p>The following will be disabled:</p>
       <ul className="list-disc pl-5 space-y-1">
-        {impactLines.map((impact: any) => (
+        {impactLines.map((impact) => (
           <li key={impact.kind}>{formatImpactLine(impact)}</li>
         ))}
       </ul>
@@ -100,20 +100,17 @@ export interface LifecycleConfirmDialogProps {
   finalFocus?: RefObject<HTMLElement | null>;
 }
 
-export const LifecycleConfirmDialog = memo(function LifecycleConfirmDialog({
-  open,
-  onOpenChange,
+function useArchiveConfirmation({
   chatroomId,
-  action,
-  variant = 'chatroom',
+  isChild,
+  onOpenChange,
   onConfirmed,
-  finalFocus,
-}: LifecycleConfirmDialogProps) {
-  const isChild = variant === 'ephemeral-child';
-  const impacts = useSessionQuery(
-    api.chatrooms.getLifecycleImpacts,
-    open && !isChild ? { chatroomId, action } : 'skip'
-  );
+}: {
+  chatroomId: Id<'chatroom_rooms'>;
+  isChild: boolean;
+  onOpenChange: (open: boolean) => void;
+  onConfirmed: (() => void) | undefined;
+}) {
   const archiveChatroom = useSessionMutation(api.chatrooms.archive);
   const [isArchiving, setIsArchiving] = useState(false);
   const { feedback, error, clear } = useFeedback();
@@ -134,11 +131,48 @@ export const LifecycleConfirmDialog = memo(function LifecycleConfirmDialog({
     }
   }, [archiveChatroom, chatroomId, clear, error, isChild, onConfirmed, onOpenChange]);
 
-  const disabled = isArchiving || (!isChild && impacts === undefined);
+  return { isArchiving, feedback, clear, handleConfirm };
+}
+
+function archiveDisabled(
+  isArchiving: boolean,
+  isChild: boolean,
+  impacts: LifecycleImpacts
+): boolean {
+  return isArchiving || (!isChild && impacts === undefined);
+}
+
+function lifecycleImpactArgs(
+  open: boolean,
+  isChild: boolean,
+  chatroomId: Id<'chatroom_rooms'>,
+  action: LifecycleAction
+) {
+  return open && !isChild ? { chatroomId, action } : 'skip';
+}
+
+export const LifecycleConfirmDialog = memo(function LifecycleConfirmDialog({
+  open,
+  onOpenChange,
+  chatroomId,
+  action,
+  variant = 'chatroom',
+  onConfirmed,
+  finalFocus,
+}: LifecycleConfirmDialogProps) {
+  const isChild = variant === 'ephemeral-child';
+  const impacts = useSessionQuery(
+    api.chatrooms.getLifecycleImpacts,
+    lifecycleImpactArgs(open, isChild, chatroomId, action)
+  );
+  const { isArchiving, feedback, clear, handleConfirm } = useArchiveConfirmation({
+    chatroomId,
+    isChild,
+    onOpenChange,
+    onConfirmed,
+  });
+  const disabled = archiveDisabled(isArchiving, isChild, impacts);
   const title = isChild ? EPHEMERAL_ARCHIVE_CONFIRM.title : 'Archive this chat?';
-  const cancelLabel = isChild ? EPHEMERAL_ARCHIVE_CONFIRM.cancelled : 'Cancel';
-  const confirmLabel = isChild ? EPHEMERAL_ARCHIVE_CONFIRM.confirm : 'Archive';
-  const busyLabel = isChild ? EPHEMERAL_ARCHIVE_CONFIRM.busy : 'Archiving...';
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
@@ -151,15 +185,15 @@ export const LifecycleConfirmDialog = memo(function LifecycleConfirmDialog({
             <ChatroomArchiveDescription impacts={impacts} />
           )}
         </AlertDialogHeader>
-        {isChild && feedback !== null && (
-          <InlineFeedback
-            feedback={feedback}
-            onDismiss={clear}
-            data-testid="ephemeral-archive-error"
-          />
-        )}
+        <InlineFeedback
+          feedback={feedback}
+          onDismiss={clear}
+          data-testid="ephemeral-archive-error"
+        />
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={isArchiving}>{cancelLabel}</AlertDialogCancel>
+          <AlertDialogCancel disabled={isArchiving}>
+            {EPHEMERAL_ARCHIVE_CONFIRM.cancelled}
+          </AlertDialogCancel>
           <AlertDialogAction
             onClick={(e) => {
               e.preventDefault();
@@ -170,7 +204,7 @@ export const LifecycleConfirmDialog = memo(function LifecycleConfirmDialog({
             }}
             disabled={disabled}
           >
-            {isArchiving ? busyLabel : confirmLabel}
+            {isArchiving ? EPHEMERAL_ARCHIVE_CONFIRM.busy : EPHEMERAL_ARCHIVE_CONFIRM.confirm}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
