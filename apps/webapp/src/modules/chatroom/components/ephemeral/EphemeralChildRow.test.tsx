@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { EphemeralChildRow } from './EphemeralChildRow';
@@ -609,6 +609,111 @@ describe('EphemeralChildRow', () => {
 
     expect(nameRegion()).toBeNull();
     expect(screen.getByRole('button', { name: 'Chatroom actions' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['git-missing', 'Git is not installed on the host'],
+    ['gh-missing', 'GitHub CLI is not installed on the host'],
+    ['gh-unauthenticated', 'GitHub CLI is not signed in on the host'],
+    ['gh-check-failed', 'Host GitHub sign-in could not be used'],
+  ] as const)('renders the %s warning label on a ready row', (code, label) => {
+    renderRow({ phase: 'ready', credentialWarning: code });
+
+    expect(screen.getByTestId('ephemeral-child-credential-warning')).toHaveTextContent(label);
+  });
+
+  it('renders the warning while starting and keeps its row menu without navigation', () => {
+    const { onOpen } = renderRow({ phase: 'starting', credentialWarning: 'gh-missing' });
+
+    expect(screen.getByTestId('ephemeral-child-credential-warning')).toHaveTextContent(
+      'GitHub CLI is not installed on the host'
+    );
+    expect(screen.getByRole('button', { name: 'Alpha copy, Starting' })).toHaveAttribute(
+      'aria-haspopup',
+      'menu'
+    );
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('ephemeral-child-failure')).toBeNull();
+  });
+
+  it('hides the warning for preparing, deleting and delete-failed', () => {
+    for (const phase of ['preparing', 'deleting', 'delete-failed'] as const) {
+      render(
+        <EphemeralChildRow
+          child={child({
+            phase,
+            credentialWarning: 'gh-missing',
+            ...(phase === 'delete-failed' ? { deleteError: 'host-offline' } : {}),
+          })}
+          onOpen={vi.fn()}
+        />
+      );
+      expect(screen.queryByTestId('ephemeral-child-credential-warning')).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('shows only the failure line when a failed row also carries a code', () => {
+    renderRow({
+      phase: 'failed',
+      errorCategory: 'docker-unavailable',
+      credentialWarning: 'git-missing',
+    });
+
+    expect(screen.getByTestId('ephemeral-child-failure')).toHaveTextContent('Docker unavailable');
+    expect(screen.queryByTestId('ephemeral-child-credential-warning')).toBeNull();
+    expect(screen.queryByText('Git is not installed on the host')).toBeNull();
+  });
+
+  it('never renders the raw code', () => {
+    renderRow({ phase: 'ready', credentialWarning: 'gh-unauthenticated' });
+
+    const line = screen.getByTestId('ephemeral-child-credential-warning');
+    expect(line).not.toHaveTextContent('gh-unauthenticated');
+  });
+
+  it('keeps the ready row name and activation, and joins the warning as its description', () => {
+    const { onOpen } = renderRow({ phase: 'ready', credentialWarning: 'gh-missing' });
+
+    const row = screen.getByRole('button', { name: 'Alpha copy' });
+    expect(row).toHaveAccessibleDescription('GitHub CLI is not installed on the host');
+
+    fireEvent.keyDown(row, { key: 'Enter' });
+    expect(onOpen).toHaveBeenCalledTimes(1);
+
+    // The row stays as the only tab stop. The archive action stays in its menu.
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    expect(screen.getByTestId('ephemeral-child-credential-warning')).not.toHaveAttribute(
+      'tabindex'
+    );
+  });
+
+  it('adds the same metadata line in both densities without touching the row box', () => {
+    renderRow({ phase: 'ready', credentialWarning: 'gh-missing' });
+    expect(screen.getByTestId('ephemeral-child-row').firstElementChild).toHaveClass('py-1.5');
+    expect(screen.getByTestId('ephemeral-child-credential-warning')).toHaveClass(
+      'pl-3',
+      'pr-3',
+      'pb-1.5',
+      'text-[9px]',
+      'truncate'
+    );
+
+    cleanup();
+    render(
+      <EphemeralChildRow
+        child={child({ phase: 'ready', credentialWarning: 'gh-missing' })}
+        onOpen={vi.fn()}
+        density="panel"
+      />
+    );
+    expect(screen.getByTestId('ephemeral-child-row').firstElementChild).toHaveClass('min-h-14');
+    expect(screen.getByTestId('ephemeral-child-credential-warning')).toHaveClass(
+      'px-4',
+      'pb-2',
+      'text-[11px]',
+      'line-clamp-2'
+    );
   });
 
   it('defaults to the nested density', () => {

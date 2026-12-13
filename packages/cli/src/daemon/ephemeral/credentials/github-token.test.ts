@@ -23,14 +23,22 @@ describe('host GitHub token', () => {
     const read = await readHostGitHubToken({
       run: async () => result({ exitCode: null, missing: true }),
     });
-    expect(read).toEqual({ token: null, reason: 'the gh command is not installed' });
+    expect(read).toEqual({
+      token: null,
+      reason: 'the gh command is not installed',
+      code: 'gh-missing',
+    });
   });
 
   it('names an unauthenticated gh command without echoing its output', async () => {
     const read = await readHostGitHubToken({
       run: async () => result({ exitCode: 1 }),
     });
-    expect(read).toEqual({ token: null, reason: 'gh is not authenticated' });
+    expect(read).toEqual({
+      token: null,
+      reason: 'gh is not authenticated',
+      code: 'gh-unauthenticated',
+    });
   });
 
   it('names the deadline when the read is too slow', async () => {
@@ -38,12 +46,20 @@ describe('host GitHub token', () => {
       timeoutMs: 25,
       run: async () => result({ exitCode: null, timedOut: true }),
     });
-    expect(read).toEqual({ token: null, reason: 'gh auth token did not finish in 25 ms' });
+    expect(read).toEqual({
+      token: null,
+      reason: 'gh auth token did not finish in 25 ms',
+      code: 'gh-check-failed',
+    });
   });
 
   it('rejects empty and malformed output without printing it', async () => {
     const empty = await readHostGitHubToken({ run: async () => result({ stdout: ' \n' }) });
-    expect(empty).toEqual({ token: null, reason: 'gh auth token printed no token' });
+    expect(empty).toEqual({
+      token: null,
+      reason: 'gh auth token printed no token',
+      code: 'gh-check-failed',
+    });
 
     const malformed = await readHostGitHubToken({
       run: async () => result({ stdout: 'two words\n' }),
@@ -51,6 +67,7 @@ describe('host GitHub token', () => {
     expect(malformed).toEqual({
       token: null,
       reason: 'gh auth token printed an unexpected value',
+      code: 'gh-check-failed',
     });
     expect(JSON.stringify(malformed)).not.toContain('two words');
   });
@@ -61,7 +78,11 @@ describe('host GitHub token', () => {
         throw new Error('spawn blew up');
       },
     });
-    expect(read).toEqual({ token: null, reason: 'the GitHub token read failed' });
+    expect(read).toEqual({
+      token: null,
+      reason: 'the GitHub token read failed',
+      code: 'gh-check-failed',
+    });
   });
 });
 
@@ -94,6 +115,7 @@ describe('host GitHub token command', () => {
     expect(await readHostGitHubToken()).toEqual({
       token: null,
       reason: 'the gh command is not installed',
+      code: 'gh-missing',
     });
   });
 
@@ -104,6 +126,7 @@ describe('host GitHub token command', () => {
     expect(await readHostGitHubToken({ timeoutMs: 100 })).toEqual({
       token: null,
       reason: 'gh auth token did not finish in 100 ms',
+      code: 'gh-check-failed',
     });
   });
 
@@ -125,6 +148,7 @@ describe('host GitHub token command', () => {
     expect(await readHostGitHubToken({ timeoutMs: 500 })).toEqual({
       token: null,
       reason: 'gh auth token did not finish in 500 ms',
+      code: 'gh-check-failed',
     });
     await expect(stat(marker)).rejects.toThrow();
   });

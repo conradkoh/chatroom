@@ -63,6 +63,7 @@ describe('fleet integration', () => {
           githubTokenReader: async () => ({
             token: null,
             reason: 'the integration test supplies no GitHub token',
+            code: 'gh-missing',
           }),
         },
         { image, type: 'docker' }

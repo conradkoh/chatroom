@@ -13,6 +13,7 @@
  * derived from those schemas, so a runtime check and its type cannot disagree.
  */
 
+import { EPHEMERAL_CREDENTIAL_WARNINGS } from '@workspace/backend/src/domain/entities/ephemeral-start.js';
 import { z } from 'zod';
 
 export const PROTOCOL_VERSION = 2;
@@ -70,6 +71,8 @@ const createViewSchema = z.object({
   image: z.string().min(1),
   state: z.literal('running'),
   createdAt: z.string().min(1),
+  /** The one setup warning the host reports, when it has one. */
+  credentialWarning: z.enum(EPHEMERAL_CREDENTIAL_WARNINGS).optional(),
 });
 export type CreateView = z.infer<typeof createViewSchema>;
 

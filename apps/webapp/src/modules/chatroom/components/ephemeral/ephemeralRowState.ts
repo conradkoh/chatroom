@@ -9,6 +9,7 @@ import type { ChatroomActivityStatus } from '@workspace/shared/domain/chatroom-a
 import {
   EPHEMERAL_ARCHIVED_LABEL,
   EPHEMERAL_CLEANUP_COPY,
+  EPHEMERAL_CREDENTIAL_WARNING_LABELS,
   EPHEMERAL_ERROR_LABELS,
   EPHEMERAL_STATE_LABELS,
   EPHEMERAL_STEP_LABELS,
@@ -28,6 +29,7 @@ const MUTED = 'w-1.5 h-1.5 flex-shrink-0 bg-chatroom-text-muted opacity-40';
 
 export type EphemeralChildNote =
   | { kind: 'failure'; testId: 'ephemeral-child-failure'; text: string }
+  | { kind: 'warning'; testId: 'ephemeral-child-credential-warning'; text: string }
   | {
       kind: 'cleanup';
       testId: 'ephemeral-child-cleanup';
@@ -102,6 +104,16 @@ function phaseNote(child: EphemeralChild): EphemeralChildNote | null {
       kind: 'failure',
       testId: 'ephemeral-child-failure',
       text: lookupDeleteFailure(child.deleteError),
+    };
+  }
+  if (
+    (child.phase === 'starting' || child.phase === 'ready') &&
+    child.credentialWarning !== undefined
+  ) {
+    return {
+      kind: 'warning',
+      testId: 'ephemeral-child-credential-warning',
+      text: EPHEMERAL_CREDENTIAL_WARNING_LABELS[child.credentialWarning],
     };
   }
   return null;

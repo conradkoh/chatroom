@@ -15,8 +15,10 @@ import {
 import {
   EPHEMERAL_START_RUN_DEADLINE_MS,
   initialSteps,
+  ephemeralCredentialWarningValidator,
   ephemeralStartErrorValidator,
   ephemeralStartStepIdValidator,
+  type EphemeralCredentialWarning,
   type EphemeralStartError,
   type EphemeralStartStepId,
 } from '../src/domain/entities/ephemeral-start';
@@ -403,6 +405,7 @@ interface SeedEphemeralChildSpec {
   errorCategory?: EphemeralStartError | undefined;
   failedStep?: EphemeralStartStepId | undefined;
   deleteError?: string | undefined;
+  credentialWarning?: EphemeralCredentialWarning | undefined;
   archived?: boolean | undefined;
   hasUnread?: boolean | undefined;
   cleanupState?: EphemeralCleanupState | undefined;
@@ -676,6 +679,7 @@ async function seedOneEphemeralChild(
     updatedAt: now,
     ...(startRequestId === undefined ? {} : { startRequestId }),
     ...(copyCompleted ? { copyCompletedAt: now } : {}),
+    ...(spec.credentialWarning === undefined ? {} : { credentialWarning: spec.credentialWarning }),
     ...(spec.archived ? { cleanupKind: 'archive' as const } : {}),
     ...(spec.phase === 'deleting' || spec.cleanupState === 'pending'
       ? {
@@ -787,6 +791,7 @@ export const seedEphemeralChatroomSurfaces = mutation({
           errorCategory: v.optional(ephemeralStartErrorValidator),
           failedStep: v.optional(ephemeralStartStepIdValidator),
           deleteError: v.optional(v.string()),
+          credentialWarning: v.optional(ephemeralCredentialWarningValidator),
           archived: v.optional(v.boolean()),
           hasUnread: v.optional(v.boolean()),
           cleanupState: v.optional(ephemeralCleanupStateValidator),

@@ -11,7 +11,9 @@
  *
  * - a child is created, absent from the main listing and present under its parent;
  * - the parent workspace (including an uncommitted edit and an untracked file)
- *   is copied, mounted and isolated;
+ *   is copied with its repository and remotes, mounted and isolated;
+ * - the copy names the host `gh` as its credential helper and the image carries
+ *   `git` and `gh`;
  * - the child reads and writes the parent's backlog;
  * - a missing source fails with `workspace-missing` and no container;
  * - a retry starts a new request for the same child;
@@ -44,6 +46,9 @@ const cliRoot = join(import.meta.dir, '..');
 const backendDir = join(cliRoot, '..', '..', 'services', 'backend');
 const entry = join(cliRoot, 'dist', 'index.js');
 
+/** The parent fixture's remote. It never needs to resolve: the proof reads it. */
+const FIXTURE_ORIGIN = 'https://github.com/example/proof-parent.git';
+
 function resolveNodeBinary(): string {
   const configured = process.env['CHATROOM_NODE_BIN'];
   if (configured !== undefined && configured.length > 0) return configured;
@@ -67,6 +72,7 @@ interface ChildView {
   errorCategory?: string;
   failedStep?: string;
   deleteError?: string;
+  credentialWarning?: string;
   missingParent: boolean;
 }
 
@@ -324,6 +330,7 @@ function logTail(): string {
 async function seedFixtureRepo(dir: string): Promise<void> {
   await mkdir(dir, { recursive: true });
   must(git(['init', '-q'], dir), 'git init');
+  must(git(['remote', 'add', 'origin', FIXTURE_ORIGIN], dir), 'git remote add');
   writeFileSync(join(dir, 'tracked.txt'), 'base\n');
   must(git(['add', 'tracked.txt'], dir), 'git add');
   must(
@@ -446,7 +453,36 @@ async function main(): Promise<void> {
     'the copy includes the uncommitted edit'
   );
   assert(existsSync(join(copyDir, 'untracked.txt')), 'the copy includes the untracked file');
-  assert(!existsSync(join(copyDir, '.git')), 'the copy carries no Git objects');
+  // The copy keeps the parent repository, so the child can run git actions.
+  assert(existsSync(join(copyDir, '.git')), 'the copy carries a repository');
+  assert(existsSync(join(copyDir, '.git', 'config')), 'the copy keeps the git config');
+  assert(
+    git(['rev-parse', '--is-inside-work-tree'], copyDir).stdout.trim() === 'true',
+    'the copy is a work tree'
+  );
+  assert(
+    git(['remote', '-v'], copyDir).stdout.includes(FIXTURE_ORIGIN),
+    'the copy keeps the parent remotes'
+  );
+  // The helper is written only when the daemon can read a host token. The proof
+  // reads the token with the same environment the daemon uses, so the check
+  // matches the create that actually ran.
+  const hostToken = spawnSync('gh', ['auth', 'token'], { encoding: 'utf8', env: cliEnv });
+  const hostTokenAvailable = hostToken.status === 0 && (hostToken.stdout ?? '').trim().length > 0;
+  const helper = git(['config', '--local', '--get', 'credential.helper'], copyDir);
+  if (hostTokenAvailable) {
+    assert(
+      helper.stdout.trim() === '!gh auth git-credential',
+      'the copy names the host gh credential helper'
+    );
+  } else {
+    assert(helper.stdout.trim() === '', 'the copy has no credential helper without a host token');
+    const child = await childPhase(client, sessionId, parentChatroomId, first.chatroomId);
+    assert(
+      child?.credentialWarning?.startsWith('gh-') === true,
+      'the setup row names the missing host GitHub sign-in'
+    );
+  }
 
   // Editing the copy never changes the parent.
   writeFileSync(join(copyDir, 'tracked.txt'), 'base\nedited\nchild-only\n');
@@ -460,6 +496,9 @@ async function main(): Promise<void> {
   const exec = docker(['exec', record.id, 'cat', '/workspace/untracked.txt']);
   assert(exec.status === 0, 'the machine mounts the copied workspace at /workspace');
   assert(exec.stdout.includes('untracked'), 'the mount shows the copied file');
+  // The image carries the tools the child needs for git work and gh auth.
+  assert(docker(['exec', record.id, 'git', '--version']).status === 0, 'the image has git');
+  assert(docker(['exec', record.id, 'gh', '--version']).status === 0, 'the image has gh');
   const credentialPath =
     record.authCredentialId === undefined
       ? ''

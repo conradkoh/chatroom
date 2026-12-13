@@ -36,7 +36,8 @@ the two kinds apart without a second query.
 `chatrooms.listEphemeralChildren({ parentChatroomId })` returns one parent's
 children newest first. Each child carries its name, the derived phase, the
 machine id, the failure category and step when there is one, the delete reason
-when there is one, `missingParent`, `archived`, `hasUnread`, and optional `cleanupState`.
+when there is one, the credential warning code when there is one, `missingParent`,
+`archived`, `hasUnread`, and optional `cleanupState`.
 
 The phase is derived at read time and never stored:
 
@@ -80,6 +81,8 @@ Restart appears when its agents run. Start keeps the normal favourites check.
 Action failures appear below the acting row. No other phase has agent controls.
 Failed keeps Retry setup. Delete failed keeps Retry delete for an earlier delete request.
 No child row has a trash control.
+Starting and ready rows show one muted host credential warning when the host reports one.
+A failure or delete failure keeps its own reason and hides the credential warning.
 
 Right-click a child to open its menu in the sidebar.
 Focus its name and press Shift+F10 or the context-menu key for the same menu.
@@ -163,11 +166,14 @@ The target host copies the parent's primary workspace directory. The source is
 the parent directory; the destination is
 `~/.chatroom/fleets/<urlHash>/workspaces/<chatroomId>`.
 
-When `git` is available and the source is a work tree, the copy lists the
-working tree with `git ls-files --cached --others --exclude-standard`. It copies
-tracked, modified and untracked files and never copies Git objects. When git is
-unavailable or the source is not a work tree, a recursive copy produces the
-same files and skips `.git` and `node_modules`.
+When `git` is available and the source is a work tree, the copy resolves the
+repository root and lists tracked, modified and untracked files with
+`git ls-files --cached --others --exclude-standard`. A nested workspace keeps
+its repository-relative path inside the copied repository. The copy includes
+the repository metadata and history. It materializes objects borrowed through
+`objects/info/alternates` before it removes that host path. When git is
+unavailable or the source is not a work tree, a recursive copy skips `.git` and
+`node_modules`.
 
 The destination is always replaced, never appended. A missing source fails with
 `workspace-missing`; a failed copy fails with `workspace-copy-failed`. Neither

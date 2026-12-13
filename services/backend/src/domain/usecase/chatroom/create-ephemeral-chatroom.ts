@@ -274,6 +274,8 @@ export async function retryEphemeralChatroom(
     sourceWorkingDir: eligibility.sourceWorkingDir,
     copyCompletedAt: undefined,
     machineId: undefined,
+    // A stale warning must never describe the new attempt.
+    credentialWarning: undefined,
     updatedAt: input.now,
   });
 

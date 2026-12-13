@@ -7,6 +7,7 @@
  */
 
 import type {
+  EphemeralCredentialWarning,
   EphemeralStartError,
   EphemeralStartStepId,
 } from '@workspace/backend/src/domain/entities/ephemeral-start.js';
@@ -67,6 +68,11 @@ export interface StartRequestClient {
     machineId?: string;
     /** The absolute host path the backend registers as the child workspace. */
     workingDir?: string;
+  }): Promise<void>;
+  /** Report the one non-blocking setup warning the create produced. */
+  reportCredentialWarning(input: {
+    chatroomId: Id<'chatroom_rooms'>;
+    warning: EphemeralCredentialWarning;
   }): Promise<void>;
 }
 
@@ -132,6 +138,14 @@ export function createConvexStartRequestClient(
         chatroomId: input.chatroomId,
         ...(input.machineId === undefined ? {} : { machineId: input.machineId }),
         ...(input.workingDir === undefined ? {} : { workingDir: input.workingDir }),
+      });
+    },
+    async reportCredentialWarning(input) {
+      const { client, sessionId } = await withSession();
+      await client.mutation(api.chatrooms.writeEphemeralCredentialWarning, {
+        sessionId,
+        chatroomId: input.chatroomId,
+        warning: input.warning,
       });
     },
   };

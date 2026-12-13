@@ -38,6 +38,38 @@ describe('getEphemeralChildRowModel', () => {
     }
   });
 
+  it('shows credential warnings below starting and ready rows but keeps failures first', () => {
+    const ready = getEphemeralChildRowModel(
+      child({ phase: 'ready', credentialWarning: 'gh-unauthenticated' }),
+      undefined
+    );
+    expect(ready.note).toEqual({
+      kind: 'warning',
+      testId: 'ephemeral-child-credential-warning',
+      text: 'GitHub CLI is not signed in on the host',
+    });
+
+    const starting = getEphemeralChildRowModel(
+      child({ phase: 'starting', credentialWarning: 'git-missing' }),
+      undefined
+    );
+    expect(starting.note?.text).toBe('Git is not installed on the host');
+
+    const failed = getEphemeralChildRowModel(
+      child({
+        phase: 'failed',
+        errorCategory: 'docker-unavailable',
+        credentialWarning: 'gh-unauthenticated',
+      }),
+      undefined
+    );
+    expect(failed.note).toEqual({
+      kind: 'failure',
+      testId: 'ephemeral-child-failure',
+      text: 'Docker unavailable',
+    });
+  });
+
   it('maps failed and delete-failed to red with their note', () => {
     const failed = getEphemeralChildRowModel(
       child({

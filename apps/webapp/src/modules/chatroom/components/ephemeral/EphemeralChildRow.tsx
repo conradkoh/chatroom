@@ -5,6 +5,7 @@ import { useSessionMutation } from 'convex-helpers/react/sessions';
 import { Archive, Mail, MailOpen, MoreVertical, RotateCcw, type LucideIcon } from 'lucide-react';
 import {
   useCallback,
+  useId,
   useRef,
   useState,
   type ReactNode,
@@ -267,11 +268,12 @@ function navigationProps(
   model: EphemeralChildRowModel,
   menuOnRow: boolean,
   onOpen: () => void,
-  openMenu: () => void
+  openMenu: () => void,
+  warningId: string
 ): ComponentProps<'div'> {
   const focusable = model.navigable || menuOnRow;
   if (!focusable) return {};
-  return focusableNavigationProps(name, model, menuOnRow, onOpen, openMenu);
+  return focusableNavigationProps(name, model, menuOnRow, onOpen, openMenu, warningId);
 }
 
 function focusableNavigationProps(
@@ -279,7 +281,8 @@ function focusableNavigationProps(
   model: EphemeralChildRowModel,
   menuOnRow: boolean,
   onOpen: () => void,
-  openMenu: () => void
+  openMenu: () => void,
+  warningId: string
 ) {
   const activate = model.navigable ? onOpen : openMenu;
   return {
@@ -287,6 +290,7 @@ function focusableNavigationProps(
     tabIndex: 0,
     'aria-label': model.navigable ? name : `${name}, ${model.word}`,
     'aria-haspopup': model.navigable ? undefined : ('menu' as const),
+    'aria-describedby': model.note?.kind === 'warning' ? warningId : undefined,
     onClick: activate,
     onKeyDown: navigationKeyDown(menuOnRow, activate, openMenu),
   };
@@ -333,13 +337,22 @@ function RowIdentity({
   );
 }
 
-function RowNote({ model, styles }: { model: EphemeralChildRowModel; styles: RowStyles }) {
+function RowNote({
+  model,
+  styles,
+  warningId,
+}: {
+  model: EphemeralChildRowModel;
+  styles: RowStyles;
+  warningId: string;
+}) {
   const note = model.note;
   if (note === null) return null;
   return (
     <p
       data-testid={note.testId}
       data-cleanup-state={note.kind === 'cleanup' ? note.cleanupState : undefined}
+      id={note.kind === 'warning' ? warningId : undefined}
       className={styles.note}
     >
       {note.text}
@@ -394,7 +407,15 @@ export function EphemeralChildRow({
   const nameRef = useRef<HTMLDivElement>(null);
   const menuOnRow = density === 'nested' && model.hasMenu;
   const name = child.name || EPHEMERAL_CHILD_FALLBACK_NAME;
-  const navigation = navigationProps(name, model, menuOnRow, onOpen, () => setMenuOpen(true));
+  const warningId = useId();
+  const navigation = navigationProps(
+    name,
+    model,
+    menuOnRow,
+    onOpen,
+    () => setMenuOpen(true),
+    warningId
+  );
   const menuActions = childMenuActions(child, model, actions, () => setArchiveOpen(true));
   const handleMenuOpenChange = useCallback((open: boolean) => {
     setMenuOpen(open);
@@ -444,7 +465,7 @@ export function EphemeralChildRow({
           }
         />
       </RowContextMenu>
-      <RowNote model={model} styles={styles} />
+      <RowNote model={model} styles={styles} warningId={warningId} />
       <InlineFeedback
         feedback={actions.feedback}
         onDismiss={actions.clear}

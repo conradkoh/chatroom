@@ -16,6 +16,7 @@ import {
   ephemeralSetupPhaseValidator,
 } from '../../entities/chatroom';
 import {
+  ephemeralCredentialWarningValidator,
   ephemeralStartErrorValidator,
   ephemeralStartStepIdValidator,
 } from '../../entities/ephemeral-start';
@@ -30,6 +31,7 @@ export const ephemeralChildValidator = v.object({
   errorCategory: v.optional(ephemeralStartErrorValidator),
   failedStep: v.optional(ephemeralStartStepIdValidator),
   deleteError: v.optional(v.string()),
+  credentialWarning: v.optional(ephemeralCredentialWarningValidator),
   cleanupState: v.optional(ephemeralCleanupStateValidator),
   archived: v.boolean(),
   hasUnread: v.boolean(),
@@ -67,5 +69,8 @@ export function buildEphemeralChild(input: {
     ...(request?.failedStep === undefined ? {} : { failedStep: request.failedStep }),
     ...(setup?.deleteError === undefined ? {} : { deleteError: setup.deleteError }),
     ...(cleanupState === undefined ? {} : { cleanupState }),
+    ...(setup?.credentialWarning === undefined
+      ? {}
+      : { credentialWarning: setup.credentialWarning }),
   };
 }

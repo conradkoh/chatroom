@@ -9,12 +9,14 @@
 import { describe, expect, test } from 'vitest';
 
 import {
+  EPHEMERAL_CREDENTIAL_WARNINGS,
   EPHEMERAL_START_ERRORS,
   WORKSPACE_CATEGORIES,
   requiresFailedStep,
   EPHEMERAL_START_ERROR_MESSAGES,
   EPHEMERAL_START_STEPS,
   EPHEMERAL_START_TERMINAL_STATUSES,
+  ephemeralCredentialWarningValidator,
   ephemeralStartErrorValidator,
   ephemeralStartStatusValidator,
   ephemeralStartStepIdValidator,
@@ -74,6 +76,23 @@ describe('ephemeral start literal domains', () => {
     for (const category of EPHEMERAL_START_ERRORS) {
       expect(EPHEMERAL_START_ERROR_MESSAGES[category].length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('ephemeral credential warnings', () => {
+  test('the warning validator matches the four codes', () => {
+    expect(validatorMembers(ephemeralCredentialWarningValidator)).toEqual([
+      'git-missing',
+      'gh-missing',
+      'gh-unauthenticated',
+      'gh-check-failed',
+    ]);
+    expect(EPHEMERAL_CREDENTIAL_WARNINGS).toEqual([
+      'git-missing',
+      'gh-missing',
+      'gh-unauthenticated',
+      'gh-check-failed',
+    ]);
   });
 });
 

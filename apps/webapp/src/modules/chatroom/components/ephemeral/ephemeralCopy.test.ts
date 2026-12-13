@@ -10,6 +10,7 @@ import {
   EPHEMERAL_CHILD_FEEDBACK,
   EPHEMERAL_CLEANUP_COPY,
   EPHEMERAL_CLEANUP_RETRY_LABEL,
+  EPHEMERAL_CREDENTIAL_WARNING_LABELS,
   EPHEMERAL_ERROR_LABELS,
   EPHEMERAL_GROUP_LABEL,
   EPHEMERAL_LISTING,
@@ -46,6 +47,15 @@ describe('ephemeralCopy', () => {
     expect(EPHEMERAL_ERROR_LABELS['workspace-copy-failed']).toBe('Workspace copy failed');
     expect(EPHEMERAL_ERROR_LABELS['docker-unavailable']).toBe('Docker unavailable');
     expect(EPHEMERAL_ERROR_LABELS['registration-failed']).toBe('Daemon registration failed');
+  });
+
+  it('labels every host credential warning', () => {
+    expect(EPHEMERAL_CREDENTIAL_WARNING_LABELS).toEqual({
+      'git-missing': 'Git is not installed on the host',
+      'gh-missing': 'GitHub CLI is not installed on the host',
+      'gh-unauthenticated': 'GitHub CLI is not signed in on the host',
+      'gh-check-failed': 'Host GitHub sign-in could not be used',
+    });
   });
 
   it('keeps the six step labels in create-core order', () => {

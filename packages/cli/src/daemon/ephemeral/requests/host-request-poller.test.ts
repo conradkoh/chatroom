@@ -42,6 +42,8 @@ class FakeClient implements StartRequestClient {
   async complete(): Promise<void> {}
 
   async markWorkspaceCopied(): Promise<void> {}
+
+  async reportCredentialWarning(): Promise<void> {}
 }
 
 class FakeDeleteClient implements DeleteRequestClient {

@@ -27,7 +27,11 @@ class RecordingClient implements StartRequestClient {
   readonly reports: Parameters<StartRequestClient['reportStep']>[0][] = [];
   readonly completes: Parameters<StartRequestClient['complete']>[0][] = [];
   readonly copies: Parameters<StartRequestClient['markWorkspaceCopied']>[0][] = [];
+  readonly warningReports: Parameters<StartRequestClient['reportCredentialWarning']>[0][] = [];
+  /** The terminal-write order, so a test can prove the warning lands first. */
+  readonly order: string[] = [];
   reportFailure: Error | null = null;
+  warningFailure: Error | null = null;
 
   async claimNext(): Promise<ClaimedStartRequest | null> {
     return null;
@@ -41,6 +45,7 @@ class RecordingClient implements StartRequestClient {
   }
 
   async complete(input: Parameters<StartRequestClient['complete']>[0]): Promise<void> {
+    this.order.push('complete');
     this.completes.push(input);
   }
 
@@ -48,6 +53,14 @@ class RecordingClient implements StartRequestClient {
     input: Parameters<StartRequestClient['markWorkspaceCopied']>[0]
   ): Promise<void> {
     this.copies.push(input);
+  }
+
+  async reportCredentialWarning(
+    input: Parameters<StartRequestClient['reportCredentialWarning']>[0]
+  ): Promise<void> {
+    if (this.warningFailure !== null) throw this.warningFailure;
+    this.order.push('warning');
+    this.warningReports.push(input);
   }
 }
 
@@ -90,7 +103,11 @@ describe('executeStartRequest', () => {
         isConnected: async () => true,
         machineExists: async () => true,
       },
-      githubTokenReader: async () => ({ token: null, reason: 'gh is not installed' }),
+      githubTokenReader: async () => ({
+        token: null,
+        reason: 'gh is not installed',
+        code: 'gh-missing',
+      }),
     };
   }
 
@@ -262,6 +279,78 @@ describe('executeStartRequest', () => {
 
     expect(client.completes[0]?.status).toBe('failed');
     await expect(stat(target)).rejects.toBeTruthy();
+  });
+
+  it('reports the setup warning before the ready completion', async () => {
+    const source = join(home, 'parent-warned-workspace');
+    await mkdir(source, { recursive: true });
+    await writeFile(join(source, 'file.txt'), 'hello\n');
+    const runtime = new FakeContainerRuntime();
+    const client = new RecordingClient();
+
+    await executeStartRequest({
+      requestId: REQUEST_ID,
+      deps: deps(runtime),
+      client,
+      image: IMAGE,
+      setup: {
+        chatroomId: CHATROOM_ID,
+        parentChatroomId: PARENT_ID,
+        sourceMachineId: 'machine-parent',
+        sourceWorkingDir: source,
+      },
+    });
+
+    expect(client.warningReports).toEqual([{ chatroomId: CHATROOM_ID, warning: 'gh-missing' }]);
+    expect(client.order).toEqual(['warning', 'complete']);
+    expect(client.completes).toEqual([
+      { requestId: REQUEST_ID, status: 'ready', machineId: 'machine-0000' },
+    ]);
+  });
+
+  it('reports no warning when the create has none', async () => {
+    const runtime = new FakeContainerRuntime();
+    const client = new RecordingClient();
+    const withToken = deps(runtime);
+    withToken.githubTokenReader = async () => ({ token: 'ghp_example' });
+
+    await executeStartRequest({ requestId: REQUEST_ID, deps: withToken, client, image: IMAGE });
+
+    expect(client.warningReports).toEqual([]);
+    expect(client.completes).toEqual([
+      { requestId: REQUEST_ID, status: 'ready', machineId: 'machine-0000' },
+    ]);
+  });
+
+  it('keeps the ready completion when the warning write fails', async () => {
+    const source = join(home, 'parent-warning-fails');
+    await mkdir(source, { recursive: true });
+    await writeFile(join(source, 'file.txt'), 'hello\n');
+    const runtime = new FakeContainerRuntime();
+    const client = new RecordingClient();
+    const warnings: string[] = [];
+    client.warningFailure = new Error('backend offline');
+
+    await executeStartRequest({
+      requestId: REQUEST_ID,
+      deps: deps(runtime),
+      client,
+      image: IMAGE,
+      setup: {
+        chatroomId: CHATROOM_ID,
+        parentChatroomId: PARENT_ID,
+        sourceMachineId: 'machine-parent',
+        sourceWorkingDir: source,
+      },
+      warn: (message) => warnings.push(message),
+    });
+
+    expect(client.completes).toEqual([
+      { requestId: REQUEST_ID, status: 'ready', machineId: 'machine-0000' },
+    ]);
+    expect(
+      warnings.some((warning) => warning.includes('Could not report the credential warning'))
+    ).toBe(true);
   });
 
   it('warns on a progress write failure and still completes the create', async () => {
