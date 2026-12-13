@@ -344,12 +344,13 @@ describe('native queued delivery after agent_end', () => {
   });
 
   test.each([
-    { registryState: 'ready', oldHarness: 'claude-sdk' },
-    { registryState: 'syncing', oldHarness: 'claude-sdk' },
-    { registryState: 'ready', oldHarness: 'codex-sdk' },
+    { registryState: 'ready', oldHarness: 'claude-sdk', startNewSession: false },
+    { registryState: 'syncing', oldHarness: 'claude-sdk', startNewSession: false },
+    { registryState: 'ready', oldHarness: 'codex-sdk', startNewSession: false },
+    { registryState: 'ready', oldHarness: 'claude-sdk', startNewSession: true },
   ] as const)(
-    'separate user.start uses the running configuration while the registry lags ($registryState, $oldHarness)',
-    async ({ registryState, oldHarness }) => {
+    'separate user.start uses the running configuration while the registry lags ($registryState, $oldHarness, new session: $startNewSession)',
+    async ({ registryState, oldHarness, startNewSession }) => {
       const chatroomId = 'room_1';
       const role = 'builder';
       const staleConfig = {
@@ -368,7 +369,10 @@ describe('native queued delivery after agent_end', () => {
       const snapshot = createTaskState();
       const task = snapshot.mergeSignal(taskDocToSignal(taskDoc))!;
       expect(task.assignee).toBeUndefined();
-      const taskWithContent = makeFullTaskFromSnapshot(task);
+      const taskWithContent = {
+        ...makeFullTaskFromSnapshot(task),
+        ...(startNewSession ? { startInNewSession: true } : {}),
+      };
       const inbox = new TaskInboxState();
       inbox.replace([task]);
       let backendStatus = task.status;
@@ -538,9 +542,19 @@ describe('native queued delivery after agent_end', () => {
         expect(claims).toHaveBeenCalledTimes(1);
         expect(resumeTurnForSlot).toHaveBeenCalledTimes(1);
         expect(backendStatus).toBe('in_progress');
-        expect(execution.ensureRunning).toHaveBeenCalledExactlyOnceWith(
+        expect(execution.ensureRunning).toHaveBeenNthCalledWith(
+          1,
           expect.objectContaining({ ...runningConfig, reason: 'user.start' })
         );
+        if (startNewSession) {
+          expect(execution.ensureRunning).toHaveBeenCalledTimes(2);
+          expect(execution.ensureRunning).toHaveBeenNthCalledWith(
+            2,
+            expect.objectContaining({ ...runningConfig, reason: 'daemon.respawn' })
+          );
+        } else {
+          expect(execution.ensureRunning).toHaveBeenCalledTimes(1);
+        }
         expect(configurationService.get()).toEqual(staleConfig);
         expect(configurationService.state()).toBe(registryState);
       } finally {

@@ -237,6 +237,39 @@ describe('ensureColdSessionBeforeNativeInject', () => {
     });
   });
 
+  test('task-borne ephemeral harness and model take precedence over the pass configuration', async () => {
+    const startAgent = vi.fn().mockResolvedValue({ success: true, pid: 43 });
+    const deps = createDeps({
+      agentConfigOverride: {
+        agentHarness: 'codex-sdk',
+        model: 'running-model',
+        workingDir: '/workspace/current',
+      },
+      runSerializedForAgent: vi.fn(async (_key, _options, operation) =>
+        operation(
+          {
+            probeStart: async () => ({ ok: true }),
+            startAgent,
+            stopAgent: async () => undefined,
+          },
+          { signal: new AbortController().signal }
+        )
+      ),
+    });
+
+    await ensureColdSessionBeforeNativeInject(makeTask({ startInNewSession: true }), deps);
+
+    expect(startAgent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentHarness: 'cursor-sdk',
+        model: 'composer-1',
+        workingDir: '/workspace/current',
+        reason: DaemonStartReasonCode.RESPAWN,
+      }),
+      expect.anything()
+    );
+  });
+
   test('a post-stop refusal for the task-session reason cannot leave the agent stopped', async () => {
     const probeStart = vi.fn(async () => ({ ok: true as const }));
     const stopAgent = vi.fn().mockResolvedValue({ success: true });
