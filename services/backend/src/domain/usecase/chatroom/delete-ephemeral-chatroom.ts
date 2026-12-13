@@ -12,6 +12,7 @@
 import { requireOwnedEphemeralSetup } from './create-ephemeral-chatroom';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
+import type { EphemeralCleanupKind } from '../../entities/chatroom';
 import { deleteEphemeralMachine } from '../machine/delete-ephemeral-machine';
 
 export type DeleteEphemeralChatroomStatus = 'deleted' | 'pending' | 'delete-failed';
@@ -20,8 +21,8 @@ export interface DeleteEphemeralChatroomResult {
   status: DeleteEphemeralChatroomStatus;
 }
 
-/** Remove the setup, the primary selection, every workspace row and the room. */
-export async function deleteEphemeralChatroomRows(
+/** Remove the setup, the primary selection and every workspace row. */
+async function deleteEphemeralChatroomFacts(
   ctx: MutationCtx,
   chatroomId: Id<'chatroom_rooms'>
 ): Promise<void> {
@@ -44,7 +45,14 @@ export async function deleteEphemeralChatroomRows(
   for (const workspace of workspaces) {
     await ctx.db.delete('chatroom_workspaces', workspace._id);
   }
+}
 
+/** Remove the facts, then the room. Unchanged behaviour for the delete outcome. */
+export async function deleteEphemeralChatroomRows(
+  ctx: MutationCtx,
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<void> {
+  await deleteEphemeralChatroomFacts(ctx, chatroomId);
   await ctx.db.delete('chatroom_rooms', chatroomId);
 }
 
@@ -71,6 +79,45 @@ async function deleteSetupMachine(
   await deleteEphemeralMachine(ctx, { userId: input.userId, machineId: input.machineId });
 }
 
+/** Queue one host cleanup and record what the acknowledgement must do. */
+async function requestEphemeralCleanup(
+  ctx: MutationCtx,
+  input: {
+    setupId: Id<'chatroom_ephemeralSetups'>;
+    kind: EphemeralCleanupKind;
+    hostId: string | undefined;
+    now: number;
+  }
+): Promise<void> {
+  await ctx.db.patch('chatroom_ephemeralSetups', input.setupId, {
+    deleteState: 'requested',
+    cleanupKind: input.kind,
+    deleteRequestedAt: input.now,
+    deleteHostId: input.hostId,
+    deleteLeaseExpiresAt: undefined,
+    deleteAttemptCount: 0,
+    deleteError: undefined,
+    updatedAt: input.now,
+  });
+}
+
+/** Reset a failed cleanup for one explicit retry. Keeps `cleanupKind`. */
+async function requeueEphemeralCleanup(
+  ctx: MutationCtx,
+  setup: { _id: Id<'chatroom_ephemeralSetups'> },
+  now: number
+): Promise<void> {
+  await ctx.db.patch('chatroom_ephemeralSetups', setup._id, {
+    deleteState: 'requested',
+    deleteRequestedAt: now,
+    deleteHostId: undefined,
+    deleteLeaseExpiresAt: undefined,
+    deleteAttemptCount: 0,
+    deleteError: undefined,
+    updatedAt: now,
+  });
+}
+
 /**
  * Delete one ephemeral chatroom, or ask a host to finish the host-side work.
  * A repeat call is idempotent and returns the current state; a call on a failed
@@ -87,15 +134,7 @@ export async function deleteEphemeralChatroom(
     return { status: 'pending' };
   }
   if (setup.deleteState === 'failed') {
-    await ctx.db.patch('chatroom_ephemeralSetups', setup._id, {
-      deleteState: 'requested',
-      deleteRequestedAt: input.now,
-      deleteHostId: undefined,
-      deleteLeaseExpiresAt: undefined,
-      deleteAttemptCount: 0,
-      deleteError: undefined,
-      updatedAt: input.now,
-    });
+    await requeueEphemeralCleanup(ctx, setup, input.now);
     return { status: 'pending' };
   }
 
@@ -109,14 +148,11 @@ export async function deleteEphemeralChatroom(
     setup.startRequestId === undefined
       ? null
       : await ctx.db.get('chatroom_ephemeralStartRequests', setup.startRequestId);
-  await ctx.db.patch('chatroom_ephemeralSetups', setup._id, {
-    deleteState: 'requested',
-    deleteRequestedAt: input.now,
-    deleteHostId: request?.hostId,
-    deleteLeaseExpiresAt: undefined,
-    deleteAttemptCount: 0,
-    deleteError: undefined,
-    updatedAt: input.now,
+  await requestEphemeralCleanup(ctx, {
+    setupId: setup._id,
+    kind: 'delete',
+    hostId: request?.hostId,
+    now: input.now,
   });
   return { status: 'pending' };
 }

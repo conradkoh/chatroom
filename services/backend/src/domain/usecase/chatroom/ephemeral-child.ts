@@ -9,7 +9,12 @@
 import { v } from 'convex/values';
 
 import type { Doc } from '../../../../convex/_generated/dataModel';
-import { deriveEphemeralPhase, ephemeralSetupPhaseValidator } from '../../entities/chatroom';
+import {
+  deriveEphemeralCleanupState,
+  deriveEphemeralPhase,
+  ephemeralCleanupStateValidator,
+  ephemeralSetupPhaseValidator,
+} from '../../entities/chatroom';
 import {
   ephemeralStartErrorValidator,
   ephemeralStartStepIdValidator,
@@ -25,6 +30,7 @@ export const ephemeralChildValidator = v.object({
   errorCategory: v.optional(ephemeralStartErrorValidator),
   failedStep: v.optional(ephemeralStartStepIdValidator),
   deleteError: v.optional(v.string()),
+  cleanupState: v.optional(ephemeralCleanupStateValidator),
   missingParent: v.boolean(),
   createdAt: v.number(),
 });
@@ -38,6 +44,7 @@ export function buildEphemeralChild(input: {
   missingParent: boolean;
 }) {
   const { chatroom, setup, request } = input;
+  const cleanupState = deriveEphemeralCleanupState(setup?.deleteState);
   return {
     chatroomId: chatroom._id,
     type: 'ephemeral' as const,
@@ -54,5 +61,6 @@ export function buildEphemeralChild(input: {
     ...(request?.errorCategory === undefined ? {} : { errorCategory: request.errorCategory }),
     ...(request?.failedStep === undefined ? {} : { failedStep: request.failedStep }),
     ...(setup?.deleteError === undefined ? {} : { deleteError: setup.deleteError }),
+    ...(cleanupState === undefined ? {} : { cleanupState }),
   };
 }

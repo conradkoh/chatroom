@@ -6,6 +6,7 @@ import { taskEnvelopeV1Validator } from './lib/taskEnvelope';
 import { agentHarnessValidator, agentTypeValidator } from '../src/domain/entities/agent';
 import {
   chatroomTypeValidator,
+  ephemeralCleanupKindValidator,
   ephemeralDeleteStateValidator,
 } from '../src/domain/entities/chatroom';
 import { workspaceAgentConfigInboxEventValidator } from '../src/domain/entities/chatroom-workspace-agent-config-inbox';
@@ -467,6 +468,12 @@ export default defineSchema({
     // Host-pulled delete state. `requested` waits for a host; `claimed` is
     // being worked; `failed` waits for an explicit user retry.
     deleteState: v.optional(ephemeralDeleteStateValidator),
+    /**
+     * What the queued host cleanup must do. `delete` removes the room with its
+     * facts; `archive` keeps the completed room and removes only machine facts.
+     * Absent on rows queued before archive existed, so it reads as `delete`.
+     */
+    cleanupKind: v.optional(ephemeralCleanupKindValidator),
     deleteRequestedAt: v.optional(v.number()),
     deleteHostId: v.optional(v.string()),
     deleteLeaseExpiresAt: v.optional(v.number()),
