@@ -9,7 +9,10 @@
  * A setup no host ever claimed deletes immediately: no host work exists.
  */
 
+import { ConvexError } from 'convex/values';
+
 import { requireOwnedEphemeralSetup } from './create-ephemeral-chatroom';
+import { BACKEND_ERROR_CODES } from '../../../../config/errorCodes';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
 import type { EphemeralCleanupKind } from '../../entities/chatroom';
@@ -21,8 +24,12 @@ export interface DeleteEphemeralChatroomResult {
   status: DeleteEphemeralChatroomStatus;
 }
 
+function conflict(message: string): ConvexError<{ code: string; message: string }> {
+  return new ConvexError({ code: BACKEND_ERROR_CODES.CONFLICT, message });
+}
+
 /** Remove the setup, the primary selection and every workspace row. */
-async function deleteEphemeralChatroomFacts(
+export async function deleteEphemeralChatroomFacts(
   ctx: MutationCtx,
   chatroomId: Id<'chatroom_rooms'>
 ): Promise<void> {
@@ -57,7 +64,7 @@ export async function deleteEphemeralChatroomRows(
 }
 
 /** True when a host ever claimed the setup, so host cleanup is required. */
-async function needsHostCleanup(
+export async function needsHostCleanup(
   ctx: MutationCtx,
   setup: {
     machineId?: string | undefined;
@@ -71,7 +78,7 @@ async function needsHostCleanup(
 }
 
 /** The machine row and credential, through the existing deletion path. */
-async function deleteSetupMachine(
+export async function deleteSetupMachine(
   ctx: MutationCtx,
   input: { userId: Id<'users'>; machineId: string | undefined }
 ): Promise<void> {
@@ -80,7 +87,7 @@ async function deleteSetupMachine(
 }
 
 /** Queue one host cleanup and record what the acknowledgement must do. */
-async function requestEphemeralCleanup(
+export async function requestEphemeralCleanup(
   ctx: MutationCtx,
   input: {
     setupId: Id<'chatroom_ephemeralSetups'>;
@@ -102,7 +109,7 @@ async function requestEphemeralCleanup(
 }
 
 /** Reset a failed cleanup for one explicit retry. Keeps `cleanupKind`. */
-async function requeueEphemeralCleanup(
+export async function requeueEphemeralCleanup(
   ctx: MutationCtx,
   setup: { _id: Id<'chatroom_ephemeralSetups'> },
   now: number
@@ -129,6 +136,9 @@ export async function deleteEphemeralChatroom(
   input: { userId: Id<'users'>; chatroomId: Id<'chatroom_rooms'>; now: number }
 ): Promise<DeleteEphemeralChatroomResult> {
   const { setup } = await requireOwnedEphemeralSetup(ctx, input.userId, input.chatroomId);
+  if (setup.cleanupKind === 'archive') {
+    throw conflict('This archived chatroom only retries its machine cleanup');
+  }
 
   if (setup.deleteState === 'requested' || setup.deleteState === 'claimed') {
     return { status: 'pending' };

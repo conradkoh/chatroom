@@ -33,6 +33,7 @@ import type {
   EphemeralStartStepState,
 } from '../../entities/ephemeral-start';
 import { MAX_MACHINE_ID_LENGTH, isValidMachineId } from '../../entities/machine';
+import { revokeMachineCredentialsForUser } from '../machine/machine-credential';
 
 /** How often an idle host refreshes its presence row. */
 const FLEET_HOST_PRESENCE_WRITE_MS = 10_000;
@@ -490,6 +491,37 @@ export async function completeStartRequest(
   });
   await syncSetupMachineId(ctx, row._id, machineId, now);
 
+  return { ok: true };
+}
+
+/**
+ * Cancel one live start. The request becomes terminal and a recorded machine
+ * credential is revoked, so a late report and a late registration cannot
+ * resurrect the machine. The stored steps stay for audit.
+ */
+export async function cancelEphemeralStart(
+  ctx: MutationCtx,
+  input: {
+    userId: Id<'users'>;
+    requestId: Id<'chatroom_ephemeralStartRequests'>;
+    now: number;
+  }
+): Promise<{ ok: true; ignored?: boolean }> {
+  const row = await loadOwnedRow(ctx, input.userId, input.requestId);
+  if (row === null || isTerminalStartStatus(row.status)) return { ok: true, ignored: true };
+  if (row.machineId !== undefined) {
+    // Owner-scoped: a recorded id cannot revoke another user's machine token.
+    await revokeMachineCredentialsForUser(ctx, row.machineId, input.userId, 'machine-deleted');
+  }
+  await ctx.db.patch('chatroom_ephemeralStartRequests', row._id, {
+    status: 'cancelled',
+    currentStep: undefined,
+    leaseExpiresAt: undefined,
+    runDeadline: undefined,
+    completedAt: input.now,
+    expiresAt: input.now + EPHEMERAL_START_RETENTION_MS,
+    updatedAt: input.now,
+  });
   return { ok: true };
 }
 
