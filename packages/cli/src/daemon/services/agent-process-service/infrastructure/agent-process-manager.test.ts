@@ -455,6 +455,35 @@ describe('AgentProcessManager', () => {
   // ── ensureRunning ─────────────────────────────────────────────────────
 
   describe('ensureRunning', () => {
+    test('started subscribers can read the complete running configuration', async () => {
+      const harness = 'claude-sdk';
+      const { service } = createNativeSdkService(harness);
+      deps.agentServices = new Map([[harness, service]]);
+      manager = new AgentProcessManager(deps);
+      const options = createOpts({
+        agentHarness: harness,
+        model: 'started-model',
+        workingDir: '/workspace/started',
+      });
+      const observed = Promise.withResolvers<ReturnType<typeof manager.getSlot>>();
+      const unsubscribe = manager.subscribeAgentStarted(async (event) => {
+        const slot = manager.getSlot(event.chatroomId, event.role);
+        observed.resolve(slot ? { ...slot } : undefined);
+      });
+      try {
+        expect(await manager.ensureRunning(options)).toMatchObject({ success: true, pid: PID });
+        expect(await observed.promise).toMatchObject({
+          state: 'running',
+          pid: PID,
+          harness,
+          model: options.model,
+          workingDir: options.workingDir,
+        });
+      } finally {
+        unsubscribe();
+      }
+    });
+
     test('returns after local spawn even when lifecycle sync never settles', async () => {
       const machineId = `test-spawn-outbox-${Date.now()}-${Math.random()}`;
       const registry = createAgentLifecycleOutboxRegistry(
