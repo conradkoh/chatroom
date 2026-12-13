@@ -22,7 +22,10 @@
  * wrappers that handle auth and delegate to the usecase.
  */
 
-import { fetchTaskSourceAttachments } from './fetch-task-source-attachments';
+import {
+  fetchTaskSourceAttachments,
+  type TaskSourceAttachments,
+} from './fetch-task-source-attachments';
 import { transitionTask } from './transition-task';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
@@ -63,14 +66,7 @@ export interface ReadTaskResult {
         status: string;
       }[]
     | undefined;
-  attachedMessages?:
-    | {
-        _id: string;
-        content: string;
-        senderRole: string;
-        _creationTime: number;
-      }[]
-    | undefined;
+  attachedMessages?: TaskSourceAttachments['attachedMessages'];
 }
 
 // ============================================================================
@@ -134,7 +130,7 @@ async function buildReadTaskResult(
   task: { content: string; sourceMessageId?: Id<'chatroom_messages'> | undefined },
   taskId: Id<'chatroom_tasks'>
 ): Promise<ReadTaskResult> {
-  const attachments = await fetchTaskSourceAttachments(ctx, task);
+  const attachments = await fetchTaskSourceAttachments(ctx, task, { includeMessageSessions: true });
   return {
     taskId,
     content: normalizeMarkdownContent(task.content),

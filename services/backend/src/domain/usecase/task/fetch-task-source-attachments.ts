@@ -9,12 +9,13 @@
 import type { Doc, Id, TableNames } from '../../../../convex/_generated/dataModel';
 import type { QueryCtx } from '../../../../convex/_generated/server';
 import { normalizeMarkdownContent } from '../../entities/markdown-content';
+import type { DeliveryAttachedMessage } from '../../entities/message-attachments';
+import { resolveMessageSessionId } from '../conversation/resolve-session-window';
 
 export type TaskSourceAttachments = {
   attachedTasks?: { _id: string; content: string; status: string }[] | undefined;
   attachedBacklogItems?: { id: string; content: string; status: string }[] | undefined;
-  attachedMessages?:
-    { _id: string; content: string; senderRole: string; _creationTime: number }[] | undefined;
+  attachedMessages?: (DeliveryAttachedMessage & { _creationTime: number })[] | undefined;
   attachedSnippets?:
     { reference: string; fileSource: string; selectedContent: string }[] | undefined;
 };
@@ -22,14 +23,15 @@ export type TaskSourceAttachments = {
 // fallow-ignore-next-line complexity
 export async function fetchTaskSourceAttachments(
   ctx: Pick<QueryCtx, 'db'>,
-  task: { sourceMessageId?: Id<'chatroom_messages'> | undefined }
+  task: { sourceMessageId?: Id<'chatroom_messages'> | undefined },
+  options?: { includeMessageSessions?: boolean | undefined }
 ): Promise<TaskSourceAttachments> {
   const [attachedBacklogItems, attachedSnippets, attachedTasks, attachedMessages] =
     await Promise.all([
       fetchAttachedBacklogItems(ctx, task),
       fetchAttachedSnippets(ctx, task),
       fetchAttachedTasks(ctx, task),
-      fetchAttachedMessages(ctx, task),
+      fetchAttachedMessages(ctx, task, options?.includeMessageSessions),
     ]);
 
   const result: TaskSourceAttachments = {};
@@ -53,13 +55,13 @@ async function fetchAttachedDocs<TableName extends TableNames, TResult>(
   ctx: Pick<QueryCtx, 'db'>,
   table: TableName,
   ids: Id<TableName>[] | undefined,
-  mapDoc: (doc: Doc<TableName>) => TResult
+  mapDoc: (doc: Doc<TableName>) => TResult | Promise<TResult>
 ): Promise<TResult[]> {
   if (!ids?.length) return [];
   const items: TResult[] = [];
   for (const id of ids) {
     const doc = await ctx.db.get(table, id);
-    if (doc) items.push(mapDoc(doc));
+    if (doc) items.push(await mapDoc(doc));
   }
   return items;
 }
@@ -103,18 +105,22 @@ async function fetchAttachedTasks(
 
 async function fetchAttachedMessages(
   ctx: Pick<QueryCtx, 'db'>,
-  task: { sourceMessageId?: Id<'chatroom_messages'> | undefined }
-): Promise<{ _id: string; content: string; senderRole: string; _creationTime: number }[]> {
+  task: { sourceMessageId?: Id<'chatroom_messages'> | undefined },
+  includeMessageSessions?: boolean
+): Promise<NonNullable<TaskSourceAttachments['attachedMessages']>> {
   const sourceMessage = await getSourceMessage(ctx, task);
   return fetchAttachedDocs(
     ctx,
     'chatroom_messages',
     sourceMessage?.attachedMessageIds,
-    (attached) => ({
+    async (attached) => ({
       _id: attached._id,
       content: attached.content,
       senderRole: attached.senderRole,
       _creationTime: attached._creationTime,
+      ...(includeMessageSessions
+        ? { sessionId: await resolveMessageSessionId(ctx, attached) }
+        : {}),
     })
   );
 }

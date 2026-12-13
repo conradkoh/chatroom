@@ -319,3 +319,48 @@ describe('document attachments', () => {
     expect(block.indexOf('type="document"')).toBeGreaterThan(block.indexOf('type="snippet"'));
   });
 });
+
+test('renders the selected complete session command with one XML escaping pass', () => {
+  const xml = renderDeliveryAttachmentsBlock(
+    {
+      attachedMessages: [
+        {
+          _id: 'old',
+          content: 'Earlier & discussion',
+          senderRole: 'prime',
+          sessionId: 'marker<&"',
+        },
+      ],
+    },
+    { chatroomId: 'room&', role: 'refine<', cli: 'bun run src/index.ts' }
+  ).join('\n');
+  expect(xml).toContain('message-id="old" session-id="marker&lt;&amp;&quot;"');
+  expect(xml).toContain(
+    'bun run src/index.ts messages download-complete --chatroom-id="room&amp;" --role="refine&lt;" --session-id="marker&lt;&amp;""'
+  );
+  expect(xml).not.toContain('&amp;amp;');
+  expect(xml).not.toContain('--max-messages');
+});
+
+test.each([
+  { sessionId: null, hint: 'This message predates the first New Session marker.' },
+  { sessionId: undefined, hint: 'Conversation session context is unavailable.' },
+])('omits session commands when context is $sessionId', ({ sessionId, hint }) => {
+  const xml = renderDeliveryAttachmentsBlock(
+    {
+      attachedMessages: [
+        {
+          _id: 'old',
+          content: 'Earlier',
+          senderRole: 'prime',
+          sessionId,
+        },
+      ],
+    },
+    { chatroomId: 'room', role: 'refine', cli: 'chatroom' }
+  ).join('\n');
+  expect(xml).toContain(`<hint>${hint}</hint>`);
+  expect(xml).not.toContain('session-id=');
+  expect(xml).not.toContain('<interactions>');
+  expect(xml).not.toContain('download');
+});

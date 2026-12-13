@@ -1,0 +1,292 @@
+// @vitest-environment node
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { Effect, Layer } from 'effect';
+import { afterEach, expect, test, vi } from 'vitest';
+
+import {
+  downloadCompleteMessagesEffect,
+  downloadMessagesEffect,
+} from '../../../../packages/cli/src/commands/messages/download.js';
+import { MessagesFsServiceLive } from '../../../../packages/cli/src/commands/messages/messages-fs-service.js';
+import { taskReadEffect } from '../../../../packages/cli/src/commands/task/read/index.js';
+import { commandServicesLayerFromDeps } from '../../../../packages/cli/src/infrastructure/services/index.js';
+import { api } from '../../convex/_generated/api';
+import type { Doc, Id } from '../../convex/_generated/dataModel';
+import { t } from '../../test.setup';
+import { createDuoTeamChatroom, createTestSession, joinParticipant } from '../helpers/integration';
+
+afterEach(() => vi.restoreAllMocks());
+
+async function setup(suffix: string) {
+  const { sessionId } = await createTestSession(`attachment-session-${suffix}`);
+  const chatroomId = await createDuoTeamChatroom(sessionId);
+  await joinParticipant(sessionId, chatroomId, 'builder');
+  const layer = commandServicesLayerFromDeps({
+    backend: {
+      query: (endpoint, args) => t.query(endpoint, args),
+      mutation: (endpoint, args) => t.mutation(endpoint, args),
+    },
+    session: {
+      getSessionId: async () => sessionId,
+      getConvexUrl: () => 'http://test:3210',
+      getOtherSessionUrls: async () => [],
+    },
+  });
+  return { sessionId, chatroomId, layer };
+}
+
+type Fixture = Awaited<ReturnType<typeof setup>>;
+async function insertMessage(
+  fixture: Fixture,
+  content: string,
+  extra: Partial<Doc<'chatroom_messages'>> = {}
+) {
+  return t.run((ctx) =>
+    ctx.db.insert('chatroom_messages', {
+      chatroomId: fixture.chatroomId,
+      content,
+      senderRole: 'user',
+      type: 'message',
+      ...extra,
+    })
+  );
+}
+async function insertTask(fixture: Fixture, attachedMessageIds: Id<'chatroom_messages'>[]) {
+  const sourceMessageId = await insertMessage(fixture, 'Resume the attached discussion', {
+    attachedMessageIds,
+  });
+  const taskId = await t.run((ctx) =>
+    ctx.db.insert('chatroom_tasks', {
+      chatroomId: fixture.chatroomId,
+      content: 'Resume the attached discussion',
+      sourceMessageId,
+      status: 'in_progress',
+      assignedTo: 'builder',
+      createdBy: 'user',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      queuePosition: 1,
+    })
+  );
+  return { taskId, sourceMessageId };
+}
+async function readBoth(fixture: Fixture, taskId: Id<'chatroom_tasks'>) {
+  const delivery = await t.query(api.messages.getTaskDeliveryPrompt, {
+    sessionId: fixture.sessionId,
+    chatroomId: fixture.chatroomId,
+    role: 'builder',
+    taskId,
+    convexUrl: 'http://test:3210',
+  });
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  await Effect.runPromise(
+    taskReadEffect(fixture.chatroomId, { role: 'builder', taskId }).pipe(
+      Effect.provide(fixture.layer)
+    )
+  );
+  const readOutput = log.mock.calls.map((call) => call.join(' ')).join('\n');
+  log.mockRestore();
+  return [delivery.fullCliOutput, readOutput];
+}
+
+async function seedLargeSession(fixture: Fixture) {
+  const selected = [await insertMessage(fixture, 'Old session', { startInNewSession: true })];
+  const excluded: Id<'chatroom_messages'>[] = [];
+  for (let offset = 0; offset < 5100; offset += 100) {
+    const batch = await t.run(async (ctx) => {
+      const timeline: Id<'chatroom_messages'>[] = [];
+      const other: Id<'chatroom_messages'>[] = [];
+      for (let index = offset; index < offset + 100; index += 1) {
+        timeline.push(
+          await ctx.db.insert('chatroom_messages', {
+            chatroomId: fixture.chatroomId,
+            senderRole: 'builder',
+            type: 'message',
+            content: `Reply ${index}`,
+          })
+        );
+      }
+      for (const type of ['join', 'progress'] as const) {
+        other.push(
+          await ctx.db.insert('chatroom_messages', {
+            chatroomId: fixture.chatroomId,
+            senderRole: 'builder',
+            type,
+            content: type,
+          })
+        );
+      }
+      return { timeline, other };
+    });
+    selected.push(...batch.timeline);
+    excluded.push(...batch.other);
+  }
+  excluded.push(await insertMessage(fixture, 'Later session', { startInNewSession: true }));
+  excluded.push(await insertMessage(fixture, 'Later reply', { senderRole: 'builder' }));
+  return { selected, excluded };
+}
+
+test('delivers old-session context and downloads every selected timeline row above the bounded cap', async () => {
+  const fixture = await setup('complete');
+  const { selected, excluded } = await seedLargeSession(fixture);
+  const marker = selected[0]!;
+  const attached = selected[5050]!;
+  const { taskId } = await insertTask(fixture, [attached]);
+  const outputs = await readBoth(fixture, taskId);
+  for (const output of outputs) {
+    expect(output).toContain(`message-id="${attached}" session-id="${marker}"`);
+    expect(output).toContain(
+      `chatroom messages download-complete --chatroom-id="${fixture.chatroomId}" --role="builder" --session-id="${marker}"`
+    );
+    expect(output).not.toContain('--max-messages');
+  }
+  const dir = await mkdtemp(join(tmpdir(), 'attachment-session-'));
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    const layer = Layer.mergeAll(fixture.layer, MessagesFsServiceLive);
+    const completeDir = join(dir, 'complete');
+    await Effect.runPromise(
+      downloadCompleteMessagesEffect(fixture.chatroomId, {
+        role: 'builder',
+        sessionId: marker,
+        outputDir: completeDir,
+      }).pipe(Effect.provide(layer))
+    );
+    const manifest = JSON.parse(await readFile(join(completeDir, 'manifest.json'), 'utf8'));
+    expect(manifest).toMatchObject({
+      count: 5101,
+      session: { messageCount: 5101 },
+      complete: true,
+      truncated: false,
+    });
+    const ids = manifest.messages.map((entry: { id: string }) => entry.id);
+    expect(ids).toEqual(selected);
+    expect(new Set(ids).size).toBe(5101);
+    expect(ids).toContain(attached);
+    for (const id of excluded) expect(ids).not.toContain(id);
+    expect(await readdir(completeDir)).toHaveLength(5102);
+    for (let offset = 0; offset < manifest.messages.length; offset += 50) {
+      const contents = await Promise.all(
+        manifest.messages
+          .slice(offset, offset + 50)
+          .map((entry: { file: string }) => readFile(join(completeDir, entry.file), 'utf8'))
+      );
+      for (const content of contents) expect(content).toContain(' | ');
+    }
+    const boundedDir = join(dir, 'bounded');
+    await Effect.runPromise(
+      downloadMessagesEffect(fixture.chatroomId, {
+        role: 'builder',
+        sessionId: marker,
+        maxMessages: '5000',
+        outputDir: boundedDir,
+      }).pipe(Effect.provide(layer))
+    );
+    const bounded = JSON.parse(await readFile(join(boundedDir, 'manifest.json'), 'utf8'));
+    expect(bounded).toMatchObject({
+      count: 5000,
+      session: { messageCount: 5000 },
+      complete: false,
+      truncated: true,
+    });
+    expect(bounded.messages.map((entry: { id: string }) => entry.id)).toEqual(
+      selected.slice(0, 5000)
+    );
+    expect(await readdir(boundedDir)).toHaveLength(5001);
+    expect(log.mock.calls.flat().join('\n')).toContain('the 5000-message limit was reached');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 120000);
+
+test('resolves each attachment independently and preserves listTasks shape and deleted omission', async () => {
+  const fixture = await setup('contexts');
+  const before = await insertMessage(fixture, 'Before markers');
+  const first = await insertMessage(fixture, 'First marker', { startInNewSession: true });
+  const old = await insertMessage(fixture, 'Old reply', { senderRole: 'builder' });
+  await insertMessage(fixture, 'Invalid agent marker', {
+    senderRole: 'builder',
+    startInNewSession: true,
+  });
+  await insertMessage(fixture, 'Invalid type marker', {
+    type: 'progress',
+    startInNewSession: true,
+  });
+  const afterInvalid = await insertMessage(fixture, 'After invalid markers');
+  const second = await insertMessage(fixture, 'Second marker', { startInNewSession: true });
+  const newer = await insertMessage(fixture, 'New reply');
+  const deleted = await insertMessage(fixture, 'Deleted attachment');
+  const { taskId } = await insertTask(fixture, [
+    before,
+    first,
+    old,
+    afterInvalid,
+    newer,
+    deleted,
+    old,
+  ]);
+  await t.run((ctx) => ctx.db.delete('chatroom_messages', deleted));
+  for (let read = 0; read < 2; read += 1) {
+    const outputs = await readBoth(fixture, taskId);
+    for (const output of outputs) {
+      expect(output).toContain('This message predates the first New Session marker.');
+      for (const id of [first, old, afterInvalid])
+        expect(output).toContain(`message-id="${id}" session-id="${first}"`);
+      expect(output).toContain(`message-id="${newer}" session-id="${second}"`);
+      expect(output).not.toContain(`message-id="${deleted}"`);
+      expect(output.split(`message-id="${old}"`).length - 1).toBe(2);
+    }
+  }
+  const tasks = await t.query(api.tasks.listTasks, {
+    sessionId: fixture.sessionId,
+    chatroomId: fixture.chatroomId,
+  });
+  const task = tasks.find((task) => task._id === taskId)!;
+  expect(task.attachedMessages).toHaveLength(6);
+  for (const message of task.attachedMessages!) expect(message).not.toHaveProperty('sessionId');
+});
+
+test('handles no markers and reflects pending marker policy changes on later reads', async () => {
+  const fixture = await setup('toggle');
+  const before = await insertMessage(fixture, 'No marker');
+  const noMarkerTask = await insertTask(fixture, [before]);
+  for (const output of await readBoth(fixture, noMarkerTask.taskId)) {
+    expect(output).toContain('This message predates the first New Session marker.');
+    expect(output).not.toContain('messages download-complete');
+  }
+  const first = await insertMessage(fixture, 'First', { startInNewSession: true });
+  const pending = await insertMessage(fixture, 'Pending marker', { startInNewSession: true });
+  const pendingTaskId = await t.run((ctx) =>
+    ctx.db.insert('chatroom_tasks', {
+      chatroomId: fixture.chatroomId,
+      content: 'Pending',
+      sourceMessageId: pending,
+      status: 'pending',
+      assignedTo: 'builder',
+      createdBy: 'user',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      queuePosition: 2,
+      startInNewSession: true,
+    })
+  );
+  const attached = await insertMessage(fixture, 'After pending');
+  const { taskId } = await insertTask(fixture, [attached]);
+  for (const output of await readBoth(fixture, taskId))
+    expect(output).toContain(`session-id="${pending}"`);
+  await t.mutation(api.tasks.updateTaskStartInNewSession, {
+    sessionId: fixture.sessionId,
+    taskId: pendingTaskId,
+    startInNewSession: false,
+  });
+  for (const output of await readBoth(fixture, taskId))
+    expect(output).toContain(`session-id="${first}"`);
+  const window = await t.query(api.conversation.listSessions, {
+    sessionId: fixture.sessionId,
+    chatroomId: fixture.chatroomId,
+  });
+  expect(window.sessions.map((session) => session.sessionId)).toEqual([first]);
+});

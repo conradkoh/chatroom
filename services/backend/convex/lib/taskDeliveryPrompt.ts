@@ -26,6 +26,7 @@ import { getActiveStandingInstructions } from '../../src/domain/entities/standin
 import { getTeamEntryPoint } from '../../src/domain/entities/team';
 import { getLastSentLaunchRequestForRole } from '../../src/domain/usecase/agent/get-last-sent-launch-request';
 import { getTeamRolesFromChatroom } from '../../src/domain/usecase/chatroom/get-team-roles';
+import { resolveMessageSessionId } from '../../src/domain/usecase/conversation/resolve-session-window';
 import type { TaskStatus } from '../../src/domain/usecase/task/transition-task';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
@@ -51,13 +52,13 @@ interface SourceMessageAttachmentFields {
 async function collectAttachmentEntries<TId extends string, TDoc, TEntry>(
   ids: readonly TId[] | undefined,
   getDoc: (id: TId) => Promise<TDoc | null>,
-  toEntry: (doc: TDoc) => TEntry
+  toEntry: (doc: TDoc) => TEntry | Promise<TEntry>
 ): Promise<Map<string, TEntry>> {
   const entries = new Map<string, TEntry>();
   for (const id of ids ?? []) {
     const doc = await getDoc(id);
     if (doc) {
-      entries.set(id, toEntry(doc));
+      entries.set(id, await toEntry(doc));
     }
   }
   return entries;
@@ -97,10 +98,11 @@ async function resolveSourceAttachmentsForDelivery(
     collectAttachmentEntries(
       message.attachedMessageIds,
       (id) => ctx.db.get('chatroom_messages', id),
-      (m) => ({
+      async (m) => ({
         id: m._id,
         content: m.content,
         senderRole: m.senderRole,
+        sessionId: await resolveMessageSessionId(ctx, m),
       })
     ),
   ]);

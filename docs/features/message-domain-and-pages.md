@@ -202,7 +202,8 @@ row when `includeNewSessionMarkers` is true. It reads no task document.
 `conversation.listSessions` reads the marker chain through
 `by_chatroom_startInNewSession` and re-checks every row with
 `isNewSessionMarker`. `chatroom messages sessions` prints the session window and
-`chatroom messages download` writes one whole session. The marker message file
+`chatroom messages download` writes a bounded session export.
+`chatroom messages download-complete` writes every timeline message in an explicit session. The marker message file
 alone carries the `| new-session` header.
 
 ### Conversation session
@@ -229,9 +230,8 @@ Session invariants:
    no timeline row prints an empty state.
 6. A queued user message is not a marker until it is promoted to a
    `chatroom_messages` row.
-7. `messageCount` is the number of timeline rows a full download of the session
-   writes, capped at `MAX_SESSION_MESSAGES` (5000). The list reports a capped
-   count as `<n>+`.
+7. Backend `messageCount` reports timeline rows capped at `MAX_SESSION_MESSAGES` (5000).
+   The list reports a capped count as `<n>+`. Complete-download manifests report actual exported counts.
 
 Pages and sessions are both derived spans over the same rows. Page identity is
 unchanged, and the webapp keeps using the page API.
@@ -353,3 +353,19 @@ so stored documents still validate and existing data stays readable:
 Reason: Convex rejects a schema that no longer validates existing documents, and
 deleting rows is a destructive operation outside this change. Retiring any of
 them needs a separate, explicitly approved migration.
+
+### Session context for message attachments
+
+Primary delivery and `task read` expose each attached message's marker-derived session identifier.
+They resolve the nearest valid marker at or before that message in its room.
+A marker attachment resolves to itself. A pre-marker message has no session identifier or download command.
+The attachment explains that it predates the first New Session marker.
+Older payloads without session context state that context is unavailable.
+
+The shared XML renderer supplies `messages download-complete` with the selected session, receiving room, and receiving role.
+This separate command exports every timeline message without a total-message ceiling.
+The existing `messages download` retains its 500 default, 5,000 maximum, and truncation disclosure.
+Reported backend session counts remain capped at 5,000. This count cap does not limit complete downloads.
+
+Session context adds no session table, stored message association, migration, or public backend endpoint.
+`listTasks` and timeline subscriptions keep their existing attachment fields and read dependencies.

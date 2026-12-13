@@ -7,6 +7,7 @@
  * Phase 7: Migrated to Effect-TS services with typed error handling.
  */
 
+import type { DeliveryAttachedMessage } from '@workspace/backend/src/domain/entities/message-attachments';
 import { Effect } from 'effect';
 
 import type { TaskReadDeps } from './deps.js';
@@ -108,7 +109,7 @@ function buildTaskPromptFromReadResult(
       ? (result.attachedTasks as { _id: string; content: string; status: string }[])
       : undefined,
     attachedMessages: Array.isArray(result.attachedMessages)
-      ? (result.attachedMessages as { _id: string; content: string; senderRole: string }[])
+      ? (result.attachedMessages as DeliveryAttachedMessage[])
       : undefined,
   });
 }

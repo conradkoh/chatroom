@@ -60,9 +60,9 @@ export async function getSessionMarkerOrThrow(
  * window. `isNewSessionMarker` stays the rule and re-checks every row.
  */
 async function readMarkers(
-  ctx: QueryCtx,
+  ctx: Pick<QueryCtx, 'db'>,
   chatroomId: Id<'chatroom_rooms'>,
-  bound: { op: 'lt' | 'gt'; time: number } | null,
+  bound: { op: 'lt' | 'lte' | 'gt'; time: number } | null,
   order: 'asc' | 'desc',
   take: number
 ): Promise<Doc<'chatroom_messages'>[]> {
@@ -71,6 +71,7 @@ async function readMarkers(
     .withIndex('by_chatroom_startInNewSession', (q) => {
       const prefix = q.eq('chatroomId', chatroomId).eq('startInNewSession', true);
       if (!bound) return prefix;
+      if (bound.op === 'lte') return prefix.lte('_creationTime', bound.time);
       return bound.op === 'lt'
         ? prefix.lt('_creationTime', bound.time)
         : prefix.gt('_creationTime', bound.time);
@@ -84,6 +85,21 @@ async function readMarkers(
     .order(order)
     .take(take);
   return rows.filter(isNewSessionMarker);
+}
+
+/** Resolve temporal context without storing a message-to-session association. */
+export async function resolveMessageSessionId(
+  ctx: Pick<QueryCtx, 'db'>,
+  message: Pick<Doc<'chatroom_messages'>, 'chatroomId' | '_creationTime'>
+): Promise<Id<'chatroom_messages'> | null> {
+  const markers = await readMarkers(
+    ctx,
+    message.chatroomId,
+    { op: 'lte', time: message._creationTime },
+    'desc',
+    1
+  );
+  return markers[0]?._id ?? null;
 }
 
 /** The latest marker in the chatroom, or null when the chatroom has none. */

@@ -58,6 +58,7 @@ export interface ResolvedTaskRecord {
 }
 
 export interface ResolvedMessageRecord {
+  sessionId?: string | null | undefined;
   id: string;
   content: string;
   senderRole: string;
@@ -94,7 +95,16 @@ function resolveMessagesFromIds(
   if (!ids?.length) return undefined;
   const items = ids.flatMap((id) => {
     const msg = messagesById.get(id);
-    return msg ? [{ _id: msg.id, content: msg.content, senderRole: msg.senderRole }] : [];
+    return msg
+      ? [
+          {
+            _id: msg.id,
+            content: msg.content,
+            senderRole: msg.senderRole,
+            ...(msg.sessionId !== undefined ? { sessionId: msg.sessionId } : {}),
+          },
+        ]
+      : [];
   });
   return items.length > 0 ? items : undefined;
 }
