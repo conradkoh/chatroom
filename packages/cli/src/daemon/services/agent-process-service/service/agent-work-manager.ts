@@ -231,6 +231,7 @@ export class AgentWorkManager {
           audit,
           runSerializedForAgent: deps.runSerializedForAgent,
           lifecycleOutbox: deps.lifecycleOutbox,
+          agentConfigOverride: entry.agentConfigOverride,
           onTaskDelivered: entry.onTaskDelivered,
           ...(entry.isCurrent ? { isCurrent: entry.isCurrent } : {}),
         })
@@ -252,12 +253,19 @@ export class AgentWorkManager {
       clearTurnFailureReleasePending: deps.taskService.clearTurnFailureReleasePending,
       forgetStaleTask: deps.taskService.forgetStaleTask,
       loadAssignedTaskForAction: deps.taskService.loadAssignedTaskForAction,
-      deliverNativeTask: (task, harnessSessionId, onTaskDelivered, isCurrent) =>
+      deliverNativeTask: (
+        task,
+        harnessSessionId,
+        onTaskDelivered,
+        isCurrent,
+        agentConfigOverride
+      ) =>
         this.nativeTaskDeliveryQueue.enqueue({
           task,
           harnessSessionId,
           onTaskDelivered,
           isCurrent,
+          agentConfigOverride,
         }),
     };
     this.unsubscribeAgentTurnEnded = deps.agentMgr.subscribeAgentTurnEnded((event) =>

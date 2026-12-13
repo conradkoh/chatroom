@@ -76,9 +76,16 @@ export async function ensureColdSessionBeforeNativeInject(
 
   if (deps.agentMgr.isStopRequested(chatroomId, role)) return null;
   const slot = deps.agentMgr.getSlot(chatroomId, role);
+  const registryConfig =
+    deps.agentConfigOverride ?? deps.configurationService?.get(chatroomId, role, slot?.workingDir);
   const agentConfig =
-    deps.configurationService?.get(chatroomId, role, slot?.workingDir) ??
-    (task.assignee?.type === 'ephemeral' ? task.assignee.ephemeral : undefined);
+    task.assignee?.type === 'ephemeral'
+      ? {
+          ...(registryConfig ?? task.assignee.ephemeral),
+          agentHarness: task.assignee.ephemeral.agentHarness,
+          model: task.assignee.ephemeral.model,
+        }
+      : registryConfig;
   if (!agentConfig?.model) return null;
   const { agentHarness, model, workingDir } = agentConfig;
   const slotState = slot?.state;

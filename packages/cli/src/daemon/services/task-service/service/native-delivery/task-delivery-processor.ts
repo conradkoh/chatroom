@@ -133,7 +133,8 @@ export async function processTasksUpdate(
           (result) => {
             delivered = result;
           },
-          isCurrent
+          isCurrent,
+          options.agentConfigOverride
         );
       } catch (error) {
         if (!isCurrent()) return { kind: 'cancelled' as const };

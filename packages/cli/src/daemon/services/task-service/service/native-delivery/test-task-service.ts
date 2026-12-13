@@ -53,7 +53,7 @@ export function withTestTaskService<T extends ReconcileLike>(
     ...taskService,
     isNativeHarness,
     explainNativeDeliveryBlock,
-    deliverNativeTask: (task, harnessSessionId, onTaskDelivered) =>
+    deliverNativeTask: (task, harnessSessionId, onTaskDelivered, _isCurrent, agentConfigOverride) =>
       Effect.runPromise(
         runNativeInjectionEffect(task, harnessSessionId, {
           ...params.sessionDeps,
@@ -71,6 +71,7 @@ export function withTestTaskService<T extends ReconcileLike>(
           taskGateway,
           audit,
           configurationService: { get: () => undefined } as never,
+          agentConfigOverride,
           lifecycleOutbox: params.lifecycleOutbox,
           onTaskDelivered,
         })

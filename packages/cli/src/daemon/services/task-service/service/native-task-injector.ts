@@ -22,7 +22,10 @@ import {
 import type { AssignedTaskWithContent } from '../../../domain/entities/assigned-task.js';
 import type { AcceptedDeliveryObservation } from '../../../infrastructure/local/harness/services/remote-agent-service.js';
 import type { AgentKey, SerializedAgentOperations } from '../../agent-process-contracts.js';
-import type { AgentConfigRegistry } from '../../chatroom-workspace-configuration-service/index.js';
+import type {
+  AgentConfigEntry,
+  AgentConfigRegistry,
+} from '../../chatroom-workspace-configuration-service/index.js';
 import { buildNativeInjectionPrompt } from '../domain/usecase/native-task-injector-logic.js';
 
 export type NativeInjectorAgentMgr = NativeTaskDeliveryAgentPort;
@@ -43,6 +46,8 @@ export interface NativeInjectorDeps extends NativeDeliverySessionHandles {
   isCurrent?: (() => boolean) | undefined;
   /** Daemon-local source of agent harness/model/workingDir configuration. */
   configurationService: AgentConfigRegistry;
+  /** Runtime configuration selected by the delivery pass that acquired the slot. */
+  agentConfigOverride?: AgentConfigEntry | undefined;
   agentMgr: NativeInjectorAgentMgr;
   /** Narrow coordination capability used by the cold-session flow. */
   runSerializedForAgent: <T>(
