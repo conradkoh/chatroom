@@ -17,7 +17,6 @@ import { cn } from '@/lib/utils';
 export interface TeamSelectorDropdownProps {
   teamName: string;
   teamId: string | undefined;
-  defaultTeamId: string;
   teams: readonly TeamConfigEntry[];
   onTeamChange: (team: TeamConfigEntry) => void | Promise<void>;
   /** The trigger button, so a closed confirmation can return focus to it. */
@@ -30,13 +29,14 @@ export interface TeamSelectorDropdownProps {
 export const TeamSelectorDropdown = memo(function TeamSelectorDropdown({
   teamName,
   teamId,
-  defaultTeamId,
   teams,
   onTeamChange,
   triggerRef,
   disabled = false,
 }: TeamSelectorDropdownProps) {
-  const activeTeamId = teamId || defaultTeamId;
+  // Only the room's assignment marks a team. A default here would mark a team
+  // that does not back the agent list and swallow the click that fixes the room.
+  const activeTeamId = teamId;
   const [open, setOpen] = useState(false);
   const { searchTerm, setSearchTerm, handleOpenChange } = usePickerSearchState(setOpen);
 
