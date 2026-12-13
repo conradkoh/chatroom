@@ -208,6 +208,41 @@ the dialog's own restore.
 The host CLI `chatroom ephemeral machine delete` remains the offline escape
 hatch.
 
+## Archive
+
+Archiving a child retires its machine and keeps the chatroom as history. The
+room is archived at once, so an offline host never blocks the owner.
+
+1. `chatrooms.archive({ chatroomId })` keeps the main-chatroom behavior and
+   branches for an ephemeral child.
+2. The archive use case stops the child's agents and command runs while the
+   machine and workspace rows still exist.
+3. It cancels a live start request. A late step, completion or copy report then
+   changes nothing, and a recorded machine credential is revoked.
+4. It sets `chatroom_rooms.status` to `completed` in the same transaction.
+5. A child whose setup no host ever claimed finishes locally: the machine (when
+   recorded) and the setup facts are removed.
+6. Otherwise the setup row records `cleanupKind: 'archive'` and
+   `deleteState: 'requested'`. The existing fleet claim and sweep then run the
+   host cleanup.
+
+The host removes the container and the copied workspace, in that order. The
+acknowledgement removes the ephemeral machine and the setup, primary selection
+and workspace rows, and keeps the chatroom row with its messages and its read
+state.
+
+Archive takes effect even when the host is offline. While the cleanup waits, the
+child view reports `cleanupState: 'pending'`. A cleanup that no host claims
+within five minutes fails with `host-offline`; three lost claims fail it with
+`host-lost`. A failed cleanup keeps the room archived and reports
+`cleanupState: 'failed'` with the reason. The owner then retries it with
+`chatrooms.retryEphemeralArchiveCleanup({ chatroomId })`, which requeues the
+same cleanup kind.
+
+A repeated archive returns success and repeats no destructive work. A delete on
+an archived child is refused. Archive never cascades: archiving a parent leaves
+every child active.
+
 ## Parent delete
 
 A parent delete never cascades. The children keep their rows and report
