@@ -27,6 +27,7 @@ import { createMachine } from '../application/create-machine.js';
 import type { CreateDeps } from '../deps.js';
 import { WORKSPACE_MOUNT_PATH, workspaceDirForChatroom } from '../paths.js';
 import { shortIdOf } from '../protocol.js';
+import type { CreateView } from '../protocol.js';
 import { categoryFor, defaultFailureFor } from './error-category.js';
 import { transitionsFor } from './progress-mapper.js';
 import type { StepTransition } from './progress-mapper.js';
@@ -179,7 +180,7 @@ export async function executeStartRequest(input: ExecuteStartRequestInput): Prom
         };
   let activeStep: EphemeralStartStepId = 'prepare-image';
 
-  let view;
+  let view: CreateView;
   try {
     view = await createMachine(
       input.deps,
