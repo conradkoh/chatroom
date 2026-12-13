@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { ConvexHttpClient } from 'convex/browser';
@@ -65,6 +65,7 @@ async function seedAllPhases(room: SeededRoom): Promise<void> {
     children: Object.entries(CHILD_NAMES).map(([phase, name]) => ({
       phase: phase as keyof typeof CHILD_NAMES,
       name,
+      ...(phase === 'ready' ? { agentStatus: 'working' as const, hasUnread: true } : {}),
       ...(phase === 'failed'
         ? { errorCategory: 'docker-unavailable' as const, failedStep: 'prepare-image' as const }
         : {}),
@@ -113,6 +114,38 @@ async function closePalette(page: Page): Promise<void> {
 
 function childRow(page: Page, phase: keyof typeof CHILD_NAMES) {
   return page.locator(`[data-testid="ephemeral-child-row"][data-phase="${phase}"]`);
+}
+
+async function expectReadyControls(ready: Locator) {
+  await expect(ready.getByTestId('ephemeral-child-state')).toHaveCount(0);
+  await expect(ready.getByTestId('ephemeral-child-dot')).toHaveClass(/bg-chatroom-status-info/);
+  await expect(ready.getByRole('button', { name: 'Stop agents and command runs' })).toBeVisible();
+  await expect(ready.getByRole('button', { name: 'Restart agents' })).toBeVisible();
+}
+
+async function expectArchivedLast(surface: Locator, chatroomId: string) {
+  const archived = surface.locator(
+    `[data-testid="ephemeral-child-row"][data-chatroom-id="${chatroomId}"]`
+  );
+  await expect(archived).toHaveAttribute('data-archived', 'true', { timeout: 15_000 });
+  await expect(archived.getByTestId('ephemeral-child-state')).toHaveText('Archived');
+  await expect(archived.getByTestId('ephemeral-child-dot')).toHaveClass(
+    /bg-chatroom-text-muted.*opacity-40/
+  );
+  await expect(archived.getByTestId('ephemeral-child-cleanup')).toHaveText(
+    'Removing the ephemeral machine…'
+  );
+  await expect(
+    archived.getByRole('button', {
+      name: /^(Stop agents and command runs|Start agents|Restart agents|Chatroom actions)$/,
+    })
+  ).toHaveCount(0);
+  await expect(surface.getByTestId('ephemeral-child-row').last()).toHaveAttribute(
+    'data-chatroom-id',
+    chatroomId
+  );
+  await expect(surface.getByTestId('ephemeral-child-row')).toHaveCount(6);
+  return archived;
 }
 
 async function expectNoHorizontalScroll(page: Page): Promise<void> {
@@ -177,20 +210,17 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
   test.use({ viewport: { width: 1440, height: 1000 } });
   test.describe.configure({ timeout: 120_000 });
 
-  test('renders the six phases and runs retry, navigate and delete', async ({
+  test('shows live status, controls, menus and archived history', async ({
     authenticatedPage: page,
   }) => {
     const room = await createParent(page);
     await seedAllPhases(room);
     await openParent(page, room.parentChatroomId);
-
     const group = page.getByRole('group', { name: 'Ephemeral chatrooms' });
     await expect(group).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId('ephemeral-child-row')).toHaveCount(6);
-
-    // Newest first: the seeder inserts in phase order, so the display reverses it.
+    await expect(group.getByTestId('ephemeral-child-row')).toHaveCount(6);
     expect(
-      await page
+      await group
         .getByTestId('ephemeral-child-row')
         .evaluateAll((rows) => rows.map((row) => row.getAttribute('data-phase')))
     ).toEqual(['delete-failed', 'deleting', 'failed', 'ready', 'starting', 'preparing']);
@@ -198,83 +228,117 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     for (const [phase, word] of [
       ['preparing', 'Preparing'],
       ['starting', 'Starting'],
-      ['ready', 'Ready'],
       ['failed', 'Failed'],
       ['deleting', 'Deleting'],
       ['delete-failed', 'Delete failed'],
     ] as const) {
-      await expect(childRow(page, phase).getByTestId('ephemeral-child-state')).toHaveText(word);
+      const row = group.locator(`[data-phase="${phase}"]`);
+      await expect(row.getByTestId('ephemeral-child-state')).toHaveText(word);
+    }
+    await expect(
+      group.locator('[data-phase="starting"]').getByTestId('ephemeral-child-dot')
+    ).toHaveClass(/bg-chatroom-status-warning.*animate-chatroom-status-pulse/);
+    await expect(page.getByRole('button', { name: 'Delete ephemeral chatroom' })).toHaveCount(0);
+    const ready = group.locator('[data-phase="ready"]');
+    await expectReadyControls(ready);
+    const readyId = (await ready.getAttribute('data-chatroom-id'))!;
+    const readyName = ready.getByRole('button', { name: CHILD_NAMES.ready });
+    await readyName.focus();
+    await page.keyboard.press('Shift+F10');
+    await expect(page.getByRole('menuitem', { name: 'Mark as Read' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(readyName).toBeFocused();
+
+    const failedName = group
+      .locator('[data-phase="failed"]')
+      .getByRole('button', { name: `${CHILD_NAMES.failed}, Failed` });
+    await expect(failedName).toHaveAttribute('aria-haspopup', 'menu');
+    for (const key of ['Shift+F10', 'ContextMenu', 'Enter', 'Space']) {
+      await failedName.focus();
+      await page.keyboard.press(key);
+      await expect(page.getByRole('menuitem', { name: 'Archive Chat' })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(failedName).toBeFocused();
+    }
+    for (const phase of ['deleting', 'delete-failed']) {
+      const row = group.locator(`[data-phase="${phase}"]`);
+      await expect(row.locator('[role="button"]')).toHaveCount(0);
+      await row.click({ button: 'right' });
+      await expect(page.getByRole('menuitem')).toHaveCount(0);
     }
 
-    // Only the ready row is navigable.
-    for (const phase of ['preparing', 'starting', 'failed', 'deleting', 'delete-failed'] as const) {
-      await expect(childRow(page, phase).locator('[role="button"]')).toHaveCount(0);
-    }
-    await expect(childRow(page, 'ready').locator('[role="button"]')).toHaveCount(1);
-
-    // A failed row names the category and the optional step, then offers both actions.
-    await expect(childRow(page, 'failed').getByTestId('ephemeral-child-failure')).toHaveText(
-      'Docker unavailable · Prepare the image'
-    );
-    await expect(
-      childRow(page, 'failed').getByRole('button', { name: 'Retry setup' })
-    ).toBeVisible();
-    await expect(
-      childRow(page, 'failed').getByRole('button', { name: 'Delete ephemeral chatroom' })
-    ).toBeVisible();
-
-    // A delete-failed row maps the host code and never shows it raw.
-    const deleteFailedLine = childRow(page, 'delete-failed').getByTestId('ephemeral-child-failure');
-    await expect(deleteFailedLine).toHaveText('Host is not connected. Start it, then retry.');
-    await expect(deleteFailedLine).not.toContainText('host-offline');
-
-    // The ready row navigates to the child.
-    const readyChatroomId = await childRow(page, 'ready').getAttribute('data-chatroom-id');
-    expect(readyChatroomId).toBeTruthy();
-    await childRow(page, 'ready').getByRole('button', { name: CHILD_NAMES.ready }).click();
-    await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${readyChatroomId}`));
+    // Enter opens a ready room and its history.
+    await readyName.focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${readyId}`));
     await dismissSetupChecklistIfShown(page);
-
-    // From an ephemeral chatroom the palette offers no ephemeral row.
     await openPalette(page);
     await expect(page.getByRole('option', { name: /New Ephemeral Chatroom/i })).toHaveCount(0);
     await closePalette(page);
-
     await openParent(page, room.parentChatroomId);
 
-    // Retry setup starts one new attempt for the same child.
-    await childRow(page, 'failed').getByRole('button', { name: 'Retry setup' }).click();
-    await expect(childRow(page, 'preparing')).toHaveCount(2, { timeout: 15_000 });
-    await expect(childRow(page, 'failed')).toHaveCount(0);
-    await expect(page.getByTestId('ephemeral-child-row')).toHaveCount(6);
-
-    // Delete always confirms first; Cancel changes nothing.
-    await childRow(page, 'ready')
-      .getByRole('button', { name: 'Delete ephemeral chatroom' })
-      .click();
-    await expect(page.getByText('Delete ephemeral chatroom?')).toBeVisible();
+    await room.client.mutation(api.chatrooms.markAsUnread, {
+      sessionId: room.sessionId,
+      chatroomId: readyId as Id<'chatroom_rooms'>,
+    });
+    await ready.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Mark as Read' }).click();
+    await ready.click({ button: 'right' });
+    await expect(page.getByRole('menuitem', { name: 'Mark as Unread' })).toBeVisible();
+    await page.getByRole('menuitem', { name: 'Archive Chat' }).click();
     await expect(
-      page.getByText(
-        'Its machine and copied workspace are removed from the host. This cannot be undone.'
-      )
+      page.getByText('Its ephemeral machine and copied workspace are removed.')
     ).toBeVisible();
     await page.getByRole('button', { name: 'Cancel' }).click();
-    await expect(page.getByText('Delete ephemeral chatroom?')).toHaveCount(0);
-    await expect(childRow(page, 'ready')).toBeVisible();
+    await expect(ready).not.toHaveAttribute('data-archived', 'true');
+    await ready.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Archive Chat' }).click();
+    await page.getByRole('button', { name: 'Archive', exact: true }).click();
+    const archived = await expectArchivedLast(group, readyId);
+    await archived.click({ button: 'right' });
+    await expect(page.getByRole('menuitem')).toHaveCount(0);
+    await archived.getByRole('button', { name: CHILD_NAMES.ready }).click();
+    await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${readyId}`));
+    await dismissSetupChecklistIfShown(page);
+    await openParent(page, room.parentChatroomId);
 
-    // Confirm moves the row to Deleting and removes its actions.
-    await childRow(page, 'ready')
-      .getByRole('button', { name: 'Delete ephemeral chatroom' })
+    await group
+      .locator('[data-phase="failed"]')
+      .getByRole('button', { name: 'Retry setup', exact: true })
       .click();
-    await page.getByRole('button', { name: 'Delete chatroom' }).click();
-    await expect(childRow(page, 'deleting')).toHaveCount(2, { timeout: 15_000 });
-
-    // A delete-failed row retries through the delete mutation.
-    await childRow(page, 'delete-failed').getByRole('button', { name: 'Retry delete' }).click();
-    await expect(childRow(page, 'delete-failed')).toHaveCount(0, { timeout: 15_000 });
-    await expect(childRow(page, 'deleting')).toHaveCount(3, { timeout: 15_000 });
-
+    await expect(group.locator('[data-phase="preparing"]')).toHaveCount(2, { timeout: 15_000 });
+    await group
+      .locator('[data-phase="delete-failed"]')
+      .getByRole('button', { name: 'Retry delete' })
+      .click();
+    await expect(group.locator('[data-phase="delete-failed"]')).toHaveCount(0, { timeout: 15_000 });
     await expectNoHorizontalScroll(page);
+  });
+
+  test('offers one recovery item for an archived failed cleanup', async ({
+    authenticatedPage: page,
+  }) => {
+    const room = await createParent(page);
+    await room.client.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+      sessionId: room.sessionId,
+      parentChatroomId: room.parentChatroomId,
+      children: [
+        { phase: 'ready', name: 'Archived child', archived: true, cleanupState: 'failed' },
+      ],
+    });
+    await openParent(page, room.parentChatroomId);
+    const group = page.getByRole('group', { name: 'Ephemeral chatrooms' });
+    const archived = group.getByTestId('ephemeral-child-row');
+    await expect(archived.getByTestId('ephemeral-child-state')).toHaveText('Archived');
+    await expect(archived.getByTestId('ephemeral-child-cleanup')).toHaveText(
+      'The machine was not removed. The host is offline.'
+    );
+    await archived.click({ button: 'right' });
+    await expect(page.getByRole('menuitem')).toHaveCount(1);
+    await page.getByRole('menuitem', { name: 'Retry machine cleanup' }).click();
+    await expect(archived.getByTestId('ephemeral-child-cleanup')).toHaveText(
+      'Removing the ephemeral machine…'
+    );
   });
 
   test('hides the mobile listing entry and sheet at 1024px and wider', async ({
@@ -333,7 +397,7 @@ const MOBILE_VIEWPORTS = [
 
 for (const viewport of MOBILE_VIEWPORTS) {
   /**
-   * Each mobile viewport checks the entry, the sheet body and the delete path.
+   * Each mobile viewport checks the entry, the sheet body and the archive path.
    * The row selectors stay scoped through the sheet; see `openSheet`.
    */
   test.describe(
@@ -343,7 +407,7 @@ for (const viewport of MOBILE_VIEWPORTS) {
       test.use({ viewport: { width: viewport.width, height: viewport.height } });
       test.describe.configure({ timeout: 120_000 });
 
-      test('reaches a ready child and removes a child through the confirm', async ({
+      test('reaches a ready child and keeps its archived history', async ({
         authenticatedPage: page,
       }) => {
         const room = await createParent(page);
@@ -359,7 +423,6 @@ for (const viewport of MOBILE_VIEWPORTS) {
         for (const [phase, word] of [
           ['preparing', 'Preparing'],
           ['starting', 'Starting'],
-          ['ready', 'Ready'],
           ['failed', 'Failed'],
           ['deleting', 'Deleting'],
           ['delete-failed', 'Delete failed'],
@@ -371,6 +434,10 @@ for (const viewport of MOBILE_VIEWPORTS) {
         }
 
         const ready = sheet.locator('[data-testid="ephemeral-child-row"][data-phase="ready"]');
+        await expectReadyControls(ready);
+        await expect(sheet.getByRole('button', { name: 'Delete ephemeral chatroom' })).toHaveCount(
+          0
+        );
         const readyChatroomId = await ready.getAttribute('data-chatroom-id');
         expect(readyChatroomId).toBeTruthy();
         await ready.getByRole('button', { name: CHILD_NAMES.ready }).click();
@@ -386,26 +453,26 @@ for (const viewport of MOBILE_VIEWPORTS) {
         await page.keyboard.press('Escape');
 
         const reopened = await openSheet(page, room.parentChatroomId);
-        const deleteTarget = reopened.sheet.locator(
-          '[data-testid="ephemeral-child-row"][data-phase="failed"]'
+        const archiveTarget = reopened.sheet.locator(
+          '[data-testid="ephemeral-child-row"][data-phase="ready"]'
         );
-        const deleteChatroomId = await deleteTarget.getAttribute('data-chatroom-id');
-        expect(deleteChatroomId).toBeTruthy();
-
-        await deleteTarget.getByRole('button', { name: 'Delete ephemeral chatroom' }).click();
-        await expect(page.getByText('Delete ephemeral chatroom?')).toBeVisible();
-        await page.getByRole('button', { name: 'Delete chatroom' }).click();
-        await expect(page.getByText('Delete ephemeral chatroom?')).toHaveCount(0);
-
-        // The confirm dialog returns focus to the sheet's Close button on a confirmed delete.
+        await expectReadyControls(archiveTarget);
+        await archiveTarget.getByRole('button', { name: 'Chatroom actions' }).click();
+        await expect(page.getByRole('menuitem', { name: 'Mark as Unread' })).toBeVisible();
+        await page.getByRole('menuitem', { name: 'Archive Chat' }).click();
+        await expect(page.getByText('Archive this ephemeral chatroom?')).toBeVisible();
+        await expect(
+          page.getByText('Its ephemeral machine and copied workspace are removed.')
+        ).toBeVisible();
+        await page.getByRole('button', { name: 'Archive', exact: true }).click();
+        await expect(page.getByText('Archive this ephemeral chatroom?')).toHaveCount(0);
         await expect(reopened.sheet.getByRole('button', { name: 'Close' })).toBeFocused();
-
-        const deletingRow = reopened.sheet.locator(
-          `[data-testid="ephemeral-child-row"][data-chatroom-id="${deleteChatroomId}"]`
-        );
-        await expect(deletingRow.getByTestId('ephemeral-child-state')).toHaveText('Deleting', {
-          timeout: 15_000,
-        });
+        const archived = await expectArchivedLast(reopened.sheet, readyChatroomId!);
+        await expect(
+          reopened.sheet.getByRole('button', { name: 'Delete ephemeral chatroom' })
+        ).toHaveCount(0);
+        await archived.getByRole('button', { name: CHILD_NAMES.ready }).click();
+        await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${readyChatroomId}`));
         await expectNoHorizontalScroll(page);
       });
 
