@@ -498,6 +498,48 @@ describe('EphemeralChildRow', () => {
     expect(mockMarkAsUnread).toHaveBeenCalledWith({ chatroomId: 'child-1' });
   });
 
+  it('marks an unread child as read through the child mutation', () => {
+    renderRow({ phase: 'ready', hasUnread: true });
+    openContextMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Mark as Read' }));
+    expect(mockMarkAsRead).toHaveBeenCalledWith({ chatroomId: 'child-1' });
+  });
+
+  it('reports a failed cleanup retry inline', async () => {
+    mockRetryCleanup.mockRejectedValueOnce(new Error('unavailable'));
+    renderRow({ archived: true, cleanupState: 'failed' });
+    openContextMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Retry machine cleanup' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('ephemeral-child-feedback')).toHaveTextContent(
+        'Could not retry the machine cleanup. Try again.'
+      )
+    );
+  });
+
+  it('returns focus to the name region when Escape closes its menu', async () => {
+    renderRow({ phase: 'failed', errorCategory: 'docker-unavailable' });
+    const region = screen.getByRole('button', { name: 'Alpha copy, Failed' });
+    region.focus();
+    fireEvent.keyDown(region, { key: 'F10', shiftKey: true });
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Archive Chat' }), { key: 'Escape' });
+    await waitFor(() => expect(region).toHaveFocus());
+    expect(screen.queryByRole('menuitem')).toBeNull();
+  });
+
+  it.each([
+    ['nested', '8', '10'],
+    ['panel', '12', '14'],
+  ] as const)('keeps the target icon sizes at %s density', (density, stopSize, runSize) => {
+    renderRow({ phase: 'ready' }, { status: status(), density });
+    expect(
+      screen.getByRole('button', { name: 'Stop agents and command runs' }).querySelector('svg')
+    ).toHaveAttribute('width', stopSize);
+    expect(
+      screen.getByRole('button', { name: 'Restart agents' }).querySelector('svg')
+    ).toHaveAttribute('width', runSize);
+  });
+
   it('renders the panel menu trigger with aria-label Chatroom actions', () => {
     renderRow({ phase: 'ready' }, { status: status(), density: 'panel' });
 

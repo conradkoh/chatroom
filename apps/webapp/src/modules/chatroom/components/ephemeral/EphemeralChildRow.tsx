@@ -268,7 +268,7 @@ function navigationProps(
   menuOnRow: boolean,
   onOpen: () => void,
   openMenu: () => void
-) {
+): ComponentProps<'div'> {
   const focusable = model.navigable || menuOnRow;
   if (!focusable) return {};
   return focusableNavigationProps(name, model, menuOnRow, onOpen, openMenu);

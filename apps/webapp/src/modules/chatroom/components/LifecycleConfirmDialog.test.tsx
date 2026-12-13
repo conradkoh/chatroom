@@ -1,4 +1,5 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { useRef, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -153,6 +154,46 @@ describe('LifecycleConfirmDialog', () => {
     expect(screen.getByText('Archive this ephemeral chatroom?')).toBeDefined();
     expect(screen.getByText('Archive')).not.toBeDisabled();
     expect(baseProps.onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it('cancels the child dialog with Escape without sending a mutation', async () => {
+    const { LifecycleConfirmDialog } = await import('./LifecycleConfirmDialog');
+    render(<LifecycleConfirmDialog {...baseProps} variant="ephemeral-child" />);
+    fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
+    await waitFor(() =>
+      expect(baseProps.onOpenChange).toHaveBeenCalledWith(
+        false,
+        expect.objectContaining({ reason: 'escape-key' })
+      )
+    );
+    expect(mocks.archive).not.toHaveBeenCalled();
+  });
+
+  it('returns focus to the supplied target after a confirmed child archive', async () => {
+    mocks.archive.mockResolvedValueOnce({ success: true, disabledPromptCount: 0 });
+    const { LifecycleConfirmDialog } = await import('./LifecycleConfirmDialog');
+    function Harness() {
+      const [open, setOpen] = useState(true);
+      const target = useRef<HTMLButtonElement>(null);
+      return (
+        <>
+          <button ref={target}>Return to the parent</button>
+          <LifecycleConfirmDialog
+            {...baseProps}
+            open={open}
+            onOpenChange={setOpen}
+            variant="ephemeral-child"
+            finalFocus={target}
+          />
+        </>
+      );
+    }
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Return to the parent' })).toHaveFocus()
+    );
+    expect(mocks.archive).toHaveBeenCalledTimes(1);
   });
 
   it('disables the child Archive button and reads Archiving... while the mutation runs', async () => {

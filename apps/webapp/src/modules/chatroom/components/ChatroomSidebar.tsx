@@ -22,6 +22,7 @@ import {
   getChatroomActivityIndicatorClasses,
   getChatroomActivityIndicatorLoadingClasses,
 } from '../utils/activityStatusDisplay';
+import type { ReportFeedback } from '../utils/describeAgentOperation';
 import { partitionChatroomListing, RECENCY_SECTIONS } from '../utils/partitionChatroomListing';
 import { getChatroomDisplayName, isChatroomCompleted } from '../viewModels/chatroomViewModel';
 
