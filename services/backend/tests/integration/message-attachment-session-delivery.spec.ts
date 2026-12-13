@@ -249,6 +249,69 @@ test('resolves each attachment independently and preserves listTasks shape and d
   for (const message of task.attachedMessages!) expect(message).not.toHaveProperty('sessionId');
 });
 
+test('rejects foreign task source messages and hides attachments from legacy cross-room links', async () => {
+  const owner = await setup('foreign-source-owner');
+  const reader = await setup('foreign-source-reader');
+  const foreignAttachment = await insertMessage(owner, 'Private attached message', {
+    senderRole: 'builder',
+    startInNewSession: true,
+  });
+  const foreignSource = await insertMessage(owner, 'Private source message', {
+    attachedMessageIds: [foreignAttachment],
+    attachedSnippets: [
+      {
+        reference: 'private.md',
+        fileSource: 'workspace',
+        selectedContent: 'Private snippet content',
+      },
+    ],
+  });
+
+  await expect(
+    t.mutation(api.tasks.createTask, {
+      sessionId: reader.sessionId,
+      chatroomId: reader.chatroomId,
+      content: 'Attempt foreign source link',
+      createdBy: 'user',
+      sourceMessageId: foreignSource,
+    })
+  ).rejects.toThrow('Source message must belong to the task chatroom');
+
+  const legacyTaskId = await t.run((ctx) =>
+    ctx.db.insert('chatroom_tasks', {
+      chatroomId: reader.chatroomId,
+      content: 'Legacy task with foreign source link',
+      sourceMessageId: foreignSource,
+      status: 'pending',
+      assignedTo: 'builder',
+      createdBy: 'user',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      queuePosition: 1,
+    })
+  );
+
+  const listed = await t.query(api.tasks.listTasks, {
+    sessionId: reader.sessionId,
+    chatroomId: reader.chatroomId,
+  });
+  const listedTask = listed.find((task) => task._id === legacyTaskId)!;
+  expect(listedTask).not.toHaveProperty('attachedMessages');
+  expect(listedTask).not.toHaveProperty('attachedSnippets');
+
+  const read = await t.mutation(api.tasks.readTask, {
+    sessionId: reader.sessionId,
+    chatroomId: reader.chatroomId,
+    role: 'builder',
+    taskId: legacyTaskId,
+  });
+  expect(read).not.toHaveProperty('attachedMessages');
+  expect(read).not.toHaveProperty('attachedSnippets');
+  expect(JSON.stringify({ listedTask, read })).not.toContain('Private attached message');
+  expect(JSON.stringify({ listedTask, read })).not.toContain('Private snippet content');
+  expect(JSON.stringify({ listedTask, read })).not.toContain(foreignAttachment);
+});
+
 test('handles no markers and reflects pending marker policy changes on later reads', async () => {
   const fixture = await setup('toggle');
   const before = await insertMessage(fixture, 'No marker');

@@ -127,7 +127,11 @@ export async function readTask(ctx: MutationCtx, args: ReadTaskArgs): Promise<Re
 
 async function buildReadTaskResult(
   ctx: MutationCtx,
-  task: { content: string; sourceMessageId?: Id<'chatroom_messages'> | undefined },
+  task: {
+    chatroomId: Id<'chatroom_rooms'>;
+    content: string;
+    sourceMessageId?: Id<'chatroom_messages'> | undefined;
+  },
   taskId: Id<'chatroom_tasks'>
 ): Promise<ReadTaskResult> {
   const attachments = await fetchTaskSourceAttachments(ctx, task, { includeMessageSessions: true });
