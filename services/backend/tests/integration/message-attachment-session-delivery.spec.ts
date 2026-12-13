@@ -463,6 +463,85 @@ test('rejects foreign task and backlog enqueue attachments and preserves same-ro
   ]);
 });
 
+test('omits legacy foreign task and backlog references from list, read, and delivery', async () => {
+  const owner = await setup('legacy-read-owner');
+  const reader = await setup('legacy-read-reader');
+  const { taskId: foreignTaskId } = await insertTask(owner, []);
+  const { taskId: sameRoomTaskId } = await insertTask(reader, []);
+  await t.run((ctx) => ctx.db.patch(foreignTaskId, { content: 'Private foreign task content' }));
+  const foreignBacklogItemId = await t.mutation(api.backlog.createBacklogItem, {
+    sessionId: owner.sessionId,
+    chatroomId: owner.chatroomId,
+    content: 'Private foreign backlog content',
+    createdBy: 'user',
+  });
+  const sameRoomBacklogItemId = await t.mutation(api.backlog.createBacklogItem, {
+    sessionId: reader.sessionId,
+    chatroomId: reader.chatroomId,
+    content: 'Visible same-room backlog content',
+    createdBy: 'user',
+  });
+  const sourceMessageId = await insertMessage(reader, 'Legacy mixed-room task source', {
+    attachedTaskIds: [sameRoomTaskId, foreignTaskId],
+    attachedBacklogItemIds: [sameRoomBacklogItemId, foreignBacklogItemId],
+  });
+  const taskId = await t.run((ctx) =>
+    ctx.db.insert('chatroom_tasks', {
+      chatroomId: reader.chatroomId,
+      content: 'Read the mixed-room attachments',
+      sourceMessageId,
+      status: 'in_progress',
+      assignedTo: 'builder',
+      createdBy: 'user',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      queuePosition: 1,
+    })
+  );
+
+  const listedTasks = await t.query(api.tasks.listTasks, {
+    sessionId: reader.sessionId,
+    chatroomId: reader.chatroomId,
+  });
+  const listedTask = listedTasks.find((task) => task._id === taskId)!;
+  expect(listedTask.attachedTasks?.map((task) => task._id)).toEqual([sameRoomTaskId]);
+  expect(listedTask.attachedTasks?.[0]?.content).toBe('Resume the attached discussion');
+  expect(listedTask.attachedBacklogItems?.map((item) => item.id)).toEqual([sameRoomBacklogItemId]);
+  expect(JSON.stringify(listedTask)).not.toContain(foreignTaskId);
+  expect(JSON.stringify(listedTask)).not.toContain('Private foreign task content');
+  expect(JSON.stringify(listedTask)).not.toContain(foreignBacklogItemId);
+  expect(JSON.stringify(listedTask)).not.toContain('Private foreign backlog content');
+
+  const read = await t.mutation(api.tasks.readTask, {
+    sessionId: reader.sessionId,
+    chatroomId: reader.chatroomId,
+    role: 'builder',
+    taskId,
+  });
+  expect(read.attachedTasks?.map((task) => task._id)).toEqual([sameRoomTaskId]);
+  expect(read.attachedTasks?.[0]?.content).toBe('Resume the attached discussion');
+  expect(read.attachedBacklogItems?.map((item) => item.id)).toEqual([sameRoomBacklogItemId]);
+  expect(JSON.stringify(read)).not.toContain(foreignTaskId);
+  expect(JSON.stringify(read)).not.toContain('Private foreign task content');
+  expect(JSON.stringify(read)).not.toContain(foreignBacklogItemId);
+  expect(JSON.stringify(read)).not.toContain('Private foreign backlog content');
+
+  const delivery = await t.query(api.messages.getTaskDeliveryPrompt, {
+    sessionId: reader.sessionId,
+    chatroomId: reader.chatroomId,
+    role: 'builder',
+    taskId,
+    convexUrl: 'http://test:3210',
+  });
+  expect(delivery.fullCliOutput).toContain(String(sameRoomTaskId));
+  expect(delivery.fullCliOutput).toContain('Resume the attached discussion');
+  expect(delivery.fullCliOutput).toContain('Visible same-room backlog content');
+  expect(delivery.fullCliOutput).not.toContain(String(foreignTaskId));
+  expect(delivery.fullCliOutput).not.toContain('Private foreign task content');
+  expect(delivery.fullCliOutput).not.toContain(String(foreignBacklogItemId));
+  expect(delivery.fullCliOutput).not.toContain('Private foreign backlog content');
+});
+
 test('filters legacy foreign message references from queue and timeline enrichment', async () => {
   const owner = await setup('legacy-foreign-message-owner');
   const reader = await setup('legacy-foreign-message-reader');

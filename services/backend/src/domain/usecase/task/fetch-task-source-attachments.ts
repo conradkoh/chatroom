@@ -62,13 +62,16 @@ async function fetchAttachedDocs<TableName extends TableNames, TResult>(
   ctx: Pick<QueryCtx, 'db'>,
   table: TableName,
   ids: Id<TableName>[] | undefined,
-  mapDoc: (doc: Doc<TableName>) => TResult | Promise<TResult>
+  mapDoc: (doc: Doc<TableName>) => TResult | null | Promise<TResult | null>
 ): Promise<TResult[]> {
   if (!ids?.length) return [];
   const items: TResult[] = [];
   for (const id of ids) {
     const doc = await ctx.db.get(table, id);
-    if (doc) items.push(await mapDoc(doc));
+    if (doc) {
+      const item = await mapDoc(doc);
+      if (item !== null) items.push(item);
+    }
   }
   return items;
 }
@@ -85,11 +88,14 @@ async function fetchAttachedBacklogItems(
     ctx,
     'chatroom_backlog',
     sourceMessage?.attachedBacklogItemIds,
-    (item) => ({
-      id: item._id,
-      content: normalizeMarkdownContent(item.content),
-      status: item.status,
-    })
+    (item) =>
+      item.chatroomId === task.chatroomId
+        ? {
+            id: item._id,
+            content: normalizeMarkdownContent(item.content),
+            status: item.status,
+          }
+        : null
   );
 }
 
@@ -112,11 +118,15 @@ async function fetchAttachedTasks(
   }
 ): Promise<{ _id: string; content: string; status: string }[]> {
   const sourceMessage = await getSourceMessage(ctx, task);
-  return fetchAttachedDocs(ctx, 'chatroom_tasks', sourceMessage?.attachedTaskIds, (attached) => ({
-    _id: attached._id,
-    content: normalizeMarkdownContent(attached.content),
-    status: attached.status,
-  }));
+  return fetchAttachedDocs(ctx, 'chatroom_tasks', sourceMessage?.attachedTaskIds, (attached) =>
+    attached.chatroomId === task.chatroomId
+      ? {
+          _id: attached._id,
+          content: normalizeMarkdownContent(attached.content),
+          status: attached.status,
+        }
+      : null
+  );
 }
 
 async function fetchAttachedMessages(
@@ -146,5 +156,5 @@ async function fetchAttachedMessages(
           : {}),
       };
     }
-  ).then((messages) => messages.filter((message) => message !== null));
+  );
 }

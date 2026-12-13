@@ -79,7 +79,10 @@ async function resolveSourceAttachmentsForDelivery(
   const [attachedTasksMap, attachedBacklogItemsMap, attachedMessagesMap] = await Promise.all([
     collectAttachmentEntries(
       message.attachedTaskIds,
-      (id) => ctx.db.get('chatroom_tasks', id),
+      async (id) => {
+        const task = await ctx.db.get('chatroom_tasks', id);
+        return task?.chatroomId === message.chatroomId ? task : null;
+      },
       (t) => ({
         id: t._id,
         content: t.content,
@@ -89,7 +92,10 @@ async function resolveSourceAttachmentsForDelivery(
     ),
     collectAttachmentEntries(
       message.attachedBacklogItemIds,
-      (id) => ctx.db.get('chatroom_backlog', id),
+      async (id) => {
+        const item = await ctx.db.get('chatroom_backlog', id);
+        return item?.chatroomId === message.chatroomId ? item : null;
+      },
       (item) => ({
         id: item._id,
         content: item.content,
