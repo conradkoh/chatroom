@@ -403,11 +403,11 @@ describe('host-pulled delete', () => {
     ).resolves.toEqual({ status: 'pending' });
     const retried = await setupFor(child.chatroomId);
     expect(retried?.deleteState).toBe('requested');
-    expect(retried?.deleteHostId).toBeUndefined();
+    expect(retried?.deleteHostId).toBe(seed.hostId);
     expect(retried?.deleteError).toBeUndefined();
 
-    // The retried delete must be claimable and acknowledgeable by the host that
-    // claims it; the claim records the holder even when the request had none.
+    // The original host keeps ownership after retry; another host cannot claim it.
+    await expect(claimDelete(session, 'host-other')).resolves.toBeNull();
     const reclaimed = await claimDelete(session, seed.hostId);
     expect(reclaimed).toMatchObject({ chatroomId: child.chatroomId, attemptCount: 1 });
     expect((await setupFor(child.chatroomId))?.deleteHostId).toBe(seed.hostId);

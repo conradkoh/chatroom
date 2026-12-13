@@ -108,7 +108,7 @@ export async function requestEphemeralCleanup(
   });
 }
 
-/** Reset a failed cleanup for one explicit retry. Keeps `cleanupKind`. */
+/** Reset a failed cleanup for one explicit retry. Keeps its host and cleanup kind. */
 export async function requeueEphemeralCleanup(
   ctx: MutationCtx,
   setup: { _id: Id<'chatroom_ephemeralSetups'> },
@@ -117,7 +117,6 @@ export async function requeueEphemeralCleanup(
   await ctx.db.patch('chatroom_ephemeralSetups', setup._id, {
     deleteState: 'requested',
     deleteRequestedAt: now,
-    deleteHostId: undefined,
     deleteLeaseExpiresAt: undefined,
     deleteAttemptCount: 0,
     deleteError: undefined,

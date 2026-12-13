@@ -590,9 +590,10 @@ describe('archive cleanup recovery', () => {
       deleteState: 'requested',
       deleteAttemptCount: 0,
     });
-    expect((await setupFor(child.chatroomId))?.deleteHostId).toBeUndefined();
+    expect((await setupFor(child.chatroomId))?.deleteHostId).toBe(seed.hostId);
     expect((await setupFor(child.chatroomId))?.deleteError).toBeUndefined();
 
+    await expect(claimDelete(session, 'other-host')).resolves.toBeNull();
     expect(await claimDelete(session, seed.hostId)).toMatchObject({ attemptCount: 1 });
     await acknowledge(session, child.chatroomId, seed.hostId);
 
