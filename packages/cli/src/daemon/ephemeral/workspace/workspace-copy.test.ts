@@ -264,6 +264,70 @@ describe('copyWorkspace git metadata', () => {
     }
   );
 
+  it.skipIf(!HOST_HAS_GIT)('materialises objects borrowed by a shared clone', async () => {
+    seedRepo();
+    const shared = join(root, 'shared');
+    gitIn(root, ['clone', '-q', '--shared', source, shared]);
+    const parentHead = gitIn(source, ['rev-parse', 'HEAD']);
+    const parentStatus = gitIn(source, ['status', '--porcelain']);
+    const alternatePath = await readFile(
+      join(shared, '.git', 'objects', 'info', 'alternates'),
+      'utf8'
+    );
+    expect(existsSync(join(shared, '.git', 'objects', 'info', 'alternates'))).toBe(true);
+
+    const copied = await copyWorkspace({
+      sourceDir: shared,
+      targetDir: target,
+      gitAvailable: true,
+    });
+
+    expect(copied).toMatchObject({ ok: true, gitMetadata: 'copied' });
+    expect(existsSync(join(target, '.git', 'objects', 'info', 'alternates'))).toBe(false);
+    expect(gitIn(target, ['rev-parse', 'HEAD'])).toBe(parentHead);
+    expect(gitIn(target, ['status', '--porcelain'])).toBe('');
+    await writeFile(join(target, 'README.md'), '# child edit\n');
+    expect(gitIn(target, ['status', '--porcelain'])).toContain('README.md');
+
+    expect(gitIn(source, ['rev-parse', 'HEAD'])).toBe(parentHead);
+    expect(gitIn(source, ['status', '--porcelain'])).toBe(parentStatus);
+    expect(await readFile(join(shared, '.git', 'objects', 'info', 'alternates'), 'utf8')).toBe(
+      alternatePath
+    );
+    expect(await readFile(join(source, 'README.md'), 'utf8')).toBe('# source\n');
+  });
+
+  it.skipIf(!HOST_HAS_GIT)(
+    'copies the repository root for a selected nested workspace',
+    async () => {
+      await mkdir(join(source, 'apps', 'webapp'), { recursive: true });
+      await writeFile(join(source, 'apps', 'webapp', 'page.ts'), 'export const page = 1;\n');
+      seedRepo();
+      gitIn(source, ['add', 'apps/webapp/page.ts']);
+      gitIn(source, ['commit', '-qm', 'add nested workspace']);
+      const nestedWorkspace = join(source, 'apps', 'webapp');
+
+      const copied = await copyWorkspace({
+        sourceDir: nestedWorkspace,
+        targetDir: target,
+        gitAvailable: true,
+      });
+
+      expect(copied).toMatchObject({ ok: true, strategy: 'git', gitMetadata: 'copied' });
+      expect(gitIn(join(target, 'apps', 'webapp'), ['log', '-1', '--format=%s'])).toBe(
+        'add nested workspace'
+      );
+      expect(gitIn(join(target, 'apps', 'webapp'), ['status', '--porcelain'])).toBe('');
+      await writeFile(join(target, 'apps', 'webapp', 'page.ts'), 'export const page = 2;\n');
+      expect(gitIn(join(target, 'apps', 'webapp'), ['status', '--porcelain'])).toContain(
+        'apps/webapp/page.ts'
+      );
+      expect(await readFile(join(nestedWorkspace, 'page.ts'), 'utf8')).toBe(
+        'export const page = 1;\n'
+      );
+    }
+  );
+
   it.skipIf(!HOST_HAS_GIT)(
     'materialises a .git symlink and drops an absolute hooks path',
     async () => {

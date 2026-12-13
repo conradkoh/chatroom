@@ -21,7 +21,7 @@
 
 import { execFile } from 'node:child_process';
 import * as fs from 'node:fs/promises';
-import { basename, dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 
 import { workspaceDirForChatroom } from '../paths.js';
 
@@ -392,12 +392,50 @@ async function copyGitMetadata(input: {
     visited: new Set<string>(),
     notices: input.notices,
   });
+  await materializeAlternateObjects({
+    sourceGitDir: gitDir,
+    targetGitDir,
+    targetDir: input.targetDir,
+    run: input.run,
+  });
   await removeEscapingHooksPath({
     targetDir: input.targetDir,
     run: input.run,
     notices: input.notices,
   });
   return 'copied';
+}
+
+/** Copy objects borrowed from another repository into this copy, then drop the link. */
+// fallow-ignore-next-line complexity
+async function materializeAlternateObjects(input: {
+  sourceGitDir: string;
+  targetGitDir: string;
+  targetDir: string;
+  run: WorkspaceCommand;
+}): Promise<void> {
+  const sourceAlternates = join(input.sourceGitDir, 'objects', 'info', 'alternates');
+  const alternateText = await fs.readFile(sourceAlternates, 'utf8').catch(() => null);
+  if (alternateText === null) return;
+
+  const sourceObjects = join(input.sourceGitDir, 'objects');
+  const alternatePaths = alternateText
+    .split(/\r?\n/)
+    .filter((path) => path.length > 0)
+    .map((path) => (isAbsolute(path) ? path : resolve(sourceObjects, path)));
+  if (alternatePaths.length === 0) return;
+
+  const targetAlternates = join(input.targetGitDir, 'objects', 'info', 'alternates');
+  await fs.mkdir(dirname(targetAlternates), { recursive: true });
+  await fs.writeFile(targetAlternates, `${alternatePaths.join('\n')}\n`);
+  try {
+    const packed = await input.run('git', ['-C', input.targetDir, 'repack', '-a', '-d']);
+    if (packed.code !== 0) {
+      throw new Error(packed.stderr.trim() || 'Could not copy borrowed Git objects');
+    }
+  } finally {
+    await fs.rm(targetAlternates, { force: true });
+  }
 }
 
 /**
@@ -447,6 +485,21 @@ export async function copyWorkspace(input: CopyWorkspaceInput): Promise<CopyResu
     return failure('workspace-copy-failed', 'The copy destination overlaps its source');
   }
 
+  let copySource = source;
+  if (input.gitAvailable) {
+    const root = await run('git', ['-C', source, 'rev-parse', '--show-toplevel']).catch(() => null);
+    if (root?.code === 0 && root.stdout.trim().length > 0) {
+      const repositoryRoot = await fs.realpath(resolve(root.stdout.trim())).catch(() => null);
+      const sourceRealPath = await fs.realpath(source).catch(() => null);
+      if (repositoryRoot !== null && sourceRealPath !== null) {
+        if (isPathInside(repositoryRoot, sourceRealPath)) copySource = repositoryRoot;
+      }
+    }
+  }
+  if (directoriesOverlap(copySource, target)) {
+    return failure('workspace-copy-failed', 'The copy destination overlaps its source');
+  }
+
   try {
     await fs.rm(target, { recursive: true, force: true });
     await fs.mkdir(target, { recursive: true, mode: 0o700 });
@@ -455,7 +508,7 @@ export async function copyWorkspace(input: CopyWorkspaceInput): Promise<CopyResu
     let files = 0;
     if (input.gitAvailable) {
       try {
-        const listed = await copyGitTrackedFiles({ sourceDir: source, targetDir: target, run });
+        const listed = await copyGitTrackedFiles({ sourceDir: copySource, targetDir: target, run });
         if (listed !== null) {
           strategy = 'git';
           files = listed;
@@ -467,11 +520,11 @@ export async function copyWorkspace(input: CopyWorkspaceInput): Promise<CopyResu
       }
     }
 
-    if (strategy === 'plain') files = await copyTree(source, target);
+    if (strategy === 'plain') files = await copyTree(copySource, target);
 
     const notices: string[] = [];
     const gitMetadata = await copyGitMetadata({
-      sourceDir: source,
+      sourceDir: copySource,
       targetDir: target,
       gitAvailable: input.gitAvailable,
       run,
