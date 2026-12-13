@@ -411,6 +411,92 @@ describe('archive a ready child', () => {
   });
 });
 
+// ─── Archive a failed child ─────────────────────────────────────────────────
+
+describe('archive a failed child', () => {
+  test('archives a failed setup, keeps its failure and queues the host cleanup', async () => {
+    const session = await owner('archive-failed');
+    const seed = await seedParent(session, 'archive-failed');
+    const child = await createChild(session, seed.parentId, 'key-failed');
+    const requestId = await claimStart(session, seed.hostId, seed.machineId);
+    await t.mutation(api.ephemeralStarts.complete, {
+      sessionId: session.sessionId,
+      requestId,
+      status: 'failed',
+      errorCategory: 'docker-unavailable',
+      failedStep: 'prepare-image',
+    });
+    expect((await childView(session, seed.parentId))[0]).toMatchObject({
+      phase: 'failed',
+      archived: false,
+    });
+
+    await expect(
+      t.mutation(api.chatrooms.archive, {
+        sessionId: session.sessionId,
+        chatroomId: child.chatroomId,
+      })
+    ).resolves.toEqual({ success: true, disabledPromptCount: 0 });
+
+    // The archived room keeps the failure for history; the host is queued.
+    expect(
+      await t.run((ctx) => ctx.db.get('chatroom_ephemeralStartRequests', requestId))
+    ).toMatchObject({ status: 'failed', errorCategory: 'docker-unavailable' });
+    expect((await roomFor(child.chatroomId))?.status).toBe('completed');
+    expect(await setupFor(child.chatroomId)).toMatchObject({
+      cleanupKind: 'archive',
+      deleteState: 'requested',
+      deleteHostId: seed.hostId,
+    });
+
+    expect(await claimDelete(session, seed.hostId)).not.toBeNull();
+    await acknowledge(session, child.chatroomId, seed.hostId);
+
+    expect((await roomFor(child.chatroomId))?.status).toBe('completed');
+    expect(await setupFor(child.chatroomId)).toBeNull();
+    const [failedView] = await childView(session, seed.parentId);
+    expect(failedView?.archived).toBe(true);
+    expect(failedView?.cleanupState).toBeUndefined();
+  });
+});
+
+// ─── Archive guards ─────────────────────────────────────────────────────────
+
+describe('archive guards', () => {
+  test('a delete in progress blocks the archive and leaves the delete queued', async () => {
+    const session = await owner('archive-during-delete');
+    const seed = await seedParent(session, 'archive-during-delete');
+    const child = await readyChild(
+      session,
+      seed,
+      'key-during-delete',
+      'machine-child-during-delete'
+    );
+
+    await expect(
+      t.mutation(api.chatrooms.deleteEphemeralChatroom, {
+        sessionId: session.sessionId,
+        chatroomId: child.chatroomId,
+      })
+    ).resolves.toEqual({ status: 'pending' });
+
+    await expect(
+      t.mutation(api.chatrooms.archive, {
+        sessionId: session.sessionId,
+        chatroomId: child.chatroomId,
+      })
+    ).rejects.toMatchObject({ data: { code: 'CONFLICT' } });
+
+    expect(await setupFor(child.chatroomId)).toMatchObject({
+      cleanupKind: 'delete',
+      deleteState: 'requested',
+    });
+    expect((await roomFor(child.chatroomId))?.status).toBe('active');
+    // The refusal comes before the stop step, so no agent stop is queued.
+    expect(await stopCommands(seed.machineId)).toEqual([]);
+  });
+});
+
 // ─── Cleanup pending, failure and retry ─────────────────────────────────────
 
 describe('archive cleanup recovery', () => {
@@ -649,6 +735,16 @@ describe('archive without host work', () => {
     const [localView] = await childView(session, seed.parentId);
     expect(localView?.archived).toBe(true);
     expect(localView?.cleanupState).toBeUndefined();
+
+    // A repeated archive succeeds after the setup is gone, with no destructive work.
+    await expect(
+      t.mutation(api.chatrooms.archive, {
+        sessionId: session.sessionId,
+        chatroomId: child.chatroomId,
+      })
+    ).resolves.toEqual({ success: true, disabledPromptCount: 0 });
+    expect(await setupFor(child.chatroomId)).toBeNull();
+    expect((await roomFor(child.chatroomId))?.status).toBe('completed');
   });
 });
 
