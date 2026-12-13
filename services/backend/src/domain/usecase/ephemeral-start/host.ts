@@ -369,13 +369,21 @@ export async function reportStartStep(
     machineId?: string;
   }
 ): Promise<{ ok: true; ignored?: boolean }> {
-  const row = await loadLiveClaim(ctx, input);
+  const row = await loadOwnedRow(ctx, input.userId, input.requestId);
   if (row === null) return { ok: true, ignored: true };
-  if (input.machineId !== undefined && !isValidMachineId(input.machineId)) {
-    throw validationError(`machineId must be between 1 and ${MAX_MACHINE_ID_LENGTH} characters`, [
-      'machineId',
-    ]);
+  if (isTerminalStartStatus(row.status)) {
+    if (row.status === 'cancelled' && input.machineId !== undefined) {
+      if (row.claimedBySessionId !== input.sessionId) {
+        throw notAuthorized('Another session holds this start request');
+      }
+      await preserveCancelledArchiveMachine(ctx, row, input.userId, input.machineId);
+    }
+    return { ok: true, ignored: true };
   }
+  if (row.claimedBySessionId !== input.sessionId) {
+    throw notAuthorized('Another session holds this start request');
+  }
+  if (input.machineId !== undefined) assertValidStartMachineId(input.machineId);
 
   assertStepCanMove(row, input.step, input.state);
 
@@ -395,6 +403,47 @@ export async function reportStartStep(
   });
 
   return { ok: true };
+}
+
+/** Reject a machine identifier that cannot cross the host boundary. */
+function assertValidStartMachineId(machineId: string): void {
+  if (isValidMachineId(machineId)) return;
+  throw validationError(`machineId must be between 1 and ${MAX_MACHINE_ID_LENGTH} characters`, [
+    'machineId',
+  ]);
+}
+
+/** Return whether a setup has an active archive cleanup request. */
+function isArchiveCleanupSetup(
+  setup: Doc<'chatroom_ephemeralSetups'> | null
+): setup is Doc<'chatroom_ephemeralSetups'> {
+  return setup !== null && setup.cleanupKind === 'archive' && setup.deleteState !== undefined;
+}
+
+/** Keep a machine reported after archive available to the host cleanup queue. */
+async function preserveCancelledArchiveMachine(
+  ctx: MutationCtx,
+  row: StartRequestRow,
+  userId: Id<'users'>,
+  machineId: string
+): Promise<void> {
+  assertValidStartMachineId(machineId);
+
+  const setup = await ctx.db
+    .query('chatroom_ephemeralSetups')
+    .withIndex('by_startRequestId', (q) => q.eq('startRequestId', row._id))
+    .first();
+  if (!isArchiveCleanupSetup(setup)) return;
+  if (setup.machineId !== undefined && setup.machineId !== machineId) {
+    throw validationError('The cancelled start reported a different machineId', ['machineId']);
+  }
+  await ctx.db.patch('chatroom_ephemeralSetups', setup._id, {
+    machineId,
+    updatedAt: Date.now(),
+  });
+  // Revoke an already-issued credential now. The cleanup acknowledgement also
+  // revokes credentials, which covers a token minted after this report.
+  await revokeMachineCredentialsForUser(ctx, machineId, userId, 'machine-deleted');
 }
 
 /** Mark the failed step, when the category has one, and store the fixed copy. */

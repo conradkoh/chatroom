@@ -666,7 +666,7 @@ describe('archive during setup', () => {
     expect((await childView(session, seed.parentId))[0]).toMatchObject({ archived: true });
   });
 
-  test('a late step, completion or copy report changes nothing', async () => {
+  test('a late machine report stays cancelled and lets its host remove the container', async () => {
     const session = await owner('archive-late');
     const seed = await seedParent(session, 'archive-late');
     const child = await createChild(session, seed.parentId, 'key-late');
@@ -685,6 +685,13 @@ describe('archive during setup', () => {
         machineId: 'machine-child-late',
       })
     ).resolves.toEqual({ ok: true, ignored: true });
+    expect(await setupFor(child.chatroomId)).toMatchObject({
+      cleanupKind: 'archive',
+      deleteState: 'requested',
+      machineId: 'machine-child-late',
+    });
+    await seedChildMachine(session, 'machine-child-late');
+    await seedCredential(session, 'archive-late', 'machine-child-late');
     await expect(
       t.mutation(api.ephemeralStarts.complete, {
         sessionId: session.sessionId,
@@ -708,10 +715,32 @@ describe('archive during setup', () => {
     expect(await setupFor(child.chatroomId)).toMatchObject({
       cleanupKind: 'archive',
       deleteState: 'requested',
+      machineId: 'machine-child-late',
     });
-    expect((await setupFor(child.chatroomId))?.machineId).toBeUndefined();
     expect(await workspaceRows(child.chatroomId)).toEqual([]);
     expect((await roomFor(child.chatroomId))?.status).toBe('completed');
+
+    await expect(claimDelete(session, seed.hostId)).resolves.toMatchObject({
+      chatroomId: child.chatroomId,
+      machineId: 'machine-child-late',
+    });
+    await acknowledge(session, child.chatroomId, seed.hostId);
+    expect(await setupFor(child.chatroomId)).toBeNull();
+    expect(
+      await t.run((ctx) =>
+        ctx.db
+          .query('chatroom_machines')
+          .withIndex('by_machineId', (q) => q.eq('machineId', 'machine-child-late'))
+          .first()
+      )
+    ).toBeNull();
+    const credentials = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_machineCredentials')
+        .withIndex('by_machineId', (q) => q.eq('machineId', 'machine-child-late'))
+        .collect()
+    );
+    expect(credentials.filter((row) => row.revokedAt === undefined)).toEqual([]);
   });
 });
 
