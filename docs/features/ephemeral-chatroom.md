@@ -87,6 +87,25 @@ the same child. A child that is not `failed` returns its current request id and
 creates nothing. A retry clears the copy facts, so the phase returns to
 `preparing`.
 
+## Team inheritance
+
+A new child starts with its parent's active team. The create call writes the
+child's team assignment in the same transaction as the chatroom row, so a failed
+create writes no team. For a custom or imported parent, the child copies the
+parent's deprecated `teamRoles` and `teamEntryPoint` fields. A preset parent
+resolves its own roles, so a preset child keeps those fields absent.
+
+A parent with no active team yields the default preset, `trio-v2`. A parent row
+that is absent yields the same default. One additive migration,
+`migrations:backfillEphemeralChatroomTeams`, gives an existing child the same
+team. An assigned child is skipped, so a rerun changes nothing.
+
+The copy is a one-time snapshot. A later team switch in the parent does not
+change the child. The user can switch the child's team directly.
+
+The team picker marks only the team assigned to the room. An unassigned room
+shows `Select team` and marks no option, so one click selects a team.
+
 ## The workspace copy
 
 The target host copies the parent's primary workspace directory. The source is

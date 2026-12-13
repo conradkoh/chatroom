@@ -304,7 +304,6 @@ export const AgentPanel = memo(function AgentPanel({
               <TeamSelectorDropdown
                 teamName={teamName ?? 'Select team'}
                 teamId={teamId}
-                defaultTeamId={defaultTeamId}
                 teams={teams}
                 onTeamChange={onTeamChange}
                 triggerRef={teamTriggerRef}

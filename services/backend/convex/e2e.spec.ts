@@ -313,6 +313,13 @@ test('seedEphemeralChatroomSurfaces seeds all six child phases', async () => {
   });
   expect(result.childChatroomIds).toHaveLength(phases.length);
 
+  const firstChildId = result.childChatroomIds[0]!;
+  const structure = await t.query(api.chatrooms.getTeamStructureForChatroom, {
+    sessionId,
+    chatroomId: firstChildId,
+  });
+  expect(structure).toMatchObject({ teamId: 'duo', teamStructureId: 'duo@1' });
+
   const children = await t.query(api.chatrooms.listEphemeralChildren, {
     sessionId,
     parentChatroomId,
