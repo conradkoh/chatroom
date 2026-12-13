@@ -2,7 +2,7 @@
 
 An ephemeral chatroom is a disposable child of a main chatroom. It has its own
 ephemeral machine and a copy of the parent workspace, and it uses the parent's
-backlog. The user deletes it when the work is done.
+backlog. Archive retires its machine and keeps the chatroom history.
 
 This page records the backend contract, the host behaviour, and the webapp
 surfaces. The "New Ephemeral Chatroom" palette row creates the child. At 1024px
@@ -36,7 +36,7 @@ the two kinds apart without a second query.
 `chatrooms.listEphemeralChildren({ parentChatroomId })` returns one parent's
 children newest first. Each child carries its name, the derived phase, the
 machine id, the failure category and step when there is one, the delete reason
-when there is one, and `missingParent`.
+when there is one, `missingParent`, `archived`, `hasUnread`, and optional `cleanupState`.
 
 The phase is derived at read time and never stored:
 
@@ -50,8 +50,59 @@ The phase is derived at read time and never stored:
 | `deleteState` is `requested` or `claimed`    | `deleting`      |
 | `deleteState` is `failed`                    | `delete-failed` |
 
-Setup churn lives in `chatroom_ephemeralSetups`, so the app-wide listing is
-invalidated only when a chatroom row is created or deleted.
+Setup churn stays in `chatroom_ephemeralSetups`. Creating, archiving, or deleting
+a chatroom changes the room row.
+
+## Child row status and controls
+
+Both the sidebar and mobile sheet use one child list and one row model.
+Active children keep query order. Archived children follow in query order.
+
+A ready child uses the normal chatroom activity dot:
+
+| Activity      | Dot   |
+| ------------- | ----- |
+| Working       | Blue  |
+| Waiting       | Green |
+| Transitioning | Amber |
+| Stuck         | Red   |
+| Idle          | Muted |
+
+An unresolved or failed status read shows the muted loading dot without agent controls.
+A ready child shows no Ready word.
+Preparing, Starting, and Deleting use an amber pulsing dot.
+Failed and Delete failed use a red dot.
+Archived takes priority over every phase and uses a muted dot without a pulse.
+
+A ready child has the normal Stop, Start, and Restart controls.
+Stop appears when the room can stop. Start appears when its agents are stopped or absent.
+Restart appears when its agents run. Start keeps the normal favourites check.
+Action failures appear below the acting row. No other phase has agent controls.
+Failed keeps Retry setup. Delete failed keeps Retry delete for an earlier delete request.
+No child row has a trash control.
+
+Right-click a child to open its menu in the sidebar.
+Focus its name and press Shift+F10 or the context-menu key for the same menu.
+Enter and Space open a ready or archived room.
+On a non-navigable row with a menu, Enter and Space open that menu.
+The mobile sheet has a visible Chatroom actions control with 44-pixel targets.
+
+Preparing, Starting, Ready, and Failed offer Mark as Read or Mark as Unread, plus Archive Chat.
+Deleting and Delete failed have no menu.
+An archived child has no normal menu items or agent controls.
+A failed archive cleanup offers only Retry machine cleanup.
+
+Archive asks for confirmation before it stops agents and command runs.
+The dialog states that in-flight work, the machine, and the copied workspace are removed.
+The user approved removing the copied workspace, including uncommitted files.
+Cancel leaves the room active.
+A failed archive leaves the dialog open with an inline error and permits another attempt.
+
+An archived child stays under its parent and remains openable in both surfaces.
+It keeps its messages and history. It does not enter the main chatroom Completed section.
+Pending cleanup shows “Removing the ephemeral machine…”.
+Failed cleanup shows a mapped host failure and offers Retry machine cleanup.
+Successful cleanup clears the note and recovery item.
 
 ## Eligibility
 
