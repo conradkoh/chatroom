@@ -55,6 +55,7 @@ describe('ephemeral start literal domains', () => {
       'ready',
       'failed',
       'timed_out',
+      'cancelled',
     ]);
   });
 
@@ -87,14 +88,20 @@ describe('ephemeral start pure helpers', () => {
     expect(stepIndex('register-daemon')).toBe(5);
   });
 
-  test('terminal statuses are ready, failed and timed out', () => {
-    expect(EPHEMERAL_START_TERMINAL_STATUSES).toEqual(['ready', 'failed', 'timed_out']);
+  test('terminal statuses are ready, failed, timed out and cancelled', () => {
+    expect(EPHEMERAL_START_TERMINAL_STATUSES).toEqual([
+      'ready',
+      'failed',
+      'timed_out',
+      'cancelled',
+    ]);
     expect(isTerminalStartStatus('queued')).toBe(false);
     expect(isTerminalStartStatus('claimed')).toBe(false);
     expect(isTerminalStartStatus('running')).toBe(false);
     expect(isTerminalStartStatus('ready')).toBe(true);
     expect(isTerminalStartStatus('failed')).toBe(true);
     expect(isTerminalStartStatus('timed_out')).toBe(true);
+    expect(isTerminalStartStatus('cancelled')).toBe(true);
   });
 
   test('time causes are only no-host, host-lost and setup-timeout', () => {

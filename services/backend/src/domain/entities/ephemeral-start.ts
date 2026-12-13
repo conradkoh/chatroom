@@ -73,7 +73,7 @@ export type EphemeralStartStep = Infer<typeof ephemeralStartStepValidator>;
 
 // ─── Statuses ───────────────────────────────────────────────────────────────
 
-/** Request statuses. `ready`, `failed` and `timed_out` are terminal. */
+/** Request statuses. `ready`, `failed`, `timed_out` and `cancelled` are terminal. */
 const ephemeralStartStatusSchema = z.enum([
   'queued',
   'claimed',
@@ -81,6 +81,7 @@ const ephemeralStartStatusSchema = z.enum([
   'ready',
   'failed',
   'timed_out',
+  'cancelled',
 ]);
 
 /** TS type of a request status. */
@@ -101,6 +102,7 @@ export const EPHEMERAL_START_TERMINAL_STATUSES = [
   'ready',
   'failed',
   'timed_out',
+  'cancelled',
 ] as const satisfies readonly EphemeralStartStatus[];
 
 /** True when a request status is terminal. */
