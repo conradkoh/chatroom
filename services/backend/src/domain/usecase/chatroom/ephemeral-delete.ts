@@ -6,8 +6,8 @@
  * table and no backend-to-host push is added.
  *
  * Order is the invariant: the host removes the container and the temp folder
- * first; only the acknowledgement deletes the chatroom, setup and workspace
- * rows.
+ * first. An acknowledgement removes setup and workspace facts. Archive cleanup
+ * keeps the completed room, its messages and its read state.
  */
 
 import { ConvexError } from 'convex/values';

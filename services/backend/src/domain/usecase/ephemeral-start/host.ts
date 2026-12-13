@@ -338,7 +338,7 @@ export async function renewStartLease(
 
 /**
  * Record one step transition from the claim holder. Late calls on a terminal
- * request return `ignored` and change nothing.
+ * request return `ignored`. A cancelled archive may retain a machine id for cleanup.
  */
 // fallow-ignore-next-line complexity
 export async function reportStartStep(
@@ -470,7 +470,7 @@ function failedPatch(
 
 /**
  * Write the terminal outcome for one claimed request. `ready` requires every
- * step succeeded and a machine id. A repeated terminal call is ignored.
+ * step succeeded and a machine id. A cancelled archive keeps a late machine id for cleanup.
  */
 // fallow-ignore-next-line complexity
 export async function completeStartRequest(
