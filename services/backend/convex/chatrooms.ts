@@ -367,7 +367,21 @@ export const listEphemeralChildren = query({
           setup?.startRequestId === undefined
             ? null
             : await ctx.db.get('chatroom_ephemeralStartRequests', setup.startRequestId);
-        return buildEphemeralChild({ chatroom: child, setup, request, missingParent });
+        // One narrow point read per child: the materialized unread flag is the
+        // only source that also reflects Mark as Unread.
+        const unread = await ctx.db
+          .query('chatroom_unreadStatus')
+          .withIndex('by_userId_chatroomId', (q) =>
+            q.eq('userId', auth.userId).eq('chatroomId', child._id)
+          )
+          .first();
+        return buildEphemeralChild({
+          chatroom: child,
+          setup,
+          request,
+          missingParent,
+          hasUnread: unread?.hasUnread ?? false,
+        });
       })
     );
   },

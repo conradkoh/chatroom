@@ -38,6 +38,8 @@ function child(id: string, name: string, createdAt: number): EphemeralChild {
     type: 'ephemeral',
     phase: 'ready',
     missingParent: false,
+    archived: false,
+    hasUnread: false,
     createdAt,
   };
 }

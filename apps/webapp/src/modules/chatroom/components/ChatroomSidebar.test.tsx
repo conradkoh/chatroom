@@ -320,6 +320,8 @@ describe('ChatroomSidebar', () => {
         type: 'ephemeral',
         phase: 'preparing',
         missingParent: false,
+        archived: false,
+        hasUnread: false,
         createdAt: 2,
         name: 'Child of one',
       },

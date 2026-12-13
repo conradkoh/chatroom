@@ -59,6 +59,8 @@ function child(id: string, phase: EphemeralChild['phase'], name = `${phase} copy
     type: 'ephemeral',
     phase,
     missingParent: false,
+    archived: false,
+    hasUnread: false,
     createdAt: 1,
     ...(phase === 'failed'
       ? { errorCategory: 'docker-unavailable' as const, failedStep: 'prepare-image' as const }

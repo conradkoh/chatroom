@@ -31,6 +31,8 @@ export const ephemeralChildValidator = v.object({
   failedStep: v.optional(ephemeralStartStepIdValidator),
   deleteError: v.optional(v.string()),
   cleanupState: v.optional(ephemeralCleanupStateValidator),
+  archived: v.boolean(),
+  hasUnread: v.boolean(),
   missingParent: v.boolean(),
   createdAt: v.number(),
 });
@@ -42,6 +44,7 @@ export function buildEphemeralChild(input: {
   setup: Doc<'chatroom_ephemeralSetups'> | null;
   request: Doc<'chatroom_ephemeralStartRequests'> | null;
   missingParent: boolean;
+  hasUnread: boolean;
 }) {
   const { chatroom, setup, request } = input;
   const cleanupState = deriveEphemeralCleanupState(setup?.deleteState);
@@ -55,6 +58,8 @@ export function buildEphemeralChild(input: {
       deleteState: setup?.deleteState,
     }),
     missingParent: input.missingParent,
+    archived: chatroom.status === 'completed',
+    hasUnread: input.hasUnread,
     createdAt: chatroom._creationTime,
     ...(chatroom.name === undefined ? {} : { name: chatroom.name }),
     ...(setup?.machineId === undefined ? {} : { machineId: setup.machineId }),

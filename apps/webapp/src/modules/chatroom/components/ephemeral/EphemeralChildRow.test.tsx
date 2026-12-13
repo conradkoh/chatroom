@@ -31,6 +31,8 @@ function child(overrides: Partial<EphemeralChild> = {}): EphemeralChild {
     type: 'ephemeral',
     phase: 'preparing',
     missingParent: false,
+    archived: false,
+    hasUnread: false,
     createdAt: 1,
     ...overrides,
   };
