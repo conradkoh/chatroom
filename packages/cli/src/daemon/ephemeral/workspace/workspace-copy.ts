@@ -243,7 +243,9 @@ async function copyGitMetadata(input: {
 /**
  * Name the host GitHub CLI as the copy's HTTPS credential helper. Git asks `gh`
  * for a credential when a remote requires one, so no token value enters an
- * agent environment. Returns false when the setting could not be written.
+ * agent environment. `--replace-all` drops a helper that the parent `.git`
+ * config already holds, because a bare set fails when that key has more than
+ * one value. Returns false when the setting could not be written.
  */
 export async function writeGitHubCredentialHelper(input: {
   targetDir: string;
@@ -255,6 +257,7 @@ export async function writeGitHubCredentialHelper(input: {
     input.targetDir,
     'config',
     '--local',
+    '--replace-all',
     'credential.helper',
     '!gh auth git-credential',
   ]);

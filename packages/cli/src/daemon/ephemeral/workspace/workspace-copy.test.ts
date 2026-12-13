@@ -296,6 +296,28 @@ describe('copyWorkspace git metadata', () => {
       writeGitHubCredentialHelper({ targetDir: target, run: async () => result(1) })
     ).resolves.toBe(false);
   });
+
+  it.skipIf(!HOST_HAS_GIT)(
+    'replaces a helper that the parent repository already holds',
+    async () => {
+      seedRepo();
+      // Two local values make a bare `git config` set fail, so the write must
+      // replace every inherited helper instead of adding another one.
+      gitIn(source, ['config', '--local', '--add', 'credential.helper', 'store']);
+      gitIn(source, ['config', '--local', '--add', 'credential.helper', 'osxkeychain']);
+      const copied = await copyWorkspace({
+        sourceDir: source,
+        targetDir: target,
+        gitAvailable: true,
+      });
+      expect(copied).toMatchObject({ ok: true, gitMetadata: 'copied' });
+
+      await expect(writeGitHubCredentialHelper({ targetDir: target })).resolves.toBe(true);
+      expect(gitIn(target, ['config', '--local', '--get-all', 'credential.helper'])).toBe(
+        '!gh auth git-credential'
+      );
+    }
+  );
 });
 
 describe('detectGitAvailable', () => {
