@@ -7,22 +7,30 @@
  * recursive copy of the working tree is the fallback and produces the same
  * files, including uncommitted and untracked ones.
  *
- * The plain path never copies `.git` or `node_modules`. The git path lists the
- * working tree with `ls-files --cached --others --exclude-standard`, so it also
- * never copies Git objects.
+ * Both strategies copy the working tree only. After either one, the source
+ * repository's `.git` directory is copied once, so the child has the parent's
+ * remotes, refs and index. Guards keep the child away from the parent
+ * repository: a `.git` file or symlink, an escaping `core.worktree` value and a
+ * host without `git` all leave the copy without Git metadata.
+ *
+ * Neither path copies `node_modules`, ignored files or build output.
  */
 
 import { execFile } from 'node:child_process';
 import * as fs from 'node:fs/promises';
-import { dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 
 import { workspaceDirForChatroom } from '../paths.js';
 
 /** The two workspace-owned failure categories. */
 export type WorkspaceCopyCause = 'workspace-missing' | 'workspace-copy-failed';
 
+/** What happened to the source repository's `.git` directory. */
+export type GitMetadataOutcome =
+  'copied' | 'absent' | 'skipped-no-git' | 'skipped-pointer' | 'skipped-worktree';
+
 export type CopyResult =
-  | { ok: true; strategy: 'git' | 'plain'; files: number }
+  | { ok: true; strategy: 'git' | 'plain'; files: number; gitMetadata: GitMetadataOutcome }
   | { ok: false; cause: WorkspaceCopyCause; detail: string };
 
 export interface RunCommandResult {
@@ -47,6 +55,20 @@ export interface CopyWorkspaceInput {
 
 /** Directories the plain copy never descends into. */
 const SKIPPED_DIRECTORIES = new Set(['.git', 'node_modules']);
+
+/**
+ * Entries inside `.git` that describe a parent process or another object store.
+ * `alternates` lives at `objects/info/alternates` and points at another
+ * repository's objects; `worktrees` holds linked-worktree admin data with
+ * absolute paths.
+ */
+const SKIPPED_GIT_ENTRIES = new Set([
+  'index.lock',
+  'gc.pid',
+  'shallow.lock',
+  'alternates',
+  'worktrees',
+]);
 
 /** The exit code of one finished command. */
 function commandCode(error: unknown): number {
@@ -139,9 +161,83 @@ function directoriesOverlap(source: string, target: string): boolean {
   );
 }
 
+/**
+ * Copy the working tree through `git ls-files`, so tracked, modified and
+ * untracked files travel without the dependencies or ignored files. Returns the
+ * number of listed paths, or null when git cannot list this source.
+ */
+// fallow-ignore-next-line complexity
+async function copyGitTrackedFiles(input: {
+  sourceDir: string;
+  targetDir: string;
+  run: WorkspaceCommand;
+}): Promise<number | null> {
+  const inside = await input.run('git', [
+    '-C',
+    input.sourceDir,
+    'rev-parse',
+    '--is-inside-work-tree',
+  ]);
+  if (inside.code !== 0 || inside.stdout.trim() !== 'true') return null;
+  const listed = await input.run('git', [
+    '-C',
+    input.sourceDir,
+    'ls-files',
+    '-z',
+    '--cached',
+    '--others',
+    '--exclude-standard',
+  ]);
+  if (listed.code !== 0) return null;
+  const paths = listed.stdout.split('\0').filter((path) => path.length > 0);
+  for (const relativePath of paths) {
+    await copyEntry(input.sourceDir, input.targetDir, relativePath);
+  }
+  return paths.length;
+}
+
 /** One failure result. */
 function failure(cause: WorkspaceCopyCause, detail: string): CopyResult {
   return { ok: false, cause, detail };
+}
+
+/**
+ * Copy the source repository's metadata into the copy, or explain why not.
+ *
+ * Each guard protects the isolation promise. A `.git` file or symlink names a
+ * git directory outside this work tree, so the child would operate on the
+ * parent. A `core.worktree` value moves the work tree outside `.git`, so the
+ * child could write into the parent. A host without `git` cannot answer the
+ * probe and cannot run git work, so the metadata stays behind.
+ */
+// fallow-ignore-next-line complexity
+async function copyGitMetadata(input: {
+  sourceDir: string;
+  targetDir: string;
+  gitAvailable: boolean;
+  run: WorkspaceCommand;
+}): Promise<GitMetadataOutcome> {
+  const gitDir = join(input.sourceDir, '.git');
+  const stat = await fs.lstat(gitDir).catch(() => null);
+  if (stat === null) return 'absent';
+  if (!stat.isDirectory()) return 'skipped-pointer';
+  if (!input.gitAvailable) return 'skipped-no-git';
+
+  const worktree = await input.run('git', [
+    '-C',
+    input.sourceDir,
+    'config',
+    '--local',
+    '--get',
+    'core.worktree',
+  ]);
+  if (worktree.code === 0 && worktree.stdout.trim().length > 0) return 'skipped-worktree';
+
+  await fs.cp(gitDir, join(input.targetDir, '.git'), {
+    recursive: true,
+    filter: (from) => !SKIPPED_GIT_ENTRIES.has(basename(from)),
+  });
+  return 'copied';
 }
 
 /**
@@ -171,36 +267,31 @@ export async function copyWorkspace(input: CopyWorkspaceInput): Promise<CopyResu
     await fs.rm(target, { recursive: true, force: true });
     await fs.mkdir(target, { recursive: true, mode: 0o700 });
 
+    let strategy: 'git' | 'plain' = 'plain';
+    let files = 0;
     if (input.gitAvailable) {
-      const inside = await run('git', ['-C', source, 'rev-parse', '--is-inside-work-tree']);
-      if (inside.code === 0 && inside.stdout.trim() === 'true') {
-        const listed = await run('git', [
-          '-C',
-          source,
-          'ls-files',
-          '-z',
-          '--cached',
-          '--others',
-          '--exclude-standard',
-        ]);
-        if (listed.code === 0) {
-          try {
-            const files = listed.stdout.split('\0').filter((path) => path.length > 0);
-            for (const relativePath of files) {
-              await copyEntry(source, target, relativePath);
-            }
-            return { ok: true, strategy: 'git', files: files.length };
-          } catch {
-            // Fall through to the plain copy from a clean directory.
-            await fs.rm(target, { recursive: true, force: true });
-            await fs.mkdir(target, { recursive: true, mode: 0o700 });
-          }
+      try {
+        const listed = await copyGitTrackedFiles({ sourceDir: source, targetDir: target, run });
+        if (listed !== null) {
+          strategy = 'git';
+          files = listed;
         }
+      } catch {
+        // Fall through to the plain copy from a clean directory.
+        await fs.rm(target, { recursive: true, force: true });
+        await fs.mkdir(target, { recursive: true, mode: 0o700 });
       }
     }
 
-    const files = await copyTree(source, target);
-    return { ok: true, strategy: 'plain', files };
+    if (strategy === 'plain') files = await copyTree(source, target);
+
+    const gitMetadata = await copyGitMetadata({
+      sourceDir: source,
+      targetDir: target,
+      gitAvailable: input.gitAvailable,
+      run,
+    });
+    return { ok: true, strategy, files, gitMetadata };
   } catch (error) {
     return failure('workspace-copy-failed', (error as Error).message);
   }

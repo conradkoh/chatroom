@@ -1,11 +1,14 @@
 /**
  * Workspace copy — the isolation boundary.
  *
- * The git path copies modified and untracked files without Git objects; the
- * plain path produces the same tree and skips `.git` and `node_modules`. The
- * destination is always replaced, never appended.
+ * Both paths copy modified and untracked files and skip `node_modules`. After
+ * the files, the source `.git` is copied once so the child has a repository
+ * with the parent's remotes. The destination is always replaced, never
+ * appended.
  */
 
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,6 +19,17 @@ import { workspaceDirForChatroom } from '../paths.js';
 import type { RunCommandResult, WorkspaceCommand } from './workspace-copy.js';
 import { copyWorkspace, detectGitAvailable, removeWorkspaceDir } from './workspace-copy.js';
 
+const HOST_HAS_GIT = await detectGitAvailable();
+
+/** Run one real git command on the host and return its trimmed stdout. */
+function gitIn(cwd: string, args: string[]): string {
+  return execFileSync(
+    'git',
+    ['-c', 'user.email=copy@example.com', '-c', 'user.name=Copy', ...args],
+    { cwd, encoding: 'utf8' }
+  ).trim();
+}
+
 function result(code: number, stdout = '', stderr = ''): RunCommandResult {
   return { code, stdout, stderr };
 }
@@ -25,6 +39,8 @@ function gitRunner(paths: string[]): WorkspaceCommand {
   return async (_command, args) => {
     if (args.includes('--is-inside-work-tree')) return result(0, 'true\n');
     if (args.includes('ls-files')) return result(0, `${paths.join('\0')}\0`);
+    // No repository sets `core.worktree`, so the guard reads an unset key.
+    if (args.includes('config')) return result(1);
     return result(1, '', 'unexpected git call');
   };
 }
@@ -58,9 +74,14 @@ describe('copyWorkspace', () => {
       targetDir: target,
       gitAvailable: false,
     });
-    expect(copied).toMatchObject({ ok: true, strategy: 'plain' });
+    expect(copied).toMatchObject({
+      ok: true,
+      strategy: 'plain',
+      files: 2,
+      // Without git the metadata cannot be probed, so the copy has no repository.
+      gitMetadata: 'skipped-no-git',
+    });
     if (!copied.ok) return;
-    expect(copied.files).toBe(2);
     expect(await readFile(join(target, 'src', 'index.ts'), 'utf8')).toBe(
       'export const value = 1;\n'
     );
@@ -69,7 +90,7 @@ describe('copyWorkspace', () => {
     await expect(readFile(join(target, 'node_modules', 'dep.js'), 'utf8')).rejects.toBeTruthy();
   });
 
-  it('copies uncommitted and untracked files on the git path without git objects', async () => {
+  it('copies uncommitted and untracked files on the git path', async () => {
     await writeFile(join(source, 'untracked.txt'), 'new file\n');
     await writeFile(join(source, 'src', 'index.ts'), 'export const value = 2;\n');
 
@@ -79,7 +100,12 @@ describe('copyWorkspace', () => {
       gitAvailable: true,
       run: gitRunner(['README.md', 'src/index.ts', 'untracked.txt', 'deleted.ts']),
     });
-    expect(copied).toMatchObject({ ok: true, strategy: 'git', files: 4 });
+    expect(copied).toMatchObject({
+      ok: true,
+      strategy: 'git',
+      files: 4,
+      gitMetadata: 'absent',
+    });
     expect(await readFile(join(target, 'src', 'index.ts'), 'utf8')).toBe(
       'export const value = 2;\n'
     );
@@ -139,6 +165,111 @@ describe('copyWorkspace', () => {
     });
     expect(copied.ok).toBe(true);
     await expect(readFile(join(target, 'stale.txt'), 'utf8')).rejects.toBeTruthy();
+  });
+});
+
+describe('copyWorkspace git metadata', () => {
+  const ORIGIN = 'https://github.com/example/parent.git';
+  let root: string;
+  let source: string;
+  let target: string;
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'workspace-copy-git-'));
+    source = join(root, 'source');
+    target = join(root, 'target');
+    await mkdir(join(source, 'src'), { recursive: true });
+    await writeFile(join(source, 'src', 'index.ts'), 'export const value = 1;\n');
+    await writeFile(join(source, 'README.md'), '# source\n');
+  });
+
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  /** A real repository with one remote, one commit and a work tree. */
+  function seedRepo(): void {
+    gitIn(source, ['init', '-q']);
+    gitIn(source, ['remote', 'add', 'origin', ORIGIN]);
+    gitIn(source, ['add', 'README.md', 'src/index.ts']);
+    gitIn(source, ['commit', '-qm', 'base']);
+  }
+
+  it.skipIf(!HOST_HAS_GIT)(
+    'keeps the parent repository, its remotes and the working tree state',
+    async () => {
+      seedRepo();
+      await writeFile(join(source, 'README.md'), '# source\nedited\n');
+      await writeFile(join(source, 'untracked.txt'), 'new file\n');
+      await writeFile(join(source, '.gitignore'), 'ignored/\nnode_modules/\n');
+      await mkdir(join(source, 'ignored'), { recursive: true });
+      await writeFile(join(source, 'ignored', 'local.env'), 'SECRET=1\n');
+      await mkdir(join(source, 'node_modules'), { recursive: true });
+      await writeFile(join(source, 'node_modules', 'dep.js'), 'module.exports = 1;\n');
+      // Stale process state never travels with the repository.
+      await writeFile(join(source, '.git', 'index.lock'), '');
+
+      const copied = await copyWorkspace({
+        sourceDir: source,
+        targetDir: target,
+        gitAvailable: true,
+      });
+
+      expect(copied).toMatchObject({ ok: true, strategy: 'git', gitMetadata: 'copied' });
+      expect(gitIn(target, ['rev-parse', '--is-inside-work-tree'])).toBe('true');
+      expect(gitIn(target, ['remote', '-v'])).toContain(ORIGIN);
+      const status = gitIn(target, ['status', '--porcelain']);
+      expect(status).toContain('README.md');
+      expect(status).toContain('untracked.txt');
+      expect(existsSync(join(target, '.git', 'index.lock'))).toBe(false);
+      expect(existsSync(join(target, '.git', 'config'))).toBe(true);
+      // Ignored files and dependencies stay out of the copy.
+      expect(existsSync(join(target, 'ignored', 'local.env'))).toBe(false);
+      expect(existsSync(join(target, 'node_modules', 'dep.js'))).toBe(false);
+
+      // Editing the copy never changes the parent.
+      await writeFile(join(target, 'README.md'), '# child\n');
+      expect(await readFile(join(source, 'README.md'), 'utf8')).toBe('# source\nedited\n');
+    }
+  );
+
+  it.skipIf(!HOST_HAS_GIT)('skips a .git pointer file and an escaping core.worktree', async () => {
+    await writeFile(join(source, '.git'), 'gitdir: /elsewhere/repo/.git\n');
+    const pointer = await copyWorkspace({
+      sourceDir: source,
+      targetDir: target,
+      gitAvailable: true,
+    });
+    expect(pointer).toMatchObject({ ok: true, gitMetadata: 'skipped-pointer' });
+    expect(existsSync(join(target, '.git'))).toBe(false);
+
+    await rm(join(target), { recursive: true, force: true });
+    await rm(join(source, '.git'), { force: true });
+    gitIn(source, ['init', '-q']);
+    gitIn(source, ['config', '--local', 'core.worktree', join(root, 'elsewhere')]);
+
+    const worktree = await copyWorkspace({
+      sourceDir: source,
+      targetDir: target,
+      gitAvailable: true,
+    });
+    expect(worktree).toMatchObject({ ok: true, gitMetadata: 'skipped-worktree' });
+    expect(existsSync(join(target, '.git'))).toBe(false);
+  });
+
+  it('leaves the repository behind when the host has no git', async () => {
+    await mkdir(join(source, '.git'), { recursive: true });
+    await writeFile(join(source, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+
+    const copied = await copyWorkspace({
+      sourceDir: source,
+      targetDir: target,
+      gitAvailable: false,
+    });
+
+    expect(copied).toMatchObject({ ok: true, gitMetadata: 'skipped-no-git' });
+    expect(existsSync(join(target, '.git'))).toBe(false);
+    expect(existsSync(join(target, 'README.md'))).toBe(true);
   });
 });
 
