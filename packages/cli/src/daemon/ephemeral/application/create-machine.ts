@@ -355,6 +355,13 @@ export async function createMachine(
   await reportProgress(overrides.onProgress, deps.warn, 'image-ready');
 
   const warnings: string[] = [];
+  // A skipped repository is not a setup warning code, so it stays a host
+  // diagnostic: the child works, but no repository travelled with it.
+  if (gitMetadata === 'skipped-pointer' || gitMetadata === 'skipped-worktree') {
+    warnings.push(
+      'The copied workspace has no repository: the parent uses a .git file or an external work tree.'
+    );
+  }
   const githubToken = await readGitHubToken(deps);
   if (githubToken.token === null) {
     warnings.push(`No GitHub token was passed to the ephemeral machine: ${githubToken.reason}.`);

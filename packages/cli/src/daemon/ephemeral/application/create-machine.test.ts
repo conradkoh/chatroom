@@ -823,6 +823,70 @@ describe('createMachine', () => {
     expect(helperWrites).toBe(0);
   });
 
+  it('reports git-missing ahead of a failed token read and writes no helper', async () => {
+    const source = join(home, 'parent-both-missing');
+    await mkdir(join(source, '.git'), { recursive: true });
+    await writeFile(join(source, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+    await writeFile(join(source, 'app.ts'), 'export const value = 1;\n');
+    const runtime = new FakeContainerRuntime();
+    const warnings: string[] = [];
+    let helperWrites = 0;
+
+    const view = await createMachine(
+      deps(runtime, {
+        homeDir: home,
+        githubTokenReader: async () => ({
+          token: null,
+          reason: 'gh is not authenticated',
+          code: 'gh-unauthenticated',
+        }),
+        warn: (message) => warnings.push(message),
+      }),
+      { image: IMAGE, type: 'docker' },
+      {
+        fromDir: { sourceDir: source, targetDir: join(home, 'workspace-both-missing') },
+        gitAvailable: false,
+        workspaceRun: async () => {
+          helperWrites += 1;
+          return { code: 0, stdout: '', stderr: '' };
+        },
+      }
+    );
+
+    // One field holds one code, so the skipped repository wins.
+    expect(view.credentialWarning).toBe('git-missing');
+    expect(helperWrites).toBe(0);
+    // The token fact still reaches the host log.
+    expect(warnings).toEqual([
+      'No GitHub token was passed to the ephemeral machine: gh is not authenticated.',
+    ]);
+  });
+
+  it('writes one diagnostic when the parent repository cannot travel', async () => {
+    const source = join(home, 'parent-pointer');
+    await mkdir(source, { recursive: true });
+    await writeFile(join(source, '.git'), 'gitdir: /elsewhere/repo/.git\n');
+    await writeFile(join(source, 'app.ts'), 'export const value = 1;\n');
+    const runtime = new FakeContainerRuntime();
+    const warnings: string[] = [];
+
+    const view = await createMachine(
+      deps(runtime, { homeDir: home, warn: (message) => warnings.push(message) }),
+      { image: IMAGE, type: 'docker' },
+      {
+        fromDir: { sourceDir: source, targetDir: join(home, 'workspace-pointer') },
+        gitAvailable: true,
+      }
+    );
+
+    expect(view.state).toBe('running');
+    // No setup code exists for this case, so only the host log names it.
+    expect(view.credentialWarning).toBeUndefined();
+    expect(warnings).toEqual([
+      'The copied workspace has no repository: the parent uses a .git file or an external work tree.',
+    ]);
+  });
+
   it('reports no warning for a plain copy with a host token', async () => {
     const source = join(home, 'plain-parent');
     await mkdir(source, { recursive: true });

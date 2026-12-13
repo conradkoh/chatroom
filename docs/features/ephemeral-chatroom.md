@@ -152,7 +152,8 @@ child. Three guards keep the child away from the parent repository:
 
 - A `.git` file or symlink names a git directory outside the work tree. The copy
   is skipped. A linked-worktree or submodule parent produces a child with no
-  repository.
+  repository. The host writes one diagnostic line for the skipped repository,
+  because no warning code names this case.
 - A `core.worktree` value moves the work tree outside `.git`. The copy is
   skipped.
 - A host without `git` cannot answer the probe. The copy is skipped and the host
