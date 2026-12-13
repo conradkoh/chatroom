@@ -21,12 +21,35 @@ import {
 
 type ChatroomId = Id<'chatroom_rooms'>;
 
+/** `compact` is the sidebar row (20px). `comfortable` is the mobile sheet row (44px). */
+export type AgentControlSize = 'compact' | 'comfortable';
+
+/**
+ * Control box and icon sizes only. Colours, labels and behaviour stay in the
+ * button components, so both densities share one behaviour.
+ */
+const CONTROL = {
+  compact: {
+    button: 'w-5 h-5 flex items-center justify-center flex-shrink-0 rounded transition-colors',
+    stopIcon: 8,
+    runIcon: 10,
+    busyIcon: 10,
+  },
+  comfortable: {
+    button: 'w-11 h-11 flex items-center justify-center flex-shrink-0 rounded transition-colors',
+    stopIcon: 12,
+    runIcon: 14,
+    busyIcon: 14,
+  },
+} as const;
+
 interface ChatroomSidebarAgentActionsProps {
   chatroomId: string;
   canStop: boolean;
   showStart: boolean;
   isRunning: boolean;
   report: ReportFeedback;
+  size?: AgentControlSize;
 }
 
 interface AgentActionButtonsProps {
@@ -41,6 +64,7 @@ interface AgentActionButtonsProps {
   onStart: (event: React.MouseEvent) => void;
   onRestart: (event: React.MouseEvent) => void;
   startButtonRef: React.RefObject<HTMLButtonElement | null>;
+  size: AgentControlSize;
 }
 
 async function stopAgentsAndCommands(
@@ -61,7 +85,8 @@ async function stopAgentsAndCommands(
 function StopButton({
   isSubmittingStop,
   onStop,
-}: Pick<AgentActionButtonsProps, 'isSubmittingStop' | 'onStop'>) {
+  size,
+}: Pick<AgentActionButtonsProps, 'isSubmittingStop' | 'onStop' | 'size'>) {
   return (
     <button
       onClick={onStop}
@@ -70,9 +95,9 @@ function StopButton({
       aria-busy={isSubmittingStop}
       type="button"
       disabled={isSubmittingStop}
-      className="w-5 h-5 flex items-center justify-center flex-shrink-0 text-red-500 dark:text-red-400 hover:text-red-600 dark:hover:text-red-300 hover:bg-red-500/10 rounded transition-colors"
+      className={`${CONTROL[size].button} text-red-500 dark:text-red-400 hover:text-red-600 dark:hover:text-red-300 hover:bg-red-500/10`}
     >
-      <Square size={8} fill="currentColor" />
+      <Square size={CONTROL[size].stopIcon} fill="currentColor" />
     </button>
   );
 }
@@ -82,7 +107,11 @@ function StartButton({
   startTitle,
   onStart,
   startButtonRef,
-}: Pick<AgentActionButtonsProps, 'isStarting' | 'startTitle' | 'onStart' | 'startButtonRef'>) {
+  size,
+}: Pick<
+  AgentActionButtonsProps,
+  'isStarting' | 'startTitle' | 'onStart' | 'startButtonRef' | 'size'
+>) {
   return (
     <button
       ref={startButtonRef}
@@ -91,12 +120,12 @@ function StartButton({
       aria-label="Start agents"
       aria-busy={isStarting}
       disabled={isStarting}
-      className="w-5 h-5 flex items-center justify-center flex-shrink-0 text-blue-500 dark:text-blue-400 hover:text-blue-600 dark:hover:text-blue-300 hover:bg-blue-500/10 rounded transition-colors disabled:opacity-50 disabled:pointer-events-none"
+      className={`${CONTROL[size].button} text-blue-500 dark:text-blue-400 hover:text-blue-600 dark:hover:text-blue-300 hover:bg-blue-500/10 disabled:opacity-50 disabled:pointer-events-none`}
     >
       {isStarting ? (
-        <Loader2 size={10} className="animate-spin" />
+        <Loader2 size={CONTROL[size].busyIcon} className="animate-spin" />
       ) : (
-        <Play size={10} fill="currentColor" />
+        <Play size={CONTROL[size].runIcon} fill="currentColor" />
       )}
     </button>
   );
@@ -106,7 +135,8 @@ function RestartButton({
   isRestarting,
   isSubmittingStop,
   onRestart,
-}: Pick<AgentActionButtonsProps, 'isRestarting' | 'isSubmittingStop' | 'onRestart'>) {
+  size,
+}: Pick<AgentActionButtonsProps, 'isRestarting' | 'isSubmittingStop' | 'onRestart' | 'size'>) {
   return (
     <button
       onClick={onRestart}
@@ -115,9 +145,13 @@ function RestartButton({
       aria-busy={isRestarting}
       type="button"
       disabled={isRestarting || isSubmittingStop}
-      className="w-5 h-5 flex items-center justify-center flex-shrink-0 text-blue-500 dark:text-blue-400 hover:text-blue-600 dark:hover:text-blue-300 hover:bg-blue-500/10 rounded transition-colors disabled:opacity-50 disabled:pointer-events-none"
+      className={`${CONTROL[size].button} text-blue-500 dark:text-blue-400 hover:text-blue-600 dark:hover:text-blue-300 hover:bg-blue-500/10 disabled:opacity-50 disabled:pointer-events-none`}
     >
-      {isRestarting ? <Loader2 size={10} className="animate-spin" /> : <RefreshCw size={10} />}
+      {isRestarting ? (
+        <Loader2 size={CONTROL[size].busyIcon} className="animate-spin" />
+      ) : (
+        <RefreshCw size={CONTROL[size].runIcon} />
+      )}
     </button>
   );
 }
@@ -134,16 +168,18 @@ function AgentActionButtons({
   onStart,
   onRestart,
   startButtonRef,
+  size,
 }: AgentActionButtonsProps) {
   return (
     <>
-      {canStop && <StopButton isSubmittingStop={isSubmittingStop} onStop={onStop} />}
+      {canStop && <StopButton isSubmittingStop={isSubmittingStop} onStop={onStop} size={size} />}
       {showStart && (
         <StartButton
           isStarting={isStarting}
           startTitle={startTitle}
           onStart={onStart}
           startButtonRef={startButtonRef}
+          size={size}
         />
       )}
       {isRunning && (
@@ -151,6 +187,7 @@ function AgentActionButtons({
           isRestarting={isRestarting}
           isSubmittingStop={isSubmittingStop}
           onRestart={onRestart}
+          size={size}
         />
       )}
     </>
@@ -187,6 +224,7 @@ export const ChatroomSidebarAgentActions = memo(function ChatroomSidebarAgentAct
   showStart,
   isRunning,
   report,
+  size = 'compact',
 }: ChatroomSidebarAgentActionsProps) {
   const { startAgents, stopAgents, restartAgents } = useChatroomAgentOperations();
   const startButtonRef = useRef<HTMLButtonElement>(null);
@@ -270,6 +308,7 @@ export const ChatroomSidebarAgentActions = memo(function ChatroomSidebarAgentAct
         onStart={handleStart}
         onRestart={handleRestart}
         startButtonRef={startButtonRef}
+        size={size}
       />
       <StartWithFavoritesDialog {...dialogProps} finalFocusRef={startButtonRef} />
     </>
