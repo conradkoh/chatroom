@@ -3,14 +3,19 @@ import { describe, expect, it } from 'vitest';
 import {
   CHILD_ACTIONS,
   CREATE_FAILED_COPY,
-  DELETE_CONFIRM,
   ELIGIBILITY_REASON_LABELS,
+  EPHEMERAL_ARCHIVED_LABEL,
+  EPHEMERAL_ARCHIVE_CONFIRM,
   EPHEMERAL_CHILD_FALLBACK_NAME,
+  EPHEMERAL_CHILD_FEEDBACK,
+  EPHEMERAL_CLEANUP_COPY,
+  EPHEMERAL_CLEANUP_RETRY_LABEL,
   EPHEMERAL_ERROR_LABELS,
   EPHEMERAL_GROUP_LABEL,
   EPHEMERAL_LISTING,
   EPHEMERAL_STATE_LABELS,
   EPHEMERAL_STEP_LABELS,
+  lookupCleanupFailure,
   lookupDeleteFailure,
   NEW_EPHEMERAL_CHATROOM_LABEL,
 } from './ephemeralCopy';
@@ -56,15 +61,16 @@ describe('ephemeralCopy', () => {
     expect(EPHEMERAL_STEP_LABELS['register-daemon']).toBe('Register the daemon');
   });
 
-  it('maps the six phases to six words', () => {
+  it('maps the five non-ready phases to their words and the archived state separately', () => {
     expect(EPHEMERAL_STATE_LABELS).toEqual({
       preparing: 'Preparing',
       starting: 'Starting',
-      ready: 'Ready',
       failed: 'Failed',
       deleting: 'Deleting',
       'delete-failed': 'Delete failed',
     });
+    expect(EPHEMERAL_ARCHIVED_LABEL).toBe('Archived');
+    expect(EPHEMERAL_STATE_LABELS).not.toHaveProperty('ready');
   });
 
   it('maps the two host delete failures and falls back safely', () => {
@@ -76,19 +82,43 @@ describe('ephemeralCopy', () => {
     expect(lookupDeleteFailure(undefined)).toBe('Delete failed. Try again.');
   });
 
-  it('pins the action and confirmation copy', () => {
+  it('keeps only the two recovery actions and drops the delete copy', () => {
     expect(CHILD_ACTIONS).toEqual({
       retrySetup: 'Retry setup',
       retryDelete: 'Retry delete',
-      delete: 'Delete ephemeral chatroom',
     });
-    expect(DELETE_CONFIRM).toEqual({
-      title: 'Delete ephemeral chatroom?',
-      body: 'Its machine and copied workspace are removed from the host. This cannot be undone.',
-      cancel: 'Cancel',
-      confirm: 'Delete chatroom',
-    });
+    expect(CHILD_ACTIONS).not.toHaveProperty('delete');
     expect(CREATE_FAILED_COPY).toBe('Could not create the ephemeral chatroom. Try again.');
+  });
+
+  it('pins the cleanup copy and maps the two host codes', () => {
+    expect(EPHEMERAL_CLEANUP_COPY.pending).toBe('Removing the ephemeral machine…');
+    expect(EPHEMERAL_CLEANUP_RETRY_LABEL).toBe('Retry machine cleanup');
+    expect(lookupCleanupFailure('host-offline')).toBe(
+      'The machine was not removed. The host is offline.'
+    );
+    expect(lookupCleanupFailure('host-lost')).toBe(
+      'The machine was not removed. The host stopped responding.'
+    );
+    expect(lookupCleanupFailure('something-new')).toBe('The machine was not removed.');
+    expect(lookupCleanupFailure(undefined)).toBe('The machine was not removed.');
+  });
+
+  it('pins the child archive confirmation with four facts', () => {
+    expect(EPHEMERAL_ARCHIVE_CONFIRM.title).toBe('Archive this ephemeral chatroom?');
+    expect(EPHEMERAL_ARCHIVE_CONFIRM.facts).toHaveLength(4);
+    expect(EPHEMERAL_ARCHIVE_CONFIRM.facts[3]).toBe('It is not moved to the Completed tab.');
+    expect(EPHEMERAL_ARCHIVE_CONFIRM.cancelled).toBe('Cancel');
+    expect(EPHEMERAL_ARCHIVE_CONFIRM.confirm).toBe('Archive');
+    expect(EPHEMERAL_ARCHIVE_CONFIRM.busy).toBe('Archiving...');
+    expect(EPHEMERAL_ARCHIVE_CONFIRM.failed).toBe('Could not archive this chatroom. Try again.');
+  });
+
+  it('pins the inline reports', () => {
+    expect(EPHEMERAL_CHILD_FEEDBACK).toEqual({
+      readStatusFailed: 'Could not update the read status. Try again.',
+      cleanupRetryFailed: 'Could not retry the machine cleanup. Try again.',
+    });
   });
 
   it('pins the mobile listing copy', () => {
