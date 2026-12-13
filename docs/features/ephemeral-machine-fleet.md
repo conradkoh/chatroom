@@ -133,6 +133,7 @@ token` in a shell-free child process. The read has a five-second deadline.
 - The same failure reports one warning code to the backend for an ephemeral
   chatroom setup, so the nested row can name the missing prerequisite. The code
   is `git-missing`, `gh-missing`, `gh-unauthenticated` or `gh-check-failed`.
+  `gh-check-failed` also reports a credential-helper write that did not apply.
   A create outside an ephemeral setup has no row to carry it.
 - When the read succeeds, create delivers the token as a third read-only mount
   and names that path in `CHATROOM_GITHUB_TOKEN_FILE`.

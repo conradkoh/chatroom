@@ -99,7 +99,7 @@ webapp.
 | `git-missing`        | the host has no `git`, so the copy has no repository |
 | `gh-missing`         | the host has no GitHub CLI                           |
 | `gh-unauthenticated` | the host GitHub CLI is not signed in                 |
-| `gh-check-failed`    | the host could not read its GitHub sign-in           |
+| `gh-check-failed`    | the host could not read or use its GitHub sign-in    |
 
 `chatrooms.writeEphemeralCredentialWarning({ chatroomId, warning })` is
 host-only. A setup that is already gone makes the call a no-op. An absent code
@@ -108,6 +108,7 @@ the machine start, and a machine without a token is still usable.
 
 The priority is fixed, because one field holds one code: a skipped repository
 reports `git-missing`, otherwise a failed token read reports its code, otherwise
+a credential-helper write that did not apply reports `gh-check-failed`, otherwise
 there is no warning.
 
 The nested row shows one muted line for a `starting` or `ready` child. A failed
@@ -142,8 +143,9 @@ the parent directory; the destination is
 When `git` is available and the source is a work tree, the copy lists the
 working tree with `git ls-files --cached --others --exclude-standard`. It copies
 tracked, modified and untracked files, so ignored files, `node_modules` and
-build output never travel. When git is unavailable or the source is not a work
-tree, a recursive copy produces the same files.
+build output never travel on that path. When git is unavailable or the source is
+not a work tree, a recursive copy copies every file except `.git` and
+`node_modules`; an ignored file therefore travels on that path.
 
 After the working tree, the copy copies the source `.git` directory once. The
 child therefore has a repository with the parent's remotes, refs, index and
@@ -162,6 +164,12 @@ child. Three guards keep the child away from the parent repository:
 The `.git` copy leaves out stale process state and pointers to another object
 store: `index.lock`, `gc.pid`, `shallow.lock`, `objects/info/alternates` and
 `worktrees`.
+
+The copy also holds no symbolic link. A link inside the parent `.git` is
+replaced by its content, so a link to a shared object store or hooks directory
+cannot resolve outside the copy. A broken link is left out, and the host writes
+one diagnostic. An absolute or home-relative `core.hooksPath` value is dropped,
+so a hook cannot run outside the copy.
 
 The `.git` copy is not transactional. A commit that runs in the parent during
 the copy can produce an inconsistent child repository. A retry replaces the
