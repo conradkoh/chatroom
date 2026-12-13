@@ -13,7 +13,10 @@
  * repository: a `.git` file or symlink, an escaping `core.worktree` value and a
  * host without `git` all leave the copy without Git metadata.
  *
- * Neither path copies `node_modules`, ignored files or build output.
+ * The two strategies exclude different files. The git path copies only the
+ * listed work-tree entries, so ignored files, `node_modules` and build output
+ * stay behind. The plain path copies every file except `.git` and
+ * `node_modules`, so an ignored file travels on that path.
  */
 
 import { execFile } from 'node:child_process';
@@ -30,7 +33,14 @@ export type GitMetadataOutcome =
   'copied' | 'absent' | 'skipped-no-git' | 'skipped-pointer' | 'skipped-worktree';
 
 export type CopyResult =
-  | { ok: true; strategy: 'git' | 'plain'; files: number; gitMetadata: GitMetadataOutcome }
+  | {
+      ok: true;
+      strategy: 'git' | 'plain';
+      files: number;
+      gitMetadata: GitMetadataOutcome;
+      /** Host diagnostics about a repository entry that could not travel as-is. */
+      notices: string[];
+    }
   | { ok: false; cause: WorkspaceCopyCause; detail: string };
 
 export interface RunCommandResult {
@@ -201,6 +211,146 @@ function failure(cause: WorkspaceCopyCause, detail: string): CopyResult {
   return { ok: false, cause, detail };
 }
 
+/** True when `candidate` is the root or sits below it. */
+function isPathInside(root: string, candidate: string): boolean {
+  return candidate === root || candidate.startsWith(`${root}${sep}`);
+}
+
+/** Record one host diagnostic once. */
+function recordNotice(notices: string[], notice: string): void {
+  if (!notices.includes(notice)) notices.push(notice);
+}
+
+/**
+ * Resolve the content behind one `.git` link. A broken link returns null, so
+ * the copy leaves it out.
+ */
+async function resolveGitLink(sourcePath: string, notices: string[]): Promise<string | null> {
+  try {
+    const resolved = await fs.realpath(sourcePath);
+    recordNotice(
+      notices,
+      `The copied repository replaced a symbolic link with its content: ${basename(sourcePath)}.`
+    );
+    return resolved;
+  } catch {
+    recordNotice(
+      notices,
+      `The copied repository left out a broken symbolic link: ${basename(sourcePath)}.`
+    );
+    return null;
+  }
+}
+
+/** Copy one `.git` directory. A directory already visited is skipped. */
+async function copyGitDirectory(input: {
+  sourcePath: string;
+  targetPath: string;
+  mode: number;
+  visited: Set<string>;
+  notices: string[];
+}): Promise<void> {
+  if (input.visited.has(input.sourcePath)) return;
+  input.visited.add(input.sourcePath);
+  await fs.mkdir(input.targetPath, { recursive: true, mode: input.mode });
+  for (const name of await fs.readdir(input.sourcePath)) {
+    if (SKIPPED_GIT_ENTRIES.has(name)) continue;
+    await copyGitEntry({
+      sourcePath: join(input.sourcePath, name),
+      targetPath: join(input.targetPath, name),
+      visited: input.visited,
+      notices: input.notices,
+    });
+  }
+}
+
+/** Copy one `.git` file and preserve its mode. */
+async function copyGitFile(sourcePath: string, targetPath: string, mode: number): Promise<void> {
+  await fs.mkdir(dirname(targetPath), { recursive: true });
+  await fs.copyFile(sourcePath, targetPath);
+  await fs.chmod(targetPath, mode & 0o777);
+}
+
+/** Copy the content behind one `.git` link, or leave a broken link out. */
+async function copyGitLink(input: {
+  sourcePath: string;
+  targetPath: string;
+  visited: Set<string>;
+  notices: string[];
+}): Promise<void> {
+  const resolved = await resolveGitLink(input.sourcePath, input.notices);
+  if (resolved === null) return;
+  await copyGitEntry({ ...input, sourcePath: resolved });
+}
+
+/**
+ * Copy one `.git` entry without recreating a symbolic link.
+ *
+ * A copied link would resolve against the target, so a link to a host path
+ * outside the copy would give the child a pointer out of its isolation
+ * boundary. This copy therefore writes the resolved content in place. A broken
+ * link is left out. A resolved directory already visited is skipped, so a link
+ * back to an ancestor cannot loop.
+ */
+async function copyGitEntry(input: {
+  sourcePath: string;
+  targetPath: string;
+  visited: Set<string>;
+  notices: string[];
+}): Promise<void> {
+  const stat = await fs.lstat(input.sourcePath).catch(() => null);
+  if (stat === null) return;
+  if (stat.isSymbolicLink()) {
+    await copyGitLink(input);
+    return;
+  }
+  if (stat.isDirectory()) {
+    await copyGitDirectory({ ...input, mode: stat.mode & 0o777 });
+    return;
+  }
+  await copyGitFile(input.sourcePath, input.targetPath, stat.mode);
+}
+
+/** True when a hooks path value names a directory outside the copy. */
+function hooksPathEscapes(targetDir: string, value: string): boolean {
+  return value.startsWith('~') || !isPathInside(targetDir, resolve(targetDir, value));
+}
+
+/**
+ * Drop a copied `core.hooksPath` that would run a hook outside the copy. An
+ * absolute or home-relative value names a host directory, so `git` in the child
+ * could execute a hook the child does not own. A value inside the copy stays.
+ */
+async function removeEscapingHooksPath(input: {
+  targetDir: string;
+  run: WorkspaceCommand;
+  notices: string[];
+}): Promise<void> {
+  const read = await input.run('git', [
+    '-C',
+    input.targetDir,
+    'config',
+    '--local',
+    '--get',
+    'core.hooksPath',
+  ]);
+  const value = read.stdout.trim();
+  if (read.code !== 0 || value.length === 0) return;
+  if (!hooksPathEscapes(input.targetDir, value)) return;
+  await input.run('git', [
+    '-C',
+    input.targetDir,
+    'config',
+    '--local',
+    '--unset-all',
+    'core.hooksPath',
+  ]);
+  recordNotice(
+    input.notices,
+    'The copied repository dropped a core.hooksPath setting that pointed outside it.'
+  );
+}
+
 /**
  * Copy the source repository's metadata into the copy, or explain why not.
  *
@@ -208,7 +358,8 @@ function failure(cause: WorkspaceCopyCause, detail: string): CopyResult {
  * git directory outside this work tree, so the child would operate on the
  * parent. A `core.worktree` value moves the work tree outside `.git`, so the
  * child could write into the parent. A host without `git` cannot answer the
- * probe and cannot run git work, so the metadata stays behind.
+ * probe and cannot run git work, so the metadata stays behind. The copy holds
+ * no symbolic link and no absolute hooks path, so no entry points outside it.
  */
 // fallow-ignore-next-line complexity
 async function copyGitMetadata(input: {
@@ -216,6 +367,7 @@ async function copyGitMetadata(input: {
   targetDir: string;
   gitAvailable: boolean;
   run: WorkspaceCommand;
+  notices: string[];
 }): Promise<GitMetadataOutcome> {
   const gitDir = join(input.sourceDir, '.git');
   const stat = await fs.lstat(gitDir).catch(() => null);
@@ -233,9 +385,17 @@ async function copyGitMetadata(input: {
   ]);
   if (worktree.code === 0 && worktree.stdout.trim().length > 0) return 'skipped-worktree';
 
-  await fs.cp(gitDir, join(input.targetDir, '.git'), {
-    recursive: true,
-    filter: (from) => !SKIPPED_GIT_ENTRIES.has(basename(from)),
+  const targetGitDir = join(input.targetDir, '.git');
+  await copyGitEntry({
+    sourcePath: gitDir,
+    targetPath: targetGitDir,
+    visited: new Set<string>(),
+    notices: input.notices,
+  });
+  await removeEscapingHooksPath({
+    targetDir: input.targetDir,
+    run: input.run,
+    notices: input.notices,
   });
   return 'copied';
 }
@@ -309,13 +469,15 @@ export async function copyWorkspace(input: CopyWorkspaceInput): Promise<CopyResu
 
     if (strategy === 'plain') files = await copyTree(source, target);
 
+    const notices: string[] = [];
     const gitMetadata = await copyGitMetadata({
       sourceDir: source,
       targetDir: target,
       gitAvailable: input.gitAvailable,
       run,
+      notices,
     });
-    return { ok: true, strategy, files, gitMetadata };
+    return { ok: true, strategy, files, gitMetadata, notices };
   } catch (error) {
     return failure('workspace-copy-failed', (error as Error).message);
   }

@@ -9,7 +9,16 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -37,6 +46,23 @@ function gitIn(cwd: string, args: string[]): string {
 
 function result(code: number, stdout = '', stderr = ''): RunCommandResult {
   return { code, stdout, stderr };
+}
+
+/** Every symbolic link below `dir`, so a test can prove the copy holds none. */
+async function symlinksUnder(dir: string): Promise<string[]> {
+  const found: string[] = [];
+  async function walk(current: string): Promise<void> {
+    for (const entry of await readdir(current, { withFileTypes: true })) {
+      const path = join(current, entry.name);
+      if (entry.isSymbolicLink()) {
+        found.push(path);
+        continue;
+      }
+      if (entry.isDirectory()) await walk(path);
+    }
+  }
+  await walk(dir);
+  return found;
 }
 
 /** A git runner that answers `ls-files` with the given paths. */
@@ -235,6 +261,40 @@ describe('copyWorkspace git metadata', () => {
       // Editing the copy never changes the parent.
       await writeFile(join(target, 'README.md'), '# child\n');
       expect(await readFile(join(source, 'README.md'), 'utf8')).toBe('# source\nedited\n');
+    }
+  );
+
+  it.skipIf(!HOST_HAS_GIT)(
+    'materialises a .git symlink and drops an absolute hooks path',
+    async () => {
+      seedRepo();
+      // A shared object store and shared hooks are both outside the copy. A
+      // live link would let a child gc, fetch or commit write on the host.
+      const sharedObjects = join(root, 'shared-objects');
+      await rename(join(source, '.git', 'objects'), sharedObjects);
+      await symlink(sharedObjects, join(source, '.git', 'objects'), 'dir');
+      const sharedHooks = join(root, 'shared-hooks');
+      await mkdir(sharedHooks, { recursive: true });
+      await writeFile(join(sharedHooks, 'pre-commit'), '#!/bin/sh\nexit 0\n');
+      await rm(join(source, '.git', 'hooks'), { recursive: true, force: true });
+      await symlink(sharedHooks, join(source, '.git', 'hooks'), 'dir');
+      gitIn(source, ['config', '--local', 'core.hooksPath', sharedHooks]);
+
+      const copied = await copyWorkspace({
+        sourceDir: source,
+        targetDir: target,
+        gitAvailable: true,
+      });
+
+      expect(copied).toMatchObject({ ok: true, gitMetadata: 'copied' });
+      // No link below the copy resolves to the host paths above.
+      expect(await symlinksUnder(join(target, '.git'))).toEqual([]);
+      // The object database still arrives, so the child repository works.
+      expect(existsSync(join(target, '.git', 'objects'))).toBe(true);
+      expect(gitIn(target, ['rev-parse', '--is-inside-work-tree'])).toBe('true');
+      expect(gitIn(target, ['status', '--porcelain'])).toBe('');
+      // The absolute hooks path is gone, so no hook runs outside the copy.
+      expect(() => gitIn(target, ['config', '--local', '--get', 'core.hooksPath'])).toThrow();
     }
   );
 

@@ -331,6 +331,7 @@ export async function createMachine(
   await reportProgress(overrides.onProgress, deps.warn, 'credentials-preparing');
 
   let gitMetadata: GitMetadataOutcome = 'absent';
+  let copyNotices: string[] = [];
   if (overrides.fromDir !== undefined) {
     const gitAvailable = overrides.gitAvailable ?? (await detectGitAvailable());
     const copied = await copyWorkspace({
@@ -344,6 +345,7 @@ export async function createMachine(
       ]);
     }
     gitMetadata = copied.gitMetadata;
+    copyNotices = copied.notices;
     await reportProgress(overrides.onProgress, deps.warn, 'workspace-copied');
   }
 
@@ -354,7 +356,7 @@ export async function createMachine(
   const containerUrl = planContainerConvexUrl(options.convexUrl).containerUrl;
   await reportProgress(overrides.onProgress, deps.warn, 'image-ready');
 
-  const warnings: string[] = [];
+  const warnings: string[] = [...copyNotices];
   // A skipped repository is not a setup warning code, so it stays a host
   // diagnostic: the child works, but no repository travelled with it.
   if (gitMetadata === 'skipped-pointer' || gitMetadata === 'skipped-worktree') {
