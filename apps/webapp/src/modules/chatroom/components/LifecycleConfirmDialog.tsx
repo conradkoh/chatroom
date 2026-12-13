@@ -3,8 +3,11 @@
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useSessionMutation, useSessionQuery } from 'convex-helpers/react/sessions';
-import { memo, useCallback, useState } from 'react';
+import { memo, useCallback, useState, type RefObject } from 'react';
 
+import { EPHEMERAL_ARCHIVE_CONFIRM } from './ephemeral/ephemeralCopy';
+
+import { InlineFeedback } from '@/components/inline-feedback';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -15,10 +18,18 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { useFeedback } from '@/hooks/useFeedback';
 
 export type LifecycleAction = 'archive';
 
+/**
+ * `chatroom` is the main-room dialog. `ephemeral-child` names the machine and
+ * copied-workspace removal and never mentions the Completed tab.
+ */
+export type LifecycleDialogVariant = 'chatroom' | 'ephemeral-child';
+
 type LifecycleImpact = { kind: 'scheduled_prompt'; count: number };
+type LifecycleImpacts = { impacts: readonly LifecycleImpact[] } | undefined;
 
 function formatImpactLine(impact: LifecycleImpact): string {
   switch (impact.kind) {
@@ -31,12 +42,62 @@ function formatImpactLine(impact: LifecycleImpact): string {
   }
 }
 
+/** The main-room archive copy, including its impacts read. */
+function ChatroomArchiveDescription({ impacts }: { impacts: LifecycleImpacts }) {
+  const impactLines = impacts?.impacts ?? [];
+
+  if (impacts === undefined) {
+    return (
+      <AlertDialogDescription render={<div className="space-y-2 text-left" />}>
+        <p>Loading...</p>
+      </AlertDialogDescription>
+    );
+  }
+
+  if (impactLines.length === 0) {
+    return (
+      <AlertDialogDescription render={<div className="space-y-2 text-left" />}>
+        <p>This chat will be moved to the Completed tab. You can still view its history.</p>
+      </AlertDialogDescription>
+    );
+  }
+
+  return (
+    <AlertDialogDescription render={<div className="space-y-2 text-left" />}>
+      <p>The following will be disabled:</p>
+      <ul className="list-disc pl-5 space-y-1">
+        {impactLines.map((impact: any) => (
+          <li key={impact.kind}>{formatImpactLine(impact)}</li>
+        ))}
+      </ul>
+      <p>The chat will be moved to the Completed tab.</p>
+    </AlertDialogDescription>
+  );
+}
+
+/** Four static facts. A child has no scheduled prompts of its own. */
+function EphemeralArchiveDescription() {
+  return (
+    <AlertDialogDescription render={<div className="space-y-2 text-left" />}>
+      <p>The following applies to this chatroom:</p>
+      <ul className="list-disc space-y-1 pl-5">
+        {EPHEMERAL_ARCHIVE_CONFIRM.facts.map((fact) => (
+          <li key={fact}>{fact}</li>
+        ))}
+      </ul>
+    </AlertDialogDescription>
+  );
+}
+
 export interface LifecycleConfirmDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   chatroomId: Id<'chatroom_rooms'>;
   action: LifecycleAction;
+  variant?: LifecycleDialogVariant;
   onConfirmed?: () => void;
+  /** The element that receives focus when the dialog closes. Defaults to the dialog's own restore. */
+  finalFocus?: RefObject<HTMLElement | null>;
 }
 
 export const LifecycleConfirmDialog = memo(function LifecycleConfirmDialog({
@@ -44,63 +105,72 @@ export const LifecycleConfirmDialog = memo(function LifecycleConfirmDialog({
   onOpenChange,
   chatroomId,
   action,
+  variant = 'chatroom',
   onConfirmed,
+  finalFocus,
 }: LifecycleConfirmDialogProps) {
+  const isChild = variant === 'ephemeral-child';
   const impacts = useSessionQuery(
     api.chatrooms.getLifecycleImpacts,
-    open ? { chatroomId, action } : 'skip'
+    open && !isChild ? { chatroomId, action } : 'skip'
   );
   const archiveChatroom = useSessionMutation(api.chatrooms.archive);
   const [isArchiving, setIsArchiving] = useState(false);
+  const { feedback, error, clear } = useFeedback();
 
   const handleConfirm = useCallback(async () => {
     setIsArchiving(true);
+    clear();
     try {
       await archiveChatroom({ chatroomId });
       onOpenChange(false);
       onConfirmed?.();
-    } catch (error) {
-      console.error('Failed to archive chat:', error);
+    } catch (failure) {
+      // A child archive failure is reported inline; the room dialog keeps its log.
+      if (isChild) error(EPHEMERAL_ARCHIVE_CONFIRM.failed);
+      else console.error('Failed to archive chat:', failure);
     } finally {
       setIsArchiving(false);
     }
-  }, [archiveChatroom, chatroomId, onOpenChange, onConfirmed]);
+  }, [archiveChatroom, chatroomId, clear, error, isChild, onConfirmed, onOpenChange]);
 
-  const impactLines = impacts?.impacts ?? [];
+  const disabled = isArchiving || (!isChild && impacts === undefined);
+  const title = isChild ? EPHEMERAL_ARCHIVE_CONFIRM.title : 'Archive this chat?';
+  const cancelLabel = isChild ? EPHEMERAL_ARCHIVE_CONFIRM.cancelled : 'Cancel';
+  const confirmLabel = isChild ? EPHEMERAL_ARCHIVE_CONFIRM.confirm : 'Archive';
+  const busyLabel = isChild ? EPHEMERAL_ARCHIVE_CONFIRM.busy : 'Archiving...';
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent finalFocus={finalFocus}>
         <AlertDialogHeader>
-          <AlertDialogTitle>Archive this chat?</AlertDialogTitle>
-          <AlertDialogDescription render={<div className="space-y-2 text-left" />}>
-            {impacts === undefined ? (
-              <p>Loading...</p>
-            ) : impactLines.length > 0 ? (
-              <>
-                <p>The following will be disabled:</p>
-                <ul className="list-disc pl-5 space-y-1">
-                  {impactLines.map((impact: any) => (
-                    <li key={impact.kind}>{formatImpactLine(impact)}</li>
-                  ))}
-                </ul>
-                <p>The chat will be moved to the Completed tab.</p>
-              </>
-            ) : (
-              <p>This chat will be moved to the Completed tab. You can still view its history.</p>
-            )}
-          </AlertDialogDescription>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          {isChild ? (
+            <EphemeralArchiveDescription />
+          ) : (
+            <ChatroomArchiveDescription impacts={impacts} />
+          )}
         </AlertDialogHeader>
+        {isChild && feedback !== null && (
+          <InlineFeedback
+            feedback={feedback}
+            onDismiss={clear}
+            data-testid="ephemeral-archive-error"
+          />
+        )}
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={isArchiving}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={isArchiving}>{cancelLabel}</AlertDialogCancel>
           <AlertDialogAction
             onClick={(e) => {
               e.preventDefault();
+              // The child archive keeps the dialog open until the mutation settles,
+              // so the action must not run the dialog's own close handler first.
+              if (isChild) e.preventBaseUIHandler();
               void handleConfirm();
             }}
-            disabled={isArchiving || impacts === undefined}
+            disabled={disabled}
           >
-            {isArchiving ? 'Archiving...' : 'Archive'}
+            {isArchiving ? busyLabel : confirmLabel}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

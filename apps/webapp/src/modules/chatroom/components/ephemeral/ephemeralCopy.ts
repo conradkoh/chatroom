@@ -93,6 +93,21 @@ export const DELETE_CONFIRM = {
   confirm: 'Delete chatroom',
 } as const;
 
+/** The child archive confirmation. Four facts, no impacts query and no Completed-tab move. */
+export const EPHEMERAL_ARCHIVE_CONFIRM = {
+  title: 'Archive this ephemeral chatroom?',
+  facts: [
+    'Running agents and command runs stop. In-flight work is lost.',
+    'Its ephemeral machine and copied workspace are removed.',
+    'The chatroom stays in the list as archived, with its history.',
+    'It is not moved to the Completed tab.',
+  ],
+  cancelled: 'Cancel',
+  confirm: 'Archive',
+  busy: 'Archiving...',
+  failed: 'Could not archive this chatroom. Try again.',
+} as const;
+
 export const CREATE_FAILED_COPY = 'Could not create the ephemeral chatroom. Try again.';
 
 /** The mobile sheet copy. `title` reuses the group label so both surfaces read the same name. */
