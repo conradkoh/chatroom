@@ -2,31 +2,44 @@
 
 import { api } from '@workspace/backend/convex/_generated/api';
 import { useSessionMutation } from 'convex-helpers/react/sessions';
-import { RotateCcw, Trash2 } from 'lucide-react';
-import { useCallback, useRef, useState, type RefObject } from 'react';
+import { Archive, Mail, MailOpen, MoreVertical, RotateCcw, type LucideIcon } from 'lucide-react';
+import {
+  useCallback,
+  useRef,
+  useState,
+  type ReactNode,
+  type ComponentProps,
+  type RefObject,
+} from 'react';
 
-import { createChatroomSelectKeyDown } from '../chatroom-select-keydown';
+import { createChatroomMenuKeyDown, createChatroomSelectKeyDown } from '../chatroom-select-keydown';
+import { CHATROOM_MENU } from '../chatroomMenuCopy';
+import { ChatroomSidebarAgentActions } from '../ChatroomSidebarAgentActions';
+import { LifecycleConfirmDialog } from '../LifecycleConfirmDialog';
 import {
   CHILD_ACTIONS,
-  DELETE_CONFIRM,
   EPHEMERAL_CHILD_FALLBACK_NAME,
-  EPHEMERAL_ERROR_LABELS,
-  EPHEMERAL_STATE_LABELS,
-  EPHEMERAL_STEP_LABELS,
-  lookupDeleteFailure,
+  EPHEMERAL_CHILD_FEEDBACK,
+  EPHEMERAL_CLEANUP_RETRY_LABEL,
 } from './ephemeralCopy';
+import { getEphemeralChildRowModel, type EphemeralChildRowModel } from './ephemeralRowState';
 import type { EphemeralChild } from './types';
+import { useReportFeedback } from '../../hooks/useReportFeedback';
 
+import { InlineFeedback } from '@/components/inline-feedback';
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 
 /**
  * Class-only density map. Behaviour is identical in both densities, so no phase
@@ -37,193 +50,415 @@ const DENSITY = {
     row: 'group/child pl-3 pr-3 py-1.5 flex items-center gap-2 border-b border-chatroom-border',
     name: 'min-w-0 flex-1 truncate text-[11px] font-bold uppercase tracking-wide text-chatroom-text-primary',
     state: 'flex-shrink-0 text-[9px] font-bold uppercase tracking-wide',
+    actions: 'flex flex-shrink-0 items-center gap-0.5',
     action:
       'flex h-5 w-5 shrink-0 items-center justify-center text-chatroom-text-muted transition-colors hover:bg-chatroom-bg-hover hover:text-chatroom-text-primary',
-    failure:
-      'pl-3 pr-3 pb-1.5 text-[9px] uppercase tracking-wide text-chatroom-text-muted truncate',
+    note: 'pl-3 pr-3 pb-1.5 text-[9px] uppercase tracking-wide text-chatroom-text-muted truncate',
     icon: 12,
   },
   panel: {
     row: 'group/child flex min-h-14 items-center gap-3 border-b border-chatroom-border px-4 py-2',
     name: 'min-w-0 flex-1 truncate text-[13px] font-bold text-chatroom-text-primary',
     state: 'shrink-0 text-[10px] font-bold uppercase tracking-wide',
+    actions: 'flex flex-shrink-0 items-center gap-1',
     action:
       'flex h-11 w-11 shrink-0 items-center justify-center text-chatroom-text-muted transition-colors hover:bg-chatroom-bg-hover hover:text-chatroom-text-primary',
-    failure: 'px-4 pb-2 text-[11px] leading-snug text-chatroom-text-muted line-clamp-2',
+    note: 'px-4 pb-2 text-[11px] leading-snug text-chatroom-text-muted line-clamp-2',
     icon: 16,
   },
 } as const;
 
 export type EphemeralChildRowDensity = 'nested' | 'panel';
 
-const INDICATOR = {
-  preparing: 'bg-chatroom-status-info animate-chatroom-status-pulse',
-  starting: 'bg-chatroom-status-info animate-chatroom-status-pulse',
-  ready: 'bg-chatroom-status-success',
-  failed: 'bg-chatroom-status-error',
-  deleting: 'bg-chatroom-status-warning animate-chatroom-status-pulse',
-  'delete-failed': 'bg-chatroom-status-error',
-} as const;
+interface MenuAction {
+  key: string;
+  label: string;
+  Icon: LucideIcon;
+  onSelect: () => void;
+}
 
-const STATE_WORD = {
-  preparing: 'text-chatroom-text-muted',
-  starting: 'text-chatroom-text-muted',
-  ready: 'text-chatroom-text-muted',
-  failed: 'text-chatroom-status-error',
-  deleting: 'text-chatroom-status-warning',
-  'delete-failed': 'text-chatroom-status-error',
-} as const;
+type RowStyles = (typeof DENSITY)[EphemeralChildRowDensity];
 
-/**
- * One nested child under its parent row.
- *
- * A ready child is the only navigable phase. The delete action sits outside the
- * navigable region, so it can never open the chatroom. Delete always confirms
- * first; a delete that already failed retries through the same delete mutation,
- * because the backend treats a call on a failed delete as the explicit retry.
- */
-// fallow-ignore-next-line complexity
+function useChildActions(child: EphemeralChild) {
+  const feedback = useReportFeedback();
+  const retrySetup = useSessionMutation(api.chatrooms.retryEphemeralChatroom);
+  const deleteChild = useSessionMutation(api.chatrooms.deleteEphemeralChatroom);
+  const markAsRead = useSessionMutation(api.chatrooms.markAsRead);
+  const markAsUnread = useSessionMutation(api.chatrooms.markAsUnread);
+  const retryCleanup = useSessionMutation(api.chatrooms.retryEphemeralArchiveCleanup);
+  const { show } = feedback;
+
+  const toggleRead = useCallback(() => {
+    const call = child.hasUnread ? markAsRead : markAsUnread;
+    void call({ chatroomId: child.chatroomId }).catch(() => {
+      show('error', EPHEMERAL_CHILD_FEEDBACK.readStatusFailed);
+    });
+  }, [child.chatroomId, child.hasUnread, markAsRead, markAsUnread, show]);
+
+  const cleanup = useCallback(() => {
+    void retryCleanup({ chatroomId: child.chatroomId }).catch(() => {
+      show('error', EPHEMERAL_CHILD_FEEDBACK.cleanupRetryFailed);
+    });
+  }, [child.chatroomId, retryCleanup, show]);
+
+  return {
+    ...feedback,
+    toggleRead,
+    cleanup,
+    retrySetup: () => {
+      void retrySetup({ chatroomId: child.chatroomId });
+    },
+    retryDelete: () => {
+      void deleteChild({ chatroomId: child.chatroomId });
+    },
+  };
+}
+
+type ChildActions = ReturnType<typeof useChildActions>;
+
+function childMenuActions(
+  child: EphemeralChild,
+  model: EphemeralChildRowModel,
+  actions: ChildActions,
+  archive: () => void
+): MenuAction[] {
+  const items: MenuAction[] = [];
+  if (model.menu.canToggleRead) items.push(readMenuAction(child.hasUnread, actions.toggleRead));
+  if (model.menu.canArchive)
+    items.push({ key: 'archive', label: CHATROOM_MENU.archive, Icon: Archive, onSelect: archive });
+  if (model.menu.canRetryCleanup)
+    items.push({
+      key: 'cleanup',
+      label: EPHEMERAL_CLEANUP_RETRY_LABEL,
+      Icon: RotateCcw,
+      onSelect: actions.cleanup,
+    });
+  return items;
+}
+
+function readMenuAction(hasUnread: boolean, onSelect: () => void): MenuAction {
+  return {
+    key: 'read',
+    label: hasUnread ? CHATROOM_MENU.markAsRead : CHATROOM_MENU.markAsUnread,
+    Icon: hasUnread ? MailOpen : Mail,
+    onSelect,
+  };
+}
+
+function ChildMenuItems({ actions, panel = false }: { actions: MenuAction[]; panel?: boolean }) {
+  const Item = panel ? DropdownMenuItem : ContextMenuItem;
+  return actions.map(({ key, label, Icon, onSelect }) => (
+    <Item key={key} onSelect={onSelect} className="flex items-center gap-2 rounded-none">
+      <Icon size={14} />
+      {label}
+    </Item>
+  ));
+}
+
+function PanelMenu({
+  actions,
+  styles,
+  density,
+}: {
+  actions: MenuAction[];
+  styles: RowStyles;
+  density: EphemeralChildRowDensity;
+}) {
+  if (density !== 'panel' || actions.length === 0) return null;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger type="button" aria-label="Chatroom actions" className={styles.action}>
+        <MoreVertical size={styles.icon} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-[160px]">
+        <ChildMenuItems actions={actions} panel />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function RowContextMenu({
+  enabled,
+  open,
+  onOpenChange,
+  actions,
+  children,
+}: {
+  enabled: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  actions: MenuAction[];
+  children: React.ReactElement;
+}) {
+  if (!enabled) return children;
+  return (
+    <ContextMenu open={open} onOpenChange={onOpenChange}>
+      <ContextMenuTrigger render={children} />
+      <ContextMenuContent className="min-w-[160px] rounded-none">
+        <ChildMenuItems actions={actions} />
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}
+
+function RowAgentControls({
+  child,
+  model,
+  status,
+  actions,
+  density,
+}: {
+  child: EphemeralChild;
+  model: EphemeralChildRowModel;
+  status: ChatroomStatus | undefined;
+  actions: ChildActions;
+  density: EphemeralChildRowDensity;
+}) {
+  if (!model.showAgentControls || status === undefined) return null;
+  return (
+    <ChatroomSidebarAgentActions
+      chatroomId={child.chatroomId}
+      canStop={status.canStop}
+      showStart={canStart(status)}
+      isRunning={status.remoteAgentStatus === 'running'}
+      report={actions.report}
+      size={density === 'panel' ? 'comfortable' : 'compact'}
+    />
+  );
+}
+
+function canStart(status: ChatroomStatus): boolean {
+  return status.remoteAgentStatus === 'stopped' || status.remoteAgentStatus === 'none';
+}
+
+function RowRecovery({
+  model,
+  actions,
+  styles,
+}: {
+  model: EphemeralChildRowModel;
+  actions: ChildActions;
+  styles: RowStyles;
+}) {
+  const retry = recoveryAction(model, actions);
+  if (retry === null) return null;
+  return (
+    <button
+      type="button"
+      title={retry.label}
+      aria-label={retry.label}
+      onClick={retry.onClick}
+      className={styles.action}
+    >
+      <RotateCcw size={styles.icon} />
+    </button>
+  );
+}
+
+function recoveryAction(model: EphemeralChildRowModel, actions: ChildActions) {
+  if (model.showRetrySetup) return { label: CHILD_ACTIONS.retrySetup, onClick: actions.retrySetup };
+  if (model.showRetryDelete)
+    return { label: CHILD_ACTIONS.retryDelete, onClick: actions.retryDelete };
+  return null;
+}
+
+function navigationProps(
+  name: string,
+  model: EphemeralChildRowModel,
+  menuOnRow: boolean,
+  onOpen: () => void,
+  openMenu: () => void
+) {
+  const focusable = model.navigable || menuOnRow;
+  if (!focusable) return {};
+  return focusableNavigationProps(name, model, menuOnRow, onOpen, openMenu);
+}
+
+function focusableNavigationProps(
+  name: string,
+  model: EphemeralChildRowModel,
+  menuOnRow: boolean,
+  onOpen: () => void,
+  openMenu: () => void
+) {
+  const activate = model.navigable ? onOpen : openMenu;
+  return {
+    role: 'button',
+    tabIndex: 0,
+    'aria-label': model.navigable ? name : `${name}, ${model.word}`,
+    'aria-haspopup': model.navigable ? undefined : ('menu' as const),
+    onClick: activate,
+    onKeyDown: navigationKeyDown(menuOnRow, activate, openMenu),
+  };
+}
+
+function navigationKeyDown(menuOnRow: boolean, activate: () => void, openMenu: () => void) {
+  return menuOnRow
+    ? createChatroomMenuKeyDown(activate, openMenu)
+    : createChatroomSelectKeyDown(activate);
+}
+
+function RowIdentity({
+  nameRef,
+  name,
+  child,
+  model,
+  styles,
+  navigation,
+}: {
+  nameRef: RefObject<HTMLDivElement | null>;
+  name: string;
+  child: EphemeralChild;
+  model: EphemeralChildRowModel;
+  styles: RowStyles;
+  navigation: ReturnType<typeof navigationProps>;
+}) {
+  return (
+    <div
+      ref={nameRef}
+      {...navigation}
+      className={`flex min-w-0 flex-1 items-center gap-2 ${navigation.role ? 'cursor-pointer' : ''}`}
+    >
+      <span className={styles.name}>{name}</span>
+      {child.hasUnread && <span className="w-1.5 h-1.5 flex-shrink-0 bg-chatroom-accent" />}
+      {model.word && (
+        <span
+          data-testid="ephemeral-child-state"
+          className={`${styles.state} ${model.wordClassName}`}
+        >
+          {model.word}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function RowNote({ model, styles }: { model: EphemeralChildRowModel; styles: RowStyles }) {
+  const note = model.note;
+  if (note === null) return null;
+  return (
+    <p
+      data-testid={note.testId}
+      data-cleanup-state={note.kind === 'cleanup' ? note.cleanupState : undefined}
+      className={styles.note}
+    >
+      {note.text}
+    </p>
+  );
+}
+
+function RowBody({
+  model,
+  styles,
+  identity,
+  controls,
+  ...props
+}: {
+  model: EphemeralChildRowModel;
+  styles: RowStyles;
+  identity: ReactNode;
+  controls: ReactNode;
+} & ComponentProps<'div'>) {
+  return (
+    <div {...props} className={styles.row}>
+      <span aria-hidden data-testid="ephemeral-child-dot" className={model.indicatorClassName} />
+      {identity}
+      <span className={styles.actions}>{controls}</span>
+    </div>
+  );
+}
+
+function archivedAttribute(archived: boolean) {
+  return archived ? 'true' : undefined;
+}
+
+/** Render the same child states and actions in the sidebar and mobile sheet. */
 export function EphemeralChildRow({
   child,
+  status,
   onOpen,
   finalFocus,
   density = 'nested',
 }: {
   child: EphemeralChild;
+  status?: ChatroomStatus | undefined;
   onOpen: () => void;
-  /**
-   * The element that receives focus when the confirm dialog closes after a
-   * confirmed delete. The dialog restores its own focus on close, so the target
-   * is handed to it instead of focused from the mutation.
-   */
   finalFocus?: RefObject<HTMLElement | null> | undefined;
-  /** `nested` is the sidebar row. `panel` is the mobile sheet row: 56px tall, 44px actions. */
   density?: EphemeralChildRowDensity;
 }) {
   const styles = DENSITY[density];
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  // The dialog restores focus on every close, including Cancel. Only a confirmed
-  // delete redirects that restore to `finalFocus`.
-  const deleteConfirmedRef = useRef(false);
-  const retrySetup = useSessionMutation(api.chatrooms.retryEphemeralChatroom);
-  const deleteChild = useSessionMutation(api.chatrooms.deleteEphemeralChatroom);
-
+  const model = getEphemeralChildRowModel(child, status?.activityStatus);
+  const actions = useChildActions(child);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const nameRef = useRef<HTMLDivElement>(null);
+  const menuOnRow = density === 'nested' && model.hasMenu;
   const name = child.name || EPHEMERAL_CHILD_FALLBACK_NAME;
-  const navigable = child.phase === 'ready';
-  const failed = child.phase === 'failed';
-  const deleteFailed = child.phase === 'delete-failed';
-  const showRetry = failed || deleteFailed;
-  const showDelete = failed || deleteFailed || navigable;
-
-  const failureLine = failed
-    ? [
-        child.errorCategory && EPHEMERAL_ERROR_LABELS[child.errorCategory],
-        child.failedStep && EPHEMERAL_STEP_LABELS[child.failedStep],
-      ]
-        .filter(Boolean)
-        .join(' · ')
-    : deleteFailed
-      ? lookupDeleteFailure(child.deleteError)
-      : null;
-
-  const handleRetry = useCallback(() => {
-    // A failed setup starts one new request for the same child. A failed delete
-    // is retried through the delete mutation, which resets the host request.
-    if (failed) void retrySetup({ chatroomId: child.chatroomId });
-    else void deleteChild({ chatroomId: child.chatroomId });
-  }, [child.chatroomId, deleteChild, failed, retrySetup]);
-
-  const handleDeleteConfirm = useCallback(() => {
-    deleteConfirmedRef.current = true;
-    setConfirmOpen(false);
-    // The child's own phase reports a host-side delete failure.
-    void deleteChild({ chatroomId: child.chatroomId }).catch(() => {});
-  }, [child.chatroomId, deleteChild]);
-
-  const handleConfirmOpenChange = useCallback((open: boolean) => {
-    if (open) deleteConfirmedRef.current = false;
-    setConfirmOpen(open);
+  const navigation = navigationProps(name, model, menuOnRow, onOpen, () => setMenuOpen(true));
+  const menuActions = childMenuActions(child, model, actions, () => setArchiveOpen(true));
+  const handleMenuOpenChange = useCallback((open: boolean) => {
+    setMenuOpen(open);
+    if (!open) nameRef.current?.focus();
   }, []);
 
-  // `null` keeps the dialog's own restore, so a cancel returns to the trash button.
-  const resolveFinalFocus = useCallback(
-    () => (deleteConfirmedRef.current ? (finalFocus?.current ?? null) : null),
-    [finalFocus]
-  );
-
   return (
-    <>
-      <div
-        data-testid="ephemeral-child-row"
-        data-chatroom-id={child.chatroomId}
-        data-phase={child.phase}
-        data-density={density}
+    <div
+      data-testid="ephemeral-child-row"
+      data-chatroom-id={child.chatroomId}
+      data-phase={child.phase}
+      data-density={density}
+      data-archived={archivedAttribute(model.archived)}
+      data-cleanup-state={child.cleanupState}
+    >
+      <RowContextMenu
+        enabled={menuOnRow}
+        open={menuOpen}
+        onOpenChange={handleMenuOpenChange}
+        actions={menuActions}
       >
-        <div className={`${styles.row} ${navigable ? 'hover:bg-chatroom-bg-hover' : ''}`}>
-          <span aria-hidden className={`w-1.5 h-1.5 flex-shrink-0 ${INDICATOR[child.phase]}`} />
-          {/* The activatable region ends before the actions, so delete can never navigate. */}
-          <div
-            role={navigable ? 'button' : undefined}
-            tabIndex={navigable ? 0 : undefined}
-            aria-label={navigable ? name : undefined}
-            onClick={navigable ? onOpen : undefined}
-            onKeyDown={navigable ? createChatroomSelectKeyDown(onOpen) : undefined}
-            className={`flex min-w-0 flex-1 items-center gap-2 ${navigable ? 'cursor-pointer' : ''}`}
-          >
-            <span className={styles.name}>{name}</span>
-            <span
-              data-testid="ephemeral-child-state"
-              className={`${styles.state} ${STATE_WORD[child.phase]}`}
-            >
-              {EPHEMERAL_STATE_LABELS[child.phase]}
-            </span>
-          </div>
-          {showDelete && (
-            <span className="flex flex-shrink-0 items-center gap-0.5">
-              {showRetry && (
-                <button
-                  type="button"
-                  title={failed ? CHILD_ACTIONS.retrySetup : CHILD_ACTIONS.retryDelete}
-                  aria-label={failed ? CHILD_ACTIONS.retrySetup : CHILD_ACTIONS.retryDelete}
-                  onClick={handleRetry}
-                  className={styles.action}
-                >
-                  <RotateCcw size={styles.icon} />
-                </button>
-              )}
-              <button
-                type="button"
-                title={CHILD_ACTIONS.delete}
-                aria-label={CHILD_ACTIONS.delete}
-                onClick={() => setConfirmOpen(true)}
-                className={`${styles.action} hover:text-chatroom-status-error`}
-              >
-                <Trash2 size={styles.icon} />
-              </button>
-            </span>
-          )}
-        </div>
-        {failureLine && (
-          <p data-testid="ephemeral-child-failure" className={styles.failure}>
-            {failureLine}
-          </p>
-        )}
-      </div>
-
-      <AlertDialog open={confirmOpen} onOpenChange={handleConfirmOpenChange}>
-        <AlertDialogContent finalFocus={finalFocus ? resolveFinalFocus : undefined}>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{DELETE_CONFIRM.title}</AlertDialogTitle>
-            <AlertDialogDescription>{DELETE_CONFIRM.body}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{DELETE_CONFIRM.cancel}</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDeleteConfirm}>
-              {DELETE_CONFIRM.confirm}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
+        <RowBody
+          model={model}
+          styles={styles}
+          identity={
+            <RowIdentity
+              nameRef={nameRef}
+              name={name}
+              child={child}
+              model={model}
+              styles={styles}
+              navigation={navigation}
+            />
+          }
+          controls={
+            <>
+              <RowAgentControls
+                child={child}
+                model={model}
+                status={status}
+                actions={actions}
+                density={density}
+              />
+              <RowRecovery model={model} actions={actions} styles={styles} />
+              <PanelMenu actions={menuActions} styles={styles} density={density} />
+            </>
+          }
+        />
+      </RowContextMenu>
+      <RowNote model={model} styles={styles} />
+      <InlineFeedback
+        feedback={actions.feedback}
+        onDismiss={actions.clear}
+        data-testid="ephemeral-child-feedback"
+        className="mx-2 my-1"
+      />
+      <LifecycleConfirmDialog
+        open={archiveOpen}
+        onOpenChange={setArchiveOpen}
+        chatroomId={child.chatroomId}
+        action="archive"
+        variant="ephemeral-child"
+        finalFocus={finalFocus}
+      />
+    </div>
   );
 }

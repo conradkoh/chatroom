@@ -17,11 +17,11 @@ import type { ChatroomWithStatus } from '../context/ChatroomListingContext';
 import { InterruptedImportNotice } from '../features/transfer/components/InterruptedImportNotice';
 import { useChatroomListingStatuses } from '../hooks/useChatroomListingStatuses';
 import { useChatroomStatus } from '../hooks/useChatroomStatus';
+import { useReportFeedback } from '../hooks/useReportFeedback';
 import {
   getChatroomActivityIndicatorClasses,
   getChatroomActivityIndicatorLoadingClasses,
 } from '../utils/activityStatusDisplay';
-import type { ReportFeedback } from '../utils/describeAgentOperation';
 import { partitionChatroomListing, RECENCY_SECTIONS } from '../utils/partitionChatroomListing';
 import { getChatroomDisplayName, isChatroomCompleted } from '../viewModels/chatroomViewModel';
 
@@ -33,7 +33,6 @@ import {
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
-import { useFeedback } from '@/hooks/useFeedback';
 
 interface ChatroomSidebarItemProps {
   chatroom: ChatroomWithStatus;
@@ -171,14 +170,7 @@ const ChatroomSidebarItem = memo(function ChatroomSidebarItem({
   const markAsRead = useSessionMutation(api.chatrooms.markAsRead);
   const markAsUnread = useSessionMutation(api.chatrooms.markAsUnread);
   const { status: chatroomStatus } = useChatroomStatus(chatroom._id);
-  const { feedback, show, clear } = useFeedback();
-  const report = useCallback<ReportFeedback>(
-    (draft) => {
-      if (draft === null) clear();
-      else show(draft.tone, draft.message, { title: draft.title, items: draft.items });
-    },
-    [clear, show]
-  );
+  const { feedback, report, clear } = useReportFeedback();
 
   const handleArchive = useCallback(() => {
     setArchiveDialogOpen(true);
