@@ -287,3 +287,31 @@ backend.
 
 An empty chatroom is not an error: `sessions` and `download` print the empty-state
 line and exit 0.
+
+## Complete session downloads
+
+Download every timeline message with an explicit session selection:
+
+```bash
+chatroom messages download-complete --chatroom-id=<id> --role=<role> --session-id=<marker-id> [--output-dir=<new-path>]
+```
+
+This command has no total-message ceiling. It does not accept `--max-messages`.
+The bounded `download` command keeps its 500 default, 5,000 maximum, and truncation disclosure.
+
+The complete command writes each page before it requests the next page.
+It appends manifest entries to `manifest.json.partial`.
+After pagination and session-boundary checks succeed, it renames that file to `manifest.json`.
+Both `count` and `session.messageCount` report the actual exported count.
+The final manifest reports `complete=true` and `truncated=false`.
+
+Choose a new output directory. The command rejects existing paths without deleting their contents.
+Failures report the incomplete directory and underlying error.
+Keep partial files for inspection. Run the command again with a new directory.
+The command does not resume partial downloads or retry automatically.
+
+For open sessions, the command includes messages observed through the first terminal page response.
+Later messages require another download. Continuous writes can extend the download.
+Independent page reads do not provide a database snapshot. Edits are read during each page request.
+A changed session boundary prevents final manifest publication. Run the command again with a new directory.
+Document rows retain the existing pinned-excerpt policy.

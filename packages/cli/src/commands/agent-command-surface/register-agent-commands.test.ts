@@ -79,8 +79,19 @@ describe('registerAgentCommands', () => {
     expect(subcommandNames(findCommand(root, 'messages'))).toEqual([
       'sessions',
       'download',
+      'download-complete',
       'send',
     ]);
+  });
+
+  it('requires explicit complete selection without a message cap', () => {
+    const complete = findCommand(findCommand(root, 'messages'), 'download-complete');
+    expect(
+      complete.options.filter((option) => option.mandatory).map((option) => option.long)
+    ).toEqual(['--chatroom-id', '--role', '--session-id']);
+    expect(complete.options.map((option) => option.long)).not.toContain('--max-messages');
+    const bounded = findCommand(findCommand(root, 'messages'), 'download');
+    expect(bounded.options.map((option) => option.long)).toContain('--max-messages');
   });
 
   it('registers no page command or page selector on the messages group', () => {

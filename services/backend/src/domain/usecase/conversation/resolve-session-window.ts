@@ -139,8 +139,8 @@ async function hasTimelineMessages(
 /**
  * Counts the timeline rows in `[startedAt, endExclusive)`, capped at
  * `MAX_SESSION_MESSAGES`. It reads one extra row only to report that the cap
- * hides more rows. The cap equals the download ceiling, so the count is the
- * number of rows a full download writes.
+ * hides more rows. The cap applies to bounded downloads and reported counts,
+ * not to complete downloads.
  */
 async function countSessionMessages(
   ctx: QueryCtx,

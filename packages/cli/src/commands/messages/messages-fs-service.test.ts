@@ -36,3 +36,29 @@ describe('messageFilename', () => {
     expect(name).toContain('planner-to-all');
   });
 });
+
+test('appends entries in order and renames the completed manifest', async () => {
+  const { mkdtemp, readFile, rm, access } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { Effect } = await import('effect');
+  const { MessagesFsService, MessagesFsServiceLive } = await import('./messages-fs-service.js');
+  const dir = await mkdtemp(join(tmpdir(), 'messages-fs-'));
+  try {
+    const partial = join(dir, 'manifest.json.partial');
+    const final = join(dir, 'manifest.json');
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const fs = yield* MessagesFsService;
+        yield* fs.writeFile(partial, 'first');
+        yield* fs.appendFile(partial, 'second');
+        yield* fs.appendFile(partial, 'third');
+        yield* fs.rename(partial, final);
+      }).pipe(Effect.provide(MessagesFsServiceLive))
+    );
+    expect(await readFile(final, 'utf8')).toBe('firstsecondthird');
+    await expect(access(partial)).rejects.toThrow();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

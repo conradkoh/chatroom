@@ -854,6 +854,26 @@ export function registerAgentCommands(parent: Command, deps: AgentCommandDeps): 
       }
     );
 
+  messagesCommand
+    .command('download-complete')
+    .description('Download every timeline message in one conversation session')
+    .requiredOption('--chatroom-id <id>', 'Chatroom identifier')
+    .requiredOption('--role <role>', 'Your role')
+    .requiredOption('--session-id <messageId>', 'New Session marker message identifier')
+    .option('--output-dir <path>', 'New output directory')
+    .action(
+      async (options: {
+        chatroomId: string;
+        role: string;
+        sessionId: string;
+        outputDir?: string | undefined;
+      }) => {
+        await prepare();
+        const { downloadCompleteMessages } = await import('../messages/download.js');
+        await downloadCompleteMessages(options.chatroomId, options);
+      }
+    );
+
   // User ingress: the host CLI sends user messages. The backend access policy is the second line of defence.
   messagesCommand
     .command('send')
