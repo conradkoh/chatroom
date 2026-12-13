@@ -130,6 +130,10 @@ start`, probe handshake, registration. A mint failure removes the container
 token` in a shell-free child process. The read has a five-second deadline.
 - A missing, unauthenticated or slow `gh` does not block create. Create mounts
   no GitHub token file, writes one warning to the fleet log and continues.
+- The same failure reports one warning code to the backend for an ephemeral
+  chatroom setup, so the nested row can name the missing prerequisite. The code
+  is `git-missing`, `gh-missing`, `gh-unauthenticated` or `gh-check-failed`.
+  A create outside an ephemeral setup has no row to carry it.
 - When the read succeeds, create delivers the token as a third read-only mount
   and names that path in `CHATROOM_GITHUB_TOKEN_FILE`.
 - The token value never appears in the image, the container environment, argv or
@@ -275,6 +279,9 @@ and no backend call can revoke it.
 - A missing, unauthenticated or slow `gh` does not block create. Create mounts
   no token file, writes one warning to the fleet log and still creates the
   machine.
+- The same failure also reports one code to the backend setup row, so the nested
+  child row shows one muted line. The step `deliver-credentials` still succeeds:
+  a machine without a token is usable.
 - The warning names the missing token and its reason. The reason is one of:
   `gh` is not installed, `gh` is not authenticated, the deadline expired,
   `gh` printed no token, `gh` printed an unexpected value, or the read failed.
@@ -292,7 +299,8 @@ and no backend call can revoke it.
   Every descendant inherits both variables. The daemon writes one presence line
   to its log. The line names both variables and never the value.
 - A child that runs `gh` or `git` then authenticates without an interactive
-  login, when the tool is present. The image does not install `gh` or `git`.
+  login. The image installs both tools: `git` from Debian and a pinned `gh`
+  release, checked against a per-architecture SHA-256.
 - Delete removes the host token file. A failed create removes it during
   rollback.
 - The machine keeps the token it received. There is no rotation, refresh or
@@ -775,6 +783,8 @@ pnpm --filter chatroom-cli proof:ephemeral-start-request
 
 - One fleet per main daemon, scoped to its Convex URL. Two URLs on one host run
   two fleets.
+- HTTPS remotes are the supported credential path, through the host `gh` login.
+  The container receives no SSH key, and no key or passphrase is forwarded.
 - The in-container daemon is reduced. It runs no agent, workspace, file, git,
   folder, task-inbox, local-web or outbox subsystem.
 - No credential rotation, expiry, manual reissue or management page. A
@@ -782,8 +792,9 @@ pnpm --filter chatroom-cli proof:ephemeral-start-request
 - The host GitHub token has no rotation, refresh or management command. A
   machine keeps the token it received until the machine is deleted. The backend
   never sees or revokes it.
-- The image does not install `gh` or `git`. The GitHub token is exposed so a
-  tool that a later slice adds can use it.
+- The image installs `git` and a pinned `gh`, so a container-side `git` or `gh`
+  call works. The GitHub token is exposed to the in-container daemon and the
+  host agent plane authenticates through the copy's `gh` credential helper.
 - No `--format=json` for `ping` and `delete`. Exit codes carry the result.
 - No user-supplied image, volume, bind mount or file copy.
 - No backend-initiated delete, start, stop or shell on the host.
