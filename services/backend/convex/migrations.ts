@@ -2,8 +2,7 @@ import { Migrations, type MigrationFunctionReference } from '@convex-dev/migrati
 
 import { components, internal } from './_generated/api';
 import type { DataModel, Doc } from './_generated/dataModel';
-import { query } from './_generated/server';
-import type { MutationCtx } from './_generated/server';
+import { query, type MutationCtx } from './_generated/server';
 import { retireEnhancedScalarMode, retireEnhancedTaskEnvelope } from './lib/enhancedModeRetirement';
 import {
   compactFileTreeDeltaOperation,
@@ -878,8 +877,8 @@ async function assignInheritedTeamToExistingChild(
 /**
  * Gives each existing ephemeral child the team a new child inherits: the
  * parent's active assignment, else the default preset. A child that already has
- * an assignment is skipped, so a rerun changes nothing. The parent's deprecated
- * persisted roles are copied only when the parent carries them.
+ * an assignment is skipped, so a rerun changes nothing. A non-preset parent's
+ * deprecated persisted roles are copied, because a preset resolves its own.
  *
  * Ordered before `backfillActiveTeamStructures`, which would otherwise assign
  * `duo` to every still-unassigned child in a fresh plan replay.

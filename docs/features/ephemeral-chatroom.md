@@ -91,9 +91,9 @@ creates nothing. A retry clears the copy facts, so the phase returns to
 
 A new child starts with its parent's active team. The create call writes the
 child's team assignment in the same transaction as the chatroom row, so a failed
-create writes no team. The child copies the parent's deprecated `teamRoles` and
-`teamEntryPoint` fields when the parent carries them. This keeps a custom or
-imported parent's roles and entry point.
+create writes no team. For a custom or imported parent, the child copies the
+parent's deprecated `teamRoles` and `teamEntryPoint` fields. A preset parent
+resolves its own roles, so a preset child keeps those fields absent.
 
 A parent with no active team yields the default preset, `trio-v2`. A parent row
 that is absent yields the same default. One additive migration,

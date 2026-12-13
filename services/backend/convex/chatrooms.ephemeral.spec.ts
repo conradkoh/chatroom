@@ -586,6 +586,7 @@ describe('createEphemeralChatroom', () => {
       rooms: (await ctx.db.query('chatroom_rooms').collect()).length,
       setups: (await ctx.db.query('chatroom_ephemeralSetups').collect()).length,
       requests: (await ctx.db.query('chatroom_ephemeralStartRequests').collect()).length,
+      teams: (await ctx.db.query('chatroom_activeTeamStructures').collect()).length,
     }));
 
     for (const parentChatroomId of [child.chatroomId, foreignId, staleId]) {
@@ -598,10 +599,12 @@ describe('createEphemeralChatroom', () => {
       rooms: (await ctx.db.query('chatroom_rooms').collect()).length,
       setups: (await ctx.db.query('chatroom_ephemeralSetups').collect()).length,
       requests: (await ctx.db.query('chatroom_ephemeralStartRequests').collect()).length,
+      teams: (await ctx.db.query('chatroom_activeTeamStructures').collect()).length,
     }));
     expect(afterCounts.rooms).toBe(before.rooms);
     expect(afterCounts.setups).toBe(before.setups);
     expect(afterCounts.requests).toBe(before.requests);
+    expect(afterCounts.teams).toBe(before.teams);
   });
 
   test('retry replaces the request on a failed child and returns the current id otherwise', async () => {
@@ -660,6 +663,13 @@ describe('createEphemeralChatroom team inheritance', () => {
     await assignTeam(parentId, session.userId, 'duo@1');
 
     const child = await createChild(session, parentId, 'team-key');
+    const assignment = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_activeTeamStructures')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', child.chatroomId))
+        .first()
+    );
+    expect(assignment).toMatchObject({ teamStructureId: 'duo@1', updatedBy: session.userId });
     const parentTeam = await t.query(api.chatrooms.getTeamStructureForChatroom, {
       sessionId: session.sessionId,
       chatroomId: parentId,
@@ -703,6 +713,29 @@ describe('createEphemeralChatroom team inheritance', () => {
     });
     expect(childTeam).toMatchObject({ teamStructureId: 'acme-team', entryPoint: 'beta' });
     expect(childTeam?.roles.map(({ role }) => role)).toEqual(['alpha', 'beta']);
+  });
+
+  test('a preset parent does not copy its stale deprecated role fields', async () => {
+    const session = await owner('inherit-preset-stale');
+    const { parentId } = await seedEligibleParent(session, 'inherit-preset-stale');
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_rooms', parentId, {
+        teamRoles: ['stale-role'],
+        teamEntryPoint: 'stale-role',
+      })
+    );
+    await assignTeam(parentId, session.userId, 'duo@1');
+
+    const child = await createChild(session, parentId, 'team-key');
+    const childRoom = await t.run((ctx) => ctx.db.get('chatroom_rooms', child.chatroomId));
+    expect(childRoom?.teamRoles).toBeUndefined();
+    expect(childRoom?.teamEntryPoint).toBeUndefined();
+    const childTeam = await t.query(api.chatrooms.getTeamStructureForChatroom, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    expect(childTeam).toMatchObject({ teamId: 'duo', teamStructureId: 'duo@1' });
+    expect(childTeam?.roles.map(({ role }) => role)).not.toContain('stale-role');
   });
 
   test('a repeated create with one key leaves exactly one assignment row', async () => {
