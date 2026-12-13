@@ -91,7 +91,7 @@ function setupFailureText(child: EphemeralChild): string {
     .join(' · ');
 }
 
-function phaseNote(child: EphemeralChild): EphemeralChildNote | null {
+function failureNote(child: EphemeralChild): EphemeralChildNote | null {
   if (child.phase === 'failed') {
     return {
       kind: 'failure',
@@ -106,6 +106,10 @@ function phaseNote(child: EphemeralChild): EphemeralChildNote | null {
       text: lookupDeleteFailure(child.deleteError),
     };
   }
+  return null;
+}
+
+function credentialWarningNote(child: EphemeralChild): EphemeralChildNote | null {
   if (
     (child.phase === 'starting' || child.phase === 'ready') &&
     child.credentialWarning !== undefined
@@ -117,6 +121,10 @@ function phaseNote(child: EphemeralChild): EphemeralChildNote | null {
     };
   }
   return null;
+}
+
+function phaseNote(child: EphemeralChild): EphemeralChildNote | null {
+  return failureNote(child) ?? credentialWarningNote(child);
 }
 
 function cleanupNote(child: EphemeralChild): EphemeralChildNote | null {

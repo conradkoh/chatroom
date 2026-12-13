@@ -284,16 +284,31 @@ function focusableNavigationProps(
   openMenu: () => void,
   warningId: string
 ) {
-  const activate = model.navigable ? onOpen : openMenu;
   return {
     role: 'button',
     tabIndex: 0,
-    'aria-label': model.navigable ? name : `${name}, ${model.word}`,
-    'aria-haspopup': model.navigable ? undefined : ('menu' as const),
-    'aria-describedby': model.note?.kind === 'warning' ? warningId : undefined,
-    onClick: activate,
-    onKeyDown: navigationKeyDown(menuOnRow, activate, openMenu),
+    'aria-label': rowAccessibleName(name, model),
+    'aria-haspopup': rowMenuRole(model),
+    'aria-describedby': warningDescription(model, warningId),
+    onClick: rowActivation(model, onOpen, openMenu),
+    onKeyDown: navigationKeyDown(menuOnRow, rowActivation(model, onOpen, openMenu), openMenu),
   };
+}
+
+function rowAccessibleName(name: string, model: EphemeralChildRowModel): string {
+  return model.navigable ? name : `${name}, ${model.word}`;
+}
+
+function rowMenuRole(model: EphemeralChildRowModel): 'menu' | undefined {
+  return model.navigable ? undefined : 'menu';
+}
+
+function warningDescription(model: EphemeralChildRowModel, warningId: string): string | undefined {
+  return model.note?.kind === 'warning' ? warningId : undefined;
+}
+
+function rowActivation(model: EphemeralChildRowModel, onOpen: () => void, openMenu: () => void) {
+  return model.navigable ? onOpen : openMenu;
 }
 
 function navigationKeyDown(menuOnRow: boolean, activate: () => void, openMenu: () => void) {
