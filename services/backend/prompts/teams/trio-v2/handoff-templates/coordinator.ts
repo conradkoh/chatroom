@@ -156,17 +156,15 @@ ${USER_REPLY_DECISIONS_RULE}
 
 ${USER_REPLY_RISKS_RULE}
 
-Read the Prime handoff, the Refine return, the verifier's Missing or unmet items, and each specialist Escalation item.
+Read the Prime handoff and the Refine return for an open decision. Read the Refine return for a changed file, a commit hash, or a pull request. Read the verifier's Missing or unmet items and each specialist Escalation item.
 
 Use your own item when no message records one and the item meets the section condition. Skip a source that does not exist. ${USER_REPLY_FORMAT_RULES} Write the outcome in the opening paragraph.
 \`\`\`markdown
 <the concise response the user should see: the outcome in plain conversational sentences>
 
-<only when a high open decision remains>
 ${USER_REPLY_DECISIONS_HEADING}
 - [high] <the open decision, and what the user's choice changes>
 
-<only after an implementation pass>
 ${USER_REPLY_RISKS_HEADING}
 - [medium] <the risk the user may not know, and what it affects>
 

@@ -26,7 +26,8 @@ const DECISIONS_GATE =
   'Write ## Decisions only when an open decision needs the user to choose now at high severity.';
 const RISKS_GATE =
   'Write ## Risks only when the chatroom-task changed repository code, tests, configuration, or agent prompt text.';
-const DECISIONS_ITEM_RULE = 'Start every item with `[high]`.';
+const DECISIONS_ITEM_RULE = 'In the Decisions section, use only `[high]`.';
+const SHARED_SOURCE_RULE = 'Read the delivery report you received for an open decision and a risk.';
 const RISKS_EVIDENCE_RULE =
   'Treat a changed file, a commit hash, or a pull request as that evidence.';
 const SECTION_CONDITION_RULE =
@@ -122,21 +123,47 @@ describe('user reply template', () => {
       expect(reply).toContain(DECISIONS_ITEM_RULE);
       expect(reply).toContain(SECTION_CONDITION_RULE);
       expect(reply).toContain(OPTIONAL_SECTION_RULE);
+      expect(reply).not.toContain('<only when a high open decision remains>');
+      expect(reply).not.toContain('<only after an implementation pass>');
       expect(reply).not.toContain(RETIRED_DECISIONS_FILL);
       expect(reply).not.toContain(RETIRED_RISKS_FILL);
       expect(reply).not.toContain(RETIRED_OWN_ITEMS);
       expect(reply).not.toContain(RETIRED_TRIO_V2_OWN_ITEMS);
     }
+    const trioV2Reply = renderPair('trio-v2', 'coordinator', 'user');
+    expect(trioV2Reply).toContain(
+      'Read the Prime handoff and the Refine return for an open decision.'
+    );
+    expect(trioV2Reply).toContain(
+      'Read the Refine return for a changed file, a commit hash, or a pull request.'
+    );
   });
 
-  test('the trio-v2 prime handoff supplies the evidence its Risks gate names', () => {
-    const primeHandoff = renderPair('trio-v2', 'prime', 'refine');
-    const reply = renderPair('trio-v2', 'coordinator', 'user');
-    expect(reply).toContain(RISKS_GATE);
-    expect(primeHandoff).toContain('## Change range');
-    for (const evidence of ['commit hashes', 'PR URL', 'the files changed']) {
-      expect(primeHandoff).toContain(evidence);
+  test('the shared reply names no report another role never receives', () => {
+    for (const [teamId, fromRole] of [
+      ['duo', 'planner'],
+      ['solo', 'solo'],
+      ['trio', 'coordinator'],
+    ] as const) {
+      const reply = renderPair(teamId, fromRole, 'user');
+      expect(reply).toContain(SHARED_SOURCE_RULE);
+      expect(reply).not.toContain('the specifier report');
+      expect(reply).not.toContain('the builder report');
     }
+    expect(verifierReply()).toContain(SHARED_SOURCE_RULE);
+  });
+
+  test('the refine return supplies the evidence the trio-v2 Risks gate names', () => {
+    const preset = TEAM_PRESETS['trio-v2'];
+    const refinePrompt = renderInitSystemPrompt(
+      { teamId: 'trio-v2', teamName: preset.name, teamRoles: [...preset.roles] },
+      'refine'
+    );
+    const reply = renderPair('trio-v2', 'coordinator', 'user');
+    expect(refinePrompt).toContain(
+      'Name each changed file and the commit hash, or state that nothing changed.'
+    );
+    expect(reply).toContain(RISKS_EVIDENCE_RULE);
   });
 
   test('entry-point role guidance defers section conditions to the reply template', () => {

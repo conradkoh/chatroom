@@ -6988,6 +6988,7 @@ flowchart TD
 - Keep the accepted scope. Put each scope change in your return to \`coordinator\`.
 - Re-run the checks that prove each layer.
 - State what you changed, the result of each layer, the checks you ran, and any open point.
+- Name each changed file and the commit hash, or state that nothing changed.
 
 **Handoff Rules:**
 - **When the rework is complete or blocked** → Hand off to \`coordinator\` with a free-form message. No template exists for this edge.
@@ -7149,6 +7150,7 @@ flowchart TD
 - Keep the accepted scope. Put each scope change in your return to \`coordinator\`.
 - Re-run the checks that prove each layer.
 - State what you changed, the result of each layer, the checks you ran, and any open point.
+- Name each changed file and the commit hash, or state that nothing changed.
 
 **Handoff Rules:**
 - **When the rework is complete or blocked** → Hand off to \`coordinator\` with a free-form message. No template exists for this edge.
@@ -7332,6 +7334,7 @@ flowchart TD
 - Keep the accepted scope. Put each scope change in your return to \`coordinator\`.
 - Re-run the checks that prove each layer.
 - State what you changed, the result of each layer, the checks you ran, and any open point.
+- Name each changed file and the commit hash, or state that nothing changed.
 
 **Handoff Rules:**
 - **When the rework is complete or blocked** → Hand off to \`coordinator\` with a free-form message. No template exists for this edge.
@@ -11754,21 +11757,19 @@ The user receives this concise reply template:
 
 Instructions (not part of the message): write a concise reply. Keep the structured detail in the delivery reports and cite them. Do not paste report sections, handoff XML, proofs, or placeholder text. Apply the \`language\` skill to the reply.
 
-Write ## Decisions only when an open decision needs the user to choose now at high severity. Include only a decision that still changes what the user receives. Start every item with \`[high]\`. Exclude a settled decision, an informational tradeoff, and a \`[medium]\` or \`[low]\` item. State a lower-severity open decision in the outcome paragraph.
+Write ## Decisions only when an open decision needs the user to choose now at high severity. Include only a decision that still changes what the user receives. Exclude a settled decision and an informational tradeoff. State a lower-severity open decision in the outcome paragraph.
 
 Write ## Risks only when the chatroom-task changed repository code, tests, configuration, or agent prompt text. Treat a changed file, a commit hash, or a pull request as that evidence. An answer, a review, a documentation-only change, or a chatroom document does not qualify. Summarize only the risks the user may not know. Examples are a behavior change beyond the request, an untested path, a manual step, and remaining debt. Do not repeat the outcome paragraph. Do not include an item that needs the user to decide now. State a risk outside an implementation pass in the outcome paragraph.
 
-Read the specifier report decisions sections: Key Technical Decisions, Key Tradeoffs, and Unresolved Decisions. Read the specifier report risk sections: Not delivered, Deviations from the work package, Tech Debt Observed, and Manual steps. Read the builder report sections Anomalies, Blockers / questions, and Notes for review. Read the verifier's Missing or unmet items and each specialist Escalation item.
+Read the delivery report you received for an open decision and a risk. Read these decision sections when present: Key Technical Decisions, Key Tradeoffs, Unresolved Decisions, and Blockers / questions. Read these risk sections when present: Not delivered, Deviations from the work package, Tech Debt Observed, and Manual steps. Also read Anomalies and Notes for review when present. Read the verifier's Missing or unmet items and each specialist Escalation item.
 
-Use your own item when no source records one and the item meets the section condition. Skip a source that does not exist. Take only \`[high]\` and \`[medium]\` tech debt. Start each bullet with \`[high]\`, \`[medium]\`, or \`[low]\`. Use \`[high]\` when the item blocks the outcome or needs the user to decide now. Use \`[medium]\` when the item needs attention soon. Use \`[low]\` for a minor note. Order each list from highest to lowest severity. Write a section only when at least one entry meets that section's condition. Omit a section and its heading when it has no entry. Do not write the same item in both sections. Do not write \`None.\` or an empty heading. Write the outcome in the opening paragraph.
+Use your own item when no source records one and the item meets the section condition. Skip a source that does not exist. Take only \`[high]\` and \`[medium]\` tech debt. Start each bullet with \`[high]\`, \`[medium]\`, or \`[low]\`. Use \`[high]\` when the item blocks the outcome or needs the user to decide now. Use \`[medium]\` when the item needs attention soon. Use \`[low]\` for a minor note. In the Decisions section, use only \`[high]\`. Order each list from highest to lowest severity. Write a section only when at least one entry meets that section's condition. Omit a section and its heading when it has no entry. Do not write the same item in both sections. Do not write \`None.\` or an empty heading. Write the outcome in the opening paragraph.
 \`\`\`markdown
 <the concise response the user should see: the outcome in plain conversational sentences>
 
-<only when a high open decision remains>
 ## Decisions
 - [high] <the open decision, and what the user's choice changes>
 
-<only after an implementation pass>
 ## Risks
 - [medium] <the risk the user may not know, and what it affects>
 
@@ -11947,21 +11948,19 @@ The user receives this concise reply template:
 
 Instructions (not part of the message): write a concise reply. Keep the structured detail in the delivery reports and cite them. Do not paste report sections, handoff XML, proofs, or placeholder text. Apply the \`language\` skill to the reply.
 
-Write ## Decisions only when an open decision needs the user to choose now at high severity. Include only a decision that still changes what the user receives. Start every item with \`[high]\`. Exclude a settled decision, an informational tradeoff, and a \`[medium]\` or \`[low]\` item. State a lower-severity open decision in the outcome paragraph.
+Write ## Decisions only when an open decision needs the user to choose now at high severity. Include only a decision that still changes what the user receives. Exclude a settled decision and an informational tradeoff. State a lower-severity open decision in the outcome paragraph.
 
 Write ## Risks only when the chatroom-task changed repository code, tests, configuration, or agent prompt text. Treat a changed file, a commit hash, or a pull request as that evidence. An answer, a review, a documentation-only change, or a chatroom document does not qualify. Summarize only the risks the user may not know. Examples are a behavior change beyond the request, an untested path, a manual step, and remaining debt. Do not repeat the outcome paragraph. Do not include an item that needs the user to decide now. State a risk outside an implementation pass in the outcome paragraph.
 
-Read the specifier report decisions sections: Key Technical Decisions, Key Tradeoffs, and Unresolved Decisions. Read the specifier report risk sections: Not delivered, Deviations from the work package, Tech Debt Observed, and Manual steps. Read the builder report sections Anomalies, Blockers / questions, and Notes for review. Read the verifier's Missing or unmet items and each specialist Escalation item.
+Read the delivery report you received for an open decision and a risk. Read these decision sections when present: Key Technical Decisions, Key Tradeoffs, Unresolved Decisions, and Blockers / questions. Read these risk sections when present: Not delivered, Deviations from the work package, Tech Debt Observed, and Manual steps. Also read Anomalies and Notes for review when present. Read the verifier's Missing or unmet items and each specialist Escalation item.
 
-Use your own item when no source records one and the item meets the section condition. Skip a source that does not exist. Take only \`[high]\` and \`[medium]\` tech debt. Start each bullet with \`[high]\`, \`[medium]\`, or \`[low]\`. Use \`[high]\` when the item blocks the outcome or needs the user to decide now. Use \`[medium]\` when the item needs attention soon. Use \`[low]\` for a minor note. Order each list from highest to lowest severity. Write a section only when at least one entry meets that section's condition. Omit a section and its heading when it has no entry. Do not write the same item in both sections. Do not write \`None.\` or an empty heading. Write the outcome in the opening paragraph.
+Use your own item when no source records one and the item meets the section condition. Skip a source that does not exist. Take only \`[high]\` and \`[medium]\` tech debt. Start each bullet with \`[high]\`, \`[medium]\`, or \`[low]\`. Use \`[high]\` when the item blocks the outcome or needs the user to decide now. Use \`[medium]\` when the item needs attention soon. Use \`[low]\` for a minor note. In the Decisions section, use only \`[high]\`. Order each list from highest to lowest severity. Write a section only when at least one entry meets that section's condition. Omit a section and its heading when it has no entry. Do not write the same item in both sections. Do not write \`None.\` or an empty heading. Write the outcome in the opening paragraph.
 \`\`\`markdown
 <the concise response the user should see: the outcome in plain conversational sentences>
 
-<only when a high open decision remains>
 ## Decisions
 - [high] <the open decision, and what the user's choice changes>
 
-<only after an implementation pass>
 ## Risks
 - [medium] <the risk the user may not know, and what it affects>
 
@@ -12162,21 +12161,19 @@ The user receives this concise reply template:
 
 Instructions (not part of the message): write a concise reply. Keep the structured detail in the delivery reports and cite them. Do not paste report sections, handoff XML, proofs, or placeholder text. Apply the \`language\` skill to the reply.
 
-Write ## Decisions only when an open decision needs the user to choose now at high severity. Include only a decision that still changes what the user receives. Start every item with \`[high]\`. Exclude a settled decision, an informational tradeoff, and a \`[medium]\` or \`[low]\` item. State a lower-severity open decision in the outcome paragraph.
+Write ## Decisions only when an open decision needs the user to choose now at high severity. Include only a decision that still changes what the user receives. Exclude a settled decision and an informational tradeoff. State a lower-severity open decision in the outcome paragraph.
 
 Write ## Risks only when the chatroom-task changed repository code, tests, configuration, or agent prompt text. Treat a changed file, a commit hash, or a pull request as that evidence. An answer, a review, a documentation-only change, or a chatroom document does not qualify. Summarize only the risks the user may not know. Examples are a behavior change beyond the request, an untested path, a manual step, and remaining debt. Do not repeat the outcome paragraph. Do not include an item that needs the user to decide now. State a risk outside an implementation pass in the outcome paragraph.
 
-Read the specifier report decisions sections: Key Technical Decisions, Key Tradeoffs, and Unresolved Decisions. Read the specifier report risk sections: Not delivered, Deviations from the work package, Tech Debt Observed, and Manual steps. Read the builder report sections Anomalies, Blockers / questions, and Notes for review. Read the verifier's Missing or unmet items and each specialist Escalation item.
+Read the delivery report you received for an open decision and a risk. Read these decision sections when present: Key Technical Decisions, Key Tradeoffs, Unresolved Decisions, and Blockers / questions. Read these risk sections when present: Not delivered, Deviations from the work package, Tech Debt Observed, and Manual steps. Also read Anomalies and Notes for review when present. Read the verifier's Missing or unmet items and each specialist Escalation item.
 
-Use your own item when no source records one and the item meets the section condition. Skip a source that does not exist. Take only \`[high]\` and \`[medium]\` tech debt. Start each bullet with \`[high]\`, \`[medium]\`, or \`[low]\`. Use \`[high]\` when the item blocks the outcome or needs the user to decide now. Use \`[medium]\` when the item needs attention soon. Use \`[low]\` for a minor note. Order each list from highest to lowest severity. Write a section only when at least one entry meets that section's condition. Omit a section and its heading when it has no entry. Do not write the same item in both sections. Do not write \`None.\` or an empty heading. Write the outcome in the opening paragraph.
+Use your own item when no source records one and the item meets the section condition. Skip a source that does not exist. Take only \`[high]\` and \`[medium]\` tech debt. Start each bullet with \`[high]\`, \`[medium]\`, or \`[low]\`. Use \`[high]\` when the item blocks the outcome or needs the user to decide now. Use \`[medium]\` when the item needs attention soon. Use \`[low]\` for a minor note. In the Decisions section, use only \`[high]\`. Order each list from highest to lowest severity. Write a section only when at least one entry meets that section's condition. Omit a section and its heading when it has no entry. Do not write the same item in both sections. Do not write \`None.\` or an empty heading. Write the outcome in the opening paragraph.
 \`\`\`markdown
 <the concise response the user should see: the outcome in plain conversational sentences>
 
-<only when a high open decision remains>
 ## Decisions
 - [high] <the open decision, and what the user's choice changes>
 
-<only after an implementation pass>
 ## Risks
 - [medium] <the risk the user may not know, and what it affects>
 
