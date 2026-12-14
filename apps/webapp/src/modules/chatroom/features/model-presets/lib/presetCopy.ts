@@ -6,7 +6,10 @@
  * reason messages are rendered verbatim; this module never rewrites them.
  */
 
-import type { AgentModelPresetPreviewSlot, AgentModelPresetSlotResult } from '../types';
+import type {
+  AgentModelPresetPreviewSlot,
+  AgentModelPresetSlotResult,
+} from '../types/modelPresets';
 
 export interface PresetNameValidation {
   ok: boolean;

@@ -10,7 +10,7 @@ import type {
   AgentModelPresetPreviewSlot,
   AgentModelPresetSlotResult,
   AgentModelPresetSummary,
-} from '../types';
+} from '../types/modelPresets';
 
 import { InlineFeedback } from '@/components/inline-feedback';
 import {

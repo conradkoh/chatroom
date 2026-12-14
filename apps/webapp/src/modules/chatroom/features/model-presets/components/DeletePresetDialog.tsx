@@ -3,7 +3,7 @@
 import { Loader2 } from 'lucide-react';
 import { useRef, useState, type RefObject } from 'react';
 
-import type { AgentModelPresetSummary, DeleteAgentModelPresetResult } from '../types';
+import type { AgentModelPresetSummary, DeleteAgentModelPresetResult } from '../types/modelPresets';
 
 import { InlineFeedback } from '@/components/inline-feedback';
 import {

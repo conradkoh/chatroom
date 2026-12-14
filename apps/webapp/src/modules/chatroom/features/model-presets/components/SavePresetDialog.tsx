@@ -8,7 +8,7 @@ import type {
   AgentModelPresetLimitValues,
   AgentModelPresetSummary,
   WriteAgentModelPresetResult,
-} from '../types';
+} from '../types/modelPresets';
 
 import { Button } from '@/components/ui/button';
 import {

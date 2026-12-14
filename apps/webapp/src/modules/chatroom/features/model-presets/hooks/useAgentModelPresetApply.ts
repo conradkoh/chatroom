@@ -11,7 +11,7 @@ import type {
   AgentModelPresetPreviewResult,
   ApplyAgentModelPresetResult,
   AssignmentToken,
-} from '../types';
+} from '../types/modelPresets';
 
 export interface UseAgentModelPresetApplyResult {
   plan: AgentModelPresetPreviewResult | undefined;

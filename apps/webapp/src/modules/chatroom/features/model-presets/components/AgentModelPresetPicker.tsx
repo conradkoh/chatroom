@@ -11,7 +11,7 @@ import {
   filterPickerItems,
   usePickerSearchState,
 } from '../../../components/picker';
-import type { ActiveAgentModelPreset, AgentModelPresetSummary } from '../types';
+import type { ActiveAgentModelPreset, AgentModelPresetSummary } from '../types/modelPresets';
 
 import { cn } from '@/lib/utils';
 

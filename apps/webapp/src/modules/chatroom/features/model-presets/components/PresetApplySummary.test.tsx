@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PresetApplySummary } from './PresetApplySummary';
-import type { AgentModelPresetSlotResult } from '../types';
+import type { AgentModelPresetSlotResult } from '../types/modelPresets';
 
 const slot = (
   role: string,

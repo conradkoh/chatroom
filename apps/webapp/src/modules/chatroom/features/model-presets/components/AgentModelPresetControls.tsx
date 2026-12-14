@@ -3,21 +3,21 @@
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useMemo, useRef, useState } from 'react';
 
-import { SidebarSection } from '../../../components/sidebar/SidebarSection';
-import { useAgentModelPresets } from '../hooks/useAgentModelPresets';
-import type { PresetApplySummaryModel } from '../lib/presetCopy';
-import type { AgentModelPresetSummary } from '../types';
 import { AgentModelPresetPicker } from './AgentModelPresetPicker';
 import { DeletePresetDialog } from './DeletePresetDialog';
 import { PresetApplyDialog } from './PresetApplyDialog';
 import { PresetApplySummary } from './PresetApplySummary';
 import { SavePresetDialog } from './SavePresetDialog';
+import { SidebarSection } from '../../../components/sidebar/SidebarSection';
 import { useChatroomWorkspace } from '../../../context/ChatroomWorkspaceContext';
+import { useAgentModelPresets } from '../hooks/useAgentModelPresets';
+import type { PresetApplySummaryModel } from '../lib/presetCopy';
+import type { AgentModelPresetSummary } from '../types/modelPresets';
 
 import { InlineFeedback } from '@/components/inline-feedback';
 
 export interface AgentModelPresetControlsProps {
-  /** True while the guarded team switch checks or commits. Disables the trigger. */
+  /** True while the guarded team switch checks or commits. Disables the preset controls. */
   disabled?: boolean;
 }
 

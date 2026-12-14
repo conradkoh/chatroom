@@ -8,7 +8,7 @@ import type {
   AgentModelPresetLimitValues,
   AgentModelPresetSummary,
   WriteAgentModelPresetResult,
-} from '../types';
+} from '../types/modelPresets';
 
 const LIMITS: AgentModelPresetLimitValues = { nameMaxLength: 40, presetLimit: 20 };
 

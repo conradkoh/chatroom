@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentModelPresetPicker } from './AgentModelPresetPicker';
-import type { ActiveAgentModelPreset, AgentModelPresetSummary } from '../types';
+import type { ActiveAgentModelPreset, AgentModelPresetSummary } from '../types/modelPresets';
 
 const mockIsDesktop = vi.fn(() => true);
 

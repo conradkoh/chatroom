@@ -15,7 +15,7 @@ import type {
   AssignmentToken,
   DeleteAgentModelPresetResult,
   WriteAgentModelPresetResult,
-} from '../types';
+} from '../types/modelPresets';
 
 export interface AgentModelPresetTarget {
   chatroomId: Id<'chatroom_rooms'>;

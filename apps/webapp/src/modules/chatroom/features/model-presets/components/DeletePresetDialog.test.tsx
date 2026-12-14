@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DeletePresetDialog } from './DeletePresetDialog';
-import type { AgentModelPresetSummary, DeleteAgentModelPresetResult } from '../types';
+import type { AgentModelPresetSummary, DeleteAgentModelPresetResult } from '../types/modelPresets';
 
 const DEEP = { presetId: 'preset-deep', name: 'Deep work' } as AgentModelPresetSummary;
 

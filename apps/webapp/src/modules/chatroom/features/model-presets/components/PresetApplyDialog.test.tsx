@@ -8,7 +8,7 @@ import type {
   AgentModelPresetSummary,
   AgentModelPresetPreviewResult,
   ApplyAgentModelPresetResult,
-} from '../types';
+} from '../types/modelPresets';
 
 const mocks = vi.hoisted(() => ({
   plan: undefined as unknown,
