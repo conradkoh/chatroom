@@ -1,3 +1,4 @@
+import { TEAM_PRESETS } from '@workspace/shared/domain/team-presets';
 import { describe, expect, test } from 'vitest';
 
 import {
@@ -7,6 +8,10 @@ import {
 } from './user-reply-template';
 import { SKILLS_REGISTRY } from '../../../src/domain/usecase/skills/registry';
 import { WRITING_STANDARD } from '../../sections/writing-standard';
+import {
+  renderInitSystemPrompt,
+  type CharacterisationTeam,
+} from '../../teams/role-prompt-characterisation';
 import { listHandoffTemplatePairs, renderHandoffTemplate } from '../handoff-templates';
 
 const replyPairs = [
@@ -20,6 +25,19 @@ const BULLET_RULE = 'Start each bullet with `[high]`, `[medium]`, or `[low]`.';
 const OPTIONAL_SECTION_RULE = 'Omit a section and its heading when it has no entry.';
 const NO_NONE_RULE = 'Do not write `None.`';
 const LANGUAGE_RULE = 'Apply the `language` skill to the reply.';
+const DECISIONS_GATE =
+  'Write ## Decisions only when an open decision needs the user to choose now at high severity.';
+const RISKS_GATE =
+  'Write ## Risks only when the chatroom-task changed repository code, tests, configuration, or agent prompt text.';
+const DECISIONS_ITEM_RULE = 'Start every item with `[high]`.';
+const SECTION_CONDITION_RULE =
+  "Write a section only when at least one entry meets that section's condition.";
+const REPLY_TEMPLATE_POINTER =
+  'Use the user reply template, which sets when `## Decisions` and `## Risks` render.';
+const RETIRED_DECISIONS_FILL =
+  'Fill ## Decisions with the choices and tradeoffs that change what the user receives.';
+const RETIRED_RISKS_FILL = 'Fill ## Risks with the items that need the user to act or decide.';
+const RETIRED_OWN_ITEMS = 'Use your own decisions and risks when no report records one.';
 
 function renderPair(teamId: string, fromRole: string, toRole: string): string {
   const pair = listHandoffTemplatePairs(teamId).find(
@@ -89,6 +107,57 @@ describe('user reply template', () => {
     ]) {
       expect(specifierReport).toContain(section);
       expect(reply).toContain(section.replace('## ', ''));
+    }
+  });
+
+  test('every user reply states when each section renders', () => {
+    const replies = [
+      ...replyPairs.map(([teamId, fromRole]) => renderPair(teamId, fromRole, 'user')),
+      verifierReply(),
+    ];
+    for (const reply of replies) {
+      expect(reply).toContain(DECISIONS_GATE);
+      expect(reply).toContain(RISKS_GATE);
+      expect(reply).toContain(DECISIONS_ITEM_RULE);
+      expect(reply).toContain(SECTION_CONDITION_RULE);
+      expect(reply).toContain(OPTIONAL_SECTION_RULE);
+      expect(reply).not.toContain(RETIRED_DECISIONS_FILL);
+      expect(reply).not.toContain(RETIRED_RISKS_FILL);
+      expect(reply).not.toContain(RETIRED_OWN_ITEMS);
+    }
+  });
+
+  test('the trio-v2 reply learns the implementation pass from the prime handoff', () => {
+    const primeHandoff = renderPair('trio-v2', 'prime', 'refine');
+    const reply = renderPair('trio-v2', 'coordinator', 'user');
+    expect(primeHandoff).toContain('## Change range');
+    expect(primeHandoff).toContain('the files changed');
+    expect(reply).toContain(RISKS_GATE);
+  });
+
+  test('entry-point role guidance defers section conditions to the reply template', () => {
+    const entryPoints: { team: CharacterisationTeam; role: string }[] = [
+      {
+        team: {
+          teamId: 'duo',
+          teamName: TEAM_PRESETS.duo.name,
+          teamRoles: [...TEAM_PRESETS.duo.roles],
+        },
+        role: 'planner',
+      },
+      {
+        team: {
+          teamId: 'trio',
+          teamName: TEAM_PRESETS.trio.name,
+          teamRoles: [...TEAM_PRESETS.trio.roles],
+        },
+        role: 'coordinator',
+      },
+    ];
+    for (const { team, role } of entryPoints) {
+      const prompt = renderInitSystemPrompt(team, role);
+      expect(prompt).toContain(REPLY_TEMPLATE_POINTER);
+      expect(prompt).not.toContain('Fill `## Decisions` and `## Risks` from');
     }
   });
 });

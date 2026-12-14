@@ -10,8 +10,10 @@ import { cliCommand, getCliInvocation } from '../../../cli/command-surface';
 import { getDocumentPrecedenceLine } from '../../../cli/document/guidance';
 import {
   USER_REPLY_DECISIONS_HEADING,
+  USER_REPLY_DECISIONS_RULE,
   USER_REPLY_FORMAT_RULES,
   USER_REPLY_RISKS_HEADING,
+  USER_REPLY_RISKS_RULE,
 } from '../../../cli/handoff/user-reply-template';
 import type {
   BuiltinTeamRoleHandoffContract,
@@ -150,19 +152,23 @@ ${getDocumentPrecedenceLine(exampleCli)}
 function getTrioV2UserReplyTemplate(_query: HandoffTemplateQuery): string {
   return `Instructions (not part of the message): write a concise reply. Keep the detail in the Prime and Refine messages and cite them. Do not paste report sections, handoff XML, proofs, or placeholder text. Apply the \`language\` skill to the reply.
 
-Fill ${USER_REPLY_DECISIONS_HEADING} with the choices and tradeoffs that change what the user receives. Use the Prime handoff and the Refine return.
+${USER_REPLY_DECISIONS_RULE}
 
-Fill ${USER_REPLY_RISKS_HEADING} with the items that need the user to act or decide. Use the Prime handoff, the Refine return, the verifier's Missing or unmet items, and each specialist Escalation item.
+${USER_REPLY_RISKS_RULE}
 
-Use your own decisions and risks when no message records one. Skip a source that does not exist. ${USER_REPLY_FORMAT_RULES} Write the outcome in the opening paragraph.
+Read the Prime handoff, the Refine return, the verifier's Missing or unmet items, and each specialist Escalation item.
+
+Use your own item when no message records one and the item meets the section condition. Skip a source that does not exist. ${USER_REPLY_FORMAT_RULES} Write the outcome in the opening paragraph.
 \`\`\`markdown
 <the concise response the user should see: the outcome in plain conversational sentences>
 
+<only when a high open decision remains>
 ${USER_REPLY_DECISIONS_HEADING}
-- [high] <the decision and its effect on what the user receives>
+- [high] <the open decision, and what the user's choice changes>
 
+<only after an implementation pass>
 ${USER_REPLY_RISKS_HEADING}
-- [medium] <the risk and the action the user must take>
+- [medium] <the risk the user may not know, and what it affects>
 
 <optional: cite each Prime or Refine message id for the full detail, one per line>
 \`\`\``;
