@@ -3,12 +3,13 @@
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useSessionMutation } from 'convex-helpers/react/sessions';
-import React, { memo, useCallback, useMemo, useState } from 'react';
+import React, { Fragment, memo, useCallback, useMemo, useState } from 'react';
 
 import { ChatroomActionsMenu } from './ChatroomActionsMenu';
 import { ChatroomFavoriteButton } from './ChatroomFavoriteButton';
 import { isChatroomShownInTab, type TabType } from './chatroomSelectorModel';
 import { ChatroomStatusIndicator } from './ChatroomStatusIndicator';
+import { ListingEphemeralChildren } from './ListingEphemeralChildren';
 import { useChatroomOpening } from './useChatroomOpening';
 import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
 import { getChatroomDisplayName, isChatroomCompleted } from '../../viewModels/chatroomViewModel';
@@ -16,6 +17,7 @@ import { LifecycleConfirmDialog } from '../LifecycleConfirmDialog';
 
 import { ChatroomLoader } from '@/components/ui/chatroom-loader';
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { cn } from '@/lib/utils';
 
 /** Stops clicks inside a row cell from also selecting the row. */
@@ -130,6 +132,7 @@ export const ChatroomTable = memo(function ChatroomTable({
   const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
   const [pendingArchiveChatroomId, setPendingArchiveChatroomId] = useState<string | null>(null);
   const toggleFavorite = useSessionMutation(api.chatrooms.toggleFavorite);
+  const showEphemeralChildren = !useIsDesktop();
 
   const handleToggleFavorite = useCallback(
     async (e: React.MouseEvent, chatroomId: string) => {
@@ -184,14 +187,18 @@ export const ChatroomTable = memo(function ChatroomTable({
         </div>
         {/* Table Rows */}
         {filteredChatrooms.map((chatroom) => (
-          <ChatroomTableRow
-            key={chatroom._id}
-            chatroom={chatroom}
-            status={statuses.get(chatroom._id)}
-            onSelect={onSelect}
-            onToggleFavorite={handleToggleFavorite}
-            onArchive={handleArchive}
-          />
+          <Fragment key={chatroom._id}>
+            <ChatroomTableRow
+              chatroom={chatroom}
+              status={statuses.get(chatroom._id)}
+              onSelect={onSelect}
+              onToggleFavorite={handleToggleFavorite}
+              onArchive={handleArchive}
+            />
+            {showEphemeralChildren && (
+              <ListingEphemeralChildren parentChatroomId={chatroom._id} onOpen={onSelect} />
+            )}
+          </Fragment>
         ))}
       </div>
 
