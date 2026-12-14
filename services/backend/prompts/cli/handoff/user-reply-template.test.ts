@@ -8,10 +8,7 @@ import {
 } from './user-reply-template';
 import { SKILLS_REGISTRY } from '../../../src/domain/usecase/skills/registry';
 import { WRITING_STANDARD } from '../../sections/writing-standard';
-import {
-  renderInitSystemPrompt,
-  type CharacterisationTeam,
-} from '../../teams/role-prompt-characterisation';
+import { renderInitSystemPrompt } from '../../teams/role-prompt-characterisation';
 import { listHandoffTemplatePairs, renderHandoffTemplate } from '../handoff-templates';
 
 const replyPairs = [
@@ -30,6 +27,8 @@ const DECISIONS_GATE =
 const RISKS_GATE =
   'Write ## Risks only when the chatroom-task changed repository code, tests, configuration, or agent prompt text.';
 const DECISIONS_ITEM_RULE = 'Start every item with `[high]`.';
+const RISKS_EVIDENCE_RULE =
+  'Treat a changed file, a commit hash, or a pull request as that evidence.';
 const SECTION_CONDITION_RULE =
   "Write a section only when at least one entry meets that section's condition.";
 const REPLY_TEMPLATE_POINTER =
@@ -38,6 +37,7 @@ const RETIRED_DECISIONS_FILL =
   'Fill ## Decisions with the choices and tradeoffs that change what the user receives.';
 const RETIRED_RISKS_FILL = 'Fill ## Risks with the items that need the user to act or decide.';
 const RETIRED_OWN_ITEMS = 'Use your own decisions and risks when no report records one.';
+const RETIRED_TRIO_V2_OWN_ITEMS = 'Use your own decisions and risks when no message records one.';
 
 function renderPair(teamId: string, fromRole: string, toRole: string): string {
   const pair = listHandoffTemplatePairs(teamId).find(
@@ -118,44 +118,37 @@ describe('user reply template', () => {
     for (const reply of replies) {
       expect(reply).toContain(DECISIONS_GATE);
       expect(reply).toContain(RISKS_GATE);
+      expect(reply).toContain(RISKS_EVIDENCE_RULE);
       expect(reply).toContain(DECISIONS_ITEM_RULE);
       expect(reply).toContain(SECTION_CONDITION_RULE);
       expect(reply).toContain(OPTIONAL_SECTION_RULE);
       expect(reply).not.toContain(RETIRED_DECISIONS_FILL);
       expect(reply).not.toContain(RETIRED_RISKS_FILL);
       expect(reply).not.toContain(RETIRED_OWN_ITEMS);
+      expect(reply).not.toContain(RETIRED_TRIO_V2_OWN_ITEMS);
     }
   });
 
-  test('the trio-v2 reply learns the implementation pass from the prime handoff', () => {
+  test('the trio-v2 prime handoff supplies the evidence its Risks gate names', () => {
     const primeHandoff = renderPair('trio-v2', 'prime', 'refine');
     const reply = renderPair('trio-v2', 'coordinator', 'user');
-    expect(primeHandoff).toContain('## Change range');
-    expect(primeHandoff).toContain('the files changed');
     expect(reply).toContain(RISKS_GATE);
+    expect(primeHandoff).toContain('## Change range');
+    for (const evidence of ['commit hashes', 'PR URL', 'the files changed']) {
+      expect(primeHandoff).toContain(evidence);
+    }
   });
 
   test('entry-point role guidance defers section conditions to the reply template', () => {
-    const entryPoints: { team: CharacterisationTeam; role: string }[] = [
-      {
-        team: {
-          teamId: 'duo',
-          teamName: TEAM_PRESETS.duo.name,
-          teamRoles: [...TEAM_PRESETS.duo.roles],
-        },
-        role: 'planner',
-      },
-      {
-        team: {
-          teamId: 'trio',
-          teamName: TEAM_PRESETS.trio.name,
-          teamRoles: [...TEAM_PRESETS.trio.roles],
-        },
-        role: 'coordinator',
-      },
-    ];
-    for (const { team, role } of entryPoints) {
-      const prompt = renderInitSystemPrompt(team, role);
+    const entryPointTeams = [
+      ['duo', TEAM_PRESETS.duo],
+      ['trio', TEAM_PRESETS.trio],
+    ] as const;
+    for (const [teamId, preset] of entryPointTeams) {
+      const prompt = renderInitSystemPrompt(
+        { teamId, teamName: preset.name, teamRoles: [...preset.roles] },
+        preset.entryPoint
+      );
       expect(prompt).toContain(REPLY_TEMPLATE_POINTER);
       expect(prompt).not.toContain('Fill `## Decisions` and `## Risks` from');
     }
