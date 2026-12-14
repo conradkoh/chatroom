@@ -128,6 +128,8 @@ describe('ephemeralCopy', () => {
     expect(EPHEMERAL_CHILD_FEEDBACK).toEqual({
       readStatusFailed: 'Could not update the read status. Try again.',
       cleanupRetryFailed: 'Could not retry the machine cleanup. Try again.',
+      setupRetryFailed: 'Could not retry the setup. Try again.',
+      deleteRetryFailed: 'Could not retry the delete. Try again.',
     });
   });
 

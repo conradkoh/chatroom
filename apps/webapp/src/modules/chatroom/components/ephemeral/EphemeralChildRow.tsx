@@ -102,16 +102,24 @@ function useChildActions(child: EphemeralChild) {
     });
   }, [child.chatroomId, retryCleanup, show]);
 
+  const retryChildSetup = useCallback(() => {
+    void retrySetup({ chatroomId: child.chatroomId }).catch(() => {
+      show('error', EPHEMERAL_CHILD_FEEDBACK.setupRetryFailed);
+    });
+  }, [child.chatroomId, retrySetup, show]);
+
+  const retryChildDelete = useCallback(() => {
+    void deleteChild({ chatroomId: child.chatroomId }).catch(() => {
+      show('error', EPHEMERAL_CHILD_FEEDBACK.deleteRetryFailed);
+    });
+  }, [child.chatroomId, deleteChild, show]);
+
   return {
     ...feedback,
     toggleRead,
     cleanup,
-    retrySetup: () => {
-      void retrySetup({ chatroomId: child.chatroomId });
-    },
-    retryDelete: () => {
-      void deleteChild({ chatroomId: child.chatroomId });
-    },
+    retrySetup: retryChildSetup,
+    retryDelete: retryChildDelete,
   };
 }
 

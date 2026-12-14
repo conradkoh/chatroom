@@ -356,6 +356,32 @@ describe('EphemeralChildRow', () => {
     expect(mockRetrySetup).not.toHaveBeenCalled();
   });
 
+  it('reports a failed setup retry inline', async () => {
+    mockRetrySetup.mockRejectedValueOnce(new Error('conflict'));
+    renderRow({ phase: 'failed', errorCategory: 'docker-unavailable' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry setup' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('ephemeral-child-feedback')).toHaveTextContent(
+        'Could not retry the setup. Try again.'
+      );
+    });
+  });
+
+  it('reports a failed delete retry inline', async () => {
+    mockDeleteChild.mockRejectedValueOnce(new Error('conflict'));
+    renderRow({ phase: 'delete-failed', deleteError: 'host-offline' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry delete' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('ephemeral-child-feedback')).toHaveTextContent(
+        'Could not retry the delete. Try again.'
+      );
+    });
+  });
+
   it('renders the unread square when hasUnread', () => {
     renderRow({ phase: 'ready', hasUnread: true }, { status: status() });
 
