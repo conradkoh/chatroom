@@ -614,7 +614,7 @@ export async function writeAgentModelPreset(
 
 export async function deleteAgentModelPreset(
   ctx: MutationCtx,
-  args: { chatroomId: ChatroomId; presetId: PresetId; requestedBy: Id<'users'> }
+  args: { presetId: PresetId; requestedBy: Id<'users'> }
 ): Promise<DeleteAgentModelPresetResult> {
   const preset = await ctx.db.get('chatroom_agentModelPresets', args.presetId);
   if (!preset || preset.userId !== args.requestedBy) return { outcome: 'not_found' };

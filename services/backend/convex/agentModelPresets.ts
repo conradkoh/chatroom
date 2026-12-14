@@ -108,7 +108,6 @@ export const deleteAgentModelPreset = mutation({
   handler: async (ctx, args) => {
     const { session } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     return deleteAgentModelPresetUseCase(ctx, {
-      chatroomId: args.chatroomId,
       presetId: args.presetId,
       requestedBy: session.userId,
     });
