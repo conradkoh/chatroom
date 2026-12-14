@@ -21,6 +21,7 @@ import type {
   DeliveryDocumentBody,
   DeliveryDocumentReference,
 } from '../../entities/message-attachments';
+import { getBacklogChatroomId } from '../backlog/resolve-backlog-chatroom';
 import { latestArtifactOfGroup } from '../document/read-document';
 
 /** The resolved attachment slice of the wire shape. */
@@ -60,8 +61,10 @@ export async function filterOwnedAttachmentIds<
   ids: Id<T>[] | undefined
 ): Promise<Id<T>[] | undefined> {
   if (!ids) return undefined;
+  const ownerChatroomId =
+    table === 'chatroom_backlog' ? await getBacklogChatroomId(ctx, chatroomId) : chatroomId;
   const rows = await Promise.all(ids.map((id) => ctx.db.get(table, id)));
-  return ids.filter((_, index) => rows[index]?.chatroomId === chatroomId);
+  return ids.filter((_, index) => rows[index]?.chatroomId === ownerChatroomId);
 }
 
 /** The stored label of a document version; a pre-feature artifact falls back as decision 13 records. */
@@ -134,13 +137,14 @@ export async function enrichMessageAttachments(
   // Resolve attached backlog items
   let attachedBacklogItems: { id: string; content: string; status: string }[] | undefined;
   if (msg.attachedBacklogItemIds && msg.attachedBacklogItemIds.length > 0) {
+    const backlogChatroomId = await getBacklogChatroomId(ctx, msg.chatroomId);
     const items = await Promise.all(
       msg.attachedBacklogItemIds.map((itemId) => ctx.db.get('chatroom_backlog', itemId))
     );
     attachedBacklogItems = items
       .filter(
         (i): i is NonNullable<typeof i> =>
-          i !== null && i.chatroomId === msg.chatroomId && i.status !== 'deleted'
+          i !== null && i.chatroomId === backlogChatroomId && i.status !== 'deleted'
       )
       .map((i) => ({ id: i._id, content: i.content, status: i.status }));
   }

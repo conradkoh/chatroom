@@ -10,6 +10,7 @@ import type { Doc, Id, TableNames } from '../../../../convex/_generated/dataMode
 import type { QueryCtx } from '../../../../convex/_generated/server';
 import { normalizeMarkdownContent } from '../../entities/markdown-content';
 import type { DeliveryAttachedMessage } from '../../entities/message-attachments';
+import { getBacklogChatroomId } from '../backlog/resolve-backlog-chatroom';
 import { resolveMessageSessionId } from '../conversation/resolve-session-window';
 
 export type TaskSourceAttachments = {
@@ -84,12 +85,15 @@ async function fetchAttachedBacklogItems(
   }
 ): Promise<{ id: string; content: string; status: string }[]> {
   const sourceMessage = await getSourceMessage(ctx, task);
+  const backlogChatroomId = sourceMessage?.attachedBacklogItemIds?.length
+    ? await getBacklogChatroomId(ctx, task.chatroomId)
+    : task.chatroomId;
   return fetchAttachedDocs(
     ctx,
     'chatroom_backlog',
     sourceMessage?.attachedBacklogItemIds,
     (item) =>
-      item.chatroomId === task.chatroomId
+      item.chatroomId === backlogChatroomId
         ? {
             id: item._id,
             content: normalizeMarkdownContent(item.content),

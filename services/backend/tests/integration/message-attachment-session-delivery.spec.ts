@@ -21,7 +21,7 @@ import { createDuoTeamChatroom, createTestSession, joinParticipant } from '../he
 afterEach(() => vi.restoreAllMocks());
 
 async function setup(suffix: string) {
-  const { sessionId } = await createTestSession(`attachment-session-${suffix}`);
+  const { sessionId, userId } = await createTestSession(`attachment-session-${suffix}`);
   const chatroomId = await createDuoTeamChatroom(sessionId);
   await joinParticipant(sessionId, chatroomId, 'builder');
   const layer = commandServicesLayerFromDeps({
@@ -35,7 +35,7 @@ async function setup(suffix: string) {
       getOtherSessionUrls: async () => [],
     },
   });
-  return { sessionId, chatroomId, layer };
+  return { sessionId, userId, chatroomId, layer };
 }
 
 type Fixture = Awaited<ReturnType<typeof setup>>;
@@ -592,6 +592,102 @@ test('filters legacy foreign message references from queue and timeline enrichme
   expect(JSON.stringify(legacyQueueRow)).not.toContain('Private legacy attachment');
   expect(JSON.stringify(legacyQueueRow)).not.toContain(String(foreignMessage));
   expect(JSON.stringify(legacyQueueRow)).not.toContain(String(foreignMarker));
+});
+
+test('resolves parent backlog attachments for ephemeral enqueue, queue, task reads, and delivery', async () => {
+  const fixture = await setup('ephemeral-backlog');
+  const childChatroomId = await t.run(async (ctx) => {
+    const parent = await ctx.db.get('chatroom_rooms', fixture.chatroomId);
+    if (!parent) throw new Error('Parent chatroom not found');
+    return ctx.db.insert('chatroom_rooms', {
+      status: 'active',
+      ownerId: fixture.userId,
+      type: 'ephemeral',
+      parentChatroomId: fixture.chatroomId,
+      name: 'ephemeral attachment test',
+      teamId: parent.teamId,
+      teamName: parent.teamName,
+      teamRoles: parent.teamRoles,
+      teamEntryPoint: parent.teamEntryPoint,
+    });
+  });
+  const childFixture: Fixture = { ...fixture, chatroomId: childChatroomId };
+  const backlogItemId = await t.mutation(api.backlog.createBacklogItem, {
+    sessionId: fixture.sessionId,
+    chatroomId: childChatroomId,
+    content: 'Parent backlog item from ephemeral child',
+    createdBy: 'user',
+  });
+  await t.run((ctx) =>
+    ctx.db.insert('chatroom_tasks', {
+      chatroomId: childChatroomId,
+      content: 'Existing child task keeps the new message queued',
+      status: 'in_progress',
+      assignedTo: 'builder',
+      createdBy: 'user',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      queuePosition: 1,
+    })
+  );
+
+  const queuedMessageId = await t.mutation(api.messages.enqueueMessageAtFront, {
+    sessionId: fixture.sessionId,
+    chatroomId: childChatroomId,
+    content: 'Queue with parent backlog attachment',
+    attachedBacklogItemIds: [backlogItemId],
+  });
+  const queued = await t.query(api.messages.listQueued, {
+    sessionId: fixture.sessionId,
+    chatroomId: childChatroomId,
+  });
+  const queuedRow = queued.find((message) => message._id === queuedMessageId)!;
+  expect(queuedRow.attachedBacklogItemIds).toEqual([backlogItemId]);
+  expect(queuedRow.attachedBacklogItems).toEqual([
+    { id: backlogItemId, content: 'Parent backlog item from ephemeral child', status: 'backlog' },
+  ]);
+
+  const sourceMessageId = await insertMessage(childFixture, 'Task source with parent backlog', {
+    attachedBacklogItemIds: [backlogItemId],
+  });
+  const taskId = await t.run((ctx) =>
+    ctx.db.insert('chatroom_tasks', {
+      chatroomId: childChatroomId,
+      content: 'Read the parent backlog attachment',
+      sourceMessageId,
+      status: 'in_progress',
+      assignedTo: 'builder',
+      createdBy: 'user',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      queuePosition: 1,
+    })
+  );
+
+  const listedTasks = await t.query(api.tasks.listTasks, {
+    sessionId: fixture.sessionId,
+    chatroomId: childChatroomId,
+  });
+  expect(listedTasks.find((task) => task._id === taskId)?.attachedBacklogItems).toEqual([
+    { id: backlogItemId, content: 'Parent backlog item from ephemeral child', status: 'backlog' },
+  ]);
+  const read = await t.mutation(api.tasks.readTask, {
+    sessionId: fixture.sessionId,
+    chatroomId: childChatroomId,
+    role: 'builder',
+    taskId,
+  });
+  expect(read.attachedBacklogItems).toEqual([
+    { id: backlogItemId, content: 'Parent backlog item from ephemeral child', status: 'backlog' },
+  ]);
+  const delivery = await t.query(api.messages.getTaskDeliveryPrompt, {
+    sessionId: fixture.sessionId,
+    chatroomId: childChatroomId,
+    role: 'builder',
+    taskId,
+    convexUrl: 'http://test:3210',
+  });
+  expect(delivery.fullCliOutput).toContain('Parent backlog item from ephemeral child');
 });
 
 test('handles no markers and reflects pending marker policy changes on later reads', async () => {

@@ -9,6 +9,7 @@ import { requireChatroomAccess } from './auth/chatroomAccess';
 import { clampPageSpan } from '../src/domain/entities/conversation-page';
 import { clampSessionSpan } from '../src/domain/entities/conversation-session';
 import { NON_TIMELINE_MESSAGE_TYPES } from '../src/domain/entities/message';
+import { requireBacklogChatroom } from '../src/domain/usecase/backlog/resolve-backlog-chatroom';
 import {
   getPageStartOrNull,
   resolvePageWindow,
@@ -115,7 +116,7 @@ export const listPageMessages = query({
     includeDocumentBodies: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    await requireBacklogChatroom(ctx, args.sessionId, args.chatroomId);
     const start = await getPageStartOrNull(ctx, args.chatroomId, args.pageId);
     if (!start) return { page: [], isDone: true, continueCursor: '' };
     return readTimelineBatch(ctx, {
@@ -196,7 +197,7 @@ export const listSessionMessages = query({
     includeDocumentBodies: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    await requireBacklogChatroom(ctx, args.sessionId, args.chatroomId);
     const marker = await getSessionMarkerOrThrow(ctx, args.chatroomId, args.sessionMarkerId);
     // The next marker owns the session end. The backend never trusts a wider
     // caller boundary: a supplied value can only narrow the range, and `null`
@@ -231,7 +232,7 @@ export const subscribePageTail = query({
     endExclusive: v.union(v.number(), v.null()),
   },
   handler: async (ctx, args) => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    await requireBacklogChatroom(ctx, args.sessionId, args.chatroomId);
     const rows = await ctx.db
       .query('chatroom_messages')
       .withIndex('by_chatroom', (q) => {

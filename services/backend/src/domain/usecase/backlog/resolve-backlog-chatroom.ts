@@ -34,6 +34,15 @@ export function resolveBacklogChatroomId(room: Doc<'chatroom_rooms'>): Id<'chatr
   return room.parentChatroomId;
 }
 
+/** Resolve the backlog owner for a room id when an API has already authorized it. */
+export async function getBacklogChatroomId(
+  ctx: Pick<DbCtx, 'db'>,
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<Id<'chatroom_rooms'>> {
+  const room = await ctx.db.get('chatroom_rooms', chatroomId);
+  return room ? resolveBacklogChatroomId(room) : chatroomId;
+}
+
 /**
  * Authenticate the caller, then resolve one addressed chatroom to the room that
  * owns its backlog. Every backlog handler uses this function.

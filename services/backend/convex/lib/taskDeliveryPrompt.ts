@@ -25,6 +25,7 @@ import type { PromptRecordDeliveryHint } from '../../src/domain/entities/prompt-
 import { getActiveStandingInstructions } from '../../src/domain/entities/standing-instructions';
 import { getTeamEntryPoint } from '../../src/domain/entities/team';
 import { getLastSentLaunchRequestForRole } from '../../src/domain/usecase/agent/get-last-sent-launch-request';
+import { getBacklogChatroomId } from '../../src/domain/usecase/backlog/resolve-backlog-chatroom';
 import { getTeamRolesFromChatroom } from '../../src/domain/usecase/chatroom/get-team-roles';
 import { resolveMessageSessionId } from '../../src/domain/usecase/conversation/resolve-session-window';
 import type { TaskStatus } from '../../src/domain/usecase/task/transition-task';
@@ -76,6 +77,10 @@ async function resolveSourceAttachmentsForDelivery(
 ): Promise<PrimaryDeliveryAttachments | undefined> {
   if (!message) return undefined;
 
+  const backlogChatroomId = message.attachedBacklogItemIds?.length
+    ? await getBacklogChatroomId(ctx, message.chatroomId)
+    : message.chatroomId;
+
   const [attachedTasksMap, attachedBacklogItemsMap, attachedMessagesMap] = await Promise.all([
     collectAttachmentEntries(
       message.attachedTaskIds,
@@ -94,7 +99,7 @@ async function resolveSourceAttachmentsForDelivery(
       message.attachedBacklogItemIds,
       async (id) => {
         const item = await ctx.db.get('chatroom_backlog', id);
-        return item?.chatroomId === message.chatroomId ? item : null;
+        return item?.chatroomId === backlogChatroomId ? item : null;
       },
       (item) => ({
         id: item._id,

@@ -49,6 +49,7 @@ import {
 import { getTeamEntryPoint } from '../src/domain/entities/team';
 import { getAgentConfig } from '../src/domain/usecase/agent/get-agent-config';
 import { getLastSentLaunchRequestForRole } from '../src/domain/usecase/agent/get-last-sent-launch-request';
+import { requireBacklogChatroom } from '../src/domain/usecase/backlog/resolve-backlog-chatroom';
 import { enqueueUserMessageAtFront } from '../src/domain/usecase/chatroom/enqueue-user-message-at-front';
 import { getTeamRolesFromChatroom } from '../src/domain/usecase/chatroom/get-team-roles';
 import { reorderQueuedMessage as reorderQueuedMessageUsecase } from '../src/domain/usecase/chatroom/reorder-queued-message';
@@ -207,7 +208,12 @@ async function _sendMessageHandler(
   const chatroom = await withActiveTeamStructure(ctx, authorizedChatroom);
 
   await validateAttachedTasks(ctx, args.chatroomId, args.attachedTaskIds);
-  await validateAttachedBacklogItems(ctx, args.chatroomId, args.attachedBacklogItemIds);
+  const { chatroomId: backlogChatroomId } = await requireBacklogChatroom(
+    ctx,
+    args.sessionId,
+    args.chatroomId
+  );
+  await validateAttachedBacklogItems(ctx, backlogChatroomId, args.attachedBacklogItemIds);
   await validateAttachedMessages(ctx, args.chatroomId, args.attachedMessageIds);
 
   // Validate attached snippets if provided
@@ -412,7 +418,12 @@ export const enqueueMessageAtFront = mutation({
   handler: async (ctx, args) => {
     const { session } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     await validateAttachedTasks(ctx, args.chatroomId, args.attachedTaskIds);
-    await validateAttachedBacklogItems(ctx, args.chatroomId, args.attachedBacklogItemIds);
+    const { chatroomId: backlogChatroomId } = await requireBacklogChatroom(
+      ctx,
+      args.sessionId,
+      args.chatroomId
+    );
+    await validateAttachedBacklogItems(ctx, backlogChatroomId, args.attachedBacklogItemIds);
     await validateAttachedMessages(ctx, args.chatroomId, args.attachedMessageIds);
     const taskEnvelope = toWritableTaskEnvelope(args.taskEnvelope);
     const result = await enqueueUserMessageAtFront(ctx, {
@@ -1241,7 +1252,7 @@ export const listQueued = query({
   },
   handler: async (ctx, args) => {
     // Validate session and check chatroom access (chatroom not needed)
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    await requireBacklogChatroom(ctx, args.sessionId, args.chatroomId);
 
     // Enforce maximum limit to prevent unbounded queries
     const MAX_LIMIT = 1000;
@@ -1293,7 +1304,7 @@ export const listQueued = query({
             filterOwnedAttachmentIds(
               ctx,
               'chatroom_backlog',
-              args.chatroomId,
+              qMsg.chatroomId,
               qMsg.attachedBacklogItemIds
             ),
             filterOwnedAttachmentIds(
@@ -1503,7 +1514,7 @@ export const getTaskDeliveryPrompt = query({
   },
   handler: async (ctx, args): Promise<TaskDeliveryPromptResponse> => {
     // Validate session and check chatroom access
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    await requireBacklogChatroom(ctx, args.sessionId, args.chatroomId);
 
     return buildTaskDeliveryPrompt(ctx, {
       chatroomId: args.chatroomId,

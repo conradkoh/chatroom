@@ -24,6 +24,7 @@ import {
 } from '../src/domain/entities/markdown-content';
 import { getTeamEntryPoint } from '../src/domain/entities/team';
 import { assertTeamSwitchStopComplete } from '../src/domain/usecase/agent/team-switch-stop';
+import { requireBacklogChatroom } from '../src/domain/usecase/backlog/resolve-backlog-chatroom';
 import { writeWorkspaceTaskInboxEvent } from '../src/domain/usecase/machine/write-workspace-task-inbox-event';
 import { acknowledgePendingTask } from '../src/domain/usecase/task/acknowledge-pending-task';
 import {
@@ -307,7 +308,7 @@ export const claimTask = mutation({
 export const readTask = mutation({
   args: singleTaskMutationArgs,
   handler: async (ctx, args) => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    await requireBacklogChatroom(ctx, args.sessionId, args.chatroomId);
     return readTaskUsecase(ctx, {
       chatroomId: args.chatroomId,
       role: args.role,
@@ -402,7 +403,7 @@ export const listTasks = query({
   },
   handler: async (ctx, args) => {
     // Validate session and check chatroom access (chatroom not needed)
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    await requireBacklogChatroom(ctx, args.sessionId, args.chatroomId);
 
     let tasks;
 
