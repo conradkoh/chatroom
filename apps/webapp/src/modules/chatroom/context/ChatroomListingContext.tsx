@@ -60,7 +60,9 @@ const ChatroomListingContext = createContext<ChatroomListingContextValue | null>
 const EMPTY_CHILDREN: ReadonlyMap<string, ListedEphemeralChild[]> = new Map();
 
 /** One entry per parent id, in the order the rows arrive (newest first). */
-function groupByParent(children: readonly ListedEphemeralChild[]) {
+function groupByParent(
+  children: readonly ListedEphemeralChild[]
+): Map<string, ListedEphemeralChild[]> {
   const byParent = new Map<string, ListedEphemeralChild[]>();
   for (const child of children) {
     const group = byParent.get(child.parentChatroomId);
