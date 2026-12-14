@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { getTeamStructure } from '@workspace/shared/domain/team-presets';
 import type * as ConvexReact from 'convex/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentPanel } from '../AgentPanel';
 
@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   list: undefined as unknown,
   plan: undefined as unknown,
   mutation: vi.fn(),
+  workspaceId: 'ws-1',
 }));
 
 vi.mock('convex-helpers/react/sessions', () => ({
@@ -45,7 +46,7 @@ vi.mock('../../context/ChatroomWorkspaceContext', () => ({
   useChatroomWorkspace: () => ({
     chatroomId: 'room-1',
     workspaces: [],
-    activeWorkspace: { _registryId: 'ws-1' },
+    activeWorkspace: { _registryId: mocks.workspaceId },
     isLoading: false,
     setPrimaryWorkspace: vi.fn(),
     removeWorkspace: vi.fn(),
@@ -155,6 +156,11 @@ const baseProps = {
 };
 
 describe('AgentPanel model presets', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.workspaceId = 'ws-1';
+  });
+
   it('renders the preset row between the team toolbar and the agent rows', () => {
     mocks.list = listResult();
     render(<AgentPanel {...baseProps} />);
@@ -186,6 +192,13 @@ describe('AgentPanel model presets', () => {
     expect(screen.getByTestId('preset-trigger')).toBeDisabled();
   });
 
+  it('disables the Save changes shortcut while the team switch is busy', () => {
+    mocks.list = listResult({ activePreset: { ...PRESET, modified: true } });
+    render(<AgentPanel {...baseProps} isTeamSwitchBusy />);
+
+    expect(screen.getByTestId('preset-save-changes')).toBeDisabled();
+  });
+
   it('clears the inline apply summary when the active team token changes', async () => {
     mocks.list = listResult();
     mocks.plan = PLAN;
@@ -199,6 +212,24 @@ describe('AgentPanel model presets', () => {
     expect(await screen.findByTestId('preset-apply-summary')).toBeInTheDocument();
 
     mocks.list = listResult({ activeTeam: { teamStructureId: 'duo@1', updatedAt: 4 } });
+    view.rerender(<AgentPanel {...baseProps} agentConfigs={[]} />);
+
+    await waitFor(() => expect(screen.queryByTestId('preset-apply-summary')).toBeNull());
+  });
+
+  it('clears the inline apply summary when the active workspace changes', async () => {
+    mocks.list = listResult();
+    mocks.plan = PLAN;
+    mocks.mutation.mockResolvedValue(COMPLETE);
+    const view = render(<AgentPanel {...baseProps} />);
+
+    await userEvent.click(screen.getByTestId('preset-trigger'));
+    await userEvent.click(await screen.findByRole('option', { name: /Deep work/ }));
+    await userEvent.click(await screen.findByTestId('preset-apply-confirm'));
+
+    expect(await screen.findByTestId('preset-apply-summary')).toBeInTheDocument();
+
+    mocks.workspaceId = 'ws-2';
     view.rerender(<AgentPanel {...baseProps} agentConfigs={[]} />);
 
     await waitFor(() => expect(screen.queryByTestId('preset-apply-summary')).toBeNull());

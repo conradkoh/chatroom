@@ -52,9 +52,10 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
 
   // A scope change clears the last outcome, as the panel does for its own session state.
   // The assignment token's revision is part of the key: a re-assignment with the same
-  // team kind still changes the room's team and must clear the summary.
+  // team kind still changes the room's team and must clear the summary. The workspace is
+  // part of the key because an apply changes only that workspace's agents.
   const activeTeam = presets.activeTeam;
-  const scopeKey = `${chatroomId}|${
+  const scopeKey = `${chatroomId}|${workspaceId ?? 'no-workspace'}|${
     activeTeam ? `${activeTeam.teamStructureId}:${activeTeam.updatedAt}` : 'none'
   }`;
   const [summaryScopeKey, setSummaryScopeKey] = useState(scopeKey);
@@ -91,8 +92,14 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
             onClick={() =>
               setSaveDialog({ initialName: presets.activePreset?.name ?? '', from: 'shortcut' })
             }
-            disabled={!canSave}
-            title={canSave ? 'Save the current configuration to this preset' : SAVE_DISABLED_REASON}
+            disabled={!canSave || disabled}
+            title={
+              disabled
+                ? 'Wait for the team switch to finish'
+                : canSave
+                  ? 'Save the current configuration to this preset'
+                  : SAVE_DISABLED_REASON
+            }
             data-testid="preset-save-changes"
             className="h-[29px] shrink-0 border border-chatroom-status-warning/40 bg-chatroom-status-warning/10 px-2 text-[10px] font-bold uppercase tracking-wider text-chatroom-status-warning transition-colors enabled:hover:bg-chatroom-status-warning/20 disabled:cursor-not-allowed disabled:opacity-50"
           >
