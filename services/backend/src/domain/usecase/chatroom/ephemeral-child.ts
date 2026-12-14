@@ -6,9 +6,11 @@
  * true after the parent is deleted, so the row can still offer delete.
  */
 
-import { v } from 'convex/values';
+import { v, type Infer } from 'convex/values';
 
-import type { Doc } from '../../../../convex/_generated/dataModel';
+import { getEphemeralSetup } from './ephemeral-eligibility';
+import type { Doc, Id } from '../../../../convex/_generated/dataModel';
+import type { QueryCtx } from '../../../../convex/_generated/server';
 import {
   deriveEphemeralCleanupState,
   deriveEphemeralPhase,
@@ -39,15 +41,29 @@ export const ephemeralChildValidator = v.object({
   createdAt: v.number(),
 });
 
+/**
+ * One child as an owner-wide listing reads it: the existing child view plus the
+ * parent it nests under. The child view itself does not change.
+ */
+export const listedEphemeralChildValidator = v.object({
+  ...ephemeralChildValidator.fields,
+  parentChatroomId: v.id('chatroom_rooms'),
+});
+
+export type ListedEphemeralChild = Infer<typeof listedEphemeralChildValidator>;
+
+/** The one child view. The validator above is its runtime schema. */
+export type EphemeralChild = Infer<typeof ephemeralChildValidator>;
+
 /** The one child view, derived from its stored facts. */
 // fallow-ignore-next-line complexity
-export function buildEphemeralChild(input: {
+function buildEphemeralChild(input: {
   chatroom: Doc<'chatroom_rooms'>;
   setup: Doc<'chatroom_ephemeralSetups'> | null;
   request: Doc<'chatroom_ephemeralStartRequests'> | null;
   missingParent: boolean;
   hasUnread: boolean;
-}) {
+}): EphemeralChild {
   const { chatroom, setup, request } = input;
   const cleanupState = deriveEphemeralCleanupState(setup?.deleteState);
   return {
@@ -73,4 +89,41 @@ export function buildEphemeralChild(input: {
       ? {}
       : { credentialWarning: setup.credentialWarning }),
   };
+}
+
+/** Read the start request a setup names, if the setup names one. */
+async function readStartRequest(
+  ctx: QueryCtx,
+  setup: Doc<'chatroom_ephemeralSetups'> | null
+): Promise<Doc<'chatroom_ephemeralStartRequests'> | null> {
+  if (setup?.startRequestId === undefined) return null;
+  return await ctx.db.get('chatroom_ephemeralStartRequests', setup.startRequestId);
+}
+
+/** Read the facts one child view needs. Both child queries call this one function. */
+export async function readEphemeralChild(
+  ctx: QueryCtx,
+  input: {
+    userId: Id<'users'>;
+    child: Doc<'chatroom_rooms'>;
+    missingParent: boolean;
+  }
+): Promise<EphemeralChild> {
+  const setup = await getEphemeralSetup(ctx, input.child._id);
+  const request = await readStartRequest(ctx, setup);
+  // One narrow point read per child: the materialized unread flag is the only
+  // source that also reflects Mark as Unread.
+  const unread = await ctx.db
+    .query('chatroom_unreadStatus')
+    .withIndex('by_userId_chatroomId', (q) =>
+      q.eq('userId', input.userId).eq('chatroomId', input.child._id)
+    )
+    .first();
+  return buildEphemeralChild({
+    chatroom: input.child,
+    setup,
+    request,
+    missingParent: input.missingParent,
+    hasUnread: unread?.hasUnread ?? false,
+  });
 }

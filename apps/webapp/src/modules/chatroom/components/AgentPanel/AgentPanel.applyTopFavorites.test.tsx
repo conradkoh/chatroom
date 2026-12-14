@@ -55,6 +55,9 @@ vi.mock('./CommandQueuePanel', () => ({
 vi.mock('./TeamSelectorDropdown', () => ({
   TeamSelectorDropdown: () => <div data-testid="team-selector" />,
 }));
+vi.mock('../../features/model-presets/components/AgentModelPresetControls', () => ({
+  AgentModelPresetControls: () => <div data-testid="model-preset-controls" />,
+}));
 
 const activeWorkspace = {
   id: 'm1::/repo',

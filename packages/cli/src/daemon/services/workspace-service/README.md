@@ -1,9 +1,10 @@
 # Workspace service
 
 `WorkspaceService` is the sole owner of per-directory git monitoring and of the daemon → Convex
-workspace state. For each active workspace it watches git, recomputes the changed units, and
-hands them to the `workspace-state` outbox. No other code enqueues workspace-state units. On-demand
-git reads, such as the git request handlers, are not monitoring.
+workspace state. It reads git once when a directory joins membership, and for each active workspace
+it watches git, recomputes the changed units, and hands them to the `workspace-state` outbox. No
+other code enqueues workspace-state units. On-demand git reads, such as the git request handlers, are
+not monitoring.
 
 Paths are relative to this directory, except paths that start with `packages/` or `services/`, which
 are repo-root paths.
@@ -32,29 +33,30 @@ are repo-root paths.
   first, so no new membership or presence input arrives while the monitors stop.
 
 Membership follows the registered-directory snapshot from `listRegisteredWorkingDirsForMachine`. A
-removed directory leaves the monitor map before any `await`, so `isRegistered` is false at once. A
-re-added directory never shares state with the old monitor (`service/workspace-service.ts`). Once
-retired, a monitor cannot enqueue units or schedule remote polls. After `stopKeys(workingDir)` the
-outbox gets no more writes for that directory (`service/workspace-service.ts`, `createEntry`).
+removed directory leaves the monitor map before any `await`, so `isRegistered` is false at once. An
+added directory runs one initial local recompute (see Activity). A re-added directory never shares
+state with the old monitor (`service/workspace-service.ts`). Once retired, a monitor cannot enqueue
+units or schedule remote polls. After `stopKeys(workingDir)` the outbox gets no more writes for that
+directory (`service/workspace-service.ts`, `createEntry`).
 
 ## Modules
 
-| Path                                            | Role                                                                                                                                                   |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `index.ts`                                      | Public exports: `createWorkspaceService`, the membership source, the presence source type, and `DEFAULT_WORKSPACE_SYNC_POLICY`.                        |
-| `service/workspace-service.ts`                  | Membership map, activity reconciliation from agent presence, `refresh`, `stopAll`, and the root snapshot reader (`probeRootSnapshotReader`).           |
-| `service/workspace-monitor.ts`                  | One monitor per directory: probe loop, local recompute, remote polls, hash dedup, and the active/idle transitions (`setActivity`).                     |
-| `service/workspace-file-tree-host.ts`           | Per-directory file-tree coordinators (`ensure`, `stop`, `disable`, `oneShot`, `stopAll`) and their outbox registries.                                  |
-| `service/local-recompute-scheduler.ts`          | Trailing-debounced local recomputes with a max wait.                                                                                                   |
-| `service/remote-poll-queue.ts`                  | One global serial queue for remote polls, with a per-workspace minimum gap.                                                                            |
-| `service/remote-cadence.ts`                     | Pure remote poll delay and the stale-result guard (I4).                                                                                                |
-| `domain/workspace-activity.ts`                  | Pure `activeWorkingDirs` (present agents to directories) and `diffMembership`.                                                                         |
-| `domain/workspace-state-unit.ts`                | Unit kinds, canonical ordering, `hashUnit`.                                                                                                            |
-| `domain/workspace-sync-policy.ts`               | `DEFAULT_WORKSPACE_SYNC_POLICY` and `resolveWorkspaceSyncPolicy`.                                                                                      |
-| `infrastructure/workspace-git-probe.ts`         | Single `git status` poll per monitor; `diffProbeSnapshots` decides what changed; `toRootChangeSourceSnapshot` projects a snapshot for the root reader. |
-| `infrastructure/local-unit-collector.ts`        | Reads local units. Does not throw on git failures.                                                                                                     |
-| `infrastructure/remote-unit-collector.ts`       | Reads pull requests and checks through `gh`.                                                                                                           |
-| `infrastructure/workspace-membership-source.ts` | Subscribes to `listRegisteredWorkingDirsForMachine` and validates each snapshot.                                                                       |
+| Path                                            | Role                                                                                                                                                                      |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `index.ts`                                      | Public exports: `createWorkspaceService`, the membership source, the presence source type, and `DEFAULT_WORKSPACE_SYNC_POLICY`.                                           |
+| `service/workspace-service.ts`                  | Membership map, membership-add initial sync, activity reconciliation from agent presence, `refresh`, `stopAll`, and the root snapshot reader (`probeRootSnapshotReader`). |
+| `service/workspace-monitor.ts`                  | One monitor per directory: probe loop, initial sync, local recompute, remote polls, hash dedup, and the active/idle transitions (`setActivity`).                          |
+| `service/workspace-file-tree-host.ts`           | Per-directory file-tree coordinators (`ensure`, `stop`, `disable`, `oneShot`, `stopAll`) and their outbox registries.                                                     |
+| `service/local-recompute-scheduler.ts`          | Trailing-debounced local recomputes with a max wait.                                                                                                                      |
+| `service/remote-poll-queue.ts`                  | One global serial queue for remote polls, with a per-workspace minimum gap.                                                                                               |
+| `service/remote-cadence.ts`                     | Pure remote poll delay and the stale-result guard (I4).                                                                                                                   |
+| `domain/workspace-activity.ts`                  | Pure `activeWorkingDirs` (present agents to directories) and `diffMembership`.                                                                                            |
+| `domain/workspace-state-unit.ts`                | Unit kinds, canonical ordering, `hashUnit`.                                                                                                                               |
+| `domain/workspace-sync-policy.ts`               | `DEFAULT_WORKSPACE_SYNC_POLICY` and `resolveWorkspaceSyncPolicy`.                                                                                                         |
+| `infrastructure/workspace-git-probe.ts`         | Single `git status` poll per monitor; `diffProbeSnapshots` decides what changed; `toRootChangeSourceSnapshot` projects a snapshot for the root reader.                    |
+| `infrastructure/local-unit-collector.ts`        | Reads local units. Does not throw on git failures.                                                                                                                        |
+| `infrastructure/remote-unit-collector.ts`       | Reads pull requests and checks through `gh`.                                                                                                                              |
+| `infrastructure/workspace-membership-source.ts` | Subscribes to `listRegisteredWorkingDirsForMachine` and validates each snapshot.                                                                                          |
 
 ## Units and outbox keys
 
@@ -81,10 +83,18 @@ clears the hashes (`service/workspace-monitor.ts`, `emit`).
 
 A member directory is **active** while the daemon holds at least one present agent in it. The agent
 process manager publishes presence (`listWorkspacePresences`) and notifies on each change. Only active
-workspaces get automatic sync. Membership and presence can arrive in either order. A presence for a
-directory that is not a member creates no monitor. The same active-agent rule decides the chatroom
-"running" flag in the backend (`hasActiveChatroomAgent`, `packages/shared`).
+workspaces get ongoing automatic sync. A newly added member runs one local recompute before the
+active/idle rule applies (see Membership add below). Membership and presence can arrive in either
+order. A presence for a directory that is not a member creates no monitor. The same active-agent rule
+decides the chatroom "running" flag in the backend (`hasActiveChatroomAgent`, `packages/shared`).
 
+- **Membership add**: a new member runs one local recompute of every local kind (`initialSync`). It
+  neither arms the probe loop nor schedules a remote poll, so an idle member still does no ongoing
+  sync. The snapshot makes a host-registered workspace, such as an ephemeral child copy, publish its
+  branch and changed files before any agent starts there. A member added while an agent is present
+  skips this step, because its tier-up already runs the same recompute. The snapshot is change-driven
+  like every other recompute, so I5 applies: the backend writes only units that differ from their
+  stored rows.
 - **Active**: the probe loop runs, and remote polls follow `nextRemotePollDelayMs` (pending-checks,
   hot, or idle cadence).
 - **Idle**: the probe loop stops, and pending local recomputes and queued remote polls are cancelled.
@@ -114,18 +124,21 @@ backend reflects the death. A stop whose harness call never resolves is cleared 
 
 ## Triggers
 
-1. **Probe fingerprint change.** The probe runs every `probeIntervalMs` while active. `diffProbeSnapshots`
+1. **Membership add.** A directory that joins membership runs one local recompute of every local
+   kind, even while idle. It arms no probe and schedules no remote poll. A member added with a present
+   agent runs its tier-up recompute instead, not both.
+2. **Probe fingerprint change.** The probe runs every `probeIntervalMs` while active. `diffProbeSnapshots`
    maps the change to local kinds. A HEAD move recomputes every local kind. An upstream move or a
    HEAD move also triggers a remote poll.
-2. **`refresh`** from `daemon.gitRefresh` (`packages/cli/src/daemon/entry/command-dispatch.ts`). It clears all hashes,
+3. **`refresh`** from `daemon.gitRefresh` (`packages/cli/src/daemon/entry/command-dispatch.ts`). It clears all hashes,
    recomputes every local kind, and schedules a remote poll.
-3. **GIT_PUSH local actions** (`git-pull`, `git-push`, `git-sync`, `git-discard-all`) that succeed.
+4. **GIT_PUSH local actions** (`git-pull`, `git-push`, `git-sync`, `git-discard-all`) that succeed.
    These call `refresh` with reason `local-action`.
-4. **PR actions** (`packages/cli/src/daemon/entry/workspace-git/git-subscription.ts`). After a PR action, the service is asked to
+5. **PR actions** (`packages/cli/src/daemon/entry/workspace-git/git-subscription.ts`). After a PR action, the service is asked to
    `refresh` the directory.
 
 Registered working directories from the Convex subscription decide membership. Agent presence decides
-activity. An idle → active change runs a full recompute (see Activity). At most one remote poll is in flight across all workspaces. Each
+activity. A membership add and an idle → active change each run a full recompute (see Activity). At most one remote poll is in flight across all workspaces. Each
 workspace has its own timer, so scheduling one never delays another (`service/remote-poll-queue.ts`).
 
 `refresh` failures are handled at the call site: `packages/cli/src/daemon/entry/command-dispatch.ts` logs them and the command

@@ -249,7 +249,7 @@ function setup(overrides?: DeepPartial<WorkspaceSyncPolicy>) {
     repoOf,
     probeReads,
     remoteCalls,
-    /** Sets the member directories. Members with no present agent stay idle. */
+    /** Sets the member directories. Members with no present agent stay idle after one initial snapshot. */
     members: (...dirs: string[]) => membership.set(dirs),
     /** Replaces the present agents. */
     agents: (...entries: AgentWorkspacePresence[]) => presence.set(entries),
@@ -287,7 +287,7 @@ describe('createWorkspaceService', () => {
     vi.restoreAllMocks();
   });
 
-  it('creates one monitor per member, and an idle member runs nothing', async () => {
+  it('creates one monitor per member, and each new member runs one local recompute', async () => {
     const h = setup();
     h.service.start();
 
@@ -297,8 +297,62 @@ describe('createWorkspaceService', () => {
     expect(h.service.isRegistered(DIR_A)).toBe(true);
     expect(h.service.isRegistered(DIR_B)).toBe(true);
     expect(h.createProbe).toHaveBeenCalledTimes(2);
-    expect(h.collectLocal).not.toHaveBeenCalled();
-    expect(h.outbox.enqueue).not.toHaveBeenCalled();
+    expect(h.collectLocal).toHaveBeenCalledTimes(2);
+    for (const dir of [DIR_A, DIR_B]) {
+      expect(h.collectLocal).toHaveBeenCalledWith(dir, new Set(LOCAL_KINDS));
+    }
+  });
+
+  it('publishes one snapshot when a member joins with no present agent, and starts no probe or remote poll', async () => {
+    const h = setup();
+    h.service.start();
+
+    // Empty presence list: the host registered the directory, but no agent runs in it yet.
+    h.members(DIR_A);
+    await h.advance(0);
+
+    expect(h.collectLocal).toHaveBeenCalledTimes(1);
+    expect(h.collectLocal).toHaveBeenCalledWith(DIR_A, new Set(LOCAL_KINDS));
+    expect(enqueuedFor(h, DIR_A).map((unit) => unit.kind)).toEqual([...LOCAL_KINDS]);
+    expect(h.probeReads.get(DIR_A)).toBeUndefined();
+    expect(h.remoteCalls).toEqual([]);
+  });
+
+  it('runs no second snapshot when a membership snapshot repeats the same directories', async () => {
+    const h = setup();
+    h.service.start();
+    h.members(DIR_A);
+    await h.advance(0);
+    const enqueuesOnJoin = h.outbox.enqueue.mock.calls.length;
+
+    // The Convex subscription re-emits the whole list on any unrelated change.
+    h.members(DIR_A);
+    h.members(DIR_A);
+    await h.advance(10 * 60_000);
+
+    expect(h.collectLocal).toHaveBeenCalledTimes(1);
+    expect(h.outbox.enqueue).toHaveBeenCalledTimes(enqueuesOnJoin);
+  });
+
+  it('a removed directory that joins again runs a fresh snapshot for its new monitor', async () => {
+    const h = setup();
+    h.service.start();
+    h.members(DIR_A);
+    await h.advance(0);
+    const unitsAfterFirstJoin = enqueuedFor(h, DIR_A).length;
+
+    h.members();
+    await h.advance(0);
+    h.members(DIR_A);
+    await h.advance(0);
+
+    expect(h.collectLocal).toHaveBeenCalledTimes(2);
+    expect(h.collectLocal).toHaveBeenLastCalledWith(DIR_A, new Set(LOCAL_KINDS));
+    expect(
+      enqueuedFor(h, DIR_A)
+        .slice(unitsAfterFirstJoin)
+        .map((unit) => unit.kind)
+    ).toEqual([...LOCAL_KINDS]);
   });
 
   it('emits head for each member that has a present agent', async () => {
@@ -313,22 +367,25 @@ describe('createWorkspaceService', () => {
     }
   });
 
-  it('a member with no present agent gets no probe reads, local recomputes, or remote polls', async () => {
+  it('an idle member syncs once on join, then gets no probe reads, local recomputes, or remote polls', async () => {
     const h = setup();
     h.service.start();
     h.members(DIR_A);
+    await h.advance(0);
+    const enqueuesOnJoin = h.outbox.enqueue.mock.calls.length;
 
-    await h.advance(10 * PROBE);
+    await h.advance(10 * 60_000);
 
     expect(h.service.isRegistered(DIR_A)).toBe(true);
     expect(h.probeReads.get(DIR_A)).toBeUndefined();
-    expect(h.collectLocal).not.toHaveBeenCalled();
+    expect(h.collectLocal).toHaveBeenCalledTimes(1);
     expect(h.remoteCalls).toEqual([]);
-    expect(h.outbox.enqueue).not.toHaveBeenCalled();
+    expect(h.outbox.enqueue).toHaveBeenCalledTimes(enqueuesOnJoin);
 
     // An explicit refresh still works on an idle member.
     await h.service.refresh(DIR_A, 'command');
-    expect(h.collectLocal).toHaveBeenCalledWith(DIR_A, new Set(LOCAL_KINDS));
+    expect(h.collectLocal).toHaveBeenCalledTimes(2);
+    expect(h.collectLocal).toHaveBeenLastCalledWith(DIR_A, new Set(LOCAL_KINDS));
   });
 
   it('a present agent makes a member active with one full recompute and one remote poll', async () => {
@@ -336,13 +393,26 @@ describe('createWorkspaceService', () => {
     h.service.start();
     h.members(DIR_A);
     await h.advance(0);
+    const recomputesBeforeAgent = h.collectLocal.mock.calls.length;
+    const remotesBeforeAgent = remoteTimesFor(h, DIR_A).length;
 
     h.agents(agent(DIR_A));
     await h.advance(0);
 
+    expect(h.collectLocal.mock.calls.length - recomputesBeforeAgent).toBe(1);
+    expect(h.collectLocal).toHaveBeenLastCalledWith(DIR_A, new Set(LOCAL_KINDS));
+    expect(remoteTimesFor(h, DIR_A).length - remotesBeforeAgent).toBe(1);
+  });
+
+  it('a member that joins with a present agent runs exactly one full recompute', async () => {
+    const h = setup();
+    h.service.start();
+
+    h.activate(DIR_A);
+    await h.advance(0);
+
     expect(h.collectLocal).toHaveBeenCalledTimes(1);
     expect(h.collectLocal).toHaveBeenCalledWith(DIR_A, new Set(LOCAL_KINDS));
-    expect(remoteTimesFor(h, DIR_A)).toHaveLength(1);
   });
 
   it('the last agent leaving runs one final flush, then one remote poll that does not reschedule', async () => {
@@ -598,6 +668,8 @@ describe('createWorkspaceService', () => {
     await h.advance(0);
 
     expect(h.service.isRegistered(DIR_A)).toBe(true);
+    // Presence arrived first, so activation's tier-up is the only recompute. No initial sync is added.
+    expect(h.collectLocal).toHaveBeenCalledTimes(1);
     expect(h.collectLocal).toHaveBeenCalledWith(DIR_A, new Set(LOCAL_KINDS));
   });
 
@@ -606,12 +678,13 @@ describe('createWorkspaceService', () => {
     h.service.start();
     h.members(DIR_A);
     await h.advance(0);
+    const recomputesBeforeAgent = h.collectLocal.mock.calls.length;
 
     h.agents(agent(`${DIR_A}/`));
     await h.advance(0);
 
-    expect(h.collectLocal).toHaveBeenCalledTimes(1);
-    expect(h.collectLocal).toHaveBeenCalledWith(DIR_A, new Set(LOCAL_KINDS));
+    expect(h.collectLocal.mock.calls.length - recomputesBeforeAgent).toBe(1);
+    expect(h.collectLocal).toHaveBeenLastCalledWith(DIR_A, new Set(LOCAL_KINDS));
   });
 
   it('several presence signals in one tick cause one presence read', async () => {
@@ -633,6 +706,7 @@ describe('createWorkspaceService', () => {
     h.service.start();
     h.members(DIR_A);
     await h.advance(0);
+    h.collectLocal.mockClear();
 
     h.presence.setListFails(true);
     h.agents(agent(DIR_A));

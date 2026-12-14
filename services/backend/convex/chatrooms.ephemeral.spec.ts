@@ -19,6 +19,7 @@ import {
   EPHEMERAL_START_STEPS,
   EPHEMERAL_START_RETENTION_MS,
 } from '../src/domain/entities/ephemeral-start';
+import { getActiveStandingInstructions } from '../src/domain/entities/standing-instructions';
 import { upsertActiveTeamStructure } from '../src/domain/usecase/team/active-team-structure';
 import { createTestSession } from '../tests/helpers/machine-credentials';
 
@@ -75,6 +76,23 @@ async function seedBacklogItem(
     content: 'Run this item',
     createdBy: 'user',
   });
+}
+
+/** A stored child row with no setup, request or unread row. */
+async function seedChild(
+  userId: Id<'users'>,
+  parentChatroomId: ChatroomId,
+  name: string
+): Promise<ChatroomId> {
+  return await t.run((ctx) =>
+    ctx.db.insert('chatroom_rooms', {
+      status: 'active',
+      ownerId: userId,
+      name,
+      type: 'ephemeral',
+      parentChatroomId,
+    })
+  );
 }
 
 async function seedMachine(machineId: string, userId: Id<'users'>): Promise<void> {
@@ -337,6 +355,97 @@ describe('chatroom type and listing', () => {
     expect(children.map((child) => child.name)).toEqual(['second', 'first']);
     expect(children.every((child) => child.type === 'ephemeral')).toBe(true);
     expect(children.every((child) => child.missingParent === false)).toBe(true);
+  });
+
+  test('the owner-wide child read returns exactly the caller children and the main listing stays main-only', async () => {
+    const session = await owner('bulk-children');
+    const other = await owner('bulk-children-other');
+    const p1 = await seedRoom(session.userId, 'parent-1', 'main');
+    const p2 = await seedRoom(session.userId, 'parent-2', 'main');
+    const foreignParent = await seedRoom(other.userId, 'foreign-parent', 'main');
+
+    at(1);
+    const c1 = await seedChild(session.userId, p1, 'child-1');
+    at(2);
+    const c2 = await seedChild(session.userId, p1, 'child-2');
+    at(3);
+    const c3 = await seedChild(session.userId, p2, 'child-3');
+    at(4);
+    const foreignChild = await seedChild(other.userId, foreignParent, 'foreign-child');
+
+    const listed = await t.query(api.chatrooms.listOwnedEphemeralChildren, {
+      sessionId: session.sessionId,
+    });
+    expect(listed.map((child) => child.chatroomId)).toEqual([c3, c2, c1]);
+    expect(listed.map((child) => child.parentChatroomId)).toEqual([p2, p1, p1]);
+    expect(listed.every((child) => child.type === 'ephemeral')).toBe(true);
+    expect(listed.map((child) => child.chatroomId)).not.toContain(foreignChild);
+
+    const mainListing = await t.query(api.chatrooms.listByUser, { sessionId: session.sessionId });
+    expect(mainListing.map((room) => room._id)).toEqual(expect.arrayContaining([p1, p2]));
+    expect(mainListing.map((room) => room._id)).not.toContain(c1);
+
+    const withStatus = await t.query(api.chatrooms.listByUserWithStatus, {
+      sessionId: session.sessionId,
+    });
+    expect(withStatus.map((room) => room._id)).not.toContain(c1);
+
+    expect(
+      await t.query(api.chatrooms.listOwnedEphemeralChildren, {
+        sessionId: 'missing-session' as SessionId,
+      })
+    ).toEqual([]);
+  });
+
+  test('the owner-wide child read carries phase, archived, unread and missing parent', async () => {
+    const session = await owner('bulk-child-fields');
+    const { parentId } = await seedEligibleParent(session, 'bulk-fields');
+
+    // One real child reaches `ready`: claim, copy, then complete.
+    const created = await createChild(session, parentId, 'bulk-fields-child');
+    await claim(session);
+    await t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
+      sessionId: session.sessionId,
+      chatroomId: created.chatroomId,
+    });
+    await completeReady(session, created.startRequestId, 'machine-bulk');
+
+    const archivedId = await seedChild(session.userId, parentId, 'archived');
+    const unreadId = await seedChild(session.userId, parentId, 'unread');
+    await t.run((ctx) => ctx.db.patch('chatroom_rooms', archivedId, { status: 'completed' }));
+    await t.mutation(api.chatrooms.markAsUnread, {
+      sessionId: session.sessionId,
+      chatroomId: unreadId,
+    });
+
+    const before = await t.query(api.chatrooms.listOwnedEphemeralChildren, {
+      sessionId: session.sessionId,
+    });
+    expect(before.find((child) => child.chatroomId === created.chatroomId)?.phase).toBe('ready');
+    expect(before.find((child) => child.chatroomId === archivedId)?.archived).toBe(true);
+    expect(before.find((child) => child.chatroomId === unreadId)?.hasUnread).toBe(true);
+    expect(before.every((child) => child.missingParent === false)).toBe(true);
+
+    // The same child reads the same facts through both child queries.
+    const perParent = await t.query(api.chatrooms.listEphemeralChildren, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+    });
+    const listedById = new Map(before.map((child) => [child.chatroomId, child]));
+    for (const child of perParent) {
+      const listedChild = listedById.get(child.chatroomId);
+      expect(listedChild).toBeDefined();
+      const { parentChatroomId: _parentChatroomId, ...childView } = listedChild!;
+      expect(childView).toEqual(child);
+    }
+
+    await t.run((ctx) => ctx.db.delete('chatroom_rooms', parentId));
+    const after = await t.query(api.chatrooms.listOwnedEphemeralChildren, {
+      sessionId: session.sessionId,
+    });
+    expect(after).toHaveLength(3);
+    expect(after.every((child) => child.missingParent)).toBe(true);
+    expect(after.map((child) => child.parentChatroomId)).toEqual([parentId, parentId, parentId]);
   });
 });
 
@@ -928,6 +1037,212 @@ describe('createEphemeralChatroom team inheritance', () => {
   });
 });
 
+// ─── Standing instruction inheritance at create time ───────────────────────
+
+describe('createEphemeralChatroom standing instruction inheritance', () => {
+  async function setParentInstruction(
+    parentId: ChatroomId,
+    fields: {
+      standingInstructions?: string;
+      standingInstructionsEnabled?: boolean;
+      standingInstructionsTitle?: string;
+    }
+  ): Promise<void> {
+    await t.run((ctx) => ctx.db.patch('chatroom_rooms', parentId, fields));
+  }
+
+  test('copies the active instruction as one trimmed snapshot', async () => {
+    const session = await owner('inherit-instruction');
+    const { parentId } = await seedEligibleParent(session, 'inherit-instruction');
+    await setParentInstruction(parentId, {
+      standingInstructions: '  Always run the focused test  ',
+      standingInstructionsEnabled: true,
+      standingInstructionsTitle: '  Focused tests  ',
+    });
+
+    const child = await createChild(session, parentId, 'instruction-key');
+    const childRow = await t.run((ctx) => ctx.db.get('chatroom_rooms', child.chatroomId));
+    expect(childRow).not.toBeNull();
+    expect(childRow).toMatchObject({
+      standingInstructions: 'Always run the focused test',
+      standingInstructionsEnabled: true,
+      standingInstructionsTitle: 'Focused tests',
+    });
+
+    const read = await t.query(api.standingInstructions.get, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    expect(read).toEqual({
+      content: 'Always run the focused test',
+      enabled: true,
+      title: 'Focused tests',
+    });
+    expect(getActiveStandingInstructions(childRow!)).toBe('Always run the focused test');
+  });
+
+  test('copies nothing from a disabled parent instruction', async () => {
+    const session = await owner('inherit-instruction-disabled');
+    const { parentId } = await seedEligibleParent(session, 'inherit-instruction-disabled');
+    await setParentInstruction(parentId, {
+      standingInstructions: 'Never inherit this',
+      standingInstructionsEnabled: false,
+      standingInstructionsTitle: 'Disabled',
+    });
+
+    const child = await createChild(session, parentId, 'instruction-key');
+    const childRow = await t.run((ctx) => ctx.db.get('chatroom_rooms', child.chatroomId));
+    expect(childRow?.standingInstructions).toBeUndefined();
+    expect(childRow?.standingInstructionsEnabled).toBeUndefined();
+    expect(childRow?.standingInstructionsTitle).toBeUndefined();
+
+    const read = await t.query(api.standingInstructions.get, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    expect(read).toEqual({ content: '', enabled: false, title: '' });
+  });
+
+  test('copies nothing from a whitespace-only parent instruction', async () => {
+    const session = await owner('inherit-instruction-blank');
+    const { parentId } = await seedEligibleParent(session, 'inherit-instruction-blank');
+    await setParentInstruction(parentId, {
+      standingInstructions: '   \n  ',
+      standingInstructionsEnabled: true,
+      standingInstructionsTitle: 'Blank',
+    });
+
+    const child = await createChild(session, parentId, 'instruction-key');
+    const childRow = await t.run((ctx) => ctx.db.get('chatroom_rooms', child.chatroomId));
+    expect(childRow?.standingInstructions).toBeUndefined();
+    expect(childRow?.standingInstructionsEnabled).toBeUndefined();
+    expect(childRow?.standingInstructionsTitle).toBeUndefined();
+
+    const read = await t.query(api.standingInstructions.get, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    expect(read).toEqual({ content: '', enabled: false, title: '' });
+  });
+
+  test('a legacy active parent without a title copies content and enabled only', async () => {
+    const session = await owner('inherit-instruction-legacy');
+    const { parentId } = await seedEligibleParent(session, 'inherit-instruction-legacy');
+    await setParentInstruction(parentId, {
+      standingInstructions: 'Legacy instruction',
+      standingInstructionsEnabled: true,
+    });
+
+    const child = await createChild(session, parentId, 'instruction-key');
+    const childRow = await t.run((ctx) => ctx.db.get('chatroom_rooms', child.chatroomId));
+    expect(childRow).toMatchObject({
+      standingInstructions: 'Legacy instruction',
+      standingInstructionsEnabled: true,
+    });
+    expect(childRow?.standingInstructionsTitle).toBeUndefined();
+
+    const read = await t.query(api.standingInstructions.get, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    expect(read).toEqual({ content: 'Legacy instruction', enabled: true, title: '' });
+  });
+
+  test('a later parent change does not change the child snapshot', async () => {
+    const session = await owner('inherit-instruction-snapshot');
+    const { parentId } = await seedEligibleParent(session, 'inherit-instruction-snapshot');
+    await setParentInstruction(parentId, {
+      standingInstructions: 'Create-time instruction',
+      standingInstructionsEnabled: true,
+      standingInstructionsTitle: 'Create-time title',
+    });
+    const child = await createChild(session, parentId, 'instruction-key');
+
+    await setParentInstruction(parentId, {
+      standingInstructions: 'Changed later',
+      standingInstructionsEnabled: true,
+      standingInstructionsTitle: 'Changed title',
+    });
+
+    const childRow = await t.run((ctx) => ctx.db.get('chatroom_rooms', child.chatroomId));
+    expect(childRow).toMatchObject({
+      standingInstructions: 'Create-time instruction',
+      standingInstructionsEnabled: true,
+      standingInstructionsTitle: 'Create-time title',
+    });
+    const read = await t.query(api.standingInstructions.get, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    expect(read).toEqual({
+      content: 'Create-time instruction',
+      enabled: true,
+      title: 'Create-time title',
+    });
+  });
+
+  test('a retry keeps the child values after the parent changes', async () => {
+    const session = await owner('inherit-instruction-retry');
+    const { parentId } = await seedEligibleParent(session, 'inherit-instruction-retry');
+    await setParentInstruction(parentId, {
+      standingInstructions: 'Keep this on retry',
+      standingInstructionsEnabled: true,
+      standingInstructionsTitle: 'Retry title',
+    });
+    const child = await createChild(session, parentId, 'instruction-key');
+    await claim(session);
+    await t.mutation(api.ephemeralStarts.complete, {
+      sessionId: session.sessionId,
+      requestId: child.startRequestId,
+      status: 'failed',
+      errorCategory: 'workspace-missing',
+    });
+    await setParentInstruction(parentId, {
+      standingInstructions: 'Parent changed before retry',
+      standingInstructionsEnabled: true,
+      standingInstructionsTitle: 'Changed title',
+    });
+
+    at(100);
+    const retried = await t.mutation(api.chatrooms.retryEphemeralChatroom, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    expect(retried.startRequestId).not.toBe(child.startRequestId);
+    const childRow = await t.run((ctx) => ctx.db.get('chatroom_rooms', child.chatroomId));
+    expect(childRow).toMatchObject({
+      standingInstructions: 'Keep this on retry',
+      standingInstructionsEnabled: true,
+      standingInstructionsTitle: 'Retry title',
+    });
+  });
+
+  test('an idempotent repeat does not re-copy after the parent changes', async () => {
+    const session = await owner('inherit-instruction-repeat');
+    const { parentId } = await seedEligibleParent(session, 'inherit-instruction-repeat');
+    await setParentInstruction(parentId, {
+      standingInstructions: 'Original instruction',
+      standingInstructionsEnabled: true,
+      standingInstructionsTitle: 'Original title',
+    });
+    const first = await createChild(session, parentId, 'instruction-key');
+    await setParentInstruction(parentId, {
+      standingInstructions: 'Parent changed before repeat',
+      standingInstructionsEnabled: true,
+      standingInstructionsTitle: 'Changed title',
+    });
+
+    const repeated = await createChild(session, parentId, 'instruction-key');
+    expect(repeated).toEqual(first);
+    const childRow = await t.run((ctx) => ctx.db.get('chatroom_rooms', first.chatroomId));
+    expect(childRow).toMatchObject({
+      standingInstructions: 'Original instruction',
+      standingInstructionsEnabled: true,
+      standingInstructionsTitle: 'Original title',
+    });
+  });
+});
+
 // ─── Phase, claim target and workspace categories ───────────────────────────
 
 describe('phase, target and workspace categories', () => {
@@ -1421,9 +1736,11 @@ describe('backfillChatroomRoomType', () => {
     const legacyId = await seedRoom(session.userId, 'legacy-backfill');
     const explicitId = await seedRoom(session.userId, 'ephemeral-backfill', 'ephemeral');
 
+    // convex-test keeps one database for the whole file, so earlier cases leave
+    // more than 100 rooms behind. Cover them all in one batch.
     await t.mutation(internal.migrations.backfillChatroomRoomType, {
       cursor: null,
-      batchSize: 100,
+      batchSize: 1_000,
       reset: true,
     });
     expect((await t.run((ctx) => ctx.db.get('chatroom_rooms', legacyId)))?.type).toBe('main');
@@ -1433,7 +1750,7 @@ describe('backfillChatroomRoomType', () => {
 
     await t.mutation(internal.migrations.backfillChatroomRoomType, {
       cursor: null,
-      batchSize: 100,
+      batchSize: 1_000,
       reset: true,
     });
     expect((await t.run((ctx) => ctx.db.get('chatroom_rooms', legacyId)))?.type).toBe('main');

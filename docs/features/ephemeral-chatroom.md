@@ -39,6 +39,12 @@ machine id, the failure category and step when there is one, the delete reason
 when there is one, the credential warning code when there is one, `missingParent`,
 `archived`, `hasUnread`, and optional `cleanupState`.
 
+`chatrooms.listOwnedEphemeralChildren()` returns every ephemeral child the
+caller owns, newest first. Each row is the `listEphemeralChildren` child view
+plus `parentChatroomId`. One read serves the `/app` listing and the Cmd K
+switcher, so neither surface subscribes once per parent. The read also finds
+children of a deleted parent, so it can show `missingParent` and offer delete.
+
 The phase is derived at read time and never stored:
 
 | Fact                                         | Phase           |
@@ -53,6 +59,20 @@ The phase is derived at read time and never stored:
 
 Setup churn stays in `chatroom_ephemeralSetups`. Creating, archiving, or deleting
 a chatroom changes the room row.
+
+## Where children appear
+
+Below 1024px the `/app` listing nests each parent's children under its card, and
+under its row in the table view. The group uses the mobile sheet's panel rows, so
+the phases, actions and recovery are the same. At 1024px and wider the listing
+shows no group.
+
+The Cmd K `Chatrooms` dialog shows one child row under its parent at every width.
+Only a `ready` or `archived` child has a row. A child row opens the same
+`/app/chatroom?id=` route as its parent.
+
+A pending or failed owned-child read draws no group and no error text. The read
+retries on the next navigation.
 
 ## Child row status and controls
 
@@ -159,6 +179,27 @@ change the child. The user can switch the child's team directly.
 
 The team picker marks only the team assigned to the room. An unassigned room
 shows `Select team` and marks no option, so one click selects a team.
+
+## Standing instruction inheritance
+
+A new child copies its parent's active standing instructions in the same create
+transaction. Active means `standingInstructionsEnabled` is `true` and the
+trimmed content is not empty. The child stores the trimmed content, sets
+`standingInstructionsEnabled` to `true`, and copies the parent's title when the
+trimmed title is not empty. A disabled, blank, or absent parent instruction
+copies nothing.
+
+A direct parent edit does not change the child. The create-time copy is a
+snapshot, like team inheritance. A retry keeps the child's current values.
+Existing children are not backfilled: the parent's create-time state cannot be
+reconstructed, and a child may already have its own instruction.
+
+One exception breaks the absolute snapshot rule. An explicit apply-to-all
+template update patches every owned chatroom that uses the template, including
+an inherited child, because propagation matches the old template content by
+trimmed content key. The user opts in with "Apply to all my chatrooms using
+this template". A child whose instruction no longer matches the old template
+content is skipped. This behaviour is deliberate and is not an error.
 
 ## The workspace copy
 

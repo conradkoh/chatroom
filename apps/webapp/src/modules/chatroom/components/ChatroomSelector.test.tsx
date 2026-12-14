@@ -49,6 +49,12 @@ vi.mock('../hooks/useChatroomListingStatuses', () => ({
   useChatroomListingStatuses: () => mocks.listing,
 }));
 
+vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => false }));
+
+vi.mock('../context/ChatroomListingContext', () => ({
+  useChatroomListing: () => ({ ephemeralChildrenByParentId: new Map() }),
+}));
+
 vi.mock('../hooks/useChatroomStatus', () => ({
   useChatroomStatus: () => ({ status: undefined }),
 }));

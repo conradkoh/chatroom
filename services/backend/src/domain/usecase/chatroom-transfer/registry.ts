@@ -708,6 +708,11 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
     keyedBy: 'chatroomId',
     reason: 'Per-user conversation mode preference.',
   },
+  chatroom_agentModelPresetSelections: {
+    classification: 'excluded',
+    keyedBy: 'chatroomId',
+    reason: 'Per-user model preset selection; the importing user starts with no preset.',
+  },
   chatroom_read_cursors: {
     classification: 'excluded',
     keyedBy: 'chatroomId',

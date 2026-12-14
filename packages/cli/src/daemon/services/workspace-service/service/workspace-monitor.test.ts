@@ -234,6 +234,20 @@ describe('createWorkspaceMonitor', () => {
     expect(h.enqueue).not.toHaveBeenCalled();
   });
 
+  it('initial sync runs one full local recompute, arms nothing, and stays idle', async () => {
+    const h = setup();
+
+    await h.monitor.initialSync();
+    await h.advance(10 * 60_000);
+
+    expect(h.collectLocal).toHaveBeenCalledTimes(1);
+    expect(h.collectLocal).toHaveBeenCalledWith(WORKING_DIR, new Set(LOCAL_KINDS));
+    expect(localKindsEnqueued(h)).toEqual([...LOCAL_KINDS]);
+    expect(h.probe.readSnapshot).not.toHaveBeenCalled();
+    expect(h.collectRemote).not.toHaveBeenCalled();
+    expect(h.scheduleRemote).not.toHaveBeenCalled();
+  });
+
   it('runs one full local recompute on tier-up and emits every local unit', async () => {
     const h = setup();
 

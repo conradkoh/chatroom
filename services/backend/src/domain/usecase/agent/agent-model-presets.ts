@@ -1,0 +1,655 @@
+/**
+ * Agent model presets: list, preview, write and delete.
+ *
+ * Scope is one user, one machine, and one canonical team kind (for example
+ * `trio`). A preset is not a `TeamPreset`: it is a named harness and model
+ * snapshot per role, and it never stores a machine, workspace or working
+ * directory. Apply targets the active workspace, so those values cannot travel
+ * in the preset.
+ *
+ * The list and preview reads are strictly read-only and never touch
+ * `chatroom_agentRoleStatusReadModel`; liveness belongs to the apply mutation.
+ */
+
+import { buildWorkspaceLabelMap, loadWorkspaceMachines } from './agent-workspace-labels';
+import { readMachineAvailableHarnesses } from './assert-agent-harness-available';
+import { getLastSentLaunchRequestForRole } from './get-last-sent-launch-request';
+import { buildAgentConfigTarget } from './resolve-agent-config-target';
+import {
+  resolveSavedWorkspaceAgentConfig,
+  type AgentConfigReason,
+  type HarnessAvailability,
+} from './resolve-workspace-agent-config';
+import type { Doc, Id } from '../../../../convex/_generated/dataModel';
+import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
+import {
+  AGENT_MODEL_PRESET_LIMIT,
+  AGENT_MODEL_PRESET_LIMITS,
+  AGENT_MODEL_PRESET_NAME_MAX_LENGTH,
+  AGENT_MODEL_PRESET_SELECTION_CLEANUP_LIMIT,
+  agentModelPresetNameKey,
+  isAgentModelPresetNameValid,
+  normalizeAgentModelPresetName,
+} from '../../entities/agent-model-preset';
+import type {
+  AgentModelPresetEntry,
+  AgentModelPresetLimits,
+} from '../../entities/agent-model-preset';
+import { isActiveWorkspace } from '../../entities/workspace';
+import {
+  resolveActiveTeam,
+  toAssignmentToken,
+  type AssignmentToken,
+} from '../team/active-team-structure';
+
+type DbCtx = QueryCtx | MutationCtx;
+type ChatroomId = Id<'chatroom_rooms'>;
+type WorkspaceId = Id<'chatroom_workspaces'>;
+export type PresetId = Id<'chatroom_agentModelPresets'>;
+type PresetRow = Doc<'chatroom_agentModelPresets'>;
+type SelectionRow = Doc<'chatroom_agentModelPresetSelections'>;
+
+// ─── Result contracts ────────────────────────────────────────────────────────
+
+export type AgentModelPresetSummary = { presetId: PresetId; name: string };
+
+export type AgentModelPresetListResult = {
+  activeTeam: AssignmentToken | null;
+  limits: AgentModelPresetLimits;
+  presets: AgentModelPresetSummary[];
+  activePreset: (AgentModelPresetSummary & { modified: boolean }) | null;
+  /** True when at least one active-team role has a snapshot in this workspace. */
+  hasSavedConfiguration: boolean;
+  unavailable?: AgentConfigReason | undefined;
+};
+
+export type AgentModelPresetPreviewSlot = {
+  role: string;
+  entry: AgentModelPresetEntry;
+  previous: { agentHarness: string; model: string } | null;
+  kind: 'unchanged' | 'change' | 'configure' | 'failed';
+  /** Only `role_not_in_team` and `custom_agent`. Availability fails at apply. */
+  reason?: AgentConfigReason | undefined;
+};
+
+export type AgentModelPresetPreviewResult = {
+  activeTeam: AssignmentToken | null;
+  preset: { presetId: PresetId; name: string; updatedAt: number } | null;
+  workspace: { workspaceId: WorkspaceId; workspaceLabel: string } | null;
+  slots: AgentModelPresetPreviewSlot[];
+  unavailable?: AgentConfigReason | undefined;
+};
+
+export type WriteAgentModelPresetResult =
+  | { outcome: 'saved'; presetId: PresetId; name: string; replaced: boolean }
+  | { outcome: 'invalid_name'; message: string; limits: AgentModelPresetLimits }
+  | { outcome: 'limit_reached'; message: string; limit: number }
+  | { outcome: 'no_configuration'; message: string }
+  | { outcome: 'unavailable'; reason: AgentConfigReason };
+
+export type DeleteAgentModelPresetResult = { outcome: 'deleted' | 'not_found' };
+
+// ─── Scope ───────────────────────────────────────────────────────────────────
+
+export interface PresetScope {
+  activeTeam: AssignmentToken;
+  teamStructureId: string;
+  /** Canonical team kind, e.g. `trio`. */
+  teamId: string;
+  roles: readonly { role: string; optional: boolean }[];
+  workspace: Doc<'chatroom_workspaces'>;
+  machine: Doc<'chatroom_machines'>;
+}
+
+export type ScopeResult =
+  | { ok: true; scope: PresetScope }
+  /** No active team assignment: the caller reports `activeTeam: null` and no reason. */
+  | { ok: false; kind: 'no_team' }
+  | { ok: false; kind: 'unavailable'; reason: AgentConfigReason };
+
+export function presetReason(code: AgentConfigReason['code'], message: string): AgentConfigReason {
+  return { code, message };
+}
+
+/** One reason for a scope that cannot be used; the no-team case gets its own message. */
+export function unavailableScopeReason(
+  result: Exclude<ScopeResult, { ok: true }>
+): AgentConfigReason {
+  return result.kind === 'unavailable'
+    ? result.reason
+    : presetReason('role_not_in_team', 'This chatroom has no active team');
+}
+
+// fallow-ignore-next-line complexity
+async function resolveScopeWorkspace(
+  ctx: DbCtx,
+  args: { chatroomId: ChatroomId; workspaceId: WorkspaceId; requestedBy: Id<'users'> }
+): Promise<
+  | { ok: true; workspace: Doc<'chatroom_workspaces'>; machine: Doc<'chatroom_machines'> }
+  | { ok: false; reason: AgentConfigReason }
+> {
+  const workspace = await ctx.db.get('chatroom_workspaces', args.workspaceId);
+  if (
+    !workspace ||
+    workspace.chatroomId !== args.chatroomId ||
+    !isActiveWorkspace(workspace.removedAt)
+  ) {
+    return {
+      ok: false,
+      reason: presetReason(
+        'inactive_workspace',
+        'The requested workspace is not active in this chatroom'
+      ),
+    };
+  }
+  const machine = await ctx.db
+    .query('chatroom_machines')
+    .withIndex('by_machineId', (q) => q.eq('machineId', workspace.machineId))
+    .first();
+  if (!machine || machine.userId !== args.requestedBy) {
+    return {
+      ok: false,
+      reason: presetReason(
+        'workspace_machine_unavailable',
+        `Machine ${workspace.machineId} is not registered to this user`
+      ),
+    };
+  }
+  return { ok: true, workspace, machine };
+}
+
+/**
+ * Resolves the active team, the active workspace and the owning machine once.
+ * Every entry point uses this so ownership, activity and the team kind cannot
+ * drift between list, preview, save and apply.
+ */
+export async function resolvePresetScope(
+  ctx: DbCtx,
+  args: { chatroomId: ChatroomId; workspaceId: WorkspaceId; requestedBy: Id<'users'> }
+): Promise<ScopeResult> {
+  const resolved = await resolveActiveTeam(ctx, args.chatroomId);
+  if (!resolved) return { ok: false, kind: 'no_team' };
+  const activeTeam = toAssignmentToken(resolved.active);
+  if (!activeTeam) return { ok: false, kind: 'no_team' };
+
+  const scoped = await resolveScopeWorkspace(ctx, args);
+  if (!scoped.ok) return { ok: false, kind: 'unavailable', reason: scoped.reason };
+
+  return {
+    ok: true,
+    scope: {
+      activeTeam,
+      teamStructureId: resolved.active.teamStructureId,
+      teamId: resolved.structure.teamId,
+      roles: resolved.structure.roles,
+      workspace: scoped.workspace,
+      machine: scoped.machine,
+    },
+  };
+}
+
+// ─── Shared reads ────────────────────────────────────────────────────────────
+
+async function readPresetsInScope(
+  ctx: DbCtx,
+  scope: Pick<PresetScope, 'teamId' | 'machine'>,
+  requestedBy: Id<'users'>
+): Promise<PresetRow[]> {
+  return ctx.db
+    .query('chatroom_agentModelPresets')
+    .withIndex('by_user_machine_team', (q) =>
+      q
+        .eq('userId', requestedBy)
+        .eq('machineId', scope.machine.machineId)
+        .eq('teamId', scope.teamId)
+    )
+    .take(AGENT_MODEL_PRESET_LIMIT);
+}
+
+async function readSelection(ctx: DbCtx, chatroomId: ChatroomId): Promise<SelectionRow | null> {
+  return (
+    (await ctx.db
+      .query('chatroom_agentModelPresetSelections')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+      .first()) ?? null
+  );
+}
+
+/** A preset only resolves when its owner, machine and team kind match the scope. */
+export function presetFitsScope(
+  preset: PresetRow | null,
+  scope: Pick<PresetScope, 'teamId' | 'machine'>,
+  requestedBy: Id<'users'>
+): preset is PresetRow {
+  return (
+    preset !== null &&
+    preset.userId === requestedBy &&
+    preset.machineId === scope.machine.machineId &&
+    preset.teamId === scope.teamId
+  );
+}
+
+/** The remote team roles, excluding the reserved human `user` role. */
+export function remoteRoles(scope: PresetScope): { role: string; optional: boolean }[] {
+  return scope.roles.filter((entry) => entry.role.trim().toLowerCase() !== 'user');
+}
+
+function savedSnapshot(
+  ctx: DbCtx,
+  scope: PresetScope,
+  args: { chatroomId: ChatroomId; role: string }
+) {
+  return getLastSentLaunchRequestForRole(ctx, {
+    chatroomId: args.chatroomId,
+    role: args.role,
+    teamStructureId: scope.teamStructureId,
+    workspaceId: scope.workspace._id,
+    workspace: scope.workspace,
+  });
+}
+
+/** True when at least one active-team role has a saved snapshot in this workspace. */
+async function hasSavedConfiguration(
+  ctx: DbCtx,
+  scope: PresetScope,
+  chatroomId: ChatroomId
+): Promise<boolean> {
+  for (const entry of remoteRoles(scope)) {
+    if (await savedSnapshot(ctx, scope, { chatroomId, role: entry.role })) return true;
+  }
+  return false;
+}
+
+/**
+ * True when any preset role has no snapshot, a different harness, or a trimmed
+ * model mismatch. Roles outside the preset never set the marker.
+ */
+// fallow-ignore-next-line complexity
+async function isPresetModified(
+  ctx: DbCtx,
+  args: { chatroomId: ChatroomId; scope: PresetScope; entries: readonly AgentModelPresetEntry[] }
+): Promise<boolean> {
+  for (const entry of args.entries) {
+    const snapshot = await savedSnapshot(ctx, args.scope, {
+      chatroomId: args.chatroomId,
+      role: entry.role,
+    });
+    if (!snapshot) return true;
+    if (snapshot.agentHarness !== entry.agentHarness) return true;
+    if (snapshot.model.trim() !== entry.model.trim()) return true;
+  }
+  return false;
+}
+
+/** Collects one entry per configured remote role, in the active team's role order. */
+async function collectEntries(
+  ctx: DbCtx,
+  scope: PresetScope,
+  chatroomId: ChatroomId
+): Promise<AgentModelPresetEntry[]> {
+  const entries: AgentModelPresetEntry[] = [];
+  for (const member of remoteRoles(scope)) {
+    const snapshot = await savedSnapshot(ctx, scope, { chatroomId, role: member.role });
+    if (!snapshot) continue;
+    entries.push({ role: member.role, agentHarness: snapshot.agentHarness, model: snapshot.model });
+  }
+  return entries;
+}
+
+// ─── List ────────────────────────────────────────────────────────────────────
+
+async function resolveActivePresetSummary(
+  ctx: QueryCtx,
+  args: { chatroomId: ChatroomId; scope: PresetScope; requestedBy: Id<'users'> }
+): Promise<(AgentModelPresetSummary & { modified: boolean }) | null> {
+  const selection = await readSelection(ctx, args.chatroomId);
+  if (selection === null) return null;
+  const selected = await ctx.db.get('chatroom_agentModelPresets', selection.presetId);
+  if (!presetFitsScope(selected, args.scope, args.requestedBy)) return null;
+  return {
+    presetId: selected._id,
+    name: selected.name,
+    modified: await isPresetModified(ctx, {
+      chatroomId: args.chatroomId,
+      scope: args.scope,
+      entries: selected.entries,
+    }),
+  };
+}
+
+export async function listAgentModelPresets(
+  ctx: QueryCtx,
+  args: { chatroomId: ChatroomId; workspaceId: WorkspaceId; requestedBy: Id<'users'> }
+): Promise<AgentModelPresetListResult> {
+  const resolved = await resolvePresetScope(ctx, args);
+  if (!resolved.ok) {
+    return {
+      activeTeam: null,
+      limits: AGENT_MODEL_PRESET_LIMITS,
+      presets: [],
+      activePreset: null,
+      hasSavedConfiguration: false,
+      ...(resolved.kind === 'unavailable' ? { unavailable: resolved.reason } : {}),
+    };
+  }
+  const { scope } = resolved;
+  const rows = await readPresetsInScope(ctx, scope, args.requestedBy);
+  return {
+    activeTeam: scope.activeTeam,
+    limits: AGENT_MODEL_PRESET_LIMITS,
+    presets: rows.map((preset) => ({ presetId: preset._id, name: preset.name })),
+    activePreset: await resolveActivePresetSummary(ctx, {
+      chatroomId: args.chatroomId,
+      scope,
+      requestedBy: args.requestedBy,
+    }),
+    hasSavedConfiguration: await hasSavedConfiguration(ctx, scope, args.chatroomId),
+  };
+}
+
+// ─── Preview ─────────────────────────────────────────────────────────────────
+
+/**
+ * One preview slot. Only team membership and a custom-agent snapshot are
+ * decided here; harness and model availability fail at apply.
+ */
+// fallow-ignore-next-line complexity
+async function describePreviewSlot(
+  ctx: QueryCtx,
+  args: {
+    chatroomId: ChatroomId;
+    scope: PresetScope;
+    entry: AgentModelPresetEntry;
+    roleIndex: ReadonlyMap<string, string>;
+    requestedBy: Id<'users'>;
+    machine: Doc<'chatroom_machines'>;
+    availability: HarnessAvailability;
+  }
+): Promise<AgentModelPresetPreviewSlot> {
+  const canonicalRole = args.roleIndex.get(args.entry.role.trim().toLowerCase());
+  if (!canonicalRole) {
+    return {
+      role: args.entry.role,
+      entry: args.entry,
+      previous: null,
+      kind: 'failed',
+      reason: presetReason(
+        'role_not_in_team',
+        `Role "${args.entry.role}" is not part of the active team`
+      ),
+    };
+  }
+  const target = await buildAgentConfigTarget(ctx, {
+    chatroomId: args.chatroomId,
+    teamStructureId: args.scope.teamStructureId,
+    teamId: args.scope.teamId,
+    role: canonicalRole,
+    workspace: args.scope.workspace,
+  });
+  const previous = target.previous
+    ? { agentHarness: target.previous.agentHarness, model: target.previous.model }
+    : null;
+  const entry = { ...args.entry, role: canonicalRole };
+  if (target.previous && target.previous.agentType !== 'remote') {
+    return {
+      role: canonicalRole,
+      entry,
+      previous,
+      kind: 'failed',
+      reason: presetReason(
+        'custom_agent',
+        'This role runs a custom agent and cannot be reconfigured'
+      ),
+    };
+  }
+  const saved = await resolveSavedWorkspaceAgentConfig(ctx, {
+    target,
+    requestedBy: args.requestedBy,
+    machine: args.machine,
+    availability: args.availability,
+  });
+  if (saved.usable && target.previous) {
+    const same =
+      target.previous.agentHarness === entry.agentHarness &&
+      target.previous.model.trim() === entry.model.trim();
+    return { role: canonicalRole, entry, previous, kind: same ? 'unchanged' : 'change' };
+  }
+  return { role: canonicalRole, entry, previous, kind: 'configure' };
+}
+
+// fallow-ignore-next-line complexity
+export async function getAgentModelPresetApplyPlan(
+  ctx: QueryCtx,
+  args: {
+    chatroomId: ChatroomId;
+    workspaceId: WorkspaceId;
+    presetId: PresetId;
+    requestedBy: Id<'users'>;
+  }
+): Promise<AgentModelPresetPreviewResult> {
+  const resolved = await resolvePresetScope(ctx, args);
+  if (!resolved.ok) {
+    return {
+      activeTeam: null,
+      preset: null,
+      workspace: null,
+      slots: [],
+      ...(resolved.kind === 'unavailable' ? { unavailable: resolved.reason } : {}),
+    };
+  }
+  const { scope } = resolved;
+  const machines = await loadWorkspaceMachines(ctx, [scope.workspace]);
+  const labels = buildWorkspaceLabelMap([scope.workspace], machines);
+  const workspace = {
+    workspaceId: scope.workspace._id,
+    workspaceLabel: labels.get(scope.workspace._id) ?? scope.workspace.workingDir,
+  };
+
+  const preset = await ctx.db.get('chatroom_agentModelPresets', args.presetId);
+  if (!presetFitsScope(preset, scope, args.requestedBy)) {
+    return { activeTeam: scope.activeTeam, preset: null, workspace, slots: [] };
+  }
+
+  const roleIndex = new Map(
+    remoteRoles(scope).map((member) => [member.role.trim().toLowerCase(), member.role] as const)
+  );
+  const availability: HarnessAvailability = {
+    harnesses: await readMachineAvailableHarnesses(ctx, scope.machine.machineId),
+  };
+  const slots: AgentModelPresetPreviewSlot[] = [];
+  for (const entry of preset.entries) {
+    slots.push(
+      await describePreviewSlot(ctx, {
+        chatroomId: args.chatroomId,
+        scope,
+        entry,
+        roleIndex,
+        requestedBy: args.requestedBy,
+        machine: scope.machine,
+        availability,
+      })
+    );
+  }
+
+  return {
+    activeTeam: scope.activeTeam,
+    preset: { presetId: preset._id, name: preset.name, updatedAt: preset.updatedAt },
+    workspace,
+    slots,
+  };
+}
+
+// ─── Write ───────────────────────────────────────────────────────────────────
+
+async function findPresetByNameKey(
+  ctx: MutationCtx,
+  args: { requestedBy: Id<'users'>; scope: PresetScope; nameKey: string }
+): Promise<PresetRow | null> {
+  return (
+    (await ctx.db
+      .query('chatroom_agentModelPresets')
+      .withIndex('by_user_machine_team_nameKey', (q) =>
+        q
+          .eq('userId', args.requestedBy)
+          .eq('machineId', args.scope.machine.machineId)
+          .eq('teamId', args.scope.teamId)
+          .eq('nameKey', args.nameKey)
+      )
+      .first()) ?? null
+  );
+}
+
+async function assertPresetCapacity(
+  ctx: MutationCtx,
+  args: { requestedBy: Id<'users'>; scope: PresetScope }
+): Promise<WriteAgentModelPresetResult | null> {
+  const rows = await readPresetsInScope(ctx, args.scope, args.requestedBy);
+  if (rows.length < AGENT_MODEL_PRESET_LIMIT) return null;
+  return {
+    outcome: 'limit_reached',
+    message: `You have ${AGENT_MODEL_PRESET_LIMIT} presets for this machine and team. Delete one before you save a new preset.`,
+    limit: AGENT_MODEL_PRESET_LIMIT,
+  };
+}
+
+async function storePreset(
+  ctx: MutationCtx,
+  args: {
+    chatroomId: ChatroomId;
+    requestedBy: Id<'users'>;
+    scope: PresetScope;
+    name: string;
+    nameKey: string;
+    entries: AgentModelPresetEntry[];
+    existing: PresetRow | null;
+  }
+): Promise<PresetId> {
+  const now = Date.now();
+  let presetId: PresetId;
+  if (args.existing) {
+    await ctx.db.patch('chatroom_agentModelPresets', args.existing._id, {
+      name: args.name,
+      nameKey: args.nameKey,
+      entries: args.entries,
+      updatedAt: Math.max(now, args.existing.updatedAt + 1),
+    });
+    presetId = args.existing._id;
+  } else {
+    presetId = await ctx.db.insert('chatroom_agentModelPresets', {
+      userId: args.requestedBy,
+      machineId: args.scope.machine.machineId,
+      teamId: args.scope.teamId,
+      name: args.name,
+      nameKey: args.nameKey,
+      entries: args.entries,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+  await upsertPresetSelection(ctx, {
+    chatroomId: args.chatroomId,
+    userId: args.requestedBy,
+    presetId,
+    now,
+  });
+  return presetId;
+}
+
+// fallow-ignore-next-line complexity
+export async function writeAgentModelPreset(
+  ctx: MutationCtx,
+  args: {
+    chatroomId: ChatroomId;
+    workspaceId: WorkspaceId;
+    name: string;
+    requestedBy: Id<'users'>;
+  }
+): Promise<WriteAgentModelPresetResult> {
+  if (!isAgentModelPresetNameValid(args.name)) {
+    return {
+      outcome: 'invalid_name',
+      message: `Use a name between 1 and ${AGENT_MODEL_PRESET_NAME_MAX_LENGTH} characters.`,
+      limits: AGENT_MODEL_PRESET_LIMITS,
+    };
+  }
+  const resolved = await resolvePresetScope(ctx, args);
+  if (!resolved.ok) {
+    return { outcome: 'unavailable', reason: unavailableScopeReason(resolved) };
+  }
+  const { scope } = resolved;
+
+  const name = normalizeAgentModelPresetName(args.name);
+  const nameKey = agentModelPresetNameKey(args.name);
+  const existing = await findPresetByNameKey(ctx, {
+    requestedBy: args.requestedBy,
+    scope,
+    nameKey,
+  });
+
+  const entries = await collectEntries(ctx, scope, args.chatroomId);
+  if (entries.length === 0) {
+    return {
+      outcome: 'no_configuration',
+      message: 'No agent on this workspace has a saved harness and model.',
+    };
+  }
+  if (!existing) {
+    const rejected = await assertPresetCapacity(ctx, { requestedBy: args.requestedBy, scope });
+    if (rejected) return rejected;
+  }
+
+  const presetId = await storePreset(ctx, {
+    chatroomId: args.chatroomId,
+    requestedBy: args.requestedBy,
+    scope,
+    name,
+    nameKey,
+    entries,
+    existing,
+  });
+  return { outcome: 'saved', presetId, name, replaced: existing !== null };
+}
+
+// ─── Delete ──────────────────────────────────────────────────────────────────
+
+export async function deleteAgentModelPreset(
+  ctx: MutationCtx,
+  args: { presetId: PresetId; requestedBy: Id<'users'> }
+): Promise<DeleteAgentModelPresetResult> {
+  const preset = await ctx.db.get('chatroom_agentModelPresets', args.presetId);
+  if (!preset || preset.userId !== args.requestedBy) return { outcome: 'not_found' };
+
+  const selections = await ctx.db
+    .query('chatroom_agentModelPresetSelections')
+    .withIndex('by_presetId', (q) => q.eq('presetId', args.presetId))
+    .take(AGENT_MODEL_PRESET_SELECTION_CLEANUP_LIMIT);
+  for (const selection of selections) {
+    await ctx.db.delete('chatroom_agentModelPresetSelections', selection._id);
+  }
+  await ctx.db.delete('chatroom_agentModelPresets', args.presetId);
+  return { outcome: 'deleted' };
+}
+
+// ─── Shared writer ───────────────────────────────────────────────────────────
+
+/** One selection row per chatroom; a stale duplicate is replaced in place. */
+export async function upsertPresetSelection(
+  ctx: MutationCtx,
+  input: { chatroomId: ChatroomId; userId: Id<'users'>; presetId: PresetId; now: number }
+): Promise<void> {
+  const existing = await readSelection(ctx, input.chatroomId);
+  if (existing) {
+    await ctx.db.patch('chatroom_agentModelPresetSelections', existing._id, {
+      userId: input.userId,
+      presetId: input.presetId,
+      updatedAt: input.now,
+    });
+    return;
+  }
+  await ctx.db.insert('chatroom_agentModelPresetSelections', {
+    chatroomId: input.chatroomId,
+    userId: input.userId,
+    presetId: input.presetId,
+    updatedAt: input.now,
+  });
+}

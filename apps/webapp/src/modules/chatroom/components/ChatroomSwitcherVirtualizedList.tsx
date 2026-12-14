@@ -1,17 +1,19 @@
 'use client';
 
-import { Star } from 'lucide-react';
+import { CornerDownRight, Star } from 'lucide-react';
 import { useCallback } from 'react';
 
 import {
   CHATROOM_SWITCHER_HEADING_ROW_HEIGHT,
   CHATROOM_SWITCHER_ITEM_ROW_HEIGHT,
+  getChatroomSwitcherKeywords,
+  getEphemeralChildSwitcherName,
   type ChatroomSwitcherRow,
 } from './chatroomSwitcherRows';
-import { getChatroomSwitcherKeywords } from './chatroomSwitcherRows';
 import { VirtualizedScrollList } from './virtual-list';
 
 import { CommandItem } from '@/components/ui/command';
+import { getEphemeralChildRowModel } from '@/modules/chatroom/components/ephemeral/ephemeralRowState';
 import type { ChatroomWithStatus } from '@/modules/chatroom/context/ChatroomListingContext';
 import { useChatroomStatus } from '@/modules/chatroom/hooks/useChatroomStatus';
 import {
@@ -51,6 +53,9 @@ export function ChatroomSwitcherVirtualizedList({
             {row.label}
           </div>
         );
+      }
+      if (row.type === 'child') {
+        return <ChatroomSwitcherChildItem row={row} onSelect={onSelect} />;
       }
       const chatroom = row.chatroom;
       return <ChatroomSwitcherItem chatroom={chatroom} onSelect={onSelect} />;
@@ -101,6 +106,48 @@ function ChatroomSwitcherItem({
         <Star size={10} className="text-yellow-500 flex-shrink-0" fill="currentColor" />
       )}
       {chatroom.hasUnread && <span className="w-1.5 h-1.5 bg-chatroom-accent flex-shrink-0" />}
+    </CommandItem>
+  );
+}
+
+/** A child row sits under its parent and keeps the same phase dot and word as the listing. */
+function ChatroomSwitcherChildItem({
+  row,
+  onSelect,
+}: {
+  row: Extract<ChatroomSwitcherRow, { type: 'child' }>;
+  onSelect: (chatroomId: string) => void;
+}) {
+  const { child } = row;
+  const { status } = useChatroomStatus(child.chatroomId);
+  const model = getEphemeralChildRowModel(child, status?.activityStatus);
+  const name = getEphemeralChildSwitcherName(child);
+
+  return (
+    <CommandItem
+      value={child.chatroomId}
+      keywords={[name, row.parentName]}
+      onSelect={() => onSelect(child.chatroomId)}
+      className="flex flex-row items-center gap-2 rounded-none cursor-pointer text-chatroom-text-primary hover:bg-chatroom-bg-hover data-[selected=true]:bg-chatroom-bg-hover data-[selected=true]:text-chatroom-text-primary box-border overflow-hidden"
+      style={{ height: CHATROOM_SWITCHER_ITEM_ROW_HEIGHT }}
+    >
+      <span className={model.indicatorClassName} />
+      <CornerDownRight
+        size={12}
+        aria-hidden
+        className="ml-4 size-3 flex-shrink-0 text-chatroom-text-muted"
+      />
+      <span className="flex-1 truncate text-xs font-bold uppercase tracking-wide text-chatroom-text-primary">
+        {name}
+      </span>
+      {model.word && (
+        <span
+          className={`flex-shrink-0 text-[9px] font-bold uppercase tracking-wide ${model.wordClassName}`}
+        >
+          {model.word}
+        </span>
+      )}
+      {child.hasUnread && <span className="w-1.5 h-1.5 bg-chatroom-accent flex-shrink-0" />}
     </CommandItem>
   );
 }

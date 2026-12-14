@@ -24,11 +24,13 @@ import {
 import { buildWorkspaceLabelMap, loadWorkspaceMachines } from './agent-workspace-labels';
 import {
   applyAgentConfig,
+  blockedRestartReason,
   isTargetRunningFromRows,
   type ApplyAgentConfigResult,
 } from './apply-agent-config';
 import { readMachineAvailableHarnesses } from './assert-agent-harness-available';
 import { resolveMessageWakeTarget } from './message-wake-target';
+import { readChatroomStatusRows } from './read-chatroom-status-rows';
 import { buildAgentConfigTarget } from './resolve-agent-config-target';
 import {
   resolveSavedWorkspaceAgentConfig,
@@ -46,7 +48,6 @@ import { findTeamSwitchStop } from './team-switch-stop';
 import { isSlotLiveOrStarting, loadLiveStartCommands } from './workspace-live-start';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
-import { isRunnableRemoteTeamConfig } from '../../entities/agent-restart';
 import { isActiveWorkspace } from '../../entities/workspace';
 import {
   resolveActiveTeam,
@@ -177,7 +178,7 @@ export async function getAgentFavoritePlan(
   // Status rows only feed the start/wake liveness check. Apply mode is the
   // reactive subscription: reading them there would re-run the query on every
   // heartbeat patch for rows the plan never uses.
-  const statusRows = reviewStart ? await readStatusRows(ctx, args.chatroomId) : [];
+  const statusRows = reviewStart ? await readChatroomStatusRows(ctx, args.chatroomId) : [];
   const liveStarts = reviewStart
     ? await loadLiveStartCommands(ctx, {
         chatroomId: args.chatroomId,
@@ -358,7 +359,7 @@ export async function applyTopAgentFavorites(
   const labels = buildWorkspaceLabelMap(workspaces, machines);
   const availability = new Map<string, HarnessAvailability>();
   const stopPending = (await findTeamSwitchStop(ctx, { chatroomId: args.chatroomId })) !== null;
-  const statusRows = await readStatusRows(ctx, args.chatroomId);
+  const statusRows = await readChatroomStatusRows(ctx, args.chatroomId);
   const liveStarts =
     args.mode === 'start'
       ? await loadLiveStartCommands(ctx, {
@@ -487,23 +488,9 @@ export async function applyTopAgentFavorites(
     } else if (target.previous && isTargetRunningFromRows(statusRows, target)) {
       // A conditional restart is a launch and waits for the team-switch stop.
       // This is an expected per-slot failure: valid siblings still save.
-      if (stopPending) {
-        fail(reason('team_stop_pending', 'A team switch is still stopping the previous agents'));
-        continue;
-      }
-      // The restart path reads the saved snapshot itself. An incomplete prior
-      // snapshot would make it throw and roll back every sibling, so reject
-      // this slot during the read-only preflight instead.
-      if (
-        !isRunnableRemoteTeamConfig({
-          type: target.previous.agentType,
-          machineId: target.previous.machineId,
-          agentHarness: target.previous.agentHarness,
-          model: target.previous.model,
-          workingDir: target.previous.workingDir,
-        })
-      ) {
-        fail(reason('incomplete_saved_configuration', 'Saved launch configuration is incomplete'));
+      const blocked = blockedRestartReason({ stopPending, previous: target.previous });
+      if (blocked) {
+        fail(blocked);
         continue;
       }
     }
@@ -620,24 +607,6 @@ function assertReviewedBudget(reviewed: readonly ReviewedFavorite[]): void {
     if (seen.has(key)) throw new Error('Duplicate reviewed favourite slot');
     seen.add(key);
   }
-}
-
-/**
- * Bounded status snapshot. The start/wake plan uses it for liveness;
- * `applyTopAgentFavorites` uses it for start-mode liveness and the apply-mode
- * restart preflight. The apply-mode plan does not read it.
- */
-async function readStatusRows(
-  ctx: DbCtx,
-  chatroomId: ChatroomId
-): Promise<Doc<'chatroom_agentRoleStatusReadModel'>[]> {
-  return takeWithinLimit(
-    ctx.db
-      .query('chatroom_agentRoleStatusReadModel')
-      .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId)),
-    AGENT_OPERATION_BUDGET.statusRows,
-    'status row'
-  );
 }
 
 async function loadActiveWorkspaces(

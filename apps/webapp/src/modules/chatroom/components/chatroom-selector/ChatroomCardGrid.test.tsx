@@ -1,0 +1,183 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { ChatroomCardGrid } from './ChatroomCardGrid';
+import {
+  ChatroomListingProvider,
+  type ChatroomWithStatus,
+  type ListedEphemeralChild,
+} from '../../context/ChatroomListingContext';
+
+const { state, sessionQueryMocks, mockUseQueries } = vi.hoisted(() => ({
+  state: { isDesktop: false },
+  sessionQueryMocks: {} as Record<string, unknown>,
+  mockUseQueries: vi.fn(),
+}));
+
+vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => state.isDesktop }));
+
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/app',
+}));
+
+vi.mock('@workspace/backend/convex/_generated/api', () => ({
+  api: {
+    chatrooms: {
+      listByUser: { name: 'chatrooms:listByUser' },
+      listFavoriteIds: { name: 'chatrooms:listFavoriteIds' },
+      listUnreadStatus: { name: 'chatrooms:listUnreadStatus' },
+      listOwnedEphemeralChildren: { name: 'chatrooms:listOwnedEphemeralChildren' },
+      toggleFavorite: { name: 'chatrooms:toggleFavorite' },
+      retryEphemeralChatroom: { name: 'chatrooms:retryEphemeralChatroom' },
+      deleteEphemeralChatroom: { name: 'chatrooms:deleteEphemeralChatroom' },
+      markAsRead: { name: 'chatrooms:markAsRead' },
+      markAsUnread: { name: 'chatrooms:markAsUnread' },
+      retryEphemeralArchiveCleanup: { name: 'chatrooms:retryEphemeralArchiveCleanup' },
+      getLifecycleImpacts: { name: 'chatrooms:getLifecycleImpacts' },
+      archive: { name: 'chatrooms:archive' },
+    },
+    commands: { stopAllCommandRunsForChatroom: { name: 'commands:stopAllCommandRuns' } },
+    agents: {
+      applyTopAgentFavorites: { name: 'agents:applyTopAgentFavorites' },
+      requestChatroomAgentOperation: { name: 'agents:requestChatroomAgentOperation' },
+      getAgentFavoritePlan: { name: 'agents:getAgentFavoritePlan' },
+      getChatroomStatus: { name: 'agents:getChatroomStatus' },
+    },
+  },
+}));
+
+vi.mock('convex/react', () => ({
+  useConvex: () => ({
+    query: vi.fn(async () => ({ activeTeam: null, workspaceCount: 1, offers: [] })),
+  }),
+  useQueries: mockUseQueries,
+}));
+
+vi.mock('convex-helpers/react/sessions', () => ({
+  useSessionQuery: (queryRef: { name?: string }) => sessionQueryMocks[queryRef.name ?? ''],
+  useSessionMutation: () => vi.fn(async () => undefined),
+  useSessionId: () => ['session-1', () => {}],
+}));
+
+vi.mock('../../hooks/useChatroomStatus', () => ({
+  useChatroomStatus: () => ({ status: undefined, isLoading: true }),
+  useChatroomStatusMap: () => ({ statuses: new Map(), isLoading: false }),
+}));
+
+vi.mock('../LifecycleConfirmDialog', () => ({
+  LifecycleConfirmDialog: () => null,
+}));
+
+const PARENT_ID = 'chr_parent_1234567890';
+
+function mainChatroom(id: string, name: string): ChatroomWithStatus {
+  return {
+    _id: id,
+    _creationTime: 1,
+    status: 'active',
+    name,
+    teamName: 'Team',
+    isFavorite: false,
+    hasUnread: false,
+    hasUnreadHandoff: false,
+  };
+}
+
+function listedChild(chatroomId: string, parentChatroomId = PARENT_ID): ListedEphemeralChild {
+  return {
+    chatroomId: chatroomId as ListedEphemeralChild['chatroomId'],
+    parentChatroomId: parentChatroomId as ListedEphemeralChild['parentChatroomId'],
+    type: 'ephemeral',
+    name: `${chatroomId} copy`,
+    phase: 'ready',
+    archived: false,
+    hasUnread: false,
+    missingParent: false,
+    createdAt: 0,
+  };
+}
+
+function renderGrid(onSelect = vi.fn(), chatrooms = [mainChatroom(PARENT_ID, 'Alpha')]) {
+  render(
+    <ChatroomListingProvider>
+      <ChatroomCardGrid chatrooms={chatrooms} onSelect={onSelect} activeTab="current" />
+    </ChatroomListingProvider>
+  );
+  return { onSelect };
+}
+
+describe('ChatroomCardGrid', () => {
+  beforeEach(() => {
+    state.isDesktop = false;
+    sessionQueryMocks['chatrooms:listByUser'] = [];
+    sessionQueryMocks['chatrooms:listFavoriteIds'] = [];
+    sessionQueryMocks['chatrooms:listUnreadStatus'] = [];
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [];
+    mockUseQueries.mockReturnValue({});
+  });
+
+  it('keeps the existing column classes and min-w-0 top-aligned cells', () => {
+    renderGrid();
+
+    const cell = screen.getByTestId('chatroom-card-cell');
+    const grid = cell.parentElement as HTMLElement;
+    expect(grid.className).toContain('grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4');
+    expect(grid.className).toContain('items-start');
+    expect(cell.className).toContain('min-w-0');
+  });
+
+  it('nests the parent child group inside the same grid cell below 1024px', () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [listedChild('chr_child_a')];
+    renderGrid();
+
+    const cell = screen.getByTestId('chatroom-card-cell');
+    const group = screen.getByTestId('listing-ephemeral-children');
+    expect(cell).toContainElement(group);
+    expect(group).toHaveAttribute('data-parent-chatroom-id', PARENT_ID);
+    expect(screen.getAllByTestId('ephemeral-child-row')).toHaveLength(1);
+  });
+
+  it('renders no child group at 1024px and wider', () => {
+    state.isDesktop = true;
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [listedChild('chr_child_a')];
+    renderGrid();
+
+    expect(screen.queryByTestId('listing-ephemeral-children')).not.toBeInTheDocument();
+    expect(screen.queryAllByTestId('ephemeral-child-row')).toHaveLength(0);
+  });
+
+  it('does not select the parent when a child row is clicked', async () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [listedChild('chr_child_a')];
+    const { onSelect } = renderGrid();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: 'chr_child_a copy' }));
+
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledWith('chr_child_a');
+  });
+
+  it('renders no group element for a parent with zero children and keeps the cell to one card', () => {
+    renderGrid();
+
+    const cell = screen.getByTestId('chatroom-card-cell');
+    expect(screen.queryByTestId('listing-ephemeral-children')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('ephemeral-child-row')).not.toBeInTheDocument();
+    expect(cell.children).toHaveLength(1);
+  });
+
+  it('selects the parent card and marks it busy while its children stay visible', async () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [listedChild('chr_child_a')];
+    const { onSelect } = renderGrid();
+    const user = userEvent.setup();
+    const parentCard = screen.getByText('Alpha').closest('[role="button"]') as HTMLElement;
+
+    await user.click(parentCard);
+
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledWith(PARENT_ID);
+    expect(parentCard).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByTestId('listing-ephemeral-children')).toBeInTheDocument();
+  });
+});

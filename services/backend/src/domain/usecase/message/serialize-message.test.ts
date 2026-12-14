@@ -101,7 +101,7 @@ describe('wire attachment normalization', () => {
     expect(
       serializeMessage(withTask, { profile: 'linear', chatroomId: 'c', role: 'builder' })
     ).toBe(
-      '1970-01-01T00:00:00.000Z | builder → user\n\n<attachments>\n  <attachment type="task" task-id="t">\n    <content>task</content>\n    <hint>Referenced task attached by user.</hint>\n  </attachment>\n</attachments>\n\nHeads up'
+      '1970-01-01T00:00:00.000Z | builder → user\n\n<attachments>\n  <attachment type="task" task-id="t">\n    <content>task</content>\n  </attachment>\n</attachments>\n\nHeads up'
     );
   });
 

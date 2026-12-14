@@ -278,6 +278,7 @@ rebuilt decisions into `omitted`, using these exact reasons:
 - `chatroomWorkspaceTaskInbox` — Machine inbox events are runtime delivery state.
 - `chatroom_activeTaskHeaders` — Active task headers are derived from imported task state.
 - `chatroom_agentDesiredConfigs` — Deprecated desired-config rows; replaced by launch requests.
+- `chatroom_agentModelPresetSelections` — Per-user model preset selection; the importing user starts with no preset.
 - `chatroom_agentRestartMetrics` — Runtime restart telemetry; not portable.
 - `chatroom_agentRoleStatusReadModel` — Agent status is a daemon projection of live processes.
 - `chatroom_agentRuntimeStates` —

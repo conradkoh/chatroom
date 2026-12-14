@@ -2,8 +2,10 @@
  * The probe-backed root snapshot seam, as `createWorkspaceService` wires it.
  *
  * Real git repositories under the OS temp dir. Every workspace is registered in the idle tier, so
- * no monitor loop runs and the only real I/O is git. The reader is read from the file-tree host
- * that the service builds, so these tests cover the production wiring, not a copy of it.
+ * no probe loop runs. The local collector is stubbed because the membership-add recompute is not
+ * this seam: the only real I/O these tests measure is the root read. The reader is read from the
+ * file-tree host that the service builds, so these tests cover the production wiring, not a copy
+ * of it.
  */
 import { execFileSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
@@ -137,6 +139,9 @@ async function startService(
           dirtyStatCap: 500,
           now,
         })),
+    // The membership add runs one local recompute. Stub it so it does not add git spawns to the
+    // root-read measurements; these tests cover the probe-backed reader only.
+    collectLocal: async () => ({ units: [], headAvailable: false, branch: null, hasRemote: false }),
     sessionId: 'root-snapshot-test-session' as WorkspaceServiceDeps['sessionId'],
     machineId: 'root-snapshot-test',
     backend: { mutation: vi.fn(async () => undefined), query: vi.fn(async () => null) },

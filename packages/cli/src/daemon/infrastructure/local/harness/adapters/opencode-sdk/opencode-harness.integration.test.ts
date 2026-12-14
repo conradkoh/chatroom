@@ -9,7 +9,7 @@
  *
  * Requirements:
  *   - `opencode` CLI must be on PATH
- *   - The model "opencode-go/deepseek-v4-flash" must be reachable
+ *   - The model "opencode-go/deepseek-v4.1-flash" must be reachable
  *
  * Run with:
  *   pnpm test:integration -- --reporter=verbose opencode-harness.integration
@@ -46,7 +46,7 @@ const SKIP = !opencodeOnPath();
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const AGENT = 'build';
-const MODEL = { providerID: 'opencode-go', modelID: 'deepseek-v4-flash' };
+const MODEL = { providerID: 'opencode-go', modelID: 'deepseek-v4.1-flash' };
 
 /** Working directory for the harness — defaults to the repo root. */
 const HARNESS_CWD =
@@ -89,7 +89,7 @@ describe.skipIf(SKIP)('OpenCode SDK harness integration', { timeout: 120_000 }, 
     expect(oc).toBeDefined();
     if (!oc) throw new Error('expected opencode-go provider');
     const modelIds = oc.models.map((m) => m.modelID);
-    expect(modelIds).toContain('deepseek-v4-flash');
+    expect(modelIds).toContain('deepseek-v4.1-flash');
   });
 
   it('lists agents by id, including the built-in build agent', async () => {

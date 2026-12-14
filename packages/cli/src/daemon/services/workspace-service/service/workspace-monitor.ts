@@ -49,6 +49,11 @@ export type WorkspaceMonitor = {
    * the monitor stays alive.
    */
   setActivity(activity: WorkspaceActivity): void;
+  /**
+   * Runs one local recompute on the serial chain. It neither arms the probe loop nor schedules a
+   * remote poll, so an idle monitor stays idle after this snapshot. A failure is logged.
+   */
+  initialSync(): Promise<void>;
   /** Clears all unit hashes, recomputes every local unit, and schedules an immediate remote poll. Resolves when the local recompute has finished. Works in any activity. */
   refresh(): Promise<void>;
   /** Invoked by the remote queue. Resolves when the poll is applied, discarded, or failed. */
@@ -333,6 +338,10 @@ export function createWorkspaceMonitor(deps: WorkspaceMonitorDeps): WorkspaceMon
       localScheduler.cancel();
       deps.cancelRemote();
       void serial(finalFlush);
+    },
+
+    initialSync() {
+      return serial(() => localRecompute(new Set(LOCAL_KINDS)));
     },
 
     refresh() {
