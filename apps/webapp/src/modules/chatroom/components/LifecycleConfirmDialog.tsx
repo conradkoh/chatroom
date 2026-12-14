@@ -2,6 +2,7 @@
 
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
+import type { FunctionArgs, FunctionReturnType } from 'convex/server';
 import { useSessionMutation, useSessionQuery } from 'convex-helpers/react/sessions';
 import { memo, useCallback, useState, type RefObject } from 'react';
 
@@ -20,7 +21,8 @@ import {
 } from '@/components/ui/alert-dialog';
 import { useFeedback } from '@/hooks/useFeedback';
 
-export type LifecycleAction = 'archive';
+/** The archive action the backend accepts, derived from the impacts query. */
+export type LifecycleAction = FunctionArgs<typeof api.chatrooms.getLifecycleImpacts>['action'];
 
 /**
  * `chatroom` is the main-room dialog. `ephemeral-child` names the machine and
@@ -35,8 +37,11 @@ const CHATROOM_ARCHIVE_CONFIRM = {
   busy: 'Archiving...',
 } as const;
 
-type LifecycleImpact = { kind: 'scheduled_prompt'; count: number };
-type LifecycleImpacts = { impacts: readonly LifecycleImpact[] } | undefined;
+/** One impact the backend reports, derived from the query result. */
+type LifecycleImpactQueryResult = FunctionReturnType<typeof api.chatrooms.getLifecycleImpacts>;
+type LifecycleImpact = LifecycleImpactQueryResult['impacts'][number];
+/** The query result, or `undefined` while the dialog is closed. */
+type LifecycleImpacts = LifecycleImpactQueryResult | undefined;
 
 function formatImpactLine(impact: LifecycleImpact): string {
   switch (impact.kind) {
@@ -44,8 +49,6 @@ function formatImpactLine(impact: LifecycleImpact): string {
       return impact.count === 1
         ? '1 scheduled prompt will be disabled'
         : `${impact.count} scheduled prompts will be disabled`;
-    default:
-      return `${impact.count} item(s) will be affected`;
   }
 }
 

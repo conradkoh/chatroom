@@ -1,4 +1,5 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useRef, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -33,7 +34,7 @@ describe('LifecycleConfirmDialog', () => {
   const baseProps = {
     open: true,
     onOpenChange: vi.fn(),
-    chatroomId: 'room-1' as any,
+    chatroomId: 'room-1' as Id<'chatroom_rooms'>,
     action: 'archive' as const,
   };
 

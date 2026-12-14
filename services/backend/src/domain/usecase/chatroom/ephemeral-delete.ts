@@ -85,7 +85,7 @@ export async function claimNextEphemeralDelete(
 
 /** Require the caller holds (or held) the delete claim for this row. */
 function assertClaimHolder(
-  row: { deleteState?: string | undefined; deleteHostId?: string | undefined },
+  row: Pick<Doc<'chatroom_ephemeralSetups'>, 'deleteState' | 'deleteHostId'>,
   hostId: string
 ): void {
   if (row.deleteState !== 'claimed' && row.deleteState !== 'requested') {

@@ -13,7 +13,7 @@ import { ConvexError } from 'convex/values';
 
 import { requireOwnedEphemeralSetup } from './create-ephemeral-chatroom';
 import { BACKEND_ERROR_CODES } from '../../../../config/errorCodes';
-import type { Id } from '../../../../convex/_generated/dataModel';
+import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
 import type { EphemeralCleanupKind } from '../../entities/chatroom';
 import { deleteEphemeralMachine } from '../machine/delete-ephemeral-machine';
@@ -66,10 +66,7 @@ export async function deleteEphemeralChatroomRows(
 /** True when a host ever claimed the setup, so host cleanup is required. */
 export async function needsHostCleanup(
   ctx: MutationCtx,
-  setup: {
-    machineId?: string | undefined;
-    startRequestId?: Id<'chatroom_ephemeralStartRequests'> | undefined;
-  }
+  setup: Pick<Doc<'chatroom_ephemeralSetups'>, 'machineId' | 'startRequestId'>
 ): Promise<boolean> {
   if (setup.machineId !== undefined) return true;
   if (setup.startRequestId === undefined) return false;
@@ -111,7 +108,7 @@ export async function requestEphemeralCleanup(
 /** Reset a failed cleanup for one explicit retry. Keeps its host and cleanup kind. */
 export async function requeueEphemeralCleanup(
   ctx: MutationCtx,
-  setup: { _id: Id<'chatroom_ephemeralSetups'> },
+  setup: Pick<Doc<'chatroom_ephemeralSetups'>, '_id'>,
   now: number
 ): Promise<void> {
   await ctx.db.patch('chatroom_ephemeralSetups', setup._id, {
