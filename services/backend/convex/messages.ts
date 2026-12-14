@@ -49,6 +49,7 @@ import {
 import { getTeamEntryPoint } from '../src/domain/entities/team';
 import { getAgentConfig } from '../src/domain/usecase/agent/get-agent-config';
 import { getLastSentLaunchRequestForRole } from '../src/domain/usecase/agent/get-last-sent-launch-request';
+import { validateAttachedBacklogItems } from '../src/domain/usecase/backlog/attached-backlog-items';
 import {
   requireAvailableBacklogChatroom,
   requireBacklogChatroom,
@@ -147,36 +148,6 @@ async function validateAttachedTasks(
       throw new ConvexError({
         code: 'INVALID_TASK_STATUS',
         message: 'Cannot attach completed tasks. Please select active items.',
-      });
-    }
-  }
-}
-
-/** Validates attached backlog items before a message write. */
-async function validateAttachedBacklogItems(
-  ctx: MutationCtx,
-  chatroomId: Id<'chatroom_rooms'>,
-  attachedBacklogItemIds: Id<'chatroom_backlog'>[] | undefined
-): Promise<void> {
-  for (const itemId of attachedBacklogItemIds ?? []) {
-    const item = await ctx.db.get('chatroom_backlog', itemId);
-    if (!item) {
-      throw new ConvexError({
-        code: 'ITEM_NOT_FOUND',
-        message:
-          'One or more attached backlog items no longer exist. Please refresh and try again.',
-      });
-    }
-    if (item.chatroomId !== chatroomId) {
-      throw new ConvexError({
-        code: 'INVALID_ITEM',
-        message: 'Invalid backlog item reference: item belongs to different chatroom.',
-      });
-    }
-    if (item.status === 'closed' || item.status === 'deleted') {
-      throw new ConvexError({
-        code: 'INVALID_ITEM_STATUS',
-        message: 'Cannot attach closed or deleted backlog items.',
       });
     }
   }

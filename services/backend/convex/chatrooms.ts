@@ -24,6 +24,7 @@ import { createChatroomWithWorkspace } from '../src/domain/usecase/chatroom/crea
 import { createChatroomsForWorkingDirs } from '../src/domain/usecase/chatroom/create-chatrooms-for-working-dirs';
 import {
   createEphemeralChatroom as createEphemeralChatroomUseCase,
+  requireOwnedEphemeralSetup,
   retryEphemeralChatroom as retryEphemeralChatroomUseCase,
 } from '../src/domain/usecase/chatroom/create-ephemeral-chatroom';
 import {
@@ -58,6 +59,11 @@ import {
   clearChatroomUnread,
   markChatroomUnread,
 } from '../src/domain/usecase/chatroom/unread-status';
+import { dispatchEphemeralRun } from '../src/domain/usecase/ephemeral-run/dispatch-ephemeral-run';
+import {
+  requestEphemeralRun,
+  resolveEphemeralPhase,
+} from '../src/domain/usecase/ephemeral-run/request-ephemeral-run';
 import { resolveActiveTeam } from '../src/domain/usecase/team/active-team-structure';
 import { updateTeam as updateTeamUseCase } from '../src/domain/usecase/team/update-team';
 
@@ -413,6 +419,7 @@ export const createEphemeralChatroom = mutation({
     ...SessionIdArg,
     parentChatroomId: v.id('chatroom_rooms'),
     idempotencyKey: v.string(),
+    runBacklogItemId: v.optional(v.id('chatroom_backlog')),
   },
   handler: async (ctx, args) => {
     const auth = await requireSession(ctx, args.sessionId);
@@ -420,6 +427,7 @@ export const createEphemeralChatroom = mutation({
       userId: auth.userId,
       parentChatroomId: args.parentChatroomId,
       idempotencyKey: args.idempotencyKey,
+      ...(args.runBacklogItemId === undefined ? {} : { runBacklogItemId: args.runBacklogItemId }),
       now: Date.now(),
     });
   },
@@ -438,6 +446,52 @@ export const retryEphemeralChatroom = mutation({
       chatroomId: args.chatroomId,
       now: Date.now(),
     });
+  },
+});
+
+/**
+ * Queue or send one backlog item into an existing ephemeral child. A ready
+ * child sends at once; a preparing or starting child sends when its setup
+ * becomes ready.
+ */
+// fallow-ignore-next-line complexity
+export const runBacklogItemInEphemeralChatroom = mutation({
+  args: {
+    ...SessionIdArg,
+    chatroomId: v.id('chatroom_rooms'),
+    backlogItemId: v.id('chatroom_backlog'),
+  },
+  returns: v.object({
+    status: v.union(v.literal('sent'), v.literal('queued'), v.literal('already-sent')),
+  }),
+  handler: async (ctx, args) => {
+    const auth = await requireSession(ctx, args.sessionId);
+    const { chatroom, setup } = await requireOwnedEphemeralSetup(ctx, auth.userId, args.chatroomId);
+    if (chatroom.status !== 'active' || setup.deleteState !== undefined) {
+      throw new ConvexError({
+        code: 'CONFLICT',
+        message: 'The ephemeral chatroom cannot run an item now',
+      });
+    }
+    const phase = await resolveEphemeralPhase(ctx, setup);
+    const requested = await requestEphemeralRun(ctx, {
+      setup,
+      backlogItemId: args.backlogItemId,
+      phase,
+      now: Date.now(),
+    });
+    if (requested.status === 'already-sent') return { status: 'already-sent' as const };
+    if (requested.status === 'rejected') {
+      throw new ConvexError({
+        code: requested.reason === 'item-unavailable' ? 'INVALID_ITEM' : 'CONFLICT',
+        message: 'The ephemeral chatroom cannot run this item',
+      });
+    }
+    if (phase !== 'ready') return { status: 'queued' as const };
+    const dispatched = await dispatchEphemeralRun(ctx, { chatroomId: args.chatroomId });
+    return {
+      status: dispatched.status === 'dispatched' ? ('sent' as const) : ('queued' as const),
+    };
   },
 });
 

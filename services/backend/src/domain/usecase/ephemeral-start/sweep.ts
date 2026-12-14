@@ -10,6 +10,7 @@
  * Convex mutation can schedule another pass when a batch filled up.
  */
 
+import { internal } from '../../../../convex/_generated/api';
 import type { Doc } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import {
@@ -18,6 +19,11 @@ import {
   EPHEMERAL_DELETE_HOST_OFFLINE,
   EPHEMERAL_DELETE_MAX_ATTEMPTS,
 } from '../../entities/chatroom';
+import {
+  EPHEMERAL_RUN_DISPATCH_GRACE_MS,
+  EPHEMERAL_RUN_PENDING_TTL_MS,
+  EPHEMERAL_RUN_SWEEP_BATCH,
+} from '../../entities/ephemeral-run';
 import {
   EPHEMERAL_START_ERROR_MESSAGES,
   EPHEMERAL_START_MAX_ATTEMPTS,
@@ -28,6 +34,7 @@ import {
   initialSteps,
 } from '../../entities/ephemeral-start';
 import type { EphemeralStartStep, EphemeralStartStepId } from '../../entities/ephemeral-start';
+import { resolveEphemeralPhase } from '../ephemeral-run/request-ephemeral-run';
 import { revokeMachineCredentials } from '../machine/machine-credential';
 
 type StartRequestRow = Doc<'chatroom_ephemeralStartRequests'>;
@@ -264,6 +271,50 @@ async function expireRequestedDeletes(ctx: MutationCtx, now: number): Promise<bo
   return rows.length > 0;
 }
 
+/**
+ * Schedule a dispatch for a pending run whose phase is ready. A run on an
+ * inactive or deleting child, or one abandoned past its TTL, settles here with
+ * a stored reason and clears the marker.
+ */
+// fallow-ignore-next-line complexity
+async function rescuePendingRuns(ctx: MutationCtx, now: number): Promise<boolean> {
+  const rows = (
+    await ctx.db
+      .query('chatroom_ephemeralSetups')
+      .withIndex('by_runRequestedAt', (q) =>
+        q.lte('runRequestedAt', now - EPHEMERAL_RUN_DISPATCH_GRACE_MS)
+      )
+      .take(EPHEMERAL_RUN_SWEEP_BATCH)
+  ).filter((row) => row.runRequestedAt !== undefined);
+  let worked = false;
+  for (const row of rows) {
+    const chatroom = await ctx.db.get('chatroom_rooms', row.chatroomId);
+    const expired = now - (row.runRequestedAt ?? now) > EPHEMERAL_RUN_PENDING_TTL_MS;
+    if (
+      chatroom === null ||
+      chatroom.status !== 'active' ||
+      row.deleteState !== undefined ||
+      expired
+    ) {
+      await ctx.db.patch('chatroom_ephemeralSetups', row._id, {
+        runRequestedAt: undefined,
+        runSkippedAt: now,
+        runSkipReason: expired ? 'expired' : 'chatroom-not-active',
+        updatedAt: now,
+      });
+      worked = true;
+      continue;
+    }
+    const phase = await resolveEphemeralPhase(ctx, row);
+    if (phase !== 'ready') continue;
+    await ctx.scheduler.runAfter(0, internal.ephemeralRuns.dispatch, {
+      chatroomId: row.chatroomId,
+    });
+    worked = true;
+  }
+  return worked;
+}
+
 /** Delete presence rows of hosts that stopped reporting a day ago. */
 async function deleteStaleHosts(ctx: MutationCtx, now: number): Promise<boolean> {
   const rows = await ctx.db
@@ -296,9 +347,17 @@ export async function sweepEphemeralStarts(
   const requestedDeletes = await expireRequestedDeletes(ctx, now);
   const retention = await deleteExpired(ctx, now);
   const presence = await deleteStaleHosts(ctx, now);
+  const pendingRuns = await rescuePendingRuns(ctx, now);
   return {
     didWork:
-      queued || leases || runs || claimedDeletes || requestedDeletes || retention || presence,
+      queued ||
+      leases ||
+      runs ||
+      claimedDeletes ||
+      requestedDeletes ||
+      retention ||
+      presence ||
+      pendingRuns,
   };
 }
 

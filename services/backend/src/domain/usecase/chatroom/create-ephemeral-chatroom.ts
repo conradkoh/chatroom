@@ -25,6 +25,7 @@ import {
   EPHEMERAL_START_MAX_IDEMPOTENCY_KEY_LENGTH,
   isValidIdempotencyKey,
 } from '../../entities/ephemeral-start';
+import { validateAttachedBacklogItems } from '../backlog/attached-backlog-items';
 import { requestEphemeralStart } from '../ephemeral-start/request';
 import {
   inheritedTeamRoomFields,
@@ -38,6 +39,8 @@ export interface CreateEphemeralChatroomInput {
   userId: Id<'users'>;
   parentChatroomId: Id<'chatroom_rooms'>;
   idempotencyKey: string;
+  /** When present, the child runs this item once its setup is ready. */
+  runBacklogItemId?: Id<'chatroom_backlog'> | undefined;
   now: number;
 }
 
@@ -131,6 +134,10 @@ export async function createEphemeralChatroom(
   if (!isMainChatroom(parent)) {
     throw validationError('An ephemeral chatroom cannot be a parent', ['parentChatroomId']);
   }
+  if (input.runBacklogItemId !== undefined) {
+    // Refuse a missing, foreign, closed or deleted item before any write.
+    await validateAttachedBacklogItems(ctx, parent._id, [input.runBacklogItemId]);
+  }
 
   const eligibility = await getEphemeralEligibility(ctx, {
     userId: input.userId,
@@ -175,6 +182,9 @@ export async function createEphemeralChatroom(
     idempotencyKey,
     sourceMachineId: eligibility.sourceMachineId,
     sourceWorkingDir: eligibility.sourceWorkingDir,
+    ...(input.runBacklogItemId === undefined
+      ? {}
+      : { runBacklogItemId: input.runBacklogItemId, runRequestedAt: input.now }),
     createdAt: input.now,
     updatedAt: input.now,
   });
@@ -216,7 +226,9 @@ export async function requireOwnedEphemeralSetup(
 
 /**
  * Start one new setup for the same chatroom. Only a failed phase retries; any
- * other phase returns the current request id and creates nothing.
+ * other phase returns the current request id and creates nothing. A retry keeps
+ * every run field, including a pending marker, so a pending run dispatches on
+ * the next ready transition.
  */
 // fallow-ignore-next-line complexity
 export async function retryEphemeralChatroom(

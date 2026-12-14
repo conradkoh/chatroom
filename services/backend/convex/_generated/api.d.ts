@@ -73,6 +73,7 @@ import type * as discussions from "../discussions.js";
 import type * as documents from "../documents.js";
 import type * as e2e from "../e2e.js";
 import type * as ephemeralDeletes from "../ephemeralDeletes.js";
+import type * as ephemeralRuns from "../ephemeralRuns.js";
 import type * as ephemeralStarts from "../ephemeralStarts.js";
 import type * as fileAttachments from "../fileAttachments.js";
 import type * as fileStorageSettings from "../fileStorageSettings.js";
@@ -239,6 +240,7 @@ declare const fullApi: ApiFromModules<{
   documents: typeof documents;
   e2e: typeof e2e;
   ephemeralDeletes: typeof ephemeralDeletes;
+  ephemeralRuns: typeof ephemeralRuns;
   ephemeralStarts: typeof ephemeralStarts;
   fileAttachments: typeof fileAttachments;
   fileStorageSettings: typeof fileStorageSettings;
