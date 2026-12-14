@@ -15,6 +15,7 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { EPHEMERAL_SETUP_PHASES, deriveEphemeralPhase } from '../src/domain/entities/chatroom';
 import {
+  EPHEMERAL_CREDENTIAL_WARNINGS,
   EPHEMERAL_START_STEPS,
   EPHEMERAL_START_RETENTION_MS,
 } from '../src/domain/entities/ephemeral-start';
@@ -1128,6 +1129,131 @@ describe('backlog redirect', () => {
         .collect()
     );
     expect(childRows).toEqual([]);
+  });
+});
+
+// ─── Credential warning ─────────────────────────────────────────────────────
+
+describe('credential warning', () => {
+  test('a host warning reaches the child view and a retry clears it', async () => {
+    const session = await owner('credential-warning');
+    const { parentId } = await seedEligibleParent(session, 'credential-warning');
+    const child = await createChild(session, parentId, 'key-credential-warning');
+
+    await t.mutation(api.chatrooms.writeEphemeralCredentialWarning, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+      warning: 'gh-missing',
+    });
+
+    const children = await t.query(api.chatrooms.listEphemeralChildren, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+    });
+    expect(children[0]?.credentialWarning).toBe('gh-missing');
+    expect((await setupFor(child.chatroomId))?.credentialWarning).toBe('gh-missing');
+
+    await claim(session);
+    await t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    await completeReady(session, child.startRequestId, 'machine-credential-warning');
+    expect(
+      (
+        await t.query(api.chatrooms.listEphemeralChildren, {
+          sessionId: session.sessionId,
+          parentChatroomId: parentId,
+        })
+      )[0]?.credentialWarning
+    ).toBe('gh-missing');
+
+    // A failed attempt retries; the retry must never show the old warning.
+    at(1_000);
+    await t.run(async (ctx) => {
+      await ctx.db.patch('chatroom_ephemeralStartRequests', child.startRequestId, {
+        status: 'failed',
+        errorCategory: 'credential-failed',
+        failedStep: 'deliver-credentials',
+      });
+    });
+    await t.mutation(api.chatrooms.retryEphemeralChatroom, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    expect(
+      (
+        await t.query(api.chatrooms.listEphemeralChildren, {
+          sessionId: session.sessionId,
+          parentChatroomId: parentId,
+        })
+      )[0]?.credentialWarning
+    ).toBeUndefined();
+  });
+
+  test('a cleared code removes the field and the four codes are stored', async () => {
+    const session = await owner('credential-cleared');
+    const { parentId } = await seedEligibleParent(session, 'credential-cleared');
+    const child = await createChild(session, parentId, 'key-credential-cleared');
+
+    for (const warning of EPHEMERAL_CREDENTIAL_WARNINGS) {
+      await t.mutation(api.chatrooms.writeEphemeralCredentialWarning, {
+        sessionId: session.sessionId,
+        chatroomId: child.chatroomId,
+        warning,
+      });
+      expect((await setupFor(child.chatroomId))?.credentialWarning).toBe(warning);
+    }
+
+    await t.mutation(api.chatrooms.writeEphemeralCredentialWarning, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    expect((await setupFor(child.chatroomId))?.credentialWarning).toBeUndefined();
+    const children = await t.query(api.chatrooms.listEphemeralChildren, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+    });
+    expect(children[0]?.credentialWarning).toBeUndefined();
+  });
+
+  test('a foreign session is refused and an unknown code is rejected', async () => {
+    const session = await owner('credential-refused');
+    const intruder = await owner('credential-intruder');
+    const { parentId } = await seedEligibleParent(session, 'credential-refused');
+    const child = await createChild(session, parentId, 'key-credential-refused');
+
+    await expect(
+      t.mutation(api.chatrooms.writeEphemeralCredentialWarning, {
+        sessionId: intruder.sessionId,
+        chatroomId: child.chatroomId,
+        warning: 'gh-missing',
+      })
+    ).rejects.toThrow();
+    expect((await setupFor(child.chatroomId))?.credentialWarning).toBeUndefined();
+
+    await expect(
+      t.mutation(api.chatrooms.writeEphemeralCredentialWarning, {
+        sessionId: session.sessionId,
+        chatroomId: child.chatroomId,
+        // A code outside the union never reaches the handler.
+        warning: 'raw-host-text' as never,
+      })
+    ).rejects.toThrow();
+    expect((await setupFor(child.chatroomId))?.credentialWarning).toBeUndefined();
+  });
+
+  test('a warning for a setup that is gone is ignored', async () => {
+    const session = await owner('credential-ignored');
+    const { parentId } = await seedEligibleParent(session, 'credential-ignored');
+
+    await expect(
+      t.mutation(api.chatrooms.writeEphemeralCredentialWarning, {
+        sessionId: session.sessionId,
+        chatroomId: parentId,
+        warning: 'git-missing',
+      })
+    ).resolves.toEqual({ ok: true, ignored: true });
   });
 });
 

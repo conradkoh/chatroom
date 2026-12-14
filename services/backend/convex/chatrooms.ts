@@ -7,6 +7,7 @@ import { requireChatroomAccess } from './auth/chatroomAccess';
 import { requireMachineOwner } from './auth/cli/machineAccess';
 import { getSession, requireSession } from './auth/session';
 import { normalizeChatroomType } from '../src/domain/entities/chatroom';
+import { ephemeralCredentialWarningValidator } from '../src/domain/entities/ephemeral-start';
 import { isValidMachineId } from '../src/domain/entities/machine';
 import { toParticipantPresence } from '../src/domain/entities/participant';
 import {
@@ -480,6 +481,28 @@ export const writeEphemeralWorkspaceCopied = mutation({
         workingDir: args.workingDir,
       });
     }
+    return { ok: true as const };
+  },
+});
+
+/**
+ * Host-only: record the one credential warning the nested row can show. A
+ * setup that was deleted first makes this a no-op. `undefined` clears it.
+ */
+export const writeEphemeralCredentialWarning = mutation({
+  args: {
+    ...SessionIdArg,
+    chatroomId: v.id('chatroom_rooms'),
+    warning: v.optional(ephemeralCredentialWarningValidator),
+  },
+  handler: async (ctx, args) => {
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    const setup = await getEphemeralSetup(ctx, args.chatroomId);
+    if (setup === null) return { ok: true as const, ignored: true as const };
+    await ctx.db.patch('chatroom_ephemeralSetups', setup._id, {
+      credentialWarning: args.warning,
+      updatedAt: Date.now(),
+    });
     return { ok: true as const };
   },
 });

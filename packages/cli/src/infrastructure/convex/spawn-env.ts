@@ -32,6 +32,9 @@ export function buildAgentSpawnEnv(resolvedConvexUrl: string): NodeJS.ProcessEnv
   return buildChatroomSpawnEnv(resolvedConvexUrl, {
     GIT_EDITOR: 'true',
     GIT_SEQUENCE_EDITOR: 'true',
+    // A remote that needs a credential fails at once instead of waiting on a
+    // terminal prompt that no agent can answer.
+    GIT_TERMINAL_PROMPT: '0',
   });
 }
 

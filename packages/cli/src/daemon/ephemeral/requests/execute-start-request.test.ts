@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,18 +17,33 @@ import type {
 import { workspaceDirForChatroom } from '../paths.js';
 import { FleetCauseError } from '../runtime/errors.js';
 import { FakeContainerRuntime } from '../runtime/fake-container-runtime.js';
+import { detectGitAvailable } from '../workspace/workspace-copy.js';
 
 const IMAGE = 'chatroom-ephemeral:1.0.0';
 const BACKEND = 'http://127.0.0.1:3210';
 const REQUEST_ID = 'request-1' as unknown as EphemeralStartRequestId;
 const CHATROOM_ID = 'chatroom-1' as Id<'chatroom_rooms'>;
 const PARENT_ID = 'parent-1' as Id<'chatroom_rooms'>;
+const HOST_HAS_GIT = await detectGitAvailable();
+
+/** Run one real Git command with an isolated commit identity. */
+function gitIn(cwd: string, args: string[]): string {
+  return execFileSync(
+    'git',
+    ['-c', 'user.email=start@example.com', '-c', 'user.name=Start Test', ...args],
+    { cwd, encoding: 'utf8' }
+  ).trim();
+}
 
 class RecordingClient implements StartRequestClient {
   readonly reports: Parameters<StartRequestClient['reportStep']>[0][] = [];
   readonly completes: Parameters<StartRequestClient['complete']>[0][] = [];
   readonly copies: Parameters<StartRequestClient['markWorkspaceCopied']>[0][] = [];
+  readonly warningReports: Parameters<StartRequestClient['reportCredentialWarning']>[0][] = [];
+  /** The terminal-write order, so a test can prove the warning lands first. */
+  readonly order: string[] = [];
   reportFailure: Error | null = null;
+  warningFailure: Error | null = null;
 
   async claimNext(): Promise<ClaimedStartRequest | null> {
     return null;
@@ -41,6 +57,7 @@ class RecordingClient implements StartRequestClient {
   }
 
   async complete(input: Parameters<StartRequestClient['complete']>[0]): Promise<void> {
+    this.order.push('complete');
     this.completes.push(input);
   }
 
@@ -48,6 +65,14 @@ class RecordingClient implements StartRequestClient {
     input: Parameters<StartRequestClient['markWorkspaceCopied']>[0]
   ): Promise<void> {
     this.copies.push(input);
+  }
+
+  async reportCredentialWarning(
+    input: Parameters<StartRequestClient['reportCredentialWarning']>[0]
+  ): Promise<void> {
+    if (this.warningFailure !== null) throw this.warningFailure;
+    this.order.push('warning');
+    this.warningReports.push(input);
   }
 }
 
@@ -90,7 +115,11 @@ describe('executeStartRequest', () => {
         isConnected: async () => true,
         machineExists: async () => true,
       },
-      githubTokenReader: async () => ({ token: null, reason: 'gh is not installed' }),
+      githubTokenReader: async () => ({
+        token: null,
+        reason: 'gh is not installed',
+        code: 'gh-missing',
+      }),
     };
   }
 
@@ -208,6 +237,53 @@ describe('executeStartRequest', () => {
     ]);
   });
 
+  it.skipIf(!HOST_HAS_GIT)(
+    'reports the selected nested directory with its project files and Git history',
+    async () => {
+      const repository = join(home, 'parent-repository');
+      const selected = join(repository, 'apps', 'webapp');
+      await mkdir(selected, { recursive: true });
+      await writeFile(join(selected, 'project.json'), '{"name":"webapp"}\n');
+      gitIn(repository, ['init', '-q']);
+      gitIn(repository, ['add', 'apps/webapp/project.json']);
+      gitIn(repository, ['commit', '-qm', 'add webapp project']);
+      const target = workspaceDirForChatroom(CHATROOM_ID, home, BACKEND);
+      const runtime = new FakeContainerRuntime();
+      const client = new RecordingClient();
+
+      await executeStartRequest({
+        requestId: REQUEST_ID,
+        deps: deps(runtime),
+        client,
+        image: IMAGE,
+        setup: {
+          chatroomId: CHATROOM_ID,
+          parentChatroomId: PARENT_ID,
+          sourceMachineId: 'machine-parent',
+          sourceWorkingDir: selected,
+        },
+      });
+
+      const reportedWorkingDir = client.copies[0]?.workingDir;
+      if (reportedWorkingDir === undefined) throw new Error('No workspace directory was reported');
+      expect(reportedWorkingDir).toBe(join(target, 'apps', 'webapp'));
+      expect(await readFile(join(reportedWorkingDir, 'project.json'), 'utf8')).toBe(
+        '{"name":"webapp"}\n'
+      );
+      expect(gitIn(reportedWorkingDir, ['log', '-1', '--format=%s'])).toBe('add webapp project');
+
+      await writeFile(join(reportedWorkingDir, 'project.json'), '{"name":"child-webapp"}\n');
+      expect(gitIn(reportedWorkingDir, ['status', '--porcelain'])).toContain(
+        'apps/webapp/project.json'
+      );
+      expect(await readFile(join(selected, 'project.json'), 'utf8')).toBe('{"name":"webapp"}\n');
+      expect(runtime.createInputs[0]?.workspace).toEqual({
+        hostPath: target,
+        target: '/workspace',
+      });
+    }
+  );
+
   it('fails a missing workspace copy with no failed step and removes the temp folder', async () => {
     const runtime = new FakeContainerRuntime();
     const client = new RecordingClient();
@@ -262,6 +338,78 @@ describe('executeStartRequest', () => {
 
     expect(client.completes[0]?.status).toBe('failed');
     await expect(stat(target)).rejects.toBeTruthy();
+  });
+
+  it('reports the setup warning before the ready completion', async () => {
+    const source = join(home, 'parent-warned-workspace');
+    await mkdir(source, { recursive: true });
+    await writeFile(join(source, 'file.txt'), 'hello\n');
+    const runtime = new FakeContainerRuntime();
+    const client = new RecordingClient();
+
+    await executeStartRequest({
+      requestId: REQUEST_ID,
+      deps: deps(runtime),
+      client,
+      image: IMAGE,
+      setup: {
+        chatroomId: CHATROOM_ID,
+        parentChatroomId: PARENT_ID,
+        sourceMachineId: 'machine-parent',
+        sourceWorkingDir: source,
+      },
+    });
+
+    expect(client.warningReports).toEqual([{ chatroomId: CHATROOM_ID, warning: 'gh-missing' }]);
+    expect(client.order).toEqual(['warning', 'complete']);
+    expect(client.completes).toEqual([
+      { requestId: REQUEST_ID, status: 'ready', machineId: 'machine-0000' },
+    ]);
+  });
+
+  it('reports no warning when the create has none', async () => {
+    const runtime = new FakeContainerRuntime();
+    const client = new RecordingClient();
+    const withToken = deps(runtime);
+    withToken.githubTokenReader = async () => ({ token: 'ghp_example' });
+
+    await executeStartRequest({ requestId: REQUEST_ID, deps: withToken, client, image: IMAGE });
+
+    expect(client.warningReports).toEqual([]);
+    expect(client.completes).toEqual([
+      { requestId: REQUEST_ID, status: 'ready', machineId: 'machine-0000' },
+    ]);
+  });
+
+  it('keeps the ready completion when the warning write fails', async () => {
+    const source = join(home, 'parent-warning-fails');
+    await mkdir(source, { recursive: true });
+    await writeFile(join(source, 'file.txt'), 'hello\n');
+    const runtime = new FakeContainerRuntime();
+    const client = new RecordingClient();
+    const warnings: string[] = [];
+    client.warningFailure = new Error('backend offline');
+
+    await executeStartRequest({
+      requestId: REQUEST_ID,
+      deps: deps(runtime),
+      client,
+      image: IMAGE,
+      setup: {
+        chatroomId: CHATROOM_ID,
+        parentChatroomId: PARENT_ID,
+        sourceMachineId: 'machine-parent',
+        sourceWorkingDir: source,
+      },
+      warn: (message) => warnings.push(message),
+    });
+
+    expect(client.completes).toEqual([
+      { requestId: REQUEST_ID, status: 'ready', machineId: 'machine-0000' },
+    ]);
+    expect(
+      warnings.some((warning) => warning.includes('Could not report the credential warning'))
+    ).toBe(true);
   });
 
   it('warns on a progress write failure and still completes the create', async () => {

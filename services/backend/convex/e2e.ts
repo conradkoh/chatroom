@@ -11,8 +11,10 @@ import { isMainChatroom } from '../src/domain/entities/chatroom';
 import {
   EPHEMERAL_START_RUN_DEADLINE_MS,
   initialSteps,
+  ephemeralCredentialWarningValidator,
   ephemeralStartErrorValidator,
   ephemeralStartStepIdValidator,
+  type EphemeralCredentialWarning,
   type EphemeralStartError,
   type EphemeralStartStepId,
 } from '../src/domain/entities/ephemeral-start';
@@ -392,6 +394,7 @@ interface SeedEphemeralChildSpec {
   errorCategory?: EphemeralStartError | undefined;
   failedStep?: EphemeralStartStepId | undefined;
   deleteError?: string | undefined;
+  credentialWarning?: EphemeralCredentialWarning | undefined;
 }
 
 /** Every machine id this seed invents starts with this prefix. */
@@ -661,6 +664,7 @@ async function seedOneEphemeralChild(
     updatedAt: now,
     ...(startRequestId === undefined ? {} : { startRequestId }),
     ...(copyCompleted ? { copyCompletedAt: now } : {}),
+    ...(spec.credentialWarning === undefined ? {} : { credentialWarning: spec.credentialWarning }),
     ...(spec.phase === 'deleting'
       ? {
           deleteState: 'requested' as const,
@@ -727,6 +731,7 @@ export const seedEphemeralChatroomSurfaces = mutation({
           errorCategory: v.optional(ephemeralStartErrorValidator),
           failedStep: v.optional(ephemeralStartStepIdValidator),
           deleteError: v.optional(v.string()),
+          credentialWarning: v.optional(ephemeralCredentialWarningValidator),
         })
       )
     ),

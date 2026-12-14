@@ -7,7 +7,9 @@
  *    the exact image pulls it first. A bad URL fails before the token read and
  *    before any host file.
  * 2. The host reads the GitHub token with a bounded `gh auth token` call. A
- *    missing token is one warning, not a failure.
+ *    missing token is one warning, not a failure. When the copy carries a
+ *    repository and the read succeeds, the copy names the host `gh` as its
+ *    HTTPS credential helper. A failed write is one warning.
  * 3. The stable fleet id is persisted, then Docker creates the container.
  *    Docker accepts a missing bind source at create time.
  * 4. The host mints one machine credential for the new id. A mint failure
@@ -25,6 +27,8 @@
 
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
+
+import type { EphemeralCredentialWarning } from '@workspace/backend/src/domain/entities/ephemeral-start.js';
 
 import { getConvexUrl } from '../../../infrastructure/convex/client.js';
 import { planContainerConvexUrl } from '../../../infrastructure/convex/container-url.js';
@@ -58,7 +62,12 @@ import { FleetCauseError, imagePullFailure } from '../runtime/errors.js';
 import type { ContainerRuntime } from '../runtime/runtime-port.js';
 import { ensureFleetId, updateFleetState } from '../state/state-store.js';
 import type { MachineRecord } from '../state/state-store.js';
-import { copyWorkspace, detectGitAvailable } from '../workspace/workspace-copy.js';
+import type { GitMetadataOutcome, WorkspaceCommand } from '../workspace/workspace-copy.js';
+import {
+  copyWorkspace,
+  detectGitAvailable,
+  writeGitHubCredentialHelper,
+} from '../workspace/workspace-copy.js';
 
 const DEFAULT_HANDSHAKE_TIMEOUT_MS = 15_000;
 const DEFAULT_POLL_INTERVAL_MS = 250;
@@ -84,6 +93,8 @@ export type CreateMilestone =
 export interface CreateProgressDetail {
   /** The full runtime id, available after the container exists. */
   runtimeId?: string;
+  /** The selected directory inside a successfully copied workspace. */
+  workingDir?: string;
 }
 
 export interface CreateMachineOptions {
@@ -102,6 +113,8 @@ export interface CreateMachineOptions {
   ephemeralChatroomId?: string;
   /** Override the git probe. Defaults to probing `git --version`. */
   gitAvailable?: boolean;
+  /** Test-only command runner for the copy's local git settings. */
+  workspaceRun?: WorkspaceCommand;
   /** Report one create milestone. A throw is a warning; it never fails a create. */
   onProgress?: (milestone: CreateMilestone, detail?: CreateProgressDetail) => Promise<void> | void;
 }
@@ -264,7 +277,7 @@ async function readGitHubToken(deps: CreateDeps): Promise<GitHubTokenRead> {
   try {
     return await reader();
   } catch {
-    return { token: null, reason: 'the GitHub token read failed' };
+    return { token: null, reason: 'the GitHub token read failed', code: 'gh-check-failed' };
   }
 }
 
@@ -319,6 +332,8 @@ export async function createMachine(
 
   await reportProgress(overrides.onProgress, deps.warn, 'credentials-preparing');
 
+  let gitMetadata: GitMetadataOutcome = 'absent';
+  let copyNotices: string[] = [];
   if (overrides.fromDir !== undefined) {
     const gitAvailable = overrides.gitAvailable ?? (await detectGitAvailable());
     const copied = await copyWorkspace({
@@ -331,7 +346,11 @@ export async function createMachine(
         'Check the parent workspace on this host, then retry the create.',
       ]);
     }
-    await reportProgress(overrides.onProgress, deps.warn, 'workspace-copied');
+    gitMetadata = copied.gitMetadata;
+    copyNotices = copied.notices;
+    await reportProgress(overrides.onProgress, deps.warn, 'workspace-copied', {
+      workingDir: copied.workingDir,
+    });
   }
 
   await ensureImage(deps.runtime, input.image);
@@ -341,11 +360,42 @@ export async function createMachine(
   const containerUrl = planContainerConvexUrl(options.convexUrl).containerUrl;
   await reportProgress(overrides.onProgress, deps.warn, 'image-ready');
 
-  const warnings: string[] = [];
+  const warnings: string[] = [...copyNotices];
+  // A skipped repository is not a setup warning code, so it stays a host
+  // diagnostic: the child works, but no repository travelled with it.
+  if (gitMetadata === 'skipped-pointer' || gitMetadata === 'skipped-worktree') {
+    warnings.push(
+      'The copied workspace has no repository: the parent uses a .git file or an external work tree.'
+    );
+  }
   const githubToken = await readGitHubToken(deps);
   if (githubToken.token === null) {
     warnings.push(`No GitHub token was passed to the ephemeral machine: ${githubToken.reason}.`);
   }
+
+  // The copy authenticates HTTPS through the host `gh`, so the helper is written
+  // only when the copy carries a repository and the host has a token. A failed
+  // write never fails the create: a machine without private access is usable.
+  let helperApplied: boolean | undefined;
+  if (githubToken.token !== null && overrides.fromDir !== undefined && gitMetadata === 'copied') {
+    helperApplied = await writeGitHubCredentialHelper({
+      targetDir: overrides.fromDir.targetDir,
+      ...(overrides.workspaceRun === undefined ? {} : { run: overrides.workspaceRun }),
+    });
+    if (!helperApplied) warnings.push('The copied workspace has no GitHub credential helper.');
+  }
+
+  // One warning, one priority: a skipped repository first, then a failed token
+  // read, then a helper write that did not apply. A failed write maps to the
+  // existing check code, so the row explains why the first private fetch fails.
+  const credentialWarning: EphemeralCredentialWarning | undefined =
+    gitMetadata === 'skipped-no-git'
+      ? 'git-missing'
+      : githubToken.token === null
+        ? githubToken.code
+        : helperApplied === false
+          ? 'gh-check-failed'
+          : undefined;
 
   const fleetId = await ensureFleetId(deps.homeDir, deps.convexUrl);
   const probeCredentialId = randomUUID();
@@ -545,5 +595,6 @@ export async function createMachine(
     state: 'running',
     image: input.image,
     createdAt: createdAt.toISOString(),
+    ...(credentialWarning === undefined ? {} : { credentialWarning }),
   };
 }

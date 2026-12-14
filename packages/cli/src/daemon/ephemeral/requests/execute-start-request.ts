@@ -8,20 +8,26 @@
  * When the claim carries an ephemeral setup, the create copies the parent
  * workspace into a per-chatroom host folder and the machine mounts that folder
  * read-write. The copy is reported to the setup row before the six machine
- * steps run. Any failure removes the folder, so a retry starts clean.
+ * steps run. Any failure removes the folder, so a retry starts clean. The one
+ * setup warning a successful create reports is written before the terminal
+ * completion, so the row can show it in the same phase.
  *
  * A progress write that fails three times is a warning. Progress never fails a
  * create: the machine work already happened, and the lease sweep is the
  * backstop for a terminal write that cannot be delivered.
  */
 
-import type { EphemeralStartStepId } from '@workspace/backend/src/domain/entities/ephemeral-start.js';
+import type {
+  EphemeralStartStepId,
+  EphemeralCredentialWarning,
+} from '@workspace/backend/src/domain/entities/ephemeral-start.js';
 
 import type { Id } from '../../../api.js';
 import { createMachine } from '../application/create-machine.js';
 import type { CreateDeps } from '../deps.js';
 import { WORKSPACE_MOUNT_PATH, workspaceDirForChatroom } from '../paths.js';
 import { shortIdOf } from '../protocol.js';
+import type { CreateView } from '../protocol.js';
 import { categoryFor, defaultFailureFor } from './error-category.js';
 import { transitionsFor } from './progress-mapper.js';
 import type { StepTransition } from './progress-mapper.js';
@@ -113,13 +119,30 @@ async function reportTransition(
 async function reportCopy(
   client: StartRequestClient,
   plan: WorkspaceCopyPlan,
+  workingDir: string,
   warn: ((message: string) => void) | undefined
 ): Promise<void> {
   await writeWithRetries(
-    () => client.markWorkspaceCopied({ chatroomId: plan.chatroomId, workingDir: plan.targetDir }),
+    () => client.markWorkspaceCopied({ chatroomId: plan.chatroomId, workingDir }),
     (lastError) =>
       warn?.(
         `Could not report the workspace copy for ${plan.chatroomId}: ${(lastError as Error).message}`
+      )
+  );
+}
+
+/** Report the one setup warning, retrying a transient backend failure. Never throws. */
+async function reportCredentialWarning(
+  client: StartRequestClient,
+  chatroomId: Id<'chatroom_rooms'>,
+  warning: EphemeralCredentialWarning,
+  warn: ((message: string) => void) | undefined
+): Promise<void> {
+  await writeWithRetries(
+    () => client.reportCredentialWarning({ chatroomId, warning }),
+    (lastError) =>
+      warn?.(
+        `Could not report the credential warning for ${chatroomId}: ${(lastError as Error).message}`
       )
   );
 }
@@ -158,7 +181,7 @@ export async function executeStartRequest(input: ExecuteStartRequestInput): Prom
         };
   let activeStep: EphemeralStartStepId = 'prepare-image';
 
-  let view;
+  let view: CreateView;
   try {
     view = await createMachine(
       input.deps,
@@ -177,7 +200,13 @@ export async function executeStartRequest(input: ExecuteStartRequestInput): Prom
         // fallow-ignore-next-line complexity
         onProgress: async (milestone, detail) => {
           if (milestone === 'workspace-copied' && copyPlan !== null) {
-            await reportCopy(input.client, copyPlan, warn);
+            if (detail?.workingDir === undefined) {
+              warn?.(
+                `Could not report the workspace copy for ${copyPlan.chatroomId}: missing working directory`
+              );
+              return;
+            }
+            await reportCopy(input.client, copyPlan, detail.workingDir, warn);
             return;
           }
           const machineId =
@@ -205,6 +234,12 @@ export async function executeStartRequest(input: ExecuteStartRequestInput): Prom
       ...(failure.failedStep === undefined ? {} : { failedStep: failure.failedStep }),
     });
     return;
+  }
+
+  // The warning is a fact about the host, so it is written before the terminal
+  // completion. A failed write is one warning; the request still completes.
+  if (setup !== undefined && view.credentialWarning !== undefined) {
+    await reportCredentialWarning(input.client, setup.chatroomId, view.credentialWarning, warn);
   }
 
   await input.client.complete({

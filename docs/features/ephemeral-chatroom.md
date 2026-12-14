@@ -36,7 +36,8 @@ the two kinds apart without a second query.
 `chatrooms.listEphemeralChildren({ parentChatroomId })` returns one parent's
 children newest first. Each child carries its name, the derived phase, the
 machine id, the failure category and step when there is one, the delete reason
-when there is one, and `missingParent`.
+when there is one, the credential warning code when there is one, and
+`missingParent`.
 
 The phase is derived at read time and never stored:
 
@@ -84,8 +85,35 @@ rejected before any write.
 
 `chatrooms.retryEphemeralChatroom({ chatroomId })` starts one new request for
 the same child. A child that is not `failed` returns its current request id and
-creates nothing. A retry clears the copy facts, so the phase returns to
-`preparing`.
+creates nothing. A retry clears the copy facts and the credential warning, so
+the phase returns to `preparing` and no stale warning describes the new attempt.
+
+## Credential warning
+
+The host reports one non-blocking setup warning as a code. It never sends text.
+The backend stores the code on the setup row and the row copy lives in the
+webapp.
+
+| Code                 | Meaning                                              |
+| -------------------- | ---------------------------------------------------- |
+| `git-missing`        | the host has no `git`, so the copy has no repository |
+| `gh-missing`         | the host has no GitHub CLI                           |
+| `gh-unauthenticated` | the host GitHub CLI is not signed in                 |
+| `gh-check-failed`    | the host could not read or use its GitHub sign-in    |
+
+`chatrooms.writeEphemeralCredentialWarning({ chatroomId, warning })` is
+host-only. A setup that is already gone makes the call a no-op. An absent code
+clears the field. `deliver-credentials` still reports `succeeded`: the step gates
+the machine start, and a machine without a token is still usable.
+
+The priority is fixed, because one field holds one code: a skipped repository
+reports `git-missing`, otherwise a failed token read reports its code, otherwise
+a credential-helper write that did not apply reports `gh-check-failed`, otherwise
+there is no warning.
+
+The nested row shows one muted line for a `starting` or `ready` child. A failed
+or delete-failed child shows its own failure line and never the warning, so a row
+never carries two lines.
 
 ## Team inheritance
 
@@ -114,9 +142,50 @@ the parent directory; the destination is
 
 When `git` is available and the source is a work tree, the copy lists the
 working tree with `git ls-files --cached --others --exclude-standard`. It copies
-tracked, modified and untracked files and never copies Git objects. When git is
-unavailable or the source is not a work tree, a recursive copy produces the
-same files and skips `.git` and `node_modules`.
+tracked, modified and untracked files, so ignored files, `node_modules` and
+build output never travel on that path. When git is unavailable or the source is
+not a work tree, a recursive copy copies every file except `.git` and
+`node_modules`; an ignored file therefore travels on that path.
+
+After the working tree, the copy copies the source `.git` directory once. The
+child therefore has a repository with the parent's remotes, refs, index and
+object database, and `git status`, `git remote -v` and `git push` work in the
+child. Three guards keep the child away from the parent repository:
+
+- A `.git` file or symlink names a git directory outside the work tree. The copy
+  is skipped. A linked-worktree or submodule parent produces a child with no
+  repository. The host writes one diagnostic line for the skipped repository,
+  because no warning code names this case.
+- A `core.worktree` value moves the work tree outside `.git`. The copy is
+  skipped.
+- A host without `git` cannot answer the probe. The copy is skipped and the host
+  reports `git-missing`.
+
+The `.git` copy leaves out stale process state and pointers to another object
+store: `index.lock`, `gc.pid`, `shallow.lock`, `objects/info/alternates` and
+`worktrees`.
+
+The copy also holds no symbolic link. A link inside the parent `.git` is
+replaced by its content, so a link to a shared object store or hooks directory
+cannot resolve outside the copy. A broken link is left out, and the host writes
+one diagnostic. An absolute or home-relative `core.hooksPath` value is dropped,
+so a hook cannot run outside the copy.
+
+The `.git` copy is not transactional. A commit that runs in the parent during
+the copy can produce an inconsistent child repository. A retry replaces the
+whole target.
+
+When the copy carries a repository and the host token read succeeds, the copy
+names the host GitHub CLI as its HTTPS credential helper:
+
+```
+credential.helper = !gh auth git-credential
+```
+
+Git asks the host `gh` for a credential, so no token value enters an agent
+process, an agent log or the backend. A missing or unsigned-in host `gh` leaves
+the helper unset and writes one setup warning. The whole object database is
+copied once per child, so a large history pays that cost on the first create.
 
 The destination is always replaced, never appended. A missing source fails with
 `workspace-missing`; a failed copy fails with `workspace-copy-failed`. Neither
@@ -146,6 +215,12 @@ file or git stack. The child's agents run on the source machine, in the host cop
 at `~/.chatroom/fleets/<urlHash>/workspaces/<chatroomId>`. The copy report registers that
 machine and path as the child's primary workspace. A later slice decides whether
 the agents run inside the container.
+
+The copied repository and the credential helper therefore serve the host plane,
+which is where `git` runs. The image installs `git` and `gh`, so the same folder
+is usable from inside the container and a later plane move starts from a working
+image. The host credential path is the supported one: a host `gh auth login`
+reaches HTTPS remotes. SSH keys stay on the host and are not forwarded.
 
 The copy work and the machine use one folder per chatroom. Nothing mounts the
 parent directory, so work in the child cannot change the parent's files.

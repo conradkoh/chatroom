@@ -73,6 +73,27 @@ async function seedAllPhases(room: SeededRoom): Promise<void> {
   });
 }
 
+/**
+ * One ready child with a host credential warning and one failed child that also
+ * carries a code. The failed row proves the failure line wins.
+ */
+async function seedWarning(room: SeededRoom): Promise<void> {
+  await room.client.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+    sessionId: room.sessionId,
+    parentChatroomId: room.parentChatroomId,
+    eligibility: 'eligible',
+    children: [
+      { phase: 'ready', name: 'Warned child', credentialWarning: 'gh-unauthenticated' },
+      {
+        phase: 'failed',
+        name: 'Failed child',
+        errorCategory: 'docker-unavailable',
+        credentialWarning: 'git-missing',
+      },
+    ],
+  });
+}
+
 /** A seeded room can be past setup; dismiss the dialog only when it appears. */
 async function openParent(page: Page, parentChatroomId: string): Promise<void> {
   await page.goto(`/app/chatroom?id=${parentChatroomId}`);
@@ -312,6 +333,29 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     await page.keyboard.press('Escape');
   });
 
+  test('shows one muted host warning and keeps the failure line alone', async ({
+    authenticatedPage: page,
+  }) => {
+    const room = await createParent(page);
+    await seedWarning(room);
+    await openParent(page, room.parentChatroomId);
+
+    const group = page.getByRole('group', { name: 'Ephemeral chatrooms' });
+    await expect(group).toBeVisible({ timeout: 15_000 });
+
+    const ready = group.locator('[data-testid="ephemeral-child-row"][data-phase="ready"]');
+    await expect(ready.getByTestId('ephemeral-child-credential-warning')).toHaveText(
+      'GitHub CLI is not signed in on the host'
+    );
+    await expect(ready.getByRole('button', { name: 'Warned child' })).toBeVisible();
+    await expect(ready.getByRole('button', { name: 'Delete ephemeral chatroom' })).toBeVisible();
+
+    const failed = group.locator('[data-testid="ephemeral-child-row"][data-phase="failed"]');
+    await expect(failed.getByTestId('ephemeral-child-failure')).toHaveText('Docker unavailable');
+    await expect(failed.getByTestId('ephemeral-child-credential-warning')).toHaveCount(0);
+    await expectNoHorizontalScroll(page);
+  });
+
   test('renders no group and no placeholder for a parent with no children', async ({
     authenticatedPage: page,
   }) => {
@@ -407,6 +451,33 @@ for (const viewport of MOBILE_VIEWPORTS) {
           timeout: 15_000,
         });
         await expectNoHorizontalScroll(page);
+      });
+
+      test('shows the host warning under the panel row', async ({ authenticatedPage: page }) => {
+        const room = await createParent(page);
+        await seedWarning(room);
+
+        const { sheet } = await openSheet(page, room.parentChatroomId);
+
+        const ready = sheet.locator('[data-testid="ephemeral-child-row"][data-phase="ready"]');
+        await expect(ready).toHaveAttribute('data-density', 'panel');
+        await expect(ready.getByTestId('ephemeral-child-credential-warning')).toHaveText(
+          'GitHub CLI is not signed in on the host'
+        );
+        await expect(ready.getByTestId('ephemeral-child-state')).toHaveText('Ready');
+
+        const failed = sheet.locator('[data-testid="ephemeral-child-row"][data-phase="failed"]');
+        await expect(failed.getByTestId('ephemeral-child-credential-warning')).toHaveCount(0);
+        await expect(failed.getByTestId('ephemeral-child-failure')).toBeVisible();
+        await expectNoHorizontalScroll(page);
+
+        // The line takes no focus and the ready row keeps its activation.
+        const row = ready.getByRole('button', { name: 'Warned child' });
+        await row.focus();
+        await expect(row).toBeFocused();
+        await expect(ready.getByTestId('ephemeral-child-credential-warning')).not.toHaveAttribute(
+          'tabindex'
+        );
       });
 
       test('shows the empty state for a parent with no children', async ({
