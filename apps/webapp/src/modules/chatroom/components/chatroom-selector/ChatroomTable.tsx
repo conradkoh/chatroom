@@ -197,7 +197,11 @@ export const ChatroomTable = memo(function ChatroomTable({
               onArchive={handleArchive}
             />
             {showEphemeralChildren && (
-              <ListingEphemeralChildren parentChatroomId={chatroom._id} onOpen={onSelect} />
+              <ListingEphemeralChildren
+                surface="table"
+                parentChatroomId={chatroom._id}
+                onOpen={onSelect}
+              />
             )}
           </Fragment>
         ))}

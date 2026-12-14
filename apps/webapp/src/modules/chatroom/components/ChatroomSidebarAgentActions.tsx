@@ -21,12 +21,12 @@ import {
 
 type ChatroomId = Id<'chatroom_rooms'>;
 
-/** `compact` is the sidebar row (20px). `comfortable` is the mobile sheet row (44px). */
-export type AgentControlSize = 'compact' | 'comfortable';
+/** `compact` is the sidebar row (20px), `listing` the /app listing row (28px), `comfortable` the mobile sheet row (44px). */
+export type AgentControlSize = 'compact' | 'listing' | 'comfortable';
 
 /**
  * Control box and icon sizes only. Colours, labels and behaviour stay in the
- * button components, so both densities share one behaviour.
+ * button components, so all densities share one behaviour.
  */
 const CONTROL = {
   compact: {
@@ -34,6 +34,12 @@ const CONTROL = {
     stopIcon: 8,
     runIcon: 10,
     busyIcon: 10,
+  },
+  listing: {
+    button: 'w-7 h-7 flex items-center justify-center flex-shrink-0 rounded-none transition-colors',
+    stopIcon: 12,
+    runIcon: 14,
+    busyIcon: 14,
   },
   comfortable: {
     button: 'w-11 h-11 flex items-center justify-center flex-shrink-0 rounded transition-colors',

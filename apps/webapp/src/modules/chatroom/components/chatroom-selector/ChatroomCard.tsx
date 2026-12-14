@@ -73,7 +73,13 @@ export const ChatroomCard = memo(function ChatroomCard({
 
   return (
     <div className="min-w-0" data-testid="chatroom-card-cell" data-chatroom-id={chatroom._id}>
-      <div className="relative">
+      <div
+        data-testid="chatroom-card-surface"
+        className={cn(
+          'bg-chatroom-bg-surface border-2 border-chatroom-border transition-all duration-100 hover:border-chatroom-border-strong',
+          opening && 'border-chatroom-border-strong'
+        )}
+      >
         <div
           ref={selectRef}
           role="button"
@@ -81,8 +87,8 @@ export const ChatroomCard = memo(function ChatroomCard({
           aria-busy={opening}
           data-opening={opening}
           className={cn(
-            'bg-chatroom-bg-surface border-2 border-chatroom-border p-2 text-left transition-all duration-100 hover:bg-chatroom-bg-hover hover:border-chatroom-border-strong cursor-pointer w-full',
-            opening && 'bg-chatroom-bg-hover border-chatroom-border-strong cursor-progress'
+            'w-full cursor-pointer p-2 text-left transition-colors duration-100 hover:bg-chatroom-bg-hover',
+            opening && 'bg-chatroom-bg-hover cursor-progress'
           )}
           onClick={handleSelect}
           onKeyDown={createChatroomSelectKeyDown(handleSelect)}
@@ -113,15 +119,16 @@ export const ChatroomCard = memo(function ChatroomCard({
             </div>
           </div>
         </div>
-      </div>
 
-      {showEphemeralChildren && (
-        <ListingEphemeralChildren
-          parentChatroomId={chatroom._id}
-          onOpen={onSelect}
-          finalFocus={selectRef}
-        />
-      )}
+        {showEphemeralChildren && (
+          <ListingEphemeralChildren
+            surface="card"
+            parentChatroomId={chatroom._id}
+            onOpen={onSelect}
+            finalFocus={selectRef}
+          />
+        )}
+      </div>
 
       <LifecycleConfirmDialog
         open={archiveDialogOpen}

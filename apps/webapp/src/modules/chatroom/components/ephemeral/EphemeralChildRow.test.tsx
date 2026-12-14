@@ -101,7 +101,7 @@ function renderRow(
   options: {
     onOpen?: () => void;
     status?: ChatroomStatus | undefined;
-    density?: 'nested' | 'panel';
+    density?: 'nested' | 'panel' | 'listing';
     activeChatroomId?: string;
   } = {}
 ) {
@@ -179,6 +179,62 @@ describe('EphemeralChildRow', () => {
         </div>
         <p
           class="pl-3 pr-3 pb-1.5 text-[9px] uppercase tracking-wide text-chatroom-text-muted truncate"
+          data-cleanup-state="pending"
+          data-testid="ephemeral-child-cleanup"
+        >
+          Removing the ephemeral machine…
+        </p>
+      </div>
+    `);
+  });
+
+  it('matches the archived listing row target markup', () => {
+    renderRow(
+      { archived: true, phase: 'deleting', cleanupState: 'pending' },
+      { density: 'listing' }
+    );
+
+    expect(row()).toMatchInlineSnapshot(`
+      <div
+        data-archived="true"
+        data-chatroom-id="child-1"
+        data-cleanup-state="pending"
+        data-density="listing"
+        data-phase="deleting"
+        data-testid="ephemeral-child-row"
+      >
+        <div
+          class="group/child flex min-h-11 items-center gap-2 px-3 py-2"
+        >
+          <span
+            aria-hidden="true"
+            class="w-1.5 h-1.5 flex-shrink-0 bg-chatroom-text-muted opacity-40"
+            data-testid="ephemeral-child-dot"
+          />
+          <div
+            aria-label="Alpha copy"
+            class="flex min-w-0 flex-1 items-center gap-2 cursor-pointer"
+            role="button"
+            tabindex="0"
+          >
+            <span
+              class="min-w-0 flex-1 truncate text-xs font-bold uppercase tracking-wide text-chatroom-text-primary"
+            >
+              Alpha copy
+            </span>
+            <span
+              class="shrink-0 text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted"
+              data-testid="ephemeral-child-state"
+            >
+              Archived
+            </span>
+          </div>
+          <span
+            class="flex shrink-0 items-center gap-0.5"
+          />
+        </div>
+        <p
+          class="px-3 pb-2 text-xs leading-4 text-chatroom-text-muted line-clamp-2"
           data-cleanup-state="pending"
           data-testid="ephemeral-child-cleanup"
         >
@@ -557,6 +613,7 @@ describe('EphemeralChildRow', () => {
 
   it.each([
     ['nested', '8', '10'],
+    ['listing', '12', '14'],
     ['panel', '12', '14'],
   ] as const)('keeps the target icon sizes at %s density', (density, stopSize, runSize) => {
     renderRow({ phase: 'ready' }, { status: status(), density });
@@ -577,6 +634,93 @@ describe('EphemeralChildRow', () => {
       'w-11',
       'h-11'
     );
+  });
+
+  it('matches the listing typography, spacing and 28px controls', () => {
+    renderRow({ phase: 'ready' }, { status: status(), density: 'listing' });
+    const rowRoot = row();
+    expect(rowRoot).toHaveAttribute('data-density', 'listing');
+    const rowBox = rowRoot.firstElementChild as HTMLElement;
+    expect(rowBox).toHaveClass('min-h-11', 'items-center', 'gap-2', 'px-3', 'py-2');
+    expect(rowBox).not.toHaveClass('border-b');
+    const name = screen.getByRole('button', { name: 'Alpha copy' }).querySelector('span');
+    expect(name).toHaveClass(
+      'min-w-0',
+      'flex-1',
+      'truncate',
+      'text-xs',
+      'font-bold',
+      'uppercase',
+      'tracking-wide',
+      'text-chatroom-text-primary'
+    );
+    const stop = screen.getByRole('button', { name: 'Stop agents and command runs' });
+    expect(stop).toHaveClass('w-7', 'h-7');
+    expect(stop.querySelector('svg')).toHaveAttribute('width', '12');
+    const restart = screen.getByRole('button', { name: 'Restart agents' });
+    expect(restart).toHaveClass('w-7', 'h-7');
+    expect(restart.querySelector('svg')).toHaveAttribute('width', '14');
+    const menu = screen.getByRole('button', { name: 'Chatroom actions' });
+    expect(menu).toHaveClass('h-7', 'w-7');
+    expect(menu.querySelector('svg')).toHaveAttribute('width', '14');
+  });
+
+  it('uses the label and body tiers for the listing state word and note', () => {
+    renderRow({ phase: 'failed', errorCategory: 'docker-unavailable' }, { density: 'listing' });
+    expect(screen.getByTestId('ephemeral-child-state')).toHaveClass(
+      'text-[10px]',
+      'font-bold',
+      'uppercase',
+      'tracking-wider',
+      'text-chatroom-status-error'
+    );
+    expect(screen.getByTestId('ephemeral-child-failure')).toHaveClass(
+      'px-3',
+      'pb-2',
+      'text-xs',
+      'leading-4',
+      'text-chatroom-text-muted',
+      'line-clamp-2'
+    );
+    const retry = screen.getByRole('button', { name: 'Retry setup' });
+    expect(retry).toHaveClass('h-7', 'w-7');
+    expect(retry.querySelector('svg')).toHaveAttribute('width', '14');
+  });
+
+  it('uses a 28px listing start control with a 14px icon', () => {
+    renderRow(
+      { phase: 'ready' },
+      { status: status({ remoteAgentStatus: 'stopped', canStop: false }), density: 'listing' }
+    );
+
+    const start = screen.getByRole('button', { name: 'Start agents' });
+    expect(start).toHaveClass('w-7', 'h-7');
+    expect(start.querySelector('svg')).toHaveAttribute('width', '14');
+  });
+
+  it('keeps the unread square inside the listing identity region', () => {
+    renderRow({ phase: 'ready', hasUnread: true }, { status: status(), density: 'listing' });
+
+    const marker = row().querySelector('.bg-chatroom-accent') as HTMLElement;
+    expect(marker).toHaveClass('w-1.5', 'h-1.5', 'flex-shrink-0');
+    expect(screen.getByRole('button', { name: 'Alpha copy' })).toContainElement(marker);
+  });
+
+  it('offers the listing row menu and keeps non-navigable rows non-focusable', () => {
+    renderRow({ phase: 'failed', errorCategory: 'docker-unavailable' }, { density: 'listing' });
+
+    expect(nameRegion()).toBeNull();
+    expect(screen.getByRole('button', { name: 'Chatroom actions' })).toBeInTheDocument();
+  });
+
+  it('keeps the listing row unhighlighted when its child is open', () => {
+    renderRow(
+      { phase: 'ready' },
+      { status: status(), density: 'listing', activeChatroomId: 'child-1' }
+    );
+
+    expect(row().firstElementChild).not.toHaveClass('bg-chatroom-bg-hover');
+    expect(row().firstElementChild).not.toHaveClass('border-l-2');
   });
 
   it('makes a non-navigable row with a menu focusable and announces it as a menu button', () => {

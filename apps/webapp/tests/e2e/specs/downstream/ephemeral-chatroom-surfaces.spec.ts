@@ -175,6 +175,95 @@ async function expectNoHorizontalScroll(page: Page): Promise<void> {
   );
 }
 
+const APP_LISTING_VIEWPORTS = [
+  { name: 'small', width: 320, height: 568 },
+  { name: 'phone', width: 390, height: 844 },
+  { name: 'tablet', width: 768, height: 1000 },
+] as const;
+
+type ListingSurface = 'card' | 'table';
+type ListingTheme = 'light' | 'dark';
+
+async function setTheme(page: Page, theme: ListingTheme): Promise<void> {
+  await page.evaluate((value) => {
+    localStorage.setItem('theme', value);
+    document.documentElement.classList.toggle('dark', value === 'dark');
+  }, theme);
+  if (theme === 'dark') {
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.classList.contains('dark')))
+      .toBe(true);
+  }
+}
+
+function expectSquareBox(box: { width: number; height: number } | null, side: number): void {
+  expect(box).not.toBeNull();
+  expect(Math.round(box!.width)).toBe(side);
+  expect(Math.round(box!.height)).toBe(side);
+}
+
+async function readTypography(
+  locator: Locator
+): Promise<{ textTransform: string; fontSize: string }> {
+  return locator.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { textTransform: style.textTransform, fontSize: style.fontSize };
+  });
+}
+
+async function expectListingRowsAttached(
+  group: Locator,
+  bounds: Locator,
+  parentName: Locator,
+  viewportWidth: number
+): Promise<void> {
+  const rows = group.getByTestId('ephemeral-child-row');
+  await expect(rows).toHaveCount(6);
+  const boundsBox = await bounds.boundingBox();
+  expect(boundsBox).not.toBeNull();
+  for (let index = 0; index < 6; index += 1) {
+    const row = rows.nth(index);
+    await expect(row).toHaveAttribute('data-density', 'listing');
+    const box = await row.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(boundsBox!.x + boundsBox!.width + 0.5);
+  }
+
+  const ready = group.locator('[data-testid="ephemeral-child-row"][data-phase="ready"]');
+  const childName = ready.locator('[role="button"] > span').first();
+  const childType = await readTypography(childName);
+  const parentType = await readTypography(parentName);
+  expect(childType.textTransform).toBe('uppercase');
+  // The global mobile scale sets `--text-xs` to 10px below 641px; the child
+  // must match the parent card or table name at every viewport.
+  expect(childType.fontSize).toBe(parentType.fontSize);
+  if (viewportWidth >= 768) expect(childType.fontSize).toBe('12px');
+
+  const menu = ready.getByRole('button', { name: 'Chatroom actions' });
+  expectSquareBox(await menu.boundingBox(), 28);
+  const retry = group
+    .locator('[data-testid="ephemeral-child-row"][data-phase="failed"]')
+    .getByRole('button', { name: 'Retry setup' });
+  expectSquareBox(await retry.boundingBox(), 28);
+}
+
+async function listingThemeColors(
+  group: Locator,
+  surface: ListingSurface
+): Promise<{ border: string; name: string }> {
+  return group.evaluate((el, surfaceKind) => {
+    const rowName = el.querySelector(
+      '[data-testid="ephemeral-child-row"][data-phase="ready"] [role="button"] > span'
+    );
+    const groupStyle = getComputedStyle(el);
+    return {
+      border: surfaceKind === 'card' ? groupStyle.borderTopColor : groupStyle.borderBottomColor,
+      name: rowName ? getComputedStyle(rowName).color : '',
+    };
+  }, surface);
+}
+
 for (const viewport of VIEWPORTS) {
   test.describe(`ephemeral chatroom palette (${viewport.name})`, { tag: [TAG_DOWNSTREAM] }, () => {
     test.use({ viewport: { width: viewport.width, height: viewport.height } });
@@ -488,6 +577,15 @@ for (const viewport of MOBILE_VIEWPORTS) {
 
         const ready = sheet.locator('[data-testid="ephemeral-child-row"][data-phase="ready"]');
         await expectReadyControls(ready);
+        await expect(ready).toHaveAttribute('data-density', 'panel');
+        expectSquareBox(
+          await ready.getByRole('button', { name: 'Chatroom actions' }).boundingBox(),
+          44
+        );
+        expectSquareBox(
+          await ready.getByRole('button', { name: 'Stop agents and command runs' }).boundingBox(),
+          44
+        );
         await expect(sheet.getByRole('button', { name: 'Delete ephemeral chatroom' })).toHaveCount(
           0
         );
@@ -579,6 +677,104 @@ for (const viewport of MOBILE_VIEWPORTS) {
     }
   );
 }
+
+for (const viewport of APP_LISTING_VIEWPORTS) {
+  test.describe(
+    `ephemeral chatroom /app listing (${viewport.name})`,
+    { tag: [TAG_DOWNSTREAM, TAG_MAIN] },
+    () => {
+      test.use({ viewport: { width: viewport.width, height: viewport.height } });
+      test.describe.configure({ timeout: 120_000 });
+
+      test('renders compact listing rows in grid and table views in both themes', async ({
+        authenticatedPage: page,
+      }) => {
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        const room = await createParent(page);
+        await seedAllPhases(room);
+        await page.goto('/app');
+
+        const group = page.getByTestId('listing-ephemeral-children');
+        const themeColors: Record<string, { border: string; name: string }> = {};
+        const rowBoxes: Record<string, { width: number; height: number }> = {};
+
+        for (const theme of ['light', 'dark'] as const) {
+          await setTheme(page, theme);
+          for (const view of ['grid', 'table'] as const) {
+            await page.getByTitle(view === 'grid' ? 'Grid view' : 'Table view').click();
+            const surface: ListingSurface = view === 'grid' ? 'card' : 'table';
+            await expect(group).toBeVisible({ timeout: 15_000 });
+            await expect(group).toHaveAttribute('data-surface', surface);
+            await expect(group).toHaveClass(surface === 'card' ? /border-t/ : /border-b/);
+            await expectNoHorizontalScroll(page);
+
+            if (surface === 'card') {
+              const cardSurface = page.locator(
+                `[data-testid="chatroom-card-cell"][data-chatroom-id="${room.parentChatroomId}"] [data-testid="chatroom-card-surface"]`
+              );
+              const parentName = cardSurface.locator('[role="button"] span.text-xs').first();
+              await expectListingRowsAttached(group, cardSurface, parentName, viewport.width);
+            } else {
+              const table = group.locator('xpath=..');
+              const parentName = group
+                .locator('xpath=preceding-sibling::*[1]')
+                .locator('span.text-xs')
+                .first();
+              await expectListingRowsAttached(group, table, parentName, viewport.width);
+            }
+
+            const key = `${theme}-${view}`;
+            themeColors[key] = await listingThemeColors(group, surface);
+            const box = await group
+              .locator('[data-testid="ephemeral-child-row"][data-phase="ready"]')
+              .boundingBox();
+            expect(box).not.toBeNull();
+            rowBoxes[key] = { width: Math.round(box!.width), height: Math.round(box!.height) };
+            await expectNoHorizontalScroll(page);
+          }
+        }
+
+        for (const view of ['grid', 'table'] as const) {
+          const light = themeColors[`light-${view}`];
+          const dark = themeColors[`dark-${view}`];
+          expect(dark.border).not.toBe(light.border);
+          expect(dark.name).not.toBe(light.name);
+          expect(rowBoxes[`dark-${view}`]).toEqual(rowBoxes[`light-${view}`]);
+        }
+      });
+    }
+  );
+}
+
+test.describe(
+  'ephemeral chatroom /app listing breakpoint',
+  { tag: [TAG_DOWNSTREAM, TAG_MAIN] },
+  () => {
+    test.use({ viewport: { width: 1024, height: 1000 } });
+    test.describe.configure({ timeout: 120_000 });
+
+    test('renders no listing child group at 1024px and wider in either view', async ({
+      authenticatedPage: page,
+    }) => {
+      const room = await createParent(page);
+      await seedAllPhases(room);
+      await page.goto('/app');
+
+      await expect(page.locator('[data-testid="chatroom-card-cell"]').first()).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(page.getByTestId('listing-ephemeral-children')).toHaveCount(0);
+      await expect(page.getByTestId('ephemeral-child-row')).toHaveCount(0);
+      await expectNoHorizontalScroll(page);
+
+      await page.getByTitle('Table view').click();
+      await expect(page.getByText('Name', { exact: true })).toBeVisible();
+      await expect(page.getByTestId('listing-ephemeral-children')).toHaveCount(0);
+      await expect(page.getByTestId('ephemeral-child-row')).toHaveCount(0);
+      await expectNoHorizontalScroll(page);
+    });
+  }
+);
 
 /**
  * A resize across the 1024px breakpoint unmounts the sheet. The sequence runs

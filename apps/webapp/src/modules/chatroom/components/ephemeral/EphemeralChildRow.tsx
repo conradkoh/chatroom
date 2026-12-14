@@ -15,7 +15,7 @@ import {
 
 import { createChatroomMenuKeyDown, createChatroomSelectKeyDown } from '../chatroom-select-keydown';
 import { CHATROOM_MENU } from '../chatroomMenuCopy';
-import { ChatroomSidebarAgentActions } from '../ChatroomSidebarAgentActions';
+import { ChatroomSidebarAgentActions, type AgentControlSize } from '../ChatroomSidebarAgentActions';
 import { LifecycleConfirmDialog } from '../LifecycleConfirmDialog';
 import {
   CHILD_ACTIONS,
@@ -43,8 +43,8 @@ import {
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 
 /**
- * Class-only density map. Behaviour is identical in both densities, so no phase
- * rule can drift between the sidebar row and the mobile sheet row.
+ * Class-only density map. Behaviour is identical in all densities, so no phase
+ * rule can drift between the sidebar, the listing and the mobile sheet.
  */
 const DENSITY = {
   nested: {
@@ -67,9 +67,25 @@ const DENSITY = {
     note: 'px-4 pb-2 text-[11px] leading-snug text-chatroom-text-muted line-clamp-2',
     icon: 16,
   },
+  listing: {
+    row: 'group/child flex min-h-11 items-center gap-2 px-3 py-2',
+    name: 'min-w-0 flex-1 truncate text-xs font-bold uppercase tracking-wide text-chatroom-text-primary',
+    state: 'shrink-0 text-[10px] font-bold uppercase tracking-wider',
+    actions: 'flex shrink-0 items-center gap-0.5',
+    action:
+      'flex h-7 w-7 shrink-0 items-center justify-center text-chatroom-text-muted transition-colors hover:bg-chatroom-bg-hover hover:text-chatroom-text-primary',
+    note: 'px-3 pb-2 text-xs leading-4 text-chatroom-text-muted line-clamp-2',
+    icon: 14,
+  },
 } as const;
 
-export type EphemeralChildRowDensity = 'nested' | 'panel';
+export type EphemeralChildRowDensity = 'nested' | 'panel' | 'listing';
+
+const AGENT_CONTROL_SIZE: Record<EphemeralChildRowDensity, AgentControlSize> = {
+  nested: 'compact',
+  panel: 'comfortable',
+  listing: 'listing',
+};
 
 interface MenuAction {
   key: string;
@@ -154,8 +170,14 @@ function readMenuAction(hasUnread: boolean, onSelect: () => void): MenuAction {
   };
 }
 
-function ChildMenuItems({ actions, panel = false }: { actions: MenuAction[]; panel?: boolean }) {
-  const Item = panel ? DropdownMenuItem : ContextMenuItem;
+function ChildMenuItems({
+  actions,
+  dropdown = false,
+}: {
+  actions: MenuAction[];
+  dropdown?: boolean;
+}) {
+  const Item = dropdown ? DropdownMenuItem : ContextMenuItem;
   return actions.map(({ key, label, Icon, onSelect }) => (
     <Item key={key} onSelect={onSelect} className="flex items-center gap-2 rounded-none">
       <Icon size={14} />
@@ -164,7 +186,7 @@ function ChildMenuItems({ actions, panel = false }: { actions: MenuAction[]; pan
   ));
 }
 
-function PanelMenu({
+function DropdownRowMenu({
   actions,
   styles,
   density,
@@ -173,14 +195,14 @@ function PanelMenu({
   styles: RowStyles;
   density: EphemeralChildRowDensity;
 }) {
-  if (density !== 'panel' || actions.length === 0) return null;
+  if (density === 'nested' || actions.length === 0) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger type="button" aria-label="Chatroom actions" className={styles.action}>
         <MoreVertical size={styles.icon} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-[160px]">
-        <ChildMenuItems actions={actions} panel />
+        <ChildMenuItems actions={actions} dropdown />
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -231,7 +253,7 @@ function RowAgentControls({
       showStart={canStart(status)}
       isRunning={status.remoteAgentStatus === 'running'}
       report={actions.report}
-      size={density === 'panel' ? 'comfortable' : 'compact'}
+      size={AGENT_CONTROL_SIZE[density]}
     />
   );
 }
@@ -504,7 +526,7 @@ export function EphemeralChildRow({
                 density={density}
               />
               <RowRecovery model={model} actions={actions} styles={styles} />
-              <PanelMenu actions={menuActions} styles={styles} density={density} />
+              <DropdownRowMenu actions={menuActions} styles={styles} density={density} />
             </>
           }
         />

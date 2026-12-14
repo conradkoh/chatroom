@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ListingEphemeralChildren } from './ListingEphemeralChildren';
+import { ListingEphemeralChildren, type ListingEphemeralSurface } from './ListingEphemeralChildren';
 import {
   ChatroomListingProvider,
   type ListedEphemeralChild,
@@ -80,10 +80,18 @@ function listedChild(
   };
 }
 
-function renderChildren(onOpen = vi.fn(), parentChatroomId = PARENT_ID) {
+function renderChildren(
+  onOpen = vi.fn(),
+  parentChatroomId = PARENT_ID,
+  surface: ListingEphemeralSurface = 'card'
+) {
   render(
     <ChatroomListingProvider>
-      <ListingEphemeralChildren parentChatroomId={parentChatroomId} onOpen={onOpen} />
+      <ListingEphemeralChildren
+        parentChatroomId={parentChatroomId}
+        onOpen={onOpen}
+        surface={surface}
+      />
     </ChatroomListingProvider>
   );
   return { onOpen };
@@ -115,7 +123,7 @@ describe('ListingEphemeralChildren', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = undefined;
     const { unmount } = render(
       <ChatroomListingProvider>
-        <ListingEphemeralChildren parentChatroomId={PARENT_ID} onOpen={vi.fn()} />
+        <ListingEphemeralChildren parentChatroomId={PARENT_ID} onOpen={vi.fn()} surface="card" />
       </ChatroomListingProvider>
     );
 
@@ -131,7 +139,7 @@ describe('ListingEphemeralChildren', () => {
     expect(screen.queryByTestId('listing-ephemeral-children')).not.toBeInTheDocument();
   });
 
-  it('reuses the panel density and the child phase copy', () => {
+  it('uses the listing density and child phase copy', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
       listedChild('chr_child_failed', { phase: 'failed', errorCategory: 'docker-unavailable' }),
     ];
@@ -139,16 +147,47 @@ describe('ListingEphemeralChildren', () => {
 
     const row = screen.getByTestId('ephemeral-child-row');
     const rowBox = row.firstElementChild as HTMLElement;
-    expect(row).toHaveAttribute('data-density', 'panel');
-    expect(rowBox.className).toContain('min-h-14');
+    expect(row).toHaveAttribute('data-density', 'listing');
+    expect(rowBox).toHaveClass('min-h-11', 'px-3', 'py-2');
+    expect(rowBox).not.toHaveClass('min-h-14');
     expect(screen.getByTestId('ephemeral-child-state')).toHaveTextContent('Failed');
     expect(screen.getByTestId('ephemeral-child-failure')).toHaveTextContent('Docker unavailable');
     expect(screen.getByRole('button', { name: 'Retry setup' })).toBeInTheDocument();
 
     const actions = screen.getByRole('button', { name: 'Chatroom actions' });
-    expect(actions.className).toContain('h-11');
-    expect(actions.className).toContain('w-11');
+    expect(actions).toHaveClass('h-7', 'w-7');
+    expect(actions).not.toHaveClass('h-11');
   });
+
+  it.each([
+    {
+      surface: 'card' as const,
+      classes: ['border-t', 'border-chatroom-border', 'lg:hidden'],
+      absent: ['border-b', 'pl-2', 'ml-4', 'border-l'],
+    },
+    {
+      surface: 'table' as const,
+      classes: ['border-b', 'border-chatroom-border', 'pl-2', 'last:border-b-0', 'lg:hidden'],
+      absent: ['border-t', 'ml-4', 'border-l'],
+    },
+  ])(
+    'attaches the $surface group to its surface with a divider',
+    ({ surface, classes, absent }) => {
+      sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [listedChild('chr_child_a')];
+      renderChildren(vi.fn(), PARENT_ID, surface);
+
+      const group = screen.getByTestId('listing-ephemeral-children');
+      expect(group).toHaveAttribute('data-surface', surface);
+      expect(group).toHaveClass(...classes);
+      for (const className of absent) expect(group).not.toHaveClass(className);
+      expect(group.firstElementChild).toHaveClass(
+        'flex',
+        'flex-col',
+        'divide-y',
+        'divide-chatroom-border'
+      );
+    }
+  );
 
   it('opens the child through the injected callback', async () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [listedChild('chr_child_a')];
