@@ -6,6 +6,7 @@ import { createDefaultEventRouterDeps } from './default-router-deps.js';
 import { createDaemonDeps } from './deps.js';
 import { executeClaimedChatroomStopCommand } from './execute-chatroom-stop-command.js';
 import { createFleetOwnership } from './fleet-ownership.js';
+import type { FleetOwnershipOptions } from './fleet-ownership.js';
 import { initDaemon } from './init-daemon.js';
 import { resolvePersistenceDbPath } from './persistence-path.js';
 import { resolveLocalWebPort } from './resolve-local-web-port.js';
@@ -37,7 +38,12 @@ function errorMessageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export async function startDaemon(): Promise<void> {
+export interface StartDaemonOptions {
+  /** External fleet process and clock ports used by the host daemon. */
+  fleetOwnership?: Pick<FleetOwnershipOptions, 'homeDir' | 'start' | 'stop' | 'intervalMs'>;
+}
+
+export async function startDaemon(options: StartDaemonOptions = {}): Promise<void> {
   let resolveBoundPort!: (port: number) => void;
   const localWebPortReady = new Promise<number>((resolve) => {
     resolveBoundPort = resolve;
@@ -222,6 +228,7 @@ export async function startDaemon(): Promise<void> {
   });
 
   const fleet = createFleetOwnership({
+    ...options.fleetOwnership,
     convexUrl: init.convexUrl,
     warn: (message) => console.warn(`[daemon] ${message}`),
     // Shutdown releases this PID lock before the finally block runs, so another
