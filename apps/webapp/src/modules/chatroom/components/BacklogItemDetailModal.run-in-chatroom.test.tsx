@@ -3,7 +3,7 @@
  * and landing.
  */
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import React, { useContext } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -24,12 +24,14 @@ const mockAdd = vi.fn();
 
 let liveItems: BacklogItem[] | undefined;
 let listing: Record<string, unknown>[] | undefined;
+let children: Record<string, unknown>[] | undefined;
 let host: { connected: boolean; hostCount: number } | undefined;
 let record: Record<string, unknown> | undefined;
 let listThrows = false;
 
 const mockCreateEphemeral = vi.fn();
 const mockRetryEphemeral = vi.fn();
+const mockRunBacklogItem = vi.fn();
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: mockPush }),
@@ -49,6 +51,7 @@ vi.mock('convex-helpers/react/sessions', () => ({
   useSessionMutation: (ref: unknown) => {
     if (ref === 'chatrooms:createEphemeralChatroom') return mockCreateEphemeral;
     if (ref === 'chatrooms:retryEphemeralChatroom') return mockRetryEphemeral;
+    if (ref === 'chatrooms:runBacklogItemInEphemeralChatroom') return mockRunBacklogItem;
     return vi.fn().mockResolvedValue(undefined);
   },
   useSessionQuery: (ref: unknown) => {
@@ -57,6 +60,7 @@ vi.mock('convex-helpers/react/sessions', () => ({
       if (listThrows) throw new Error('list failed');
       return listing;
     }
+    if (ref === 'chatrooms:listEphemeralChildren') return children;
     if (ref === 'ephemeralStarts:hasConnectedHost') return host;
     if (ref === 'ephemeralStarts:get') return record;
     return undefined;
@@ -78,7 +82,9 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
     chatrooms: {
       createEphemeralChatroom: 'chatrooms:createEphemeralChatroom',
       retryEphemeralChatroom: 'chatrooms:retryEphemeralChatroom',
+      runBacklogItemInEphemeralChatroom: 'chatrooms:runBacklogItemInEphemeralChatroom',
       listByUser: 'chatrooms:listByUser',
+      listEphemeralChildren: 'chatrooms:listEphemeralChildren',
     },
     ephemeralStarts: {
       get: 'ephemeralStarts:get',
@@ -179,6 +185,19 @@ function chatroom(id: string, name: string) {
   };
 }
 
+function ephemeralChild(id: string, name: string, phase = 'ready') {
+  return {
+    chatroomId: id,
+    type: 'ephemeral',
+    name,
+    phase,
+    archived: false,
+    hasUnread: false,
+    missingParent: false,
+    createdAt: Date.now(),
+  };
+}
+
 function renderModal(item = makeItem('backlog')) {
   const onClose = vi.fn();
   const view = render(
@@ -199,10 +218,13 @@ beforeEach(() => {
   mockAdd.mockClear();
   mockCreateEphemeral.mockReset();
   mockRetryEphemeral.mockReset();
+  mockRunBacklogItem.mockReset();
+  mockRunBacklogItem.mockResolvedValue({ status: 'sent' });
   record = undefined;
   listThrows = false;
   host = { connected: true, hostCount: 1 };
   listing = [chatroom('room-home', 'Alpha'), chatroom('room-b', 'Bravo')];
+  children = [];
   liveItems = [makeItem('backlog')];
 });
 
@@ -259,6 +281,7 @@ describe('Run in Chatroom action', () => {
       view: 'messages',
     });
     expect(takePendingComposerFocus()).toBe(true);
+    expect(mockRunBacklogItem).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(mockPush).toHaveBeenCalledWith('/app/chatroom?id=room-home');
   });
@@ -327,6 +350,94 @@ describe('Run in Chatroom action', () => {
   });
 });
 
+describe('Run in Chatroom existing ephemeral child', () => {
+  async function selectChild() {
+    await openPicker();
+    fireEvent.click(screen.getByRole('radio', { name: /Alpha child/ }));
+    fireEvent.click(screen.getByTestId('run-confirm'));
+  }
+
+  it('runs an existing child and navigates with no draft', async () => {
+    children = [ephemeralChild('room-child', 'Alpha child')];
+    const { onClose } = renderModal();
+
+    await selectChild();
+
+    await waitFor(() =>
+      expect(mockRunBacklogItem).toHaveBeenCalledWith({
+        chatroomId: 'room-child',
+        backlogItemId: 'bl-1',
+      })
+    );
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/app/chatroom?id=room-child'));
+    expect(takePendingComposerRun()).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a rejected child run and stays on the picker', async () => {
+    children = [ephemeralChild('room-child', 'Alpha child')];
+    mockRunBacklogItem.mockRejectedValue(new Error('conflict'));
+    const { onClose } = renderModal();
+
+    await selectChild();
+
+    expect(await screen.findByTestId('run-error')).toHaveTextContent(
+      'Could not run this item. Try again.'
+    );
+    expect(screen.getByTestId('run-confirm')).toBeEnabled();
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('calls the run mutation once when confirm is clicked twice', async () => {
+    children = [ephemeralChild('room-child', 'Alpha child')];
+    let resolveRun: (value: { status: string }) => void = () => {};
+    mockRunBacklogItem.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveRun = resolve;
+        })
+    );
+    renderModal();
+
+    await openPicker();
+    fireEvent.click(screen.getByRole('radio', { name: /Alpha child/ }));
+    fireEvent.click(screen.getByTestId('run-confirm'));
+    fireEvent.click(screen.getByTestId('run-confirm'));
+
+    expect(mockRunBacklogItem).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('run-confirm')).toBeDisabled();
+    expect(screen.getByTestId('run-confirm')).toHaveTextContent('Running…');
+
+    await act(async () => resolveRun({ status: 'sent' }));
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/app/chatroom?id=room-child'));
+  });
+
+  it('ignores close while the run is in flight', async () => {
+    children = [ephemeralChild('room-child', 'Alpha child')];
+    let resolveRun: (value: { status: string }) => void = () => {};
+    mockRunBacklogItem.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveRun = resolve;
+        })
+    );
+    const { onClose } = renderModal();
+
+    await openPicker();
+    fireEvent.click(screen.getByRole('radio', { name: /Alpha child/ }));
+    fireEvent.click(screen.getByTestId('run-confirm'));
+
+    fireEvent.click(screen.getByLabelText('Close'));
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('run-confirm')).toHaveTextContent('Running…');
+
+    await act(async () => resolveRun({ status: 'sent' }));
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/app/chatroom?id=room-child'));
+  });
+});
+
 describe('Run in Chatroom ephemeral setup', () => {
   it('creates one request for the item home and opens the waiting phase', async () => {
     mockCreateEphemeral.mockResolvedValue({
@@ -341,10 +452,16 @@ describe('Run in Chatroom ephemeral setup', () => {
     await waitFor(() =>
       expect(screen.getByRole('heading', { name: 'Setting up a new chatroom' })).toBeInTheDocument()
     );
+    expect(
+      screen.getByText(
+        'You can close this dialog. When setup finishes, the agents start and receive this item automatically.'
+      )
+    ).toBeInTheDocument();
     expect(mockCreateEphemeral).toHaveBeenCalledTimes(1);
     expect(mockCreateEphemeral).toHaveBeenCalledWith({
       parentChatroomId: 'room-home',
       idempotencyKey: expect.any(String),
+      runBacklogItemId: 'bl-1',
     });
     expect(screen.getAllByTestId(/^run-step-/)).toHaveLength(6);
   });
@@ -375,7 +492,11 @@ describe('Run in Chatroom ephemeral setup', () => {
 
     fireEvent.click(screen.getByLabelText('Close'));
     expect(screen.getByText('Close while setup continues?')).toBeInTheDocument();
-    expect(screen.getByText(/This item will not be attached automatically/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Setup continues on the host. When it finishes, the agents start and receive this item automatically.'
+      )
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Keep waiting' }));
     expect(screen.queryByText('Close while setup continues?')).not.toBeInTheDocument();
@@ -435,7 +556,7 @@ describe('Run in Chatroom ephemeral setup', () => {
     expect(mockCreateEphemeral).toHaveBeenCalledTimes(1);
   });
 
-  it('lands once when the request is ready', async () => {
+  it('lands once when the request is ready without a pending composer run', async () => {
     mockCreateEphemeral.mockResolvedValue({
       chatroomId: 'room-child',
       startRequestId: 'request-1',
@@ -450,7 +571,7 @@ describe('Run in Chatroom ephemeral setup', () => {
     rerender(<BacklogItemDetailModal isOpen item={item} itemId={item._id} onClose={onClose} />);
 
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/app/chatroom?id=room-child'));
-    expect(takePendingComposerRun()?.attachment.id).toBe('bl-1');
+    expect(takePendingComposerRun()).toBeNull();
     expect(onClose).toHaveBeenCalledTimes(1);
 
     rerender(<BacklogItemDetailModal isOpen item={item} itemId={item._id} onClose={onClose} />);

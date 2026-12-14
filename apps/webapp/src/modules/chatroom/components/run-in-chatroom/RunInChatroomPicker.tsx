@@ -2,18 +2,89 @@
 
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
+import {
+  isEphemeralRunTargetPhase,
+  type EphemeralRunTargetPhase,
+} from '@workspace/backend/src/domain/entities/ephemeral-run';
 import type { FunctionReturnType } from 'convex/server';
 import { useSessionQuery } from 'convex-helpers/react/sessions';
-import { ArrowRight, Check, MessageSquarePlus } from 'lucide-react';
+import { ArrowRight, Check, Loader2, MessageSquarePlus } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
 
 import { RUN_PRIMARY_BUTTON, RUN_SECONDARY_BUTTON } from './runInChatroomButtonStyles';
-import { PICKER_COPY } from './runInChatroomCopy';
+import { PICKER_COPY, runTargetPhaseWord } from './runInChatroomCopy';
 import { getChatroomDisplayName } from '../../viewModels/chatroomViewModel';
 import { formatLastSeen } from '../AgentPanel/AgentStatusRow';
+import { EPHEMERAL_CHILD_FALLBACK_NAME } from '../ephemeral/ephemeralCopy';
 
 /** One row of the listing contract, so a backend field change cannot drift. */
 type PickerChatroom = FunctionReturnType<typeof api.chatrooms.listByUser>[number];
+/** One child of the parent query, including the derived phase. */
+type PickerChild = FunctionReturnType<typeof api.chatrooms.listEphemeralChildren>[number];
+
+/** The two kinds of run target the picker can show. */
+export type RunTarget =
+  | { kind: 'main'; id: Id<'chatroom_rooms'>; name: string; meta: string | null }
+  | {
+      kind: 'ephemeral';
+      id: Id<'chatroom_rooms'>;
+      name: string;
+      phase: EphemeralRunTargetPhase;
+    };
+
+/**
+ * Filter to the item's room plus its runnable children. Main first, children
+ * newest first. Hidden children are counted so the footnote can state the rule.
+ */
+export function toRunTargets({
+  listing,
+  children,
+  chatroomId,
+}: {
+  listing: PickerChatroom[] | undefined;
+  children: PickerChild[] | undefined;
+  chatroomId: Id<'chatroom_rooms'>;
+}): { targets: RunTarget[]; hiddenChildCount: number } {
+  const main = (listing ?? []).find(
+    (chatroom) => chatroom._id === chatroomId && chatroom.status === 'active'
+  );
+  const all = children ?? [];
+  const runnable = all.flatMap((child) => {
+    const phase = child.phase;
+    if (child.archived || !isEphemeralRunTargetPhase(phase)) return [];
+    return [
+      {
+        kind: 'ephemeral' as const,
+        // The child view names its id `chatroomId`, not `_id`.
+        id: child.chatroomId,
+        name: child.name || EPHEMERAL_CHILD_FALLBACK_NAME,
+        phase,
+      },
+    ];
+  });
+  return {
+    targets: [
+      ...(main === undefined
+        ? []
+        : [
+            {
+              kind: 'main' as const,
+              id: main._id,
+              name: getChatroomDisplayName(main),
+              meta:
+                [
+                  main.teamName,
+                  main.lastActivityAt ? `last active ${formatLastSeen(main.lastActivityAt)}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || null,
+            },
+          ]),
+      ...runnable,
+    ],
+    hiddenChildCount: all.length - runnable.length,
+  };
+}
 
 interface RunInChatroomPickerProps {
   /** The item's home chatroom: marked Current and preselected when listed. */
@@ -24,6 +95,8 @@ interface RunInChatroomPickerProps {
   onRun: () => void;
   onCreate: () => void;
   creating: boolean;
+  /** A run mutation is in flight: confirm, create, cancel and close are unavailable. */
+  running: boolean;
   runError: string | null;
 }
 
@@ -37,32 +110,42 @@ export function RunInChatroomPicker({
   onRun,
   onCreate,
   creating,
+  running,
   runError,
 }: RunInChatroomPickerProps) {
   const listing = useSessionQuery(api.chatrooms.listByUser);
+  const children = useSessionQuery(api.chatrooms.listEphemeralChildren, {
+    parentChatroomId: chatroomId,
+  });
   const host = useSessionQuery(api.ephemeralStarts.hasConnectedHost);
 
-  const chatrooms = useMemo<PickerChatroom[]>(
-    () =>
-      (listing ?? []).filter(
-        (chatroom) => chatroom.status === 'active' && chatroom.type !== 'ephemeral'
-      ),
-    [listing]
+  const isLoading = listing === undefined || children === undefined;
+  const { targets, hiddenChildCount } = useMemo(
+    () => toRunTargets({ listing, children, chatroomId }),
+    [listing, children, chatroomId]
   );
-  const isLoading = listing === undefined;
   const hostConnected = host?.connected;
+  const selected = targets.find((target) => target.id === selectedId) ?? null;
   const selectedUnavailable =
-    selectedId !== null && !isLoading && !chatrooms.some((chatroom) => chatroom._id === selectedId);
+    selectedId !== null && !isLoading && !targets.some((target) => target.id === selectedId);
 
-  // Preselect once: the home chatroom when it is listed, else the most recent row.
+  // Preselect once, after both queries resolve: the main row, else the newest child.
   const preselected = useRef(false);
   // fallow-ignore-next-line complexity
   useEffect(() => {
     if (preselected.current || isLoading) return;
     preselected.current = true;
-    const target = chatrooms.find((chatroom) => chatroom._id === chatroomId) ?? chatrooms[0];
-    if (target) onSelect(target._id);
-  }, [chatroomId, chatrooms, isLoading, onSelect]);
+    if (targets[0]) onSelect(targets[0].id);
+  }, [isLoading, targets, onSelect]);
+
+  const targetNote =
+    selected === null
+      ? null
+      : selected.kind === 'main'
+        ? PICKER_COPY.noteMain
+        : selected.phase === 'ready'
+          ? PICKER_COPY.noteChildReady
+          : PICKER_COPY.noteChildWaiting;
 
   return (
     <>
@@ -76,7 +159,7 @@ export function RunInChatroomPicker({
 
         {isLoading ? (
           <PickerSkeletons />
-        ) : chatrooms.length === 0 ? (
+        ) : targets.length === 0 ? (
           <div data-testid="run-picker-empty" className="flex-1 px-4 py-6 text-center">
             <p className="text-sm font-bold text-chatroom-text-primary">{PICKER_COPY.emptyTitle}</p>
             <p className="mt-1 text-xs text-chatroom-text-muted">{PICKER_COPY.emptyBody}</p>
@@ -87,23 +170,31 @@ export function RunInChatroomPicker({
             aria-label={PICKER_COPY.heading}
             className="flex-1 overflow-y-auto"
           >
-            {chatrooms.map((chatroom) => (
-              <ChatroomTargetRow
-                key={chatroom._id}
-                chatroom={chatroom}
-                checked={chatroom._id === selectedId}
-                isCurrent={chatroom._id === chatroomId}
+            {targets.map((target) => (
+              <RunTargetRow
+                key={target.id}
+                target={target}
+                checked={target.id === selectedId}
                 onSelect={onSelect}
               />
             ))}
           </div>
         )}
 
+        {!isLoading && hiddenChildCount > 0 && (
+          <p
+            data-testid="run-picker-hidden"
+            className="shrink-0 border-t border-chatroom-border px-4 py-2 text-[10px] leading-snug text-chatroom-text-muted"
+          >
+            {PICKER_COPY.hiddenTargets}
+          </p>
+        )}
+
         <button
           type="button"
           data-testid="run-create-ephemeral"
           onClick={onCreate}
-          disabled={hostConnected !== true || creating}
+          disabled={hostConnected !== true || creating || running}
           className="flex w-full shrink-0 items-start gap-3 border-t-2 border-chatroom-border px-4 py-3 text-left transition-colors hover:bg-chatroom-bg-hover disabled:cursor-not-allowed disabled:hover:bg-transparent"
         >
           <MessageSquarePlus size={14} className="mt-0.5 shrink-0 text-chatroom-text-muted" />
@@ -124,62 +215,70 @@ export function RunInChatroomPicker({
       </div>
 
       <div className="flex flex-wrap items-center gap-2 border-t-2 border-chatroom-border-strong p-4">
-        {runError && (
+        {runError ? (
           <p data-testid="run-error" className="w-full text-xs text-chatroom-status-error">
             {runError}
           </p>
-        )}
-        {selectedUnavailable && (
+        ) : selectedUnavailable ? (
           <p data-testid="run-unavailable" className="w-full text-xs text-chatroom-status-error">
             {PICKER_COPY.chatroomUnavailable}
           </p>
-        )}
-        <button type="button" onClick={onCancel} className={RUN_SECONDARY_BUTTON}>
+        ) : targetNote !== null ? (
+          <p
+            data-testid="run-target-note"
+            className="w-full text-[10px] leading-snug text-chatroom-text-muted"
+          >
+            {targetNote}
+          </p>
+        ) : null}
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={running}
+          className={RUN_SECONDARY_BUTTON}
+        >
           {PICKER_COPY.cancel}
         </button>
         <button
           type="button"
           data-testid="run-confirm"
           onClick={onRun}
-          disabled={isLoading || !selectedId || selectedUnavailable}
+          disabled={isLoading || !selectedId || selectedUnavailable || running}
           className={`ml-auto ${RUN_PRIMARY_BUTTON}`}
         >
-          {PICKER_COPY.confirm}
+          {running && <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />}
+          {running ? PICKER_COPY.running : PICKER_COPY.confirm}
         </button>
       </div>
     </>
   );
 }
 
-/** One selectable main chatroom: radio mark, name, current tag, team and last activity. */
+/** One selectable target: radio mark, name, kind tag, meta or phase word. */
 // fallow-ignore-next-line complexity
-function ChatroomTargetRow({
-  chatroom,
+function RunTargetRow({
+  target,
   checked,
-  isCurrent,
   onSelect,
 }: {
-  chatroom: PickerChatroom;
+  target: RunTarget;
   checked: boolean;
-  isCurrent: boolean;
   onSelect: (chatroomId: Id<'chatroom_rooms'>) => void;
 }) {
-  const meta = [
-    chatroom.teamName,
-    chatroom.lastActivityAt ? `last active ${formatLastSeen(chatroom.lastActivityAt)}` : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
-
+  const isMainRow = target.kind === 'main';
   return (
-    <label className="flex min-h-12 cursor-pointer items-start gap-3 border-b border-chatroom-border px-4 py-3 transition-colors hover:bg-chatroom-bg-hover has-[:checked]:bg-chatroom-bg-hover">
+    <label
+      data-testid={target.kind === 'ephemeral' ? 'run-target-ephemeral' : undefined}
+      data-kind={target.kind}
+      className="flex min-h-12 cursor-pointer items-start gap-3 border-b border-l-2 border-chatroom-border border-l-transparent px-4 py-3 transition-colors hover:bg-chatroom-bg-hover has-[:checked]:bg-chatroom-bg-hover has-[:focus-visible]:border-l-chatroom-accent has-[:focus-visible]:bg-chatroom-bg-hover"
+    >
       <input
         type="radio"
         className="peer sr-only"
         name="run-in-chatroom-target"
-        value={chatroom._id}
+        value={target.id}
         checked={checked}
-        onChange={() => onSelect(chatroom._id)}
+        onChange={() => onSelect(target.id)}
       />
       <span
         aria-hidden
@@ -190,9 +289,9 @@ function ChatroomTargetRow({
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2">
           <span className="truncate text-xs font-bold uppercase tracking-wide text-chatroom-text-primary">
-            {getChatroomDisplayName(chatroom)}
+            {target.name}
           </span>
-          {isCurrent && (
+          {isMainRow && (
             <span
               data-testid="run-current-tag"
               className="shrink-0 border border-chatroom-border px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-chatroom-text-secondary"
@@ -200,9 +299,22 @@ function ChatroomTargetRow({
               {PICKER_COPY.currentTag}
             </span>
           )}
+          {!isMainRow && (
+            <span className="shrink-0 border border-chatroom-border px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-chatroom-text-secondary">
+              {PICKER_COPY.ephemeralKindTag}
+            </span>
+          )}
         </span>
-        {meta && (
-          <span className="mt-0.5 block truncate text-[10px] text-chatroom-text-muted">{meta}</span>
+        {target.kind === 'main' ? (
+          target.meta !== null && (
+            <span className="mt-0.5 block truncate text-[10px] text-chatroom-text-muted">
+              {target.meta}
+            </span>
+          )
+        ) : (
+          <span className="mt-0.5 block truncate text-[10px] uppercase tracking-wide text-chatroom-text-muted">
+            {runTargetPhaseWord(target.phase)}
+          </span>
         )}
       </span>
     </label>

@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
+import { EPHEMERAL_START_STEPS } from '@workspace/backend/src/domain/entities/ephemeral-start';
 import { ConvexHttpClient } from 'convex/browser';
 import type { SessionId } from 'convex-helpers/server/sessions';
 
@@ -13,8 +14,9 @@ import { readSessionId, seedConnectedMachine } from '../../support/wizard-seed';
 /**
  * Run in Chatroom from an open backlog item.
  *
- * The existing-chatroom leg runs at both widths. The ephemeral leg seeds one
- * eligible host, then drives the real create, claim, failure and retry path.
+ * The existing-chatroom leg proves the picker scope and the reviewed draft. The
+ * ephemeral legs prove the six-step setup, the failure retry, the automatic
+ * message and the existing-child path.
  */
 
 const ITEM_CONTENT = 'Run this item in a chatroom';
@@ -106,18 +108,33 @@ async function expectNoHorizontalScroll(page: Page): Promise<void> {
   );
 }
 
+async function reportSucceededSteps(
+  client: ConvexHttpClient,
+  sessionId: SessionId,
+  requestId: Id<'chatroom_ephemeralStartRequests'>
+): Promise<void> {
+  for (const step of EPHEMERAL_START_STEPS.slice(1)) {
+    await client.mutation(api.ephemeralStarts.reportStep, {
+      sessionId,
+      requestId,
+      step,
+      state: 'succeeded',
+    });
+  }
+}
+
 for (const viewport of VIEWPORTS) {
   test.describe(`run in chatroom (${viewport.name})`, { tag: [TAG_DOWNSTREAM] }, () => {
     test.use({ viewport: { width: viewport.width, height: viewport.height } });
 
-    test('runs a backlog item into another chatroom with a draft attachment', async ({
+    test('scopes the picker to the item room and keeps the reviewed draft', async ({
       authenticatedPage: page,
     }) => {
       const rooms = await seedRooms(page, viewport.name);
       const isMobile = viewport.width < 640;
 
-      // Keep a draft in the destination: a run must not destroy it.
-      await page.goto(`/app/chatroom?id=${rooms.targetChatroomId}`);
+      // Keep a draft in the item's own room: a run must not destroy it.
+      await page.goto(`/app/chatroom?id=${rooms.sourceChatroomId}`);
       await dismissSetupChecklistIfShown(page);
       await page.evaluate(
         ({ chatroomId }) => {
@@ -126,11 +143,11 @@ for (const viewport of VIEWPORTS) {
             JSON.stringify({ content: 'Keep this draft', updatedAt: Date.now() })
           );
         },
-        { chatroomId: rooms.targetChatroomId }
+        { chatroomId: rooms.sourceChatroomId }
       );
-
-      await page.goto(`/app/chatroom?id=${rooms.sourceChatroomId}`);
+      await page.reload();
       await dismissSetupChecklistIfShown(page);
+
       await openBacklogItem(page, isMobile);
       await openPicker(page);
 
@@ -142,20 +159,18 @@ for (const viewport of VIEWPORTS) {
       expect(box).not.toBeNull();
       expect(Math.round(box?.width ?? 0)).toBe(isMobile ? viewport.width : 672);
 
-      // The home chatroom is marked Current and preselected; ephemeral rows are absent.
+      // Only the item's own room is listed; the unrelated room has no radio.
+      await expect(page.getByRole('radio', { name: new RegExp(rooms.targetName) })).toHaveCount(0);
       await expect(page.getByTestId('run-current-tag')).toHaveCount(1);
       const currentRow = page.locator('label', { hasText: rooms.sourceName });
       await expect(currentRow.getByTestId('run-current-tag')).toHaveText('Current');
       await expect(page.getByRole('radio', { name: new RegExp(rooms.sourceName) })).toBeChecked();
       await expect(page.getByTestId('run-create-ephemeral')).toBeVisible();
 
-      // Choose the other main chatroom and run.
-      await page.locator('label', { hasText: rooms.targetName }).click();
-      await expect(page.getByRole('radio', { name: new RegExp(rooms.targetName) })).toBeChecked();
+      // Confirm the main row: a draft appears and nothing is sent.
       await page.getByTestId('run-confirm').click();
 
-      await expect(page).toHaveURL(new RegExp(`id=${rooms.targetChatroomId}`));
-      // The destination is a fresh chatroom, so its setup checklist opens on landing.
+      await expect(page).toHaveURL(new RegExp(`id=${rooms.sourceChatroomId}`));
       await dismissSetupChecklistIfShown(page);
       await expect(composerTextarea(page)).toBeFocused();
       await expect(composerTextarea(page)).toHaveValue('Keep this draft');
@@ -179,7 +194,7 @@ for (const viewport of VIEWPORTS) {
 test.describe('run in chatroom ephemeral setup', { tag: [TAG_DOWNSTREAM] }, () => {
   test.use({ viewport: { width: 1440, height: 1000 } });
 
-  test('shows the six steps, reports a failure and retries the same child', async ({
+  test('reports a retry and sends the item automatically when setup is ready', async ({
     authenticatedPage: page,
   }) => {
     const sessionId = await readSessionId(page);
@@ -265,12 +280,99 @@ test.describe('run in chatroom ephemeral setup', { tag: [TAG_DOWNSTREAM] }, () =
     });
     expect(afterRetry.map((child) => child.chatroomId)).toEqual([childId]);
 
-    // Closing during setup states the cost and keeps the child.
+    // Closing during setup states that the run continues automatically.
     await page.getByLabel('Close').click();
     await expect(page.getByText('Close while setup continues?')).toBeVisible();
-    await expect(page.getByText(/This item will not be attached automatically/)).toBeVisible();
-    await page.getByRole('button', { name: 'Close dialog' }).click();
+    await expect(
+      page.getByText(
+        'Setup continues on the host. When it finishes, the agents start and receive this item automatically.'
+      )
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Keep waiting' }).click();
     await expect(page.getByText('Close while setup continues?')).toHaveCount(0);
-    await expect(page).toHaveURL(new RegExp(`id=${parentChatroomId}`));
+
+    // Finish the retried setup. The backend sends the item; the user does nothing.
+    const retriedClaim = await client.mutation(api.ephemeralStarts.claimNext, {
+      sessionId,
+      hostId: eligibility.targetHostId as string,
+      hostName: 'e2e-run-host',
+    });
+    expect(retriedClaim?.requestId).toBeTruthy();
+    await reportSucceededSteps(client, sessionId, retriedClaim!.requestId);
+    await client.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
+      sessionId,
+      chatroomId: childId,
+      machineId: 'e2e-run-child-machine',
+      workingDir: `/tmp/e2e-run-${childId}`,
+    });
+    await client.mutation(api.ephemeralStarts.complete, {
+      sessionId,
+      requestId: retriedClaim!.requestId,
+      status: 'ready',
+      machineId: 'e2e-run-child-machine',
+    });
+
+    await expect(page).toHaveURL(new RegExp(`id=${childId}`));
+    await dismissSetupChecklistIfShown(page);
+    await expect(page.getByTestId('timeline-user-message')).toHaveCount(1);
+    await expect(page.getByTestId('timeline-user-message')).toContainText(
+      'Raise a PR for the attached backlog item'
+    );
+    await expect(page.getByLabel('View attached backlog item')).toHaveCount(1);
+    await expect(composerTextarea(page)).toHaveValue('');
+  });
+
+  test('lists the item room and its runnable children, then runs an existing child', async ({
+    authenticatedPage: page,
+  }) => {
+    const sessionId = await readSessionId(page);
+    const client = new ConvexHttpClient(getConvexUrl());
+    const parentChatroomId = await createNamedChatroom(client, sessionId, 'Child target parent');
+    const seeded = await client.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+      sessionId,
+      parentChatroomId,
+      children: [
+        { phase: 'ready', name: 'Ready child' },
+        { phase: 'preparing', name: 'Preparing child' },
+        { phase: 'failed', name: 'Failed child' },
+        { phase: 'ready', name: 'Archived child', archived: true },
+      ],
+    });
+    const [readyChildId] = seeded.childChatroomIds;
+    await client.mutation(api.backlog.createBacklogItem, {
+      sessionId,
+      chatroomId: parentChatroomId,
+      content: ITEM_CONTENT,
+      createdBy: 'user',
+    });
+
+    await page.goto(`/app/chatroom?id=${parentChatroomId}`);
+    await dismissSetupChecklistIfShown(page);
+    await openBacklogItem(page, false);
+    await openPicker(page);
+
+    await expect(page.getByRole('radio', { name: /Failed child/ })).toHaveCount(0);
+    await expect(page.getByRole('radio', { name: /Archived child/ })).toHaveCount(0);
+    await expect(page.getByTestId('run-target-ephemeral')).toHaveCount(2);
+    await expect(page.getByText('Ephemeral', { exact: true })).toHaveCount(2);
+    await expect(page.getByText('Ready', { exact: true })).toHaveCount(1);
+    await expect(page.getByText('Preparing', { exact: true })).toHaveCount(1);
+    await expect(page.getByTestId('run-picker-hidden')).toHaveText(
+      'Failed and archived ephemeral chatrooms are not listed.'
+    );
+    await expect(page.getByTestId('run-current-tag')).toHaveText('Current');
+    await expect(page.getByRole('radio', { name: /Child target parent/ })).toBeChecked();
+
+    // Select the ready child and confirm: the backend sends at once.
+    await page.locator('label', { hasText: 'Ready child' }).click();
+    await page.getByTestId('run-confirm').click();
+
+    await expect(page).toHaveURL(new RegExp(`id=${readyChildId}`));
+    await dismissSetupChecklistIfShown(page);
+    await expect(page.getByTestId('timeline-user-message')).toHaveCount(1);
+    await expect(page.getByTestId('timeline-user-message')).toContainText(
+      'Raise a PR for the attached backlog item'
+    );
+    await expect(page.getByLabel('View attached backlog item')).toHaveCount(1);
   });
 });

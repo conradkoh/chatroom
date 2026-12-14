@@ -6,7 +6,10 @@
  * flow introduces live here.
  */
 
+import type { EphemeralRunTargetPhase } from '@workspace/backend/src/domain/entities/ephemeral-run';
 import type { EphemeralStartStepState } from '@workspace/backend/src/domain/entities/ephemeral-start';
+
+import { EPHEMERAL_STATE_LABELS } from '../ephemeral/ephemeralCopy';
 
 export {
   EPHEMERAL_ERROR_LABELS as ERROR_CATEGORY_LABELS,
@@ -29,10 +32,17 @@ export const PICKER_COPY = {
   heading: RUN_ACTION_LABEL,
   subline: 'Choose where this item runs.',
   currentTag: 'Current',
+  ephemeralKindTag: 'Ephemeral',
+  childReadyLabel: 'Ready',
   cancel: 'Cancel',
   confirm: RUN_ACTION_LABEL,
+  running: 'Running…',
   emptyTitle: 'No chatroom available',
   emptyBody: 'Create an ephemeral chatroom to run this item.',
+  hiddenTargets: 'Failed and archived ephemeral chatrooms are not listed.',
+  noteMain: 'Opens the composer with this item attached. Nothing is sent.',
+  noteChildReady: 'Sends this item now. It starts the agents from the main chatroom configuration.',
+  noteChildWaiting: 'Queues this item. Setup continues, then the agents start and receive it.',
   errorTitle: 'Could not load chatrooms',
   errorBody: 'Check your connection and try again.',
   retry: 'Try again',
@@ -43,19 +53,25 @@ export const PICKER_COPY = {
   createFailed: 'Could not start setup. Try again.',
   itemGone: 'This item is no longer available to run.',
   chatroomUnavailable: 'That chatroom is no longer available. Choose another.',
+  ephemeralRunFailed: 'Could not run this item. Try again.',
 } as const;
+
+/** The word a child row shows. `ready` has no entry in EPHEMERAL_STATE_LABELS. */
+export function runTargetPhaseWord(phase: EphemeralRunTargetPhase): string {
+  return phase === 'ready' ? PICKER_COPY.childReadyLabel : EPHEMERAL_STATE_LABELS[phase];
+}
 
 export const WAITING_COPY = {
   heading: 'Setting up a new chatroom',
   subline: 'This takes a few minutes.',
-  note: 'You can close this dialog. Setup continues on the host.',
+  note: 'You can close this dialog. When setup finishes, the agents start and receive this item automatically.',
   close: 'Close',
   tryAgain: 'Try again',
   retryFailed: 'Could not start a new setup. Try again.',
   failedStepPrefix: 'Failed at',
   closeConfirmTitle: 'Close while setup continues?',
   closeConfirmBody:
-    'Setup continues on the host, and the chatroom appears in the sidebar when it is ready. This item will not be attached automatically.',
+    'Setup continues on the host. When it finishes, the agents start and receive this item automatically.',
   keepWaiting: 'Keep waiting',
   closeDialog: 'Close dialog',
 } as const;

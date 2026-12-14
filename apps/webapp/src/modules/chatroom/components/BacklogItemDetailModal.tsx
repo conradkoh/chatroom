@@ -135,11 +135,13 @@ function BacklogItemDetailForm({
   const [retrying, setRetrying] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
   const [retryError, setRetryError] = useState<string | null>(null);
+  const [runningTarget, setRunningTarget] = useState<Id<'chatroom_rooms'> | null>(null);
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
   const navigatedRef = useRef(false);
   const creatingRef = useRef(false);
   const retryingRef = useRef(false);
+  const runningRef = useRef(false);
   const itemSnapshotRef = useRef(initialItem);
 
   // Keep watching the item by id: a closed item drops out of the queue lists, and
@@ -160,6 +162,7 @@ function BacklogItemDetailForm({
   // Run in Chatroom mutations
   const createEphemeralChatroom = useSessionMutation(api.chatrooms.createEphemeralChatroom);
   const retryEphemeralChatroom = useSessionMutation(api.chatrooms.retryEphemeralChatroom);
+  const runBacklogItem = useSessionMutation(api.chatrooms.runBacklogItemInEphemeralChatroom);
   const record = useSessionQuery(api.ephemeralStarts.get, requestId ? { requestId } : 'skip');
   const setupFailed = record?.status === 'failed' || record?.status === 'timed_out';
 
@@ -227,6 +230,8 @@ function BacklogItemDetailForm({
 
   /** Close from the chrome: back one phase, confirm during setup, or close. */
   const requestClose = useCallback(() => {
+    // A run mutation's response decides the landing; closing now loses it.
+    if (runningTarget !== null) return;
     if (phase === 'waiting') {
       if (setupFailed) {
         onClose();
@@ -241,11 +246,11 @@ function BacklogItemDetailForm({
       return;
     }
     dismissFromChrome();
-  }, [phase, setupFailed, dismissFromChrome, onClose]);
+  }, [phase, runningTarget, setupFailed, dismissFromChrome, onClose]);
 
   /** Land in the destination with the item as a draft and the composer focused. */
   // fallow-ignore-next-line complexity
-  const land = useCallback(
+  const landWithDraft = useCallback(
     (chatroomId: Id<'chatroom_rooms'>) => {
       if (navigatedRef.current) return;
       if (!item || item.status !== 'backlog') {
@@ -268,23 +273,63 @@ function BacklogItemDetailForm({
     [currentChatroomId, item, onClose, router]
   );
 
+  /** Land in a child the backend already ran: no draft, no pending run. */
+  const landInRunChatroom = useCallback(
+    (chatroomId: Id<'chatroom_rooms'>) => {
+      if (navigatedRef.current) return;
+      if (!item || item.status !== 'backlog') {
+        setRunError(PICKER_COPY.itemGone);
+        return;
+      }
+      navigatedRef.current = true;
+      if (currentChatroomId !== chatroomId) {
+        requestComposerFocusAfterNavigation();
+      }
+      onClose();
+      router.push(`/app/chatroom?id=${chatroomId}`);
+    },
+    [currentChatroomId, item, onClose, router]
+  );
+
   // Ready -> land once. A second render must not navigate again.
   useEffect(() => {
     if (phase !== 'waiting' || record?.status !== 'ready' || !runChatroomId) return;
-    land(runChatroomId);
-  }, [phase, record?.status, runChatroomId, land]);
+    landInRunChatroom(runChatroomId);
+  }, [phase, record?.status, runChatroomId, landInRunChatroom]);
 
   const openPicker = useCallback(() => {
     setRunError(null);
     setRetryError(null);
     setSelectedChatroomId(null);
+    setRunningTarget(null);
     setPhase('picker');
   }, []);
 
-  const runExisting = useCallback(() => {
-    if (!selectedChatroomId) return;
-    land(selectedChatroomId);
-  }, [selectedChatroomId, land]);
+  // fallow-ignore-next-line complexity
+  const runExisting = useCallback(async () => {
+    if (!selectedChatroomId || runningRef.current) return;
+    if (!item || item.status !== 'backlog') {
+      setRunError(PICKER_COPY.itemGone);
+      return;
+    }
+    // The main path stays synchronous: it writes the draft and navigates.
+    if (selectedChatroomId === item.chatroomId) {
+      landWithDraft(selectedChatroomId);
+      return;
+    }
+    runningRef.current = true;
+    setRunningTarget(selectedChatroomId);
+    setRunError(null);
+    try {
+      await runBacklogItem({ chatroomId: selectedChatroomId, backlogItemId: item._id });
+      landInRunChatroom(selectedChatroomId);
+    } catch {
+      setRunError(PICKER_COPY.ephemeralRunFailed);
+    } finally {
+      runningRef.current = false;
+      setRunningTarget(null);
+    }
+  }, [selectedChatroomId, item, runBacklogItem, landWithDraft, landInRunChatroom]);
 
   // fallow-ignore-next-line complexity
   const createEphemeral = useCallback(async () => {
@@ -301,6 +346,7 @@ function BacklogItemDetailForm({
       const result = await createEphemeralChatroom({
         parentChatroomId: item.chatroomId,
         idempotencyKey: crypto.randomUUID(),
+        runBacklogItemId: item._id,
       });
       setRunChatroomId(result.chatroomId);
       setRequestId(result.startRequestId);
@@ -677,6 +723,7 @@ function BacklogItemDetailForm({
               onRun={runExisting}
               onCreate={() => void createEphemeral()}
               creating={creating}
+              running={runningTarget !== null}
               runError={runError}
             />
           </ErrorBoundary>

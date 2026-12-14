@@ -66,6 +66,18 @@ async function seedRoom(
   );
 }
 
+async function seedBacklogItem(
+  session: Owner,
+  chatroomId: ChatroomId
+): Promise<Id<'chatroom_backlog'>> {
+  return await t.mutation(api.backlog.createBacklogItem, {
+    sessionId: session.sessionId,
+    chatroomId,
+    content: 'Run this item',
+    createdBy: 'user',
+  });
+}
+
 /** A stored child row with no setup, request or unread row. */
 async function seedChild(
   userId: Id<'users'>,
@@ -715,6 +727,150 @@ describe('createEphemeralChatroom', () => {
     expect(afterCounts.setups).toBe(before.setups);
     expect(afterCounts.requests).toBe(before.requests);
     expect(afterCounts.teams).toBe(before.teams);
+  });
+
+  test('writes the run item and its pending marker when asked', async () => {
+    const session = await owner('create-run-item');
+    const { parentId } = await seedEligibleParent(session, 'create-run-item');
+    const itemId = await seedBacklogItem(session, parentId);
+
+    const child = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+      idempotencyKey: 'key-run-item',
+      runBacklogItemId: itemId,
+    });
+
+    const setup = await setupFor(child.chatroomId);
+    expect(setup).toMatchObject({
+      runBacklogItemId: itemId,
+      runRequestedAt: T0,
+    });
+    expect(setup.runDispatchedAt).toBeUndefined();
+  });
+
+  test('a repeated run create with one key leaves the marker unchanged', async () => {
+    const session = await owner('create-run-repeat');
+    const { parentId } = await seedEligibleParent(session, 'create-run-repeat');
+    const itemId = await seedBacklogItem(session, parentId);
+
+    const first = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+      idempotencyKey: 'key-run-repeat',
+      runBacklogItemId: itemId,
+    });
+    at(1_000);
+    const repeated = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+      idempotencyKey: 'key-run-repeat',
+      runBacklogItemId: itemId,
+    });
+
+    expect(repeated).toEqual(first);
+    expect(await setupFor(first.chatroomId)).toMatchObject({
+      runBacklogItemId: itemId,
+      runRequestedAt: T0,
+    });
+  });
+
+  test('refuses a foreign, closed or deleted run item and writes no child', async () => {
+    const session = await owner('create-run-refuse');
+    const other = await owner('create-run-refuse-other');
+    const { parentId } = await seedEligibleParent(session, 'create-run-refuse');
+    const foreignParent = await seedRoom(other.userId, 'foreign-run-parent', 'main');
+    const foreignItem = await seedBacklogItem(other, foreignParent);
+    const closedItem = await seedBacklogItem(session, parentId);
+    await t.mutation(api.backlog.closeBacklogItem, {
+      sessionId: session.sessionId,
+      chatroomId: parentId,
+      itemId: closedItem,
+      reason: 'test',
+    });
+    const deletedItem = await seedBacklogItem(session, parentId);
+    await t.mutation(api.backlog.deleteBacklogItem, {
+      sessionId: session.sessionId,
+      chatroomId: parentId,
+      itemId: deletedItem,
+    });
+    const before = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_ephemeralSetups')
+        .withIndex('by_userId_idempotencyKey', (q) => q.eq('userId', session.userId))
+        .collect()
+    );
+
+    for (const runBacklogItemId of [foreignItem, closedItem, deletedItem]) {
+      await expect(
+        t.mutation(api.chatrooms.createEphemeralChatroom, {
+          sessionId: session.sessionId,
+          parentChatroomId: parentId,
+          idempotencyKey: `refuse-${String(runBacklogItemId)}`,
+          runBacklogItemId,
+        })
+      ).rejects.toBeTruthy();
+    }
+
+    const after = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_ephemeralSetups')
+        .withIndex('by_userId_idempotencyKey', (q) => q.eq('userId', session.userId))
+        .collect()
+    );
+    expect(after).toHaveLength(before.length);
+  });
+
+  test('a retry keeps every run field, including a pending marker', async () => {
+    const session = await owner('create-run-retry');
+    const { parentId } = await seedEligibleParent(session, 'create-run-retry');
+    const itemId = await seedBacklogItem(session, parentId);
+    const child = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+      idempotencyKey: 'key-run-retry',
+      runBacklogItemId: itemId,
+    });
+    const sentinelMessageId = await t.run((ctx) =>
+      ctx.db.insert('chatroom_messages', {
+        chatroomId: child.chatroomId,
+        senderRole: 'user',
+        content: 'sentinel',
+        type: 'message',
+      })
+    );
+    const setupBeforeRetry = await setupFor(child.chatroomId);
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_ephemeralSetups', setupBeforeRetry._id, {
+        runDispatchedAt: T0 - 10,
+        runMessageId: sentinelMessageId,
+        runSkippedAt: T0 - 5,
+        runSkipReason: 'chatroom-not-active',
+      })
+    );
+    const claimed = await claim(session);
+    await t.mutation(api.ephemeralStarts.complete, {
+      sessionId: session.sessionId,
+      requestId: claimed!.requestId,
+      status: 'failed',
+      errorCategory: 'workspace-missing',
+    });
+
+    at(100);
+    const retried = await t.mutation(api.chatrooms.retryEphemeralChatroom, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+
+    expect(retried.startRequestId).not.toBe(child.startRequestId);
+    expect(await setupFor(child.chatroomId)).toMatchObject({
+      runBacklogItemId: itemId,
+      runRequestedAt: T0,
+      runDispatchedAt: T0 - 10,
+      runMessageId: sentinelMessageId,
+      runSkippedAt: T0 - 5,
+      runSkipReason: 'chatroom-not-active',
+    });
   });
 
   test('retry replaces the request on a failed child and returns the current id otherwise', async () => {
@@ -1580,9 +1736,11 @@ describe('backfillChatroomRoomType', () => {
     const legacyId = await seedRoom(session.userId, 'legacy-backfill');
     const explicitId = await seedRoom(session.userId, 'ephemeral-backfill', 'ephemeral');
 
+    // convex-test keeps one database for the whole file, so earlier cases leave
+    // more than 100 rooms behind. Cover them all in one batch.
     await t.mutation(internal.migrations.backfillChatroomRoomType, {
       cursor: null,
-      batchSize: 100,
+      batchSize: 1_000,
       reset: true,
     });
     expect((await t.run((ctx) => ctx.db.get('chatroom_rooms', legacyId)))?.type).toBe('main');
@@ -1592,7 +1750,7 @@ describe('backfillChatroomRoomType', () => {
 
     await t.mutation(internal.migrations.backfillChatroomRoomType, {
       cursor: null,
-      batchSize: 100,
+      batchSize: 1_000,
       reset: true,
     });
     expect((await t.run((ctx) => ctx.db.get('chatroom_rooms', legacyId)))?.type).toBe('main');

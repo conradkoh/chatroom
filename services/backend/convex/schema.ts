@@ -12,6 +12,7 @@ import {
 import { workspaceAgentConfigInboxEventValidator } from '../src/domain/entities/chatroom-workspace-agent-config-inbox';
 import { workspaceTaskInboxEventValidator } from '../src/domain/entities/chatroom-workspace-task-inbox';
 import { documentKindValidator } from '../src/domain/entities/document';
+import { ephemeralRunSkipReasonValidator } from '../src/domain/entities/ephemeral-run';
 import {
   ephemeralCredentialWarningValidator,
   ephemeralStartErrorValidator,
@@ -466,6 +467,15 @@ export default defineSchema({
     machineId: v.optional(v.string()),
     /** Set by the host when the workspace copy finishes. */
     copyCompletedAt: v.optional(v.number()),
+    /** The backlog item this child must run when its setup becomes ready. */
+    runBacklogItemId: v.optional(v.id('chatroom_backlog')),
+    /** Pending marker. Set with the item. Cleared by the one dispatch or skip. */
+    runRequestedAt: v.optional(v.number()),
+    /** Set by the one dispatch. A settled run keeps the item id for `already-sent`. */
+    runDispatchedAt: v.optional(v.number()),
+    runMessageId: v.optional(v.union(v.id('chatroom_messages'), v.id('chatroom_messageQueue'))),
+    runSkippedAt: v.optional(v.number()),
+    runSkipReason: v.optional(ephemeralRunSkipReasonValidator),
     /**
      * The one non-blocking host warning about a credential prerequisite for
      * this setup. An absent value means the host reported no warning.
@@ -492,6 +502,8 @@ export default defineSchema({
     .index('by_userId_idempotencyKey', ['userId', 'idempotencyKey'])
     .index('by_startRequestId', ['startRequestId'])
     .index('by_machineId', ['machineId'])
+    // Sparse: every settled run clears the marker, so only pending rows are indexed.
+    .index('by_runRequestedAt', ['runRequestedAt'])
     .index('by_userId_deleteState_deleteRequestedAt', [
       'userId',
       'deleteState',

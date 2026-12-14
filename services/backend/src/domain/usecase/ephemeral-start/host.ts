@@ -487,7 +487,7 @@ export async function completeStartRequest(
           failedStep?: EphemeralStartStepId;
         };
   }
-): Promise<{ ok: true; ignored?: boolean }> {
+): Promise<{ ok: true; ignored?: boolean; chatroomId?: Id<'chatroom_rooms'> }> {
   const row = await loadOwnedRow(ctx, input.userId, input.requestId);
   if (row === null) return { ok: true, ignored: true };
 
@@ -536,7 +536,12 @@ export async function completeStartRequest(
   });
   await syncSetupMachineId(ctx, row._id, machineId, now);
 
-  return { ok: true };
+  // The ready owner is the dispatch target for a pending run.
+  const setup = await ctx.db
+    .query('chatroom_ephemeralSetups')
+    .withIndex('by_startRequestId', (q) => q.eq('startRequestId', row._id))
+    .first();
+  return { ok: true, ...(setup === null ? {} : { chatroomId: setup.chatroomId }) };
 }
 
 /**

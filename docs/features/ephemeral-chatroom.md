@@ -275,6 +275,55 @@ by construction: no `chatroom_backlog` row stores an ephemeral chatroom id.
 The caller may address the child, and access is checked on both the child and
 the parent.
 
+## Run a backlog item
+
+"Run in Chatroom" lists only the item's own main chatroom and that chatroom's
+ephemeral children. A child row appears in `preparing`, `starting` or `ready`.
+The picker hides `failed`, `deleting`, `delete-failed` and archived children,
+and states that rule in one muted line.
+
+The main-chatroom row keeps the reviewed draft: one pending composer run, no
+server message. The ephemeral rows do not write a draft. The backend owns the
+run.
+
+`chatrooms.createEphemeralChatroom` accepts an optional `runBacklogItemId`. The
+create transaction validates the item against the parent and stores
+`runBacklogItemId` with the pending marker `runRequestedAt`. The create is
+idempotent, so a repeated key never arms a second run.
+
+When the start request becomes ready, `internal.ephemeralRuns.dispatch` runs
+once. It starts the child's agents from the parent's saved launch
+configuration. The parent supplies the model and harness. The child supplies
+its copied workspace, machine and working directory. Each start uses
+`wantResume: false`, so a fresh copy never resumes a parent session. Each
+started role gets a child launch snapshot for later message wakes. A role with
+no usable parent configuration is skipped and does not block the run.
+
+The dispatch then writes exactly one user message:
+
+```text
+Raise a PR for the attached backlog item
+```
+
+The message carries the backlog item as an attachment. The same transaction
+clears `runRequestedAt`, stores `runDispatchedAt` and `runMessageId`, and
+schedules the message wake. A repeated dispatch, a repeated ready report, a
+retry and a sweep rescue all observe the cleared marker and send nothing.
+
+`chatrooms.runBacklogItemInEphemeralChatroom` queues the run for an existing
+child. A ready child returns `sent`. A preparing or starting child returns
+`queued` and sends on its ready transition. A repeat on the same item returns
+`already-sent`.
+
+The sweep rescues a ready pending run whose scheduled dispatch never ran. A run
+on a non-active or deleting child settles with `chatroom-not-active`. A run
+whose item is missing, closed or deleted settles with `item-unavailable`. A run
+abandoned past its seven-day window settles with `expired`. Every skip clears
+the marker.
+
+A parent with no started role yields the message and no agent. The run remains
+visible in the child timeline.
+
 ## Delete
 
 Deleting a child is host-pulled. No backend-to-host control path is added.

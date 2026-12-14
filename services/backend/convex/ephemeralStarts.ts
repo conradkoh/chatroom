@@ -169,12 +169,20 @@ export const complete = mutation({
       if (args.machineId === undefined) {
         throw validationError('A ready request needs a machine id', ['machineId']);
       }
-      return await completeStartRequest(ctx, {
+      const result = await completeStartRequest(ctx, {
         userId: auth.userId,
         requestId: args.requestId,
         sessionId: args.sessionId,
         outcome: { status: 'ready', machineId: args.machineId },
       });
+      // The dispatch no-ops when no run is pending, so a plain ready start pays
+      // only one scheduled call. Schedule in the ready write's transaction.
+      if (result.ignored !== true && result.chatroomId !== undefined) {
+        await ctx.scheduler.runAfter(0, internal.ephemeralRuns.dispatch, {
+          chatroomId: result.chatroomId,
+        });
+      }
+      return result;
     }
 
     if (args.errorCategory === undefined) {
