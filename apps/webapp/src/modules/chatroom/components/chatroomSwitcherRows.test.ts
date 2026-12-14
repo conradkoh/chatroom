@@ -213,6 +213,22 @@ describe('buildChatroomSwitcherRows with ephemeral children', () => {
     expect(rows.map((row) => row.id)).toEqual(['chatrooms', 'c1', 'child-ready', 'child-archived']);
   });
 
+  it('puts a ready child before an archived child in browse mode', () => {
+    const chatrooms = [makeChatroom({ _id: 'c1', name: 'Alpha' })];
+    const rows = rowsByParent(
+      chatrooms,
+      '',
+      new Map([
+        [
+          'c1',
+          [makeChild('child-archived', 'c1', { archived: true }), makeChild('child-ready', 'c1')],
+        ],
+      ])
+    );
+
+    expect(rows.map((row) => row.id)).toEqual(['chatrooms', 'c1', 'child-ready', 'child-archived']);
+  });
+
   it('omits a child whose parent is not in the input list', () => {
     const chatrooms = [makeChatroom({ _id: 'c1', name: 'Alpha' })];
     const rows = rowsByParent(
