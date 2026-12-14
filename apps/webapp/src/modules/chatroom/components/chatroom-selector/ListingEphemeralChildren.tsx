@@ -7,12 +7,15 @@ import { useChatroomListing } from '../../context/ChatroomListingContext';
 import { EphemeralChildList } from '../ephemeral/EphemeralChildList';
 import { EPHEMERAL_GROUP_LABEL } from '../ephemeral/ephemeralCopy';
 
+import { cn } from '@/lib/utils';
+
 export interface ListingEphemeralChildrenProps {
   parentChatroomId: string;
   /** Same navigation callback the parent card uses. */
   onOpen: (chatroomId: Id<'chatroom_rooms'>) => void;
   /** The parent card element. Focus returns here after a confirmed child archive. */
   finalFocus?: RefObject<HTMLElement | null> | undefined;
+  surface: 'card' | 'table';
 }
 
 /**
@@ -24,6 +27,7 @@ export function ListingEphemeralChildren({
   parentChatroomId,
   onOpen,
   finalFocus,
+  surface,
 }: ListingEphemeralChildrenProps) {
   const { ephemeralChildrenByParentId } = useChatroomListing();
   const children = ephemeralChildrenByParentId.get(parentChatroomId) ?? [];
@@ -35,16 +39,24 @@ export function ListingEphemeralChildren({
       aria-label={EPHEMERAL_GROUP_LABEL}
       data-testid="listing-ephemeral-children"
       data-parent-chatroom-id={parentChatroomId}
+      data-surface={surface}
       // `lg:hidden` is the first-paint guard: the desktop gate unmounts this
       // subtree one effect later, and the class keeps the first frame stable.
-      className="mt-1 ml-4 border-l border-chatroom-border lg:hidden"
+      className={cn(
+        'lg:hidden',
+        surface === 'card'
+          ? 'border-t border-chatroom-border'
+          : 'border-b border-chatroom-border pl-2 last:border-b-0'
+      )}
     >
-      <EphemeralChildList
-        children={children}
-        density="panel"
-        onOpen={onOpen}
-        finalFocus={finalFocus}
-      />
+      <div className="flex flex-col divide-y divide-chatroom-border">
+        <EphemeralChildList
+          children={children}
+          density="listing"
+          onOpen={onOpen}
+          finalFocus={finalFocus}
+        />
+      </div>
     </div>
   );
 }
