@@ -57,7 +57,7 @@ export type EphemeralChild = Infer<typeof ephemeralChildValidator>;
 
 /** The one child view, derived from its stored facts. */
 // fallow-ignore-next-line complexity
-export function buildEphemeralChild(input: {
+function buildEphemeralChild(input: {
   chatroom: Doc<'chatroom_rooms'>;
   setup: Doc<'chatroom_ephemeralSetups'> | null;
   request: Doc<'chatroom_ephemeralStartRequests'> | null;
@@ -91,6 +91,15 @@ export function buildEphemeralChild(input: {
   };
 }
 
+/** Read the start request a setup names, if the setup names one. */
+async function readStartRequest(
+  ctx: QueryCtx,
+  setup: Doc<'chatroom_ephemeralSetups'> | null
+): Promise<Doc<'chatroom_ephemeralStartRequests'> | null> {
+  if (setup?.startRequestId === undefined) return null;
+  return await ctx.db.get('chatroom_ephemeralStartRequests', setup.startRequestId);
+}
+
 /** Read the facts one child view needs. Both child queries call this one function. */
 export async function readEphemeralChild(
   ctx: QueryCtx,
@@ -101,10 +110,7 @@ export async function readEphemeralChild(
   }
 ): Promise<EphemeralChild> {
   const setup = await getEphemeralSetup(ctx, input.child._id);
-  const request =
-    setup?.startRequestId === undefined
-      ? null
-      : await ctx.db.get('chatroom_ephemeralStartRequests', setup.startRequestId);
+  const request = await readStartRequest(ctx, setup);
   // One narrow point read per child: the materialized unread flag is the only
   // source that also reflects Mark as Unread.
   const unread = await ctx.db
