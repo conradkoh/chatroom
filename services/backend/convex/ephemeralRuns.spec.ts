@@ -14,6 +14,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import {
   EPHEMERAL_RUN_DISPATCH_GRACE_MS,
   EPHEMERAL_RUN_MESSAGE,
+  EPHEMERAL_RUN_PENDING_TTL_MS,
 } from '../src/domain/entities/ephemeral-run';
 import { EPHEMERAL_START_STEPS } from '../src/domain/entities/ephemeral-start';
 import { getTeamStructure } from '../src/domain/entities/team-presets';
@@ -525,6 +526,24 @@ describe('ephemeral run skip reasons', () => {
     expect(setup.runRequestedAt).toBeUndefined();
     expect(setup.runSkipReason).toBe('chatroom-not-active');
   });
+
+  test('an abandoned pending run expires with a stored reason and no message', async () => {
+    const session = await owner('run-expired-pending');
+    const parent = await seedEligibleParent(session, 'run-expired-pending');
+    const itemId = await seedItem(session, parent.parentId);
+    const child = await createChild(session, parent.parentId, 'run-expired-pending', itemId);
+    // A claimed host that never reports the copy leaves the child preparing.
+    await claim(session, parent.hostId);
+
+    at(EPHEMERAL_RUN_PENDING_TTL_MS + 1);
+    await t.mutation(internal.ephemeralStarts.sweep, {});
+    await finishScheduled();
+
+    expect(await messagesFor(child.chatroomId)).toHaveLength(0);
+    const setup = await setupFor(child.chatroomId);
+    expect(setup.runRequestedAt).toBeUndefined();
+    expect(setup.runSkipReason).toBe('expired');
+  });
 });
 
 describe('ephemeral run sweep rescue', () => {
@@ -653,6 +672,29 @@ describe('runBacklogItemInEphemeralChatroom', () => {
         backlogItemId: firstItem,
       })
     ).rejects.toBeTruthy();
+  });
+
+  test('a closed item is refused with INVALID_ITEM and sends nothing', async () => {
+    const session = await owner('run-closed-target');
+    const parent = await seedEligibleParent(session, 'run-closed-target');
+    const itemId = await seedItem(session, parent.parentId);
+    const childId = await readyChild(session, parent.parentId, parent.hostId, 'run-closed-target');
+    await finishScheduled();
+    await t.mutation(api.backlog.closeBacklogItem, {
+      sessionId: session.sessionId,
+      chatroomId: parent.parentId,
+      itemId,
+      reason: 'test',
+    });
+
+    await expect(
+      t.mutation(api.chatrooms.runBacklogItemInEphemeralChatroom, {
+        sessionId: session.sessionId,
+        chatroomId: childId,
+        backlogItemId: itemId,
+      })
+    ).rejects.toMatchObject({ data: { code: 'INVALID_ITEM' } });
+    expect(await messagesFor(childId)).toHaveLength(0);
   });
 
   test('a retry after a setup failure keeps the pending run and dispatches on the next ready', async () => {
