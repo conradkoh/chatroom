@@ -4,7 +4,7 @@ import { LayoutGrid, List, Search, Star, X } from 'lucide-react';
 import type { ReactNode, RefObject } from 'react';
 
 import { AppSectionTabs } from '../AppSectionTabs';
-import { ChatroomCard } from './ChatroomCard';
+import { ChatroomCardGrid } from './ChatroomCardGrid';
 import type { TabType, ViewMode } from './chatroomSelectorModel';
 import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
 
@@ -183,16 +183,7 @@ export function FavoritesSection({
         <Star size={12} className="text-yellow-500" fill="currentColor" />
         Favorites
       </h2>
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {favorites.map((chatroom) => (
-          <ChatroomCard
-            key={chatroom._id}
-            chatroom={chatroom}
-            onSelect={onSelect}
-            activeTab={activeTab}
-          />
-        ))}
-      </div>
+      <ChatroomCardGrid chatrooms={favorites} onSelect={onSelect} activeTab={activeTab} />
     </div>
   );
 }

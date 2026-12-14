@@ -1,6 +1,6 @@
 'use client';
 
-import { ChatroomCard } from './ChatroomCard';
+import { ChatroomCardGrid } from './ChatroomCardGrid';
 import type { TabType, ViewMode } from './chatroomSelectorModel';
 import { ChatroomTable } from './ChatroomTable';
 import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
@@ -32,30 +32,6 @@ function currentEmptyMessage(searchQuery: string): string {
 
 function completedEmptyMessage(searchQuery: string): string {
   return searchQuery ? 'No completed chatrooms match your search' : 'No completed chatrooms';
-}
-
-/** Responsive card grid used by both tabs. */
-function ChatroomCardGrid({
-  chatrooms,
-  onSelect,
-  activeTab,
-}: {
-  chatrooms: ChatroomWithStatus[];
-  onSelect: (chatroomId: string) => void;
-  activeTab: TabType;
-}) {
-  return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-      {chatrooms.map((chatroom) => (
-        <ChatroomCard
-          key={chatroom._id}
-          chatroom={chatroom}
-          onSelect={onSelect}
-          activeTab={activeTab}
-        />
-      ))}
-    </div>
-  );
 }
 
 /** Current tab: an Active section, then recency buckets. Falls back to the table view when selected. */
