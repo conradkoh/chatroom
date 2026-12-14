@@ -115,7 +115,8 @@ test.describe('Model presets', { tag: [TAG_DOWNSTREAM] }, () => {
 
     // Delete keeps every agent's current harness and model.
     const builderRow = page.getByTestId('agent-sidebar-row-builder');
-    const modelTextBeforeDelete = await builderRow.innerText();
+    // Use textContent so the snapshot matches toHaveText (no CSS uppercase or line breaks).
+    const modelTextBeforeDelete = (await builderRow.textContent()) ?? '';
 
     await presetTrigger(page).click();
     await page.getByTestId(`preset-delete-${PRESET_NAME}`).click();

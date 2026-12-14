@@ -318,7 +318,9 @@ test.describe('run in chatroom ephemeral setup', { tag: [TAG_DOWNSTREAM] }, () =
     await expect(page.getByTestId('timeline-user-message')).toContainText(
       'Raise a PR for the attached backlog item'
     );
-    await expect(page.getByLabel('View attached backlog item')).toHaveCount(1);
+    await expect(
+      page.getByTestId('timeline-user-message').getByLabel('View attached backlog item')
+    ).toHaveCount(1);
     await expect(composerTextarea(page)).toHaveValue('');
   });
 
@@ -351,21 +353,22 @@ test.describe('run in chatroom ephemeral setup', { tag: [TAG_DOWNSTREAM] }, () =
     await openBacklogItem(page, false);
     await openPicker(page);
 
-    await expect(page.getByRole('radio', { name: /Failed child/ })).toHaveCount(0);
-    await expect(page.getByRole('radio', { name: /Archived child/ })).toHaveCount(0);
-    await expect(page.getByTestId('run-target-ephemeral')).toHaveCount(2);
-    await expect(page.getByText('Ephemeral', { exact: true })).toHaveCount(2);
-    await expect(page.getByText('Ready', { exact: true })).toHaveCount(1);
-    await expect(page.getByText('Preparing', { exact: true })).toHaveCount(1);
-    await expect(page.getByTestId('run-picker-hidden')).toHaveText(
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('radio', { name: /Failed child/ })).toHaveCount(0);
+    await expect(dialog.getByRole('radio', { name: /Archived child/ })).toHaveCount(0);
+    await expect(dialog.getByTestId('run-target-ephemeral')).toHaveCount(2);
+    await expect(dialog.getByText('Ephemeral', { exact: true })).toHaveCount(2);
+    await expect(dialog.getByText('Ready', { exact: true })).toHaveCount(1);
+    await expect(dialog.getByText('Preparing', { exact: true })).toHaveCount(1);
+    await expect(dialog.getByTestId('run-picker-hidden')).toHaveText(
       'Failed and archived ephemeral chatrooms are not listed.'
     );
-    await expect(page.getByTestId('run-current-tag')).toHaveText('Current');
-    await expect(page.getByRole('radio', { name: /Child target parent/ })).toBeChecked();
+    await expect(dialog.getByTestId('run-current-tag')).toHaveText('Current');
+    await expect(dialog.getByRole('radio', { name: /Child target parent/ })).toBeChecked();
 
     // Select the ready child and confirm: the backend sends at once.
-    await page.locator('label', { hasText: 'Ready child' }).click();
-    await page.getByTestId('run-confirm').click();
+    await dialog.locator('label', { hasText: 'Ready child' }).click();
+    await dialog.getByTestId('run-confirm').click();
 
     await expect(page).toHaveURL(new RegExp(`id=${readyChildId}`));
     await dismissSetupChecklistIfShown(page);
@@ -373,6 +376,8 @@ test.describe('run in chatroom ephemeral setup', { tag: [TAG_DOWNSTREAM] }, () =
     await expect(page.getByTestId('timeline-user-message')).toContainText(
       'Raise a PR for the attached backlog item'
     );
-    await expect(page.getByLabel('View attached backlog item')).toHaveCount(1);
+    await expect(
+      page.getByTestId('timeline-user-message').getByLabel('View attached backlog item')
+    ).toHaveCount(1);
   });
 });
