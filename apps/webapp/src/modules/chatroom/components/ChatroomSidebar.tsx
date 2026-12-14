@@ -38,6 +38,7 @@ import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 interface ChatroomSidebarItemProps {
   chatroom: ChatroomWithStatus;
   isActive: boolean;
+  activeChatroomId?: string | undefined;
   onSelect: (chatroomId: string) => void;
 }
 
@@ -163,6 +164,7 @@ function ChatroomSidebarItemMenu({
 const ChatroomSidebarItem = memo(function ChatroomSidebarItem({
   chatroom,
   isActive,
+  activeChatroomId,
   onSelect,
 }: ChatroomSidebarItemProps) {
   const displayName = getChatroomDisplayName(chatroom);
@@ -223,6 +225,7 @@ const ChatroomSidebarItem = memo(function ChatroomSidebarItem({
 
       <EphemeralChildren
         parentChatroomId={chatroom._id as Id<'chatroom_rooms'>}
+        activeChatroomId={activeChatroomId}
         finalFocus={triggerRef}
       />
 
@@ -277,6 +280,7 @@ function ActiveChatroomSection({
           key={chatroom._id}
           chatroom={chatroom}
           isActive={chatroom._id === activeChatroomId}
+          activeChatroomId={activeChatroomId}
           onSelect={onSelect}
         />
       ))}

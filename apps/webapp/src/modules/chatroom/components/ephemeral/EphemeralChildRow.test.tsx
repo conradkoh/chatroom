@@ -146,7 +146,7 @@ describe('EphemeralChildRow', () => {
         data-testid="ephemeral-child-row"
       >
         <div
-          class="group/child pl-3 pr-3 py-1.5 flex items-center gap-2 border-b border-chatroom-border"
+          class="group/child pl-3 pr-3 py-1.5 flex items-center gap-2 border-b border-chatroom-border border-l-2 border-l-transparent"
         >
           <span
             aria-hidden="true"

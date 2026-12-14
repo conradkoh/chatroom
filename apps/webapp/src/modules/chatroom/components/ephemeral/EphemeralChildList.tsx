@@ -15,11 +15,14 @@ import { useChatroomStatusMap } from '../../hooks/useChatroomStatus';
 export function EphemeralChildList({
   children,
   density,
+  activeChatroomId,
   onOpen,
   finalFocus,
 }: {
   children: readonly EphemeralChild[];
   density: EphemeralChildRowDensity;
+  /** The open chatroom ID, used to highlight the matching nested row. */
+  activeChatroomId?: string | undefined;
   onOpen: (chatroomId: Id<'chatroom_rooms'>) => void;
   finalFocus?: RefObject<HTMLElement | null> | undefined;
 }) {
@@ -35,6 +38,7 @@ export function EphemeralChildList({
           child={child}
           status={statuses.get(child.chatroomId)}
           density={density}
+          activeChatroomId={activeChatroomId}
           onOpen={() => onOpen(child.chatroomId)}
           finalFocus={finalFocus}
         />

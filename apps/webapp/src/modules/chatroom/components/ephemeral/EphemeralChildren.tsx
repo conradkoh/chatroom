@@ -12,11 +12,13 @@ import { EPHEMERAL_GROUP_LABEL } from './ephemeralCopy';
 
 interface EphemeralChildrenProps {
   parentChatroomId: Id<'chatroom_rooms'>;
+  /** The open chatroom ID, used to highlight the matching child row. */
+  activeChatroomId?: string | undefined;
   /** The element that receives focus after a confirmed child archive. */
   finalFocus?: RefObject<HTMLElement | null> | undefined;
 }
 
-function ChildrenList({ parentChatroomId, finalFocus }: EphemeralChildrenProps) {
+function ChildrenList({ parentChatroomId, activeChatroomId, finalFocus }: EphemeralChildrenProps) {
   const router = useRouter();
   const children = useSessionQuery(api.chatrooms.listEphemeralChildren, { parentChatroomId });
 
@@ -33,6 +35,7 @@ function ChildrenList({ parentChatroomId, finalFocus }: EphemeralChildrenProps) 
       <EphemeralChildList
         children={children}
         density="nested"
+        activeChatroomId={activeChatroomId}
         onOpen={(chatroomId) => router.push(`/app/chatroom?id=${chatroomId}`)}
         finalFocus={finalFocus}
       />
@@ -41,10 +44,18 @@ function ChildrenList({ parentChatroomId, finalFocus }: EphemeralChildrenProps) 
 }
 
 /** A failed children read stays invisible in the sidebar; the subscription reconnects on its own. */
-export function EphemeralChildren({ parentChatroomId, finalFocus }: EphemeralChildrenProps) {
+export function EphemeralChildren({
+  parentChatroomId,
+  activeChatroomId,
+  finalFocus,
+}: EphemeralChildrenProps) {
   return (
     <ErrorBoundary fallback={null}>
-      <ChildrenList parentChatroomId={parentChatroomId} finalFocus={finalFocus} />
+      <ChildrenList
+        parentChatroomId={parentChatroomId}
+        activeChatroomId={activeChatroomId}
+        finalFocus={finalFocus}
+      />
     </ErrorBoundary>
   );
 }
