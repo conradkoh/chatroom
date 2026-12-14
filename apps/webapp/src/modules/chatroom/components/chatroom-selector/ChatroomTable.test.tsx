@@ -1,16 +1,35 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TabType } from './chatroomSelectorModel';
 import { ChatroomTable } from './ChatroomTable';
-import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
+import type {
+  ChatroomWithStatus,
+  ListedEphemeralChild,
+} from '../../context/ChatroomListingContext';
 
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
+
+const { state, childrenByParentId } = vi.hoisted(() => ({
+  state: { isDesktop: true },
+  childrenByParentId: new Map<string, ListedEphemeralChild[]>(),
+}));
+
+vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => state.isDesktop }));
+
+vi.mock('../../context/ChatroomListingContext', () => ({
+  useChatroomListing: () => ({ ephemeralChildrenByParentId: childrenByParentId }),
+}));
 
 vi.mock('convex-helpers/react/sessions', () => ({
   useSessionId: () => ['session-1'],
   useSessionMutation: () => vi.fn(),
+}));
+
+vi.mock('../../hooks/useChatroomStatus', () => ({
+  useChatroomStatus: () => ({ status: undefined }),
+  useChatroomStatusMap: () => ({ statuses: new Map(), isLoading: false }),
 }));
 
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
@@ -49,6 +68,20 @@ function makeStatus(chatroomId: string, state: 'active' | 'completed'): Chatroom
   };
 }
 
+function listedChild(chatroomId: string, parentChatroomId: string): ListedEphemeralChild {
+  return {
+    chatroomId: chatroomId as ListedEphemeralChild['chatroomId'],
+    parentChatroomId: parentChatroomId as ListedEphemeralChild['parentChatroomId'],
+    type: 'ephemeral',
+    name: `${chatroomId} copy`,
+    phase: 'ready',
+    archived: false,
+    hasUnread: false,
+    missingParent: false,
+    createdAt: 0,
+  };
+}
+
 function renderTable(
   chatroom: ChatroomWithStatus,
   activeTab: TabType = 'current'
@@ -73,6 +106,11 @@ async function openMenu() {
   await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'true'));
   return user;
 }
+
+beforeEach(() => {
+  state.isDesktop = true;
+  childrenByParentId.clear();
+});
 
 describe('ChatroomTable actions', () => {
   it('shows Archive Chat in the row menu for an active chatroom and no export item', async () => {
@@ -122,5 +160,40 @@ describe('ChatroomTable tap feedback', () => {
 
     expect(onSelect).toHaveBeenCalledWith('chr-1');
     expect(row).toHaveAttribute('aria-busy', 'true');
+  });
+});
+
+describe('ChatroomTable ephemeral children', () => {
+  it('renders the child group under its row inside the bordered container below 1024px', () => {
+    state.isDesktop = false;
+    childrenByParentId.set('chr-1', [listedChild('chr_child_a', 'chr-1')]);
+    const { onSelect } = renderTable(makeChatroom());
+
+    const group = screen.getByTestId('listing-ephemeral-children');
+    const row = screen.getByText('Alpha').closest('[role="button"]') as HTMLElement;
+    const container = row.parentElement as HTMLElement;
+
+    expect(group).toHaveAttribute('data-parent-chatroom-id', 'chr-1');
+    expect(row.nextElementSibling).toBe(group);
+    expect(container.className).toContain('border-2');
+    expect(screen.getAllByTestId('ephemeral-child-row')).toHaveLength(1);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('keeps the table header and column template unchanged with a child group', () => {
+    state.isDesktop = false;
+    childrenByParentId.set('chr-1', [listedChild('chr_child_a', 'chr-1')]);
+    renderTable(makeChatroom());
+
+    const header = screen.getByText('Name').parentElement as HTMLElement;
+    expect(header.className).toContain('grid-cols-[32px_1fr_auto_40px]');
+  });
+
+  it('renders no child group at 1024px and wider', () => {
+    state.isDesktop = true;
+    childrenByParentId.set('chr-1', [listedChild('chr_child_a', 'chr-1')]);
+    renderTable(makeChatroom());
+
+    expect(screen.queryByTestId('listing-ephemeral-children')).not.toBeInTheDocument();
   });
 });

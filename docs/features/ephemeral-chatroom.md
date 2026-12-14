@@ -39,6 +39,12 @@ machine id, the failure category and step when there is one, the delete reason
 when there is one, the credential warning code when there is one, `missingParent`,
 `archived`, `hasUnread`, and optional `cleanupState`.
 
+`chatrooms.listOwnedEphemeralChildren()` returns every ephemeral child the
+caller owns, newest first. Each row is the `listEphemeralChildren` child view
+plus `parentChatroomId`. One read serves the `/app` listing and the Cmd K
+switcher, so neither surface subscribes once per parent. The read also finds
+children of a deleted parent, so it can show `missingParent` and offer delete.
+
 The phase is derived at read time and never stored:
 
 | Fact                                         | Phase           |
@@ -53,6 +59,20 @@ The phase is derived at read time and never stored:
 
 Setup churn stays in `chatroom_ephemeralSetups`. Creating, archiving, or deleting
 a chatroom changes the room row.
+
+## Where children appear
+
+Below 1024px the `/app` listing nests each parent's children under its card, and
+under its row in the table view. The group uses the mobile sheet's panel rows, so
+the phases, actions and recovery are the same. At 1024px and wider the listing
+shows no group.
+
+The Cmd K `Chatrooms` dialog shows one child row under its parent at every width.
+Only a `ready` or `archived` child has a row. A child row opens the same
+`/app/chatroom?id=` route as its parent.
+
+A pending or failed owned-child read draws no group and no error text. The read
+retries on the next navigation.
 
 ## Child row status and controls
 

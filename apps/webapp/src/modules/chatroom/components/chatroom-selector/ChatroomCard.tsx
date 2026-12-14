@@ -3,12 +3,13 @@
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useSessionMutation } from 'convex-helpers/react/sessions';
-import React, { memo, useCallback, useState } from 'react';
+import React, { memo, useCallback, useRef, useState } from 'react';
 
 import { ChatroomActionsMenu } from './ChatroomActionsMenu';
 import { ChatroomFavoriteButton } from './ChatroomFavoriteButton';
 import { isChatroomShownInTab, type TabType } from './chatroomSelectorModel';
 import { ChatroomStatusIndicator } from './ChatroomStatusIndicator';
+import { ListingEphemeralChildren } from './ListingEphemeralChildren';
 import { useChatroomOpening } from './useChatroomOpening';
 import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
 import { useChatroomStatus } from '../../hooks/useChatroomStatus';
@@ -23,6 +24,8 @@ export interface ChatroomCardProps {
   chatroom: ChatroomWithStatus;
   onSelect: (chatroomId: string) => void;
   activeTab: TabType;
+  /** Below 1024px the `/app` listing nests this card's ephemeral children under it. */
+  showEphemeralChildren?: boolean;
 }
 
 /** Live activity and state for one chatroom. Both are undefined until the status arrives. */
@@ -37,11 +40,13 @@ export const ChatroomCard = memo(function ChatroomCard({
   chatroom,
   onSelect,
   activeTab,
+  showEphemeralChildren = false,
 }: ChatroomCardProps) {
   const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
   const { opening, handleSelect } = useChatroomOpening(onSelect, chatroom._id);
   const toggleFavorite = useSessionMutation(api.chatrooms.toggleFavorite);
   const { activityStatus, state } = useCardStatus(chatroom._id);
+  const selectRef = useRef<HTMLDivElement>(null);
 
   const handleToggleFavorite = useCallback(
     async (e: React.MouseEvent) => {
@@ -67,9 +72,10 @@ export const ChatroomCard = memo(function ChatroomCard({
   }
 
   return (
-    <>
+    <div className="min-w-0" data-testid="chatroom-card-cell" data-chatroom-id={chatroom._id}>
       <div className="relative">
         <div
+          ref={selectRef}
           role="button"
           tabIndex={0}
           aria-busy={opening}
@@ -109,12 +115,20 @@ export const ChatroomCard = memo(function ChatroomCard({
         </div>
       </div>
 
+      {showEphemeralChildren && (
+        <ListingEphemeralChildren
+          parentChatroomId={chatroom._id}
+          onOpen={onSelect}
+          finalFocus={selectRef}
+        />
+      )}
+
       <LifecycleConfirmDialog
         open={archiveDialogOpen}
         onOpenChange={setArchiveDialogOpen}
         chatroomId={chatroom._id as Id<'chatroom_rooms'>}
         action="archive"
       />
-    </>
+    </div>
   );
 });

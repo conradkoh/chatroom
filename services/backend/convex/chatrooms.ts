@@ -31,8 +31,9 @@ import {
   isMissingParent,
 } from '../src/domain/usecase/chatroom/delete-ephemeral-chatroom';
 import {
-  buildEphemeralChild,
   ephemeralChildValidator,
+  listedEphemeralChildValidator,
+  readEphemeralChild,
 } from '../src/domain/usecase/chatroom/ephemeral-child';
 import {
   acknowledgeEphemeralDelete,
@@ -51,6 +52,7 @@ import {
   listOwnedChatrooms,
   sortByLastActivity,
 } from '../src/domain/usecase/chatroom/list-owned-chatrooms';
+import { listOwnedEphemeralChildren as listOwnedEphemeralChildrenUseCase } from '../src/domain/usecase/chatroom/list-owned-ephemeral-children';
 import { planObservationWrite } from '../src/domain/usecase/chatroom/plan-observation-write';
 import { upsertReadCursor } from '../src/domain/usecase/chatroom/read-cursor';
 import { registerEphemeralWorkspace } from '../src/domain/usecase/chatroom/register-ephemeral-workspace';
@@ -362,29 +364,23 @@ export const listEphemeralChildren = query({
     const missingParent = await isMissingParent(ctx, args.parentChatroomId);
 
     return await Promise.all(
-      owned.map(async (child) => {
-        const setup = await getEphemeralSetup(ctx, child._id);
-        const request =
-          setup?.startRequestId === undefined
-            ? null
-            : await ctx.db.get('chatroom_ephemeralStartRequests', setup.startRequestId);
-        // One narrow point read per child: the materialized unread flag is the
-        // only source that also reflects Mark as Unread.
-        const unread = await ctx.db
-          .query('chatroom_unreadStatus')
-          .withIndex('by_userId_chatroomId', (q) =>
-            q.eq('userId', auth.userId).eq('chatroomId', child._id)
-          )
-          .first();
-        return buildEphemeralChild({
-          chatroom: child,
-          setup,
-          request,
-          missingParent,
-          hasUnread: unread?.hasUnread ?? false,
-        });
-      })
+      owned.map((child) => readEphemeralChild(ctx, { userId: auth.userId, child, missingParent }))
     );
+  },
+});
+
+/**
+ * Every ephemeral child the caller owns, newest first, each with its parent id.
+ * One read serves the /app listing and the Cmd K switcher. `listByUser` stays
+ * main-only.
+ */
+export const listOwnedEphemeralChildren = query({
+  args: { ...SessionIdArg },
+  returns: v.array(listedEphemeralChildValidator),
+  handler: async (ctx, args) => {
+    const auth = await getSession(ctx, args.sessionId);
+    if (!auth) return [];
+    return await listOwnedEphemeralChildrenUseCase(ctx, auth.userId);
   },
 });
 
