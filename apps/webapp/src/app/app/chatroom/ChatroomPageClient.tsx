@@ -53,6 +53,10 @@ function ChatroomRouteGate({ rawId, onBack }: { rawId: string; onBack: () => voi
   }
 
   if (resolved?.status === 'not-found') {
+    // Drop the retained id so a later pending id starts from the spinner.
+    if (lastAcceptedChatroomId !== null) {
+      setLastAcceptedChatroomId(null);
+    }
     return <ChatroomNotFound onGoToChatrooms={onBack} />;
   }
 
