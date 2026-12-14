@@ -160,6 +160,20 @@ change the child. The user can switch the child's team directly.
 The team picker marks only the team assigned to the room. An unassigned room
 shows `Select team` and marks no option, so one click selects a team.
 
+## Standing instruction inheritance
+
+A new child copies its parent's active standing instructions in the same create
+transaction. Active means `standingInstructionsEnabled` is `true` and the
+trimmed content is not empty. The child stores the trimmed content, sets
+`standingInstructionsEnabled` to `true`, and copies the parent's title when the
+trimmed title is not empty. A disabled, blank, or absent parent instruction
+copies nothing.
+
+The copy is a one-time snapshot, like team inheritance. A later parent change
+does not change the child. A retry keeps the child's current values. Existing
+children are not backfilled: the parent's create-time state cannot be
+reconstructed, and a child may already have its own instruction.
+
 ## The workspace copy
 
 The target host copies the parent's primary workspace directory. The source is
