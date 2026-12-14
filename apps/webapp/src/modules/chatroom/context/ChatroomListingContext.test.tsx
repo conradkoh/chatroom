@@ -8,12 +8,13 @@ import {
   type ListedEphemeralChild,
 } from './ChatroomListingContext';
 
-const { mockQueryState } = vi.hoisted(() => ({
+const { mockQueryState, pathnameState } = vi.hoisted(() => ({
   mockQueryState: { throwOwnedChildren: false },
+  pathnameState: { current: '/app' },
 }));
 
 vi.mock('next/navigation', () => ({
-  usePathname: () => '/app',
+  usePathname: () => pathnameState.current,
 }));
 
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
@@ -108,6 +109,7 @@ function baseChatrooms() {
 describe('ChatroomListingProvider', () => {
   beforeEach(() => {
     mockQueryState.throwOwnedChildren = false;
+    pathnameState.current = '/app';
     sessionQueryMocks['chatrooms:listByUser'] = baseChatrooms();
     sessionQueryMocks['chatrooms:listFavoriteIds'] = [CHATROOM_ID];
     sessionQueryMocks['chatrooms:listUnreadStatus'] = [
@@ -183,6 +185,53 @@ describe('ChatroomListingProvider', () => {
       expect(screen.getByTestId('grouped-children').textContent).toBe('');
       expect(container.textContent).not.toContain('owned children read failed');
       expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it('reports an empty owned-child read as loaded, not loading', () => {
+    render(
+      <ChatroomListingProvider>
+        <ListingProbe />
+      </ChatroomListingProvider>
+    );
+
+    expect(screen.getByTestId('children-loading').textContent).toBe('ready');
+    expect(screen.getByTestId('children-state').textContent).toBe('defined');
+    expect(screen.getByTestId('flat-children').textContent).toBe('');
+    expect(screen.getByTestId('grouped-children').textContent).toBe('');
+  });
+
+  it('retries the owned-child read after navigation', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockQueryState.throwOwnedChildren = true;
+
+    try {
+      const { rerender } = render(
+        <ChatroomListingProvider>
+          <ListingProbe />
+        </ChatroomListingProvider>
+      );
+      expect(screen.getByTestId('children-state').textContent).toBe('undefined');
+
+      mockQueryState.throwOwnedChildren = false;
+      sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+        listedChild('child-after-nav', CHATROOM_ID),
+      ];
+      pathnameState.current = '/app/chatrooms';
+      rerender(
+        <ChatroomListingProvider>
+          <ListingProbe />
+        </ChatroomListingProvider>
+      );
+
+      expect(screen.getByTestId('room').textContent).toBe(`${CHATROOM_ID}:Test Chat:favorite`);
+      expect(screen.getByTestId('children-state').textContent).toBe('defined');
+      expect(screen.getByTestId('children-loading').textContent).toBe('ready');
+      expect(screen.getByTestId('grouped-children').textContent).toBe(
+        `${CHATROOM_ID}:child-after-nav`
+      );
     } finally {
       consoleError.mockRestore();
     }
