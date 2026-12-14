@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation';
 import React, { memo, useCallback, useMemo, useRef, useState } from 'react';
 
 import { createChatroomSelectKeyDown } from './chatroom-select-keydown';
+import { CHATROOM_MENU } from './chatroomMenuCopy';
 import { ChatroomSidebarAgentActions } from './ChatroomSidebarAgentActions';
 import { ChatroomSidebarSkeleton } from './ChatroomSidebarSkeleton';
 import { EphemeralChildren } from './ephemeral/EphemeralChildren';
@@ -16,6 +17,7 @@ import type { ChatroomWithStatus } from '../context/ChatroomListingContext';
 import { InterruptedImportNotice } from '../features/transfer/components/InterruptedImportNotice';
 import { useChatroomListingStatuses } from '../hooks/useChatroomListingStatuses';
 import { useChatroomStatus } from '../hooks/useChatroomStatus';
+import { useReportFeedback } from '../hooks/useReportFeedback';
 import {
   getChatroomActivityIndicatorClasses,
   getChatroomActivityIndicatorLoadingClasses,
@@ -32,7 +34,6 @@ import {
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
-import { useFeedback } from '@/hooks/useFeedback';
 
 interface ChatroomSidebarItemProps {
   chatroom: ChatroomWithStatus;
@@ -139,12 +140,12 @@ function ChatroomSidebarItemMenu({
           {hasUnread ? (
             <>
               <MailOpen size={14} />
-              Mark as Read
+              {CHATROOM_MENU.markAsRead}
             </>
           ) : (
             <>
               <Mail size={14} />
-              Mark as Unread
+              {CHATROOM_MENU.markAsUnread}
             </>
           )}
         </ContextMenuItem>
@@ -152,7 +153,7 @@ function ChatroomSidebarItemMenu({
       {!isCompleted && (
         <ContextMenuItem onSelect={onArchive} className="rounded-none">
           <Archive size={14} />
-          Archive Chat
+          {CHATROOM_MENU.archive}
         </ContextMenuItem>
       )}
     </ContextMenuContent>
@@ -170,14 +171,7 @@ const ChatroomSidebarItem = memo(function ChatroomSidebarItem({
   const markAsRead = useSessionMutation(api.chatrooms.markAsRead);
   const markAsUnread = useSessionMutation(api.chatrooms.markAsUnread);
   const { status: chatroomStatus } = useChatroomStatus(chatroom._id);
-  const { feedback, show, clear } = useFeedback();
-  const report = useCallback<ReportFeedback>(
-    (draft) => {
-      if (draft === null) clear();
-      else show(draft.tone, draft.message, { title: draft.title, items: draft.items });
-    },
-    [clear, show]
-  );
+  const { feedback, report, clear } = useReportFeedback();
 
   const handleArchive = useCallback(() => {
     setArchiveDialogOpen(true);

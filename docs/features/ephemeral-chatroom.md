@@ -2,7 +2,7 @@
 
 An ephemeral chatroom is a disposable child of a main chatroom. It has its own
 ephemeral machine and a copy of the parent workspace, and it uses the parent's
-backlog. The user deletes it when the work is done.
+backlog. Archive retires its machine and keeps the chatroom history.
 
 This page records the backend contract, the host behaviour, and the webapp
 surfaces. The "New Ephemeral Chatroom" palette row creates the child. At 1024px
@@ -36,8 +36,8 @@ the two kinds apart without a second query.
 `chatrooms.listEphemeralChildren({ parentChatroomId })` returns one parent's
 children newest first. Each child carries its name, the derived phase, the
 machine id, the failure category and step when there is one, the delete reason
-when there is one, the credential warning code when there is one, and
-`missingParent`.
+when there is one, the credential warning code when there is one, `missingParent`,
+`archived`, `hasUnread`, and optional `cleanupState`.
 
 The phase is derived at read time and never stored:
 
@@ -51,8 +51,61 @@ The phase is derived at read time and never stored:
 | `deleteState` is `requested` or `claimed`    | `deleting`      |
 | `deleteState` is `failed`                    | `delete-failed` |
 
-Setup churn lives in `chatroom_ephemeralSetups`, so the app-wide listing is
-invalidated only when a chatroom row is created or deleted.
+Setup churn stays in `chatroom_ephemeralSetups`. Creating, archiving, or deleting
+a chatroom changes the room row.
+
+## Child row status and controls
+
+Both the sidebar and mobile sheet use one child list and one row model.
+Active children keep query order. Archived children follow in query order.
+
+A ready child uses the normal chatroom activity dot:
+
+| Activity      | Dot   |
+| ------------- | ----- |
+| Working       | Blue  |
+| Waiting       | Green |
+| Transitioning | Amber |
+| Stuck         | Red   |
+| Idle          | Muted |
+
+An unresolved or failed status read shows the muted loading dot without agent controls.
+A ready child shows no Ready word.
+Preparing, Starting, and Deleting use an amber pulsing dot.
+Failed and Delete failed use a red dot.
+Archived takes priority over every phase and uses a muted dot without a pulse.
+
+A ready child has the normal Stop, Start, and Restart controls.
+Stop appears when the room can stop. Start appears when its agents are stopped or absent.
+Restart appears when its agents run. Start keeps the normal favourites check.
+Action failures appear below the acting row. No other phase has agent controls.
+Failed keeps Retry setup. Delete failed keeps Retry delete for an earlier delete request.
+No child row has a trash control.
+Starting and ready rows show one muted host credential warning when the host reports one.
+A failure or delete failure keeps its own reason and hides the credential warning.
+
+Right-click a child to open its menu in the sidebar.
+Focus its name and press Shift+F10 or the context-menu key for the same menu.
+Enter and Space open a ready or archived room.
+On a non-navigable row with a menu, Enter and Space open that menu.
+The mobile sheet has a visible Chatroom actions control with 44-pixel targets.
+
+Preparing, Starting, Ready, and Failed offer Mark as Read or Mark as Unread, plus Archive Chat.
+Deleting and Delete failed have no menu.
+An archived child has no normal menu items or agent controls.
+A failed archive cleanup offers only Retry machine cleanup.
+
+Archive asks for confirmation before it stops agents and command runs.
+The dialog states that in-flight work, the machine, and the copied workspace are removed.
+The user approved removing the copied workspace, including uncommitted files.
+Cancel leaves the room active.
+A failed archive leaves the dialog open with an inline error and permits another attempt.
+
+An archived child stays under its parent and remains openable in both surfaces.
+It keeps its messages and history. It does not enter the main chatroom Completed section.
+Pending cleanup shows “Removing the ephemeral machine…”.
+Failed cleanup shows a mapped host failure and offers Retry machine cleanup.
+Successful cleanup clears the note and recovery item.
 
 ## Eligibility
 
@@ -85,35 +138,8 @@ rejected before any write.
 
 `chatrooms.retryEphemeralChatroom({ chatroomId })` starts one new request for
 the same child. A child that is not `failed` returns its current request id and
-creates nothing. A retry clears the copy facts and the credential warning, so
-the phase returns to `preparing` and no stale warning describes the new attempt.
-
-## Credential warning
-
-The host reports one non-blocking setup warning as a code. It never sends text.
-The backend stores the code on the setup row and the row copy lives in the
-webapp.
-
-| Code                 | Meaning                                              |
-| -------------------- | ---------------------------------------------------- |
-| `git-missing`        | the host has no `git`, so the copy has no repository |
-| `gh-missing`         | the host has no GitHub CLI                           |
-| `gh-unauthenticated` | the host GitHub CLI is not signed in                 |
-| `gh-check-failed`    | the host could not read or use its GitHub sign-in    |
-
-`chatrooms.writeEphemeralCredentialWarning({ chatroomId, warning })` is
-host-only. A setup that is already gone makes the call a no-op. An absent code
-clears the field. `deliver-credentials` still reports `succeeded`: the step gates
-the machine start, and a machine without a token is still usable.
-
-The priority is fixed, because one field holds one code: a skipped repository
-reports `git-missing`, otherwise a failed token read reports its code, otherwise
-a credential-helper write that did not apply reports `gh-check-failed`, otherwise
-there is no warning.
-
-The nested row shows one muted line for a `starting` or `ready` child. A failed
-or delete-failed child shows its own failure line and never the warning, so a row
-never carries two lines.
+creates nothing. A retry clears the copy facts, so the phase returns to
+`preparing`.
 
 ## Team inheritance
 
@@ -140,52 +166,14 @@ The target host copies the parent's primary workspace directory. The source is
 the parent directory; the destination is
 `~/.chatroom/fleets/<urlHash>/workspaces/<chatroomId>`.
 
-When `git` is available and the source is a work tree, the copy lists the
-working tree with `git ls-files --cached --others --exclude-standard`. It copies
-tracked, modified and untracked files, so ignored files, `node_modules` and
-build output never travel on that path. When git is unavailable or the source is
-not a work tree, a recursive copy copies every file except `.git` and
-`node_modules`; an ignored file therefore travels on that path.
-
-After the working tree, the copy copies the source `.git` directory once. The
-child therefore has a repository with the parent's remotes, refs, index and
-object database, and `git status`, `git remote -v` and `git push` work in the
-child. Three guards keep the child away from the parent repository:
-
-- A `.git` file or symlink names a git directory outside the work tree. The copy
-  is skipped. A linked-worktree or submodule parent produces a child with no
-  repository. The host writes one diagnostic line for the skipped repository,
-  because no warning code names this case.
-- A `core.worktree` value moves the work tree outside `.git`. The copy is
-  skipped.
-- A host without `git` cannot answer the probe. The copy is skipped and the host
-  reports `git-missing`.
-
-The `.git` copy leaves out stale process state and pointers to another object
-store: `index.lock`, `gc.pid`, `shallow.lock`, `objects/info/alternates` and
-`worktrees`.
-
-The copy also holds no symbolic link. A link inside the parent `.git` is
-replaced by its content, so a link to a shared object store or hooks directory
-cannot resolve outside the copy. A broken link is left out, and the host writes
-one diagnostic. An absolute or home-relative `core.hooksPath` value is dropped,
-so a hook cannot run outside the copy.
-
-The `.git` copy is not transactional. A commit that runs in the parent during
-the copy can produce an inconsistent child repository. A retry replaces the
-whole target.
-
-When the copy carries a repository and the host token read succeeds, the copy
-names the host GitHub CLI as its HTTPS credential helper:
-
-```
-credential.helper = !gh auth git-credential
-```
-
-Git asks the host `gh` for a credential, so no token value enters an agent
-process, an agent log or the backend. A missing or unsigned-in host `gh` leaves
-the helper unset and writes one setup warning. The whole object database is
-copied once per child, so a large history pays that cost on the first create.
+When `git` is available and the source is a work tree, the copy resolves the
+repository root and lists tracked, modified and untracked files with
+`git ls-files --cached --others --exclude-standard`. A nested workspace keeps
+its repository-relative path inside the copied repository. The copy includes
+the repository metadata and history. It materializes objects borrowed through
+`objects/info/alternates` before it removes that host path. When git is
+unavailable or the source is not a work tree, a recursive copy skips `.git` and
+`node_modules`.
 
 The destination is always replaced, never appended. A missing source fails with
 `workspace-missing`; a failed copy fails with `workspace-copy-failed`. Neither
@@ -194,10 +182,12 @@ folder and creates no container.
 
 The host reports the finished copy with
 `chatrooms.writeEphemeralWorkspaceCopied`. The report carries the absolute host
-path of the copy. The backend registers that path as the child's primary
-workspace on the source machine, so the chatroom is usable without a manual
-setup step. A retried report keeps one workspace and one selection. The phase
-moves from `preparing` to `starting` only after that write.
+path of the selected directory inside the copy. For a nested Git workspace,
+this is `<copy-root>/<selected-relative-path>`. The backend registers that path
+as the child's primary workspace on the source machine, so the chatroom is
+usable without a manual setup step. A retried report keeps one workspace and
+one selection. The phase moves from `preparing` to `starting` only after that
+write.
 
 A report that cannot register the workspace still records the copy. This happens
 when the source machine row is gone or the path is unusable. The mutation writes
@@ -211,16 +201,11 @@ read-write at `/workspace`. The probe credential, the machine credential and the
 host GitHub token remain read-only file mounts.
 
 In this slice the container runs a reduced daemon. It starts no agent, workspace,
-file or git stack. The child's agents run on the source machine, in the host copy
-at `~/.chatroom/fleets/<urlHash>/workspaces/<chatroomId>`. The copy report registers that
-machine and path as the child's primary workspace. A later slice decides whether
+file or git stack. The source daemon runs agents in the copied selected directory.
+For nested Git workspaces, this directory is
+`<copy-root>/<selected-relative-path>`. The container mounts `<copy-root>` at
+`/workspace`, and cleanup removes `<copy-root>`. A later slice decides whether
 the agents run inside the container.
-
-The copied repository and the credential helper therefore serve the host plane,
-which is where `git` runs. The image installs `git` and `gh`, so the same folder
-is usable from inside the container and a later plane move starts from a working
-image. The host credential path is the supported one: a host `gh auth login`
-reaches HTTPS remotes. SSH keys stay on the host and are not forwarded.
 
 The copy work and the machine use one folder per chatroom. Nothing mounts the
 parent directory, so work in the child cannot change the parent's files.
@@ -282,6 +267,41 @@ the dialog's own restore.
 
 The host CLI `chatroom ephemeral machine delete` remains the offline escape
 hatch.
+
+## Archive
+
+Archiving a child retires its machine and keeps the chatroom as history. The
+room is archived at once, so an offline host never blocks the owner.
+
+1. `chatrooms.archive({ chatroomId })` keeps the main-chatroom behavior and
+   branches for an ephemeral child.
+2. The archive use case stops the child's agents and command runs while the
+   machine and workspace rows still exist.
+3. It cancels a live start request. A late step, completion or copy report then
+   changes nothing, and a recorded machine credential is revoked.
+4. It sets `chatroom_rooms.status` to `completed` in the same transaction.
+5. A child whose setup no host ever claimed finishes locally: the machine (when
+   recorded) and the setup facts are removed.
+6. Otherwise the setup row records `cleanupKind: 'archive'` and
+   `deleteState: 'requested'`. The existing fleet claim and sweep then run the
+   host cleanup.
+
+The host removes the container and the copied workspace, in that order. The
+acknowledgement removes the ephemeral machine and the setup, primary selection
+and workspace rows, and keeps the chatroom row with its messages and its read
+state.
+
+Archive takes effect even when the host is offline. While the cleanup waits, the
+child view reports `cleanupState: 'pending'`. A cleanup that no host claims
+within five minutes fails with `host-offline`; three lost claims fail it with
+`host-lost`. A failed cleanup keeps the room archived and reports
+`cleanupState: 'failed'` with the reason. The owner then retries it with
+`chatrooms.retryEphemeralArchiveCleanup({ chatroomId })`, which requeues the
+same cleanup kind.
+
+A repeated archive returns success and repeats no destructive work. A delete on
+an archived child is refused. Archive never cascades: archiving a parent leaves
+every child active.
 
 ## Parent delete
 

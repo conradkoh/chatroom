@@ -68,15 +68,20 @@ export const EPHEMERAL_STEP_LABELS: Record<EphemeralStartStepId, string> = {
   'register-daemon': 'Register the daemon',
 };
 
-/** The one word each nested row shows. */
+/**
+ * The word each non-ready row shows. A ready row shows no word, like a normal room.
+ * The map is deliberately not a `Record<EphemeralSetupPhase, string>`: `phaseWord`
+ * narrows `ready` away before it indexes, so a ready label cannot come back.
+ */
 export const EPHEMERAL_STATE_LABELS = {
   preparing: 'Preparing',
   starting: 'Starting',
-  ready: 'Ready',
   failed: 'Failed',
   deleting: 'Deleting',
   'delete-failed': 'Delete failed',
 } as const;
+
+export const EPHEMERAL_ARCHIVED_LABEL = 'Archived';
 
 /** Host failure codes only. The row never renders raw host text. */
 const DELETE_FAILED_LABELS = {
@@ -92,17 +97,49 @@ export function lookupDeleteFailure(reason: string | undefined): string {
   return DELETE_FAILED_LABELS.fallback;
 }
 
+/** One muted line under an archived child while its machine cleanup runs or fails. */
+export const EPHEMERAL_CLEANUP_COPY = {
+  pending: 'Removing the ephemeral machine…',
+  failedOffline: 'The machine was not removed. The host is offline.',
+  failedLost: 'The machine was not removed. The host stopped responding.',
+  failedFallback: 'The machine was not removed.',
+} as const;
+
+/** One host code, never display text. */
+export function lookupCleanupFailure(reason: string | undefined): string {
+  if (reason === 'host-offline') return EPHEMERAL_CLEANUP_COPY.failedOffline;
+  if (reason === 'host-lost') return EPHEMERAL_CLEANUP_COPY.failedLost;
+  return EPHEMERAL_CLEANUP_COPY.failedFallback;
+}
+
+/** The one child menu item that is not a normal room item. */
+export const EPHEMERAL_CLEANUP_RETRY_LABEL = 'Retry machine cleanup';
+
+/** Inline reports, shown under the child row. */
+export const EPHEMERAL_CHILD_FEEDBACK = {
+  readStatusFailed: 'Could not update the read status. Try again.',
+  cleanupRetryFailed: 'Could not retry the machine cleanup. Try again.',
+} as const;
+
+/** Recovery actions only. The row no longer offers delete. */
 export const CHILD_ACTIONS = {
   retrySetup: 'Retry setup',
   retryDelete: 'Retry delete',
-  delete: 'Delete ephemeral chatroom',
 } as const;
 
-export const DELETE_CONFIRM = {
-  title: 'Delete ephemeral chatroom?',
-  body: 'Its machine and copied workspace are removed from the host. This cannot be undone.',
-  cancel: 'Cancel',
-  confirm: 'Delete chatroom',
+/** The child archive confirmation. Four facts, no impacts query and no Completed-tab move. */
+export const EPHEMERAL_ARCHIVE_CONFIRM = {
+  title: 'Archive this ephemeral chatroom?',
+  facts: [
+    'Running agents and command runs stop. In-flight work is lost.',
+    'Its ephemeral machine and copied workspace are removed.',
+    'The chatroom stays in the list as archived, with its history.',
+    'It is not moved to the Completed tab.',
+  ],
+  cancelled: 'Cancel',
+  confirm: 'Archive',
+  busy: 'Archiving...',
+  failed: 'Could not archive this chatroom. Try again.',
 } as const;
 
 export const CREATE_FAILED_COPY = 'Could not create the ephemeral chatroom. Try again.';

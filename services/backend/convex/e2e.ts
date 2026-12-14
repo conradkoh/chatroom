@@ -7,7 +7,11 @@ import { mutation } from './_generated/server';
 import type { MutationCtx } from './_generated/server';
 import { requireChatroomAccess } from './auth/chatroomAccess';
 import { requireSession } from './auth/session';
-import { isMainChatroom } from '../src/domain/entities/chatroom';
+import {
+  ephemeralCleanupStateValidator,
+  isMainChatroom,
+  type EphemeralCleanupState,
+} from '../src/domain/entities/chatroom';
 import {
   EPHEMERAL_START_RUN_DEADLINE_MS,
   initialSteps,
@@ -28,6 +32,7 @@ import { deleteMachineProjectionRows } from '../src/domain/usecase/machine/machi
 import {
   inheritedTeamRoomFields,
   resolveInheritedTeamAssignment,
+  resolveActiveTeam,
   upsertActiveTeamStructure,
 } from '../src/domain/usecase/team/active-team-structure';
 
@@ -388,6 +393,12 @@ export interface SeedEphemeralChatroomArgs {
   children?: SeedEphemeralChildSpec[] | undefined;
 }
 
+const seededAgentStatusValidator = v.union(
+  v.literal('working'),
+  v.literal('waiting'),
+  v.literal('offline')
+);
+
 interface SeedEphemeralChildSpec {
   phase: 'preparing' | 'starting' | 'ready' | 'failed' | 'deleting' | 'delete-failed';
   name?: string | undefined;
@@ -395,6 +406,10 @@ interface SeedEphemeralChildSpec {
   failedStep?: EphemeralStartStepId | undefined;
   deleteError?: string | undefined;
   credentialWarning?: EphemeralCredentialWarning | undefined;
+  archived?: boolean | undefined;
+  hasUnread?: boolean | undefined;
+  cleanupState?: EphemeralCleanupState | undefined;
+  agentStatus?: 'working' | 'waiting' | 'offline' | undefined;
 }
 
 /** Every machine id this seed invents starts with this prefix. */
@@ -591,7 +606,7 @@ async function seedOneEphemeralChild(
   });
   const inherited = await resolveInheritedTeamAssignment(ctx, input.parentChatroomId);
   const chatroomId = await ctx.db.insert('chatroom_rooms', {
-    status: 'active',
+    status: spec.archived ? 'completed' : 'active',
     ownerId: input.userId,
     type: 'ephemeral',
     parentChatroomId: input.parentChatroomId,
@@ -665,7 +680,8 @@ async function seedOneEphemeralChild(
     ...(startRequestId === undefined ? {} : { startRequestId }),
     ...(copyCompleted ? { copyCompletedAt: now } : {}),
     ...(spec.credentialWarning === undefined ? {} : { credentialWarning: spec.credentialWarning }),
-    ...(spec.phase === 'deleting'
+    ...(spec.archived ? { cleanupKind: 'archive' as const } : {}),
+    ...(spec.phase === 'deleting' || spec.cleanupState === 'pending'
       ? {
           deleteState: 'requested' as const,
           deleteRequestedAt: now,
@@ -673,7 +689,7 @@ async function seedOneEphemeralChild(
           deleteAttemptCount: 1,
         }
       : {}),
-    ...(spec.phase === 'delete-failed'
+    ...(spec.phase === 'delete-failed' || spec.cleanupState === 'failed'
       ? {
           deleteState: 'failed' as const,
           deleteRequestedAt: now - 1_000,
@@ -682,7 +698,51 @@ async function seedOneEphemeralChild(
         }
       : {}),
   });
+  await seedChildPresentation(ctx, { userId: input.userId, chatroomId, machineId, now, spec });
   return chatroomId;
+}
+
+/** Seed the facts read by the child status dot, controls and menu. */
+async function seedChildPresentation(
+  ctx: MutationCtx,
+  input: {
+    userId: Id<'users'>;
+    chatroomId: Id<'chatroom_rooms'>;
+    machineId: string;
+    now: number;
+    spec: SeedEphemeralChildSpec;
+  }
+): Promise<void> {
+  if (input.spec.hasUnread) {
+    await ctx.db.insert('chatroom_unreadStatus', {
+      chatroomId: input.chatroomId,
+      userId: input.userId,
+      hasUnread: true,
+      hasUnreadHandoff: false,
+    });
+  }
+  if (input.spec.agentStatus !== undefined) {
+    const role = await getSeededChildRole(ctx, input.chatroomId);
+    await ctx.db.insert('chatroom_agentRoleStatusReadModel', {
+      chatroomId: input.chatroomId,
+      machineId: input.machineId,
+      role,
+      roleKind: 'persistent',
+      status: input.spec.agentStatus,
+      lastSeenAt: input.now,
+      projectedAt: input.now,
+    });
+  }
+}
+
+async function getSeededChildRole(
+  ctx: MutationCtx,
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<string> {
+  const team = await resolveActiveTeam(ctx, chatroomId);
+  const role = team?.structure.roles[0]?.role;
+  if (role === undefined) throw new Error('Seeded child has no team role');
+  return role;
 }
 
 /** Replace one parent's seeded children, inserting in argument order. */
@@ -732,6 +792,10 @@ export const seedEphemeralChatroomSurfaces = mutation({
           failedStep: v.optional(ephemeralStartStepIdValidator),
           deleteError: v.optional(v.string()),
           credentialWarning: v.optional(ephemeralCredentialWarningValidator),
+          archived: v.optional(v.boolean()),
+          hasUnread: v.optional(v.boolean()),
+          cleanupState: v.optional(ephemeralCleanupStateValidator),
+          agentStatus: v.optional(seededAgentStatusValidator),
         })
       )
     ),

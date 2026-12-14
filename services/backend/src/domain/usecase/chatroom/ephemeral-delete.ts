@@ -6,15 +6,18 @@
  * table and no backend-to-host push is added.
  *
  * Order is the invariant: the host removes the container and the temp folder
- * first; only the acknowledgement deletes the chatroom, setup and workspace
- * rows.
+ * first. An acknowledgement removes setup and workspace facts. Archive cleanup
+ * keeps the completed room, its messages and its read state.
  */
 
 import { ConvexError } from 'convex/values';
 
-import { deleteEphemeralChatroomRows } from './delete-ephemeral-chatroom';
+import {
+  deleteEphemeralChatroomFacts,
+  deleteEphemeralChatroomRows,
+} from './delete-ephemeral-chatroom';
 import { BACKEND_ERROR_CODES } from '../../../../config/errorCodes';
-import type { Id } from '../../../../convex/_generated/dataModel';
+import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { EPHEMERAL_DELETE_LEASE_MS } from '../../entities/chatroom';
 import { deleteEphemeralMachine } from '../machine/delete-ephemeral-machine';
@@ -64,9 +67,8 @@ export async function claimNextEphemeralDelete(
   const attemptCount = (row.deleteAttemptCount ?? 0) + 1;
   await ctx.db.patch('chatroom_ephemeralSetups', row._id, {
     deleteState: 'claimed',
-    // Record the claim holder so the acknowledgement can prove the same host
-    // finished the work. A user retry clears this field, so the first host to
-    // claim the retried delete becomes the holder.
+    // Record the cleanup host so acknowledgements can verify its identity.
+    // Explicit retries preserve this host binding.
     deleteHostId: input.hostId,
     deleteAttemptCount: attemptCount,
     deleteLeaseExpiresAt: input.now + EPHEMERAL_DELETE_LEASE_MS,
@@ -95,8 +97,46 @@ function assertClaimHolder(
 }
 
 /**
- * Acknowledge one delete. This is the only place the chatroom, setup and
+ * Keep the archived room and remove only its setup, primary and workspace
+ * facts. The room row, its messages and its read state stay.
+ */
+async function finishArchiveCleanup(
+  ctx: MutationCtx,
+  input: { chatroomId: Id<'chatroom_rooms'> }
+): Promise<void> {
+  const room = await ctx.db.get('chatroom_rooms', input.chatroomId);
+  if (room !== null && room.status !== 'completed') {
+    await ctx.db.patch('chatroom_rooms', input.chatroomId, { status: 'completed' });
+  }
+  await deleteEphemeralChatroomFacts(ctx, input.chatroomId);
+}
+
+/**
+ * Apply one claimed cleanup: remove the machine, then either keep the archived
+ * room or delete the room with its facts.
+ */
+async function applyCleanupOutcome(
+  ctx: MutationCtx,
+  input: { userId: Id<'users'>; chatroomId: Id<'chatroom_rooms'> },
+  setup: Doc<'chatroom_ephemeralSetups'>
+): Promise<void> {
+  if (setup.machineId !== undefined) {
+    await deleteEphemeralMachine(ctx, {
+      userId: input.userId,
+      machineId: setup.machineId,
+    });
+  }
+  if (setup.cleanupKind === 'archive') {
+    await finishArchiveCleanup(ctx, input);
+    return;
+  }
+  await deleteEphemeralChatroomRows(ctx, input.chatroomId);
+}
+
+/**
+ * Acknowledge one cleanup. This is the only place the chatroom, setup and
  * workspace rows are removed, so the machine row cannot outlive the chatroom.
+ * A cleanup queued by archive keeps the completed room and removes only facts.
  */
 export async function acknowledgeEphemeralDelete(
   ctx: MutationCtx,
@@ -107,14 +147,7 @@ export async function acknowledgeEphemeralDelete(
   if (setup === null) return { deleted: true };
   if (setup.userId !== input.userId) throw conflict('This delete belongs to another user');
   assertClaimHolder(setup, input.hostId);
-
-  if (setup.machineId !== undefined) {
-    await deleteEphemeralMachine(ctx, {
-      userId: input.userId,
-      machineId: setup.machineId,
-    });
-  }
-  await deleteEphemeralChatroomRows(ctx, input.chatroomId);
+  await applyCleanupOutcome(ctx, input, setup);
   return { deleted: true };
 }
 

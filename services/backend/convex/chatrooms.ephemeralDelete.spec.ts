@@ -318,6 +318,59 @@ describe('host-pulled delete', () => {
     expect(await childView(session, seed.parentId)).toEqual([]);
   });
 
+  test('a delete on an archived child is refused and leaves it archived', async () => {
+    const session = await owner('delete-archived');
+    const seed = await seedParent(session, 'delete-archived');
+    const child = await readyChild(session, seed, 'key-archived', 'machine-child-archived');
+
+    await t.mutation(api.chatrooms.archive, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+
+    await expect(
+      t.mutation(api.chatrooms.deleteEphemeralChatroom, {
+        sessionId: session.sessionId,
+        chatroomId: child.chatroomId,
+      })
+    ).rejects.toMatchObject({ data: { code: 'CONFLICT' } });
+
+    expect(await t.run((ctx) => ctx.db.get('chatroom_rooms', child.chatroomId))).toMatchObject({
+      status: 'completed',
+    });
+    expect(await setupFor(child.chatroomId)).toMatchObject({ cleanupKind: 'archive' });
+    expect((await childView(session, seed.parentId))[0]?.archived).toBe(true);
+  });
+
+  test('a late copy report after a requested delete is ignored', async () => {
+    const session = await owner('delete-late-copy');
+    const seed = await seedParent(session, 'delete-late-copy');
+    const child = await readyChild(session, seed, 'key-late-copy', 'machine-child-late-copy');
+
+    await t.mutation(api.chatrooms.deleteEphemeralChatroom, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+
+    await expect(
+      t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
+        sessionId: session.sessionId,
+        chatroomId: child.chatroomId,
+        machineId: 'machine-child-late-copy',
+        workingDir: '/workspace/late',
+      })
+    ).resolves.toMatchObject({ ignored: true });
+
+    const workspaces = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_workspaces')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', child.chatroomId))
+        .collect()
+    );
+    expect(workspaces.map((workspace) => workspace.workingDir)).toEqual(['/workspace']);
+    expect((await setupFor(child.chatroomId))?.copyCompletedAt).toBeUndefined();
+  });
+
   test('a failed delete shows its reason and a user retry resets it', async () => {
     const session = await owner('delete-failed');
     const seed = await seedParent(session, 'delete-failed');
@@ -350,11 +403,11 @@ describe('host-pulled delete', () => {
     ).resolves.toEqual({ status: 'pending' });
     const retried = await setupFor(child.chatroomId);
     expect(retried?.deleteState).toBe('requested');
-    expect(retried?.deleteHostId).toBeUndefined();
+    expect(retried?.deleteHostId).toBe(seed.hostId);
     expect(retried?.deleteError).toBeUndefined();
 
-    // The retried delete must be claimable and acknowledgeable by the host that
-    // claims it; the claim records the holder even when the request had none.
+    // The original host keeps ownership after retry; another host cannot claim it.
+    await expect(claimDelete(session, 'host-other')).resolves.toBeNull();
     const reclaimed = await claimDelete(session, seed.hostId);
     expect(reclaimed).toMatchObject({ chatroomId: child.chatroomId, attemptCount: 1 });
     expect((await setupFor(child.chatroomId))?.deleteHostId).toBe(seed.hostId);

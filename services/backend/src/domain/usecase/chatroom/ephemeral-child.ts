@@ -9,7 +9,12 @@
 import { v } from 'convex/values';
 
 import type { Doc } from '../../../../convex/_generated/dataModel';
-import { deriveEphemeralPhase, ephemeralSetupPhaseValidator } from '../../entities/chatroom';
+import {
+  deriveEphemeralCleanupState,
+  deriveEphemeralPhase,
+  ephemeralCleanupStateValidator,
+  ephemeralSetupPhaseValidator,
+} from '../../entities/chatroom';
 import {
   ephemeralCredentialWarningValidator,
   ephemeralStartErrorValidator,
@@ -27,6 +32,9 @@ export const ephemeralChildValidator = v.object({
   failedStep: v.optional(ephemeralStartStepIdValidator),
   deleteError: v.optional(v.string()),
   credentialWarning: v.optional(ephemeralCredentialWarningValidator),
+  cleanupState: v.optional(ephemeralCleanupStateValidator),
+  archived: v.boolean(),
+  hasUnread: v.boolean(),
   missingParent: v.boolean(),
   createdAt: v.number(),
 });
@@ -38,8 +46,10 @@ export function buildEphemeralChild(input: {
   setup: Doc<'chatroom_ephemeralSetups'> | null;
   request: Doc<'chatroom_ephemeralStartRequests'> | null;
   missingParent: boolean;
+  hasUnread: boolean;
 }) {
   const { chatroom, setup, request } = input;
+  const cleanupState = deriveEphemeralCleanupState(setup?.deleteState);
   return {
     chatroomId: chatroom._id,
     type: 'ephemeral' as const,
@@ -50,12 +60,15 @@ export function buildEphemeralChild(input: {
       deleteState: setup?.deleteState,
     }),
     missingParent: input.missingParent,
+    archived: chatroom.status === 'completed',
+    hasUnread: input.hasUnread,
     createdAt: chatroom._creationTime,
     ...(chatroom.name === undefined ? {} : { name: chatroom.name }),
     ...(setup?.machineId === undefined ? {} : { machineId: setup.machineId }),
     ...(request?.errorCategory === undefined ? {} : { errorCategory: request.errorCategory }),
     ...(request?.failedStep === undefined ? {} : { failedStep: request.failedStep }),
     ...(setup?.deleteError === undefined ? {} : { deleteError: setup.deleteError }),
+    ...(cleanupState === undefined ? {} : { cleanupState }),
     ...(setup?.credentialWarning === undefined
       ? {}
       : { credentialWarning: setup.credentialWarning }),

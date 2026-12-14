@@ -10,12 +10,21 @@ import { describe, expect, test } from 'vitest';
 
 import {
   defaultEphemeralName,
+  deriveEphemeralCleanupState,
   deriveEphemeralPhase,
   EPHEMERAL_DELETE_DEADLINE_MS,
   EPHEMERAL_DELETE_LEASE_MS,
+  ephemeralCleanupKindValidator,
+  ephemeralCleanupStateValidator,
   isMainChatroom,
   normalizeChatroomType,
 } from './chatroom';
+
+function validatorMembers(validator: unknown): string[] {
+  return (validator as { members: readonly { value: string }[] }).members.map(
+    (member) => member.value
+  );
+}
 
 describe('chatroom type', () => {
   test('an absent type reads as main', () => {
@@ -75,6 +84,31 @@ describe('deriveEphemeralPhase', () => {
     expect(deriveEphemeralPhase({ requestStatus: 'ready', deleteState: 'failed' })).toBe(
       'delete-failed'
     );
+  });
+
+  test('a cancelled start has no phase', () => {
+    expect(deriveEphemeralPhase({ requestStatus: 'cancelled' })).toBe('preparing');
+    expect(
+      deriveEphemeralPhase({
+        requestStatus: 'cancelled',
+        copyCompletedAt: 1,
+        machineId: 'machine-1',
+      })
+    ).toBe('preparing');
+  });
+});
+
+describe('deriveEphemeralCleanupState', () => {
+  test('the cleanup validators match their documented literals', () => {
+    expect(validatorMembers(ephemeralCleanupKindValidator)).toEqual(['delete', 'archive']);
+    expect(validatorMembers(ephemeralCleanupStateValidator)).toEqual(['pending', 'failed']);
+  });
+
+  test('the cleanup state reads the queue', () => {
+    expect(deriveEphemeralCleanupState(undefined)).toBeUndefined();
+    expect(deriveEphemeralCleanupState('requested')).toBe('pending');
+    expect(deriveEphemeralCleanupState('claimed')).toBe('pending');
+    expect(deriveEphemeralCleanupState('failed')).toBe('failed');
   });
 });
 
