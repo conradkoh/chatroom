@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildChatroomSwitcherRows,
-  filterChatroomsForSearch,
   getChatroomSwitcherKeywords,
   getEphemeralChildSwitcherName,
 } from './chatroomSwitcherRows';
@@ -45,39 +44,21 @@ describe('getChatroomSwitcherKeywords', () => {
   });
 });
 
-describe('filterChatroomsForSearch', () => {
-  it('returns all chatrooms when search is empty', () => {
-    const chatrooms = [
-      makeChatroom({ _id: 'c1', name: 'Alpha' }),
-      makeChatroom({ _id: 'c2', name: 'Beta' }),
-    ];
-    expect(filterChatroomsForSearch(chatrooms, '')).toHaveLength(2);
-  });
-
-  it('filters out non-matching chatrooms', () => {
-    const chatrooms = [
-      makeChatroom({ _id: 'c1', name: 'Alpha' }),
-      makeChatroom({ _id: 'c2', name: 'Beta' }),
-    ];
-    expect(filterChatroomsForSearch(chatrooms, 'zzz')).toHaveLength(0);
-  });
-
-  it('ranks matches by score descending', () => {
-    const chatrooms = [
-      makeChatroom({ _id: 'c1', name: 'Alpha' }),
-      makeChatroom({ _id: 'c2', name: 'Alpha Project' }),
-    ];
-    const result = filterChatroomsForSearch(chatrooms, 'alpha');
-    expect(result.map((c) => c._id)).toEqual(['c1', 'c2']);
-  });
-});
-
 describe('buildChatroomSwitcherRows', () => {
   it('adds a Chatrooms heading in browse mode', () => {
     const chatrooms = [makeChatroom({ _id: 'c1', name: 'Alpha' })];
     const rows = buildChatroomSwitcherRows(chatrooms, '');
     expect(rows[0]).toEqual({ type: 'heading', id: 'chatrooms', label: 'Chatrooms' });
     expect(rows[1]).toEqual({ type: 'item', id: 'c1', chatroom: chatrooms[0] });
+  });
+
+  it('returns all chatrooms when search is empty', () => {
+    const chatrooms = [
+      makeChatroom({ _id: 'c1', name: 'Alpha' }),
+      makeChatroom({ _id: 'c2', name: 'Beta' }),
+    ];
+    const rows = buildChatroomSwitcherRows(chatrooms, '');
+    expect(rows.map((row) => row.id)).toEqual(['chatrooms', 'c1', 'c2']);
   });
 
   it('hides the heading and returns ranked items in search mode', () => {
@@ -90,10 +71,13 @@ describe('buildChatroomSwitcherRows', () => {
     expect(rows.map((row) => row.id)).toEqual(['c1', 'c2']);
   });
 
-  it('returns no heading when search yields no matches', () => {
-    const chatrooms = [makeChatroom({ _id: 'c1', name: 'Alpha' })];
+  it('filters out non-matching chatrooms and returns no heading', () => {
+    const chatrooms = [
+      makeChatroom({ _id: 'c1', name: 'Alpha' }),
+      makeChatroom({ _id: 'c2', name: 'Beta' }),
+    ];
     const rows = buildChatroomSwitcherRows(chatrooms, 'zzz');
-    expect(rows).toHaveLength(0);
+    expect(rows).toEqual([]);
   });
 });
 
