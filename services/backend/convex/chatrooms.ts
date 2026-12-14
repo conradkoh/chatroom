@@ -31,8 +31,8 @@ import {
   isMissingParent,
 } from '../src/domain/usecase/chatroom/delete-ephemeral-chatroom';
 import {
-  buildEphemeralChild,
   ephemeralChildValidator,
+  readEphemeralChild,
 } from '../src/domain/usecase/chatroom/ephemeral-child';
 import {
   acknowledgeEphemeralDelete,
@@ -362,28 +362,7 @@ export const listEphemeralChildren = query({
     const missingParent = await isMissingParent(ctx, args.parentChatroomId);
 
     return await Promise.all(
-      owned.map(async (child) => {
-        const setup = await getEphemeralSetup(ctx, child._id);
-        const request =
-          setup?.startRequestId === undefined
-            ? null
-            : await ctx.db.get('chatroom_ephemeralStartRequests', setup.startRequestId);
-        // One narrow point read per child: the materialized unread flag is the
-        // only source that also reflects Mark as Unread.
-        const unread = await ctx.db
-          .query('chatroom_unreadStatus')
-          .withIndex('by_userId_chatroomId', (q) =>
-            q.eq('userId', auth.userId).eq('chatroomId', child._id)
-          )
-          .first();
-        return buildEphemeralChild({
-          chatroom: child,
-          setup,
-          request,
-          missingParent,
-          hasUnread: unread?.hasUnread ?? false,
-        });
-      })
+      owned.map((child) => readEphemeralChild(ctx, { userId: auth.userId, child, missingParent }))
     );
   },
 });

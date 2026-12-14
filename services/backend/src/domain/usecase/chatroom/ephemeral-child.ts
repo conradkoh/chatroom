@@ -8,7 +8,9 @@
 
 import { v } from 'convex/values';
 
-import type { Doc } from '../../../../convex/_generated/dataModel';
+import { getEphemeralSetup } from './ephemeral-eligibility';
+import type { Doc, Id } from '../../../../convex/_generated/dataModel';
+import type { QueryCtx } from '../../../../convex/_generated/server';
 import {
   deriveEphemeralCleanupState,
   deriveEphemeralPhase,
@@ -73,4 +75,35 @@ export function buildEphemeralChild(input: {
       ? {}
       : { credentialWarning: setup.credentialWarning }),
   };
+}
+
+/** Read the facts one child view needs. Both child queries call this one function. */
+export async function readEphemeralChild(
+  ctx: QueryCtx,
+  input: {
+    userId: Id<'users'>;
+    child: Doc<'chatroom_rooms'>;
+    missingParent: boolean;
+  }
+) {
+  const setup = await getEphemeralSetup(ctx, input.child._id);
+  const request =
+    setup?.startRequestId === undefined
+      ? null
+      : await ctx.db.get('chatroom_ephemeralStartRequests', setup.startRequestId);
+  // One narrow point read per child: the materialized unread flag is the only
+  // source that also reflects Mark as Unread.
+  const unread = await ctx.db
+    .query('chatroom_unreadStatus')
+    .withIndex('by_userId_chatroomId', (q) =>
+      q.eq('userId', input.userId).eq('chatroomId', input.child._id)
+    )
+    .first();
+  return buildEphemeralChild({
+    chatroom: input.child,
+    setup,
+    request,
+    missingParent: input.missingParent,
+    hasUnread: unread?.hasUnread ?? false,
+  });
 }
