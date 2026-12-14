@@ -140,32 +140,28 @@ function renderMessageSessionContext(
   ctx: DeliveryAttachmentRenderContext
 ): string[] {
   if (typeof item.sessionId !== 'string') {
-    return [
-      ...xmlTextElement(
-        'session-context',
-        item.sessionId === null
-          ? 'This message predates the first New Session marker.'
-          : 'Conversation session context is unavailable.',
-        '    '
-      ),
-    ];
+    return xmlTextElement(
+      'session-context',
+      item.sessionId === null
+        ? 'This message predates the first New Session marker.'
+        : 'Conversation session context is unavailable.',
+      '    '
+    );
   }
   const command = cliCommand(
     ctx.cli,
     'messages',
     `download-complete --chatroom-id="${ctx.chatroomId}" --role="${ctx.role}" --session-id="${item.sessionId}"`
   );
-  return [
-    ...renderInteractions(
-      [
-        {
-          type: 'command',
-          text: `How to download every timeline message in this conversation session: ${command}`,
-        },
-      ],
-      '    '
-    ),
-  ];
+  return renderInteractions(
+    [
+      {
+        type: 'command',
+        text: `How to download every timeline message in this conversation session: ${command}`,
+      },
+    ],
+    '    '
+  );
 }
 
 /**
