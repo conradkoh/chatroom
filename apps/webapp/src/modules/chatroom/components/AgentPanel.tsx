@@ -20,6 +20,7 @@ import {
   ApplyTopFavoritesFeedbackLine,
 } from '../features/machine-config/components/ApplyTopFavoriteModelsButton';
 import type { ApplyTopFavoritesFeedback } from '../features/machine-config/lib/topFavoriteModels';
+import { AgentModelPresetControls } from '../features/model-presets/components/AgentModelPresetControls';
 import type { TeamConfigEntry } from '../hooks/use-team-configs';
 import type { AgentRoleStatusReadModel } from '../hooks/useAgentPanelData';
 import { useAgentStatuses } from '../hooks/useAgentStatuses';
@@ -299,7 +300,7 @@ export const AgentPanel = memo(function AgentPanel({
           team is read-only. */}
       {onTeamChange && teams && defaultTeamId ? (
         <>
-          <SidebarSection.Toolbar>
+          <SidebarSection.Toolbar className="border-b-0 pb-1">
             <div className="flex-1 min-w-0">
               <TeamSelectorDropdown
                 teamName={teamName ?? 'Select team'}
@@ -330,6 +331,7 @@ export const AgentPanel = memo(function AgentPanel({
               </div>
             )}
           </SidebarSection.Toolbar>
+          {teamStructure ? <AgentModelPresetControls disabled={isTeamSwitchBusy} /> : null}
           {agentActionFeedback ? (
             <InlineFeedback
               feedback={agentActionFeedback}
