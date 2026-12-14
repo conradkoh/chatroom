@@ -416,8 +416,8 @@ importers:
         specifier: 0.173.0
         version: 0.173.0
       '@opencode/client':
-        specifier: 2.0.28
-        version: 2.0.28(effect@4.0.1)
+        specifier: 2.5.1
+        version: 2.5.1(effect@4.1.0)
       chokidar:
         specifier: ^5.0.0
         version: 5.0.0
@@ -434,8 +434,8 @@ importers:
         specifier: ^5.0.1
         version: 5.0.1
       effect:
-        specifier: 4.0.1
-        version: 4.0.1
+        specifier: 4.1.0
+        version: 4.1.0
       fflate:
         specifier: 0.8.3
         version: 0.8.3
@@ -2539,10 +2539,10 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@opencode/client@2.0.28':
-    resolution: {integrity: sha512-YV0Yxk93/K2h4Xy/sEW/4ZYGMwn7ltxG2Y/Vdy2VCIZ2z0/r9MI6x5/XawSNfCvImBxuHkQNbYtu9Rgp3ArJ4g==}
+  '@opencode/client@2.5.1':
+    resolution: {integrity: sha512-BjRH9kN2Tazqr0Vr/dJE4NWzkxJTWodoBaBwLdfUC7AOn3NyMocRaQggEFrDyWHdXBpwg/1Uywt0d6JSVFKZ1w==}
     peerDependencies:
-      effect: 4.0.1
+      effect: 4.1.0
       solid-js: '>=1.9.0'
     peerDependenciesMeta:
       effect:
@@ -2550,11 +2550,11 @@ packages:
       solid-js:
         optional: true
 
-  '@opencode/protocol@2.0.28':
-    resolution: {integrity: sha512-yfc0SDa7FxqSDZRC0olACnhB7Gvsx8X0ji0gEmO2xunCswNiJTCPUngcIKphxN5NFeMl/A5E0iNG4q39KW5fyA==}
+  '@opencode/protocol@2.5.1':
+    resolution: {integrity: sha512-r6DUVq/WBs4JgldGWiOBpjs1/cMrKzfXtUjkevtsDvYzG9XURJahYu7f4rDd1Tl4j+YE6x/H9EgQG35ZM2EcXw==}
 
-  '@opencode/schema@2.0.28':
-    resolution: {integrity: sha512-NHl42ngFN6uLCjtmtooYlEGEayng9ZFc+30DAqQuPcvKpMWsO23OqximHlukxtErp209C4f9LW+OJH/6k60+yw==}
+  '@opencode/schema@2.5.1':
+    resolution: {integrity: sha512-kiyhL+hGlK6gH1Tq7hSgGo+CYibDKUPVEHAr6tsQOAuzWppLC5BNVlxbr2RsXO8lXD2EykgGrcWtAOCcz5HSfA==}
 
   '@opentelemetry/api-logs@0.220.0':
     resolution: {integrity: sha512-CmVa4ImJ+ynfrPMNaAXHET6Bhb44SwzmfyVJFq9ni2jgXJR/l7C6gfVFddNmHP+ZOkP9cf4f9DBe68qVLTHc9w==}
@@ -5940,6 +5940,9 @@ packages:
 
   effect@4.0.1:
     resolution: {integrity: sha512-b1VlQG9g8fwxE5QnIZuPoOP/0MsqHJSRKxUijjoM80E5q95FXrX5yWtY5XI8G+GJsBQAVSDbLS458z9a++uVvw==}
+
+  effect@4.1.0:
+    resolution: {integrity: sha512-lGx2MJJyrXA8RZb2UpQ/0Nkb5Utaimby7oD92+18noBxLPE85IFOvptdzau8dvcxAOwfwHo9iqapbKeFzqQM/Q==}
 
   electron-to-chromium@1.5.244:
     resolution: {integrity: sha512-OszpBN7xZX4vWMPJwB9illkN/znA8M36GQqQxi6MNy9axWxhOfJyZZJtSLQCpEFLHP2xK33BiWx9aIuIEXVCcw==}
@@ -11445,22 +11448,22 @@ snapshots:
   '@openai/codex@0.173.0-win32-x64':
     optional: true
 
-  '@opencode/client@2.0.28(effect@4.0.1)':
+  '@opencode/client@2.5.1(effect@4.1.0)':
     dependencies:
-      '@opencode/protocol': 2.0.28
-      '@opencode/schema': 2.0.28
+      '@opencode/protocol': 2.5.1
+      '@opencode/schema': 2.5.1
     optionalDependencies:
-      effect: 4.0.1
+      effect: 4.1.0
 
-  '@opencode/protocol@2.0.28':
+  '@opencode/protocol@2.5.1':
     dependencies:
-      '@opencode/schema': 2.0.28
-      effect: 4.0.1
+      '@opencode/schema': 2.5.1
+      effect: 4.1.0
 
-  '@opencode/schema@2.0.28':
+  '@opencode/schema@2.5.1':
     dependencies:
       '@standard-schema/spec': 1.1.0
-      effect: 4.0.1
+      effect: 4.1.0
 
   '@opentelemetry/api-logs@0.220.0':
     dependencies:
@@ -14937,6 +14940,8 @@ snapshots:
   ee-first@1.1.1: {}
 
   effect@4.0.1: {}
+
+  effect@4.1.0: {}
 
   electron-to-chromium@1.5.244: {}
 
