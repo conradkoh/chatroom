@@ -59,20 +59,16 @@ describe('findPresetByName', () => {
 describe('describePresetPlanLead', () => {
   it('counts changes and still-same roles', () => {
     expect(
-      describePresetPlanLead([
-        { kind: 'change' },
-        { kind: 'change' },
-        { kind: 'unchanged' },
-      ] as never)
+      describePresetPlanLead([{ kind: 'change' }, { kind: 'change' }, { kind: 'unchanged' }])
     ).toBe('2 agents will change and 1 is already the same.');
   });
 
   it('reports an untouchable role', () => {
-    expect(describePresetPlanLead([{ kind: 'failed' }] as never)).toBe('1 role cannot be applied.');
+    expect(describePresetPlanLead([{ kind: 'failed' }])).toBe('1 role cannot be applied.');
   });
 
   it('reports an all-unchanged plan', () => {
-    expect(describePresetPlanLead([{ kind: 'unchanged' }] as never)).toBe(
+    expect(describePresetPlanLead([{ kind: 'unchanged' }])).toBe(
       'Every agent already matches this preset.'
     );
   });

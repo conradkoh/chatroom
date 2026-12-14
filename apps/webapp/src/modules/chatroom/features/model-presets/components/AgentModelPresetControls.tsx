@@ -34,6 +34,8 @@ type SaveDialogState = { initialName: string; from: 'trigger' | 'shortcut' } | n
 // fallow-ignore-next-line complexity
 export function AgentModelPresetControls({ disabled = false }: AgentModelPresetControlsProps) {
   const { chatroomId, activeWorkspace } = useChatroomWorkspace();
+  // The context keeps the registry id as a plain string; the Convex workspace id
+  // is that same value, so this is the boundary where it gains the brand.
   const workspaceId = (activeWorkspace?._registryId ?? null) as Id<'chatroom_workspaces'> | null;
   const target = useMemo(
     () => (workspaceId ? { chatroomId, workspaceId } : null),

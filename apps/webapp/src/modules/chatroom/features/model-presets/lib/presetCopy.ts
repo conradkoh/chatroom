@@ -48,8 +48,13 @@ function formatPlanPart(count: number, singular: string, pluralForm: string): st
   return count === 1 ? `1 ${singular}` : `${count} ${pluralForm}`;
 }
 
-/** The lead sentence of the reviewed apply dialog. */
-export function describePresetPlanLead(slots: readonly AgentModelPresetPreviewSlot[]): string {
+/**
+ * The lead sentence of the reviewed apply dialog. Only the slot kind is read,
+ * so the caller does not need to build a complete preview slot.
+ */
+export function describePresetPlanLead(
+  slots: readonly { kind: AgentModelPresetPreviewSlot['kind'] }[]
+): string {
   if (slots.every((slot) => slot.kind === 'unchanged')) {
     return 'Every agent already matches this preset.';
   }

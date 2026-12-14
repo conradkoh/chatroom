@@ -170,7 +170,7 @@ describe('SavePresetDialog', () => {
     ['invalid_name', { outcome: 'invalid_name', message: 'Use a valid name.', limits: LIMITS }],
     ['limit_reached', { outcome: 'limit_reached', message: 'You have 20 presets.', limit: 20 }],
     ['no_configuration', { outcome: 'no_configuration', message: 'No saved configuration.' }],
-  ])('renders the %s message verbatim and stays open', async (outcome, result) => {
+  ])('renders the %s message verbatim and stays open', async (_outcome, result) => {
     const onSubmit = vi.fn(async () => result as WriteAgentModelPresetResult);
     const { onClose } = await renderDialog({ onSubmit });
 
@@ -182,7 +182,6 @@ describe('SavePresetDialog', () => {
     );
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByTestId('preset-save-dialog')).toHaveAttribute('data-open');
-    expect(outcome).toBeTruthy();
   });
 
   it('renders an unavailable reason verbatim', async () => {
