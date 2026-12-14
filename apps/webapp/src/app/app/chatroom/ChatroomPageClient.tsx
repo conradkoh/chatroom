@@ -44,27 +44,21 @@ export function ChatroomPageClient() {
  */
 function ChatroomRouteGate({ rawId, onBack }: { rawId: string; onBack: () => void }) {
   const resolved = useSessionQuery(api.chatrooms.resolveId, { rawId });
-  const [lastAccepted, setLastAccepted] = useState<{
-    rawId: string;
-    chatroomId: string;
-  } | null>(null);
+  const resolvedChatroomId = resolved?.status === 'valid' ? resolved.chatroomId : null;
+  const [lastAcceptedChatroomId, setLastAcceptedChatroomId] = useState<string | null>(null);
 
-  if (
-    resolved?.status === 'valid' &&
-    (lastAccepted?.rawId !== rawId || lastAccepted.chatroomId !== resolved.chatroomId)
-  ) {
-    setLastAccepted({ rawId, chatroomId: resolved.chatroomId });
+  // Remember each accepted id so the layout can stay mounted while the next id resolves.
+  if (resolvedChatroomId !== null && resolvedChatroomId !== lastAcceptedChatroomId) {
+    setLastAcceptedChatroomId(resolvedChatroomId);
   }
 
   if (resolved?.status === 'not-found') {
     return <ChatroomNotFound onGoToChatrooms={onBack} />;
   }
 
-  // Keep the accepted layout mounted while the next raw id resolves.
-  const activeChatroomId =
-    resolved?.status === 'valid' ? resolved.chatroomId : lastAccepted?.chatroomId;
+  const activeChatroomId = resolvedChatroomId ?? lastAcceptedChatroomId;
 
-  if (activeChatroomId === undefined) {
+  if (activeChatroomId === null) {
     return <PageSpinner />;
   }
 
