@@ -60,6 +60,20 @@ The phase is derived at read time and never stored:
 Setup churn stays in `chatroom_ephemeralSetups`. Creating, archiving, or deleting
 a chatroom changes the room row.
 
+## Where children appear
+
+Below 1024px the `/app` listing nests each parent's children under its card, and
+under its row in the table view. The group uses the mobile sheet's panel rows, so
+the phases, actions and recovery are the same. At 1024px and wider the listing
+shows no group.
+
+The Cmd K `Chatrooms` dialog shows one child row under its parent at every width.
+Only a `ready` or `archived` child has a row. A child row opens the same
+`/app/chatroom?id=` route as its parent.
+
+A pending or failed owned-child read draws no group and no error text. The read
+retries on the next navigation.
+
 ## Child row status and controls
 
 Both the sidebar and mobile sheet use one child list and one row model.
