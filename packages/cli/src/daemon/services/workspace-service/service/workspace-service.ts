@@ -138,7 +138,9 @@ type ServiceState = {
  * - One global remote queue serializes remote polls. Each workspace's timer is separate, so
  *   scheduling one workspace never delays another.
  * - Activity is decided by agent presence alone. A member is active while a present agent runs in
- *   its directory. Only active monitors probe and poll. Going idle runs a final flush.
+ *   its directory. Only active monitors probe and poll. Going idle runs a final flush. A member that
+ *   joins while idle runs one initial local recompute, so a host-registered workspace reports its
+ *   branch and changes before any agent starts.
  * - Activity is level-triggered. Each reconcile re-reads the full presence snapshot, so no counter
  *   can drift. Signals in one tick coalesce into one reconcile.
  * - Intervals come only from `policy`. No `Date.now()` is read here. Clock is `now`.
@@ -371,6 +373,8 @@ function trackStop(state: ServiceState, stopping: Promise<void>): void {
 /**
  * Reconciles membership with the registered directories. Removals and additions are synchronous.
  * Then activity is re-derived, so a new member with a running agent becomes active at once.
+ * Each new member that stays idle runs one initial local recompute. A new member that became active
+ * is skipped, because its `tierUp` already runs a full recompute; one recompute per addition.
  */
 function applyMembership(state: ServiceState, workingDirs: readonly string[]): void {
   if (state.stopped) return;
@@ -378,6 +382,10 @@ function applyMembership(state: ServiceState, workingDirs: readonly string[]): v
   for (const workingDir of removed) removeMember(state, workingDir);
   for (const workingDir of added) state.monitors.set(workingDir, createEntry(state, workingDir));
   reconcileActivity(state);
+  for (const workingDir of added) {
+    const entry = state.monitors.get(workingDir);
+    if (entry?.activity === 'idle') void entry.monitor.initialSync();
+  }
 }
 
 /** Coalesces presence signals in one tick into one reconcile, run as a microtask. */

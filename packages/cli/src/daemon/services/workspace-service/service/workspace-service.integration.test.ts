@@ -680,48 +680,60 @@ describe('WorkspaceService end-to-end (real git, real outbox)', () => {
     expect(fake.calls.slice(quietFrom)).toEqual([]);
   });
 
-  it('sends nothing while no agent is active, and an explicit refresh still sends the units', async () => {
+  it('publishes one idle snapshot on join, sends nothing more, and an explicit refresh still sends the units', async () => {
     const fake = createFakeBackend();
     const h = start(fake, { agents: [] });
+
+    // The membership add runs one local recompute even with no agent, so the branch and changes exist.
+    await waitFor(() => worktreeUnits(fake.calls).length > 0, 'idle snapshot on join');
+    await waitFor(() => fake.calls.some((c) => c.name === SYNC_COMMANDS), 'idle snapshot commands');
+    await waitFor(
+      () => fake.calls.some((c) => c.name === UPSERT_RECENT_COMMITS),
+      'idle snapshot recent commits'
+    );
+    await sleep(POLICY.probeIntervalMs * 3);
 
     await editReadme('second\n');
     await git(repo, ['commit', '-q', '-am', 'second']);
     await editReadme('edited\n');
+    const quietFrom = fake.calls.length;
     await sleep(POLICY.probeIntervalMs * 3);
 
-    expect(fake.calls).toEqual([]);
+    // Idle: no probe loop, so no further recompute and no backend call after the initial snapshot.
+    expect(fake.calls.length).toBe(quietFrom);
     expect(h.service.isRegistered(repo)).toBe(true);
 
     await h.service.refresh(repo, 'command');
     await waitFor(
       () =>
-        patchUnits(fake.calls).some((u) => u.kind === 'head') &&
-        worktreeUnits(fake.calls).length > 0,
+        patchUnits(fake.calls.slice(quietFrom)).some((u) => u.kind === 'head') &&
+        worktreeUnits(fake.calls.slice(quietFrom)).length > 0,
       'head and worktree units from an explicit refresh'
     );
   });
 
-  it('starts syncing with the head-first initial snapshot within 5s when an agent starts', async () => {
+  it('an agent starts the probe and remote poll without resending unchanged local units', async () => {
     const fake = createFakeBackend();
     const h = start(fake, { agents: [] });
+    await waitFor(() => worktreeUnits(fake.calls).length > 0, 'idle snapshot on join');
+    await waitFor(() => fake.calls.some((c) => c.name === SYNC_COMMANDS), 'idle snapshot commands');
     await sleep(POLICY.probeIntervalMs * 3);
-    expect(fake.calls).toEqual([]);
+    const quietFrom = fake.calls.length;
 
     h.presence.set([agentIn(repo)]);
     await waitFor(
-      () => patchUnits(fake.calls).some((u) => u.kind === 'checks'),
-      'initial snapshot after an agent starts',
-      5_000
-    );
-    await waitFor(() => fake.calls.some((c) => c.name === SYNC_COMMANDS), 'commands', 5_000);
-    await waitFor(
-      () => fake.calls.some((c) => c.name === UPSERT_RECENT_COMMITS),
-      'recent commits',
+      () => patchUnits(fake.calls.slice(quietFrom)).some((u) => u.kind === 'checks'),
+      'remote poll after an agent starts',
       5_000
     );
 
-    expect(patchUnits(fake.calls)[0]?.kind).toBe('head');
+    // Activation keeps the idle snapshot's hashes, so it resends no local unit.
+    expect(patchUnits(fake.calls.slice(quietFrom)).map((u) => u.kind)).toEqual([
+      'pullRequests',
+      'checks',
+    ]);
     expect(fake.calls.filter((c) => c.name === SYNC_COMMANDS)).toHaveLength(1);
+    expect(h.service.isRegistered(repo)).toBe(true);
   });
 
   it('flushes the last edit and stops when the last agent exits', async () => {

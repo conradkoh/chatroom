@@ -1,7 +1,7 @@
 import { normalizeWorkingDirForLookup } from '../../../../infrastructure/services/workspace/normalize-working-dir.js';
 import type { AgentWorkspacePresence } from '../../agent-process-service/domain/entities/agent-process.js';
 
-/** `active`: at least one live agent runs in the directory, so the monitor syncs. `idle`: no automatic sync. */
+/** `active`: at least one live agent runs in the directory, so the monitor syncs. `idle`: no ongoing automatic sync; a member runs one snapshot when it joins. */
 export type WorkspaceActivity = 'active' | 'idle';
 
 /**
