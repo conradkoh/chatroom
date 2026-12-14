@@ -798,6 +798,7 @@ describe('createEphemeralChatroom standing instruction inheritance', () => {
 
     const child = await createChild(session, parentId, 'instruction-key');
     const childRow = await t.run((ctx) => ctx.db.get('chatroom_rooms', child.chatroomId));
+    expect(childRow).not.toBeNull();
     expect(childRow).toMatchObject({
       standingInstructions: 'Always run the focused test',
       standingInstructionsEnabled: true,
@@ -813,7 +814,6 @@ describe('createEphemeralChatroom standing instruction inheritance', () => {
       enabled: true,
       title: 'Focused tests',
     });
-    expect(childRow).not.toBeNull();
     expect(getActiveStandingInstructions(childRow!)).toBe('Always run the focused test');
   });
 

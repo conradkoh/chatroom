@@ -1,10 +1,10 @@
 /**
  * Create and retry an ephemeral chatroom.
  *
- * Create is one transaction: the chatroom row, its inherited team assignment,
- * its setup facts and the slice 4 start request either all commit or none. The
- * call returns the chatroom id and the request id at once; readiness takes
- * minutes and is watched through the request.
+ * Create is one transaction: the chatroom row, its inherited team assignment and
+ * standing instruction snapshot, its setup facts and the slice 4 start request
+ * either all commit or none. The call returns the chatroom id and the request id
+ * at once; readiness takes minutes and is watched through the request.
  *
  * A repeat call with the same `(user, idempotencyKey)` returns the stored ids.
  * A retry reuses the same chatroom and setup row and replaces the request.
@@ -91,6 +91,32 @@ function requestKeyFor(chatroomId: Id<'chatroom_rooms'>, now: number): string {
   return `ephemeral-chatroom:${chatroomId}:${now}`;
 }
 
+type InheritedStandingInstructionFields = Pick<
+  Doc<'chatroom_rooms'>,
+  'standingInstructions' | 'standingInstructionsEnabled' | 'standingInstructionsTitle'
+>;
+
+/**
+ * The child's create-time standing instruction fields, or nothing to copy.
+ *
+ * The active predicate trims the content, so the child stores exactly what task
+ * delivery injects. A disabled, blank, or absent parent instruction copies
+ * nothing. A present title is trimmed and copied only when it is not empty, so
+ * an older parent without a title yields no title field.
+ */
+function inheritedStandingInstructionFields(
+  parent: Doc<'chatroom_rooms'>
+): InheritedStandingInstructionFields {
+  const content = getActiveStandingInstructions(parent);
+  if (content === null) return {};
+  const title = parent.standingInstructionsTitle?.trim();
+  return {
+    standingInstructions: content,
+    standingInstructionsEnabled: true,
+    ...(title ? { standingInstructionsTitle: title } : {}),
+  };
+}
+
 /**
  * Accept one ephemeral chatroom create. The same `(userId, idempotencyKey)`
  * returns the existing row and request and inserts nothing.
@@ -151,11 +177,6 @@ export async function createEphemeralChatroom(
 
   const inherited = await resolveInheritedTeamAssignment(ctx, parent._id);
 
-  // The active predicate trims the content, so the child stores exactly what
-  // task delivery injects. A disabled or blank parent instruction copies nothing.
-  const inheritedStandingInstructions = getActiveStandingInstructions(parent);
-  const inheritedStandingInstructionsTitle = parent.standingInstructionsTitle?.trim();
-
   const chatroomId = await ctx.db.insert('chatroom_rooms', {
     status: 'active',
     ownerId: input.userId,
@@ -163,15 +184,7 @@ export async function createEphemeralChatroom(
     parentChatroomId: parent._id,
     name: defaultEphemeralName(parent.name, input.now),
     ...inheritedTeamRoomFields(inherited),
-    ...(inheritedStandingInstructions === null
-      ? {}
-      : {
-          standingInstructions: inheritedStandingInstructions,
-          standingInstructionsEnabled: true,
-          ...(inheritedStandingInstructionsTitle
-            ? { standingInstructionsTitle: inheritedStandingInstructionsTitle }
-            : {}),
-        }),
+    ...inheritedStandingInstructionFields(parent),
   });
 
   // The child starts on its parent's team. This mutation is one transaction, so
