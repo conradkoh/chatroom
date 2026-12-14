@@ -182,10 +182,12 @@ folder and creates no container.
 
 The host reports the finished copy with
 `chatrooms.writeEphemeralWorkspaceCopied`. The report carries the absolute host
-path of the copy. The backend registers that path as the child's primary
-workspace on the source machine, so the chatroom is usable without a manual
-setup step. A retried report keeps one workspace and one selection. The phase
-moves from `preparing` to `starting` only after that write.
+path of the selected directory inside the copy. For a nested Git workspace,
+this is `<copy-root>/<selected-relative-path>`. The backend registers that path
+as the child's primary workspace on the source machine, so the chatroom is
+usable without a manual setup step. A retried report keeps one workspace and
+one selection. The phase moves from `preparing` to `starting` only after that
+write.
 
 A report that cannot register the workspace still records the copy. This happens
 when the source machine row is gone or the path is unusable. The mutation writes
@@ -199,9 +201,10 @@ read-write at `/workspace`. The probe credential, the machine credential and the
 host GitHub token remain read-only file mounts.
 
 In this slice the container runs a reduced daemon. It starts no agent, workspace,
-file or git stack. The child's agents run on the source machine, in the host copy
-at `~/.chatroom/fleets/<urlHash>/workspaces/<chatroomId>`. The copy report registers that
-machine and path as the child's primary workspace. A later slice decides whether
+file or git stack. The source daemon runs agents in the copied selected directory.
+For nested Git workspaces, this directory is
+`<copy-root>/<selected-relative-path>`. The container mounts `<copy-root>` at
+`/workspace`, and cleanup removes `<copy-root>`. A later slice decides whether
 the agents run inside the container.
 
 The copy work and the machine use one folder per chatroom. Nothing mounts the

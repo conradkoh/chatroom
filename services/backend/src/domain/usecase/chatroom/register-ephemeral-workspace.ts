@@ -2,10 +2,11 @@
  * Register the host copy of an ephemeral chatroom as the child's primary workspace.
  *
  * The fleet host serves the parent's source machine. The host copies the parent
- * directory into a per-chatroom folder, and the source machine's daemon runs the
- * child's agents in that folder. The ephemeral container mounts the same folder
- * at `/workspace`. The copy path is a host path, so the host reports it; the
- * backend cannot derive it.
+ * directory into a per-chatroom copy root. For a nested Git workspace, the
+ * source machine's daemon runs the child's agents in the selected directory
+ * under that root. The ephemeral container mounts the copy root at `/workspace`,
+ * and cleanup removes the copy root. The selected path is a host path, so the
+ * host reports it; the backend cannot derive it.
  *
  * A child that already has a primary workspace keeps it. The report is
  * idempotent, so a retried copy never creates a second workspace.
@@ -25,7 +26,7 @@ export interface RegisterEphemeralWorkspaceInput {
   chatroomId: Id<'chatroom_rooms'>;
   /** The parent workspace machine; the fleet host serves it. */
   sourceMachineId: string;
-  /** The absolute host path of the copied directory. */
+  /** The absolute host path of the selected directory inside the copy. */
   workingDir: string;
 }
 
