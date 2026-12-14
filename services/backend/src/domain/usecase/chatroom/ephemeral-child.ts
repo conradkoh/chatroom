@@ -52,6 +52,9 @@ export const listedEphemeralChildValidator = v.object({
 
 export type ListedEphemeralChild = Infer<typeof listedEphemeralChildValidator>;
 
+/** The one child view. The validator above is its runtime schema. */
+export type EphemeralChild = Infer<typeof ephemeralChildValidator>;
+
 /** The one child view, derived from its stored facts. */
 // fallow-ignore-next-line complexity
 export function buildEphemeralChild(input: {
@@ -60,7 +63,7 @@ export function buildEphemeralChild(input: {
   request: Doc<'chatroom_ephemeralStartRequests'> | null;
   missingParent: boolean;
   hasUnread: boolean;
-}) {
+}): EphemeralChild {
   const { chatroom, setup, request } = input;
   const cleanupState = deriveEphemeralCleanupState(setup?.deleteState);
   return {
@@ -96,7 +99,7 @@ export async function readEphemeralChild(
     child: Doc<'chatroom_rooms'>;
     missingParent: boolean;
   }
-) {
+): Promise<EphemeralChild> {
   const setup = await getEphemeralSetup(ctx, input.child._id);
   const request =
     setup?.startRequestId === undefined
