@@ -1630,6 +1630,43 @@ export default defineSchema({
   }).index('by_user_machine_teamRole', ['userId', 'machineId', 'teamRoleKey']),
 
   /**
+   * A named harness and model configuration for the roles of one team structure.
+   * Scoped per user, machine and team kind. This is not a built-in `TeamPreset`.
+   * Only roles with a saved launch configuration are stored.
+   */
+  chatroom_agentModelPresets: defineTable({
+    userId: v.id('users'),
+    machineId: v.string(),
+    /** Canonical team kind, e.g. `trio`. Matches the favourite scope team id. */
+    teamId: v.string(),
+    /** Trimmed display name, 1 to 40 characters. */
+    name: v.string(),
+    /** `name` trimmed and lower-cased. The case-insensitive uniqueness key. */
+    nameKey: v.string(),
+    entries: v.array(
+      v.object({
+        role: v.string(),
+        agentHarness: agentHarnessValidator,
+        model: v.string(),
+      })
+    ),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index('by_user_machine_team', ['userId', 'machineId', 'teamId'])
+    .index('by_user_machine_team_nameKey', ['userId', 'machineId', 'teamId', 'nameKey']),
+
+  /** The active agent model preset for one chatroom. At most one row per chatroom. */
+  chatroom_agentModelPresetSelections: defineTable({
+    chatroomId: v.id('chatroom_rooms'),
+    userId: v.id('users'),
+    presetId: v.id('chatroom_agentModelPresets'),
+    updatedAt: v.number(),
+  })
+    .index('by_chatroom', ['chatroomId'])
+    .index('by_presetId', ['presetId']),
+
+  /**
    * @deprecated Compatibility-only schema for rows created before launch
    * requests became the webapp's durable snapshot. No production code reads
    * or writes this table.

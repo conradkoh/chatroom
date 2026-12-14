@@ -10,6 +10,7 @@
 
 import type * as admin_invites from "../admin/invites.js";
 import type * as admin_users from "../admin/users.js";
+import type * as agentModelPresets from "../agentModelPresets.js";
 import type * as agentWorkspaces from "../agentWorkspaces.js";
 import type * as agenticQueryCleanup from "../agenticQueryCleanup.js";
 import type * as agents from "../agents.js";
@@ -176,6 +177,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   "admin/invites": typeof admin_invites;
   "admin/users": typeof admin_users;
+  agentModelPresets: typeof agentModelPresets;
   agentWorkspaces: typeof agentWorkspaces;
   agenticQueryCleanup: typeof agenticQueryCleanup;
   agents: typeof agents;
