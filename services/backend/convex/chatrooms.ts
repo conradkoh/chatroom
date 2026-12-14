@@ -32,6 +32,7 @@ import {
 } from '../src/domain/usecase/chatroom/delete-ephemeral-chatroom';
 import {
   ephemeralChildValidator,
+  listedEphemeralChildValidator,
   readEphemeralChild,
 } from '../src/domain/usecase/chatroom/ephemeral-child';
 import {
@@ -51,6 +52,7 @@ import {
   listOwnedChatrooms,
   sortByLastActivity,
 } from '../src/domain/usecase/chatroom/list-owned-chatrooms';
+import { listOwnedEphemeralChildren as listOwnedEphemeralChildrenUseCase } from '../src/domain/usecase/chatroom/list-owned-ephemeral-children';
 import { planObservationWrite } from '../src/domain/usecase/chatroom/plan-observation-write';
 import { upsertReadCursor } from '../src/domain/usecase/chatroom/read-cursor';
 import { registerEphemeralWorkspace } from '../src/domain/usecase/chatroom/register-ephemeral-workspace';
@@ -364,6 +366,21 @@ export const listEphemeralChildren = query({
     return await Promise.all(
       owned.map((child) => readEphemeralChild(ctx, { userId: auth.userId, child, missingParent }))
     );
+  },
+});
+
+/**
+ * Every ephemeral child the caller owns, newest first, each with its parent id.
+ * One read serves the /app listing and the Cmd K switcher. `listByUser` stays
+ * main-only.
+ */
+export const listOwnedEphemeralChildren = query({
+  args: { ...SessionIdArg },
+  returns: v.array(listedEphemeralChildValidator),
+  handler: async (ctx, args) => {
+    const auth = await getSession(ctx, args.sessionId);
+    if (!auth) return [];
+    return await listOwnedEphemeralChildrenUseCase(ctx, auth.userId);
   },
 });
 

@@ -65,6 +65,23 @@ async function seedRoom(
   );
 }
 
+/** A stored child row with no setup, request or unread row. */
+async function seedChild(
+  userId: Id<'users'>,
+  parentChatroomId: ChatroomId,
+  name: string
+): Promise<ChatroomId> {
+  return await t.run((ctx) =>
+    ctx.db.insert('chatroom_rooms', {
+      status: 'active',
+      ownerId: userId,
+      name,
+      type: 'ephemeral',
+      parentChatroomId,
+    })
+  );
+}
+
 async function seedMachine(machineId: string, userId: Id<'users'>): Promise<void> {
   await t.run((ctx) =>
     ctx.db.insert('chatroom_machines', {
@@ -325,6 +342,95 @@ describe('chatroom type and listing', () => {
     expect(children.map((child) => child.name)).toEqual(['second', 'first']);
     expect(children.every((child) => child.type === 'ephemeral')).toBe(true);
     expect(children.every((child) => child.missingParent === false)).toBe(true);
+  });
+
+  test('the owner-wide child read returns exactly the caller children and the main listing stays main-only', async () => {
+    const session = await owner('bulk-children');
+    const other = await owner('bulk-children-other');
+    const p1 = await seedRoom(session.userId, 'parent-1', 'main');
+    const p2 = await seedRoom(session.userId, 'parent-2', 'main');
+    const foreignParent = await seedRoom(other.userId, 'foreign-parent', 'main');
+
+    at(1);
+    const c1 = await seedChild(session.userId, p1, 'child-1');
+    at(2);
+    const c2 = await seedChild(session.userId, p1, 'child-2');
+    at(3);
+    const c3 = await seedChild(session.userId, p2, 'child-3');
+    at(4);
+    const foreignChild = await seedChild(other.userId, foreignParent, 'foreign-child');
+
+    const listed = await t.query(api.chatrooms.listOwnedEphemeralChildren, {
+      sessionId: session.sessionId,
+    });
+    expect(listed.map((child) => child.chatroomId)).toEqual([c3, c2, c1]);
+    expect(listed.map((child) => child.parentChatroomId)).toEqual([p2, p1, p1]);
+    expect(listed.every((child) => child.type === 'ephemeral')).toBe(true);
+    expect(listed.map((child) => child.chatroomId)).not.toContain(foreignChild);
+
+    const mainListing = await t.query(api.chatrooms.listByUser, { sessionId: session.sessionId });
+    expect(mainListing.map((room) => room._id)).toEqual(expect.arrayContaining([p1, p2]));
+    expect(mainListing.map((room) => room._id)).not.toContain(c1);
+
+    const withStatus = await t.query(api.chatrooms.listByUserWithStatus, {
+      sessionId: session.sessionId,
+    });
+    expect(withStatus.map((room) => room._id)).not.toContain(c1);
+
+    expect(
+      await t.query(api.chatrooms.listOwnedEphemeralChildren, {
+        sessionId: 'missing-session' as SessionId,
+      })
+    ).toEqual([]);
+  });
+
+  test('the owner-wide child read carries phase, archived, unread and missing parent', async () => {
+    const session = await owner('bulk-child-fields');
+    const { parentId } = await seedEligibleParent(session, 'bulk-fields');
+
+    // One real child reaches `ready`: claim, copy, then complete.
+    const created = await createChild(session, parentId, 'bulk-fields-child');
+    await claim(session);
+    await t.mutation(api.chatrooms.writeEphemeralWorkspaceCopied, {
+      sessionId: session.sessionId,
+      chatroomId: created.chatroomId,
+    });
+    await completeReady(session, created.startRequestId, 'machine-bulk');
+
+    const archivedId = await seedChild(session.userId, parentId, 'archived');
+    const unreadId = await seedChild(session.userId, parentId, 'unread');
+    await t.run((ctx) => ctx.db.patch('chatroom_rooms', archivedId, { status: 'completed' }));
+    await t.mutation(api.chatrooms.markAsUnread, {
+      sessionId: session.sessionId,
+      chatroomId: unreadId,
+    });
+
+    const before = await t.query(api.chatrooms.listOwnedEphemeralChildren, {
+      sessionId: session.sessionId,
+    });
+    expect(before.find((child) => child.chatroomId === created.chatroomId)?.phase).toBe('ready');
+    expect(before.find((child) => child.chatroomId === archivedId)?.archived).toBe(true);
+    expect(before.find((child) => child.chatroomId === unreadId)?.hasUnread).toBe(true);
+
+    // The same child reads the same facts through both child queries.
+    const perParent = await t.query(api.chatrooms.listEphemeralChildren, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+    });
+    const listedById = new Map(before.map((child) => [child.chatroomId, child]));
+    for (const child of perParent) {
+      const listedChild = listedById.get(child.chatroomId);
+      expect(listedChild).toBeDefined();
+      const { parentChatroomId: _parentChatroomId, ...childView } = listedChild!;
+      expect(childView).toEqual(child);
+    }
+
+    await t.run((ctx) => ctx.db.delete('chatroom_rooms', parentId));
+    const after = await t.query(api.chatrooms.listOwnedEphemeralChildren, {
+      sessionId: session.sessionId,
+    });
+    expect(after).toHaveLength(3);
+    expect(after.every((child) => child.missingParent)).toBe(true);
   });
 });
 

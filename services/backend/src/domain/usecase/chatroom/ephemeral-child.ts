@@ -6,7 +6,7 @@
  * true after the parent is deleted, so the row can still offer delete.
  */
 
-import { v } from 'convex/values';
+import { v, type Infer } from 'convex/values';
 
 import { getEphemeralSetup } from './ephemeral-eligibility';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
@@ -40,6 +40,17 @@ export const ephemeralChildValidator = v.object({
   missingParent: v.boolean(),
   createdAt: v.number(),
 });
+
+/**
+ * One child as an owner-wide listing reads it: the existing child view plus the
+ * parent it nests under. The child view itself does not change.
+ */
+export const listedEphemeralChildValidator = v.object({
+  ...ephemeralChildValidator.fields,
+  parentChatroomId: v.id('chatroom_rooms'),
+});
+
+export type ListedEphemeralChild = Infer<typeof listedEphemeralChildValidator>;
 
 /** The one child view, derived from its stored facts. */
 // fallow-ignore-next-line complexity
