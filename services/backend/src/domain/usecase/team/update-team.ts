@@ -22,6 +22,7 @@ import {
 import type { AssignmentToken } from './active-team-structure';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
+import { AGENT_MODEL_PRESET_SELECTION_CLEANUP_LIMIT } from '../../entities/agent-model-preset';
 import { getTeamStructure } from '../../entities/team-presets';
 import { AGENT_OPERATION_BUDGET, operationLimitError } from '../agent/agent-operation-limits';
 import {
@@ -174,6 +175,17 @@ export async function updateTeam(
     updatedAt,
     teamStopWatermarks,
   });
+
+  // The preset selection is per chatroom and per team kind. A real switch
+  // clears it: no preset is applied, and no agent starts. Bounded fan-out; a
+  // row beyond the bound still resolves as "No preset" once its preset is gone.
+  const presetSelections = await ctx.db
+    .query('chatroom_agentModelPresetSelections')
+    .withIndex('by_chatroom', (q) => q.eq('chatroomId', input.chatroomId))
+    .take(AGENT_MODEL_PRESET_SELECTION_CLEANUP_LIMIT);
+  for (const selection of presetSelections) {
+    await ctx.db.delete('chatroom_agentModelPresetSelections', selection._id);
+  }
 
   // 5. Prune departed roles, clear unavailable machines' stale projections,
   //    and mark retained live rows as stopping.

@@ -221,9 +221,10 @@ export const MACHINE_SCOPED_TABLES: readonly MachineScopedTable[] = [
   byMachine('chatroom_machineObservedWorkspaceViews', 'by_machineId'),
   byMachine('chatroom_machineFileTreeReleaseHeads', 'by_machineId'),
 
-  // Per-user favorites scoped to a machine.
+  // Per-user favorites and model presets scoped to a machine.
   byMachine('chatroom_searchConfigFavorites', 'by_user_machine', 1, true),
   byMachine('chatroom_machineConfigFavorites', 'by_user_machine_teamRole', 1, true),
+  byMachine('chatroom_agentModelPresets', 'by_user_machine_team', 1, true),
 
   // Request tables (their by_machineId indexes exist only for this purge).
   byMachine('chatroom_folderPickerRequests', 'by_machineId'),

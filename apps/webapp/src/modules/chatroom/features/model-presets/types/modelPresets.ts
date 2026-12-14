@@ -1,0 +1,38 @@
+/**
+ * Shared types for the model preset feature.
+ *
+ * Read the shapes straight from the generated API; do not restate them. Slot
+ * order is the backend's entry order, and the limits are the only source for
+ * the 40-character and 20-preset bounds.
+ */
+
+import type { api } from '@workspace/backend/convex/_generated/api';
+import type { FunctionReturnType } from 'convex/server';
+
+export type AgentModelPresetListResult = FunctionReturnType<
+  typeof api.agentModelPresets.listAgentModelPresets
+>;
+export type AgentModelPresetSummary = AgentModelPresetListResult['presets'][number];
+export type ActiveAgentModelPreset = NonNullable<AgentModelPresetListResult['activePreset']>;
+
+export type AgentModelPresetPreviewResult = FunctionReturnType<
+  typeof api.agentModelPresets.getAgentModelPresetApplyPlan
+>;
+export type AgentModelPresetPreviewSlot = AgentModelPresetPreviewResult['slots'][number];
+
+export type WriteAgentModelPresetResult = FunctionReturnType<
+  typeof api.agentModelPresets.writeAgentModelPreset
+>;
+export type DeleteAgentModelPresetResult = FunctionReturnType<
+  typeof api.agentModelPresets.deleteAgentModelPreset
+>;
+export type ApplyAgentModelPresetResult = FunctionReturnType<
+  typeof api.agentModelPresets.applyAgentModelPreset
+>;
+export type AgentModelPresetSlotResult = Extract<
+  ApplyAgentModelPresetResult,
+  { outcome: 'complete' }
+>['slots'][number];
+
+export type AssignmentToken = { teamStructureId: string; updatedAt: number };
+export type AgentModelPresetLimitValues = AgentModelPresetListResult['limits'];
