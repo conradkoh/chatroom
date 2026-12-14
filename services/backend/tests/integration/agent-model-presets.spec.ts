@@ -257,6 +257,27 @@ describe('agent model presets: scope and save contents', () => {
     expect((await listPresets(other)).presets).toEqual([]);
     expect(await deletePreset(other, presetId)).toEqual({ outcome: 'not_found' });
   });
+
+  test('another user cannot preview or apply a preset, even with its current revision', async () => {
+    const seeded = await seedTrio('preset-foreign-owner');
+    await saveAllTrio(seeded);
+    const written = await writePreset(seeded, 'Private');
+    const presetId = (written as { presetId: PresetId }).presetId;
+    const row = await t.run((ctx) => ctx.db.get('chatroom_agentModelPresets', presetId));
+    if (!row) throw new Error('missing preset');
+
+    const other = await seedTrio('preset-foreign-viewer');
+    await saveAllTrio(other);
+
+    const preview = await previewPreset(other, presetId);
+    expect(preview.preset).toBeNull();
+    expect(preview.slots).toEqual([]);
+
+    const otherList = await listPresets(other);
+    if (!otherList.activeTeam) throw new Error('missing active team');
+    const applied = await applyPreset(other, presetId, otherList.activeTeam, row.updatedAt);
+    expect(applied).toEqual({ outcome: 'stale_preset' });
+  });
 });
 
 // ─── R3: names, case-insensitive replace and the 20 limit ───────────────────
