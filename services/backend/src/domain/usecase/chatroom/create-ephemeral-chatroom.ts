@@ -69,7 +69,7 @@ function accessDenied(): ConvexError<{ code: string; message: string }> {
 }
 
 /** Load a chatroom the caller owns and reject another owner's row. */
-async function requireOwnedChatroom(
+export async function requireOwnedChatroom(
   ctx: MutationCtx,
   userId: Id<'users'>,
   chatroomId: Id<'chatroom_rooms'>

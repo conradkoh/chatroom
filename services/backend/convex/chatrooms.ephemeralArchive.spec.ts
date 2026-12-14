@@ -409,6 +409,37 @@ describe('archive a ready child', () => {
     expect(view).toMatchObject({ archived: true, hasUnread: true });
     expect(view?.cleanupState).toBeUndefined();
   });
+
+  test('a repeat archive after the finished cleanup is still a success', async () => {
+    const session = await owner('archive-repeat-finished');
+    const seed = await seedParent(session, 'archive-repeat-finished');
+    const child = await readyChild(
+      session,
+      seed,
+      'key-repeat-finished',
+      'machine-child-repeat-finished'
+    );
+
+    await t.mutation(api.chatrooms.archive, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    expect(await claimDelete(session, seed.hostId)).not.toBeNull();
+    await acknowledge(session, child.chatroomId, seed.hostId);
+    // The finished cleanup removes the setup row and keeps the archived room.
+    expect(await setupFor(child.chatroomId)).toBeNull();
+
+    await expect(
+      t.mutation(api.chatrooms.archive, {
+        sessionId: session.sessionId,
+        chatroomId: child.chatroomId,
+      })
+    ).resolves.toEqual({ success: true, disabledPromptCount: 0 });
+
+    expect((await roomFor(child.chatroomId))?.status).toBe('completed');
+    expect(await setupFor(child.chatroomId)).toBeNull();
+    expect(await stopCommands(seed.machineId)).toHaveLength(1);
+  });
 });
 
 // ─── Archive a failed child ─────────────────────────────────────────────────

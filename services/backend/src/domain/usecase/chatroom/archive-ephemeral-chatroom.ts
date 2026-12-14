@@ -17,7 +17,7 @@
 
 import { ConvexError } from 'convex/values';
 
-import { requireOwnedEphemeralSetup } from './create-ephemeral-chatroom';
+import { requireOwnedChatroom } from './create-ephemeral-chatroom';
 import {
   deleteEphemeralChatroomFacts,
   deleteSetupMachine,
@@ -25,9 +25,11 @@ import {
   requestEphemeralCleanup,
   requeueEphemeralCleanup,
 } from './delete-ephemeral-chatroom';
+import { getEphemeralSetup } from './ephemeral-eligibility';
 import { BACKEND_ERROR_CODES } from '../../../../config/errorCodes';
-import type { Id } from '../../../../convex/_generated/dataModel';
+import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
+import { isMainChatroom } from '../../entities/chatroom';
 import { requestChatroomAgentOperation } from '../agent/request-chatroom-agent-operation';
 import { stopAllCommandRunsForChatroom } from '../commands/stop-all-command-runs-for-chatroom';
 import { cancelEphemeralStart } from '../ephemeral-start/host';
@@ -46,6 +48,27 @@ function conflict(message: string): ConvexError<{ code: string; message: string 
   return new ConvexError({ code: BACKEND_ERROR_CODES.CONFLICT, message });
 }
 
+/** Require one owned ephemeral chatroom, with no setup read yet. */
+async function requireOwnedChild(
+  ctx: MutationCtx,
+  userId: Id<'users'>,
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<Doc<'chatroom_rooms'>> {
+  const chatroom = await requireOwnedChatroom(ctx, userId, chatroomId);
+  if (isMainChatroom(chatroom)) throw conflict('The chatroom is not ephemeral');
+  return chatroom;
+}
+
+/** Require the setup row for one owned ephemeral chatroom. */
+async function requireChildSetup(
+  ctx: MutationCtx,
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<Doc<'chatroom_ephemeralSetups'>> {
+  const setup = await getEphemeralSetup(ctx, chatroomId);
+  if (setup === null) throw conflict('The ephemeral chatroom has no setup record');
+  return setup;
+}
+
 /**
  * Archive one ephemeral child. A repeat call on an archived room changes
  * nothing. A cleanup that is already queued or running is not queued twice.
@@ -55,8 +78,11 @@ export async function archiveEphemeralChatroom(
   ctx: MutationCtx,
   input: ArchiveEphemeralChatroomInput
 ): Promise<ArchiveEphemeralChatroomResult> {
-  const { chatroom, setup } = await requireOwnedEphemeralSetup(ctx, input.userId, input.chatroomId);
+  // Read the room before the setup: a finished cleanup removes the setup row,
+  // and a later archive of the kept room must still succeed.
+  const chatroom = await requireOwnedChild(ctx, input.userId, input.chatroomId);
   if (chatroom.status === 'completed') return { cleanup: 'finished' };
+  const setup = await requireChildSetup(ctx, input.chatroomId);
   if (setup.deleteState !== undefined) {
     throw conflict('A cleanup is already in progress for this chatroom');
   }
@@ -118,12 +144,13 @@ export async function retryArchiveCleanup(
   ctx: MutationCtx,
   input: { userId: Id<'users'>; chatroomId: Id<'chatroom_rooms'>; now: number }
 ): Promise<{ status: 'pending' }> {
-  const { chatroom, setup } = await requireOwnedEphemeralSetup(ctx, input.userId, input.chatroomId);
-  if (setup.deleteState === 'requested' || setup.deleteState === 'claimed') {
-    return { status: 'pending' };
-  }
+  const chatroom = await requireOwnedChild(ctx, input.userId, input.chatroomId);
   if (chatroom.status !== 'completed') {
     throw conflict('This chatroom is not archived; retry the delete instead');
+  }
+  const setup = await requireChildSetup(ctx, input.chatroomId);
+  if (setup.deleteState === 'requested' || setup.deleteState === 'claimed') {
+    return { status: 'pending' };
   }
   if (setup.deleteState !== 'failed') {
     throw conflict('This chatroom has no machine cleanup to retry');
