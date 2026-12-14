@@ -11,8 +11,8 @@ import { useChatroomListing } from '../context/ChatroomListingContext';
  * instead of wiring the two subscriptions themselves.
  */
 export function useChatroomListingStatuses() {
-  const { chatrooms, isLoading } = useChatroomListing();
+  const { chatrooms, isLoading, ephemeralChildrenByParentId } = useChatroomListing();
   const chatroomIds = useMemo(() => chatrooms?.map((chatroom) => chatroom._id) ?? [], [chatrooms]);
   const { statuses } = useChatroomStatusMap(chatroomIds);
-  return { chatrooms, isLoading, statuses };
+  return { chatrooms, isLoading, statuses, ephemeralChildrenByParentId };
 }

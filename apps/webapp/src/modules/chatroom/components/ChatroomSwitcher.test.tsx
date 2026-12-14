@@ -1,4 +1,4 @@
-import { act, render } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChatroomSwitcher } from './ChatroomSwitcher';
@@ -8,19 +8,127 @@ import {
   getChatroomSwitcherOpen,
   resetContextManagedDialogsForTests,
 } from '@/modules/chatroom/context/contextManagedDialogsController';
+import { takePendingComposerFocus } from '@/modules/chatroom/utils/pendingComposerFocus';
+
+const mocks = vi.hoisted(() => ({
+  push: vi.fn(),
+  listing: {
+    chatrooms: [] as unknown[],
+    statuses: new Map(),
+    childrenByParentId: new Map<string, unknown[]>(),
+  },
+}));
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/app/chatroom',
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: mocks.push }),
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock('@/modules/chatroom/hooks/useChatroomListingStatuses', () => ({
-  useChatroomListingStatuses: () => ({ chatrooms: [], isLoading: false, statuses: new Map() }),
+  useChatroomListingStatuses: () => ({
+    chatrooms: mocks.listing.chatrooms,
+    isLoading: false,
+    statuses: mocks.listing.statuses,
+    ephemeralChildrenByParentId: mocks.listing.childrenByParentId,
+  }),
 }));
 vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => false }));
 vi.mock('@/hooks/useMobileKeyboard', () => ({ useVisualViewportOffsetTop: () => 0 }));
+vi.mock('@workspace/backend/convex/_generated/api', () => ({
+  api: {
+    agents: { getChatroomStatus: { name: 'agents:getChatroomStatus' } },
+  },
+}));
+vi.mock('convex-helpers/react/sessions', () => ({
+  useSessionQuery: () => undefined,
+  useSessionId: () => ['session-1', () => {}],
+}));
+
+// jsdom has no layout, so the real virtualizer renders no rows. This stand-in
+// keeps every row mounted in order; cmdk's item registry then behaves as in a browser.
+vi.mock('./virtual-list', async () => {
+  const React = await import('react');
+  return {
+    VirtualizedScrollList: ({
+      items,
+      renderItem,
+    }: {
+      items: unknown[];
+      renderItem: (item: unknown, index: number) => React.ReactNode;
+    }) =>
+      React.createElement(
+        React.Fragment,
+        null,
+        items.map((item, index) =>
+          React.createElement('div', { key: index }, renderItem(item, index))
+        )
+      ),
+  };
+});
+
+type ChatroomFixture = {
+  _id: string;
+  _creationTime: number;
+  status: 'active';
+  name: string;
+  teamId: string;
+  teamName: string;
+  teamRoles: string[];
+  isFavorite: boolean;
+  hasUnread: boolean;
+  hasUnreadHandoff: boolean;
+};
+
+function chatroom(id: string, name: string): ChatroomFixture {
+  return {
+    _id: id,
+    _creationTime: 1,
+    status: 'active',
+    name,
+    teamId: 'team-1',
+    teamName: 'Team',
+    teamRoles: [],
+    isFavorite: false,
+    hasUnread: false,
+    hasUnreadHandoff: false,
+  };
+}
+
+function child(
+  chatroomId: string,
+  parentChatroomId: string,
+  overrides: Record<string, unknown> = {}
+) {
+  return {
+    chatroomId,
+    parentChatroomId,
+    type: 'ephemeral',
+    name: `${chatroomId} copy`,
+    phase: 'ready',
+    archived: false,
+    hasUnread: false,
+    missingParent: false,
+    createdAt: 0,
+    ...overrides,
+  };
+}
 
 const COMMAND_INPUT_SELECTOR = '[data-slot="command-input"]';
+
+function optionValues(): (string | null)[] {
+  return screen.getAllByRole('option').map((option) => option.getAttribute('data-value'));
+}
+
+function selectedValues(): (string | null)[] {
+  return screen
+    .getAllByRole('option')
+    .filter((option) => option.getAttribute('data-selected') === 'true')
+    .map((option) => option.getAttribute('data-value'));
+}
+
+function commandInput(): HTMLInputElement {
+  return document.querySelector(COMMAND_INPUT_SELECTOR) as HTMLInputElement;
+}
 
 // ── jsdom does not implement Touch/TouchEvent — build plain event-like objects ──
 
@@ -68,6 +176,14 @@ function cmdK() {
   });
 }
 
+function renderSwitcher() {
+  return render(
+    <CommandDialogProvider>
+      <ChatroomSwitcher />
+    </CommandDialogProvider>
+  );
+}
+
 describe('ChatroomSwitcher two-finger tap', () => {
   let unmount: () => void;
 
@@ -81,11 +197,7 @@ describe('ChatroomSwitcher two-finger tap', () => {
   });
 
   it('opens the switcher and focuses the input inside the touchend dispatch', () => {
-    ({ unmount } = render(
-      <CommandDialogProvider>
-        <ChatroomSwitcher />
-      </CommandDialogProvider>
-    ));
+    ({ unmount } = renderSwitcher());
 
     // Registered after the hook's mount listener, so it observes the state the
     // hook's callback left behind during the same touchend dispatch.
@@ -110,11 +222,7 @@ describe('ChatroomSwitcher two-finger tap', () => {
   });
 
   it('still opens the switcher with the input focused via Cmd+K', () => {
-    ({ unmount } = render(
-      <CommandDialogProvider>
-        <ChatroomSwitcher />
-      </CommandDialogProvider>
-    ));
+    ({ unmount } = renderSwitcher());
 
     cmdK();
 
@@ -123,16 +231,77 @@ describe('ChatroomSwitcher two-finger tap', () => {
   });
 
   it('closes the switcher on a second two-finger tap', () => {
-    ({ unmount } = render(
-      <CommandDialogProvider>
-        <ChatroomSwitcher />
-      </CommandDialogProvider>
-    ));
+    ({ unmount } = renderSwitcher());
 
     twoFingerTap();
     expect(getChatroomSwitcherOpen()).toBe(true);
 
     twoFingerTap();
     expect(getChatroomSwitcherOpen()).toBe(false);
+  });
+});
+
+describe('ChatroomSwitcher ephemeral child rows', () => {
+  let unmount: () => void;
+
+  beforeEach(() => {
+    resetContextManagedDialogsForTests();
+    mocks.push.mockClear();
+    takePendingComposerFocus();
+    // jsdom has no scrolling; cmdk scrolls the selection into view.
+    Element.prototype.scrollIntoView = vi.fn();
+    mocks.listing.chatrooms = [chatroom('chr-parent', 'Alpha'), chatroom('chr-beta', 'Beta')];
+    mocks.listing.childrenByParentId = new Map([
+      ['chr-parent', [child('chr-alpha-2', 'chr-parent')]],
+    ]);
+  });
+
+  afterEach(() => {
+    unmount?.();
+    resetContextManagedDialogsForTests();
+  });
+
+  it('lists a child row directly below its parent', () => {
+    ({ unmount } = renderSwitcher());
+    cmdK();
+
+    expect(optionValues()).toEqual(['chr-parent', 'chr-alpha-2', 'chr-beta']);
+  });
+
+  it('moves selection from the parent row to its child row with ArrowDown', () => {
+    ({ unmount } = renderSwitcher());
+    cmdK();
+
+    expect(selectedValues()).toEqual(['chr-parent']);
+
+    fireEvent.keyDown(commandInput(), { key: 'ArrowDown' });
+
+    expect(selectedValues()).toEqual(['chr-alpha-2']);
+  });
+
+  it('navigates to the child chatroom on Enter, closes the dialog and requests composer focus', () => {
+    ({ unmount } = renderSwitcher());
+    cmdK();
+    fireEvent.keyDown(commandInput(), { key: 'ArrowDown' });
+
+    fireEvent.keyDown(commandInput(), { key: 'Enter' });
+
+    expect(mocks.push).toHaveBeenCalledWith('/app/chatroom?id=chr-alpha-2');
+    expect(getChatroomSwitcherOpen()).toBe(false);
+    expect(takePendingComposerFocus()).toBe(true);
+  });
+
+  it('matches a child by name, keeps the parent row as the anchor and navigates to the child', () => {
+    ({ unmount } = renderSwitcher());
+    cmdK();
+
+    fireEvent.change(commandInput(), { target: { value: 'alpha-2' } });
+
+    expect(optionValues()).toEqual(['chr-parent', 'chr-alpha-2']);
+
+    fireEvent.keyDown(commandInput(), { key: 'ArrowDown' });
+    fireEvent.keyDown(commandInput(), { key: 'Enter' });
+
+    expect(mocks.push).toHaveBeenCalledWith('/app/chatroom?id=chr-alpha-2');
   });
 });

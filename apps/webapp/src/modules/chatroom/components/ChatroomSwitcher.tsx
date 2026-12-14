@@ -74,7 +74,7 @@ export function ChatroomSwitcher() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const activeChatroomId = pathname === '/app/chatroom' ? searchParams.get('id') : null;
-  const { chatrooms, statuses } = useChatroomListingStatuses();
+  const { chatrooms, statuses, ephemeralChildrenByParentId } = useChatroomListingStatuses();
   const switcherChatrooms = useMemo(() => {
     if (!chatrooms) return undefined;
     const activeChatrooms = chatrooms.filter(
@@ -146,8 +146,9 @@ export function ChatroomSwitcher() {
   }, [isSearching, partitionStatus, preloadedChatrooms, switcherChatrooms]);
 
   const rows = useMemo(
-    () => buildChatroomSwitcherRows(displayChatrooms ?? [], searchValue),
-    [displayChatrooms, searchValue]
+    () =>
+      buildChatroomSwitcherRows(displayChatrooms ?? [], searchValue, ephemeralChildrenByParentId),
+    [displayChatrooms, searchValue, ephemeralChildrenByParentId]
   );
 
   // Reset search when closing
