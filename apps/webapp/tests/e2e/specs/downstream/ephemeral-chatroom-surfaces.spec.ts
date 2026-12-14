@@ -374,12 +374,13 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     await expect(page.getByTestId('ephemeral-sheet')).toHaveCount(0);
   });
 
-  test('keeps ephemeral children out of /app and the switcher', async ({
+  test('keeps ephemeral children out of the desktop /app listing and shows only the ready child in the switcher', async ({
     authenticatedPage: page,
   }) => {
     const room = await createParent(page);
     await seedAllPhases(room);
 
+    // At 1440px the /app listing shows no child group.
     await page.goto('/app');
     for (const name of Object.values(CHILD_NAMES)) {
       await expect(page.getByText(name, { exact: true })).toHaveCount(0);
@@ -388,11 +389,13 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     await page.keyboard.press(`${paletteModifier()}+K`);
     // /app also renders a page-level search input with the same placeholder; the
     // switcher one lives inside the command dialog.
-    await expect(page.getByRole('dialog').getByPlaceholder('Search chatrooms...')).toBeVisible({
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByPlaceholder('Search chatrooms...')).toBeVisible({
       timeout: 15_000,
     });
-    for (const name of Object.values(CHILD_NAMES)) {
-      await expect(page.getByText(name, { exact: true })).toHaveCount(0);
+    // Only the ready child has a row in the switcher.
+    for (const [phase, name] of Object.entries(CHILD_NAMES)) {
+      await expect(dialog.getByText(name, { exact: true })).toHaveCount(phase === 'ready' ? 1 : 0);
     }
     await page.keyboard.press('Escape');
   });
