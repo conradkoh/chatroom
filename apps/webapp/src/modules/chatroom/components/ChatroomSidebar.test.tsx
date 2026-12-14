@@ -382,6 +382,35 @@ describe('ChatroomSidebar', () => {
     expect(mainRow).not.toHaveClass('border-l-chatroom-accent');
   });
 
+  it('highlights an open ephemeral child row under a recent parent', () => {
+    mockEphemeralChildren.set('chr-1', [
+      {
+        chatroomId: 'child-1',
+        name: 'Child room',
+        type: 'ephemeral',
+        phase: 'ready',
+        archived: false,
+        hasUnread: false,
+        missingParent: false,
+        createdAt: 1,
+      },
+    ]);
+    renderSidebar(
+      [makeChatroom({ activityStatus: 'idle', lastActivityAt: Date.now() })],
+      'child-1'
+    );
+
+    expect(screen.getByText('Last Day')).toBeInTheDocument();
+    const childBody = screen
+      .getByTestId('ephemeral-child-row')
+      .querySelector('[class~="group/child"]');
+    expect(childBody).toHaveClass('bg-chatroom-bg-hover', 'border-l-chatroom-accent');
+
+    const mainRow = screen.getByText('Test Chat').closest('[role="button"]');
+    expect(mainRow).toHaveClass('border-l-transparent');
+    expect(mainRow).not.toHaveClass('border-l-chatroom-accent');
+  });
+
   it('highlights the open main chatroom row and leaves child rows unhighlighted', () => {
     mockEphemeralChildren.set('chr-1', [
       {
