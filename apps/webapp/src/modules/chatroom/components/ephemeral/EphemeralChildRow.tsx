@@ -43,8 +43,8 @@ import {
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 
 /**
- * Class-only density map. Behaviour is identical in both densities, so no phase
- * rule can drift between the sidebar row and the mobile sheet row.
+ * Class-only density map. Behaviour is identical in all densities, so no phase
+ * rule can drift between the sidebar, the listing and the mobile sheet.
  */
 const DENSITY = {
   nested: {
@@ -67,9 +67,19 @@ const DENSITY = {
     note: 'px-4 pb-2 text-[11px] leading-snug text-chatroom-text-muted line-clamp-2',
     icon: 16,
   },
+  listing: {
+    row: 'group/child flex min-h-11 items-center gap-2 px-3 py-2',
+    name: 'min-w-0 flex-1 truncate text-xs font-bold uppercase tracking-wide text-chatroom-text-primary',
+    state: 'shrink-0 text-[10px] font-bold uppercase tracking-wider',
+    actions: 'flex shrink-0 items-center gap-0.5',
+    action:
+      'flex h-7 w-7 shrink-0 items-center justify-center text-chatroom-text-muted transition-colors hover:bg-chatroom-bg-hover hover:text-chatroom-text-primary',
+    note: 'px-3 pb-2 text-xs leading-4 text-chatroom-text-muted line-clamp-2',
+    icon: 14,
+  },
 } as const;
 
-export type EphemeralChildRowDensity = 'nested' | 'panel';
+export type EphemeralChildRowDensity = 'nested' | 'panel' | 'listing';
 
 interface MenuAction {
   key: string;
@@ -173,7 +183,7 @@ function PanelMenu({
   styles: RowStyles;
   density: EphemeralChildRowDensity;
 }) {
-  if (density !== 'panel' || actions.length === 0) return null;
+  if (density === 'nested' || actions.length === 0) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger type="button" aria-label="Chatroom actions" className={styles.action}>
@@ -231,7 +241,7 @@ function RowAgentControls({
       showStart={canStart(status)}
       isRunning={status.remoteAgentStatus === 'running'}
       report={actions.report}
-      size={density === 'panel' ? 'comfortable' : 'compact'}
+      size={density === 'panel' ? 'comfortable' : density === 'listing' ? 'listing' : 'compact'}
     />
   );
 }
