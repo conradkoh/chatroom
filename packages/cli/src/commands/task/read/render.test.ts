@@ -86,22 +86,39 @@ describe('pinned context', () => {
 });
 
 // =========================================================================
-// Attachment hint
+// Attachment content
 // =========================================================================
 
-describe('attachment hint', () => {
-  it('conveys that the task must be worked on', () => {
+describe('attachment content', () => {
+  it('states no action outside interactions', () => {
     const output = renderTaskPrompt(ATTACHED_INPUT);
-    const hintSection = output.slice(
-      output.indexOf('<attachment'),
-      output.indexOf('</attachment>')
+    const attachments = output.slice(
+      output.indexOf('<attachments>'),
+      output.indexOf('</attachments>') + '</attachments>'.length
     );
-    expect(hintSection).toMatch(/work on|act on/i);
+    expect(attachments).not.toContain('<hint');
+    expect(attachments).not.toContain('Work on this item');
+    expect(attachments).not.toMatch(/work on|act on/i);
+    expect(attachments.replace(/<interactions>[\s\S]*?<\/interactions>/g, '')).not.toContain(
+      '<interaction'
+    );
   });
 
   it('includes the mark-for-review command', () => {
     const output = renderTaskPrompt(ATTACHED_INPUT);
     expect(output).toContain('mark-for-review');
+  });
+
+  it('renders no hint element for any attachment kind', () => {
+    const output = renderTaskPrompt({
+      ...MINIMAL_INPUT,
+      attachedBacklogItems: [{ _id: 'item-1', content: 'Backlog', status: 'pending' }],
+      attachedTasks: [{ _id: 'task-1', content: 'Task', status: 'backlog' }],
+      attachedMessages: [
+        { _id: 'msg-1', content: 'Msg', senderRole: 'user', sessionId: 'marker-1' },
+      ],
+    });
+    expect(output).not.toContain('<hint');
   });
 });
 

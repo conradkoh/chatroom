@@ -60,10 +60,9 @@ describe('task delivery attachment snapshots — CLI', () => {
       <attachments>
         <attachment type="backlog" backlog-item-id="backlog-item-snapshot-001">
           <content>Refactor: extract shared auth helpers into a utility module</content>
-          <hint>Work on this item.</hint>
           <interactions>
-            <interaction type="command">Once this task is complete (implemented, verified end-to-end, PR raised for user review), run: chatroom backlog mark-for-review --chatroom-id="snapshot-chatroom-id" --role="builder" --backlog-item-id=backlog-item-snapshot-001 — this moves the task to pending review. Do not use complete.</interaction>
-            <interaction type="command">For any other backlog action, activate the backlog skill for the full command reference and lifecycle rules: chatroom skill activate backlog --chatroom-id="snapshot-chatroom-id" --role="builder"</interaction>
+            <interaction type="command">How to progress after the task is done: when the item is implemented, verified end-to-end, and the PR is raised for user review, run: chatroom backlog mark-for-review --chatroom-id="snapshot-chatroom-id" --role="builder" --backlog-item-id=backlog-item-snapshot-001 — this moves the item to pending review. Do not use complete.</interaction>
+            <interaction type="command">How to find any other backlog action: activate the backlog skill for the full command reference and lifecycle rules: chatroom skill activate backlog --chatroom-id="snapshot-chatroom-id" --role="builder"</interaction>
           </interactions>
         </attachment>
       </attachments>
@@ -100,7 +99,6 @@ describe('task delivery attachment snapshots — CLI', () => {
       <attachments>
         <attachment type="task" task-id="attached-task-snapshot-001">
           <content>Prior task: implement OAuth callback handler</content>
-          <hint>Referenced task attached by user.</hint>
         </attachment>
       </attachments>
       <message sender="user" message-id="msg-snapshot-001">
@@ -143,10 +141,9 @@ describe('task delivery attachment snapshots — CLI', () => {
       <attachments>
         <attachment type="backlog" backlog-item-id="backlog-item-snapshot-002">
           <content>Add login page</content>
-          <hint>Work on this item.</hint>
           <interactions>
-            <interaction type="command">Once this task is complete (implemented, verified end-to-end, PR raised for user review), run: chatroom backlog mark-for-review --chatroom-id="snapshot-chatroom-id" --role="builder" --backlog-item-id=backlog-item-snapshot-002 — this moves the task to pending review. Do not use complete.</interaction>
-            <interaction type="command">For any other backlog action, activate the backlog skill for the full command reference and lifecycle rules: chatroom skill activate backlog --chatroom-id="snapshot-chatroom-id" --role="builder"</interaction>
+            <interaction type="command">How to progress after the task is done: when the item is implemented, verified end-to-end, and the PR is raised for user review, run: chatroom backlog mark-for-review --chatroom-id="snapshot-chatroom-id" --role="builder" --backlog-item-id=backlog-item-snapshot-002 — this moves the item to pending review. Do not use complete.</interaction>
+            <interaction type="command">How to find any other backlog action: activate the backlog skill for the full command reference and lifecycle rules: chatroom skill activate backlog --chatroom-id="snapshot-chatroom-id" --role="builder"</interaction>
           </interactions>
         </attachment>
         <attachment type="snippet" reference="attachment-reference-001">
@@ -193,10 +190,9 @@ describe('task delivery attachment snapshots — native', () => {
       <attachments>
         <attachment type="backlog" backlog-item-id="backlog-item-snapshot-003">
           <content>Refactor: extract shared auth helpers into a utility module</content>
-          <hint>Work on this item.</hint>
           <interactions>
-            <interaction type="command">Once this task is complete (implemented, verified end-to-end, PR raised for user review), run: chatroom backlog mark-for-review --chatroom-id="snapshot-chatroom-id" --role="builder" --backlog-item-id=backlog-item-snapshot-003 — this moves the task to pending review. Do not use complete.</interaction>
-            <interaction type="command">For any other backlog action, activate the backlog skill for the full command reference and lifecycle rules: chatroom skill activate backlog --chatroom-id="snapshot-chatroom-id" --role="builder"</interaction>
+            <interaction type="command">How to progress after the task is done: when the item is implemented, verified end-to-end, and the PR is raised for user review, run: chatroom backlog mark-for-review --chatroom-id="snapshot-chatroom-id" --role="builder" --backlog-item-id=backlog-item-snapshot-003 — this moves the item to pending review. Do not use complete.</interaction>
+            <interaction type="command">How to find any other backlog action: activate the backlog skill for the full command reference and lifecycle rules: chatroom skill activate backlog --chatroom-id="snapshot-chatroom-id" --role="builder"</interaction>
           </interactions>
         </attachment>
       </attachments>
@@ -232,15 +228,14 @@ test('CLI and native task envelopes share message session metadata', () => {
   );
   expect(attachments[0]).toBe(attachments[1]);
   expect(attachments[0]).toMatchInlineSnapshot(`
-"<attachments>
-  <attachment type="message" message-id="old" session-id="old-marker">
-    <sender-role>prime</sender-role>
-    <content>Earlier</content>
-    <hint>Download every timeline message in this conversation session.</hint>
-    <interactions>
-      <interaction type="command">chatroom messages download-complete --chatroom-id="snapshot-chatroom-id" --role="builder" --session-id="old-marker"</interaction>
-    </interactions>
-  </attachment>
-</attachments>"
-`);
+    "<attachments>
+      <attachment type="message" message-id="old" session-id="old-marker">
+        <sender-role>prime</sender-role>
+        <content>Earlier</content>
+        <interactions>
+          <interaction type="command">How to download every timeline message in this conversation session: chatroom messages download-complete --chatroom-id="snapshot-chatroom-id" --role="builder" --session-id="old-marker"</interaction>
+        </interactions>
+      </attachment>
+    </attachments>"
+  `);
 });
