@@ -93,6 +93,8 @@ export type CreateMilestone =
 export interface CreateProgressDetail {
   /** The full runtime id, available after the container exists. */
   runtimeId?: string;
+  /** The selected directory inside a successfully copied workspace. */
+  workingDir?: string;
 }
 
 export interface CreateMachineOptions {
@@ -346,7 +348,9 @@ export async function createMachine(
     }
     gitMetadata = copied.gitMetadata;
     copyNotices = copied.notices;
-    await reportProgress(overrides.onProgress, deps.warn, 'workspace-copied');
+    await reportProgress(overrides.onProgress, deps.warn, 'workspace-copied', {
+      workingDir: copied.workingDir,
+    });
   }
 
   await ensureImage(deps.runtime, input.image);
