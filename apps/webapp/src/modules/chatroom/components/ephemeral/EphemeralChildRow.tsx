@@ -15,7 +15,7 @@ import {
 
 import { createChatroomMenuKeyDown, createChatroomSelectKeyDown } from '../chatroom-select-keydown';
 import { CHATROOM_MENU } from '../chatroomMenuCopy';
-import { ChatroomSidebarAgentActions } from '../ChatroomSidebarAgentActions';
+import { ChatroomSidebarAgentActions, type AgentControlSize } from '../ChatroomSidebarAgentActions';
 import { LifecycleConfirmDialog } from '../LifecycleConfirmDialog';
 import {
   CHILD_ACTIONS,
@@ -80,6 +80,12 @@ const DENSITY = {
 } as const;
 
 export type EphemeralChildRowDensity = 'nested' | 'panel' | 'listing';
+
+const AGENT_CONTROL_SIZE: Record<EphemeralChildRowDensity, AgentControlSize> = {
+  nested: 'compact',
+  panel: 'comfortable',
+  listing: 'listing',
+};
 
 interface MenuAction {
   key: string;
@@ -164,8 +170,14 @@ function readMenuAction(hasUnread: boolean, onSelect: () => void): MenuAction {
   };
 }
 
-function ChildMenuItems({ actions, panel = false }: { actions: MenuAction[]; panel?: boolean }) {
-  const Item = panel ? DropdownMenuItem : ContextMenuItem;
+function ChildMenuItems({
+  actions,
+  dropdown = false,
+}: {
+  actions: MenuAction[];
+  dropdown?: boolean;
+}) {
+  const Item = dropdown ? DropdownMenuItem : ContextMenuItem;
   return actions.map(({ key, label, Icon, onSelect }) => (
     <Item key={key} onSelect={onSelect} className="flex items-center gap-2 rounded-none">
       <Icon size={14} />
@@ -174,7 +186,7 @@ function ChildMenuItems({ actions, panel = false }: { actions: MenuAction[]; pan
   ));
 }
 
-function PanelMenu({
+function DropdownRowMenu({
   actions,
   styles,
   density,
@@ -190,7 +202,7 @@ function PanelMenu({
         <MoreVertical size={styles.icon} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-[160px]">
-        <ChildMenuItems actions={actions} panel />
+        <ChildMenuItems actions={actions} dropdown />
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -241,7 +253,7 @@ function RowAgentControls({
       showStart={canStart(status)}
       isRunning={status.remoteAgentStatus === 'running'}
       report={actions.report}
-      size={density === 'panel' ? 'comfortable' : density === 'listing' ? 'listing' : 'compact'}
+      size={AGENT_CONTROL_SIZE[density]}
     />
   );
 }
@@ -514,7 +526,7 @@ export function EphemeralChildRow({
                 density={density}
               />
               <RowRecovery model={model} actions={actions} styles={styles} />
-              <PanelMenu actions={menuActions} styles={styles} density={density} />
+              <DropdownRowMenu actions={menuActions} styles={styles} density={density} />
             </>
           }
         />

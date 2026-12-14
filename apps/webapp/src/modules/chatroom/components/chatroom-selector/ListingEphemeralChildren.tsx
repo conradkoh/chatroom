@@ -9,13 +9,20 @@ import { EPHEMERAL_GROUP_LABEL } from '../ephemeral/ephemeralCopy';
 
 import { cn } from '@/lib/utils';
 
+export type ListingEphemeralSurface = 'card' | 'table';
+
+const SURFACE_CLASS: Record<ListingEphemeralSurface, string> = {
+  card: 'border-t border-chatroom-border',
+  table: 'border-b border-chatroom-border pl-2 last:border-b-0',
+};
+
 export interface ListingEphemeralChildrenProps {
   parentChatroomId: string;
   /** Same navigation callback the parent card uses. */
   onOpen: (chatroomId: Id<'chatroom_rooms'>) => void;
   /** The parent card element. Focus returns here after a confirmed child archive. */
   finalFocus?: RefObject<HTMLElement | null> | undefined;
-  surface: 'card' | 'table';
+  surface: ListingEphemeralSurface;
 }
 
 /**
@@ -42,12 +49,7 @@ export function ListingEphemeralChildren({
       data-surface={surface}
       // `lg:hidden` is the first-paint guard: the desktop gate unmounts this
       // subtree one effect later, and the class keeps the first frame stable.
-      className={cn(
-        'lg:hidden',
-        surface === 'card'
-          ? 'border-t border-chatroom-border'
-          : 'border-b border-chatroom-border pl-2 last:border-b-0'
-      )}
+      className={cn('lg:hidden', SURFACE_CLASS[surface])}
     >
       <div className="flex flex-col divide-y divide-chatroom-border">
         <EphemeralChildList

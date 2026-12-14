@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ListingEphemeralChildren } from './ListingEphemeralChildren';
+import { ListingEphemeralChildren, type ListingEphemeralSurface } from './ListingEphemeralChildren';
 import {
   ChatroomListingProvider,
   type ListedEphemeralChild,
@@ -83,7 +83,7 @@ function listedChild(
 function renderChildren(
   onOpen = vi.fn(),
   parentChatroomId = PARENT_ID,
-  surface: 'card' | 'table' = 'card'
+  surface: ListingEphemeralSurface = 'card'
 ) {
   render(
     <ChatroomListingProvider>
@@ -159,51 +159,35 @@ describe('ListingEphemeralChildren', () => {
     expect(actions).not.toHaveClass('h-11');
   });
 
-  it('attaches the card group with a top divider and the table group with a bottom divider', () => {
-    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [listedChild('chr_child_a')];
-    const { unmount } = render(
-      <ChatroomListingProvider>
-        <ListingEphemeralChildren parentChatroomId={PARENT_ID} onOpen={vi.fn()} surface="card" />
-      </ChatroomListingProvider>
-    );
+  it.each([
+    {
+      surface: 'card' as const,
+      classes: ['border-t', 'border-chatroom-border', 'lg:hidden'],
+      absent: ['border-b', 'pl-2', 'ml-4', 'border-l'],
+    },
+    {
+      surface: 'table' as const,
+      classes: ['border-b', 'border-chatroom-border', 'pl-2', 'last:border-b-0', 'lg:hidden'],
+      absent: ['border-t', 'ml-4', 'border-l'],
+    },
+  ])(
+    'attaches the $surface group to its surface with a divider',
+    ({ surface, classes, absent }) => {
+      sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [listedChild('chr_child_a')];
+      renderChildren(vi.fn(), PARENT_ID, surface);
 
-    const cardGroup = screen.getByTestId('listing-ephemeral-children');
-    expect(cardGroup).toHaveAttribute('data-surface', 'card');
-    expect(cardGroup).toHaveClass('border-t', 'border-chatroom-border', 'lg:hidden');
-    expect(cardGroup).not.toHaveClass('ml-4');
-    expect(cardGroup).not.toHaveClass('border-l');
-    expect(cardGroup.firstElementChild).toHaveClass(
-      'flex',
-      'flex-col',
-      'divide-y',
-      'divide-chatroom-border'
-    );
-    unmount();
-
-    render(
-      <ChatroomListingProvider>
-        <ListingEphemeralChildren parentChatroomId={PARENT_ID} onOpen={vi.fn()} surface="table" />
-      </ChatroomListingProvider>
-    );
-
-    const tableGroup = screen.getByTestId('listing-ephemeral-children');
-    expect(tableGroup).toHaveAttribute('data-surface', 'table');
-    expect(tableGroup).toHaveClass(
-      'border-b',
-      'border-chatroom-border',
-      'pl-2',
-      'last:border-b-0',
-      'lg:hidden'
-    );
-    expect(tableGroup).not.toHaveClass('ml-4');
-    expect(tableGroup).not.toHaveClass('border-l');
-    expect(tableGroup.firstElementChild).toHaveClass(
-      'flex',
-      'flex-col',
-      'divide-y',
-      'divide-chatroom-border'
-    );
-  });
+      const group = screen.getByTestId('listing-ephemeral-children');
+      expect(group).toHaveAttribute('data-surface', surface);
+      expect(group).toHaveClass(...classes);
+      for (const className of absent) expect(group).not.toHaveClass(className);
+      expect(group.firstElementChild).toHaveClass(
+        'flex',
+        'flex-col',
+        'divide-y',
+        'divide-chatroom-border'
+      );
+    }
+  );
 
   it('opens the child through the injected callback', async () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [listedChild('chr_child_a')];

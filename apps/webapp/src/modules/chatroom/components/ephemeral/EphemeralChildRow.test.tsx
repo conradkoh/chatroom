@@ -687,6 +687,17 @@ describe('EphemeralChildRow', () => {
     expect(retry.querySelector('svg')).toHaveAttribute('width', '14');
   });
 
+  it('uses a 28px listing start control with a 14px icon', () => {
+    renderRow(
+      { phase: 'ready' },
+      { status: status({ remoteAgentStatus: 'stopped', canStop: false }), density: 'listing' }
+    );
+
+    const start = screen.getByRole('button', { name: 'Start agents' });
+    expect(start).toHaveClass('w-7', 'h-7');
+    expect(start.querySelector('svg')).toHaveAttribute('width', '14');
+  });
+
   it('keeps the unread square inside the listing identity region', () => {
     renderRow({ phase: 'ready', hasUnread: true }, { status: status(), density: 'listing' });
 
