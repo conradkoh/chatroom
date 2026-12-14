@@ -138,8 +138,8 @@ rejected before any write.
 
 `chatrooms.retryEphemeralChatroom({ chatroomId })` starts one new request for
 the same child. A child that is not `failed` returns its current request id and
-creates nothing. A retry clears the copy facts, so the phase returns to
-`preparing`.
+creates nothing. A retry clears the copy facts and the credential warning, so
+the phase returns to `preparing` and no stale warning describes the new attempt.
 
 ## Team inheritance
 
@@ -255,10 +255,10 @@ Deleting a child is host-pulled. No backend-to-host control path is added.
 A container that is already gone is a success. A host failure records
 `deleteState: failed` with a reason, and the phase reads `delete-failed`. A
 repeat delete call returns the current state; on a failed delete it is the
-explicit user retry that resets the state, including the target host. The next
-host to claim the retried delete becomes the recorded holder. A lost lease
-requeues the delete; at three lost claims it fails with `host-lost`. A requested
-delete that no host claims within five minutes fails with `host-offline`.
+explicit user retry that requeues it. The retry keeps the recorded host, so only
+the same host claims the cleanup again. A lost lease requeues the delete; at
+three lost claims it fails with `host-lost`. A requested delete that no host
+claims within five minutes fails with `host-offline`.
 
 A confirmed delete moves focus after the confirm dialog closes: the sidebar moves
 it to the parent row, and the sheet moves it to `Close`. The row hands that
@@ -297,7 +297,7 @@ within five minutes fails with `host-offline`; three lost claims fail it with
 `host-lost`. A failed cleanup keeps the room archived and reports
 `cleanupState: 'failed'` with the reason. The owner then retries it with
 `chatrooms.retryEphemeralArchiveCleanup({ chatroomId })`, which requeues the
-same cleanup kind.
+same cleanup kind to the same host.
 
 A repeated archive returns success and repeats no destructive work. A delete on
 an archived child is refused. Archive never cascades: archiving a parent leaves
