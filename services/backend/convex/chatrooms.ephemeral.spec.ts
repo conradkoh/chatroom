@@ -411,6 +411,7 @@ describe('chatroom type and listing', () => {
     expect(before.find((child) => child.chatroomId === created.chatroomId)?.phase).toBe('ready');
     expect(before.find((child) => child.chatroomId === archivedId)?.archived).toBe(true);
     expect(before.find((child) => child.chatroomId === unreadId)?.hasUnread).toBe(true);
+    expect(before.every((child) => child.missingParent === false)).toBe(true);
 
     // The same child reads the same facts through both child queries.
     const perParent = await t.query(api.chatrooms.listEphemeralChildren, {
@@ -431,6 +432,7 @@ describe('chatroom type and listing', () => {
     });
     expect(after).toHaveLength(3);
     expect(after.every((child) => child.missingParent)).toBe(true);
+    expect(after.map((child) => child.parentChatroomId)).toEqual([parentId, parentId, parentId]);
   });
 });
 
