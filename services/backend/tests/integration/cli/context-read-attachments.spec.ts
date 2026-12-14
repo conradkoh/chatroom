@@ -97,4 +97,92 @@ describe('getContextForRole attachment enrichment', () => {
       truncated: false,
     });
   });
+
+  test('authorizes the parent before returning an ephemeral backlog attachment', async () => {
+    const reader = await createTestSession('context-backlog-child-reader');
+    const parentOwner = await createTestSession('context-backlog-parent-owner');
+    const parentChatroomId = await createDuoTeamChatroom(parentOwner.sessionId);
+    const childChatroomId = await t.run(async (ctx) => {
+      const parent = await ctx.db.get('chatroom_rooms', parentChatroomId);
+      if (!parent) throw new Error('Parent chatroom not found');
+      return ctx.db.insert('chatroom_rooms', {
+        status: 'active',
+        ownerId: reader.userId,
+        type: 'ephemeral',
+        parentChatroomId,
+        name: 'child with inaccessible parent',
+        teamId: parent.teamId,
+        teamName: parent.teamName,
+        teamRoles: parent.teamRoles,
+        teamEntryPoint: parent.teamEntryPoint,
+      });
+    });
+    const backlogItemId = await t.mutation(api.backlog.createBacklogItem, {
+      sessionId: parentOwner.sessionId,
+      chatroomId: parentChatroomId,
+      content: 'Private parent backlog content',
+      createdBy: 'user',
+    });
+    await t.run((ctx) =>
+      ctx.db.insert('chatroom_messages', {
+        chatroomId: childChatroomId,
+        senderRole: 'user',
+        content: 'Child message',
+        type: 'message',
+        attachedBacklogItemIds: [backlogItemId],
+      })
+    );
+
+    await expect(
+      t.query(api.messages.getContextForRole, {
+        sessionId: reader.sessionId,
+        chatroomId: childChatroomId,
+        role: 'planner',
+      })
+    ).rejects.toMatchObject({ data: { code: 'ACCESS_DENIED' } });
+  });
+
+  test('returns a backlog attachment when the caller owns the parent and child', async () => {
+    const owner = await createTestSession('context-backlog-authorized-owner');
+    const parentChatroomId = await createDuoTeamChatroom(owner.sessionId);
+    const childChatroomId = await t.run(async (ctx) => {
+      const parent = await ctx.db.get('chatroom_rooms', parentChatroomId);
+      if (!parent) throw new Error('Parent chatroom not found');
+      return ctx.db.insert('chatroom_rooms', {
+        status: 'active',
+        ownerId: owner.userId,
+        type: 'ephemeral',
+        parentChatroomId,
+        name: 'child with authorized parent',
+        teamId: parent.teamId,
+        teamName: parent.teamName,
+        teamRoles: parent.teamRoles,
+        teamEntryPoint: parent.teamEntryPoint,
+      });
+    });
+    const backlogItemId = await t.mutation(api.backlog.createBacklogItem, {
+      sessionId: owner.sessionId,
+      chatroomId: childChatroomId,
+      content: 'Visible parent backlog content',
+      createdBy: 'user',
+    });
+    await t.run((ctx) =>
+      ctx.db.insert('chatroom_messages', {
+        chatroomId: childChatroomId,
+        senderRole: 'user',
+        content: 'Child message',
+        type: 'message',
+        attachedBacklogItemIds: [backlogItemId],
+      })
+    );
+
+    const context = await t.query(api.messages.getContextForRole, {
+      sessionId: owner.sessionId,
+      chatroomId: childChatroomId,
+      role: 'planner',
+    });
+    expect(context.messages[0]?.attachedBacklogItems).toEqual([
+      { id: backlogItemId, content: 'Visible parent backlog content', status: 'backlog' },
+    ]);
+  });
 });

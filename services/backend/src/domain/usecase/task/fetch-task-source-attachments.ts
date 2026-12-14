@@ -10,7 +10,6 @@ import type { Doc, Id, TableNames } from '../../../../convex/_generated/dataMode
 import type { QueryCtx } from '../../../../convex/_generated/server';
 import { normalizeMarkdownContent } from '../../entities/markdown-content';
 import type { DeliveryAttachedMessage } from '../../entities/message-attachments';
-import { getBacklogChatroomId } from '../backlog/resolve-backlog-chatroom';
 import { resolveMessageSessionId } from '../conversation/resolve-session-window';
 
 export type TaskSourceAttachments = {
@@ -28,11 +27,14 @@ export async function fetchTaskSourceAttachments(
     chatroomId: Id<'chatroom_rooms'>;
     sourceMessageId?: Id<'chatroom_messages'> | undefined;
   },
-  options?: { includeMessageSessions?: boolean | undefined }
+  options?: {
+    includeMessageSessions?: boolean | undefined;
+    backlogChatroomId?: Id<'chatroom_rooms'> | null | undefined;
+  }
 ): Promise<TaskSourceAttachments> {
   const [attachedBacklogItems, attachedSnippets, attachedTasks, attachedMessages] =
     await Promise.all([
-      fetchAttachedBacklogItems(ctx, task),
+      fetchAttachedBacklogItems(ctx, task, options?.backlogChatroomId),
       fetchAttachedSnippets(ctx, task),
       fetchAttachedTasks(ctx, task),
       fetchAttachedMessages(ctx, task, options?.includeMessageSessions),
@@ -82,12 +84,11 @@ async function fetchAttachedBacklogItems(
   task: {
     chatroomId: Id<'chatroom_rooms'>;
     sourceMessageId?: Id<'chatroom_messages'> | undefined;
-  }
+  },
+  backlogChatroomId?: Id<'chatroom_rooms'> | null
 ): Promise<{ id: string; content: string; status: string }[]> {
   const sourceMessage = await getSourceMessage(ctx, task);
-  const backlogChatroomId = sourceMessage?.attachedBacklogItemIds?.length
-    ? await getBacklogChatroomId(ctx, task.chatroomId)
-    : task.chatroomId;
+  if (!backlogChatroomId) return [];
   return fetchAttachedDocs(
     ctx,
     'chatroom_backlog',

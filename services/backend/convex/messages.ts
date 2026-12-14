@@ -49,7 +49,10 @@ import {
 import { getTeamEntryPoint } from '../src/domain/entities/team';
 import { getAgentConfig } from '../src/domain/usecase/agent/get-agent-config';
 import { getLastSentLaunchRequestForRole } from '../src/domain/usecase/agent/get-last-sent-launch-request';
-import { requireBacklogChatroom } from '../src/domain/usecase/backlog/resolve-backlog-chatroom';
+import {
+  requireAvailableBacklogChatroom,
+  requireBacklogChatroom,
+} from '../src/domain/usecase/backlog/resolve-backlog-chatroom';
 import { enqueueUserMessageAtFront } from '../src/domain/usecase/chatroom/enqueue-user-message-at-front';
 import { getTeamRolesFromChatroom } from '../src/domain/usecase/chatroom/get-team-roles';
 import { reorderQueuedMessage as reorderQueuedMessageUsecase } from '../src/domain/usecase/chatroom/reorder-queued-message';
@@ -208,12 +211,14 @@ async function _sendMessageHandler(
   const chatroom = await withActiveTeamStructure(ctx, authorizedChatroom);
 
   await validateAttachedTasks(ctx, args.chatroomId, args.attachedTaskIds);
-  const { chatroomId: backlogChatroomId } = await requireBacklogChatroom(
-    ctx,
-    args.sessionId,
-    args.chatroomId
-  );
-  await validateAttachedBacklogItems(ctx, backlogChatroomId, args.attachedBacklogItemIds);
+  if (args.attachedBacklogItemIds?.length) {
+    const { chatroomId: backlogChatroomId } = await requireBacklogChatroom(
+      ctx,
+      args.sessionId,
+      args.chatroomId
+    );
+    await validateAttachedBacklogItems(ctx, backlogChatroomId, args.attachedBacklogItemIds);
+  }
   await validateAttachedMessages(ctx, args.chatroomId, args.attachedMessageIds);
 
   // Validate attached snippets if provided
@@ -418,12 +423,14 @@ export const enqueueMessageAtFront = mutation({
   handler: async (ctx, args) => {
     const { session } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     await validateAttachedTasks(ctx, args.chatroomId, args.attachedTaskIds);
-    const { chatroomId: backlogChatroomId } = await requireBacklogChatroom(
-      ctx,
-      args.sessionId,
-      args.chatroomId
-    );
-    await validateAttachedBacklogItems(ctx, backlogChatroomId, args.attachedBacklogItemIds);
+    if (args.attachedBacklogItemIds?.length) {
+      const { chatroomId: backlogChatroomId } = await requireBacklogChatroom(
+        ctx,
+        args.sessionId,
+        args.chatroomId
+      );
+      await validateAttachedBacklogItems(ctx, backlogChatroomId, args.attachedBacklogItemIds);
+    }
     await validateAttachedMessages(ctx, args.chatroomId, args.attachedMessageIds);
     const taskEnvelope = toWritableTaskEnvelope(args.taskEnvelope);
     const result = await enqueueUserMessageAtFront(ctx, {
@@ -1251,8 +1258,9 @@ export const listQueued = query({
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    // Validate session and check chatroom access (chatroom not needed)
-    await requireBacklogChatroom(ctx, args.sessionId, args.chatroomId);
+    // Queue rows belong to the addressed chatroom. Backlog access is checked only
+    // when an attachment reference needs enrichment.
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
 
     // Enforce maximum limit to prevent unbounded queries
     const MAX_LIMIT = 1000;
@@ -1295,17 +1303,23 @@ export const listQueued = query({
     });
 
     // Enrich queued messages with attachment details (shared helper)
+    const backlogChatroomId = transformedMessages.some(
+      (message) => message.attachedBacklogItemIds?.length
+    )
+      ? (await requireAvailableBacklogChatroom(ctx, args.sessionId, args.chatroomId)).chatroomId
+      : undefined;
     const enrichedMessages = await Promise.all(
       transformedMessages.map(async (qMsg) => {
         const [attachments, attachedTaskIds, attachedBacklogItemIds, attachedMessageIds] =
           await Promise.all([
-            enrichMessageAttachments(ctx, qMsg),
+            enrichMessageAttachments(ctx, qMsg, backlogChatroomId),
             filterOwnedAttachmentIds(ctx, 'chatroom_tasks', args.chatroomId, qMsg.attachedTaskIds),
             filterOwnedAttachmentIds(
               ctx,
               'chatroom_backlog',
               qMsg.chatroomId,
-              qMsg.attachedBacklogItemIds
+              qMsg.attachedBacklogItemIds,
+              backlogChatroomId
             ),
             filterOwnedAttachmentIds(
               ctx,
@@ -1514,9 +1528,10 @@ export const getTaskDeliveryPrompt = query({
   },
   handler: async (ctx, args): Promise<TaskDeliveryPromptResponse> => {
     // Validate session and check chatroom access
-    await requireBacklogChatroom(ctx, args.sessionId, args.chatroomId);
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
 
     return buildTaskDeliveryPrompt(ctx, {
+      sessionId: args.sessionId,
       chatroomId: args.chatroomId,
       role: args.role,
       taskId: args.taskId,
@@ -1642,10 +1657,16 @@ export const getContextForRole = query({
       visible.push({ message, task });
     }
 
+    const hasBacklogReferences = visible.some(
+      ({ message }) => message.attachedBacklogItemIds?.length
+    );
+    const backlogChatroomId = hasBacklogReferences
+      ? (await requireAvailableBacklogChatroom(ctx, args.sessionId, args.chatroomId)).chatroomId
+      : undefined;
     const enrichedMessages = await enrichMessages(
       ctx,
       visible.map((entry) => entry.message),
-      { documents: true }
+      { documents: true, backlogChatroomId }
     );
 
     const filteredMessages: Message[] = enrichedMessages.map((wireMessage, index) => {

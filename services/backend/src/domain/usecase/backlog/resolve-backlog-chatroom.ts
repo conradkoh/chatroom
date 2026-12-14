@@ -34,29 +34,46 @@ export function resolveBacklogChatroomId(room: Doc<'chatroom_rooms'>): Id<'chatr
   return room.parentChatroomId;
 }
 
-/** Resolve the backlog owner for a room id when an API has already authorized it. */
-export async function getBacklogChatroomId(
-  ctx: Pick<DbCtx, 'db'>,
-  chatroomId: Id<'chatroom_rooms'>
-): Promise<Id<'chatroom_rooms'>> {
-  const room = await ctx.db.get('chatroom_rooms', chatroomId);
-  return room ? resolveBacklogChatroomId(room) : chatroomId;
-}
-
-/**
- * Authenticate the caller, then resolve one addressed chatroom to the room that
- * owns its backlog. Every backlog handler uses this function.
- */
-export async function requireBacklogChatroom(
+async function resolveAuthorizedBacklogChatroom(
   ctx: DbCtx,
   sessionId: string,
-  chatroomId: Id<'chatroom_rooms'>
-): Promise<{ chatroomId: Id<'chatroom_rooms'>; userId: Id<'users'> }> {
+  chatroomId: Id<'chatroom_rooms'>,
+  allowDeletedParent: boolean
+): Promise<{ chatroomId: Id<'chatroom_rooms'> | null; userId: Id<'users'> }> {
   const access = await requireChatroomAccess(ctx, sessionId, chatroomId);
   const resolved = resolveBacklogChatroomId(access.chatroom);
   if (resolved === chatroomId) {
     return { chatroomId, userId: access.session.userId };
   }
+  if (allowDeletedParent && !(await ctx.db.get('chatroom_rooms', resolved))) {
+    return { chatroomId: null, userId: access.session.userId };
+  }
   const parentAccess = await requireChatroomAccess(ctx, sessionId, resolved);
   return { chatroomId: resolved, userId: parentAccess.session.userId };
+}
+
+/** Authenticate the addressed room and its backlog owner. */
+export async function requireBacklogChatroom(
+  ctx: DbCtx,
+  sessionId: string,
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<{ chatroomId: Id<'chatroom_rooms'>; userId: Id<'users'> }> {
+  const access = await resolveAuthorizedBacklogChatroom(ctx, sessionId, chatroomId, false);
+  if (access.chatroomId === null) throw new Error('Required backlog chatroom was not resolved');
+  return { chatroomId: access.chatroomId, userId: access.userId };
+}
+
+/**
+ * Resolve an optional backlog owner for an attachment read.
+ *
+ * A deleted parent has no backlog rows to expose, so callers can keep reading
+ * child-owned content and omit those attachments. Existing parents still need
+ * authorization before any backlog row is read.
+ */
+export async function requireAvailableBacklogChatroom(
+  ctx: DbCtx,
+  sessionId: string,
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<{ chatroomId: Id<'chatroom_rooms'> | null; userId: Id<'users'> }> {
+  return resolveAuthorizedBacklogChatroom(ctx, sessionId, chatroomId, true);
 }

@@ -24,7 +24,6 @@ import {
 } from '../src/domain/entities/markdown-content';
 import { getTeamEntryPoint } from '../src/domain/entities/team';
 import { assertTeamSwitchStopComplete } from '../src/domain/usecase/agent/team-switch-stop';
-import { requireBacklogChatroom } from '../src/domain/usecase/backlog/resolve-backlog-chatroom';
 import { writeWorkspaceTaskInboxEvent } from '../src/domain/usecase/machine/write-workspace-task-inbox-event';
 import { acknowledgePendingTask } from '../src/domain/usecase/task/acknowledge-pending-task';
 import {
@@ -36,6 +35,7 @@ import { fetchTaskSourceAttachments } from '../src/domain/usecase/task/fetch-tas
 import { promoteNextTask as promoteNextTaskUsecase } from '../src/domain/usecase/task/promote-next-task';
 import { readTask as readTaskUsecase } from '../src/domain/usecase/task/read-task';
 import { releaseTaskAfterTurnFailure as releaseTaskAfterTurnFailureUsecase } from '../src/domain/usecase/task/release-task-after-turn-failure';
+import { requireTaskBacklogChatroom } from '../src/domain/usecase/task/require-task-backlog-chatroom';
 import {
   countActiveTasksFromSource,
   hasActiveTaskFromSource,
@@ -308,11 +308,19 @@ export const claimTask = mutation({
 export const readTask = mutation({
   args: singleTaskMutationArgs,
   handler: async (ctx, args) => {
-    await requireBacklogChatroom(ctx, args.sessionId, args.chatroomId);
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    const task = await ctx.db.get('chatroom_tasks', args.taskId);
+    const backlogChatroomId = await requireTaskBacklogChatroom(
+      ctx,
+      args.sessionId,
+      args.chatroomId,
+      task ? [task] : []
+    );
     return readTaskUsecase(ctx, {
       chatroomId: args.chatroomId,
       role: args.role,
       taskId: args.taskId,
+      backlogChatroomId,
     });
   },
 });
@@ -403,7 +411,7 @@ export const listTasks = query({
   },
   handler: async (ctx, args) => {
     // Validate session and check chatroom access (chatroom not needed)
-    await requireBacklogChatroom(ctx, args.sessionId, args.chatroomId);
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
 
     let tasks;
 
@@ -519,11 +527,18 @@ export const listTasks = query({
     const limit = args.limit ? Math.min(args.limit, MAX_TASK_LIST_LIMIT) : MAX_TASK_LIST_LIMIT;
     const limited = tasks.slice(0, limit);
 
+    const backlogChatroomId = await requireTaskBacklogChatroom(
+      ctx,
+      args.sessionId,
+      args.chatroomId,
+      limited
+    );
+
     // Enrich tasks with source message attachments where available
     return Promise.all(
       limited.map(async (task) => {
         if (!task.sourceMessageId) return withMarkdownContent(task);
-        const attachments = await fetchTaskSourceAttachments(ctx, task);
+        const attachments = await fetchTaskSourceAttachments(ctx, task, { backlogChatroomId });
         if (Object.keys(attachments).length === 0) return withMarkdownContent(task);
         return { ...withMarkdownContent(task), ...attachments };
       })

@@ -13,7 +13,7 @@ import {
 import { MessagesFsServiceLive } from '../../../../packages/cli/src/commands/messages/messages-fs-service.js';
 import { taskReadEffect } from '../../../../packages/cli/src/commands/task/read/index.js';
 import { commandServicesLayerFromDeps } from '../../../../packages/cli/src/infrastructure/services/index.js';
-import { api } from '../../convex/_generated/api';
+import { api, internal } from '../../convex/_generated/api';
 import type { Doc, Id } from '../../convex/_generated/dataModel';
 import { t } from '../../test.setup';
 import { createDuoTeamChatroom, createTestSession, joinParticipant } from '../helpers/integration';
@@ -688,6 +688,85 @@ test('resolves parent backlog attachments for ephemeral enqueue, queue, task rea
     convexUrl: 'http://test:3210',
   });
   expect(delivery.fullCliOutput).toContain('Parent backlog item from ephemeral child');
+});
+
+test('keeps child history and task reads available after its parent is deleted', async () => {
+  const fixture = await setup('ephemeral-orphan');
+  const childChatroomId = await t.run(async (ctx) => {
+    const parent = await ctx.db.get('chatroom_rooms', fixture.chatroomId);
+    if (!parent) throw new Error('Parent chatroom not found');
+    return ctx.db.insert('chatroom_rooms', {
+      status: 'active',
+      ownerId: fixture.userId,
+      type: 'ephemeral',
+      parentChatroomId: fixture.chatroomId,
+      name: 'orphan attachment test',
+      teamId: parent.teamId,
+      teamName: parent.teamName,
+      teamRoles: parent.teamRoles,
+      teamEntryPoint: parent.teamEntryPoint,
+    });
+  });
+  const childFixture: Fixture = { ...fixture, chatroomId: childChatroomId };
+  const backlogItemId = await t.mutation(api.backlog.createBacklogItem, {
+    sessionId: fixture.sessionId,
+    chatroomId: childChatroomId,
+    content: 'Parent attachment that becomes unavailable',
+    createdBy: 'user',
+  });
+  const marker = await insertMessage(childFixture, 'Child session', {
+    startInNewSession: true,
+  });
+  const sourceMessageId = await insertMessage(childFixture, 'Child task source', {
+    attachedBacklogItemIds: [backlogItemId],
+  });
+  const taskId = await t.run((ctx) =>
+    ctx.db.insert('chatroom_tasks', {
+      chatroomId: childChatroomId,
+      content: 'Child-owned task',
+      sourceMessageId,
+      status: 'in_progress',
+      assignedTo: 'builder',
+      createdBy: 'user',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      queuePosition: 1,
+    })
+  );
+
+  await t.mutation(internal.dev.deleteChatroomRowForProof, {
+    chatroomId: fixture.chatroomId,
+  });
+
+  const history = await t.query(api.conversation.listSessionMessages, {
+    sessionId: fixture.sessionId,
+    chatroomId: childChatroomId,
+    sessionMarkerId: marker,
+    endExclusive: null,
+    paginationOpts: { numItems: 20, cursor: null },
+  });
+  expect(history.page.map((message) => message.content)).toEqual([
+    'Child session',
+    'Child task source',
+  ]);
+  expect(
+    history.page.find((message) => message._id === sourceMessageId)?.attachedBacklogItems
+  ).toBe(undefined);
+
+  const tasks = await t.query(api.tasks.listTasks, {
+    sessionId: fixture.sessionId,
+    chatroomId: childChatroomId,
+  });
+  expect(tasks.find((task) => task._id === taskId)?.content).toBe('Child-owned task');
+  expect(tasks.find((task) => task._id === taskId)?.attachedBacklogItems).toBeUndefined();
+  const read = await t.mutation(api.tasks.readTask, {
+    sessionId: fixture.sessionId,
+    chatroomId: childChatroomId,
+    role: 'builder',
+    taskId,
+  });
+  expect(read.content).toBe('Child-owned task');
+  expect(read.attachedBacklogItems).toBeUndefined();
 });
 
 test('handles no markers and reflects pending marker policy changes on later reads', async () => {

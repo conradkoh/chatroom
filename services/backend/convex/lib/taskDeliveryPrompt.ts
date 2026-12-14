@@ -25,7 +25,7 @@ import type { PromptRecordDeliveryHint } from '../../src/domain/entities/prompt-
 import { getActiveStandingInstructions } from '../../src/domain/entities/standing-instructions';
 import { getTeamEntryPoint } from '../../src/domain/entities/team';
 import { getLastSentLaunchRequestForRole } from '../../src/domain/usecase/agent/get-last-sent-launch-request';
-import { getBacklogChatroomId } from '../../src/domain/usecase/backlog/resolve-backlog-chatroom';
+import { requireAvailableBacklogChatroom } from '../../src/domain/usecase/backlog/resolve-backlog-chatroom';
 import { getTeamRolesFromChatroom } from '../../src/domain/usecase/chatroom/get-team-roles';
 import { resolveMessageSessionId } from '../../src/domain/usecase/conversation/resolve-session-window';
 import type { TaskStatus } from '../../src/domain/usecase/task/transition-task';
@@ -73,13 +73,10 @@ async function collectAttachmentEntries<TId extends string, TDoc, TEntry>(
  */
 async function resolveSourceAttachmentsForDelivery(
   ctx: QueryCtx,
+  sessionId: string,
   message: SourceMessageAttachmentFields | null
 ): Promise<PrimaryDeliveryAttachments | undefined> {
   if (!message) return undefined;
-
-  const backlogChatroomId = message.attachedBacklogItemIds?.length
-    ? await getBacklogChatroomId(ctx, message.chatroomId)
-    : message.chatroomId;
 
   const [attachedTasksMap, attachedBacklogItemsMap, attachedMessagesMap] = await Promise.all([
     collectAttachmentEntries(
@@ -95,18 +92,7 @@ async function resolveSourceAttachmentsForDelivery(
         createdBy: t.createdBy,
       })
     ),
-    collectAttachmentEntries(
-      message.attachedBacklogItemIds,
-      async (id) => {
-        const item = await ctx.db.get('chatroom_backlog', id);
-        return item?.chatroomId === backlogChatroomId ? item : null;
-      },
-      (item) => ({
-        id: item._id,
-        content: item.content,
-        status: item.status,
-      })
-    ),
+    resolveBacklogAttachmentsForDelivery(ctx, sessionId, message),
     collectAttachmentEntries(
       message.attachedMessageIds,
       async (id) => {
@@ -137,6 +123,7 @@ async function resolveSourceAttachmentsForDelivery(
 // =============================================================================
 
 export interface BuildTaskDeliveryPromptArgs {
+  sessionId: string;
   chatroomId: Id<'chatroom_rooms'>;
   role: string;
   taskId: Id<'chatroom_tasks'>;
@@ -245,6 +232,30 @@ async function resolveAvailableHandoffRoles(
   });
 }
 
+async function resolveBacklogAttachmentsForDelivery(
+  ctx: QueryCtx,
+  sessionId: string,
+  message: SourceMessageAttachmentFields
+) {
+  if (!message.attachedBacklogItemIds?.length) return new Map();
+  const backlogChatroomId = (
+    await requireAvailableBacklogChatroom(ctx, sessionId, message.chatroomId)
+  ).chatroomId;
+  if (!backlogChatroomId) return new Map();
+  return collectAttachmentEntries(
+    message.attachedBacklogItemIds,
+    async (id) => {
+      const item = await ctx.db.get('chatroom_backlog', id);
+      return item?.chatroomId === backlogChatroomId ? item : null;
+    },
+    (item) => ({
+      id: item._id,
+      content: item.content,
+      status: item.status,
+    })
+  );
+}
+
 /** Native integration is decided by the role's most recent agent launch. */
 async function isNativeIntegrationDelivery(
   ctx: QueryCtx,
@@ -333,7 +344,7 @@ export async function buildTaskDeliveryPrompt(
   const chatroom = await withActiveTeamStructure(ctx, rawChatroom);
 
   const availableHandoffTargets = await resolveAvailableHandoffRoles(ctx, chatroom, args.role);
-  const sourceAttachments = await resolveSourceAttachmentsForDelivery(ctx, message);
+  const sourceAttachments = await resolveSourceAttachmentsForDelivery(ctx, args.sessionId, message);
   const { isEntryPoint } = resolveEntryPointStatus(chatroom, args.role, args.entryPointRole);
   const nativeIntegration = await isNativeIntegrationDelivery(ctx, args.chatroomId, args.role);
   const convexUrl = config.getConvexURLWithFallback(args.convexUrl);
