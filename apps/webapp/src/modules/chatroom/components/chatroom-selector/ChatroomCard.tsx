@@ -72,12 +72,7 @@ export const ChatroomCard = memo(function ChatroomCard({
   }
 
   return (
-    <div
-      className="min-w-0"
-      data-testid="chatroom-card-cell"
-      data-chatroom-id={chatroom._id}
-      data-has-ephemeral-children={showEphemeralChildren ? 'true' : undefined}
-    >
+    <div className="min-w-0" data-testid="chatroom-card-cell" data-chatroom-id={chatroom._id}>
       <div className="relative">
         <div
           ref={selectRef}

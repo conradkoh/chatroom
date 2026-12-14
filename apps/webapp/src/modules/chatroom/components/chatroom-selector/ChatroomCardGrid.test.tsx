@@ -117,12 +117,14 @@ describe('ChatroomCardGrid', () => {
     mockUseQueries.mockReturnValue({});
   });
 
-  it('keeps the existing column classes and top-aligned cells', () => {
+  it('keeps the existing column classes and min-w-0 top-aligned cells', () => {
     renderGrid();
 
-    const grid = screen.getByTestId('chatroom-card-cell').parentElement as HTMLElement;
+    const cell = screen.getByTestId('chatroom-card-cell');
+    const grid = cell.parentElement as HTMLElement;
     expect(grid.className).toContain('grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4');
     expect(grid.className).toContain('items-start');
+    expect(cell.className).toContain('min-w-0');
   });
 
   it('nests the parent child group inside the same grid cell below 1024px', () => {
@@ -161,7 +163,21 @@ describe('ChatroomCardGrid', () => {
 
     const cell = screen.getByTestId('chatroom-card-cell');
     expect(screen.queryByTestId('listing-ephemeral-children')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('ephemeral-child-row')).not.toBeInTheDocument();
     expect(cell.children).toHaveLength(1);
-    expect(cell).toHaveAttribute('data-has-ephemeral-children', 'true');
+  });
+
+  it('selects the parent card and marks it busy while its children stay visible', async () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [listedChild('chr_child_a')];
+    const { onSelect } = renderGrid();
+    const user = userEvent.setup();
+    const parentCard = screen.getByText('Alpha').closest('[role="button"]') as HTMLElement;
+
+    await user.click(parentCard);
+
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledWith(PARENT_ID);
+    expect(parentCard).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByTestId('listing-ephemeral-children')).toBeInTheDocument();
   });
 });

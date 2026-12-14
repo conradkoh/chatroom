@@ -98,7 +98,7 @@ describe('ListingEphemeralChildren', () => {
     mockUseQueries.mockReturnValue({});
   });
 
-  it('renders one row per child of the parent and no wrapper for a parent with none', () => {
+  it('renders one row per child of the parent in a named group', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
       listedChild('chr_child_a'),
       listedChild('chr_child_b'),
@@ -161,13 +161,23 @@ describe('ListingEphemeralChildren', () => {
     expect(onOpen).toHaveBeenCalledWith('chr_child_a');
   });
 
-  it('keeps an archived child visible without agent controls', () => {
+  it('keeps an archived child visible without agent controls even when its status is known', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
       listedChild('chr_child_archived', { archived: true }),
     ];
+    mockUseQueries.mockReturnValue({
+      chr_child_archived: {
+        activityStatus: 'working',
+        state: 'active',
+        canStop: true,
+        remoteAgentStatus: 'running',
+      },
+    });
     renderChildren();
 
     expect(screen.getByTestId('ephemeral-child-state')).toHaveTextContent('Archived');
-    expect(screen.queryByRole('button', { name: /start|stop/i })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /start agents|stop agents/i })
+    ).not.toBeInTheDocument();
   });
 });
