@@ -49,7 +49,19 @@ export function toRunTargets({
     (chatroom) => chatroom._id === chatroomId && chatroom.status === 'active'
   );
   const all = children ?? [];
-  const runnable = all.filter((child) => !child.archived && isEphemeralRunTargetPhase(child.phase));
+  const runnable = all.flatMap((child) => {
+    const phase = child.phase;
+    if (child.archived || !isEphemeralRunTargetPhase(phase)) return [];
+    return [
+      {
+        kind: 'ephemeral' as const,
+        // The child view names its id `chatroomId`, not `_id`.
+        id: child.chatroomId,
+        name: child.name || EPHEMERAL_CHILD_FALLBACK_NAME,
+        phase,
+      },
+    ];
+  });
   return {
     targets: [
       ...(main === undefined
@@ -68,13 +80,7 @@ export function toRunTargets({
                   .join(' · ') || null,
             },
           ]),
-      ...runnable.map((child) => ({
-        kind: 'ephemeral' as const,
-        // The child view names its id `chatroomId`, not `_id`.
-        id: child.chatroomId,
-        name: child.name || EPHEMERAL_CHILD_FALLBACK_NAME,
-        phase: child.phase as EphemeralRunTargetPhase,
-      })),
+      ...runnable,
     ],
     hiddenChildCount: all.length - runnable.length,
   };

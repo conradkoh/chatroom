@@ -29,8 +29,15 @@ export const ephemeralRunSkipReasonValidator = v.union(
 export const EPHEMERAL_RUN_TARGET_PHASES = ['preparing', 'starting', 'ready'] as const;
 export type EphemeralRunTargetPhase = (typeof EPHEMERAL_RUN_TARGET_PHASES)[number];
 
-export function isEphemeralRunTargetPhase(phase: EphemeralSetupPhase): boolean {
-  return (EPHEMERAL_RUN_TARGET_PHASES as readonly string[]).includes(phase);
+const RUN_TARGET_PHASES: ReadonlySet<EphemeralSetupPhase> = new Set<EphemeralSetupPhase>(
+  EPHEMERAL_RUN_TARGET_PHASES
+);
+
+/** Narrow one setup phase to the phases that accept a run, so no caller casts. */
+export function isEphemeralRunTargetPhase(
+  phase: EphemeralSetupPhase
+): phase is EphemeralRunTargetPhase {
+  return RUN_TARGET_PHASES.has(phase);
 }
 
 /** The sweep waits this long before it rescues a run the scheduled dispatch did not clear. */
