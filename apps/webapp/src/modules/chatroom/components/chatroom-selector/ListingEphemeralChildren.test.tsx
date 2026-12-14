@@ -80,10 +80,18 @@ function listedChild(
   };
 }
 
-function renderChildren(onOpen = vi.fn(), parentChatroomId = PARENT_ID) {
+function renderChildren(
+  onOpen = vi.fn(),
+  parentChatroomId = PARENT_ID,
+  surface: 'card' | 'table' = 'card'
+) {
   render(
     <ChatroomListingProvider>
-      <ListingEphemeralChildren parentChatroomId={parentChatroomId} onOpen={onOpen} />
+      <ListingEphemeralChildren
+        parentChatroomId={parentChatroomId}
+        onOpen={onOpen}
+        surface={surface}
+      />
     </ChatroomListingProvider>
   );
   return { onOpen };
@@ -115,7 +123,7 @@ describe('ListingEphemeralChildren', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = undefined;
     const { unmount } = render(
       <ChatroomListingProvider>
-        <ListingEphemeralChildren parentChatroomId={PARENT_ID} onOpen={vi.fn()} />
+        <ListingEphemeralChildren parentChatroomId={PARENT_ID} onOpen={vi.fn()} surface="card" />
       </ChatroomListingProvider>
     );
 
@@ -131,7 +139,7 @@ describe('ListingEphemeralChildren', () => {
     expect(screen.queryByTestId('listing-ephemeral-children')).not.toBeInTheDocument();
   });
 
-  it('reuses the panel density and the child phase copy', () => {
+  it('uses the listing density and child phase copy', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
       listedChild('chr_child_failed', { phase: 'failed', errorCategory: 'docker-unavailable' }),
     ];
@@ -139,15 +147,62 @@ describe('ListingEphemeralChildren', () => {
 
     const row = screen.getByTestId('ephemeral-child-row');
     const rowBox = row.firstElementChild as HTMLElement;
-    expect(row).toHaveAttribute('data-density', 'panel');
-    expect(rowBox.className).toContain('min-h-14');
+    expect(row).toHaveAttribute('data-density', 'listing');
+    expect(rowBox).toHaveClass('min-h-11', 'px-3', 'py-2');
+    expect(rowBox).not.toHaveClass('min-h-14');
     expect(screen.getByTestId('ephemeral-child-state')).toHaveTextContent('Failed');
     expect(screen.getByTestId('ephemeral-child-failure')).toHaveTextContent('Docker unavailable');
     expect(screen.getByRole('button', { name: 'Retry setup' })).toBeInTheDocument();
 
     const actions = screen.getByRole('button', { name: 'Chatroom actions' });
-    expect(actions.className).toContain('h-11');
-    expect(actions.className).toContain('w-11');
+    expect(actions).toHaveClass('h-7', 'w-7');
+    expect(actions).not.toHaveClass('h-11');
+  });
+
+  it('attaches the card group with a top divider and the table group with a bottom divider', () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [listedChild('chr_child_a')];
+    const { unmount } = render(
+      <ChatroomListingProvider>
+        <ListingEphemeralChildren parentChatroomId={PARENT_ID} onOpen={vi.fn()} surface="card" />
+      </ChatroomListingProvider>
+    );
+
+    const cardGroup = screen.getByTestId('listing-ephemeral-children');
+    expect(cardGroup).toHaveAttribute('data-surface', 'card');
+    expect(cardGroup).toHaveClass('border-t', 'border-chatroom-border', 'lg:hidden');
+    expect(cardGroup).not.toHaveClass('ml-4');
+    expect(cardGroup).not.toHaveClass('border-l');
+    expect(cardGroup.firstElementChild).toHaveClass(
+      'flex',
+      'flex-col',
+      'divide-y',
+      'divide-chatroom-border'
+    );
+    unmount();
+
+    render(
+      <ChatroomListingProvider>
+        <ListingEphemeralChildren parentChatroomId={PARENT_ID} onOpen={vi.fn()} surface="table" />
+      </ChatroomListingProvider>
+    );
+
+    const tableGroup = screen.getByTestId('listing-ephemeral-children');
+    expect(tableGroup).toHaveAttribute('data-surface', 'table');
+    expect(tableGroup).toHaveClass(
+      'border-b',
+      'border-chatroom-border',
+      'pl-2',
+      'last:border-b-0',
+      'lg:hidden'
+    );
+    expect(tableGroup).not.toHaveClass('ml-4');
+    expect(tableGroup).not.toHaveClass('border-l');
+    expect(tableGroup.firstElementChild).toHaveClass(
+      'flex',
+      'flex-col',
+      'divide-y',
+      'divide-chatroom-border'
+    );
   });
 
   it('opens the child through the injected callback', async () => {
