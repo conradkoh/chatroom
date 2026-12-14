@@ -224,15 +224,17 @@ Add a kind to \`PRIMARY_DELIVERY_ATTACHMENT_KINDS\` and \`PRIMARY_DELIVERY_INPUT
 
 ## 7. XML conventions (agent-facing)
 
+Every attachment carries content only. It does not carry an instruction.
+A follow-up action appears only as a how step inside \`<interactions>\`.
+
 ### Backlog (primary delivery + task read)
 
 \`\`\`xml
   <attachment type="backlog" backlog-item-id="item-111">
     <content>Add login page</content>
-    <hint>Work on this item.</hint>
     <interactions>
-      <interaction type="command">Once this task is complete (implemented, verified end-to-end, PR raised for user review), run: ${cliCommand('chatroom', 'backlog', 'mark-for-review --chatroom-id="..." --role="..." --backlog-item-id=item-111')} — this moves the task to pending review. Do not use complete.</interaction>
-      <interaction type="command">For any other backlog action, activate the backlog skill for the full command reference and lifecycle rules: ${cliCommand('chatroom', 'skill', 'activate backlog --chatroom-id="..." --role="..."')}</interaction>
+      <interaction type="command">How to progress after the task is done: when the item is implemented, verified end-to-end, and the PR is raised for user review, run: ${cliCommand('chatroom', 'backlog', 'mark-for-review --chatroom-id="..." --role="..." --backlog-item-id=item-111')} — this moves the item to pending review. Do not use complete.</interaction>
+      <interaction type="command">How to find any other backlog action: activate the backlog skill for the full command reference and lifecycle rules: ${cliCommand('chatroom', 'skill', 'activate backlog --chatroom-id="..." --role="..."')}</interaction>
     </interactions>
   </attachment>
 \`\`\`
@@ -242,7 +244,6 @@ Add a kind to \`PRIMARY_DELIVERY_ATTACHMENT_KINDS\` and \`PRIMARY_DELIVERY_INPUT
 \`\`\`xml
   <attachment type="task" task-id="task-abc123">
     <content>Fix login redirect</content>
-    <hint>Referenced task attached by user.</hint>
   </attachment>
 \`\`\`
 
@@ -338,9 +339,8 @@ It does not use the current session or store a new association.
 <attachment type="message" message-id="old-message" session-id="old-marker">
   <sender-role>builder</sender-role>
   <content>Earlier discussion</content>
-  <hint>Download every timeline message in this conversation session.</hint>
   <interactions>
-    <interaction type="command">${cliCommand('chatroom', 'messages', 'download-complete --chatroom-id="room-id" --role="prime" --session-id="old-marker"')}</interaction>
+    <interaction type="command">How to download every timeline message in this conversation session: ${cliCommand('chatroom', 'messages', 'download-complete --chatroom-id="room-id" --role="prime" --session-id="old-marker"')}</interaction>
   </interactions>
 </attachment>
 \`\`\`
@@ -351,8 +351,8 @@ It downloads every timeline message without a total-message ceiling.
 The resolved \`sessionId\` field has three states:
 
 - A string identifies the preceding marker. Render the attribute and complete-download command.
-- \`null\` confirms no preceding marker. Render \`This message predates the first New Session marker.\`
-- An absent field indicates an older payload. Render \`Conversation session context is unavailable.\`
+- \`null\` confirms no preceding marker. Render \`<session-context>This message predates the first New Session marker.</session-context>\`.
+- An absent field indicates an older payload. Render \`<session-context>Conversation session context is unavailable.</session-context>\`.
 
 Omit session attributes and commands for the last two states.
 Keep \`listTasks\` and timeline subscriptions outside this enrichment.
