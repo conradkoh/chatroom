@@ -2,8 +2,8 @@
  * Trio v2 coordinator handoff contract.
  *
  * Normal scoped implementation goes to `prime`; existing-change rework goes to
- * `refine`. The coordinator owns the only user reply, because the shared reply
- * names the Trio specifier and builder reports.
+ * `refine`. The coordinator owns the only user reply, because trio-v2 binds its
+ * own reply template and reads evidence from the Prime handoff and Refine return.
  */
 
 import { cliCommand, getCliInvocation } from '../../../cli/command-surface';
