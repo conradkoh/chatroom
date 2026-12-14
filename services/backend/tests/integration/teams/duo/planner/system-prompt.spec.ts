@@ -420,7 +420,7 @@ describe('Duo Team > Planner > System Prompt', () => {
 
       \`\`\`
 
-      **Delivery reports:** When the builder hands back, collect its delivery report citation. Relay it under \`## Delivery reports\` in the verifier request. When you reply to \`user\`, read the builder delivery report. Fill \`## Decisions\` and \`## Risks\` from it.
+      **Delivery reports:** When the builder hands back, collect its delivery report citation. Relay it under \`## Delivery reports\` in the verifier request. When you reply to \`user\`, read the builder delivery report. Use the user reply template, which sets when \`## Decisions\` and \`## Risks\` render.
 
       **Handoff Rules:**
 

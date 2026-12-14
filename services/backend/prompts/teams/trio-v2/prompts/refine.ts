@@ -56,6 +56,7 @@ flowchart TD
 - Keep the accepted scope. Put each scope change in your return to \`coordinator\`.
 - Re-run the checks that prove each layer.
 - State what you changed, the result of each layer, the checks you ran, and any open point.
+- Name each changed file and the commit hash, or state that nothing changed.
 
 **Handoff Rules:**
 - **When the rework is complete or blocked** → Hand off to \`coordinator\` with a free-form message. No template exists for this edge.
