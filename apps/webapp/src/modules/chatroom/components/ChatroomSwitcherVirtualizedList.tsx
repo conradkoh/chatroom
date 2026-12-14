@@ -141,7 +141,9 @@ function ChatroomSwitcherChildItem({
         {name}
       </span>
       {model.word && (
-        <span className="flex-shrink-0 text-[9px] font-bold uppercase tracking-wide text-chatroom-text-muted">
+        <span
+          className={`flex-shrink-0 text-[9px] font-bold uppercase tracking-wide ${model.wordClassName}`}
+        >
           {model.word}
         </span>
       )}

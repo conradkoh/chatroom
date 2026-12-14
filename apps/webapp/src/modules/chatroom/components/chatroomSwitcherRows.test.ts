@@ -1,4 +1,3 @@
-import type { ListedEphemeralChild } from '@workspace/backend/src/domain/usecase/chatroom/ephemeral-child';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -6,10 +5,12 @@ import {
   filterChatroomsForSearch,
   getChatroomSwitcherKeywords,
   getEphemeralChildSwitcherName,
-  isOpenableSwitcherChild,
 } from './chatroomSwitcherRows';
 
-import type { ChatroomWithStatus } from '@/modules/chatroom/context/ChatroomListingContext';
+import type {
+  ChatroomWithStatus,
+  ListedEphemeralChild,
+} from '@/modules/chatroom/context/ChatroomListingContext';
 
 function makeChatroom(
   overrides: Partial<ChatroomWithStatus> & Pick<ChatroomWithStatus, '_id'>
@@ -247,16 +248,10 @@ describe('buildChatroomSwitcherRows with ephemeral children', () => {
   });
 });
 
-describe('ephemeral child switcher helpers', () => {
+describe('getEphemeralChildSwitcherName', () => {
   it('uses the fallback name for an unnamed child', () => {
     expect(getEphemeralChildSwitcherName(makeChild('child-a', 'c1', { name: undefined }))).toBe(
       'Ephemeral chatroom'
     );
-  });
-
-  it('opens only a ready or archived child', () => {
-    expect(isOpenableSwitcherChild(makeChild('child-a', 'c1'))).toBe(true);
-    expect(isOpenableSwitcherChild(makeChild('child-a', 'c1', { archived: true }))).toBe(true);
-    expect(isOpenableSwitcherChild(makeChild('child-a', 'c1', { phase: 'failed' }))).toBe(false);
   });
 });

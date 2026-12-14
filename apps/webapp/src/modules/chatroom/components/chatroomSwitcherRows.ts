@@ -1,9 +1,13 @@
-import type { ListedEphemeralChild } from '@workspace/backend/src/domain/usecase/chatroom/ephemeral-child';
-
 import { fuzzyFilter } from '@/lib/fuzzyMatch';
 import { EPHEMERAL_CHILD_FALLBACK_NAME } from '@/modules/chatroom/components/ephemeral/ephemeralCopy';
-import { orderEphemeralChildren } from '@/modules/chatroom/components/ephemeral/ephemeralRowState';
-import type { ChatroomWithStatus } from '@/modules/chatroom/context/ChatroomListingContext';
+import {
+  getEphemeralChildRowModel,
+  orderEphemeralChildren,
+} from '@/modules/chatroom/components/ephemeral/ephemeralRowState';
+import type {
+  ChatroomWithStatus,
+  ListedEphemeralChild,
+} from '@/modules/chatroom/context/ChatroomListingContext';
 import { getChatroomDisplayName } from '@/modules/chatroom/viewModels/chatroomViewModel';
 
 export const CHATROOM_SWITCHER_ITEM_ROW_HEIGHT = 32;
@@ -58,12 +62,7 @@ export function getEphemeralChildSwitcherName(child: ListedEphemeralChild): stri
   return child.name || EPHEMERAL_CHILD_FALLBACK_NAME;
 }
 
-/** A child row navigates; a child that cannot be opened has no row in this surface. */
-export function isOpenableSwitcherChild(child: ListedEphemeralChild): boolean {
-  return child.archived || child.phase === 'ready';
-}
-
-export function scoreEphemeralChildForSearch(child: ListedEphemeralChild, search: string): number {
+function scoreEphemeralChildForSearch(child: ListedEphemeralChild, search: string): number {
   const name = getEphemeralChildSwitcherName(child);
   return Math.max(fuzzyFilter(child.chatroomId, search, [name]), fuzzyFilter(name, search));
 }
@@ -88,27 +87,30 @@ export function buildChatroomSwitcherRows(
   const groups = chatrooms.map((parent) =>
     childGroup(parent, query, isSearching, childrenByParentId)
   );
-  const visible = isSearching
-    ? groups.filter((group) => group.score > 0).sort((a, b) => b.score - a.score)
-    : groups;
+  const visible = selectVisibleGroups(groups, isSearching);
+  const heading: ChatroomSwitcherRow[] =
+    !isSearching && visible.length > 0
+      ? [{ type: 'heading', id: 'chatrooms', label: 'Chatrooms' }]
+      : [];
+  return [...heading, ...visible.flatMap((group) => groupRows(group, isSearching))];
+}
 
-  const rows: ChatroomSwitcherRow[] = [];
-  if (!isSearching && visible.length > 0) {
-    rows.push({ type: 'heading', id: 'chatrooms', label: 'Chatrooms' });
-  }
-  for (const group of visible) {
-    rows.push({ type: 'item', id: group.parent._id, chatroom: group.parent });
-    for (const entry of group.children) {
-      if (isSearching && entry.score <= 0) continue;
-      rows.push({
-        type: 'child',
-        id: entry.child.chatroomId,
-        child: entry.child,
-        parentName: getChatroomDisplayName(group.parent),
-      });
-    }
-  }
-  return rows;
+function selectVisibleGroups(groups: ChildGroup[], isSearching: boolean): ChildGroup[] {
+  if (!isSearching) return groups;
+  return groups.filter((group) => group.score > 0).sort((a, b) => b.score - a.score);
+}
+
+function groupRows(group: ChildGroup, isSearching: boolean): ChatroomSwitcherRow[] {
+  const parentName = getChatroomDisplayName(group.parent);
+  const children: ChatroomSwitcherRow[] = group.children
+    .filter((entry) => !isSearching || entry.score > 0)
+    .map((entry) => ({
+      type: 'child',
+      id: entry.child.chatroomId,
+      child: entry.child,
+      parentName,
+    }));
+  return [{ type: 'item', id: group.parent._id, chatroom: group.parent }, ...children];
 }
 
 function childGroup(
@@ -117,16 +119,12 @@ function childGroup(
   isSearching: boolean,
   childrenByParentId: ReadonlyMap<string, readonly ListedEphemeralChild[]>
 ): ChildGroup {
-  const openable = (childrenByParentId.get(parent._id) ?? []).filter(isOpenableSwitcherChild);
-  // `orderEphemeralChildren` is the one ordering rule. It returns the base child
-  // view, so rank the listed rows by that order instead of re-deriving it.
-  const rankById = new Map(
-    orderEphemeralChildren(openable).map((child, index) => [child.chatroomId, index])
+  // `getEphemeralChildRowModel` is the one navigability rule and
+  // `orderEphemeralChildren` is the one ordering rule.
+  const openable = (childrenByParentId.get(parent._id) ?? []).filter(
+    (child) => getEphemeralChildRowModel(child, undefined).navigable
   );
-  const ordered = [...openable].sort(
-    (a, b) => (rankById.get(a.chatroomId) ?? 0) - (rankById.get(b.chatroomId) ?? 0)
-  );
-  const children = ordered.map((child) => ({
+  const children = orderEphemeralChildren(openable).map((child) => ({
     child,
     score: isSearching ? scoreEphemeralChildForSearch(child, query) : 0,
   }));

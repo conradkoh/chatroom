@@ -196,7 +196,7 @@ export function getEphemeralChildRowModel(
 }
 
 /** Active children come first; both groups keep their order from the query. */
-export function orderEphemeralChildren(children: readonly EphemeralChild[]): EphemeralChild[] {
+export function orderEphemeralChildren<T extends EphemeralChild>(children: readonly T[]): T[] {
   return [
     ...children.filter((child) => !child.archived),
     ...children.filter((child) => child.archived),

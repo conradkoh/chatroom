@@ -273,6 +273,17 @@ describe('ChatroomSwitcher ephemeral child rows', () => {
     expect(childOption.querySelector('.text-xs')?.textContent).toBe('chr-alpha-2 copy');
   });
 
+  it('shows an archived child row with the Archived word', () => {
+    mocks.listing.childrenByParentId = new Map([
+      ['chr-parent', [child('chr-alpha-archived', 'chr-parent', { archived: true })]],
+    ]);
+    ({ unmount } = renderSwitcher());
+    cmdK();
+
+    expect(optionValues()).toEqual(['chr-parent', 'chr-alpha-archived', 'chr-beta']);
+    expect(screen.getAllByRole('option')[1].textContent).toContain('Archived');
+  });
+
   it('moves selection from the parent row to its child row with ArrowDown', () => {
     ({ unmount } = renderSwitcher());
     cmdK();
