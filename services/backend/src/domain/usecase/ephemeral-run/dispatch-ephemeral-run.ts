@@ -8,8 +8,7 @@
  * nothing. A failed guard stores a skip reason and clears the marker too.
  */
 
-import { resolveEphemeralPhase } from './request-ephemeral-run';
-import { startInheritedAgents } from './start-inherited-agents';
+import { startInheritedAgents, type StartInheritedAgentsResult } from './start-inherited-agents';
 import { internal } from '../../../../convex/_generated/api';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
@@ -17,6 +16,7 @@ import type { EphemeralSetupPhase } from '../../entities/chatroom';
 import { EPHEMERAL_RUN_MESSAGE, type EphemeralRunSkipReason } from '../../entities/ephemeral-run';
 import { classifyBacklogItemAttachment } from '../backlog/attached-backlog-items';
 import { getEphemeralSetup } from '../chatroom/ephemeral-eligibility';
+import { resolveEphemeralPhase } from '../chatroom/resolve-ephemeral-phase';
 import { sendAutomatedUserMessage } from '../chatroom/send-automated-user-message';
 
 export type DispatchEphemeralRunResult =
@@ -27,8 +27,8 @@ export type DispatchEphemeralRunResult =
   | {
       status: 'dispatched';
       messageId: Id<'chatroom_messages'> | Id<'chatroom_messageQueue'>;
-      startedRoles: string[];
-      skippedRoles: { role: string; reason: string }[];
+      startedRoles: StartInheritedAgentsResult['started'];
+      skippedRoles: StartInheritedAgentsResult['skipped'];
     };
 
 /** Settle a pending run without sending, and clear the marker. */
@@ -78,12 +78,6 @@ export async function dispatchEphemeralRun(
     return { status: 'skipped', reason: 'item-unavailable' };
   }
 
-  const agents = await startInheritedAgents(ctx, {
-    childChatroomId: input.chatroomId,
-    parentChatroomId: setup.parentChatroomId,
-    ownerId: chatroom.ownerId,
-  });
-
   const sent = await sendAutomatedUserMessage(ctx, {
     chatroomId: input.chatroomId,
     content: EPHEMERAL_RUN_MESSAGE,
@@ -96,6 +90,12 @@ export async function dispatchEphemeralRun(
     await skipRun(ctx, setup._id, 'chatroom-not-active', now);
     return { status: 'skipped', reason: 'chatroom-not-active' };
   }
+
+  const agents = await startInheritedAgents(ctx, {
+    childChatroomId: input.chatroomId,
+    parentChatroomId: setup.parentChatroomId,
+    ownerId: chatroom.ownerId,
+  });
 
   await ctx.db.patch('chatroom_ephemeralSetups', setup._id, {
     runRequestedAt: undefined,

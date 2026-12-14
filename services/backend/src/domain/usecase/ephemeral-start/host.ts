@@ -534,14 +534,9 @@ export async function completeStartRequest(
     expiresAt: now + EPHEMERAL_START_RETENTION_MS,
     updatedAt: now,
   });
-  await syncSetupMachineId(ctx, row._id, machineId, now);
-
   // The ready owner is the dispatch target for a pending run.
-  const setup = await ctx.db
-    .query('chatroom_ephemeralSetups')
-    .withIndex('by_startRequestId', (q) => q.eq('startRequestId', row._id))
-    .first();
-  return { ok: true, ...(setup === null ? {} : { chatroomId: setup.chatroomId }) };
+  const chatroomId = await syncSetupMachineId(ctx, row._id, machineId, now);
+  return chatroomId === undefined ? { ok: true } : { ok: true, chatroomId };
 }
 
 /**
@@ -577,21 +572,23 @@ export async function cancelEphemeralStart(
 
 /**
  * Copy the machine id onto the setup row so delete can find the machine. The
- * phase is still derived at read time; no phase field is written.
+ * phase is still derived at read time; no phase field is written. Return the
+ * setup's chatroom id when the setup exists.
  */
 async function syncSetupMachineId(
   ctx: MutationCtx,
   requestId: Id<'chatroom_ephemeralStartRequests'>,
   machineId: string | undefined,
   now: number
-): Promise<void> {
+): Promise<Id<'chatroom_rooms'> | undefined> {
   const setup = await ctx.db
     .query('chatroom_ephemeralSetups')
     .withIndex('by_startRequestId', (q) => q.eq('startRequestId', requestId))
     .first();
-  if (setup === null) return;
+  if (setup === null) return undefined;
   await ctx.db.patch('chatroom_ephemeralSetups', setup._id, {
     ...(machineId === undefined ? {} : { machineId }),
     updatedAt: now,
   });
+  return setup.chatroomId;
 }

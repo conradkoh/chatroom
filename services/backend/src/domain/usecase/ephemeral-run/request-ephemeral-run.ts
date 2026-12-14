@@ -7,13 +7,10 @@
  */
 
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
-import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
-import { deriveEphemeralPhase } from '../../entities/chatroom';
+import type { MutationCtx } from '../../../../convex/_generated/server';
 import type { EphemeralSetupPhase } from '../../entities/chatroom';
 import { isEphemeralRunTargetPhase } from '../../entities/ephemeral-run';
 import { classifyBacklogItemAttachment } from '../backlog/attached-backlog-items';
-
-type DbCtx = QueryCtx | MutationCtx;
 
 export type RequestEphemeralRunResult =
   | { status: 'requested' }
@@ -22,23 +19,6 @@ export type RequestEphemeralRunResult =
       messageId?: Id<'chatroom_messages'> | Id<'chatroom_messageQueue'>;
     }
   | { status: 'rejected'; reason: 'item-unavailable' | 'pending-run' | 'phase' };
-
-/** Derive the child's phase from its current request and setup facts. */
-export async function resolveEphemeralPhase(
-  ctx: DbCtx,
-  setup: Doc<'chatroom_ephemeralSetups'>
-): Promise<EphemeralSetupPhase> {
-  const request =
-    setup.startRequestId === undefined
-      ? null
-      : await ctx.db.get('chatroom_ephemeralStartRequests', setup.startRequestId);
-  return deriveEphemeralPhase({
-    requestStatus: request?.status,
-    copyCompletedAt: setup.copyCompletedAt,
-    machineId: setup.machineId,
-    deleteState: setup.deleteState,
-  });
-}
 
 /**
  * Arm one run. Rules, in order:

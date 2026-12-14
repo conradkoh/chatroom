@@ -34,7 +34,7 @@ import {
   initialSteps,
 } from '../../entities/ephemeral-start';
 import type { EphemeralStartStep, EphemeralStartStepId } from '../../entities/ephemeral-start';
-import { resolveEphemeralPhase } from '../ephemeral-run/request-ephemeral-run';
+import { resolveEphemeralPhase } from '../chatroom/resolve-ephemeral-phase';
 import { revokeMachineCredentials } from '../machine/machine-credential';
 
 type StartRequestRow = Doc<'chatroom_ephemeralStartRequests'>;
@@ -278,18 +278,18 @@ async function expireRequestedDeletes(ctx: MutationCtx, now: number): Promise<bo
  */
 // fallow-ignore-next-line complexity
 async function rescuePendingRuns(ctx: MutationCtx, now: number): Promise<boolean> {
-  const rows = (
-    await ctx.db
-      .query('chatroom_ephemeralSetups')
-      .withIndex('by_runRequestedAt', (q) =>
-        q.lte('runRequestedAt', now - EPHEMERAL_RUN_DISPATCH_GRACE_MS)
-      )
-      .take(EPHEMERAL_RUN_SWEEP_BATCH)
-  ).filter((row) => row.runRequestedAt !== undefined);
+  const rows = await ctx.db
+    .query('chatroom_ephemeralSetups')
+    .withIndex('by_runRequestedAt', (q) =>
+      q.lte('runRequestedAt', now - EPHEMERAL_RUN_DISPATCH_GRACE_MS)
+    )
+    .take(EPHEMERAL_RUN_SWEEP_BATCH);
   let worked = false;
   for (const row of rows) {
+    const requestedAt = row.runRequestedAt;
+    if (requestedAt === undefined) continue;
     const chatroom = await ctx.db.get('chatroom_rooms', row.chatroomId);
-    const expired = now - (row.runRequestedAt ?? now) > EPHEMERAL_RUN_PENDING_TTL_MS;
+    const expired = now - requestedAt > EPHEMERAL_RUN_PENDING_TTL_MS;
     if (
       chatroom === null ||
       chatroom.status !== 'active' ||

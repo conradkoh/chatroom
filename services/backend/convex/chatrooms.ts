@@ -24,7 +24,6 @@ import { createChatroomWithWorkspace } from '../src/domain/usecase/chatroom/crea
 import { createChatroomsForWorkingDirs } from '../src/domain/usecase/chatroom/create-chatrooms-for-working-dirs';
 import {
   createEphemeralChatroom as createEphemeralChatroomUseCase,
-  requireOwnedEphemeralSetup,
   retryEphemeralChatroom as retryEphemeralChatroomUseCase,
 } from '../src/domain/usecase/chatroom/create-ephemeral-chatroom';
 import {
@@ -61,11 +60,7 @@ import {
   clearChatroomUnread,
   markChatroomUnread,
 } from '../src/domain/usecase/chatroom/unread-status';
-import { dispatchEphemeralRun } from '../src/domain/usecase/ephemeral-run/dispatch-ephemeral-run';
-import {
-  requestEphemeralRun,
-  resolveEphemeralPhase,
-} from '../src/domain/usecase/ephemeral-run/request-ephemeral-run';
+import { runBacklogItemInEphemeralChatroom as runBacklogItemUseCase } from '../src/domain/usecase/ephemeral-run/run-backlog-item-in-ephemeral-chatroom';
 import { resolveActiveTeam } from '../src/domain/usecase/team/active-team-structure';
 import { updateTeam as updateTeamUseCase } from '../src/domain/usecase/team/update-team';
 
@@ -450,7 +445,6 @@ export const retryEphemeralChatroom = mutation({
  * child sends at once; a preparing or starting child sends when its setup
  * becomes ready.
  */
-// fallow-ignore-next-line complexity
 export const runBacklogItemInEphemeralChatroom = mutation({
   args: {
     ...SessionIdArg,
@@ -462,32 +456,12 @@ export const runBacklogItemInEphemeralChatroom = mutation({
   }),
   handler: async (ctx, args) => {
     const auth = await requireSession(ctx, args.sessionId);
-    const { chatroom, setup } = await requireOwnedEphemeralSetup(ctx, auth.userId, args.chatroomId);
-    if (chatroom.status !== 'active' || setup.deleteState !== undefined) {
-      throw new ConvexError({
-        code: 'CONFLICT',
-        message: 'The ephemeral chatroom cannot run an item now',
-      });
-    }
-    const phase = await resolveEphemeralPhase(ctx, setup);
-    const requested = await requestEphemeralRun(ctx, {
-      setup,
+    return await runBacklogItemUseCase(ctx, {
+      userId: auth.userId,
+      chatroomId: args.chatroomId,
       backlogItemId: args.backlogItemId,
-      phase,
       now: Date.now(),
     });
-    if (requested.status === 'already-sent') return { status: 'already-sent' as const };
-    if (requested.status === 'rejected') {
-      throw new ConvexError({
-        code: requested.reason === 'item-unavailable' ? 'INVALID_ITEM' : 'CONFLICT',
-        message: 'The ephemeral chatroom cannot run this item',
-      });
-    }
-    if (phase !== 'ready') return { status: 'queued' as const };
-    const dispatched = await dispatchEphemeralRun(ctx, { chatroomId: args.chatroomId });
-    return {
-      status: dispatched.status === 'dispatched' ? ('sent' as const) : ('queued' as const),
-    };
   },
 });
 

@@ -499,7 +499,7 @@ describe('ephemeral run skip reasons', () => {
       itemId,
       reason: 'test',
     });
-    const claimed = await claim(session, parent.hostId);
+    await claim(session, parent.hostId);
     await completeReady(session, child.startRequestId);
     await finishScheduled();
 
@@ -507,7 +507,6 @@ describe('ephemeral run skip reasons', () => {
     const setup = await setupFor(child.chatroomId);
     expect(setup.runRequestedAt).toBeUndefined();
     expect(setup.runSkipReason).toBe('item-unavailable');
-    expect(claimed?.requestId).toBe(child.startRequestId);
   });
 
   test('an archived child is settled by the sweep with chatroom-not-active', async () => {
@@ -638,12 +637,11 @@ describe('runBacklogItemInEphemeralChatroom', () => {
     expect(await messagesFor(child.chatroomId)).toHaveLength(1);
   });
 
-  test('a deleting child is refused and a different pending item is refused', async () => {
-    const session = await owner('run-existing-refusals');
-    const parent = await seedEligibleParent(session, 'run-existing-refusals');
+  test('a different item while another run is pending is refused with CONFLICT', async () => {
+    const session = await owner('run-pending-refusal');
+    const parent = await seedEligibleParent(session, 'run-pending-refusal');
     const firstItem = await seedItem(session, parent.parentId);
     const secondItem = await seedItem(session, parent.parentId);
-
     const pendingChild = await createChild(session, parent.parentId, 'run-pending-child');
     await claim(session, parent.hostId);
     await t.mutation(api.chatrooms.runBacklogItemInEphemeralChatroom, {
@@ -651,27 +649,68 @@ describe('runBacklogItemInEphemeralChatroom', () => {
       chatroomId: pendingChild.chatroomId,
       backlogItemId: firstItem,
     });
+
     await expect(
       t.mutation(api.chatrooms.runBacklogItemInEphemeralChatroom, {
         sessionId: session.sessionId,
         chatroomId: pendingChild.chatroomId,
         backlogItemId: secondItem,
       })
-    ).rejects.toBeTruthy();
+    ).rejects.toMatchObject({ data: { code: 'CONFLICT' } });
+    expect(await setupFor(pendingChild.chatroomId)).toMatchObject({
+      runBacklogItemId: firstItem,
+      runRequestedAt: T0,
+    });
+    expect(await messagesFor(pendingChild.chatroomId)).toHaveLength(0);
+  });
 
+  test('a deleting child is refused with CONFLICT', async () => {
+    const session = await owner('run-deleting-refusal');
+    const parent = await seedEligibleParent(session, 'run-deleting-refusal');
+    const itemId = await seedItem(session, parent.parentId);
     const deletingChild = await createChild(session, parent.parentId, 'run-deleting-child');
     await claim(session, parent.hostId);
     await t.mutation(api.chatrooms.deleteEphemeralChatroom, {
       sessionId: session.sessionId,
       chatroomId: deletingChild.chatroomId,
     });
+
     await expect(
       t.mutation(api.chatrooms.runBacklogItemInEphemeralChatroom, {
         sessionId: session.sessionId,
         chatroomId: deletingChild.chatroomId,
-        backlogItemId: firstItem,
+        backlogItemId: itemId,
       })
-    ).rejects.toBeTruthy();
+    ).rejects.toMatchObject({ data: { code: 'CONFLICT' } });
+    expect(await messagesFor(deletingChild.chatroomId)).toHaveLength(0);
+  });
+
+  test('a foreign or missing item is refused with INVALID_ITEM and sends nothing', async () => {
+    const session = await owner('run-unavailable-target');
+    const other = await owner('run-unavailable-target-other');
+    const parent = await seedEligibleParent(session, 'run-unavailable-target');
+    const childId = await readyChild(
+      session,
+      parent.parentId,
+      parent.hostId,
+      'run-unavailable-target'
+    );
+    await finishScheduled();
+    const foreignParent = await seedRoom(other.userId, 'foreign-run-parent', 'main');
+    const foreignItem = await seedItem(other, foreignParent);
+    const missingItem = await seedItem(session, parent.parentId);
+    await t.run((ctx) => ctx.db.delete('chatroom_backlog', missingItem));
+
+    for (const backlogItemId of [foreignItem, missingItem]) {
+      await expect(
+        t.mutation(api.chatrooms.runBacklogItemInEphemeralChatroom, {
+          sessionId: session.sessionId,
+          chatroomId: childId,
+          backlogItemId,
+        })
+      ).rejects.toMatchObject({ data: { code: 'INVALID_ITEM' } });
+    }
+    expect(await messagesFor(childId)).toHaveLength(0);
   });
 
   test('a closed item is refused with INVALID_ITEM and sends nothing', async () => {

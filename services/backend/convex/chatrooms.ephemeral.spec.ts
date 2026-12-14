@@ -794,6 +794,8 @@ describe('createEphemeralChatroom', () => {
       chatroomId: parentId,
       itemId: deletedItem,
     });
+    const missingItem = await seedBacklogItem(session, parentId);
+    await t.run((ctx) => ctx.db.delete('chatroom_backlog', missingItem));
     const before = await t.run((ctx) =>
       ctx.db
         .query('chatroom_ephemeralSetups')
@@ -801,7 +803,12 @@ describe('createEphemeralChatroom', () => {
         .collect()
     );
 
-    for (const runBacklogItemId of [foreignItem, closedItem, deletedItem]) {
+    for (const [runBacklogItemId, code] of [
+      [foreignItem, 'INVALID_ITEM'],
+      [closedItem, 'INVALID_ITEM_STATUS'],
+      [deletedItem, 'INVALID_ITEM_STATUS'],
+      [missingItem, 'ITEM_NOT_FOUND'],
+    ] as const) {
       await expect(
         t.mutation(api.chatrooms.createEphemeralChatroom, {
           sessionId: session.sessionId,
@@ -809,7 +816,7 @@ describe('createEphemeralChatroom', () => {
           idempotencyKey: `refuse-${String(runBacklogItemId)}`,
           runBacklogItemId,
         })
-      ).rejects.toBeTruthy();
+      ).rejects.toMatchObject({ data: { code } });
     }
 
     const after = await t.run((ctx) =>

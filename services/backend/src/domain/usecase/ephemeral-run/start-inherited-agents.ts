@@ -17,9 +17,14 @@ import { startAgent } from '../agent/start-agent';
 import { resolveActiveTeam } from '../team/active-team-structure';
 import { getPrimaryWorkspaceForChatroom } from '../workspace/get-primary-workspace-for-chatroom';
 
+export interface SkippedInheritedRole {
+  role: string;
+  reason: string;
+}
+
 export interface StartInheritedAgentsResult {
   started: string[];
-  skipped: { role: string; reason: string }[];
+  skipped: SkippedInheritedRole[];
 }
 
 /** The newest parent snapshot per normalized role. */
@@ -78,7 +83,7 @@ export async function startInheritedAgents(
   );
 
   const started: string[] = [];
-  const skipped: { role: string; reason: string }[] = [];
+  const skipped: SkippedInheritedRole[] = [];
 
   for (const role of roles) {
     const parentRow = parentRows.get(role.trim().toLowerCase());
