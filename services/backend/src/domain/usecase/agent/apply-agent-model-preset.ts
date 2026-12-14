@@ -17,7 +17,11 @@ import {
   upsertPresetSelection,
   type PresetId,
 } from './agent-model-presets';
-import { applyAgentConfig, isTargetRunningFromRows } from './apply-agent-config';
+import {
+  applyAgentConfig,
+  blockedRestartReason,
+  isTargetRunningFromRows,
+} from './apply-agent-config';
 import { readMachineAvailableHarnesses } from './assert-agent-harness-available';
 import { readChatroomStatusRows } from './read-chatroom-status-rows';
 import { buildAgentConfigTarget } from './resolve-agent-config-target';
@@ -32,7 +36,6 @@ import {
 import { findTeamSwitchStop } from './team-switch-stop';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
-import { isRunnableRemoteTeamConfig } from '../../entities/agent-restart';
 import {
   resolveActiveTeam,
   toAssignmentToken,
@@ -78,31 +81,6 @@ function readHarnessModelsCached(
   const pending = readHarnessModels(ctx, machineId, harness);
   cache.set(harness, pending);
   return pending;
-}
-
-/** A conditional restart is a launch; it waits for the team-switch stop. */
-function restartBlockedReason(input: {
-  stopPending: boolean;
-  previous: NonNullable<Awaited<ReturnType<typeof buildAgentConfigTarget>>['previous']>;
-}): AgentConfigReason | null {
-  if (input.stopPending) {
-    return presetReason('team_stop_pending', 'A team switch is still stopping the previous agents');
-  }
-  if (
-    !isRunnableRemoteTeamConfig({
-      type: input.previous.agentType,
-      machineId: input.previous.machineId,
-      agentHarness: input.previous.agentHarness,
-      model: input.previous.model,
-      workingDir: input.previous.workingDir,
-    })
-  ) {
-    return presetReason(
-      'incomplete_saved_configuration',
-      'Saved launch configuration is incomplete'
-    );
-  }
-  return null;
 }
 
 /**
@@ -230,7 +208,7 @@ export async function applyAgentModelPreset(
     }
 
     if (target.previous && isTargetRunningFromRows(statusRows, target)) {
-      const blocked = restartBlockedReason({ stopPending, previous: target.previous });
+      const blocked = blockedRestartReason({ stopPending, previous: target.previous });
       if (blocked) {
         results.push({ role: canonicalRole, outcome: 'failed', reason: blocked });
         continue;

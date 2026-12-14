@@ -14,6 +14,7 @@ import { BACKEND_ERROR_CODES, type BackendError } from '../../../../config/error
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { AgentStartReasonCode, type AgentHarness } from '../../entities/agent';
+import { isRunnableRemoteTeamConfig } from '../../entities/agent-restart';
 
 export interface ApplyAgentConfigInput {
   target: AgentConfigTarget;
@@ -56,6 +57,40 @@ export interface ApplyAgentConfigResult {
     workspaceId: Id<'chatroom_workspaces'>;
   };
   correlationId?: string | undefined;
+}
+
+/**
+ * Why a conditional restart must not run now, or null when it may.
+ *
+ * A restart is a launch, so it waits for any outstanding team-switch stop, and
+ * its saved snapshot must be complete enough to relaunch. Every reviewed apply
+ * shares this rule so the two preflights cannot drift.
+ */
+export function blockedRestartReason(input: {
+  stopPending: boolean;
+  previous: Doc<'chatroom_agentLastSentLaunchRequests'>;
+}): AgentConfigReason | null {
+  if (input.stopPending) {
+    return {
+      code: 'team_stop_pending',
+      message: 'A team switch is still stopping the previous agents',
+    };
+  }
+  if (
+    !isRunnableRemoteTeamConfig({
+      type: input.previous.agentType,
+      machineId: input.previous.machineId,
+      agentHarness: input.previous.agentHarness,
+      model: input.previous.model,
+      workingDir: input.previous.workingDir,
+    })
+  ) {
+    return {
+      code: 'incomplete_saved_configuration',
+      message: 'Saved launch configuration is incomplete',
+    };
+  }
+  return null;
 }
 
 /**
