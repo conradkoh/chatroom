@@ -70,18 +70,16 @@ async function requireChildSetup(
 }
 
 /**
- * Archive one ephemeral child. A repeat call on an archived room changes
- * nothing. A cleanup that is already queued or running is not queued twice.
+ * Archive one active ephemeral child. A cleanup that is already queued or
+ * running is not queued twice. `chatrooms.archive` returns early for a
+ * completed room, so this use case receives active rooms only.
  */
 // fallow-ignore-next-line complexity
 export async function archiveEphemeralChatroom(
   ctx: MutationCtx,
   input: ArchiveEphemeralChatroomInput
 ): Promise<ArchiveEphemeralChatroomResult> {
-  // Read the room before the setup: a finished cleanup removes the setup row,
-  // and a later archive of the kept room must still succeed.
-  const chatroom = await requireOwnedChild(ctx, input.userId, input.chatroomId);
-  if (chatroom.status === 'completed') return { cleanup: 'finished' };
+  await requireOwnedChild(ctx, input.userId, input.chatroomId);
   const setup = await requireChildSetup(ctx, input.chatroomId);
   if (setup.deleteState !== undefined) {
     throw conflict('A cleanup is already in progress for this chatroom');
