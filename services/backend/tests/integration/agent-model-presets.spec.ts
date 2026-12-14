@@ -1,0 +1,707 @@
+/**
+ * Public-functions integration proof for named agent model presets.
+ *
+ * Drives `agentModelPresets.listAgentModelPresets`,
+ * `getAgentModelPresetApplyPlan`, `writeAgentModelPreset`,
+ * `applyAgentModelPreset` and `deleteAgentModelPreset` only. Snapshots and
+ * status rows are seeded through `t.run`, exactly as the agent list sees them.
+ */
+
+import { describe, expect, test } from 'vitest';
+
+import { api } from '../../convex/_generated/api';
+import type { Id } from '../../convex/_generated/dataModel';
+import { buildMachineFavoriteScopeKey } from '../../convex/utils/machineFavoriteScopeKey';
+import { t } from '../../test.setup';
+import { createTestSession, registerMachineWithDaemon } from '../helpers/integration';
+import { TEST_MODEL_OPENCODE } from '../helpers/test-models';
+
+type ChatroomId = Id<'chatroom_rooms'>;
+type WorkspaceId = Id<'chatroom_workspaces'>;
+type PresetId = Id<'chatroom_agentModelPresets'>;
+
+const TRIO_ROLES = ['coordinator', 'specifier', 'builder'] as const;
+
+interface Seeded {
+  sessionId: string;
+  userId: Id<'users'>;
+  chatroomId: ChatroomId;
+  workspaceId: WorkspaceId;
+  machineId: string;
+}
+
+async function seedTrio(id: string, workingDir = '/repo/trio'): Promise<Seeded> {
+  const { sessionId, userId } = await createTestSession(id);
+  const machineId = `machine-${id}`;
+  await registerMachineWithDaemon(sessionId as never, machineId);
+  const chatroomId = await t.mutation(api.chatrooms.create, {
+    sessionId: sessionId as never,
+    teamStructureId: 'trio@1',
+  });
+  const workspaceId = await t.mutation(api.workspaces.registerWorkspace, {
+    sessionId: sessionId as never,
+    chatroomId,
+    machineId,
+    workingDir,
+    hostname: 'test-host',
+    registeredBy: 'coordinator',
+  });
+  return { sessionId, userId, chatroomId, workspaceId, machineId };
+}
+
+async function saveSnapshot(
+  seeded: Seeded,
+  role: string,
+  model = TEST_MODEL_OPENCODE,
+  workingDir = '/repo/trio'
+): Promise<void> {
+  await t.mutation(api.agents.saveConfig, {
+    sessionId: seeded.sessionId as never,
+    chatroomId: seeded.chatroomId,
+    workspaceId: seeded.workspaceId,
+    role,
+    machineId: seeded.machineId,
+    agentHarness: 'opencode-sdk',
+    model,
+    workingDir,
+  });
+}
+
+async function saveAllTrio(seeded: Seeded, model = TEST_MODEL_OPENCODE): Promise<void> {
+  for (const role of TRIO_ROLES) await saveSnapshot(seeded, role, model);
+}
+
+async function writePreset(seeded: Seeded, name: string) {
+  return t.mutation(api.agentModelPresets.writeAgentModelPreset, {
+    sessionId: seeded.sessionId as never,
+    chatroomId: seeded.chatroomId,
+    workspaceId: seeded.workspaceId,
+    name,
+  });
+}
+
+async function listPresets(
+  seeded: Seeded,
+  chatroomId = seeded.chatroomId,
+  workspaceId = seeded.workspaceId
+) {
+  return t.query(api.agentModelPresets.listAgentModelPresets, {
+    sessionId: seeded.sessionId as never,
+    chatroomId,
+    workspaceId,
+  });
+}
+
+async function previewPreset(seeded: Seeded, presetId: PresetId) {
+  return t.query(api.agentModelPresets.getAgentModelPresetApplyPlan, {
+    sessionId: seeded.sessionId as never,
+    chatroomId: seeded.chatroomId,
+    workspaceId: seeded.workspaceId,
+    presetId,
+  });
+}
+
+async function applyPreset(
+  seeded: Seeded,
+  presetId: PresetId,
+  expectedTeam: { teamStructureId: string; updatedAt: number },
+  expectedPresetUpdatedAt: number
+) {
+  return t.mutation(api.agentModelPresets.applyAgentModelPreset, {
+    sessionId: seeded.sessionId as never,
+    chatroomId: seeded.chatroomId,
+    workspaceId: seeded.workspaceId,
+    presetId,
+    expectedTeam,
+    expectedPresetUpdatedAt,
+  });
+}
+
+async function deletePreset(seeded: Seeded, presetId: PresetId) {
+  return t.mutation(api.agentModelPresets.deleteAgentModelPreset, {
+    sessionId: seeded.sessionId as never,
+    chatroomId: seeded.chatroomId,
+    presetId,
+  });
+}
+
+async function applyReviewed(seeded: Seeded, presetId: PresetId) {
+  const list = await listPresets(seeded);
+  const preview = await previewPreset(seeded, presetId);
+  if (!list.activeTeam || !preview.preset) throw new Error('missing preview');
+  return applyPreset(seeded, presetId, list.activeTeam, preview.preset.updatedAt);
+}
+
+async function snapshotFor(seeded: Seeded, role: string) {
+  return t.run((ctx) =>
+    ctx.db
+      .query('chatroom_agentLastSentLaunchRequests')
+      .withIndex('by_requestKey', (q) =>
+        q.eq(
+          'requestKey',
+          `${seeded.chatroomId}:trio@1:${seeded.workspaceId}:${role.toLowerCase()}`
+        )
+      )
+      .first()
+  );
+}
+
+async function presetRows(seeded: Seeded) {
+  return t.run((ctx) =>
+    ctx.db
+      .query('chatroom_agentModelPresets')
+      .withIndex('by_user_machine_team', (q) =>
+        q.eq('userId', seeded.userId).eq('machineId', seeded.machineId).eq('teamId', 'trio')
+      )
+      .collect()
+  );
+}
+
+async function selectionRows(chatroomId: ChatroomId) {
+  return t.run((ctx) =>
+    ctx.db
+      .query('chatroom_agentModelPresetSelections')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+      .collect()
+  );
+}
+
+async function seedStatusRow(
+  seeded: Seeded,
+  role: string,
+  status: 'offline' | 'starting' | 'waiting' | 'working' | 'stopping' | 'error',
+  workspaceId = seeded.workspaceId
+): Promise<void> {
+  await t.run((ctx) =>
+    ctx.db.insert('chatroom_agentRoleStatusReadModel', {
+      chatroomId: seeded.chatroomId,
+      workspaceId,
+      role,
+      roleKind: 'persistent',
+      status,
+      machineId: seeded.machineId,
+      workingDir: '/repo/trio',
+      projectedAt: Date.now(),
+      ...(status === 'offline' ? {} : { observedPid: 4242 }),
+    })
+  );
+}
+
+async function inboxCommandCount(
+  seeded: Seeded,
+  type: 'agent.requestStart' | 'agent.restart' | 'agent.stop'
+): Promise<number> {
+  return t.run(async (ctx) => {
+    const rows = await ctx.db
+      .query('chatroom_machineCommandInbox')
+      .withIndex('by_machine_status_deadline', (q) => q.eq('machineId', seeded.machineId))
+      .collect();
+    return rows.filter((row) => row.command.type === type).length;
+  });
+}
+
+// ─── R1, R2, R10: scope, save contents and ownership ────────────────────────
+
+describe('agent model presets: scope and save contents', () => {
+  test('save omits unconfigured roles and appears in another room on the same machine and team', async () => {
+    const seeded = await seedTrio('preset-scope');
+    await saveSnapshot(seeded, 'coordinator');
+    await saveSnapshot(seeded, 'builder');
+
+    const written = await writePreset(seeded, '  Deep work  ');
+    expect(written).toMatchObject({ outcome: 'saved', name: 'Deep work', replaced: false });
+
+    const list = await listPresets(seeded);
+    expect(list.activeTeam).toEqual({ teamStructureId: 'trio@1', updatedAt: expect.any(Number) });
+    expect(list.presets).toHaveLength(1);
+    expect(list.activePreset).toMatchObject({ name: 'Deep work', modified: false });
+    expect(list.limits).toEqual({ nameMaxLength: 40, presetLimit: 20 });
+    expect(list.hasSavedConfiguration).toBe(true);
+
+    const rows = await presetRows(seeded);
+    expect(rows).toHaveLength(1);
+    // Only the configured roles, in the team's role order. No machine/workspace.
+    expect(rows[0]!.entries.map((entry) => entry.role)).toEqual(['coordinator', 'builder']);
+    expect(rows[0]!.entries[0]).toEqual({
+      role: 'coordinator',
+      agentHarness: 'opencode-sdk',
+      model: TEST_MODEL_OPENCODE,
+    });
+
+    // Another room on the same machine and team sees the preset but has no selection.
+    const secondRoom = await t.mutation(api.chatrooms.create, {
+      sessionId: seeded.sessionId as never,
+      teamStructureId: 'trio@1',
+    });
+    const secondWorkspace = await t.mutation(api.workspaces.registerWorkspace, {
+      sessionId: seeded.sessionId as never,
+      chatroomId: secondRoom,
+      machineId: seeded.machineId,
+      workingDir: '/repo/trio',
+      hostname: 'test-host',
+      registeredBy: 'coordinator',
+    });
+    expect((await listPresets(seeded, secondRoom, secondWorkspace)).activePreset).toBeNull();
+    expect(
+      (await listPresets(seeded, secondRoom, secondWorkspace)).presets.map((preset) => preset.name)
+    ).toEqual(['Deep work']);
+  });
+
+  test('a preset owned by another user is invisible and cannot be deleted', async () => {
+    const seeded = await seedTrio('preset-owner');
+    await saveAllTrio(seeded);
+    const written = await writePreset(seeded, 'Owner only');
+    const presetId = (written as { presetId: PresetId }).presetId;
+
+    const other = await seedTrio('preset-other');
+    expect((await listPresets(other)).presets).toEqual([]);
+    expect(await deletePreset(other, presetId)).toEqual({ outcome: 'not_found' });
+  });
+});
+
+// ─── R3: names, case-insensitive replace and the 20 limit ───────────────────
+
+describe('agent model presets: names and limits', () => {
+  test('rejects empty and 41-character names, and trims before comparing', async () => {
+    const seeded = await seedTrio('preset-names');
+    await saveAllTrio(seeded);
+    expect(await writePreset(seeded, '   ')).toMatchObject({ outcome: 'invalid_name' });
+    expect(await writePreset(seeded, 'x'.repeat(41))).toMatchObject({
+      outcome: 'invalid_name',
+      limits: { nameMaxLength: 40, presetLimit: 20 },
+    });
+    expect(await presetRows(seeded)).toHaveLength(0);
+  });
+
+  test('case-insensitive names replace one row', async () => {
+    const seeded = await seedTrio('preset-replace');
+    await saveAllTrio(seeded);
+    await writePreset(seeded, 'Deep');
+    expect(await writePreset(seeded, '  deep  ')).toMatchObject({
+      outcome: 'saved',
+      replaced: true,
+      name: 'deep',
+    });
+    expect(await presetRows(seeded)).toHaveLength(1);
+  });
+
+  test('rejects the 21st preset and leaves 20 rows', async () => {
+    const seeded = await seedTrio('preset-limit');
+    await saveAllTrio(seeded);
+    for (let index = 0; index < 20; index += 1) {
+      expect(await writePreset(seeded, `Preset ${index}`)).toMatchObject({ outcome: 'saved' });
+    }
+    expect(await writePreset(seeded, 'Preset 20')).toMatchObject({
+      outcome: 'limit_reached',
+      limit: 20,
+    });
+    expect(await presetRows(seeded)).toHaveLength(20);
+  });
+
+  test('rejects save with no_configuration when no role has a snapshot', async () => {
+    const seeded = await seedTrio('preset-empty');
+    expect(await writePreset(seeded, 'Empty')).toMatchObject({ outcome: 'no_configuration' });
+  });
+});
+
+// ─── R4: active selection ────────────────────────────────────────────────────
+
+describe('agent model presets: active selection', () => {
+  test('save sets the active preset, and two rooms keep different selections', async () => {
+    const seeded = await seedTrio('preset-active');
+    await saveAllTrio(seeded);
+    await writePreset(seeded, 'Preset A');
+    expect((await listPresets(seeded)).activePreset).toMatchObject({
+      name: 'Preset A',
+      modified: false,
+    });
+
+    const secondRoom = await t.mutation(api.chatrooms.create, {
+      sessionId: seeded.sessionId as never,
+      teamStructureId: 'trio@1',
+    });
+    const secondWorkspace = await t.mutation(api.workspaces.registerWorkspace, {
+      sessionId: seeded.sessionId as never,
+      chatroomId: secondRoom,
+      machineId: seeded.machineId,
+      workingDir: '/repo/trio',
+      hostname: 'test-host',
+      registeredBy: 'coordinator',
+    });
+    await t.mutation(api.agents.saveConfig, {
+      sessionId: seeded.sessionId as never,
+      chatroomId: secondRoom,
+      workspaceId: secondWorkspace,
+      role: 'coordinator',
+      machineId: seeded.machineId,
+      agentHarness: 'opencode-sdk',
+      model: TEST_MODEL_OPENCODE,
+      workingDir: '/repo/trio',
+    });
+    const secondWrite = await t.mutation(api.agentModelPresets.writeAgentModelPreset, {
+      sessionId: seeded.sessionId as never,
+      chatroomId: secondRoom,
+      workspaceId: secondWorkspace,
+      name: 'Preset B',
+    });
+    expect(secondWrite).toMatchObject({ outcome: 'saved' });
+
+    expect((await listPresets(seeded)).activePreset?.name).toBe('Preset A');
+    expect((await listPresets(seeded, secondRoom, secondWorkspace)).activePreset?.name).toBe(
+      'Preset B'
+    );
+  });
+});
+
+// ─── R5: apply outcomes with change-only restarts ────────────────────────────
+
+describe('agent model presets: apply outcomes', () => {
+  test('restarts one running changed role, saves one stopped changed role, and skips the unchanged role', async () => {
+    const seeded = await seedTrio('preset-apply');
+    await saveAllTrio(seeded);
+    const written = await writePreset(seeded, 'Apply me');
+    const presetId = (written as { presetId: PresetId }).presetId;
+
+    // Diverge builder (running) and specifier (stopped). Coordinator stays equal.
+    await saveSnapshot(seeded, 'builder', 'opencode/other-model');
+    await saveSnapshot(seeded, 'specifier', 'opencode/other-model');
+    await seedStatusRow(seeded, 'coordinator', 'waiting');
+    await seedStatusRow(seeded, 'builder', 'waiting');
+    await seedStatusRow(seeded, 'specifier', 'offline');
+
+    const preview = await previewPreset(seeded, presetId);
+    expect(preview.preset?.name).toBe('Apply me');
+    expect(preview.workspace?.workspaceId).toBe(seeded.workspaceId);
+    expect(preview.slots.map((slot) => [slot.role, slot.kind])).toEqual([
+      ['coordinator', 'unchanged'],
+      ['specifier', 'change'],
+      ['builder', 'change'],
+    ]);
+
+    const applied = await applyReviewed(seeded, presetId);
+    expect(applied.outcome).toBe('complete');
+    if (applied.outcome !== 'complete') throw new Error('unreachable');
+    expect(applied.slots.map((slot) => [slot.role, slot.outcome])).toEqual([
+      ['coordinator', 'unchanged'],
+      ['specifier', 'saved'],
+      ['builder', 'restarted'],
+    ]);
+    expect(applied.appliedCount).toBe(2);
+
+    // Exactly one restart command and no start command for the stopped role.
+    expect(await inboxCommandCount(seeded, 'agent.restart')).toBe(1);
+    expect(await inboxCommandCount(seeded, 'agent.requestStart')).toBe(0);
+
+    // Saved snapshots now equal the preset; the unchanged role was not rewritten.
+    expect((await snapshotFor(seeded, 'builder'))?.model).toBe(TEST_MODEL_OPENCODE);
+    expect((await snapshotFor(seeded, 'specifier'))?.model).toBe(TEST_MODEL_OPENCODE);
+    expect((await snapshotFor(seeded, 'coordinator'))?.model).toBe(TEST_MODEL_OPENCODE);
+  });
+
+  test('a second identical apply reports every role unchanged and writes nothing', async () => {
+    const seeded = await seedTrio('preset-apply-idempotent');
+    await saveAllTrio(seeded);
+    const written = await writePreset(seeded, 'Idempotent');
+    const presetId = (written as { presetId: PresetId }).presetId;
+    await applyReviewed(seeded, presetId);
+    const restartsBefore = await inboxCommandCount(seeded, 'agent.restart');
+
+    const again = await applyReviewed(seeded, presetId);
+    if (again.outcome !== 'complete') throw new Error('unreachable');
+    expect(again.appliedCount).toBe(0);
+    expect(again.slots.every((slot) => slot.outcome === 'unchanged')).toBe(true);
+    expect(await inboxCommandCount(seeded, 'agent.restart')).toBe(restartsBefore);
+  });
+});
+
+// ─── R6: partial failures with reasons ──────────────────────────────────────
+
+describe('agent model presets: partial failures', () => {
+  test('an unavailable model fails alone and its siblings still apply', async () => {
+    const seeded = await seedTrio('preset-partial-model');
+    await saveAllTrio(seeded);
+    const written = await writePreset(seeded, 'Partial');
+    const presetId = (written as { presetId: PresetId }).presetId;
+
+    // Point one entry at a model this machine's catalogue does not offer.
+    await t.run(async (ctx) => {
+      const preset = await ctx.db.get('chatroom_agentModelPresets', presetId);
+      if (!preset) throw new Error('missing preset');
+      await ctx.db.patch('chatroom_agentModelPresets', presetId, {
+        entries: preset.entries.map((entry) =>
+          entry.role === 'specifier' ? { ...entry, model: 'missing/model' } : entry
+        ),
+      });
+    });
+    await saveSnapshot(seeded, 'coordinator', 'opencode/changed');
+
+    const applied = await applyReviewed(seeded, presetId);
+    if (applied.outcome !== 'complete') throw new Error('unreachable');
+    const byRole = new Map(applied.slots.map((slot) => [slot.role, slot]));
+    expect(byRole.get('specifier')).toMatchObject({
+      outcome: 'failed',
+      reason: { code: 'favourite_model_unavailable' },
+    });
+    expect(byRole.get('coordinator')).toMatchObject({ outcome: 'saved' });
+    expect(byRole.get('builder')).toMatchObject({ outcome: 'unchanged' });
+    // The failed role keeps its previous snapshot.
+    expect((await snapshotFor(seeded, 'specifier'))?.model).toBe(TEST_MODEL_OPENCODE);
+  });
+
+  test('a role outside the active team fails with role_not_in_team', async () => {
+    const seeded = await seedTrio('preset-partial-departed');
+    await saveAllTrio(seeded);
+    const written = await writePreset(seeded, 'Departed');
+    const presetId = (written as { presetId: PresetId }).presetId;
+    await t.run(async (ctx) => {
+      const preset = await ctx.db.get('chatroom_agentModelPresets', presetId);
+      if (!preset) throw new Error('missing preset');
+      await ctx.db.patch('chatroom_agentModelPresets', presetId, {
+        entries: [
+          ...preset.entries,
+          { role: 'departed-role', agentHarness: 'opencode-sdk', model: TEST_MODEL_OPENCODE },
+        ],
+      });
+    });
+
+    const preview = await previewPreset(seeded, presetId);
+    expect(preview.slots.find((slot) => slot.role === 'departed-role')).toMatchObject({
+      kind: 'failed',
+      reason: { code: 'role_not_in_team' },
+    });
+    const applied = await applyReviewed(seeded, presetId);
+    if (applied.outcome !== 'complete') throw new Error('unreachable');
+    expect(applied.slots.find((slot) => slot.role === 'departed-role')).toMatchObject({
+      outcome: 'failed',
+      reason: { code: 'role_not_in_team' },
+    });
+  });
+
+  test('a custom-agent snapshot fails with custom_agent and is never rewritten', async () => {
+    const seeded = await seedTrio('preset-partial-custom');
+    await saveAllTrio(seeded);
+    const written = await writePreset(seeded, 'Custom');
+    const presetId = (written as { presetId: PresetId }).presetId;
+    const snapshot = await snapshotFor(seeded, 'builder');
+    if (!snapshot) throw new Error('missing snapshot');
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_agentLastSentLaunchRequests', snapshot._id, { agentType: 'custom' })
+    );
+
+    const applied = await applyReviewed(seeded, presetId);
+    if (applied.outcome !== 'complete') throw new Error('unreachable');
+    expect(applied.slots.find((slot) => slot.role === 'builder')).toMatchObject({
+      outcome: 'failed',
+      reason: { code: 'custom_agent' },
+    });
+    expect((await snapshotFor(seeded, 'builder'))?.agentType).toBe('custom');
+  });
+
+  test('a pending team stop fails restarting roles only', async () => {
+    const seeded = await seedTrio('preset-partial-stop');
+    await saveAllTrio(seeded);
+    const written = await writePreset(seeded, 'Stop pending');
+    const presetId = (written as { presetId: PresetId }).presetId;
+    await saveSnapshot(seeded, 'builder', 'opencode/other-model');
+    await saveSnapshot(seeded, 'specifier', 'opencode/other-model');
+    await seedStatusRow(seeded, 'builder', 'working');
+
+    // A real switch leaves the marked stop outstanding.
+    await t.mutation(api.chatrooms.updateTeam, {
+      sessionId: seeded.sessionId as never,
+      chatroomId: seeded.chatroomId,
+      teamStructureId: 'duo@1',
+    });
+    await t.mutation(api.chatrooms.updateTeam, {
+      sessionId: seeded.sessionId as never,
+      chatroomId: seeded.chatroomId,
+      teamStructureId: 'trio@1',
+    });
+
+    const applied = await applyReviewed(seeded, presetId);
+    if (applied.outcome !== 'complete') throw new Error('unreachable');
+    const byRole = new Map(applied.slots.map((slot) => [slot.role, slot]));
+    expect(byRole.get('builder')).toMatchObject({
+      outcome: 'failed',
+      reason: { code: 'team_stop_pending' },
+    });
+    expect(byRole.get('specifier')).toMatchObject({ outcome: 'saved' });
+  });
+});
+
+// ─── R7: divergence marker ──────────────────────────────────────────────────
+
+describe('agent model presets: divergence', () => {
+  test('a manual preset-role change sets modified, a non-preset role does not, and apply clears it', async () => {
+    const seeded = await seedTrio('preset-modified');
+    await saveAllTrio(seeded);
+    const written = await writePreset(seeded, 'Watched');
+    const presetId = (written as { presetId: PresetId }).presetId;
+    expect((await listPresets(seeded)).activePreset?.modified).toBe(false);
+
+    await saveSnapshot(seeded, 'builder', 'opencode/diverged');
+    expect((await listPresets(seeded)).activePreset?.modified).toBe(true);
+
+    const applied = await applyReviewed(seeded, presetId);
+    expect(applied.outcome).toBe('complete');
+    expect((await listPresets(seeded)).activePreset?.modified).toBe(false);
+
+    // A role outside the preset never sets the marker.
+    const partial = await seedTrio('preset-modified-partial');
+    await saveSnapshot(partial, 'coordinator');
+    await writePreset(partial, 'Partial');
+    await saveSnapshot(partial, 'builder', 'opencode/extra');
+    expect((await listPresets(partial)).activePreset?.modified).toBe(false);
+  });
+
+  test('a preset role with no snapshot in the workspace sets modified', async () => {
+    const seeded = await seedTrio('preset-modified-missing');
+    await saveAllTrio(seeded);
+    await writePreset(seeded, 'Needs snapshot');
+    expect((await listPresets(seeded)).activePreset?.modified).toBe(false);
+
+    const snapshot = await snapshotFor(seeded, 'specifier');
+    if (!snapshot) throw new Error('missing snapshot');
+    await t.run((ctx) => ctx.db.delete('chatroom_agentLastSentLaunchRequests', snapshot._id));
+    expect((await listPresets(seeded)).activePreset?.modified).toBe(true);
+  });
+});
+
+// ─── R8: delete ─────────────────────────────────────────────────────────────
+
+describe('agent model presets: delete', () => {
+  test('deleting removes the preset and its selections and keeps every snapshot', async () => {
+    const seeded = await seedTrio('preset-delete');
+    await saveAllTrio(seeded);
+    const written = await writePreset(seeded, 'Removable');
+    const presetId = (written as { presetId: PresetId }).presetId;
+    const before = await snapshotFor(seeded, 'builder');
+
+    expect(await deletePreset(seeded, presetId)).toEqual({ outcome: 'deleted' });
+    expect(await deletePreset(seeded, presetId)).toEqual({ outcome: 'not_found' });
+
+    const list = await listPresets(seeded);
+    expect(list.presets).toEqual([]);
+    expect(list.activePreset).toBeNull();
+    expect(await selectionRows(seeded.chatroomId)).toHaveLength(0);
+    const after = await snapshotFor(seeded, 'builder');
+    expect(after?._id).toBe(before?._id);
+    expect(after?.model).toBe(before?.model);
+  });
+});
+
+// ─── R9: team switch clears the selection and starts nothing ─────────────────
+
+describe('agent model presets: team switch', () => {
+  test('a real switch deletes the selection and starts no agent', async () => {
+    const seeded = await seedTrio('preset-switch');
+    await saveAllTrio(seeded);
+    await writePreset(seeded, 'Switching');
+    expect(await selectionRows(seeded.chatroomId)).toHaveLength(1);
+
+    const switched = await t.mutation(api.chatrooms.updateTeam, {
+      sessionId: seeded.sessionId as never,
+      chatroomId: seeded.chatroomId,
+      teamStructureId: 'duo@1',
+    });
+    expect(switched.outcome).toBe('switched');
+
+    expect(await selectionRows(seeded.chatroomId)).toHaveLength(0);
+    expect(await inboxCommandCount(seeded, 'agent.requestStart')).toBe(0);
+    expect((await listPresets(seeded)).activePreset).toBeNull();
+    expect((await listPresets(seeded)).presets).toEqual([]);
+  });
+});
+
+// ─── R11: stale previews write nothing ──────────────────────────────────────
+
+describe('agent model presets: stale safety', () => {
+  test('a team switch between preview and apply returns stale_team with no writes', async () => {
+    const seeded = await seedTrio('preset-stale-team');
+    await saveAllTrio(seeded);
+    const written = await writePreset(seeded, 'Stale team');
+    const presetId = (written as { presetId: PresetId }).presetId;
+    const list = await listPresets(seeded);
+    await saveSnapshot(seeded, 'builder', 'opencode/diverged');
+    const preview = await previewPreset(seeded, presetId);
+    const before = await snapshotFor(seeded, 'builder');
+
+    await t.mutation(api.chatrooms.updateTeam, {
+      sessionId: seeded.sessionId as never,
+      chatroomId: seeded.chatroomId,
+      teamStructureId: 'duo@1',
+    });
+
+    const applied = await applyPreset(
+      seeded,
+      presetId,
+      list.activeTeam!,
+      preview.preset!.updatedAt
+    );
+    expect(applied).toMatchObject({ outcome: 'stale_team' });
+    const after = await snapshotFor(seeded, 'builder');
+    expect(after?._id).toBe(before?._id);
+    expect(after?.model).toBe('opencode/diverged');
+    expect(await inboxCommandCount(seeded, 'agent.restart')).toBe(0);
+  });
+
+  test('a preset replace between preview and apply returns stale_preset with no writes', async () => {
+    const seeded = await seedTrio('preset-stale-preset');
+    await saveAllTrio(seeded);
+    const written = await writePreset(seeded, 'Stale preset');
+    const presetId = (written as { presetId: PresetId }).presetId;
+    const list = await listPresets(seeded);
+    await saveSnapshot(seeded, 'builder', 'opencode/diverged');
+    const preview = await previewPreset(seeded, presetId);
+    const before = await snapshotFor(seeded, 'builder');
+
+    expect(await writePreset(seeded, 'Stale preset')).toMatchObject({ outcome: 'saved' });
+
+    const applied = await applyPreset(
+      seeded,
+      presetId,
+      list.activeTeam!,
+      preview.preset!.updatedAt
+    );
+    expect(applied).toEqual({ outcome: 'stale_preset' });
+    const after = await snapshotFor(seeded, 'builder');
+    expect(after?._id).toBe(before?._id);
+    expect(after?.model).toBe('opencode/diverged');
+    expect(await inboxCommandCount(seeded, 'agent.restart')).toBe(0);
+  });
+});
+
+// ─── Isolation: favourites are untouched ───────────────────────────────────
+
+describe('agent model presets: favourites isolation', () => {
+  test('save, apply and delete leave the favourite row unchanged', async () => {
+    const seeded = await seedTrio('preset-isolation');
+    await saveAllTrio(seeded);
+    await t.mutation(api.machineConfigFavorites.setMachineConfigFavorites, {
+      sessionId: seeded.sessionId as never,
+      machineId: seeded.machineId,
+      teamRoleKey: buildMachineFavoriteScopeKey('trio', 'builder'),
+      favorites: [
+        { agentHarness: 'opencode-sdk', model: TEST_MODEL_OPENCODE },
+        { agentHarness: 'opencode-sdk', model: 'opencode/second' },
+      ],
+    });
+    const readFavorites = () =>
+      t.run((ctx) =>
+        ctx.db
+          .query('chatroom_machineConfigFavorites')
+          .withIndex('by_user_machine_teamRole', (q) =>
+            q.eq('userId', seeded.userId).eq('machineId', seeded.machineId)
+          )
+          .collect()
+      );
+    const before = await readFavorites();
+
+    const written = await writePreset(seeded, 'Isolated');
+    const presetId = (written as { presetId: PresetId }).presetId;
+    await applyReviewed(seeded, presetId);
+    await deletePreset(seeded, presetId);
+
+    expect(await readFavorites()).toEqual(before);
+  });
+});
