@@ -63,8 +63,9 @@ a chatroom changes the room row.
 ## Where children appear
 
 Below 1024px the `/app` listing nests each parent's children under its card, and
-under its row in the table view. The group uses the mobile sheet's panel rows, so
-the phases, actions and recovery are the same. At 1024px and wider the listing
+under its row in the table view. The group uses a compact listing density that
+matches the card and table typography and shares the parent surface. It keeps
+the same phases, actions, recovery and menus. At 1024px and wider the listing
 shows no group.
 
 The Cmd K `Chatrooms` dialog shows one child row under its parent at every width.
@@ -109,6 +110,7 @@ Focus its name and press Shift+F10 or the context-menu key for the same menu.
 Enter and Space open a ready or archived room.
 On a non-navigable row with a menu, Enter and Space open that menu.
 The mobile sheet has a visible Chatroom actions control with 44-pixel targets.
+The `/app` listing rows below 1024px use 28px triggers with a 44px minimum row height.
 
 Preparing, Starting, Ready, and Failed offer Mark as Read or Mark as Unread, plus Archive Chat.
 Deleting and Delete failed have no menu.
