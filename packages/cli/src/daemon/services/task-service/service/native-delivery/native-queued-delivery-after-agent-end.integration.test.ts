@@ -11,6 +11,7 @@ import { AgentStartReasonCode } from '@workspace/backend/src/domain/entities/age
 import { WorkspaceTaskInboxEventType } from '@workspace/backend/src/domain/entities/chatroom-workspace-task-inbox.js';
 import { NATIVE_TASK_INJECTED_ACTION } from '@workspace/backend/src/domain/entities/participant.js';
 import { resolveSessionAugmentationForTask } from '@workspace/backend/src/domain/handoff/parse-session-augmentation.js';
+import { getFunctionName } from 'convex/server';
 import { Effect } from 'effect';
 import { describe, expect, test, vi } from 'vitest';
 
@@ -21,6 +22,7 @@ import {
   type TaskFixtureDoc,
 } from './test-fixtures/task-fixture.js';
 import { withTestTaskService } from './test-task-service.js';
+import { api } from '../../../../../api.js';
 import type { AssignedTaskWithContent } from '../../../../domain/entities/assigned-task.js';
 import type { DaemonAgentProcessManagerServiceShape } from '../../../../entry/daemon-services.js';
 import { runRestartOrchestrator } from '../../../../entry/restart-orchestrator.js';
@@ -30,6 +32,9 @@ import {
   createAgentProcessManagerService,
   createAgentTaskStateService,
   type AgentKey,
+  type AgentProcessSlotView,
+  type AgentStartedHandler,
+  type AgentProcessManagerExecutionPort,
   type AgentWorkManagerTaskService,
   type SerializedAgentOperationContext,
   type SerializedAgentOperationOptions,
@@ -337,6 +342,226 @@ describe('native queued delivery after agent_end', () => {
     expect(taskService).toBeDefined();
     await bootManager.disposeAndDrain();
   });
+
+  test.each([
+    { registryState: 'ready', oldHarness: 'claude-sdk', startNewSession: false },
+    { registryState: 'syncing', oldHarness: 'claude-sdk', startNewSession: false },
+    { registryState: 'ready', oldHarness: 'codex-sdk', startNewSession: false },
+    { registryState: 'ready', oldHarness: 'claude-sdk', startNewSession: true },
+  ] as const)(
+    'separate user.start uses the running configuration while the registry lags ($registryState, $oldHarness, new session: $startNewSession)',
+    async ({ registryState, oldHarness, startNewSession }) => {
+      const chatroomId = 'room_1';
+      const role = 'builder';
+      const staleConfig = {
+        agentHarness: oldHarness,
+        model: 'old-model',
+        workingDir: '/test/workspace',
+      };
+      const runningConfig = {
+        ...staleConfig,
+        agentHarness: 'codex-sdk',
+        model: 'new-model',
+      } as const;
+      // Omit the directory to keep this a permanent role task without an ephemeral override.
+      const taskDoc = makePostAgentEndSnapshotDoc({ taskStatus: 'in_progress' });
+      delete taskDoc.workingDir;
+      const snapshot = createTaskState();
+      const task = snapshot.mergeSignal(taskDocToSignal(taskDoc))!;
+      expect(task.assignee).toBeUndefined();
+      const taskWithContent = {
+        ...makeFullTaskFromSnapshot(task),
+        ...(startNewSession ? { startInNewSession: true } : {}),
+      };
+      const inbox = new TaskInboxState();
+      inbox.replace([task]);
+      let backendStatus = task.status;
+      const claims = vi.fn(async (args: Record<string, unknown>) => {
+        expect(args.taskId).toBe(task.taskId);
+        expect(backendStatus).toBe('pending');
+        backendStatus = 'acknowledged';
+      });
+      const reads = vi.fn(async (args: Record<string, unknown>) => {
+        expect(args.taskId).toBe(task.taskId);
+        expect(backendStatus).toBe('acknowledged');
+        backendStatus = 'in_progress';
+        return { status: backendStatus };
+      });
+      const backend = {
+        mutation: vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
+          const endpoint = getFunctionName(fn as never);
+          if (endpoint === getFunctionName(api.tasks.claimTask)) return claims(args);
+          if (endpoint === getFunctionName(api.tasks.readTask)) return reads(args);
+          return { cleared: true, recorded: true, marked: true };
+        }),
+        query: vi.fn(async (fn: unknown) => {
+          const endpoint = getFunctionName(fn as never);
+          if (endpoint === getFunctionName(api.machines.getAssignedTaskForAction)) {
+            return { ...taskWithContent, status: backendStatus };
+          }
+          if (endpoint === getFunctionName(api.messages.getTaskDeliveryPrompt)) {
+            return { fullCliOutput: 'START OUTPUT' };
+          }
+          throw new Error(`Unexpected query: ${endpoint}`);
+        }),
+      };
+      let slot: AgentProcessSlotView = {
+        ...makeNativeSlot('running', 401),
+        harness: oldHarness,
+        model: staleConfig.model,
+      };
+      let stopped = false;
+      let startedListener: AgentStartedHandler | undefined;
+      // Simulate the agent reading its task after it accepts the injected prompt.
+      const resumeTurnForSlot = vi.fn(async () => {
+        await backend.mutation(api.tasks.readTask, {
+          sessionId: SESSION_ID,
+          chatroomId,
+          role,
+          taskId: task.taskId,
+        });
+      });
+      const execution: AgentProcessManagerExecutionPort = {
+        runSerializedForAgent: async (_key, operation) => operation(),
+        probeStart: async () => ({ ok: true }),
+        ensureRunning: vi.fn(async (input) => {
+          stopped = false;
+          slot = {
+            ...makeNativeSlot('running', 402),
+            harness: input.agentHarness,
+            model: input.model,
+            workingDir: input.workingDir,
+          };
+          return { success: true, pid: slot.pid };
+        }),
+        stop: async () => {
+          stopped = true;
+          slot = { ...slot, state: 'idle', pid: undefined };
+          return { success: true };
+        },
+        handleExit: async () => undefined,
+        reset: async () => undefined,
+        getSlot: () => slot,
+        isStopRequested: () => stopped,
+        listActive: () => [],
+        clearStuckStoppingSlot: async () => false,
+        whenTurnEndsIdle: async () => undefined,
+        resumeTurnForSlot,
+        subscribeAgentStarted: (listener) => {
+          startedListener = listener;
+          return () => {
+            startedListener = undefined;
+          };
+        },
+        subscribeAgentTurnEnded: () => () => undefined,
+        subscribeAgentSessionLost: () => () => undefined,
+        subscribeAgentTurnProgress: () => () => undefined,
+      };
+      const managerService = createAgentProcessManagerService({
+        execution,
+        commandBus: { send: vi.fn() } as never,
+        notifier: { subscribe: () => () => undefined } as never,
+      });
+      const taskService = {
+        subscribe: () => () => undefined,
+        recoverInFlightTasks: vi.fn(async () => {
+          expect(stopped).toBe(true);
+          backendStatus = 'pending';
+          inbox.markStatus(chatroomId, role, task.taskId, 'pending', task.updatedAt + 1);
+          return { released: 1, skipped: 0 };
+        }),
+        loadAssignedTaskForAction: vi.fn(async () => ({
+          ...taskWithContent,
+          status: backendStatus,
+        })),
+        recordDeliveryFailure: vi.fn(),
+        clearDeliveryFailure: vi.fn(),
+        recordTurnFailure: vi.fn(async () => ({ attempts: 1, parked: false })),
+        markTurnFailureReleasePending: vi.fn(),
+        clearTurnFailureReleasePending: vi.fn(),
+        decideUncoveredTurnEnd: vi.fn(async () => ({ action: 'nudge' as const })),
+        confirmNudgeSent: vi.fn(),
+        resetTurnTracking: vi.fn(),
+        releaseTaskAfterTurnFailure: vi.fn(),
+        getLatestHandoff: vi.fn(async () => null),
+        isRedeliveryExhausted: vi.fn(() => false),
+        clearRedeliveryTracking: vi.fn(),
+        forgetStaleTask: vi.fn(),
+        handleAgentTurnProgress: vi.fn(),
+      } satisfies AgentWorkManagerTaskService;
+      const acquireNativeDeliverySlot = vi.fn(managerService.acquireNativeDeliverySlot);
+      const configurationService = {
+        get: () => staleConfig,
+        state: () => registryState,
+      };
+      const workManager = new AgentWorkManager({
+        configurationService: configurationService as never,
+        agentMgr: {
+          ...execution,
+          resumeTurnForSlot: () => Effect.promise(resumeTurnForSlot),
+        } as never,
+        runSerializedForAgent: managerService.runSerializedForAgent.bind(managerService),
+        acquireNativeDeliverySlot,
+        sessionDeps: {
+          sessionId: SESSION_ID,
+          convexUrl: 'http://test:3210',
+          machineId: MACHINE_ID,
+          backend,
+        } as never,
+        machineId: MACHINE_ID,
+        taskInboxState: inbox,
+        agentTaskState: createAgentTaskStateService(),
+        lifecycleOutbox: { enqueue: async () => undefined },
+        taskService,
+      });
+      try {
+        await workManager.prepareRoleRecovery({ chatroomId, role });
+        await execution.stop({ chatroomId, role, reason: 'user.stop' });
+        await workManager.recoverStoppedRole({ chatroomId, role, mode: 'explicit' });
+        await workManager.requestReconcile({ chatroomId, role, source: 'periodic-reconcile' });
+        expect(backendStatus).toBe('pending');
+        expect(inbox.getForRole(chatroomId, role, task.taskId)?.status).toBe('pending');
+        expect(acquireNativeDeliverySlot).not.toHaveBeenCalled();
+        expect(claims).not.toHaveBeenCalled();
+        expect(resumeTurnForSlot).not.toHaveBeenCalled();
+        expect(execution.ensureRunning).not.toHaveBeenCalled();
+
+        await execution.ensureRunning({
+          chatroomId,
+          role,
+          ...runningConfig,
+          reason: 'user.start',
+          wantResume: false,
+        });
+        await startedListener!({ chatroomId, role, reason: 'user.start' });
+        await vi.waitFor(() => expect(acquireNativeDeliverySlot).toHaveBeenCalledTimes(1));
+        expect(acquireNativeDeliverySlot).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining(runningConfig)
+        );
+        await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(1));
+        expect(claims).toHaveBeenCalledTimes(1);
+        expect(resumeTurnForSlot).toHaveBeenCalledTimes(1);
+        expect(backendStatus).toBe('in_progress');
+        expect(execution.ensureRunning).toHaveBeenNthCalledWith(
+          1,
+          expect.objectContaining({ ...runningConfig, reason: 'user.start' })
+        );
+        if (startNewSession) {
+          expect(execution.ensureRunning).toHaveBeenCalledTimes(2);
+          expect(execution.ensureRunning).toHaveBeenNthCalledWith(
+            2,
+            expect.objectContaining({ ...runningConfig, reason: 'daemon.respawn' })
+          );
+        } else {
+          expect(execution.ensureRunning).toHaveBeenCalledTimes(1);
+        }
+        expect(configurationService.get()).toEqual(staleConfig);
+        expect(configurationService.state()).toBe(registryState);
+      } finally {
+        await workManager.disposeAndDrain();
+      }
+    }
+  );
 
   test('explicit user.restart delivers one pending task after the process is ready', async () => {
     const chatroomId = 'room_1';

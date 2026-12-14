@@ -231,6 +231,7 @@ export class AgentWorkManager {
           audit,
           runSerializedForAgent: deps.runSerializedForAgent,
           lifecycleOutbox: deps.lifecycleOutbox,
+          agentConfigOverride: entry.agentConfigOverride,
           onTaskDelivered: entry.onTaskDelivered,
           ...(entry.isCurrent ? { isCurrent: entry.isCurrent } : {}),
         })
@@ -252,12 +253,19 @@ export class AgentWorkManager {
       clearTurnFailureReleasePending: deps.taskService.clearTurnFailureReleasePending,
       forgetStaleTask: deps.taskService.forgetStaleTask,
       loadAssignedTaskForAction: deps.taskService.loadAssignedTaskForAction,
-      deliverNativeTask: (task, harnessSessionId, onTaskDelivered, isCurrent) =>
+      deliverNativeTask: (
+        task,
+        harnessSessionId,
+        onTaskDelivered,
+        isCurrent,
+        agentConfigOverride
+      ) =>
         this.nativeTaskDeliveryQueue.enqueue({
           task,
           harnessSessionId,
           onTaskDelivered,
           isCurrent,
+          agentConfigOverride,
         }),
     };
     this.unsubscribeAgentTurnEnded = deps.agentMgr.subscribeAgentTurnEnded((event) =>
@@ -309,10 +317,28 @@ export class AgentWorkManager {
     if (event.reason === 'user.start' || event.reason === 'user.restart') {
       this.cancelTurnFailureReleasesForRole(event.chatroomId, event.role);
     }
+    // The configuration inbox updates independently and can lag behind this explicit start.
+    const slot =
+      event.reason === 'user.start'
+        ? this.deps.agentMgr.getSlot(event.chatroomId, event.role)
+        : undefined;
+    const agentConfigOverride =
+      slot?.state === AGENT_SLOT_STATE.RUNNING &&
+      slot.pid !== undefined &&
+      slot.harness !== undefined &&
+      slot.model !== undefined &&
+      slot.workingDir !== undefined
+        ? {
+            agentHarness: slot.harness,
+            model: slot.model,
+            workingDir: slot.workingDir,
+          }
+        : undefined;
     await this.requestReconcile({
       chatroomId: event.chatroomId,
       role: event.role,
       source: 'agent-started',
+      ...(agentConfigOverride ? { agentConfigOverride } : {}),
     });
   }
 

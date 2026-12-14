@@ -81,7 +81,13 @@ describe('task-delivery-processor exact-task hydration', () => {
         { get: () => config } as never,
         'bootstrap',
         () => false,
-        { tasks: [row], onTaskDeliveryStarted, onTaskDeliveryFailed, onTaskDelivered },
+        {
+          tasks: [row],
+          agentConfigOverride: config,
+          onTaskDeliveryStarted,
+          onTaskDeliveryFailed,
+          onTaskDelivered,
+        },
         vi.fn(async () => ({ harnessSessionId: 'harness-1' })) as never
       );
 
@@ -104,7 +110,8 @@ describe('task-delivery-processor exact-task hydration', () => {
         full,
         'harness-1',
         expect.any(Function),
-        expect.any(Function)
+        expect.any(Function),
+        config
       );
       expect(result).toMatchObject({ kind: 'delivered' });
       capturedOnTaskDelivered?.({

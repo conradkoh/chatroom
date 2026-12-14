@@ -1,4 +1,5 @@
 import type { AssignedTaskWithContent } from '../../../domain/entities/assigned-task.js';
+import type { AgentConfigEntry } from '../../chatroom-workspace-configuration-service/index.js';
 
 export type NativeTaskDeliveryQueueEntry = {
   readonly task: AssignedTaskWithContent;
@@ -12,6 +13,7 @@ export type NativeTaskDeliveryQueueEntry = {
       }) => void)
     | undefined;
   readonly isCurrent?: (() => boolean) | undefined;
+  readonly agentConfigOverride?: AgentConfigEntry | undefined;
 };
 
 type Sender = (entry: NativeTaskDeliveryQueueEntry) => Promise<void>;
