@@ -266,6 +266,11 @@ describe('ChatroomSwitcher ephemeral child rows', () => {
     cmdK();
 
     expect(optionValues()).toEqual(['chr-parent', 'chr-alpha-2', 'chr-beta']);
+
+    const childOption = screen.getAllByRole('option')[1];
+    expect(childOption.style.height).toBe('32px');
+    expect(childOption.querySelector('.ml-4')).not.toBeNull();
+    expect(childOption.querySelector('.text-xs')?.textContent).toBe('chr-alpha-2 copy');
   });
 
   it('moves selection from the parent row to its child row with ArrowDown', () => {

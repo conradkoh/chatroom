@@ -138,10 +138,16 @@ describe('ListingEphemeralChildren', () => {
     renderChildren();
 
     const row = screen.getByTestId('ephemeral-child-row');
+    const rowBox = row.firstElementChild as HTMLElement;
     expect(row).toHaveAttribute('data-density', 'panel');
+    expect(rowBox.className).toContain('min-h-14');
     expect(screen.getByTestId('ephemeral-child-state')).toHaveTextContent('Failed');
     expect(screen.getByTestId('ephemeral-child-failure')).toHaveTextContent('Docker unavailable');
     expect(screen.getByRole('button', { name: 'Retry setup' })).toBeInTheDocument();
+
+    const actions = screen.getByRole('button', { name: 'Chatroom actions' });
+    expect(actions.className).toContain('h-11');
+    expect(actions.className).toContain('w-11');
   });
 
   it('opens the child through the injected callback', async () => {
