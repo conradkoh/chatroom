@@ -1,0 +1,206 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { Id } from '@workspace/backend/convex/_generated/dataModel';
+import { getTeamStructure } from '@workspace/shared/domain/team-presets';
+import type * as ConvexReact from 'convex/react';
+import { describe, expect, it, vi } from 'vitest';
+
+import { AgentPanel } from '../AgentPanel';
+
+const mocks = vi.hoisted(() => ({
+  list: undefined as unknown,
+  plan: undefined as unknown,
+  mutation: vi.fn(),
+}));
+
+vi.mock('convex-helpers/react/sessions', () => ({
+  useSessionId: () => ['session-1'],
+  useSessionMutation: () => mocks.mutation,
+}));
+
+vi.mock('convex/react', async (importOriginal) => {
+  const actual = await importOriginal<typeof ConvexReact>();
+  return {
+    ...actual,
+    useQueries: (queries: { list?: unknown; plan?: unknown }) => ({
+      list: queries.list ? mocks.list : undefined,
+      plan: queries.plan ? mocks.plan : undefined,
+    }),
+  };
+});
+
+vi.mock('@workspace/backend/convex/_generated/api', () => ({
+  api: {
+    agentModelPresets: {
+      listAgentModelPresets: 'agentModelPresets:listAgentModelPresets',
+      getAgentModelPresetApplyPlan: 'agentModelPresets:getAgentModelPresetApplyPlan',
+      writeAgentModelPreset: 'agentModelPresets:writeAgentModelPreset',
+      applyAgentModelPreset: 'agentModelPresets:applyAgentModelPreset',
+      deleteAgentModelPreset: 'agentModelPresets:deleteAgentModelPreset',
+    },
+  },
+}));
+
+vi.mock('../../context/ChatroomWorkspaceContext', () => ({
+  useChatroomWorkspace: () => ({
+    chatroomId: 'room-1',
+    workspaces: [],
+    activeWorkspace: { _registryId: 'ws-1' },
+    isLoading: false,
+    setPrimaryWorkspace: vi.fn(),
+    removeWorkspace: vi.fn(),
+    switchWorkspace: vi.fn(),
+  }),
+}));
+
+vi.mock('./TeamSelectorDropdown', () => ({
+  TeamSelectorDropdown: () => <div data-testid="team-selector" />,
+}));
+
+vi.mock('./RemoteAgentQuickActions', () => ({
+  RemoteAgentQuickActions: () => <div data-testid="quick-actions" />,
+}));
+
+vi.mock('../../features/machine-config/components/ApplyTopFavoriteModelsButton', () => ({
+  ApplyTopFavoriteModelsButton: () => <div data-testid="apply-top-favorites" />,
+  ApplyTopFavoritesFeedbackLine: () => null,
+}));
+
+vi.mock('./CommandQueuePanel', () => ({
+  CommandQueuePanel: () => <div data-testid="command-queue-panel" />,
+}));
+
+// jsdom has no matchMedia. Report a desktop viewport so the picker uses a popover.
+Object.defineProperty(window, 'matchMedia', {
+  writable: true,
+  value: vi.fn().mockImplementation((query: string) => ({
+    matches: true,
+    media: query,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  })),
+});
+
+const duoStructure = getTeamStructure({ teamId: 'duo' });
+
+const TEAMS = [
+  { id: 'duo', name: 'Duo', description: '', roles: ['planner', 'builder'], entryPoint: 'planner' },
+];
+
+const PRESET = { presetId: 'preset-deep', name: 'Deep work' };
+
+function listResult(overrides: Record<string, unknown> = {}) {
+  return {
+    activeTeam: { teamStructureId: 'duo@1', updatedAt: 3 },
+    limits: { nameMaxLength: 40, presetLimit: 20 },
+    presets: [PRESET],
+    activePreset: { ...PRESET, modified: false },
+    hasSavedConfiguration: true,
+    ...overrides,
+  };
+}
+
+const PLAN = {
+  activeTeam: { teamStructureId: 'duo@1', updatedAt: 3 },
+  preset: { presetId: 'preset-deep', name: 'Deep work', updatedAt: 9 },
+  workspace: { workspaceId: 'ws-1', workspaceLabel: 'host:/repo' },
+  slots: [
+    {
+      role: 'planner',
+      entry: { role: 'planner', agentHarness: 'opencode-sdk', model: 'claude-opus-4-8' },
+      previous: { agentHarness: 'pi-sdk', model: 'gpt-5.6' },
+      kind: 'change' as const,
+    },
+  ],
+};
+
+const COMPLETE = {
+  outcome: 'complete' as const,
+  presetId: 'preset-deep',
+  appliedCount: 1,
+  slots: [{ role: 'planner', outcome: 'restarted' as const }],
+};
+
+const baseProps = {
+  chatroomId: 'room-1' as Id<'chatroom_rooms'>,
+  machineId: null,
+  lifecycle: {
+    teamId: 'duo',
+    teamName: 'Duo',
+    expectedRoles: [],
+    participants: [],
+    hasHistory: false,
+  },
+  statusReadModel: [],
+  teamName: 'Duo',
+  teamId: 'duo',
+  defaultTeamId: 'duo',
+  teams: TEAMS,
+  onTeamChange: () => {},
+  teamStructure: duoStructure,
+  agentConfigs: [],
+  onOpenAgent: vi.fn(),
+  onOpenAgents: vi.fn(),
+  hasRunningRemoteAgents: false,
+  canStopRemoteAgents: false,
+  onStartAllRemoteAgents: undefined,
+  onStopAllRemoteAgents: undefined,
+  onRestartAllRemoteAgents: undefined,
+  isStoppingAgents: false,
+  isStartingAllAgents: false,
+};
+
+describe('AgentPanel model presets', () => {
+  it('renders the preset row between the team toolbar and the agent rows', () => {
+    mocks.list = listResult();
+    render(<AgentPanel {...baseProps} />);
+
+    const teamRow = screen.getByTestId('team-selector');
+    const presetRow = screen.getByTestId('preset-trigger');
+    const firstAgentRow = screen.getByTestId('agent-sidebar-row-planner');
+
+    expect(
+      teamRow.compareDocumentPosition(presetRow) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(
+      presetRow.compareDocumentPosition(firstAgentRow) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
+  it('renders no preset row in the read-only team branch', () => {
+    mocks.list = listResult();
+    render(<AgentPanel {...baseProps} teamName="Duo" onTeamChange={undefined} teams={undefined} />);
+
+    expect(screen.getByTestId('agent-team-read-only')).toBeInTheDocument();
+    expect(screen.queryByTestId('preset-trigger')).toBeNull();
+  });
+
+  it('disables the preset trigger while the team switch is busy', () => {
+    mocks.list = listResult();
+    render(<AgentPanel {...baseProps} isTeamSwitchBusy />);
+
+    expect(screen.getByTestId('preset-trigger')).toBeDisabled();
+  });
+
+  it('clears the inline apply summary when the active team token changes', async () => {
+    mocks.list = listResult();
+    mocks.plan = PLAN;
+    mocks.mutation.mockResolvedValue(COMPLETE);
+    const view = render(<AgentPanel {...baseProps} />);
+
+    await userEvent.click(screen.getByTestId('preset-trigger'));
+    await userEvent.click(await screen.findByRole('option', { name: /Deep work/ }));
+    await userEvent.click(await screen.findByTestId('preset-apply-confirm'));
+
+    expect(await screen.findByTestId('preset-apply-summary')).toBeInTheDocument();
+
+    mocks.list = listResult({ activeTeam: { teamStructureId: 'duo@1', updatedAt: 4 } });
+    view.rerender(<AgentPanel {...baseProps} agentConfigs={[]} />);
+
+    await waitFor(() => expect(screen.queryByTestId('preset-apply-summary')).toBeNull());
+  });
+});
