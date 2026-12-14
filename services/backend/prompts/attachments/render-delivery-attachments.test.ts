@@ -351,9 +351,33 @@ test('renders the selected complete session command with one XML escaping pass',
 });
 
 test.each([
-  { sessionId: null, context: 'This message predates the first New Session marker.' },
-  { sessionId: undefined, context: 'Conversation session context is unavailable.' },
-])('omits session commands when context is $sessionId', ({ sessionId, context }) => {
+  {
+    sessionId: null,
+    expected: [
+      '',
+      '<attachments>',
+      '  <attachment type="message" message-id="old">',
+      '    <sender-role>prime</sender-role>',
+      '    <content>Earlier</content>',
+      '    <session-context>This message predates the first New Session marker.</session-context>',
+      '  </attachment>',
+      '</attachments>',
+    ].join('\n'),
+  },
+  {
+    sessionId: undefined,
+    expected: [
+      '',
+      '<attachments>',
+      '  <attachment type="message" message-id="old">',
+      '    <sender-role>prime</sender-role>',
+      '    <content>Earlier</content>',
+      '    <session-context>Conversation session context is unavailable.</session-context>',
+      '  </attachment>',
+      '</attachments>',
+    ].join('\n'),
+  },
+])('renders only a session context note when context is $sessionId', ({ sessionId, expected }) => {
   const xml = renderDeliveryAttachmentsBlock(
     {
       attachedMessages: [
@@ -367,7 +391,7 @@ test.each([
     },
     { chatroomId: 'room', role: 'refine', cli: 'chatroom' }
   ).join('\n');
-  expect(xml).toContain(`<session-context>${context}</session-context>`);
+  expect(xml).toBe(expected);
   expect(xml).not.toContain('<hint');
   expect(xml).not.toContain('session-id=');
   expect(xml).not.toContain('<interactions>');

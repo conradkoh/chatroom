@@ -90,18 +90,32 @@ describe('pinned context', () => {
 // =========================================================================
 
 describe('attachment content', () => {
+  /** Drop the interactions blocks so an assertion can inspect the attachment body alone. */
+  function withoutInteractions(block: string): string {
+    return block.replace(/<interactions>[\s\S]*?<\/interactions>/g, '');
+  }
+
   it('states no action outside interactions', () => {
     const output = renderTaskPrompt(ATTACHED_INPUT);
     const attachments = output.slice(
       output.indexOf('<attachments>'),
       output.indexOf('</attachments>') + '</attachments>'.length
     );
+    const bodyLines = withoutInteractions(attachments)
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+    expect(bodyLines).toEqual([
+      '<attachments>',
+      '<attachment type="backlog" backlog-item-id="item-111">',
+      '<content>Add login page</content>',
+      '</attachment>',
+      '<attachment type="backlog" backlog-item-id="item-333">',
+      '<content>Add logout</content>',
+      '</attachment>',
+      '</attachments>',
+    ]);
     expect(attachments).not.toContain('<hint');
-    expect(attachments).not.toContain('Work on this item');
-    expect(attachments).not.toMatch(/work on|act on/i);
-    expect(attachments.replace(/<interactions>[\s\S]*?<\/interactions>/g, '')).not.toContain(
-      '<interaction'
-    );
   });
 
   it('includes the mark-for-review command', () => {

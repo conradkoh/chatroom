@@ -257,7 +257,7 @@ test('CLI and native task envelopes share message session metadata', () => {
 describe('question-only delivery', () => {
   const QUESTION = 'What does the login flow do?';
 
-  test('states no action in the attachment block', () => {
+  test('states no action outside interactions', () => {
     const output = generateFullCliOutput({
       ...BASE_PARAMS,
       task: { _id: 'task-question-001', content: QUESTION },
@@ -275,9 +275,13 @@ describe('question-only delivery', () => {
     });
 
     const attachments = extractAttachments(output);
+    const contentOnly = withoutInteractions(attachments);
+    expect(contentOnly).not.toContain('run:');
+    expect(contentOnly).not.toContain('Do not use complete');
+    expect(contentOnly).not.toMatch(/work on|act on|start work|begin work/i);
     expect(attachments).not.toContain('<hint');
-    expect(attachments).not.toContain('Work on this item');
-    expect(withoutInteractions(attachments)).not.toMatch(/work on|act on|start work|begin work/i);
+    // The backlog how step stays, inside its interactions block.
+    expect(attachments).toContain('How to progress after the task is done');
   });
 
   test('renders no interactions when no backlog item is attached', () => {
