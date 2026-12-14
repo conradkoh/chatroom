@@ -73,17 +73,16 @@ function renderBacklogAttachments(
     const role = escapeXmlAttribute(ctx.role);
     lines.push(`  <attachment type="backlog" backlog-item-id="${id}">`);
     lines.push(...xmlTextElement('content', item.content, '    '));
-    lines.push(`    <hint>Work on this item.</hint>`);
     lines.push(
       ...renderInteractions(
         [
           {
             type: 'command',
-            text: `Once this task is complete (implemented, verified end-to-end, PR raised for user review), run: ${cliCommand(ctx.cli, 'backlog', `mark-for-review --chatroom-id="${chatroomId}" --role="${role}" --backlog-item-id=${id}`)} — this moves the task to pending review. Do not use complete.`,
+            text: `How to progress after the task is done: when the item is implemented, verified end-to-end, and the PR is raised for user review, run: ${cliCommand(ctx.cli, 'backlog', `mark-for-review --chatroom-id="${chatroomId}" --role="${role}" --backlog-item-id=${id}`)} — this moves the item to pending review. Do not use complete.`,
           },
           {
             type: 'command',
-            text: `For any other backlog action, activate the backlog skill for the full command reference and lifecycle rules: ${cliCommand(ctx.cli, 'skill', `activate backlog --chatroom-id="${chatroomId}" --role="${role}"`)}`,
+            text: `How to find any other backlog action: activate the backlog skill for the full command reference and lifecycle rules: ${cliCommand(ctx.cli, 'skill', `activate backlog --chatroom-id="${chatroomId}" --role="${role}"`)}`,
           },
         ],
         '    '
@@ -110,7 +109,6 @@ function renderTaskAttachments(
   for (const item of items) {
     lines.push(`  <attachment type="task" task-id="${escapeXmlAttribute(item._id)}">`);
     lines.push(...xmlTextElement('content', item.content, '    '));
-    lines.push(`    <hint>Referenced task attached by user.</hint>`);
     lines.push(`  </attachment>`);
   }
   return lines;
@@ -144,7 +142,7 @@ function renderMessageSessionContext(
   if (typeof item.sessionId !== 'string') {
     return [
       ...xmlTextElement(
-        'hint',
+        'session-context',
         item.sessionId === null
           ? 'This message predates the first New Session marker.'
           : 'Conversation session context is unavailable.',
@@ -158,8 +156,15 @@ function renderMessageSessionContext(
     `download-complete --chatroom-id="${ctx.chatroomId}" --role="${ctx.role}" --session-id="${item.sessionId}"`
   );
   return [
-    '    <hint>Download every timeline message in this conversation session.</hint>',
-    ...renderInteractions([{ type: 'command', text: command }], '    '),
+    ...renderInteractions(
+      [
+        {
+          type: 'command',
+          text: `How to download every timeline message in this conversation session: ${command}`,
+        },
+      ],
+      '    '
+    ),
   ];
 }
 
