@@ -448,6 +448,98 @@ describe('Chatroom page route gate', () => {
     expect(mockUseSessionQuery).toHaveBeenCalledWith('chatrooms:resolveId', { rawId: MESSAGE_ID });
   });
 
+  it('keeps the chatroom layout mounted while switching to another chatroom id', async () => {
+    const { rerender } = render(<ChatroomPageClient />);
+
+    const dashboard = await screen.findByTestId('chatroom-dashboard');
+    const sidebar = screen.getByTestId('chatroom-sidebar');
+
+    const nextChatroomId = 'm576raxak4gfqyr503d22dmf718a9p4w' as Id<'chatroom_rooms'>;
+    mockSearchParams = new URLSearchParams(`id=${nextChatroomId}`);
+    mockResolveResult = undefined;
+
+    rerender(<ChatroomPageClient />);
+
+    expect(screen.queryByRole('status', { name: 'Loading' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('chatroom-sidebar')).toBe(sidebar);
+    expect(screen.getByTestId('chatroom-dashboard')).toBe(dashboard);
+    expect(mockObserveChatroom).toHaveBeenLastCalledWith(CHATROOM_ID);
+    expect(mockUseSessionQuery).toHaveBeenCalledWith('chatrooms:resolveId', {
+      rawId: nextChatroomId,
+    });
+
+    mockResolveResult = { status: 'valid', chatroomId: nextChatroomId };
+
+    rerender(<ChatroomPageClient />);
+
+    const nextDashboard = await screen.findByTestId('chatroom-dashboard');
+    expect(nextDashboard).not.toBe(dashboard);
+    expect(screen.getByTestId('chatroom-sidebar')).toBe(sidebar);
+    expect(screen.queryByRole('status', { name: 'Loading' })).not.toBeInTheDocument();
+    expect(mockObserveChatroom).toHaveBeenLastCalledWith(nextChatroomId);
+  });
+
+  it('shows not-found and unmounts the layout when an accepted chatroom switches to an unknown id', async () => {
+    const { rerender } = render(<ChatroomPageClient />);
+
+    expect(await screen.findByTestId('chatroom-dashboard')).toBeInTheDocument();
+
+    mockSearchParams = new URLSearchParams(`id=${MESSAGE_ID}`);
+    mockResolveResult = undefined;
+
+    rerender(<ChatroomPageClient />);
+
+    expect(screen.getByTestId('chatroom-dashboard')).toBeInTheDocument();
+    expect(mockObserveChatroom).toHaveBeenLastCalledWith(CHATROOM_ID);
+
+    mockUseSessionQuery.mockClear();
+    mockResolveResult = { status: 'not-found' };
+
+    rerender(<ChatroomPageClient />);
+
+    expect(screen.getByRole('heading', { name: 'Chatroom not found' })).toBeInTheDocument();
+    expect(screen.queryByTestId('chatroom-dashboard')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('chatroom-sidebar')).not.toBeInTheDocument();
+    expect(screen.queryByRole('status', { name: 'Loading' })).not.toBeInTheDocument();
+    expect(mockObserveChatroom).not.toHaveBeenCalledWith(MESSAGE_ID);
+    expect(mockUseSessionQuery).toHaveBeenCalledWith('chatrooms:resolveId', { rawId: MESSAGE_ID });
+    expect(mockUseSessionQuery).not.toHaveBeenCalledWith(
+      'workspaces:getPrimaryWorkspaceForChatroom',
+      expect.anything()
+    );
+    expect(mockUseSessionQuery).not.toHaveBeenCalledWith(
+      'chatrooms:getTeamStructureForChatroom',
+      expect.anything()
+    );
+  });
+
+  it('shows the spinner instead of remounting the old room after not-found and a new pending id', async () => {
+    const { rerender } = render(<ChatroomPageClient />);
+
+    expect(await screen.findByTestId('chatroom-dashboard')).toBeInTheDocument();
+
+    const unknownId = MESSAGE_ID;
+    mockSearchParams = new URLSearchParams(`id=${unknownId}`);
+    mockResolveResult = { status: 'not-found' };
+
+    rerender(<ChatroomPageClient />);
+
+    expect(screen.getByRole('heading', { name: 'Chatroom not found' })).toBeInTheDocument();
+    expect(screen.queryByTestId('chatroom-dashboard')).not.toBeInTheDocument();
+
+    const nextChatroomId = 'm576raxak4gfqyr503d22dmf718a9p4w' as Id<'chatroom_rooms'>;
+    mockObserveChatroom.mockClear();
+    mockSearchParams = new URLSearchParams(`id=${nextChatroomId}`);
+    mockResolveResult = undefined;
+
+    rerender(<ChatroomPageClient />);
+
+    expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument();
+    expect(screen.queryByTestId('chatroom-dashboard')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('chatroom-sidebar')).not.toBeInTheDocument();
+    expect(mockObserveChatroom).not.toHaveBeenCalled();
+  });
+
   it('renders the dashboard for a valid owned chatroom', async () => {
     render(<ChatroomPageClient />);
 

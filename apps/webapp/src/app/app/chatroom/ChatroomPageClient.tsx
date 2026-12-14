@@ -44,16 +44,29 @@ export function ChatroomPageClient() {
  */
 function ChatroomRouteGate({ rawId, onBack }: { rawId: string; onBack: () => void }) {
   const resolved = useSessionQuery(api.chatrooms.resolveId, { rawId });
+  const resolvedChatroomId = resolved?.status === 'valid' ? resolved.chatroomId : null;
+  const [lastAcceptedChatroomId, setLastAcceptedChatroomId] = useState<string | null>(null);
 
-  if (resolved === undefined) {
-    return <PageSpinner />;
+  // Remember each accepted id so the layout can stay mounted while the next id resolves.
+  if (resolvedChatroomId !== null && resolvedChatroomId !== lastAcceptedChatroomId) {
+    setLastAcceptedChatroomId(resolvedChatroomId);
   }
 
-  if (resolved.status === 'not-found') {
+  if (resolved?.status === 'not-found') {
+    // Drop the retained id so a later pending id starts from the spinner.
+    if (lastAcceptedChatroomId !== null) {
+      setLastAcceptedChatroomId(null);
+    }
     return <ChatroomNotFound onGoToChatrooms={onBack} />;
   }
 
-  return <ChatroomRouteBody chatroomId={resolved.chatroomId} onBack={onBack} />;
+  const activeChatroomId = resolvedChatroomId ?? lastAcceptedChatroomId;
+
+  if (activeChatroomId === null) {
+    return <PageSpinner />;
+  }
+
+  return <ChatroomRouteBody chatroomId={activeChatroomId} onBack={onBack} />;
 }
 
 /** The dashboard body. Mounts only after the route gate accepts the id. */
