@@ -19,6 +19,7 @@ import {
   EPHEMERAL_START_STEPS,
   EPHEMERAL_START_RETENTION_MS,
 } from '../src/domain/entities/ephemeral-start';
+import { getActiveStandingInstructions } from '../src/domain/entities/standing-instructions';
 import { upsertActiveTeamStructure } from '../src/domain/usecase/team/active-team-structure';
 import { createTestSession } from '../tests/helpers/machine-credentials';
 
@@ -769,6 +770,212 @@ describe('createEphemeralChatroom team inheritance', () => {
       chatroomId: child.chatroomId,
     });
     expect(childTeam).toMatchObject({ teamId: 'duo', teamStructureId: 'duo@1' });
+  });
+});
+
+// ─── Standing instruction inheritance at create time ───────────────────────
+
+describe('createEphemeralChatroom standing instruction inheritance', () => {
+  async function setParentInstruction(
+    parentId: ChatroomId,
+    fields: {
+      standingInstructions?: string;
+      standingInstructionsEnabled?: boolean;
+      standingInstructionsTitle?: string;
+    }
+  ): Promise<void> {
+    await t.run((ctx) => ctx.db.patch('chatroom_rooms', parentId, fields));
+  }
+
+  test('copies the active instruction as one trimmed snapshot', async () => {
+    const session = await owner('inherit-instruction');
+    const { parentId } = await seedEligibleParent(session, 'inherit-instruction');
+    await setParentInstruction(parentId, {
+      standingInstructions: '  Always run the focused test  ',
+      standingInstructionsEnabled: true,
+      standingInstructionsTitle: '  Focused tests  ',
+    });
+
+    const child = await createChild(session, parentId, 'instruction-key');
+    const childRow = await t.run((ctx) => ctx.db.get('chatroom_rooms', child.chatroomId));
+    expect(childRow).not.toBeNull();
+    expect(childRow).toMatchObject({
+      standingInstructions: 'Always run the focused test',
+      standingInstructionsEnabled: true,
+      standingInstructionsTitle: 'Focused tests',
+    });
+
+    const read = await t.query(api.standingInstructions.get, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    expect(read).toEqual({
+      content: 'Always run the focused test',
+      enabled: true,
+      title: 'Focused tests',
+    });
+    expect(getActiveStandingInstructions(childRow!)).toBe('Always run the focused test');
+  });
+
+  test('copies nothing from a disabled parent instruction', async () => {
+    const session = await owner('inherit-instruction-disabled');
+    const { parentId } = await seedEligibleParent(session, 'inherit-instruction-disabled');
+    await setParentInstruction(parentId, {
+      standingInstructions: 'Never inherit this',
+      standingInstructionsEnabled: false,
+      standingInstructionsTitle: 'Disabled',
+    });
+
+    const child = await createChild(session, parentId, 'instruction-key');
+    const childRow = await t.run((ctx) => ctx.db.get('chatroom_rooms', child.chatroomId));
+    expect(childRow?.standingInstructions).toBeUndefined();
+    expect(childRow?.standingInstructionsEnabled).toBeUndefined();
+    expect(childRow?.standingInstructionsTitle).toBeUndefined();
+
+    const read = await t.query(api.standingInstructions.get, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    expect(read).toEqual({ content: '', enabled: false, title: '' });
+  });
+
+  test('copies nothing from a whitespace-only parent instruction', async () => {
+    const session = await owner('inherit-instruction-blank');
+    const { parentId } = await seedEligibleParent(session, 'inherit-instruction-blank');
+    await setParentInstruction(parentId, {
+      standingInstructions: '   \n  ',
+      standingInstructionsEnabled: true,
+      standingInstructionsTitle: 'Blank',
+    });
+
+    const child = await createChild(session, parentId, 'instruction-key');
+    const childRow = await t.run((ctx) => ctx.db.get('chatroom_rooms', child.chatroomId));
+    expect(childRow?.standingInstructions).toBeUndefined();
+    expect(childRow?.standingInstructionsEnabled).toBeUndefined();
+    expect(childRow?.standingInstructionsTitle).toBeUndefined();
+
+    const read = await t.query(api.standingInstructions.get, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    expect(read).toEqual({ content: '', enabled: false, title: '' });
+  });
+
+  test('a legacy active parent without a title copies content and enabled only', async () => {
+    const session = await owner('inherit-instruction-legacy');
+    const { parentId } = await seedEligibleParent(session, 'inherit-instruction-legacy');
+    await setParentInstruction(parentId, {
+      standingInstructions: 'Legacy instruction',
+      standingInstructionsEnabled: true,
+    });
+
+    const child = await createChild(session, parentId, 'instruction-key');
+    const childRow = await t.run((ctx) => ctx.db.get('chatroom_rooms', child.chatroomId));
+    expect(childRow).toMatchObject({
+      standingInstructions: 'Legacy instruction',
+      standingInstructionsEnabled: true,
+    });
+    expect(childRow?.standingInstructionsTitle).toBeUndefined();
+
+    const read = await t.query(api.standingInstructions.get, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    expect(read).toEqual({ content: 'Legacy instruction', enabled: true, title: '' });
+  });
+
+  test('a later parent change does not change the child snapshot', async () => {
+    const session = await owner('inherit-instruction-snapshot');
+    const { parentId } = await seedEligibleParent(session, 'inherit-instruction-snapshot');
+    await setParentInstruction(parentId, {
+      standingInstructions: 'Create-time instruction',
+      standingInstructionsEnabled: true,
+      standingInstructionsTitle: 'Create-time title',
+    });
+    const child = await createChild(session, parentId, 'instruction-key');
+
+    await setParentInstruction(parentId, {
+      standingInstructions: 'Changed later',
+      standingInstructionsEnabled: true,
+      standingInstructionsTitle: 'Changed title',
+    });
+
+    const childRow = await t.run((ctx) => ctx.db.get('chatroom_rooms', child.chatroomId));
+    expect(childRow).toMatchObject({
+      standingInstructions: 'Create-time instruction',
+      standingInstructionsEnabled: true,
+      standingInstructionsTitle: 'Create-time title',
+    });
+    const read = await t.query(api.standingInstructions.get, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    expect(read).toEqual({
+      content: 'Create-time instruction',
+      enabled: true,
+      title: 'Create-time title',
+    });
+  });
+
+  test('a retry keeps the child values after the parent changes', async () => {
+    const session = await owner('inherit-instruction-retry');
+    const { parentId } = await seedEligibleParent(session, 'inherit-instruction-retry');
+    await setParentInstruction(parentId, {
+      standingInstructions: 'Keep this on retry',
+      standingInstructionsEnabled: true,
+      standingInstructionsTitle: 'Retry title',
+    });
+    const child = await createChild(session, parentId, 'instruction-key');
+    await claim(session);
+    await t.mutation(api.ephemeralStarts.complete, {
+      sessionId: session.sessionId,
+      requestId: child.startRequestId,
+      status: 'failed',
+      errorCategory: 'workspace-missing',
+    });
+    await setParentInstruction(parentId, {
+      standingInstructions: 'Parent changed before retry',
+      standingInstructionsEnabled: true,
+      standingInstructionsTitle: 'Changed title',
+    });
+
+    at(100);
+    const retried = await t.mutation(api.chatrooms.retryEphemeralChatroom, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    expect(retried.startRequestId).not.toBe(child.startRequestId);
+    const childRow = await t.run((ctx) => ctx.db.get('chatroom_rooms', child.chatroomId));
+    expect(childRow).toMatchObject({
+      standingInstructions: 'Keep this on retry',
+      standingInstructionsEnabled: true,
+      standingInstructionsTitle: 'Retry title',
+    });
+  });
+
+  test('an idempotent repeat does not re-copy after the parent changes', async () => {
+    const session = await owner('inherit-instruction-repeat');
+    const { parentId } = await seedEligibleParent(session, 'inherit-instruction-repeat');
+    await setParentInstruction(parentId, {
+      standingInstructions: 'Original instruction',
+      standingInstructionsEnabled: true,
+      standingInstructionsTitle: 'Original title',
+    });
+    const first = await createChild(session, parentId, 'instruction-key');
+    await setParentInstruction(parentId, {
+      standingInstructions: 'Parent changed before repeat',
+      standingInstructionsEnabled: true,
+      standingInstructionsTitle: 'Changed title',
+    });
+
+    const repeated = await createChild(session, parentId, 'instruction-key');
+    expect(repeated).toEqual(first);
+    const childRow = await t.run((ctx) => ctx.db.get('chatroom_rooms', first.chatroomId));
+    expect(childRow).toMatchObject({
+      standingInstructions: 'Original instruction',
+      standingInstructionsEnabled: true,
+      standingInstructionsTitle: 'Original title',
+    });
   });
 });
 
